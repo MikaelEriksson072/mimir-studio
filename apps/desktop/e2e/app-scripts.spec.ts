@@ -1494,7 +1494,7 @@ test('scripts: templates that decrypt and encrypt have a folder of their own on 
 
   await test.step('the editor\'s list has the same folders under the library, no tabs, the Assembler one open as on the dashboard, in the alphabet\'s order; closed, it stays closed, on the dashboard too', async () => {
     const editorList = page.locator('.scr-list');
-    await expect(editorList.locator('.scr-tpl-fold')).toHaveText(['JavaScript38', 'Python38', 'Assembler6']);
+    await expect(editorList.locator('.scr-tpl-fold')).toHaveText(['JavaScript39', 'Python39', 'Assembler6']);
     await expect(editorList.getByRole('tablist')).toHaveCount(0);
     await expect(editorList.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'false');
     await expect(fold).toHaveAttribute('aria-expanded', 'true');

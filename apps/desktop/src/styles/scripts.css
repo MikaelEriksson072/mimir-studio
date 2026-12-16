@@ -991,3 +991,23 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .np-git small { line-height: 1.5; }
 .check.off { color: var(--fg-3); }
 .git-file:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+
+/* The user manual (components/Manual.tsx): the scripting guide's wide view, with the parts numbered in its contents,
+   the pictures as figures (larger at a click) and the numbered list under a picture as its legend, the numbers in the
+   markers' colour */
+.mn .gd-toc { width: 280px; }
+.mn-toc-num { display: inline-block; min-width: 20px; margin-right: 4px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.mn-toc-here > .gd-toc-row a { color: var(--fg); background: var(--row-hover); }
+.mn-part + .mn-part { border-top: 2px solid var(--line-2); }
+.mn-part h1 { scroll-margin-top: 8px; }
+.mn-shot { margin: 16px 0 8px; }
+.mn-shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line-2); border-radius: 8px; cursor: zoom-in; box-shadow: 0 6px 18px rgb(0 0 0 / 0.22); }
+.mn-shot figcaption { margin-top: 7px; color: var(--fg-3); font-size: 12.5px; font-style: italic; }
+.mn-img-missing { display: block; padding: 26px; border: 1px dashed var(--line-2); border-radius: 8px; color: var(--fg-3); font-size: 12.5px; text-align: center; }
+.spec-body ol.mn-legend { list-style: none; padding-left: 0; margin: 6px 0 18px; counter-reset: mn; }
+.spec-body ol.mn-legend > li { position: relative; padding-left: 30px; margin: 5px 0; counter-increment: mn; }
+.spec-body ol.mn-legend > li::before { content: counter(mn); position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: #ffb020; color: #1b1300; font: 700 11.5px/20px var(--font-ui); text-align: center; }
+.mn-zoom { position: fixed; inset: 0; z-index: 300; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px; background: rgb(0 0 0 / 0.84); cursor: zoom-out; }
+.mn-zoom img { max-width: 100%; max-height: calc(100% - 44px); border-radius: 6px; box-shadow: 0 14px 44px rgb(0 0 0 / 0.6); }
+.mn-zoom-cap { margin-top: 12px; color: #e4e4ea; font-size: 13px; }
+.mn-zoom-cap span { color: #9a9aa6; }

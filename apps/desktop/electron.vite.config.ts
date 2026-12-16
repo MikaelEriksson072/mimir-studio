@@ -47,6 +47,27 @@ function pyodideFiles(): Plugin {
   };
 }
 
+/**
+ * The user manual's pictures (lib/manual-docs.ts) as data: URLs in the bundle: `import x from './a.png?dataurl'`. They
+ * go into its PDF, which is printed in a window that loads nothing but its own page (electron/main/print-pdf.ts), so
+ * they cannot be files beside the renderer (Vite's own `?inline` gave such a file here).
+ */
+function dataUrls(): Plugin {
+  const types: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+  return {
+    name: 'mimir-data-url',
+    enforce: 'pre',
+    load(id) {
+      const [file, query] = id.split('?');
+      if (query !== 'dataurl') return null;
+      const type = types[file.slice(file.lastIndexOf('.') + 1).toLowerCase()];
+      if (!type) throw new Error(`?dataurl: ${file} is not a picture`);
+      this.addWatchFile(file);
+      return `export default ${JSON.stringify(`data:${type};base64,${readFileSync(file).toString('base64')}`)};`;
+    },
+  };
+}
+
 export default defineConfig({
   main: {
     // @mimir/core is TypeScript source in the workspace: bundle it into the main process; Brokkr packs in a worker
@@ -61,7 +82,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src'),
-    plugins: [react(), devCsp(), pyodideFiles()],
+    plugins: [react(), devCsp(), pyodideFiles(), dataUrls()],
     worker: { format: 'es' },
     build: { rollupOptions: { input: { index: resolve(__dirname, 'src/index.html') } } },
     server: { fs: { allow: [resolve(__dirname, '../..')] } },

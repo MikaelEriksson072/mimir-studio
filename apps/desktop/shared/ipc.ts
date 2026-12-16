@@ -349,9 +349,10 @@ export interface FileSaveResult { path: string }
 export interface FilePickRequest { title?: string; many?: boolean; filters?: { name: string; extensions: string[] }[]; from?: 'script' | 'disk' | 'ultimate'; near?: string }
 export interface FilePickResult { files: { name: string; bytes: Uint8Array }[]; skipped: string[] }
 
-/** The scripting guide saved as a PDF (spec 10.3): the page to print (lib/guide.ts guidePrintPage) and the file's
- *  name the save dialog suggests; the result says where it went and how many pages it has (null: cancelled). */
-export interface GuidePdfRequest { html: string; name: string }
+/** The scripting guide (spec 10.3) or the user manual (`doc` 'manual') saved as a PDF: the page to print
+ *  (lib/guide.ts guidePrintPage, lib/manual.ts manualPrintPage) and the file's name the save dialog suggests; the
+ *  result says where it went and how many pages it has (null: cancelled). */
+export interface GuidePdfRequest { html: string; name: string; doc?: 'guide' | 'manual' }
 export interface GuidePdfResult { path: string; pages: number }
 
 /**

@@ -753,7 +753,7 @@ const NAMED = ['next_fx', 'setup_screen', 'setup_sprites', 'irq_top', 'irq_split
 /** The tour: a bookmark per stop, in address order (F2 goes from one to the next). */
 const TOUR: [string | Addr, string, string][] = [
   [0x0801, 'Welcome to the showcase', 'A small C64 intro with one block of every type the analysis finds. F2 goes to the next stop of this tour, '
-    + 'Shift+F2 back, and Ctrl+B lists them all.\n\nF5 (Build & Run) assembles the source with KickAss.jar and starts it in VICE: SPACE '
+    + 'Shift+F2 back, and Ctrl+B lists them all.\n\nF5 (Build & Run) assembles the source and starts it in Mimir\'s C64 (or in VICE, as the arrow beside it says): SPACE '
     + 'changes how the balls move, RESTORE turns the music off and on. F7 checks that the source assembles to the same bytes.'],
   ['start', 'Start-up and KERNAL text', 'KERNAL and BASIC routines clear the screen and print the title ($ab1e) and the subtitle ($ffd2), '
     + 'so the analysis marks those bytes as PETSCII text. The info lines are screen codes copied to the screen. Then the music and the '

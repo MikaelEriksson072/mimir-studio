@@ -478,8 +478,9 @@ export const filesSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('unpack'), at: fmPlace, ids: fmIds, to: fmPlace, name: fmText(200).optional(), over: z.enum(['ask', 'yes', 'skip']).optional(), job: fmJob.optional() }).strict(),
 ]);
 
-/** the guide's page to print (some MB of HTML at most) and the name the dialog suggests */
-export const guidePdfSchema = z.object({ html: z.string().min(1).max(16 * 1024 * 1024), name: fileName.refine(n => /\.pdf$/i.test(n), 'not a .pdf') });
+/** the guide's or the manual's page to print (the manual's has its pictures in it: some tens of MB at most), the name
+ *  the dialog suggests and which of the two it is */
+export const guidePdfSchema = z.object({ html: z.string().min(1).max(64 * 1024 * 1024), name: fileName.refine(n => /\.pdf$/i.test(n), 'not a .pdf'), doc: z.enum(['guide', 'manual']).optional() });
 export const fileSaveSchema = z.object({ name: fileName, bytes: z.instanceof(Uint8Array).refine(b => b.length > 0 && b.length <= 4 * 1024 * 1024, 'empty or larger than 4 MB'), title: z.string().max(200).optional() });
 /** files a script asks for (gui.openFile): the dialog's title and kinds of file, and whether several may be picked */
 export const filePickSchema = z.object({

@@ -4417,6 +4417,37 @@ $06, $08` i `.asm`-filen efter en körning.
     Sindris ROM:ar, exporten eller ett annat skript) i ett program med namnen exemplen använder (`my_table`, `data`,
     `decrypt`), kontrollerar att varje länk i de två filerna når ett ställe, att referensen är aktuell och har varje
     namn, värde och medlem, och vart Shift+F1 går.
+- **Användarmanualen** (`docs/manual`, `lib/manual.ts`, `lib/manual-docs.ts`, `components/Manual.tsx`,
+  2026-12-16; användaren: "skapa en omfattande användarmanual, delad i dom olika delarna. Med förklarande bilder,
+  skripts behöver du inte gå in på detaljerna efter som den redan har en manual. Precis som skripts skall du kunna spara
+  ut den som en pdf."): manualen för hela Mimir, på engelska som guiden och appen, i **15 delar**, en fil var
+  (`NN-namn.md`, i nummerordning; `README.md` är innehållet på GitHub): att komma igång, att öppna program, diskar och
+  band, listningen, panelerna, grafik/minne/musik/biblioteket, packa upp och packa, export och bygge, debuggern,
+  fusk, Assemblern, skärmeditorn, filhanteraren, C64 Ultimate, skript (en översikt med länkar in i skriptguiden) och
+  tangenterna. Delarna har **bilder av appen** med numrerade markeringar och en lista under varje bild med en rad per
+  markering; bildtexten är bildens alt-text.
+  - **I appen**: knappen **?** (*User manual*) i titelraden, i båda lägena, och *Open the user manual* i paletten
+    öppnar manualen som en flik (`manual`) bredvid koden, som guidens flik: innehållet till vänster (delarna numrerade,
+    var och en kan fällas ut till sina kapitel, delen som läses är tänd), en sökruta med träffar och sina rader,
+    Bakåt, och delarna under varandra. En bild blir större vid ett klick (Esc eller ett klick stänger den). En länk
+    till skriptguiden öppnar guidens flik på sitt ställe, och guidens X går tillbaka till manualen. X stänger fliken
+    och går tillbaka till fliken den öppnades från.
+  - **Som PDF**: knappen *PDF* i manualens rubrikrad och *Save the user manual as a PDF…* i paletten sparar hela
+    manualen med bilderna som **en PDF där användaren väljer** (*Mimir Studio user manual.pdf*), på samma väg som
+    guiden (`guide:pdf` med `doc: 'manual'`, samma dolda fönster som inte kan något annat): en titelsida med
+    versionen och datumet, innehållet (delarna och deras kapitel i två spalter, länkar), varje del från en ny sida
+    med *Part N* över rubriken, bilderna i sina ramar med listan under som gula nummer. Länkar till skriptguiden går
+    till guiden på GitHub.
+  - **Bilderna** (`docs/manual/images`) görs av appen själv: `docs:shots` (`scripts/manual-shots.ts`) startar den
+    byggda appen med en egen profil för varje bild, gör det bilden visar som en användare gör det (`scripts/manual-shots/NN-*.ts`,
+    en fil per del), ritar markeringarna och tar delen av fönstret bilden gäller (små delar med 1,5 × pixlarna).
+    Mappar i temp visas som *C:\Users\you\Documents\Mimir*. Bilderna buntas som data-URL:er i en egen bit som
+    laddas när manualen öppnas.
+  - **Testet** (`test/manual.test.ts`): delarna i ordning med en rubrik var, varje länk når ett ställe (i manualen,
+    i guiden eller i referensen), varje bild finns och görs av skriptet med lika många markeringar som listan under
+    den har nummer, ingen bild ligger oanvänd, och PDF-sidan har titelsida, innehåll och varje del och laddar inget.
+    E2E (`e2e/manual.spec.ts`): fliken från titelraden, innehållet, sökningen, en bild förstorad, länken till guiden
+    och tillbaka, och PDF:en med bilder och bokmärken.
 - **Biblioteket** har skript för alla projekt (sparat av appen, `kr.scriptLibrary`). *Save to library* sparar en kopia
   av skriptet (koden och scratchpadsens platser, inte vad de höll) i stället för ett med samma namn (*Update library*
   när det redan finns; det som ersätts behåller sin färg). I listan *Library* lägger `+` (och ett dubbelklick) en

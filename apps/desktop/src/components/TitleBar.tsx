@@ -36,6 +36,8 @@ interface TitleBarProps {
   onUltimate: () => void; ultimate: 'none' | 'set' | 'on';
   /** the file manager (spec 13.5u) */
   onFiles: () => void;
+  /** the user manual, in a tab of its own */
+  onManual: () => void;
   /** an Assembler project (spec 10.7): no overview, verify, export, external editor or Run here (the Assembler tab has
    *  its own Run, F5 and Ctrl+Enter); false: another project */
   asm?: boolean;
@@ -86,6 +88,7 @@ export function TitleBar(p: TitleBarProps) {
         {filesButton(p)}
         {ultimateButton(p)}
         <button className="icon-btn" onClick={p.onTerminal} aria-label="Terminal" title={TERMINAL}><Icon name="prompt" /></button>
+        <button className="icon-btn" onClick={p.onManual} aria-label="User manual" title="User manual: every part of Mimir explained, with pictures, in a tab of its own (its PDF button saves it as one PDF)"><Icon name="help" /></button>
         <button className="icon-btn" onClick={p.onSettings} aria-label="Settings" title="Settings (Ctrl+,): the theme is on its General page"><Icon name="sliders" /></button>
         <button className="icon-btn only-narrow" aria-label="Toggle inspector" onClick={p.onToggleInspector}><Icon name="panel" /></button>
       </div> : <div className="tb-group">
@@ -101,6 +104,7 @@ export function TitleBar(p: TitleBarProps) {
           <button className="btn primary tb-split-more" onMouseDown={e => e.stopPropagation()} onClick={p.onBuildMenu} disabled={p.busy} aria-label="Build, verify and export" aria-haspopup="menu" aria-expanded={p.buildOpen}
             title={`Where Build & Run runs the program (now ${p.runIn === 'vice' ? 'VICE' : 'Mimir\'s C64'}; the other is a click away), verify the round-trip (F7), export the ${p.asmTool === '64tass' ? '64tass' : 'Kick Assembler'} project to a folder (Ctrl+E), open it in an editor or a terminal`}><Icon name="down" size={12} /></button>
         </span>
+        <button className="icon-btn" onClick={p.onManual} aria-label="User manual" title="User manual: every part of Mimir explained, with pictures, in a tab of its own (its PDF button saves it as one PDF)"><Icon name="help" /></button>
         <button className="icon-btn" onClick={p.onSettings} aria-label="Settings" title="Settings (Ctrl+,): the theme is on its General page"><Icon name="sliders" /></button>
         <button className="icon-btn only-narrow" aria-label="Toggle inspector" onClick={p.onToggleInspector}><Icon name="panel" /></button>
       </div>}

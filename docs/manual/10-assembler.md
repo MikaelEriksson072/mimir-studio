@@ -1,0 +1,1191 @@
+# The Assembler
+
+The Assembler is where you write your own C64 programs in Mimir. An **Assembler project** is a folder of Kick Assembler
+or 64tass sources, opened in Mimir's window like any project: the **Assembler** tab lists the files beside the code,
+checks what you type as you type it, and writes it to its file at once. **Run** builds the main file with the real
+assembler and starts it in Mimir's C64 or in VICE, **Debug** goes through it an instruction at a time, and Graphics,
+Memory, the inspector and the Explorer show the program your sources make. Use it to start a program from nothing, or
+to go on writing a program you have re-assembled.
+
+An Assembler project has no analysis, listing or generated source: the sources are the program. Everything that
+describes the bytes (a block of sprites, a table, a screen) is written in the source itself, so the project stays a
+plain folder you can build outside Mimir too.
+
+## Assembler projects
+
+### Starting a new project
+
+To make a new Assembler project:
+
+1. On the start screen, click **Assembler…**.
+2. Click **New…**.
+3. Type a **Name**. **Folder it goes in** shows where the project's folder is made; **Change…** picks another place.
+4. Choose what it is **Written for**: **Kick Assembler (KickAss.jar)** or **64tass**.
+5. Tick **Create a git repository (.git) in the folder** if you want one. Its `.gitignore` leaves out what builds and
+   Pack write (`out`, `packed`, `build`). The box is greyed when Mimir finds no git on the PC.
+6. Click **Create**.
+
+The folder gets its project file and `main.asm`: an empty program to start from, with the BASIC line that RUN starts it
+with and a `start` that returns to BASIC at once. The project opens in the window on the **Assembler** tab.
+
+### Opening a folder of sources
+
+**Open folder…** on the Assembler page opens a folder of sources you already have as an Assembler project. Folders you
+opened are listed under **Opened before**, with the date: click one to open it again, or the × to take it off the list
+(the folder stays as it is). A folder that is not there any more says **not found** and cannot be opened.
+
+### Continuing a re-assembled program
+
+In a re-assembler project, **File → Continue in the Assembler…** (or the palette) makes a new Assembler project of the
+program you have re-assembled, to go on writing as your own. The dialog asks for the name, the folder and the
+assembler as **New…** does, and says how many sources and marked blocks it will make. **Create and open** writes the
+re-assembled source (it builds the program byte for byte) with every block that is not code marked in it (sprites,
+charsets, music, tables, text …, see [Blocks in the source](#blocks-in-the-source)), plus the files they load. The new
+project opens in place of the old one, which is saved and left as it is. A cartridge cannot be continued this way.
+
+### What is different in an Assembler project
+
+- The editor tabs are **Assembler** (first), **Graphics**, **Memory**, **Scripts**, **Git** and **Library**. There is
+  no listing and no **Drive code** tab. The Assembler tab stays open behind the others with its files and its
+  debugger, and gets the room as the Scripts tab does: the side panel and the bottom panel fold away while it is
+  shown and come back on another tab.
+- The title bar has the file manager, the C64 Ultimate, the terminal, the user manual and settings, but no Verify,
+  Export or Run: **Run** is in the Assembler's own toolbar, and `F5` runs from any tab. The **File** menu mounts disk
+  images, inserts tape images and saves the project.
+- Files dropped on the window are copied into the folder (see
+  [Files dropped on the window](#files-dropped-on-the-window)); disk and tape images are mounted instead.
+- **The program the sources make** is what the other views show. Graphics, Memory, the inspector, the Explorer's
+  **Program** section, Blocks and Symbols show it with the names of your sources. Everything that would show an address
+  in the listing (**Show in the source**, a double-click in Memory, the memory map) opens the Assembler tab at the line
+  that writes that byte. See [the side panel and the inspector](04-side-panel-inspector.md) and
+  [Graphics and memory](05-graphics-memory-library.md).
+- **The inspector follows the caret.** The line the caret is on picks the first byte it writes, so the inspector shows
+  the block there (its kind, range, label, the source line and a preview), and the status bar shows the address.
+  Several lines selected select the bytes they write. See [The inspector's Type](#the-inspectors-type-and-multicolor).
+- A script's changes to the program are worked out but not made, as in safe mode; what else it asks for (files, disks,
+  the library) is done. See [the scripting guide](../scripting.md).
+
+### The project's settings
+
+The sliders button at the right end of the Assembler's toolbar (**Assembler project settings**, also in the palette)
+opens **Settings → Assembler project**. It replaces the Analysis and Assembler output pages of a re-assembler project.
+
+| Setting | What it does |
+|---|---|
+| **Language** | Kick Assembler or 64tass: what Mimir checks the sources as, and what Run, Build and Release build with. |
+| **Main file** | The source that Run, Build, Release and Debug build; the others are what it imports. |
+| **More arguments** | Extra arguments to the assembler for this project, after the toolchain's. Mimir's check takes their definitions too: Kick Assembler's `-define DEBUG`, 64tass's `-D NAME=value`. |
+| **Debug runs in** | **Whole C64** (the default) or **Memory only**. See [Debugging](#debugging). |
+| **Code Mimir writes → Hardware registers and KERNAL routines** | How the code Mimir writes for you names the hardware: names from `include/c64-hardware.asm`, names defined in the sources, or real addresses (`$d020`, `$ffd2`). It applies to programs Import disassembles, the templates and the KERNAL tab. What you write yourself is never changed. |
+
+Language, main file and arguments are saved in the project file; where Debug runs is kept by the app for the folder.
+A problem in a definition from **More arguments** shows as a problem on `<command line>`; clicking it opens this page.
+
+## The Assembler tab at a glance
+
+<!-- shot: asm-window
+setup: the showcase demo loaded; File → Continue in the Assembler… (Kick Assembler), Create and open; the output panel
+opened on Problems; Scripts in the code and Macros and code folded at the foot of the file list
+area: the whole window
+callouts:
+1. the file list (Files) with its header buttons
+2. the tabs of the open files over the code
+3. the check's status at the start of the toolbar (Ready · … bytes)
+4. Run and its arrow (Build and release)
+5. Debug and its arrow (What Debug runs in)
+6. the view buttons Split, Cycles, Graphs, Format assist, Insert block, Screen editor and C64 screen
+7. the output panel's tabs (Problems, Build, Last run, KERNAL …)
+8. Scripts in the code at the foot of the file list
+9. Macros and code under it
+-->
+![The Assembler tab of a re-assembled program: the file list on the left, the main source with its tab and toolbar, the output panel below it on Problems](images/asm-window.png)
+
+1. **The file list** — the project's files and folders. See [Files](#files).
+2. **Tabs** — one for each open file. See [Tabs over the code](#tabs-over-the-code).
+3. **The check** — what Mimir's own assembler says of the program as you type. See [Mimir's check](#mimirs-check).
+4. **Run** — builds the main file and starts it. See [Running the program](#running-the-program).
+5. **Debug** — starts the program a step at a time. See [Debugging](#debugging).
+6. **View buttons** — see [The toolbar](#the-toolbar).
+7. **The output panel** — problems, the last build, the last run and the tools under the code. See
+   [The tabs under the code](#the-tabs-under-the-code).
+8. **Scripts in the code** — the script blocks of your sources. See [Script blocks](#script-blocks).
+9. **Macros and code** — your libraries and the templates. See [Macros, code and templates](#macros-code-and-templates).
+
+### The toolbar
+
+| Button | What it does |
+|---|---|
+| Check status | **Ready** with the program's size and where a run starts, or the first problem with its file and line. A click goes to the problem. |
+| Main file pill | Shown when another file is open: the main file's name. A click opens it. |
+| **Split** | A second editor beside the first. See [The split editor](#the-split-editor). |
+| **Cycles** | Each instruction's 6510 cycles beside its line number. See [Cycles and byte counts](#cycles-and-byte-counts). |
+| **Graphs** | Graphs of data lines above them. See [Graphs of data](#graphs-of-data). |
+| **Format assist** | On or off; its arrow lays out the source now and opens the rules. See [Format assist](#format-assist). |
+| **Insert block** | A block at the caret. See [Insert block](#insert-block). |
+| **Screen editor** | Draw a C64 text screen. See [the screen editor](11-screen-editor.md). |
+| **C64 screen** | A C64 screen beside the code: what the program prints and draws while it runs in Mimir. |
+| **Run** and its arrow | Build and start the program; the arrow has Build, Release… and more. |
+| **Debug** and its arrow | Debug the program; the arrow picks what it runs in. |
+| **Drive code** | The program's own 1541 code beside the code. See [The drive's code](#the-drives-code). |
+| **Assembler project settings** | The sliders icon: the project's settings. |
+
+The view buttons from **Split** to **C64 screen** are icons; their names are in their tooltips, and a lit button is
+on. In a narrow window **Drive code** shows only its icon too. While the program is debugged, Run and Debug are
+replaced by the debugger's buttons (see [Debugging](#debugging)).
+
+## Files
+
+### The file list
+
+The list on the left is the project's folder as a tree, folders first. `.git`, `node_modules` and the like are left out,
+and so is the project file. Click a file to open it, click a folder to fold it in or out; the arrow keys and `Enter`
+work in the list too. The main file is marked **main**, a file with changes not yet written has a dot, and a file with
+problems shows how many.
+
+The buttons in its **Files** header:
+
+| Button | What it does |
+|---|---|
+| **New file** (+) | A new file, named in the list itself. See [New files](#new-files). |
+| **New folder** | A new folder. |
+| **Import…** | Files from the PC or a disk or tape image. See [Import](#import). |
+| **Export to a disk image…** | The program and any files on a D64 or D81. See [Export to a disk image](#export-to-a-disk-image). |
+| **Export…** | The program, an address range or the chosen file in another format. See [Export](#export). |
+| **Fold the file list** | Folds the list to a strip, so the editor gets the room. **Unfold the file list** brings it back. |
+
+The folder's name above the list has a ⋯ menu (**The folder**): **Import…**, **Export to a disk image…**,
+**Show in folder** and **Read the files again**. Drag the list's right edge to make it wider or narrower.
+
+Right-click a file or folder (or its ⋯) for its menu:
+
+| Item | What it does |
+|---|---|
+| **Open** | Opens the file in a tab of its own. |
+| **Open in the split** | Opens it in the second editor (`Alt+click` in the list does the same). |
+| **Main file: Run and Build build it** | Makes this source the main file (sources only). |
+| **Mount in drive 8** | For a `.d64` or `.g64`: mounts it, so Debug's whole C64 has it in drive 8. |
+| **New file…**, **New folder…** | Makes one in that folder. |
+| **Import here…** | Import into that folder. |
+| **Export…** | Exports this file. |
+| **Put on a disk image…** | Export to a disk image, with this file ticked. |
+| **Rename…** (`F2`) | The name becomes a field to type in. |
+| **Delete** (`Del`) | Moves the file to the Recycle Bin. |
+| **Show in folder**, **Copy path** | Shows it in Windows' file manager, or copies its full path. |
+
+What you type is written to its file half a second after the last key; `Ctrl+S` writes at once, and everything is
+written before the project or the window closes. A file changed outside Mimir (in another editor, by git) is read
+again; if it has changes of yours not yet written, they are kept. A file that is not text shows its size and **Show in
+folder**: a source loads it with `.import binary` (64tass `.binary`) or `LoadSid`.
+
+### New files
+
+**New file…** (and + in the header) puts a name field in the list, with a row of kinds under it: **Source**, **Text**,
+**Batch**, **Makefile** and **Shell**. A click on a kind gives the name typed so far that kind's extension, or, when
+nothing is typed, a free name of that kind (`main.asm`, `notes.txt`, `build.bat`, `Makefile`, `build.sh`). A name with
+an extension keeps it; a name without one becomes a `.asm` source.
+
+- A new **batch file** or **shell script** builds the main file as Run does and starts it in VICE, from whatever folder
+  it is started in. It uses the tool paths from Settings and the project's own arguments.
+- A new **makefile** has the tools as variables and the targets `build` (the default), `run` (build and start it in
+  VICE with its labels) and `clean` (delete what the build wrote). It works with GNU make with sh or with cmd.
+- A toast says what the new file does.
+
+Text files of many kinds open in the editor with their own colours: batch files, shell and PowerShell scripts,
+makefiles, Markdown, JavaScript, Python, JSON, YAML, XML and plain text. In a makefile `Tab` writes a tab character;
+a recipe line that starts with spaces is underlined (make would stop at it with "missing separator"), counted in the
+file list and listed under **Problems → Makefiles**. Its quick fix (`Ctrl+.`) puts a tab in place of the spaces.
+
+### Tabs over the code
+
+Each open file has a tab over the code. A click in the list opens a file in the **preview tab** (its name in italics),
+which the next click in the list replaces. A double-click in the list or on the tab, `Enter` in the list, **Open** in
+the menu, or typing in the file keeps it as a tab of its own. The debugger, the problems and go-to-definition open
+files in the preview tab.
+
+- × or a middle click closes a tab (what is not written is written first).
+- `Ctrl+F4` closes the tab shown; `Ctrl+Tab` or `Ctrl+PageDown` goes to the next tab, `Ctrl+Shift+Tab` or
+  `Ctrl+PageUp` to the one before. These work in the list and the output panel too.
+- Drag a tab to move it in the row.
+- Right-click a tab for **Close**, **Close the others**, **Close those to the right**, **Close all**, **Keep it open**
+  (for the preview tab), **Open in the split**, **Main file: Run and Build build it**, **Rename…**, **Show in the
+  list**, **Show in folder** and **Copy path**.
+
+A tab's tooltip gives the file's path. Two files with the same name show their folders. A renamed file keeps its tab, a
+deleted one is closed. The tabs are kept for the folder and are there when you open it again; with none open the editor
+says **No file open**.
+
+### The main file
+
+The main file is the one that is built. Mimir picks the source that starts a program (BasicUpstart, `* =`, `.pc =`) and
+that no other source imports, then one called main, then the one nearest the top of the folder. **Main file: Run and
+Build build it** in a file's or tab's menu picks another, and **Settings → Assembler project → Main file** does too. The
+choice is saved in the project file, as an undoable step.
+
+### Files dropped on the window
+
+Files dropped on the window are copied into the project's folder. Dropped on a folder of the file list, they go in it;
+otherwise each goes where its kind belongs: a source beside the main file, a `.sid` in `music/`, sprites in
+`sprites/`, a charset in `charsets/`, a picture in `bitmaps/`, text at the top and the rest in `data/`. Nothing is
+overwritten: a name that is taken gets `-2`, `-3` … A banner at the bottom says this while you drag, and the folder
+under the pointer is marked. The first file copied is opened, and a toast says where the files went. A `.d64`, `.g64`,
+`.tap` or `.t64` is mounted in the drive or the datasette as usual.
+
+### Files outside the folder
+
+Sources and data your sources import from outside the project's folder (`#import "C:\c64lib\irq_lib.asm"`,
+`../lib/x.asm`, `.import binary`, `LoadSid` …) are read as the build reads them: as a path from the importing file's
+folder, as an absolute path, or from the library folders in the arguments (Kick Assembler's `-libdir`, 64tass's `-I`).
+They are read again when the window gets the focus back.
+
+A source from outside opens **read only** in a tab of its own, with a lock: a click on a problem in it, `F12` on a name
+it defines (macros too) and the debugger open it at the line. You can set breakpoints in it, and Find References takes
+it in, but you cannot rename in it, bookmark it or insert blocks there.
+
+### The split editor
+
+**Split** in the toolbar (or `Ctrl+\`; on a Swedish keyboard `Ctrl+§`) opens a second editor beside the first, on the
+same file at the same place, so you can write in two places at once. Both show the same files: what you type in one is
+in the other at once, undo works in both, and the problems, breakpoints, bookmarks, pictures and the debugger's line
+show in both.
+
+- At the top of the split is its file, in a list (the files in tabs, then the folder's sources), a button that puts it
+  **under** or **beside** the first editor, and × (**Close the split**).
+- Drag the edge between them; a double-click gives each half.
+- **Open in the split** is in a file's, a tab's and the editor's menu; `Alt+click` in the file list opens a file there.
+- The keys, the menu, Insert block, the libraries and the bookmarks act in the editor used last (its tab has the accent
+  colour). A line shown from somewhere else (a problem, a bookmark, Graphics, the debugger) goes to the split when it
+  was used last.
+- The split's file, side and size are kept for the folder.
+
+## Writing code
+
+### The editor
+
+The editor is the same as the Scripts tab's, with the colours of the project's assembler. It suggests your program's
+names (labels and constants the check found) as you type, and pointing at a name shows its value and where it is
+defined. Pointing at an instruction or an I/O register shows what it does, as in the listing (see
+[the listing](03-listing.md)).
+
+| Key | What it does |
+|---|---|
+| `F12`, `Ctrl+click` | Go to the definition, in any source of the folder (it is opened). Macros, functions and pseudocommands too. |
+| `Shift+F12` | The name's references, in a box under the line: every line in every source where it is used, by file. |
+| `F2` | Rename the name in all the sources at once (an undoable step in each file). A new name that is an instruction, a register, or a name the sources already have is refused with the reason. |
+| `Ctrl+Shift+O` | Go to Symbol: the names the file defines, with their addresses. |
+| `Ctrl+S` | Write the file now. |
+
+A name is a word in the code: not in a comment or a string, not the digits of a number, not Kick Assembler's local
+`!labels`. A Kick Assembler `.var` counts as a name too, with the value it has as the assembly ends.
+
+The right-click menu of the editor has, besides the editor's own items: **Insert block…**, **Insert comment block…**,
+**Format by the rules**, **Bookmark this line…**, **Add to the macro library…**, **Add to the code library…** and
+**Open in the split** (in the split: **Close the split**). `F1` in the editor also has **Script block: run again** and
+**Script block: edit…**.
+
+### Mimir's check
+
+As you type, Mimir assembles the whole program with its own assembler: the main file, what it imports (`#import`,
+`.include`), and the data it loads (`LoadSid`, `.import binary`, `.binary`). The status at the start of the toolbar
+says **Ready** with the program's size and where a run starts (the SYS of the BASIC line, otherwise the label `start`
+or `main`, otherwise the first byte), or the first problem with its file and line. Problems are marked in the files and
+listed under [Problems](#problems).
+
+Mimir's assembler knows macros, functions, pseudocommands and segments as Kick Assembler 5.25 does, and macros,
+sections, structs and the other directives as 64tass 1.57 does, including all of 64tass's processors. It does not know
+Kick Assembler's Java plugins (modifiers other than BasicUpstart, `.modify`, `.filemodify`): where the check cannot
+follow, **Run** still builds with the real assembler, whose problems are the ones that count. A program written for a
+processor other than the 6510 (`.cpu`) is checked and built, but cannot be debugged.
+
+### Likely mistakes
+
+Some code assembles and is still most likely wrong. Mimir looks for it in the last program that assembled and marks it
+with a warning on the line, listed under **Problems → Likely mistakes**:
+
+- A value read as an address: `lda 5` with a decimal number, or `lda COLOR` where the program elsewhere uses `#COLOR`
+  (a forgotten `#`).
+- Code that runs on into data with no `rts`, `rti` or `jmp` before it.
+- Code that never runs: after a `jmp`, `rts` or a branch that is always taken, with nothing pointing at it.
+- `jmp ($xxff)`, which takes the high byte of the address from `$xx00`.
+- `sed` with no `cld` anywhere (information).
+- A label that is never used (information).
+
+The quick fix (`Ctrl+.` on the line) has **Put # before the value**, and **It is meant: mark the line // @ok**, which
+adds `@ok` to the line's comment. A line whose comment has `@ok` is left alone.
+
+### What comes next
+
+A small analysis of the lines above the caret suggests what you are most likely to type next. The suggestion is grey
+text after the caret: `Tab` takes it, `Esc` drops it, and anything else you type is typed as usual.
+
+- After a branch (`bne `): the label of the loop the code above is in, written as your source refers to it (`loop`,
+  Kick Assembler's `!-`, 64tass's `-`). It is offered only where the code looks like a loop.
+- After `jmp `: a main loop's label.
+- After `#`: a `$`, when your source writes its numbers in hex.
+- The other half of an address: after `lda #<irq` / `sta $0314`, `lda #` gives `#>irq` and `sta ` gives `$0315`.
+- A row of stores: after `sta $0400,x` / `sta $0500,x`, `sta ` gives `$0600,x`.
+- In `.byte` and `.word` lines: `$` or `%` as the value before.
+
+Turn it off in **Settings → General → Assembler → Suggest what comes next as I type**. Your library's macros are also
+in the editor's list of suggestions (see [Macros in the suggestions](#macros-in-the-suggestions)).
+
+### Format assist
+
+With format assist on you can type code straight on, without lining anything up: when you leave a line you typed in,
+it is laid out by your rules. Labels go to the label column, instructions to the code column, operands and comments to
+theirs, and the new line starts where code goes.
+
+- **Turn it on** with the **Format assist** button in the toolbar (lit when on), the item on its arrow, the palette, or
+  **Settings → Format assist → Lay out each line as I leave it**. The same switch and rules apply to the 6510 scripts of
+  the Scripts tab.
+- **Leaving a line** is anything that puts the caret on another line: `Return`, the arrow keys, Page Up and Down, a
+  click, Go to line, a problem you go to. A line you only pass through is left as it is.
+- **Pasted lines** are laid out as they come in.
+- Each layout is an undo step of its own: `Ctrl+Z` takes the layout back and leaves your text.
+- **Format the whole file now**: `Shift+Alt+F`, **Format by the rules** in the editor's menu, or the item on the
+  button's arrow. With lines selected it lays out only those (**Format the lines selected now**). This works whether
+  format assist is on or not; a toast says how many lines changed.
+
+Nothing is assembled: a line is read as labels, a statement and a comment. Strings, comments and block comments are
+left as they are. **The rules…** on the button's arrow opens **Settings → Format assist**, which shows a live sample
+laid out by the rules as they stand:
+
+| Rule | Choices |
+|---|---|
+| **Code column** | Where instructions start, counted from the label column (2–16; 8 at first). |
+| **Operand** | One space after the instruction, or a column counted from its start. |
+| **Comment column** | Where a comment after code goes (16–64; 40 at first), or **As typed**. |
+| **Inside a block** | How much more code in a `{ }` (64tass: `.proc`, `.if`, `.macro` …) is indented. |
+| **Reached with** | Spaces or tabs. |
+| **A label with code after it** | **Stays on the code's line**, **On the code's line when it ends before the code column**, or **Always a line of its own**. |
+| **Directives** | **Definitions at the label column, the rest with the code**, **All with the code**, or **As typed**. |
+| **A comment alone on its line** | **As typed**, **At the code column**, or **At the label column**. |
+| **Instructions** | **Lower case** or **As typed** (both assemblers refuse `LDA` in capitals as Mimir runs them). |
+| **Hex digits** | **As typed**, `$d020` or `$D020`. |
+| **Values of a row** | The commas of `.byte`, `.word` and `.fill`: **As typed**, `$01,$02` or `$01, $02`. |
+
+### Comments
+
+In Kick Assembler, typing `/*` puts `*/` after the caret at once, so what you type goes between them. `Backspace` right
+after `/*` takes both away, and typing `*/` yourself closes the comment there without leaving a second `*/`. A `/*` in
+front of code (to comment it out) gets no `*/`. 64tass has no `/*` comments, so this is Kick Assembler only.
+
+**Comment blocks** are framed comments made from a template: a routine's header, a file's header, a section … Open
+**Insert comment block…** from the editor's menu or the palette (it opens [Insert block](#insert-block) at the kind
+**Comment**). The templates:
+
+| Template | What it has |
+|---|---|
+| **Routine** | The routine's name, Description, Parameters, Returns, Clobbers, Created. |
+| **File header** | A box with the file's name, Project, Description, Author, Created, Version. |
+| **Macro** | A block comment: Description, Parameters, Example, Created. |
+| **Interrupt (IRQ)** | Raster line, Description, Next IRQ, Cycles, Created. |
+| **Data table** | Description, Format, Size, Used by, Created. |
+| **Section** | A name between two lines. |
+| **Note** | A text in a box of stars, with By and Date. |
+
+The title starts as the label on the caret's line (or the first code line under it). A field can be text, the date it
+is made (with or without the time, in the template's format), the file's name, the project's name or your name, and
+everything can be changed in the dialog before it goes in. The lines are previewed as they will be inserted: above the
+caret's line, as an undoable step.
+
+**Design…** opens a template's frame and fields: its name, `//` lines or a block comment, the width, the lines at the
+top, under the title and at the bottom (what each starts with, is filled with and ends with), what each line of text
+starts and ends with, the title's place, the fields (label, filled with, at first; moved up and down, removed, added),
+whether an empty field keeps its line, and the date format. **Save as a new template** keeps your own (up to 50, for
+every project); **Save** and **Delete the template** work on your own. **Close the design** goes back to the fields.
+
+### Cycles and byte counts
+
+**Cycles** in the toolbar (it stays on) shows each instruction's 6510 cycles after its line number: `4`, `4+` (one more
+when an index crosses a page), `2/3` for a branch not taken / taken, and `✓` after a branch you have marked as taken.
+The **Cycles** tab under the code counts the lines selected in the editor along one path: the total, the total with
+no branch taken, the instructions, how many may take a cycle more, and the JSRs (their routines are not counted). Each
+branch has a box that marks it as taken, and a table gives each line's cycles and the sum to its end.
+
+With more than one line selected, the number of bytes those lines write is shown beside the selection, in decimal and
+hex (`17 bytes ($11)`). A macro call counts the bytes its macro writes.
+
+### Bookmarks
+
+Bookmarks in an Assembler project are on lines of the sources, as the re-assembler's are on addresses:
+
+- `Ctrl+F2` (or **Bookmark this line…** in the editor's menu) adds or edits the bookmark on the caret's line. With
+  several lines selected it marks an area.
+- `Alt+F2` and `Alt+Shift+F2` go to the next and previous bookmark (`F2` renames in the Assembler).
+- The side panel's **Bookmarks** view (`Ctrl+B`) lists them by file and line. A click shows the note, a double-click (or
+  **Go to**) goes to the line; **Filter bookmarks** searches titles, notes and files.
+- The editor has **File**, **Line**, **Last line** (**Caret line** and **Selection** take the caret's line and the
+  selection), **Title**, **Note** and the colour.
+- In the editor a bookmark has a mark in its colour right of the line number (a click shows its note in the list), its
+  line is tinted, and an area has a stripe down to its last line.
+
+Bookmarks follow their lines as you type and are kept in the project file. A file renamed in the list takes its
+bookmarks along. See [bookmarks](04-side-panel-inspector.md) for the Bookmarks view.
+
+## Blocks in the source
+
+Normally everything your sources write counts as **code**. A **block** says that some bytes are something else, so that
+Graphics, Memory, the inspector and the debugger show them as what they are. A block is the lines between two comment
+marks:
+
+```
+// @block sprite multicolor
+ship:   .byte %00000000, %01010000, %00000000
+        ...
+// @end
+```
+
+In 64tass the marks start with `;`. Without `@end` a block goes on to the end of the file. The bytes the lines write
+are the block's, also with `.fill`, `.import binary` or a macro.
+
+| Kind | What it is | Words after the kind |
+|---|---|---|
+| `sprite` | Sprites, 64 bytes each | `multicolor` or `hires` |
+| `charset` | A character set, 8 bytes a character | `multicolor` or `hires` |
+| `bitmap` | A bitmap of 8000 bytes | `multicolor` or `hires` |
+| `screen` | A text screen, 40 bytes a row | |
+| `music` | SID music | `init=$xxxx play=$xxxx` |
+| `data` | Bytes | |
+| `words` | 16-bit words | |
+| `table` | A table (low/high tables too) | |
+| `text` | Text | `petscii`, `screen`, `petscii-mixed`, `screen-mixed` |
+| `fill` | One value repeated | |
+
+`sprites`, `chars`, `font`, `sid` and `bytes` work as kinds too. Without `multicolor` or `hires`, a picture is drawn as
+the program's VIC registers say. What is not understood is a warning on its line, and the block becomes data. In the
+editor a block's lines have a bar in the kind's colour on the left, and pointing at the `@block` line says what it is.
+
+### Insert block
+
+**Insert block** in the toolbar, **Insert block…** in the editor's menu, the palette, or **Insert in the source as a
+block…** in the library's menu puts a block where the caret is (above its line). The dialog shows the lines before
+they go in, and inserting them is one undoable step.
+
+<!-- shot: asm-insert-block
+setup: a new Assembler project (Kick Assembler); the caret on a new line at the end of main.asm; Insert block in the
+toolbar; the kind Table, as it starts: A curve, Sine, 256 values from 0 to 255, 1 wave, a block of the script waveform
+area: the Insert block dialog
+callouts:
+1. the kinds of block (Sprites … Fill, Script, Comment)
+2. the As row (Bytes, Words, Low/high byte tables)
+3. Its values (A curve, From a file…, Empty .byte lines to fill in, Values typed here, A sequence)
+4. the Curve row (Sine, Cosine, Half sines, Triangle)
+5. Values, Lowest, Highest and Waves
+6. the curve drawn
+7. Name (its label)
+8. Written as
+9. the lines that go in
+-->
+![The Insert block dialog on Table: a sine curve drawn, written as a block of the script waveform, and the lines that will go in](images/asm-insert-block.png)
+
+1. **The kinds** — what the block is (see the table below).
+2. **As** — for data and tables: bytes, words, or tables of low and high bytes.
+3. **Its bytes / Its values** — where the bytes come from.
+4. **Curve** — the shape, for a table.
+5. **Values**, **Lowest**, **Highest** and **Waves** — the curve's numbers.
+6. The curve as it will be, and what it is in words.
+7. **Name (its label)** — the block's label; never one the program has already, or a mnemonic.
+8. **Written as** — how the bytes are written. Except for a script block, a **Where** row under it says where the block
+   goes.
+9. The lines that go in, as many as it says; **Insert** at the foot of the dialog puts them in.
+
+| Kind | What it inserts |
+|---|---|
+| **Sprites** | Sprites: 21 rows of 3 bytes in binary and the 64th byte on its own, aligned to `$40`. |
+| **Charset** | A character set: a character a line with its number, aligned to `$800`. |
+| **Bitmap** | A bitmap of 8000 bytes, aligned to `$2000`; a picture also gives its screen and colours. |
+| **Screen** | A screen of 1000 bytes, 40 a line, aligned to `$400`. |
+| **Music** | A SID's music at the address it is played from, with its init and play. |
+| **Data** | Bytes, words or low/high tables: empty, from a file, typed in or a sequence. |
+| **Table** | A table of values: a curve, or values as for Data. |
+| **Text** | Text you type, in screen codes or PETSCII, with the end you choose. |
+| **Fill** | One value, as many bytes as you ask for (`.fill`). |
+| **Script** | A block that calls a script and holds the tables it gives. See [Script blocks](#script-blocks). |
+| **Comment** | A framed comment from a template. See [Comments](#comments). |
+
+**Where the bytes come from:**
+
+- **From the library** — its sprites, charsets, pictures and SIDs, with previews (see
+  [the library](05-graphics-memory-library.md)).
+- **From a file…** — a sprite or charset file with or without a load address, a picture in Koala, Advanced Art Studio,
+  Art Studio or Doodle format, 8000 raw bytes, a `.sid`, anything as data.
+- **Empty .byte lines to fill in** — the number of sprites, characters or bytes you ask for (a screen is 1000 spaces).
+
+**Written as** `.byte` lines laid out as the kind is drawn, or as **a file of the project** that the source loads
+(`.import binary` / `.binary` with its offset and length; music in Kick Assembler with `LoadSid`). A file from outside
+or from the library is copied into a folder for its kind beside the source (`sprites/`, `charsets/`, `bitmaps/`,
+`screens/`, `music/`, `data/`); a file already in the project is read where it is.
+
+**Where:** **At the caret**, aligned as the VIC needs it, or **At** an address (`* =`). Music always goes where it is
+played from, with `<name>_init` and `<name>_play`. A picture gives up to four blocks: the bitmap, its screen
+(`<name>_screen`) and, in multicolour, its colours (`<name>_colors`) and background (`<name>_bg`).
+
+### Data, words and low/high tables
+
+**Data** (and **Table**) have the row **As**:
+
+- **Bytes** — `.byte` lines, 8 a line.
+- **Words** — `.word` lines, low byte first (`@block words`).
+- **Low/high byte tables** — two tables of 16-bit values, their low bytes at `<name>_lo` and their high bytes at
+  `<name>_hi`, for `lda name_lo,x` / `lda name_hi,x`.
+
+The values are **empty**, **from a file** (not for low/high tables), **Values typed here** (numbers such as `$1000`,
+`%1010`, `4096`, labels or expressions, with commas or spaces between them) or **A sequence** (**First**, **Step** and
+**Count**: the screen rows' addresses are `$0400`, `40`, `25`). A value that does not fit is said, with its number.
+
+### Tables of a curve, and fills
+
+A **Table**'s values can be **A curve** (the default for a table): **Sine**, **Cosine**, **Half sines** (a bounce) or
+**Triangle**, with the number of **Values**, the **Lowest** and **Highest** value and the number of **Waves** (`0.5`
+and `1.5` too). A lowest value under 0 makes the table signed. The curve is drawn as you choose it, and your last
+choices are kept for the next curve.
+
+A curve is **Written as**:
+
+- **A block of the script waveform** (the default) — a [script block](#script-blocks) that calls the script `waveform`
+  with the curve's inputs. If the project and the library have no such script, the template *Waveforms, for a script
+  block* is added to the project's scripts when the block is inserted. **Edit…** on the block then gives every input
+  the script has: 24 shapes (square, saw, harmonics, noise, bell, easing curves, a bouncing ball …), phase, duty, an
+  envelope, steps, rounding, mirroring and more.
+- **.byte lines of its values** (`.word` for words) with a comment giving the curve and its formula.
+- **Its formula** — Kick Assembler's `.fill` (`.fillword`), or 64tass `.byte` / `.word` over `range()`, so the
+  assembler works the values out as it builds.
+
+All three give the same bytes. A **Fill** is **Bytes** (1–65536) of one **Value** (`$00`–`$ff`), written as `.fill`.
+
+### Text blocks
+
+**Text** has a box where you type the text as it should look on the C64, and:
+
+- **Characters**: **Screen codes** (written straight to the screen's memory) or **PETSCII** (printed with CHROUT), and
+  **Lower and upper case** for the C64's second character set.
+- **Ends with**: **Nothing**, **A 0** (Mimir writes the 0), **Its length first** (a byte before the text, 255 at most)
+  or **Bit 7 of its last character**.
+- **A new line**: **Starts a text of its own** (each line a text with its own end) or, in PETSCII, a RETURN (`$0d`).
+
+The text is written as `.text` lines, 40 characters a line; a character the assembler's strings cannot write becomes a
+`.byte`. Before the text the block sets the assembler's encoding, and after it puts back the one your source had there.
+What cannot be written (a character the encoding lacks, `@` in a zero-ended screen-code text) is said in the dialog.
+
+### Script blocks
+
+A **script block** calls a JavaScript or Python script (the project's or the script library's, by name) and holds the
+tables, texts, constants or code it gives back. Use one for tables that are easier to compute than to type: a sine
+table, a sorted record table, unrolled code.
+
+To insert one: **Insert block** → **Script**, or + on **Scripts in the code**. In the dialog:
+
+1. Pick the script: one of the project's, the library's, or a template (*Sine table, for a script block*, *Waveforms,
+   for a script block*, *Records sorted, for a script block*, *Code written out, for a script block*), which is then
+   added to the project.
+2. Give each **Input** a value: a number (with arithmetic, such as `255+23*2-(3+4)`), a name of the program, or for a
+   series **From a table…** of your source. The line under the field says what the value is read as, or what is wrong.
+3. Tick the **Outputs** to write and give each its label.
+4. **Where the block goes** says the file and line, and what that line is inside.
+5. **Try it** runs the script and shows the lines it would write without changing the source; **Run and insert** writes
+   them.
+
+In the source the block is comment lines (`// @script`, `// @in name = value`, `// @out name = label`,
+`// @generated …`, `// @endscript`) around the lines Mimir writes. A line over the block in the editor says how it
+stands (up to date, not run yet, its script or an input changed, changed by hand) and has **▶ Run again** and
+**Edit…**. A block is never written unless the sources assemble with it and every label holds exactly what the script
+gave; lines you changed by hand are not overwritten until you say so in the dialog.
+
+**Show the script** opens the script in the Scripts tab. How to write a script for a script block is in
+[the scripting guide](../scripting.md#g-script-blocks), with
+[code from a script](../scripting.md#g-script-block-code).
+
+**Scripts in the code**, at the foot of the file list, lists the script blocks of all your sources. Folded, it is one
+line with the number of blocks and a badge for those that need a run. A click opens it upward over the files; drag its
+edge for more or less room (a double-click: 30% again). Each row shows the block's state, its script, its outputs'
+labels and its line:
+
+- A click on a row goes to the block in its source.
+- ▶ runs the block, as **Run again** does.
+- Right-click: **Run**, **Go to the block**, **Edit…** and **Show the script …** (for a project script).
+
+### The inspector's Type and Multicolor
+
+With the caret in the code, the inspector's **Type** gives the lines there a type in the source, as the re-assembler's
+**Mark as** does. Lines inside a block get a new kind on their `@block` line; **Code (no mark)** takes the marks away;
+lines without marks (the selected lines, otherwise the data lines around the caret) get `@block` before them and
+`@end` after. The choices are the re-assembler's: Code (no mark), Bytes (.byte), Words (.word), the four text
+encodings, Table (curve/values), Sprite data, Charset, Bitmap, Screen matrix, Music (SID binary) and Fill.
+
+The preview's **Multicolor** box for sprites, a charset or a bitmap writes `multicolor` (ticked) or `hires` (unticked)
+on the block's `@block` line, or takes the word away (**as the VIC registers say**). Graphics' **Multicolor** does the
+same for every block of the view's type that its selection is in. Each change is an undoable step in the editor.
+
+### Pictures in the editor
+
+With **Settings → General → Show graphics as pictures in the listing and the Assembler** on, the `.byte` lines of a
+block marked as sprites, a charset or a bitmap are drawn as they look, as the listing draws them: sprites eight
+across with their label or address under each, characters in rows, a bitmap's 8000 bytes.
+
+<!-- shot: asm-pictures
+setup: the showcase demo loaded; File → Continue in the Assembler… (Kick Assembler), Create and open; Show graphics as
+pictures on (as it is at first); in the main source, the caret a few lines over the block marked // @block sprite
+area: the editor
+callouts:
+1. the block's bar in the margin
+2. the sprites drawn in place of their .byte lines
+3. a sprite's label under it
+4. the pencil Draw in the pictures
+-->
+![The editor with a block of four sprites drawn as pictures, with their labels, in place of its .byte lines](images/asm-pictures.png)
+
+1. The block's bar, in the colour of its kind.
+2. The picture stands in place of the lines; the lines are hidden while the caret is not on them.
+3. A sprite's label is shown under it.
+4. **Draw in the pictures** — the pencil that turns drawing on.
+
+- Point at an item to frame it; the tooltip says what it is and which line writes it.
+- A click selects its bytes in the window (the cursor, the status bar, the inspector, Graphics); `Shift+click` selects
+  up to it.
+- A double-click puts the caret on the item's line: the lines show under the picture. Going into the lines in any other
+  way (`F12`, a search, a problem, a bookmark) shows them too, and they hide again when the caret leaves.
+- **Draw in the pictures**: with the pencil on, a click or a drag sets pixels (hires: the colour the first pixel did not
+  have; multicolour: the pen picked beside the pencil; the right button: the background). When you let go, the changed
+  bytes are written into the lines that write them, as one undoable step.
+
+You can also draw in the inspector's enlarged sprite or character and in the Graphics tab's **Draw** (see
+[Graphics](05-graphics-memory-library.md)). A `.byte` line gets the new value where the old one stood, written in the
+same form; a file a line loads is written at the offset it reads. A byte written by an expression, a `.fill`, a loop or
+a macro is not changed, and a message says why and where.
+
+### Graphs of data
+
+**Graphs** in the toolbar draws the values that a run of data lines writes (`.byte`, `.fill`, `.word`, `.import
+binary` …) as a small graph above them, so a sine table or a ramp shows at a glance. A label starts a new graph; a
+block marked data, table or words has one graph for all of it. Point at the graph to read a value; a click selects its
+byte in the window, and a double-click goes to its line. It is the same switch as the listing's **Data graphs**.
+
+## The tabs under the code
+
+The output panel under the code starts folded to its row of tabs, so the code gets the height. It opens by itself when
+it has something to say (a failed build, a run that ends, Cycles turned on) for that moment; if you open it yourself it
+stays open next time. The arrow at the right folds and unfolds it, and its top edge is dragged for height.
+
+| Tab | What it shows |
+|---|---|
+| **Problems** | What Mimir's check finds, the last build's problems, likely mistakes, failed tests, makefile lines, and what the C64 does with the program. The number counts errors and warnings. |
+| **Build** | The last build: its command line and what the assembler wrote. |
+| **Last run** | How the last run in Mimir ended: the registers, the time, and the C64 screen it left. |
+| **Breakpoints** | Every stop of the debugger's in the project. See [Breakpoints and watchpoints](#breakpoints-and-watchpoints). |
+| **Cycles** | Shown while Cycles is on. See [Cycles and byte counts](#cycles-and-byte-counts). |
+| **KERNAL** | Every KERNAL routine, to insert a call. See [The KERNAL tab](#the-kernal-tab). |
+| **Raster time** | How long each interrupt takes on the raster. See [Raster time](#raster-time). |
+| **Profile** | Where a run's time goes. See [Profile and heat](#profile-and-heat). |
+| **Tests** | Tests of routines written in comments. See [Tests of routines](#tests-of-routines). |
+| **Zero page** | Who uses each zero page byte. See [The zero page map](#the-zero-page-map). |
+| **Messages** | What the notices said in this run, newest first. |
+
+At the right of the row is the last build's state; a click shows the **Build** tab.
+
+### Problems
+
+**Problems** has sections: **Mimir's check** (as you type), **Likely mistakes**, **Tests** (those that failed),
+**Makefiles**, **The C64**, what `.print` wrote, and the last build's problems from KickAss.jar or 64tass. A click on a
+problem opens its file at the line.
+
+**The C64** is what the assembler cannot see but the C64 does with the program:
+
+- graphics (as your blocks mark them) in a VIC bank the program never shows, under the character ROM (`$1000-$1fff`
+  in banks 0 and 2), or not aligned;
+- a sprite pointer the code writes that points at something the program does not load, or at bytes not marked as
+  sprites;
+- bytes in `$d000-$dfff`, which LOAD would write into the I/O registers;
+- code under the BASIC or KERNAL ROM when the program never writes `$01`;
+- (information) bytes in `$0002-$03ff`, where LOAD and RUN keep their things.
+
+A build's problem applies to the file as the build read it. When the file has changed since, its problems from the
+build are not shown any more, and **Problems** says the file has changed since that build.
+
+### The KERNAL tab
+
+**KERNAL** lists every KERNAL routine a program calls: the jump table `$ff81-$fff3` (the same in every KERNAL) and the
+routines programs call where they are in the ROM. Type in the find box to search by name, address or words (`chrout`,
+`$ffd2`, `cursor`); `↑` and `↓` choose. The chosen routine shows what it is called with, gives back, changes, what to
+call first, its errors and its vector, and the lines that will go in.
+
+A double-click, `Enter` in the find box, or **Insert at the caret** puts the call in the code: on an empty line in its
+place, otherwise after the caret's line, indented like the code. **Put in as**:
+
+- **jsr CHROUT** — by name. `kernal.asm` beside the main file gets a line for each routine used, and the main file
+  imports it once.
+- **jsr $ffd2** — by address, with the name in a comment.
+
+**With its registers** also puts in the loads of what the routine is called with (`lda #$00`, `ldx #<` / `ldy #>`,
+`clc` …), each with a comment, and after the call what it gives back. The tab starts as
+[the project's settings](#the-projects-settings) say.
+
+### The zero page map
+
+**Zero page** has a map of the 256 zero page bytes, 16 rows of 16, coloured by who uses each on a C64: the 6510, BASIC,
+the KERNAL, the KERNAL's tape and RS-232 routines only, or nobody (free: `$02`, `$fb-$fe`). The bytes your program uses
+are marked, and the ones it writes are underlined. Point at a byte to see what it is; click one to see its owner and
+your program's lines for it. With no byte chosen, the side lists your program's bytes (with a warning on KERNAL bytes it
+writes) and the bytes free for it: free, without tape and RS-232, and without BASIC.
+
+Where your code gives a name an address (Kick Assembler `.label ptr = `, `.const`, `.var`; 64tass `ptr = `), the
+editor suggests free bytes, the free ones first, and says whether the byte after is free too (for a pointer). `Tab`
+takes a suggestion.
+
+### Tests of routines
+
+Tests of routines are written as comments, so nothing of them goes into the program:
+
+```
+// @test "adds X to A" add A=$10 X=$20 C=0
+// @with $fb=$01,$02  ptr:w=table
+// @expect A=$30 C=0 $fd=$03 cycles<=20
+```
+
+- `@test` names the routine (a name of the program or an address), optionally with a name in quotes first, and what is
+  set before it runs. `@with` sets more. Each `@expect` line says what must hold when the routine returns with its RTS.
+- Registers `A`, `X`, `Y` and flags `C Z N V D I`; memory (`$fb=…`, `name+1=…`, several bytes `$0400=1,2,3`, a text
+  `"ABC"` in PETSCII or `scr"ABC"` in screen codes, a word low byte first `ptr:w=$1234`); `cycles` with `<`, `<=`,
+  `=`, `>=`, `>` (the routine's cycles including its RTS); `limit=n` on the `@test` line for more than 100 000
+  instructions.
+- Values: `$hex`, `%bin`, decimal, `'c'`, names of the program, `name+n`, `<name`, `>name`.
+- In 64tass the comments start with `;`.
+
+The tests run in Mimir's 6510 shortly after each check that assembles, each from a fresh memory. The **Tests** tab says
+**n passed · m failed** and lists each test with its routine, cycles and line, and a failed one with what was expected
+and what came (*A: expected $31 (49), got $30 (48)*). After each `@test` line the editor shows *✓ passed · 16 cycles*
+or *✗ failed (1)*, and failures are in **Problems**. **Add a test** puts `@test` and `@expect` lines in above the
+routine at the caret, as an undoable step.
+
+## Macros, code and templates
+
+Macros and pieces of code you have written once can be found again and used in any Assembler project. They live as
+files in your library folder (`Macros` and `Code`, each item a file you can share, keep under git, edit anywhere and
+import from a source as it is). In an Assembler project they are **Macros and code** at the foot of the Assembler's
+file list, with four tabs: **Macros**, **Code**, **Re-assembler** and **Templates**.
+
+<!-- shot: asm-macros
+setup: a new Assembler project; Macros and code at the foot of the file list clicked open, with most of the list's
+height; the Templates tab; Raster IRQ clicked
+area: the file list, from the folder's name down to Add to the project
+callouts:
+1. the Macros and code line (click to fold or unfold)
+2. the tabs Macros, Code, Re-assembler and Templates
+3. the search box
+4. the template Raster IRQ, opened
+5. its settings
+6. Add to the project
+-->
+![Macros and code opened at the foot of the file list, on the Templates tab with Raster IRQ opened: its setting, its file and Add to the project](images/asm-macros.png)
+
+1. **Macros and code** — folded, a line with the number of items; a click opens it upward over the files.
+2. **The tabs** — your macro library, your code library, the re-assembler's code library and the ready-made templates.
+3. **Search** — searches names, descriptions, where it came from and the code.
+4. An item opened with a click.
+5. For a template: its settings.
+6. **Add to the project** puts it in (for a macro: **Insert call** and **Insert definition**).
+
+Drag the edge above it for more or less of the list (a double-click: 60% again). `Ctrl+Shift+M` shows it with the
+search box focused, from any tab. Outside an Assembler project, the re-assembler's code library has its own view in the
+side panel (see [the side panel](04-side-panel-inspector.md)).
+
+### Adding to a library
+
+Select lines in the editor, right-click and choose **Add to the macro library…** or **Add to the code library…** (or
+the palette, or + in the view). With nothing selected and the caret in a macro, the whole macro is taken. The dialog
+has the **Library**, the **Name**, the **Assembler**, the **File** (a file of its own, any file of the library, or
+**A new file…**), the **Parameters**, the **Code**, the **Description** and the colour. Code that is not a macro becomes
+one in the macro library, with the name and parameters you type. `Ctrl+Enter` saves.
+
+### Finding and inserting
+
+The list is in alphabetical order in groups by letter (A–Z, Å, Ä, Ö, then `#`), and a letter at the top goes to its
+group. The colours the library has filter it. A row shows the name, the macro's call, the first line of the
+description, the date and a colour stripe; one written for the other assembler says so.
+
+A click opens an item: its whole description, its code, when it was made and changed, and where it came from.
+
+- **Insert call** puts the call where the caret is, with the parameters as places to type in (`Tab` goes on).
+- **Insert definition** (for code: **Insert**) puts the lines in at the caret's line, with the macros it uses that the
+  project does not define.
+- A double-click makes the call when your sources define the macro, otherwise the definition.
+- Right-click for insert, **Copy the code**, **Edit…**, **Export…**, **Show it in the folder** and the Recycle Bin.
+
+Kick Assembler code is converted for a 64tass project where it can be; otherwise you are told.
+
+### Files of several macros
+
+A macro file can hold several macros that belong together. In the list such a file is a folder row under its name's
+letter, with how many macros it has; its macros are inside it. Click to open it: a bar with **Use in project** (all
+its macros in the project's macro file), **Add** (the lines selected in the Assembler, as a new macro in it) and ⋯ with
+**Import … directly** (an `#import` line of the file at the top of the source), **Add a macro…**, **Export…**,
+**Export it again**, **Edit the file…**, **Show it in the folder** and **Move the file to the Recycle Bin**. A search
+opens the folders it finds something in, with only the hits.
+
+### The project's macro file
+
+Instead of many imports, Mimir can build one file of macros for the project: `macros.asm` beside the main source,
+which the main source imports once. **Build macros.asm** at the top of the macro library starts it. It holds whole
+files of your library: those you **Use in project**, those whose macros your code calls (with **Calls** ticked), and
+those those files use. It is rebuilt as the code or the library changes, and it is read only in the editor: change a
+macro in the library.
+
+The bar lists the files in it and why each is there; × takes one out, and **Stop building macros.asm** stops (the file
+and its import stay). A macro your project defines itself is left out, and the bar says where it is; if it comes from a
+file a source imports from outside, **Use macros.asm instead** takes that import away.
+
+In a source that imports it, a folded list under the import line shows the macros with their parameters; pointing at
+one shows its description. Opened, `macros.asm` is that list as a page; **Show the code** shows what Mimir writes and
+**Show the list** goes back. When the debugger steps into a macro from it, or `F12` goes to one, the library's own file
+opens (read only) at the macro's line.
+
+### Macros in the suggestions
+
+Where an instruction goes, the editor's suggestions include your library's macros for the project's assembler whose
+names start with what you type (functions in an operand). Their details show the call, the file and the description.
+Taking one (`Tab`) inserts the call with its parameters as places to type in, and brings the macro's file into the
+project's macro file (made if there is none).
+
+### Import and export of macros
+
+- **Put files in the macro library** (the view's button, the palette) adds files from anywhere, each with all its
+  macros.
+- **Export macros** writes the macros you tick (a whole file, or some of its macros) to a file you choose or to a file
+  of the library (**Move them** takes them out of where they were). **Export it again** writes to the file it was last
+  exported to or read from, but asks (**Overwrite it** / **Keep it**) when that file has changed since.
+
+### The re-assembler code library
+
+The **Re-assembler** tab holds pieces of code taken from listings (see [the listing](03-listing.md)), apart from your
+own Macros and Code. Its pieces are inserted as code is. A piece's menu moves it: **Move to my code library**,
+**Move to my macro library… (made a macro)**, **Copy to my code library**; and your own pieces and single macros can be
+moved back with **Move to the re-assembler code library**.
+
+### Templates
+
+**Templates** is ready-made code, each a file of its own with its settings as constants at the top and an init routine
+to call once. All go through the KERNAL's IRQ vector at `$0314`, so the keyboard, the clock and BASIC go on working.
+
+| Template | File | What it does |
+|---|---|---|
+| **Raster IRQ** | `raster_irq.asm` | An interrupt on a raster line you choose, every frame; your code goes in `irq_frame`. |
+| **Stable raster IRQ** | `stable_irq.asm` | A double IRQ that takes away the jitter: `stable_code` starts on the same cycle every frame. |
+| **Sprite multiplexer** | `sprite_mux.asm` | 9–32 virtual sprites, sorted by Y each frame and reused down the screen. |
+| **Scroller** | `scroller.asm` | A line of text scrolling in from the right, a pixel a frame. |
+| **Music in an IRQ** | `music.asm` | A SID from the library or the project, started and played once a frame. |
+
+Click a template to open it: its description, its settings, **What stops it** (for example that the file exists
+already) and the file it adds; **Copy** copies the file. **Add to the project** (or a double-click) writes the file
+beside the main file, imports it there and puts `jsr` to its init at the caret. A template is written in the project's
+assembler and names the hardware as [the project's settings](#the-projects-settings) say.
+
+## Running the program
+
+**Run** (`Ctrl+Enter` or `F5`) writes what is not written, builds the main file with KickAss.jar or 64tass in its
+folder (the PRG goes in `out\` beside it) and starts it. **Build** (`Ctrl+Shift+B`) builds without starting. The
+first problem of a failed build is opened in the editor.
+
+Run's arrow (**Build and release**) has:
+
+| Item | What it does |
+|---|---|
+| **Mimir's C64** | Run starts the program in Mimir's C64: Debug in the whole C64, going on at once with the screen beside the code. |
+| **VICE (x64sc)** | Run starts it in VICE, with its labels. |
+| **C64 Ultimate** (`Alt+F5`) | Builds it and runs it on a real C64 on the network. See [C64 Ultimate](13-c64-ultimate.md). |
+| **C64 Ultimate…** | The Ultimate's window. |
+| **Build … without starting it** (`Ctrl+Shift+B`) | Builds only. |
+| **Release…** | A disk, tape or cartridge image, or a PRG. See [Release](#release). |
+| **Start it in Retro Debugger or C64 Debugger** (`Shift+F5`) | Builds it and starts it in the external debugger set in Settings → Toolchain, with the sources, labels and the Assembler's breakpoints. |
+
+The one you click among Mimir's C64 and VICE runs at once and becomes Run's from then on. The toolchain (Java,
+KickAss.jar, 64tass, VICE) is set in Settings; see [Export, verify and build](07-export-build.md).
+
+The **Pack** view works in an Assembler project too: it builds the main file and packs it with Brokkr or Exomizer as
+the view is set, into the project's `packed/` folder; its log is in the **Build** tab. See
+[Unpacking and packing](06-unpack-pack.md).
+
+## Debugging
+
+**Debug** (`F8`) starts the program in Mimir and stops before its first instruction. From there you go an instruction
+at a time, over routines and loops, or on to a breakpoint, and the editor follows the line that runs. The program must
+assemble in Mimir first.
+
+<!-- shot: asm-debug
+setup: the showcase demo loaded; File → Continue in the Assembler… (Kick Assembler), Create and open; What Debug runs
+in → the whole C64; Debug (F8); Continue for two seconds, Pause; in the Breakpoints tab a breakpoint on l_0862 (its
+line jsr GETIN); Continue to it, then Over; the output panel folded
+area: the whole window
+callouts:
+1. the debugger's buttons (Forward/Backward, Continue, Step, Over, Out, Loop, Snapshots, C64 + drive)
+2. the line the program is at, marked in the code
+3. a breakpoint left of a line number
+4. the debugger's panel (registers, stack, next instructions)
+5. the C64 screen beside the code
+6. the note under the toolbar with its ?
+7. Stop
+-->
+![Debugging in the whole C64: the debugger's buttons, the code stopped a line after its breakpoint, the registers, the stack and the C64 screen](images/asm-debug.png)
+
+1. **The debugger's buttons** — see the table below.
+2. **The PC line** — marked with ▶ and a band (red on a breakpoint).
+3. **A breakpoint** — click left of a line number to set or clear one.
+4. **The debugger's panel** — the file and line, the registers (what the last step changed is marked), the stack and
+   the next instructions.
+5. **The C64 screen** — live while the program runs.
+6. **The note** — what the run is in; its ? tells how debugging works here.
+7. **Stop** — stops debugging.
+
+### Whole C64 or memory only
+
+Debug's arrow (**What Debug runs in**) picks the machine; the choice is kept for the folder.
+
+- **The whole C64 (Sindri, VICE's ROMs)** — the default. The program is put in memory as LOAD does, `RUN` (or `SYS`) is
+  typed at READY, and the C64 stops at the program's first instruction. It has BASIC, the KERNAL, the VIC, the CIAs and
+  their interrupts, the keyboard, and the screen as the VIC draws it. **Continue** runs it in the C64's own time with the
+  screen live, until a breakpoint, **Pause** or **Stop**. Click the screen and type to use the C64's keyboard
+  (`Esc` is RUN/STOP, `Alt` is C=, `Tab` is CTRL). The run does not end by itself (a program that returns lands at
+  READY, as on a C64). It needs VICE's ROMs (Settings → Toolchain); without them Debug runs in memory only and says so.
+- **Mimir's 6510, memory only** — the program in Mimir's 6510 with no ROMs or I/O. The KERNAL's printing routines are
+  done on the C64 screen; a call into anything else in the ROM stops the run and says so. It needs no VICE,
+  **Continue** runs a routine (a table generator, a decruncher) to its end at once, and no interrupts come in between
+  the steps.
+
+Before a run, the C64 screen shows the screen a C64 has after a reset. The code cannot be changed while it is debugged.
+
+### The debugger's buttons
+
+| Button | Key | What it does |
+|---|---|---|
+| **Continue** | `Ctrl+Enter` | Runs on to the next breakpoint (whole C64: in the C64's time, at the speed chosen in the screen's head). |
+| **Pause** | | Stops where it is now. |
+| **Step** | `F8` | Runs the next instruction: into a JSR, and into a macro's own code. |
+| **Over** | `F6` | Runs the next instruction; a JSR runs until it returns, a macro to its end. |
+| **Out** | `Shift+F6` | Runs until the routine it is in returns. |
+| **Loop** | `Ctrl+F6` | Runs the loop it is in to its end: on until it leaves the innermost loop around the PC. Routines it calls and interrupts run as they are; a breakpoint or Pause stops it. If the PC is in no loop, a message says so. |
+| **Run back**, **Back**, **Back over**, **Back out** | `Ctrl+Alt+Enter`, `Alt+F8`, `Alt+F6`, `Alt+Shift+F6` | Whole C64: the same moves backwards in time. |
+| **Snapshots** | `Ctrl+F9` | Whole C64: a moment of the run kept to go back to (`Ctrl+Shift+F9`: the last one). |
+| **C64 + drive** | `Ctrl+Alt+F8` steps the drive | Whole C64: the 1541's code beside the code. See [The drive's code](#the-drives-code). |
+| **Stop** | | Stops debugging. |
+
+Running backwards, snapshots, the Forward/Backward switch, CPU speed and the C64 screen's views (raster, sprites,
+writes, VIC registers at a place, the load timeline and going back in time) work as in the re-assembler's debugger:
+see [Debugging in Mimir's C64](08-debugger.md). In a narrow window the keys are hidden on the buttons and shown in
+their tooltips.
+
+### Where the run is
+
+The line the PC is on is marked in the code, and the editor switches to the file where the run stops. When the run is
+somewhere no source line is (in the KERNAL after stepping into `jsr $ffd2`, in an interrupt, in code copied
+elsewhere), the line it runs for is marked with ↳, and the panel says, for example, *At CHROUT ($ffd2), inside the JSR
+on main.asm line 14*. Pausing lights the PC line briefly.
+
+**Macro code** is shown as it runs: **Step** goes into a macro, its own file opens at the line that runs (a source,
+`macros.asm`'s library file or a file from outside, read only), the line that calls it is marked with ↳, and the panel
+says *border.asm line 3, in SetBorder() (called on main.asm line 5)*. **Over** in a macro's code runs the rest of it. A
+breakpoint on a line of a macro's body stops in every call of it.
+
+While the program is debugged, **Memory** and **Graphics** show the machine's memory as it is now instead of the
+program as it loads, with a line saying where the run stands. When debugging stops they show the program again.
+
+### Breakpoints and watchpoints
+
+Click left of a line number to set or clear a breakpoint, in any file (files from outside too). The **Breakpoints** tab
+under the code (`Ctrl+Alt+B`) lists every stop of the project: breakpoints on lines, watchpoints on memory and watched
+squares of the C64 screen. It is the same list as the re-assembler's (see [Debugging in Mimir's C64](08-debugger.md)):
+filter, **All on**, **All off**, **Copy**, **Remove all**, names (`F2`), `Del`, and each row's menu.
+
+- A **breakpoint** shows its file and line (`main.asm:4`), the line's address and label under **Where**, and the line's
+  text. It can have a name, be turned off (a ring in the margin), and have a condition and an every-n-th count
+  (**if…**: a light centre in the margin). The panel says the name and condition where the run stops, and **Hits**
+  counts. A line that makes no code now says so and stops nothing.
+- In the **Add** box, type a breakpoint as a file and line (`main.asm:12`, `src/irq.asm 40`) or a label of the program.
+- A **watchpoint** is typed in **Add** with its kind (**Stop on write**, **read**, **read or write**, **change**,
+  **Watch only**) and its place in the program's own words: a label or constant (`score`), a place and a length
+  (`table,16`), addresses (`$d020-$d02e`), with `+` and `-`; a Kick Assembler `.var` works too. It is kept as you typed
+  it and follows its label when the code moves. A name that is gone leaves the row with its reason, stopping nothing.
+- A **watched square** is set on the C64 screen while the whole C64 is debugged (**Watch a square** under the screen's
+  views).
+
+Line breakpoints, watchpoints and squares are kept in the project file. A breakpoint that is off is not given to an
+external debugger (`Shift+F5`); one with a condition is given without it.
+
+### Drive 8 and the project's disk
+
+The whole C64 has a 1541 in drive 8 when VICE's ROMs include its DOS, as the re-assembler's debugger has. The disk in
+it is the one mounted in Mimir (the Explorer's **Disk**, a D64 or G64 dropped on the window, or **Mount in drive 8** in
+the file list). With none mounted it is **the project's disk**: a D64 made when Debug starts (and not written anywhere)
+with the program first, then the folder's data files as [Export to a disk image](#export-to-a-disk-image) would put
+them. A toast says what it holds the first time and when that changes.
+
+The load timeline under the C64 screen then has the disk's lanes, and its right-click menu has the stops on loads; a
+click on a LOAD shows the address in your sources. See [Debugging in Mimir's C64](08-debugger.md).
+
+### The drive's code
+
+A program that sends its own code to the 1541 (a fast loader) writes it in a `.pseudopc` block (64tass: `.logical`)
+that runs in the drive's RAM. Mimir knows where those lines run.
+
+- **Drive code**, right after Debug in the toolbar when nothing is debugged, shows the program's own drive code in a
+  column beside the code, as it is built: a header per block (*$0500-$050b · at $0855 in the program*), then a row per
+  statement with the address it runs at in the drive, its bytes and a link to its source line. A double-click shows the
+  line in the editor. Without drive code the button is faint and a click says how a program gets some.
+- **Writing over a line**: the pencil at a row's end turns it into a field with its statement. Type a new one and press
+  `Enter`: it replaces the statement in the source, keeping the line's label and comment, as an undoable step. Hex bytes
+  (`ea ea ea ea`) become a `.byte` line. The whole program must assemble with the line, or the first problem is said
+  under the field and nothing is written. `Esc` leaves the line as it was.
+- **Breakpoints**: the dot before a row is its source line's breakpoint; it stops the drive when Debug runs the program.
+- While the program does not assemble, the column shows the drive code as it was last built, dimmed, with no pencils.
+- **C64 + drive**, while the whole C64 is debugged, shows the drive live in the same column: its registers, track,
+  motor, LED, the serial bus, and its code around its PC. A row of the program's own drive code shows its source line,
+  and the line the drive's CPU is at is marked in the editor with an **8**. **Step** in the column's head (`Ctrl+Alt+F8`)
+  steps the drive alone. While the run stands, the pencil on a row writes a new instruction or bytes into the drive's
+  RAM.
+
+### Raster time
+
+**Raster time** measures how long each interrupt takes on the raster while the program runs in the whole C64. It shows
+the frame from raster line 0 to 311 with the screen's rows marked and each routine's lines in its colour, and a table
+per routine over the last 50 frames:
+
+| Column | What it is |
+|---|---|
+| **Routine** | The first instruction of your own code the interrupt ran; a click goes to its line. |
+| **Asked for by** | The raster compare, a sprite collision, the light pen, CIA 1, or CIA 2's NMI. |
+| **Starts on line** | The raster lines its first instruction started on. |
+| **Raster lines** | The lines it spans to its RTI. |
+| **Own cycles** | The cycles to the end of your code in it. |
+| **To RTI** | The cycles from its start to the end of its RTI, with the KERNAL's exit. |
+| **Jitter** | How many cycles its start moves within its line. |
+| **A frame** | How many times it comes a frame. |
+
+It warns of a routine longer than a frame, a raster IRQ held up more than two lines, an interrupt that never returned
+with RTI, and interrupts that take over 90% of the frame. **Stop** keeps the measurement with the last run.
+
+### Profile and heat
+
+**Profile** shows where a run's time goes (Debug and Continue, in memory or in the whole C64): the share of your
+program, the KERNAL, BASIC and other code, and the hottest routines and lines, each with its **Cycles**, **Ran** and
+**Calls**. A click shows the line. **Reset** (while debugging) counts again from where the run is.
+
+**Heat in the code** (on at first) colours the lines that ran: a bar in the margin from yellow to red, the line tinted
+the hotter it is, and the hottest marked in the scroll bar. Pointing at a line says its share, cycles, runs and cycles
+per run. The heat goes away when you change the code or click **Hide the heat** in the hover; the next run shows it
+again.
+
+## Releasing and exporting
+
+### Release
+
+**Release…** (on Run's arrow, or the palette) builds the main file and makes it into what you choose, in `out` beside
+the main file:
+
+| Choice | What it makes |
+|---|---|
+| **Disk image (.d64)** | A 1541 disk with the program as its first file, with the disk's name and ID. |
+| **Disk image for a 1581 (.d81)** | The same on a 1581 disk. |
+| **Tape image (.tap)** | A tape as the KERNAL's SAVE writes it. |
+| **Cartridge (.crt)** | A Magic Desk cartridge that copies the program where it loads, switches itself off and starts it. |
+| **Program (.prg)** | The PRG alone. |
+
+**Packed with Brokkr** (or Exomizer, as the Pack view is set) packs it first into a self-extracting file. The fields
+give the file's name on the disk or tape (or the cartridge's name), the **Disk name** and the **ID**. **Make** makes
+it; **Make and run in VICE** also starts it there. **Build scripts** writes `build.bat` and `build.sh` beside the main
+file, which build and start it outside Mimir (those there already are left as they are).
+
+A program with no BASIC line that starts it (one at `$1000`, say) starts only from a cartridge, or packed: the dialog
+says so before anything is made.
+
+### Export
+
+**Export…** in the file list's header (and in a file's menu) exports:
+
+- **The program** — the PRG the build writes;
+- **Addresses** — the program's memory from one address to another (unwritten bytes are 0);
+- **The file** chosen in the list — the bytes its lines write, or a data file's bytes.
+
+**As** one of these formats; the box shows the start of the text, and **Export…** saves it:
+
+| Format | What it is |
+|---|---|
+| **Raw bytes (.bin)** | The bytes alone, without a load address. |
+| **With its load address (.prg)** | A C64 program file. |
+| **Source, .byte lines (.asm)** | The bytes as `.byte` lines in the project's language. |
+| **One source file (.asm)** | The main file with every source it imports put in where it is imported: one file to build or share. The box says whether it alone builds the same program. |
+| **VICE labels (.vs)** | The labels for VICE's monitor. |
+| **Symbols (.sym)** | The labels and constants as lines a source can import. |
+| **C array (.h)** | The bytes as a C array with defines of their address and size. |
+| **BASIC DATA lines (.bas)** | A BASIC program as text whose loop POKEs the DATA lines' bytes in place. |
+| **Hex dump (.txt)** | The address, 16 bytes and their text on each line. |
+| **Listing (.lst)** | Each line that writes bytes: its address, bytes, file and line. |
+
+### Export to a disk image
+
+The disk button in the file list's header (and **Put on a disk image…** in a file's menu, which ticks that file) opens
+**Export to a disk image**: the program and any of the project's files on a **D64** (664 blocks) or a **D81** (3160
+blocks), with the **Disk name** and **ID**.
+
+- Each file has a row. Tick it and it goes after those already ticked: the top of the list is the order on the disk;
+  the arrows move a file earlier or later.
+- Each has its **Name on the disk** (capitals, 16 characters at most), its **Type** (PRG, SEQ, USR) and **Its bytes**:
+  a program, a picture or a `.64c` as it is; a `.sid`'s music without its header at its address; a text as it is
+  (SEQ); other data at the address the program loads it at, otherwise as it is or after an address you type.
+- **List the sources and texts too** shows those files.
+- The box says the blocks used and free, or what is wrong (a name twice, a full disk).
+- **Where**: **In the project** (`out/<main>.d64`) or **A file you choose…**; **Start it in VICE** starts it after.
+
+### Import
+
+**Import…** in the file list's header (and in the folder menu; **Import here…** in a row's menu imports into that
+folder) brings files into the project. **Files…** picks files anywhere; **A disk or tape image…** lists the files of a
+`.d64`, `.g64`, `.d81`, `.tap` or `.t64`, to tick one by one.
+
+Each file is read for what it is, and you choose what it becomes (**As**):
+
+| File | What it can become |
+|---|---|
+| A program (`.prg`) | As it is; **Raw bytes (.bin), without its load address**; or **Disassembled into a source (.asm): code, labels and blocks**, as Continue in the Assembler does, in a folder of its own. **Unpack it with Sindri first** unpacks a packed program; **Make its source the project's main file** makes it the one Run builds. |
+| A `.sid` | As it is, or **The music (.bin), without the .sid's header**. |
+| A C64 picture (Koala, Advanced Art Studio, Art Studio, Doodle!) | As it is, or converted. |
+| A picture from the PC (PNG, GIF, BMP, JPEG, WebP) | **A multicolour picture, 160×200** (Koala), **A hires picture, 320×200** (Art Studio), **Sprites (.spr), 24×21 each**, or **A charset (.bin), 8×8 chars**, hires or **Multicolour**: each pixel takes the nearest of the C64's colours, as the VIC-II allows. |
+| Labels (VICE, Kick Assembler, 64tass, ACME, ca65) | **Constants in a source (.asm)**. |
+| Bytes as text (a C array, a hex dump, `.byte` lines, BASIC DATA lines) | **Its bytes (.bin)**. |
+| A disk or tape image | **Its files (chosen below)**. |
+
+Every text format Export writes is read back to the same bytes. With a file, **A source** can be made too: one that
+loads the file (or has its bytes as `.byte` lines), its block marked for what it is, at its **Address** or where the
+source is imported. **Into** picks the folder: each by its kind (sources beside the main file, `data/`, `music/`,
+`sprites/` …), the project's folder or one of its folders. Nothing is overwritten. **Put the sources in the program**
+(ticked at first) adds an `#import` (64tass `.include`) line for each new source at the end of the main file, as an
+undoable step. The box shows the picture, what it becomes, the files written and the start of the source; **Import**
+writes them and opens the first source.
+
+### Git
+
+The **Git** tab stages, commits and pushes the project's folder. See [Export, verify and build](07-export-build.md).
+
+## Keys
+
+| Key | What it does |
+|---|---|
+| `F5`, `Ctrl+Enter` | Run (debugging: `Ctrl+Enter` continues). |
+| `Ctrl+Shift+B` | Build without starting. |
+| `Shift+F5` | Start it in Retro Debugger or C64 Debugger. |
+| `Alt+F5` | Run on the C64 Ultimate. |
+| `F8` | Debug; while debugging, Step. |
+| `F6`, `Shift+F6`, `Ctrl+F6` | Over, Out, Loop. |
+| `Alt+F8`, `Alt+F6`, `Alt+Shift+F6`, `Ctrl+Alt+Enter` | Back, Back over, Back out, Run back (whole C64). |
+| `Ctrl+Alt+F8` | Step the drive alone (C64 + drive). |
+| `Ctrl+F9`, `Ctrl+Shift+F9` | Take a snapshot; go back to the last one (whole C64). |
+| `Ctrl+Alt+B` | The Breakpoints tab. |
+| `Ctrl+S` | Write the file now. |
+| `Ctrl+Tab`, `Ctrl+PageDown` / `Ctrl+Shift+Tab`, `Ctrl+PageUp` | Next / previous tab. |
+| `Ctrl+F4` | Close the tab (in the split: close the split). |
+| `Ctrl+\` (`Ctrl+§` on a Swedish keyboard) | Open or close the split. |
+| `F12`, `Shift+F12`, `F2`, `Ctrl+Shift+O` | Go to definition, references, rename, go to symbol. |
+| `Ctrl+.` | Quick fix (likely mistakes, makefiles). |
+| `Tab` | Take the grey suggestion or a suggestion in the list. |
+| `Shift+Alt+F` | Format the selected lines or the whole file by the rules. |
+| `Ctrl+F2`, `Alt+F2`, `Alt+Shift+F2` | Bookmark this line; next and previous bookmark. |
+| `Ctrl+B` | The Bookmarks view. |
+| `Ctrl+Shift+M` | Search the macro and code libraries. |
+
+All the app's keys are in [Keyboard shortcuts](15-keyboard.md).

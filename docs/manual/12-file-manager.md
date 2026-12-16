@@ -1,0 +1,484 @@
+# The file manager
+
+The **Files** window is a two-pane file manager, made for the files a C64 user moves around every day. Each side
+shows a place: a folder of this computer, a folder of a C64 Ultimate on your network, or a disk image, tape or archive
+that you go into as if it were a folder. You copy and move files between the two sides, make new disk images, draw
+directory art, pack programs with Brokkr and unpack them with Sindri, and open what you find in Mimir. Use it when you
+put a game on a disk image, take the files off a disk, change the disk in your C64 Ultimate's drive or tidy up a folder
+of downloads.
+
+## Opening the Files window
+
+Press **Files** in the title bar, or pick *Files: the file manager …* in the command palette. The window opens over
+Mimir; it remembers the places both sides showed the last time, how C64 files are written out, your favourites and how
+Pack and Unpack were last set.
+
+The first time, the left side shows your C64 Ultimate (when its address is set) or **This PC**, and the right side
+**This PC**, the list of your drives.
+
+To close the window, press its **×**, press `Esc`, or click outside it. `Esc` first closes a dialog that is open in the
+window; while a job is working, the window stays open.
+
+## The window
+
+<!-- shot: files-window
+setup: a folder with five of the fixtures' programs and mimir-demo.d64 in it; Files in the title bar; the left side in that folder, the right side inside mimir-demo.d64; moved-demo.prg and packed-demo.prg marked (Insert), the cursor on raster-demo.prg
+area: the whole Files window
+callouts:
+1. the command row (F5 Copy … Out of an image as)
+2. the left side's Go to… list
+3. the star beside the Go to… list
+4. the left side's Filter field
+5. the right side's breadcrumbs (mimir-demo.d64)
+6. the column headings Name, Size, Kind, Date
+7. the right side's status line (its name, ID and blocks free)
+8. the line of keys at the bottom of the window
+-->
+![The Files window: a folder of programs on the left, two of them marked, and the files of a D64 image on the right](images/files-window.png)
+
+1. **The command row** — the commands, each acting on the side you are in (see [Commands](#commands)).
+2. **Go to…** — the places a side can jump to: the C64 Ultimate, your drives, the project's folder, Desktop,
+   Documents, Downloads and Home, and your [favourites](#favourites).
+3. **The star** — makes the place this side shows a favourite (`Ctrl+D`), or takes it out again.
+4. **Filter** — narrows the side to the names that have what you type in them.
+5. **The breadcrumbs** — where the side is. Click a part to go back to it.
+6. **The columns** — a click sorts by that column, a second click sorts the other way.
+7. **The status line** — how many entries the side has (or how many are marked, and their size) and what the place
+   is: a disk image's name, ID and free blocks, a drive's free space, or the C64 Ultimate's address.
+8. **The keys** — a reminder of the keys. While a job works, this line shows its progress and a **Stop** button.
+
+Beside the Go to… list each side also has **Up one level** (`Backspace`), **Read again** (`Ctrl+R`) and **Go to a
+path** (`Ctrl+L`). The side you are in has a lit frame; `Tab` moves to the other side.
+
+### What the columns show
+
+| Column | A file of a folder | A C64 file in an image |
+|---|---|---|
+| **Name** | the file's name | the C64 name, in a fixed-width font |
+| **Size** | its size (`B`, `KB`, `MB`) | its blocks, as the directory says (`12 bl.`) |
+| **Kind** | `Folder`, `D64: a 1541 disk`, `PRG file` … | `PRG`, `SEQ`, `USR`, `REL`, `DEL`; `*PRG` for a file never closed, `PRG<` for a locked one; `Sub-directory` |
+| **Date** | when it was last changed | where it loads (`$0801`) |
+
+Folders always come first. In a disk image the rows start in the directory's own order; a third click on a heading
+gives that order back. Point at a C64 file to see its size in bytes and its load address.
+
+A side draws at most 3000 rows: in a bigger folder, narrow it with the filter. In the filter, `Esc` empties it and
+`Enter` or `↓` takes you back to the list.
+
+## Moving around and marking
+
+Click a row to put the cursor on it, double-click it to go into it (or open it). The keys:
+
+| Key | What it does |
+|---|---|
+| `↑` `↓` | move the cursor (with `Shift`: mark the rows on the way) |
+| `PageUp` `PageDown` | move 15 rows |
+| `Home` `End` | the first row, the last row |
+| `Enter` | go into a folder, a disk image, a tape, an archive or a sub-directory; on a program, a source or a `.sid`: open it in Mimir |
+| `Backspace` | up one level, with the cursor on the place you came from |
+| `Insert` or `Space` | mark or unmark the row, and move down |
+| `Ctrl+A` | mark every row |
+| `Ctrl+click` | mark or unmark one row |
+| `Shift+click` | mark the rows from the cursor to the row clicked |
+| `Tab` | the other side |
+| `Ctrl+R` | read the place again |
+| `Ctrl+L` | go to a path you type |
+| `Ctrl+D` | make the place a favourite, or no longer one |
+
+With nothing marked, a command takes the row the cursor is on. With rows marked, it takes the marked rows.
+
+**Go to a path** (`Ctrl+L`) asks for a folder. On this computer type `C:\…`; a path that starts with `/` is the C64
+Ultimate's (`/Usb0/games`).
+
+## Copying and moving
+
+1. Show the place the files come from on one side and the place they go to on the other.
+2. Mark the files (or put the cursor on one).
+3. Press **Copy** (`F5`) or **Move** (`F6`).
+
+You can also drag rows to the other side: a drag copies, a drag with `Shift` held moves.
+
+What happens depends on where the files come from and go to:
+
+| From → to | What happens |
+|---|---|
+| folder → folder | files and folders with all that is in them: this computer to this computer, to and from the C64 Ultimate, and on the C64 Ultimate. A move on the same disk is a rename |
+| folder → disk image or tape | the file becomes a C64 file. `.prg`, `.seq`, `.usr` and `.del` give its type and are taken off the name; any other file becomes a PRG with its whole name. A name longer than 16 characters is cut (you are told). A PC64 file (`.p00`, `.s00`, `.u00`) goes in with the C64 name kept in it, byte for byte. A folder or another image does not go in |
+| disk image or tape → folder | `NAME.prg` (`.seq`, `.usr`); or, with **Out of an image as** set to *PC64 (.p00)*, a `.p00` (`.s00`, `.u00`) file, which keeps the name's own bytes. A second file with the same name gets ` (2)` |
+| image → image | the file with its name's 16 bytes as they are |
+
+**Out of an image as**, at the right of the command row, picks how a C64 file is written into a folder: *name.prg* or
+*PC64 (.p00)*. Use PC64 when the names have graphics characters or other bytes a PC file name cannot hold.
+
+### When a name is there already
+
+Before anything is written, the window asks: *… is there already* (or *n of them are there already*), with
+**Write over**, **Skip those** (or **Leave it** when all of them are there) and **Cancel**. Nothing is done until you
+answer.
+
+A move takes away only what really arrived: into a disk image, the file is read back and compared before the original
+is removed.
+
+### Progress and Stop
+
+A job shows what it is doing on the bottom line (*Copying name (3 of 12)…*) with a progress bar. **Stop** stops after
+the file that is on its way; what is done stays done. Toasts then say what was done and what was not.
+
+## Disk images, tapes and archives
+
+A disk image (`.d64`, `.d71`, `.d81`, `.g64`), a tape (`.tap`), a tape archive (`.t64`) or a Lynx archive (`.lnx`) is
+a place of its own: `Enter` goes into it as into a folder, on this computer or on the C64 Ultimate. The status line
+then shows the disk's name, ID and free blocks, and says *read only* when it cannot be changed (point at it to see
+why).
+
+What can be changed in each:
+
+| Kind | What can be changed |
+|---|---|
+| D64, D71, D81 | everything: files in and out, renamed, the disk's name and ID, the order of the directory |
+| G64 | the same, through its sectors: a changed sector is written where it was, so the rest of the track (a copy protection's bits) stays as it was. If a sector cannot be written, the change is refused |
+| T64, LNX | written again with the files they then hold (a T64 holds programs only; an LNX with REL files is not rewritten) |
+| TAP | only a tape made wholly of files in the KERNAL's own format, read without errors (a tape made here is one). A turbo tape is read only: you can copy its files out, and the status line says why |
+
+Files are laid out on a disk as a 1541, 1571 or 1581 lays them out, so a disk changed here is a disk like any other.
+
+### Sub-directories on a 1581 disk
+
+A D81 can have sub-directories: a part of the disk, whole tracks long, with a directory of its own. They show as rows of
+the kind *Sub-directory* with a folder icon.
+
+- **To make one**, go into the D81 and press **New folder** (`F7`). Give it a name (16 characters at most) and a size
+  in tracks, from 3 up to the longest run of free tracks the disk has; the dialog tells you how many blocks that is
+  (*200 blocks of the disk: 160 for files*, as the first track holds the sub-directory's own directory). The size is
+  fixed once it is made.
+- **`Enter`** goes into it and the breadcrumbs show the way (`disk.d81 › GAMES › DEEP`); **`Backspace`** goes up with
+  the cursor on it. The status line shows the sub-directory's own name, ID and free blocks.
+- Everything that works in a disk image works in a sub-directory: files in and out, between two directories of the
+  same image (the two sides can each be in one), renaming, **Edit directory…** and **Validate**.
+- **Delete** (`F8`) on a sub-directory removes it with everything in it (the question says so) and gives its blocks
+  back to the disk.
+- A sub-directory is not copied as a whole: go into it and copy its files.
+
+In a D64 or another kind of image, **New folder** tells you that only a 1581 disk has sub-directories.
+
+## Commands
+
+The command row, from left to right:
+
+| Button | Key | What it does |
+|---|---|---|
+| **Copy** | `F5` | copies what is marked to the other side |
+| **Move** | `F6` | moves it to the other side: copied, then taken away here |
+| **New folder** | `F7` | a new folder here; in a D81, a new sub-directory |
+| **Delete** | `F8` or `Delete` | removes what is marked, after asking |
+| **Rename** | `F2` | another name for the row under the cursor |
+| **New disk…** | | a new, empty disk image, tape or archive in this folder |
+| **Edit directory…** | | the directory art editor for the disk this side is in, or the disk image under the cursor |
+| **Info** | | what the row under the cursor is; in a disk image with nothing under the cursor, what the image is |
+| **Pack…** | `Alt+F5` | packs programs with Brokkr ([Packing and unpacking](#packing-and-unpacking)) |
+| **Unpack…** | `Alt+F9` | unpacks programs with Sindri |
+| **Open in Mimir** | | opens the files in Mimir, each as what it is ([Opening files in Mimir](#opening-files-in-mimir)) |
+| the C64 Ultimate's button | | runs, starts, plays or mounts the file on the C64 Ultimate ([The C64 Ultimate](#the-c64-ultimate)) |
+| **Out of an image as** | | how C64 files are written into a folder: *name.prg* or *PC64 (.p00)* |
+
+### Delete
+
+The question says where the files go: on this computer they go to the **Recycle Bin**; on the C64 Ultimate and in a
+disk image they are gone for good. Press **Remove** to go on.
+
+### Rename
+
+On this computer and the C64 Ultimate a name is any name a file can have. A C64 file's name is 16 characters at most,
+typed as on a C64; its graphics characters are drawn in [Edit directory](#directory-art).
+
+### New disk…
+
+**New disk…** works in a folder (not inside an image). Pick its **Kind**:
+
+| Kind | What it is |
+|---|---|
+| D64 | a 1541 disk, 664 blocks |
+| D71 | a 1571 disk, 1328 blocks |
+| D81 | a 1581 disk, 3160 blocks |
+| T64 | a tape archive |
+| TAP | a tape, in the KERNAL's own format |
+| LNX | a Lynx archive |
+
+Then give the file's name (the extension is added), and for a disk its name (16 characters) and its two-character ID,
+or for a T64 the archive's name. **Make it** makes it empty, with the cursor on it: `Enter` goes into it.
+
+### Info
+
+**Info** shows what a row is. For a C64 file: its kind, its blocks (as the directory says), its bytes, where it
+loads, the name's bytes in hex, whether it is closed and locked, and the image it is in. For a file of a folder: its
+size, when it was changed, its path and whether it is on this computer or the C64 Ultimate. For a disk image with
+nothing under the cursor: its kind, name, ID, files, free blocks and whether it can be changed.
+
+## Favourites
+
+Places you come back to can be favourites. They are listed in the **Go to…** list of **both** sides, in a group
+*Favourites*.
+
+- **The star** beside the Go to… list (or `Ctrl+D`) makes the place the side shows a favourite. When the place is
+  one already the star is filled, and a click takes it out again.
+- In the Go to… list, *★ Add this place to the favourites* does the same, and **Edit favourites…** opens the list.
+- **Edit favourites…** renames a favourite, moves it up or down and takes it out of the list (the folder itself is not
+  touched). Nothing is kept until you press **Save**.
+
+A favourite can be a folder on this computer or on the C64 Ultimate, a disk image or a tape (gone into), or a 1581
+sub-directory. It is named after its place; when another favourite has that name already, the folder it is in comes
+first (`tools › demos`). Mimir keeps 40 favourites at most. A favourite that is no longer there is said to be, and the
+side stays where it was.
+
+## Files dropped from Windows
+
+Drag files from Windows' File Explorer onto a side of the Files window: the side goes to the **folder the file is
+in**, with the cursor on the file (several files: all of them marked). A folder dropped is gone into. Dropped beside
+the sides, the files go to the side you are in. Nothing is opened in Mimir behind the window.
+
+Files dropped on Mimir's own window open as they always do. The next time you open Files, the side that shows this
+computer starts in the folder of the dropped file, with the cursor on it; Mimir's own file dialogs for that kind of
+file open in that folder too.
+
+## Opening files in Mimir
+
+**Open in Mimir** opens the files under the cursor (or marked) in Mimir, each as what it is, and closes the window.
+`Enter` (or a double-click) on a program, a source or a `.sid` does the same. Point at the button to see what the file
+under the cursor will be opened as.
+
+| The file | Opens as |
+|---|---|
+| `.prg`, a picture's file (`.koa`, `.kla`, `.art`, `.ocp`, `.dd` …), a file with no or an unknown extension, a PRG in a disk image | a program, analysed in the re-assembler |
+| `.p00` (PC64) | the program in it, under its C64 name |
+| `.sid` | the music, where the file loads it, with *init* and *play* as entry points |
+| `.vsf`, `.crt` | the snapshot, the cartridge |
+| `.d64`, `.g64`, `.tap`, `.t64` | put in Mimir's drive or datasette |
+| a source (`.asm`, `.s`, `.inc` …) on this computer | the Assembler, with the project it belongs to |
+| a text file (`.txt`, `.bat`, `Makefile` …) on this computer | the Assembler, when it is in an Assembler project's folder |
+| `.json` | the project |
+| `.d71`, `.d81`, `.lnx`, a SEQ, USR or REL file, a picture from this computer, an archive, a program for Windows, a document | not opened: a message says why |
+
+- **A program** is analysed without a project, and the [analysis overview](02-opening-files.md) opens when the
+  analysis is done, even if the overview is turned off in Settings. If an Assembler project is open, it is closed
+  first (saved as it is), and a message says so.
+- **A source** opens the Assembler project it belongs to: Mimir looks for a project file in the file's folder and up
+  to three folders above it. When there is none, the file's folder becomes an Assembler project. A re-assembler's
+  project folder is not taken for one: you are told why. A source on the C64 Ultimate or in a disk image is copied
+  into the open Assembler project.
+- Files of different kinds marked together are not opened: a message says what each kind does, so that you can open
+  them one kind at a time. At most 16 files open at once.
+
+See [the Assembler](10-assembler.md) and [opening programs, disks and tapes](02-opening-files.md) for what comes next.
+
+## The C64 Ultimate
+
+A side shows a C64 Ultimate when you pick *C64 Ultimate* in its Go to… list (the list shows the address set, or *no
+address is set*). Mimir reaches it over **FTP** at the address of its settings (the C64 Ultimate window, or
+Settings → Toolchain → C64 Ultimate), with the device's network password. See [C64 Ultimate](13-c64-ultimate.md) for
+setting it up.
+
+- **No address yet:** the side says so and has **C64 Ultimate window…** and **Find on the network**. A search lists
+  each device that answers, with its address and whether it has a network password: click one to use its address.
+- **The wrong password:** the side says so, and where to set it. **Try again** reads the place again.
+- The device's folders work as this computer's: copy and move, new folders, rename, delete, go into disk images. A
+  disk image on the device is read whole, changed and written back whole, so what the C64 wrote to a disk in its drive
+  meanwhile is read, not written over by an old copy. If a file changed since it was listed, the request is refused
+  with *… has changed since it was listed* and the side is listed again.
+- An empty file cannot be sent to the device.
+
+### The C64 Ultimate's button
+
+The last button of the command row sends the file under the cursor to the C64 Ultimate. Its name says what it does:
+
+| The file | The button | What happens |
+|---|---|---|
+| a program (a PRG, `.prg`, `.p00`) | **Run on the Ultimate** | the C64 is reset, the program put in its memory and started with RUN |
+| a cartridge (`.crt`) | **Start on the Ultimate** | the cartridge is started |
+| music (`.sid`, `.mod`) | **Play on the Ultimate** | it plays on the device |
+| a disk image | **Into the Ultimate's drive A (8)** | the disk is put in drive A of the C64 Ultimate |
+
+The number in brackets is drive A's device number on the C64's serial bus, as the device says it; *(8, off)* means
+drive A is switched off on the device (switch it on in the C64 Ultimate window). Inside a disk image with no such file
+under the cursor, the button puts the image itself in drive A.
+
+A disk image that is **on the device** goes into the drive as the file itself, so what the C64 saves on the disk is
+written to that file. A disk image from **this computer** is sent as a copy: your file is not changed.
+
+## Directory art
+
+What `LOAD"$",8` and `LIST` show of a disk is its directory: one line for each entry, with its blocks, its name and its
+type. **Edit directory…** lets you draw in it: lines of PETSCII graphics between the files, the files where the picture
+wants them, names made of any bytes, and the disk's own name and ID.
+
+To open it, go into a disk image (a D64, D71, D81 or G64, or a 1581 sub-directory) and press **Edit directory…**, or
+put the cursor on a disk image and press it there.
+
+<!-- shot: files-dirart
+setup: Files; the right side inside mimir-demo.d64; Edit directory…; + Line… → A rounded box's top (it goes under the disk's name), the last entry picked and + Line… → A rounded box's bottom; Entry 1 picked
+area: the directory art editor (the whole Files window)
+callouts:
+1. As a C64 lists it
+2. ▲ Up (▼ Down beside it)
+3. the + Line… list
+4. the list of the directory's entries
+5. Text to add as lines, with Add as lines
+6. the cells of the name's bytes
+7. the PETSCII characters
+8. Save to the disk
+-->
+![The directory art editor: a rounded box's top and bottom added round the files, the top line picked and its bytes shown](images/files-dirart.png)
+
+1. **As a C64 lists it** — the directory as `LIST` shows it, drawn with VICE's character ROM, so that a name with
+   control codes in it looks as it will. Click a line to pick its entry.
+2. **▲ Up**, **▼ Down** — move the entry picked (`Alt+↑`, `Alt+↓`).
+3. **+ Line…** — adds a ready line under the entry picked: *A line*, *Equals signs*, *Dashes*, *Stars*, *A line at the
+   bottom*, *A line at the top*, *Chequered*, a box's top, sides and bottom, a rounded box's top and bottom, or *An
+   empty line*. **Duplicate** adds a line with the same name, **Remove** (`Delete`) takes a line away.
+4. **The entries** — the disk's name, its ID, then every entry: its blocks, its name in PETSCII, its type. An entry
+   with a file behind it has a file icon; the others are lines.
+5. **Text to add as lines** — type a text and press **Add as lines**: each line becomes an entry, 16 characters long,
+   *Centred* or not.
+6. **The cells** — the 16 bytes of the name picked (5 for the ID), each with its character and its hex value.
+7. **The PETSCII characters** — click one to write it at the caret.
+8. **Save to the disk** — writes the directory to the disk image. Nothing is written before.
+
+A **line** is an entry with no file behind it: a DEL of 0 blocks. A line can be removed here; an entry with a file
+behind it is removed in the file manager (`F8`), which also gives its blocks back.
+
+### Typing a name
+
+Click the cells and type. A letter is written as its capital; with `Shift` it is the graphics character on that key.
+`Shift+Space` is the shifted space (`$a0`) a name ends at. `←` `→` `Home` `End` move the caret, `Backspace` and
+`Delete` take a character out, `↑` `↓` go to the entry above or below. Below the cells:
+
+- **Centre** puts the name in the middle of its 16 characters;
+- **Clear** makes it empty (all shifted spaces);
+- **Fill to the end** repeats the character at the caret to the end.
+
+For an entry you also set its **Type**, its **Blocks** (the number the listing shows, whatever the file takes),
+**Locked <** and **Closed**. Changing a file's entry changes only what the listing shows: the file's bytes are not
+touched, and LOAD finds the file by its name as written here.
+
+### After the name's end
+
+A 1541 ends a name at its first shifted space (`$a0`) or quote, where it puts the closing quote, and lists what stands
+after it with bit 7 cleared: a frame's `$c2` after the name's end is listed as `B`, not as a bar. The disk's ID stands
+outside the quotes, where `LIST` takes a byte with bit 7 for a BASIC word.
+
+The editor handles this for you: a graphics character typed after the name's end (or in the ID) is written as its
+twin from `$60`–`$7f`, which looks the same and is listed as it is. When a disk made elsewhere has characters that
+are listed as other ones, a box under the cells says which, the cells and the entry are marked, and two buttons fix
+it:
+
+- **Keep the shapes** — the same shapes from `$60`–`$7f`; the name ends where it did.
+- **Spaces in place of $a0** — the shifted spaces before the last character become spaces, so the whole name is the
+  name. LOAD then wants the whole name, or its start and a `*`.
+
+### Saving and checking
+
+| Button | What it does |
+|---|---|
+| **Lower case set** | the picture and the characters in the lower case set (the same bytes, other shapes) |
+| **Undo** | takes the last change back (`Ctrl+Z`, 200 steps) |
+| **Revert** | the directory as it is on the disk |
+| **Validate** | works out the disk's BAM again from its files, as the drive's V command does: sectors no file has are freed, a file never closed is taken out. Lines stay. Save or revert first |
+| **Save to the disk** | writes the directory |
+| **Files** | back to the file manager (`Esc`) |
+
+The head says how many entries the directory has room for. Leaving with changes not saved asks: **Save and go back**,
+**Discard them** or **Keep editing**.
+
+## Packing and unpacking
+
+**Pack…** (`Alt+F5`) packs programs with [Brokkr](06-unpack-pack.md), Mimir's cruncher, into self-extracting files.
+**Unpack…** (`Alt+F9`) unpacks packed programs with [Sindri](06-unpack-pack.md), Mimir's unpacker. Both take the
+programs among the rows marked (or the row under the cursor): a PRG in a disk image or a tape, or a `.prg` or `.p00`
+file in a folder, on this computer or on the C64 Ultimate. On anything else the buttons are off.
+
+To pack a program:
+
+1. Put the cursor on it (or mark several).
+2. Press **Pack…** (`Alt+F5`) and pick the format and the effort.
+3. Pick where it is written and, if you like, its name.
+4. Press **Pack**. A report says what each file became.
+
+<!-- shot: files-pack
+setup: Files; the left side in a folder with raster-demo.prg, charset.prg ($3800) and music.prg ($c000), the right side inside mimir-demo.d64; the three marked (Ctrl+click); Pack…; Makes set to One file of all 3
+area: the Pack with Brokkr dialog
+callouts:
+1. Makes
+2. the list Order of the programs
+3. Order by load address
+4. Format
+5. Effort
+6. Starts with, after decrunching
+7. Written
+8. Name of the file written
+-->
+![The Pack with Brokkr dialog: three programs that load at different addresses, to be packed into one file](images/files-pack.png)
+
+1. **Makes** — with two or more programs: *A file for each program*, or *One file of all n: loaded together, one
+   started*.
+2. **Order** — with one file of all: the order the programs are put in memory. Drag a row, or use its arrows.
+3. **Order by load address** — the program that loads lowest first.
+4. **Format** — *Exomizer's format: quick to decrunch*, *Brokkr's own: the smallest, slow to decrunch*, *Brokkr's fast:
+   larger, the quickest to decrunch*, or *Auto: each of the three tried, the smallest taken*.
+5. **Effort** — *Fast*, *Normal* or *Max: much slower to pack, a little smaller*.
+6. **Starts with, after decrunching** — what the file starts once it has unpacked itself (see below).
+7. **Written** — *Beside it*, in the place the program is in, or *On the other side*.
+8. **Name of the file** — the name the file gets, which you can change.
+
+### What a packed file does
+
+Each packed file loads and runs as the program does: it decrunches itself first, then starts the program. Brokkr runs
+every packed file in its own emulated C64 and compares the result with the program before anything is written.
+
+With a single program, **Starts at, after decrunching** takes an address (`$080d` in hex, or `2061` as a SYS has it).
+Left empty, the file starts with the SYS of the program's BASIC line, with RUN when it is a BASIC program without a SYS,
+and otherwise where it loads.
+
+### Several programs into one file
+
+With **One file of all n**, the programs are put where each one loads, in the order of the list, into one piece of
+memory; what lies between them is zeros. The file loads, decrunches itself, and then all of them are in memory and one
+is started. It is named after the first program in the list.
+
+- **Starts with, after decrunching** lists *What Brokkr finds* first (the SYS of a BASIC line at `$0801`, or a jump to
+  where the first program loads), then each program with the address that starts it, then *An address typed*.
+- A line under it says what memory they fill together, and how many bytes between them are zeros.
+- **Overlap** warnings say where two programs fill the same bytes: the bytes there will be the later one's, and what
+  the earlier one has there is lost. The warning does not stop the pack: change the order, or go on.
+
+### Unpacking
+
+**Unpack…** runs each program in Sindri's emulated C64 until the program it holds is unpacked, then writes that
+program. Sindri knows Brokkr's files (all three formats), Exomizer's and the older packers', and unpacks unknown
+layers too. When the file is in a D64 or G64 image, that disk is in Sindri's drive, so a program that loads more finds
+its files. A program that is **not packed** is said to be, and nothing is written of it. Sindri uses the C64 ROMs of
+your VICE, as everywhere in Mimir.
+
+### Names and where they go
+
+| Written into | Pack | Unpack |
+|---|---|---|
+| a folder | `name-brokkr.prg` | `name-unpacked.prg`; that file unpacked in its turn is `name-unpacked_2.prg` |
+| a disk image or tape | `NAME.BRK`, cut to fit in 16 characters (`LONGFILENAME.BRK`) | `NAME.UNP`; `GAME.BRK` unpacked is `GAME.UNP` |
+
+A name of your own gets `.prg` after it in a folder and may not have `\ / : * ? " < > |` in it or end with a dot; in a
+disk image it is a C64 name of 1 to 16 characters. When the name is there already the window asks first (**Write
+over**, **Skip those**). Format, effort, where to write and *Makes* are remembered for the next time.
+
+### The report
+
+After the job, the cursor is on what was made and a report lists each file, *name → what it became*, with what
+happened: *12289 bytes packed to 1828 (14.9 %), Exomizer's format; it starts with the SYS of its BASIC line, and was
+decrunched to the same bytes in Brokkr's emulated C64*, the layers Sindri peeled off and how to start the result, or
+why nothing was written (not a program, not packed, no room for the decruncher, the disk full).
+
+**Stop** takes effect between two files: what is done is written, and the rest is reported as not done. For the Pack
+view's other settings and Exomizer itself, use [the Pack view](06-unpack-pack.md).
+
+## Keys
+
+All the keys of the Files window and the directory art editor are listed in
+[Keyboard shortcuts](15-keyboard.md#the-file-manager).

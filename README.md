@@ -11,6 +11,9 @@ or [64tass](https://sourceforge.net/projects/tass64/) project that assembles bac
 
 *Named after Mímir, who keeps the well of wisdom in Norse myth.*
 
+The [user manual](docs/manual/README.md) explains every part of it, with pictures. In Mimir it is the **?** button in
+the title bar, and it saves as one PDF.
+
 ![The listing of the built-in showcase: code with hardware names, bookmarks, the memory map and the inspector](docs/images/listing.png)
 
 ## Features
@@ -135,7 +138,7 @@ Other commands: `verify`, `export -o <folder>`, `unpack` (a PRG, disk or tape) a
 | `packages/sindri` | Sindri, the unpacker ([its README](packages/sindri/README.md)) |
 | `packages/brokkr` | Brokkr, the cruncher ([its README](packages/brokkr/README.md)) |
 | `apps/desktop` | the Electron app (React) and its end-to-end tests |
-| `docs` | [the specification](docs/spec.md) (in Swedish) and [the development notes](docs/DEVELOPMENT.md) |
+| `docs` | [the user manual](docs/manual/README.md), [the scripting guide](docs/scripting.md), [the specification](docs/spec.md) (in Swedish) and [the development notes](docs/DEVELOPMENT.md) |
 
 `pnpm test` runs the tests, `pnpm typecheck` checks the types.
 

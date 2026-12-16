@@ -27,6 +27,8 @@ export const ICONS = {
   doc: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
   // an open book: the scripting guide beside a script's code
   guide: 'M12 6.5C10 5 7 4.5 3 5v13.5c4-.5 7 0 9 1.5 2-1.5 5-2 9-1.5V5c-4-.5-7 0-9 1.5zM12 6.5V20',
+  // a question mark in a ring: the user manual (the title bar, its tab)
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.3a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.2-2.5 3.8M12 17.2h.01',
   // a book with code on it: the macro and code libraries (spec 10.8)
   codelib: 'M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5zM5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3M10.5 7.5 8 10l2.5 2.5M13.5 7.5 16 10l-2.5 2.5', code: 'M9 7l-5 5 5 5M15 7l5 5-5 5', list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   warn: 'M12 4 2.5 20h19zM12 10v4.5M12 17.5h.01', info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.5h.01',

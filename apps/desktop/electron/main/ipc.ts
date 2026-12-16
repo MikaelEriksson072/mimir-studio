@@ -372,14 +372,16 @@ export function registerIpc(deps: IpcDeps): void {
     }
     return { files, skipped };
   });
-  // the scripting guide as a PDF (10.3): where the save dialog says, printed from the page the renderer made
+  // the scripting guide (10.3) or the user manual as a PDF: where the save dialog says, printed from the page the
+  // renderer made (the manual's cover says the version, which only this side knows)
   handle(CHANNELS.guidePdf, guidePdfSchema, async (req, e): Promise<GuidePdfResult | null> => {
-    const win = windowOf(e.sender), start = recent.folder('pdf') ?? app.getPath('documents');
-    const options = { title: 'Save the scripting guide as a PDF', defaultPath: join(start, req.name), filters: [{ name: 'PDF document', extensions: ['pdf'] }, { name: 'All files', extensions: ['*'] }] };
+    const win = windowOf(e.sender), start = recent.folder('pdf') ?? app.getPath('documents'), manual = req.doc === 'manual';
+    const options = { title: manual ? 'Save the user manual as a PDF' : 'Save the scripting guide as a PDF', defaultPath: join(start, req.name), filters: [{ name: 'PDF document', extensions: ['pdf'] }, { name: 'All files', extensions: ['*'] }] };
     const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
     if (r.canceled || !r.filePath) return null;
     chose(dirname(r.filePath), 'pdf');
-    const pdf = await htmlToPdf(req.html, `Mimir Studio ${app.getVersion()} · Scripting guide`);
+    const html = manual ? req.html.replace('<!--mimir-version-->', `Version ${app.getVersion()} · `) : req.html;
+    const pdf = await htmlToPdf(html, `Mimir Studio ${app.getVersion()} · ${manual ? 'User manual' : 'Scripting guide'}`);
     await writeFile(r.filePath, pdf);
     return { path: r.filePath, pages: pdfPages(pdf) };
   });

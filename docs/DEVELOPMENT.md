@@ -36,6 +36,7 @@ pnpm test
 | `pnpm --filter @mimir/desktop e2e` | Builds the app and runs the Playwright-for-Electron tests in `apps/desktop/e2e` |
 | `pnpm --filter @mimir/desktop package` | Builds the app and packages it for Windows with electron-builder (installer + portable exe in `apps/desktop/release/<version>/`) |
 | `pnpm --filter @mimir/desktop docs:api` | Writes `docs/scripting-api.md`, the scripts' API reference, from what the script editor suggests (`src/lib/guide.ts`); `test/guide.test.ts` fails while it is out of date |
+| `pnpm --filter @mimir/desktop docs:shots [name…]` | Makes the user manual's pictures (`docs/manual/images`) from the built app (`build` first): each set up, marked with numbered markers and cut as `scripts/manual-shots/NN-*.ts` says (a file per part of the manual); names given make only those (`listing-` those starting so). `MANUAL_SHOTS_LOOK=1` also writes the whole window and its accessibility tree to the temp folder, to write a new picture from. `test/manual.test.ts` checks that each picture's markers match the numbered list under it |
 
 `FUZZ_RUNS=5000 pnpm --filter @mimir/core test` runs a longer fuzz session.
 

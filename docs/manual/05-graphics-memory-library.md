@@ -1,0 +1,457 @@
+# Graphics, memory, music and the library
+
+A C64 program is more than code: it carries fonts, sprites, bitmap pictures, screens, tables and music. This part shows
+the views that let you see those bytes as what they are. The **Graphics** tab draws all of memory as characters,
+sprites, bitmaps or screens, so you can find graphics by eye and mark them. The **Memory** tab shows memory as the VICE
+monitor prints it, to find and mark text. Data graphs draw tables as curves in the listing. Music blocks can be played,
+and the **Library** keeps the tunes, sprites, charsets, bitmaps and snapshots you collect, for every project.
+
+All of these views share the listing's cursor and selection. What you select in one is selected in the others, and
+what you mark in one changes the blocks of the listing (see [the listing](03-listing.md)).
+
+## The Graphics tab
+
+Open the **Graphics** tab in the row of editor tabs (or the palette's "Show memory as graphics"). It draws the whole
+64 KB of memory as graphics, whatever the analysis thinks the bytes are. Graphics that nothing points to, or that the
+analysis took for data, stand out at once: a font looks like a font, a sprite like a sprite.
+
+<!-- shot: gfx-tab
+setup: the showcase demo loaded; the inspector folded in, the bottom panel closed; the Graphics tab; Sprites; $2000-$20ff
+typed in the Go field and Enter
+area: the Graphics tab
+-->
+![The Graphics tab showing memory as sprites, the showcase's four ball sprites selected, with the selection bar over them](images/gfx-tab.png)
+
+1. **Show memory as** — how memory is drawn: as characters, sprites, bitmaps, screens or a font per row. Each button
+   but **Font per row** says the size of a cell.
+2. **Graphics view** — opens the View box with the layout and colour options.
+3. **Go** — type an address, a label or a range and press `Enter` or **Go**. A range is selected.
+4. **The selection** — click a cell to select it; `Shift+click` or drag to select more.
+5. **Mark as** — marks the selected bytes as graphics in the listing.
+6. **Save…** — saves the selection as a file.
+7. **Info line** — what is under the pointer (or at the cursor): the address and the block it is in.
+
+### The five views
+
+| View | Each cell | Use it to find |
+|---|---|---|
+| **Characters** | 8 bytes, 8 × 8 pixels | fonts and character sets |
+| **Sprites** | 64 bytes, 24 × 21 pixels | sprites |
+| **Bitmaps** | 8000 bytes, 320 × 200 pixels | bitmap pictures, or a part of one |
+| **Screens** | 1000 screen codes, 40 × 25 characters | text screens and character-based pictures |
+| **Font per row** | a row of 40 characters, each row with its own font | pictures whose rows use a font each |
+
+Memory that is not loaded is drawn dark. With **Marked graphics** on (in the View box), graphics the listing already
+has are tinted orange, so you see at a glance what is still to be found.
+
+### Moving around
+
+- Scroll with the mouse wheel, or type in the **Go** field: an address (`$3000`), a label, or a range (`$2000-$27ff`).
+  The view goes there and selects the cell at the address, or the whole range.
+- The tab opens where you were: the address at the top of the listing (or of the Memory tab) is at the top here too,
+  and the other tabs open where you left this one.
+- Point at a cell to read the info line under the view: the address and byte, and what the cell is to the VIC, for
+  example `char $41 of the 2 KB at $2800`, a sprite pointer in its VIC bank, or the row and column of a screen and the
+  `$d018` value that shows it. The block the byte belongs to is named last.
+- Double-click a cell to show it in the listing. **Show in listing** in the selection bar does the same for the
+  selection.
+- With a cartridge open, the bank picker in the head (**Cartridge bank**) chooses the bank to draw, with arrows for the
+  previous and next bank. **All banks** lays every bank out one after the other, at bank addresses such as `1:$8000`.
+
+### The View box
+
+The **Graphics view** button (the sliders icon) opens a box with the options of the view you are in. It closes when you
+click outside it or on the icon again.
+
+| Group | Option | What it does |
+|---|---|---|
+| **Layout** | **Per row** | how many cells a row: characters 16, 32, 40, 64 or **Other…** (1 to 128); sprites 1 to 24; screens 1 to 3 |
+| | **Rows**, **Columns** | (Bitmaps) the character rows (0–24) and columns (0–39) of each bitmap to draw; **All** draws it whole |
+| | **Zoom** | 1× to 4× |
+| | **Offset** | moves the grid one byte back or forward, for graphics that do not start on a cell boundary |
+| **Characters** | **Charset** | (Screens) the font the screen codes are drawn with: the C64 ROM's upper or lower case, built-in letters and digits, a charset the analysis found, or 2 KB of memory at an address you give |
+| **Colours** | **Multicolor** | draws pairs of bits, each two pixels wide |
+| | **Marked graphics** | tints graphics the listing already has orange |
+| | **Snapshot's VIC** | (VICE snapshots only) draws in the colours and modes the snapshot's VIC-II had |
+| | **BG**, **FG**, **MC1**, **MC2** | the colours the cells are drawn in |
+| **Colours in memory** | **Find**, **Colour RAM**, **Screen** | (Bitmaps) takes each cell's colours from memory: see [Colours in memory](#colours-in-memory) |
+| **Fonts** | **Screen codes**, **First font**, **Skip where no font can be**, **Rows** | (Font per row) see [Fonts per row](#fonts-per-row) |
+
+### Finding and marking graphics
+
+To mark graphics you have found:
+
+1. Choose the view that fits (**Characters** for a font, **Sprites** for sprites, and so on).
+2. Click the first cell. `Shift+click` the last one, or drag over them. The selection bar shows the range and its size.
+3. To take the whole thing, use the button the view offers: **Whole charset (2 KB)**, **Whole bitmap (8000 bytes)**,
+   **With the sprite pointers (1 KB)** (a screen and the 24 bytes after it) or **All N rows** (fonts per row).
+4. Click **Mark as …**. The view's own kind comes first: **Mark as Charset** in Characters, **Mark as Sprite data** in
+   Sprites, **Mark as Bitmap** in Bitmaps, **Mark as Screen matrix** in Screens. The other kinds are beside it.
+
+The bytes become a block of that type in the listing, drawn as a picture there when pictures are on (see
+[Graphics in the listing](#graphics-in-the-listing)). `Ctrl+Z` undoes it. `Esc` clears the selection.
+
+> **Tip:** When a selection is marked and you switch **Multicolor** on or off, the block's multicolour is set too, and
+> the listing draws it the same way. A message says so, and `Ctrl+Z` takes it back.
+
+**Unmark** makes the graphics blocks in the selection plain data again, whatever view you are in. A message tells you
+what they were, for example `$3000–$37ff is data now (was Charset)`. The button is grey when the selection holds no
+graphics.
+
+The **?** beside the hint in the empty selection bar explains the colours and the clicks of the view you are in.
+
+### A part of a bitmap
+
+Many pictures use only some character rows or columns of a bitmap: a logo at the top of the screen, a strip under a
+text screen. In **Bitmaps**, set **Rows** and **Columns** in the View box to the part you want (counted from 0, as the
+VIC counts them). The chip shows the size, for example `160×64`, and **All** draws whole bitmaps again.
+
+When the part is narrower than the full 40 columns, **Mark as** marks only the bytes drawn: one block for each character
+row. The button's tooltip says how many.
+
+### Colours in memory
+
+A bitmap's colours are not in the bitmap: a hires bitmap takes them from a screen matrix, and a multicolour bitmap
+from a screen matrix and colour RAM, which the program fills from a table of its own. To see a bitmap in its real
+colours:
+
+1. Go to the bitmap in **Bitmaps** and open the View box.
+2. Click **Find** under **Colours in memory**. Mimir looks for the screen matrix (and in multicolour, the colour RAM
+   table) that fit the bitmap best.
+3. The **Screen** and **Colour RAM** fields show what was found. A note says how it was found and how well it fits,
+   for example `Colour RAM · 1 of 3: found by its bytes, fit 62 %`.
+4. If it is not right, step through the other places found with the arrows beside each field, or type an address or
+   a label yourself.
+
+In each field, `↑` and `↓` or the mouse wheel step the address one byte, and with `Shift` held a row of 40 bytes: a
+quick way to line up a table by eye. The list button shows those 1000 bytes in the listing, and **×** goes back to the
+view's own colours. Without a place in memory, every bitmap is drawn in the colours of the **Colours** group.
+
+**Save…** and **Add to library** take the colours you see, so a Koala picture saved from here has its real colours.
+
+<!-- shot: gfx-colours-in-memory
+setup: the showcase demo loaded; the inspector folded in, the bottom panel closed; Graphics, Bitmaps, $4000 and Go; the
+Graphics view box opened; Find, then the next screen found
+area: the Graphics tab
+-->
+![The View box of the Bitmaps view: Find has looked for the logo's colours, and the screen matrix at $6000 is taken](images/gfx-colours-in-memory.png)
+
+1. **Layout** — **Rows** and **Columns** are the part of each bitmap that is drawn.
+2. **Multicolor** — multicolour bitmaps need it on. Then a **Colour RAM** field is shown beside **Screen**.
+3. **Find** — looks for the screen matrix (and in multicolour the colour RAM table) that fit.
+4. **Screen** — the screen matrix in use; the arrows step through the places found.
+5. **Note** — how the place was found and how well it fits.
+
+### Screens
+
+**Screens** draws 1000 bytes at a time as a 40 × 25 text screen, with the font chosen under **Charset**. Type an
+address in **Go** to start a screen exactly there.
+
+Hold `Ctrl` with the pointer over a screen: after a moment it is shown alone and large over the window. Turn the mouse
+wheel to see the screen before or after, click to select it, and let go of `Ctrl` (or press `Esc`) to close it.
+
+### Fonts per row
+
+Some pictures are made of characters where each character row has its own font. **Font per row** draws them: the same
+40 screen codes in every row, each row drawn with the font 2 KB after the font of the row above.
+
+| Option (View box, **Fonts**) | What it does |
+|---|---|
+| **Screen codes** | where the 40 screen codes are: an address, or a block chosen from **Blocks…**; the arrows step to the previous and next block |
+| **First font** | the font of the top row |
+| **Skip where no font can be** | passes over memory where the VIC cannot see a font; the box says what was skipped |
+| **Rows** | how many rows to draw, 1 to 25 |
+
+### Saving graphics
+
+**Save…** in the selection bar writes the selection as a file. The file is named after the block's label, or after
+the kind and address (`charset_2800`, `sprites_2000`, `bitmap_4000`).
+
+| Choice | What you get |
+|---|---|
+| **Raw bytes (.bin)** | the bytes alone |
+| **Charset with its load address (.64c)**, **With its load address (.prg)** | the bytes after a two-byte load address |
+| **Koala Painter picture, multicolour (.kla)** | (Bitmaps) a Koala picture, with its colours from memory when they were found with **Multicolor** on |
+| **Art Studio picture, hires (.art)** | (Bitmaps) an Art Studio picture, with its colours from memory when they were found with **Multicolor** off |
+
+In **Bitmaps** both pictures are offered; the one that fits **Multicolor** comes first.
+| **Image as shown here (.png)** | a PNG of the selection as it is drawn |
+| **Kick Assembler source, .byte rows (.asm)** | the bytes as source |
+
+**Add to library** keeps a copy of characters, sprites or a bitmap in the [library](#the-library).
+
+### Sprite colours
+
+The **Graphics** tab draws all sprites in the same colours. To give a sprite block colours of its own, use the
+inspector: in its **Preview**, click a sprite to see it enlarged (see
+[the inspector](04-side-panel-inspector.md)). Under the enlarged sprite are colour chips: **BG** and **Sprite**, and
+for a multicolour sprite **MC1** and **MC2** too. Click one and pick from the 16 C64 colours. The colours are kept with the block: the listing draws
+its sprites in them, and **Add to library** takes them. **as the Graphics tab** takes the block back to the shared
+colours.
+
+### Graphics in the listing
+
+With **Show graphics as pictures in the listing and the Assembler** on (Settings → **General** → **Listing**, on by
+default), the listing draws sprites, charsets and bitmaps as they look instead of as `.byte` rows:
+
+- a charset as rows of 32 characters, sprites 8 a row with their addresses (or names) under them, a bitmap as a
+  picture;
+- in the colours of the Graphics tab, multicolour as the VIC registers say or as set for the block, and sprites in
+  their own colours when the block has them;
+- a click on a character, a sprite or a bitmap cell selects its bytes, and hovering one shows where it is.
+
+The source and the export still write `.byte` rows. In an Assembler project the same pictures are drawn in the editor
+(see [the Assembler](10-assembler.md)).
+
+> **Note:** In an Assembler project the Graphics tab also has a **Draw** switch, for drawing in the program's own
+> graphics. It is described in [the Assembler](10-assembler.md).
+
+## Data graphs
+
+Sine tables, curves and ramps are hard to read as numbers. Data graphs draw them: each data block's values as a small
+graph at the start of the block in the listing.
+
+To show them, open the listing's view menu and switch on **Data graphs** under **In the listing** (or use the palette's
+"Listing: show a graph of each data block's values at its start"). The choice is kept. In an Assembler project, the
+**Graphs** button does the same in the editor.
+
+- Blocks of bytes, tables, words and low/high tables get a graph when they have at least 8 values that are not all the
+  same. A block shown as code, or folded, has none.
+- Values are drawn signed, around a zero line, when that makes the curve smoother.
+- The left side shows the highest and lowest value (`$fc (252)`); the right side the size and how it was read
+  (`256 bytes, signed`). Point at the graph to read a value: `$0a0a · #85: $f2 (242)`.
+- Click the graph to select that value's bytes, `Shift+click` to extend the selection, or drag to select a stretch.
+  The listing does not scroll away while you do.
+
+## The Memory tab
+
+The **Memory** tab shows memory as the VICE monitor prints it: the bytes in hex, in groups of four, beside the same bytes
+as text. Use it to read text, find strings and byte patterns, and mark text blocks. Open it from the row of editor tabs
+(or the palette's "Show memory as the VICE monitor does").
+
+<!-- shot: mem-tab
+setup: the showcase demo loaded; the inspector folded in, the bottom panel closed; the Memory tab; m 0801 08ff in the
+command field and Enter; Find as Bytes: a9 00 and Enter
+area: the Memory tab
+-->
+![The Memory tab showing the showcase as hex and text, with a byte search, its matches and the first one selected](images/mem-tab.png)
+
+1. **Show memory as** — how the text column is read: hex and text, PETSCII or screen codes.
+2. **Memory view** — the View box: bytes per row, lower case, block colours.
+3. **Command field** — a VICE monitor command, for example `m 0801 08ff` or `ii 0400`.
+4. **Copy selection** — copies the selected bytes as VICE prints them; with nothing selected it is **Copy all**.
+5. **Find** — search for text or bytes; every match is marked, and the arrows go from one to the next.
+6. **Dump** — one row per line: the address, the bytes, the text.
+7. **Info line** — the byte under the pointer (or at the cursor) in hex, decimal and binary, as PETSCII and as a
+   screen code, and its block.
+
+### The three modes
+
+| Mode | VICE command | The text column shows |
+|---|---|---|
+| **Hex and text** | `m` | the bytes as PETSCII |
+| **PETSCII** | `i` | the bytes as PETSCII text |
+| **Screen codes** | `ii` | the bytes as screen codes, inverse ones drawn inverted |
+
+The **Memory view** box has **Per row** (8, 16, 32, 40 or 64 bytes a row, the same in every mode), **Lower case** (the
+text in the lower-case font) and **Block colours** (each byte coloured as its block in the listing). The chips in the
+head say what is set, for example `16 bytes a row · upper case · block colours`.
+
+Memory that is not loaded is left out, with a line such as `$c000–$cfff not loaded`. With a cartridge open, the bank
+picker works as in the Graphics tab.
+
+### The command field
+
+Type a monitor command in the field and press `Enter` or **Go**: `m 0801 08ff` shows that range as hex and text,
+`ii 0400` jumps to `$0400` as screen codes. The mode follows the command.
+
+### Selecting and copying
+
+| Key or mouse | What it does |
+|---|---|
+| click | puts the cursor on a byte |
+| `Shift+click`, drag | selects |
+| arrows, `PageUp`, `PageDown` | move the cursor; with `Shift` they extend the selection |
+| `0` | **Select to the next 0**: from the cursor to the 0 byte that ends its text; press again to take in the next text too |
+| `Enter` | marks the selection as text (screen codes in **Screen codes**), named after its first word |
+| `Ctrl+C` | copies the selection as VICE prints it |
+| `Esc` | clears the selection |
+| double-click | shows the byte in the listing |
+
+With a selection, the bar above the dump shows its range and block, **Select to the next 0**, and the buttons
+**Mark as Text**, **Mark as Text (screen codes)**, **Mark as Bytes** and **Mark as Code**, then **Show in listing**.
+With **Lower case** on, the text buttons mark mixed-case text: **Mark as Text (mixed case)** and
+**Mark as Text (screen codes, mixed case)**. The button that `Enter` presses is highlighted: plain text in **Hex and
+text** and **PETSCII**, screen codes in **Screen codes**.
+
+### Finding text and bytes
+
+The find row is always there, above the dump. `Ctrl+F` in the dump puts you in its field.
+
+1. Choose **Text** or **Bytes**.
+2. Type what you look for. Text is found both as PETSCII and as screen codes. Bytes are typed in hex, `a9 00 8d`, and
+   `??` stands for any byte.
+3. Press `Enter` for the next match and `Shift+Enter` for the one before (in the dump, `F3` and `Shift+F3`). The row
+   says where you are, for example `1 of 2 matches · PETSCII`.
+
+`Esc` in the field clears the search and goes back to the dump.
+
+### The tabs follow each other
+
+The listing, the **Graphics** tab and the **Memory** tab show the same place: switch tabs and the address at the top
+stays the same. In the Blocks view, `Shift+click` on a block opens it in the view that suits it: graphics in
+**Graphics**, text in **Memory** (see [the side panel](04-side-panel-inspector.md)).
+
+## Music
+
+The analysis finds SID music in a program: a player with an init routine, a play routine called each frame, and the
+data it plays. It becomes a **music** block in the listing, with its own entry in the Blocks view and a play button.
+
+### The music block in the inspector
+
+Put the cursor in a music block and the inspector shows what was found:
+
+| Row | What it says |
+|---|---|
+| **Init** | the address that starts a song |
+| **Songs** | when the program starts each song with a routine of its own, how many and where |
+| **Commands** | when the program calls the player with a command in A, the command for a frame |
+| **Volume** | when the player never sets the volume, the value Mimir sets for it, as the program does |
+| **Outside** | bytes outside the block that the player uses |
+| **Init gets** | the X and Y values the program gives init |
+| **Play** | the address called each frame (or `none: init starts the samples` for sample players) |
+| **Samples** | for sampled sound: the NMI or IRQ that plays it, how many a second, and the SID registers it writes |
+| **SID regs** | how many SID registers the player writes |
+| **Evidence** | why the analysis took it for music |
+| **Export** | the `.sid` file the export writes for it |
+
+### Playing music
+
+To hear a tune:
+
+- click **Play in VICE** in the inspector, or
+- right-click in the music block and choose **Play music in VICE (…)**, with the block's name in the brackets, or
+- click the play button of the block in the Blocks view.
+
+VICE starts with a small player around the block's bytes: it calls init with song `$00`, then play each frame from a
+raster interrupt. In VICE, keys `1`–`9` and `0` start songs `$00`–`$09`, `+` and `-` the next and the one before. When
+the program starts its songs with routines of its own, or calls the player with commands, the player does the same, and
+the keys start the program's songs.
+
+Settings → **VICE & music** → **Play music blocks in** chooses **VICE** or **DeepSID** (the online SID player, which
+plays the `.sid` file in a window of its own and needs the internet). The button then says **Play in DeepSID**.
+
+With a C64 Ultimate set up, the palette can play the music block at the cursor on its real SID (see
+[C64 Ultimate](13-c64-ultimate.md)).
+
+### Samples
+
+Some programs play sampled sound ("digis") instead of, or beside, a SID tune: an interrupt writes the samples to the
+SID many thousand times a second. Mimir finds them by running the program's init and its interrupt, and the inspector's
+**Samples** row says which interrupt plays them and how fast. **Play in VICE** plays them as the program does.
+
+### The .sid file
+
+When you export the project, each music block is also written as a PSID file, `music/music_1800.sid`, that any SID
+player can play. **Add to library** in the inspector keeps the tune in your library (below).
+
+## The library
+
+The library is a folder of things you want to keep across projects: SID tunes, sprites, charsets, bitmaps and
+snapshots. Everything you add is named after where it was found, so you can always tell where it came from. Open it
+with the **Library** tab in the row of editor tabs (or the palette's "Show the library…"). While it is shown, the side
+panel folds away to give it room.
+
+<!-- shot: lib-tab
+setup: the showcase demo loaded; the inspector folded in, the bottom panel closed; the blocks at $1800, $2000, $2800 and
+$4000 added (Add the block at the cursor to the library); the Library tab; the sprites' card clicked
+area: the Library tab
+-->
+![The Library tab with a tune, sprites, a charset and a bitmap, the sprites shown in detail](images/lib-tab.png)
+
+1. **Kinds** — show everything or one kind, with the number of each.
+2. **Filter** — by name, source or author.
+3. **Folder** — opens the library's folder.
+4. **A card** — one item; double-click a SID to play it.
+5. **The selected card** — its details are shown beside the cards.
+6. **Details** — the item drawn large, with its options; sprites also as an animation.
+7. **Facts** — where it was taken from: the disk or tape, the file, the project and the addresses.
+
+### Adding to the library
+
+You can add the block at the cursor from several places:
+
+- right-click in a music, sprite, charset or bitmap block and choose **Add to library (SIDs)…** (or Sprites, Chars,
+  Bitmaps);
+- **Add to library** in the inspector, under a music block or a graphics preview;
+- **Add to library** in the Graphics tab's selection bar;
+- the palette's "Add the block at the cursor to the library…".
+
+The **Add to library** dialog shows what will be kept and asks for:
+
+| Field | What it is |
+|---|---|
+| **Name** | the item's name, filled in from where it was found |
+| **Taken from** | where it came from: the disk, file and address |
+| **Author (optional)** | for a SID tune |
+| bitmap options | **Multicolor**, the picture format it is saved as, and the **Screen** and **Colour RAM** addresses its colours come from |
+
+The line under the fields shows the file it becomes, in the kind's folder. If the same bytes are in the library already,
+the dialog says so; **Add again** adds them anyway. A message confirms where it went, for example
+`Added to the library: SIDs\…`.
+
+Debugger snapshots are added from the debugger's **Snapshots** box (see [the debugger](08-debugger.md)).
+
+### Browsing
+
+The cards are newest first. Click a card to show it in detail beside the cards. Right-click a card for its menu:
+
+| Menu item | What it does |
+|---|---|
+| **Play in VICE**, **Play in DeepSID** | (SIDs) plays the tune |
+| **Play on the C64 Ultimate (its own SID)** | (SIDs) plays it on a real C64 |
+| **Debug from it**, **Open as a project** | (snapshots) see below |
+| **Insert in the source as a block…** | (Assembler projects) puts the item into your source as a block |
+| **Show it beside the cards** | shows its details |
+| **Show its file** | opens its folder with the file selected |
+| **Move to the Recycle Bin** | removes it from the library |
+
+The detail view's head has the pencil, which renames the item, **Show its file**, **Move to the Recycle Bin** and a
+**×** that closes it; the play or debug buttons are under it. Removing from the detail view asks first (**Move it** or
+**Cancel**). The refresh button reads the library folder again, for files you put there yourself.
+
+### What each kind shows
+
+| Kind | In detail |
+|---|---|
+| **SIDs** | **Play in VICE**, **Play in DeepSID** and a song to start with; name, author, release, kind, memory, init and play addresses, samples |
+| **Sprites** | the sprites with **Multicolor**, the **BG** and **FG** colours (and **MC1** and **MC2** with **Multicolor** on), how many **A row**, and **Zoom**; an animation of them with **Play**, the frames from and to, and frames a second |
+| **Chars** | the characters with the same colour options, 8 to 40 a row, and **Zoom** |
+| **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×) |
+| **Snapshots** | the C64 screen, **Debug from it** and **Open as a project**, and the CPU, `$01`, raster line, C64 time and what wrote it |
+
+Click a sprite or a character to see its bytes. Every kind also lists where it was taken from, when it was added, and
+its file.
+
+### Using what you keep
+
+- **A SID** plays from the library in any project: double-click its card.
+- **A snapshot**: **Debug from it** starts Mimir's debugger from the moment it was taken; **Open as a project** opens it
+  in a project of its own, as a VICE snapshot opens: its memory as a program to take apart.
+- **In an Assembler project**, **Insert in the source as a block…** puts sprites, a charset, a bitmap or a tune into
+  your program (see [the Assembler](10-assembler.md)).
+- **The files themselves** are ordinary C64 files that other tools open too: `.sid` tunes, `.spr` sprites (64 bytes
+  each), `.64c` charsets, Koala, Advanced Art Studio, Art Studio or Doodle! pictures, and `.vsf` snapshots, each kind
+  in a folder of its own. **Folder** opens the library's folder.
+
+> **Note:** A snapshot in the library holds the C64 alone: its memory, CPU and chips, not a drive, tape or cartridge.
+
+### Library settings
+
+Settings → **General** → **Library**:
+
+| Setting | What it does |
+|---|---|
+| **Library folder** | where the library is kept; empty: `Mimir\Library` in your Documents folder |
+| **Multicolour bitmaps are saved as** | the picture format of a multicolour bitmap: Koala Painter or Advanced Art Studio |
+| **Hires bitmaps are saved as** | the picture format of a hires bitmap: Art Studio or Doodle! |

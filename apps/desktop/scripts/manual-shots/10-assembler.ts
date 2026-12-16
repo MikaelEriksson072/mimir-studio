@@ -1,0 +1,192 @@
+/* The pictures of docs/manual/10-assembler.md (scripts/manual-shots.ts makes them, see its head). One entry a picture: its name
+ * is its file in docs/manual/images, and its markers are numbered as the list under the picture is (test/manual.test.ts
+ * counts them: one marker a line, each line starting with `page =>`, `{ at:` or a helper's call). */
+import type { Page } from '@playwright/test';
+import { button, maskPaths, stubDialogs, until, type Ctx, type Shot } from '../manual-shots';
+
+/** the showcase demo made an Assembler project (File → Continue in the Assembler…, Kick Assembler) and opened */
+export async function continueInAssembler(ctx: Ctx): Promise<void> {
+  const { page } = ctx;
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Continue in the Assembler…' }).click();
+  const form = page.getByRole('dialog', { name: 'Continue in the Assembler' }).getByRole('form', { name: 'Continue in the Assembler' });
+  await stubDialogs(ctx.app, { open: [ctx.work] });
+  await form.getByRole('button', { name: 'Change…' }).click();
+  await form.getByRole('button', { name: 'Create and open' }).click();
+  await ready(page);
+}
+
+/** a new Assembler project (start screen → Assembler… → New…, Kick Assembler) in the work folder */
+export async function newAsmProject(ctx: Ctx, name: string): Promise<void> {
+  const { page } = ctx;
+  await button(page, 'Assembler…').click();
+  await button(page, 'New…').click();
+  const form = page.getByRole('form', { name: 'New Assembler project' });
+  await form.getByRole('textbox').first().fill(name);
+  await stubDialogs(ctx.app, { open: [ctx.work] });
+  await form.getByRole('button', { name: 'Change…' }).click();
+  await form.getByRole('button', { name: 'Create' }).click();
+  await ready(page);
+}
+
+/** until Mimir's check says the program assembles */
+export async function ready(page: Page): Promise<void> {
+  await page.locator('.scr-editor .view-lines').first().waitFor({ timeout: 30_000 });
+  await until(async () => /Ready/.test(await page.locator('.scr-check').textContent() ?? ''), 30_000);
+  await page.waitForTimeout(600);
+}
+
+/** the caret on the last line of the editor shown */
+export async function caretAtEnd(page: Page): Promise<void> {
+  await page.locator('.scr-editor .view-lines').first().click();
+  await page.locator('.scr-editor .inputarea').first().waitFor();
+  await page.keyboard.press('Control+End');
+}
+
+const toolbar = (page: Page) => page.locator('.asm-toolbar');
+const insertDialog = (page: Page) => page.getByRole('dialog', { name: 'Insert block' });
+const templates = (page: Page) => page.getByRole('list', { name: 'The templates' });
+
+export const SHOTS: Shot[] = [
+  {
+    name: 'asm-window',
+    setup: async ctx => {
+      await continueInAssembler(ctx);
+      await ctx.page.getByRole('tablist', { name: 'Output of the Assembler' }).getByRole('tab', { name: /^Problems/ }).click();
+      await ctx.page.waitForTimeout(500);
+      await maskPaths(ctx);
+    },
+    callouts: [
+      page => page.getByRole('tree', { name: 'Files' }),
+      page => page.getByRole('tablist', { name: 'Open files' }),
+      page => page.locator('.scr-check'),
+      page => toolbar(page).locator('.asm-run-split'),
+      page => toolbar(page).locator('.asm-debug-split'),
+      { at: page => toolbar(page).locator('.asm-format-split'), place: 'top', bare: true },
+      page => page.getByRole('tablist', { name: 'Output of the Assembler' }),
+      page => page.getByRole('region', { name: 'Scripts in the code', exact: true }),
+      page => page.getByRole('region', { name: 'Macros and code', exact: true }),
+    ],
+  },
+  {
+    name: 'asm-insert-block',
+    start: 'start',
+    setup: async ctx => {
+      await newAsmProject(ctx, 'hello');
+      await caretAtEnd(ctx.page);
+      await ctx.page.keyboard.press('Enter');
+      await toolbar(ctx.page).getByRole('button', { name: 'Insert block' }).click();
+      await insertDialog(ctx.page).getByRole('radio', { name: 'Table', exact: true }).click();
+      await ctx.page.waitForTimeout(600);
+      await maskPaths(ctx);
+    },
+    area: page => insertDialog(page),
+    pad: 14,
+    callouts: [
+      { at: page => insertDialog(page).getByRole('radiogroup', { name: 'Kind of block' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('radiogroup', { name: 'Its values as' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('radiogroup', { name: 'Its bytes' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('radiogroup', { name: 'Curve' }), place: 'tr' },
+      { at: page => insertDialog(page).locator('.ab-row').filter({ has: page.getByLabel('How many values') }), place: 'tr' },
+      { at: page => insertDialog(page).getByLabel('The curve'), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('textbox', { name: 'Name', exact: true }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('radiogroup', { name: 'Written as' }), place: 'tr' },
+      { at: page => insertDialog(page).getByLabel('The lines'), place: 'tr' },
+    ],
+  },
+  {
+    name: 'asm-pictures',
+    size: [1240, 880],
+    setup: async ctx => {
+      await continueInAssembler(ctx);
+      const { page } = ctx;
+      // (the sprites' block found, the caret then taken off it to the line above, so its lines are hidden)
+      await page.locator('.scr-editor .view-lines').first().click();
+      await page.keyboard.press('Control+f');
+      await page.keyboard.type('@block sprite');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('ArrowUp');
+      await page.keyboard.press('ArrowUp');
+      await page.waitForTimeout(600);
+      await maskPaths(ctx);
+    },
+    area: page => page.locator('.scr-editor').first(),
+    pad: 0,
+    callouts: [
+      page => page.locator('.scr-editor .asm-blk.g-gfx').first(),
+      page => page.getByRole('group', { name: /^Sprites \$2000/ }).locator('.gfx-strip').first(),
+      { at: page => page.getByRole('group', { name: /^Sprites \$2000/ }).locator('.gfx-cap').nth(2), place: 'bottom' },
+      { at: page => page.getByRole('group', { name: /^Sprites \$2000/ }).getByRole('button', { name: 'Draw in the pictures' }), place: 'right' },
+    ],
+  },
+  {
+    name: 'asm-macros',
+    start: 'start',
+    size: [1480, 1180],
+    storage: { 'kr.asmLayout': JSON.stringify({ listW: 420 }), 'kr.codeLibPart': '0.85' },
+    setup: async ctx => {
+      const { page } = ctx;
+      await newAsmProject(ctx, 'hello');
+      const dock = page.getByRole('region', { name: 'Macros and code', exact: true });
+      await dock.getByRole('button', { name: 'Macros and code', exact: true }).click();
+      await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates/ }).click();
+      await templates(page).getByRole('button', { name: /^Raster IRQ/ }).click();
+      await page.waitForTimeout(500);
+      await maskPaths(ctx);
+    },
+    area: page => [page.locator('.asm-list .asm-top'), templates(page).getByRole('button', { name: 'Add to the project' })],
+    pad: 6,
+    callouts: [
+      page => page.getByRole('region', { name: 'Macros and code', exact: true }).getByRole('button', { name: 'Macros and code', exact: true }),
+      page => page.getByRole('tablist', { name: 'Libraries' }),
+      page => page.getByRole('textbox', { name: 'Search the libraries' }),
+      page => templates(page).getByRole('button', { name: /^Raster IRQ/ }),
+      page => page.getByRole('group', { name: 'The settings of Raster IRQ' }),
+      page => templates(page).getByRole('button', { name: 'Add to the project' }),
+    ],
+  },
+  {
+    name: 'asm-debug',
+    size: [1920, 1000],
+    setup: async ctx => {
+      const { page } = ctx;
+      await continueInAssembler(ctx);
+      await toolbar(page).getByRole('button', { name: 'What Debug runs in' }).click();
+      await page.getByRole('menu').getByRole('menuitemcheckbox', { name: /whole C64/ }).click();
+      await toolbar(page).getByRole('button', { name: /^Debug/ }).click();
+      const bar = page.getByRole('group', { name: 'Debugging' });
+      await until(async () => /RUN was typed/.test(await page.locator('.scr-dbg-note').textContent() ?? ''), 30_000);
+      await page.waitForTimeout(800);
+      await bar.getByRole('button', { name: /^Continue/ }).click();
+      await page.waitForTimeout(2000);
+      await bar.getByRole('button', { name: 'Pause' }).click();
+      await bar.getByRole('button', { name: /^Continue/ }).waitFor();
+      // a breakpoint on the main loop's jsr GETIN (its label l_0862, typed in the Breakpoints tab), Continue to it, then
+      // Over the JSR: the PC on the line after the breakpoint's
+      await page.getByRole('tablist', { name: 'Output of the Assembler' }).getByRole('tab', { name: /^Breakpoints/ }).click();
+      const list = page.getByRole('region', { name: 'Breakpoints' });
+      await list.getByRole('combobox', { name: 'What the new stop is' }).selectOption('code');
+      await list.getByRole('textbox', { name: 'Address of the new stop' }).fill('l_0862');
+      await list.getByRole('textbox', { name: 'Address of the new stop' }).press('Enter');
+      await page.getByRole('button', { name: 'Output', exact: true }).click();
+      await page.waitForTimeout(300);
+      await bar.getByRole('button', { name: /^Continue/ }).click();
+      await bar.getByRole('button', { name: /^Continue/ }).waitFor({ timeout: 10_000 });
+      await page.waitForTimeout(500);
+      await bar.getByRole('button', { name: /^Over/ }).click();
+      await page.waitForTimeout(1200);
+      await maskPaths(ctx);
+    },
+    callouts: [
+      page => page.getByRole('group', { name: 'Debugging' }),
+      { at: page => page.locator('.scr-editor .scr-pc-glyph').first(), place: 'left' },
+      { at: page => page.locator('.scr-editor .scr-bp').first(), place: 'left' },
+      page => page.getByRole('complementary', { name: 'Debugger' }),
+      page => page.getByRole('region', { name: 'C64 screen' }),
+      page => page.locator('.scr-dbg-note'),
+      page => page.getByRole('group', { name: 'Debugging' }).getByRole('button', { name: 'Stop' }),
+    ],
+  },
+];
