@@ -99,6 +99,8 @@ test('rename, mark as bytes, verify, undo and redo', async ({ page }) => {
     await page.keyboard.press('Control+z');
     await expect(undo).toHaveAttribute('title', 'Nothing to undo');
     await expect(redo).toBeEnabled();
+    // (the listing is drawn again once the analysis has the change: read it when it has)
+    await expect.poll(async () => occurrences(await listingRows(page), NEW)).toBe(0);
     let rows = await listingRows(page);
     expect(occurrences(rows, NEW)).toBe(0);
     expect(occurrences(rows, OLD)).toBe(refs);
@@ -111,6 +113,7 @@ test('rename, mark as bytes, verify, undo and redo', async ({ page }) => {
       await page.keyboard.press('Control+y');
       await expect(undo).toHaveAttribute('title', markLabel);
       await expect(redo).toBeDisabled();
+      await expect.poll(async () => occurrences(await listingRows(page), OLD)).toBe(0);
       rows = await listingRows(page);
       expect(occurrences(rows, OLD)).toBe(0);
       expect(occurrences(rows, NEW)).toBe(refs);

@@ -1542,6 +1542,8 @@ test('patch: new code over the selected lines, marked as patched, saved as a PRG
   });
 
   await test.step('the listing marks the patched bytes, the Explorer lists the patch, F7 verifies', async () => {
+    // (the listing is drawn again once the analysis has the patch: read it when it has)
+    await expect.poll(async () => rowAt(await listingRows(page), '091e')?.text).toMatch(/^lda #\$02/);
     const rows = await listingRows(page);
     expect(rowAt(rows, '091e')?.text).toMatch(/^lda #\$02/);
     expect(rowAt(rows, '0923')?.text).toBe('nop');
@@ -1563,7 +1565,7 @@ test('patch: new code over the selected lines, marked as patched, saved as a PRG
     await code.fill('  inc $d020');
     await dialog.getByRole('button', { name: 'Save patch' }).click();
     await expect(dialog).toBeHidden();
-    expect(rowAt(await listingRows(page), '091e')?.text).toMatch(/^inc /);
+    await expect.poll(async () => rowAt(await listingRows(page), '091e')?.text).toMatch(/^inc /);
     await expect(listing(page).locator('.row.patched')).toHaveCount(6);
   });
 
@@ -1574,11 +1576,11 @@ test('patch: new code over the selected lines, marked as patched, saved as a PRG
     await sw.uncheck();
     await expect(toast(page, 'Patch "red border" is off: $091e–$0925 has its original bytes')).toBeVisible();
     await expect(listing(page).locator('.row.patched')).toHaveCount(0);
-    expect(rowAt(await listingRows(page), '091e')?.text).toMatch(/^lda SID_OSC3/);
+    await expect.poll(async () => rowAt(await listingRows(page), '091e')?.text).toMatch(/^lda SID_OSC3/);
     await expect(section.locator('.sec-sum')).toHaveText('0 of 1 on');
     await sw.check();
     await expect(listing(page).locator('.row.patched')).toHaveCount(6);
-    expect(rowAt(await listingRows(page), '091e')?.text).toMatch(/^inc /);
+    await expect.poll(async () => rowAt(await listingRows(page), '091e')?.text).toMatch(/^inc /);
     await expect(section.locator('.sec-sum')).toHaveText('1 on');
   });
 
@@ -1603,7 +1605,7 @@ test('patch: new code over the selected lines, marked as patched, saved as a PRG
   await test.step('removed from the Explorer: the original bytes are back; Ctrl+Z brings the patch back', async () => {
     await page.getByRole('button', { name: 'Remove patch red border' }).click();
     await expect(toast(page, 'Patch "red border" removed: $091e–$0925 has its bytes back')).toBeVisible();
-    expect(rowAt(await listingRows(page), '091e')?.text).toMatch(/^lda SID_OSC3/);
+    await expect.poll(async () => rowAt(await listingRows(page), '091e')?.text).toMatch(/^lda SID_OSC3/);
     await expect(listing(page).locator('.row.patched')).toHaveCount(0);
     await expect(page.getByRole('list', { name: 'Patches' })).toHaveCount(0);
     await page.keyboard.press('Control+z');
