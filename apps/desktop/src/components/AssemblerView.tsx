@@ -4032,6 +4032,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // code its CPU stands at, marked in the editor while its code is followed
   // (when nothing is debugged, the program's drive code as built in the column: its breakpoints by the program built)
   const builtShown = !dbg && follow && driveBuilt.length > 0;
+  /** Drive code in the toolbar: the column on or off; with no drive code in the program, why the column has nothing */
+  const driveCodeBtn = () => {
+    if (driveBuilt.length) { setFollow(!builtShown); return; }
+    toast(builtC ? `The program${main ? ` (${baseName(main)})` : ''} has no drive code: Drive code shows a .pseudopc block (64tass: .logical) that runs in the 1541's RAM ($0000-$07ff), as a fast loader sends to the drive with M-W, a line for each statement at the address it runs at`
+      : 'The program does not assemble yet: once it does, Drive code shows its .pseudopc blocks (64tass: .logical) that run in the 1541\'s RAM', 'info');
+  };
   const lineDriveNow = dbg?.m instanceof AsmC64 && follow ? lineDrive(dbg.c) : builtShown && builtC ? lineDrive(builtC) : null;
   const driveShown = new Set<number>([...driveAddrs, ...(lineDriveNow ? lineDriveNow.keys() : [])]);
   const driveOn = new Set<number>([...driveAddrs, ...[...(lineDriveNow ?? [])].filter(([, b]) => !b.info?.off).map(([r]) => r)]);
@@ -4232,11 +4238,6 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           <button className="btn asm-view scr-screen-btn" aria-pressed={c64.open} onClick={() => setC64({ open: !c64.open })}
             title={c64.open ? 'Close the C64 screen beside the code' : 'Open a C64 screen beside the code: what the program prints and writes to the screen while it is debugged in Mimir'}>
             <Icon name="screen" size={14} /><span className="lbl">C64 screen</span></button>
-          {/* the program's own drive code beside the code as it is built (spec 10.7, Stationens kod utan körning): while
-              it is debugged, C64 + drive in the debugger's buttons is the same switch */}
-          {!dbg && driveBuilt.length > 0 && <button className={cx('btn asm-view asm-drive-btn', follow && 'on')} aria-pressed={follow} onClick={() => setFollow(!follow)}
-            title={follow ? 'Close the drive\'s code beside the code' : `Drive code: the program's own drive code beside the code as it is built (${driveBuilt.map(b => `$${h4(b.run)}-$${h4((b.run + b.len - 1) & 0xffff)}`).join(', ')}), the .pseudopc blocks that run in the 1541's RAM, a line for each statement at the address it runs at. A line is written over in its source with the pencil at its end; a dot sets its breakpoint. While the program is debugged in the whole C64 the column shows the drive live (C64 + drive)`}>
-            <Icon name="disk" size={14} /><span className="lbl">Drive code</span></button>}
           <span className="tb-sep" />
           {dbg ? <div className="scr-dbg-tools" role="group" aria-label="Debugging">
             <span className={cx('dbg-steps', asmBack && 'back')}>
@@ -4286,6 +4287,14 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 onMouseDown={e => e.stopPropagation()} onClick={debugMenu} title={`What Debug runs the program in: now ${machineKind === 'c64' ? 'the whole C64' : 'Mimir\'s 6510, memory only'}`}>
                 <Icon name="down" size={12} /></button>
             </span>
+            {/* the program's own drive code beside the code as it is built (spec 10.7, Stationens kod utan körning): by
+                Debug, where the debugger's C64 + drive (the same switch) is while it is debugged, its name in it where
+                the row has room; there with no drive code too, a click then saying how a program gets some */}
+            <button className={cx('btn asm-drive-btn', builtShown && 'on', !driveBuilt.length && 'none')} aria-pressed={builtShown} onClick={driveCodeBtn}
+              title={builtShown ? 'Close the drive\'s code beside the code'
+                : driveBuilt.length ? `Drive code: the program's own drive code beside the code as it is built (${driveBuilt.map(b => `$${h4(b.run)}-$${h4((b.run + b.len - 1) & 0xffff)}`).join(', ')}), the .pseudopc blocks that run in the 1541's RAM, a line for each statement at the address it runs at. A line is written over in its source with the pencil at its end; a dot sets its breakpoint. While the program is debugged in the whole C64 the column shows the drive live (C64 + drive)`
+                : `Drive code: the program's own drive code beside the code, once it has some: a .pseudopc block (64tass: .logical) that runs in the 1541's RAM ($0000-$07ff), as a fast loader sends to the drive with M-W. ${builtC ? 'This program has none yet' : 'The program does not assemble yet'}`}>
+              <Icon name="drive" size={14} /><span className="drv-lbl">Drive code</span></button>
           </>}
           <button className="icon-btn asm-settings" aria-label="Assembler project settings" onClick={onSettings}
             title={`The project's settings: its language, main file, more ${tool} arguments${own.trim() ? ` (now ${own.trim()})` : ''} and where Debug runs (Settings → Assembler project)`}>

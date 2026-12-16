@@ -5190,5 +5190,29 @@ test('the program\'s drive code beside the code when nothing is debugged (Drive 
     await btn.click();
     await expect(col).toBeVisible();
   });
+
+  await test.step('Drive code is beside Debug with its name, its icon alone in a narrow window, and there with no drive code too: a click says why the column has nothing', async () => {
+    // (as a disk among the view buttons it was not found: the user, 2026-12-16)
+    const order = await page.locator('.asm-toolbar').evaluate(tb => [...tb.querySelectorAll('.asm-debug-split, .asm-drive-btn, .asm-settings')].map(e => e.className.split(' ').find(c => c.startsWith('asm-'))));
+    expect(order).toEqual(['asm-debug-split', 'asm-drive-btn', 'asm-settings']);
+    await expect(btn.locator('.drv-lbl')).toBeVisible();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1100, 860));
+    await expect.poll(async () => (await btn.boundingBox())?.width).toBeLessThan(32);
+    await expect(btn).toBeInViewport();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1480, 920));
+    await expect(btn.locator('.drv-lbl')).toBeVisible();
+    // a program with no drive code
+    await editor.locator('.inputarea').focus();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('BasicUpstart2(start)\nstart: inc $d020\njmp start\n');
+    await expect(page.locator('.scr-check')).toContainText('Ready');
+    await expect(col).toBeHidden();
+    await expect(btn).toHaveAttribute('aria-pressed', 'false');
+    await expect(btn).toHaveClass(/\bnone\b/);
+    await btn.click();
+    await expect(toast(page, /The program \(main\.asm\) has no drive code: Drive code shows a \.pseudopc block/)).toBeVisible();
+    await expect(col).toBeHidden();
+  });
   await closeProject(page, 'drvbuilt');
 });

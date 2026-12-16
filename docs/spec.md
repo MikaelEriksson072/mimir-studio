@@ -5944,10 +5944,18 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     editorn och att koden behåller sin bredd, *Step* till rad 33, `lda $0301` skrivet över $0503, *jmp nowhere* sagt,
     pricken på $0509 som brytpunkt på rad 35 och stoppet där), re-assemblerns tre tester av stationens kolumn.
 - **Stationens kod utan körning** (2026-12-16, användarens önskan: "Gör det möjligt att i assembler läget, editera
-  drive koden utanför debug körning"). När inget debuggas har verktygsraden knappen *Drive code* (en disk, bland
-  vyknapparna efter *C64 screen*) så snart programmet har egen stationskod: kod som ett `.pseudopc`-block (64tass:
-  `.logical`) lägger i programmet för att köras under $0800, i 1541:ans RAM. Den slår på samma kolumn som *C64 + drive*
-  (samma brytare, `kr.asmFollow`, samma bredd), men med programmets stationskod som den byggs (`DriveBuiltCode` i
+  drive koden utanför debug körning"). När inget debuggas har verktygsraden knappen *Drive code* (en 1541 med springan
+  och lysdioden, med namnet i knappen, direkt efter *Debug* och före projektets inställningar, där *C64 + drive* står
+  när man debuggar) för programmets egen stationskod: kod som ett `.pseudopc`-block (64tass: `.logical`) lägger i
+  programmet för att köras under $0800, i 1541:ans RAM. Där verktygsraden är smal (koddelen högst 900 px bred, ett
+  fönster under ungefär 1200 px) är knappen bara ikonen, så att kontrollens *Ready …* inte kortas mer än förut. Knappen
+  finns också när programmet inte har någon stationskod, svagare tecknad: ett klick öppnar då ingen kolumn utan säger i
+  en toast vad som saknas (*The program (main.asm) has no drive code: Drive code shows a .pseudopc block …*, eller att
+  programmet inte assembleras än). Den 16 december låg den först som en disk bland vyknapparna efter *C64 screen*, bara
+  när programmet hade stationskod; användaren hittade den inte ("i assembler läget, jag ser inte knappen som får
+  diskdrive koden att komma fram, kan den försvinna på en lite skärm? Flytta den?"). Den försvann inte i smala fönster
+  (uppmätt ner till 900 px), men disken såg ut som *Spara* och utan stationskod fanns ingen knapp alls. Den slår på
+  samma kolumn som *C64 + drive* (samma brytare, `kr.asmFollow`, samma bredd), men med programmets stationskod som den byggs (`DriveBuiltCode` i
   ReasmDrive.tsx, kärnans `asmDriveCode` i asm-project.ts): huvudet *Drive code: $0500-$050b 12 bytes, as built*, en
   rad över varje block (*$0500-$050b · at $0855 in the program*), och en rad per sats med adressen den körs på i
   stationen, dess byte (en datarads tre första och *…*), raden ur källorna och länken `main.asm:33`. En makros anrop
@@ -5971,16 +5979,19 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - *Medan programmet inte assembleras* står koden som den byggdes senast, nedtonad under raden *The program does not
     assemble now (main.asm line 1: …): its drive code as it was built last. Its lines are written over again once it
     assembles*, utan pennor.
-  - Mina val, inte användarens ord: att det är samma kolumn och samma brytare som *C64 + drive*, knappen bara när
-    programmet har stationskod, att pennan skriver över radens sats och inte hela raden, byte som `.byte`, att programmet
-    måste assembleras med raden, och att ett block under $0800 räknas som stationens (C64-kod som kopieras dit visas
-    också). Inte byggt: att lägga till eller ta bort rader från kolumnen (det görs i editorn). Prövat: kärnans
+  - Mina val, inte användarens ord: att det är samma kolumn och samma brytare som *C64 + drive*, knappens plats vid
+    *Debug* med namnet i den och dess ikon, att den finns utan stationskod med en toast i stället för en tom kolumn
+    (brytaren gäller alla projekt, så en tom kolumn skulle ta plats i varje projekt utan stationskod), att pennan
+    skriver över radens sats och inte hela raden, byte som `.byte`, att programmet måste assembleras med raden, och att
+    ett block under $0800 räknas som stationens (C64-kod som kopieras dit visas också). Inte byggt: att lägga till
+    eller ta bort rader från kolumnen (det görs i editorn). Prövat: kärnans
     `asm-moved.test.ts` (`asmDriveCode`: blocken, raderna med adress, byte och rad, data, `.for`, en makros satser, två
     steg i 64tass) och `asm-format.test.ts` (`asmLineStatement` i Kick och 64tass: etiketter, kommentarer, strängar med
     `//`, CRLF, blockkommentarer), e2e *the program's drive code beside the code when nothing is debugged…* (knappen,
     raderna och länkarna, `lda $0301` och `inc $0302` skrivna med kommentaren och etiketten kvar och i filen, *jmp
     nowhere* sagt, `ea ea ea ea` som `.byte` och raderna efter flyttade, Ctrl+Z, pricken som radens brytpunkt och
-    brickan, nedtonad med ett fel på rad 1, × och knappen igen).
+    brickan, nedtonad med ett fel på rad 1, × och knappen igen, knappen efter *Debug* med namnet, bara ikonen i ett
+    1100 px brett fönster, och i ett program utan stationskod svagare med toasten och ingen kolumn).
 - **Raster time** (`asm-raster.ts`, 2026-11-30): en flik under koden bredvid KERNAL. Medan programmet kör i hela C64:an
   mäts hur länge varje avbrott tar på rastern.
   - **Vad som mäts.** `AsmC64` berättar för en `RasterLog` om varje IRQ och NMI som tas, varje instruktion i ett avbrott
