@@ -1894,10 +1894,10 @@ test('the JavaScript templates have a folder of their own: one is added with its
     await expect(page.getByRole('list', { name: 'JavaScript templates' })).toHaveCount(0);
     // every one of them, in the alphabet's order (the dashboard's lists are)
     const js = (await templateFolder(page, 'JavaScript')).getByRole('listitem');
-    await expect(js).toHaveCount(48);
+    await expect(js).toHaveCount(62);
     const titles = await js.locator('.scr-row-name').allTextContents();
     expect(titles).toEqual([...titles].sort(new Intl.Collator(undefined, { sensitivity: 'base', numeric: true }).compare));
-    for (const want of [/^XOR key byte/, /^Find text/, /^Find bytes/, /^Name a jump table/, /^Unpack RLE/, /^Read the disk/, /^Call a routine/, /^Unpack with Sindri/, /^Run in a C64/, /^Pack with Brokkr/, /^List the loader's files/, /^Export with a header and a file list/, /^Pack and start/, /^List the music and make \.sid files/, /^Print the notes a tune plays/, /^List the library and add the music/, /^List the blocks and mark a table of records/, /^Print the snapshot and change it/, /^List the scripts and use one as a library/, /^Make a disk of the program/, /^Make a tape of the program/, /^Make a cartridge of the program/, /^Make a cartridge of a standard structure/, /^List the cartridge/, /^Check the Assembler project/, /^Step through code/, /^Profile code/, /^Debug in a whole C64/, /^Ask the debugger/, /^Snapshots: tries from the same moment/, /^Show a screen/, /^Hex dump on the screen/, /^Try XOR keys in a window/, /^Sprites in a window/, /^Find bytes, with dialogs/, /^Sine table, for a script block/, /^Waveforms, for a script block/, /^Records sorted, for a script block/, /^Code written out, for a script block/, /^Sprite animation: spinning star/, /^Sprite animation: sprite dissolving/]) expect(titles.some(x => want.test(x)), String(want)).toBe(true);
+    for (const want of [/^XOR key byte/, /^Find text/, /^Find bytes/, /^Name a jump table/, /^Unpack RLE/, /^Read the disk/, /^Call a routine/, /^Unpack with Sindri/, /^Run in a C64/, /^Pack with Brokkr/, /^List the loader's files/, /^Export with a header and a file list/, /^Pack and start/, /^List the music and make \.sid files/, /^Print the notes a tune plays/, /^List the library and add the music/, /^List the blocks and mark a table of records/, /^Print the snapshot and change it/, /^List the scripts and use one as a library/, /^Make a disk of the program/, /^Make a tape of the program/, /^Make a cartridge of the program/, /^Make a cartridge of a standard structure/, /^List the cartridge/, /^Check the Assembler project/, /^Step through code/, /^Profile code/, /^Debug in a whole C64/, /^Ask the debugger/, /^Snapshots: tries from the same moment/, /^Show a screen/, /^Hex dump on the screen/, /^Try XOR keys in a window/, /^Sprites in a window/, /^Find bytes, with dialogs/, /^Sine table, for a script block/, /^Waveforms, for a script block/, /^Records sorted, for a script block/, /^Code written out, for a script block/, /^Sprite animation: spinning star/, /^Sprite animation: sprite dissolving/, /^Char animation: water waves/, /^Bitmap animation: tunnel/]) expect(titles.some(x => want.test(x)), String(want)).toBe(true);
   });
 
   await test.step('XOR key byte is added as JavaScript with its settings shown; set, it decrypts the block into its scratchpad', async () => {
@@ -1932,8 +1932,8 @@ test('the JavaScript templates have a folder of their own: one is added with its
     await page.getByRole('tab', { name: 'Scripts' }).click();
     await expect(page.locator('.scr-list').getByRole('tablist')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('list', { name: 'JavaScript templates', exact: true }).getByRole('listitem')).toHaveCount(48);
+    await expect(page.getByRole('list', { name: 'JavaScript templates', exact: true }).getByRole('listitem')).toHaveCount(62);
     await expect((await templateFolder(page, 'Assembler')).getByRole('listitem')).toHaveCount(6);
-    await expect(page.getByRole('list', { name: 'JavaScript templates', exact: true }).getByRole('listitem')).toHaveCount(48);
+    await expect(page.getByRole('list', { name: 'JavaScript templates', exact: true }).getByRole('listitem')).toHaveCount(62);
   });
 });

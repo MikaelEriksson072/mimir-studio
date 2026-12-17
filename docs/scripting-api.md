@@ -2523,6 +2523,20 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | Sprite animation: sprite zoomed | `anim_zoom` | Sprites of a sprite of the source growing and shrinking round its middle, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `back` |
 | Sprite animation: sprite flipped over | `anim_flip` | Sprites of a sprite of the source turning over like a coin, or like a sign round its level axis, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `mirror` |
 | Sprite animation: sprite dissolving | `anim_dissolve` | Sprites of a sprite of the source going pixel by pixel in an order of chance, or coming, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `pingpong` |
+| Char animation: water waves | `chars_water` | Chars of waves moving sideways in a loop, for a charset block of the Assembler (the Inspector's Script). | `filled` |
+| Char animation: flames | `chars_flames` | Chars of flames flickering, from a seed, for a charset block of the Assembler (the Inspector's Script). | `cooling` |
+| Char animation: spinning coin | `chars_coin` | Chars of a coin spinning round its upright axis, for a charset block of the Assembler (the Inspector's Script). | `edge` |
+| Char animation: twinkling star | `chars_twinkle` | Chars of a star twinkling, its rays growing and shrinking, for a charset block of the Assembler (the Inspector's Script). | `diagonal` |
+| Char animation: dither fade | `chars_fade` | Chars from empty to full in an ordered dither, for fades and wipes, for a charset block of the Assembler (the Inspector's Script). | `bayer` |
+| Char animation: moving stripes | `chars_stripes` | Chars of stripes moving sideways in a loop, a conveyor belt or a warning sign, for a charset block of the Assembler (the Inspector's Script). | `diagonal` |
+| Char animation: chars scrolled | `chars_scroll` | Chars of the source scrolled a pixel each frame, round and round: water, lava, a conveyor, a parallax background (the Inspector keeps the chars drawn in the block as its source). | `wrap` |
+| Char animation: chars turned | `chars_turn` | Chars of the source turned a quarter (or a half) turn each frame: a fan, a propeller (the Inspector keeps the chars drawn in the block as its source). | `quarter` |
+| Char animation: chars dissolving | `chars_dissolve` | Chars of the source going pixel by pixel in an order of chance, or coming: a block that breaks, a pick-up that goes (the Inspector keeps the chars drawn in the block as its source). | `pingpong` |
+| Bitmap animation: tunnel | `bitmap_tunnel` | A multicolour bitmap of a tunnel whose rings come towards you as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `aspect`, `hole` |
+| Bitmap animation: spiral | `bitmap_spiral` | A multicolour bitmap of a spiral whose arms turn as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `clockwise` |
+| Bitmap animation: ripples | `bitmap_ripples` | A multicolour bitmap of ripples round drops in water, which spread as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `blend` |
+| Bitmap animation: plasma | `bitmap_plasma` | A multicolour bitmap of a plasma of waves added up, which flows as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `layers` |
+| Bitmap animation: waves | `bitmap_waves` | A multicolour bitmap of bands bent into waves, which flow down as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `cross` |
 
 ### Python
 
@@ -2578,6 +2592,20 @@ The JavaScript templates written in Python, one for one: each does what the Java
 | Sprite animation: sprite zoomed | `anim_zoom` | Sprites of a sprite of the source growing and shrinking round its middle, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `BACK` |
 | Sprite animation: sprite flipped over | `anim_flip` | Sprites of a sprite of the source turning over like a coin, or like a sign round its level axis, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `MIRROR` |
 | Sprite animation: sprite dissolving | `anim_dissolve` | Sprites of a sprite of the source going pixel by pixel in an order of chance, or coming, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `PINGPONG` |
+| Char animation: water waves | `chars_water` | Chars of waves moving sideways in a loop, for a charset block of the Assembler (the Inspector's Script). | `FILLED` |
+| Char animation: flames | `chars_flames` | Chars of flames flickering, from a seed, for a charset block of the Assembler (the Inspector's Script). | `COOLING` |
+| Char animation: spinning coin | `chars_coin` | Chars of a coin spinning round its upright axis, for a charset block of the Assembler (the Inspector's Script). | `EDGE` |
+| Char animation: twinkling star | `chars_twinkle` | Chars of a star twinkling, its rays growing and shrinking, for a charset block of the Assembler (the Inspector's Script). | `DIAGONAL` |
+| Char animation: dither fade | `chars_fade` | Chars from empty to full in an ordered dither, for fades and wipes, for a charset block of the Assembler (the Inspector's Script). | `BAYER` |
+| Char animation: moving stripes | `chars_stripes` | Chars of stripes moving sideways in a loop, a conveyor belt or a warning sign, for a charset block of the Assembler (the Inspector's Script). | `DIAGONAL` |
+| Char animation: chars scrolled | `chars_scroll` | Chars of the source scrolled a pixel each frame, round and round: water, lava, a conveyor, a parallax background (the Inspector keeps the chars drawn in the block as its source). | `WRAP` |
+| Char animation: chars turned | `chars_turn` | Chars of the source turned a quarter (or a half) turn each frame: a fan, a propeller (the Inspector keeps the chars drawn in the block as its source). | `QUARTER` |
+| Char animation: chars dissolving | `chars_dissolve` | Chars of the source going pixel by pixel in an order of chance, or coming: a block that breaks, a pick-up that goes (the Inspector keeps the chars drawn in the block as its source). | `PINGPONG` |
+| Bitmap animation: tunnel | `bitmap_tunnel` | A multicolour bitmap of a tunnel whose rings come towards you as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `ASPECT`, `HOLE` |
+| Bitmap animation: spiral | `bitmap_spiral` | A multicolour bitmap of a spiral whose arms turn as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `CLOCKWISE` |
+| Bitmap animation: ripples | `bitmap_ripples` | A multicolour bitmap of ripples round drops in water, which spread as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `BLEND` |
+| Bitmap animation: plasma | `bitmap_plasma` | A multicolour bitmap of a plasma of waves added up, which flows as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `LAYERS` |
+| Bitmap animation: waves | `bitmap_waves` | A multicolour bitmap of bands bent into waves, which flow down as its colours cycle, for a bitmap block of the Assembler (the Inspector's Script). | `CROSS` |
 
 ## <a id="api-limits"></a>Limits
 

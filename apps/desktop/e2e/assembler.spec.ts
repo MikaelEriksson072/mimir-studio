@@ -4306,6 +4306,59 @@ test('the sprite animations in the Assembler\'s Inspector: one that moves a spri
   await expect(state).toContainText('up to date');
 });
 
+test('the char and bitmap animations in the Assembler\'s Inspector: chars scrolled keep the char drawn in the charset block as font_base; the tunnel makes a multicolour bitmap and its colour cycle', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'icanim');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  lda #$18', '        sta $d018', '        rts', '', '* = $3000 "chars"', '// @block charset', 'font:   .byte $18, $3c, $7e, $ff, $18, $18, $18, $00', '// @end', '', '* = $6000 "picture"', '// @block bitmap', 'pic:    .fill 8000, 0', '// @end', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const block = page.locator('.inspector .insp-asm');
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8');
+  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+
+  // a charset block: the nine char animations to start from, in JavaScript and in Python
+  await line(/@block\scharset/).click();   // (its .byte lines are drawn as a picture in place of their text)
+  await openInspector();
+  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (9 animations, in JavaScript and Python, added to the project)');
+  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(9);
+  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(9);
+  // scrolled: the char drawn in the block is kept before it as font_base, the script's source; its 8 frames are font
+  await script.selectOption({ label: 'Char animation: chars scrolled · JavaScript' });
+  await expect.poll(disk).toContain('* = $3000 "chars"\n// @block charset\nfont_base:   .byte $18, $3c, $7e, $ff, $18, $18, $18, $00\n// @end\n\n// @script chars_scroll\n// @in  source = font_base\n// @out chars  = font\n// @out count  = font_count\n// @out tile   = font_tile\n// @generated ');
+  expect(disk()).toContain('        .byte $0c, $1e, $3f, $ff, $0c, $0c, $0c, $00  // char $01\n');
+  expect(disk()).toMatch(/\n\.const font_count = \$08 /);
+  await expect(toast(page, 'Updated the block font, made by the script chars_scroll (Char animation: chars scrolled) from the chars drawn in it, kept as font_base (draw in them and Run)')).toBeVisible();
+  await openInspector();
+  await expect(script).toHaveValue('chars_scroll');
+  await expect(state).toContainText('up to date');
+  await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('font_base');
+  await expect(block.getByRole('textbox', { name: 'Input dx' })).toHaveAttribute('placeholder', '1');
+
+  // the bitmap block, the file's last: the five bitmap animations; the tunnel, a multicolour bitmap and its cycle after it
+  await line(/start:/).click();
+  await expect(page.locator('.scr-editor .inputarea')).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await openInspector();
+  await expect(block.locator('.insp-asm-script')).toContainText('(5 animations, in JavaScript and Python, added to the project)');
+  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(5);
+  await script.selectOption({ label: 'Bitmap animation: tunnel · Python' });
+  await expect.poll(disk).toContain('* = $6000 "picture"\n// @script bitmap_tunnel\n// @out picture = pic\n// @out cycle   = pic_cycle\n// @generated ');
+  expect(disk()).toContain('// @block bitmap multicolor\npic:\n');
+  expect(disk()).toMatch(/\npic_cycle:\n.*\n\s+\.byte \$00, \$6e, \$03, \$03, \$06, \$0e, \$0e, \$30\n\s+\.byte \$06, \$06, \$e3, \$00\n/);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await openInspector();
+  await expect(script).toHaveValue('bitmap_tunnel');
+  await expect(state).toContainText('up to date');
+});
+
 test('Multicolor in the Graphics tab of an Assembler project: a bitmap selected says multicolor or hires in its mark; one with no mark is only drawn so', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'gmc');
   mkdirSync(dir);

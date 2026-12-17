@@ -577,8 +577,9 @@ table, a sorted record table, unrolled code.
 To insert one: **Insert block** → **Script**, or + on **Scripts in the code**. In the dialog:
 
 1. Pick the script: one of the project's, the library's, or a template (*Sine table, for a script block*, *Waveforms,
-   for a script block*, *Records sorted, for a script block*, *Code written out, for a script block*, and the nine
-   [sprite animations](#sprite-animations)), which is then added to the project.
+   for a script block*, *Records sorted, for a script block*, *Code written out, for a script block*, the nine
+   [sprite animations](#sprite-animations), and the nine char and five bitmap
+   [animations](#char-and-bitmap-animations)), which is then added to the project.
 2. Give each **Input** a value: a number (with arithmetic, such as `255+23*2-(3+4)`), a name of the program, or for a
    series **From a table…** of your source. The line under the field says what the value is read as, or what is wrong.
 3. Tick the **Outputs** to write and give each its label.
@@ -632,7 +633,8 @@ animation, a font, a pattern. The inspector's **Script**, under the block's Type
 - One of the project's or the library's scripts that makes graphics of the block's kind, or **New script ·
   JavaScript** / **New script · Python**: a script to start from, added to the project (a ball that grows for sprites,
   chars that fill from the bottom, rings for a bitmap, a pattern of screen codes). A sprite block also has the
-  [sprite animations](#sprite-animations).
+  [sprite animations](#sprite-animations), a charset or bitmap block the [char and bitmap
+  animations](#char-and-bitmap-animations).
 - The block becomes a [script block](#script-blocks): the script's lines over it, `// @endscript` under it, and its
   lines are what the script makes, under the block's own label. The script makes as many sprites or chars as it
   likes, and the block grows or shrinks to fit each time it runs. Its other outputs get the label with their name
@@ -674,6 +676,50 @@ marked multicolour sets `multicolor` too. With nothing drawn, these four move a 
 Each template also has settings at its top: the star's `turn`, the ball's `shine`, how far the eye is from the cube,
 and so on. **Show the script** opens the template in the Scripts tab, where they can be changed. When another script is
 picked for the block, the inputs both scripts have keep their values.
+
+### Char and bitmap animations
+
+A charset block has nine animations ready made in the same list, a bitmap block five.
+
+A char animation's frame is a tile of `cols` × `rows` chars, its chars row by row, and the frames come one after
+another under the block's label. `count` is how many frames there are and `tile` how many chars a frame has, both as
+constants. A program shows a frame by copying its chars over the ones the screen uses, or by writing their screen
+codes. A charset holds 256 chars, so a run that makes more stops and says so.
+
+| Animation | What it draws | Its inputs |
+|---|---|---|
+| Water waves | the surface of water, a wave moving sideways in a loop (2×1 chars) | `height`, `waves` |
+| Flames | flames flickering, from a seed (1×2 chars) | `seed` |
+| Spinning coin | a coin turning round its upright axis (2×2 chars) | — |
+| Twinkling star | a star whose rays grow and shrink | — |
+| Dither fade | a char from empty to full, 8 pixels more a frame (9 frames) | `out` (full to empty) |
+| Moving stripes | stripes moving sideways in a loop (4 frames) | `width` |
+| Chars scrolled | the block's chars moving a pixel a frame, round: water, lava, a conveyor | `dx`, `dy` |
+| Chars turned | the block's chars turning a quarter turn a frame (4 frames) | `clockwise` |
+| Chars dissolving | the block's chars going pixel by pixel | `seed`, `appear` |
+
+Each has `frames`, `cols` and `rows` as inputs too. The last three move chars. As with the sprites, the chars drawn
+in the block are kept as the label with `_base` after it (`font_base`) and given as `source`. `first` says which of
+its chars the tile starts at. With nothing drawn, they move an arrow. A quarter turn needs a square tile of hires chars;
+its `quarter` setting set to `false` turns a tile half a turn a frame instead.
+
+A bitmap is 8000 bytes, too many for a frame each, so the bitmap animations work by colour cycling. Each makes one
+multicolour bitmap whose pixels are in bands of the four pixel values. After it, under the label with `_cycle` after
+it (`pic_cycle`), is a table of four steps of 3 bytes: the background colour for `$d021`, the byte for the screen
+(pixel 1's colour in the high four bits, pixel 2's in the low) and the byte for colour RAM (pixel 3's colour). Writing
+the next step's bytes every few frames moves each band's colour to the next band, and the picture moves. The comment at
+the top of each template has the code for one step. The block's mark becomes `bitmap multicolor`.
+
+| Animation | What it draws | Its inputs |
+|---|---|---|
+| Tunnel | rings that come towards you | `depth`, `twist` |
+| Spiral | a spiral whose arms turn | `arms`, `pitch` |
+| Ripples | rings spreading from drops in water, from a seed | `drops`, `width`, `seed` |
+| Plasma | a few waves added up, flowing | `scale`, `bands` |
+| Waves | bands bent into waves, flowing down | `height`, `length`, `width` |
+
+Each has `colors`, the four colours from 0 to 15 that the bands cycle through, such as `[6, 14, 3, 1]`. It must be
+four.
 
 ### Pictures in the editor
 

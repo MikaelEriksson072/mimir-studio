@@ -124,6 +124,8 @@ export { SCRIPT_TEMPLATES, templateSource, type ScriptTemplate } from './script-
 export { JS_TEMPLATES } from './script-templates-js';
 export { PY_TEMPLATES } from './script-templates-py';
 export { ANIM_JS, ANIM_PY, ANIM_SHIP } from './sprite-anims';
+export { CHAR_ANIM_JS, CHAR_ANIM_PY } from './char-anims';
+export { BITMAP_ANIM_JS, BITMAP_ANIM_PY } from './bitmap-anims';
 export { asmOfLang, assembleIn, codeLabels, codeLines, codeOfLine, commentAt, definedNames, LANG_TITLE, langIs, langOf, LANGS, lineComment, needsTassCpu, setsItsPlace, splitLabel, startsInBlockComment, usedWords, withoutComment } from './code-lang';
 export { asmDebugSources, asmMachineMemory } from './asm-project';
 export { ASM_MAKE, ASM_NEW_KINDS, asmFileKind, asmMakefile, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, asmRelDir, type AsmFileKind, type AsmMakeProblem, type AsmNewFileInfo, type AsmNewKind, type AsmNewKindInfo, type AsmTools } from './asm-files';

@@ -1216,6 +1216,10 @@ The nine *Sprite animation* templates, in JavaScript and in Python, are scripts 
 Five draw their frames: a star, a ball, an explosion, a cube and a walking figure. Four move a sprite given in their
 `source: sprite[] = []` input: turned round, zoomed, flipped over and dissolving. Each pixel of a frame is taken from
 where it was in that sprite. The Inspector gives such a script the sprite drawn in the block, kept as `ship_base`.
+The nine *Char animation* templates make frames for a charset block in the same way, each frame a tile of `cols` ×
+`rows` chars, and three of them move the chars of their `source: char[] = []`. The five *Bitmap animation* templates
+make one multicolour bitmap and a `cycle: byte[]` table of the colours it cycles through: a bitmap is too large for a
+frame each.
 
 ## <a id="g-run-on-files"></a>Running on files
 

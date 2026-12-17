@@ -10,19 +10,7 @@
  * sprites in both.
  * ===================================================================== */
 import type { ScriptTemplate } from './script-templates';
-
-const W = 76;
-type Code = 'js' | 'py';
-const box = (c: string, title: string, text: readonly string[]): string[] => [
-  `${c} ${'='.repeat(W)}`,
-  `${c}  ${title}${' '.repeat(Math.max(1, W - 2 - title.length - 'Mimir template'.length))}Mimir template`,
-  `${c} ${'-'.repeat(W)}`,
-  ...text.map(l => (l ? `${c}  ${l}` : c)),
-  `${c} ${'='.repeat(W)}`,
-];
-const part = (c: string, title: string) => `${c} ---- ${title} ${'-'.repeat(Math.max(4, W - 6 - title.length))}`;
-/** lines of code written as one text: its first and last line ends left out */
-const code = (text: string): string[] => text.replace(/^\n/, '').replace(/\n$/, '').split('\n');
+import { animTemplate, CHANCE, code, type Code } from './anim-kit';
 
 /** what every animation's comment says first */
 const MADE = [
@@ -41,7 +29,6 @@ const MOVED = [
   'Several sprites take turns, a frame each. multicolor: they are',
   'multicolour sprites, 12 pixels a row, two bits each.',
 ];
-const RUN = 'Run here in the Scripts tab it takes the values written after each @in.';
 /** the end of what a run prints when no block ran it */
 const NOTE = ': a sprite block given this script in the Inspector writes them into the source';
 
@@ -193,21 +180,6 @@ def draw(p, source_at):
     return s
 
 whose = ("the source's sprite" + ("s" if len(pictures) > 1 else "")) if own else "the ship (the source gives none)"`)],
-};
-
-/** chance from a seed, the same in JavaScript and in Python */
-const CHANCE: Record<Code, string[]> = {
-  js: code(`
-// chance from the seed: the same in JavaScript and in Python (Lehmer's, as the ZX81 had it)
-let chance = seed % 65537 || 1;
-const random = () => (chance = (chance * 75) % 65537) / 65537;`),
-  py: code(`
-# chance from the seed: the same in JavaScript and in Python (Lehmer's, as the ZX81 had it)
-chance = [seed % 65537 or 1]
-
-def random():
-    chance[0] = chance[0] * 75 % 65537
-    return chance[0] / 65537`),
 };
 
 interface Anim {
@@ -816,24 +788,13 @@ print(f"{frames} sprites of {whose}" + (" coming" if appear else " going") + " p
 ];
 
 function template(a: Anim, lang: Code): ScriptTemplate {
-  const c = lang === 'py' ? '#' : '//';
-  const decl = (lines: readonly string[]) => (lang === 'py' ? lines.map(l => l.replace(/\/\//g, '#')) : [...lines]);
-  const lines = [
-    ...box(c, a.boxTitle, [...MADE, '', ...a.text, ...(a.moves ? ['', ...MOVED] : []), '', RUN]),
-    '',
-    ...decl(a.decl),
-    ...decl(OUTS),
-    '',
-    part(c, 'settings: change these'),
-    ...a.settings[lang],
-    '',
-    part(c, a.moves ? 'the sprites to start from: the source\'s, or the ship drawn here' : 'drawing: a sprite is 21 rows of 24 pixels, 1 where one is set'),
-    ...(a.moves ? MOVE[lang] : DRAW[lang]),
-    '',
-    part(c, 'the frames'),
-    ...a.body[lang],
-  ];
-  return { name: a.name, title: a.title, about: a.about, pads: [], source: `${lines.join('\n')}\n`, code: lang };
+  return animTemplate({
+    ...a,
+    text: [...MADE, '', ...a.text, ...(a.moves ? ['', ...MOVED] : [])],
+    decl: [...a.decl, ...OUTS],
+    kitTitle: a.moves ? 'the sprites to start from: the source\'s, or the ship drawn here' : 'drawing: a sprite is 21 rows of 24 pixels, 1 where one is set',
+    kit: a.moves ? MOVE : DRAW,
+  }, lang);
 }
 
 /** the sprite animations in JavaScript, in the order the lists show them */

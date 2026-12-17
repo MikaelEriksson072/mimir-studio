@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  ANIM_JS, asmApplyLineEdits, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptStarter,
+  ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, asmApplyLineEdits, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptStarter,
   parseBlockType, runJs, runPy, scriptBlockEdited, scriptBlockHeadEdits, scriptBlockJob, scriptBlockRun, scriptBlockSpec, scriptBlockStates, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
@@ -352,6 +352,38 @@ describe('a block of graphics given a script', () => {
     // back to turning: the sprite kept as ship_base is its source again, multicolour as its mark says
     const back = asmGfxSwitch({ ...b, script: 'anim_star', ins: [{ ...b.ins.find(i => i.name === 'frames')! }] }, world, rotate, 'sprite', star);
     expect('ins' in back && back.ins).toEqual({ frames: '6', source: 'ship_base', multicolor: 'true' });
+  });
+
+  it('a charset block given chars scrolled keeps the char drawn in it as font_base; a bitmap block given a tunnel gets the picture and its colour cycle', async () => {
+    const scroll: BlockScript = { name: 'chars_scroll', code: 'js', source: CHAR_ANIM_JS.find(t => t.name === 'chars_scroll')!.source };
+    const ARROW = [0x18, 0x3c, 0x7e, 0xff, 0x18, 0x18, 0x18, 0x18];
+    const font = lines('* = $1000 "code"', 'start:  lda #$1e', '        sta $d018', '        rts', '* = $3000 "chars"', '// @block charset', `font:   .byte ${ARROW.map(v => '$' + v.toString(16).padStart(2, '0')).join(', ')}`, '// @end', '');
+    const r = await attach(font, scroll, 6);
+    expect(r.problems).toEqual([]);
+    expect([r.wrap!.kept, r.wrap!.ins]).toEqual(['font_base', { source: 'font_base' }]);
+    const c = checkAsm({ 'main.asm': r.text! }, 'main.asm', 'kickass'), at = c.names.get('font')!, base = c.names.get('font_base')!;
+    expect(c.ok).toBe(true);
+    expect([...c.asm.mem.slice(base, base + 8)]).toEqual(ARROW);
+    // 8 frames of the char, each a pixel further right, round: the first as drawn, the next its bytes turned right
+    const ror = (v: number) => (v >> 1) | ((v & 1) << 7);
+    expect([...c.asm.mem.slice(at, at + 8)]).toEqual(ARROW);
+    expect([...c.asm.mem.slice(at + 8, at + 16)]).toEqual(ARROW.map(ror));
+    expect(r.text).toMatch(/^\.const font_count = \$08 /m);
+    expect(r.text).toMatch(/^\.const font_tile  *= \$01 /m);
+    // a multicolour charset: multicolor is given too
+    expect((await attach(font.replace('// @block charset', '// @block charset multicolor'), scroll, 6)).wrap!.ins).toEqual({ source: 'font_base', multicolor: 'true' });
+
+    // a bitmap block: the tunnel's picture under its label, multicolour, and its cycle after it; nothing kept
+    const tunnel: BlockScript = { name: 'bitmap_tunnel', code: 'js', source: BITMAP_ANIM_JS.find(t => t.name === 'bitmap_tunnel')!.source };
+    const pic = lines('* = $1000 "code"', 'start:  rts', '* = $2000 "pic"', '// @block bitmap', 'pic:    .fill 8000, $55', '// @end', '');
+    const b = await attach(pic, tunnel, 4);
+    expect(b.problems).toEqual([]);
+    expect([b.wrap!.kept, b.wrap!.base]).toEqual([null, []]);
+    expect(b.text).toContain('// @block bitmap multicolor\npic:\n');
+    const cb = checkAsm({ 'main.asm': b.text! }, 'main.asm', 'kickass');
+    expect(cb.ok).toBe(true);
+    expect([cb.names.get('pic'), cb.names.get('pic_cycle')]).toEqual([0x2000, 0x2000 + 8000]);
+    expect([...cb.asm.mem.slice(0x2000 + 8000, 0x2000 + 8012)]).toEqual([0, 0x6e, 3, 3, 0x06, 14, 14, 0x30, 6, 6, 0xe3, 0]);
   });
 });
 

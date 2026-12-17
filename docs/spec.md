@@ -5475,7 +5475,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       pixel för pixel i en ordning ur ett `seed`, `appear` åt andra hållet; `pingpong`). Ger källan ingen sprite som har
       en pixel flyttas mallens eget skepp (`ANIM_SHIP`). `frames` är 16 (gången 8, explosionen 12); 48 mallar per språk.
     - **I inspektorn** listar *Script* mallarna som gör blockets slag under *Templates to start from · JavaScript* och
-      *· Python* (`GFX_STARTERS`, `gfxScriptFits` på mallarna: nio för sprites, inga för de andra slagen ännu). Vald
+      *· Python* (`GFX_STARTERS`, `gfxScriptFits` på mallarna: nio för sprites; för tecken och bitmappar se nästa punkt). Vald
       läggs mallen i projektet (finns den redan där, oändrad, används den igen) och blocket får den som ett eget skript.
     - **Spriten som är ritad behålls:** har skriptet en input av blockets slag (`gfxSourceInput`) och har blocket en
       ritad pixel (en byte som inte är 0 bland dess bytes i senaste kontrollen), kopieras blockets rader (markeringen
@@ -5488,8 +5488,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - **Mina val, inte användarens ord:** vilka nio animationer, deras inputs och inställningar, skeppet, att det ritade
       behålls som `_base` före blocket (inte inuti det), att inputs följer med till ett annat skript, och att en mall
       som redan finns i projektet används igen.
-    - **Inte byggt:** animationer för tecken, bitmappar och skärmar, och en förhandsvisning som spelar ramarna i
-      inspektorn.
+    - **Inte byggt:** animationer för skärmar (tecken och bitmappar: nästa punkt), och en förhandsvisning som spelar
+      ramarna i inspektorn.
     - Testat: `sprite-anims.test.ts` (5: nio i båda språken; var och en med sina och ett blocks ramar, Python byte för
       byte som JavaScript; vad de ritar; skeppet vänt ett halvt varv, zoomat, vänt och upplöst; källans sprites, flera
       och multicolour), `asm-gfx-scripts.test.ts` (2 till, 26: `ship_base` behållen i Kick Assembler och 64tass, med
@@ -5497,6 +5497,48 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       med inputs och `ship_base`), mallarnas tester (fyrtioåtta) och e2e "the sprite animations in the Assembler's
       Inspector …" (`assembler.spec.ts`: vridningen med `ship_base`, stjärnan, tillbaka till projektets `anim_rotate`
       utan en kopia).
+  - **Tecken- och bitmapanimationer** (`char-anims.ts`, `bitmap-anims.ts`, 2026-12-17). Användaren: "Skapa
+    animationsskripten för char och bitmap också". Mallarna delar sin form med sprite-animationernas (`anim-kit.ts`:
+    rutan, delarna, `CHANCE` och `animTemplate`, som sprite-mallarna nu också byggs av, oförändrade byte för byte).
+    - **Nio teckenanimationer** för ett teckenblock (`@block charset`), i JavaScript (`CHAR_ANIM_JS`) och Python
+      (`CHAR_ANIM_PY`, byte för byte samma). En ram är en ruta av `cols` × `rows` tecken, dess tecken rad för rad,
+      och ramarna kommer efter varandra: `@out chars: char[]`, `@out count: number` (ramarna) och `@out tile: number`
+      (tecken en ram). Högst 256 tecken (ett teckenset), annars ett fel som säger det. Sex ritar sina egna: *water
+      waves* (`chars_water`: `height`, `waves` över en ram så att rutor bredvid varandra möts; `filled`), *flames*
+      (`chars_flames`: värme ur ett `seed` som stiger och svalnar; `cooling`), *spinning coin* (`chars_coin`, 2×2:
+      kanten och ett märke stående fram, liggande bak; `edge`), *twinkling star* (`chars_twinkle`; `diagonal`),
+      *dither fade* (`chars_fade`: tomt till fullt i Bayers ordning, 8 pixlar mer ett tecken var ram med 9 ramar,
+      `out` åt andra hållet; `bayer` 8, 4 eller 2) och *moving stripes* (`chars_stripes`: `width`; `diagonal`). Tre
+      flyttar källans tecken (`source: char[] = []`, `multicolor`, `first` = var rutan börjar i källan): *scrolled*
+      (`chars_scroll`: `dx`/`dy` pixlar en ram, runt; `wrap`), *turned* (`chars_turn`: ett kvarts varv en ram,
+      exakt, `clockwise`; kräver en kvadratisk ruta av hires-tecken, `quarter = false` vänder ett halvt varv) och
+      *dissolving* (`chars_dissolve`: `seed`, `appear`; `pingpong`). Ger källan inget tecken med en pixel flyttas en
+      pil. Teckenblockets ritade tecken behålls som `font_base` som spritens som `ship_base` (samma kod).
+    - **Fem bitmapanimationer** (`BITMAP_ANIM_JS`/`_PY`) gör det med **färgcykling**: en bitmap är 8000 bytes, för
+      mycket för en ram var (och `asmBlockText` skriver bara en bitmap). Var och en gör en multicolour-bitmap
+      (`@out picture: bitmap multicolor`) i band av sina fyra pixelvärden, 0–3, och `@out cycle: byte[]`, 4 steg om 3
+      bytes: `$d021`, skärmens byte (pixel 1:s färg högt, 2:s lågt) och färg-RAM:s (pixel 3:s). Varje steg ger varje
+      pixel färgen pixeln före hade steget före, så att programmet flyttar banden ett band genom att skriva nästa steg.
+      Input `colors: byte[4]`, exakt fyra färger 0–15 (ett annat antal går inte jämnt upp i fyra steg). *tunnel*
+      (`bitmap_tunnel`: `depth`, `twist`; `aspect`, `hole`), *spiral* (`bitmap_spiral`: `arms`, `pitch`;
+      `clockwise`), *ripples* (`bitmap_ripples`: `drops` ur ett `seed`, `width`; `blend`), *plasma*
+      (`bitmap_plasma`: `scale`, `bands`; `layers` 1–4) och *waves* (`bitmap_waves`: `height`, `length`, `width`;
+      `cross`). Rutan i mallen visar 6510-koden för ett steg. Python ger samma bytes: `Math.sqrt` i stället för
+      `hypot`, `floor` i stället för Pythons `round` (bankirens avrundning).
+    - **I inspektorn** listar *Script* för ett teckenblock de nio och för ett bitmapblock de fem under *Templates to
+      start from* (`gfxScriptFits`), och raden säger "animations" för alla slag. Bitmapens etikett får bilden och
+      etiketten med `_cycle` efter (`pic_cycle`) tabellen, efter bilden; blockets markering blir `bitmap multicolor`.
+      För 62 mallar per språk.
+    - **Mina val, inte användarens ord:** vilka nio och fem, att en teckenram är en ruta av tecken, att bitmapparna
+      färgcyklar en bild i stället för att ha ramar, att färgerna är exakt fyra, inputs och inställningar.
+    - **Inte byggt:** animationer för skärmar och en ram som tecknen på skärmen (koder) i stället för teckenset.
+    - Testat: `char-bitmap-anims.test.ts` (7: nio och fem i båda språken och i inspektorns listor, var och en med sina
+      och ett blocks inputs, Python byte för byte som JavaScript; vågor och ränder som loopar, fade 0–64 pixlar,
+      lågor ur ett seed; källans tecken rullade runt, upp, från `first`, multicolour, vända ett kvarts varv åt båda
+      hållen, upplösta; pilen; bitmapens alla fyra pixlar och cykeln, platta vågor), `asm-gfx-scripts.test.ts` (27:
+      ett teckenblock med `font_base` som assembleras med ramarna, multicolour; ett bitmapblock med tunneln, bilden på
+      $2000 och `pic_cycle` efter), mallarnas tester (sextiotvå) och e2e "the char and bitmap animations in the
+      Assembler's Inspector …" (`assembler.spec.ts`).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

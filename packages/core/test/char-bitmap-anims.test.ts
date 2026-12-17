@@ -1,0 +1,176 @@
+/* Char and bitmap animations (spec 10.7, Tecken- och bitmapanimationer): nine templates that make the frames of an
+ * animation for a charset block (a frame a tile of cols × rows chars) and five that make a multicolour bitmap and its
+ * colour cycle for a bitmap block, in JavaScript and in Python. Each runs by itself and with a block's inputs, and
+ * Python's bytes are JavaScript's. The ones that move chars start from those of the source (hires or multicolour),
+ * else from an arrow. */
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadPython } from './helpers/python';
+import { BITMAP_ANIM_JS, BITMAP_ANIM_PY, CHAR_ANIM_JS, CHAR_ANIM_PY, blockValue, gfxScriptFits, gfxSourceInput, parseBlockType, runJs, runPy, scriptBlockSpec, type ScriptEnv, type ScriptTemplate } from '../src';
+
+const env: ScriptEnv = { files: [], names: new Map() };
+beforeAll(async () => { await loadPython(); });
+
+/** a template run, with a block's inputs when given: what it gives and printed */
+function run(t: ScriptTemplate, inputs?: Record<string, unknown>) {
+  const r = (t.code === 'py' ? runPy : runJs)(env, { source: t.source, pads: [] }, inputs ? { block: { inputs } } : {});
+  if (r.error) throw new Error(`${t.name} (${t.code}): ${r.error.msg} (line ${r.error.line})`);
+  return { out: r.block!.outputs as Record<string, unknown>, prints: r.prints ?? [] };
+}
+/** a run that fails: its message */
+function fails(t: ScriptTemplate, inputs: Record<string, unknown>) {
+  return (t.code === 'py' ? runPy : runJs)(env, { source: t.source, pads: [] }, { block: { inputs } }).error?.msg ?? '';
+}
+/** a char animation run: its chars as bytes, how many frames and chars a frame */
+function chars(t: ScriptTemplate, inputs?: Record<string, unknown>) {
+  const r = run(t, inputs);
+  return { chars: blockValue(parseBlockType('char[]'), r.out.chars, 'chars') as number[][], count: r.out.count as number, tile: r.out.tile as number, prints: r.prints };
+}
+/** a bitmap animation run: its picture's 8000 bytes and its cycle */
+function bitmap(t: ScriptTemplate, inputs?: Record<string, unknown>) {
+  const r = run(t, inputs);
+  return { bytes: blockValue(parseBlockType('bitmap multicolor'), r.out.picture, 'picture') as number[], cycle: r.out.cycle as number[], prints: r.prints };
+}
+const cjs = (name: string) => CHAR_ANIM_JS.find(t => t.name === name)!;
+const cpy = (name: string) => CHAR_ANIM_PY.find(t => t.name === name)!;
+const bjs = (name: string) => BITMAP_ANIM_JS.find(t => t.name === name)!;
+const bpy = (name: string) => BITMAP_ANIM_PY.find(t => t.name === name)!;
+/** how many pixels a char has set */
+const pixels = (c: number[]) => c.reduce((n, v) => n + v.toString(2).replace(/0/g, '').length, 0);
+/** an arrow pointing up, not symmetric: a char of the source */
+const UP = [0x18, 0x3c, 0x7e, 0xff, 0x18, 0x18, 0x18, 0x00];
+const ror = (v: number) => (v >> 1) | ((v & 1) << 7);
+/** a multicolour pixel of a bitmap's bytes (x 0 to 159, y 0 to 199) */
+const mcPixel = (b: number[], x: number, y: number) => (b[(y >> 3) * 320 + (x >> 2) * 8 + (y & 7)] >> (6 - 2 * (x & 3))) & 3;
+
+describe('the char animations', () => {
+  it('are nine, in JavaScript and in Python, for a charset block; three move chars of the source', () => {
+    expect(CHAR_ANIM_JS.map(t => t.name)).toEqual(['chars_water', 'chars_flames', 'chars_coin', 'chars_twinkle', 'chars_fade', 'chars_stripes', 'chars_scroll', 'chars_turn', 'chars_dissolve']);
+    expect(CHAR_ANIM_PY.map(t => [t.name, t.title])).toEqual(CHAR_ANIM_JS.map(t => [t.name, t.title]));
+    for (const t of [...CHAR_ANIM_JS, ...CHAR_ANIM_PY]) {
+      expect(t.title, t.name).toMatch(/^Char animation: /);
+      expect(gfxScriptFits(t as { source: string; code: 'js' | 'py' }, 'char'), t.name).toBe(true);
+      expect(gfxScriptFits(t as { source: string; code: 'js' | 'py' }, 'sprite'), t.name).toBe(false);
+      expect(gfxSourceInput(scriptBlockSpec(t.source, t.code!), 'char')?.name ?? null, t.name).toBe(['chars_scroll', 'chars_turn', 'chars_dissolve'].includes(t.name) ? 'source' : null);
+    }
+  });
+
+  it('each makes its frames, its own and a block\'s, a tile of cols × rows chars a frame, and Python\'s are JavaScript\'s byte for byte', () => {
+    for (const t of CHAR_ANIM_JS) {
+      const own = chars(t), p = chars(cpy(t.name));
+      expect(own.chars.length, t.name).toBe(own.count * own.tile);
+      expect(p, t.name).toEqual(own);
+      // (each frame draws something, but the fade's first, which is empty, and the dissolve's last, which has gone)
+      const frames = Array.from({ length: own.count }, (_, f) => own.chars.slice(f * own.tile, (f + 1) * own.tile));
+      const empty = frames.map((cs, f) => (cs.every(c => pixels(c) === 0) ? f : -1)).filter(f => f >= 0);
+      expect(empty, t.name).toEqual(t.name === 'chars_fade' ? [0] : t.name === 'chars_dissolve' ? [own.count - 1] : []);
+      // a block's: 3 frames of 2 × 2 chars (a quarter turn needs a square tile: it is)
+      const b = chars(t, { frames: 3, cols: 2, rows: 2 }), bp = chars(cpy(t.name), { frames: 3, cols: 2, rows: 2 });
+      expect([b.count, b.tile, b.chars.length], t.name).toEqual([3, 4, 12]);
+      expect(bp, t.name).toEqual(b);
+    }
+    expect(chars(cjs('chars_water')).prints).toEqual(['8 frames of waves, 2×1 chars each: a charset block given this script in the Inspector writes them into the source']);
+    // a charset holds 256 chars
+    expect(fails(cjs('chars_coin'), { frames: 65, cols: 2, rows: 2 })).toContain('260 chars: a charset holds 256');
+    expect(fails(cpy('chars_coin'), { frames: 65, cols: 2, rows: 2 })).toContain('260 chars: a charset holds 256');
+  });
+
+  it('draw what they say: waves and stripes that loop, a fade from empty to full, flames from a seed', () => {
+    // a loop in the frames: twice as many, every other one, are the same (a wave or a stripe on in all of them), all different
+    for (const name of ['chars_water', 'chars_stripes']) {
+      const eight = chars(cjs(name)), k = eight.count, sixteen = chars(cjs(name), { frames: 2 * k }), n = eight.tile;
+      const frame = (r: typeof eight, f: number) => r.chars.slice(f * n, (f + 1) * n);
+      for (let f = 0; f < k; f++) expect(frame(sixteen, 2 * f), `${name} ${f}`).toEqual(frame(eight, f));
+      expect(new Set(Array.from({ length: k }, (_, f) => frame(eight, f).join('|'))).size, name).toBe(k);
+    }
+    const fade = chars(cjs('chars_fade')).chars;
+    expect(fade.map(pixels)).toEqual([0, 8, 16, 24, 32, 40, 48, 56, 64]);
+    expect(chars(cjs('chars_fade'), { out: true }).chars.map(pixels)).toEqual([64, 56, 48, 40, 32, 24, 16, 8, 0]);
+    const flames = (seed: number) => chars(cjs('chars_flames'), { seed }).chars;
+    expect(flames(2)).toEqual(flames(2));
+    expect(flames(2)).not.toEqual(flames(1));
+    expect(chars(cpy('chars_flames'), { seed: 2 }).chars).toEqual(flames(2));
+    // the coin's front and back: an upright mark and a level one
+    const coin = chars(cjs('chars_coin')).chars;
+    expect(coin.slice(0, 4)).not.toEqual(coin.slice(16, 20));
+  });
+
+  it('move the chars of the source: scrolled round, turned a quarter, dissolving; an arrow when it gives none', () => {
+    // scrolled a pixel right each frame, round: the second frame the char's bytes turned right, the ninth the first
+    const s = chars(cjs('chars_scroll'), { source: [UP], frames: 9 });
+    expect(s.chars[0]).toEqual(UP);
+    expect(s.chars[1]).toEqual(UP.map(ror));
+    expect(s.chars[8]).toEqual(UP);
+    expect(s.prints[0]).toContain('of the source\'s chars scrolled');
+    // up a pixel each frame: its rows round
+    expect(chars(cjs('chars_scroll'), { source: [UP], frames: 2, dx: 0, dy: -1 }).chars[1]).toEqual([...UP.slice(1), UP[0]]);
+    // the tile at first: the second char of the source
+    expect(chars(cjs('chars_scroll'), { source: [new Array(8).fill(0), UP], first: 1, frames: 1 }).chars).toEqual([UP]);
+    expect(fails(cjs('chars_scroll'), { source: [UP], first: 1 })).toContain('the source has 1 chars: a tile of 1 from char 1 needs 2');
+    // multicolour: a pixel is two bits, it moves two bits a frame
+    const mc = chars(cjs('chars_scroll'), { source: [[0b11000000, 0, 0, 0, 0, 0, 0, 0]], multicolor: true, frames: 2 });
+    expect(mc.chars[1][0]).toBe(0b00110000);
+    // turned a quarter clockwise: the arrow pointing up points right, then down, then left, then up again
+    const turned = chars(cjs('chars_turn'), { source: [UP], frames: 5 }).chars;
+    expect(turned[0]).toEqual(UP);
+    expect(turned[2]).toEqual([...UP].reverse().map(v => parseInt(v.toString(2).padStart(8, '0').split('').reverse().join(''), 2)));
+    expect(turned[4]).toEqual(UP);
+    expect(turned[1]).not.toEqual(turned[3]);
+    expect(chars(cjs('chars_turn'), { source: [UP], frames: 2, clockwise: false }).chars[1]).toEqual(turned[3]);
+    expect(chars(cpy('chars_turn'), { source: [UP], frames: 5 }).chars).toEqual(turned);
+    // a quarter turn wants a square tile of hires chars
+    expect(fails(cjs('chars_turn'), { source: [UP, UP], cols: 2, rows: 1 })).toContain('a quarter turn needs a square tile');
+    expect(fails(cjs('chars_turn'), { source: [UP], multicolor: true })).toContain('a multicolour char\'s pixels are two wide');
+    // dissolving: fewer pixels each frame, to none
+    const gone = chars(cjs('chars_dissolve'), { source: [UP] }).chars;
+    expect(gone[0]).toEqual(UP);
+    for (let f = 1; f < 8; f++) expect(pixels(gone[f])).toBeLessThanOrEqual(pixels(gone[f - 1]));
+    expect(pixels(gone[7])).toBe(0);
+    // no chars: an arrow pointing right (an empty char is none)
+    const arrow = chars(cjs('chars_scroll'), { source: [new Array(8).fill(0)], frames: 1 });
+    expect(pixels(arrow.chars[0])).toBeGreaterThan(10);
+    expect(arrow.prints[0]).toContain('an arrow (the source gives none)');
+  });
+});
+
+describe('the bitmap animations', () => {
+  it('are five, in JavaScript and in Python, for a bitmap block', () => {
+    expect(BITMAP_ANIM_JS.map(t => t.name)).toEqual(['bitmap_tunnel', 'bitmap_spiral', 'bitmap_ripples', 'bitmap_plasma', 'bitmap_waves']);
+    expect(BITMAP_ANIM_PY.map(t => [t.name, t.title])).toEqual(BITMAP_ANIM_JS.map(t => [t.name, t.title]));
+    for (const t of [...BITMAP_ANIM_JS, ...BITMAP_ANIM_PY]) {
+      expect(t.title, t.name).toMatch(/^Bitmap animation: /);
+      expect(gfxScriptFits(t as { source: string; code: 'js' | 'py' }, 'bitmap'), t.name).toBe(true);
+      expect(gfxSourceInput(scriptBlockSpec(t.source, t.code!), 'bitmap'), t.name).toBe(null);
+    }
+  });
+
+  it('each makes a multicolour bitmap in bands of its four pixels and a cycle of four steps, and Python\'s are JavaScript\'s', () => {
+    for (const t of BITMAP_ANIM_JS) {
+      const own = bitmap(t), p = bitmap(bpy(t.name));
+      expect(own.bytes.length, t.name).toBe(8000);
+      expect(p, t.name).toEqual(own);
+      // every one of the four pixels is in the picture
+      const seen = new Set<number>();
+      for (let y = 0; y < 200; y += 3) for (let x = 0; x < 160; x += 3) seen.add(mcPixel(own.bytes, x, y));
+      expect([...seen].sort(), t.name).toEqual([0, 1, 2, 3]);
+      // the cycle: each step gives each pixel the colour the pixel before it had the step before
+      expect(own.cycle.length, t.name).toBe(12);
+      const colourOf = (s: number, v: number) => [own.cycle[3 * s], own.cycle[3 * s + 1] >> 4, own.cycle[3 * s + 1] & 15, own.cycle[3 * s + 2]][v];
+      for (let s = 1; s < 4; s++) for (let v = 1; v < 4; v++) expect(colourOf(s, v), `${t.name} step ${s}`).toBe(colourOf(s - 1, v - 1));
+      expect(own.prints[0], t.name).toMatch(/^a multicolour bitmap of .* and its colour cycle of 4 steps: a bitmap block/);
+    }
+    // the colours of the block's input, first as they are
+    const mine = bitmap(bjs('bitmap_waves'), { colors: [1, 2, 3, 4], height: 12, length: 80, width: 8 });
+    expect(mine.cycle.slice(0, 3)).toEqual([1, 0x23, 4]);
+    expect(fails(bjs('bitmap_waves'), { colors: [1, 2, 3, 16], height: 12, length: 80, width: 8 })).toContain('colors: 4 colours, each 0 to 15');
+    expect(fails(bpy('bitmap_waves'), { colors: [1, 2, 3], height: 12, length: 80, width: 8 })).toContain('colors: 4 colours, each 0 to 15');
+  });
+
+  it('draw what they say: ripples round drops from a seed, waves that flow down', () => {
+    const drops = (seed: number) => bitmap(bjs('bitmap_ripples'), { colors: [6, 14, 3, 1], drops: 3, width: 6, seed }).bytes;
+    expect(drops(5)).not.toEqual(drops(1));
+    expect(bitmap(bpy('bitmap_ripples'), { colors: [6, 14, 3, 1], drops: 3, width: 6, seed: 5 }).bytes).toEqual(drops(5));
+    // flat waves (height 0): bands across, the pixel the band down the picture
+    const flat = bitmap(bjs('bitmap_waves'), { colors: [6, 4, 14, 3], height: 0, length: 80, width: 8 }).bytes;
+    for (const y of [0, 7, 8, 100, 199]) for (const x of [0, 80, 159]) expect(mcPixel(flat, x, y), `${x}, ${y}`).toBe(Math.floor((y + 0.5 - 100) / 8 + 400) % 4);
+  });
+});

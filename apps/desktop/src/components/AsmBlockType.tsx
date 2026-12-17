@@ -96,7 +96,7 @@ function AsmBlockScriptRow({ t, lang }: { t: AsmTypeTarget; lang: ScriptLang }) 
       </label>
       {!sb && <p className="muted small">{b.choices.length
         ? <>A script can make the block's {g.many}: its lines are then what the script makes, as many as it makes (the label stays). What the block has now is replaced, one step to undo.</>
-        : <>No script of the project or the library makes {g.many} yet: one says so with <span className="mono">{cm} @out frames: {OUT_TYPE[b.gfx]}</span> and gives them with <span className="mono">block.output("frames", …)</span>. New script starts from one{b.starters.length > 0 ? <>, and a template to start from is one ready made ({new Set(b.starters.map(x => x.name)).size} {b.gfx === 'sprite' ? 'animations' : 'of them'}, in JavaScript and Python, added to the project)</> : null}.</>}</p>}
+        : <>No script of the project or the library makes {g.many} yet: one says so with <span className="mono">{cm} @out frames: {OUT_TYPE[b.gfx]}</span> and gives them with <span className="mono">block.output("frames", …)</span>. New script starts from one{b.starters.length > 0 ? <>, and a template to start from is one ready made ({new Set(b.starters.map(x => x.name)).size} animations, in JavaScript and Python, added to the project)</> : null}.</>}</p>}
       {sb && <>
         <div className="insp-asm-script-state" role="status" aria-label="How the block stands">
           <Icon name={STATE_ICON[sb.state]} size={13} className={cx('asd-state', sb.state)} />
