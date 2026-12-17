@@ -396,7 +396,7 @@ function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLan
   if (nums && nums.list.length) {
     const two = nums.of.of === 'word' || nums.of.of === 'sword', lohi = t.kind === 'list' && !!t.lohi;
     // (a series that is a table is marked as one: `@block table`)
-    const b = asmBlockText({ kind: t.kind === 'list' && t.table ? 'table' : 'data', lang, name: label, bytes: new Uint8Array(0), at: null, as: lohi ? 'lohi' : two ? 'words' : 'bytes', values: nums.list.map(v => fmtNum(nums.of, v)), note: said });
+    const b = asmBlockText({ kind: t.kind === 'list' && t.table ? 'table' : 'data', lang, name: label, bytes: new Uint8Array(0), at: null, as: lohi ? 'lohi' : two ? 'words' : 'bytes', values: nums.list.map(v => fmtNum(nums.of, v)), note: said, per: t.kind === 'list' ? t.line ?? null : null });
     const n = nums.list.length;
     return {
       lines: strip(b.text), what: lohi ? `two tables of ${plural(n, 'byte')}` : two ? `${plural(n, 'word')}, ${plural(bytes.length, 'byte')}` : plural(n, 'byte'),

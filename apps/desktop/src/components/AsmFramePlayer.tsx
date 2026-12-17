@@ -2,8 +2,8 @@
  * block's frames (lib/frames.ts: a sprite each, a tile of chars each, a screen each, a bitmap's colour steps) played one
  * after another as the program would show them, from the bytes the last check has, so a script's new frames play as
  * soon as it has run. ▶/⏸, a frame back and on, which one is shown, and how long each is shown (a number of the C64's
- * frames, 50 a second). A charset's tile is its script's cols and rows, else chosen here. Shown for a block with two
- * frames or more. */
+ * frames, 50 a second). A charset's tile is its script's cols and rows, else chosen here; screens are drawn in their
+ * colour RAM, a frame's own when the script gives one for each. Shown for a block with two frames or more. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type Addr } from '@mimir/core';
 import { useAsmLink, type AsmBlockScript } from '../store/asmlink';
@@ -11,7 +11,7 @@ import { Icon } from '../lib/icons';
 import { C64, hexRgb } from '../lib/palette';
 import { builtinFont, type GfxColors } from '../lib/gfxview';
 import { charRom } from '../lib/charrom';
-import { blockFrames, FRAME_SPEEDS, inputNumber } from '../lib/frames';
+import { blockFrames, FRAME_SPEEDS, inputNumber, outputLength } from '../lib/frames';
 
 const RGB = C64.map(hexRgb);
 /** how long a frame is shown, kept from block to block */
@@ -29,9 +29,10 @@ export function AsmFramePlayer({ b, span, look }: { b: AsmBlockScript; span: { s
   const [ownTile, setOwnTile] = useState({ cols: 1, rows: 1 });
   const tile = scriptTile ?? ownTile;
   // what the block's script gives with it: a bitmap's colour cycle, the screens' colour RAM
+  // (as many bytes as the block's lines write there, at most `n`)
   const outBytes = (name: string, n: number) => {
     const o = b.sb?.outs.find(x => x.name === name), at = o && check ? check.names.get(o.label) : undefined;
-    return at != null && check ? check.asm.mem.slice(at, at + n) : null;
+    return at != null && check && b.sb ? check.asm.mem.slice(at, at + outputLength(check, b.file, at, b.sb.head, b.sb.last, n)) : null;
   };
   const countAt = (() => { const o = b.sb?.outs.find(x => x.name === 'count'); return o && check ? check.names.get(o.label) ?? null : null; })();
   const frames = useMemo(() => {
@@ -39,7 +40,7 @@ export function AsmFramePlayer({ b, span, look }: { b: AsmBlockScript; span: { s
     const bytes = check.asm.mem.slice(span.start, span.end);
     return blockFrames(b.gfx, bytes, {
       limit: countAt, mc: look.mc, colors: b.gfx === 'screen' ? SCREEN_COLORS : look.colors, tile,
-      cycle: b.gfx === 'bitmap' ? outBytes('cycle', 12) : null, colorram: b.gfx === 'screen' ? outBytes('colorram', 1000) : null,
+      cycle: b.gfx === 'bitmap' ? outBytes('cycle', 12) : null, colorram: b.gfx === 'screen' ? outBytes('colorram', 32000) : null,
       font: b.gfx === 'screen' ? font.rom ?? (font.asked ? builtinFont() : null) : null,
     });
   }, [check, span.start, span.end, b, countAt, look.mc, look.colors.bg, look.colors.fg, look.colors.mc1, look.colors.mc2, tile.cols, tile.rows, font]); // eslint-disable-line react-hooks/exhaustive-deps

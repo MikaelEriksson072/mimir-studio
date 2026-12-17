@@ -518,6 +518,8 @@ export interface AsmBlockRequest {
   values?: readonly string[] | null;
   /** data: a comment under its label (what a sequence is) */
   note?: string | null;
+  /** data, table: how many values a line (missing: 8) */
+  per?: number | null;
   /** table: a curve the assembler works out from its formula (curveLines) in place of `values` */
   formula?: AsmCurve | null;
   /** text: its encoding (missing: PETSCII), how each of its texts ends (missing: none), and the texts' characters
@@ -669,7 +671,7 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
       break;
     }
     case 'data': case 'table': {
-      const as = r.as ?? 'bytes';
+      const as = r.as ?? 'bytes', per = Math.max(1, r.per ?? 8);
       if (r.kind === 'table' && r.formula) {
         // a curve the assembler works out: its lines are the formula
         where(name); mark(as === 'words' ? 'words' : 'table');
@@ -688,21 +690,21 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
         if (r.file) throw new Error('Low and high byte tables are written in the source: a file has the bytes in another order');
         mark('table'); label(`${name}_lo`);
         if (r.note) comment(r.note);
-        list('.byte', vals!.map(half('<')), 8);
+        list('.byte', vals!.map(half('<')), per);
         label(`${name}_hi`);
-        list('.byte', vals!.map(half('>')), 8);
+        list('.byte', vals!.map(half('>')), per);
       } else if (as === 'words') {
         mark('words'); label(name);
         if (r.note) comment(r.note);
         if (r.file) imported(0, b.length, `${plural(b.length >> 1, 'word')}, the low byte first`);
         else {
-          list('.word', vals!, 8);
+          list('.word', vals!, per);
           if (!r.values && b.length & 1) out.push(cmt(`${IN}.byte ${hex(b[b.length - 1])}`, 'a byte left over: half a word'));
         }
       } else {
         mark(r.kind === 'table' ? 'table' : 'data'); label(name);
         if (r.note) comment(r.note);
-        if (r.file) imported(0, b.length, `${b.length} bytes`); else if (vals) list('.byte', vals, 8); else rows(b, 8, hex);
+        if (r.file) imported(0, b.length, `${b.length} bytes`); else if (vals) list('.byte', vals, per); else rows(b, per, hex);
       }
       end();
       break;

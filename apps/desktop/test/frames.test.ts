@@ -1,7 +1,7 @@
 /* The frames of a block of graphics the Inspector's player plays in an Assembler project (lib/frames.ts, spec 10.7):
  * sprites a frame each, chars a tile each, a bitmap's colour steps, screens with the character set and colour RAM. */
 import { describe, expect, it } from 'vitest';
-import { blockFrames, inputNumber, MAX_FRAMES } from '../src/lib/frames';
+import { blockFrames, inputNumber, MAX_FRAMES, outputLength } from '../src/lib/frames';
 
 const COLORS = { bg: 6, fg: 1, mc1: 14, mc2: 7 };
 const at = (f: { w: number; px: Uint8Array }, x: number, y: number) => f.px[y * f.w + x];
@@ -67,8 +67,27 @@ describe('the frames of a block of graphics', () => {
     expect([at(f[0], 0, 0), at(f[0], 7, 7), at(f[0], 8, 0), at(f[1], 312, 0), at(f[1], 0, 0)]).toEqual([2, 2, 6, 5, 6]);
     // without colour RAM: the colours given
     expect(at(blockFrames('screen', b, { mc: false, colors: { bg: 6, fg: 14, mc1: 0, mc2: 0 }, font })[0], 0, 0)).toBe(14);
+    // a colour RAM for each frame: the second frame in its own
+    const two = new Uint8Array(2000).fill(5);
+    two[1000 + 39] = 7;
+    const g = blockFrames('screen', b, { mc: false, colors: { bg: 6, fg: 14, mc1: 0, mc2: 0 }, font, colorram: two });
+    expect([at(g[0], 0, 0), at(g[1], 312, 0)]).toEqual([5, 7]);
     // no character set yet: nothing drawn
     expect(blockFrames('screen', b, { mc: false, colors: COLORS })).toHaveLength(0);
+  });
+
+  it('counts the bytes an output of a script block writes: those its lines write one after another', () => {
+    const written = new Uint8Array(0x10000), lines = new Uint16Array(0x10000), fileOf = new Uint16Array(0x10000);
+    // main.asm lines 20 to 29 write $4000-$4009, line 31 (after the block) $400a, other.asm $5000
+    for (let i = 0; i < 10; i++) { written[0x4000 + i] = 1; lines[0x4000 + i] = 20 + i; fileOf[0x4000 + i] = 1; }
+    written[0x400a] = 1; lines[0x400a] = 31; fileOf[0x400a] = 1;
+    written[0x5000] = 1; lines[0x5000] = 22; fileOf[0x5000] = 2;
+    const c = { files: ['main.asm', 'other.asm'], fileOf, asm: { written, lines } };
+    expect(outputLength(c, 'main.asm', 0x4000, 10, 30)).toBe(10);
+    expect(outputLength(c, 'main.asm', 0x4004, 10, 30, 3)).toBe(3);
+    expect(outputLength(c, 'main.asm', 0x4000, 22, 30)).toBe(0);
+    expect(outputLength(c, 'other.asm', 0x5000, 10, 30)).toBe(1);
+    expect(outputLength(c, 'main.asm', 0x5000, 10, 30)).toBe(0);
   });
 
   it('reads an input\'s number as the script reads it', () => {

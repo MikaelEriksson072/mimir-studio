@@ -20,7 +20,8 @@ export interface FrameLook {
   cycle?: ArrayLike<number> | null;
   colorram?: ArrayLike<number> | null;
   font?: Uint8Array | null;
-  /** how many frames the block has, as its script says (its count): no more are drawn */
+  /** how many frames the block has, as its script says (its count): no more are drawn. A screen's colour RAM is the
+   *  frames' one after another when it has 1000 colours for each, else its first 1000 are all the frames' */
   limit?: number | null;
 }
 
@@ -66,10 +67,12 @@ export function blockFrames(gfx: BlockGfx, bytes: Uint8Array, look: FrameLook): 
     case 'screen': {
       const n = Math.min(most, Math.floor(bytes.length / 1000)), font = look.font, ram = look.colorram;
       if (!font) break;
+      // (a colour RAM for each frame, or one for all)
+      const each = !!ram && n > 1 && ram.length >= 1000 * n;
       for (let f = 0; f < n; f++) {
-        const px = new Uint8Array(320 * 200);
+        const px = new Uint8Array(320 * 200), from = each ? 1000 * f : 0;
         for (let i = 0; i < 1000; i++) {
-          const code = bytes[f * 1000 + i], fg = ram && ram.length >= 1000 ? ram[i] & 15 : look.colors.fg, cx = (i % 40) * 8, cy = Math.floor(i / 40) * 8;
+          const code = bytes[f * 1000 + i], fg = ram && ram.length >= 1000 ? ram[from + i] & 15 : look.colors.fg, cx = (i % 40) * 8, cy = Math.floor(i / 40) * 8;
           for (let y = 0; y < 8; y++) { const row = font[code * 8 + y]; for (let x = 0; x < 8; x++) px[(cy + y) * 320 + cx + x] = (row >> (7 - x)) & 1 ? fg : look.colors.bg; }
         }
         out.push({ w: 320, h: 200, px });
@@ -78,6 +81,17 @@ export function blockFrames(gfx: BlockGfx, bytes: Uint8Array, look: FrameLook): 
     }
   }
   return out;
+}
+
+/** How many bytes an output of a script block writes from its label's address `at`: those one after another that
+ *  lines of the block in `file` write (after its head, `head`, to its last line, `last`). */
+export function outputLength(c: { files: readonly string[]; fileOf: ArrayLike<number>; asm: { written: ArrayLike<number | boolean>; lines: ArrayLike<number> } }, file: string, at: number, head: number, last: number, most = 0x10000): number {
+  let n = 0;
+  for (let a = at; a < 0x10000 && n < most; a++, n++) {
+    const f = c.fileOf[a], l = c.asm.lines[a];
+    if (!c.asm.written[a] || !f || c.files[f - 1] !== file || l <= head || l > last) break;
+  }
+  return n;
 }
 
 /** a number as an input of a script reads (12, $0c, %1100), else null */

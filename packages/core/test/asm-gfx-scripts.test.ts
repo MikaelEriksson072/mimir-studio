@@ -386,7 +386,7 @@ describe('a block of graphics given a script', () => {
     expect([...cb.asm.mem.slice(0x2000 + 8000, 0x2000 + 8012)]).toEqual([0, 0x6e, 3, 3, 0x06, 14, 14, 0x30, 6, 6, 0xe3, 0]);
   });
 
-  it('a screen block given a screen scrolled keeps the screen drawn in it as scr_base, a cleared one is not kept; fire gives its colour RAM after its screens', async () => {
+  it('a screen block given a screen scrolled keeps the screen drawn in it as scr_base, a cleared one is not kept; fire gives a colour RAM for each screen after them, 40 colours a line', async () => {
     const scroll: BlockScript = { name: 'screen_scroll', code: 'js', source: SCREEN_ANIM_JS.find(t => t.name === 'screen_scroll')!.source };
     const drawn = lines('* = $1000 "code"', 'start:  rts', '* = $4000 "screen"', '// @block screen', 'scr:    .byte $08, $09', '        .fill 998, $20', '// @end', '');
     const r = await attach(drawn, scroll, 4);
@@ -411,6 +411,12 @@ describe('a block of graphics given a script', () => {
     expect(cb.ok).toBe(true);
     expect([cb.names.get('scr'), cb.names.get('scr_colorram')]).toEqual([0x4000, 0x4000 + 8000]);
     expect([cb.asm.mem[0x4000 + 8000], cb.asm.mem[0x4000 + 8999]]).toEqual([9, 7]);
+    // 8 colour RAMs, 40 colours a line: 200 lines
+    const ram = b.text!.slice(b.text!.indexOf('\nscr_colorram:\n'));
+    const rows = ram.slice(0, ram.indexOf('// @end')).split('\n').filter(l => /^\s+\.byte /.test(l));
+    expect([rows.length, rows.every(l => l.split(',').length === 40)]).toEqual([200, true]);
+    expect(cb.names.get('scr_count')).toBe(8);
+    expect(cb.asm.written[0x4000 + 16000 - 1] && !cb.asm.written[0x4000 + 16000]).toBe(true);
   });
 });
 

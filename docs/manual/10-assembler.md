@@ -741,13 +741,27 @@ copying its 1000 bytes to the screen. At most 32 frames can be made (32,000 byte
 | Screen wiped in | the block's screen coming cell by cell, the last frame whole | `out`, `blank`, `seed` |
 | Shine across a screen | a band of reversed cells sweeping across the block's screen | `width` |
 
-Each has `frames` too. The first six draw in shades from a space to a solid block, and give their colours as well:
-1000 bytes under the label with `_colorram` after it (`scr_colorram`), to copy to colour RAM at `$d800` once. It is
-the same for all the frames. Their `colors` input holds the four colours they paint with.
+Each has `frames` too. The first six draw in shades from a space to a solid block, and give their colours as well,
+under the label with `_colorram` after it (`scr_colorram`), 40 colours a line. There is a colour RAM of 1000 colours for
+each frame, one after another: copy a frame's colours to colour RAM at `$d800` along with its screen. The colours move
+with the picture:
+
+- the plasma's colour bands flow with its waves;
+- the fire is yellow where it is hottest, then orange, red and brown;
+- the tunnel's rings glow, brighter towards the edges;
+- the stars get lighter as they come near;
+- the floor's rows of squares take turns in two colours, lighter near you;
+- Life's cells change colour as they get older.
+
+The colours loop with the animation. Set `perframe` to `false` (`PERFRAME = False` in Python) for one colour RAM for
+all the frames, copied once. Their `colors` input holds the four colours they paint with.
 
 The last three move the screen drawn in the block. It is kept as the label with `_base` after it (`scr_base`) and
 given as `source`, as with sprites and chars. A cleared screen, all spaces or all `@`, counts as nothing drawn, and
-then they move a box with a word in it. They do not give colours: colour RAM stays as the program has it. The wipe's
+then they move a box with a word in it. Give their `colorram` input the screen's colours, 1000 of them (a label of
+the source), and they give colours too. Scrolled, the colours move with the screen, a colour RAM a frame. Wiped and
+shone, the colours stay where they are, one colour RAM for all the frames. Without colours they give none, and
+colour RAM stays as the program has it. The wipe's
 `shape` setting picks how the screen comes: `"iris"` (from the middle), `"diagonal"`, `"blinds"` or `"random"`.
 
 ### The frames in the inspector
@@ -760,7 +774,8 @@ script's new frames play as soon as it has run. A block without a script plays t
 - A charset block plays a tile of chars a frame, its chars row by row. A script's tile is its `cols` and `rows`
   inputs. For a charset without a script, choose the tile beside **A frame is**; a tile too big for two frames says so.
 - A screen block plays a screen a frame, drawn with VICE's character ROM (Mimir's own font when VICE is not set in
-  Settings → Toolchain). It uses the colour RAM its script gives, else light blue on blue.
+  Settings → Toolchain). It uses the colour RAM its script gives, each frame's own when there is one for each frame,
+  else light blue on blue.
 - A bitmap block is one picture. When its script gives a colour cycle (the [bitmap
   animations](#char-and-bitmap-animations)), it plays the picture in each step of the cycle.
 

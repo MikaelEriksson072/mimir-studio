@@ -32,6 +32,8 @@
  *     word[] lohi                             a series of words as two tables: their low bytes, then their high bytes
  *     byte[] table                            a series of numbers that is a table (an output's block is marked
  *                                             `@block table`, as the re-assembler's Table (curve/values), not data)
+ *     byte[] 40 a line                        how many of a series of numbers an output writes a line (1 to 64;
+ *                                             missing: 8): colour RAM a row of 40 a line
  *     { x: byte, y: byte, name: textsc[8] }   a record: fields of any type, also series and records ({ … }[] is a
  *                                             table of them: mixed types in a series)
  *     code                                    an output only: assembler code. The script gives lines of source (a
@@ -64,8 +66,9 @@ export type BlockType =
   | { kind: 'text'; enc: TextEncoding; length?: number | string; end?: Exclude<AsmTextEnd, 'none'> }
   | { kind: 'record'; fields: { name: string; type: BlockType }[] }
   /** `count`: how many (a number, or the name of a number input; missing: any number); `lohi`: words as two tables;
-   *  `table`: numbers that are a table (an output is written as a block marked table) */
-  | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean; table?: boolean }
+   *  `table`: numbers that are a table (an output is written as a block marked table); `line`: how many numbers an
+   *  output writes a line (`40 a line`; missing: 8) */
+  | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean; table?: boolean; line?: number }
   /** assembler code, an output only: its value is a BlockCode */
   | { kind: 'code' }
   /** graphics: a sprite, a char, a bitmap or a screen; `mc`: drawn multicolour (false: hires; missing: as the VIC
@@ -163,7 +166,7 @@ export function parseBlockType(text: string): BlockType {
     // what follows it: a series' brackets, and the words that say how it is written
     for (;;) {
       const p = peek();
-      if (t.kind === 'code' && p !== undefined && (p === '[' || FMTS.includes(p.toLowerCase()) || ENDS.includes(p.toLowerCase()) || p.toLowerCase() === 'lohi' || p.toLowerCase() === 'table')) fail(`"${toks.slice(i).join(' ')}" after code is not understood: code is a whole output (its lines and bytes are what the script gives)`);
+      if (t.kind === 'code' && p !== undefined && (p === '[' || /^\d+$/.test(p) || FMTS.includes(p.toLowerCase()) || ENDS.includes(p.toLowerCase()) || p.toLowerCase() === 'lohi' || p.toLowerCase() === 'table')) fail(`"${toks.slice(i).join(' ')}" after code is not understood: code is a whole output (its lines and bytes are what the script gives)`);
       if (p === '[') {
         take();
         const n = take();
@@ -213,6 +216,16 @@ export function parseBlockType(text: string): BlockType {
         (t as { lohi?: boolean }).lohi = true;
         continue;
       }
+      // (how many numbers a line: 40 a line)
+      if (w && /^\d+$/.test(w) && toks[i + 1]?.toLowerCase() === 'a' && toks[i + 2]?.toLowerCase() === 'line') {
+        i += 3;
+        if (t.kind !== 'list' || t.of.kind !== 'num' || t.of.of === 'number' || t.of.of === 'bool') fail(`${w} a line is for a series of numbers: byte[] ${w} a line`);
+        const l = t as { line?: number };
+        if (l.line !== undefined) fail('how many a line is said twice');
+        if (+w < 1 || +w > 64) fail(`${w} a line: 1 to 64 numbers a line`);
+        l.line = +w;
+        continue;
+      }
       if (w === 'table') {
         take();
         if (t.kind !== 'list' || t.of.kind !== 'num' || t.of.of === 'number' || t.of.of === 'bool') fail('table is for a series of numbers: byte[] table, word[16] table');
@@ -237,7 +250,7 @@ function check(t: BlockType, top: boolean, series = false): void {
   if (t.kind === 'code' && !top) fail('code is a whole output, not a part of a series or a record');
   if (t.kind === 'gfx' && !top && !series) fail(`a ${t.of} is a whole input or output, or a series of them (${t.of}[]): not a part of a record or of a series of series`);
   if (t.kind === 'num' && t.of === 'number' && !top) fail('a number is a value of the script\'s, not bytes: in a series or a record write byte, sbyte, word or sword');
-  if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); if (t.table && !top) fail('table is for a whole input or output, not inside a series or a record'); check(t.of, false, top); }
+  if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); if (t.table && !top) fail('table is for a whole input or output, not inside a series or a record'); if (t.line && !top) fail('a line\'s numbers are said for a whole input or output, not inside a series or a record'); check(t.of, false, top); }
   if (t.kind === 'record') for (const f of t.fields) check(f.type, false);
 }
 
@@ -253,7 +266,7 @@ export function blockTypeText(t: BlockType): string {
     case 'list': {
       // (the words of what it is a series of go after its brackets: byte[8] dec, textsc zero[4])
       const m = /^(.*?)((?: (?:dec|bin|multicolor|hires))?)$/.exec(blockTypeText(t.of))!;
-      return `${m[1]}[${t.count ?? ''}]${m[2]}${t.lohi ? ' lohi' : ''}${t.table ? ' table' : ''}`;
+      return `${m[1]}[${t.count ?? ''}]${m[2]}${t.lohi ? ' lohi' : ''}${t.table ? ' table' : ''}${t.line ? ` ${t.line} a line` : ''}`;
     }
     case 'code': return 'code';
     case 'gfx': return `${t.of}${t.mc === true ? ' multicolor' : t.mc === false ? ' hires' : ''}`;

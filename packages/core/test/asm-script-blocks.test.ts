@@ -922,6 +922,29 @@ describe('a table of a curve as a block of the waveform script', () => {
     expect(runJs(env, script(lines('// @out a: byte[]', 'block.writes("c");'))).error?.msg).toBe('ReferenceError: block.writes: the script declares no output "c" (it has a)');
   });
 
+  it('has a type word for how many numbers of a series an output writes a line, and writes them so', () => {
+    expect(blockTypeText(parseBlockType('byte[] 40 a line'))).toBe('byte[] 40 a line');
+    expect(blockTypeText(parseBlockType('byte[16] dec table 4 A Line'))).toBe('byte[16] dec table 4 a line');
+    expect(parseBlockType('word[] lohi 16 a line')).toEqual({ kind: 'list', of: { kind: 'num', of: 'word' }, lohi: true, line: 16 });
+    const why = (s: string) => { try { parseBlockType(s); return 'ok'; } catch (e) { return (e as Error).message; } };
+    expect(why('byte 40 a line')).toBe('40 a line is for a series of numbers: byte[] 40 a line');
+    expect(why('text[] 40 a line')).toBe('40 a line is for a series of numbers: byte[] 40 a line');
+    expect(why('byte[] 0 a line')).toBe('0 a line: 1 to 64 numbers a line');
+    expect(why('byte[] 65 a line')).toBe('65 a line: 1 to 64 numbers a line');
+    expect(why('byte[] 4 a line 8 a line')).toBe('how many a line is said twice');
+    expect(why('{ t: byte[] 4 a line }')).toBe('a line\'s numbers are said for a whole input or output, not inside a series or a record');
+    expect(why('byte[] 40')).toBe('"40" after the type is not understood');
+    expect(why('code 40 a line')).toMatch(/after code is not understood/);
+    // written 40 a line, the last line what is left
+    const s: BlockScript = { name: 't', code: 'js', source: lines('// @out t: byte[] 4 a line', 'block.output("t", [1, 2, 3, 4, 5, 6]);') };
+    const text = lines('* = $1000', 'start:  rts', '// @script t', '// @out t = tab', '// @endscript', '');
+    const files = [{ path: 'main.asm', text }], world = blockWorld(checkAsm({ 'main.asm': text }, 'main.asm', 'kickass'), files, 'kickass');
+    const job = scriptBlockJob(world, asmScriptBlocks(files).blocks[0], s), prep = scriptBlockPrepare(job);
+    const plan = scriptBlockFinish(job, prep, runJs(env, script(s.source), { block: { inputs: {} } }).block!, sources(text));
+    expect(plan.problems).toEqual([]);
+    expect(plan.text).toContain(lines('// @block data', 'tab:', '        // t: byte[] 4 a line', '        .byte $01, $02, $03, $04', '        .byte $05, $06', '// @end'));
+  });
+
   it('writes an output that is a table as a block marked table', () => {
     const s: BlockScript = { name: 't', code: 'js', source: lines('// @out t: byte[3] table', 'block.output("t", [1, 2, 3]);') };
     const text = lines('* = $1000', 'start:  rts', '// @script t', '// @out t = tab', '// @endscript', '');

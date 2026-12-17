@@ -1,7 +1,7 @@
 /* Screen animations (spec 10.7, Skärmanimationer): nine templates that make the frames of an animation for a screen
  * block, each frame a whole screen of 1000 screen codes, in JavaScript and in Python. Each runs by itself and with a
- * block's inputs, and Python's screens (and colours) are JavaScript's. Six draw their own and give their colour RAM; three
- * move the screen of the source, else a box. */
+ * block's inputs, and Python's screens (and colours) are JavaScript's. Six draw their own and give a colour RAM for each
+ * frame (or one for all); three move the screen of the source, else a box, and its colours when they are given. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import { SCREEN_ANIM_JS, SCREEN_ANIM_PY, blockValue, gfxScriptFits, gfxSourceInput, parseBlockType, runJs, runPy, scriptBlockSpec, type ScriptEnv, type ScriptTemplate } from '../src';
@@ -46,9 +46,10 @@ describe('the screen animations', () => {
       const own = run(t), p = run(py(t.name));
       expect([own.count, own.screens.length, own.screens.every(s => s.length === 1000)], t.name).toEqual([8, 8, true]);
       expect(p, t.name).toEqual(own);
-      if (MOVERS.includes(t.name)) expect(own.colorram, t.name).toBe(null);
+      if (MOVERS.includes(t.name)) expect(own.colorram, t.name).toEqual([]);
       else {
-        expect(own.colorram!.length, t.name).toBe(1000);
+        // a colour RAM for each frame
+        expect(own.colorram!.length, t.name).toBe(8000);
         // painted with its four colours
         const four = JSON.parse(/@in\s+colors:\s*byte\[4\] = (\[[^\]]*\])/.exec(t.source)![1]) as number[];
         expect(new Set(own.colorram).size, t.name).toBeGreaterThan(1);
@@ -58,11 +59,11 @@ describe('the screen animations', () => {
       expect(own.screens.every(s => new Set(s).size > 1), t.name).toBe(true);
       // a block's: 3 frames
       const b = run(t, { frames: 3 }), bp = run(py(t.name), { frames: 3 });
-      expect([b.count, b.screens.length], t.name).toEqual([3, 3]);
+      expect([b.count, b.screens.length, b.colorram!.length], t.name).toEqual([3, 3, MOVERS.includes(t.name) ? 0 : 3000]);
       expect(bp, t.name).toEqual(b);
       expect(fails(t, { frames: 33 }), t.name).toContain('frames: 1 to 32');
     }
-    expect(run(js('screen_fire')).prints).toEqual(['8 screens of fire and their colours: a screen block given this script in the Inspector writes them into the source']);
+    expect(run(js('screen_fire')).prints).toEqual(['8 screens of fire and a colour RAM each: a screen block given this script in the Inspector writes them into the source']);
     expect(fails(js('screen_plasma'), { colors: [1, 2, 3] })).toContain('colors: 4 colours, each 0 to 15');
     expect(fails(py('screen_plasma'), { colors: [1, 2, 3, 16] })).toContain('colors: 4 colours, each 0 to 15');
   });
@@ -78,9 +79,6 @@ describe('the screen animations', () => {
       expect(run(js(name), { seed: 7 }).screens, name).not.toEqual(run(js(name)).screens);
       expect(run(py(name), { seed: 7 }).screens, name).toEqual(run(js(name), { seed: 7 }).screens);
     }
-    // the fire's colours: the first at the bottom, the last at the top
-    const fire = run(js('screen_fire')).colorram!;
-    expect([fire[999], fire[0]]).toEqual([7, 9]);
     // Life: each frame the generation after the last (the edges joined), a ball where a cell lives
     const life = run(js('screen_life')).screens, live = (s: number[]) => s.map(v => (v === 0x51 ? 1 : 0));
     for (let f = 1; f < 8; f++) {
@@ -96,6 +94,49 @@ describe('the screen animations', () => {
     const floor = run(set(js('screen_checker'), 'const ceiling = true;', 'const ceiling = false;')).screens[0];
     expect(floor.slice(0, 40 * 12).every(v => v === 0x20)).toBe(true);
     expect(floor.slice(40 * 15).some(v => v === 0xa0)).toBe(true);
+  });
+
+  it('give a colour RAM for each frame that moves on with it and loops, or one for all the frames', () => {
+    const ram = (c: number[], f: number) => c.slice(1000 * f, 1000 * f + 1000);
+    // they change from frame to frame; those that loop, loop in their colours too
+    for (const name of ['screen_plasma', 'screen_fire', 'screen_tunnel', 'screen_stars', 'screen_checker', 'screen_life']) {
+      const eight = run(js(name)).colorram!;
+      expect(new Set([0, 1, 2, 3, 4, 5, 6, 7].map(f => ram(eight, f).join())).size, name).toBeGreaterThan(1);
+      if (['screen_plasma', 'screen_tunnel', 'screen_stars', 'screen_checker'].includes(name)) {
+        const sixteen = run(js(name), { frames: 16 }).colorram!;
+        for (let f = 0; f < 8; f++) expect(ram(sixteen, 2 * f), `${name} ${f}`).toEqual(ram(eight, f));
+      }
+    }
+    // the fire: a solid block yellow (the first), a dot or nothing brown (the last)
+    const fire = run(js('screen_fire'));
+    for (let f = 0; f < 8; f++) fire.screens[f].forEach((v, i) => { if (v === 0xa0) expect(fire.colorram![1000 * f + i]).toBe(7); if (v === 0x2e || v === 0x20) expect(fire.colorram![1000 * f + i]).toBe(9); });
+    // the stars: a ball (nearest) white, a dot (far off) grey
+    const stars = run(js('screen_stars'));
+    stars.screens[0].forEach((v, i) => { if (v === 0x2e) expect(stars.colorram![i]).toBe(12); if (v === 0x51) expect(stars.colorram![i]).toBe(1); });
+    // Life: a cell by how long it has lived, green newborn, light blue after four generations
+    const life = run(js('screen_life'));
+    life.screens[0].forEach((v, i) => { if (v === 0x51) expect(life.colorram![i]).toBe(5); });
+    const old = [...Array(1000).keys()].filter(i => [0, 1, 2, 3].every(f => life.screens[f][i] === 0x51));
+    expect(old.length).toBeGreaterThan(0);
+    for (const i of old) expect(life.colorram![3000 + i]).toBe(14);
+    // the floor: rows of squares taking turns, the far ones dark grey and grey, the near ones light grey and white
+    const floor = run(js('screen_checker')).colorram!;
+    // (horizon 12: rows 15 to 17 far off, 18 to 24 near you)
+    for (let f = 0; f < 8; f++) {
+      expect(ram(floor, f).slice(40 * 15, 40 * 18).every(c => c === 11 || c === 12), `frame ${f}`).toBe(true);
+      expect(ram(floor, f).slice(40 * 18).every(c => c === 15 || c === 1), `frame ${f}`).toBe(true);
+    }
+    expect(new Set([0, 1, 2, 3, 4, 5, 6, 7].map(f => floor[1000 * f + 40 * 15]))).toEqual(new Set([11, 12]));
+    // one for all the frames (perframe false): as before, the fire's from the first at the bottom to the last at the top
+    for (const name of ['screen_plasma', 'screen_fire', 'screen_tunnel', 'screen_stars', 'screen_checker', 'screen_life']) {
+      const one = run(set(js(name), 'const perframe = true;', 'const perframe = false;')), onep = run(set(py(name), 'PERFRAME = True', 'PERFRAME = False'));
+      expect([one.colorram!.length, one.prints[0]], name).toEqual([1000, expect.stringContaining(' and their colours')]);
+      expect(onep, name).toEqual(one);
+    }
+    const all = run(set(js('screen_fire'), 'const perframe = true;', 'const perframe = false;')).colorram!;
+    expect([all[999], all[0]]).toEqual([7, 9]);
+    // the plasma's one for all is its first frame's
+    expect(run(set(js('screen_plasma'), 'const perframe = true;', 'const perframe = false;')).colorram).toEqual(ram(run(js('screen_plasma')).colorram!, 0));
   });
 
   it('move the screen of the source: scrolled round, wiped in and out, a shine across it; a box when it gives none', () => {
@@ -133,5 +174,25 @@ describe('the screen animations', () => {
     expect(at(box.screens[0], 10, 8)).toBe(0x55);
     expect(box.screens[0].slice(40 * 12 + 17, 40 * 12 + 22)).toEqual([13, 9, 13, 9, 18]);
     expect(box.prints[0]).toContain('a box (the source gives none)');
+
+    // with the source's colours: scrolled, they move with it (a colour RAM a frame); where spaces come in, the colour there
+    const COLORS = Array.from({ length: 1000 }, (_, i) => (i % 40) % 16), last = (c: number[]) => c.slice(-1000);
+    const sc = run(js('screen_scroll'), { source: [SOURCE], colorram: COLORS, dx: 1, dy: 0, frames: 4 });
+    expect(sc.colorram!.length).toBe(4000);
+    expect(sc.colorram!.slice(0, 1000)).toEqual(COLORS);
+    expect(sc.colorram!.slice(1000, 1040)).toEqual([COLORS[39], ...COLORS.slice(0, 39)]);
+    expect(sc.prints[0]).toContain(' and a colour RAM each');
+    expect(run(py('screen_scroll'), { source: [SOURCE], colorram: COLORS, dx: 1, dy: 0, frames: 4 })).toEqual(sc);
+    const flat = run(set(js('screen_scroll'), 'const wrap = true;', 'const wrap = false;'), { source: [SOURCE], colorram: COLORS, dx: 3, dy: 0, frames: 2 });
+    expect(last(flat.colorram!).slice(0, 5)).toEqual([0, 1, 2, 0, 1]);
+    expect(run(set(py('screen_scroll'), 'WRAP = True', 'WRAP = False'), { source: [SOURCE], colorram: COLORS, dx: 3, dy: 0, frames: 2 })).toEqual(flat);
+    // wiped and shone: the colours stay where they are, one colour RAM for all the frames (16 and over: their low four bits)
+    for (const name of ['screen_wipe', 'screen_shine']) {
+      const w = run(js(name), { source: [SOURCE], colorram: COLORS.map(c => c + 16) });
+      expect([w.colorram, w.prints[0]], name).toEqual([COLORS, expect.stringContaining(' and their colours')]);
+      expect(run(py(name), { source: [SOURCE], colorram: COLORS.map(c => c + 16) }), name).toEqual(w);
+    }
+    expect(fails(js('screen_wipe'), { colorram: [1, 2, 3] })).toContain('colorram: the 1000 colours of the source\'s screen (3 given)');
+    expect(fails(py('screen_scroll'), { colorram: [1, 2, 3] })).toContain('colorram: the 1000 colours of the source\'s screen (3 given)');
   });
 });

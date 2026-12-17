@@ -3620,7 +3620,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
           }));
         } catch { /* (how the block stands says it) */ }
       }
-      sb = { line: b.line, script: b.script, from: s?.from ?? null, state: st?.state ?? 'unknown', msg: st?.msg ?? 'how it stands cannot be told yet', edited: scriptBlockEdited(quiet[t.file] ?? '', b), ins, outs: b.outs.map(o => ({ name: o.name, label: o.label })) };
+      sb = { line: b.line, head: b.head, last: b.last, script: b.script, from: s?.from ?? null, state: st?.state ?? 'unknown', msg: st?.msg ?? 'how it stands cannot be told yet', edited: scriptBlockEdited(quiet[t.file] ?? '', b), ins, outs: b.outs.map(o => ({ name: o.name, label: o.label })) };
     }
     link.set({ blockScript: { file: t.file, markLine: t.markLine, gfx, choices: gfxChoices[gfx], starters: GFX_STARTERS[gfx], sb, busy: blockBusy != null } });
   };

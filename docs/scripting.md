@@ -1030,6 +1030,7 @@ that declares the same table in several forms makes only the one that is written
 | `byte[]`, `word[16]`, `byte[count]` | a series: as many as there are, 16, or as many as the input `count` says |
 | `word[] lohi` | a series of words as two tables: the low bytes at `name_lo`, the high bytes at `name_hi` |
 | `byte[] table` | a series of numbers that is a table: its block is marked `@block table` (the re-assembler's *Table (curve/values)*), not data |
+| `byte[] 40 a line` | how many numbers of a series an output writes on a line: 1 to 64, else 8 (colour RAM a row of 40 a line) |
 | `code` | assembler code, an output only: lines of source, bytes, or both. See [Code from a script](#g-script-block-code) below |
 | `sprite`, `char`, `bitmap`, `screen` | graphics: a sprite (64 bytes), a char (8), a bitmap (8000), a screen (1000, a byte a cell). `multicolor` or `hires` after one says how it is drawn (`sprite multicolor`); a series of them is `sprite[]`, `sprite[frames]`. Given as bytes or as rows of pixels, written as a block of their kind. See [Graphics from a script](#g-script-block-gfx) below |
 | `{ x: byte, at: word, name: textsc[8] }` | a record: fields of different types after each other. `{ … }[]` is a series of records, which is how a table with mixed types is read and written; a field can itself be a record or a series |
@@ -1220,11 +1221,12 @@ The nine *Char animation* templates make frames for a charset block in the same 
 `rows` chars, and three of them move the chars of their `source: char[] = []`. The five *Bitmap animation* templates
 make one multicolour bitmap and a `cycle: byte[]` table of the colours it cycles through: a bitmap is too large for a
 frame each. The nine *Screen animation* templates make whole screens of screen codes, as rows of 40 numbers. Six give a
-`colorram: byte[]` of 1000 colours as well, and three move the screen of their `source: screen[] = []`.
+`colorram: byte[] 40 a line` as well, 1000 colours for each frame (one for all with their `perframe` setting false).
+Three move the screen of their `source: screen[] = []`, and its colours when their `colorram` input has them.
 
 The Inspector plays the frames a script makes under its inputs (**Frames**), and reads them by the names the templates
 give their outputs and inputs: as many frames as `count` says, a charset's tile from the `cols` and `rows` inputs, a
-screen's colours from `colorram` and a bitmap's colour steps from `cycle` (3 bytes a step: `$d021`, the screen's byte,
+screen's colours from `colorram` (1000 a frame, or 1000 for all) and a bitmap's colour steps from `cycle` (3 bytes a step: `$d021`, the screen's byte,
 colour RAM's). A script of your own that uses the same names plays as theirs do.
 
 ## <a id="g-run-on-files"></a>Running on files

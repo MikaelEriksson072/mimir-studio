@@ -3,9 +3,10 @@
  * animation for a screen block of an Assembler project, each frame a whole screen of 1000 screen codes (40 × 25),
  * one after another: a program shows one by copying it to the screen. The Inspector's Script gives a screen block one
  * of them, and the block's lines are the screens it makes. Six draw their own (a plasma, fire, a tunnel, stars flying,
- * a checker floor, Conway's Life) and give their colours too, one colour RAM for all the frames; three move the screen
- * of the source they are given (scrolled, wiped in or out, a shine across it): the screen drawn in the block, which the
- * Inspector keeps as the block's label with _base after it (asmGfxWrap), else a box with a word in it.
+ * a checker floor, Conway's Life) and give their colours too, a colour RAM for each frame (perframe false: one for all
+ * the frames); three move the screen of the source they are given (scrolled, wiped in or out, a shine across it): the
+ * screen drawn in the block, which the Inspector keeps as the block's label with _base after it (asmGfxWrap), else a
+ * box with a word in it, and its colours with it when they are given (colorram), a colour RAM for each frame.
  * The Python ones are the JavaScript ones written in Python, one for one, the same screens from the same inputs.
  * ===================================================================== */
 import type { ScriptTemplate } from './script-templates';
@@ -24,8 +25,10 @@ const MADE = [
 /** and what the ones that draw their own say of their colours */
 const PAINTED = [
   'colorram is its colours, under the block\'s label with _colorram after',
-  'it: copy its 1000 bytes to colour RAM ($d800) once, for all the frames.',
-  'colors are the four colours it paints with, 0 to 15.',
+  'it: a colour RAM of 1000 colours for each frame, one after another, to',
+  'copy to colour RAM ($d800) with the frame\'s screen. With perframe false',
+  'it is one for all the frames, copied once. colors are the four colours',
+  'it paints with, 0 to 15.',
 ];
 /** and what the ones that move a screen of the source say of it */
 const MOVED = [
@@ -33,8 +36,11 @@ const MOVED = [
   'source (its first screen). Given a block with a screen drawn in it, the',
   'Inspector keeps it as the block\'s label with _base after it',
   '(screen_base) and gives it here: draw in it and Run. With none it moves a',
-  'box with a word in it. Its colours are the program\'s: colour RAM stays',
-  'as it is.',
+  'box with a word in it. The input colorram is the source screen\'s',
+  'colours, 1000 of them: given, they move with it, and the output colorram',
+  'is a colour RAM for each frame, to copy to colour RAM ($d800) with the',
+  'frame\'s screen (one for all the frames when they stay where they are).',
+  'With none, colour RAM stays as the program has it.',
 ];
 /** the end of what a run prints when no block ran it */
 const NOTE = ': a screen block given this script in the Inspector writes them into the source';
@@ -44,7 +50,15 @@ const OUTS = [
   '// @out screens:    screen[frames] // the screens, a frame after another (1000 screen codes each), under the block\'s label',
   '// @out count:      number         // how many frames there are, as a constant',
 ];
-const COLORRAM = '// @out colorram:   byte[]         // the colours of all the frames: copy its 1000 bytes to colour RAM ($d800) once';
+const COLORRAM = '// @out colorram:   byte[] 40 a line  // the colours, 1000 a frame (perframe false: one for all): copy a frame\'s to colour RAM ($d800)';
+/** the colours of the source that the ones that move a screen take, and give a frame at a time */
+const COLORRAM_IN = '// @in  colorram:   byte[] = []    // the colours of the source\'s screen: its colour RAM, 1000 colours, 0 to 15 (none: no colours)';
+const COLORRAM_MOVED = '// @out colorram:   byte[] 40 a line  // the source\'s colours, 1000 a frame as they move (1000 for all when they stay put; none without them)';
+/** the setting of the ones that draw their own: a colour RAM for each frame, or one for all */
+const PERFRAME: Record<Code, string> = {
+  js: 'const perframe = true;      // a colour RAM for each frame, one after another (false: one for all the frames)',
+  py: 'PERFRAME = True             # a colour RAM for each frame, one after another (false: one for all the frames)',
+};
 /** how many frames, and the colours one that draws its own paints with */
 const FRAMES = (n: number, what: string) => `// @in  frames:     byte = ${n}${' '.repeat(Math.max(1, 7 - String(n).length))}// how many frames${what} (at most 32: a screen is 1000 bytes)`;
 const COLORS = (c: readonly number[], names: string) =>
@@ -71,12 +85,13 @@ const paint = band => {
   for (let y = 0; y < 25; y++) for (let x = 0; x < 40; x++) ram.push(colors[((band(x, y) % 4) + 4) % 4]);
   return ram;
 };
-// the screens given, and their colours
-const give = (list, colorram, what) => {
+// the screens given, and their colours: the colour RAMs of the frames (perframe), else the one for all of them
+const give = (list, rams, all, what) => {
+  const colorram = perframe ? rams : [all];
   block.output("screens", list);
   block.output("count", list.length);
-  block.output("colorram", colorram);
-  print(list.length + " screens of " + what + " and their colours" + (block.run ? "" : "${NOTE}"));
+  block.output("colorram", colorram.flat());
+  print(list.length + " screens of " + what + (colorram.length > 1 ? " and a colour RAM each" : " and their colours") + (block.run ? "" : "${NOTE}"));
 };`),
   py: code(`
 import math
@@ -101,12 +116,13 @@ def shade(v):
 def paint(band):
     return [colors[band(x, y) % 4] for y in range(25) for x in range(40)]
 
-# the screens given, and their colours
-def give(screens, colorram, what):
+# the screens given, and their colours: the colour RAMs of the frames (perframe), else the one for all of them
+def give(screens, rams, all_frames, what):
+    colorram = rams if PERFRAME else [all_frames]
     block.output("screens", screens)
     block.output("count", len(screens))
-    block.output("colorram", colorram)
-    print(f"{len(screens)} screens of {what} and their colours" + ("" if block.run else "${NOTE}"))`),
+    block.output("colorram", [c for ram in colorram for c in ram])
+    print(f"{len(screens)} screens of {what}" + (" and a colour RAM each" if len(colorram) > 1 else " and their colours") + ("" if block.run else "${NOTE}"))`),
 };
 
 /* ---- the screen the ones that move a screen start from ---- */
@@ -115,6 +131,9 @@ const MOVE: Record<Code, string[]> = {
   js: code(`
 const { source, frames } = block.inputs;
 if (frames < 1 || frames > 32) throw new Error("frames: 1 to 32 (a screen is 1000 bytes: 32 of them are 32000)");
+// the source's colours (1000, or none)
+const tints = Array.from(block.inputs.colorram);
+if (tints.length > 0 && tints.length < 1000) throw new Error("colorram: the 1000 colours of the source's screen (" + tints.length + " given)");
 // a screen: 25 rows of 40 screen codes, all spaces
 const screen = () => Array.from({ length: 25 }, () => new Array(40).fill(0x20));
 // the source's first screen (own) when its cells are not all the same (a cleared screen), else a box with a word in it
@@ -135,11 +154,20 @@ const cell = (x, y, wrap = false) => {
   }
   return x >= 0 && x < 40 && y >= 0 && y < 25 ? picture[y][x] : 0x20;
 };
-// the screens given
-const give = (list, what) => {
+// a cell's colour, as cell() gives its screen code: the source's colour there (or round); outside it the one at x0, y0
+const tint = (x, y, wrap, x0, y0) => {
+  if (wrap) {
+    x = ((x % 40) + 40) % 40;
+    y = ((y % 25) + 25) % 25;
+  }
+  return (x >= 0 && x < 40 && y >= 0 && y < 25 ? tints[40 * y + x] : tints[40 * y0 + x0]) & 15;
+};
+// the screens given, and the colour RAMs of the frames (one for all when the colours stay put; none without the source's)
+const give = (list, rams, what) => {
   block.output("screens", list);
   block.output("count", list.length);
-  print(list.length + " screens of " + what + (block.run ? "" : "${NOTE}"));
+  block.output("colorram", rams.flat());
+  print(list.length + " screens of " + what + (rams.length > 1 ? " and a colour RAM each" : rams.length ? " and their colours" : "") + (block.run ? "" : "${NOTE}"));
 };
 const whose = own ? "the source's screen" : "a box (the source gives none)";`),
   py: code(`
@@ -148,6 +176,10 @@ import math
 source, frames = block.inputs.source, block.inputs.frames
 if frames < 1 or frames > 32:
     raise ValueError("frames: 1 to 32 (a screen is 1000 bytes: 32 of them are 32000)")
+# the source's colours (1000, or none)
+tints = list(block.inputs.colorram)
+if 0 < len(tints) < 1000:
+    raise ValueError(f"colorram: the 1000 colours of the source's screen ({len(tints)} given)")
 
 # a screen: 25 rows of 40 screen codes, all spaces
 def screen():
@@ -176,11 +208,18 @@ def cell(x, y, wrap=False):
         x, y = x % 40, y % 25
     return picture[y][x] if 0 <= x < 40 and 0 <= y < 25 else 0x20
 
-# the screens given
-def give(screens, what):
+# a cell's colour, as cell() gives its screen code: the source's colour there (or round); outside it the one at x0, y0
+def tint(x, y, wrap, x0, y0):
+    if wrap:
+        x, y = x % 40, y % 25
+    return (tints[40 * y + x] if 0 <= x < 40 and 0 <= y < 25 else tints[40 * y0 + x0]) & 15
+
+# the screens given, and the colour RAMs of the frames (one for all when the colours stay put; none without the source's)
+def give(screens, rams, what):
     block.output("screens", screens)
     block.output("count", len(screens))
-    print(f"{len(screens)} screens of {what}" + ("" if block.run else "${NOTE}"))
+    block.output("colorram", [c for ram in rams for c in ram])
+    print(f"{len(screens)} screens of {what}" + (" and a colour RAM each" if len(rams) > 1 else " and their colours" if rams else "") + ("" if block.run else "${NOTE}"))
 
 whose = "the source's screen" if own else "a box (the source gives none)"`),
 };
@@ -214,7 +253,9 @@ const ANIMS: ScreenAnim[] = [
 const { scale } = block.inputs;
 if (scale < 1) throw new Error("scale: 1 cell at least");
 if (layers < 1 || layers > 3) throw new Error("layers: 1 to 3");
-const list = [];
+// its colours: bands of two slower waves, which move on with the others
+const bands = t => paint((x, y) => Math.floor(Math.sin(x / (2 * scale) + t) + Math.sin(y / (1.5 * scale) - t) + 2));
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   // the waves, moved on a little each frame: across, aslant, and round a point (twice as fast)
   const t = 2 * Math.PI * f / frames, s = screen();
@@ -225,16 +266,21 @@ for (let f = 0; f < frames; f++) {
     s[y][x] = shade((sum / layers + 1) / 2);
   }
   list.push(s);
+  rams.push(bands(t));
 }
-// its colours: bands of two slower waves
-give(list, paint((x, y) => Math.floor(Math.sin(x / (2 * scale)) + Math.sin(y / (1.5 * scale)) + 2)), "a plasma of " + layers + " waves");`),
+// (one for all the frames: the first frame's)
+give(list, rams, bands(0), "a plasma of " + layers + " waves");`),
       py: code(`
 scale = block.inputs.scale
 if scale < 1:
     raise ValueError("scale: 1 cell at least")
 if LAYERS < 1 or LAYERS > 3:
     raise ValueError("layers: 1 to 3")
-screens = []
+# its colours: bands of two slower waves, which move on with the others
+def bands(t):
+    return paint(lambda x, y: math.floor(math.sin(x / (2 * scale) + t) + math.sin(y / (1.5 * scale) - t) + 2))
+
+screens, rams = [], []
 for f in range(frames):
     # the waves, moved on a little each frame: across, aslant, and round a point (twice as fast)
     t, s = 2 * math.pi * f / frames, screen()
@@ -247,19 +293,20 @@ for f in range(frames):
                 total += math.sin(math.sqrt((x - 28) * (x - 28) + (y - 8) * (y - 8)) / scale + 2 * t)
             s[y][x] = shade((total / LAYERS + 1) / 2)
     screens.append(s)
-# its colours: bands of two slower waves
-give(screens, paint(lambda x, y: math.floor(math.sin(x / (2 * scale)) + math.sin(y / (1.5 * scale)) + 2)), f"a plasma of {LAYERS} waves")`),
+    rams.append(bands(t))
+# (one for all the frames: the first frame's)
+give(screens, rams, bands(0), f"a plasma of {LAYERS} waves")`),
     },
   },
   {
     name: 'screen_fire', title: 'Screen animation: fire', boxTitle: 'Fire, a screen animation',
     about: 'Screens of fire flickering up from the bottom in shades of chars, from a seed, and its colours, for a screen block of the Assembler (the Inspector\'s Script).',
-    text: ['Fire: heat that rises from under the screen, by chance, and cools going', 'up, each cell a shade from a space to a solid block. It flickers, so no', 'seam shows where the loop starts again. Its colours go from the first', 'at the bottom to the last above. The seed picks the flames.'],
+    text: ['Fire: heat that rises from under the screen, by chance, and cools going', 'up, each cell a shade from a space to a solid block. It flickers, so no', 'seam shows where the loop starts again. Its colours go from the first', 'in the hottest cells to the last in the coolest (one colour RAM for all:', 'from the first at the bottom to the last above). The seed picks the', 'flames.'],
     decl: [
       '// @about Screens of fire flickering up from the bottom, from a seed',
       FRAMES(8, ' of fire'),
       '// @in  seed:       word = 1       // where the chance starts: the same seed, the same fire',
-      COLORS([7, 8, 2, 9], 'yellow, orange, red, brown, from the bottom up'),
+      COLORS([7, 8, 2, 9], 'yellow, orange, red, brown, the hottest first'),
     ],
     settings: {
       js: ['const cooling = 10;          // how much the heat (255 at most) cools a row going up, at most, by chance: more, lower flames'],
@@ -282,15 +329,17 @@ const burn = () => {
   }
 };
 for (let i = 0; i < 50; i++) burn();   // until the fire is up
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   burn();
   const s = screen();
   for (let y = 0; y < 25; y++) for (let x = 0; x < 40; x++) s[y][x] = shade(heat[y][x] / 256);
   list.push(s);
+  // its colours: by the cell's shade, the first in a solid block, the last in a dot or nothing
+  rams.push(paint((x, y) => Math.min(3, 4 - Math.floor(heat[y][x] * 5 / 256))));
 }
-// its colours: the first at the bottom, a colour every 4 rows up, the last above
-give(list, paint((x, y) => Math.min(3, Math.floor((24 - y) / 4))), "fire");`)],
+// (one for all the frames: the first at the bottom, a colour every 4 rows up, the last above)
+give(list, rams, paint((x, y) => Math.min(3, Math.floor((24 - y) / 4))), "fire");`)],
       py: [...code(`
 seed = block.inputs.seed`), '', ...CHANCE.py, ...code(`
 
@@ -309,18 +358,20 @@ def burn():
 
 for i in range(50):   # until the fire is up
     burn()
-screens = []
+screens, rams = [], []
 for f in range(frames):
     burn()
     screens.append([[shade(heat[y][x] / 256) for x in range(40)] for y in range(25)])
-# its colours: the first at the bottom, a colour every 4 rows up, the last above
-give(screens, paint(lambda x, y: min(3, (24 - y) // 4)), "fire")`)],
+    # its colours: by the cell's shade, the first in a solid block, the last in a dot or nothing
+    rams.append(paint(lambda x, y: min(3, 4 - heat[y][x] * 5 // 256)))
+# (one for all the frames: the first at the bottom, a colour every 4 rows up, the last above)
+give(screens, rams, paint(lambda x, y: min(3, (24 - y) // 4)), "fire")`)],
     },
   },
   {
     name: 'screen_tunnel', title: 'Screen animation: tunnel', boxTitle: 'A tunnel, a screen animation',
     about: 'Screens of a tunnel whose rings of chars come towards you in a loop, and its colours, for a screen block of the Assembler (the Inspector\'s Script).',
-    text: ['A tunnel: rings of shades, closer together towards its far end, that', 'come towards you a ring in all the frames, so that it loops; twist winds', 'them round it. Its colours go from the first in the middle to the last', 'at the edges.'],
+    text: ['A tunnel: rings of shades, closer together towards its far end, that', 'come towards you a ring in all the frames, so that it loops; twist winds', 'them round it. Its colours go by how full a ring\'s shade is, the first', 'the dimmest, and no brighter than the cell\'s way from the middle allows', '(one colour RAM for all: from the first in the middle to the last at the', 'edges).'],
     decl: [
       '// @about Screens of a tunnel whose rings of chars come towards you in a loop',
       FRAMES(8, ': a ring on'),
@@ -340,14 +391,16 @@ const RING = [0, 1, 2, 3, 4, 3, 2, 1];
 // how far a cell is from the middle, and how many rings in it is (wound round by twist)
 const far = (x, y) => Math.sqrt((x + 0.5 - 20) * (x + 0.5 - 20) + (y - 12) * (y - 12));
 const rings = (x, y) => depth / Math.max(hole, far(x, y)) + twist * 4 * Math.atan2(y - 12, x + 0.5 - 20) / (2 * Math.PI);
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
-  const s = screen();
-  for (let y = 0; y < 25; y++) for (let x = 0; x < 40; x++) s[y][x] = SHADES[RING[((Math.floor(2 * rings(x, y) - 8 * f / frames) % 8) + 8) % 8]];
-  list.push(s);
+  // each cell's shade in its ring (0 empty to 4 full)
+  const full = Array.from({ length: 25 }, (_, y) => Array.from({ length: 40 }, (_, x) => RING[((Math.floor(2 * rings(x, y) - 8 * f / frames) % 8) + 8) % 8]));
+  list.push(full.map(row => row.map(k => SHADES[k])));
+  // its colours: by how full the shade is, the first the dimmest, but no more than a colour every 5 cells out
+  rams.push(paint((x, y) => Math.min(Math.max(0, full[y][x] - 1), Math.floor(far(x, y) / 5))));
 }
-// its colours: the first in the middle, a colour every 5 cells out
-give(list, paint((x, y) => Math.min(3, Math.floor(far(x, y) / 5))), "a tunnel");`),
+// (one for all the frames: the first in the middle, a colour every 5 cells out)
+give(list, rams, paint((x, y) => Math.min(3, Math.floor(far(x, y) / 5))), "a tunnel");`),
       py: code(`
 depth, twist = block.inputs.depth, block.inputs.twist
 # a ring's shades, from empty to full and back
@@ -360,23 +413,27 @@ def far(x, y):
 def rings(x, y):
     return depth / max(HOLE, far(x, y)) + twist * 4 * math.atan2(y - 12, x + 0.5 - 20) / (2 * math.pi)
 
-screens = []
+screens, rams = [], []
 for f in range(frames):
-    screens.append([[SHADES[RING[math.floor(2 * rings(x, y) - 8 * f / frames) % 8]] for x in range(40)] for y in range(25)])
-# its colours: the first in the middle, a colour every 5 cells out
-give(screens, paint(lambda x, y: min(3, math.floor(far(x, y) / 5))), "a tunnel")`),
+    # each cell's shade in its ring (0 empty to 4 full)
+    full = [[RING[math.floor(2 * rings(x, y) - 8 * f / frames) % 8] for x in range(40)] for y in range(25)]
+    screens.append([[SHADES[k] for k in row] for row in full])
+    # its colours: by how full the shade is, the first the dimmest, but no more than a colour every 5 cells out
+    rams.append(paint(lambda x, y: min(max(0, full[y][x] - 1), math.floor(far(x, y) / 5))))
+# (one for all the frames: the first in the middle, a colour every 5 cells out)
+give(screens, rams, paint(lambda x, y: min(3, math.floor(far(x, y) / 5))), "a tunnel")`),
     },
   },
   {
     name: 'screen_stars', title: 'Screen animation: stars flying', boxTitle: 'Stars flying, a screen animation',
     about: 'Screens of stars flying out from the middle as you go through them, from a seed, in a loop, and their colours, for a screen block of the Assembler (the Inspector\'s Script).',
-    text: ['Stars flying out from the middle, as if you went through them: a dot far', 'off, a star nearer, a ball when close. Each comes the whole way once in', 'all the frames, so that it loops. Its colours go from the first in the', 'middle to the last at the edges. The seed picks the stars.'],
+    text: ['Stars flying out from the middle, as if you went through them: a dot far', 'off, a star nearer, a ball when close. Each comes the whole way once in', 'all the frames, so that it loops. Its colours go from the first far off', 'to the last nearest (one colour RAM for all: from the first in the middle', 'to the last at the edges). The seed picks the stars.'],
     decl: [
       '// @about Screens of stars flying out from the middle as you go through them, in a loop',
       FRAMES(8, ': each star the whole way once'),
       '// @in  stars:      byte = 100     // how many stars',
       '// @in  seed:       word = 1       // where the chance starts: the same seed, the same stars',
-      COLORS([12, 15, 1, 1], 'grey, light grey, white, white, from the middle out'),
+      COLORS([12, 15, 1, 1], 'grey, light grey, white, white, from far off to near'),
     ],
     settings: {
       js: ['const spread = 4;           // how far from the middle the stars are at the far end, in cells'],
@@ -388,20 +445,26 @@ const { stars, seed } = block.inputs;`), '', ...CHANCE.js, ...code(`
 // each star: where it is across and up (-1 to 1) and how far off it starts (0 to 1)
 const sky = [];
 for (let i = 0; i < stars; i++) sky.push([2 * random() - 1, 2 * random() - 1, random()]);
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
-  const s = screen();
+  // the screen, and how near the star in each cell is (0 far off, 3 nearest)
+  const s = screen(), near = Array.from({ length: 25 }, () => new Array(40).fill(0));
   for (const [across, up, off] of sky) {
     // how far off it is now (nearer each frame, round), and where that puts it
     const z = (((off - f / frames) % 1) + 1) % 1;
     if (z < 0.08) continue;
     const x = Math.floor(20 + across * spread / z), y = Math.floor(12.5 + up * spread / z);
-    if (x >= 0 && x < 40 && y >= 0 && y < 25) s[y][x] = z > 0.6 ? 0x2e : z > 0.3 ? 0x2a : 0x51;
+    if (x >= 0 && x < 40 && y >= 0 && y < 25) {
+      s[y][x] = z > 0.6 ? 0x2e : z > 0.3 ? 0x2a : 0x51;
+      near[y][x] = z > 0.6 ? 0 : z > 0.3 ? 1 : z > 0.15 ? 2 : 3;
+    }
   }
   list.push(s);
+  // its colours: by how near each star is
+  rams.push(paint((x, y) => near[y][x]));
 }
-// its colours: the first in the middle, a colour every 6 cells out
-give(list, paint((x, y) => Math.min(3, Math.floor(Math.sqrt((x + 0.5 - 20) * (x + 0.5 - 20) + (y + 0.5 - 12.5) * (y + 0.5 - 12.5)) / 6))), stars + " stars");`)],
+// (one for all the frames: the first in the middle, a colour every 6 cells out)
+give(list, rams, paint((x, y) => Math.min(3, Math.floor(Math.sqrt((x + 0.5 - 20) * (x + 0.5 - 20) + (y + 0.5 - 12.5) * (y + 0.5 - 12.5)) / 6))), stars + " stars");`)],
       py: [...code(`
 stars, seed = block.inputs.stars, block.inputs.seed`), '', ...CHANCE.py, ...code(`
 
@@ -409,9 +472,10 @@ stars, seed = block.inputs.stars, block.inputs.seed`), '', ...CHANCE.py, ...code
 sky = []
 for i in range(stars):
     sky.append((2 * random() - 1, 2 * random() - 1, random()))
-screens = []
+screens, rams = [], []
 for f in range(frames):
-    s = screen()
+    # the screen, and how near the star in each cell is (0 far off, 3 nearest)
+    s, near = screen(), [[0] * 40 for _ in range(25)]
     for across, up, off in sky:
         # how far off it is now (nearer each frame, round), and where that puts it
         z = (off - f / frames) % 1
@@ -420,15 +484,18 @@ for f in range(frames):
         x, y = math.floor(20 + across * SPREAD / z), math.floor(12.5 + up * SPREAD / z)
         if 0 <= x < 40 and 0 <= y < 25:
             s[y][x] = 0x2e if z > 0.6 else 0x2a if z > 0.3 else 0x51
+            near[y][x] = 0 if z > 0.6 else 1 if z > 0.3 else 2 if z > 0.15 else 3
     screens.append(s)
-# its colours: the first in the middle, a colour every 6 cells out
-give(screens, paint(lambda x, y: min(3, math.floor(math.sqrt((x + 0.5 - 20) * (x + 0.5 - 20) + (y + 0.5 - 12.5) * (y + 0.5 - 12.5)) / 6))), f"{stars} stars")`)],
+    # its colours: by how near each star is
+    rams.append(paint(lambda x, y: near[y][x]))
+# (one for all the frames: the first in the middle, a colour every 6 cells out)
+give(screens, rams, paint(lambda x, y: min(3, math.floor(math.sqrt((x + 0.5 - 20) * (x + 0.5 - 20) + (y + 0.5 - 12.5) * (y + 0.5 - 12.5)) / 6))), f"{stars} stars")`)],
     },
   },
   {
     name: 'screen_checker', title: 'Screen animation: checker floor', boxTitle: 'A checker floor, a screen animation',
     about: 'Screens of a checker floor (and ceiling) in perspective coming towards you in a loop, and its colours, for a screen block of the Assembler (the Inspector\'s Script).',
-    text: ['A floor of squares in perspective under a horizon, and a ceiling over', 'it: a corridor. It comes towards you two squares in all the frames, so', 'that it loops. Its colours go from the first at the horizon to the last', 'nearest you.'],
+    text: ['A floor of squares in perspective under a horizon, and a ceiling over', 'it: a corridor. It comes towards you two squares in all the frames, so', 'that it loops. Its colours take turns a row of squares, the first two', 'far off and the last two near you (one colour RAM for all: from the', 'first at the horizon to the last nearest you).'],
     decl: [
       '// @about Screens of a checker floor (and ceiling) in perspective coming towards you in a loop',
       FRAMES(8, ': two squares on'),
@@ -446,12 +513,15 @@ const { horizon, size } = block.inputs;
 if (horizon < 1 || horizon > 23) throw new Error("horizon: a row from 1 to 23");
 if (size < 1) throw new Error("size: 1 cell at least");
 const near = 25 - horizon;   // how many rows from the horizon to the bottom
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
-  const s = screen();
+  // the screen, and the colour of each row (0 to 3)
+  const s = screen(), rows = new Array(25).fill(0);
   for (let y = 0; y < 25; y++) {
     // (the rows next to the horizon stay empty: their squares would be smaller than a cell)
     if ((y < horizon && !ceiling) || Math.abs(y + 0.5 - horizon) < 3) continue;
+    // its colour: the row of squares its middle is in, two colours taking turns, the last two nearer you
+    rows[y] = (Math.abs(y + 0.5 - horizon) * 2 >= near ? 2 : 0) + Math.floor(2 * near * near / Math.abs(y + 0.5 - horizon) / size + 2 * f / frames) % 2;
     for (let x = 0; x < 40; x++) {
       // the cell's top and bottom half: whether each is on a white square
       const half = h => {
@@ -466,9 +536,10 @@ for (let f = 0; f < frames; f++) {
     }
   }
   list.push(s);
+  rams.push(paint((x, y) => rows[y]));
 }
-// its colours: the first at the horizon, the last nearest you
-give(list, paint((x, y) => Math.min(3, Math.floor(Math.abs(y + 0.5 - horizon) * 4 / near))), "a checker floor" + (ceiling ? " and ceiling" : ""));`),
+// (one for all the frames: the first at the horizon, the last nearest you)
+give(list, rams, paint((x, y) => Math.min(3, Math.floor(Math.abs(y + 0.5 - horizon) * 4 / near))), "a checker floor" + (ceiling ? " and ceiling" : ""));`),
       py: code(`
 horizon, size = block.inputs.horizon, block.inputs.size
 if horizon < 1 or horizon > 23:
@@ -476,13 +547,16 @@ if horizon < 1 or horizon > 23:
 if size < 1:
     raise ValueError("size: 1 cell at least")
 near = 25 - horizon   # how many rows from the horizon to the bottom
-screens = []
+screens, rams = [], []
 for f in range(frames):
-    s = screen()
+    # the screen, and the colour of each row (0 to 3)
+    s, rows = screen(), [0] * 25
     for y in range(25):
         # (the rows next to the horizon stay empty: their squares would be smaller than a cell)
         if (y < horizon and not CEILING) or abs(y + 0.5 - horizon) < 3:
             continue
+        # its colour: the row of squares its middle is in, two colours taking turns, the last two nearer you
+        rows[y] = (2 if abs(y + 0.5 - horizon) * 2 >= near else 0) + math.floor(2 * near * near / abs(y + 0.5 - horizon) / size + 2 * f / frames) % 2
         for x in range(40):
             # the cell's top and bottom half: whether each is on a white square
             def half(h):
@@ -494,20 +568,21 @@ for f in range(frames):
             # a space, the lower half of a block, the upper half (the lower reversed) or a whole block
             s[y][x] = [0x20, 0x62, 0xe2, 0xa0][2 * half(0.25) + half(0.75)]
     screens.append(s)
-# its colours: the first at the horizon, the last nearest you
-give(screens, paint(lambda x, y: min(3, math.floor(abs(y + 0.5 - horizon) * 4 / near))), "a checker floor" + (" and ceiling" if CEILING else ""))`),
+    rams.append(paint(lambda x, y: rows[y]))
+# (one for all the frames: the first at the horizon, the last nearest you)
+give(screens, rams, paint(lambda x, y: min(3, math.floor(abs(y + 0.5 - horizon) * 4 / near))), "a checker floor" + (" and ceiling" if CEILING else ""))`),
     },
   },
   {
     name: 'screen_life', title: 'Screen animation: Life', boxTitle: 'Life, a screen animation',
     about: 'Screens of Conway\'s Game of Life, a generation a frame, from a seed, and their colours, for a screen block of the Assembler (the Inspector\'s Script).',
-    text: ['Conway\'s Game of Life, a generation a frame: a cell lives on with two', 'or three living neighbours, and one comes alive with three. The first', 'generation is cells alive by chance (the seed picks them). Its colours', 'are in bands across the screen.'],
+    text: ['Conway\'s Game of Life, a generation a frame: a cell lives on with two', 'or three living neighbours, and one comes alive with three. The first', 'generation is cells alive by chance (the seed picks them). Its colours', 'go by how long a cell has lived, the first newborn, the last four', 'generations or more (one colour RAM for all: bands across the screen).'],
     decl: [
       '// @about Screens of Conway\'s Game of Life, a generation a frame, from a seed',
       FRAMES(8, ': generations'),
       '// @in  fill:       byte = 30      // how many cells live at the start, in percent',
       '// @in  seed:       word = 1       // where the chance starts: the same seed, the same cells',
-      COLORS([5, 13, 3, 14], 'green, light green, cyan, light blue'),
+      COLORS([5, 13, 3, 14], 'green, light green, cyan, light blue, the youngest first'),
     ],
     settings: {
       js: ['const wrap = true;          // the edges are joined: a cell at one has neighbours at the other', 'const alive = 0x51;         // the screen code of a living cell ($51 a ball, $a0 a solid block)'],
@@ -532,13 +607,18 @@ const next = () => cells.map((row, y) => row.map((live, x) => {
   }
   return n === 3 || (live === 1 && n === 2) ? 1 : 0;
 }));
-const list = [];
+// how many generations each cell has lived (0: dead)
+let age = cells.map(row => row.slice());
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   list.push(cells.map(row => row.map(live => (live ? alive : 0x20))));
+  // its colours: by how long the cell has lived, the first newborn, the last four generations or more
+  rams.push(paint((x, y) => Math.min(3, Math.max(0, age[y][x] - 1))));
   cells = next();
+  age = cells.map((row, y) => row.map((live, x) => (live ? age[y][x] + 1 : 0)));
 }
-// its colours: bands aslant across the screen
-give(list, paint((x, y) => Math.floor((x + y) / 16)), "Life");`)],
+// (one for all the frames: bands aslant across the screen)
+give(list, rams, paint((x, y) => Math.floor((x + y) / 16)), "Life");`)],
       py: [...code(`
 fill, seed = block.inputs.fill, block.inputs.seed`), '', ...CHANCE.py, ...code(`
 
@@ -566,12 +646,17 @@ def next_generation():
         out.append(row)
     return out
 
-screens = []
+# how many generations each cell has lived (0: dead)
+age = [row[:] for row in cells]
+screens, rams = [], []
 for f in range(frames):
     screens.append([[ALIVE if live else 0x20 for live in row] for row in cells])
+    # its colours: by how long the cell has lived, the first newborn, the last four generations or more
+    rams.append(paint(lambda x, y: min(3, max(0, age[y][x] - 1))))
     cells = next_generation()
-# its colours: bands aslant across the screen
-give(screens, paint(lambda x, y: (x + y) // 16), "Life")`)],
+    age = [[age[y][x] + 1 if cells[y][x] else 0 for x in range(40)] for y in range(25)]
+# (one for all the frames: bands aslant across the screen)
+give(screens, rams, paint(lambda x, y: (x + y) // 16), "Life")`)],
     },
   },
   {
@@ -581,6 +666,7 @@ give(screens, paint(lambda x, y: (x + y) // 16), "Life")`)],
     decl: [
       '// @about Screens of the source\'s screen scrolled a few cells each frame, round and round',
       SOURCE,
+      COLORRAM_IN,
       FRAMES(8, ''),
       '// @in  dx:         sbyte = 5      // how many cells it moves right each frame (less than 0: left)',
       '// @in  dy:         sbyte = 0      // how many rows it moves down each frame (less than 0: up)',
@@ -592,19 +678,27 @@ give(screens, paint(lambda x, y: (x + y) // 16), "Life")`)],
     body: {
       js: code(`
 const { dx, dy } = block.inputs;
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
-  const s = screen();
-  for (let y = 0; y < 25; y++) for (let x = 0; x < 40; x++) s[y][x] = cell(x - dx * f, y - dy * f, wrap);
+  const s = screen(), ram = [];
+  for (let y = 0; y < 25; y++) for (let x = 0; x < 40; x++) {
+    s[y][x] = cell(x - dx * f, y - dy * f, wrap);
+    // (its colour moves with it; where spaces come in, the colour that was there)
+    if (tints.length) ram.push(tint(x - dx * f, y - dy * f, wrap, x, y));
+  }
   list.push(s);
+  if (tints.length) rams.push(ram);
 }
-give(list, whose + " scrolled");`),
+give(list, rams, whose + " scrolled");`),
       py: code(`
 dx, dy = block.inputs.dx, block.inputs.dy
-screens = []
+screens, rams = [], []
 for f in range(frames):
     screens.append([[cell(x - dx * f, y - dy * f, WRAP) for x in range(40)] for y in range(25)])
-give(screens, whose + " scrolled")`),
+    # (its colour moves with it; where spaces come in, the colour that was there)
+    if tints:
+        rams.append([tint(x - dx * f, y - dy * f, WRAP, x, y) for y in range(25) for x in range(40)])
+give(screens, rams, whose + " scrolled")`),
     },
   },
   {
@@ -614,6 +708,7 @@ give(screens, whose + " scrolled")`),
     decl: [
       '// @about Screens of the source\'s screen coming cell by cell (or going): a transition',
       SOURCE,
+      COLORRAM_IN,
       FRAMES(8, ': the last one the whole screen'),
       '// @in  out:        bool = false   // going: from the whole screen to blank (false: coming)',
       '// @in  blank:      byte = 32      // the screen code of a cell not there ($20 a space)',
@@ -643,14 +738,15 @@ const when = (x, y) => {
   if (shape === "blinds") return ((y % 5) + x / 40) / 5;
   return turn[40 * y + x] / 1000;
 };
-const list = [];
+// (its colours stay where they are, a cell not there with its colour too: one colour RAM for all the frames)
+const list = [], rams = tints.length ? [tints.map(c => c & 15)] : [];
 for (let f = 0; f < frames; f++) {
   // how much of it is there: a frame more each frame
   const there = (f + 1) / frames, s = screen();
   for (let y = 0; y < 25; y++) for (let x = 0; x < 40; x++) s[y][x] = (when(x, y) < there) !== out ? cell(x, y) : blank;
   list.push(s);
 }
-give(list, whose + (out ? " going" : " coming") + " (" + shape + ")");`)],
+give(list, rams, whose + (out ? " going" : " coming") + " (" + shape + ")");`)],
       py: [...code(`
 out, blank, seed = block.inputs.out, block.inputs.blank, block.inputs.seed
 if SHAPE not in ("iris", "diagonal", "blinds", "random"):
@@ -675,12 +771,13 @@ def when(x, y):
         return ((y % 5) + x / 40) / 5
     return turn[40 * y + x] / 1000
 
-screens = []
+# (its colours stay where they are, a cell not there with its colour too: one colour RAM for all the frames)
+screens, rams = [], [[c & 15 for c in tints]] if tints else []
 for f in range(frames):
     # how much of it is there: a frame more each frame
     there = (f + 1) / frames
     screens.append([[cell(x, y) if (when(x, y) < there) != out else blank for x in range(40)] for y in range(25)])
-give(screens, whose + (" going" if out else " coming") + f" ({SHAPE})")`)],
+give(screens, rams, whose + (" going" if out else " coming") + f" ({SHAPE})")`)],
     },
   },
   {
@@ -690,6 +787,7 @@ give(screens, whose + (" going" if out else " coming") + f" ({SHAPE})")`)],
     decl: [
       '// @about Screens of a band of reversed cells sweeping across the source\'s screen: a shine',
       SOURCE,
+      COLORRAM_IN,
       FRAMES(8, ': the band from left to right'),
       '// @in  width:      byte = 4       // how wide the band is, in cells',
     ],
@@ -703,7 +801,8 @@ const { width } = block.inputs;
 if (width < 1) throw new Error("width: 1 cell at least");
 // where the band can be: x + slant × y from lo to hi over the screen
 const lo = Math.min(0, 24 * slant), hi = 39 + Math.max(0, 24 * slant);
-const list = [];
+// (its colours stay as they are, the band reversing the cells in theirs: one colour RAM for all the frames)
+const list = [], rams = tints.length ? [tints.map(c => c & 15)] : [];
 for (let f = 0; f < frames; f++) {
   // where the band starts now: from left of the screen to right of it, a step a frame
   const at = lo - width + (hi - lo + width) * (f + 1) / (frames + 1), s = screen();
@@ -713,14 +812,15 @@ for (let f = 0; f < frames; f++) {
   }
   list.push(s);
 }
-give(list, whose + " with a shine across it");`),
+give(list, rams, whose + " with a shine across it");`),
       py: code(`
 width = block.inputs.width
 if width < 1:
     raise ValueError("width: 1 cell at least")
 # where the band can be: x + slant × y from lo to hi over the screen
 lo, hi = min(0, 24 * SLANT), 39 + max(0, 24 * SLANT)
-screens = []
+# (its colours stay as they are, the band reversing the cells in theirs: one colour RAM for all the frames)
+screens, rams = [], [[c & 15 for c in tints]] if tints else []
 for f in range(frames):
     # where the band starts now: from left of the screen to right of it, a step a frame
     at = lo - width + (hi - lo + width) * (f + 1) / (frames + 1)
@@ -730,7 +830,7 @@ for f in range(frames):
             d = x + SLANT * y - at
             s[y][x] = cell(x, y) ^ 0x80 if 0 <= d < width else cell(x, y)
     screens.append(s)
-give(screens, whose + " with a shine across it")`),
+give(screens, rams, whose + " with a shine across it")`),
     },
   },
 ];
@@ -739,7 +839,8 @@ function template(a: ScreenAnim, lang: Code): ScriptTemplate {
   return animTemplate({
     ...a,
     text: [...MADE, '', ...(a.moves ? MOVED : PAINTED), '', ...a.text],
-    decl: [...a.decl, ...OUTS, ...(a.moves ? [] : [COLORRAM])],
+    decl: [...a.decl, ...OUTS, a.moves ? COLORRAM_MOVED : COLORRAM],
+    settings: a.moves ? a.settings : { js: [...a.settings.js, PERFRAME.js], py: [...a.settings.py, PERFRAME.py] },
     kitTitle: a.moves ? 'the screen to start from: the source\'s, or a box' : 'drawing: 25 rows of 40 screen codes, in shades from a space to a block',
     kit: a.moves ? MOVE : DRAW,
   }, lang);

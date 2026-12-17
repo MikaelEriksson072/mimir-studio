@@ -5270,8 +5270,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     skrivs i källan, annars hex), `number` (ett tal som inte är bytes: som output en konstant, `.const` eller `namn =`),
     texter `text`, `textsc`, `textmix`, `textscmix` (PETSCII eller skärmkoder, bara versaler eller båda) med `[8]` för
     fast längd (fylls med mellanslag) eller slutet `zero`, `length`, `bit7`; serier `typ[]`, `typ[16]`, `typ[input]`
-    (så många som en input säger), `word[] lohi` (två tabeller, `namn_lo` och `namn_hi`) och `byte[] table` (en
-    serie som är en tabell, `@block table`); poster `{ x: byte, at:
+    (så många som en input säger), `word[] lohi` (två tabeller, `namn_lo` och `namn_hi`), `byte[] table` (en
+    serie som är en tabell, `@block table`) och `byte[] 40 a line` (så många tal på en rad; senare, *Färg-RAM per
+    ram*); poster `{ x: byte, at:
     word, name: textsc[8] }` och serier av poster `{ … }[]`, det vill säga **blandade typer i en serie**; fält kan
     själva vara poster eller serier.
   - **I källan** är blocket kommentarer kring raderna Mimir skriver (`;` i 64tass): `// @script namn`, `// @in namn =
@@ -5560,7 +5561,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       *scrolled* (`screen_scroll`: `dx`/`dy` celler en ram, runt; `wrap`), *wiped in* (`screen_wipe`: skärmen
       kommer cell för cell, sista ramen hel, `out` går, `blank` skärmkoden där den inte är, `seed`; `shape` "iris",
       "diagonal", "blinds" eller "random") och *shine* (`screen_shine`: ett band av reverserade celler, toppbiten vänd,
-      som sveper över; `width`; `slant`). Deras färger är programmets: de ger inget färg-RAM.
+      som sveper över; `width`; `slant`). Deras färger är programmets: de ger inget färg-RAM (senare tar de källans
+      färger, *Färg-RAM per ram*).
     - **Den ritade skärmen behålls** som `scr_base` som spritens och teckensetets. En skärm räknas som ritad bara om
       dess celler inte alla är samma (`gfxDrawn` för skärmar): en tömd skärm, bara mellanslag eller bara `@`, behålls
       inte, och mallen flyttar sin ruta.
@@ -5568,8 +5570,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - **Mina val, inte användarens ord:** vilka nio, att en ram är en hel skärm som kopieras, att de som ritar själva
       ger ett färg-RAM för alla ramar (och de som flyttar inget), nyanserna, rutan med ordet, att en tömd skärm inte
       är ritad, högst 32 ramar.
-    - **Inte byggt:** färg-RAM en ram, ramar som bara ändringarna mot ramen före (deltan), och skärmar på
-      `$400`-gränser som `$d018` kan växla mellan.
+    - **Inte byggt** då: färg-RAM en ram (byggt senare: *Färg-RAM per ram* nedan), ramar som bara ändringarna mot
+      ramen före (deltan), och skärmar på `$400`-gränser som `$d018` kan växla mellan.
     - Testat: `screen-anims.test.ts` (4: nio i båda språken och i inspektorns lista, var och en med sina och ett blocks
       inputs, Python byte för byte som JavaScript, färg-RAM med de fyra färgerna; plasma, tunnel, golv och stjärnor
       som loopar, eld, stjärnor och Life ur ett seed, Life efter sina regler, golvet utan tak; källans skärm rullad
@@ -5596,11 +5598,45 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - **Mina val, inte användarens ord:** var den står, att den spelar av sig själv, att den finns även för block utan
       skript, hastigheten i bildrutor, rutans val för teckenset utan skript, färgerna för en skärm utan färg-RAM, och
       att en bitmapp spelar sin färgcykel.
-    - **Inte byggt:** skärmar som byter `$d018` eller färg-RAM per ram, sprites i var sin färg (varje sprites egen
-      `$d027`), och en sprite som flyttar sig över skärmen.
+    - **Inte byggt:** skärmar som byter `$d018`, sprites i var sin färg (varje sprites egen `$d027`), och en sprite
+      som flyttar sig över skärmen. (Färg-RAM per ram: nästa punkt.)
     - Testat: `frames.test.ts` (6: sprites hires och multicolour, den sista utan sin 64:e byte; `count`; rutor av
       tecken; bitmappens färgsteg, multicolour och hires; skärmar med teckenset och färg-RAM; inputs som tal) och e2e
       "the frames of a block of graphics in the Assembler's Inspector …" (`assembler.spec.ts`).
+  - **Färg-RAM per ram** (`screen-anims.ts`, `script-block.ts`, 2026-12-17). Användaren: "Lägg till färg-RAM per ram
+    för skärmanimationerna".
+    - **De sex som ritar själva** ger ett färg-RAM för varje ram (`@out colorram: byte[] 40 a line`): 1000 färger per
+      ram, efter varandra, 8000 bytes för 8 ramar. Programmet kopierar ramens färger till `$d800` med ramens skärm.
+      Färgerna följer det som rör sig:
+      - plasmans färgband rör sig med vågorna;
+      - elden färgas efter värmen: hel ruta gul, rutmönster orange, kolon rött, punkt och tomt brunt;
+      - tunnelns ringar efter hur fulla de är, men inte ljusare än avståndet från mitten tillåter;
+      - stjärnorna efter hur nära de är;
+      - golvets rader av rutor har två färger om vartannat, de två sista närmast;
+      - Life efter hur länge cellen har levt: nyfödd först, fyra generationer eller mer sist.
+      De som loopar gör det också i färgerna. Inställningen `perframe` (`PERFRAME` i Python) `false` ger ett färg-RAM
+      för alla ramar, som förut.
+    - **De tre som flyttar** tar källans färger som input (`colorram: byte[] = []`, 1000 färger). *scrolled* flyttar
+      dem med skärmen, ett färg-RAM varje ram; där mellanslag kommer in står färgen som fanns där. *wiped in* och
+      *shine* låter färgerna stå och ger ett färg-RAM för alla ramar. Utan färger ger de inget färg-RAM (ett tomt block
+      under `scr_colorram`). Färre än 1000 färger är ett fel som säger det.
+    - **`40 a line`** är ett nytt typord efter en serie av tal. Det säger hur många tal en output skriver på en rad
+      (1–64; utan ordet 8). Färg-RAM skrivs då 40 på en rad, som skärmarna: 200 rader för 8 ramar i stället för 1000.
+      Ordet gäller en hel input eller output, inte en del av en serie eller post, och sägs bara en gång.
+    - **Inspektorns ramar** ritar varje skärm i sitt eget färg-RAM när det finns ett för varje ram, annars i det första.
+      Hur långt färg-RAM:et är läses ur blockets rader (`outputLength`: de bytes skriptblockets rader skriver efter
+      varandra från etiketten).
+    - **Mina val, inte användarens ord:** hur varje animation färgar sina ramar, att ett färg-RAM per ram är förvalt,
+      att de som flyttar tar färgerna som input, att wipe och shine ger ett för alla, och ordet `40 a line`.
+    - **Inte byggt:** färg-RAM som bara har ändringarna mot ramen före, och packat färg-RAM (två färger i en byte).
+    - Testat:
+      - `screen-anims.test.ts` (5): ett färg-RAM varje ram, som ändras och loopar; eldens och stjärnornas färger efter
+        nyansen, Life efter ålder, golvets rader; ett för alla med `perframe` false i båda språken; scrollens färger
+        flyttade, utan `wrap` med färgen som stod där; wipe och shine ett för alla; för få färger.
+      - `asm-script-blocks.test.ts`: `40 a line` läst, skrivet, felen och raderna.
+      - `asm-gfx-scripts.test.ts`: eldens 8 färg-RAM, 200 rader om 40.
+      - `frames.test.ts` (7): en skärm i sitt eget färg-RAM, och `outputLength`.
+      - e2e "the screen animations in the Assembler's Inspector …": färg-RAM:ets rader i filen, och ett tomt för scroll.
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

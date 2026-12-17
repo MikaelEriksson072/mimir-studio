@@ -4359,7 +4359,7 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   await expect(state).toContainText('up to date');
 });
 
-test('the screen animations in the Assembler\'s Inspector: a screen scrolled keeps the screen drawn in the block as scr_base; fire draws its own and gives its colour RAM', async ({ workDir: work, app, page }) => {
+test('the screen animations in the Assembler\'s Inspector: a screen scrolled keeps the screen drawn in the block as scr_base; fire draws its own and gives a colour RAM for each screen', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'isanim');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
@@ -4383,7 +4383,9 @@ test('the screen animations in the Assembler\'s Inspector: a screen scrolled kee
   await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(9);
   // scrolled: the screen drawn in the block is kept before it as scr_base, the script's source; its 8 screens are scr
   await script.selectOption({ label: 'Screen animation: screen scrolled · JavaScript' });
-  await expect.poll(disk).toContain('* = $4000 "screen"\n// @block screen\nscr_base:    .byte $08, $09\n        .fill 998, $20\n// @end\n\n// @script screen_scroll\n// @in  source  = scr_base\n// @out screens = scr\n// @out count   = scr_count\n// @generated ');
+  await expect.poll(disk).toContain('* = $4000 "screen"\n// @block screen\nscr_base:    .byte $08, $09\n        .fill 998, $20\n// @end\n\n// @script screen_scroll\n// @in  source   = scr_base\n// @out screens  = scr\n// @out count    = scr_count\n// @out colorram = scr_colorram\n// @generated ');
+  // (no colours given with the screen: its colour RAM is none)
+  expect(disk()).toMatch(/\nscr_colorram:\n\s+\/\/ colorram: byte\[\] 40 a line · .*\n\s+\/\/ nothing\n\/\/ @end\n/);
   expect(disk()).toMatch(/\n\.const scr_count = \$08 /);
   await expect(toast(page, 'Updated the block scr, made by the script screen_scroll (Screen animation: screen scrolled) from the screens drawn in it, kept as scr_base (draw in them and Run)')).toBeVisible();
   await openInspector();
@@ -4395,7 +4397,8 @@ test('the screen animations in the Assembler\'s Inspector: a screen scrolled kee
   await script.selectOption({ label: 'Screen animation: fire · Python' });
   await expect.poll(disk).toContain('\n// @script screen_fire\n// @out screens  = scr\n// @out count    = scr_count\n// @out colorram = scr_colorram\n// @generated ');
   expect(disk()).toContain('scr_base:    .byte $08, $09\n');
-  expect(disk()).toContain('\nscr_colorram:\n');
+  // its 8 colour RAMs, 40 colours a line
+  expect(disk()).toMatch(/\nscr_colorram:\n\s+\/\/ colorram: byte\[\] 40 a line · .*\n(\s+\.byte (\$0[0-9a-f], ){39}\$0[0-9a-f]\n){200}\/\/ @end\n/);
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await openInspector();
   await expect(script).toHaveValue('screen_fire');

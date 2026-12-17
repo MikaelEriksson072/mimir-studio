@@ -51,7 +51,8 @@ export interface AsmBlockScript {
   /** the templates that make graphics of the block's kind (the sprite animations), to start from: added to the project */
   starters: { name: string; title: string; code: 'js' | 'py' }[];
   sb: {
-    line: number; script: string; from: 'project' | 'library' | null; state: ScriptBlockState; msg: string; edited: boolean;
+    /** its @script line, the last line of its head and its last line (the lines between are what it wrote) */
+    line: number; head: number; last: number; script: string; from: 'project' | 'library' | null; state: ScriptBlockState; msg: string; edited: boolean;
     ins: { name: string; type: string; comment: string; text: string; given: boolean; shown?: string; calc?: string; problem?: string }[];
     outs: { name: string; label: string }[];
   } | null;
