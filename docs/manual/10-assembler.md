@@ -705,6 +705,24 @@ in the block are kept as the label with `_base` after it (`font_base`) and given
 its chars the tile starts at. With nothing drawn, they move an arrow. A quarter turn needs a square tile of hires chars;
 its `quarter` setting set to `false` turns a tile half a turn a frame instead.
 
+The first six give the colours of their chars as well, under the label with `_colorram` after it (`font_colorram`): a
+colour for each char of a frame's tile, row by row, a tile row on a line. There is a tile of colours for each frame,
+one after another: copy a frame's colours to colour RAM where the tile is shown, along with its chars. They paint with
+the four colours of their `colors` input:
+
+- the water is lighter where the wave is higher, and darker lower down;
+- the flames' chars go from red to white as they get hotter;
+- the coin is brown edge on and white facing you;
+- the star and the fade get lighter as they get brighter and fuller;
+- the stripes' colours run along with them.
+
+The colours loop with the animation. Set `perframe` to `false` (`PERFRAME = False` in Python) for one tile of
+colours for all the frames. The chars are hires: in multicolour char mode keep the colours below 8.
+
+The three that move chars take the colours of the source's tile as their `colorram` input (`cols` × `rows`, as
+colour RAM has them: 8 and more for a multicolour char). Chars scrolled and turned move their colours with them, a
+tile of colours for each frame; chars dissolving keep theirs where they are. Without colours they give none.
+
 A bitmap is 8000 bytes, too many for a frame each, so the bitmap animations work by colour cycling. Each makes one
 multicolour bitmap whose pixels are in bands of the four pixel values. After it, under the label with `_cycle` after
 it (`pic_cycle`), is a table of four steps of 3 bytes: the background colour for `$d021`, the byte for the screen
@@ -779,6 +797,7 @@ script's new frames play as soon as it has run. A block without a script plays t
 - A sprite block plays a sprite a frame, in the colours and multicolour of the preview under it.
 - A charset block plays a tile of chars a frame, its chars row by row. A script's tile is its `cols` and `rows`
   inputs. For a charset without a script, choose the tile beside **A frame is**; a tile too big for two frames says so.
+  Each char is drawn in the colour its script gives (`colorram`), each frame's own when there is one for each frame.
 - A screen block plays a screen a frame, drawn with VICE's character ROM (Mimir's own font when VICE is not set in
   Settings → Toolchain). It uses the colour RAM its script gives, each frame's own when there is one for each frame,
   else light blue on blue.

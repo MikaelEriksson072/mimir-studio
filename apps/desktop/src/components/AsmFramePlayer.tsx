@@ -28,7 +28,7 @@ export function AsmFramePlayer({ b, span, look }: { b: AsmBlockScript; span: { s
   const scriptTile = b.gfx === 'char' && val('cols') != null && val('rows') != null ? { cols: val('cols')!, rows: val('rows')! } : null;
   const [ownTile, setOwnTile] = useState({ cols: 1, rows: 1 });
   const tile = scriptTile ?? ownTile;
-  // what the block's script gives with it: a bitmap's colour cycle, the screens' colour RAM
+  // what the block's script gives with it: a bitmap's colour cycle, the screens' colour RAM, the chars' colours
   // (as many bytes as the block's lines write there, at most `n`)
   const outBytes = (name: string, n: number) => {
     const o = b.sb?.outs.find(x => x.name === name), at = o && check ? check.names.get(o.label) : undefined;
@@ -40,7 +40,7 @@ export function AsmFramePlayer({ b, span, look }: { b: AsmBlockScript; span: { s
     const bytes = check.asm.mem.slice(span.start, span.end);
     return blockFrames(b.gfx, bytes, {
       limit: countAt, mc: look.mc, colors: b.gfx === 'screen' ? SCREEN_COLORS : look.colors, tile,
-      cycle: b.gfx === 'bitmap' ? outBytes('cycle', 12) : null, colorram: b.gfx === 'screen' ? outBytes('colorram', 32000) : null,
+      cycle: b.gfx === 'bitmap' ? outBytes('cycle', 12) : null, colorram: b.gfx === 'screen' ? outBytes('colorram', 32000) : b.gfx === 'char' ? outBytes('colorram', 256) : null,
       font: b.gfx === 'screen' ? font.rom ?? (font.asked ? builtinFont() : null) : null,
     });
   }, [check, span.start, span.end, b, countAt, look.mc, look.colors.bg, look.colors.fg, look.colors.mc1, look.colors.mc2, tile.cols, tile.rows, font]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -4330,9 +4330,11 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(9);
   // scrolled: the char drawn in the block is kept before it as font_base, the script's source; its 8 frames are font
   await script.selectOption({ label: 'Char animation: chars scrolled · JavaScript' });
-  await expect.poll(disk).toContain('* = $3000 "chars"\n// @block charset\nfont_base:   .byte $18, $3c, $7e, $ff, $18, $18, $18, $00\n// @end\n\n// @script chars_scroll\n// @in  source = font_base\n// @out chars  = font\n// @out count  = font_count\n// @out tile   = font_tile\n// @generated ');
+  await expect.poll(disk).toContain('* = $3000 "chars"\n// @block charset\nfont_base:   .byte $18, $3c, $7e, $ff, $18, $18, $18, $00\n// @end\n\n// @script chars_scroll\n// @in  source   = font_base\n// @out chars    = font\n// @out count    = font_count\n// @out tile     = font_tile\n// @out colorram = font_colorram\n// @generated ');
   expect(disk()).toContain('        .byte $0c, $1e, $3f, $ff, $0c, $0c, $0c, $00  // char $01\n');
   expect(disk()).toMatch(/\n\.const font_count = \$08 /);
+  // no colours given: none
+  expect(disk()).toMatch(/\nfont_colorram:\n.*\n\s+\/\/ nothing\n/);
   await expect(toast(page, 'Updated the block font, made by the script chars_scroll (Char animation: chars scrolled) from the chars drawn in it, kept as font_base (draw in them and Run)')).toBeVisible();
   await openInspector();
   await expect(script).toHaveValue('chars_scroll');
@@ -4527,6 +4529,16 @@ test('the frames of a block of graphics in the Assembler\'s Inspector: played on
   await openInspector();
   await expect(frames).toContainText('A frame is 1 × 1 chars (the script\'s cols and rows).');
   await expect(shown).toHaveText(/^Frame \d of 8$/);
+  // the char's colour given: each frame's char red (no other colour in it but the background), a frame's colours a line
+  const colours = block.getByRole('textbox', { name: 'Input colorram' });
+  await colours.fill('[2]');
+  await colours.press('Enter');
+  await expect.poll(disk).toMatch(/\nfont_colorram:\n.*\n(\s+\.byte \$02\n){8}\/\/ @end\n/);   // (a tile of 1 × 1: a colour a line)
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await openInspector();
+  const inks = () => pic.evaluate((c: HTMLCanvasElement) => { const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, set = new Set<string>(); for (let i = 0; i < d.length; i += 4) set.add(`${d[i]},${d[i + 1]},${d[i + 2]}`); return [...set].sort(); });
+  await expect.poll(async () => (await inks()).includes('104,55,43')).toBe(true);
+  expect(await inks()).toHaveLength(2);
 
   // a screen, no script: one, nothing to play; scrolled by its script: 8 screens of 320 × 200 pixels
   await goLine(/@block\sscreen/);
@@ -4541,7 +4553,8 @@ test('the frames of a block of graphics in the Assembler\'s Inspector: played on
   await expect(pic).toHaveAttribute('width', '320');
 
   // the bitmap, the file's last: the tunnel's picture in each step of its colour cycle
-  await page.locator('.scr-editor .view-line').first().click();
+  // (the editor focused as it is: its first line may be under the shadow at its top when it is scrolled)
+  await page.locator('.scr-editor .inputarea').focus();
   await expect(page.locator('.scr-editor .inputarea')).toBeFocused();
   await page.keyboard.press('Control+End');
   await page.keyboard.press('ArrowUp');

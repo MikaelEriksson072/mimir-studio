@@ -943,6 +943,25 @@ describe('a table of a curve as a block of the waveform script', () => {
     const plan = scriptBlockFinish(job, prep, runJs(env, script(s.source), { block: { inputs: {} } }).block!, sources(text));
     expect(plan.problems).toEqual([]);
     expect(plan.text).toContain(lines('// @block data', 'tab:', '        // t: byte[] 4 a line', '        .byte $01, $02, $03, $04', '        .byte $05, $06', '// @end'));
+
+    // as many a line as an input says: a number input, and not itself
+    expect(parseBlockType('byte[] cols a line')).toEqual({ kind: 'list', of: { kind: 'num', of: 'byte' }, line: 'cols' });
+    expect(blockTypeText(parseBlockType('byte[] cols A Line'))).toBe('byte[] cols a line');
+    expect(scriptBlockSpec(lines('// @in cols: byte = 3', '// @out t: byte[] cols a line'), 'js').problems).toEqual([]);
+    expect(scriptBlockSpec(lines('// @in cols: text = "3"', '// @out t: byte[] cols a line'), 'js').problems.map(x => x.msg)).toEqual(['t: "cols" in its type is no input that is a number (declare it: @in cols: word = 16)']);
+    expect(scriptBlockSpec('// @out t: byte[] rows a line', 'js').problems.map(x => x.msg)).toEqual(['t: "rows" in its type is no input that is a number (declare it: @in rows: word = 16)']);
+    // 3 a line from the input; one of 100 writes 64 a line
+    const by = (cols: number) => {
+      const sc: BlockScript = { name: 'u', code: 'js', source: lines('// @in cols: byte = 3', '// @out t: byte[] cols a line', 'block.output("t", Array.from({ length: 130 }, (_, i) => i & 7));') };
+      const tx = lines('* = $1000', 'start:  rts', '// @script u', `// @in cols = ${cols}`, '// @out t = tab', '// @endscript', '');
+      const fl = [{ path: 'main.asm', text: tx }], wd = blockWorld(checkAsm({ 'main.asm': tx }, 'main.asm', 'kickass'), fl, 'kickass');
+      const jb = scriptBlockJob(wd, asmScriptBlocks(fl).blocks[0], sc), pr = scriptBlockPrepare(jb);
+      const pl = scriptBlockFinish(jb, pr, runJs(env, script(sc.source), { block: { inputs: pr.inputs } }).block!, sources(tx));
+      return pl.text.split('\n').filter(l => /^\s+\.byte /.test(l)).map(l => l.split(',').length);
+    };
+    expect(by(3).slice(0, 2)).toEqual([3, 3]);
+    expect(by(3).length).toBe(44);
+    expect(by(100)).toEqual([64, 64, 2]);
   });
 
   it('writes an output that is a table as a block marked table', () => {

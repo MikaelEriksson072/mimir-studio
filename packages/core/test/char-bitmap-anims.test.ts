@@ -20,11 +20,16 @@ function run(t: ScriptTemplate, inputs?: Record<string, unknown>) {
 function fails(t: ScriptTemplate, inputs: Record<string, unknown>) {
   return (t.code === 'py' ? runPy : runJs)(env, { source: t.source, pads: [] }, { block: { inputs } }).error?.msg ?? '';
 }
-/** a char animation run: its chars as bytes, how many frames and chars a frame */
+/** a char animation run: its chars as bytes, how many frames and chars a frame, and their colours */
 function chars(t: ScriptTemplate, inputs?: Record<string, unknown>) {
   const r = run(t, inputs);
-  return { chars: blockValue(parseBlockType('char[]'), r.out.chars, 'chars') as number[][], count: r.out.count as number, tile: r.out.tile as number, prints: r.prints };
+  return { chars: blockValue(parseBlockType('char[]'), r.out.chars, 'chars') as number[][], count: r.out.count as number, tile: r.out.tile as number, colorram: r.out.colorram as number[], prints: r.prints };
 }
+/** a template with one of its settings changed */
+const set = (t: ScriptTemplate, from: string, to: string): ScriptTemplate => {
+  if (!t.source.includes(from)) throw new Error(`${t.name}: no "${from}"`);
+  return { ...t, source: t.source.replace(from, to) };
+};
 /** a bitmap animation run: its picture's 8000 bytes and its cycle */
 function bitmap(t: ScriptTemplate, inputs?: Record<string, unknown>) {
   const r = run(t, inputs);
@@ -68,7 +73,7 @@ describe('the char animations', () => {
       expect([b.count, b.tile, b.chars.length], t.name).toEqual([3, 4, 12]);
       expect(bp, t.name).toEqual(b);
     }
-    expect(chars(cjs('chars_water')).prints).toEqual(['8 frames of waves, 2×1 chars each: a charset block given this script in the Inspector writes them into the source']);
+    expect(chars(cjs('chars_water')).prints).toEqual(['8 frames of waves, 2×1 chars each, and colours for each frame: a charset block given this script in the Inspector writes them into the source']);
     // a charset holds 256 chars
     expect(fails(cjs('chars_coin'), { frames: 65, cols: 2, rows: 2 })).toContain('260 chars: a charset holds 256');
     expect(fails(cpy('chars_coin'), { frames: 65, cols: 2, rows: 2 })).toContain('260 chars: a charset holds 256');
@@ -92,6 +97,68 @@ describe('the char animations', () => {
     // the coin's front and back: an upright mark and a level one
     const coin = chars(cjs('chars_coin')).chars;
     expect(coin.slice(0, 4)).not.toEqual(coin.slice(16, 20));
+  });
+
+  it('give the colours of a frame\'s chars, a tile of them for each frame that changes with it and loops, or one tile for all', () => {
+    const DRAWS = ['chars_water', 'chars_flames', 'chars_coin', 'chars_twinkle', 'chars_fade', 'chars_stripes'];
+    const COLORS: Record<string, number[]> = { chars_water: [14, 3, 15, 1], chars_flames: [2, 8, 7, 1], chars_coin: [9, 8, 7, 1], chars_twinkle: [11, 12, 15, 1], chars_fade: [11, 12, 15, 1], chars_stripes: [1, 15, 12, 11] };
+    const ram = (r: ReturnType<typeof chars>, f: number) => r.colorram.slice(f * r.tile, (f + 1) * r.tile);
+    for (const name of DRAWS) {
+      const own = chars(cjs(name)), b = chars(cjs(name), { frames: 3, cols: 2, rows: 2 });
+      // a colour for each char of each frame, of the four
+      expect([own.colorram.length, b.colorram.length], name).toEqual([own.count * own.tile, 12]);
+      expect(own.colorram.every(c => COLORS[name].includes(c)), name).toBe(true);
+      expect(new Set(Array.from({ length: own.count }, (_, f) => ram(own, f).join())).size, name).toBeGreaterThan(1);
+      // other colours: those given
+      expect(chars(cjs(name), { colors: [0, 2, 4, 5] }).colorram.every(c => [0, 2, 4, 5].includes(c)), name).toBe(true);
+      // one tile for all the frames (perframe false), in both languages
+      const one = chars(set(cjs(name), 'const perframe = true;', 'const perframe = false;')), onep = chars(set(cpy(name), 'PERFRAME = True', 'PERFRAME = False'));
+      expect([one.colorram.length, one.prints[0]], name).toEqual([one.tile, expect.stringContaining(', and their colours')]);
+      expect(onep, name).toEqual(one);
+    }
+    // the waves and the stripes loop in their colours too
+    for (const name of ['chars_water', 'chars_stripes']) {
+      const eight = chars(cjs(name)), sixteen = chars(cjs(name), { frames: 2 * eight.count });
+      for (let f = 0; f < eight.count; f++) expect(ram(sixteen, 2 * f), `${name} ${f}`).toEqual(ram(eight, f));
+    }
+    // the coin facing you white, edge on brown; the star dim then bright; the fade from dark grey to white
+    const coin = chars(cjs('chars_coin'));
+    expect([ram(coin, 0)[0], ram(coin, 2)[0]]).toEqual([1, 9]);
+    const star = chars(cjs('chars_twinkle'));
+    expect([ram(star, 0), ram(star, 4)]).toEqual([[11], [1]]);
+    const fade = chars(cjs('chars_fade')).colorram;
+    expect([fade[0], fade[fade.length - 1]]).toEqual([11, 1]);
+    expect(chars(cjs('chars_fade'), { out: true }).colorram.slice(-1)).toEqual([11]);
+    // the stripes' colours run along a char a step: a frame's are the one before's a char on
+    const stripes = chars(cjs('chars_stripes'), { cols: 4, rows: 1 });
+    expect(ram(stripes, 1).slice(1)).toEqual(ram(stripes, 0).slice(0, 3));
+    // the flames: each char by its heat, from a seed
+    expect(chars(cjs('chars_flames'), { seed: 2 }).colorram).toEqual(chars(cpy('chars_flames'), { seed: 2 }).colorram);
+  });
+
+  it('move the source\'s colours with its chars: scrolled, turned; dissolving they stay; none without them', () => {
+    // none given: none
+    for (const name of ['chars_scroll', 'chars_turn', 'chars_dissolve']) expect(chars(cjs(name), { source: [UP] }).colorram, name).toEqual([]);
+    // scrolled a char a frame: the colours a char on
+    const sc = chars(cjs('chars_scroll'), { source: [UP, UP], cols: 2, rows: 1, frames: 2, dx: 8, colorram: [3, 5] });
+    expect([sc.colorram, sc.prints[0]]).toEqual([[3, 5, 5, 3], expect.stringContaining(', and colours for each frame')]);
+    expect(chars(cpy('chars_scroll'), { source: [UP, UP], cols: 2, rows: 1, frames: 2, dx: 8, colorram: [3, 5] })).toEqual(sc);
+    // a pixel a frame: the char's middle comes from the other char after 5 of them
+    const slow = chars(cjs('chars_scroll'), { source: [UP, UP], cols: 2, rows: 1, frames: 6, colorram: [3, 5] });
+    expect([slow.colorram.slice(8, 10), slow.colorram.slice(10, 12)]).toEqual([[3, 5], [5, 3]]);
+    // without wrap a char whose middle comes from outside keeps its own colour
+    expect(chars(set(cjs('chars_scroll'), 'const wrap = true;', 'const wrap = false;'), { source: [UP, UP], cols: 2, rows: 1, frames: 2, dx: 8, colorram: [3, 5] }).colorram).toEqual([3, 5, 3, 3]);
+    // turned a quarter clockwise: a tile of 2 × 2 colours turns with it
+    const tu = chars(cjs('chars_turn'), { source: [UP, UP, UP, UP], cols: 2, rows: 2, frames: 2, colorram: [1, 2, 3, 4] });
+    expect(tu.colorram).toEqual([1, 2, 3, 4, 3, 1, 4, 2]);
+    expect(chars(cpy('chars_turn'), { source: [UP, UP, UP, UP], cols: 2, rows: 2, frames: 2, colorram: [1, 2, 3, 4] })).toEqual(tu);
+    // dissolving: one tile for all (multicolour 8 and more kept; over 15 its low four bits)
+    const di = chars(cjs('chars_dissolve'), { source: [UP, UP], cols: 2, rows: 1, colorram: [13, 17] });
+    expect([di.colorram, di.prints[0]]).toEqual([[13, 1], expect.stringContaining(', and their colours')]);
+    expect(chars(cpy('chars_dissolve'), { source: [UP, UP], cols: 2, rows: 1, colorram: [13, 17] })).toEqual(di);
+    // fewer than the tile's chars
+    expect(fails(cjs('chars_scroll'), { source: [UP, UP], cols: 2, rows: 1, colorram: [3] })).toContain('colorram: the colours of the tile\'s 2 chars, cols × rows (1 given)');
+    expect(fails(cpy('chars_turn'), { source: [UP, UP, UP, UP], cols: 2, rows: 2, colorram: [3] })).toContain('colorram: the colours of the tile\'s 4 chars, cols × rows (1 given)');
   });
 
   it('move the chars of the source: scrolled round, turned a quarter, dissolving; an arrow when it gives none', () => {

@@ -359,6 +359,12 @@ interface OutputText {
 }
 
 /** An output's lines: a block of its kind with its label (a number: a constant), and the bytes its label is to have. */
+/** how many numbers an output writes a line: its type's number, or the value of the input it names (1 to 64; none: 8) */
+const linePer = (line: number | string | undefined, counts: Readonly<Record<string, unknown>>): number | null => {
+  const v = typeof line === 'string' ? counts[line] : line;
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(64, Math.floor(v))) : null;
+};
+
 function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLang, counts: Readonly<Record<string, unknown>>, encBefore: string, rules: AsmFormatRules, taken: (name: string) => boolean): OutputText {
   const tass = langIs(lang) === '64tass', cm = tass ? ';' : '//', t = p.type;
   const said = oneLine(`${p.name}: ${p.typeText}${p.comment ? ` · ${p.comment}` : ''}`);
@@ -398,7 +404,7 @@ function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLan
   if (nums && nums.list.length) {
     const two = nums.of.of === 'word' || nums.of.of === 'sword', lohi = t.kind === 'list' && !!t.lohi;
     // (a series that is a table is marked as one: `@block table`)
-    const b = asmBlockText({ kind: t.kind === 'list' && t.table ? 'table' : 'data', lang, name: label, bytes: new Uint8Array(0), at: null, as: lohi ? 'lohi' : two ? 'words' : 'bytes', values: nums.list.map(v => fmtNum(nums.of, v)), note: said, per: t.kind === 'list' ? t.line ?? null : null });
+    const b = asmBlockText({ kind: t.kind === 'list' && t.table ? 'table' : 'data', lang, name: label, bytes: new Uint8Array(0), at: null, as: lohi ? 'lohi' : two ? 'words' : 'bytes', values: nums.list.map(v => fmtNum(nums.of, v)), note: said, per: t.kind === 'list' ? linePer(t.line, counts) : null });
     const n = nums.list.length;
     return {
       lines: strip(b.text), what: lohi ? `two tables of ${plural(n, 'byte')}` : two ? `${plural(n, 'word')}, ${plural(bytes.length, 'byte')}` : plural(n, 'byte'),

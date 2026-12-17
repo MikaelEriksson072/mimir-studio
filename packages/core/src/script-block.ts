@@ -36,7 +36,8 @@
  *     byte[] table                            a series of numbers that is a table (an output's block is marked
  *                                             `@block table`, as the re-assembler's Table (curve/values), not data)
  *     byte[] 40 a line                        how many of a series of numbers an output writes a line (1 to 64;
- *                                             missing: 8): colour RAM a row of 40 a line
+ *                                             missing: 8): colour RAM a row of 40 a line; or as many as an input
+ *                                             that is a number says (byte[] cols a line)
  *     { x: byte, y: byte, name: textsc[8] }   a record: fields of any type, also series and records ({ … }[] is a
  *                                             table of them: mixed types in a series)
  *     code                                    an output only: assembler code. The script gives lines of source (a
@@ -70,8 +71,8 @@ export type BlockType =
   | { kind: 'record'; fields: { name: string; type: BlockType }[] }
   /** `count`: how many (a number, or the name of a number input; missing: any number); `lohi`: words as two tables;
    *  `table`: numbers that are a table (an output is written as a block marked table); `line`: how many numbers an
-   *  output writes a line (`40 a line`; missing: 8) */
-  | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean; table?: boolean; line?: number }
+   *  output writes a line (`40 a line`, or the name of a number input: `cols a line`; missing: 8) */
+  | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean; table?: boolean; line?: number | string }
   /** assembler code, an output only: its value is a BlockCode */
   | { kind: 'code' }
   /** graphics: a sprite, a char, a bitmap or a screen; `mc`: drawn multicolour (false: hires; missing: as the VIC
@@ -219,14 +220,15 @@ export function parseBlockType(text: string): BlockType {
         (t as { lohi?: boolean }).lohi = true;
         continue;
       }
-      // (how many numbers a line: 40 a line)
-      if (w && /^\d+$/.test(w) && toks[i + 1]?.toLowerCase() === 'a' && toks[i + 2]?.toLowerCase() === 'line') {
+      // (how many numbers a line: 40 a line, or as many as an input says: cols a line)
+      const word = toks[i];
+      if (word && /^(?:\d+|[A-Za-z_]\w*)$/.test(word) && toks[i + 1]?.toLowerCase() === 'a' && toks[i + 2]?.toLowerCase() === 'line') {
         i += 3;
-        if (t.kind !== 'list' || t.of.kind !== 'num' || t.of.of === 'number' || t.of.of === 'bool') fail(`${w} a line is for a series of numbers: byte[] ${w} a line`);
-        const l = t as { line?: number };
+        if (t.kind !== 'list' || t.of.kind !== 'num' || t.of.of === 'number' || t.of.of === 'bool') fail(`${word} a line is for a series of numbers: byte[] ${word} a line`);
+        const l = t as { line?: number | string };
         if (l.line !== undefined) fail('how many a line is said twice');
-        if (+w < 1 || +w > 64) fail(`${w} a line: 1 to 64 numbers a line`);
-        l.line = +w;
+        if (/^\d+$/.test(word) && (+word < 1 || +word > 64)) fail(`${word} a line: 1 to 64 numbers a line`);
+        l.line = /^\d+$/.test(word) ? +word : word;
         continue;
       }
       if (w === 'table') {
@@ -345,7 +347,7 @@ export function scriptBlockSpec(source: string, code?: ScriptCode | null): Scrip
   const numbers = new Set(spec.inputs.filter(p => p.type.kind === 'num' && p.type.of !== 'bool').map(p => p.name));
   const named = (t: BlockType, out: string[] = []): string[] => {
     if (t.kind === 'text' && typeof t.length === 'string') out.push(t.length);
-    if (t.kind === 'list') { if (typeof t.count === 'string') out.push(t.count); named(t.of, out); }
+    if (t.kind === 'list') { if (typeof t.count === 'string') out.push(t.count); if (typeof t.line === 'string') out.push(t.line); named(t.of, out); }
     if (t.kind === 'record') for (const f of t.fields) named(f.type, out);
     return out;
   };

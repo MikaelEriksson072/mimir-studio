@@ -39,6 +39,23 @@ describe('the frames of a block of graphics', () => {
     expect([g[0].w, g[0].h, at(g[0], 0, 8), at(g[0], 0, 0)]).toEqual([16, 16, 1, 6]);
   });
 
+  it('draws each char in its colour: a tile of colours for each frame, or one for all; multicolour 8 and more', () => {
+    // 2 frames of 2 × 1 chars, all set
+    const b = new Uint8Array(4 * 8).fill(0xff);
+    const each = blockFrames('char', b, { mc: false, colors: COLORS, tile: { cols: 2, rows: 1 }, colorram: [2, 5, 7, 3] });
+    expect([at(each[0], 0, 0), at(each[0], 8, 0), at(each[1], 0, 0), at(each[1], 15, 7)]).toEqual([2, 5, 7, 3]);
+    // a tile for all the frames
+    const all = blockFrames('char', b, { mc: false, colors: COLORS, tile: { cols: 2, rows: 1 }, colorram: [2, 5] });
+    expect([at(all[0], 0, 0), at(all[1], 8, 0)]).toEqual([2, 5]);
+    // fewer than a tile: the block's colours
+    expect(at(blockFrames('char', b, { mc: false, colors: COLORS, tile: { cols: 2, rows: 1 }, colorram: [2] })[0], 0, 0)).toBe(1);
+    // multicolour: 8 and more is a multicolour char (11 in the colour's low three bits), less a hires one
+    const pairs = new Uint8Array(2 * 8).fill(0b00011011);
+    const mc = blockFrames('char', pairs, { mc: true, colors: COLORS, tile: { cols: 2, rows: 1 }, colorram: [8 + 5, 2] })[0];
+    expect([0, 2, 4, 6].map(x => at(mc, x, 0))).toEqual([6, 14, 7, 5]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map(x => at(mc, 8 + x, 0))).toEqual([6, 6, 6, 2, 2, 6, 2, 2]);
+  });
+
   it('makes a frame of a bitmap for each step of its colour cycle, else one', () => {
     const b = new Uint8Array(8000);
     b[0] = 0b00_01_10_11; // the first cell's first row: pairs 00, 01, 10, 11

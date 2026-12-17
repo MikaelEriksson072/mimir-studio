@@ -4,8 +4,10 @@
  * row, and the frames come one after another: a program shows one by copying its chars over the chars the screen uses
  * (or by writing its screen codes). The Inspector's Script gives a charset block one of them, and the block's lines are
  * the chars it makes. Six draw their own (waves, flames, a spinning coin, a twinkling star, a dither fade, moving
- * stripes); three move the chars of the source they are given (scrolled, turned, dissolving): the chars drawn in the
- * block, which the Inspector keeps as the block's label with _base after it (asmGfxWrap), else an arrow of their own.
+ * stripes) and give their colours, a tile of them for each frame (perframe false: one for all the frames); three move
+ * the chars of the source they are given (scrolled, turned, dissolving): the chars drawn in the block, which the
+ * Inspector keeps as the block's label with _base after it (asmGfxWrap), else an arrow of their own, and the colours
+ * of the source's tile with them when they are given (colorram).
  * The Python ones are the JavaScript ones written in Python, one for one, the same chars from the same inputs.
  * ===================================================================== */
 import type { ScriptTemplate } from './script-templates';
@@ -31,6 +33,24 @@ const MOVED = [
   'an arrow. multicolor: they are multicolour chars, 4 pixels a row, two',
   'bits each.',
 ];
+/** and what the ones that draw their own say of their colours */
+const PAINTED = [
+  'colorram is its colours, under the block\'s label with _colorram after',
+  'it: a colour for each char of a frame\'s tile (cols × rows, row by row),',
+  'a frame after another, to copy to colour RAM where the tile is shown,',
+  'with the frame\'s chars. With perframe false it is one tile of colours for',
+  'all the frames. colors are the four colours it paints with, 0 to 15 (in',
+  'multicolour char mode a colour of 8 or more makes a char multicolour:',
+  'these chars are hires, 0 to 7 there).',
+];
+/** and what the ones that move chars say of the source's colours */
+const MOVED_COLORS = [
+  'colorram is the colours of the tile\'s chars, cols × rows, as colour RAM',
+  'has them (multicolour chars: 8 and more). Given, they move with the',
+  'chars, a tile of colours for each frame (one for all when they stay',
+  'where they are), under the block\'s label with _colorram after it. With',
+  'none there are none.',
+];
 /** the end of what a run prints when no block ran it */
 const NOTE = ': a charset block given this script in the Inspector writes them into the source';
 
@@ -40,6 +60,19 @@ const OUTS = [
   '// @out count:      number         // how many frames there are, as a constant',
   '// @out tile:       number         // how many chars a frame has (cols × rows), as a constant',
 ];
+/** the colours of the ones that draw their own, a tile of them for each frame (perframe false: one tile for all) */
+const COLORRAM = '// @out colorram:   byte[] cols a line  // the colours of a frame\'s chars, cols × rows (perframe false: one tile for all): copy a frame\'s to colour RAM where its tile is';
+/** the colours of the source's tile that the ones that move chars take, and give a frame at a time */
+const COLORRAM_IN = '// @in  colorram:   byte[] = []    // the colours of the tile\'s chars, cols × rows, as colour RAM has them (multicolour: 8 and more); none: no colours';
+const COLORRAM_MOVED = '// @out colorram:   byte[] cols a line  // the source\'s colours, cols × rows a frame as they move (one tile for all when they stay put; none without them)';
+/** a tile of colours for each frame, or one for all */
+const PERFRAME: Record<Code, string> = {
+  js: 'const perframe = true;      // colours for each frame, one after another (false: one tile of colours for all the frames)',
+  py: 'PERFRAME = True             # colours for each frame, one after another (false: one tile of colours for all the frames)',
+};
+/** the four colours one that draws its own paints with */
+const COLORS = (c: readonly number[], names: string) =>
+  `// @in  colors:     byte[4] = [${c.join(', ')}]  // the four colours it paints with, 0 to 15: ${names}`;
 /** a frame's size, in chars */
 const TILE = (cols: number, rows: number) => [
   `// @in  cols:       byte = ${cols}       // how many chars wide a frame is`,
@@ -56,8 +89,9 @@ const SOURCE_INS = [
 
 const DRAW: Record<Code, string[]> = {
   js: code(`
-const { cols, rows } = block.inputs;
+const { cols, rows, colors } = block.inputs;
 if (cols < 1 || rows < 1) throw new Error("cols and rows: 1 at least");
+if (colors.length !== 4 || colors.some(c => c > 15)) throw new Error("colors: 4 colours, each 0 to 15");
 const W = 8 * cols, H = 8 * rows;   // a frame's tile, in pixels
 const tile = () => Array.from({ length: H }, () => new Array(W).fill(0));
 const plot = (t, x, y, c = 1) => {
@@ -73,9 +107,17 @@ const line = (t, x0, y0, x1, y1, c = 1) => {
 const fill = (t, inside, c = 1) => {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (inside(x + 0.5, y + 0.5)) t[y][x] = c;
 };
+// a frame's colours: each char of the tile (row by row) one of the four colours, the one shade(c, r) says (0 to 3:
+// less is the first, more the last)
+const paint = (shade) => {
+  const ram = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) ram.push(colors[Math.min(3, Math.max(0, shade(c, r)))]);
+  return ram;
+};
 // the frames given: their tiles cut into chars (8 rows of 8 pixels: . not set, # set), a frame after another and a
-// frame's chars row by row; how many frames, and how many chars a frame has
-const give = (frames, what) => {
+// frame's chars row by row; how many frames, and how many chars a frame has; and their colours, the frames' (perframe)
+// or the one tile for all of them
+const give = (frames, what, rams, all) => {
   const chars = [];
   for (const t of frames) for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
     chars.push(t.slice(8 * r, 8 * r + 8).map(row => row.slice(8 * c, 8 * c + 8).map(v => (v ? "#" : ".")).join("")));
@@ -83,14 +125,18 @@ const give = (frames, what) => {
   block.output("chars", chars);
   block.output("count", frames.length);
   block.output("tile", cols * rows);
-  print(frames.length + " frames of " + what + ", " + cols + "×" + rows + " chars each" + (block.run ? "" : "${NOTE}"));
+  const colorram = perframe ? rams : [all];
+  block.output("colorram", colorram.flat());
+  print(frames.length + " frames of " + what + ", " + cols + "×" + rows + " chars each" + (colorram.length > 1 ? ", and colours for each frame" : ", and their colours") + (block.run ? "" : "${NOTE}"));
 };`),
   py: code(`
 import math
 
-cols, rows = block.inputs.cols, block.inputs.rows
+cols, rows, colors = block.inputs.cols, block.inputs.rows, list(block.inputs.colors)
 if cols < 1 or rows < 1:
     raise ValueError("cols and rows: 1 at least")
+if len(colors) != 4 or any(c > 15 for c in colors):
+    raise ValueError("colors: 4 colours, each 0 to 15")
 W, H = 8 * cols, 8 * rows   # a frame's tile, in pixels
 
 def tile():
@@ -113,9 +159,15 @@ def fill(t, inside, c=1):
             if inside(x + 0.5, y + 0.5):
                 t[y][x] = c
 
+# a frame's colours: each char of the tile (row by row) one of the four colours, the one shade(c, r) says (0 to 3:
+# less is the first, more the last)
+def paint(shade):
+    return [colors[min(3, max(0, shade(c, r)))] for r in range(rows) for c in range(cols)]
+
 # the frames given: their tiles cut into chars (8 rows of 8 pixels: . not set, # set), a frame after another and a
-# frame's chars row by row; how many frames, and how many chars a frame has
-def give(frames, what):
+# frame's chars row by row; how many frames, and how many chars a frame has; and their colours, the frames' (PERFRAME)
+# or the one tile for all of them
+def give(frames, what, rams, all_frames):
     chars = []
     for t in frames:
         for r in range(rows):
@@ -126,7 +178,9 @@ def give(frames, what):
     block.output("chars", chars)
     block.output("count", len(frames))
     block.output("tile", cols * rows)
-    print(f"{len(frames)} frames of {what}, {cols}×{rows} chars each" + ("" if block.run else "${NOTE}"))`),
+    colorram = rams if PERFRAME else [all_frames]
+    block.output("colorram", [c for ram in colorram for c in ram])
+    print(f"{len(frames)} frames of {what}, {cols}×{rows} chars each" + (", and colours for each frame" if len(colorram) > 1 else ", and their colours") + ("" if block.run else "${NOTE}"))`),
 };
 
 /* ---- the chars the ones that move chars start from ---- */
@@ -139,6 +193,9 @@ const wide = multicolor ? 2 : 1, per = 8 / wide;   // a multicolour pixel is two
 const W = per * cols, H = 8 * rows;   // a frame's tile, in pixels
 const n = cols * rows, given = source.slice(first, first + n);
 if (source.length > 0 && given.length < n) throw new Error("the source has " + source.length + " chars: a tile of " + n + " from char " + first + " needs " + (first + n));
+// the colours of the tile's chars, as colour RAM has them (none: no colours)
+const tints = Array.from(block.inputs.colorram).slice(0, n);
+if (tints.length > 0 && tints.length < n) throw new Error("colorram: the colours of the tile's " + n + " chars, cols × rows (" + tints.length + " given)");
 // a pixel of a char's 8 bytes: 0 or 1 (multicolour: 0 to 3)
 const bit = (b, x, y) => (multicolor ? (b[y] >> (6 - 2 * x)) & 3 : (b[y] >> (7 - x)) & 1);
 const tile = () => Array.from({ length: H }, () => new Array(W).fill(0));
@@ -160,9 +217,28 @@ const pixel = (x, y, wrap = false) => {
   }
   return x >= 0 && x < W && y >= 0 && y < H ? picture[y][x] : 0;
 };
+// where a pixel of the picture is: [x, y] (or, wrap, the one at the other side); null outside it
+const spot = (x, y, wrap = false) => {
+  if (wrap) {
+    x = ((x % W) + W) % W;
+    y = ((y % H) + H) % H;
+  }
+  return x >= 0 && x < W && y >= 0 && y < H ? [x, y] : null;
+};
+// a frame's colours: each char the colour of the tile's char its middle pixel comes from (where(x, y) says from where
+// in the picture; nowhere: the char keeps its own)
+const tinted = (where) => {
+  const ram = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const p = where(per * c + per / 2, 8 * r + 4);
+    ram.push(tints[p ? (p[1] >> 3) * cols + Math.floor(p[0] / per) : r * cols + c] & 15);
+  }
+  return ram;
+};
 // the frames given: their tiles cut into chars (. not set, # set; multicolour . 1 2 3), a frame after another and a
-// frame's chars row by row; how many frames, and how many chars a frame has
-const give = (frames, what) => {
+// frame's chars row by row; how many frames, and how many chars a frame has; and the colours of the frames (one tile
+// for all when they stay where they are; none without the source's)
+const give = (frames, what, rams = []) => {
   const chars = [];
   for (const t of frames) for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++)
     chars.push(t.slice(8 * r, 8 * r + 8).map(row => row.slice(per * c, per * c + per).map(v => (multicolor ? ".123"[v] : ".#"[v])).join("")));
@@ -170,7 +246,8 @@ const give = (frames, what) => {
   block.output("chars", chars);
   block.output("count", frames.length);
   block.output("tile", cols * rows);
-  print(frames.length + " frames of " + what + ", " + cols + "×" + rows + " chars each" + (block.run ? "" : "${NOTE}"));
+  block.output("colorram", rams.flat());
+  print(frames.length + " frames of " + what + ", " + cols + "×" + rows + " chars each" + (rams.length > 1 ? ", and colours for each frame" : rams.length ? ", and their colours" : "") + (block.run ? "" : "${NOTE}"));
 };
 const whose = own ? "the source's chars" : "an arrow (the source gives none)";`),
   py: code(`
@@ -187,6 +264,10 @@ n = cols * rows
 given = source[first:first + n]
 if len(source) > 0 and len(given) < n:
     raise ValueError(f"the source has {len(source)} chars: a tile of {n} from char {first} needs {first + n}")
+# the colours of the tile's chars, as colour RAM has them (none: no colours)
+tints = list(block.inputs.colorram)[:n]
+if 0 < len(tints) < n:
+    raise ValueError(f"colorram: the colours of the tile's {n} chars, cols × rows ({len(tints)} given)")
 
 # a pixel of a char's 8 bytes: 0 or 1 (multicolour: 0 to 3)
 def bit(b, x, y):
@@ -215,9 +296,26 @@ def pixel(x, y, wrap=False):
         x, y = x % W, y % H
     return picture[y][x] if 0 <= x < W and 0 <= y < H else 0
 
+# where a pixel of the picture is: [x, y] (or, wrap, the one at the other side); None outside it
+def spot(x, y, wrap=False):
+    if wrap:
+        x, y = x % W, y % H
+    return [x, y] if 0 <= x < W and 0 <= y < H else None
+
+# a frame's colours: each char the colour of the tile's char its middle pixel comes from (where(x, y) says from where
+# in the picture; nowhere: the char keeps its own)
+def tinted(where):
+    ram = []
+    for r in range(rows):
+        for c in range(cols):
+            p = where(per * c + per // 2, 8 * r + 4)
+            ram.append(tints[(p[1] >> 3) * cols + p[0] // per if p else r * cols + c] & 15)
+    return ram
+
 # the frames given: their tiles cut into chars (. not set, # set; multicolour . 1 2 3), a frame after another and a
-# frame's chars row by row; how many frames, and how many chars a frame has
-def give(frames, what):
+# frame's chars row by row; how many frames, and how many chars a frame has; and the colours of the frames (one tile
+# for all when they stay where they are; none without the source's)
+def give(frames, what, rams=()):
     chars = []
     for t in frames:
         for r in range(rows):
@@ -228,7 +326,8 @@ def give(frames, what):
     block.output("chars", chars)
     block.output("count", len(frames))
     block.output("tile", cols * rows)
-    print(f"{len(frames)} frames of {what}, {cols}×{rows} chars each" + ("" if block.run else "${NOTE}"))
+    block.output("colorram", [c for ram in rams for c in ram])
+    print(f"{len(frames)} frames of {what}, {cols}×{rows} chars each" + (", and colours for each frame" if len(rams) > 1 else ", and their colours" if rams else "") + ("" if block.run else "${NOTE}"))
 
 whose = "the source's chars" if own else "an arrow (the source gives none)"`),
 };
@@ -237,6 +336,8 @@ interface CharAnim {
   name: string; title: string; about: string; boxTitle: string;
   text: string[];
   moves?: boolean;
+  /** the four colours one that draws its own paints with, and what they are */
+  colors?: { of: number[]; names: string };
   decl: string[];
   settings: Record<Code, string[]>;
   body: Record<Code, string[]>;
@@ -247,6 +348,7 @@ const ANIMS: CharAnim[] = [
     name: 'chars_water', title: 'Char animation: water waves', boxTitle: 'Water waves, a char animation',
     about: 'Chars of waves moving sideways in a loop, for a charset block of the Assembler (the Inspector\'s Script).',
     text: ['The surface of water: a wave moving sideways, one wave length in all the', 'frames, so that it loops, and frames side by side join (waves: a whole', 'number of them across a frame).'],
+    colors: { of: [14, 3, 15, 1], names: 'light blue, cyan, light grey and white, from the troughs to the crests' },
     decl: [
       '// @about Chars of waves moving sideways in a loop: the surface of water',
       '// @in  frames:     byte = 8       // how many frames: the loop of the waves',
@@ -262,7 +364,7 @@ const ANIMS: CharAnim[] = [
       js: code(`
 const { frames, height, waves } = block.inputs;
 if (frames < 1) throw new Error("frames: 1 at least");
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   // the surface of each column: a wave round the middle, moved on a little each frame
   const top = [];
@@ -275,13 +377,15 @@ for (let f = 0; f < frames; f++) {
     if (filled) for (let y = top[x] + 2; y < H; y++) if ((x + y) % 2 === 0) plot(t, x, y);
   }
   list.push(t);
+  // the colours: lighter where the wave is higher, a row lower a colour darker
+  rams.push(paint((c, r) => Math.floor(2 * (1 - Math.sin(2 * Math.PI * (waves * (8 * c + 4) / W - f / frames)))) - r));
 }
-give(list, "waves");`),
+give(list, "waves", rams, paint(() => 1));`),
       py: code(`
 frames, height, waves = block.inputs.frames, block.inputs.height, block.inputs.waves
 if frames < 1:
     raise ValueError("frames: 1 at least")
-frames_made = []
+frames_made, rams = [], []
 for f in range(frames):
     # the surface of each column: a wave round the middle, moved on a little each frame
     top = [math.floor(H / 2 + height * math.sin(2 * math.pi * (waves * (x + 0.5) / W - f / frames))) for x in range(W)]
@@ -296,13 +400,16 @@ for f in range(frames):
                 if (x + y) % 2 == 0:
                     plot(t, x, y)
     frames_made.append(t)
-give(frames_made, "waves")`),
+    # the colours: lighter where the wave is higher, a row lower a colour darker
+    rams.append(paint(lambda c, r: math.floor(2 * (1 - math.sin(2 * math.pi * (waves * (8 * c + 4) / W - f / frames)))) - r))
+give(frames_made, "waves", rams, paint(lambda c, r: 1))`),
     },
   },
   {
     name: 'chars_flames', title: 'Char animation: flames', boxTitle: 'Flames, a char animation',
     about: 'Chars of flames flickering, from a seed, for a charset block of the Assembler (the Inspector\'s Script).',
     text: ['Flames flickering: heat that rises from under the tile, by chance, and', 'cools going up. They flicker, so no seam shows where the loop starts', 'again; sideways they join. The seed picks the flames.'],
+    colors: { of: [2, 8, 7, 1], names: 'red, orange, yellow and white, from cool to hot' },
     decl: [
       '// @about Chars of flames flickering, from a seed',
       '// @in  frames:     byte = 8       // how many frames of flames',
@@ -331,15 +438,21 @@ const burn = () => {
   }
 };
 for (let i = 0; i < 2 * H; i++) burn();   // until the flames are up
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   burn();
   // hot is set, warm every other pixel
   const t = tile();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (heat[y][x] > 110 || (heat[y][x] > 50 && (x + y) % 2 === 0)) t[y][x] = 1;
   list.push(t);
+  // the colours: each char by its heat, a colour more for each 32 its pixels have on the whole (96 and more: the last)
+  rams.push(paint((c, r) => {
+    let sum = 0;
+    for (let y = 8 * r; y < 8 * r + 8; y++) for (let x = 8 * c; x < 8 * c + 8; x++) sum += heat[y][x];
+    return Math.floor(sum / 2048);
+  }));
 }
-give(list, "flames");`)],
+give(list, "flames", rams, paint((c, r) => Math.floor(4 * (r + 1) / (rows + 1))));`)],
       py: [...code(`
 frames, seed = block.inputs.frames, block.inputs.seed
 if frames < 1:
@@ -360,7 +473,7 @@ def burn():
 
 for i in range(2 * H):   # until the flames are up
     burn()
-frames_made = []
+frames_made, rams = [], []
 for f in range(frames):
     burn()
     # hot is set, warm every other pixel
@@ -370,13 +483,16 @@ for f in range(frames):
             if heat[y][x] > 110 or (heat[y][x] > 50 and (x + y) % 2 == 0):
                 t[y][x] = 1
     frames_made.append(t)
-give(frames_made, "flames")`)],
+    # the colours: each char by its heat, a colour more for each 32 its pixels have on the whole (96 and more: the last)
+    rams.append(paint(lambda c, r: sum(heat[y][x] for y in range(8 * r, 8 * r + 8) for x in range(8 * c, 8 * c + 8)) // 2048))
+give(frames_made, "flames", rams, paint(lambda c, r: 4 * (r + 1) // (rows + 1)))`)],
     },
   },
   {
     name: 'chars_coin', title: 'Char animation: spinning coin', boxTitle: 'A spinning coin, a char animation',
     about: 'Chars of a coin spinning round its upright axis, for a charset block of the Assembler (the Inspector\'s Script).',
     text: ['A coin spinning round its upright axis, once in all the frames: its rim', 'and a mark on its face, upright on its front and level on its back, so', 'that the turn shows.'],
+    colors: { of: [9, 8, 7, 1], names: 'brown, orange, yellow and white, from edge on to facing you' },
     decl: [
       '// @about Chars of a coin spinning round its upright axis',
       '// @in  frames:     byte = 8       // how many frames: a whole turn',
@@ -391,7 +507,7 @@ give(frames_made, "flames")`)],
 const { frames } = block.inputs;
 if (frames < 1) throw new Error("frames: 1 at least");
 const R = Math.min(W, H) / 2 - 0.5, cx = W / 2, cy = H / 2;   // its radius and its middle
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   // how wide it is now: its front shows while c is more than 0, its back while less
   const t = tile(), c = Math.cos(2 * Math.PI * f / frames), k = Math.abs(c);
@@ -404,14 +520,16 @@ for (let f = 0; f < frames; f++) {
     return c > 0 ? Math.abs(u) < 0.25 && Math.abs(v) < 0.5 : Math.abs(v) < 0.2 && Math.abs(u) < 0.5;   // the mark
   });
   list.push(t);
+  // the colours: the more of its face shows, the later the colour
+  rams.push(paint(() => Math.floor(4 * k)));
 }
-give(list, "a coin spinning");`),
+give(list, "a coin spinning", rams, paint(() => 2));`),
       py: code(`
 frames = block.inputs.frames
 if frames < 1:
     raise ValueError("frames: 1 at least")
 R, cx, cy = min(W, H) / 2 - 0.5, W / 2, H / 2   # its radius and its middle
-frames_made = []
+frames_made, rams = [], []
 for f in range(frames):
     # how wide it is now: its front shows while c is more than 0, its back while less
     t, c = tile(), math.cos(2 * math.pi * f / frames)
@@ -431,13 +549,16 @@ for f in range(frames):
             return abs(u) < 0.25 and abs(v) < 0.5 if c > 0 else abs(v) < 0.2 and abs(u) < 0.5   # the mark
         fill(t, inside)
     frames_made.append(t)
-give(frames_made, "a coin spinning")`),
+    # the colours: the more of its face shows, the later the colour
+    rams.append(paint(lambda c, r: math.floor(4 * k)))
+give(frames_made, "a coin spinning", rams, paint(lambda c, r: 2))`),
     },
   },
   {
     name: 'chars_twinkle', title: 'Char animation: twinkling star', boxTitle: 'A twinkling star, a char animation',
     about: 'Chars of a star twinkling, its rays growing and shrinking, for a charset block of the Assembler (the Inspector\'s Script).',
     text: ['A star twinkling: its rays grow from its middle to the tile\'s edges and', 'shrink again, smoothly, in one loop.'],
+    colors: { of: [11, 12, 15, 1], names: 'dark grey, grey, light grey and white, from dim to bright' },
     decl: [
       '// @about Chars of a star twinkling: its rays growing and shrinking',
       '// @in  frames:     byte = 8       // how many frames: from small to bright and back',
@@ -451,7 +572,7 @@ give(frames_made, "a coin spinning")`),
       js: code(`
 const { frames } = block.inputs;
 if (frames < 1) throw new Error("frames: 1 at least");
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   // how bright it is now, 0 to 1 and back, and how far its rays reach from its middle
   const b = (1 - Math.cos(2 * Math.PI * f / frames)) / 2, L = 1 + b * (Math.min(W, H) / 2 - 1), t = tile();
@@ -460,13 +581,15 @@ for (let f = 0; f < frames; f++) {
     return (dy < 1 && dx < L) || (dx < 1 && dy < L) || (diagonal && b > 0.5 && dx === dy && dx < L * 0.6);
   });
   list.push(t);
+  // the colours: as bright as it is, a char further from the middle a colour darker
+  rams.push(paint((c, r) => Math.floor(4 * b) - Math.floor(Math.max(Math.abs(c + 0.5 - cols / 2), Math.abs(r + 0.5 - rows / 2)))));
 }
-give(list, "a star twinkling");`),
+give(list, "a star twinkling", rams, paint(() => 3));`),
       py: code(`
 frames = block.inputs.frames
 if frames < 1:
     raise ValueError("frames: 1 at least")
-frames_made = []
+frames_made, rams = [], []
 for f in range(frames):
     # how bright it is now, 0 to 1 and back, and how far its rays reach from its middle
     b = (1 - math.cos(2 * math.pi * f / frames)) / 2
@@ -478,13 +601,16 @@ for f in range(frames):
         return (dy < 1 and dx < L) or (dx < 1 and dy < L) or (DIAGONAL and b > 0.5 and dx == dy and dx < L * 0.6)
     fill(t, inside)
     frames_made.append(t)
-give(frames_made, "a star twinkling")`),
+    # the colours: as bright as it is, a char further from the middle a colour darker
+    rams.append(paint(lambda c, r: math.floor(4 * b) - math.floor(max(abs(c + 0.5 - cols / 2), abs(r + 0.5 - rows / 2)))))
+give(frames_made, "a star twinkling", rams, paint(lambda c, r: 3))`),
     },
   },
   {
     name: 'chars_fade', title: 'Char animation: dither fade', boxTitle: 'A dither fade, a char animation',
     about: 'Chars from empty to full in an ordered dither, for fades and wipes, for a charset block of the Assembler (the Inspector\'s Script).',
     text: ['Chars from empty to full, a few pixels more each frame, in an ordered', 'dither (Bayer\'s), so that each frame is an even grey: for fades and wipes,', 'a char of the frame a place of the screen has. out: from full to empty.'],
+    colors: { of: [11, 12, 15, 1], names: 'dark grey, grey, light grey and white, from empty to full' },
     decl: [
       '// @about Chars from empty to full in an ordered dither: fades and wipes',
       '// @in  frames:     byte = 9       // how many frames: from empty to full (9: 8 pixels more a char each)',
@@ -503,7 +629,7 @@ if (![2, 4, 8].includes(bayer)) throw new Error("bayer: 2, 4 or 8");
 // the order the pixels of a square come in, 0 first: Bayer's, each size made from the one half as big
 let order = [[0]];
 while (order.length < bayer) order = [...order.map(r => [...r.map(v => 4 * v), ...r.map(v => 4 * v + 2)]), ...order.map(r => [...r.map(v => 4 * v + 3), ...r.map(v => 4 * v + 1)])];
-const N = bayer * bayer, list = [];
+const N = bayer * bayer, list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   // how full it is now: 0 empty, 1 full
   let full = frames > 1 ? f / (frames - 1) : 1;
@@ -511,8 +637,10 @@ for (let f = 0; f < frames; f++) {
   const t = tile();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (order[y % bayer][x % bayer] < full * N) t[y][x] = 1;
   list.push(t);
+  // the colours: as full as it is, the first empty and the last full
+  rams.push(paint(() => Math.floor(4 * full)));
 }
-give(list, out ? "a fade from full to empty" : "a fade from empty to full");`),
+give(list, out ? "a fade from full to empty" : "a fade from empty to full", rams, paint(() => 3));`),
       py: code(`
 frames, out = block.inputs.frames, block.inputs.out
 if frames < 1:
@@ -524,7 +652,7 @@ order = [[0]]
 while len(order) < BAYER:
     order = [[4 * v for v in r] + [4 * v + 2 for v in r] for r in order] + [[4 * v + 3 for v in r] + [4 * v + 1 for v in r] for r in order]
 N = BAYER * BAYER
-frames_made = []
+frames_made, rams = [], []
 for f in range(frames):
     # how full it is now: 0 empty, 1 full
     full = f / (frames - 1) if frames > 1 else 1
@@ -536,13 +664,16 @@ for f in range(frames):
             if order[y % BAYER][x % BAYER] < full * N:
                 t[y][x] = 1
     frames_made.append(t)
-give(frames_made, "a fade from full to empty" if out else "a fade from empty to full")`),
+    # the colours: as full as it is, the first empty and the last full
+    rams.append(paint(lambda c, r: math.floor(4 * full)))
+give(frames_made, "a fade from full to empty" if out else "a fade from empty to full", rams, paint(lambda c, r: 3))`),
     },
   },
   {
     name: 'chars_stripes', title: 'Char animation: moving stripes', boxTitle: 'Moving stripes, a char animation',
     about: 'Chars of stripes moving sideways in a loop, a conveyor belt or a warning sign, for a charset block of the Assembler (the Inspector\'s Script).',
     text: ['Stripes moving sideways, a stripe and its gap in all the frames, so that', 'it loops: a conveyor belt, a warning sign. Frames side by side join when', 'a frame is a whole number of stripes and gaps wide.'],
+    colors: { of: [1, 15, 12, 11], names: 'white, light grey, grey and dark grey, running along with them' },
     decl: [
       '// @about Chars of stripes moving sideways in a loop: a conveyor belt, a warning sign',
       '// @in  frames:     byte = 4       // how many frames: the loop (2 × width moves them a pixel a frame)',
@@ -558,21 +689,23 @@ give(frames_made, "a fade from full to empty" if out else "a fade from empty to 
 const { frames, width } = block.inputs;
 if (frames < 1) throw new Error("frames: 1 at least");
 if (width < 1) throw new Error("width: 1 pixel at least");
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   // how far they have moved: a stripe and its gap in all the frames
   const shift = 2 * width * f / frames, t = tile();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if ((x + (diagonal ? y : 0) + 2 * width - shift) % (2 * width) < width) t[y][x] = 1;
   list.push(t);
+  // the colours: the chars take turns in them (aslant as the stripes lean), and they run along with the stripes
+  rams.push(paint((c, r) => (((c + (diagonal ? r : 0) - Math.floor(4 * f / frames)) % 4) + 4) % 4));
 }
-give(list, "stripes");`),
+give(list, "stripes", rams, paint((c, r) => (c + (diagonal ? r : 0)) % 4));`),
       py: code(`
 frames, width = block.inputs.frames, block.inputs.width
 if frames < 1:
     raise ValueError("frames: 1 at least")
 if width < 1:
     raise ValueError("width: 1 pixel at least")
-frames_made = []
+frames_made, rams = [], []
 for f in range(frames):
     # how far they have moved: a stripe and its gap in all the frames
     shift = 2 * width * f / frames
@@ -582,7 +715,9 @@ for f in range(frames):
             if (x + (y if DIAGONAL else 0) + 2 * width - shift) % (2 * width) < width:
                 t[y][x] = 1
     frames_made.append(t)
-give(frames_made, "stripes")`),
+    # the colours: the chars take turns in them (aslant as the stripes lean), and they run along with the stripes
+    rams.append(paint(lambda c, r: (c + (r if DIAGONAL else 0) - 4 * f // frames) % 4))
+give(frames_made, "stripes", rams, paint(lambda c, r: (c + (r if DIAGONAL else 0)) % 4))`),
     },
   },
   {
@@ -605,21 +740,26 @@ give(frames_made, "stripes")`),
       js: code(`
 const { frames, dx, dy } = block.inputs;
 if (frames < 1) throw new Error("frames: 1 at least");
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   const t = tile();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) t[y][x] = pixel(x - dx * f, y - dy * f, wrap);
   list.push(t);
+  // the colours move with the chars
+  if (tints.length) rams.push(tinted((x, y) => spot(x - dx * f, y - dy * f, wrap)));
 }
-give(list, whose + " scrolled");`),
+give(list, whose + " scrolled", rams);`),
       py: code(`
 frames, dx, dy = block.inputs.frames, block.inputs.dx, block.inputs.dy
 if frames < 1:
     raise ValueError("frames: 1 at least")
-frames_made = []
+frames_made, rams = [], []
 for f in range(frames):
     frames_made.append([[pixel(x - dx * f, y - dy * f, WRAP) for x in range(W)] for y in range(H)])
-give(frames_made, whose + " scrolled")`),
+    # the colours move with the chars
+    if tints:
+        rams.append(tinted(lambda x, y: spot(x - dx * f, y - dy * f, WRAP)))
+give(frames_made, whose + " scrolled", rams)`),
     },
   },
   {
@@ -643,7 +783,7 @@ const { frames, clockwise } = block.inputs;
 if (frames < 1) throw new Error("frames: 1 at least");
 if (quarter && multicolor) throw new Error("a multicolour char's pixels are two wide: a quarter turn would stretch it (quarter = false turns it half a turn)");
 if (quarter && W !== H) throw new Error("a quarter turn needs a square tile: cols the same as rows (quarter = false turns it half a turn)");
-const list = [];
+const list = [], rams = [];
 for (let f = 0; f < frames; f++) {
   // how many quarters it has turned clockwise (the other way: the quarters left of a turn)
   const k = (quarter ? f : 2 * f) % 4, q = clockwise ? k : (4 - k) % 4, t = tile();
@@ -651,8 +791,10 @@ for (let f = 0; f < frames; f++) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
     t[y][x] = q === 0 ? picture[y][x] : q === 1 ? picture[H - 1 - x][y] : q === 2 ? picture[H - 1 - y][W - 1 - x] : picture[x][W - 1 - y];
   list.push(t);
+  // the colours turn with the chars
+  if (tints.length) rams.push(tinted((x, y) => (q === 0 ? [x, y] : q === 1 ? [y, H - 1 - x] : q === 2 ? [W - 1 - x, H - 1 - y] : [W - 1 - y, x])));
 }
-give(list, whose + " turned");`),
+give(list, whose + " turned", rams);`),
       py: code(`
 frames, clockwise = block.inputs.frames, block.inputs.clockwise
 if frames < 1:
@@ -672,13 +814,16 @@ def turned(q, x, y):
         return picture[H - 1 - y][W - 1 - x]
     return picture[x][W - 1 - y]
 
-frames_made = []
+frames_made, rams = [], []
 for f in range(frames):
     # how many quarters it has turned clockwise (the other way: the quarters left of a turn)
     k = (f if QUARTER else 2 * f) % 4
     q = k if clockwise else (4 - k) % 4
     frames_made.append([[turned(q, x, y) for x in range(W)] for y in range(H)])
-give(frames_made, whose + " turned")`),
+    # the colours turn with the chars
+    if tints:
+        rams.append(tinted(lambda x, y: [x, y] if q == 0 else [y, H - 1 - x] if q == 1 else [W - 1 - x, H - 1 - y] if q == 2 else [W - 1 - y, x]))
+give(frames_made, whose + " turned", rams)`),
     },
   },
   {
@@ -719,7 +864,8 @@ for (let f = 0; f < frames; f++) {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (turn[y * W + x] >= gone * W * H) t[y][x] = picture[y][x];
   list.push(t);
 }
-give(list, whose + (appear ? " coming" : " going") + " pixel by pixel");`)],
+// the colours stay where they are: one tile for all the frames
+give(list, whose + (appear ? " coming" : " going") + " pixel by pixel", tints.length ? [tints.map(v => v & 15)] : []);`)],
       py: [...code(`
 frames, seed, appear = block.inputs.frames, block.inputs.seed, block.inputs.appear
 if frames < 1:
@@ -740,7 +886,8 @@ for f in range(frames):
     if appear:
         gone = 1 - gone
     frames_made.append([[picture[y][x] if turn[y * W + x] >= gone * W * H else 0 for x in range(W)] for y in range(H)])
-give(frames_made, whose + (" coming" if appear else " going") + " pixel by pixel")`)],
+# the colours stay where they are: one tile for all the frames
+give(frames_made, whose + (" coming" if appear else " going") + " pixel by pixel", [[v & 15 for v in tints]] if tints else [])`)],
     },
   },
 ];
@@ -748,8 +895,9 @@ give(frames_made, whose + (" coming" if appear else " going") + " pixel by pixel
 function template(a: CharAnim, lang: Code): ScriptTemplate {
   return animTemplate({
     ...a,
-    text: [...MADE, '', ...a.text, ...(a.moves ? ['', ...MOVED] : [])],
-    decl: [...a.decl, ...OUTS],
+    text: [...MADE, '', ...a.text, '', ...(a.moves ? [...MOVED, '', ...MOVED_COLORS] : PAINTED)],
+    decl: [...a.decl, ...(a.colors ? [COLORS(a.colors.of, a.colors.names)] : []), ...(a.moves ? [COLORRAM_IN] : []), ...OUTS, a.moves ? COLORRAM_MOVED : COLORRAM],
+    settings: a.moves ? a.settings : { js: [...a.settings.js, PERFRAME.js], py: [...a.settings.py, PERFRAME.py] },
     kitTitle: a.moves ? 'the chars to start from: the source\'s tile, or an arrow' : 'drawing: a frame is a tile of 8 × 8 pixels a char, 1 where one is set',
     kit: a.moves ? MOVE : DRAW,
   }, lang);

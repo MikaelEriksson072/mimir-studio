@@ -373,6 +373,20 @@ describe('a block of graphics given a script', () => {
     expect([...c.asm.mem.slice(at + 8, at + 16)]).toEqual(ARROW.map(ror));
     expect(r.text).toMatch(/^\.const font_count = \$08 /m);
     expect(r.text).toMatch(/^\.const font_tile  *= \$01 /m);
+    // no colours given: none
+    expect(r.text).toMatch(/^font_colorram:\n *\/\/ colorram: byte\[\] cols a line .*\n *\/\/ nothing\n/m);
+    // the source's colours given: they move with the chars, a frame's on a line
+    const tinted = await attach(font, scroll, 6, 'kickass', ins => ({ ...ins, colorram: '[13]' }));
+    expect(tinted.problems).toEqual([]);
+    const ct = checkAsm({ 'main.asm': tinted.text! }, 'main.asm', 'kickass'), cat = ct.names.get('font_colorram')!;
+    expect([...ct.asm.mem.slice(cat, cat + 8)]).toEqual(new Array(8).fill(13));
+    // waves of 2 × 1 chars: two colours a line, a line a frame
+    const water: BlockScript = { name: 'chars_water', code: 'js', source: CHAR_ANIM_JS.find(t => t.name === 'chars_water')!.source };
+    const w = await attach(font, water, 6);
+    expect(w.problems).toEqual([]);
+    const rows = w.text!.slice(w.text!.indexOf('font_colorram:')).split('\n').slice(1).filter(l => /^\s+\.byte /.test(l));
+    expect(rows.map(l => l.split(',').length)).toEqual(new Array(8).fill(2));
+    expect(checkAsm({ 'main.asm': w.text! }, 'main.asm', 'kickass').ok).toBe(true);
     // a multicolour charset: multicolor is given too
     expect((await attach(font.replace('// @block charset', '// @block charset multicolor'), scroll, 6)).wrap!.ins).toEqual({ source: 'font_base', multicolor: 'true' });
 

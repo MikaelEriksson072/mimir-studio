@@ -5668,6 +5668,45 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       - `screen-anims.test.ts` (6): rum 16000 räcker, 15999 ger ett för alla och säger det, i båda språken; ett block
         som inte skriver färgerna; scrollens färger.
       - e2e "a screen animation in the Assembler's Inspector where the block has no room for a colour RAM each …".
+  - **Färg-RAM per ram för char-animationerna** (`char-anims.ts`, `script-block.ts`, 2026-12-17). Användaren: "Lägg
+    till färg-RAM per ram för char-animationerna".
+    - **De sex som ritar själva** ger en färg för varje tecken i ramens bricka (`@out colorram: byte[] cols a line`):
+      cols × rows färger per ram, rad för rad, ramarna efter varandra. Programmet kopierar ramens färger till
+      färg-RAM där brickan visas, med ramens tecken. De målar med fyra färger, en ny input `colors: byte[4]`:
+      - vattnet: ljusare där vågen står högre, en rad längre ned en färg mörkare (ljusblått till vitt);
+      - eldens tecken efter sin värme, en färg till för varje 32 i snitt (rött, orange, gult, vitt);
+      - myntet efter hur mycket av sidan som syns (brunt på kant, vitt rakt framifrån);
+      - stjärnan så ljus som den är, ett tecken längre från mitten en färg mörkare (grått till vitt);
+      - toningen så full som den är (mörkgrått tomt, vitt fullt);
+      - ränderna: tecknen har färgerna om vart annat (snett när ränderna lutar), och färgerna löper med ränderna.
+      De som loopar gör det också i färgerna. `perframe` (`PERFRAME` i Python) `false` ger en bricka färger för alla
+      ramar (vattnet sin andra färg, myntet sin tredje, stjärnan och toningen sin sista, elden efter raden med
+      nedersta varmast, ränderna om vart annat).
+    - **De tre som flyttar** tar färgerna för källans bricka som input (`colorram: byte[] = []`, cols × rows, som
+      färg-RAM har dem; flerfärgstecken 8 och mer). *scrolled* och *turned* flyttar och vrider dem med tecknen, en
+      bricka varje ram: varje tecken får färgen från det tecken dess mittersta pixel kommer ifrån; utan `wrap` behåller
+      ett tecken vars mitt kommer utifrån sin egen. *dissolving* låter färgerna stå, en bricka för alla. Utan färger ger
+      de inga (ett tomt block under `font_colorram`). Färre än brickans tecken är ett fel som säger det.
+    - **`cols a line`**: ordet efter en serie av tal kan nu vara namnet på en input som är ett tal, inte bara ett tal.
+      Färgerna skrivs då en brickrad per rad, så mycket som `cols` säger (1–64). Namnet kontrolleras som andra namn i
+      en typ (`byte[count]`).
+    - **Inspektorns ramar** ritar varje tecken i sin färg: ramens bricka av färger när det finns en för varje ram,
+      annars den första. I flerfärgsläge är en färg 8 eller mer ett flerfärgstecken (11 i färgens tre låga bitar), en
+      lägre ett högupplöst i den färgen.
+    - **Mina val, inte användarens ord:** de fyra färgerna och hur varje animation väljer bland dem, att en färg per ram
+      är förvalt, att vattnets mörkaste färg inte är blått (C64:ans bakgrund), att mallarnas tecken är högupplösta
+      (färger 0–7 i flerfärgsläge), att de som flyttar tar färgerna som input och att *dissolving* ger en bricka för
+      alla, och ordet `cols a line`.
+    - **Inte byggt:** att animationerna själva ritar flerfärgstecken, och rum för färgerna (`block.room`): en
+      teckenuppsättning har högst 256 tecken, så färgerna är högst 256 bytes.
+    - Testat:
+      - `char-bitmap-anims.test.ts` (9): en bricka färger varje ram, ur de fyra, som ändras och loopar; andra färger;
+        en för alla med `perframe` false i båda språken; myntets, stjärnans, toningens och rändernas färger; scroll
+        och vridning med färger, utan `wrap`, *dissolving* en för alla, inga utan färger, för få färger.
+      - `asm-script-blocks.test.ts`: `cols a line` läst, kontrollerat mot inputs, raderna efter inputens värde.
+      - `asm-gfx-scripts.test.ts`: inga färger utan källans, källans flyttade färger, vattnets 8 rader om 2.
+      - `frames.test.ts` (8): tecken i sin färg, en bricka per ram eller en för alla, flerfärg 8 och mer.
+      - e2e: tecknens färgrader i filen, tomma för scroll; spelaren visar tecknet i den färg som ges.
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

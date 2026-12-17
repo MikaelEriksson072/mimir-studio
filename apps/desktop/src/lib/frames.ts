@@ -1,6 +1,7 @@
 /* The frames of a block of graphics, for the Inspector's player in an Assembler project (spec 10.7, Ramarna spelas
  * i inspektorn): the pictures a program shows one after another, from the block's bytes as the check has them. Sprites:
- * a sprite a frame. A charset: a tile of cols × rows chars a frame, its chars row by row (the char animations' frames).
+ * a sprite a frame. A charset: a tile of cols × rows chars a frame, its chars row by row (the char animations' frames),
+ * each char in its colour from the tile's colours when there are some (a tile for each frame, or one for all).
  * Screens: a screen of 1000 codes a frame, drawn with the character ROM, in the colours of its colour RAM when there is
  * one. A bitmap: one picture, a frame for each step of its colour cycle (the bitmap animations': $d021, the screen's
  * byte, colour RAM's). Each frame is its pixels as C64 colours (0-15), as wide as a hires picture of it (a multicolour
@@ -12,8 +13,9 @@ import type { GfxColors } from './gfxview';
 export interface Frame { w: number; h: number; px: Uint8Array }
 
 /** how a block's frames are drawn: multicolour or not, the colours of the bit pairs (00 bg, 01 mc1, 10 mc2, 11 and a
- *  hires pixel set fg), a charset's tile, a bitmap's colour cycle (steps of 3 bytes), a screen's colour RAM and the
- *  character set it is drawn with (2 KB: 256 chars of 8 bytes), and how many frames there are when that is known */
+ *  hires pixel set fg), a charset's tile, a bitmap's colour cycle (steps of 3 bytes), a screen's colour RAM (or a
+ *  charset's: its tile's colours) and the character set it is drawn with (2 KB: 256 chars of 8 bytes), and how many
+ *  frames there are when that is known */
 export interface FrameLook {
   mc: boolean; colors: GfxColors;
   tile?: { cols: number; rows: number };
@@ -21,7 +23,9 @@ export interface FrameLook {
   colorram?: ArrayLike<number> | null;
   font?: Uint8Array | null;
   /** how many frames the block has, as its script says (its count): no more are drawn. A screen's colour RAM is the
-   *  frames' one after another when it has 1000 colours for each, else its first 1000 are all the frames' */
+   *  frames' one after another when it has 1000 colours for each, else its first 1000 are all the frames'; a charset's
+   *  the same with a tile's chars in place of 1000 (multicolour: a colour of 8 or more makes its char multicolour, in
+   *  the colour's low three bits, a lower one hires) */
   limit?: number | null;
 }
 
@@ -49,8 +53,21 @@ export function blockFrames(gfx: BlockGfx, bytes: Uint8Array, look: FrameLook): 
     }
     case 'char': {
       const cols = Math.max(1, look.tile?.cols ?? 1), rows = Math.max(1, look.tile?.rows ?? 1), per = cols * rows;
-      const n = Math.min(most, Math.floor(bytes.length / 8 / per)), wide = look.mc ? 4 : 8;
-      for (let f = 0; f < n; f++) out.push(draw(8 * cols, 8 * rows, look.mc, look.colors, (x, y) => of(bytes[(f * per + (y >> 3) * cols + Math.floor(x / wide)) * 8 + (y & 7)], x % wide, look.mc)));
+      const n = Math.min(most, Math.floor(bytes.length / 8 / per)), wide = look.mc ? 4 : 8, ram = look.colorram;
+      if (!ram || ram.length < per) {
+        for (let f = 0; f < n; f++) out.push(draw(8 * cols, 8 * rows, look.mc, look.colors, (x, y) => of(bytes[(f * per + (y >> 3) * cols + Math.floor(x / wide)) * 8 + (y & 7)], x % wide, look.mc)));
+        break;
+      }
+      // each char in its colour: the frame's tile of colours, or the one for all
+      const each = n > 1 && ram.length >= per * n, w = 8 * cols, h = 8 * rows, c = look.colors;
+      for (let f = 0; f < n; f++) {
+        const px = new Uint8Array(w * h);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const cell = (y >> 3) * cols + (x >> 3), b = bytes[(f * per + cell) * 8 + (y & 7)], col = ram[(each ? f * per : 0) + cell] & 15;
+          px[y * w + x] = look.mc && col & 8 ? [c.bg, c.mc1, c.mc2, col & 7][of(b, (x & 7) >> 1, true)] : of(b, x & 7, false) ? (look.mc ? col & 7 : col) : c.bg;
+        }
+        out.push({ w, h, px });
+      }
       break;
     }
     case 'bitmap': {
