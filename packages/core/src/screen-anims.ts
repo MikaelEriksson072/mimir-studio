@@ -3,8 +3,8 @@
  * animation for a screen block of an Assembler project, each frame a whole screen of 1000 screen codes (40 × 25),
  * one after another: a program shows one by copying it to the screen. The Inspector's Script gives a screen block one
  * of them, and the block's lines are the screens it makes. Six draw their own (a plasma, fire, a tunnel, stars flying,
- * a checker floor, Conway's Life) and give their colours too, a colour RAM for each frame (perframe false: one for all
- * the frames); three move the screen of the source they are given (scrolled, wiped in or out, a shine across it): the
+ * a checker floor, Conway's Life) and give their colours too, a colour RAM for each frame (perframe false, or where the
+ * block has no room for them, block.room: one for all the frames); three move the screen of the source they are given (scrolled, wiped in or out, a shine across it): the
  * screen drawn in the block, which the Inspector keeps as the block's label with _base after it (asmGfxWrap), else a
  * box with a word in it, and its colours with it when they are given (colorram), a colour RAM for each frame.
  * The Python ones are the JavaScript ones written in Python, one for one, the same screens from the same inputs.
@@ -26,9 +26,10 @@ const MADE = [
 const PAINTED = [
   'colorram is its colours, under the block\'s label with _colorram after',
   'it: a colour RAM of 1000 colours for each frame, one after another, to',
-  'copy to colour RAM ($d800) with the frame\'s screen. With perframe false',
-  'it is one for all the frames, copied once. colors are the four colours',
-  'it paints with, 0 to 15.',
+  'copy to colour RAM ($d800) with the frame\'s screen. With perframe false,',
+  'or where the block has no room for them (8 frames with theirs are 16000',
+  'bytes), it is one for all the frames, copied once. colors are the four',
+  'colours it paints with, 0 to 15.',
 ];
 /** and what the ones that move a screen of the source say of it */
 const MOVED = [
@@ -39,8 +40,9 @@ const MOVED = [
   'box with a word in it. The input colorram is the source screen\'s',
   'colours, 1000 of them: given, they move with it, and the output colorram',
   'is a colour RAM for each frame, to copy to colour RAM ($d800) with the',
-  'frame\'s screen (one for all the frames when they stay where they are).',
-  'With none, colour RAM stays as the program has it.',
+  'frame\'s screen (one for all the frames when they stay where they are, or',
+  'where the block has no room for one each). With none, colour RAM stays as',
+  'the program has it.',
 ];
 /** the end of what a run prints when no block ran it */
 const NOTE = ': a screen block given this script in the Inspector writes them into the source';
@@ -85,13 +87,17 @@ const paint = band => {
   for (let y = 0; y < 25; y++) for (let x = 0; x < 40; x++) ram.push(colors[((band(x, y) % 4) + 4) % 4]);
   return ram;
 };
-// the screens given, and their colours: the colour RAMs of the frames (perframe), else the one for all of them
+// the screens given, and their colours: the colour RAMs of the frames (perframe) when the block has room for them where
+// it is (block.room), else the one for all of them
 const give = (list, rams, all, what) => {
-  const colorram = perframe ? rams : [all];
+  const need = list.length * (block.writes("colorram") ? 2000 : 1000), room = block.room;
+  const each = perframe && (room === null || need <= room);
+  const colorram = each ? rams : [all];
   block.output("screens", list);
   block.output("count", list.length);
   block.output("colorram", colorram.flat());
-  print(list.length + " screens of " + what + (colorram.length > 1 ? " and a colour RAM each" : " and their colours") + (block.run ? "" : "${NOTE}"));
+  const why = perframe && !each ? " (with a colour RAM each they are " + need + " bytes, and where the block is there is room for " + room + ": one colour RAM for all the frames)" : "";
+  print(list.length + " screens of " + what + (colorram.length > 1 ? " and a colour RAM each" : " and their colours") + why + (block.run ? "" : "${NOTE}"));
 };`),
   py: code(`
 import math
@@ -116,13 +122,17 @@ def shade(v):
 def paint(band):
     return [colors[band(x, y) % 4] for y in range(25) for x in range(40)]
 
-# the screens given, and their colours: the colour RAMs of the frames (perframe), else the one for all of them
+# the screens given, and their colours: the colour RAMs of the frames (PERFRAME) when the block has room for them where
+# it is (block.room), else the one for all of them
 def give(screens, rams, all_frames, what):
-    colorram = rams if PERFRAME else [all_frames]
+    need, room = len(screens) * (2000 if block.writes("colorram") else 1000), block.room
+    each = PERFRAME and (room is None or need <= room)
+    colorram = rams if each else [all_frames]
     block.output("screens", screens)
     block.output("count", len(screens))
     block.output("colorram", [c for ram in colorram for c in ram])
-    print(f"{len(screens)} screens of {what}" + (" and a colour RAM each" if len(colorram) > 1 else " and their colours") + ("" if block.run else "${NOTE}"))`),
+    why = f" (with a colour RAM each they are {need} bytes, and where the block is there is room for {room}: one colour RAM for all the frames)" if PERFRAME and not each else ""
+    print(f"{len(screens)} screens of {what}" + (" and a colour RAM each" if len(colorram) > 1 else " and their colours") + why + ("" if block.run else "${NOTE}"))`),
 };
 
 /* ---- the screen the ones that move a screen start from ---- */
@@ -162,12 +172,17 @@ const tint = (x, y, wrap, x0, y0) => {
   }
   return (x >= 0 && x < 40 && y >= 0 && y < 25 ? tints[40 * y + x] : tints[40 * y0 + x0]) & 15;
 };
-// the screens given, and the colour RAMs of the frames (one for all when the colours stay put; none without the source's)
+// the screens given, and the colour RAMs of the frames (one for all when the colours stay put; none without the source's;
+// the first frame's for all when the block has no room for one each where it is, block.room)
 const give = (list, rams, what) => {
+  const need = list.length * (block.writes("colorram") ? 2000 : 1000), room = block.room;
+  const each = rams.length < 2 || room === null || need <= room;
+  const colorram = each ? rams : rams.slice(0, 1);
   block.output("screens", list);
   block.output("count", list.length);
-  block.output("colorram", rams.flat());
-  print(list.length + " screens of " + what + (rams.length > 1 ? " and a colour RAM each" : rams.length ? " and their colours" : "") + (block.run ? "" : "${NOTE}"));
+  block.output("colorram", colorram.flat());
+  const why = each ? "" : " (with a colour RAM each they are " + need + " bytes, and where the block is there is room for " + room + ": the first frame's colours for all the frames)";
+  print(list.length + " screens of " + what + (colorram.length > 1 ? " and a colour RAM each" : colorram.length ? " and their colours" : "") + why + (block.run ? "" : "${NOTE}"));
 };
 const whose = own ? "the source's screen" : "a box (the source gives none)";`),
   py: code(`
@@ -214,12 +229,17 @@ def tint(x, y, wrap, x0, y0):
         x, y = x % 40, y % 25
     return (tints[40 * y + x] if 0 <= x < 40 and 0 <= y < 25 else tints[40 * y0 + x0]) & 15
 
-# the screens given, and the colour RAMs of the frames (one for all when the colours stay put; none without the source's)
+# the screens given, and the colour RAMs of the frames (one for all when the colours stay put; none without the source's;
+# the first frame's for all when the block has no room for one each where it is, block.room)
 def give(screens, rams, what):
+    need, room = len(screens) * (2000 if block.writes("colorram") else 1000), block.room
+    each = len(rams) < 2 or room is None or need <= room
+    colorram = rams if each else rams[:1]
     block.output("screens", screens)
     block.output("count", len(screens))
-    block.output("colorram", [c for ram in rams for c in ram])
-    print(f"{len(screens)} screens of {what}" + (" and a colour RAM each" if len(rams) > 1 else " and their colours" if rams else "") + ("" if block.run else "${NOTE}"))
+    block.output("colorram", [c for ram in colorram for c in ram])
+    why = "" if each else f" (with a colour RAM each they are {need} bytes, and where the block is there is room for {room}: the first frame's colours for all the frames)"
+    print(f"{len(screens)} screens of {what}" + (" and a colour RAM each" if len(colorram) > 1 else " and their colours" if colorram else "") + why + ("" if block.run else "${NOTE}"))
 
 whose = "the source's screen" if own else "a box (the source gives none)"`),
 };

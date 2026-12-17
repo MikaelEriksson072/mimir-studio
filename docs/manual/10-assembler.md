@@ -756,6 +756,12 @@ with the picture:
 The colours loop with the animation. Set `perframe` to `false` (`PERFRAME = False` in Python) for one colour RAM for
 all the frames, copied once. Their `colors` input holds the four colours they paint with.
 
+A colour RAM for each frame doubles what the block takes: 8 frames are 16000 bytes. Where the block has no room for
+that, the animation gives one colour RAM for all the frames, and the message after the run says so. For example, a
+block after code at `$c000` has room for 15360 bytes, from `$c400` (the screens start at a 1 KB boundary) to `$ffff`.
+Fewer frames, or the block somewhere with more room (`* = $4000` above it), gives a colour RAM for each frame again.
+When not even the screens fit, the message says how big the block is and how much room there is.
+
 The last three move the screen drawn in the block. It is kept as the label with `_base` after it (`scr_base`) and
 given as `source`, as with sprites and chars. A cleared screen, all spaces or all `@`, counts as nothing drawn, and
 then they move a box with a word in it. Give their `colorram` input the screen's colours, 1000 of them (a label of

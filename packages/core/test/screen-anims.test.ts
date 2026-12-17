@@ -10,8 +10,8 @@ const env: ScriptEnv = { files: [], names: new Map() };
 beforeAll(async () => { await loadPython(); });
 
 /** a template run, with a block's inputs when given: its screens (1000 bytes each), how many, its colour RAM */
-function run(t: ScriptTemplate, inputs?: Record<string, unknown>) {
-  const r = (t.code === 'py' ? runPy : runJs)(env, { source: t.source, pads: [] }, inputs ? { block: { inputs } } : {});
+function run(t: ScriptTemplate, inputs?: Record<string, unknown>, room?: number) {
+  const r = (t.code === 'py' ? runPy : runJs)(env, { source: t.source, pads: [] }, inputs || room != null ? { block: { inputs: inputs ?? {}, ...(room != null ? { room } : {}) } } : {});
   if (r.error) throw new Error(`${t.name} (${t.code}): ${r.error.msg} (line ${r.error.line})`);
   const out = r.block!.outputs as Record<string, unknown>;
   return { screens: blockValue(parseBlockType('screen[]'), out.screens, 'screens') as number[][], count: out.count as number, colorram: (out.colorram ?? null) as number[] | null, prints: r.prints ?? [] };
@@ -137,6 +137,27 @@ describe('the screen animations', () => {
     expect([all[999], all[0]]).toEqual([7, 9]);
     // the plasma's one for all is its first frame's
     expect(run(set(js('screen_plasma'), 'const perframe = true;', 'const perframe = false;')).colorram).toEqual(ram(run(js('screen_plasma')).colorram!, 0));
+  });
+
+  it('give one colour RAM for all the frames where the block has no room for one each, and say so', () => {
+    // 8 frames with a colour RAM each are 16000 bytes: room for 16000 is enough, 15999 is not
+    for (const name of ['screen_plasma', 'screen_fire', 'screen_tunnel', 'screen_stars', 'screen_checker', 'screen_life']) {
+      expect(run(js(name), {}, 16000).colorram!.length, name).toBe(8000);
+      const tight = run(js(name), {}, 15999), one = run(set(js(name), 'const perframe = true;', 'const perframe = false;'));
+      expect([tight.screens, tight.colorram], name).toEqual([one.screens, one.colorram]);
+      expect(tight.prints[0], name).toContain(' and their colours (with a colour RAM each they are 16000 bytes, and where the block is there is room for 15999: one colour RAM for all the frames)');
+      expect(run(py(name), {}, 15999), name).toEqual(tight);
+    }
+    // a block that does not write the colours: 8000 bytes are enough
+    expect(run(js('screen_fire'), {}, 8000).prints[0]).toContain(' and their colours (with a colour RAM each they are 16000 bytes');
+    const scr = runJs(env, { source: js('screen_fire').source, pads: [] }, { block: { inputs: {}, outputs: ['screens', 'count'], room: 8000 } });
+    expect([scr.error, scr.prints![0]]).toEqual([undefined, expect.not.stringContaining('room for')]);
+    // the screen scrolled with its colours: the first frame's for all
+    const COLORS = Array.from({ length: 1000 }, (_, i) => (i % 40) % 16), ins = { colorram: COLORS, dx: 1, dy: 0, frames: 4 };
+    const sc = run(js('screen_scroll'), ins, 7999);
+    expect([sc.colorram, sc.prints[0]]).toEqual([COLORS, expect.stringContaining(" and their colours (with a colour RAM each they are 8000 bytes, and where the block is there is room for 7999: the first frame's colours for all the frames)")]);
+    expect(run(py('screen_scroll'), ins, 7999)).toEqual(sc);
+    expect(run(js('screen_scroll'), ins, 8000).colorram!.length).toBe(4000);
   });
 
   it('move the screen of the source: scrolled round, wiped in and out, a shine across it; a box when it gives none', () => {

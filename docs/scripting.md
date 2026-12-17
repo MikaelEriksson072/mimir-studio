@@ -1021,6 +1021,10 @@ does. [`block`](scripting-api.md#api-g-block) has the inputs' values (`block.inp
 (`block.output("sine", values)`). An output is checked against its type as it is given: a value that does not fit
 stops the run at that line. `block.writes("sine")` says whether the block writes an output (gives it a label): a script
 that declares the same table in several forms makes only the one that is written (run by itself, every one).
+`block.room` is how many bytes the block's lines can be where it is in the program: from where its bytes start (after
+the `.align` a block of graphics has) up to the next bytes that stay where they are, else `$ffff`, less the bytes of the
+lines after it that move with it. A script can make less when there is not room for more (the screen animations give
+one colour RAM for all the frames then). Run by itself, or where nothing is assembled, it is `null` (`None`).
 
 | Type | What it is |
 |---|---|

@@ -33,7 +33,7 @@
  * ===================================================================== */
 import type { ScriptCode, ScriptLang, Vfs } from './types';
 import { ASM_SOURCE, checkAsm, type AsmCheck, type AsmProblem } from './asm-project';
-import { asmBlockText, asmCurve, asmEncodingAt, asmLabel, type AsmCurve, type AsmDataAs } from './asm-blocks';
+import { ASM_BLOCK_INFO, asmBlockText, asmCurve, asmEncodingAt, asmLabel, type AsmCurve, type AsmDataAs } from './asm-blocks';
 import { asmNames } from './asm-names';
 import { DEFAULT_ASM_FORMAT, asmFormat, type AsmFormatRules } from './asm-format';
 import { OPC } from './cpu/opcodes';
@@ -225,6 +225,8 @@ export interface ScriptBlockPrepared {
   problems: string[];
   /** the sum of the script and the inputs, which the block's `@generated` line keeps */
   sum: string;
+  /** where the block is and how many bytes it can be there (scriptBlockRun: for a script that reads block.room) */
+  room?: BlockRoom | null;
 }
 
 /** a table of the source named where a series, a record or a text is wanted: `label`, `label+4`, `label[16]` */
@@ -767,7 +769,12 @@ export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared
     const first = trial.problems[0], said = first ? `${first.file}${first.line ? ` line ${first.line}` : ''}: ${first.msg}` : 'no program';
     // (the sources did not assemble before either: what is wrong in the block's own lines is the block's all the same)
     const mine = trial.problems.find(p => p.file === job.file && p.line != null && p.line >= at && p.line < at + made.all.length);
-    if (!W.check || W.check.ok) problems.push(`with the block in them the sources do not assemble (${said}): nothing is written`);
+    if (!W.check || W.check.ok) {
+      // (too big for where it is: how big it is and how much room there is)
+      const room = /past \$ffff|written twice/.test(first?.msg ?? '') ? prep.room ?? scriptBlockRoom(job, sources) : null;
+      const big = room && plan.bytes > room.bytes ? `: the block is ${plan.bytes} bytes, and where it is, from $${h4(room.at)}, there is room for ${room.bytes}` : '';
+      problems.push(`with the block in them the sources do not assemble (${said})${big}: nothing is written`);
+    }
     else if (mine) problems.push(`the block's own lines do not assemble (its line ${mine.line! - at + 1}: ${mine.msg}): nothing is written`);
     else warnings.push(`the sources do not assemble (${said}), with the block or without it: its ${codes.length === written.length ? 'code' : 'tables'} could not be checked in the program`);
   } else if (trial) {
@@ -912,8 +919,11 @@ export interface ScriptBlockRan { block?: ScriptBlockResult | null; problem?: st
  * those; a block that does not settle then is not written. `runs`: how many times the script ran.
  */
 export async function scriptBlockRun(job: ScriptBlockJob, sources: { vfs: Vfs; main: string; args?: readonly string[] }, run: (inputs: Record<string, unknown>, prep: ScriptBlockPrepared) => Promise<ScriptBlockRan> | ScriptBlockRan): Promise<{ plan: ScriptBlockPlan; prep: ScriptBlockPrepared; runs: number }> {
-  let prep = scriptBlockPrepare(job), runs = 0;
+  // (the room only for a script that reads it: it takes the sources assembled once more)
+  const room = scriptReadsRoom(job.script) ? scriptBlockRoom(job, sources) : null;
+  let prep: ScriptBlockPrepared = { ...scriptBlockPrepare(job), room }, runs = 0;
   for (;;) {
+    prep = { ...prep, room };
     if (prep.problems.length) return { plan: scriptBlockFinish(job, prep, null, sources), prep, runs };
     const r = await run(prep.inputs, prep);
     runs++;
@@ -925,6 +935,47 @@ export async function scriptBlockRun(job: ScriptBlockJob, sources: { vfs: Vfs; m
     }
     prep = plan.again;
   }
+}
+
+/** where a block is in the program and how many bytes its lines can be there */
+export interface BlockRoom { at: number; bytes: number }
+
+const ROOM_PROBE = 'mimir_room_probe__';
+/** a script reads block.room */
+export const scriptReadsRoom = (s: BlockScript): boolean => /\bblock\s*\.\s*room\b/.test(s.source);
+
+/**
+ * Where a block's lines are in the program and how many bytes they can be there: the sources assembled with a label
+ * just above the block say where it starts; from there its own bytes, and those of the lines after it in its file
+ * that follow on (they move with it), up to the next bytes that stay where they are (another part of the program),
+ * else to $ffff. The bytes of the lines after it are taken off, and when its first output is graphics, those its .align
+ * skips (a screen at a 1 KB boundary): `at` is where they start. Null: the sources do not assemble that far, or the
+ * block is where nothing is assembled (a macro, an .if that is false).
+ */
+export function scriptBlockRoom(job: ScriptBlockJob, sources: { vfs: Vfs; main: string; args?: readonly string[] }): BlockRoom | null {
+  const lang = job.world.lang, tass = langIs(lang) === '64tass';
+  const lines = job.text.split(/\r?\n/), nl = /\r\n/.test(job.text) ? '\r\n' : '\n';
+  const from = job.block ? job.block.line : Math.max(1, Math.min(job.at ?? lines.length + 1, lines.length + 1));
+  const last = job.block ? job.block.last : from - 1;
+  const next = [...lines];
+  next.splice(from - 1, 0, tass ? ROOM_PROBE : `${ROOM_PROBE}:`);
+  let c: AsmCheck;
+  try { c = checkAsm({ ...sources.vfs, [job.file]: next.join(nl) }, sources.main, lang, { args: sources.args }); } catch { return null; }
+  const name = c.names.has(ROOM_PROBE) ? ROOM_PROBE : [...c.names.keys()].find(k => k.endsWith(`.${ROOM_PROBE}`));
+  const at = name == null ? undefined : c.names.get(name);
+  if (at == null || !Number.isInteger(at) || at < 0 || at > 0xffff) return null;
+  // (with the label above them, the block's lines are from + 1 to last + 1)
+  const { written, lines: lineOf } = c.asm, fi = c.files.indexOf(job.file) + 1;
+  let a = at, own = 0;
+  while (fi > 0 && a < 0x10000 && written[a] && c.fileOf[a] === fi && lineOf[a] > from) { if (lineOf[a] <= last + 1) own++; a++; }
+  let end = a;
+  while (end < 0x10000 && !written[end]) end++;
+  const bytes = end - at - (a - at - own);
+  // (graphics first: the block's lines start with an .align, as Insert block writes them)
+  const first = scriptBlockSpec(job.script.source, job.script.code).outputs.find(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
+  const g = first?.type.kind === 'gfx' ? first.type : first?.type.kind === 'list' && first.type.of.kind === 'gfx' ? first.type.of : null;
+  const align = g ? ASM_BLOCK_INFO[GFX_BLOCK[g.of]].align : 1, from0 = Math.ceil(at / align) * align;
+  return { at: from0, bytes: Math.max(0, bytes - (from0 - at)) };
 }
 
 /* ---- a table of a curve as a block that calls the waveform script (Insert block → Table → A curve) ---- */

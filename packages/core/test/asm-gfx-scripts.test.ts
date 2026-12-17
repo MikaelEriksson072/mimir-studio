@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
   ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, SCREEN_ANIM_JS, asmApplyLineEdits, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptStarter,
-  parseBlockType, runJs, runPy, scriptBlockEdited, scriptBlockHeadEdits, scriptBlockJob, scriptBlockRun, scriptBlockSpec, scriptBlockStates, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
+  parseBlockType, runJs, runPy, scriptBlockEdited, scriptBlockHeadEdits, scriptBlockJob, scriptBlockRoom, scriptBlockRun, scriptBlockSpec, scriptBlockStates, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
 const lines = (...l: string[]) => l.join('\n');
@@ -147,14 +147,17 @@ async function attach(src: string, s: BlockScript, mark: number, lang: ScriptLan
   const vfs: Vfs = { 'main.asm': w.text }, check = checkAsm(vfs, 'main.asm', lang), world = blockWorld(check, [{ path: 'main.asm', text: w.text }], lang);
   let job = scriptBlockJob(world, w.block, s);
   if (change) job = { ...job, ins: change({ ...job.ins }) };
-  const { plan } = await scriptBlockRun(job, { vfs, main: 'main.asm' }, inputs => {
-    const r = (s.code === 'py' ? runPy : runJs)(env, { source: s.source, pads: [] }, { block: { inputs } });
+  let prints: string[] = [];
+  const { plan } = await scriptBlockRun(job, { vfs, main: 'main.asm' }, (inputs, prep) => {
+    // (the room as the Assembler gives it)
+    const r = (s.code === 'py' ? runPy : runJs)(env, { source: s.source, pads: [] }, { block: { inputs, room: prep.room?.bytes ?? null } });
+    prints = r.prints ?? [];
     return { block: r.block ?? null, problem: r.error ? r.error.msg : null };
   });
   // (the text the editor gets: the block's lines in place of the lines the wrap took)
   const out = src.split('\n');
   out.splice(w.from - 1, w.to - w.from + 1, ...w.base, ...plan.text.replace(/\n$/, '').split('\n'));
-  return { wrap: w, plan, text: plan.ok ? out.join('\n') : null, problems: plan.problems };
+  return { wrap: w, plan, text: plan.ok ? out.join('\n') : null, problems: plan.problems, prints };
 }
 
 describe('a block of graphics given a script', () => {
@@ -384,6 +387,40 @@ describe('a block of graphics given a script', () => {
     expect(cb.ok).toBe(true);
     expect([cb.names.get('pic'), cb.names.get('pic_cycle')]).toEqual([0x2000, 0x2000 + 8000]);
     expect([...cb.asm.mem.slice(0x2000 + 8000, 0x2000 + 8012)]).toEqual([0, 0x6e, 3, 3, 0x06, 14, 14, 0x30, 6, 6, 0xe3, 0]);
+  });
+
+  it('a screen block with no room for a colour RAM each where it is gets one for all; one too big for its place says how big and how much room', async () => {
+    const life: BlockScript = { name: 'screen_life', code: 'js', source: SCREEN_ANIM_JS.find(t => t.name === 'screen_life')!.source };
+    // the code at $c000 and the screen block after it: its screens start at the next 1 KB, $c400, and from there to
+    // $ffff there is room for 15360 bytes; 8 screens with a colour RAM each are 16000
+    const src = lines('BasicUpstart2(start)', '* = $c000', 'start:  sei', '        jmp start', '// @block screen', 'screen: .byte $08, $09', '        .fill 998, $20', '// @end', '');
+    const r = await attach(src, life, 5);
+    expect(r.problems).toEqual([]);
+    expect(r.prints[0]).toContain('8 screens of Life and their colours (with a colour RAM each they are 16000 bytes, and where the block is there is room for 15360: one colour RAM for all the frames)');
+    const c = checkAsm({ 'main.asm': r.text! }, 'main.asm', 'kickass'), ram = c.names.get('screen_colorram')!;
+    expect([c.ok, c.names.get('screen'), ram - c.names.get('screen')!]).toEqual([true, 0xc400, 8000]);
+    expect([c.asm.written[ram + 999], c.asm.written[ram + 1000]]).toEqual([1, 0]);
+    // 16 frames do not fit even so: what the block is and how much room it has
+    const big = await attach(src, life, 5, 'kickass', ins => ({ ...ins, frames: '16' }));
+    expect(big.problems).toEqual([expect.stringMatching(/^with the block in them the sources do not assemble \(main\.asm line \d+: .*past \$ffff.*\): the block is 17000 bytes, and where it is, from \$c400, there is room for 15360: nothing is written$/)]);
+  });
+
+  it('says where a block is and how many bytes it can be there: up to bytes that stay put, less what moves with it', () => {
+    const script: BlockScript = { name: 't', code: 'js', source: '// @out t: byte[]\nblock.output("t", [block.room & 255]);' };
+    const room = (text: string, lang: ScriptLang = 'kickass') => {
+      const files = [{ path: 'main.asm', text }], world = blockWorld(checkAsm({ 'main.asm': text }, 'main.asm', lang), files, lang);
+      return scriptBlockRoom(scriptBlockJob(world, asmScriptBlocks(files).blocks[0], script), { vfs: { 'main.asm': text }, main: 'main.asm' });
+    };
+    // (the 100 bytes after the block move with it; the part at $4000 stays)
+    const kick = (body: string[]) => lines('* = $1000', 'start:  rts', '// @script t', '// @out t = tab', ...body, '// @endscript', 'after:  .fill 100, 0', '* = $4000 "other"', '        .byte 1', '');
+    expect(room(kick([]))).toEqual({ at: 0x1001, bytes: 0x4000 - 0x1001 - 100 });
+    // what the block's lines write now is its own: the same room
+    expect(room(kick(['tab:    .fill 50, 0']))).toEqual({ at: 0x1001, bytes: 0x4000 - 0x1001 - 100 });
+    // nothing above it: to $ffff
+    expect(room(lines('* = $c000', 'start:  rts', '// @script t', '// @out t = tab', '// @endscript', ''))).toEqual({ at: 0xc001, bytes: 0x10000 - 0xc001 });
+    expect(room(lines('* = $1000', 'start   rts', '; @script t', '; @out t = tab', '; @endscript', 'after   .fill 100, 0', '* = $4000', '        .byte 1', ''), '64tass')).toEqual({ at: 0x1001, bytes: 0x4000 - 0x1001 - 100 });
+    // in a macro that is not called: not known
+    expect(room(lines('* = $1000', 'start:  rts', '.macro M() {', '// @script t', '// @out t = tab', '// @endscript', '}', ''))).toBe(null);
   });
 
   it('a screen block given a screen scrolled keeps the screen drawn in it as scr_base, a cleared one is not kept; fire gives a colour RAM for each screen after them, 40 colours a line', async () => {

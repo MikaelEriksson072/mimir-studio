@@ -4405,6 +4405,42 @@ test('the screen animations in the Assembler\'s Inspector: a screen scrolled kee
   await expect(state).toContainText('up to date');
 });
 
+test('a screen animation in the Assembler\'s Inspector where the block has no room for a colour RAM each: one for all the frames, and the toast says why', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'isroom');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  // the code at $c000 and the screen block after it: its screens start at $c400, and from there to $ffff there is room
+  // for 15360 bytes, less than 8 screens with a colour RAM each (16000)
+  writeFileSync(file, ['BasicUpstart2(start)', '', '* = $c000', 'start:  sei', '        jmp start', '', '// @block screen', 'scr:    .fill 1000, $20', '// @end', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const block = page.locator('.inspector .insp-asm');
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8');
+  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+  const ram = (lines: number) => new RegExp(`\\nscr_colorram:\\n\\s+// colorram: byte\\[\\] 40 a line · .*\\n(\\s+\\.byte (\\$0[0-9a-f], ){39}\\$0[0-9a-f]\\n){${lines}}// @end\\n`);
+
+  await page.locator('.scr-editor .view-line', { hasText: /@block\sscreen/ }).click();
+  await openInspector();
+  await script.selectOption({ label: 'Screen animation: plasma · JavaScript' });
+  await expect.poll(disk).toContain('\n// @script screen_plasma\n');
+  await expect(toast(page, /The script printed: 8 screens of a plasma of \d waves and their colours \(with a colour RAM each they are 16000 bytes, and where the block is there is room for 15360: one colour RAM for all the frames\)/)).toBeVisible();
+  // one colour RAM: 25 lines of 40 colours
+  expect(disk()).toMatch(ram(25));
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await openInspector();
+  await expect(state).toContainText('up to date');
+  // 4 frames with a colour RAM each are 8000 bytes: they have room
+  const frames = block.getByRole('textbox', { name: 'Input frames' });
+  await frames.fill('4');
+  await frames.press('Enter');
+  await expect(toast(page, /The script printed: 4 screens of a plasma of \d waves and a colour RAM each/)).toBeVisible();
+  await expect.poll(disk).toMatch(ram(100));
+});
+
 test('the frames of a block of graphics in the Assembler\'s Inspector: played one after another, paused, stepped; a charset\'s tile chosen, or its script\'s; screens and a bitmap\'s colour steps from their scripts', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'iframes');
   mkdirSync(dir);

@@ -5637,6 +5637,37 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       - `asm-gfx-scripts.test.ts`: eldens 8 färg-RAM, 200 rader om 40.
       - `frames.test.ts` (7): en skärm i sitt eget färg-RAM, och `outputLength`.
       - e2e "the screen animations in the Assembler's Inspector …": färg-RAM:ets rader i filen, och ett tomt för scroll.
+  - **Plats för färg-RAM per ram** (`asm-script-blocks.ts`, `screen-anims.ts`, 2026-12-17). Användaren: "vissa av
+    screen animationerna får jag ett fel meddelande(se bilden) bland annat plasma" (bilden: "with the block in them the
+    sources do not assemble (main.asm line 425: program counter past $ffff): nothing is written").
+    - **Orsaken:** skärmblocket låg efter koden på `$c000`. Skärmarna börjar på nästa 1 KB-gräns (`.align $400`,
+      `$c400`), och därifrån till `$ffff` finns 15360 bytes. 8 skärmar med ett färg-RAM var är 16000. Förut, med ett
+      färg-RAM för alla, var de 9000. De tre som flyttar en skärm (utan färger) gav fortfarande 8000 och fungerade.
+    - **`block.room`** säger hur många bytes blockets rader får vara där det står. `scriptBlockRoom` assemblerar
+      källorna med en etikett (`mimir_room_probe__`) precis ovanför blocket. Därifrån räknas blockets egna bytes och
+      bytes från raderna efter det i samma fil som följer direkt (de flyttas med blocket), fram till nästa bytes som
+      står kvar (en annan del av programmet), annars till `$ffff`. Bytes från raderna efter blocket dras av. När
+      blockets första output är grafik dras också det dess `.align` hoppar över av, och `at` är där bytes börjar.
+      `null` när källorna inte assembleras så långt eller blocket står där inget assembleras (ett makro, en falsk
+      `.if`). Rummet räknas bara för ett skript som läser `block.room` (`scriptReadsRoom`), eftersom det kostar en
+      assemblering till. Skriptet får det i `ScriptBlockData.room`.
+    - **Skärmanimationerna** ger ett färg-RAM per ram bara när det får plats (`need <= block.room`, eller rummet är
+      okänt). Annars ger de ett för alla ramar och säger det: "8 screens of a plasma of 2 waves and their colours
+      (with a colour RAM each they are 16000 bytes, and where the block is there is room for 15360: one colour RAM for
+      all the frames)". *scrolled* med färger ger då första ramens färger för alla.
+    - **Felet säger storleken** när blocket inte får plats ändå (past `$ffff` eller *written twice*): "… the block is
+      17000 bytes, and where it is, from $c400, there is room for 15360: nothing is written".
+    - **Toasten efter en körning från inspektorn** (Run, en input, ett skript valt) har det skriptet skrev först:
+      ". The script printed: …".
+    - **Mina val, inte användarens ord:** att falla tillbaka till ett färg-RAM för alla i stället för att ge fel, att
+      skriptet får veta rummet (`block.room`), att det som `.align` hoppar över räknas bort, och utskriften i toasten.
+    - Testat:
+      - `asm-gfx-scripts.test.ts`: ett skärmblock efter koden på `$c000` får ett färg-RAM (Life, rum 15360 från
+        `$c400`); med 16 ramar säger felet storlek och rum; `scriptBlockRoom` med bytes som flyttas och en del som
+        står kvar, med blockets egna bytes, till `$ffff`, i 64tass, och i ett makro (`null`).
+      - `screen-anims.test.ts` (6): rum 16000 räcker, 15999 ger ett för alla och säger det, i båda språken; ett block
+        som inte skriver färgerna; scrollens färger.
+      - e2e "a screen animation in the Assembler's Inspector where the block has no room for a colour RAM each …".
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

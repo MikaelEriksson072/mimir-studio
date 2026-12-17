@@ -18,6 +18,9 @@
  *     block.run                                    true when a block of the source runs the script
  *     block.writes("sine")                         whether the block writes an output (gives it a label): a script
  *                                                  can make only what is written (run by itself: every one)
+ *     block.room                                   how many bytes the block's lines can be where it is in the program,
+ *                                                  before they run past $ffff or into bytes that stay where they are
+ *                                                  (null: not known, run by itself)
  *
  * The types (a value's bytes are what the type says, so a table of the source can be read as one, and written as one):
  *
@@ -886,6 +889,8 @@ export interface ScriptBlockData {
   assembler?: 'kickass' | '64tass';
   /** the outputs the block writes (those it gives a label; missing: every one) */
   outputs?: readonly string[];
+  /** how many bytes the block's lines can be where it is (scriptBlockRoom; null or missing: not known) */
+  room?: number | null;
 }
 /** what a run gave a block: its outputs by name (checked against their types, plain values) */
 export interface ScriptBlockResult { outputs: Record<string, unknown> }
@@ -914,6 +919,7 @@ export function blockApi(spec: ScriptBlockSpec, data: ScriptBlockData | null, gi
     run: !!data,
     about: spec.about,
     assembler: data?.assembler ?? 'kickass',
+    room: data?.room ?? null,
     inputs: Object.freeze(ordered),
     declared: Object.freeze({ inputs: Object.freeze(spec.inputs.map(port)), outputs: Object.freeze(spec.outputs.map(port)) }),
     input(name: unknown) {
