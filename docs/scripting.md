@@ -1212,6 +1212,11 @@ A row as wide as the graphics is hires and one half as wide multicolour, and the
 cell a column). An input can be graphics too; its value is read from a table of the source by its label (`ship`),
 and the script gets its bytes (a series: a list of them, a list of bytes each).
 
+The nine *Sprite animation* templates, in JavaScript and in Python, are scripts of this kind to read and start from.
+Five draw their frames: a star, a ball, an explosion, a cube and a walking figure. Four move a sprite given in their
+`source: sprite[] = []` input: turned round, zoomed, flipped over and dissolving. Each pixel of a frame is taken from
+where it was in that sprite. The Inspector gives such a script the sprite drawn in the block, kept as `ship_base`.
+
 ## <a id="g-run-on-files"></a>Running on files
 
 A script can work on the files of the mounted disk or tape, so that the game's own unpacker or a decryption is run on

@@ -83,6 +83,7 @@ function AsmBlockScriptRow({ t, lang }: { t: AsmTypeTarget; lang: ScriptLang }) 
           const v = e.target.value;
           if (v === '') { if (sb) ask({ do: 'remove' }); }
           else if (v === '+js' || v === '+py') ask({ do: 'new', code: v.slice(1) as 'js' | 'py' });
+          else if (v.startsWith('+tpl:')) { const [code, name] = v.slice(5).split(':'); ask({ do: 'template', name, code: code as 'js' | 'py' }); }
           else ask({ do: sb ? 'switch' : 'add', script: v });
         }}>
           <option value="">{sb ? 'No script (keep its lines as they are)' : 'No script'}</option>
@@ -90,11 +91,12 @@ function AsmBlockScriptRow({ t, lang }: { t: AsmTypeTarget; lang: ScriptLang }) 
           {project.length > 0 && <optgroup label="The project's scripts">{project.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
           {library.length > 0 && <optgroup label="The library's scripts">{library.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
           <optgroup label="A new script to start from"><option value="+js">New script · JavaScript</option><option value="+py">New script · Python</option></optgroup>
+          {(['js', 'py'] as const).map(code => { const ts = b.starters.filter(x => x.code === code); return ts.length > 0 && <optgroup key={code} label={`Templates to start from · ${word(code)}`}>{ts.map(x => <option key={x.name} value={`+tpl:${code}:${x.name}`}>{x.title} · {word(code)}</option>)}</optgroup>; })}
         </select>
       </label>
       {!sb && <p className="muted small">{b.choices.length
         ? <>A script can make the block's {g.many}: its lines are then what the script makes, as many as it makes (the label stays). What the block has now is replaced, one step to undo.</>
-        : <>No script of the project or the library makes {g.many} yet: one says so with <span className="mono">{cm} @out frames: {OUT_TYPE[b.gfx]}</span> and gives them with <span className="mono">block.output("frames", …)</span>. New script starts from one.</>}</p>}
+        : <>No script of the project or the library makes {g.many} yet: one says so with <span className="mono">{cm} @out frames: {OUT_TYPE[b.gfx]}</span> and gives them with <span className="mono">block.output("frames", …)</span>. New script starts from one{b.starters.length > 0 ? <>, and a template to start from is one ready made ({new Set(b.starters.map(x => x.name)).size} {b.gfx === 'sprite' ? 'animations' : 'of them'}, in JavaScript and Python, added to the project)</> : null}.</>}</p>}
       {sb && <>
         <div className="insp-asm-script-state" role="status" aria-label="How the block stands">
           <Icon name={STATE_ICON[sb.state]} size={13} className={cx('asd-state', sb.state)} />

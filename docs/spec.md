@@ -5451,14 +5451,52 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - **Mina val, inte användarens ord:** typernas namn och värdenas former, att blockets etikett behålls och de andra
       outputs heter efter den, att raderna ersätts i ett steg, att bara huvudet skrivs när körningen misslyckas, att
       skärmblock också kan ha ett skript, och skripten att börja från.
-    - **Inte byggt:** de egentliga grafikskripten (användaren: "Vi skapar dessa skript senare"), blockets handritade
-      grafik som input till skriptet (en `ship_base`), och skripten att börja från i *Insert block*s mallar.
+    - **Inte byggt:** skripten att börja från i *Insert block*s mallar. (De egentliga grafikskripten och blockets
+      handritade grafik som input, en `ship_base`, kom med *Sprite-animationer* nedan.)
     - Testat: `asm-gfx-scripts.test.ts` (24: typerna, bytes, rader av pixlar, bitmap och skärm, serier, läst och sagd,
       skripten som passar, blocket gjort och kört i Kick Assembler och 64tass, växer och krymper, etiketten ovanför,
       inuti med kod efter och nygjord, vad som vägras, ett skript som misslyckas, tillbaka till vanliga rader, huvudet
       skrivet på nytt, skripten att börja från i JavaScript och Python, och skriptguidens exempel) och e2e
       "the Inspector's Script in the Assembler …" (`assembler.spec.ts`: nytt skript, en input, ångra, *No script*, och
       projektets skript valt igen).
+  - **Sprite-animationer** (`sprite-anims.ts`, 2026-12-17). Användaren: "Skapa sprite-animationsskripten nu", skripten
+    som *Grafik ur ett skript* väntade på ("Vi skapar dessa skript senare").
+    - **Nio mallar** i JavaScript (`ANIM_JS`, sist i `JS_TEMPLATES`) och Python (`ANIM_PY`, en för en och byte för
+      byte samma), var och en ett skript för ett spriteblock: `@out sprites: sprite[frames]` och `@out count: number`,
+      ramarna som rader av text (`#` och `.`, multicolour `.123`), inställningar överst som de andra mallarnas och en
+      rad om vad den gjorde. Fem ritar sina egna: *spinning star* (`anim_star`: `points`, `inner`, `radius`, `filled`;
+      inställningen `turn`), *bouncing ball* (`anim_ball`: `radius`, `height`, `squash` där den landar; `shine`),
+      *explosion* (`anim_explosion`: `sparks` ur ett `seed`, en Lehmer-följd som ger samma i båda språken; `fire`),
+      *turning cube* (`anim_cube`: `size`, `tilt`, en kvarts varv som loopar; `distance` för perspektivet) och
+      *walking figure* (`anim_walk`: `stride`; `arms`). Fyra flyttar en sprite ur källan (`source: sprite[] = []`;
+      flera tar tur om ramarna, `multicolor` läser två bitar en pixel): *turned round* (`anim_rotate`: `turn` grader,
+      negativt motsols; `centreX`/`centreY`), *zoomed* (`anim_zoom`: `smallest`–`largest` procent; `back`), *flipped
+      over* (`anim_flip`: `upright` som ett mynt eller som en skylt; `mirror`) och *dissolving* (`anim_dissolve`:
+      pixel för pixel i en ordning ur ett `seed`, `appear` åt andra hållet; `pingpong`). Ger källan ingen sprite som har
+      en pixel flyttas mallens eget skepp (`ANIM_SHIP`). `frames` är 16 (gången 8, explosionen 12); 48 mallar per språk.
+    - **I inspektorn** listar *Script* mallarna som gör blockets slag under *Templates to start from · JavaScript* och
+      *· Python* (`GFX_STARTERS`, `gfxScriptFits` på mallarna: nio för sprites, inga för de andra slagen ännu). Vald
+      läggs mallen i projektet (finns den redan där, oändrad, används den igen) och blocket får den som ett eget skript.
+    - **Spriten som är ritad behålls:** har skriptet en input av blockets slag (`gfxSourceInput`) och har blocket en
+      ritad pixel (en byte som inte är 0 bland dess bytes i senaste kontrollen), kopieras blockets rader (markeringen
+      till `@end`, med `.align` och etiketten) före skriptblocket med etiketten `ship_base` (ett ledigt namn) och en tom
+      rad, och inputen får `= ship_base`. Andra etiketter bland raderna lämnas utanför kopian (ensam på raden går raden,
+      före kod blir den mellanslag), så att inget namn definieras två gånger och tabellen är hela spriten; markeringen `multicolor` ger `multicolor = true`. Det ritade blir den första
+      ramen och resten flyttas ur det; att rita om `ship_base` och *Run* ger nya ramar. Toasten säger att spriten är
+      behållen. Ett annat skript (`asmGfxSwitch`) behåller de inputs båda har med samma typ (före: inga), och ett som
+      flyttar en sprite får `ship_base` igen när den finns.
+    - **Mina val, inte användarens ord:** vilka nio animationer, deras inputs och inställningar, skeppet, att det ritade
+      behålls som `_base` före blocket (inte inuti det), att inputs följer med till ett annat skript, och att en mall
+      som redan finns i projektet används igen.
+    - **Inte byggt:** animationer för tecken, bitmappar och skärmar, och en förhandsvisning som spelar ramarna i
+      inspektorn.
+    - Testat: `sprite-anims.test.ts` (5: nio i båda språken; var och en med sina och ett blocks ramar, Python byte för
+      byte som JavaScript; vad de ritar; skeppet vänt ett halvt varv, zoomat, vänt och upplöst; källans sprites, flera
+      och multicolour), `asm-gfx-scripts.test.ts` (2 till, 26: `ship_base` behållen i Kick Assembler och 64tass, med
+      multicolour, en etikett till bland raderna, ingen när inget är ritat eller skriptet ritar själv; ett annat skript
+      med inputs och `ship_base`), mallarnas tester (fyrtioåtta) och e2e "the sprite animations in the Assembler's
+      Inspector …" (`assembler.spec.ts`: vridningen med `ship_base`, stjärnan, tillbaka till projektets `anim_rotate`
+      utan en kopia).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

@@ -4260,6 +4260,52 @@ test('the Inspector\'s Script in the Assembler: a sprite block given a new scrip
   await expect.poll(disk).toContain('// @script sprites_script\n');
 });
 
+test('the sprite animations in the Assembler\'s Inspector: one that moves a sprite keeps the one drawn in the block as ship_base and turns it; the star draws its own, and the same template is not added twice', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'ianim');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  lda #(ship & $3fff) / 64', '        sta $07f8', '        rts', '', '* = $2000 "sprites"', '// @block sprite', 'ship:   .fill 64, $55', '// @end', 'after:  .byte $aa', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const block = page.locator('.inspector .insp-asm');
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8');
+  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+
+  // the list has the nine animations to start from, in JavaScript and in Python
+  await line(/ship:\s+\.fill/).click();
+  await openInspector();
+  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (9 animations, in JavaScript and Python, added to the project)');
+  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(9);
+  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(9);
+  // turned round: the sprite drawn in the block is kept before it as ship_base, the script's source; its 16 frames are ship
+  await script.selectOption({ label: 'Sprite animation: sprite turned round · JavaScript' });
+  await expect.poll(disk).toContain('* = $2000 "sprites"\n// @block sprite\nship_base:   .fill 64, $55\n// @end\n\n// @script anim_rotate\n// @in  source  = ship_base\n// @out sprites = ship\n// @out count   = ship_count\n// @generated ');
+  expect(disk()).toContain('        // sprite 15 of 16: 24×21\n');
+  expect(disk()).toMatch(/\n\.const ship_count = \$10 /);
+  await expect(toast(page, 'Updated the block ship, made by the script anim_rotate (Sprite animation: sprite turned round) from the sprites drawn in it, kept as ship_base (draw in them and Run)')).toBeVisible();
+  await openInspector();
+  await expect(script).toHaveValue('anim_rotate');
+  await expect(state).toContainText('up to date');
+  await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('ship_base');
+  await expect(block.getByRole('textbox', { name: 'Input turn' })).toHaveAttribute('placeholder', '360');
+  // the star draws its own: no source, ship_base stays where it is
+  await script.selectOption({ label: 'Sprite animation: spinning star · JavaScript' });
+  await expect.poll(disk).toContain('\n// @script anim_star\n// @out sprites = ship\n// @out count   = ship_count\n// @generated ');
+  expect(disk()).toContain('ship_base:   .fill 64, $55\n');
+  // back to turning, from its template: the project's anim_rotate again (not a copy), given ship_base again
+  await openInspector();
+  await script.selectOption({ label: 'Sprite animation: sprite turned round · JavaScript' });
+  await expect.poll(disk).toContain('\n// @script anim_rotate\n// @in  source  = ship_base\n');
+  await openInspector();
+  await expect(script.locator('optgroup[label="The project\'s scripts"] option')).toHaveText(['anim_rotate · JavaScript', 'anim_star · JavaScript']);
+  await expect(state).toContainText('up to date');
+});
+
 test('Multicolor in the Graphics tab of an Assembler project: a bitmap selected says multicolor or hires in its mark; one with no mark is only drawn so', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'gmc');
   mkdirSync(dir);

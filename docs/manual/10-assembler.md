@@ -577,8 +577,8 @@ table, a sorted record table, unrolled code.
 To insert one: **Insert block** → **Script**, or + on **Scripts in the code**. In the dialog:
 
 1. Pick the script: one of the project's, the library's, or a template (*Sine table, for a script block*, *Waveforms,
-   for a script block*, *Records sorted, for a script block*, *Code written out, for a script block*), which is then
-   added to the project.
+   for a script block*, *Records sorted, for a script block*, *Code written out, for a script block*, and the nine
+   [sprite animations](#sprite-animations)), which is then added to the project.
 2. Give each **Input** a value: a number (with arithmetic, such as `255+23*2-(3+4)`), a name of the program, or for a
    series **From a table…** of your source. The line under the field says what the value is read as, or what is wrong.
 3. Tick the **Outputs** to write and give each its label.
@@ -631,7 +631,8 @@ animation, a font, a pattern. The inspector's **Script**, under the block's Type
 
 - One of the project's or the library's scripts that makes graphics of the block's kind, or **New script ·
   JavaScript** / **New script · Python**: a script to start from, added to the project (a ball that grows for sprites,
-  chars that fill from the bottom, rings for a bitmap, a pattern of screen codes).
+  chars that fill from the bottom, rings for a bitmap, a pattern of screen codes). A sprite block also has the
+  [sprite animations](#sprite-animations).
 - The block becomes a [script block](#script-blocks): the script's lines over it, `// @endscript` under it, and its
   lines are what the script makes, under the block's own label. The script makes as many sprites or chars as it
   likes, and the block grows or shrinks to fit each time it runs. Its other outputs get the label with their name
@@ -646,6 +647,33 @@ animation, a font, a pattern. The inspector's **Script**, under the block's Type
 If the script fails, only its lines over and under the block are written, and the toast says why: the block keeps its
 own graphics until **Run** makes them. How to write a script that makes graphics is in
 [the scripting guide](../scripting.md#g-script-block-gfx).
+
+### Sprite animations
+
+For a sprite block the list also has nine animations ready made, under **Templates to start from · JavaScript** and
+**· Python**. Picked, the template is added to the project and makes the block's frames: 16 of them, unless its
+`frames` input says otherwise. A second block given the same animation uses the project's copy.
+
+| Animation | What it draws | Its inputs |
+|---|---|---|
+| Spinning star | a star turning | `points`, `inner`, `radius`, `filled` |
+| Bouncing ball | a ball bouncing, squashed where it lands | `radius`, `height`, `squash` |
+| Explosion | a ball of fire, then sparks flying out (12 frames) | `sparks`, `seed` |
+| Turning cube | a wire cube, a quarter turn that loops | `size`, `tilt` |
+| Walking figure | a figure taking a step (8 frames) | `stride` |
+| Sprite turned round | the block's sprite turning | `turn` (in degrees; a negative number turns it the other way) |
+| Sprite zoomed | the block's sprite growing and shrinking | `smallest`, `largest` (in percent) |
+| Sprite flipped over | the block's sprite turning as a coin does, or flipping as a sign does | `upright` |
+| Sprite dissolving | the block's sprite going pixel by pixel | `seed`, `appear` |
+
+The last four move a sprite. If the block has a sprite drawn in it, that sprite is kept: its lines are copied above
+the script block under the label with `_base` after it (`ship_base`), and the script's `source` input is set to that
+label. The drawn sprite is then the first frame. Draw in `ship_base` and press **Run** to get new frames. A block
+marked multicolour sets `multicolor` too. With nothing drawn, these four move a ship of their own.
+
+Each template also has settings at its top: the star's `turn`, the ball's `shine`, how far the eye is from the cube,
+and so on. **Show the script** opens the template in the Scripts tab, where they can be changed. When another script is
+picked for the block, the inputs both scripts have keep their values.
 
 ### Pictures in the editor
 

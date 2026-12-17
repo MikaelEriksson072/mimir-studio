@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  asmApplyLineEdits, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptStarter,
+  ANIM_JS, asmApplyLineEdits, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptStarter,
   parseBlockType, runJs, runPy, scriptBlockEdited, scriptBlockHeadEdits, scriptBlockJob, scriptBlockRun, scriptBlockSpec, scriptBlockStates, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
@@ -153,7 +153,7 @@ async function attach(src: string, s: BlockScript, mark: number, lang: ScriptLan
   });
   // (the text the editor gets: the block's lines in place of the lines the wrap took)
   const out = src.split('\n');
-  out.splice(w.from - 1, w.to - w.from + 1, ...plan.text.replace(/\n$/, '').split('\n'));
+  out.splice(w.from - 1, w.to - w.from + 1, ...w.base, ...plan.text.replace(/\n$/, '').split('\n'));
   return { wrap: w, plan, text: plan.ok ? out.join('\n') : null, problems: plan.problems };
 }
 
@@ -296,6 +296,62 @@ describe('a block of graphics given a script', () => {
     expect(out.split('\n').length).toBe(r.text!.split('\n').length + 1);
     const b2 = asmScriptBlocks([{ path: 'main.asm', text: out }]).blocks[0];
     expect(scriptBlockStates(blockWorld(checkAsm({ 'main.asm': out }, 'main.asm', 'kickass'), [{ path: 'main.asm', text: out }], 'kickass'), [b2], () => BARS)[0].state).toBe('stale');
+  });
+
+  it('keeps the sprite drawn in the block for a script that moves one: a block of its own before it, ship_base, given as its source', async () => {
+    const rotate: BlockScript = { name: 'anim_rotate', code: 'js', source: ANIM_JS.find(t => t.name === 'anim_rotate')!.source };
+    const r = await attach(SRC(), rotate, 7, 'kickass', ins => ({ ...ins, frames: '4' }));
+    expect(r.problems).toEqual([]);
+    expect([r.wrap!.kept, r.wrap!.ins]).toEqual(['ship_base', { source: 'ship_base' }]);
+    const t = r.text!.split('\n');
+    // (the block as it was, its label ship_base, an empty line, then the script block with the label ship)
+    expect(t.slice(5, 9)).toEqual(['        .align $40', '// @block sprite', 'ship_base:', '        // sprite 0: 24×21']);
+    expect(t[31]).toBe('// @end');
+    expect(t.slice(32, 35)).toEqual(['', '// @script anim_rotate', '// @in  source  = ship_base']);
+    const c = checkAsm({ 'main.asm': r.text! }, 'main.asm', 'kickass'), ship = c.names.get('ship')!, base = c.names.get('ship_base')!;
+    expect(c.ok).toBe(true);
+    // (the first frame is the sprite as it was drawn, the next turned a quarter round)
+    expect([...c.asm.mem.slice(ship, ship + 63)]).toEqual([...c.asm.mem.slice(base, base + 63)]);
+    expect([...c.asm.mem.slice(ship + 64, ship + 127)]).not.toEqual([...c.asm.mem.slice(base, base + 63)]);
+    expect(r.text).toMatch(/^\.const ship_count = \$04 /m);
+    // 64tass: the label without its colon
+    const tass = await attach(SRC(true), { ...rotate }, 7, '64tass');
+    expect(tass.problems).toEqual([]);
+    expect(tass.text!.split('\n').slice(6, 8)).toEqual(['; @block sprite', 'ship_base']);
+    expect(checkAsm({ 'main.asm': tass.text! }, 'main.asm', '64tass').ok).toBe(true);
+    // a multicolour block: multicolor is given too
+    const mc = await attach(SRC().replace('// @block sprite', '// @block sprite multicolor'), rotate, 7);
+    expect(mc.wrap!.ins).toEqual({ source: 'ship_base', multicolor: 'true' });
+    // nothing drawn in it (all 0): nothing kept, the script's own ship
+    const empty = await attach(SRC().replace(/%11111111, %00000000, %11111111/g, '%00000000, %00000000, %00000000'), rotate, 7);
+    expect([empty.wrap!.kept, empty.wrap!.base, empty.problems]).toEqual([null, [], []]);
+    // another label among its lines is left out of the copy (alone on its line, or spaces before code): no name is
+    // defined twice, and ship_base's table is the whole sprite
+    const mid = await attach(SRC().replace('        .byte $00  ', 'ship_mid:\n        .byte $00  ').replace('        .byte %11111111, %00000000, %11111111\n', 'ship_row: .byte %11111111, %00000000, %11111111\n'), rotate, 7, 'kickass', ins => ({ ...ins, frames: '2' }));
+    expect([mid.problems, mid.problem]).toEqual([[], undefined]);
+    expect(mid.wrap!.base.filter(l => /ship_(mid|row)/.test(l))).toEqual([]);
+    expect(mid.wrap!.base).toContain('          .byte %11111111, %00000000, %11111111');
+    const cm = checkAsm({ 'main.asm': mid.text! }, 'main.asm', 'kickass');
+    expect(cm.ok).toBe(true);
+    expect([...cm.asm.mem.slice(cm.names.get('ship')!, cm.names.get('ship')! + 63)]).toEqual([...cm.asm.mem.slice(cm.names.get('ship_base')!, cm.names.get('ship_base')! + 63)]);
+    // a script that draws its own: nothing kept either
+    const star = await attach(SRC(), { name: 'anim_star', code: 'js', source: ANIM_JS[0].source }, 7);
+    expect([star.wrap!.kept, star.problems]).toEqual([null, []]);
+  });
+
+  it('given another script keeps the inputs both have and gives a script that moves a sprite the one kept', async () => {
+    const rotate: BlockScript = { name: 'anim_rotate', code: 'js', source: ANIM_JS.find(t => t.name === 'anim_rotate')!.source };
+    const star: BlockScript = { name: 'anim_star', code: 'js', source: ANIM_JS.find(t => t.name === 'anim_star')!.source };
+    const r = await attach(SRC().replace('// @block sprite', '// @block sprite multicolor'), rotate, 7, 'kickass', ins => ({ ...ins, frames: '6', turn: '90' }));
+    const files = [{ path: 'main.asm', text: r.text! }], world = blockWorld(checkAsm({ 'main.asm': r.text! }, 'main.asm', 'kickass'), files, 'kickass');
+    const b = asmScriptBlocks(files).blocks[0];
+    // to the star: frames (a byte in both), not turn (the star has none) or source
+    const toStar = asmGfxSwitch(b, world, star, 'sprite', rotate);
+    expect('ins' in toStar && toStar.ins).toEqual({ frames: '6' });
+    expect('label' in toStar && toStar.label).toBe('ship');
+    // back to turning: the sprite kept as ship_base is its source again, multicolour as its mark says
+    const back = asmGfxSwitch({ ...b, script: 'anim_star', ins: [{ ...b.ins.find(i => i.name === 'frames')! }] }, world, rotate, 'sprite', star);
+    expect('ins' in back && back.ins).toEqual({ frames: '6', source: 'ship_base', multicolor: 'true' });
   });
 });
 

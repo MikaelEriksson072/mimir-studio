@@ -7,6 +7,7 @@
  * tab shows as fields. An address in a setting is a number, or a name of the program in quotes ("tbl_001").
  * ===================================================================== */
 import type { ScriptTemplate } from './script-templates';
+import { ANIM_JS } from './sprite-anims';
 
 const W = 76;
 const box = (title: string, text: readonly string[]): string[] => [
@@ -1808,4 +1809,4 @@ const debugSnapshots = js('debug_snapshots', 'Snapshots: tries from the same mom
   '}',
 ]);
 
-export const JS_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, debugSnapshots, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, waveform, tableRecords, codeUnrolled];
+export const JS_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, debugSnapshots, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, waveform, tableRecords, codeUnrolled, ...ANIM_JS];

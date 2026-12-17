@@ -44,7 +44,15 @@ export const gfxScriptFits = (s: Pick<BlockScript, 'source' | 'code'>, gfx: Bloc
 /** what a block of graphics with a script in front of it is: the source with the script block in it, the lines of the
  *  source it takes (`from`-`to`, from 1: the block's mark and @end, with its label and .align above them), the script
  *  block, the output that makes the graphics and its label (the block's own), and the labels of the other outputs */
-export interface AsmGfxWrap { text: string; from: number; to: number; block: AsmScriptBlock; output: string; label: string; outs: Record<string, string> }
+export interface AsmGfxWrap {
+  text: string; from: number; to: number; block: AsmScriptBlock; output: string; label: string; outs: Record<string, string>;
+  /** the lines that go before the script block (empty: none): the graphics drawn in the block, kept as `kept` for a
+   *  script that moves graphics it is given, and an empty line */
+  base: string[];
+  kept: string | null;
+  /** the inputs the head gives (the kept graphics, and multicolor when the block's mark says it) */
+  ins: Record<string, string>;
+}
 
 const MNEMONICS = new Set(OPC.map(o => o.mn));
 /** a label alone on its line (Kick Assembler's with a colon, 64tass's without), a plain name: its name */
@@ -88,14 +96,57 @@ export function asmGfxWrap(text: string, file: string, markLine: number, script:
   if (from > 1 && alignOf(lines[from - 2]) === ASM_BLOCK_INFO[kind].align) from--;
   if (!label) for (let l = markLine + 1; l < mark.end && !label; l++) label = labelAt(lines[l - 1]);
   const output = made[0];
+  const had = label != null && world.defs.has(label);
   label ??= scriptBlockLabel(world, output.name, false);
   const ordered = gfxBlockOuts(spec, output, label, world);
-  const head = scriptBlockHeadLines({ world, script, ins: {}, outs: ordered });
-  const next = [...lines.slice(0, from - 1), ...head, ...lines.slice(from - 1, mark.end), `${cm} @endscript`, ...lines.slice(mark.end)];
+  // a script that moves graphics it is given (a sprite turned round) gets the ones drawn in the block: kept as a block
+  // of their own before it, under the label with _base after it (its lines as they were, the label's name changed)
+  const ins: Record<string, string> = {}, src = gfxSourceInput(spec, gfx);
+  let base: string[] = [], kept: string | null = null;
+  // (the copy has one label, the block's own with _base after it, a free name: any other among its lines is left out of
+  // it, so that no name is defined twice and the label's table is the whole block)
+  const own = lines.slice(from - 1, mark.end), at = own.findIndex(t => (labelOf(t) ?? labelAt(t)) === label);
+  if (src && had && at >= 0 && gfxDrawn(world, file, label, markLine, mark.end)) {
+    const to = scriptBlockLabel(world, `${label}_base`, false, new Set(Object.values(ordered)));
+    kept = to;
+    base = [];
+    own.forEach((t, k) => {
+      const n = labelOf(t) ?? labelAt(t);
+      if (k === at) base.push(t.replace(new RegExp(`^(\\s*)${label}(?=:|\\s|$)`), (_m, sp: string) => sp + to));
+      else if (!n) base.push(t);
+      // (another label: alone on its line the line goes, before code it is spaces)
+      else if (labelOf(t) == null) base.push(t.replace(new RegExp(`^(\\s*)${n}:?`), m => ' '.repeat(m.length)));
+    });
+    base.push('');
+    ins[src.name] = kept;
+    const mc = spec.inputs.find(p => p.name === 'multicolor' && p.type.kind === 'num' && p.type.of === 'bool');
+    if (mc && mark.props.mc === true) ins[mc.name] = 'true';
+  }
+  const head = scriptBlockHeadLines({ world, script, ins, outs: ordered });
+  const next = [...lines.slice(0, from - 1), ...base, ...head, ...lines.slice(from - 1, mark.end), `${cm} @endscript`, ...lines.slice(mark.end)];
   const wrapped = next.join(nl);
-  const block = asmScriptBlocks([{ path: file, text: wrapped }]).blocks.find(b => b.line === from);
+  const block = asmScriptBlocks([{ path: file, text: wrapped }]).blocks.find(b => b.line === from + base.length);
   if (!block) return { problem: 'the script block could not be read back' };
-  return { text: wrapped, from, to: mark.end, block, output: output.name, label, outs: ordered };
+  return { text: wrapped, from, to: mark.end, block, output: output.name, label, outs: ordered, base, kept, ins };
+}
+
+/** The input a script takes graphics of a kind in, to move them (a sprite turned round): its first input of that
+ *  kind, or of a series of them. */
+export function gfxSourceInput(spec: ScriptBlockSpec, gfx: BlockGfx): BlockPort | null {
+  return spec.inputs.find(p => (p.type.kind === 'gfx' && p.type.of === gfx) || (p.type.kind === 'list' && p.type.of.kind === 'gfx' && p.type.of.of === gfx)) ?? null;
+}
+
+/** whether the block of graphics on lines `from`-`to` of a file has a pixel drawn: a byte that is not 0 among the
+ *  bytes from its label on that those lines write (as the last check has them) */
+function gfxDrawn(world: BlockWorld, file: string, label: string, from: number, to: number): boolean {
+  const c = world.check, at = world.names.get(label);
+  if (!c || at == null) return false;
+  for (let a = at; a < Math.min(0x10000, at + 0x4000); a++) {
+    const w = world.where(a);
+    if (!w || w.file !== file || w.line < from - 2 || w.line > to) return false;
+    if (c.asm.mem[a]) return true;
+  }
+  return false;
 }
 
 /** The labels a script's outputs get in a block of graphics, in the order it declares them: the output that makes the
@@ -117,16 +168,32 @@ function gfxBlockOuts(spec: ScriptBlockSpec, output: BlockPort, label: string, w
 /**
  * A script block of graphics given another script: the labels its outputs get (the one that makes the graphics the
  * label the block's graphics have now: the label of the output of its script that made them, else its first output's;
- * the others as gfxBlockOuts gives them, the block's own labels free for them). `old`: the script it calls now (null:
- * there is none of its name). `problem`: the new script makes no graphics of the kind.
+ * the others as gfxBlockOuts gives them, the block's own labels free for them), and the inputs it is given: those of
+ * the block's own the new script has too (of the same type, when the old one is known: frames stays as it was), and
+ * for one that moves graphics it is given, the ones kept as the label with _base after it (asmGfxWrap), multicolor
+ * with them when their mark says so. `old`: the script it calls now (null: there is none of its name). `problem`: the
+ * new script makes no graphics of the kind.
  */
-export function asmGfxSwitch(block: AsmScriptBlock, world: BlockWorld, script: BlockScript, gfx: BlockGfx, old: BlockScript | null): { outs: Record<string, string>; label: string } | { problem: string } {
+export function asmGfxSwitch(block: AsmScriptBlock, world: BlockWorld, script: BlockScript, gfx: BlockGfx, old: BlockScript | null): { outs: Record<string, string>; label: string; ins: Record<string, string> } | { problem: string } {
   const spec = scriptBlockSpec(script.source, script.code), made = gfxOutputs(spec, gfx);
   if (!made.length) return { problem: `the script "${script.name}" makes no ${BLOCK_GFX[gfx].many}: it declares no output of ${gfx} or ${gfx}[] (${script.code === 'py' ? '#' : '//'} @out frames: ${gfx}[])` };
-  const was = old ? gfxOutputs(scriptBlockSpec(old.source, old.code), gfx).map(p => p.name) : [];
+  const oldSpec = old ? scriptBlockSpec(old.source, old.code) : null;
+  const was = oldSpec ? gfxOutputs(oldSpec, gfx).map(p => p.name) : [];
   const label = (block.outs.find(o => was.includes(o.name)) ?? block.outs[0])?.label ?? scriptBlockLabel(world, made[0].name, false);
   const own = new Set(block.outs.flatMap(o => [o.label, `${o.label}_lo`, `${o.label}_hi`]));
-  return { outs: gfxBlockOuts(spec, made[0], label, world, own), label };
+  const ins: Record<string, string> = {};
+  for (const p of spec.inputs) {
+    const given = block.ins.find(i => i.name === p.name), before = oldSpec?.inputs.find(q => q.name === p.name);
+    if (given && given.value.trim() && (!oldSpec || before?.typeText === p.typeText)) ins[p.name] = given.value.trim();
+  }
+  const src = gfxSourceInput(spec, gfx), kept = `${label}_base`, where = world.defs.get(kept)?.[0];
+  if (src && !(src.name in ins) && where) {
+    ins[src.name] = kept;
+    const f = world.files.find(x => x.path === where.file), mc = spec.inputs.find(p => p.name === 'multicolor' && p.type.kind === 'num' && p.type.of === 'bool');
+    const mark = f ? asmBlockMarks([f]).marks.find(m => m.line <= where.line && m.end >= where.line) ?? asmBlockMarks([f]).marks.find(m => m.line === where.line + 1) : undefined;
+    if (mc && !(mc.name in ins) && mark?.props.mc === true) ins[mc.name] = 'true';
+  }
+  return { outs: gfxBlockOuts(spec, made[0], label, world, own), label, ins };
 }
 
 /** The edits that take a script block's own lines away and keep what it wrote: its head, its @generated and its

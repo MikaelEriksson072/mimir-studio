@@ -2514,6 +2514,15 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | Waveforms, for a script block | `waveform` | A script for a script block of the Assembler: a wave as a table, of 24 shapes (sine, triangle, saw, square, half sines, harmonics, noise, easing curves …) with waves, phase, duty, an envelope, steps, noise and rounding, as bytes, words or low/high tables. Insert block → Table → A curve puts in a block that calls it. | `steep` |
 | Records sorted, for a script block | `table_records` | A script for a script block with mixed types: a table of records (numbers and a text each) read from the source and sorted, their names as texts, and where each name starts. | `by`, `descending` |
 | Code written out, for a script block | `code_unrolled` | A script for a script block that gives code: a copy of some bytes written out, a lda and a sta for each, as lines of source, and its rts as a byte, which the block writes as the instruction it is. | `comments` |
+| Sprite animation: spinning star | `anim_star` | Sprites of a star of a few points turning round, filled or its edge only, for a sprite block of the Assembler (the Inspector's Script). | `turn` |
+| Sprite animation: bouncing ball | `anim_ball` | Sprites of a ball bouncing, flattened where it lands, for a sprite block of the Assembler (the Inspector's Script). | `shine` |
+| Sprite animation: explosion | `anim_explosion` | Sprites of an explosion: a ball of fire that becomes a ring, and sparks flying out and dying away, for a sprite block of the Assembler (the Inspector's Script). | `fire` |
+| Sprite animation: turning cube | `anim_cube` | Sprites of a wire cube turning round, leaned towards you, for a sprite block of the Assembler (the Inspector's Script). | `distance` |
+| Sprite animation: walking figure | `anim_walk` | Sprites of a stick figure walking, a step of each leg, for a sprite block of the Assembler (the Inspector's Script). | `arms` |
+| Sprite animation: sprite turned round | `anim_rotate` | Sprites of a sprite of the source turned round, a little more each frame, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `centreX`, `centreY` |
+| Sprite animation: sprite zoomed | `anim_zoom` | Sprites of a sprite of the source growing and shrinking round its middle, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `back` |
+| Sprite animation: sprite flipped over | `anim_flip` | Sprites of a sprite of the source turning over like a coin, or like a sign round its level axis, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `mirror` |
+| Sprite animation: sprite dissolving | `anim_dissolve` | Sprites of a sprite of the source going pixel by pixel in an order of chance, or coming, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `pingpong` |
 
 ### Python
 
@@ -2560,6 +2569,15 @@ The JavaScript templates written in Python, one for one: each does what the Java
 | Waveforms, for a script block | `waveform` | A script for a script block of the Assembler: a wave as a table, of 24 shapes (sine, triangle, saw, square, half sines, harmonics, noise, easing curves …) with waves, phase, duty, an envelope, steps, noise and rounding, as bytes, words or low/high tables. Insert block → Table → A curve puts in a block that calls it. | `STEEP` |
 | Records sorted, for a script block | `table_records` | A script for a script block with mixed types: a table of records (numbers and a text each) read from the source and sorted, their names as texts, and where each name starts. | `BY`, `DESCENDING` |
 | Code written out, for a script block | `code_unrolled` | A script for a script block that gives code: a copy of some bytes written out, a lda and a sta for each, as lines of source, and its rts as a byte, which the block writes as the instruction it is. | `COMMENTS` |
+| Sprite animation: spinning star | `anim_star` | Sprites of a star of a few points turning round, filled or its edge only, for a sprite block of the Assembler (the Inspector's Script). | `TURN` |
+| Sprite animation: bouncing ball | `anim_ball` | Sprites of a ball bouncing, flattened where it lands, for a sprite block of the Assembler (the Inspector's Script). | `SHINE` |
+| Sprite animation: explosion | `anim_explosion` | Sprites of an explosion: a ball of fire that becomes a ring, and sparks flying out and dying away, for a sprite block of the Assembler (the Inspector's Script). | `FIRE` |
+| Sprite animation: turning cube | `anim_cube` | Sprites of a wire cube turning round, leaned towards you, for a sprite block of the Assembler (the Inspector's Script). | `DISTANCE` |
+| Sprite animation: walking figure | `anim_walk` | Sprites of a stick figure walking, a step of each leg, for a sprite block of the Assembler (the Inspector's Script). | `ARMS` |
+| Sprite animation: sprite turned round | `anim_rotate` | Sprites of a sprite of the source turned round, a little more each frame, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `CENTRE_X`, `CENTRE_Y` |
+| Sprite animation: sprite zoomed | `anim_zoom` | Sprites of a sprite of the source growing and shrinking round its middle, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `BACK` |
+| Sprite animation: sprite flipped over | `anim_flip` | Sprites of a sprite of the source turning over like a coin, or like a sign round its level axis, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `MIRROR` |
+| Sprite animation: sprite dissolving | `anim_dissolve` | Sprites of a sprite of the source going pixel by pixel in an order of chance, or coming, for a sprite block of the Assembler (the Inspector keeps the sprite drawn in the block as its source). | `PINGPONG` |
 
 ## <a id="api-limits"></a>Limits
 

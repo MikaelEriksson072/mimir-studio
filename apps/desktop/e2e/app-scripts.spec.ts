@@ -379,7 +379,7 @@ test('the Scripts dashboard, what the Scripts tab shows: scripts in lists of a l
     await expect(lib).toHaveCount(0);
     // the folders, over the project's scripts, closed until opened; no tabs
     const folders = dash.getByRole('region', { name: 'Script templates' });
-    await expect(folders.locator('.scr-folder-h')).toHaveText([/^JavaScript templates39/, /^Python templates39/, /^Assembler templates6/]);
+    await expect(folders.locator('.scr-folder-h')).toHaveText([/^JavaScript templates48/, /^Python templates48/, /^Assembler templates6/]);
     await expect(folders.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'false');
     await expect(folders.getByRole('listitem')).toHaveCount(0);
     await expect(dash.getByRole('tablist')).toHaveCount(0);
@@ -389,7 +389,7 @@ test('the Scripts dashboard, what the Scripts tab shows: scripts in lists of a l
     await expect(asm.locator('.scr-row-name')).toHaveText(['Add/subtract', 'Several steps', 'XOR chain', 'XOR key byte', 'XOR key string', 'XOR rolling']);
     await expect(asm.nth(3).getByRole('button', { name: 'Add the template XOR key byte to the project' })).toBeVisible();
     const py = await templateFolder(page, 'Python');
-    await expect(py.getByRole('listitem')).toHaveCount(39);
+    await expect(py.getByRole('listitem')).toHaveCount(48);
     await expect(py).toContainText('XOR key byte');
     await expect(asm).toHaveCount(6);
     // a click on an open folder's line closes it
@@ -446,7 +446,7 @@ test('the Scripts dashboard, what the Scripts tab shows: scripts in lists of a l
     await expect(cards).toHaveCount(0);
     await expect(dash.getByRole('list', { name: 'Assembler templates', exact: true }).getByRole('listitem')).toHaveText([/XOR chain/]);
     await expect(dash.getByRole('button', { name: 'JavaScript templates', exact: true })).toHaveAttribute('aria-expanded', 'true');
-    await expect(dash.getByRole('button', { name: 'JavaScript templates', exact: true }).locator('.scr-dash-n')).toHaveText('0 of 39');
+    await expect(dash.getByRole('button', { name: 'JavaScript templates', exact: true }).locator('.scr-dash-n')).toHaveText('0 of 48');
     await filter.press('Escape');
     await expect(filter).toHaveValue('');
     await expect(cards).toHaveCount(2);
@@ -2099,7 +2099,7 @@ test('scripts in Python: mem and its slices, the program\'s own code called, wha
   await test.step('the templates have a tab for Python: a copy is a Python script with its settings in capitals, and decrypts into its scratchpad', async () => {
     const settings = page.getByRole('region', { name: 'Settings' });
     await templateFolder(page, 'Python');
-    await expect(page.getByRole('list', { name: 'Python templates' }).getByRole('listitem')).toHaveCount(39);
+    await expect(page.getByRole('list', { name: 'Python templates' }).getByRole('listitem')).toHaveCount(48);
     await page.getByRole('button', { name: 'Add the template XOR key byte to the project' }).click();
     await expect(page.getByRole('option', { name: 'xor_py' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByLabel('Language')).toHaveText('Python');

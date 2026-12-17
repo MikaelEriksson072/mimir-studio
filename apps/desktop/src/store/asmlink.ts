@@ -41,13 +41,15 @@ export interface AsmAsk {
  *  Python), its script run (`run`: lines changed by hand written over), its block's dialog (`edit`), its script taken
  *  away and the graphics it made kept (`remove`), an input given another value (`input`: empty, the script's own), the
  *  script shown in the Scripts tab (`show`) */
-export type AsmScriptDo = { do: 'add' | 'switch'; script: string } | { do: 'new'; code: 'js' | 'py' } | { do: 'run' | 'edit' | 'remove' | 'show' } | { do: 'input'; name: string; value: string };
+export type AsmScriptDo = { do: 'add' | 'switch'; script: string } | { do: 'new'; code: 'js' | 'py' } | { do: 'template'; name: string; code: 'js' | 'py' } | { do: 'run' | 'edit' | 'remove' | 'show' } | { do: 'input'; name: string; value: string };
 /** the Inspector's Script of the block of graphics at the caret: the block (its mark), the scripts that can make its
  *  graphics, the script block it is in (how it stands, its inputs as the block gives them and as they read, the labels
  *  its outputs get), and whether a script block runs now */
 export interface AsmBlockScript {
   file: string; markLine: number; gfx: BlockGfx;
   choices: { name: string; from: 'project' | 'library'; code: 'js' | 'py' }[];
+  /** the templates that make graphics of the block's kind (the sprite animations), to start from: added to the project */
+  starters: { name: string; title: string; code: 'js' | 'py' }[];
   sb: {
     line: number; script: string; from: 'project' | 'library' | null; state: ScriptBlockState; msg: string; edited: boolean;
     ins: { name: string; type: string; comment: string; text: string; given: boolean; shown?: string; calc?: string; problem?: string }[];
