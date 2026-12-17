@@ -5727,6 +5727,24 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       sätter in. Ett skript som flyttar grafik har inga fält för grafiken det flyttar eller dess `multicolor`: de är
       blockets egna. De ifyllda (inte tomma) skrivs som `@in`-rader i blockets huvud (`asmGfxWrap`s nya `given`;
       den behållna grafiken och dess `multicolor` går före dem), och skriptet körs med dem. Inspektorn visar dem sedan.
+    - **Ramarna förhandsvisas** (användaren efteråt: "lägg till förhandsvisning av ramarna i Insert block-dialogen"):
+      under fälten körs skriptet en stund (300 ms) efter senaste ändringen, med inputs som blocket läser dem, och det
+      det ger spelas med inspektorns spelare (`FramesPlayer`, utbruten ur `AsmFramePlayer.tsx`; `one`: en enda ram
+      visas också): sprites, en charsets rutor av `cols` × `rows`, skärmar i sitt färg-RAM, en bitmap i sin färgcykel.
+      Under spelaren: *It makes 6 frames, 384 B[, with 2.0 KB of colours | , a colour cycle of 4 steps]: as the block
+      will have them*, och skriptets första utskrift (*The script says: …*). Ett som flyttar grafik får blockets bytes
+      (biblioteket, en fil; inga ritade: dess egna) och deras multicolour, som när blocket sätts in. Core:
+      `gfxScriptGives` gör om körningens outputs till ramarnas bytes som blockets rader får dem (`blockValue`, sedan
+      `blockBytes`): grafiken, `count`, `colorram`, `cycle`, multicolour efter outputens typ annars inputen
+      `multicolor`, och en charsets ruta; `gfxSourceValue` gör grafikens bytes till värdet för skriptets input av dem.
+      Körningen är Assemblerns (`run` i `AsmScriptBlockHost`, med `block.room` för ett skript som läser det): en i
+      taget; ändras något medan den går körs nästa med det när den är klar, och den förra visas under tiden (*The
+      script is running with what was changed…*). Vad den körs med jämförs som en nyckel av värdena (skriptet,
+      inputs, bytesens FNV-1a-summa), eftersom dialogens props är nya objekt varje gång Assemblern ritar. Ett värde
+      som inte kan läsas ger ingen körning (*Its frames are shown here once its inputs can be read.*). Ett skript som
+      inte ger något säger varför, och *Insert* sätter in blocket ändå (raderna är dess egna tills skriptet körs).
+      *Insert* medan förhandsvisningen kör stoppar den först och väntar in den (bara ett skript kör åt gången, och
+      blockets egen körning följer); dialogen stängd medan den kör stoppar den.
     - **Ett skript som ritar själv** gör blockets grafik: raderna *Its bytes*, antalet, *Multicolour* och *Written as*
       går bort, blocket heter efter animationen (`star`, `plasma`, `water`; ett skript efter sitt namn) och dialogen
       säger att skriptet skriver raderna när blocket sätts in. **Ett som flyttar** (vrider, zoomar, vänder, löser upp,
@@ -5747,12 +5765,16 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       projektets och bibliotekets skript och ett nytt också finns i listan, och att allt är ett ångrasteg. För inputs:
       fält som inspektorns (text, också för `bool`), läsningen under varje fält, att ett felaktigt värde stänger av
       *Insert*, att en flyttares grafik och `multicolor` inte är fält, och att fälten töms när ett annat skript väljs.
-    - **Inte byggt:** att förhandsvisa ramarna innan blocket sätts in.
+      För förhandsvisningen: att den körs av sig själv (inte med en knapp), 300 ms, platsen under fälten, bibliotekets
+      färger (ett biblioteksobjekts egna för en flyttare ur biblioteket), att en enda ram visas, och raden under.
+    - **Inte byggt:** att förhandsvisningens körning sparas och används av *Insert* (skriptet körs en gång till).
     - Testat: `asm-gfx-scripts.test.ts` (givna inputs i huvudet: de deklarerade och ifyllda, källan den behållna
-      vad som än ges) och e2e "Insert block in the Assembler: sprites made by an animation as they go in …"
+      vad som än ges; ramarna en körning ger: stjärnan, pilen vriden från sina bytes, vattnets rutor och färger,
+      plasmans färg-RAM, tunnelns färgcykel och multicolour, fel som när blocket skrivs) och e2e "Insert block in the Assembler: sprites made by an animation as they go in …"
       (`assembler.spec.ts`: listan och språkväxeln, fälten och vad de läses som, ett värde som inte kan läsas,
-      stjärnan insatt och körd med `frames = 2*3` och `points = 7`, inspektorn, ett steg att ångra, och bibliotekets
-      pil vriden med sina inputs och behållen som `arrow_base`).
+      ramarna spelade och stegade, ingen körning med ett felaktigt värde, stjärnan insatt och körd med `frames = 2*3`
+      och `points = 7`, inspektorn, ett steg att ångra, bibliotekets pil vriden med sina inputs och behållen som
+      `arrow_base`, *Insert* medan förhandsvisningen kör, och en plasmas skärmar med sitt färg-RAM).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

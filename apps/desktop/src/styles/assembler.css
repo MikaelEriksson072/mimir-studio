@@ -70,6 +70,10 @@
 .asm-block .ab-gfx-in { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .asm-block .ab-gfx-in .field { margin: 0; }
 .asm-block .ab-gfx-in p { margin: 0; overflow-wrap: anywhere; }
+/* what the script makes, played as the Inspector plays a block's frames (a screen or a bitmap no wider than this) */
+.asm-block .ab-gfx-preview { display: flex; flex-direction: column; gap: 4px; }
+.asm-block .ab-gfx-preview p { margin: 0; }
+.asm-block .ab-gfx-preview .insp-asm-frames-pic { max-width: 480px; }
 .asm-block .ab-what { display: flex; align-items: center; gap: 12px; }
 .asm-block .ab-what canvas { border-radius: 3px; }
 /* a table's curve, drawn as the graphs of data draw it */

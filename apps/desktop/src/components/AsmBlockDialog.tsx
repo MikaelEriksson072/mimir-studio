@@ -17,7 +17,7 @@
  * as the block reads them; the block goes in and the script is given to it with those inputs and run, as the
  * Inspector's Script does (AssemblerView's attachGfxScript), one step to undo. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, gfxScriptFits, gfxScriptStarter, gfxSourceInput, scriptBlockFinish, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
+import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptStarter, gfxSourceInput, gfxSourceValue, scriptBlockFinish, scriptBlockPrepare, scriptBlockRoom, scriptBlockRun, scriptBlockSpec, scriptReadsRoom, type GfxScriptGives, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
 import { graphPaths, graphValueText, graphWidth, seriesOf } from '../lib/datagraph';
 import { Icon } from '../lib/icons';
@@ -29,6 +29,7 @@ import { LibraryThumb } from './LibraryThumb';
 import { Modal } from './Modal';
 import { AsmScriptBlockPane, type AsmScriptBlockHost } from './AsmScriptBlock';
 import { AsmCommentPane, type AsmCommentHost } from './AsmCommentBlock';
+import { FramesPlayer } from './AsmFramePlayer';
 import type { ScriptBlockPlan } from '@mimir/core';
 
 const kr = typeof window !== 'undefined' ? window.kr : undefined;
@@ -113,6 +114,8 @@ const gfxTemplates = (g: BlockGfx): GfxChoice[] => (gfxTemplateCache[g] ??= [...
     return { key: `tpl:${code}:${t.name}`, pick: { kind: 'template', name: t.name, code }, title: shortTitle(t.title), about: shortAbout(t.about), mover: c.mover, code, from: 'template', name: t.name, ins: c.ins, base: t.name.replace(/^(?:anim|chars|screen|bitmap)_/, ''), source: t.source };
   }));
 /** the language the list of animations shows, as it was last in this session */
+/** bytes summed (FNV-1a), to tell whether those a script is given changed */
+const bytesSum = (b: ArrayLike<number>) => { let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193); return `${b.length}:${(h >>> 0).toString(16)}`; };
 const lastGfx: { code: 'js' | 'py' } = { code: 'js' };
 /** a text block's choices as they were last, for the next text in this session */
 const lastText: { enc: 'screen' | 'petscii'; mixed: boolean; end: AsmTextEnd; breaks: 'texts' | 'return' } = { enc: 'screen', mixed: false, end: 'zero', breaks: 'texts' };
@@ -338,7 +341,68 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const [runProblem, setRunProblem] = useState<string | null>(null);
   useEffect(() => setRunProblem(null), [wave]);
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  // (closed while the preview's script runs: it is stopped)
+  useEffect(() => () => { alive.current = false; if (pv.current.going) p.script?.stop(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the frames the chosen script makes, before the block is in the source: the script run with the inputs as they are
+  // read (a moment after the last key, as the block's run gives them), one that moves graphics given the block's bytes
+  // (those drawn: none, its own) and their multicolour, and what it gives drawn by the Inspector's player
+  const pvWant = useMemo(() => {
+    if (!gfxNow || !gfx || !p.script || !gfxPrep || gfxPrep.problem || gfxPrep.rows.some(i => i.problem)) return null;
+    const source = gfxNow.mover && ok && ok.bytes.some(v => v) ? { bytes: ok.bytes, mc: drawMc } : null;
+    return { choice: gfxNow, gfx, ins: gfxPrep.ins, source };
+  }, [gfxNow, gfx, p.script, gfxPrep, ok, drawMc]);
+  // (what it is run with, as a key: the props are new objects each time the Assembler draws, the key only when a value
+  // changes; the bytes moved by their FNV-1a sum)
+  const pvKey = pvWant ? [pvWant.choice.key, JSON.stringify(pvWant.ins), pvWant.source ? `${pvWant.source.mc}:${bytesSum(pvWant.source.bytes)}` : ''].join('|') : null;
+  /** what the last run for the preview gave (`key`: the script's), and whether one is running */
+  type Preview = { key: string; gives: GfxScriptGives; said: string | null } | { key: string; problem: string };
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [pvBusy, setPvBusy] = useState(false);
+  const pv = useRef<{ want: typeof pvWant; key: string | null; going: Promise<void> | null; inserting: boolean }>({ want: null, key: null, going: null, inserting: false });
+  /** one run for the preview: what the script gives, or why it gives nothing */
+  const previewRun = async (w: NonNullable<typeof pvWant>): Promise<Preview> => {
+    const key = w.choice.key;
+    const h = p.script!, s: BlockScript = { name: w.choice.name, source: w.choice.source, code: w.choice.code };
+    const spec = scriptBlockSpec(s.source, s.code), made = gfxOutputs(spec, w.gfx)[0];
+    if (!made) return { key, problem: `the script makes no ${BLOCK_GFX[w.gfx].many}` };
+    const job: ScriptBlockJob = { world: h.world, file: h.file, text: h.text, block: null, at: h.at, script: s, ins: w.ins, outs: { [made.name]: 'mimir_preview' } };
+    try {
+      const prep = scriptBlockPrepare(job);
+      if (prep.problems.length) return { key, problem: prep.problems[0] };
+      const inputs = { ...prep.inputs }, from = gfxSourceInput(spec, w.gfx);
+      if (w.source && from) {
+        inputs[from.name] = gfxSourceValue(from, w.gfx, w.source.bytes);
+        if (w.source.mc && spec.inputs.some(i => i.name === 'multicolor' && i.type.kind === 'num' && i.type.of === 'bool')) inputs.multicolor = true;
+      }
+      const room = scriptReadsRoom(s) ? scriptBlockRoom(job, h.sources)?.bytes ?? null : null;
+      const r = await h.run(s, inputs, spec.outputs.map(o => o.name), room);
+      if (r.problem || !r.block) return { key, problem: r.problem ?? 'the script gave nothing' };
+      return { key, gives: gfxScriptGives(spec, w.gfx, r.block.outputs, inputs), said: r.prints?.find(x => x.trim())?.trim() ?? null };
+    } catch (e) { return { key, problem: errorText(e) }; }
+  };
+  /** the preview's runs one at a time: when the inputs change while one runs, the next runs with them when it is done */
+  const previewPump = () => {
+    if (pv.current.going) return;
+    setPvBusy(true);
+    pv.current.going = (async () => {
+      while (alive.current) {
+        const w = pv.current.want, k = pv.current.key;
+        if (!w) return;
+        const r = await previewRun(w);
+        if (!alive.current) return;
+        if (pv.current.key === k) { setPreview(r); return; }
+      }
+    })().finally(() => { pv.current.going = null; if (alive.current) setPvBusy(false); });
+  };
+  /** the preview of the script chosen now (not one chosen before, while it runs) */
+  const pvShown = preview && gfxNow && preview.key === gfxNow.key ? preview : null;
+  useEffect(() => {
+    pv.current.want = pvWant; pv.current.key = pvKey;
+    if (!pvWant) { setPreview(null); return; }
+    const t = setTimeout(previewPump, 300);
+    return () => clearTimeout(t);
+  }, [pvKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** the file of the project the block imports: one there already, or a new one (a copy) beside the source */
   const filePlan = useMemo((): { path: string; bytes: Uint8Array | null; offset: number } | null => {
@@ -389,7 +453,13 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     if (!ready || !text || !('text' in text)) return;
     if (isText) Object.assign(lastText, { enc, mixed, end: textEnd, breaks });
     if (isCurve) Object.assign(lastCurve, curve, { written: asFormula ? 'formula' : 'bytes' });
-    p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${whatWord()} ${label}`, ...(gfxNow && gfx ? { script: { gfx, pick: gfxNow.pick, ins: gfxPrep?.ins ?? {} } } : {}) });
+    const go = { text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${whatWord()} ${label}`, ...(gfxNow && gfx ? { script: { gfx, pick: gfxNow.pick, ins: gfxPrep?.ins ?? {} } } : {}) };
+    // (the preview's script running: it is stopped first, as only one script runs at a time and the block's own run follows)
+    const going = pv.current.going;
+    if (!going) { p.onInsert(go); return; }
+    if (pv.current.inserting) return;
+    pv.current.inserting = true; pv.current.want = null; pv.current.key = null; p.script?.stop();
+    void going.then(() => { if (alive.current) p.onInsert(go); });
   };
   /** a curve as a block of the waveform script: the script run (the block's run, as Run again runs it), the template
    *  put in the project when it is not there, and the block's lines in the source */
@@ -493,6 +563,18 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
                 <p className={cx('small', i.problem ? 'warn-text' : 'muted')} aria-label={`Input ${i.name} reads`}>{i.problem ?? <>{i.shown != null ? <span className="mono">{i.calc != null && i.calc !== i.shown ? `= ${i.calc} (${i.shown})` : i.shown}</span> : null}{!i.given ? ' · the script\'s own' : ''}{i.comment ? ` · ${i.comment}` : ''}</>}</p>
               </div>
             ))}
+          </div>}
+          {gfxNow && !gfxOpen && p.script && <div className="ab-gfx-preview" role="group" aria-label="What the script makes">
+            {pvShown && 'gives' in pvShown && <FramesPlayer key={pvShown.key} gfx={gfx} bytes={pvShown.gives.bytes} count={pvShown.gives.count} cycle={pvShown.gives.cycle} colorram={pvShown.gives.colorram}
+              tile={pvShown.gives.tile} look={{ mc: pvShown.gives.mc, colors: gfxNow.mover && fromNow === 'library' ? libSel?.colors ?? LIB_COLORS : LIB_COLORS }} label="The script's frames" one />}
+            <p className={cx('small', pvShown && 'problem' in pvShown && !pvBusy ? 'warn-text' : 'muted')} role="status" aria-label="The preview">
+              {pvBusy ? (pvShown ? 'The script is running with what was changed…' : 'The script is running for its frames…')
+                : !pvWant ? 'Its frames are shown here once its inputs can be read.'
+                : !pvShown ? ''
+                : 'problem' in pvShown ? <>It gives no frames: {pvShown.problem}. Insert puts the block in all the same, its lines its own until the script runs.</>
+                : <>{pvShown.gives.bytes.length ? <>It makes {pvShown.gives.count != null ? `${pvShown.gives.count} ${pvShown.gives.count === 1 ? 'frame' : 'frames'}, ` : ''}{fmtBytes(pvShown.gives.bytes.length)}{pvShown.gives.colorram?.length ? `, with ${fmtBytes(pvShown.gives.colorram.length)} of colours` : ''}{pvShown.gives.cycle?.length ? `, a colour cycle of ${Math.floor(pvShown.gives.cycle.length / 3)} steps` : ''}: as the block will have them.</> : <>It makes no {BLOCK_GFX[gfx].many}.</>}
+                  {pvShown.said ? <> The script says: <i>{pvShown.said}</i></> : null}</>}
+            </p>
           </div>}
         </>}
         {isData && <div className="ab-row" role="radiogroup" aria-label="Its values as">

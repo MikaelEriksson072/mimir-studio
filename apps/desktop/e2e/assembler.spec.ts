@@ -4306,7 +4306,7 @@ test('the sprite animations in the Assembler\'s Inspector: one that moves a spri
   await expect(state).toContainText('up to date');
 });
 
-test('Insert block in the Assembler: sprites made by an animation as they go in (Animations and scripts…) with its inputs typed there, the block and the script\'s lines one step to undo; a sprite of the library turned round by another, kept as its _base; the Inspector has the script', async ({ workDir: work, userData, app, page }) => {
+test('Insert block in the Assembler: sprites made by an animation as they go in (Animations and scripts…) with its inputs typed there and its frames played before it goes in, the block and the script\'s lines one step to undo; a sprite of the library turned round by another, kept as its _base; the Inspector has the script', async ({ workDir: work, userData, app, page }) => {
   const dir = join(work, 'ibanim');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
@@ -4356,15 +4356,27 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(ins.getByRole('textbox')).toHaveCount(5);
   await expect(ins.getByRole('textbox', { name: 'Input frames' })).toHaveAttribute('placeholder', '16');
   await expect(ins.getByLabel('Input frames reads')).toContainText('the script\'s own');
-  // a value it cannot read keeps it out
+  // what it makes, before it goes in: the script run, its frames played as the Inspector plays them
+  const made = dialog.getByRole('group', { name: 'What the script makes' }), frames = made.getByRole('group', { name: 'The script\'s frames' });
+  await expect(made.getByRole('status', { name: 'The preview' })).toContainText('It makes 16 frames', { timeout: 15_000 });
+  await expect(frames.getByRole('status', { name: 'The frame shown' })).toHaveText(/^Frame \d+ of 16$/);
+  // a value it cannot read keeps it out, and nothing is run
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('300');
   await expect(dialog.getByRole('alert')).toContainText('the input frames');
   await expect(dialog.getByRole('button', { name: 'Insert' })).toBeDisabled();
+  await expect(made.getByRole('status', { name: 'The preview' })).toHaveText('Its frames are shown here once its inputs can be read.');
+  await expect(frames).toHaveCount(0);
   // arithmetic, as in the Inspector
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('2*3');
   await ins.getByRole('textbox', { name: 'Input points' }).fill('7');
   await expect(ins.getByLabel('Input frames reads')).toContainText('6');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
+  // the frames follow: six of a star of seven points, stepped one at a time when paused
+  await expect(made.getByRole('status', { name: 'The preview' })).toContainText('It makes 6 frames', { timeout: 15_000 });
+  await frames.getByRole('button', { name: 'Pause' }).click();
+  const at = Number((await frames.getByRole('status', { name: 'The frame shown' }).textContent())!.match(/Frame (\d+)/)![1]);
+  await frames.getByRole('button', { name: 'Next frame' }).click();
+  await expect(frames.getByRole('status', { name: 'The frame shown' })).toHaveText(`Frame ${at % 6 + 1} of 6`);
   await shot(page, '13b-insert-sprite-animation');
   await dialog.getByRole('button', { name: 'Insert' }).click();
   await expect(dialog).toHaveCount(0);
@@ -4399,6 +4411,12 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(ins.getByRole('textbox', { name: 'Input multicolor' })).toHaveCount(0);
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('4');
   await ins.getByRole('textbox', { name: 'Input turn' }).fill('180');
+  // its frames are the library's arrow turned round
+  await expect(made.getByRole('status', { name: 'The preview' })).toContainText('It makes 4 frames', { timeout: 15_000 });
+  await shot(page, '13c-insert-sprite-turned');
+  // Insert while the preview runs again: it is stopped, and the block's own run follows
+  await ins.getByRole('textbox', { name: 'Input frames' }).fill('3');
+  await ins.getByRole('textbox', { name: 'Input frames' }).fill('4');
   await dialog.getByRole('button', { name: 'Insert' }).click();
   await expect.poll(disk, { timeout: 15_000 }).toContain('\n// @block sprite hires\narrow_base:\n');
   expect(disk()).toContain('\n// @script anim_rotate\n// @in  source  = arrow_base\n// @in  frames  = 4\n// @in  turn    = 180\n// @out sprites = arrow\n// @out count   = arrow_count\n// @generated ');
@@ -4408,6 +4426,19 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(script).toHaveValue('anim_rotate');
   await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('arrow_base');
   await expect(state).toContainText('up to date');
+
+  // a screen: its frames drawn in the colours it gives them, a colour RAM each
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  await dialog.getByRole('radio', { name: 'Screen', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
+  await dialog.getByRole('listbox', { name: 'Scripts that make screens' }).getByRole('option', { name: /Plasma/ }).click();
+  await ins.getByRole('textbox', { name: 'Input frames' }).fill('2');
+  await expect(made.getByRole('status', { name: 'The preview' })).toContainText('It makes 2 frames, ', { timeout: 15_000 });
+  await expect(made.getByRole('status', { name: 'The preview' })).toContainText('of colours');
+  await expect(frames.getByRole('status', { name: 'The frame shown' })).toHaveText(/^Frame [12] of 2$/);
+  await shot(page, '13d-insert-screen-plasma');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test('the char and bitmap animations in the Assembler\'s Inspector: chars scrolled keep the char drawn in the charset block as font_base; the tunnel makes a multicolour bitmap and its colour cycle', async ({ workDir: work, app, page }) => {

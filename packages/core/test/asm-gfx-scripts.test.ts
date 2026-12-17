@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, SCREEN_ANIM_JS, asmApplyLineEdits, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptStarter,
+  ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, SCREEN_ANIM_JS, asmApplyLineEdits, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptStarter, gfxSourceInput, gfxSourceValue, scriptBlockPrepare,
   parseBlockType, runJs, runPy, scriptBlockEdited, scriptBlockHeadEdits, scriptBlockJob, scriptBlockRoom, scriptBlockRun, scriptBlockSpec, scriptBlockStates, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
@@ -356,6 +356,43 @@ describe('a block of graphics given a script', () => {
     expect(t.wrap!.ins).toEqual({ frames: '3', turn: '180', source: 'ship_base' });
     expect(t.text).toContain('// @script anim_rotate\n// @in  source  = ship_base\n// @in  frames  = 3\n// @in  turn    = 180\n');
     expect(t.text).toMatch(/^\.const ship_count = \$03 /m);
+  });
+
+  it('gives the frames a script makes before its block is in the source (Insert block\'s preview): its graphics, count, colours and tile; one that moves graphics given them as bytes', () => {
+    const src = SRC(), files = [{ path: 'main.asm', text: src }], world = blockWorld(checkAsm({ 'main.asm': src }, 'main.asm', 'kickass'), files, 'kickass');
+    // (as the dialog runs it: the inputs read with no block yet, then the script run with them)
+    const preview = (s: BlockScript, gfx: 'sprite' | 'char' | 'bitmap' | 'screen', ins: Record<string, string>, source?: Uint8Array) => {
+      const spec = scriptBlockSpec(s.source, s.code), prep = scriptBlockPrepare({ world, file: 'main.asm', text: src, block: null, at: 3, script: s, ins, outs: { [gfxOutputs(spec, gfx)[0].name]: 'mimir_preview' } });
+      expect(prep.problems).toEqual([]);
+      const inputs = { ...prep.inputs }, from = gfxSourceInput(spec, gfx);
+      if (source && from) inputs[from.name] = gfxSourceValue(from, gfx, source);
+      const r = runJs(env, { source: s.source, pads: [] }, { block: { inputs, room: null } });
+      expect(r.error).toBeUndefined();
+      return gfxScriptGives(spec, gfx, r.block!.outputs, inputs);
+    };
+    const tpl = (list: readonly { name: string; source: string }[], name: string): BlockScript => ({ name, code: 'js', source: list.find(t => t.name === name)!.source });
+    // the star: 6 sprites, hires, no colours
+    const star = preview(tpl(ANIM_JS, 'anim_star'), 'sprite', { frames: '6' });
+    expect([star.bytes.length, star.count, star.mc, star.colorram, star.cycle, star.tile]).toEqual([6 * 64, 6, false, null, null, null]);
+    // turned round: the sprite given is its first frame, the next turned; 63 bytes will do for it
+    const arrow = Uint8Array.from({ length: 63 }, (_, i) => (i % 3 === 1 ? 0x18 : 0));
+    const turned = preview(tpl(ANIM_JS, 'anim_rotate'), 'sprite', { frames: '4' }, arrow);
+    expect([turned.bytes.length, turned.count]).toEqual([4 * 64, 4]);
+    expect([...turned.bytes.slice(0, 63)]).toEqual([...arrow]);
+    expect([...turned.bytes.slice(64, 127)]).not.toEqual([...arrow]);
+    // a charset: its tile is its cols and rows, a colour for each char of a frame's tile
+    const water = preview(tpl(CHAR_ANIM_JS, 'chars_water'), 'char', { frames: '4', cols: '2', rows: '1' });
+    expect([water.bytes.length, water.count, water.tile, water.colorram?.length]).toEqual([4 * 2 * 8, 4, { cols: 2, rows: 1 }, 4 * 2]);
+    // screens with a colour RAM each; a bitmap, multicolour as its output says, with its colour cycle
+    const plasma = preview(tpl(SCREEN_ANIM_JS, 'screen_plasma'), 'screen', { frames: '2' });
+    expect([plasma.bytes.length, plasma.count, plasma.colorram?.length]).toEqual([2000, 2, 2000]);
+    const tunnel = preview(tpl(BITMAP_ANIM_JS, 'bitmap_tunnel'), 'bitmap', {});
+    expect([tunnel.bytes.length, tunnel.mc, tunnel.cycle?.length]).toEqual([8000, true, 12]);
+    // a value its type does not take is said as when the block is written
+    expect(() => gfxScriptGives(scriptBlockSpec(BARS.source, 'js'), 'sprite', { sprites: [[1, 2, 3]], count: 1 }, { frames: 1 })).toThrow(/^sprites\[0\]: 3 bytes, and a sprite is 64/);
+    expect(() => gfxScriptGives(scriptBlockSpec(BARS.source, 'js'), 'sprite', {}, {})).toThrow('the script gave no output sprites');
+    // a sprite given alone (not a series): the first of the bytes
+    expect(gfxSourceValue({ name: 's', type: parseBlockType('sprite'), typeText: 'sprite', comment: '', line: 1 }, 'sprite', Uint8Array.from({ length: 128 }, (_, i) => i))).toEqual(Array.from({ length: 64 }, (_, i) => i));
   });
 
   it('given another script keeps the inputs both have and gives a script that moves a sprite the one kept', async () => {

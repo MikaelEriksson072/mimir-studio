@@ -24,7 +24,7 @@ import type { BlockKind, ScriptCode } from './types';
 import { langIs } from './code-lang';
 import { ASM_BLOCK_INFO, asmBlockMarks, type AsmLineEdit } from './asm-blocks';
 import { asmScriptBlocks, scriptBlockHeadLines, scriptBlockLabel, type AsmScriptBlock, type BlockScript, type BlockWorld } from './asm-script-blocks';
-import { BLOCK_GFX, scriptBlockSpec, type BlockGfx, type BlockPort, type ScriptBlockSpec } from './script-block';
+import { BLOCK_GFX, blockBytes, blockValue, scriptBlockSpec, type BlockGfx, type BlockPort, type ScriptBlockSpec } from './script-block';
 import type { ScriptTemplate } from './script-templates';
 import { OPC } from './cpu/opcodes';
 
@@ -341,4 +341,50 @@ function starterLines(gfx: BlockGfx, py: boolean): string[] {
 export function gfxScriptStarter(gfx: BlockGfx, code: Extract<ScriptCode, 'js' | 'py'>): ScriptTemplate {
   const s = STARTER[gfx];
   return { name: s.name, title: s.title, about: s.about, source: `${starterLines(gfx, code === 'py').join('\n')}\n`, code, pads: [] };
+}
+
+/* ---- the frames a script makes, before its block is in the source (Insert block's preview) ---- */
+
+/** What a script that makes graphics of a kind gave, as their frames are drawn from it (the Inspector's player reads the
+ *  same from the block's lines): the graphics' bytes, how many frames there are (its count), the colours it gives with
+ *  them (a screen's or a tile's colour RAM, a bitmap's colour cycle), whether they are multicolour, and a charset's
+ *  tile (its cols and rows inputs). */
+export interface GfxScriptGives {
+  bytes: Uint8Array; count: number | null; colorram: Uint8Array | null; cycle: Uint8Array | null; mc: boolean;
+  tile: { cols: number; rows: number } | null;
+}
+
+/**
+ * The frames' bytes from a run of a script that makes graphics of a kind: its first output of them (as its block
+ * writes them: blockValue, then blockBytes), its output count, colorram and cycle when it gives them, multicolour as
+ * the output's type says, else as its input multicolor is, and the tile of a charset as its inputs cols and rows are.
+ * `inputs`: those it ran with. A value it gave that its type does not take is a BlockError, as when its block is
+ * written.
+ */
+export function gfxScriptGives(spec: ScriptBlockSpec, gfx: BlockGfx, outputs: Readonly<Record<string, unknown>>, inputs: Readonly<Record<string, unknown>>): GfxScriptGives {
+  const made = gfxOutputs(spec, gfx)[0];
+  if (!made) throw new Error(`the script makes no ${BLOCK_GFX[gfx].many}`);
+  if (!(made.name in outputs)) throw new Error(`the script gave no output ${made.name}: block.output("${made.name}", …) gives it`);
+  const bytesOf = (p: BlockPort | undefined): Uint8Array | null => (p && p.name in outputs && outputs[p.name] != null ? blockBytes(p.type, blockValue(p.type, outputs[p.name], p.name, inputs), inputs) : null);
+  const port = (name: string) => spec.outputs.find(p => p.name === name);
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const c = port('count'), count = c && c.type.kind === 'num' ? num(outputs[c.name]) : null;
+  const g = made.type.kind === 'gfx' ? made.type : made.type.kind === 'list' && made.type.of.kind === 'gfx' ? made.type.of : null;
+  const cols = num(inputs.cols), rows = num(inputs.rows);
+  return {
+    bytes: bytesOf(made) ?? new Uint8Array(0), count: count == null ? null : Math.max(0, Math.floor(count)),
+    colorram: bytesOf(port('colorram')), cycle: gfx === 'bitmap' ? bytesOf(port('cycle')) : null,
+    mc: g?.mc ?? inputs.multicolor === true,
+    tile: gfx === 'char' && cols != null && rows != null && cols >= 1 && rows >= 1 ? { cols: Math.floor(cols), rows: Math.floor(rows) } : null,
+  };
+}
+
+/** The value a script that moves graphics is given for its input of them (gfxSourceInput), from their bytes: each of
+ *  them its bytes (a sprite's 64, the last one's 63 will do), as many as there are whole ones for a series of them,
+ *  the first for one alone. */
+export function gfxSourceValue(input: BlockPort, gfx: BlockGfx, bytes: ArrayLike<number>): number[] | number[][] {
+  const size = BLOCK_GFX[gfx].bytes, n = gfx === 'sprite' ? Math.floor((bytes.length + 1) / size) : Math.floor(bytes.length / size);
+  const one = (k: number) => { const a = Array.from({ length: size }, (_, i) => (k * size + i < bytes.length ? bytes[k * size + i] : 0)); return a; };
+  if (input.type.kind === 'list') return Array.from({ length: n }, (_, k) => one(k));
+  return one(0);
 }
