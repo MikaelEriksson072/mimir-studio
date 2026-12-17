@@ -3682,8 +3682,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** The block of graphics on a line given a script (another in place of its own, when it has one) and run: its lines
    *  are then what the script makes, one step to undo. When the script makes nothing that can be written (an input
    *  wants a value, the script stops), a block that had none still calls it: its lines are its own until it runs.
-   *  `inserted`: the block went in just now (Insert block), and its lines with the script's are one step to undo. */
-  const attachGfxScript = async (file: string, markLine: number, gfx: BlockGfx, s: BlockScript, what: string, inserted = false) => {
+   *  `inserted`: the block went in just now (Insert block), and its lines with the script's are one step to undo;
+   *  `given`: the inputs typed for it there, which its head writes. */
+  const attachGfxScript = async (file: string, markLine: number, gfx: BlockGfx, s: BlockScript, what: string, inserted = false, given: Readonly<Record<string, string>> = {}) => {
     if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
     if (!main) { toast('There is no main file yet: what the script makes cannot be checked in the program', 'warn'); return; }
     const n = blockNow(), text0 = n.texts[file] ?? '', m = models.current[file], cm = lang === '64tass' ? ';' : '//', many = BLOCK_GFX[gfx].many;
@@ -3696,7 +3697,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       job = { ...scriptBlockJob(n.world, inside, s), ins: r.ins, outs: r.outs };
       label = r.label;
     } else {
-      const w = asmGfxWrap(text0, file, markLine, s, n.world);
+      const w = asmGfxWrap(text0, file, markLine, s, n.world, given);
       if ('problem' in w) { toast(`The block was not given ${what}: ${w.problem}`, 'warn'); return; }
       // (the program as it is with the script block's comments around the block: its lines are where they will be)
       vfs = { ...n.vfs, [file]: w.text };
@@ -3779,7 +3780,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenter(at); e.focus();
     if (b.script) {
       const k = b.text.split('\n').findIndex(l => /^\s*(?:\/\/|;)\s*@block\b/.test(l)), g = gfxScriptOf(b.script.gfx, b.script.pick);
-      try { if (g && k >= 0) await attachGfxScript(p, line + (before ? 1 : 0) + k, b.script.gfx, g.script, g.what, true); }
+      try { if (g && k >= 0) await attachGfxScript(p, line + (before ? 1 : 0) + k, b.script.gfx, g.script, g.what, true, b.script.ins); }
       finally { if (!m.isDisposed()) m.pushStackElement(); }
       return true;
     }

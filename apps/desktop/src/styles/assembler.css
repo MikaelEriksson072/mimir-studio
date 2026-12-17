@@ -65,6 +65,11 @@
 .asm-block .ab-gfx-about { white-space: normal; }
 .asm-block .ab-gfx-tag { margin-left: 8px; padding: 0 5px; border-radius: 3px; font-size: 10.5px; background: var(--row-hover); color: var(--fg-3); }
 .asm-block .ab-gfx-said, .asm-block .ab-gfx-lines { margin: 0; }
+/* the script's inputs, a field each, read as the block reads them */
+.asm-block .ab-gfx-ins { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 14px; }
+.asm-block .ab-gfx-in { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.asm-block .ab-gfx-in .field { margin: 0; }
+.asm-block .ab-gfx-in p { margin: 0; overflow-wrap: anywhere; }
 .asm-block .ab-what { display: flex; align-items: center; gap: 12px; }
 .asm-block .ab-what canvas { border-radius: 3px; }
 /* a table's curve, drawn as the graphs of data draw it */

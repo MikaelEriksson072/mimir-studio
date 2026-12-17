@@ -5718,7 +5718,15 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       minns under sessionen), projektets och bibliotekets skript som gör slagets grafik (`gfxScriptFits`) och ett nytt
       att börja från i det valda språket (`gfxScriptStarter`). En rad har animationens namn (*Spinning star*), vad den
       gör och mallens namn; en som flyttar grafik den får har *moves the block's sprites*. Valt stängs listan, och
-      dialogen säger vad skriptet gör och dess inputs med sina värden (`frames = 16, points = 5 …`); × tar skriptet bort.
+      dialogen säger vad skriptet gör; × tar skriptet bort.
+    - **Inputs i dialogen** (användaren efteråt: "lägg till inputs i Insert block-dialogen också"): ett fält per input
+      med namn och typ, skriptets eget värde grått i det tomma fältet, och under det vad värdet läses som och inputens
+      kommentar, läst som blocket läser det (`scriptBlockPrepare` med `block: null` och raden blocket sätts in vid: tal,
+      aritmetik `2*3` som säger `= 6 ($06)`, programmets namn, en tabell i källan efter sin etikett). Ett värde som inte
+      kan läsas sägs under fältet och i dialogens felrad, och *Insert* är avstängd tills det rättats; Enter i ett fält
+      sätter in. Ett skript som flyttar grafik har inga fält för grafiken det flyttar eller dess `multicolor`: de är
+      blockets egna. De ifyllda (inte tomma) skrivs som `@in`-rader i blockets huvud (`asmGfxWrap`s nya `given`;
+      den behållna grafiken och dess `multicolor` går före dem), och skriptet körs med dem. Inspektorn visar dem sedan.
     - **Ett skript som ritar själv** gör blockets grafik: raderna *Its bytes*, antalet, *Multicolour* och *Written as*
       går bort, blocket heter efter animationen (`star`, `plasma`, `water`; ett skript efter sitt namn) och dialogen
       säger att skriptet skriver raderna när blocket sätts in. **Ett som flyttar** (vrider, zoomar, vänder, löser upp,
@@ -5736,12 +5744,15 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       blocket och toasten säger varför.
     - **Mina val, inte användarens ord:** att knappen fäller ut en lista i dialogen och inte öppnar en egen dialog,
       att raden står överst, att ett skript som ritar själv tar bort valen av bytes, namnet efter animationen, att
-      projektets och bibliotekets skript och ett nytt också finns i listan, att allt är ett ångrasteg, och att
-      skriptets inputs ändras i inspektorn efteråt och inte i dialogen.
-    - **Inte byggt:** att ändra inputs i dialogen, och att förhandsvisa ramarna innan blocket sätts in.
-    - Testat: e2e "Insert block in the Assembler: sprites made by an animation as they go in …" (`assembler.spec.ts`:
-      listan och språkväxeln, stjärnan insatt och körd, inspektorn, ett steg att ångra, och bibliotekets pil vriden
-      och behållen som `arrow_base`).
+      projektets och bibliotekets skript och ett nytt också finns i listan, och att allt är ett ångrasteg. För inputs:
+      fält som inspektorns (text, också för `bool`), läsningen under varje fält, att ett felaktigt värde stänger av
+      *Insert*, att en flyttares grafik och `multicolor` inte är fält, och att fälten töms när ett annat skript väljs.
+    - **Inte byggt:** att förhandsvisa ramarna innan blocket sätts in.
+    - Testat: `asm-gfx-scripts.test.ts` (givna inputs i huvudet: de deklarerade och ifyllda, källan den behållna
+      vad som än ges) och e2e "Insert block in the Assembler: sprites made by an animation as they go in …"
+      (`assembler.spec.ts`: listan och språkväxeln, fälten och vad de läses som, ett värde som inte kan läsas,
+      stjärnan insatt och körd med `frames = 2*3` och `points = 7`, inspektorn, ett steg att ångra, och bibliotekets
+      pil vriden med sina inputs och behållen som `arrow_base`).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

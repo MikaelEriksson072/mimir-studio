@@ -50,7 +50,7 @@ export interface AsmGfxWrap {
    *  script that moves graphics it is given, and an empty line */
   base: string[];
   kept: string | null;
-  /** the inputs the head gives (the kept graphics, and multicolor when the block's mark says it) */
+  /** the inputs the head gives (those given, the kept graphics, and multicolor when the block's mark says it) */
   ins: Record<string, string>;
 }
 
@@ -75,9 +75,11 @@ const alignOf = (t: string): number | null => { const m = ALIGN.exec(t); if (!m)
  * their name after it: ship_count), @endscript after them. The block's lines are its mark's to its @end, and the label
  * and the .align Insert block writes just above its mark (the script block writes them again). Nothing is run: the
  * block's lines are still the hand's, not the script's (scriptBlockRun with the block writes the script's in their
- * place). `problem`: the block cannot have a script (what to do is said).
+ * place). `given`: inputs the head gives besides (Insert block's fields: frames = 8), those the script declares and
+ * that are not empty; the graphics kept for a script that moves them, and their multicolor, are the block's own and
+ * go before them. `problem`: the block cannot have a script (what to do is said).
  */
-export function asmGfxWrap(text: string, file: string, markLine: number, script: BlockScript, world: BlockWorld): AsmGfxWrap | { problem: string } {
+export function asmGfxWrap(text: string, file: string, markLine: number, script: BlockScript, world: BlockWorld, given: Readonly<Record<string, string>> = {}): AsmGfxWrap | { problem: string } {
   const lines = text.split(/\r?\n/), nl = /\r\n/.test(text) ? '\r\n' : '\n', cm = langIs(world.lang) === '64tass' ? ';' : '//';
   const mark = asmBlockMarks([{ path: file, text }]).marks.find(m => m.line === markLine);
   const gfx = mark ? ASM_GFX_OF[mark.kind] : undefined;
@@ -102,6 +104,7 @@ export function asmGfxWrap(text: string, file: string, markLine: number, script:
   // a script that moves graphics it is given (a sprite turned round) gets the ones drawn in the block: kept as a block
   // of their own before it, under the label with _base after it (its lines as they were, the label's name changed)
   const ins: Record<string, string> = {}, src = gfxSourceInput(spec, gfx);
+  for (const p of spec.inputs) { const v = given[p.name]?.trim(); if (v) ins[p.name] = v; }
   let base: string[] = [], kept: string | null = null;
   // (the copy has one label, the block's own with _base after it, a free name: any other among its lines is left out of
   // it, so that no name is defined twice and the label's table is the whole block)

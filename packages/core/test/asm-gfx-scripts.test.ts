@@ -140,9 +140,9 @@ const SRC = (tass = false) => {
 
 /** the block on the mark at `mark` given a script and run, as the Inspector does it: the source it makes (null: the
  *  run wrote nothing, `problems` say why) and the wrap */
-async function attach(src: string, s: BlockScript, mark: number, lang: ScriptLang = 'kickass', change?: (ins: Record<string, string>) => Record<string, string>) {
+async function attach(src: string, s: BlockScript, mark: number, lang: ScriptLang = 'kickass', change?: (ins: Record<string, string>) => Record<string, string>, given?: Record<string, string>) {
   const files = [{ path: 'main.asm', text: src }], world0 = blockWorld(checkAsm({ 'main.asm': src }, 'main.asm', lang), files, lang);
-  const w = asmGfxWrap(src, 'main.asm', mark, s, world0);
+  const w = asmGfxWrap(src, 'main.asm', mark, s, world0, given);
   if ('problem' in w) return { problem: w.problem };
   const vfs: Vfs = { 'main.asm': w.text }, check = checkAsm(vfs, 'main.asm', lang), world = blockWorld(check, [{ path: 'main.asm', text: w.text }], lang);
   let job = scriptBlockJob(world, w.block, s);
@@ -340,6 +340,22 @@ describe('a block of graphics given a script', () => {
     // a script that draws its own: nothing kept either
     const star = await attach(SRC(), { name: 'anim_star', code: 'js', source: ANIM_JS[0].source }, 7);
     expect([star.wrap!.kept, star.problems]).toEqual([null, []]);
+  });
+
+  it('writes the inputs given with the script in its head (Insert block\'s fields): those it declares, not empty; the sprite kept for one that moves it stays its source', async () => {
+    const r = await attach(SRC(), BARS, 7, 'kickass', undefined, { frames: ' 5 ', nothing: '3', count: '' });
+    expect(r.problems).toEqual([]);
+    expect(r.wrap!.ins).toEqual({ frames: '5' });
+    expect(r.text).toContain('// @script bars\n// @in  frames  = 5\n// @out sprites = ship\n');
+    expect(r.text).toContain('// sprite 4 of 5: 24×21');
+    expect(r.text).toMatch(/^\.const ship_count = \$05 /m);
+    // turned round: its own inputs given, the sprite drawn in the block its source whatever is given for it
+    const rotate: BlockScript = { name: 'anim_rotate', code: 'js', source: ANIM_JS.find(t => t.name === 'anim_rotate')!.source };
+    const t = await attach(SRC(), rotate, 7, 'kickass', undefined, { frames: '3', turn: '180', source: 'after' });
+    expect(t.problems).toEqual([]);
+    expect(t.wrap!.ins).toEqual({ frames: '3', turn: '180', source: 'ship_base' });
+    expect(t.text).toContain('// @script anim_rotate\n// @in  source  = ship_base\n// @in  frames  = 3\n// @in  turn    = 180\n');
+    expect(t.text).toMatch(/^\.const ship_count = \$03 /m);
   });
 
   it('given another script keeps the inputs both have and gives a script that moves a sprite the one kept', async () => {

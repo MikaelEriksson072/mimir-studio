@@ -523,9 +523,12 @@ played from, with `<name>_init` and `<name>_play`. A picture gives up to four bl
 
 **Made by a script:** for Sprites, Charset, Bitmap and Screen, the **Script** row at the top has **Animations and
 scripts…**. It lists the animations to start from (in JavaScript or Python), the project's and the library's scripts
-that make that kind of graphics, and a new script to start from. Pick one, and **Insert** puts the block in, gives it
-the script and runs it, as the inspector's [Script](#graphics-from-a-script) does: the block and the script's lines are
-one step to undo, and the inspector then shows the script's inputs and plays its frames.
+that make that kind of graphics, and a new script to start from. Pick one, and its inputs are fields under it: an
+empty field is the script's own value, shown in grey, and the line under a field says what the value comes to (`2*3`
+is `= 6 ($06)`), as the inspector does. A value it cannot read is said there, and **Insert** waits until it is put
+right. **Insert** puts the block in, gives it the script with the inputs you typed and runs it, as the inspector's
+[Script](#graphics-from-a-script) does: the block and the script's lines are one step to undo, and the inspector then
+shows the script's inputs and plays its frames.
 
 - An animation that draws its own graphics (a star, an explosion, a plasma) needs no bytes: the block is named after
   it, and its lines are what it makes.

@@ -13,8 +13,9 @@
  * (asmBlockText, asmCurve). Script is a block that calls a script and holds the tables it gave (AsmScriptBlock.tsx), and
  * Comment a framed comment made from a template (AsmCommentBlock.tsx). Sprites, a charset, a bitmap and a screen can be
  * made by a script as they go in (Animations and scripts…): an animation to start from (its template's copy goes in the
- * project), a script of the project or the library that makes them, or a new one; the block goes in and the script is
- * given to it and run, as the Inspector's Script does (AssemblerView's attachGfxScript), one step to undo. */
+ * project), a script of the project or the library that makes them, or a new one, with its inputs typed in fields read
+ * as the block reads them; the block goes in and the script is given to it with those inputs and run, as the
+ * Inspector's Script does (AssemblerView's attachGfxScript), one step to undo. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, gfxScriptFits, gfxScriptStarter, gfxSourceInput, scriptBlockFinish, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
@@ -36,8 +37,9 @@ const kr = typeof window !== 'undefined' ? window.kr : undefined;
  *  when it has one), a new one to start from, or a script of the project or the library by its name */
 export type AsmGfxPick = { kind: 'template'; name: string; code: 'js' | 'py' } | { kind: 'new'; code: 'js' | 'py' } | { kind: 'script'; name: string };
 /** a block to put in the source: its lines (the label's from 0), and the file of the project it imports, to write first;
- *  `script`: a block of graphics a script makes, given that script once it is in (its lines then what the script makes) */
-export interface AsmBlockInsert { text: string; labelLine: number; file: { path: string; bytes: Uint8Array } | null; what: string; script?: { gfx: BlockGfx; pick: AsmGfxPick } }
+ *  `script`: a block of graphics a script makes, given that script once it is in (its lines then what the script makes),
+ *  with the inputs typed for it (`ins`, the head's @in lines) */
+export interface AsmBlockInsert { text: string; labelLine: number; file: { path: string; bytes: Uint8Array } | null; what: string; script?: { gfx: BlockGfx; pick: AsmGfxPick; ins: Readonly<Record<string, string>> } }
 
 export interface AsmBlockDialogProps {
   lang: ScriptLang;
@@ -91,7 +93,7 @@ const GFX_OF: Partial<Record<AsmBlockKind, BlockGfx>> = { sprite: 'sprite', char
 /** a script that can make a block's graphics, as Animations and scripts… lists it: what it is called in the list, what
  *  it does, whether it moves graphics it is given (the block's own, kept as label_base: asmGfxWrap) or draws its own,
  *  its inputs as it has them (each changed in the Inspector once the block is in) */
-interface GfxChoice { key: string; pick: AsmGfxPick; title: string; about: string; mover: boolean; code: 'js' | 'py'; from: 'template' | 'project' | 'library' | 'new'; name: string; ins: string[]; base: string }
+interface GfxChoice { key: string; pick: AsmGfxPick; title: string; about: string; mover: boolean; code: 'js' | 'py'; from: 'template' | 'project' | 'library' | 'new'; name: string; ins: string[]; base: string; source: string }
 const codeWord = (c: 'js' | 'py') => (c === 'py' ? 'Python' : 'JavaScript');
 /** a template's line of what it does, without what the list says already (a sprite block's, the Inspector's) */
 const shortAbout = (s: string) => s.replace(/,? for an? (?:sprite|charset|bitmap|screen) block of the Assembler(?: \(the Inspector's Script\))?/, '').replace(/,? ?\(the Inspector keeps [^)]*\)/, '').trim();
@@ -108,7 +110,7 @@ const gfxTemplateCache: Partial<Record<BlockGfx, GfxChoice[]>> = {};
 const gfxTemplates = (g: BlockGfx): GfxChoice[] => (gfxTemplateCache[g] ??= [...JS_TEMPLATES, ...PY_TEMPLATES]
   .filter(t => (t.code === 'js' || t.code === 'py') && gfxScriptFits({ source: t.source, code: t.code }, g)).map((t): GfxChoice => {
     const code = t.code as 'js' | 'py', c = choiceOf(t.source, code, g);
-    return { key: `tpl:${code}:${t.name}`, pick: { kind: 'template', name: t.name, code }, title: shortTitle(t.title), about: shortAbout(t.about), mover: c.mover, code, from: 'template', name: t.name, ins: c.ins, base: t.name.replace(/^(?:anim|chars|screen|bitmap)_/, '') };
+    return { key: `tpl:${code}:${t.name}`, pick: { kind: 'template', name: t.name, code }, title: shortTitle(t.title), about: shortAbout(t.about), mover: c.mover, code, from: 'template', name: t.name, ins: c.ins, base: t.name.replace(/^(?:anim|chars|screen|bitmap)_/, ''), source: t.source };
   }));
 /** the language the list of animations shows, as it was last in this session */
 const lastGfx: { code: 'js' | 'py' } = { code: 'js' };
@@ -184,15 +186,31 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     if (!gfx || !p.script) return [];
     const own = p.script.scripts.filter(s => gfxScriptFits(s, gfx)).map((s): GfxChoice => {
       const code = s.code === 'py' ? 'py' : 'js', c = choiceOf(s.source, code, gfx);
-      return { key: `script:${s.name}`, pick: { kind: 'script', name: s.name }, title: s.name, about: c.spec.about, mover: c.mover, code, from: s.from, name: s.name, ins: c.ins, base: s.name };
+      return { key: `script:${s.name}`, pick: { kind: 'script', name: s.name }, title: s.name, about: c.spec.about, mover: c.mover, code, from: s.from, name: s.name, ins: c.ins, base: s.name, source: s.source };
     });
     const fresh = (['js', 'py'] as const).map((code): GfxChoice => {
       const t = gfxScriptStarter(gfx, code), c = choiceOf(t.source, code, gfx);
-      return { key: `new:${code}`, pick: { kind: 'new', code }, title: `A new script · ${codeWord(code)}`, about: `${t.about}: a script to start from, which goes in the project's scripts (${t.name}) to write as you like`, mover: false, code, from: 'new', name: t.name, ins: c.ins, base: gfx === 'char' ? 'charset' : gfx };
+      return { key: `new:${code}`, pick: { kind: 'new', code }, title: `A new script · ${codeWord(code)}`, about: `${t.about}: a script to start from, which goes in the project's scripts (${t.name}) to write as you like`, mover: false, code, from: 'new', name: t.name, ins: c.ins, base: gfx === 'char' ? 'charset' : gfx, source: t.source };
     });
     return [...gfxTemplates(gfx), ...own, ...fresh];
   }, [gfx, p.script]);
   const gfxNow = gfxKey ? gfxChoices.find(c => c.key === gfxKey) ?? null : null;
+  /** the script's inputs as typed (empty: the script's own value, which its field shows in grey) */
+  const [gfxIns, setGfxIns] = useState<Record<string, string>>({});
+  const chooseGfx = (key: string | null) => { setGfxKey(key); setGfxIns({}); };
+  /** the script's inputs as its block will read them (scriptBlockPrepare: a number, arithmetic, a name of the program,
+   *  a table of the source by its label): a row each, and those given, which the block's head writes. A script that
+   *  moves graphics gets the block's own and their multicolour: those are not fields. */
+  const gfxPrep = useMemo(() => {
+    if (!gfxNow || !gfx || !p.script) return null;
+    const h = p.script, spec = scriptBlockSpec(gfxNow.source, gfxNow.code), src = gfxSourceInput(spec, gfx);
+    const hide = new Set<string>(gfxNow.mover ? [src?.name ?? '', 'multicolor'] : []);
+    const ins = Object.fromEntries(Object.entries(gfxIns).filter(([k, v]) => v.trim() !== '' && !hide.has(k) && spec.inputs.some(i => i.name === k)).map(([k, v]) => [k, v.trim()]));
+    try {
+      const prep = scriptBlockPrepare({ world: h.world, file: h.file, text: h.text, block: null, at: h.at, script: { name: gfxNow.name, source: gfxNow.source, code: gfxNow.code }, ins, outs: {} });
+      return { rows: prep.info.filter(i => !hide.has(i.name)), ins };
+    } catch (e) { return { rows: [], ins, problem: errorText(e) }; }
+  }, [gfxNow, gfx, p.script, gfxIns]);
   /** a script that draws its own graphics: the block's bytes are what it makes (nothing to choose); one that moves the
    *  ones it is given moves the block's (from the library, a file, or none: its own) */
   const drawer = !!gfxNow && !gfxNow.mover;
@@ -208,7 +226,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     setIsScript(false); setIsComment(false);
     setKindState(k); setLibSel(null); setPicked(null); setPickError(null); setCount(String(EMPTY_COUNT[k])); setMc(null);
     // (the scripts are another kind's: none is chosen, the list stays open for the kind's own)
-    setGfxKey(null); if (!GFX_OF[k]) setGfxOpen(false);
+    chooseGfx(null); if (!GFX_OF[k]) setGfxOpen(false);
     setFrom(f => (k === 'text' ? 'typed' : k === 'table' ? (f === 'empty' || f === 'library' ? 'curve' : f) : k === 'music' ? (f === 'file' ? 'file' : 'library') : (f === 'typed' || f === 'sequence') && k !== 'data' ? 'empty' : f === 'curve' ? 'empty' : f === 'library' && !ASM_BLOCK_INFO[k].library ? 'empty' : f));
     setAs(k === 'bitmap' || k === 'music' ? 'file' : k === 'table' ? curveWritten() : 'bytes');
   };
@@ -352,7 +370,9 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const lines = shown ? shown.split('\n').length - 1 : 0;
   // (nothing chosen or typed yet: nothing is wrong, there is only nothing to insert)
   const problem = !src ? null : ('problem' in src ? src.problem : null) ?? (asScript ? null : text && 'problem' in text ? text.problem : null) ?? labelProblem ?? (asScript ? null : addrProblem)
-    ?? (asScript && wave ? ('problem' in wave ? wave.problem : wave.plan.problems[0] ?? null) : null) ?? (asScript ? runProblem : null);
+    ?? (asScript && wave ? ('problem' in wave ? wave.problem : wave.plan.problems[0] ?? null) : null) ?? (asScript ? runProblem : null)
+    // (a block a script makes: an input it cannot read)
+    ?? (gfxPrep ? gfxPrep.problem ?? (gfxPrep.rows.find(i => i.problem)?.problem ? `the input ${gfxPrep.rows.find(i => i.problem)!.problem}` : null) : null);
   const ready = (asScript ? !!waveText && !busy : !!text && 'text' in text) && !problem;
   /** what the block is, in what is said when it goes in */
   const whatWord = () => (isData && shape === 'words' ? (kind === 'table' ? 'table of words' : 'words') : lohi ? 'low/high byte tables' : kind === 'table' ? (isCurve ? `${curveWord(curve.shape)} table` : 'table') : info.label.toLowerCase());
@@ -369,7 +389,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     if (!ready || !text || !('text' in text)) return;
     if (isText) Object.assign(lastText, { enc, mixed, end: textEnd, breaks });
     if (isCurve) Object.assign(lastCurve, curve, { written: asFormula ? 'formula' : 'bytes' });
-    p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${whatWord()} ${label}`, ...(gfxNow && gfx ? { script: { gfx, pick: gfxNow.pick } } : {}) });
+    p.onInsert({ text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${whatWord()} ${label}`, ...(gfxNow && gfx ? { script: { gfx, pick: gfxNow.pick, ins: gfxPrep?.ins ?? {} } } : {}) });
   };
   /** a curve as a block of the waveform script: the script run (the block's run, as Run again runs it), the template
    *  put in the project when it is not there, and the block's lines in the source */
@@ -425,7 +445,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
             {gfxNow
               ? <span className="ab-gfx-now" aria-label="The script chosen"><Icon name={gfxNow.from === 'template' ? 'film' : 'script'} size={13} /><b>{gfxNow.title}</b>
                 <span className="muted small">{gfxNow.from === 'template' ? `${gfxNow.name} · ${codeWord(gfxNow.code)}` : gfxNow.from === 'new' ? `${gfxNow.name}, new` : `the ${gfxNow.from}'s · ${codeWord(gfxNow.code)}`}</span>
-                <button type="button" className="btn small ab-gfx-off" aria-label="No script" title={`No script: the block is the ${BLOCK_GFX[gfx].many} chosen below`} onClick={() => setGfxKey(null)}><Icon name="x" size={12} /></button></span>
+                <button type="button" className="btn small ab-gfx-off" aria-label="No script" title={`No script: the block is the ${BLOCK_GFX[gfx].many} chosen below`} onClick={() => chooseGfx(null)}><Icon name="x" size={12} /></button></span>
               : <span className="muted small">None: the block is the {BLOCK_GFX[gfx].many} chosen below</span>}
             <button type="button" className={cx('btn small', gfxOpen && 'on')} aria-expanded={gfxOpen} onClick={() => setGfxOpen(o => !o)}
               title={`The animations to start from, and the scripts of the project and the library that make ${BLOCK_GFX[gfx].many}: the block goes in made by the one chosen, as the Inspector's Script makes it`}>
@@ -447,7 +467,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
               ] as const).map(([head, cs]) => cs.length > 0 && <div key={head} role="group" aria-label={head}>
                 <div className="ab-gfx-head">{head}</div>
                 {cs.map(c => (
-                  <div key={c.key} role="option" aria-selected={gfxKey === c.key} className={cx('lib-row ab-gfx-item', gfxKey === c.key && 'on')} onClick={() => { setGfxKey(c.key); setGfxOpen(false); }}
+                  <div key={c.key} role="option" aria-selected={gfxKey === c.key} className={cx('lib-row ab-gfx-item', gfxKey === c.key && 'on')} onClick={() => { chooseGfx(c.key); setGfxOpen(false); }}
                     title={c.ins.length ? `Its inputs: ${c.ins.join(', ')}` : undefined}>
                     <Icon name={c.from === 'template' ? 'film' : 'script'} size={14} />
                     <div className="lib-row-meta">
@@ -462,7 +482,18 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
           </div>}
           {gfxNow && !gfxOpen && <p className="muted small ab-gfx-said" aria-label="About the script">{gfxNow.about ? `${gfxNow.about.replace(/\.?$/, '.')} ` : ''}
             {gfxNow.mover ? <>It moves the {BLOCK_GFX[gfx].many} the block is given below, kept above it as <span className="mono">{label || 'name'}_base</span> (none drawn: its own).</> : <>It makes the block's {BLOCK_GFX[gfx].many}, as many as it makes.</>}
-            {gfxNow.ins.length ? <> Its inputs: <span className="mono">{gfxNow.ins.join(', ')}</span>.</> : null}</p>}
+            {gfxPrep && gfxPrep.rows.length > 0 ? ' Its inputs are below: an empty one is the script\'s own value.' : null}</p>}
+          {gfxNow && !gfxOpen && gfxPrep && gfxPrep.rows.length > 0 && <div className="ab-gfx-ins" role="group" aria-label="The script's inputs">
+            {gfxPrep.rows.map(i => (
+              <div key={i.name} className="ab-gfx-in">
+                <label className="field"><span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name} <span className="muted">{i.type}</span></span>
+                  <input className={cx('mono', i.problem && 'bad')} aria-label={`Input ${i.name}`} spellCheck={false} value={gfxIns[i.name] ?? ''} placeholder={i.given ? '' : i.text}
+                    title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. A number, a name of the program or arithmetic; a table of the source by its label. Empty: the script's own value`}
+                    onChange={e => { const v = e.target.value; setGfxIns(x => ({ ...x, [i.name]: v })); }} onKeyDown={e => { if (e.key === 'Enter') insert(); }} /></label>
+                <p className={cx('small', i.problem ? 'warn-text' : 'muted')} aria-label={`Input ${i.name} reads`}>{i.problem ?? <>{i.shown != null ? <span className="mono">{i.calc != null && i.calc !== i.shown ? `= ${i.calc} (${i.shown})` : i.shown}</span> : null}{!i.given ? ' · the script\'s own' : ''}{i.comment ? ` · ${i.comment}` : ''}</>}</p>
+              </div>
+            ))}
+          </div>}
         </>}
         {isData && <div className="ab-row" role="radiogroup" aria-label="Its values as">
           <span className="ab-head">As</span>
