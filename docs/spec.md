@@ -5097,6 +5097,27 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   typ som markeringen ligger i får `multicolor` eller `hires` i sin markering — ordet självt, också där VIC-registren
   skulle säga detsamma, så att källan säger hur det ritas — i ett steg att ångra per fil; en markering i bytes som inget
   block av den typen har ritas bara så i fliken, och en toast säger att raderna behöver en markering först.
+  **Antalet sprites och tecken** (2026-12-17; användaren: "Låt användaren öka och minska antal sprites/chars i blocket
+  efter blocket är placerat i koden. I inspector är nog en bra plats"): under *Type* för ett block markerat som
+  sprites eller teckenuppsättning står *Sprites* respektive *Chars* med − och +, antalet i ett fält (Enter tar ett
+  skrivet tal, ↑/↓ stegar) och blockets adresser. Antalet är blockets bytes delat med 64 (8 för tecken), en påbörjad
+  sprite räknad som en (`asmBlockCount`: raderna mellan markeringarna, som kontrollen av editorns text säger deras
+  bytes, `asmLineSpans`); högst 256 (en VIC-banks sprites, en teckenuppsättnings tecken), eller så många blocket har.
+  **+** lägger tomma (nollor) efter raden som skriver blockets sista byte, som *Insert block* skriver dem
+  (`asmBlockCountEdits`): en sprite med kommentaren `// sprite 2 of 3: 24×21` (`, multicolour` när markeringen säger
+  det; ett block med listningens kommentarer från *Continue in the Assembler* får `sprite $2080 · 24×21`), 21 rader med
+  3 byte binärt och den 64:e byten, ett tecken en rad i hex med `char $03`; en påbörjad sprite fylls ut först, så att
+  de nya står på 64-bytegränser. Raderna går att rita i. **−** tar bort de sista: rader vars bytes alla ligger efter
+  det nya slutet går, med kommentarer, tomma rader, `.align` och etiketter mellan dem (toasten säger etiketterna, och en
+  rad som använder en sådan får kontrollens fel), och en rad med bytes på båda sidor kortas: `.byte`-värden,
+  `.fill`-antalet, längden en `.import binary`/`.binary` läser (`, 0` sätts in när raden saknar offset; kommentaren
+  `3 sprites, 64 bytes each` säger det nya antalet). Insert blocks `sprite 1 of 3`-kommentarer får det nya antalet.
+  Det görs inte (toasten säger varför) när blockets rader inte skriver dess bytes i en följd (en `* =`, en loop eller
+  ett makro: en `.fill` vars antal inte är byten raden skriver skrivs flera gånger), eller när en annan rad (`.encoding`,
+  `.for`) står bland de sista raderna; då står fältet och knapparna avstängda med skälet. Ändringen är ett steg att
+  ångra i editorn och skrivs som när man skriver. Ett antal som begärs innan kontrollen hunnit med det förra (två
+  klick i rad) väntar på kontrollen och räknas från det begärda (`blockCountWant`), så att varje klick räknas.
+  Bytes efter blocket flyttas med det om inte en `* =` lägger dem där de står.
 - **KERNAL-fliken** (2026-11-30). Under koden, bredvid Problems, Build och Last run (och paletten *KERNAL calls*), en
   lista med alla KERNAL-rutiner ett program anropar (`kernalCalls`, `asm-calls.ts`): hopptabellen $ff81-$fff3 (39,
   densamma i varje KERNAL) och de program anropar där de ligger i ROM:en (CLRSCR, HOME, $ea31, $ea81, RESET, NMI:ns

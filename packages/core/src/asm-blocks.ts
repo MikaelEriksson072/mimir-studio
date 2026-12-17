@@ -17,7 +17,8 @@
 import type { Addr, AnalysisResult, BlockKind, OverrideProps, ProjectInput, ScriptLang, TextEncoding, Vfs } from './types';
 import { render } from './render/kick';
 import { isTass } from './render/dialect';
-import type { AsmProblem } from './asm-project';
+import type { AsmLineSpan, AsmProblem } from './asm-project';
+import { codeEnd, items } from './asm-write';
 import type { LibraryKind } from './library';
 import { OPC } from './cpu/opcodes';
 import { langIs } from './code-lang';
@@ -321,7 +322,7 @@ export function asmMarkMcEdit(line: string, at: number, mc: boolean | null): Asm
 export function asmApplyLineEdits(text: string, edits: readonly AsmLineEdit[]): string {
   const nl = /\r\n/.test(text) ? '\r\n' : '\n', lines = text.split(/\r?\n/), out: string[] = [];
   const before = new Map<number, string[]>();
-  for (const e of edits) if ('at' in e) before.set(e.at, [...(before.get(e.at) ?? []), e.text]);
+  for (const e of edits) if ('at' in e) before.set(e.at, [...(before.get(e.at) ?? []), ...e.text.split(/\r?\n/)]);
   lines.forEach((l, i) => {
     const n = i + 1, e = edits.find(x => 'line' in x && x.line === n);
     out.push(...(before.get(n) ?? []));
@@ -331,6 +332,164 @@ export function asmApplyLineEdits(text: string, edits: readonly AsmLineEdit[]): 
   const end = before.get(lines.length + 1) ?? [];
   if (end.length) { if (out.length && out[out.length - 1] === '' && lines[lines.length - 1] === '') out.splice(out.length - 1, 0, ...end); else out.push(...end); }
   return out.join(nl);
+}
+
+/* ---- a sprite or charset block's count changed (the Inspector's Sprites and Chars in the Assembler) ---- */
+
+/** the blocks whose count the Inspector changes: a sprite is 64 bytes, a char 8; at most a VIC bank's 256 sprites, a
+ *  charset's 256 chars */
+const COUNTED: Partial<Record<BlockKind, { unit: number; one: string; max: number }>> = {
+  sprite: { unit: 64, one: 'sprite', max: 256 }, charset: { unit: 8, one: 'char', max: 256 },
+};
+
+/** How many sprites or chars a block marked in a source has, as the check of the source says its bytes are (`spans`,
+ *  asmLineSpans' of its file): the block's mark (`markLine`) and the lines between its marks (`from`-`to`), the bytes
+ *  they write (`start`-`end`), how many sprites or chars those are (a part of one more counted: `extra` bytes of it),
+ *  and the most it can have (`max`: 256, or as many as it has). `problem`: its lines do not write its bytes one after
+ *  another, so the count is not changed here. */
+export interface AsmBlockCount {
+  file: string; markLine: number; from: number; to: number; kind: 'sprite' | 'charset';
+  unit: number; count: number; extra: number; start: Addr; end: Addr; max: number; problem?: string;
+}
+
+/** The count of the block a target is (asmTypeTarget's: a mark's lines); null: not a sprite or charset block, or its
+ *  lines write no bytes. */
+export function asmBlockCount(t: AsmTypeTarget, spans: ReadonlyMap<number, AsmLineSpan> | undefined): AsmBlockCount | null {
+  const u = t.kind ? COUNTED[t.kind] : undefined;
+  if (!u || t.markLine == null || !spans) return null;
+  const seen: AsmLineSpan[] = [];
+  for (let l = t.from; l <= t.to; l++) { const s = spans.get(l); if (s) seen.push(s); }
+  if (!seen.length) return null;
+  seen.sort((a, b) => a.start - b.start);
+  const start = seen[0].start, end = Math.max(...seen.map(s => s.end)), size = end - start, count = Math.ceil(size / u.unit);
+  // (one run: each line's bytes right after the line's before, none written twice, as a loop or a macro would)
+  const run = seen.every((s, i) => i === 0 || s.start === seen[i - 1].end);
+  return {
+    file: t.file, markLine: t.markLine, from: t.from, to: t.to, kind: t.kind as 'sprite' | 'charset', unit: u.unit, count, extra: size % u.unit, start, end, max: Math.max(u.max, count),
+    ...(run ? {} : { problem: `Its lines do not write its bytes one after another (a * =, a loop or a macro among them): change its ${u.one}s in the source` }),
+  };
+}
+
+/** a label a line starts with (Kick Assembler's with a colon, 64tass's at the line's start), not an instruction */
+function lineLabel(t: string, tass: boolean): string | null {
+  const m = /^\s*([A-Za-z_@!][\w.]*):/.exec(t) ?? (tass ? /^([A-Za-z_][\w.]*)(?=\s|$)/.exec(t) : null);
+  return m && !MNEMONICS.has(m[1].toUpperCase()) ? m[1] : null;
+}
+/** a comment Insert block writes over a sprite: "sprite 2 of 3: 24×21" (one alone: "sprite 0: 24×21") */
+const SPRITE_HEAD = /^(\s*(?:\/\/|;)\s*sprite \d+)(?: of \d+)?(: 24×21.*)$/;
+/** one the listing's source writes (Continue in the Assembler): "sprite $2040 · pointer $81 (sprite 0) · 24×21" */
+const SPRITE_ADDR_HEAD = /^\s*(?:\/\/|;)\s*sprite \$[0-9a-f]{4}\b/i;
+
+/** A line that writes `len` bytes made to write the first `keep` of them: a .byte's values, a .fill's count, the
+ *  length a file is read with (its comment's count of sprites or chars with it); else what stops it. */
+function shortened(line: string, keep: number, len: number, tass: boolean, u: { unit: number; one: string }): { text: string } | { problem: string } {
+  const end = codeEnd(line, tass), head = line.slice(0, end);
+  const m = /(^|[\s:])(\.(?:byte|by|fill|import\s+binary|binary)|!(?:byte|by|8|08|fill|fi|binary|bin))(?=\s)/i.exec(head);
+  if (!m) return { problem: 'writes bytes of the last one and of one before it, and is no .byte, .fill or .import binary line' };
+  const dir = m[2].toLowerCase().replace(/^!/, '.').replace(/\s+/g, ' '), args = items(line, m.index + m[0].length, end);
+  if (dir === '.byte' || dir === '.by' || dir === '.8' || dir === '.08') {
+    if (args.length !== len) return { problem: 'writes its bytes more than once (a loop or a macro), or a value of more than one byte' };
+    return { text: line.slice(0, args[keep - 1].end) + line.slice(args[len - 1].end) };
+  }
+  /** (a count the line says that is not the bytes it writes: it is written more than once) */
+  const twice = (s: string | undefined) => { const v = s == null ? null : asmNumber(s); return v != null && v !== len; };
+  const more = { problem: 'writes its bytes more than once (a loop or a macro)' };
+  if (dir === '.fill' || dir === '.fi') return !args[0]?.text ? { problem: 'has a .fill with no count' } : twice(args[0].text) ? more : { text: line.slice(0, args[0].start) + keep + line.slice(args[0].end) };
+  // a file read: its length (an offset 0 put before it when the line has none)
+  if (!/^"[^"]*"$/.test(args[0]?.text ?? '')) return { problem: 'reads a file whose name is an expression' };
+  const at = args[2] ?? null, after = args[1] ?? args[0];
+  if (twice(at?.text)) return more;
+  let text = at ? line.slice(0, at.start) + keep + line.slice(at.end) : `${line.slice(0, after.end)}${args[1] ? '' : ', 0'}, ${keep}${line.slice(after.end)}`;
+  // (its comment, "3 sprites, 64 bytes each": the count it reads now)
+  const cm = codeEnd(text, tass);
+  if (keep % u.unit === 0) text = text.slice(0, cm) + text.slice(cm).replace(new RegExp(`\\b\\d+ ${u.one}s?\\b`), `${keep / u.unit} ${u.one}${keep / u.unit === 1 ? '' : 's'}`);
+  return { text };
+}
+
+/**
+ * The edits that give a sprite or charset block (asmBlockCount's `c`, of the source `text` the check was of) `want`
+ * sprites or chars. More: empty ones (zeros) after the line that writes its last byte, written as Insert block writes
+ * them (a sprite's comment, its 21 rows of 3 bytes in binary and its 64th byte; a char a line in hex with its number;
+ * a part of one first, to a whole one). Fewer: the lines of the last ones taken away, with the comments and labels
+ * among them, and a line that writes bytes of both those kept and those not shortened (a .byte's values, a .fill's
+ * count, the length an .import binary reads). Insert block's "sprite 1 of 3" comments say the new count. `gone`: the
+ * labels taken away. `problem`: why it is not done (a line among those of the last ones is no data, a line that cannot
+ * be shortened).
+ */
+export function asmBlockCountEdits(text: string, c: AsmBlockCount, spans: ReadonlyMap<number, AsmLineSpan>, want: number, lang: ScriptLang): { edits: AsmLineEdit[]; gone: string[] } | { problem: string } {
+  const tass = langIs(lang) === '64tass', cm = tass ? ';' : '//', u = COUNTED[c.kind]!;
+  const lines = text.split(/\r?\n/), size = c.end - c.start, bytes = want * c.unit;
+  if (c.problem) return { problem: c.problem };
+  if (!Number.isInteger(want) || want < 1 || want > c.max) return { problem: `A ${c.kind === 'sprite' ? 'sprite block' : 'charset'} has 1 to ${c.max} ${u.one}s` };
+  if (bytes === size) return { edits: [], gone: [] };
+  const writers: { line: number; s: AsmLineSpan }[] = [];
+  for (let l = c.from; l <= c.to; l++) { const s = spans.get(l); if (s) writers.push({ line: l, s }); }
+  if (!writers.length) return { problem: 'The block\'s lines write no bytes' };
+  const last = writers.reduce((a, w) => (w.s.end > a.s.end ? w : a)).line;
+  const edits: AsmLineEdit[] = [], gone: string[] = [], changed = new Set<number>();
+  /** Insert block's sprite comments on the lines kept, with the new count */
+  const heads = (upTo: number) => {
+    if (c.kind !== 'sprite') return;
+    for (let l = c.from; l <= upTo; l++) {
+      const h = changed.has(l) ? null : SPRITE_HEAD.exec(lines[l - 1] ?? '');
+      if (!h) continue;
+      const t = `${h[1]}${want > 1 ? ` of ${want}` : ''}${h[2]}`;
+      if (t !== lines[l - 1]) edits.push({ line: l, text: t });
+    }
+  };
+
+  if (bytes > size) {
+    // empty ones after the last byte, indented as the line of it is (one with a label first: as Insert block does)
+    const ind = /^\s+/.exec(lines[last - 1] ?? '')?.[0] ?? IN, out: string[] = [];
+    const cmt = (line: string, t: string) => `${line.padEnd(Math.max(tass ? 40 : 48, line.length + 2))}${cm} ${t}`;
+    const addrs = lines.slice(c.from - 1, c.to).some(l => SPRITE_ADDR_HEAD.test(l));
+    const mc = /^\s*(?:\/\/|;)\s*@block\s+\S+[^/;]*\b(multicolou?r|mc)\b/i.test(lines[c.markLine - 1] ?? '');
+    for (let p = size; p < bytes;) {
+      if (c.kind === 'sprite') {
+        const k = p % 64;
+        if (k === 0) out.push(`${ind}${cm} ${addrs ? `sprite $${h4(c.start + p)} · 24×21` : `sprite ${p / 64}${want > 1 ? ` of ${want}` : ''}: 24×21${mc ? ', multicolour' : ''}`}`);
+        if (k === 63) { out.push(cmt(`${ind}.byte $00`, 'the 64th byte: not drawn')); p++; continue; }
+        const n = Math.min(3 - (k % 3), 63 - k);
+        out.push(`${ind}.byte ${Array(n).fill(bin8(0)).join(', ')}`);
+        p += n;
+      } else {
+        const k = p % 8, n = 8 - k, line = `${ind}.byte ${Array(n).fill('$00').join(', ')}`;
+        out.push(k === 0 ? cmt(line, `char $${h2(p >> 3)}`) : line);
+        p += n;
+      }
+    }
+    heads(c.to);
+    edits.push({ at: last + 1, text: out.join('\n') });
+    return { edits, gone };
+  }
+
+  // fewer: the lines whose bytes are all past the cut go, one with bytes on both sides of it is shortened
+  const cut = c.start + bytes, what = `the last ${u.one}${size - bytes > c.unit ? 's' : ''}`;
+  let keepLast = c.from - 1;
+  for (const w of writers) {
+    const t = lines[w.line - 1] ?? '';
+    if (w.s.end <= cut) { keepLast = Math.max(keepLast, w.line); continue; }
+    if (w.s.start >= cut) {
+      const name = lineLabel(t, tass);
+      if (name) gone.push(name);
+      edits.push({ line: w.line, remove: true }); changed.add(w.line);
+      continue;
+    }
+    const r = shortened(t, cut - w.s.start, w.s.end - w.s.start, tass, u);
+    if ('problem' in r) return { problem: `${c.file} line ${w.line} ${r.problem}: change ${what} in the source` };
+    edits.push({ line: w.line, text: r.text }); changed.add(w.line);
+    keepLast = Math.max(keepLast, w.line);
+  }
+  // (the lines among those taken away that write nothing: their comments and labels go with them, other lines stop it)
+  for (let l = keepLast + 1; l < last; l++) {
+    if (changed.has(l)) continue;
+    const t = lines[l - 1] ?? '';
+    if (/^\s*$/.test(t) || /^\s*(?:\/\/|;)/.test(t) || /^\s*\.align\b/i.test(t)) { edits.push({ line: l, remove: true }); changed.add(l); continue; }
+    if (isLabelLine(t)) { const name = lineLabel(t, tass); if (name) gone.push(name); edits.push({ line: l, remove: true }); changed.add(l); continue; }
+    return { problem: `${c.file} line ${l}, among the lines of ${what}, is no data, comment or label: change ${what} in the source` };
+  }
+  heads(keepLast);
+  return { edits, gone };
 }
 
 /* ---- a new block's lines ---- */

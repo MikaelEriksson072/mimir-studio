@@ -35,7 +35,7 @@ function asWas(was: NonNullable<ReturnType<typeof literal>>, v: number): string 
 }
 
 /** where a line's code ends: its comment's start (`//` or `/*` in Kick Assembler, `;` in 64tass), outside strings */
-function codeEnd(line: string, tass: boolean): number {
+export function codeEnd(line: string, tass: boolean): number {
   let q = '';
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
@@ -46,7 +46,7 @@ function codeEnd(line: string, tass: boolean): number {
   return line.length;
 }
 /** the comma-separated items of `s` from `from` to `to`: each one's place in the line (trimmed) */
-function items(s: string, from: number, to: number): { start: number; end: number; text: string }[] {
+export function items(s: string, from: number, to: number): { start: number; end: number; text: string }[] {
   const out: { start: number; end: number; text: string }[] = [];
   let depth = 0, q = '', at = from;
   const push = (end: number) => {

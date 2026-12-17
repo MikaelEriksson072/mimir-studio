@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ASM_TYPE_CHOICES, asmApplyLineEdits, asmBlockBytes, asmBlockMarks, asmBlockText, asmCurve, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeChoiceOf, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, libraryLabel, type AsmBlockKind, type AsmCurve, type AsmDataAs } from '../src/asm-blocks';
+import { ASM_TYPE_CHOICES, asmApplyLineEdits, asmBlockBytes, asmBlockCount, asmBlockCountEdits, asmBlockMarks, asmBlockText, asmCurve, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeChoiceOf, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, libraryLabel, type AsmBlockKind, type AsmCurve, type AsmDataAs } from '../src/asm-blocks';
 import { textBytes } from '../src/c64/text';
-import { asmProgram, checkAsm } from '../src/asm-project';
+import { asmLineSpans, asmProgram, checkAsm } from '../src/asm-project';
 import { makePsid } from '../src/c64/psid';
 import { pictureData, picture, writePicture } from '../src/c64/pictures';
 import type { ScriptLang } from '../src/types';
@@ -491,5 +491,123 @@ describe('a block\'s mark says how it is drawn (the Inspector\'s Multicolor in t
     const out = asmApplyLineEdits(text, [e]);
     expect(asmBlockMarks([{ path: 'main.asm', text: out }]).marks[0].props).toEqual({ mc: true });
     expect(asmBlockMarks([{ path: 'main.asm', text: asmApplyLineEdits(out, [asmMarkMcEdit('// @block sprite multicolor', 2, false)!]) }]).marks[0].props).toEqual({ mc: false });
+  });
+});
+
+describe('a sprite or charset block given another count (the Inspector\'s Sprites and Chars in the Assembler)', () => {
+  /** the block marked in `text` (its @block line), as the check of `text` counts it */
+  const counted = (lang: ScriptLang, text: string) => {
+    const c = checkAsm({ 'main.asm': text, 's.bin': bytes(256, i => i + 1) }, 'main.asm', lang);
+    expect(c.problems).toEqual([]);
+    const line = text.split('\n').findIndex(l => /@block/.test(l)) + 1;
+    const t = asmTypeTarget(text, 'main.asm', line, null, asmBlockMarks([{ path: 'main.asm', text }]).marks)!;
+    const spans = asmLineSpans(c).get('main.asm')!;
+    return { c, n: asmBlockCount(t, spans), spans };
+  };
+  /** `text` with the block made `want` sprites or chars (and the labels taken away) */
+  const recount = (lang: ScriptLang, text: string, want: number) => {
+    const { n, spans } = counted(lang, text), r = asmBlockCountEdits(text, n!, spans, want, lang);
+    if ('problem' in r) throw new Error(r.problem);
+    return { text: asmApplyLineEdits(text, r.edits), gone: r.gone };
+  };
+  const problem = (lang: ScriptLang, text: string, want: number) => {
+    const { n, spans } = counted(lang, text), r = asmBlockCountEdits(text, n!, spans, want, lang);
+    return 'problem' in r ? r.problem : null;
+  };
+  const memOf = (lang: ScriptLang, text: string, n: number) => { const { c } = counted(lang, text); const a = c.names.get('ship')!; return [...c.asm.mem.subarray(a, a + n)]; };
+
+  for (const lang of LANGS) {
+    it(`sprites Insert block wrote: one more is an empty one after the last, the comments say the count; one less takes the last away (${lang})`, () => {
+      const text = program(lang, asmBlockText({ kind: 'sprite', lang, name: 'ship', bytes: SPRITES, at: 0x2000 }).text);
+      const { n } = counted(lang, text);
+      expect(n).toMatchObject({ kind: 'sprite', unit: 64, count: 2, extra: 0, start: 0x2000, end: 0x2080, max: 256 });
+      expect(n!.problem).toBeUndefined();
+      const three = recount(lang, text, 3).text, cm = lang === '64tass' ? ';' : '//';
+      expect(counted(lang, three).n).toMatchObject({ count: 3, start: 0x2000, end: 0x20c0 });
+      expect(memOf(lang, three, 192)).toEqual([...SPRITES, ...new Array(64).fill(0)]);
+      expect(three).toContain(`        ${cm} sprite 0 of 3: 24×21\n`);
+      expect(three).toContain(`        ${cm} sprite 2 of 3: 24×21\n        .byte %00000000, %00000000, %00000000\n`);
+      expect(three).toMatch(/ {8}\.byte \$00 +(\/\/|;) the 64th byte: not drawn\n(\/\/|;) @end/);
+      // back to two: the text as Insert block wrote it
+      expect(recount(lang, three, 2).text).toBe(text);
+      // one: the second sprite's lines and its comment gone, the first's comment says no count
+      const one = recount(lang, text, 1).text;
+      expect(counted(lang, one).n).toMatchObject({ count: 1, end: 0x2040 });
+      expect(memOf(lang, one, 64)).toEqual([...SPRITES.subarray(0, 64)]);
+      expect(one).toContain(`${cm} sprite 0: 24×21\n`);
+      expect(one).not.toContain('sprite 1');
+      expect(recount(lang, one, 2).text).toContain(`${cm} sprite 1 of 2: 24×21\n`);
+      // none, or more than a bank holds: not
+      expect(problem(lang, text, 0)).toMatch(/1 to 256 sprites/);
+      expect(problem(lang, text, 257)).toMatch(/1 to 256 sprites/);
+      expect(recount(lang, text, 2).text).toBe(text);
+    });
+
+    it(`chars a line each: one more with its number, the last ones taken away (${lang})`, () => {
+      const chars = bytes(24, i => i * 3 + 5);
+      const text = program(lang, asmBlockText({ kind: 'charset', lang, name: 'ship', bytes: chars, at: 0x3000 }).text);
+      expect(counted(lang, text).n).toMatchObject({ kind: 'charset', unit: 8, count: 3, start: 0x3000, end: 0x3018 });
+      const four = recount(lang, text, 4).text;
+      expect(four).toMatch(/\n {8}\.byte \$00, \$00, \$00, \$00, \$00, \$00, \$00, \$00 +(\/\/|;) char \$03\n(\/\/|;) @end/);
+      expect(memOf(lang, four, 32)).toEqual([...chars, 0, 0, 0, 0, 0, 0, 0, 0]);
+      const one = recount(lang, four, 1).text;
+      expect(memOf(lang, one, 8)).toEqual([...chars.subarray(0, 8)]);
+      expect(counted(lang, one).n).toMatchObject({ count: 1, end: 0x3008 });
+      expect(one).not.toContain('char $01');
+    });
+  }
+
+  it('a file read: its length (an offset put before it), the count in its comment; more: rows after it', () => {
+    const kick = program('kickass', '* = $2000\n// @block sprite\nship:   .import binary "s.bin", 0, 192         // 3 sprites, 64 bytes each\n// @end\n');
+    expect(counted('kickass', kick).n).toMatchObject({ count: 3 });
+    expect(recount('kickass', kick, 2).text).toContain('ship:   .import binary "s.bin", 0, 128         // 2 sprites, 64 bytes each\n');
+    const tass = program('64tass', '        * = $2000\n; @block charset\nship    .binary "s.bin", 8\n; @end\n');
+    expect(counted('64tass', tass).n).toMatchObject({ kind: 'charset', count: 31, extra: 0 });
+    const less = recount('64tass', tass, 2).text;
+    expect(less).toContain('ship    .binary "s.bin", 8, 16\n');
+    expect(memOf('64tass', less, 17)).toEqual([...bytes(16, i => i + 9), 0]);
+    const whole = program('64tass', '        * = $2000\n; @block charset\nship    .binary "s.bin"\n; @end\n');
+    expect(recount('64tass', whole, 1).text).toContain('ship    .binary "s.bin", 0, 8\n');
+    // (more: the file's lines stay, an empty sprite after them)
+    const more = recount('kickass', kick, 4).text;
+    expect(more).toContain('64 bytes each\n        // sprite 3 of 4: 24×21\n        .byte %00000000');
+    expect(memOf('kickass', more, 256)).toEqual([...bytes(192, i => i + 1), ...new Array(64).fill(0)]);
+  });
+
+  it('a .fill\'s count, a .byte line\'s values; a part of one is made whole first', () => {
+    const fill = program('kickass', '* = $2000\n// @block sprite multicolor\nship:   .fill 256, $55\n// @end\n');
+    expect(recount('kickass', fill, 3).text).toContain('ship:   .fill 192, $55\n');
+    // (one more: after it, multicolour as the mark says)
+    expect(recount('kickass', fill, 5).text).toContain('ship:   .fill 256, $55\n        // sprite 4 of 5: 24×21, multicolour\n');
+    const rows = program('kickass', '* = $3000\n// @block charset\nship:\n  .byte 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12  // two chars, half\n  .byte 13, 14, 15, 16\n// @end\n');
+    expect(counted('kickass', rows).n).toMatchObject({ count: 2, extra: 0 });
+    expect(recount('kickass', rows, 1).text).toContain('ship:\n  .byte 1, 2, 3, 4, 5, 6, 7, 8  // two chars, half\n// @end\n');
+    // 63 bytes, the 64th left out: one sprite with a part of a byte; one more puts the 64th byte first
+    const short = program('kickass', '* = $2000\n// @block sprite\nship:   .fill 63, 1\n// @end\n');
+    expect(counted('kickass', short).n).toMatchObject({ count: 1, extra: 63 });
+    const two = recount('kickass', short, 2).text;
+    expect(two).toMatch(/ship: {3}\.fill 63, 1\n {8}\.byte \$00 +\/\/ the 64th byte: not drawn\n {8}\/\/ sprite 1 of 2: 24×21\n/);
+    expect(memOf('kickass', two, 128)).toEqual([...new Array(63).fill(1), ...new Array(65).fill(0)]);
+  });
+
+  it('labels and comments among the last ones go with them; the listing\'s comments (Continue in the Assembler) for new ones', () => {
+    const text = program('64tass', ['        * = $2000', '; @block sprite', 'ship', '        ; sprite $2000 · 24×21', '        .fill 64, 1', 'spr1', '        ; sprite $2040 · pointer $81 (sprite 0) · 24×21', '        .fill 64, 2', '; @end', '        lda spr1', ''].join('\n'));
+    const r = recount('64tass', text, 1);
+    expect(r.gone).toEqual(['spr1']);
+    expect(r.text).toContain('        .fill 64, 1\n; @end\n');
+    expect(recount('64tass', text, 3).text).toContain('        .fill 64, 2\n        ; sprite $2080 · 24×21\n        .byte %00000000, %00000000, %00000000\n');
+  });
+
+  it('what is not changed here: a loop, a * = among its lines, a line of other things among those of the last ones', () => {
+    const loop = program('kickass', '* = $2000\n// @block sprite\nship:\n.for (var i = 0; i < 2; i++) {\n        .fill 64, i\n}\n// @end\n');
+    expect(problem('kickass', loop, 1)).toMatch(/line \d+ writes its bytes more than once/);
+    const apart = program('kickass', '* = $2000\n// @block sprite\nship:   .fill 64, 1\n* = $3000\n        .fill 64, 2\n// @end\n');
+    expect(counted('kickass', apart).n!.problem).toMatch(/one after another/);
+    expect(problem('kickass', apart, 3)).toMatch(/one after another/);
+    const other = program('kickass', '* = $2000\n// @block charset\nship:   .byte 1, 2, 3, 4, 5, 6, 7, 8\n        .encoding "petscii_upper"\n        .byte 1, 2, 3, 4, 5, 6, 7, 8\n// @end\n');
+    expect(problem('kickass', other, 1)).toMatch(/is no data, comment or label/);
+    // (a code block, a block of text: no count)
+    const t = 'x:\n// @block text petscii\n        .text "HI"\n// @end\n';
+    expect(asmBlockCount(asmTypeTarget(t, 'a.asm', 3, null, asmBlockMarks([{ path: 'a.asm', text: t }]).marks)!, new Map([[3, { start: 0, end: 2 }]]))).toBeNull();
   });
 });

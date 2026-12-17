@@ -617,6 +617,13 @@ The preview's **Multicolor** box for sprites, a charset or a bitmap writes `mult
 on the block's `@block` line, or takes the word away (**as the VIC registers say**). Graphics' **Multicolor** does the
 same for every block of the view's type that its selection is in. Each change is an undoable step in the editor.
 
+A block marked as sprites or a charset has **Sprites** or **Chars** under its Type: how many it has, with **−** and
+**+** beside the number, and the block's addresses after them. **+** puts an empty sprite (or char) after the last one,
+written as Insert block writes one, so it can be drawn in at once. **−** takes the last one away: its lines, with the
+comments and labels among them; a line that also writes bytes that stay is shortened (its `.byte` values, a `.fill`'s
+count, the length an `.import binary` reads). Type a number and press Enter for as many at once. Code after the block
+moves with it, unless a `* =` puts it at its own address.
+
 ### Pictures in the editor
 
 With **Settings → General → Show graphics as pictures in the listing and the Assembler** on, the `.byte` lines of a

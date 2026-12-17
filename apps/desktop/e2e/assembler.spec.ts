@@ -4122,6 +4122,72 @@ test('the Inspector\'s Type in the Assembler: data lines given a type get a mark
   await expect.poll(disk).toContain('\n// @block charset\nsprite: .fill 64, $55\n// @end\n');
 });
 
+test('the Inspector\'s Sprites and Chars in the Assembler: + puts an empty sprite after the last, − takes the last away (two clicks right after each other both count), a number typed, one step to undo each', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'icount');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  lda #1', '        rts', '', '* = $2000 "sprites"', '// @block sprite', 'ship:   .fill 64, $55', '        .fill 64, $aa', '// @end', '', '* = $3000 "chars"', '// @block charset', 'font:   .byte 1, 2, 3, 4, 5, 6, 7, 8', '        .byte 9, 10, 11, 12, 13, 14, 15, 16', '// @end', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const insp = page.locator('.inspector'), block = insp.locator('.insp-asm');
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if (await rail.isVisible()) await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8');
+  const sprites = block.getByRole('textbox', { name: 'Sprites' }), more = block.getByRole('button', { name: 'One sprite more' }), less = block.getByRole('button', { name: 'One sprite less' });
+
+  // the sprite block: two sprites; + puts an empty one after the last, as Insert block writes a sprite
+  await line(/ship:\s+\.fill/).click();
+  await openInspector();
+  await expect(sprites).toHaveValue('2');
+  await more.click();
+  await expect.poll(disk).toContain('        .fill 64, $aa\n        // sprite 2 of 3: 24×21\n        .byte %00000000, %00000000, %00000000\n');
+  await expect(toast(page, 'main.asm: 3 sprites in the block now ($2000–$20bf), an empty sprite after the last')).toBeVisible();
+  await expect(sprites).toHaveValue('3');
+  // (the window's analysis has the block's new size: the Inspector's range)
+  await expect(block).toContainText('192 bytes');
+  await block.locator('.insp-asm-count').evaluate(e => e.scrollIntoView({ block: 'center' }));
+  await shot(page, '42b-asm-inspector-count');
+  // − twice, the second click before the check has the first: both are made
+  await less.click();
+  await less.click();
+  await expect.poll(disk).toContain('ship:   .fill 64, $55\n// @end\n');
+  await expect(sprites).toHaveValue('1');
+  await expect(less).toBeDisabled();
+  // a number typed: as many
+  await sprites.fill('4');
+  await sprites.press('Enter');
+  await expect.poll(disk).toContain('        // sprite 3 of 4: 24×21\n');
+  await expect(sprites).toHaveValue('4');
+  await expect(block).toContainText('256 bytes');
+  // one step to undo: one sprite again
+  await line(/ship:\s+\.fill/).click();
+  await page.keyboard.press('Control+z');
+  await expect.poll(disk).toContain('ship:   .fill 64, $55\n// @end\n');
+  // (the click in the editor folded the Inspector's drawer in a window as narrow as the test's)
+  await openInspector();
+  await expect(sprites).toHaveValue('1');
+
+  // the charset: two chars, one a line; − takes the last line away (its .byte lines are drawn as a picture: the caret
+  // on its mark, which shows the block after it)
+  await line(/@block\scharset/).click();
+  await openInspector();
+  const chars = block.getByRole('textbox', { name: 'Chars' });
+  await expect(chars).toHaveValue('2');
+  await expect(sprites).toHaveCount(0);
+  await block.getByRole('button', { name: 'One char less' }).click();
+  await expect.poll(disk).toContain('font:   .byte 1, 2, 3, 4, 5, 6, 7, 8\n// @end\n');
+  await expect(chars).toHaveValue('1');
+  // (a block of code has no count)
+  await line(/lda\s#1/).click();
+  await openInspector();
+  await expect(block.locator('.pill')).toHaveText('Code');
+  await expect(block.getByRole('combobox', { name: 'Type' })).toBeVisible();
+  await expect(chars).toHaveCount(0);
+});
+
 test('Multicolor in the Graphics tab of an Assembler project: a bitmap selected says multicolor or hires in its mark; one with no mark is only drawn so', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'gmc');
   mkdirSync(dir);

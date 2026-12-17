@@ -528,3 +528,11 @@
 .asm-disk p { margin: 0; line-height: 1.45; }
 .asm-export .exp-preview { margin: 0; padding: 8px 10px; max-height: 15em; overflow: auto; font-size: 11.5px; line-height: 1.45; color: var(--fg-2); background: var(--editor); border: 1px solid var(--line); border-radius: 6px; white-space: pre; }
 .asm-export .modal-body > p { margin: 0; }
+/* the Inspector's Sprites / Chars of a sprite or charset block (AsmBlockType's AsmBlockCountRow) */
+.insp-asm-count { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.insp-asm-count .field { margin: 0; }
+.insp-asm-count p { margin: 0; line-height: 1.45; }
+.insp-asm-count-row { display: flex; align-items: center; gap: 4px; }
+.insp-asm-count-row .btn { min-width: 28px; height: 28px; padding: 0 8px; font-size: 14px; line-height: 1; }
+.field .insp-asm-count-row input { width: 56px; text-align: center; }
+.insp-asm-count-row > span { margin-left: 6px; }

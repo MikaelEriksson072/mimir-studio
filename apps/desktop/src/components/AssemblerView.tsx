@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
-import { asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type TextEncoding } from '@mimir/core';
+import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
 import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
@@ -2678,7 +2678,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (ask.what === 'breaks') { ui.set({ outTab: 'breaks', outFolded: false, outOpen: true }); setBreaksAsk(n => n + 1); return; }
     if (ask.what === 'screen') { openScreenEd(false); return; }
     if (ask.what === 'debug' && ask.snap) { void debugFromSnap(ask.snap); return; }
-    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else void startDebug();
+    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else if (ask.what === 'blockCount') { if (ask.count) setBlockCount(ask.count); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
   useEffect(() => { useAsmLink.getState().set({ main }); }, [main]);
@@ -3299,6 +3299,67 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     }
   };
 
+  /** the lines the Inspector's Type and count are of, after the editor's file changed (they moved, or their mark did) */
+  const retarget = (file: string, m: Monaco.editor.ITextModel) => {
+    const a = act(), e = a.side ? ed2.current : ed.current, s = e?.getSelection();
+    if (!e || !s || e.getModel() !== m) return;
+    const text = m.getValue();
+    useAsmLink.getState().set({ blockTarget: asmTypeTarget(text, file, s.positionLineNumber, s.endLineNumber > s.startLineNumber ? { from: s.startLineNumber, to: s.endColumn === 1 ? s.endLineNumber - 1 : s.endLineNumber } : null, asmBlockMarks([{ path: file, text }]).marks) });
+  };
+
+  /* ---- the Inspector's Sprites and Chars: a sprite or charset block given another count, its last ones taken away or
+   * empty ones put after them (asmBlockCountEdits), one step to undo. The edits are worked out from the check of the
+   * text the editor has: a count asked for while that check is not done yet (a second click on + right after the
+   * first) waits for it, and the last one asked for is made ---- */
+  const countAsk = useRef<{ file: string; markLine: number; want: number; made: boolean } | null>(null);
+  const setBlockCount = (want: number) => {
+    const t = useAsmLink.getState().blockTarget;
+    if (!t || t.markLine == null) return;
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    countAsk.current = { file: t.file, markLine: t.markLine, want, made: false };
+    countNow();
+  };
+  /** the count of the block at the caret, as the check says it once it is of the editor's text, and a count asked for
+   *  made then */
+  const countNow = () => {
+    const link = useAsmLink.getState(), t = link.blockTarget, m = t ? models.current[t.file] : null;
+    const fresh = !!t && !!check && !!m && !m.isDisposed() && quiet[t.file]?.replace(/\r\n/g, '\n') === m.getValue(monacoRef.current?.editor.EndOfLinePreference.LF);
+    // (the mark's lines as the text has them now: the target is set as the caret moves, and an undo may not move it)
+    const text = fresh ? m!.getValue() : '', now = fresh && t!.markLine != null ? asmTypeTarget(text, t!.file, t!.markLine, null, asmBlockMarks([{ path: t!.file, text }]).marks) : null;
+    const c = now && now.markLine === t!.markLine ? asmBlockCount(now, asmLineSpans(check!).get(t!.file)) : null;
+    let ask = countAsk.current;
+    // (the caret went to another block: what was asked of this one is dropped)
+    if (ask && (!t || ask.file !== t.file || ask.markLine !== t.markLine)) ask = countAsk.current = null;
+    if (ask && fresh) {
+      if (ask.made || !c) ask = countAsk.current = null;
+      else {
+        ask.made = true;
+        if (c.count !== ask.want) madeCount(c, ask.want, m!);
+        if (countAsk.current?.made && c.count === ask.want) ask = countAsk.current = null;
+      }
+    }
+    // (while the check is not done: the count it had of the same block, else none)
+    const had = link.blockCount, keep = had && t && had.file === t.file && had.markLine === t.markLine ? had : null;
+    useAsmLink.getState().set({ blockCount: fresh ? c : keep, blockCountWant: countAsk.current?.want ?? null });
+  };
+  /** the block given `want` sprites or chars in the editor (`c`: its count as the check of the editor's text says it) */
+  const madeCount = (c: AsmBlockCount, want: number, m: Monaco.editor.ITextModel) => {
+    const r = asmBlockCountEdits(m.getValue(), c, asmLineSpans(check!).get(c.file) ?? new Map(), want, lang);
+    if ('problem' in r) { countAsk.current = null; toast(r.problem, 'warn'); return; }
+    if (!r.edits.length) return;
+    editLines(c.file, m, r.edits);
+    retarget(c.file, m);
+    const one = c.kind === 'sprite' ? 'sprite' : 'char', n = (k: number) => `${k} ${one}${k === 1 ? '' : 's'}`, k = Math.abs(want - c.count);
+    const end = c.start + want * c.unit - 1;
+    toast(want > c.count
+      ? `${c.file}: ${n(want)} in the block now ($${h4(c.start)}–$${h4(end)}), ${k === 1 ? `an empty ${one}` : `${k} empty ${one}s`} after the last`
+      : `${c.file}: ${n(want)} in the block now ($${h4(c.start)}–$${h4(end)}), the last ${k === 1 ? one : `${k} ${one}s`} taken away${r.gone.length ? ` with ${r.gone.length === 1 ? 'the label' : 'the labels'} ${r.gone.join(', ')}` : ''}`, 'ok');
+  };
+  // (again as the caret goes to other lines, and as the check is done: not a render of the view for each move of the caret)
+  const countRef = useRef(countNow); countRef.current = countNow;
+  useEffect(() => useAsmLink.subscribe((n, o) => { if (n.blockTarget !== o.blockTarget) countRef.current(); }), []);
+  useEffect(() => { countNow(); }, [check, quiet]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* ---- the Inspector's Type: the lines of the block at the caret given a type (their mark's word changed, the mark
    * taken away for code, or one put around them), one step to undo in the editor, written as typing is ---- */
   const setBlockType = (kind: BlockKind, enc: TextEncoding | null = null) => {
@@ -3310,12 +3371,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     const edits = asmTypeEdits(m.getValue(), t, kind, lang, enc);
     if (!edits.length) return;
     editLines(t.file, m, edits);
-    // the lines it gives a type to now (they moved, or their mark changed)
-    const a = act(), e = a.side ? ed2.current : ed.current, s = e?.getSelection();
-    if (e && s && e.getModel() === m) {
-      const text = m.getValue();
-      useAsmLink.getState().set({ blockTarget: asmTypeTarget(text, t.file, s.positionLineNumber, s.endLineNumber > s.startLineNumber ? { from: s.startLineNumber, to: s.endColumn === 1 ? s.endLineNumber - 1 : s.endLineNumber } : null, asmBlockMarks([{ path: t.file, text }]).marks) });
-    }
+    retarget(t.file, m);
     const lines = t.from === t.to ? `line ${t.from}` : `lines ${t.from}–${t.to}`, cm = lang === '64tass' ? ';' : '//';
     const said = `${kind}${kind === 'text' && enc ? ` ${enc}` : ''}`, name = kind === 'text' ? asmTypeChoiceOf(kind, enc).label : kindInfo(kind).label, what = name[0].toLowerCase() + name.slice(1);
     toast(kind === 'code' ? `${t.file} ${lines} are code now: their mark (${cm} @block ${t.kind} … ${cm} @end) is taken away`
