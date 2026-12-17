@@ -6,15 +6,18 @@
  * or charset block's count is under it (AsmBlockCountRow): − takes its last sprite or char away, + puts an empty one
  * after its last, or a number typed (AssemblerView's setBlockCount, core asmBlockCountEdits). A block of graphics
  * (sprites, a charset, a bitmap, a screen) has its Script under them (AsmBlockScriptRow): a script that makes its
- * graphics, its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts). */
+ * graphics, its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts); and its frames played
+ * (AsmFramePlayer), scripted or not. */
 import { useEffect, useMemo, useState } from 'react';
 import { ASM_TYPE_CHOICES, BLOCK_GFX, asmLineSpans, asmTypeChoiceOf, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
 import { useAsmLink, type AsmScriptDo } from '../store/asmlink';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { STATE_ICON, STATE_WORD } from './AsmScriptsDock';
+import { AsmFramePlayer } from './AsmFramePlayer';
+import type { GfxColors } from '../lib/gfxview';
 
-export function AsmBlockType({ blk, lang }: { blk: { start: Addr; end: Addr }; lang: ScriptLang }) {
+export function AsmBlockType({ blk, look, lang }: { blk: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors }; lang: ScriptLang }) {
   const t = useAsmLink(s => s.blockTarget), check = useAsmLink(s => s.check), bs = useAsmLink(s => s.blockScript);
   // the bytes the lines write: the block's (else the caret is elsewhere)
   const span = useMemo(() => {
@@ -44,7 +47,7 @@ export function AsmBlockType({ blk, lang }: { blk: { start: Addr; end: Addr }; l
         ? <>{t.file} {lines}, marked on line {t.markLine}: another type changes the mark's word, Code takes the mark away.</>
         : <>{t.file} {lines}: a type puts <span className="mono">{cm} @block …</span> and <span className="mono">{cm} @end</span> around them.</>}</p>
       <AsmBlockCountRow t={t} made={made ? bs!.sb!.script : null} />
-      <AsmBlockScriptRow t={t} lang={lang} />
+      <AsmBlockScriptRow t={t} lang={lang} span={span} look={look} />
     </div>
   );
 }
@@ -58,7 +61,7 @@ const OUT_TYPE: Record<string, string> = { sprite: 'sprite[]', char: 'char[]', b
  * one: how the block stands, ▶ Run, Edit… (the script block's dialog), and the script's inputs, each a field: a value
  * typed (Enter) runs the script with it, and the block's lines grow or shrink with what it makes.
  */
-function AsmBlockScriptRow({ t, lang }: { t: AsmTypeTarget; lang: ScriptLang }) {
+function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: ScriptLang; span: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors } }) {
   const b = useAsmLink(s => s.blockScript);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const mine = !!b && b.file === t.file && b.markLine === t.markLine;
@@ -97,6 +100,7 @@ function AsmBlockScriptRow({ t, lang }: { t: AsmTypeTarget; lang: ScriptLang }) 
       {!sb && <p className="muted small">{b.choices.length
         ? <>A script can make the block's {g.many}: its lines are then what the script makes, as many as it makes (the label stays). What the block has now is replaced, one step to undo.</>
         : <>No script of the project or the library makes {g.many} yet: one says so with <span className="mono">{cm} @out frames: {OUT_TYPE[b.gfx]}</span> and gives them with <span className="mono">block.output("frames", …)</span>. New script starts from one{b.starters.length > 0 ? <>, and a template to start from is one ready made ({new Set(b.starters.map(x => x.name)).size} animations, in JavaScript and Python, added to the project)</> : null}.</>}</p>}
+      {!sb && <AsmFramePlayer b={b} span={span} look={look} />}
       {sb && <>
         <div className="insp-asm-script-state" role="status" aria-label="How the block stands">
           <Icon name={STATE_ICON[sb.state]} size={13} className={cx('asd-state', sb.state)} />
@@ -123,6 +127,7 @@ function AsmBlockScriptRow({ t, lang }: { t: AsmTypeTarget; lang: ScriptLang }) 
             </div>
           ))}
         </div>}
+        <AsmFramePlayer b={b} span={span} look={look} />
         <p className="muted small">The script writes {sb.outs.map(o => o.label).join(', ') || 'nothing'} ({sb.script} line {sb.line}). Its lines grow and shrink with what it makes: change them in the script or its inputs, not by hand.</p>
       </>}
     </div>

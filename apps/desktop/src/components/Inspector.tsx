@@ -9,9 +9,10 @@ import { HelpTip } from './HelpTip';
 import type { Sel } from '../lib/types';
 import { useUi } from '../store/ui';
 import { Heatmap, type CanvasColors, type HeatMode } from './Heatmap';
-import { GfxPreview, GfxZoom, type GfxMode } from './GfxPreview';
+import { GfxPreview, GfxZoom, PREVIEW_COLORS, type GfxMode } from './GfxPreview';
 import { charCount, charIndex, spriteCount, spriteIndex } from '../lib/charzoom';
 import { blockMc, sameSpriteColors, spriteColorsOf, spritePairColors } from '../lib/gfxlines';
+import type { GfxColors } from '../lib/gfxview';
 import { libraryKindOf } from '../lib/library';
 import { CyclesSection } from './Cycles';
 import { asmWords, useAssembler } from '../lib/assembler';
@@ -21,7 +22,7 @@ interface InspectorProps {
   /** an Assembler project (spec 10.7): the block is what the sources make, with its line in the sources (`lineOf`,
    *  `onShow` goes there) and its type given in them (`typeRow`: the Type, which changes their marks); null: another
    *  project */
-  source?: { lineOf: (a: Addr) => string | null; onShow: (a: Addr) => void; onDraw?: (changes: { addr: Addr; value: number }[]) => void; typeRow?: (blk: { start: Addr; end: Addr }) => ReactNode;
+  source?: { lineOf: (a: Addr) => string | null; onShow: (a: Addr) => void; onDraw?: (changes: { addr: Addr; value: number }[]) => void; typeRow?: (blk: { start: Addr; end: Addr }, look: { mc: boolean; colors: GfxColors }) => ReactNode;
     /** a graphics block drawn multicolour, hires or as the VIC registers say (null): its mark in the source says so */
     onMc?: (blk: { start: Addr; end: Addr }, mc: boolean | null) => void } | null;
   heatMode: HeatMode; setHeatMode: (m: HeatMode) => void;
@@ -185,7 +186,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
             <dt>Refs in</dt><dd>{xin}</dd>
             {blk.type !== 'code' && <><dt>Seen as</dt><dd>{blk.reason || '—'}</dd></>}
           </dl>
-          {source.typeRow?.(blk)}
+          {source.typeRow?.(blk, { mc: mcShown, colors: blk.type === 'sprite' ? spritePal : PREVIEW_COLORS })}
           <p className="muted small">The program the sources make: what they write is code, except a block marked in them (// @block sprite … // @end, or Block… in the Assembler), which is what its mark says. It is changed in the sources.</p>
         </section>
       ) : zpVar != null ? <ZpSection a={zpVar} A={A} R={R} project={project} onRename={onRename} onNote={onZpNote} onComment={onZpComment} onPair={onZpPair} onNavigate={onNavigate} /> : blk ? (

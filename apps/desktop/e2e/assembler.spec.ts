@@ -4402,6 +4402,124 @@ test('the screen animations in the Assembler\'s Inspector: a screen scrolled kee
   await expect(state).toContainText('up to date');
 });
 
+test('the frames of a block of graphics in the Assembler\'s Inspector: played one after another, paused, stepped; a charset\'s tile chosen, or its script\'s; screens and a bitmap\'s colour steps from their scripts', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'iframes');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  rts', '',
+    '* = $2000 "sprites"', '// @block sprite', 'ship:   .fill 64, $00', '        .fill 64, $ff', '        .fill 64, $0f', '// @end', '',
+    '* = $3000 "chars"', '// @block charset', 'font:   .fill 8, $81', '        .fill 8, $ff', '        .fill 8, $18', '        .fill 8, $3c', '// @end', '',
+    '* = $4000 "screen"', '// @block screen', 'scr:    .byte $08, $09', '        .fill 998, $20', '// @end', '',
+    '* = $a000 "picture"', '// @block bitmap', 'pic:    .fill 8000, 0', '// @end', ''].join('\n'));   // (after the 8 screens the script makes)
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const block = page.locator('.inspector .insp-asm');
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8');
+  const script = block.getByRole('combobox', { name: 'Script' });
+  const frames = block.getByRole('group', { name: 'The block\'s frames' }), shown = frames.getByRole('status', { name: 'The frame shown' });
+  const pic = frames.locator('canvas.insp-asm-frames-pic'), image = () => pic.evaluate(c => (c as HTMLCanvasElement).toDataURL());
+  // a line of the editor, scrolled to from the top (the lines a script writes push the blocks after them out of view)
+  const goLine = async (text: RegExp) => {
+    await page.locator('.scr-editor .view-line').first().click();
+    await page.keyboard.press('Control+Home');
+    const view = page.locator('.scr-editor .monaco-editor .monaco-scrollable-element').first();
+    const box = (await view.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.6, box.y + 30);   // (a picture's widget may be under the pointer: the wheel goes through it)
+    for (let i = 0; i < 100 && !(await line(text).count()); i++) { await page.mouse.wheel(0, 300); await page.waitForTimeout(60); }
+    // (the editor may still be scrolling: clicked again until the Inspector has the mark's line)
+    const want = disk().split('\n').findIndex(l => text.test(l)) + 1;
+    await expect(async () => {
+      await line(text).first().click();
+      await openInspector();
+      await expect(block).toContainText(`marked on line ${want}`, { timeout: 1500 });
+    }).toPass({ timeout: 15000 });
+  };
+
+  // three sprites, no script: played round, a sprite a frame
+  await line(/@block\ssprite/).click();
+  await openInspector();
+  await expect(shown).toHaveText(/^Frame [123] of 3$/);
+  const seen = new Set<string>();
+  await expect.poll(async () => { seen.add((await pic.getAttribute('data-frame'))!); return seen.size; }, { timeout: 5000 }).toBeGreaterThan(1);
+  await expect(pic).toHaveAttribute('width', '24');
+  // paused, stepped: each sprite drawn as it is
+  await frames.getByRole('button', { name: 'Pause' }).click();
+  await expect(frames.getByRole('button', { name: 'Play' })).toBeVisible();
+  const n = Number(/Frame (\d)/.exec((await shown.textContent())!)![1]);
+  await frames.getByRole('button', { name: 'Next frame' }).click();
+  await expect(shown).toHaveText(`Frame ${n % 3 + 1} of 3`);
+  const one = await image();
+  await frames.getByRole('button', { name: 'Next frame' }).click();
+  await expect(shown).toHaveText(`Frame ${(n + 1) % 3 + 1} of 3`);
+  expect(await image()).not.toBe(one);
+  await frames.getByRole('button', { name: 'Previous frame' }).click();
+  await expect(shown).toHaveText(`Frame ${n % 3 + 1} of 3`);
+  await frames.getByRole('combobox', { name: 'Speed' }).selectOption('1');
+  await expect(frames.getByRole('combobox', { name: 'Speed' })).toHaveValue('1');
+  // the star the script draws: its 16 frames, played
+  await script.selectOption({ label: 'Sprite animation: spinning star · JavaScript' });
+  await expect.poll(disk).toContain('\n// @script anim_star\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await openInspector();
+  await expect(shown).toHaveText(/^Frame \d+ of 16$/);
+
+  // a charset, no script: a char a frame, or a tile of them as chosen
+  await goLine(/@block\scharset/);
+  await openInspector();
+  await expect(shown).toHaveText(/^Frame [1-4] of 4$/);
+  await frames.getByRole('combobox', { name: 'Chars across a frame' }).selectOption('2');
+  await expect(shown).toHaveText(/^Frame [12] of 2$/);
+  await expect(pic).toHaveAttribute('width', '16');
+  await frames.getByRole('combobox', { name: 'Chars down a frame' }).selectOption('2');
+  await expect(frames).toContainText('The block has chars for one frame of 2 × 2: a smaller tile gives more frames.');
+  await expect(pic).toHaveCount(0);
+  await frames.getByRole('combobox', { name: 'Chars across a frame' }).selectOption('1');
+  await expect(shown).toHaveText(/^Frame [12] of 2$/);
+  await expect(pic).toHaveAttribute('height', '16');
+  // chars scrolled: the script's tile (its cols and rows), its 8 frames of the first char
+  await script.selectOption({ label: 'Char animation: chars scrolled · JavaScript' });
+  await expect.poll(disk).toContain('\n// @script chars_scroll\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await openInspector();
+  await expect(frames).toContainText('A frame is 1 × 1 chars (the script\'s cols and rows).');
+  await expect(shown).toHaveText(/^Frame \d of 8$/);
+
+  // a screen, no script: one, nothing to play; scrolled by its script: 8 screens of 320 × 200 pixels
+  await goLine(/@block\sscreen/);
+  await openInspector();
+  await expect(script).toHaveValue('');
+  await expect(frames).toHaveCount(0);
+  await script.selectOption({ label: 'Screen animation: screen scrolled · JavaScript' });
+  await expect.poll(disk).toContain('\n// @script screen_scroll\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await openInspector();
+  await expect(shown).toHaveText(/^Frame \d of 8$/);
+  await expect(pic).toHaveAttribute('width', '320');
+
+  // the bitmap, the file's last: the tunnel's picture in each step of its colour cycle
+  await page.locator('.scr-editor .view-line').first().click();
+  await expect(page.locator('.scr-editor .inputarea')).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await openInspector();
+  await expect(frames).toHaveCount(0);
+  await script.selectOption({ label: 'Bitmap animation: tunnel · JavaScript' });
+  await expect.poll(disk).toContain('\n// @script bitmap_tunnel\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await openInspector();
+  await expect(shown).toHaveText(/^Colour step [1-4] of 4$/);
+  await frames.getByRole('button', { name: 'Pause' }).click();
+  const step = await image();
+  await frames.getByRole('button', { name: 'Next colour step' }).click();
+  expect(await image()).not.toBe(step);
+});
+
 test('Multicolor in the Graphics tab of an Assembler project: a bitmap selected says multicolor or hires in its mark; one with no mark is only drawn so', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'gmc');
   mkdirSync(dir);

@@ -548,3 +548,11 @@
 .insp-asm-script-ins { display: flex; flex-direction: column; gap: 6px; }
 .insp-asm-in { display: flex; flex-direction: column; gap: 2px; }
 .insp-asm-in input.bad { border-color: var(--err, #e5534b); }
+/* the Inspector's frames of a block of graphics (AsmFramePlayer) */
+.insp-asm-frames { display: flex; flex-direction: column; gap: 6px; }
+.insp-asm-frames .sec-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-3); margin-top: 2px; }
+.insp-asm-frames-pic { image-rendering: pixelated; align-self: flex-start; border: 1px solid var(--line); background: #000; }
+.insp-asm-frames-ctl, .insp-asm-frames-tile { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.insp-asm-frames-ctl .btn { min-width: 26px; justify-content: center; display: inline-flex; align-items: center; }
+.insp-asm-frames-ctl select, .insp-asm-frames-tile select { width: auto; }
+.insp-asm-frames-ctl [role=status] { min-width: 92px; }

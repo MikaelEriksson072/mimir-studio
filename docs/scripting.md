@@ -1222,6 +1222,11 @@ make one multicolour bitmap and a `cycle: byte[]` table of the colours it cycles
 frame each. The nine *Screen animation* templates make whole screens of screen codes, as rows of 40 numbers. Six give a
 `colorram: byte[]` of 1000 colours as well, and three move the screen of their `source: screen[] = []`.
 
+The Inspector plays the frames a script makes under its inputs (**Frames**), and reads them by the names the templates
+give their outputs and inputs: as many frames as `count` says, a charset's tile from the `cols` and `rows` inputs, a
+screen's colours from `colorram` and a bitmap's colour steps from `cycle` (3 bytes a step: `$d021`, the screen's byte,
+colour RAM's). A script of your own that uses the same names plays as theirs do.
+
 ## <a id="g-run-on-files"></a>Running on files
 
 A script can work on the files of the mounted disk or tape, so that the game's own unpacker or a decryption is run on

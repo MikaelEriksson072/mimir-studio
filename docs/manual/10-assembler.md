@@ -648,8 +648,9 @@ animation, a font, a pattern. The inspector's **Script**, under the block's Type
   to draw in by hand.
 
 If the script fails, only its lines over and under the block are written, and the toast says why: the block keeps its
-own graphics until **Run** makes them. How to write a script that makes graphics is in
-[the scripting guide](../scripting.md#g-script-block-gfx).
+own graphics until **Run** makes them. The block's frames play under its inputs ([the frames in the
+inspector](#the-frames-in-the-inspector)). How to write a script that makes graphics is in [the scripting
+guide](../scripting.md#g-script-block-gfx).
 
 ### Sprite animations
 
@@ -748,6 +749,24 @@ The last three move the screen drawn in the block. It is kept as the label with 
 given as `source`, as with sprites and chars. A cleared screen, all spaces or all `@`, counts as nothing drawn, and
 then they move a box with a word in it. They do not give colours: colour RAM stays as the program has it. The wipe's
 `shape` setting picks how the screen comes: `"iris"` (from the middle), `"diagonal"`, `"blinds"` or `"random"`.
+
+### The frames in the inspector
+
+A block with two frames or more has **Frames** under its Script in the inspector. The frames play one after
+another, round, as a program would show them. They come from the block's bytes as the last check has them, so a
+script's new frames play as soon as it has run. A block without a script plays too, its sprites or chars as they are.
+
+- A sprite block plays a sprite a frame, in the colours and multicolour of the preview under it.
+- A charset block plays a tile of chars a frame, its chars row by row. A script's tile is its `cols` and `rows`
+  inputs. For a charset without a script, choose the tile beside **A frame is**; a tile too big for two frames says so.
+- A screen block plays a screen a frame, drawn with VICE's character ROM (Mimir's own font when VICE is not set in
+  Settings → Toolchain). It uses the colour RAM its script gives, else light blue on blue.
+- A bitmap block is one picture. When its script gives a colour cycle (the [bitmap
+  animations](#char-and-bitmap-animations)), it plays the picture in each step of the cycle.
+
+No more frames play than the script's `count` says. **⏸** stops on a frame; **‹** and **›** step back and on.
+**every 4 frames (12.5/s)** is how long each frame is shown, in the C64's frames at 50 a second. The speed stays the
+same from block to block.
 
 ### Pictures in the editor
 

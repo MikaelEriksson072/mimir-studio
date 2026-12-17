@@ -11,6 +11,9 @@ import { CHAR_COLS, CHAR_LAST, charBits, charCount, charIndexAt, charNumber, cha
 export type GfxMode = 'sprite' | 'chars' | 'bitmap';
 
 /** the preview's colours by index: the background (blue), multicolour 01 (light blue) and 10 (yellow), a set pixel (white) */
+/** the colours of the bit pairs 00, 01, 10, 11 (a set hires pixel 11) a preview has unless it is given others: blue,
+ *  light blue, yellow, white */
+export const PREVIEW_COLORS: GfxColors = { bg: 6, mc1: 14, mc2: 7, fg: 1 };
 const PAL = [C64[6], C64[14], C64[7], C64[1]];
 
 /** the colours by index (00, 01, 10, 11/set) of the bit pairs' colours `c`, else the preview's own */

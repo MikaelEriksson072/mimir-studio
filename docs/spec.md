@@ -5488,8 +5488,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - **Mina val, inte användarens ord:** vilka nio animationer, deras inputs och inställningar, skeppet, att det ritade
       behålls som `_base` före blocket (inte inuti det), att inputs följer med till ett annat skript, och att en mall
       som redan finns i projektet används igen.
-    - **Inte byggt:** (tecken, bitmappar och skärmar: punkterna nedan) en förhandsvisning som spelar
-      ramarna i inspektorn.
+    - **Inte byggt** då: en förhandsvisning som spelar ramarna i inspektorn, byggd senare för alla fyra slagen
+      (*Ramarna spelas i inspektorn* nedan).
     - Testat: `sprite-anims.test.ts` (5: nio i båda språken; var och en med sina och ett blocks ramar, Python byte för
       byte som JavaScript; vad de ritar; skeppet vänt ett halvt varv, zoomat, vänt och upplöst; källans sprites, flera
       och multicolour), `asm-gfx-scripts.test.ts` (2 till, 26: `ship_base` behållen i Kick Assembler och 64tass, med
@@ -5577,6 +5577,30 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       (28: ett skärmblock med `scr_base` som assembleras med ramarna, en tömd skärm inte behållen, elden med
       `scr_colorram` efter skärmarna), mallarnas tester (sjuttioen) och e2e "the screen animations in the Assembler's
       Inspector …" (`assembler.spec.ts`).
+  - **Ramarna spelas i inspektorn** (`AsmFramePlayer.tsx`, `lib/frames.ts`, 2026-12-17). Användaren: "Lägg till en
+    förhandsvisning som spelar ramarna i inspektorn". Ett block av grafik med två ramar eller fler har *Frames* under
+    *Script* i inspektorn (efter skriptets inputs; ett block utan skript direkt under listan): ramarna en efter en,
+    runt, ur de bytes kontrollen har, så att ett skripts nya ramar spelas så fort det har körts.
+    - En ram är en sprite, eller en ruta av tecken (cols × rows, tecknen rad för rad). Rutan är skriptets inputs `cols`
+      och `rows`; för ett teckenset utan skript väljs den här, 1–8 × 1–8, och en ruta för stor för två ramar säger det
+      och kan göras mindre. En ram kan också vara en skärm: 1000 koder, ritade med teckenrommen från VICE (annars
+      Mimirs eget typsnitt), i färg-RAM:ets färger när skriptet ger `colorram` (annars ljusblått på blått). En bitmapp
+      är en bild och spelas i stegen i sin färgcykel (`cycle`: `$d021`, skärmens byte, färg-RAM:ets; hires: skärmens
+      byte); utan cykel finns ingen ram att spela. Högst så många ramar som skriptets `count` säger, och högst 256.
+    - Sprites och tecken har de färger och den multicolour som förhandsvisningen under dem har (spritarna i
+      Graphics-flikens färger). Små ramar förstoras ett helt antal gånger (högst 192 punkter); skärmar och bitmappar
+      är så breda som inspektorn.
+    - Kontrollerna är ▶/⏸, ‹ och › (en ram bakåt och framåt, pausat) och *Frame 3 of 16* (*Colour step* för en
+      bitmapp). Hur länge en ram visas väljs i C64:ans bildrutor, 50 i sekunden (1, 2, 3, 4, 6, 8, 12, 16, 25 eller
+      50; 4 först), och valet står kvar från block till block.
+    - **Mina val, inte användarens ord:** var den står, att den spelar av sig själv, att den finns även för block utan
+      skript, hastigheten i bildrutor, rutans val för teckenset utan skript, färgerna för en skärm utan färg-RAM, och
+      att en bitmapp spelar sin färgcykel.
+    - **Inte byggt:** skärmar som byter `$d018` eller färg-RAM per ram, sprites i var sin färg (varje sprites egen
+      `$d027`), och en sprite som flyttar sig över skärmen.
+    - Testat: `frames.test.ts` (6: sprites hires och multicolour, den sista utan sin 64:e byte; `count`; rutor av
+      tecken; bitmappens färgsteg, multicolour och hires; skärmar med teckenset och färg-RAM; inputs som tal) och e2e
+      "the frames of a block of graphics in the Assembler's Inspector …" (`assembler.spec.ts`).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).
