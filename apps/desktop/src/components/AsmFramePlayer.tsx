@@ -20,6 +20,11 @@ const RGB = C64.map(hexRgb);
 let lastSpeed = 4;
 /** the colours a screen is drawn in without colour RAM of its own: the C64's light blue on blue */
 const SCREEN_COLORS: GfxColors = { bg: 6, fg: 14, mc1: 6, mc2: 14 };
+/** a black frame as big as one of the kind is (a sprite, a tile of chars, a screen or a bitmap) */
+const blankFrame = (gfx: BlockGfx, tile: { cols: number; rows: number }) => {
+  const [w, h] = gfx === 'sprite' ? [24, 21] : gfx === 'char' ? [8 * Math.max(1, tile.cols), 8 * Math.max(1, tile.rows)] : [320, 200];
+  return { w, h, px: new Uint8Array(w * h) };
+};
 
 export function AsmFramePlayer({ b, span, look }: { b: AsmBlockScript; span: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors } }) {
   const check = useAsmLink(s => s.check);
@@ -43,8 +48,9 @@ export function AsmFramePlayer({ b, span, look }: { b: AsmBlockScript; span: { s
 
 /** what FramesPlayer plays: the graphics' bytes and what is drawn with them (lib/frames.ts FrameLook): how many frames
  *  there are (the script's count), a bitmap's colour cycle, the colour RAM, a charset's tile (the script's cols and
- *  rows: none, chosen in the player). `label`: what the group is called; `one`: a single frame is shown too (without
- *  the buttons), as Insert block shows what the script makes */
+ *  rows: none, chosen in the player). `label`: what the group is called; `one`: shown whatever the number of frames,
+ *  as Insert block shows what the script makes: one frame alone, and none (yet) a black picture of the size a frame of
+ *  the kind is, with the buttons there but off, so that nothing moves when the frames come or go */
 export interface FramesPlayerProps {
   gfx: BlockGfx; bytes: Uint8Array; count?: number | null; cycle?: ArrayLike<number> | null; colorram?: ArrayLike<number> | null;
   look: { mc: boolean; colors: GfxColors }; tile?: { cols: number; rows: number } | null; label?: string; one?: boolean;
@@ -67,7 +73,9 @@ export function FramesPlayer({ gfx, bytes, count = null, cycle = null, colorram 
   const shown = n ? at % n : 0;
   useEffect(() => { if (!playing || n < 2) return; const id = setInterval(() => setAt(a => (a + 1) % n), speed * 20); return () => clearInterval(id); }, [playing, n, speed]);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const f = frames[shown];
+  // (none, in Insert block: a black picture as big as a frame of the kind)
+  const blank = useMemo(() => (one ? blankFrame(gfx, tile) : undefined), [one, gfx, tile.cols, tile.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const f = frames[shown] ?? blank;
   useEffect(() => {
     const c = canvas.current, g = c?.getContext('2d');
     if (!c || !g || !f) return;
@@ -89,27 +97,29 @@ export function FramesPlayer({ gfx, bytes, count = null, cycle = null, colorram 
   );
   const fontNote = gfx === 'screen' && font.asked && !font.rom && <p className="muted small">Drawn with Mimir's own font, its letters and digits: VICE's character ROM was not found (Settings → Toolchain → VICE).</p>;
   // (fewer than two frames: nothing to play, but a tile chosen here can be made smaller again)
-  if (n < 2 && !(one && n === 1)) return gfx === 'char' && !scriptTile && ownTile.cols * ownTile.rows > 1
+  if (!f || (n < 2 && !one)) return gfx === 'char' && !scriptTile && ownTile.cols * ownTile.rows > 1
     ? <div className="insp-asm-frames" role="group" aria-label={label}>{tileRow}<p className="muted small">The block has chars for {n === 1 ? 'one frame' : 'no frame'} of {ownTile.cols} × {ownTile.rows}: a smaller tile gives more frames.</p></div> : null;
   // (small frames drawn bigger, a whole number of times; a screen or bitmap as wide as the Inspector lets it be)
   const scale = f.w >= 320 ? 1 : Math.max(1, Math.min(8, Math.floor(192 / Math.max(f.w, f.h))));
   return (
     <div className="insp-asm-frames" role="group" aria-label={label}>
       <div className="sec-sub">Frames</div>
-      <canvas ref={canvas} className="insp-asm-frames-pic" width={f.w} height={f.h} data-frame={shown} aria-label={`${word} ${shown + 1} of ${n}`}
+      <canvas ref={canvas} className="insp-asm-frames-pic" width={f.w} height={f.h} data-frame={shown} aria-label={n ? `${word} ${shown + 1} of ${n}` : 'No frame'}
         style={f.w >= 320 ? { width: '100%' } : { width: f.w * scale, height: f.h * scale }} />
-      {n > 1 && <div className="insp-asm-frames-ctl">
-        <button type="button" className="btn small" aria-label={`Previous ${word.toLowerCase()}`} title={`The ${word.toLowerCase()} before (paused)`} onClick={() => { setPlaying(false); setAt((shown + n - 1) % n); }}>‹</button>
-        <button type="button" className="btn small" aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Stop on this frame' : 'Play the frames one after another, round'} onClick={() => setPlaying(p => !p)}>
+      {(n > 1 || one) && <div className="insp-asm-frames-ctl">
+        <button type="button" className="btn small" aria-label={`Previous ${word.toLowerCase()}`} title={`The ${word.toLowerCase()} before (paused)`} disabled={n < 2} onClick={() => { setPlaying(false); setAt((shown + n - 1) % n); }}>‹</button>
+        <button type="button" className="btn small" aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Stop on this frame' : 'Play the frames one after another, round'} disabled={n < 2} onClick={() => setPlaying(p => !p)}>
           <Icon name={playing ? 'pause' : 'play'} size={12} />
         </button>
-        <button type="button" className="btn small" aria-label={`Next ${word.toLowerCase()}`} title={`The next ${word.toLowerCase()} (paused)`} onClick={() => { setPlaying(false); setAt((shown + 1) % n); }}>›</button>
-        <span className="small mono" role="status" aria-label="The frame shown">{word} {shown + 1} of {n}</span>
+        <button type="button" className="btn small" aria-label={`Next ${word.toLowerCase()}`} title={`The next ${word.toLowerCase()} (paused)`} disabled={n < 2} onClick={() => { setPlaying(false); setAt((shown + 1) % n); }}>›</button>
+        {/* (as wide as the widest it can say, Frame 256 of 256: a wider number does not move what is beside it) */}
+        <span className="small mono" role="status" aria-label="The frame shown" style={{ width: `${word.length + 11}ch` }}>{n ? `${word} ${shown + 1} of ${n}` : `${word} –`}</span>
         <select aria-label="Speed" value={speed} onChange={e => setSpeed(Number(e.target.value))} title="How long each frame is shown, in the C64's frames (50 a second)">
           {FRAME_SPEEDS.map(v => <option key={v} value={v}>{v === 1 ? 'every frame' : `every ${v} frames`} ({+(50 / v).toFixed(2)}/s)</option>)}
         </select>
       </div>}
-      {tileRow}
+      {/* (no frames yet: a line as high as the tile's, which comes with them) */}
+      {gfx === 'char' && !n ? <div className="insp-asm-frames-tile" aria-hidden="true"><span className="small">&nbsp;</span></div> : tileRow}
       {fontNote}
     </div>
   );

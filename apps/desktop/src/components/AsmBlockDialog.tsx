@@ -75,6 +75,8 @@ export interface AsmBlockDialogProps {
 /** where a block's bytes come from; `typed`: values (data, a table) or the text (text) typed in the dialog,
  *  `sequence`: values counted up from the first (data, a table), `curve`: a curve's values (a table) */
 type From = 'library' | 'file' | 'empty' | 'typed' | 'sequence' | 'curve';
+/** the player in Insert block before there are frames: nothing in it (a black frame), a tile of one char */
+const NO_BYTES = new Uint8Array(0), NO_TILE = { cols: 1, rows: 1 };
 /** how many of a kind an empty block has, at first */
 const EMPTY_COUNT: Record<AsmBlockKind, number> = { sprite: 1, charset: 128, bitmap: 1, screen: 1, music: 0, data: 16, table: 256, text: 0, fill: 256 };
 const KIND_ICON: Record<AsmBlockKind, 'sprite' | 'grid' | 'image' | 'screen' | 'music' | 'list' | 'graph' | 'text' | 'fill'> = { sprite: 'sprite', charset: 'grid', bitmap: 'image', screen: 'screen', music: 'music', data: 'list', table: 'graph', text: 'text', fill: 'fill' };
@@ -581,10 +583,13 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
               </div>
             ))}
           </div>}
-          {gfxNow && !gfxOpen && p.script && <div className="ab-gfx-preview" role="group" aria-label="What the script makes">
-            {pvShown && 'gives' in pvShown && <FramesPlayer key={pvShown.key} gfx={gfx} bytes={pvShown.gives.bytes} count={pvShown.gives.count} cycle={pvShown.gives.cycle} colorram={pvShown.gives.colorram}
-              tile={pvShown.gives.tile} look={{ mc: pvShown.gives.mc, colors: gfxNow.mover && fromNow === 'library' ? libSel?.colors ?? LIB_COLORS : LIB_COLORS }} label="The script's frames" one />}
-            <p className={cx('small', pvShown && 'problem' in pvShown && !pvBusy ? 'warn-text' : 'muted')} role="status" aria-label="The preview">
+          {/* (the player is there before the frames are, a black picture with its buttons off, and the line under it has
+              room for two lines: what comes and goes as the script runs does not move the rest of the dialog) */}
+          {gfxNow && !gfxOpen && p.script && <div className="ab-gfx-preview" role="group" aria-label="What the script makes" data-gfx={gfx}>
+            {pvShown && 'gives' in pvShown ? <FramesPlayer key={pvShown.key} gfx={gfx} bytes={pvShown.gives.bytes} count={pvShown.gives.count} cycle={pvShown.gives.cycle} colorram={pvShown.gives.colorram}
+              tile={pvShown.gives.tile} look={{ mc: pvShown.gives.mc, colors: gfxNow.mover && fromNow === 'library' ? libSel?.colors ?? LIB_COLORS : LIB_COLORS }} label="The script's frames" one />
+              : <FramesPlayer key="none" gfx={gfx} bytes={NO_BYTES} count={0} tile={NO_TILE} look={{ mc: false, colors: LIB_COLORS }} label="The script's frames" one />}
+            <p className={cx('small ab-gfx-pv-say', pvShown && 'problem' in pvShown && !pvBusy ? 'warn-text' : 'muted')} role="status" aria-label="The preview">
               {pvBusy ? (pvShown ? 'The script is running with what was changed…' : 'The script is running for its frames…')
                 : !pvWant ? 'Its frames are shown here once its inputs can be read.'
                 : !pvShown ? ''

@@ -5745,6 +5745,15 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       inte ger något säger varför, och *Insert* sätter in blocket ändå (raderna är dess egna tills skriptet körs).
       *Insert* medan förhandsvisningen kör stoppar den först och väntar in den (bara ett skript kör åt gången, och
       blockets egen körning följer); dialogen stängd medan den kör stoppar den.
+    - **Inget hoppar** (användaren efteråt: "innehållet hoppar sidleds och upp/ner i fönstren"): räknaren *Frame N of
+      M* är lika bred som det bredaste den kan säga (*Frame 256 of 256*, `ch`), så hastigheten bredvid står still när
+      talet får en siffra till (också i inspektorn). Spelaren finns innan ramarna gör det: en svart bild lika stor som
+      en ram av sorten, *Frame –* och knapparna avstängda (charsets rutrad en tom rad). Bildens plats är så hög som
+      sortens ramar ritas som mest (en sprite 192 × 168, en ruta tecken 192 px, skärm och bitmap 480 × 300), raden under har plats för
+      två rader, dialogens kropp behåller rullningslistens plats (`scrollbar-gutter: stable`) och dialogen står kvar
+      upptill i fönstret (inte centrerad) när dess delar växer och krymper. Testat i e2e "Insert block in the
+      Assembler: sprites made …": hastighetens x vid *Frame 9 of 16* och *Frame 10 of 16*, och förhandsvisningen lika
+      hög med och utan ramar.
     - **Insert använder förhandsvisningens körning** (användaren efteråt: "låt Insert använda förhandsvisningens
       körning"): skriptet körs inte en gång till när blocket sätts in, om körningen gjordes med det som är valt och
       skrivet nu och blockets egen körning får samma nyckel. Core: `blockRunKey(script, inputs, room)` är skriptets

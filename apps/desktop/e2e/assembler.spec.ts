@@ -4365,12 +4365,26 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   const made = dialog.getByRole('group', { name: 'What the script makes' }), frames = made.getByRole('group', { name: 'The script\'s frames' });
   await expect(made.getByRole('status', { name: 'The preview' })).toContainText('It makes 16 frames', { timeout: 15_000 });
   await expect(frames.getByRole('status', { name: 'The frame shown' })).toHaveText(/^Frame \d+ of 16$/);
+  // nothing moves as it plays: the speed is where it was beside Frame 9 of 16 and Frame 10 of 16
+  await frames.getByRole('button', { name: 'Pause' }).click();
+  const next = frames.getByRole('button', { name: 'Next frame' }), speedX = async () => (await frames.getByRole('combobox', { name: 'Speed' }).boundingBox())!.x;
+  const from = Number((await frames.getByRole('status', { name: 'The frame shown' }).textContent())!.match(/Frame (\d+)/)![1]);
+  for (let i = (9 - from + 16) % 16; i > 0; i--) await next.click();
+  await expect(frames.getByRole('status', { name: 'The frame shown' })).toHaveText('Frame 9 of 16');
+  const x9 = await speedX();
+  await next.click();
+  await expect(frames.getByRole('status', { name: 'The frame shown' })).toHaveText('Frame 10 of 16');
+  expect(await speedX()).toBe(x9);
+  const tall = (await made.boundingBox())!.height;
   // a value it cannot read keeps it out, and nothing is run
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('300');
   await expect(dialog.getByRole('alert')).toContainText('the input frames');
   await expect(dialog.getByRole('button', { name: 'Insert' })).toBeDisabled();
   await expect(made.getByRole('status', { name: 'The preview' })).toHaveText('Its frames are shown here once its inputs can be read.');
-  await expect(frames).toHaveCount(0);
+  // the player stays, with no frame (a black picture, its buttons off), as high as with them: nothing under it moves
+  await expect(frames.getByRole('status', { name: 'The frame shown' })).toHaveText('Frame –');
+  await expect(frames.getByRole('button', { name: 'Next frame' })).toBeDisabled();
+  expect((await made.boundingBox())!.height).toBe(tall);
   // arithmetic, as in the Inspector
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('2*3');
   await ins.getByRole('textbox', { name: 'Input points' }).fill('7');
