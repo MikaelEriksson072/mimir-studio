@@ -5415,6 +5415,50 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       det som bara ser ut som en, öppnat utan stängt, namnen, källor som inte assemblerar, och mallen i JavaScript
       och Python i båda assemblerna), mallarnas tester (trettiosju) och e2e `script-block.spec.ts` (ett tredje test:
       mallen vald, *Try it*, infogad i en källa som anropar koden, *Edit…* med ett annat antal).
+  - **Grafik ur ett skript** (`asm-gfx-scripts.ts`, typerna i `script-block.ts`, 2026-12-17). Användaren: "I assembler,
+    sprite/char/bitmap blocks. Låt användaren lägga till ett script i inspectorn, scriptet skall användas för att
+    generera grafik/animation. Skriptet skall göra koden dynamisk, expandera efter grafiken som skapas. Vi skapar dessa
+    skript senare."
+    - **Typerna** `sprite` (64 bytes), `char` (8), `bitmap` (8000) och `screen` (1000, en byte en ruta), med
+      `multicolor` (`multicolour`, `mc`) eller `hires` efter (inte för `screen`: "a screen is a byte a cell, not
+      pixels"), ensamma eller som serie (`sprite[]`, `sprite[frames]`); inte del av en post eller en serie av serier
+      (`BLOCK_GFX`). Ett värde är bytesen (en sprite tar 63, den 64:e blir 0) eller raderna av pixlar: en text en rad
+      (`.`, mellanslag, `0`, `-` och `_` är ingen pixel; hires är varje annat tecken utom `2` och `3` en pixel,
+      multicolour är `1`–`3` färgerna), en lista av tal en rad, eller en text med en rad per rad. En rad lika bred som
+      grafiken är hires, en hälften så bred multicolour, och typens ord avgör vilken den ska vara. En bitmaps rader läggs
+      i dess celler som VIC:en läser dem; en skärm är 25 rader om 40 bytes. En serie kan också ges som alla bytes efter
+      varandra (ett helt antal). En output skrivs som *Insert block* skriver sitt slag (`asmBlockText`: `.align`,
+      `@block sprite` med `multicolor` bara när typen säger det, etiketten, en kommentar och 21 binära rader per
+      sprite); en input läses ur en tabell i källan och skriptet får bytes.
+    - **Inspektorns *Script*** under *Type* (och *Sprites*/*Chars*) för ett block markerat som sprites, teckenset,
+      bitmap eller skärm: projektets och bibliotekets skript som deklarerar en output av blockets slag
+      (`gfxScriptFits`), och *New script · JavaScript*/*Python*, ett skript att börja från som läggs i projektet
+      (`gfxScriptStarter`: `sprites_script` en boll som växer, `charset_script` tecken som fylls nerifrån,
+      `bitmap_script` ringar, `screen_script` ett mönster av skärmkoder). Valt blir blocket ett skriptblock
+      (`asmGfxWrap`): huvudet före blockets rader (markeringen till `@end`, med etiketten och `.align` precis ovanför),
+      `@endscript` efter, och outputen som gör grafiken får blockets etikett (den ovanför markeringen, annars den första
+      i blocket, också en med kod efter sig som `ship: .fill 64, 0`, annars ett nytt namn); andra outputs får etiketten
+      med sitt namn efter (`ship_count`). Sedan körs det, och raderna är vad skriptet gör: så många sprites eller tecken
+      det gör, så att blocket växer och krymper med det varje körning. Allt är ett steg att ångra. Misslyckas körningen
+      skrivs bara huvudet och `@endscript` och toasten säger varför; blocket står då som ändrat för hand tills *Run*.
+    - Raden visar hur blocket står (som *Scripts in the code*), *Run*, *Edit…* och *Show the script*, och ett fält per
+      input med skriptets eget värde grått när källan inte ger något; Enter kör med värdet (skrivet som `@in`). Är
+      blocket ändrat för hand skrivs bara huvudet, och *Run (writes over the lines)* skriver över. Ett annat skript tar
+      över blocket med dess etikett (`asmGfxSwitch`). *No script (keep its lines as they are)* tar bort huvudet,
+      `@generated` och `@endscript`, och grafiken står kvar som vanliga rader (`asmScriptBlockUnwrap`). Medan ett
+      skript gör blocket är *Type* och *Sprites*/*Chars* avstängda med skälet. Markören stannar på blockets markering och
+      editorn tar inte fokus, så att inspektorn står kvar.
+    - **Mina val, inte användarens ord:** typernas namn och värdenas former, att blockets etikett behålls och de andra
+      outputs heter efter den, att raderna ersätts i ett steg, att bara huvudet skrivs när körningen misslyckas, att
+      skärmblock också kan ha ett skript, och skripten att börja från.
+    - **Inte byggt:** de egentliga grafikskripten (användaren: "Vi skapar dessa skript senare"), blockets handritade
+      grafik som input till skriptet (en `ship_base`), och skripten att börja från i *Insert block*s mallar.
+    - Testat: `asm-gfx-scripts.test.ts` (24: typerna, bytes, rader av pixlar, bitmap och skärm, serier, läst och sagd,
+      skripten som passar, blocket gjort och kört i Kick Assembler och 64tass, växer och krymper, etiketten ovanför,
+      inuti med kod efter och nygjord, vad som vägras, ett skript som misslyckas, tillbaka till vanliga rader, huvudet
+      skrivet på nytt, skripten att börja från i JavaScript och Python, och skriptguidens exempel) och e2e
+      "the Inspector's Script in the Assembler …" (`assembler.spec.ts`: nytt skript, en input, ångra, *No script*, och
+      projektets skript valt igen).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

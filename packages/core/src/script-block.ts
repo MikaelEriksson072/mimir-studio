@@ -37,6 +37,17 @@
  *     code                                    an output only: assembler code. The script gives lines of source (a
  *                                             text, or a list of them), bytes (a list of numbers: they are written
  *                                             as the instructions they are) or a list of both
+ *     sprite  char  bitmap  screen            graphics: a sprite (64 bytes), a char (8), a bitmap (8000), a screen
+ *                                             (1000, a byte a cell). An output is written as a block of its kind
+ *                                             (`@block sprite`, `charset`, `bitmap`, `screen`); sprite[] is as many
+ *                                             sprites as the script makes (an animation), char[] a charset.
+ *                                             `multicolor` or `hires` after one says how it is drawn (the mark says
+ *                                             it). The script gives one as its bytes, or as its rows of pixels: a
+ *                                             text a row ("..##..", . or space 0, 1 2 3 a multicolour pixel's
+ *                                             colour, any other character a hires pixel set), a list of numbers a
+ *                                             row ([0, 1, 1, 0]), or one text with a row a line. A row as wide as
+ *                                             the graphics (24 for a sprite) is hires, half as wide multicolour;
+ *                                             a series of them can also be all their bytes one after the other
  * ===================================================================== */
 import type { NumberFormat, ScriptCode, TextEncoding } from './types';
 import type { AsmTextEnd } from './asm-blocks';
@@ -56,7 +67,21 @@ export type BlockType =
    *  `table`: numbers that are a table (an output is written as a block marked table) */
   | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean; table?: boolean }
   /** assembler code, an output only: its value is a BlockCode */
-  | { kind: 'code' };
+  | { kind: 'code' }
+  /** graphics: a sprite, a char, a bitmap or a screen; `mc`: drawn multicolour (false: hires; missing: as the VIC
+   *  registers say). Its value is its bytes (a list of numbers, BLOCK_GFX's `bytes` of them) */
+  | { kind: 'gfx'; of: BlockGfx; mc?: boolean };
+
+/** the graphics a value can be */
+export type BlockGfx = 'sprite' | 'char' | 'bitmap' | 'screen';
+/** what each is: its bytes, its rows and how many pixels wide a row is (hires; multicolour half as many), whether it is
+ *  pixels at all (a screen is a byte a cell), and what one and more of it are called */
+export const BLOCK_GFX: Readonly<Record<BlockGfx, { bytes: number; rows: number; width: number; pixels: boolean; one: string; many: string }>> = {
+  sprite: { bytes: 64, rows: 21, width: 24, pixels: true, one: 'sprite', many: 'sprites' },
+  char: { bytes: 8, rows: 8, width: 8, pixels: true, one: 'char', many: 'chars' },
+  bitmap: { bytes: 8000, rows: 200, width: 320, pixels: true, one: 'bitmap', many: 'bitmaps' },
+  screen: { bytes: 1000, rows: 25, width: 40, pixels: false, one: 'screen', many: 'screens' },
+};
 
 /** code as a script gives it, made plain: its parts in order, a text a line of source, a list of numbers bytes that
  *  are written as the instructions they are */
@@ -81,10 +106,13 @@ const TEXT_ENC: Record<string, TextEncoding> = { text: 'petscii', petscii: 'pets
 const NUMBERS: Record<string, BlockNumber> = { byte: 'byte', u8: 'byte', sbyte: 'sbyte', s8: 'sbyte', i8: 'sbyte', word: 'word', u16: 'word', addr: 'word', address: 'word', sword: 'sword', s16: 'sword', i16: 'sword', bool: 'bool', boolean: 'bool', number: 'number', num: 'number' };
 const FMTS: readonly string[] = ['hex', 'dec', 'bin'];
 const ENDS: readonly string[] = ['zero', 'length', 'bit7'];
+const GFX: Record<string, BlockGfx> = { sprite: 'sprite', char: 'char', bitmap: 'bitmap', screen: 'screen' };
+/** the words after graphics that say how they are drawn */
+const MCS: Record<string, boolean> = { multicolor: true, multicolour: true, mc: true, hires: false };
 const RANGE: Record<Exclude<BlockNumber, 'number' | 'bool'>, [number, number]> = { byte: [0, 0xff], sbyte: [-128, 127], word: [0, 0xffff], sword: [-32768, 32767] };
 const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 /** the type names, for what says them */
-export const BLOCK_TYPE_WORDS: readonly string[] = ['byte', 'sbyte', 'word', 'sword', 'bool', 'number', 'text', 'textsc', 'textmix', 'textscmix', 'code'];
+export const BLOCK_TYPE_WORDS: readonly string[] = ['byte', 'sbyte', 'word', 'sword', 'bool', 'number', 'text', 'textsc', 'textmix', 'textscmix', 'code', 'sprite', 'char', 'bitmap', 'screen'];
 /** the most characters a line of code has */
 export const BLOCK_CODE_LINE = 400;
 
@@ -119,6 +147,7 @@ export function parseBlockType(text: string): BlockType {
       const w = first!.toLowerCase();
       if (NUMBERS[w]) t = { kind: 'num', of: NUMBERS[w] };
       else if (w === 'code' || w === 'asm') t = { kind: 'code' };
+      else if (GFX[w]) t = { kind: 'gfx', of: GFX[w] };
       else if (TEXT_ENC[w]) {
         t = { kind: 'text', enc: TEXT_ENC[w] };
         // (the brackets right after a text say its length; empty ones start a series of texts)
@@ -152,7 +181,7 @@ export function parseBlockType(text: string): BlockType {
         take();
         let inner: BlockType = t;
         while (inner.kind === 'list') inner = inner.of;
-        if (inner.kind !== 'num' || inner.of === 'bool') fail(`"${w}" says how a number is written: this is ${inner.kind === 'text' ? 'a text' : inner.kind === 'record' ? 'a record (say it after a field\'s type)' : 'a bool'}`);
+        if (inner.kind !== 'num' || inner.of === 'bool') fail(`"${w}" says how a number is written: this is ${inner.kind === 'text' ? 'a text' : inner.kind === 'record' ? 'a record (say it after a field\'s type)' : inner.kind === 'gfx' ? `a ${inner.of}` : 'a bool'}`);
         (inner as { fmt?: NumberFormat }).fmt = w as NumberFormat;
         continue;
       }
@@ -165,6 +194,16 @@ export function parseBlockType(text: string): BlockType {
         if (tx.length != null) fail(`a text of a length has no end: write ${typeName(tx)} ${w}[4] for 4 texts that end so`);
         if (tx.end) fail(`the text ends in two ways (${tx.end}, ${w})`);
         tx.end = w as 'zero' | 'length' | 'bit7';
+        continue;
+      }
+      if (w && w in MCS) {
+        take();
+        let inner: BlockType = t;
+        while (inner.kind === 'list') inner = inner.of;
+        if (inner.kind !== 'gfx' || !BLOCK_GFX[inner.of].pixels) fail(`"${w}" says how graphics are drawn: ${inner.kind === 'gfx' ? 'a screen is a byte a cell, not pixels' : 'this is no sprite, char or bitmap'}`);
+        const g = inner as Extract<BlockType, { kind: 'gfx' }>;
+        if (g.mc !== undefined) fail(`how the ${g.of} is drawn is said twice`);
+        g.mc = MCS[w];
         continue;
       }
       if (w === 'lohi') {
@@ -192,13 +231,18 @@ export function parseBlockType(text: string): BlockType {
 
 const typeName = (t: Extract<BlockType, { kind: 'text' }>): string => Object.keys(TEXT_ENC).find(k => k.startsWith('text') && TEXT_ENC[k] === t.enc)!;
 
-/** what a type cannot be where it is: a number that is no bytes inside a series or a record, lohi inside one */
-function check(t: BlockType, top: boolean): void {
+/** what a type cannot be where it is: a number that is no bytes inside a series or a record, lohi inside one, graphics
+ *  anywhere but alone or in a series of them (`series`: t is what a whole input's or output's series is of) */
+function check(t: BlockType, top: boolean, series = false): void {
   if (t.kind === 'code' && !top) fail('code is a whole output, not a part of a series or a record');
+  if (t.kind === 'gfx' && !top && !series) fail(`a ${t.of} is a whole input or output, or a series of them (${t.of}[]): not a part of a record or of a series of series`);
   if (t.kind === 'num' && t.of === 'number' && !top) fail('a number is a value of the script\'s, not bytes: in a series or a record write byte, sbyte, word or sword');
-  if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); if (t.table && !top) fail('table is for a whole input or output, not inside a series or a record'); check(t.of, false); }
+  if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); if (t.table && !top) fail('table is for a whole input or output, not inside a series or a record'); check(t.of, false, top); }
   if (t.kind === 'record') for (const f of t.fields) check(f.type, false);
 }
+
+/** graphics as they are called: "a sprite", "a multicolour sprite", "a hires char" */
+const gfxName = (t: Extract<BlockType, { kind: 'gfx' }>): string => `a ${t.mc === true ? 'multicolour ' : t.mc === false ? 'hires ' : ''}${BLOCK_GFX[t.of].one}`;
 
 /** a type as it is written */
 export function blockTypeText(t: BlockType): string {
@@ -208,10 +252,11 @@ export function blockTypeText(t: BlockType): string {
     case 'record': return `{ ${t.fields.map(f => `${f.name}: ${blockTypeText(f.type)}`).join(', ')} }`;
     case 'list': {
       // (the words of what it is a series of go after its brackets: byte[8] dec, textsc zero[4])
-      const m = /^(.*?)((?: (?:dec|bin))?)$/.exec(blockTypeText(t.of))!;
+      const m = /^(.*?)((?: (?:dec|bin|multicolor|hires))?)$/.exec(blockTypeText(t.of))!;
       return `${m[1]}[${t.count ?? ''}]${m[2]}${t.lohi ? ' lohi' : ''}${t.table ? ' table' : ''}`;
     }
     case 'code': return 'code';
+    case 'gfx': return `${t.of}${t.mc === true ? ' multicolor' : t.mc === false ? ' hires' : ''}`;
   }
 }
 
@@ -231,6 +276,7 @@ export function blockTypeSize(t: BlockType, counts: Readonly<Record<string, unkn
     case 'record': { let n = 0; for (const f of t.fields) { const s = blockTypeSize(f.type, counts); if (s == null) return null; n += s; } return n; }
     case 'list': { if (t.count == null) return null; let c: number | undefined; try { c = countOf(t.count, counts, 'the series'); } catch { return null; } const s = blockTypeSize(t.of, counts); return s == null || c == null ? null : s * c; }
     case 'code': return null;
+    case 'gfx': return BLOCK_GFX[t.of].bytes;
   }
 }
 
@@ -501,7 +547,19 @@ export function blockFromWritten(t: BlockType, w: BlockWritten, names?: Readonly
       return t.of === 'bool' ? v !== 0 : v;
     }
     case 'text': return 'text' in w ? w.text : fail(`a text is wanted, in quotes: "HELLO"${'raw' in w ? ` (not ${w.raw})` : ''}`);
-    case 'list': return 'list' in w ? w.list.map(x => blockFromWritten(t.of, x, names)) : fail(`a series is wanted: [1, 2, 3]${'raw' in w ? ` (not ${w.raw})` : ''}`);
+    case 'list': {
+      if (!('list' in w)) return fail(`a series is wanted: [1, 2, 3]${'raw' in w ? ` (not ${w.raw})` : ''}`);
+      // (graphics written as all their bytes one after the other: blockValue takes them so many at a time)
+      if (t.of.kind === 'gfx' && w.list.length && w.list.every(x => 'raw' in x)) return w.list.map(x => blockNumber((x as { raw: string }).raw, names));
+      return w.list.map(x => blockFromWritten(t.of, x, names));
+    }
+    case 'gfx': {
+      // its bytes, or its rows: texts, or lists of numbers (one text: a row a line)
+      const g = BLOCK_GFX[t.of];
+      if ('text' in w) return w.text;
+      if (!('list' in w)) return fail(`${gfxName(t)} is wanted: its ${g.bytes} bytes [$00, $3c, …]${g.pixels ? ' or its rows ["..##..", …]' : ''}${'raw' in w ? ` (not ${w.raw})` : ''}`);
+      return w.list.map(x => ('raw' in x ? blockNumber(x.raw, names) : 'text' in x ? x.text : 'list' in x ? x.list.map(y => ('raw' in y ? blockNumber(y.raw, names) : fail(`a row of ${gfxName(t).slice(2)} is numbers: [0, 1, 1, 0]`))) : fail(`${gfxName(t)} is bytes or rows, not records`)));
+    }
     case 'record': {
       if (!('record' in w)) return fail(`a record is wanted: { ${t.fields.map(f => `${f.name}: …`).join(', ')} }`);
       return Object.fromEntries(w.record.map(([k, v]) => { const f = t.fields.find(x => x.name === k); return [k, f ? blockFromWritten(f.type, v, names) : fail(`the record has no field ${k} (it has ${t.fields.map(x => x.name).join(', ')})`)]; }));
@@ -562,13 +620,98 @@ export function blockValue(t: BlockType, v: unknown, where: string, counts: Read
     }
     case 'list': {
       if (!Array.isArray(v) && !ArrayBuffer.isView(v)) return fail(`${where}: ${show(v)} is no series (a list of values)`);
-      const a = Array.from(v as ArrayLike<unknown>), n = countOf(t.count, counts, `${where}: the series`);
+      let a = Array.from(v as ArrayLike<unknown>);
+      const n = countOf(t.count, counts, `${where}: the series`);
       if (a.length > BLOCK_VALUES) fail(`${where}: a series of ${a.length} values: ${BLOCK_VALUES} at most`);
+      if (t.of.kind === 'gfx' && a.length && a.every(x => typeof x === 'number')) {
+        // graphics as all their bytes one after the other: so many bytes each
+        const g = BLOCK_GFX[t.of.of];
+        if (a.length % g.bytes) fail(`${where}: ${a.length} bytes, which are not a whole number of ${g.many} (${g.bytes} bytes each)`);
+        const all = a;
+        a = Array.from({ length: all.length / g.bytes }, (_, k) => all.slice(k * g.bytes, (k + 1) * g.bytes));
+      }
       if (n != null && a.length !== n) fail(`${where}: ${a.length} value${a.length === 1 ? '' : 's'}, and its type says ${n}${typeof t.count === 'string' ? ` (the input ${t.count})` : ''}`);
       return a.map((x, k) => blockValue(t.of, x, `${where}[${k}]`, counts));
     }
     case 'code': return codeValue(v, where);
+    case 'gfx': return gfxValue(t, v, where);
   }
+}
+
+/** what a pixel written in a text is: 0 for . space 0 - _, a multicolour pixel 1 2 or 3, a hires pixel set for any
+ *  other character (null: none of them) */
+function pixelOf(c: string, mc: boolean): number | null {
+  if (c === '.' || c === ' ' || c === '0' || c === '-' || c === '_') return 0;
+  if (c === '1' || c === '2' || c === '3') return mc || c === '1' ? Number(c) : null;
+  return mc ? null : 1;
+}
+
+/**
+ * Graphics as a script gives them, made their bytes: the bytes themselves (a sprite's 63 or 64), or the rows of pixels
+ * (a text a row, a list of numbers a row, one text with a row a line). A row as wide as the graphics is hires, half as
+ * wide multicolour (two bits a pixel); a bitmap's rows are put in its cells as the VIC reads them (8×8 pixels, 8 bytes
+ * a cell, 40 cells a row of them).
+ */
+function gfxValue(t: Extract<BlockType, { kind: 'gfx' }>, v: unknown, where: string): number[] {
+  const g = BLOCK_GFX[t.of], name = gfxName(t);
+  const what = `its ${g.bytes} bytes${g.pixels ? `, or its ${g.rows} rows of ${g.width} pixels (${g.width / 2} multicolour): "..##..", [0, 1, 1, 0], or one text with a row a line` : `, or its ${g.rows} rows of ${g.width} bytes`}`;
+  // (one text: its lines are the rows, an empty first and last line left out)
+  if (typeof v === 'string') {
+    const rows = v.replace(/\r\n?/g, '\n').split('\n');
+    if (rows.length > 1 && !rows[0].trim()) rows.shift();
+    if (rows.length > 1 && !rows[rows.length - 1].trim()) rows.pop();
+    v = rows;
+  }
+  if (!Array.isArray(v) && !ArrayBuffer.isView(v)) return fail(`${where}: ${show(v)} is no ${g.one}: ${what}`);
+  const a = Array.from(v as ArrayLike<unknown>);
+  if (a.every(x => typeof x === 'number' || typeof x === 'boolean')) {
+    // its bytes (a sprite's 64th, which is not drawn, may be left out)
+    if (a.length !== g.bytes && !(t.of === 'sprite' && a.length === 63)) fail(`${where}: ${a.length} byte${a.length === 1 ? '' : 's'}, and ${name} is ${g.bytes}${t.of === 'sprite' ? ' (or 63: the 64th is not drawn)' : ''}${g.pixels ? `; or give its ${g.rows} rows of pixels` : ''}`);
+    const out = a.map((x, k) => { const b = typeof x === 'boolean' ? +x : x as number; if (!Number.isInteger(b) || b < 0 || b > 255) fail(`${where}[${k}]: ${show(x)} is not a byte (0 to 255)`); return b; });
+    while (out.length < g.bytes) out.push(0);
+    return out;
+  }
+  if (a.length !== g.rows) fail(`${where}: ${a.length} row${a.length === 1 ? '' : 's'}, and ${name} has ${g.rows}: ${what}`);
+  if (!g.pixels) {
+    // a screen: a row a list of 40 bytes
+    const out: number[] = [];
+    a.forEach((row, r) => {
+      if (!Array.isArray(row) && !ArrayBuffer.isView(row)) fail(`${where}[${r}]: a row of a screen is a list of ${g.width} bytes (screen codes or colours), not ${show(row)}`);
+      const b = Array.from(row as ArrayLike<unknown>);
+      if (b.length !== g.width) fail(`${where}[${r}]: ${b.length} bytes, and a row of a screen is ${g.width}`);
+      b.forEach((x, c) => { if (typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > 255) fail(`${where}[${r}][${c}]: ${show(x)} is not a byte (0 to 255)`); out.push(x as number); });
+    });
+    return out;
+  }
+  // rows of pixels: as wide as the graphics (hires), or half as wide (multicolour)
+  const widthOf = (row: unknown, r: number): number => {
+    if (typeof row === 'string') return [...row].length;
+    if (Array.isArray(row) || ArrayBuffer.isView(row)) return (row as ArrayLike<unknown>).length;
+    return fail(`${where}[${r}]: a row is a text ("..##..") or a list of numbers ([0, 1, 1, 0]), not ${show(row)}`);
+  };
+  const w = widthOf(a[0], 0), mc = w === g.width / 2;
+  if (w !== g.width && !mc) fail(`${where}[0]: a row of ${w} pixel${w === 1 ? '' : 's'}: ${name}'s rows are ${g.width} pixels, or ${g.width / 2} multicolour ones (two bits each)`);
+  if (t.mc === true && !mc) fail(`${where}: rows of ${w} pixels, and ${name}'s rows are ${g.width / 2} pixels, each two bits wide (0 to 3)`);
+  if (t.mc === false && mc) fail(`${where}: rows of ${w} pixels, and ${name}'s rows are ${g.width} pixels (multicolour ones, ${g.width / 2} wide, are for a multicolour ${g.one})`);
+  const px: number[][] = a.map((row, r) => {
+    const n = widthOf(row, r);
+    if (n !== w) fail(`${where}[${r}]: a row of ${n} pixels, and the first row has ${w}: the rows are as wide as each other`);
+    if (typeof row === 'string') return [...row].map((c, x) => { const p = pixelOf(c, mc); if (p == null) fail(`${where}[${r}]: "${c}" at pixel ${x} is no ${mc ? 'multicolour pixel (. or 0, 1, 2, 3)' : 'hires pixel (. space or 0 for one not set, another character for one set)'}`); return p!; });
+    return Array.from(row as ArrayLike<unknown>, (x, k) => {
+      const p = typeof x === 'boolean' ? +x : x as number;
+      if (typeof p !== 'number' || !Number.isInteger(p) || p < 0 || p > (mc ? 3 : 1)) fail(`${where}[${r}][${k}]: ${show(x)} is no ${mc ? 'multicolour pixel (0 to 3)' : 'hires pixel (0 or 1)'}`);
+      return p;
+    });
+  });
+  // the bytes: each 8 hires pixels (4 multicolour ones) of a row a byte, the leftmost in its top bits
+  const per = mc ? 4 : 8, bits = mc ? 2 : 1, rowBytes = g.width / 8, out = new Array<number>(g.bytes).fill(0);
+  for (let r = 0; r < g.rows; r++) for (let c = 0; c < rowBytes; c++) {
+    let b = 0;
+    for (let k = 0; k < per; k++) b = (b << bits) | px[r][c * per + k];
+    const at = t.of === 'bitmap' ? (r >> 3) * 320 + c * 8 + (r & 7) : r * rowBytes + c;
+    out[at] = b;
+  }
+  return out;
 }
 
 /** Code as a script gives it (lines of source as a text or a list of texts, bytes as a list of numbers, or a list of
@@ -631,7 +774,8 @@ export function blockBytes(t: BlockType, v: unknown, counts: Readonly<Record<str
         for (const x of a) put(t.of, x);
         return;
       }
-      case 'code': fail('code has no bytes until it is assembled');
+      case 'code': fail('code has no bytes until it is assembled'); return;
+      case 'gfx': for (const b of v as number[]) out.push(b); return;
     }
   };
   put(t, v);
@@ -691,6 +835,11 @@ export function blockRead(t: BlockType, byte: (a: number) => number, at: number,
         return { value: out, next: p };
       }
       case 'code': return fail('code is not read from a table: it is what a script gives');
+      case 'gfx': {
+        const g = BLOCK_GFX[t.of];
+        need(a, g.bytes, gfxName(t));
+        return { value: Array.from({ length: g.bytes }, (_, k) => byte(a + k)), next: a + g.bytes };
+      }
     }
   };
   return read(t, at);
@@ -705,10 +854,12 @@ export function blockValueText(t: BlockType, v: unknown, max = 60): string {
       case 'record': return `{ ${t.fields.map(f => `${f.name}: ${one(f.type, (v as Record<string, unknown>)[f.name])}`).join(', ')} }`;
       case 'list': return `[${(v as unknown[]).slice(0, 12).map(x => one(t.of, x)).join(', ')}${(v as unknown[]).length > 12 ? ', …' : ''}]`;
       case 'code': { const c = v as BlockCode, l = c.filter(p => typeof p === 'string').length, b = c.reduce((n, p) => n + (typeof p === 'string' ? 0 : p.length), 0); return [l ? `${l} line${l === 1 ? '' : 's'}` : '', b ? `${b} byte${b === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ') + ' of code'; }
+      case 'gfx': return `${gfxName(t)} (${BLOCK_GFX[t.of].bytes} bytes)`;
     }
   };
   let s: string;
-  if (t.kind === 'list') { const a = v as unknown[], what = t.of.kind === 'record' ? 'record' : t.of.kind === 'text' ? 'text' : 'value'; s = `${a.length} ${what}${a.length === 1 ? '' : 's'}${a.length ? `: ${one(t, v).slice(1, -1)}` : ''}`; }
+  if (t.kind === 'list' && t.of.kind === 'gfx') { const a = v as unknown[], g = BLOCK_GFX[t.of.of]; s = `${a.length} ${t.of.mc === true ? 'multicolour ' : t.of.mc === false ? 'hires ' : ''}${a.length === 1 ? g.one : g.many} (${a.length * g.bytes} bytes)`; }
+  else if (t.kind === 'list') { const a = v as unknown[], what = t.of.kind === 'record' ? 'record' : t.of.kind === 'text' ? 'text' : 'value'; s = `${a.length} ${what}${a.length === 1 ? '' : 's'}${a.length ? `: ${one(t, v).slice(1, -1)}` : ''}`; }
   else s = one(t, v);
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
@@ -729,7 +880,7 @@ export interface ScriptBlockResult { outputs: Record<string, unknown> }
 /** An input's value when a run is given none: what its declaration says (a number, a text, a series written out; a
  *  name of the program cannot be read here), else nothing of its type: 0, "", an empty series. */
 export function blockDefault(p: BlockPort, counts: Readonly<Record<string, unknown>> = {}): unknown {
-  const empty = (t: BlockType): unknown => (t.kind === 'code' ? [] : t.kind === 'num' ? (t.of === 'bool' ? false : 0) : t.kind === 'text' ? '' : t.kind === 'record' ? Object.fromEntries(t.fields.map(f => [f.name, empty(f.type)])) : Array.from({ length: typeof t.count === 'number' ? t.count : 0 }, () => empty(t.of)));
+  const empty = (t: BlockType): unknown => (t.kind === 'code' ? [] : t.kind === 'gfx' ? new Array<number>(BLOCK_GFX[t.of].bytes).fill(0) : t.kind === 'num' ? (t.of === 'bool' ? false : 0) : t.kind === 'text' ? '' : t.kind === 'record' ? Object.fromEntries(t.fields.map(f => [f.name, empty(f.type)])) : Array.from({ length: typeof t.count === 'number' ? t.count : 0 }, () => empty(t.of)));
   if (p.default != null) { try { return blockValue(p.type, blockFromWritten(p.type, parseBlockWritten(p.default), null), p.name, counts); } catch { /* it names the program: nothing here */ } }
   return empty(p.type);
 }

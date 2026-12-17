@@ -624,6 +624,29 @@ comments and labels among them; a line that also writes bytes that stay is short
 count, the length an `.import binary` reads). Type a number and press Enter for as many at once. Code after the block
 moves with it, unless a `* =` puts it at its own address.
 
+### Graphics from a script
+
+A block marked as sprites, a charset, a bitmap or a screen can have its graphics made by a script: the frames of an
+animation, a font, a pattern. The inspector's **Script**, under the block's Type, picks it:
+
+- One of the project's or the library's scripts that makes graphics of the block's kind, or **New script ·
+  JavaScript** / **New script · Python**: a script to start from, added to the project (a ball that grows for sprites,
+  chars that fill from the bottom, rings for a bitmap, a pattern of screen codes).
+- The block becomes a [script block](#script-blocks): the script's lines over it, `// @endscript` under it, and its
+  lines are what the script makes, under the block's own label. The script makes as many sprites or chars as it
+  likes, and the block grows or shrinks to fit each time it runs. Its other outputs get the label with their name
+  after it (`ship_count`). It is one step to undo.
+- Under the list: how the block stands, **Run**, **Edit…**, **Show the script**, and a field for each input. An empty
+  field shows the script's own value in grey; type another and press Enter, and the script runs with it.
+- While a script makes the block, its Type and its Sprites or Chars are the script's: change them in the script or its
+  inputs.
+- **No script (keep its lines as they are)** takes the script's lines away. The graphics it made stay in the source,
+  to draw in by hand.
+
+If the script fails, only its lines over and under the block are written, and the toast says why: the block keeps its
+own graphics until **Run** makes them. How to write a script that makes graphics is in
+[the scripting guide](../scripting.md#g-script-block-gfx).
+
 ### Pictures in the editor
 
 With **Settings → General → Show graphics as pictures in the listing and the Assembler** on, the `.byte` lines of a

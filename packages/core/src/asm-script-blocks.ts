@@ -41,9 +41,12 @@ import { langIs } from './code-lang';
 import { textBytes } from './c64/text';
 import { h2, h4 } from './util/hex';
 import {
-  BLOCK_BYTES, BlockError, blockBytes, blockFromWritten, blockNumber, blockRead, blockTypeSize, blockValue, blockValueText, parseBlockWritten, scriptBlockSpec,
-  type BlockCode, type BlockPort, type BlockType, type ScriptBlockResult, type ScriptBlockSpec,
+  BLOCK_BYTES, BLOCK_GFX, BlockError, blockBytes, blockFromWritten, blockNumber, blockRead, blockTypeSize, blockValue, blockValueText, parseBlockWritten, scriptBlockSpec,
+  type BlockCode, type BlockGfx, type BlockPort, type BlockType, type ScriptBlockResult, type ScriptBlockSpec,
 } from './script-block';
+
+/** the block each kind of graphics is written as */
+const GFX_BLOCK: Record<BlockGfx, 'sprite' | 'charset' | 'bitmap' | 'screen'> = { sprite: 'sprite', char: 'charset', bitmap: 'bitmap', screen: 'screen' };
 
 /* ---- the blocks in the sources ---- */
 
@@ -366,6 +369,17 @@ function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLan
   }
   const bytes = blockBytes(t, value, counts);
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  // graphics: a block of their kind, as Insert block writes one (a sprite's rows in binary, a char a line …)
+  const gfx = t.kind === 'gfx' ? { g: t, n: 1 } : t.kind === 'list' && t.of.kind === 'gfx' ? { g: t.of, n: (value as unknown[]).length } : null;
+  if (gfx) {
+    const kind = GFX_BLOCK[gfx.g.of], info = BLOCK_GFX[gfx.g.of], mcWord = gfx.g.mc == null ? '' : gfx.g.mc ? ' multicolor' : ' hires';
+    const what = `${gfx.n === 1 && t.kind === 'gfx' ? `a ${info.one}` : plural(gfx.n, info.one)}${gfx.g.mc ? ', multicolour' : ''}, ${plural(bytes.length, 'byte')}`;
+    if (!bytes.length) return { lines: [`${cm} @block ${kind}${mcWord}`, tass ? label : `${label}:`, `${IN8}${cm} ${said}: none`, `${cm} @end`], what: `no ${info.many}`, expect: [{ label, bytes }], bytes: 0 };
+    const b = asmBlockText({ kind, lang, name: label, bytes, at: null, mc: gfx.g.mc ?? null });
+    const lines = strip(b.text);
+    lines.splice(b.labelLine + 1, 0, `${IN8}${cm} ${said}`);
+    return { lines, what, expect: [{ label, bytes }], bytes: bytes.length };
+  }
   // texts: .text lines in their encoding, each with its end
   const texts = t.kind === 'text' ? [{ t, v: value as string }] : t.kind === 'list' && t.of.kind === 'text' ? (value as string[]).map(v => ({ t: t.of as Extract<BlockType, { kind: 'text' }>, v })) : null;
   if (texts) {
@@ -662,8 +676,12 @@ export interface ScriptBlockPlan {
   within?: AsmWithin | null;
 }
 
+/** A script block's head as a job writes it (its @script, @in and @out lines), in the comments of the job's assembler. */
+export const scriptBlockHeadLines = (job: Pick<ScriptBlockJob, 'script' | 'ins' | 'outs' | 'world'>): string[] =>
+  headLines(job, scriptBlockSpec(job.script.source, job.script.code), langIs(job.world.lang) === '64tass' ? ';' : '//');
+
 /** how a script block's head is written: the script's name, the inputs given, the outputs' labels */
-function headLines(job: ScriptBlockJob, spec: ScriptBlockSpec, cm: string): string[] {
+function headLines(job: Pick<ScriptBlockJob, 'script' | 'ins' | 'outs'>, spec: ScriptBlockSpec, cm: string): string[] {
   const ins = spec.inputs.filter(p => (job.ins[p.name] ?? '').trim() !== ''), outs = spec.outputs.filter(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
   const w = Math.max(0, ...ins.map(p => p.name.length), ...outs.map(p => p.name.length));
   const name = /^[\w.-]+$/.test(job.script.name) ? job.script.name : `"${job.script.name}"`;

@@ -3,7 +3,7 @@
  * Graphics, Memory, the inspector and the Explorer, show it); the window asks it to show an address's line in the
  * sources, to run or build, and to write what is not written yet before the window closes or the project does. */
 import { create } from 'zustand';
-import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmBlockCount, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockKind, CodeLibBuilt, CodeLibKind, ScriptLang, Settings, TextEncoding } from '@mimir/core';
+import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmBlockCount, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockGfx, BlockKind, CodeLibBuilt, CodeLibKind, ScriptBlockState, ScriptLang, Settings, TextEncoding } from '@mimir/core';
 import type { LibraryRef } from './library';
 
 /** what the window asks the Assembler tab for; `block`: Insert block, of a kind or with a library item; `log`: `text`
@@ -18,13 +18,15 @@ import type { LibraryRef } from './library';
  *  set, its Debug started); `format`: the lines selected in the editor, or the whole file, laid out by the rules of
  *  format assist */
 export interface AsmAsk {
-  what: 'run' | 'build' | 'debug' | 'debugger' | 'ultimate' | 'breaks' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'template' | 'dropImport' | 'script' | 'disk' | 'blockType' | 'blockMc' | 'blockCount' | 'format' | 'screen'; n: number;
+  what: 'run' | 'build' | 'debug' | 'debugger' | 'ultimate' | 'breaks' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'template' | 'dropImport' | 'script' | 'disk' | 'blockType' | 'blockMc' | 'blockCount' | 'blockScript' | 'format' | 'screen'; n: number;
   /** (blockMc) the blocks at the addresses drawn multicolour, hires, or as the VIC registers say (null): their marks say so */
   mcs?: { at: Addr; mc: boolean | null }[];
   /** (blockType) the type the lines of the block at the caret are given: a mark's kind, or code (no mark) */
   markKind?: BlockKind;
   /** (blockCount) how many sprites or chars the sprite or charset block at the caret is to have */
   count?: number;
+  /** (blockScript) what the Inspector's Script asks of the block of graphics at the caret */
+  scriptDo?: AsmScriptDo;
   /** (blockType) text: its encoding, which the mark says */
   markEnc?: TextEncoding;
   /** (block) `comment`: the dialog starts at the kind Comment, a comment block from a template */
@@ -33,6 +35,25 @@ export interface AsmAsk {
   id?: string; dir?: 1 | -1; line?: number; end?: number | null; libKind?: CodeLibKind; libInto?: string; insert?: AsmInsert; template?: AsmTemplateAdd; script?: ScriptAssemblerRequest; debug?: ScriptDebugRequest;
   /** (debug) a snapshot of the library the Debug goes on from, in the whole C64 as it has it (its file, its name) */
   snap?: { vsf: Uint8Array; name: string };
+}
+/** what the Inspector's Script asks of the block of graphics at the caret (spec 10.7, Grafik ur ett skript): a script
+ *  given it (`add`; another in place of its own: `switch`), a new script to start from given it (`new`, in JavaScript or
+ *  Python), its script run (`run`: lines changed by hand written over), its block's dialog (`edit`), its script taken
+ *  away and the graphics it made kept (`remove`), an input given another value (`input`: empty, the script's own), the
+ *  script shown in the Scripts tab (`show`) */
+export type AsmScriptDo = { do: 'add' | 'switch'; script: string } | { do: 'new'; code: 'js' | 'py' } | { do: 'run' | 'edit' | 'remove' | 'show' } | { do: 'input'; name: string; value: string };
+/** the Inspector's Script of the block of graphics at the caret: the block (its mark), the scripts that can make its
+ *  graphics, the script block it is in (how it stands, its inputs as the block gives them and as they read, the labels
+ *  its outputs get), and whether a script block runs now */
+export interface AsmBlockScript {
+  file: string; markLine: number; gfx: BlockGfx;
+  choices: { name: string; from: 'project' | 'library'; code: 'js' | 'py' }[];
+  sb: {
+    line: number; script: string; from: 'project' | 'library' | null; state: ScriptBlockState; msg: string; edited: boolean;
+    ins: { name: string; type: string; comment: string; text: string; given: boolean; shown?: string; calc?: string; problem?: string }[];
+    outs: { name: string; label: string }[];
+  } | null;
+  busy: boolean;
 }
 /** a template added (Macros and code → Templates): which, its settings, the SID the music plays (its key) */
 export interface AsmTemplateAdd { id: AsmTemplateId; values: Record<string, number | string>; sid: string | null }
@@ -104,6 +125,9 @@ interface AsmLinkState {
    *  in the Inspector not made yet (null: none) */
   blockCount: AsmBlockCount | null;
   blockCountWant: number | null;
+  /** the Inspector's Script of that block when it is of graphics (sprites, a charset, a bitmap, a screen; null: it is not,
+   *  or the check of the editor's text is not done yet and none was of it) */
+  blockScript: AsmBlockScript | null;
   /** the C64 checks of the program (the window's analysis of it: asmC64Notes) */
   notes: AsmC64Note[];
   /** the window's analysis of the program (null: none yet), and its cursor and selection: the pictures in the editor
@@ -123,7 +147,7 @@ interface AsmLinkState {
   /** the main file built (what is not written yet is written first); null: it was not (the tab said why) */
   buildPrg: () => Promise<AsmBuilt | null>;
   set: (p: Partial<Omit<AsmLinkState, 'set' | 'reset' | 'request' | 'showAddr'>>) => void;
-  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'markKind' | 'markEnc' | 'mcs' | 'count' | 'kind' | 'lib' | 'comment' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'template' | 'script' | 'debug' | 'snap'>) => void;
+  request: (what: AsmAsk['what'], o?: Pick<AsmAsk, 'markKind' | 'markEnc' | 'mcs' | 'count' | 'scriptDo' | 'kind' | 'lib' | 'comment' | 'text' | 'changes' | 'files' | 'at' | 'id' | 'dir' | 'line' | 'end' | 'libKind' | 'libInto' | 'insert' | 'template' | 'script' | 'debug' | 'snap'>) => void;
   showAddr: (addr: Addr) => void;
   /** the project closed: nothing is kept */
   reset: () => void;
@@ -134,7 +158,7 @@ const noBuild = () => Promise.resolve(null);
 const noData = () => null;
 /** no folder open: no text files, no caret */
 const NO_PLACE = { cursor: null, sel: null };
-const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplTaken: [], tplHw: 'import' as Settings['hwInclude'], caret: null, selection: null, blockTarget: null, blockCount: null, blockCountWant: null };
+const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplTaken: [], tplHw: 'import' as Settings['hwInclude'], caret: null, selection: null, blockTarget: null, blockCount: null, blockCountWant: null, blockScript: null };
 export const useAsmLink = create<AsmLinkState>(set => ({
   program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, checkNow: noData, scriptData: noData, debugLive: noData, flush: none, buildPrg: noBuild,
   set: p => set(p),

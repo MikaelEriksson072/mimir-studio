@@ -15,10 +15,10 @@ import { useUi } from '../store/ui';
 export const SCRIPTS_DOCK = 'Scripts in the code';
 
 /** how a block stands, in a word or two (the row's name for a screen reader, the chip's) */
-const STATE_WORD: Record<ScriptBlockState, string> = {
+export const STATE_WORD: Record<ScriptBlockState, string> = {
   ok: 'up to date', new: 'not run yet', stale: 'to run again', edited: 'changed by hand', broken: 'cannot run', unknown: 'not known',
 };
-const STATE_ICON: Record<ScriptBlockState, IconName> = { ok: 'ok', new: 'clock', stale: 'warn', edited: 'pencil', broken: 'err', unknown: 'hint' };
+export const STATE_ICON: Record<ScriptBlockState, IconName> = { ok: 'ok', new: 'clock', stale: 'warn', edited: 'pencil', broken: 'err', unknown: 'hint' };
 /** the states a run (or the block's dialog) would change: what the folded line counts */
 const NEEDS: ReadonlySet<ScriptBlockState> = new Set<ScriptBlockState>(['new', 'stale', 'edited', 'broken']);
 

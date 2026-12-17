@@ -4,13 +4,18 @@
  * around them, in the editor (AssemblerView's setBlockType). The types are the re-assembler's Mark as, by its names:
  * text in each encoding, which the mark then says. Shown when those lines' bytes are the Inspector's block's. A sprite
  * or charset block's count is under it (AsmBlockCountRow): − takes its last sprite or char away, + puts an empty one
- * after its last, or a number typed (AssemblerView's setBlockCount, core asmBlockCountEdits). */
+ * after its last, or a number typed (AssemblerView's setBlockCount, core asmBlockCountEdits). A block of graphics
+ * (sprites, a charset, a bitmap, a screen) has its Script under them (AsmBlockScriptRow): a script that makes its
+ * graphics, its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts). */
 import { useEffect, useMemo, useState } from 'react';
-import { ASM_TYPE_CHOICES, asmLineSpans, asmTypeChoiceOf, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
-import { useAsmLink } from '../store/asmlink';
+import { ASM_TYPE_CHOICES, BLOCK_GFX, asmLineSpans, asmTypeChoiceOf, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
+import { useAsmLink, type AsmScriptDo } from '../store/asmlink';
+import { Icon } from '../lib/icons';
+import { cx } from '../lib/util';
+import { STATE_ICON, STATE_WORD } from './AsmScriptsDock';
 
 export function AsmBlockType({ blk, lang }: { blk: { start: Addr; end: Addr }; lang: ScriptLang }) {
-  const t = useAsmLink(s => s.blockTarget), check = useAsmLink(s => s.check);
+  const t = useAsmLink(s => s.blockTarget), check = useAsmLink(s => s.check), bs = useAsmLink(s => s.blockScript);
   // the bytes the lines write: the block's (else the caret is elsewhere)
   const span = useMemo(() => {
     if (!t || !check) return null;
@@ -24,19 +29,100 @@ export function AsmBlockType({ blk, lang }: { blk: { start: Addr; end: Addr }; l
   }
   const cm = lang === '64tass' ? ';' : '//', now = asmTypeChoiceOf(t.kind, t.enc);
   const lines = t.from === t.to ? `line ${t.from}` : `lines ${t.from}–${t.to}`;
+  // (a block a script makes: its lines are the script's, its mark with them)
+  const made = !!bs?.sb && bs.file === t.file && bs.markLine === t.markLine;
   return (
     <div className="insp-asm-type">
       <label className="field"><span>Type</span>
-        <select aria-label="Type" value={now.id} onChange={e => { const c = ASM_TYPE_CHOICES.find(x => x.id === e.target.value); if (c) useAsmLink.getState().request('blockType', { markKind: c.kind, ...(c.enc ? { markEnc: c.enc } : {}) }); }}>
+        <select aria-label="Type" value={now.id} disabled={made} title={made ? `The script ${bs!.sb!.script} writes the block's lines, its mark too: take the script away (Script → No script) to give it another type` : undefined} onChange={e => { const c = ASM_TYPE_CHOICES.find(x => x.id === e.target.value); if (c) useAsmLink.getState().request('blockType', { markKind: c.kind, ...(c.enc ? { markEnc: c.enc } : {}) }); }}>
           {/* (a mark Mark as has no choice for: a lo/hi table the analysis found) */}
           {!ASM_TYPE_CHOICES.some(c => c.id === now.id) && <option value={now.id}>{now.label}</option>}
           {ASM_TYPE_CHOICES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
       </label>
-      <p className="muted small">{t.markLine != null
+      <p className="muted small">{made ? <>{t.file} {lines}, marked on line {t.markLine}: the script {bs!.sb!.script} writes them.</> : t.markLine != null
         ? <>{t.file} {lines}, marked on line {t.markLine}: another type changes the mark's word, Code takes the mark away.</>
         : <>{t.file} {lines}: a type puts <span className="mono">{cm} @block …</span> and <span className="mono">{cm} @end</span> around them.</>}</p>
-      <AsmBlockCountRow t={t} />
+      <AsmBlockCountRow t={t} made={made ? bs!.sb!.script : null} />
+      <AsmBlockScriptRow t={t} lang={lang} />
+    </div>
+  );
+}
+
+/** what a script that makes graphics declares, as the Inspector's Script says it to one who has none yet */
+const OUT_TYPE: Record<string, string> = { sprite: 'sprite[]', char: 'char[]', bitmap: 'bitmap', screen: 'screen' };
+
+/**
+ * The Inspector's Script of a block of graphics (spec 10.7, Grafik ur ett skript): the script that makes its graphics,
+ * chosen from those of the project and the library that make graphics of its kind, or a new one to start from. With
+ * one: how the block stands, ▶ Run, Edit… (the script block's dialog), and the script's inputs, each a field: a value
+ * typed (Enter) runs the script with it, and the block's lines grow or shrink with what it makes.
+ */
+function AsmBlockScriptRow({ t, lang }: { t: AsmTypeTarget; lang: ScriptLang }) {
+  const b = useAsmLink(s => s.blockScript);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const mine = !!b && b.file === t.file && b.markLine === t.markLine;
+  const sb = mine ? b!.sb : null;
+  // (what is typed goes when the block's inputs or its script change)
+  const insKey = sb ? JSON.stringify([sb.script, sb.ins.map(i => [i.name, i.text, i.given])]) : '';
+  useEffect(() => setDrafts({}), [insKey]);
+  if (!mine || !b) return null;
+  const g = BLOCK_GFX[b.gfx], cm = lang === '64tass' ? ';' : '//', ask = (d: AsmScriptDo) => useAsmLink.getState().request('blockScript', { scriptDo: d });
+  const listed = new Set(b.choices.map(c => c.name)), project = b.choices.filter(c => c.from === 'project'), library = b.choices.filter(c => c.from === 'library');
+  const word = (c: 'js' | 'py') => (c === 'py' ? 'Python' : 'JavaScript');
+  const commit = (name: string, given: boolean, text: string) => {
+    const v = drafts[name];
+    if (v == null) return;
+    setDrafts(d => { const n = { ...d }; delete n[name]; return n; });
+    if (v.trim() !== (given ? text : '').trim()) ask({ do: 'input', name, value: v });
+  };
+  return (
+    <div className="insp-asm-script">
+      <label className="field"><span>Script</span>
+        <select aria-label="Script" value={sb?.script ?? ''} disabled={b.busy} title={`A script that makes the block's ${g.many}: its lines in the source are then what the script gives, as many as it gives`} onChange={e => {
+          const v = e.target.value;
+          if (v === '') { if (sb) ask({ do: 'remove' }); }
+          else if (v === '+js' || v === '+py') ask({ do: 'new', code: v.slice(1) as 'js' | 'py' });
+          else ask({ do: sb ? 'switch' : 'add', script: v });
+        }}>
+          <option value="">{sb ? 'No script (keep its lines as they are)' : 'No script'}</option>
+          {sb && !listed.has(sb.script) && <option value={sb.script}>{sb.script || '(no name)'} (no such script)</option>}
+          {project.length > 0 && <optgroup label="The project's scripts">{project.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
+          {library.length > 0 && <optgroup label="The library's scripts">{library.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
+          <optgroup label="A new script to start from"><option value="+js">New script · JavaScript</option><option value="+py">New script · Python</option></optgroup>
+        </select>
+      </label>
+      {!sb && <p className="muted small">{b.choices.length
+        ? <>A script can make the block's {g.many}: its lines are then what the script makes, as many as it makes (the label stays). What the block has now is replaced, one step to undo.</>
+        : <>No script of the project or the library makes {g.many} yet: one says so with <span className="mono">{cm} @out frames: {OUT_TYPE[b.gfx]}</span> and gives them with <span className="mono">block.output("frames", …)</span>. New script starts from one.</>}</p>}
+      {sb && <>
+        <div className="insp-asm-script-state" role="status" aria-label="How the block stands">
+          <Icon name={STATE_ICON[sb.state]} size={13} className={cx('asd-state', sb.state)} />
+          <span><b>{STATE_WORD[sb.state]}</b>: {sb.msg}</span>
+        </div>
+        <div className="insp-asm-script-btns">
+          <button type="button" className="btn small" disabled={b.busy || sb.state === 'broken' || !listed.has(sb.script)} onClick={() => ask({ do: 'run' })}
+            title={sb.edited ? 'Run the script and write its lines in place of the block\'s lines, which are not the script\'s now' : 'Run the script with these inputs and write the block\'s lines anew'}>
+            {b.busy ? <span className="spinner" aria-hidden /> : <Icon name="play" size={12} />}{sb.edited ? 'Run (writes over the lines)' : 'Run'}
+          </button>
+          <button type="button" className="btn small" onClick={() => ask({ do: 'edit' })} title="The script block's dialog: every input and output, Try it, the lines it makes">Edit…</button>
+          {sb.from === 'project' && <button type="button" className="btn small" onClick={() => ask({ do: 'show' })} title="Show the script in the Scripts tab">Show the script</button>}
+        </div>
+        {sb.ins.length > 0 && <div className="insp-asm-script-ins" role="group" aria-label="The script's inputs">
+          {sb.ins.map(i => (
+            <div key={i.name} className="insp-asm-in">
+              <label className="field"><span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}</span>
+                <input className={cx('mono', i.problem && 'bad')} aria-label={`Input ${i.name}`} spellCheck={false} disabled={b.busy} value={drafts[i.name] ?? (i.given ? i.text : '')} placeholder={i.given ? '' : i.text}
+                  title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. A number, a name of the program or arithmetic; a table of the source by its label. Enter runs the script with it; empty: the script's own value`}
+                  onChange={e => { const v = e.target.value; setDrafts(d => ({ ...d, [i.name]: v })); }} onBlur={() => commit(i.name, i.given, i.text)}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(i.name, i.given, i.text); } else if (e.key === 'Escape') setDrafts(d => { const n = { ...d }; delete n[i.name]; return n; }); }} />
+              </label>
+              <p className={cx('small', i.problem ? 'warn-text' : 'muted')} aria-label={`Input ${i.name} reads`}>{i.problem ?? <>{i.shown != null ? <span className="mono">{i.calc != null && i.calc !== i.shown ? `= ${i.calc} (${i.shown})` : i.shown}</span> : null}{!i.given ? ' · the script\'s own value' : ''}{i.comment ? ` · ${i.comment}` : ''}</>}</p>
+            </div>
+          ))}
+        </div>}
+        <p className="muted small">The script writes {sb.outs.map(o => o.label).join(', ') || 'nothing'} ({sb.script} line {sb.line}). Its lines grow and shrink with what it makes: change them in the script or its inputs, not by hand.</p>
+      </>}
     </div>
   );
 }
@@ -44,7 +130,7 @@ export function AsmBlockType({ blk, lang }: { blk: { start: Addr; end: Addr }; l
 /** How many sprites or chars a sprite or charset block marked in the sources has, and +/− (or a number typed) to give
  *  it more or fewer: the count asked for is shown until the check has the edit (asmlink's blockCountWant), so a second
  *  click right after the first counts from it. */
-function AsmBlockCountRow({ t }: { t: AsmTypeTarget }) {
+function AsmBlockCountRow({ t, made }: { t: AsmTypeTarget; made: string | null }) {
   const c = useAsmLink(s => s.blockCount), want = useAsmLink(s => s.blockCountWant);
   const [draft, setDraft] = useState<string | null>(null);
   const mine = !!c && c.file === t.file && c.markLine === t.markLine && t.markLine != null;
@@ -52,7 +138,9 @@ function AsmBlockCountRow({ t }: { t: AsmTypeTarget }) {
   // (a number typed is dropped when the block or its count changes)
   useEffect(() => setDraft(null), [n, t.file, t.markLine]);
   if (!mine || !c) return null;
-  const one = c.kind === 'sprite' ? 'sprite' : 'char', label = c.kind === 'sprite' ? 'Sprites' : 'Chars', off = !!c.problem;
+  const one = c.kind === 'sprite' ? 'sprite' : 'char', label = c.kind === 'sprite' ? 'Sprites' : 'Chars';
+  // (a block a script makes: as many as the script makes, which its inputs say)
+  const problem = made ? `The script ${made} makes the ${one}s: as many as it makes, which it or its inputs say.` : c.problem, off = !!problem;
   const ask = (v: number) => { if (Number.isInteger(v) && v >= 1 && v <= c.max && v !== n) useAsmLink.getState().request('blockCount', { count: v }); };
   const typed = () => { if (draft != null) { const v = Number(draft.trim()); setDraft(null); ask(v); } };
   return (
@@ -67,7 +155,7 @@ function AsmBlockCountRow({ t }: { t: AsmTypeTarget }) {
         <span className="muted small mono">${h4(c.start)}–${h4(c.start + (want ?? c.count) * c.unit - 1)}</span>
       </div>
       </div>
-      <p className="muted small">{off ? c.problem : <>{c.unit} bytes each{c.extra ? <> (the last one {c.extra})</> : null}: + puts an empty {one} after the last, − takes the last one away, in the source. The bytes after the block move with it unless a <span className="mono">* =</span> puts them where they are.</>}</p>
+      <p className="muted small">{off ? problem : <>{c.unit} bytes each{c.extra ? <> (the last one {c.extra})</> : null}: + puts an empty {one} after the last, − takes the last one away, in the source. The bytes after the block move with it unless a <span className="mono">* =</span> puts them where they are.</>}</p>
     </div>
   );
 }

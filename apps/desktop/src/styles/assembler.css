@@ -536,3 +536,15 @@
 .insp-asm-count-row .btn { min-width: 28px; height: 28px; padding: 0 8px; font-size: 14px; line-height: 1; }
 .field .insp-asm-count-row input { width: 56px; text-align: center; }
 .insp-asm-count-row > span { margin-left: 6px; }
+/* the Inspector's Script of a block of graphics (AsmBlockType's AsmBlockScriptRow): the script that makes them, how the
+   block stands, Run and Edit…, the script's inputs */
+.insp-asm-script { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.insp-asm-script .field { margin: 0; }
+.insp-asm-script p { margin: 0; line-height: 1.45; }
+.insp-asm-script-state { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; line-height: 1.45; }
+.insp-asm-script-state .icon { margin-top: 2px; }
+.insp-asm-script-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+.insp-asm-script-btns .btn { display: inline-flex; align-items: center; gap: 5px; }
+.insp-asm-script-ins { display: flex; flex-direction: column; gap: 6px; }
+.insp-asm-in { display: flex; flex-direction: column; gap: 2px; }
+.insp-asm-in input.bad { border-color: var(--err, #e5534b); }

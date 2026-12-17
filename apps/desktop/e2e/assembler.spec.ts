@@ -4188,6 +4188,78 @@ test('the Inspector\'s Sprites and Chars in the Assembler: + puts an empty sprit
   await expect(chars).toHaveCount(0);
 });
 
+test('the Inspector\'s Script in the Assembler: a sprite block given a new script is what it makes, as many sprites as an input says, one step to undo; No script keeps the sprites', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'iscript');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  lda #(ship & $3fff) / 64', '        sta $07f8', '        rts', '', '* = $2000 "sprites"', '// @block sprite', 'ship:   .fill 64, $55', '// @end', 'after:  .byte $aa', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const insp = page.locator('.inspector'), block = insp.locator('.insp-asm');
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  // (the rail opens and folds the drawer: a click only when it is folded)
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8');
+  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+
+  // a sprite block with no script: the list has a new script to start from
+  await line(/ship:\s+\.fill/).click();
+  await openInspector();
+  await expect(script).toHaveValue('');
+  await expect(block.locator('.insp-asm-script')).toContainText('No script of the project or the library makes sprites yet');
+  // a new script in JavaScript: the block calls it, and its lines are the 8 sprites it makes, under the block's label
+  await script.selectOption({ label: 'New script · JavaScript' });
+  await expect.poll(disk).toContain('* = $2000 "sprites"\n// @script sprites_script\n// @out sprites = ship\n// @out count   = ship_count\n// @generated ');
+  expect(disk()).toContain('// @block sprite\nship:\n        // sprites: sprite[frames] · the sprites, under the block\'s label\n        // sprite 0 of 8: 24×21\n');
+  expect(disk()).toContain('        // sprite 7 of 8: 24×21\n');
+  expect(disk()).toMatch(/\n\.const ship_count = \$08 +\/\/ count: number/);
+  await expect(toast(page, 'Updated the block ship, made by the new script sprites_script: ship (8 sprites, 512 bytes)')).toBeVisible();
+  // the Inspector: the script, how the block stands, its input with the script's own value; the count is the script's
+  await openInspector();
+  await expect(script).toHaveValue('sprites_script');
+  await expect(state).toContainText('up to date');
+  const frames = block.getByRole('textbox', { name: 'Input frames' });
+  await expect(frames).toHaveValue('');
+  await expect(frames).toHaveAttribute('placeholder', '8');
+  await expect(block.getByRole('textbox', { name: 'Sprites' })).toBeDisabled();
+  await expect(block.getByRole('combobox', { name: 'Type' })).toBeDisabled();
+  // an input given another value: the script runs with it, and the block's lines shrink to 3 sprites
+  await frames.fill('3');
+  await frames.press('Enter');
+  await expect.poll(disk).toContain('// @script sprites_script\n// @in  frames  = 3\n// @out sprites = ship\n');
+  expect(disk()).toContain('        // sprite 2 of 3: 24×21\n');
+  expect(disk()).not.toContain('sprite 3 of');
+  expect(disk()).toMatch(/\n\.const ship_count = \$03 /);
+  await openInspector();
+  await expect(frames).toHaveValue('3');
+  await expect(state).toContainText('up to date');
+  await expect(block).toContainText('192 bytes');
+  await block.locator('.insp-asm-script').evaluate(e => e.scrollIntoView({ block: 'center' }));
+  await shot(page, '42c-asm-inspector-script');
+  // one step to undo: the 8 sprites again
+  await line(/@block\ssprite/).click();
+  await page.keyboard.press('Control+z');
+  await expect.poll(disk).toContain('        // sprite 7 of 8: 24×21\n');
+  expect(disk()).not.toContain('@in  frames');
+  // No script: the sprites it made stay as lines of the source, the script block's own lines go
+  await line(/@block\ssprite/).click();
+  await openInspector();
+  await expect(script).toHaveValue('sprites_script');
+  await script.selectOption({ label: 'No script (keep its lines as they are)' });
+  await expect.poll(disk).not.toContain('@script');
+  expect(disk()).toContain('* = $2000 "sprites"\n        .align $40\n// @block sprite\nship:\n');
+  expect(disk()).toContain('        // sprite 7 of 8: 24×21\n');
+  expect(disk()).not.toMatch(/@out|@generated|@endscript/);
+  await openInspector();
+  await expect(script).toHaveValue('');
+  // the project's script is in the list now: given again, the block is its again
+  await script.selectOption({ label: 'sprites_script · JavaScript' });
+  await expect.poll(disk).toContain('// @script sprites_script\n');
+});
+
 test('Multicolor in the Graphics tab of an Assembler project: a bitmap selected says multicolor or hires in its mark; one with no mark is only drawn so', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'gmc');
   mkdirSync(dir);

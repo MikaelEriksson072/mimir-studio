@@ -1031,6 +1031,7 @@ that declares the same table in several forms makes only the one that is written
 | `word[] lohi` | a series of words as two tables: the low bytes at `name_lo`, the high bytes at `name_hi` |
 | `byte[] table` | a series of numbers that is a table: its block is marked `@block table` (the re-assembler's *Table (curve/values)*), not data |
 | `code` | assembler code, an output only: lines of source, bytes, or both. See [Code from a script](#g-script-block-code) below |
+| `sprite`, `char`, `bitmap`, `screen` | graphics: a sprite (64 bytes), a char (8), a bitmap (8000), a screen (1000, a byte a cell). `multicolor` or `hires` after one says how it is drawn (`sprite multicolor`); a series of them is `sprite[]`, `sprite[frames]`. Given as bytes or as rows of pixels, written as a block of their kind. See [Graphics from a script](#g-script-block-gfx) below |
 | `{ x: byte, at: word, name: textsc[8] }` | a record: fields of different types after each other. `{ … }[]` is a series of records, which is how a table with mixed types is read and written; a field can itself be a record or a series |
 
 In the source the block is comments around the lines Mimir writes (`;` starts them in 64tass):
@@ -1162,6 +1163,54 @@ On top of what keeps every block from doing harm, for code:
 - the sources are assembled with the code in them: they must assemble, the bytes the script gave must be exactly
   where their lines are, and every name the sources had must still be there. The dialog says how many bytes the code
   is in the program.
+
+### <a id="g-script-block-gfx"></a>Graphics from a script
+
+A block of graphics in an Assembler project (sprites, a charset, a bitmap or a screen, marked `@block sprite` …) can
+have its graphics made by a script: an animation's frames, a font, a pattern. The inspector's **Script** under the
+block's Type picks the script (see the Assembler part of the user manual); the script says what it makes with an
+output of a graphics type:
+
+```js
+// @about A ball that grows, a frame of an animation a sprite
+// @in  frames:  byte = 8              // how many sprites: the frames of the animation
+// @out sprites: sprite[frames]        // the sprites, under the block's label
+// @out count:   number                // how many there are, as a constant
+
+const { frames } = block.inputs;
+const sprites = [];
+for (let f = 0; f < frames; f++) {
+  const r = 2 + f * 8 / frames, rows = [];
+  for (let y = 0; y < 21; y++) {
+    let row = "";
+    for (let x = 0; x < 24; x++) row += Math.hypot(x - 11.5, y - 10) <= r ? "#" : ".";
+    rows.push(row);
+  }
+  sprites.push(rows);
+}
+block.output("sprites", sprites);
+block.output("count", frames);
+```
+
+The block writes the output where the block's graphics were, under the block's label, as *Insert block* writes
+sprites (`.align $40`, the `@block sprite` mark, a comment and 21 rows of 3 bytes in binary a sprite and its 64th
+byte); a charset is written a char a line in hex, a bitmap and a screen as rows of bytes. The script makes as many as
+it likes, and the block's lines grow or shrink with what it makes each time it runs. Its other outputs get the
+block's label with their name after it: `ship_count`.
+
+| The script gives | It is |
+|---|---|
+| a list of numbers, or bytes (`Uint8Array`, `bytes`) | the graphics' bytes: 64 for a sprite (63 is taken, the 64th then 0), 8 for a char, 8000 for a bitmap, 1000 for a screen |
+| a list of texts, one a row | the rows of pixels: `.`, a space, `0`, `-` and `_` are no pixel; hires, any other character but `2` and `3` is a pixel; multicolour, `1`, `2` and `3` are the three colours. 24 wide for a sprite, 8 for a char, 320 for a bitmap; half as wide multicolour |
+| a list of lists of numbers, one a row | the same rows as numbers: 0 and 1 (hires), 0 to 3 (multicolour) |
+| one text with a row a line | the same rows |
+| a list of 25 rows of 40 numbers | a screen, a byte a cell |
+| for a series: a list of them, or all their bytes after each other | as many as there are, or the bytes cut a sprite (char …) at a time |
+
+A row as wide as the graphics is hires and one half as wide multicolour, and the type says which it must be: a row of
+12 pixels for a `sprite multicolor`. A bitmap's rows are put in its cells as the VIC reads them (8 bytes a cell, a
+cell a column). An input can be graphics too; its value is read from a table of the source by its label (`ship`),
+and the script gets its bytes (a series: a list of them, a list of bytes each).
 
 ## <a id="g-run-on-files"></a>Running on files
 

@@ -1,0 +1,273 @@
+/* =====================================================================
+ * A block of graphics made by a script (spec 10.7, Grafik ur ett skript): the Inspector's Script in an Assembler
+ * project gives a block marked as sprites, a charset, a bitmap or a screen a script that makes its graphics. The block
+ * becomes a script block (asm-script-blocks.ts) whose output is those graphics, under the block's own label: the
+ * script makes as many sprites or chars as it likes, and the block's lines grow or shrink with what it makes, each time
+ * it runs. The script declares the output with a graphics type (script-block.ts): `@out frames: sprite[]`.
+ *
+ *     // @script spin                         the block, after its script was chosen
+ *     // @out sprites = ship
+ *     // @out count   = ship_count
+ *     // @generated 1a2b3c4d 5e6f7a8b …
+ *             .align $40
+ *     // @block sprite
+ *     ship:
+ *             // sprites: sprite[frames] · the frames
+ *             // sprite 0 of 8: 24×21
+ *             .byte %00000000, %01111110, %00000000
+ *             …
+ *     // @end
+ *     .const ship_count = $08
+ *     // @endscript
+ * ===================================================================== */
+import type { BlockKind, ScriptCode } from './types';
+import { langIs } from './code-lang';
+import { ASM_BLOCK_INFO, asmBlockMarks, type AsmLineEdit } from './asm-blocks';
+import { asmScriptBlocks, scriptBlockHeadLines, scriptBlockLabel, type AsmScriptBlock, type BlockScript, type BlockWorld } from './asm-script-blocks';
+import { BLOCK_GFX, scriptBlockSpec, type BlockGfx, type BlockPort, type ScriptBlockSpec } from './script-block';
+import type { ScriptTemplate } from './script-templates';
+import { OPC } from './cpu/opcodes';
+
+/** the graphics a block marked as sprites, a charset, a bitmap or a screen is, as a script's output type says them */
+export const ASM_GFX_OF: Readonly<Partial<Record<BlockKind, BlockGfx>>> = { sprite: 'sprite', charset: 'char', bitmap: 'bitmap', screen: 'screen' };
+
+/** A script's outputs that make graphics of a kind: one of them, or a series of them (a sprite block: sprite or
+ *  sprite[]; a charset: char[], or a char). */
+export function gfxOutputs(spec: ScriptBlockSpec, gfx: BlockGfx): BlockPort[] {
+  return spec.outputs.filter(p => (p.type.kind === 'gfx' && p.type.of === gfx) || (p.type.kind === 'list' && p.type.of.kind === 'gfx' && p.type.of.of === gfx));
+}
+
+/** A script can make a block of graphics of a kind: it declares an output of them (what else it declares is read when
+ *  it runs, and said then). */
+export const gfxScriptFits = (s: Pick<BlockScript, 'source' | 'code'>, gfx: BlockGfx): boolean => gfxOutputs(scriptBlockSpec(s.source, s.code), gfx).length > 0;
+
+/** what a block of graphics with a script in front of it is: the source with the script block in it, the lines of the
+ *  source it takes (`from`-`to`, from 1: the block's mark and @end, with its label and .align above them), the script
+ *  block, the output that makes the graphics and its label (the block's own), and the labels of the other outputs */
+export interface AsmGfxWrap { text: string; from: number; to: number; block: AsmScriptBlock; output: string; label: string; outs: Record<string, string> }
+
+const MNEMONICS = new Set(OPC.map(o => o.mn));
+/** a label alone on its line (Kick Assembler's with a colon, 64tass's without), a plain name: its name */
+const labelOf = (t: string): string | null => {
+  const m = /^\s*([A-Za-z_]\w*):?\s*(?:(?:\/\/|;).*)?$/.exec(t);
+  return m && !MNEMONICS.has(m[1].toUpperCase()) ? m[1] : null;
+};
+/** a label at the start of a line of the block, alone or with code after it (ship: .fill 64, 0; 64tass's ship .fill
+ *  64, 0 from the line's first column): its name. Not a constant (name = 5). */
+const labelAt = (t: string): string | null => {
+  const m = /^\s*([A-Za-z_]\w*):(?!=)/.exec(t) ?? /^([A-Za-z_]\w*)(?=\s|$)(?!\s*=)/.exec(t);
+  return m && !MNEMONICS.has(m[1].toUpperCase()) ? m[1] : null;
+};
+const ALIGN = /^\s*\.align\s+(\$[0-9a-f]+|0x[0-9a-f]+|\d+)\s*(?:(?:\/\/|;).*)?$/i;
+const alignOf = (t: string): number | null => { const m = ALIGN.exec(t); if (!m) return null; const s = m[1]; return s[0] === '$' ? parseInt(s.slice(1), 16) : /^0x/i.test(s) ? parseInt(s.slice(2), 16) : Number(s); };
+
+/**
+ * The block of graphics marked on line `markLine` of a source put in a script block that calls `script`: the script's
+ * head before the block's lines (the output that makes the graphics gets the block's label, the others the label with
+ * their name after it: ship_count), @endscript after them. The block's lines are its mark's to its @end, and the label
+ * and the .align Insert block writes just above its mark (the script block writes them again). Nothing is run: the
+ * block's lines are still the hand's, not the script's (scriptBlockRun with the block writes the script's in their
+ * place). `problem`: the block cannot have a script (what to do is said).
+ */
+export function asmGfxWrap(text: string, file: string, markLine: number, script: BlockScript, world: BlockWorld): AsmGfxWrap | { problem: string } {
+  const lines = text.split(/\r?\n/), nl = /\r\n/.test(text) ? '\r\n' : '\n', cm = langIs(world.lang) === '64tass' ? ';' : '//';
+  const mark = asmBlockMarks([{ path: file, text }]).marks.find(m => m.line === markLine);
+  const gfx = mark ? ASM_GFX_OF[mark.kind] : undefined;
+  if (!mark || !gfx) return { problem: `${file} line ${markLine} is no mark of sprites, a charset, a bitmap or a screen` };
+  const info = BLOCK_GFX[gfx];
+  if (mark.end > lines.length || !/^\s*(?:\/\/|;)\s*@end\b/.test(lines[mark.end - 1] ?? '')) return { problem: `the block on ${file} line ${markLine} has no ${cm} @end: put one after its last line, so that it is known which lines the script makes` };
+  const inside = asmScriptBlocks([{ path: file, text }]).blocks.find(b => markLine >= b.line && markLine <= b.last);
+  if (inside) return { problem: `the block is in the script block of ${inside.script || 'no script'} (line ${inside.line}) already` };
+  const spec = scriptBlockSpec(script.source, script.code), made = gfxOutputs(spec, gfx);
+  if (!made.length) return { problem: `the script "${script.name}" makes no ${info.many}: it declares no output of ${gfx} or ${gfx}[] (${script.code === 'py' ? '#' : '//'} @out frames: ${gfx}[])` };
+  // the block's lines: its mark to its @end, the label and the .align just above it
+  let from = markLine, label: string | null = null;
+  const above = from > 1 ? labelOf(lines[from - 2]) : null;
+  if (above) { label = above; from--; }
+  const kind = mark.kind as keyof typeof ASM_BLOCK_INFO;
+  if (from > 1 && alignOf(lines[from - 2]) === ASM_BLOCK_INFO[kind].align) from--;
+  if (!label) for (let l = markLine + 1; l < mark.end && !label; l++) label = labelAt(lines[l - 1]);
+  const output = made[0];
+  label ??= scriptBlockLabel(world, output.name, false);
+  const ordered = gfxBlockOuts(spec, output, label, world);
+  const head = scriptBlockHeadLines({ world, script, ins: {}, outs: ordered });
+  const next = [...lines.slice(0, from - 1), ...head, ...lines.slice(from - 1, mark.end), `${cm} @endscript`, ...lines.slice(mark.end)];
+  const wrapped = next.join(nl);
+  const block = asmScriptBlocks([{ path: file, text: wrapped }]).blocks.find(b => b.line === from);
+  if (!block) return { problem: 'the script block could not be read back' };
+  return { text: wrapped, from, to: mark.end, block, output: output.name, label, outs: ordered };
+}
+
+/** The labels a script's outputs get in a block of graphics, in the order it declares them: the output that makes the
+ *  graphics the block's label, each other one the label and its name after it (ship_count), a new name: one the
+ *  sources do not have, or one of `own` (the labels the block's lines have now, which go with them). */
+function gfxBlockOuts(spec: ScriptBlockSpec, output: BlockPort, label: string, world: BlockWorld, own: ReadonlySet<string> = new Set()): Record<string, string> {
+  const outs: Record<string, string> = { [output.name]: label }, taken = new Set<string>([label]);
+  for (const p of spec.outputs) {
+    if (p === output) continue;
+    const lohi = p.type.kind === 'list' && !!p.type.lohi, want = `${label}_${p.name}`;
+    const mine = !taken.has(want) && (lohi ? [`${want}_lo`, `${want}_hi`] : [want]).every(x => own.has(x));
+    const l = mine ? want : scriptBlockLabel(world, want, lohi, taken);
+    outs[p.name] = l;
+    for (const x of lohi ? [`${l}_lo`, `${l}_hi`] : [l]) taken.add(x);
+  }
+  return Object.fromEntries(spec.outputs.map(p => [p.name, outs[p.name]]));
+}
+
+/**
+ * A script block of graphics given another script: the labels its outputs get (the one that makes the graphics the
+ * label the block's graphics have now: the label of the output of its script that made them, else its first output's;
+ * the others as gfxBlockOuts gives them, the block's own labels free for them). `old`: the script it calls now (null:
+ * there is none of its name). `problem`: the new script makes no graphics of the kind.
+ */
+export function asmGfxSwitch(block: AsmScriptBlock, world: BlockWorld, script: BlockScript, gfx: BlockGfx, old: BlockScript | null): { outs: Record<string, string>; label: string } | { problem: string } {
+  const spec = scriptBlockSpec(script.source, script.code), made = gfxOutputs(spec, gfx);
+  if (!made.length) return { problem: `the script "${script.name}" makes no ${BLOCK_GFX[gfx].many}: it declares no output of ${gfx} or ${gfx}[] (${script.code === 'py' ? '#' : '//'} @out frames: ${gfx}[])` };
+  const was = old ? gfxOutputs(scriptBlockSpec(old.source, old.code), gfx).map(p => p.name) : [];
+  const label = (block.outs.find(o => was.includes(o.name)) ?? block.outs[0])?.label ?? scriptBlockLabel(world, made[0].name, false);
+  const own = new Set(block.outs.flatMap(o => [o.label, `${o.label}_lo`, `${o.label}_hi`]));
+  return { outs: gfxBlockOuts(spec, made[0], label, world, own), label };
+}
+
+/** The edits that take a script block's own lines away and keep what it wrote: its head, its @generated and its
+ *  @endscript lines go, its tables and graphics stay as lines of the source (the graphics a block of their own). */
+export function asmScriptBlockUnwrap(block: AsmScriptBlock): AsmLineEdit[] {
+  const edits: AsmLineEdit[] = [];
+  for (let l = block.line; l <= block.head; l++) edits.push({ line: l, remove: true });
+  if (block.made) edits.push({ line: block.made.line, remove: true });
+  if (block.end != null) edits.push({ line: block.end, remove: true });
+  return edits;
+}
+
+/** The edits that write a script block's head anew (its @script, @in and @out lines) with the inputs `ins`, its lines
+ *  left as they are. */
+export function scriptBlockHeadEdits(block: AsmScriptBlock, world: BlockWorld, script: BlockScript, ins: Readonly<Record<string, string>>): AsmLineEdit[] {
+  const outs = Object.fromEntries(block.outs.map(o => [o.name, o.label]));
+  const head = scriptBlockHeadLines({ world, script, ins, outs });
+  const edits: AsmLineEdit[] = [{ at: block.line, text: head.join('\n') }];
+  for (let l = block.line; l <= block.head; l++) edits.push({ line: l, remove: true });
+  return edits;
+}
+
+/* ---- a new script for a block of graphics: one to start from (the Inspector's Script → New script) ---- */
+
+const STARTER: Record<BlockGfx, { name: string; title: string; about: string }> = {
+  sprite: { name: 'sprites_script', title: 'Sprites, for a block of sprites', about: 'Frames of a ball that grows: as many sprites as the input frames says, and the count as a constant' },
+  char: { name: 'charset_script', title: 'A charset, for a charset block', about: 'Chars that fill from the bottom up, one row more each: as many as the input chars says' },
+  bitmap: { name: 'bitmap_script', title: 'A bitmap, for a bitmap block', about: 'Rings around the middle of a hires bitmap, as wide as the input ring says' },
+  screen: { name: 'screen_script', title: 'A screen, for a screen block', about: 'A screen of chars in a pattern: char codes from first, count of them, across and down' },
+};
+
+/** The lines of a new script that makes graphics of a kind, in JavaScript or Python. */
+function starterLines(gfx: BlockGfx, py: boolean): string[] {
+  const c = py ? '#' : '//', s = STARTER[gfx];
+  const head = [
+    `${c} ${s.title}: a script that makes the graphics of a block of an Assembler project.`,
+    `${c} The Inspector's Script gives the block this script; the block's lines are then what the script gives`,
+    `${c} (block.output), as many as it gives, each time it runs (▶ Run, or an input changed in the Inspector).`,
+    `${c} The @in and @out lines say what it takes and gives. A row of pixels is a text: . not set, any other`,
+    `${c} character set (multicolour: 0 to 3, half as many pixels), or a list of numbers; or give the bytes.`,
+    '',
+    `${c} @about ${s.about}`,
+  ];
+  switch (gfx) {
+    case 'sprite': return [...head,
+      `${c} @in  frames:  byte = 8          ${c} how many sprites: the frames of the animation`,
+      `${c} @out sprites: sprite[frames]    ${c} the sprites, under the block's label`,
+      `${c} @out count:   number            ${c} how many there are, as a constant the code can use`,
+      '',
+      ...(py ? [
+        'import math',
+        '',
+        'frames = block.inputs.frames',
+        'sprites = []',
+        'for f in range(frames):',
+        '    r = 2 + 8 * f / max(1, frames - 1)      # the ball\'s radius in this frame',
+        '    sprites.append(["".join("#" if math.hypot(x - 11.5, y - 10) <= r else "." for x in range(24)) for y in range(21)])',
+        'block.output("sprites", sprites)',
+        'block.output("count", frames)',
+        'print(f"{frames} sprites")',
+      ] : [
+        'const { frames } = block.inputs;',
+        'const sprites = [];',
+        'for (let f = 0; f < frames; f++) {',
+        '  const r = 2 + (8 * f) / Math.max(1, frames - 1);   // the ball\'s radius in this frame',
+        '  const rows = [];',
+        '  for (let y = 0; y < 21; y++) {',
+        '    let row = "";',
+        '    for (let x = 0; x < 24; x++) row += Math.hypot(x - 11.5, y - 10) <= r ? "#" : ".";',
+        '    rows.push(row);',
+        '  }',
+        '  sprites.push(rows);',
+        '}',
+        'block.output("sprites", sprites);',
+        'block.output("count", frames);',
+        'print(frames + " sprites");',
+      ])];
+    case 'char': return [...head,
+      `${c} @in  chars:   word = 9          ${c} how many chars`,
+      `${c} @out charset: char[chars]       ${c} the chars, under the block's label`,
+      '',
+      ...(py ? [
+        'chars = block.inputs.chars',
+        'charset = []',
+        'for k in range(chars):',
+        '    filled = round(8 * k / max(1, chars - 1))   # rows filled, from the bottom',
+        '    charset.append(["########" if y >= 8 - filled else "........" for y in range(8)])',
+        'block.output("charset", charset)',
+        'print(f"{chars} chars")',
+      ] : [
+        'const { chars } = block.inputs;',
+        'const charset = [];',
+        'for (let k = 0; k < chars; k++) {',
+        '  const filled = Math.round((8 * k) / Math.max(1, chars - 1));   // rows filled, from the bottom',
+        '  charset.push(Array.from({ length: 8 }, (_, y) => (y >= 8 - filled ? "########" : "........")));',
+        '}',
+        'block.output("charset", charset);',
+        'print(chars + " chars");',
+      ])];
+    case 'bitmap': return [...head,
+      `${c} @in  ring:    byte = 8          ${c} how wide a ring is, in pixels`,
+      `${c} @out picture: bitmap hires      ${c} the bitmap, under the block's label`,
+      '',
+      ...(py ? [
+        'import math',
+        '',
+        'ring = max(1, block.inputs.ring)',
+        'rows = ["".join("#" if int(math.hypot(x - 159.5, y - 99.5) / ring) % 2 == 0 else "." for x in range(320)) for y in range(200)]',
+        'block.output("picture", rows)',
+        'print("a bitmap of rings", ring, "pixels wide")',
+      ] : [
+        'const ring = Math.max(1, block.inputs.ring);',
+        'const rows = [];',
+        'for (let y = 0; y < 200; y++) {',
+        '  let row = "";',
+        '  for (let x = 0; x < 320; x++) row += Math.floor(Math.hypot(x - 159.5, y - 99.5) / ring) % 2 === 0 ? "#" : ".";',
+        '  rows.push(row);',
+        '}',
+        'block.output("picture", rows);',
+        'print("a bitmap of rings " + ring + " pixels wide");',
+      ])];
+    case 'screen': return [...head,
+      `${c} @in  first:   byte = 0          ${c} the first char code`,
+      `${c} @in  count:   byte = 8          ${c} how many char codes, one after the other`,
+      `${c} @out screen:  screen            ${c} the screen, a char code a cell, under the block's label`,
+      '',
+      ...(py ? [
+        'first, count = block.inputs.first, max(1, block.inputs.count)',
+        'block.output("screen", [[(first + (x + y) % count) & 255 for x in range(40)] for y in range(25)])',
+        'print(f"a screen of {count} chars from {first}")',
+      ] : [
+        'const { first } = block.inputs, count = Math.max(1, block.inputs.count);',
+        'block.output("screen", Array.from({ length: 25 }, (_, y) => Array.from({ length: 40 }, (_, x) => (first + ((x + y) % count)) & 255)));',
+        'print("a screen of " + count + " chars from " + first);',
+      ])];
+  }
+}
+
+/** A new script for a block of graphics of a kind (the Inspector's Script → New script), in JavaScript or Python: a
+ *  template's copy goes in the project, and the block calls it. */
+export function gfxScriptStarter(gfx: BlockGfx, code: Extract<ScriptCode, 'js' | 'py'>): ScriptTemplate {
+  const s = STARTER[gfx];
+  return { name: s.name, title: s.title, about: s.about, source: `${starterLines(gfx, code === 'py').join('\n')}\n`, code, pads: [] };
+}
