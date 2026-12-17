@@ -950,6 +950,52 @@ const ROOM_PROBE = 'mimir_room_probe__';
 /** a script reads block.room */
 export const scriptReadsRoom = (s: BlockScript): boolean => /\bblock\s*\.\s*room\b/.test(s.source);
 
+/** what a script is given that reads the program, the project, the media or the library, or runs other scripts or
+ *  code (docs/scripting-api.md, What a script is given): a run of a script that names one is only good where it ran */
+const PROGRAM_READS = ['mem', 'files', 'addr', 'pad', 'word', 'setWord', 'cpu', 'disk', 'disks', 'tapes', 'cartridges', 'blocks', 'sid', 'library', 'loader', 'loaders',
+  'sindri', 'debug', 'assembler', 'build', 'exporter', 'scripts', 'snapshot', 'gui'];
+const READS_RE = new RegExp(`(?<![\\w.$])(?:${PROGRAM_READS.join('|')})(?![\\w$])`);
+
+/** A script's code without its comments (// and /* *\/ in JavaScript, # in Python), its strings kept: a name in a
+ *  string still counts, which only keeps a run from being used again. */
+function codeOfScript(source: string, py: boolean): string {
+  let out = '', q: string | null = null;
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (q) {
+      out += c;
+      if (c === '\\') out += source[++i] ?? '';
+      // (a quote ends its string, and a line one that is not a template)
+      else if (c === q || (c === '\n' && q !== '`')) q = null;
+      continue;
+    }
+    if (c === '"' || c === '\'' || (c === '`' && !py)) { q = c; out += c; continue; }
+    if ((py && c === '#') || (!py && c === '/' && source[i + 1] === '/')) { while (i < source.length && source[i] !== '\n') i++; out += '\n'; continue; }
+    if (!py && c === '/' && source[i + 1] === '*') { const e = source.indexOf('*/', i + 2); i = e < 0 ? source.length : e + 1; out += ' '; continue; }
+    out += c;
+  }
+  return out;
+}
+
+/** a value made the same text whatever order its keys are in (bytes as a list) */
+const canon = (v: unknown): unknown => (ArrayBuffer.isView(v) ? Array.from(v as unknown as ArrayLike<number>)
+  : Array.isArray(v) ? v.map(canon)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon((v as Record<string, unknown>)[k])]))
+  : v);
+
+/**
+ * A run of a script a block calls, as a key: two runs with the same key give the same outputs, as the block's
+ * `@generated` sum says (its script and its inputs), with block.room. Null: the script names something it is given that
+ * reads more than its inputs (the program's memory and labels, the project, the media, the library, other scripts),
+ * so a run of it is only good for the program it ran in. Insert block's preview gives its run to the block it puts in
+ * when their keys are one (a run with the block in the source is not made again).
+ */
+export function blockRunKey(script: Pick<BlockScript, 'source' | 'code'>, inputs: Readonly<Record<string, unknown>>, room: number | null): string | null {
+  const py = script.code === 'py';
+  if (READS_RE.test(codeOfScript(script.source, py))) return null;
+  return JSON.stringify([script.code ?? 'js', script.source, room, canon(inputs)]);
+}
+
 /**
  * Where a block's lines are in the program and how many bytes they can be there: the sources assembled with a label
  * just above the block say where it starts; from there its own bytes, and those of the lines after it in its file

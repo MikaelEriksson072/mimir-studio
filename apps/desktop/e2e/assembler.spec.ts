@@ -4306,7 +4306,7 @@ test('the sprite animations in the Assembler\'s Inspector: one that moves a spri
   await expect(state).toContainText('up to date');
 });
 
-test('Insert block in the Assembler: sprites made by an animation as they go in (Animations and scripts…) with its inputs typed there and its frames played before it goes in, the block and the script\'s lines one step to undo; a sprite of the library turned round by another, kept as its _base; the Inspector has the script', async ({ workDir: work, userData, app, page }) => {
+test('Insert block in the Assembler: sprites made by an animation as they go in (Animations and scripts…) with its inputs typed there and its frames played before it goes in (that run used by Insert), the block and the script\'s lines one step to undo; a sprite of the library turned round by another, kept as its _base; the Inspector has the script', async ({ workDir: work, userData, app, page }) => {
   const dir = join(work, 'ibanim');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
@@ -4314,6 +4314,11 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   // an arrow in the library, for the animation that turns a sprite round
   mkdirSync(join(userData, 'library', 'Sprites'), { recursive: true });
   writeFileSync(join(userData, 'library', 'Sprites', 'arrow.spr'), Uint8Array.from({ length: 64 }, (_, i) => (i < 63 && i % 3 === 1 && i < 30 ? 0xff : 0)));
+  // and a script of the library that rolls a die each run: a run used again says the same roll
+  mkdirSync(join(userData, 'library', 'Scripts'), { recursive: true });
+  writeFileSync(join(userData, 'library', 'Scripts', 'dice.js'), ['// @in  frames:  byte = 2', '// @out sprites: sprite[frames]', '// @out count:   number', 'const { frames } = block.inputs;',
+    'const roll = Math.floor(Math.random() * 1e9);', 'print("roll " + roll);', 'block.output("sprites", Array.from({ length: frames }, (_, f) => Array.from({ length: 64 }, (_, i) => (i === f ? 255 : roll & 255))));',
+    'block.output("count", frames);', ''].join('\n'));
   await page.getByRole('button', { name: 'Assembler…' }).click();
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
@@ -4439,6 +4444,32 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await shot(page, '13d-insert-screen-plasma');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
+
+  // Insert uses the preview's run: the script is not run again (the roll it printed is the one the preview had)
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  await dialog.getByRole('radio', { name: 'Sprites', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
+  await list.getByRole('group', { name: 'The library\'s scripts' }).getByRole('option', { name: /dice/ }).click();
+  await expect(made.getByRole('status', { name: 'The preview' })).toContainText('The script says: roll ', { timeout: 15_000 });
+  const roll = (await made.getByRole('status', { name: 'The preview' }).textContent())!.match(/roll (\d+)/)![1];
+  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await expect(toast(page, `The script printed: roll ${roll}`)).toBeVisible({ timeout: 15_000 });
+  await expect.poll(disk).toContain('\n// @script dice\n');
+  await openInspector();
+  await expect(script).toHaveValue('dice');
+  await expect(state).toContainText('up to date');
+  // a run with other inputs is not used: changed and Insert at once, the script runs with what is there now
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
+  await list.getByRole('group', { name: 'The library\'s scripts' }).getByRole('option', { name: /dice/ }).click();
+  await expect(made.getByRole('status', { name: 'The preview' })).toContainText('The script says: roll ', { timeout: 15_000 });
+  const before = (await made.getByRole('status', { name: 'The preview' }).textContent())!.match(/roll (\d+)/)![1];
+  await ins.getByRole('textbox', { name: 'Input frames' }).fill('3');
+  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(toast(page, /The script printed: roll \d+/).filter({ hasNotText: `roll ${roll}` })).toBeVisible({ timeout: 15_000 });
+  await expect(toast(page, `The script printed: roll ${before}`)).toHaveCount(0);
+  await expect.poll(disk).toMatch(/\n\.const dice\w*_count = \$03 /);
 });
 
 test('the char and bitmap animations in the Assembler\'s Inspector: chars scrolled keep the char drawn in the charset block as font_base; the tunnel makes a multicolour bitmap and its colour cycle', async ({ workDir: work, app, page }) => {

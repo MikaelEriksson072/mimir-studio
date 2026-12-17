@@ -13,7 +13,7 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
-import { asmScriptBlockAt, asmScriptBlocks, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
+import { asmScriptBlockAt, asmScriptBlocks, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_GFX_OF, BLOCK_GFX, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, gfxScriptFits, gfxScriptStarter, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockPrepare, type BlockGfx, type ScriptBlockJob } from '@mimir/core';
 import type { AsmBlockScript, AsmScriptDo } from '../store/asmlink';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
@@ -57,7 +57,7 @@ import { asmConstEdit, asmScreenAt, machineScreen, machineScreenWrite, screenDoc
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
 import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type AsmRunKept } from './AsmOutput';
-import { AsmBlockDialog, type AsmBlockInsert, type AsmGfxPick } from './AsmBlockDialog';
+import { AsmBlockDialog, type AsmBlockInsert, type AsmGfxPick, type AsmPreviewRan } from './AsmBlockDialog';
 import { AsmExportModal, type AsmExportWhat } from './AsmExport';
 import { AsmImport, type AsmImportResult } from './AsmImport';
 import type { AsmCallInsert } from './AsmKernal';
@@ -3683,8 +3683,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
    *  are then what the script makes, one step to undo. When the script makes nothing that can be written (an input
    *  wants a value, the script stops), a block that had none still calls it: its lines are its own until it runs.
    *  `inserted`: the block went in just now (Insert block), and its lines with the script's are one step to undo;
-   *  `given`: the inputs typed for it there, which its head writes. */
-  const attachGfxScript = async (file: string, markLine: number, gfx: BlockGfx, s: BlockScript, what: string, inserted = false, given: Readonly<Record<string, string>> = {}) => {
+   *  `given`: the inputs typed for it there, which its head writes; `ran`: the run of its preview there, which is the
+   *  block's run when its key (blockRunKey: the script, the inputs as the block reads them, block.room) is the same. */
+  const attachGfxScript = async (file: string, markLine: number, gfx: BlockGfx, s: BlockScript, what: string, inserted = false, given: Readonly<Record<string, string>> = {}, ran: AsmPreviewRan | null = null) => {
     if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
     if (!main) { toast('There is no main file yet: what the script makes cannot be checked in the program', 'warn'); return; }
     const n = blockNow(), text0 = n.texts[file] ?? '', m = models.current[file], cm = lang === '64tass' ? ';' : '//', many = BLOCK_GFX[gfx].many;
@@ -3711,7 +3712,13 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     setBlockBusy(`${file}:${swap ? swap.from : inside!.line}`);
     try {
       let said: string | undefined;
-      const { plan } = await scriptBlockRun(job, { vfs, main, args }, async (inputs, prep) => { const x = await runBlockScript(s, inputs, made, Object.keys(job.outs), prep.room?.bytes ?? null); said = firstPrint(x); return x; });
+      // (Insert block's preview ran it with these inputs and this room: that run is this one, once)
+      let reuse = ran;
+      const { plan } = await scriptBlockRun(job, { vfs, main, args }, async (inputs, prep) => {
+        const room = prep.room?.bytes ?? null;
+        const x = reuse && blockRunKey(s, inputs, room) === reuse.key ? reuse.result : await runBlockScript(s, inputs, made, Object.keys(job.outs), room);
+        reuse = null; said = firstPrint(x); return x;
+      });
       if (plan.ok) { applyScriptBlock(plan, file, text0, `block ${label}, made by ${what}${kept ? ` from the ${many} drawn in it, kept as ${kept} (draw in them and Run)` : ''}`, swap, true, said, { join: inserted, inserted }); return; }
       const why = plan.problems[0] ?? 'it could not be run';
       if (wrap && m.getValue() === text0) {
@@ -3780,7 +3787,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenter(at); e.focus();
     if (b.script) {
       const k = b.text.split('\n').findIndex(l => /^\s*(?:\/\/|;)\s*@block\b/.test(l)), g = gfxScriptOf(b.script.gfx, b.script.pick);
-      try { if (g && k >= 0) await attachGfxScript(p, line + (before ? 1 : 0) + k, b.script.gfx, g.script, g.what, true, b.script.ins); }
+      try { if (g && k >= 0) await attachGfxScript(p, line + (before ? 1 : 0) + k, b.script.gfx, g.script, g.what, true, b.script.ins, b.script.ran ?? null); }
       finally { if (!m.isDisposed()) m.pushStackElement(); }
       return true;
     }

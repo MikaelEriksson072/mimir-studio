@@ -528,9 +528,10 @@ empty field is the script's own value, shown in grey, and the line under a field
 is `= 6 ($06)`), as the inspector does. A value it cannot read is said there, and **Insert** waits until it is put
 right. Under the fields, the script runs a moment after you stop typing and its **Frames** play as the inspector
 plays a block's: ▶/⏸, ‹ and › to step, and how many frames and bytes it makes (and its colours), so you see the
-animation before it goes in. **Insert** puts the block in, gives it the script with the inputs you typed and runs it,
-as the inspector's [Script](#graphics-from-a-script) does: the block and the script's lines are one step to undo, and
-the inspector then shows the script's inputs and plays its frames.
+animation before it goes in. **Insert** puts the block in and gives it the script with the inputs you typed, as the
+inspector's [Script](#graphics-from-a-script) does: what the preview made is what goes in, without running the script
+again (a script that reads the program itself, its memory or its labels, runs again with the block in it). The block
+and the script's lines are one step to undo, and the inspector then shows the script's inputs and plays its frames.
 
 - An animation that draws its own graphics (a star, an explosion, a plasma) needs no bytes: the block is named after
   it, and its lines are what it makes.

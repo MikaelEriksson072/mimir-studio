@@ -5745,6 +5745,21 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       inte ger något säger varför, och *Insert* sätter in blocket ändå (raderna är dess egna tills skriptet körs).
       *Insert* medan förhandsvisningen kör stoppar den först och väntar in den (bara ett skript kör åt gången, och
       blockets egen körning följer); dialogen stängd medan den kör stoppar den.
+    - **Insert använder förhandsvisningens körning** (användaren efteråt: "låt Insert använda förhandsvisningens
+      körning"): skriptet körs inte en gång till när blocket sätts in, om körningen gjordes med det som är valt och
+      skrivet nu och blockets egen körning får samma nyckel. Core: `blockRunKey(script, inputs, room)` är skriptets
+      källa och språk, inputs som körningen fick (nycklarna i ordning, bytes som listor) och `block.room`, samma
+      sak som blockets `@generated`-summa säger är blocket (skriptet och dess inputs). Null när skriptets kod (utan
+      kommentarer) nämner något det får som läser mer än sina inputs: `mem`, `files`, `addr`, `pad`, `word`,
+      `setWord`, `cpu`, `disk`, `disks`, `tapes`, `cartridges`, `blocks`, `sid`, `library`, `loader`, `loaders`,
+      `sindri`, `debug`, `assembler`, `build`, `exporter`, `scripts`, `snapshot`, `gui`; en körning av ett sådant
+      skript gäller bara programmet den gjordes i (blockets egen körning har blocket i källan). Ett namn i en sträng
+      räknas också, vilket bara gör att skriptet körs igen. Dialogen sparar sin senaste körning med vad den gjordes
+      för (dialogens nyckel av värdena), och skickar den med *Insert* (`AsmBlockInsert.script.ran`) när den gjordes
+      för det som står nu; kör förhandsvisningen med det som står nu väntas den in och används, annars stoppas den.
+      `attachGfxScript` ger `scriptBlockRun` den körningen i stället för att köra skriptet, en gång, när nyckeln av
+      blockets inputs (lästa med blocket i källan: en flyttares `<namn>_base` som tabell) och dess `room` är densamma;
+      annars körs skriptet som förut. Toasten säger det skriptet skrev ut i förhandsvisningen.
     - **Ett skript som ritar själv** gör blockets grafik: raderna *Its bytes*, antalet, *Multicolour* och *Written as*
       går bort, blocket heter efter animationen (`star`, `plasma`, `water`; ett skript efter sitt namn) och dialogen
       säger att skriptet skriver raderna när blocket sätts in. **Ett som flyttar** (vrider, zoomar, vänder, löser upp,
@@ -5767,14 +5782,21 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       *Insert*, att en flyttares grafik och `multicolor` inte är fält, och att fälten töms när ett annat skript väljs.
       För förhandsvisningen: att den körs av sig själv (inte med en knapp), 300 ms, platsen under fälten, bibliotekets
       färger (ett biblioteksobjekts egna för en flyttare ur biblioteket), att en enda ram visas, och raden under.
-    - **Inte byggt:** att förhandsvisningens körning sparas och används av *Insert* (skriptet körs en gång till).
+      För körningen *Insert* använder: att nyckeln är skriptet, inputs och utrymmet (inte programmets bytes), och
+      namnen som gör att den inte används.
+    - **Inte byggt:** att se på ett skript som läser programmet om det bara läser sådant blocket inte ändrar.
     - Testat: `asm-gfx-scripts.test.ts` (givna inputs i huvudet: de deklarerade och ifyllda, källan den behållna
       vad som än ges; ramarna en körning ger: stjärnan, pilen vriden från sina bytes, vattnets rutor och färger,
-      plasmans färg-RAM, tunnelns färgcykel och multicolour, fel som när blocket skrivs) och e2e "Insert block in the Assembler: sprites made by an animation as they go in …"
+      plasmans färg-RAM, tunnelns färgcykel och multicolour, fel som när blocket skrivs; körningens nyckel: densamma
+      för förhandsvisningen och blocket i källan, för stjärnan och för pilen vriden, en annan för andra inputs eller ett
+      annat utrymme, ingen för ett skript som läser programmet men väl när det bara står i en kommentar, och en för
+      alla animationsmallar) och e2e "Insert block in the Assembler: sprites made by an animation as they go in …"
       (`assembler.spec.ts`: listan och språkväxeln, fälten och vad de läses som, ett värde som inte kan läsas,
       ramarna spelade och stegade, ingen körning med ett felaktigt värde, stjärnan insatt och körd med `frames = 2*3`
       och `points = 7`, inspektorn, ett steg att ångra, bibliotekets pil vriden med sina inputs och behållen som
-      `arrow_base`, *Insert* medan förhandsvisningen kör, och en plasmas skärmar med sitt färg-RAM).
+      `arrow_base`, *Insert* medan förhandsvisningen kör, en plasmas skärmar med sitt färg-RAM, och ett
+      biblioteksskript som slår en tärning: toasten säger förhandsvisningens slag, och med en input ändrad just före
+      *Insert* ett annat).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

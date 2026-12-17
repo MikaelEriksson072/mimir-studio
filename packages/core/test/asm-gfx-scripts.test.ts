@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, SCREEN_ANIM_JS, asmApplyLineEdits, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptStarter, gfxSourceInput, gfxSourceValue, scriptBlockPrepare,
+  ANIM_JS, ANIM_PY, BITMAP_ANIM_JS, BITMAP_ANIM_PY, CHAR_ANIM_JS, CHAR_ANIM_PY, SCREEN_ANIM_JS, SCREEN_ANIM_PY, asmApplyLineEdits, blockRunKey, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptStarter, gfxSourceInput, gfxSourceValue, scriptBlockPrepare,
   parseBlockType, runJs, runPy, scriptBlockEdited, scriptBlockHeadEdits, scriptBlockJob, scriptBlockRoom, scriptBlockRun, scriptBlockSpec, scriptBlockStates, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
@@ -393,6 +393,47 @@ describe('a block of graphics given a script', () => {
     expect(() => gfxScriptGives(scriptBlockSpec(BARS.source, 'js'), 'sprite', {}, {})).toThrow('the script gave no output sprites');
     // a sprite given alone (not a series): the first of the bytes
     expect(gfxSourceValue({ name: 's', type: parseBlockType('sprite'), typeText: 'sprite', comment: '', line: 1 }, 'sprite', Uint8Array.from({ length: 128 }, (_, i) => i))).toEqual(Array.from({ length: 64 }, (_, i) => i));
+  });
+
+  it('keys a run by its script, inputs and room: the preview\'s run is the block\'s once it is in (Insert uses it), unless the script reads the program', () => {
+    // (as the dialog runs it: no block yet; then as the block's run does with it in the source)
+    const src = SRC(), world = blockWorld(checkAsm({ 'main.asm': src }, 'main.asm', 'kickass'), [{ path: 'main.asm', text: src }], 'kickass');
+    const both = (s: BlockScript, given: Record<string, string>, source?: Uint8Array) => {
+      const spec = scriptBlockSpec(s.source, s.code), made = gfxOutputs(spec, 'sprite')[0];
+      const pv = scriptBlockPrepare({ world, file: 'main.asm', text: src, block: null, at: 3, script: s, ins: given, outs: { [made.name]: 'mimir_preview' } });
+      const inputs = { ...pv.inputs }, from = gfxSourceInput(spec, 'sprite');
+      if (source && from) inputs[from.name] = gfxSourceValue(from, 'sprite', source);
+      const w = asmGfxWrap(src, 'main.asm', 7, s, world, given);
+      if ('problem' in w) throw new Error(w.problem);
+      const files = [{ path: 'main.asm', text: w.text }], job = scriptBlockJob(blockWorld(checkAsm({ 'main.asm': w.text }, 'main.asm', 'kickass'), files, 'kickass'), w.block, s);
+      const prep = scriptBlockPrepare(job);
+      expect(prep.problems).toEqual([]);
+      return [blockRunKey(s, inputs, null), blockRunKey(s, prep.inputs, null)];
+    };
+    const tpl = (name: string): BlockScript => ({ name, code: 'js', source: ANIM_JS.find(t => t.name === name)!.source });
+    // the star with frames given: one key
+    const [a, b] = both(tpl('anim_star'), { frames: '2*3', points: '7' });
+    expect(a).not.toBeNull();
+    expect(a).toBe(b);
+    // turned round: the ship drawn in the block given as bytes, and read from ship_base once it is in: one key
+    const ship = (() => { const c = checkAsm({ 'main.asm': src }, 'main.asm', 'kickass'), at = c.names.get('ship')!; return c.asm.mem.slice(at, at + 64); })();
+    const [c, d] = both(tpl('anim_rotate'), { frames: '4' }, ship);
+    expect(c).not.toBeNull();
+    expect(c).toBe(d);
+    // other inputs, another room or another script: another key
+    expect(blockRunKey(tpl('anim_star'), { frames: 6 }, null)).not.toBe(blockRunKey(tpl('anim_star'), { frames: 7 }, null));
+    expect(blockRunKey(tpl('anim_star'), { frames: 6 }, 100)).not.toBe(blockRunKey(tpl('anim_star'), { frames: 6 }, null));
+    expect(blockRunKey(tpl('anim_star'), { a: 1, b: [1, 2] }, null)).toBe(blockRunKey(tpl('anim_star'), { b: Uint8Array.from([1, 2]), a: 1 }, null));
+    // a script that reads the program (its memory, a label's address, the library …): none; named in a comment it does not
+    const one = (source: string, code: 'js' | 'py' = 'js') => blockRunKey({ source, code }, {}, null);
+    expect(one('// @out s: sprite\nblock.output("s", mem.slice(0x2000, 0x2040));')).toBeNull();
+    expect(one('// @out s: sprite\nconst at = addr("ship");')).toBeNull();
+    expect(one('# @out s: sprite\nx = library.find("arrow")', 'py')).toBeNull();
+    expect(one('// the sprites from mem, as files have them\n/* blocks */\nblock.output("s", []);')).not.toBeNull();
+    expect(one('# mem and files\nblock.output("s", [])  # library', 'py')).not.toBeNull();
+    expect(one('const x = block.inputs; print(x.mem, x.files);')).not.toBeNull();
+    // every animation to start from is keyed: its run is used again
+    for (const t of [...ANIM_JS, ...ANIM_PY, ...CHAR_ANIM_JS, ...CHAR_ANIM_PY, ...BITMAP_ANIM_JS, ...BITMAP_ANIM_PY, ...SCREEN_ANIM_JS, ...SCREEN_ANIM_PY]) expect([t.name, t.code, blockRunKey(t, {}, null) != null]).toEqual([t.name, t.code, true]);
   });
 
   it('given another script keeps the inputs both have and gives a script that moves a sprite the one kept', async () => {

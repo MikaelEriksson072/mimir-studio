@@ -14,10 +14,11 @@
  * Comment a framed comment made from a template (AsmCommentBlock.tsx). Sprites, a charset, a bitmap and a screen can be
  * made by a script as they go in (Animations and scripts…): an animation to start from (its template's copy goes in the
  * project), a script of the project or the library that makes them, or a new one, with its inputs typed in fields read
- * as the block reads them; the block goes in and the script is given to it with those inputs and run, as the
- * Inspector's Script does (AssemblerView's attachGfxScript), one step to undo. */
+ * as the block reads them, and its frames played as they are typed (the script run for a preview); the block goes in
+ * and the script is given to it with those inputs, as the Inspector's Script does (AssemblerView's attachGfxScript), one
+ * step to undo: its run is the preview's when that was made with the same (blockRunKey), else the script runs. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptStarter, gfxSourceInput, gfxSourceValue, scriptBlockFinish, scriptBlockPrepare, scriptBlockRoom, scriptBlockRun, scriptBlockSpec, scriptReadsRoom, type GfxScriptGives, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
+import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptStarter, gfxSourceInput, gfxSourceValue, blockRunKey, scriptBlockFinish, scriptBlockPrepare, scriptBlockRoom, scriptBlockRun, scriptBlockSpec, scriptReadsRoom, type GfxScriptGives, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
 import { graphPaths, graphValueText, graphWidth, seriesOf } from '../lib/datagraph';
 import { Icon } from '../lib/icons';
@@ -27,7 +28,7 @@ import { relPath } from '../../shared/projects';
 import { useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
 import { Modal } from './Modal';
-import { AsmScriptBlockPane, type AsmScriptBlockHost } from './AsmScriptBlock';
+import { AsmScriptBlockPane, type AsmScriptBlockHost, type BlockRan } from './AsmScriptBlock';
 import { AsmCommentPane, type AsmCommentHost } from './AsmCommentBlock';
 import { FramesPlayer } from './AsmFramePlayer';
 import type { ScriptBlockPlan } from '@mimir/core';
@@ -39,8 +40,11 @@ const kr = typeof window !== 'undefined' ? window.kr : undefined;
 export type AsmGfxPick = { kind: 'template'; name: string; code: 'js' | 'py' } | { kind: 'new'; code: 'js' | 'py' } | { kind: 'script'; name: string };
 /** a block to put in the source: its lines (the label's from 0), and the file of the project it imports, to write first;
  *  `script`: a block of graphics a script makes, given that script once it is in (its lines then what the script makes),
- *  with the inputs typed for it (`ins`, the head's @in lines) */
-export interface AsmBlockInsert { text: string; labelLine: number; file: { path: string; bytes: Uint8Array } | null; what: string; script?: { gfx: BlockGfx; pick: AsmGfxPick; ins: Readonly<Record<string, string>> } }
+ *  with the inputs typed for it (`ins`, the head's @in lines) and the preview's run of it with them (`ran`, its key
+ *  blockRunKey's): the block's run is that one when its key is the same, else the script runs */
+export interface AsmBlockInsert { text: string; labelLine: number; file: { path: string; bytes: Uint8Array } | null; what: string; script?: { gfx: BlockGfx; pick: AsmGfxPick; ins: Readonly<Record<string, string>>; ran?: AsmPreviewRan | null } }
+/** a run of a script for Insert block's preview, and its key (blockRunKey) */
+export interface AsmPreviewRan { key: string; result: BlockRan }
 
 export interface AsmBlockDialogProps {
   lang: ScriptLang;
@@ -356,10 +360,11 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   // changes; the bytes moved by their FNV-1a sum)
   const pvKey = pvWant ? [pvWant.choice.key, JSON.stringify(pvWant.ins), pvWant.source ? `${pvWant.source.mc}:${bytesSum(pvWant.source.bytes)}` : ''].join('|') : null;
   /** what the last run for the preview gave (`key`: the script's), and whether one is running */
-  type Preview = { key: string; gives: GfxScriptGives; said: string | null } | { key: string; problem: string };
+  type Preview = { key: string; gives: GfxScriptGives; said: string | null; ran: AsmPreviewRan | null } | { key: string; problem: string };
   const [preview, setPreview] = useState<Preview | null>(null);
   const [pvBusy, setPvBusy] = useState(false);
-  const pv = useRef<{ want: typeof pvWant; key: string | null; going: Promise<void> | null; inserting: boolean }>({ want: null, key: null, going: null, inserting: false });
+  // (`key`: what is wanted now, `running`: what the run going on is for, `last`: the last run and what it was for)
+  const pv = useRef<{ want: typeof pvWant; key: string | null; running: string | null; going: Promise<void> | null; last: { k: string | null; r: Preview } | null; inserting: boolean }>({ want: null, key: null, running: null, going: null, last: null, inserting: false });
   /** one run for the preview: what the script gives, or why it gives nothing */
   const previewRun = async (w: NonNullable<typeof pvWant>): Promise<Preview> => {
     const key = w.choice.key;
@@ -378,7 +383,8 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
       const room = scriptReadsRoom(s) ? scriptBlockRoom(job, h.sources)?.bytes ?? null : null;
       const r = await h.run(s, inputs, spec.outputs.map(o => o.name), room);
       if (r.problem || !r.block) return { key, problem: r.problem ?? 'the script gave nothing' };
-      return { key, gives: gfxScriptGives(spec, w.gfx, r.block.outputs, inputs), said: r.prints?.find(x => x.trim())?.trim() ?? null };
+      const runKey = blockRunKey(s, inputs, room);
+      return { key, gives: gfxScriptGives(spec, w.gfx, r.block.outputs, inputs), said: r.prints?.find(x => x.trim())?.trim() ?? null, ran: runKey ? { key: runKey, result: r } : null };
     } catch (e) { return { key, problem: errorText(e) }; }
   };
   /** the preview's runs one at a time: when the inputs change while one runs, the next runs with them when it is done */
@@ -389,7 +395,9 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
       while (alive.current) {
         const w = pv.current.want, k = pv.current.key;
         if (!w) return;
+        pv.current.running = k;
         const r = await previewRun(w);
+        pv.current.running = null; pv.current.last = { k, r };
         if (!alive.current) return;
         if (pv.current.key === k) { setPreview(r); return; }
       }
@@ -453,13 +461,22 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     if (!ready || !text || !('text' in text)) return;
     if (isText) Object.assign(lastText, { enc, mixed, end: textEnd, breaks });
     if (isCurve) Object.assign(lastCurve, curve, { written: asFormula ? 'formula' : 'bytes' });
-    const go = { text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${whatWord()} ${label}`, ...(gfxNow && gfx ? { script: { gfx, pick: gfxNow.pick, ins: gfxPrep?.ins ?? {} } } : {}) };
-    // (the preview's script running: it is stopped first, as only one script runs at a time and the block's own run follows)
+    const go: AsmBlockInsert = { text: text.text, labelLine: text.labelLine, file: filePlan?.bytes ? { path: filePlan.path, bytes: filePlan.bytes } : null, what: `${whatWord()} ${label}`, ...(gfxNow && gfx ? { script: { gfx, pick: gfxNow.pick, ins: gfxPrep?.ins ?? {} } } : {}) };
+    // the preview's last run goes with it when it was made with what is chosen and typed now (the block's run checks
+    // its key against its own inputs)
+    const now = pvKey;
+    const send = () => {
+      const l = pv.current.last, ran = go.script && now && l && l.k === now && 'gives' in l.r ? l.r.ran : null;
+      p.onInsert(ran && go.script ? { ...go, script: { ...go.script, ran } } : go);
+    };
     const going = pv.current.going;
-    if (!going) { p.onInsert(go); return; }
+    if (!going) { send(); return; }
+    // (the preview's script running: only one script runs at a time, and the block's own run follows. One running with
+    // what is there now is waited for and used; one with what was there before is stopped)
     if (pv.current.inserting) return;
-    pv.current.inserting = true; pv.current.want = null; pv.current.key = null; p.script?.stop();
-    void going.then(() => { if (alive.current) p.onInsert(go); });
+    pv.current.inserting = true; pv.current.want = null;
+    if (pv.current.running !== now) { pv.current.key = null; p.script?.stop(); }
+    void going.then(() => { if (alive.current) send(); });
   };
   /** a curve as a block of the waveform script: the script run (the block's run, as Run again runs it), the template
    *  put in the project when it is not there, and the block's lines in the source */
@@ -695,7 +712,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
         {problem && <p className="small warn-text" role="alert">{problem}</p>}
       </div>
       <div className="modal-foot">
-        <span className="muted small grow">{busy ? 'The waveform script is running…' : gfxNow ? <>The script runs as the block goes in, one step to undo; the Inspector then has its inputs, Run and its frames.</> : <>Graphics and Memory show its bytes as {isData && shape === 'words' ? 'words' : lohi ? 'a table' : LIB_WORD[kind]}{kind === 'table' ? ', the Graphs button as a curve' : ''}; the rest of the program is code.</>}</span>
+        <span className="muted small grow">{busy ? 'The waveform script is running…' : gfxNow ? <>The block goes in with what the script made (its preview's run; changed since, it runs again), one step to undo; the Inspector then has its inputs, Run and its frames.</> : <>Graphics and Memory show its bytes as {isData && shape === 'words' ? 'words' : lohi ? 'a table' : LIB_WORD[kind]}{kind === 'table' ? ', the Graphs button as a curve' : ''}; the rest of the program is code.</>}</span>
         <button className="btn" onClick={p.onClose}>Cancel</button>
         <button className="btn primary" disabled={!ready} onClick={insert}>Insert</button>
       </div>
