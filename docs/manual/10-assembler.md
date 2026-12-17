@@ -521,6 +521,18 @@ or from the library is copied into a folder for its kind beside the source (`spr
 played from, with `<name>_init` and `<name>_play`. A picture gives up to four blocks: the bitmap, its screen
 (`<name>_screen`) and, in multicolour, its colours (`<name>_colors`) and background (`<name>_bg`).
 
+**Made by a script:** for Sprites, Charset, Bitmap and Screen, the **Script** row at the top has **Animations and
+scripts…**. It lists the animations to start from (in JavaScript or Python), the project's and the library's scripts
+that make that kind of graphics, and a new script to start from. Pick one, and **Insert** puts the block in, gives it
+the script and runs it, as the inspector's [Script](#graphics-from-a-script) does: the block and the script's lines are
+one step to undo, and the inspector then shows the script's inputs and plays its frames.
+
+- An animation that draws its own graphics (a star, an explosion, a plasma) needs no bytes: the block is named after
+  it, and its lines are what it makes.
+- One that moves graphics (turned round, zoomed, scrolled, dissolving; the list says *moves the block's sprites*)
+  moves the ones you give the block under **Its bytes**, from the library or a file. They are kept above it as
+  `<name>_base`. Left empty, it moves one of its own.
+
 ### Data, words and low/high tables
 
 **Data** (and **Table**) have the row **As**:
@@ -651,6 +663,9 @@ If the script fails, only its lines over and under the block are written, and th
 own graphics until **Run** makes them. The block's frames play under its inputs ([the frames in the
 inspector](#the-frames-in-the-inspector)). How to write a script that makes graphics is in [the scripting
 guide](../scripting.md#g-script-block-gfx).
+
+A new block can be made by a script as it goes in, without the inspector first: **Animations and scripts…** in
+[Insert block](#insert-block).
 
 ### Sprite animations
 

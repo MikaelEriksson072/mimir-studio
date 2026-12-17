@@ -57,7 +57,7 @@ import { asmConstEdit, asmScreenAt, machineScreen, machineScreenWrite, screenDoc
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
 import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type AsmRunKept } from './AsmOutput';
-import { AsmBlockDialog, type AsmBlockInsert } from './AsmBlockDialog';
+import { AsmBlockDialog, type AsmBlockInsert, type AsmGfxPick } from './AsmBlockDialog';
 import { AsmExportModal, type AsmExportWhat } from './AsmExport';
 import { AsmImport, type AsmImportResult } from './AsmImport';
 import type { AsmCallInsert } from './AsmKernal';
@@ -3493,8 +3493,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
    *  `swap`: the lines of the source the block goes in place of (a block of graphics given a script: its own lines, which
    *  the plan has with the script block's head around them). */
   /** (`said`: what the script printed first, put after what was written: a template says what it made and why, as
-   *  that a colour RAM for each frame had no room) */
-  const applyScriptBlock = (plan: ScriptBlockPlan, p: string, text0: string, what: string, swap?: { from: number; to: number; before?: string[] }, stay = false, said?: string): boolean => {
+   *  that a colour RAM for each frame had no room; `join`: the edit is in the undo step of the one just before it, a
+   *  block Insert block put in; `inserted`: the block went in just now, so it is said to be inserted, not updated) */
+  const applyScriptBlock = (plan: ScriptBlockPlan, p: string, text0: string, what: string, swap?: { from: number; to: number; before?: string[] }, stay = false, said?: string, opts: { join?: boolean; inserted?: boolean } = {}): boolean => {
     const monaco = monacoRef.current, m = models.current[p];
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return false; }
     if (!plan.ok || !monaco || !m || m.isDisposed()) { toast('The source is not open any more', 'warn'); return false; }
@@ -3513,10 +3514,10 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     //  not focused, which would fold the Inspector's drawer in a narrow window)
     if (stay) { const ls = text.split('\n'), head = Math.max(0, ls.findIndex(l => /^\s*(?:\/\/|;)\s*@script\b/.test(l))), k = ls.findIndex((l, i) => i >= head && /^\s*(?:\/\/|;)\s*@block\b/.test(l)); if (k >= 0) at += k; }
     const e = [ed.current, ed2.current].find(x => x?.getModel() === m) ?? null;
-    if (e) { e.pushUndoStop(); e.executeEdits('script-block', [{ range, text, forceMoveMarkers: true }]); e.pushUndoStop(); e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenterIfOutsideViewport(at); if (!stay) e.focus(); }
-    else { m.pushStackElement(); m.pushEditOperations([], [{ range, text, forceMoveMarkers: true }], () => null); m.pushStackElement(); }
+    if (e) { if (!opts.join) e.pushUndoStop(); e.executeEdits('script-block', [{ range, text, forceMoveMarkers: true }]); e.pushUndoStop(); e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenterIfOutsideViewport(at); if (!stay) e.focus(); }
+    else { if (!opts.join) m.pushStackElement(); m.pushEditOperations([], [{ range, text, forceMoveMarkers: true }], () => null); m.pushStackElement(); }
     const printed = said ? `. The script printed: ${said.length > 240 ? `${said.slice(0, 239)}…` : said}` : '';
-    toast(`${plan.edit || swap ? 'Updated' : 'Inserted'} the ${what}: ${plan.outputs.map(o => `${o.label} (${o.what})`).join(', ')}${plan.warnings.length ? `. ${plan.warnings[0]}` : ''}${printed}`, plan.warnings.length ? 'warn' : 'ok');
+    toast(`${(plan.edit || swap) && !opts.inserted ? 'Updated' : 'Inserted'} the ${what}: ${plan.outputs.map(o => `${o.label} (${o.what})`).join(', ')}${plan.warnings.length ? `. ${plan.warnings[0]}` : ''}${printed}`, plan.warnings.length ? 'warn' : 'ok');
     return true;
   };
   /** the dialog of the script block on a line of a file */
@@ -3654,32 +3655,35 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       toast(`${file}: the block's ${BLOCK_GFX[gfx].many} are no longer made by the script ${b.script}: they stay in the source as it made them last, and the ${cm} @script … ${cm} @endscript lines around them are taken away`, 'ok');
       return;
     }
-    if (d.do === 'new') {
+    const pick: AsmGfxPick | null = d.do === 'new' ? { kind: 'new', code: d.code } : d.do === 'template' ? { kind: 'template', name: d.name, code: d.code } : d.do === 'add' || d.do === 'switch' ? { kind: 'script', name: d.script } : null;
+    if (pick) { const g = gfxScriptOf(gfx, pick); if (g) await attachGfxScript(file, markLine, gfx, g.script, g.what); return; }
+    if (d.do === 'input') await gfxScriptInput(file, markLine, d.name, d.value);
+  };
+  /** The script a block of graphics is given (the Inspector's Script, Insert block's Animations and scripts…), and what
+   *  it is called in what is said: a new one to start from, added to the project; a template's copy added to the project
+   *  (the project's copy of it, as it was added, used again: another block of the same animation); or a script of the
+   *  project or the library by its name. Null: there is none (said). */
+  const gfxScriptOf = (gfx: BlockGfx, d: AsmGfxPick): { script: BlockScript; what: string } | null => {
+    if (d.kind === 'new') {
       const tpl = gfxScriptStarter(gfx, d.code), name = onAddBlockScript(tpl);
-      await attachGfxScript(file, markLine, gfx, { name, source: tpl.source, code: d.code }, `the new script ${name}`);
-      return;
+      return { script: { name, source: tpl.source, code: d.code }, what: `the new script ${name}` };
     }
-    if (d.do === 'template') {
+    if (d.kind === 'template') {
       const tpl = (d.code === 'py' ? PY_TEMPLATES : JS_TEMPLATES).find(x => x.name === d.name);
-      if (!tpl) return;
-      // (the project's copy of it, as it was added, is used again: another block of the same animation)
+      if (!tpl) { toast(`There is no template ${d.name} any more`, 'warn'); return null; }
       const had = blockScripts.find(x => x.from === 'project' && x.name === tpl.name && x.code === d.code && x.source.trim() === tpl.source.trim());
       const name = had ? had.name : onAddBlockScript(tpl);
-      await attachGfxScript(file, markLine, gfx, { name, source: tpl.source, code: d.code }, `the script ${name} (${tpl.title})`);
-      return;
+      return { script: { name, source: tpl.source, code: d.code }, what: `the script ${name} (${tpl.title})` };
     }
-    if (d.do === 'add' || d.do === 'switch') {
-      const s = blockScripts.find(x => x.name === d.script);
-      if (!s) { toast(`No script is called "${d.script}" (JavaScript or Python, in the project or the library)`, 'warn'); return; }
-      await attachGfxScript(file, markLine, gfx, s, `the script ${s.name}`);
-      return;
-    }
-    if (d.do === 'input') await gfxScriptInput(file, markLine, d.name, d.value);
+    const s = blockScripts.find(x => x.name === d.name);
+    if (!s) { toast(`No script is called "${d.name}" (JavaScript or Python, in the project or the library)`, 'warn'); return null; }
+    return { script: s, what: `the script ${s.name}` };
   };
   /** The block of graphics on a line given a script (another in place of its own, when it has one) and run: its lines
    *  are then what the script makes, one step to undo. When the script makes nothing that can be written (an input
-   *  wants a value, the script stops), a block that had none still calls it: its lines are its own until it runs. */
-  const attachGfxScript = async (file: string, markLine: number, gfx: BlockGfx, s: BlockScript, what: string) => {
+   *  wants a value, the script stops), a block that had none still calls it: its lines are its own until it runs.
+   *  `inserted`: the block went in just now (Insert block), and its lines with the script's are one step to undo. */
+  const attachGfxScript = async (file: string, markLine: number, gfx: BlockGfx, s: BlockScript, what: string, inserted = false) => {
     if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
     if (!main) { toast('There is no main file yet: what the script makes cannot be checked in the program', 'warn'); return; }
     const n = blockNow(), text0 = n.texts[file] ?? '', m = models.current[file], cm = lang === '64tass' ? ';' : '//', many = BLOCK_GFX[gfx].many;
@@ -3707,7 +3711,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     try {
       let said: string | undefined;
       const { plan } = await scriptBlockRun(job, { vfs, main, args }, async (inputs, prep) => { const x = await runBlockScript(s, inputs, made, Object.keys(job.outs), prep.room?.bytes ?? null); said = firstPrint(x); return x; });
-      if (plan.ok) { applyScriptBlock(plan, file, text0, `block ${label}, made by ${what}${kept ? ` from the ${many} drawn in it, kept as ${kept} (draw in them and Run)` : ''}`, swap, true, said); return; }
+      if (plan.ok) { applyScriptBlock(plan, file, text0, `block ${label}, made by ${what}${kept ? ` from the ${many} drawn in it, kept as ${kept} (draw in them and Run)` : ''}`, swap, true, said, { join: inserted, inserted }); return; }
       const why = plan.problems[0] ?? 'it could not be run';
       if (wrap && m.getValue() === text0) {
         editLines(file, m, wrap);
@@ -3747,9 +3751,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     } catch (e) { toast(`The script block ${b.script} could not be run: ${errorText(e)}`, 'err'); }
     finally { blockRunning.current = false; setBlockBusy(null); }
   };
-  const insertBlock = async (b: AsmBlockInsert, into: { path: string; side: boolean }): Promise<boolean> => {
+  /** A block Insert block made put in above the caret's line, its file (of the project) written first. A block of
+   *  graphics a script makes (`b.script`) goes above the script block the caret is in, when it is in one (`into.sb.at`),
+   *  and is given the script and run as the Inspector's Script does it: the block and the script's lines one step to
+   *  undo, the caret on its graphics (the Inspector shows its inputs and frames). */
+  const insertBlock = async (b: AsmBlockInsert, into: { path: string; side: boolean; sb?: { at: number } | null }): Promise<boolean> => {
     const p = into.path, e = into.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
     if (!p || !e || !monaco || !m || e.getModel() !== m) { toast('The source is not open any more', 'warn'); return false; }
+    if (b.script && dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return false; }
+    if (b.script && blockRunning.current) { toast('A script block is running: wait for it', 'info'); return false; }
     setBlockAsk(null);
     // its file first (the check reads it), then the lines
     if (b.file) {
@@ -3758,14 +3768,21 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       catch (err) { toast(`${f.path} was not written: ${errorText(err)}`, 'err'); return false; }
       await relist();
     }
-    const line = Math.min(e.getPosition()?.lineNumber ?? m.getLineCount(), m.getLineCount());
+    const line = Math.min(b.script && into.sb ? into.sb.at : e.getPosition()?.lineNumber ?? m.getLineCount(), m.getLineCount());
     // an empty line before it and after it, where the lines next to it have text
     const before = line > 1 && m.getLineContent(line - 1).trim() ? '\n' : '', after = m.getLineContent(line).trim() ? '\n' : '';
     e.pushUndoStop();
     e.executeEdits('insert-block', [{ range: new monaco.Range(line, 1, line, 1), text: before + b.text + after, forceMoveMarkers: true }]);
-    e.pushUndoStop();
+    // (a block a script makes: the script's lines go in the same undo step, which its run closes)
+    if (!b.script) e.pushUndoStop();
     const at = line + (before ? 1 : 0) + b.labelLine;
     e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenter(at); e.focus();
+    if (b.script) {
+      const k = b.text.split('\n').findIndex(l => /^\s*(?:\/\/|;)\s*@block\b/.test(l)), g = gfxScriptOf(b.script.gfx, b.script.pick);
+      try { if (g && k >= 0) await attachGfxScript(p, line + (before ? 1 : 0) + k, b.script.gfx, g.script, g.what, true); }
+      finally { if (!m.isDisposed()) m.pushStackElement(); }
+      return true;
+    }
     toast(`Inserted the ${b.what}${b.file ? `, its bytes in ${b.file.path}` : ''}: Graphics and Memory show it once the program assembles`, 'ok');
     return true;
   };

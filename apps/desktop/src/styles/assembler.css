@@ -50,6 +50,21 @@
 .asm-block .ab-lib { max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 2px; }
 .asm-block .ab-lib .lib-row { cursor: pointer; }
 .asm-block .ab-none { padding: 10px; margin: 0; }
+/* the script that makes the block's graphics: the one chosen, and the animations and scripts to choose from */
+.asm-block .ab-gfx-now { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.asm-block .ab-gfx-now b { font-weight: 500; color: var(--fg); }
+.asm-block .ab-gfx-now > .icon { color: var(--g-gfx); }
+.asm-block .ab-gfx-off { padding: 0 5px; }
+.asm-block .ab-gfx { display: flex; flex-direction: column; gap: 6px; }
+.asm-block .ab-gfx-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.asm-block .ab-gfx-list { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 2px; }
+.asm-block .ab-gfx-head { font-size: 11px; color: var(--fg-3); padding: 6px 6px 2px; }
+.asm-block .ab-gfx-item { align-items: flex-start; }
+.asm-block .ab-gfx-item > .icon { flex: none; margin-top: 2px; color: var(--g-gfx); }
+.asm-block .ab-gfx-item > .mono { flex: none; margin-top: 2px; }
+.asm-block .ab-gfx-about { white-space: normal; }
+.asm-block .ab-gfx-tag { margin-left: 8px; padding: 0 5px; border-radius: 3px; font-size: 10.5px; background: var(--row-hover); color: var(--fg-3); }
+.asm-block .ab-gfx-said, .asm-block .ab-gfx-lines { margin: 0; }
 .asm-block .ab-what { display: flex; align-items: center; gap: 12px; }
 .asm-block .ab-what canvas { border-radius: 3px; }
 /* a table's curve, drawn as the graphs of data draw it */

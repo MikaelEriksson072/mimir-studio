@@ -4306,6 +4306,89 @@ test('the sprite animations in the Assembler\'s Inspector: one that moves a spri
   await expect(state).toContainText('up to date');
 });
 
+test('Insert block in the Assembler: sprites made by an animation as they go in (Animations and scripts…), the block and the script\'s lines one step to undo; a sprite of the library turned round by another, kept as its _base; the Inspector has the script', async ({ workDir: work, userData, app, page }) => {
+  const dir = join(work, 'ibanim');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  rts', '', ''].join('\n'));
+  // an arrow in the library, for the animation that turns a sprite round
+  mkdirSync(join(userData, 'library', 'Sprites'), { recursive: true });
+  writeFileSync(join(userData, 'library', 'Sprites', 'arrow.spr'), Uint8Array.from({ length: 64 }, (_, i) => (i < 63 && i % 3 === 1 && i < 30 ? 0xff : 0)));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const code = page.locator('.scr-editor .view-lines');
+  const dialog = page.getByRole('dialog', { name: 'Insert block' });
+  const disk = () => readFileSync(file, 'utf8');
+  const block = page.locator('.inspector .insp-asm');
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+
+  // sprites: the button lists the nine animations in JavaScript and in Python, the project's scripts and a new one
+  await code.click();
+  await page.keyboard.press('Control+End');
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  await expect(dialog.getByRole('radio', { name: 'Sprites', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(dialog.getByRole('group', { name: 'Made by a script' })).toContainText('None: the block is the sprites chosen below');
+  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
+  const list = dialog.getByRole('listbox', { name: 'Scripts that make sprites' });
+  const animations = list.getByRole('group', { name: 'Animations to start from' }).getByRole('option');
+  await expect(animations).toHaveCount(9);
+  await expect(animations.first()).toContainText('Spinning star');
+  await dialog.getByRole('radio', { name: 'Python' }).click();
+  await expect(animations).toHaveCount(9);
+  await expect(list.getByRole('group', { name: 'A new script to start from' }).getByRole('option')).toHaveText(/A new script · Python/);
+  await dialog.getByRole('radio', { name: 'JavaScript' }).click();
+  await expect(list.getByRole('option', { name: /Sprite turned round/ })).toContainText('moves the block\'s sprites');
+  await shot(page, '13a-insert-animations-list');
+  // the star draws its own: nothing to choose of the block's bytes, the block named for it
+  await list.getByRole('option', { name: /Spinning star/ }).click();
+  await expect(list).toHaveCount(0);
+  await expect(dialog.getByLabel('The script chosen')).toContainText('Spinning star');
+  await expect(dialog.getByLabel('About the script')).toContainText('It makes the block\'s sprites, as many as it makes. Its inputs: frames = 16');
+  await expect(dialog.getByRole('radiogroup', { name: 'Its bytes' })).toHaveCount(0);
+  await expect(dialog.getByLabel('Name')).toHaveValue('star');
+  await expect(dialog.getByLabel('The lines')).toContainText('as a block of the script anim_star, which writes its lines when it goes in: as many sprites as it makes, under the label star');
+  await shot(page, '13b-insert-sprite-animation');
+  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(disk, { timeout: 15_000 }).toContain('\n// @script anim_star\n// @out sprites = star\n// @out count   = star_count\n// @generated ');
+  expect(disk()).toContain('        // sprite 15 of 16: 24×21\n');
+  expect(disk()).toMatch(/\n\.const star_count = \$10 /);
+  await expect(toast(page, 'Inserted the block star, made by the script anim_star (Sprite animation: spinning star)')).toBeVisible();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  // the caret is on its sprites: the Inspector has the block's script, up to date
+  await openInspector();
+  await expect(script).toHaveValue('anim_star');
+  await expect(state).toContainText('up to date');
+  // one step to undo: the block goes with the script's lines
+  await page.locator('.scr-editor .inputarea').first().focus();
+  await page.keyboard.press('Control+z');
+  await expect.poll(disk).not.toContain('@block sprite');
+  expect(disk()).not.toContain('@script');
+
+  // turned round: it moves the sprite the block is given, the library's arrow, kept before it as arrow_base
+  await page.keyboard.press('Control+End');
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
+  await list.getByRole('option', { name: /Sprite turned round/ }).click();
+  await expect(dialog.getByLabel('About the script')).toContainText('It moves the sprites the block is given below');
+  await dialog.getByRole('radio', { name: 'From the library' }).check();
+  await dialog.getByRole('option', { name: /arrow/ }).click();
+  await expect(dialog.getByLabel('Name')).toHaveValue('arrow');
+  await expect(dialog.getByRole('radiogroup', { name: 'Written as' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await expect.poll(disk, { timeout: 15_000 }).toContain('\n// @block sprite hires\narrow_base:\n');
+  expect(disk()).toContain('\n// @script anim_rotate\n// @in  source  = arrow_base\n// @out sprites = arrow\n// @out count   = arrow_count\n// @generated ');
+  await expect(toast(page, 'Inserted the block arrow, made by the script anim_rotate (Sprite animation: sprite turned round) from the sprites drawn in it, kept as arrow_base')).toBeVisible();
+  await openInspector();
+  await expect(script).toHaveValue('anim_rotate');
+  await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('arrow_base');
+  await expect(state).toContainText('up to date');
+});
+
 test('the char and bitmap animations in the Assembler\'s Inspector: chars scrolled keep the char drawn in the charset block as font_base; the tunnel makes a multicolour bitmap and its colour cycle', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'icanim');
   mkdirSync(dir);

@@ -181,7 +181,7 @@ mimir-studio/
 │     │              Inspector, Heatmap, GfxPreview, BottomPanel, StatusBar,
 │     │              CommandPalette, Settings, ContextMenu}.tsx
 │     ├─ components/{AssemblerView, AsmTree, AsmOutput}.tsx   Assemblern: filerna bredvid koden, Run, Debug (10.7)
-│     ├─ components/AsmBlockDialog.tsx   Insert block: sprites, charset, bitmap, skärm, musik, data (bytes, ord, lo/hi-tabeller), tabell (kurva), text, fill i källan (10.7)
+│     ├─ components/AsmBlockDialog.tsx   Insert block: sprites, charset, bitmap, skärm (gjorda av en animation eller ett skript), musik, data (bytes, ord, lo/hi-tabeller), tabell (kurva), text, fill i källan (10.7)
 │     ├─ components/AsmScriptBlock.tsx   Skriptblock: Insert blocks slag Script, ett skripts inputs och outputs, tabellerna det ger (10.7)
 │     ├─ components/AsmScriptsDock.tsx   Scripts in the code: källornas skriptblock längst ner i Assemblerns fillista, hoppa dit, kör (10.7)
 │     ├─ components/AsmRelease.tsx       Release: bygget som D64, TAP, CRT eller PRG, packat eller inte (10.7)
@@ -5452,8 +5452,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - **Mina val, inte användarens ord:** typernas namn och värdenas former, att blockets etikett behålls och de andra
       outputs heter efter den, att raderna ersätts i ett steg, att bara huvudet skrivs när körningen misslyckas, att
       skärmblock också kan ha ett skript, och skripten att börja från.
-    - **Inte byggt:** skripten att börja från i *Insert block*s mallar. (De egentliga grafikskripten och blockets
-      handritade grafik som input, en `ship_base`, kom med *Sprite-animationer* nedan.)
+    - **Inte byggt** då: skripten att börja från i *Insert block* (kom med *Animationer ur Insert block* nedan). (De
+      egentliga grafikskripten och blockets handritade grafik som input, en `ship_base`, kom med *Sprite-animationer*
+      nedan.)
     - Testat: `asm-gfx-scripts.test.ts` (24: typerna, bytes, rader av pixlar, bitmap och skärm, serier, läst och sagd,
       skripten som passar, blocket gjort och kört i Kick Assembler och 64tass, växer och krymper, etiketten ovanför,
       inuti med kod efter och nygjord, vad som vägras, ett skript som misslyckas, tillbaka till vanliga rader, huvudet
@@ -5707,6 +5708,40 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       - `asm-gfx-scripts.test.ts`: inga färger utan källans, källans flyttade färger, vattnets 8 rader om 2.
       - `frames.test.ts` (8): tecken i sin färg, en bricka per ram eller en för alla, flerfärg 8 och mer.
       - e2e: tecknens färgrader i filen, tomma för scroll; spelaren visar tecknet i den färg som ges.
+  - **Animationer ur *Insert block*** (`AsmBlockDialog.tsx`, `AssemblerView.tsx`, 2026-12-17). Användaren: "I
+    assembler/Insert block, lägg till en knapp i sprite/char/bitmap/screen som ger användaren tillgång till
+    anmation/generate graphics scripten. Så man inte måste först skapa ett block och sen koppla på script i inspector."
+    - **Raden *Script*** överst i dialogen för slagen Sprites, Charset, Bitmap och Screen (när projektet har en
+      huvudfil: det skriptet gör kontrolleras i programmet): skriptet som är valt, annars *None: the block is the
+      sprites chosen below*, och knappen **Animations and scripts…**. Den fäller ut en lista i dialogen: mallarna att
+      börja från (*Animations to start from*: slagets nio, fem eller nio, i JavaScript eller Python efter en växel som
+      minns under sessionen), projektets och bibliotekets skript som gör slagets grafik (`gfxScriptFits`) och ett nytt
+      att börja från i det valda språket (`gfxScriptStarter`). En rad har animationens namn (*Spinning star*), vad den
+      gör och mallens namn; en som flyttar grafik den får har *moves the block's sprites*. Valt stängs listan, och
+      dialogen säger vad skriptet gör och dess inputs med sina värden (`frames = 16, points = 5 …`); × tar skriptet bort.
+    - **Ett skript som ritar själv** gör blockets grafik: raderna *Its bytes*, antalet, *Multicolour* och *Written as*
+      går bort, blocket heter efter animationen (`star`, `plasma`, `water`; ett skript efter sitt namn) och dialogen
+      säger att skriptet skriver raderna när blocket sätts in. **Ett som flyttar** (vrider, zoomar, vänder, löser upp,
+      scrollar …) flyttar grafiken blocket ges i *Its bytes*: ur biblioteket eller en fil (blocket heter då som den),
+      eller tomt, och då flyttar det sin egen. Ritad grafik behålls ovanför som `<namn>_base`, som när inspektorn ger
+      ett ritat block ett sådant skript; raderna visas med det sagt. Med ett skript skrivs grafiken som `.byte`-rader,
+      inte som en fil i projektet.
+    - **Insert** sätter in blocket och ger det skriptet som inspektorns *Script* gör, och kör det
+      (`attachGfxScript`; skriptet tas fram av `gfxScriptOf`, som inspektorn nu också använder: en malls kopia läggs
+      i projektet, eller den som redan finns där oförändrad används igen). Blocket och skriptets rader är ett steg att
+      ångra: insättningens ångrasteg hålls öppet tills skriptets rader är skrivna och stängs alltid efteråt. Står
+      markören i ett skriptblock sätts blocket in före det. Markören hamnar på grafiken, så att inspektorn visar
+      skriptet, dess inputs och ramarna. Toasten säger *Inserted the block star, made by the script anim_star
+      (Sprite animation: spinning star): …*. Misslyckas körningen gäller samma som i inspektorn: huvudet skrivs runt
+      blocket och toasten säger varför.
+    - **Mina val, inte användarens ord:** att knappen fäller ut en lista i dialogen och inte öppnar en egen dialog,
+      att raden står överst, att ett skript som ritar själv tar bort valen av bytes, namnet efter animationen, att
+      projektets och bibliotekets skript och ett nytt också finns i listan, att allt är ett ångrasteg, och att
+      skriptets inputs ändras i inspektorn efteråt och inte i dialogen.
+    - **Inte byggt:** att ändra inputs i dialogen, och att förhandsvisa ramarna innan blocket sätts in.
+    - Testat: e2e "Insert block in the Assembler: sprites made by an animation as they go in …" (`assembler.spec.ts`:
+      listan och språkväxeln, stjärnan insatt och körd, inspektorn, ett steg att ångra, och bibliotekets pil vriden
+      och behållen som `arrow_base`).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).
