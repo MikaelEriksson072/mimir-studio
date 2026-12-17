@@ -13,6 +13,7 @@ import type { ScriptTemplate } from './script-templates';
 import { ANIM_PY } from './sprite-anims';
 import { CHAR_ANIM_PY } from './char-anims';
 import { BITMAP_ANIM_PY } from './bitmap-anims';
+import { SCREEN_ANIM_PY } from './screen-anims';
 
 const W = 76;
 const box = (title: string, text: readonly string[]): string[] => [
@@ -2212,4 +2213,4 @@ const debugSnapshots = py('debug_snapshots', 'Snapshots: tries from the same mom
   '    print("Asked of the debugger: " + ", ".join(debug.live.commands))',
 ]);
 
-export const PY_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, debugSnapshots, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, waveform, tableRecords, codeUnrolled, ...ANIM_PY, ...CHAR_ANIM_PY, ...BITMAP_ANIM_PY];
+export const PY_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, debugSnapshots, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, waveform, tableRecords, codeUnrolled, ...ANIM_PY, ...CHAR_ANIM_PY, ...BITMAP_ANIM_PY, ...SCREEN_ANIM_PY];

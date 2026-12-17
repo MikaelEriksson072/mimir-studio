@@ -1219,7 +1219,8 @@ where it was in that sprite. The Inspector gives such a script the sprite drawn 
 The nine *Char animation* templates make frames for a charset block in the same way, each frame a tile of `cols` ×
 `rows` chars, and three of them move the chars of their `source: char[] = []`. The five *Bitmap animation* templates
 make one multicolour bitmap and a `cycle: byte[]` table of the colours it cycles through: a bitmap is too large for a
-frame each.
+frame each. The nine *Screen animation* templates make whole screens of screen codes, as rows of 40 numbers. Six give a
+`colorram: byte[]` of 1000 colours as well, and three move the screen of their `source: screen[] = []`.
 
 ## <a id="g-run-on-files"></a>Running on files
 

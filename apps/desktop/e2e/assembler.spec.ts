@@ -4359,6 +4359,49 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   await expect(state).toContainText('up to date');
 });
 
+test('the screen animations in the Assembler\'s Inspector: a screen scrolled keeps the screen drawn in the block as scr_base; fire draws its own and gives its colour RAM', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'isanim');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  rts', '', '* = $4000 "screen"', '// @block screen', 'scr:    .byte $08, $09', '        .fill 998, $20', '// @end', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const block = page.locator('.inspector .insp-asm');
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8');
+  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+
+  // the nine screen animations to start from, in JavaScript and in Python
+  await line(/@block\sscreen/).click();
+  await openInspector();
+  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (9 animations, in JavaScript and Python, added to the project)');
+  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(9);
+  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(9);
+  // scrolled: the screen drawn in the block is kept before it as scr_base, the script's source; its 8 screens are scr
+  await script.selectOption({ label: 'Screen animation: screen scrolled · JavaScript' });
+  await expect.poll(disk).toContain('* = $4000 "screen"\n// @block screen\nscr_base:    .byte $08, $09\n        .fill 998, $20\n// @end\n\n// @script screen_scroll\n// @in  source  = scr_base\n// @out screens = scr\n// @out count   = scr_count\n// @generated ');
+  expect(disk()).toMatch(/\n\.const scr_count = \$08 /);
+  await expect(toast(page, 'Updated the block scr, made by the script screen_scroll (Screen animation: screen scrolled) from the screens drawn in it, kept as scr_base (draw in them and Run)')).toBeVisible();
+  await openInspector();
+  await expect(script).toHaveValue('screen_scroll');
+  await expect(state).toContainText('up to date');
+  await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('scr_base');
+  await expect(block.getByRole('textbox', { name: 'Input dx' })).toHaveAttribute('placeholder', '5');
+  // fire, in Python: its own screens, and its colour RAM after them; scr_base stays where it is
+  await script.selectOption({ label: 'Screen animation: fire · Python' });
+  await expect.poll(disk).toContain('\n// @script screen_fire\n// @out screens  = scr\n// @out count    = scr_count\n// @out colorram = scr_colorram\n// @generated ');
+  expect(disk()).toContain('scr_base:    .byte $08, $09\n');
+  expect(disk()).toContain('\nscr_colorram:\n');
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await openInspector();
+  await expect(script).toHaveValue('screen_fire');
+  await expect(state).toContainText('up to date');
+});
+
 test('Multicolor in the Graphics tab of an Assembler project: a bitmap selected says multicolor or hires in its mark; one with no mark is only drawn so', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'gmc');
   mkdirSync(dir);

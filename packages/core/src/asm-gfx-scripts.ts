@@ -106,7 +106,7 @@ export function asmGfxWrap(text: string, file: string, markLine: number, script:
   // (the copy has one label, the block's own with _base after it, a free name: any other among its lines is left out of
   // it, so that no name is defined twice and the label's table is the whole block)
   const own = lines.slice(from - 1, mark.end), at = own.findIndex(t => (labelOf(t) ?? labelAt(t)) === label);
-  if (src && had && at >= 0 && gfxDrawn(world, file, label, markLine, mark.end)) {
+  if (src && had && at >= 0 && gfxDrawn(world, file, label, markLine, mark.end, gfx === 'screen')) {
     const to = scriptBlockLabel(world, `${label}_base`, false, new Set(Object.values(ordered)));
     kept = to;
     base = [];
@@ -137,14 +137,15 @@ export function gfxSourceInput(spec: ScriptBlockSpec, gfx: BlockGfx): BlockPort 
 }
 
 /** whether the block of graphics on lines `from`-`to` of a file has a pixel drawn: a byte that is not 0 among the
- *  bytes from its label on that those lines write (as the last check has them) */
-function gfxDrawn(world: BlockWorld, file: string, label: string, from: number, to: number): boolean {
+ *  bytes from its label on that those lines write (as the last check has them); a screen (`cells`) a cell that is not
+ *  as the first one is (a cleared screen is all spaces, or all @) */
+function gfxDrawn(world: BlockWorld, file: string, label: string, from: number, to: number, cells = false): boolean {
   const c = world.check, at = world.names.get(label);
   if (!c || at == null) return false;
   for (let a = at; a < Math.min(0x10000, at + 0x4000); a++) {
     const w = world.where(a);
     if (!w || w.file !== file || w.line < from - 2 || w.line > to) return false;
-    if (c.asm.mem[a]) return true;
+    if (cells ? c.asm.mem[a] !== c.asm.mem[at] : c.asm.mem[a]) return true;
   }
   return false;
 }

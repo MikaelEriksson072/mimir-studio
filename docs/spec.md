@@ -5488,7 +5488,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - **Mina val, inte användarens ord:** vilka nio animationer, deras inputs och inställningar, skeppet, att det ritade
       behålls som `_base` före blocket (inte inuti det), att inputs följer med till ett annat skript, och att en mall
       som redan finns i projektet används igen.
-    - **Inte byggt:** animationer för skärmar (tecken och bitmappar: nästa punkt), och en förhandsvisning som spelar
+    - **Inte byggt:** (tecken, bitmappar och skärmar: punkterna nedan) en förhandsvisning som spelar
       ramarna i inspektorn.
     - Testat: `sprite-anims.test.ts` (5: nio i båda språken; var och en med sina och ett blocks ramar, Python byte för
       byte som JavaScript; vad de ritar; skeppet vänt ett halvt varv, zoomat, vänt och upplöst; källans sprites, flera
@@ -5531,7 +5531,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       För 62 mallar per språk.
     - **Mina val, inte användarens ord:** vilka nio och fem, att en teckenram är en ruta av tecken, att bitmapparna
       färgcyklar en bild i stället för att ha ramar, att färgerna är exakt fyra, inputs och inställningar.
-    - **Inte byggt:** animationer för skärmar och en ram som tecknen på skärmen (koder) i stället för teckenset.
+    - **Inte byggt:** en ram som tecknen på skärmen (koder) i stället för teckenset (skärmar: nästa punkt).
     - Testat: `char-bitmap-anims.test.ts` (7: nio och fem i båda språken och i inspektorns listor, var och en med sina
       och ett blocks inputs, Python byte för byte som JavaScript; vågor och ränder som loopar, fade 0–64 pixlar,
       lågor ur ett seed; källans tecken rullade runt, upp, från `first`, multicolour, vända ett kvarts varv åt båda
@@ -5539,6 +5539,44 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       ett teckenblock med `font_base` som assembleras med ramarna, multicolour; ett bitmapblock med tunneln, bilden på
       $2000 och `pic_cycle` efter), mallarnas tester (sextiotvå) och e2e "the char and bitmap animations in the
       Assembler's Inspector …" (`assembler.spec.ts`).
+  - **Skärmanimationer** (`screen-anims.ts`, 2026-12-17). Användaren: "Skapa animationsskripten för screen också".
+    - **Nio mallar** för ett skärmblock (`@block screen`), i JavaScript (`SCREEN_ANIM_JS`) och Python (`SCREEN_ANIM_PY`,
+      byte för byte samma), byggda med `anim-kit.ts`. En ram är en hel skärm, 1000 skärmkoder (40 × 25), ramarna efter
+      varandra under blockets etikett: `@out screens: screen[frames]` och `@out count: number`. Programmet visar en ram
+      genom att kopiera den till skärmen (skärmarna efter den första ligger inte på en `$400`-gräns, så `$d018` kan
+      inte peka på dem). Högst 32 ramar (32000 bytes), annars ett fel som säger det.
+    - **Sex ritar sina egna**, i nyanser från mellanslag via punkt, kolon och rutmönster (`$66`) till hel ruta (`$a0`),
+      och ger sina färger: `@out colorram: byte[]`, 1000 bytes som programmet kopierar till färg-RAM (`$d800`) en
+      gång, samma för alla ramar, under etiketten med `_colorram` efter; input `colors: byte[4]` är de fyra färgerna.
+      *plasma* (`screen_plasma`: `scale`; `layers` 1–3; färgerna i band av långsammare vågor), *fire*
+      (`screen_fire`: värme ur ett `seed` som stiger och svalnar med slumpen; `cooling`; färgerna nerifrån och upp),
+      *tunnel* (`screen_tunnel`: `depth`, `twist`; `hole`; färgerna från mitten och ut), *stars flying*
+      (`screen_stars`: `stars` ur ett `seed`, punkt långt bort, stjärna närmare, boll nära; `spread`), *checker floor*
+      (`screen_checker`: `horizon`, `size`; `ceiling` ger en korridor; varje cell två halvrader med halvblocken
+      `$62`/`$e2`, så att golvet rör sig mjukt; raderna närmast horisonten tomma) och *Life* (`screen_life`: Conways
+      regler, en generation en ram, `fill` procent levande ur ett `seed`; `wrap`, `alive` skärmkoden). Plasma,
+      tunnel, golv och stjärnor loopar över ramarna.
+    - **Tre flyttar källans skärm** (`source: screen[] = []`, dess första skärm), annars en ruta med ett ord i:
+      *scrolled* (`screen_scroll`: `dx`/`dy` celler en ram, runt; `wrap`), *wiped in* (`screen_wipe`: skärmen
+      kommer cell för cell, sista ramen hel, `out` går, `blank` skärmkoden där den inte är, `seed`; `shape` "iris",
+      "diagonal", "blinds" eller "random") och *shine* (`screen_shine`: ett band av reverserade celler, toppbiten vänd,
+      som sveper över; `width`; `slant`). Deras färger är programmets: de ger inget färg-RAM.
+    - **Den ritade skärmen behålls** som `scr_base` som spritens och teckensetets. En skärm räknas som ritad bara om
+      dess celler inte alla är samma (`gfxDrawn` för skärmar): en tömd skärm, bara mellanslag eller bara `@`, behålls
+      inte, och mallen flyttar sin ruta.
+    - 71 mallar per språk.
+    - **Mina val, inte användarens ord:** vilka nio, att en ram är en hel skärm som kopieras, att de som ritar själva
+      ger ett färg-RAM för alla ramar (och de som flyttar inget), nyanserna, rutan med ordet, att en tömd skärm inte
+      är ritad, högst 32 ramar.
+    - **Inte byggt:** färg-RAM en ram, ramar som bara ändringarna mot ramen före (deltan), och skärmar på
+      `$400`-gränser som `$d018` kan växla mellan.
+    - Testat: `screen-anims.test.ts` (4: nio i båda språken och i inspektorns lista, var och en med sina och ett blocks
+      inputs, Python byte för byte som JavaScript, färg-RAM med de fyra färgerna; plasma, tunnel, golv och stjärnor
+      som loopar, eld, stjärnor och Life ur ett seed, Life efter sina regler, golvet utan tak; källans skärm rullad
+      runt och ner, inwipad i alla fyra former och utwipad, glansen fyra celler bred; rutan), `asm-gfx-scripts.test.ts`
+      (28: ett skärmblock med `scr_base` som assembleras med ramarna, en tömd skärm inte behållen, elden med
+      `scr_colorram` efter skärmarna), mallarnas tester (sjuttioen) och e2e "the screen animations in the Assembler's
+      Inspector …" (`assembler.spec.ts`).
   - **Mina val, inte användarens ord:** deklarationerna som kommentarer i skriptet, typernas namn, markeringarnas
     form, att bara JavaScript och Python kan anropas (inte 6510-skript), och att ett inaktuellt block inte körs om av
     sig självt före ett bygge (det sägs, och körs med *Run again*).

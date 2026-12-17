@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, asmApplyLineEdits, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptStarter,
+  ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, SCREEN_ANIM_JS, asmApplyLineEdits, asmGfxSwitch, asmGfxWrap, asmScriptBlocks, asmScriptBlockUnwrap, blockBytes, blockRead, blockTypeText, blockValue, blockValueText, blockWorld, checkAsm, gfxOutputs, gfxScriptFits, gfxScriptStarter,
   parseBlockType, runJs, runPy, scriptBlockEdited, scriptBlockHeadEdits, scriptBlockJob, scriptBlockRun, scriptBlockSpec, scriptBlockStates, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
@@ -384,6 +384,33 @@ describe('a block of graphics given a script', () => {
     expect(cb.ok).toBe(true);
     expect([cb.names.get('pic'), cb.names.get('pic_cycle')]).toEqual([0x2000, 0x2000 + 8000]);
     expect([...cb.asm.mem.slice(0x2000 + 8000, 0x2000 + 8012)]).toEqual([0, 0x6e, 3, 3, 0x06, 14, 14, 0x30, 6, 6, 0xe3, 0]);
+  });
+
+  it('a screen block given a screen scrolled keeps the screen drawn in it as scr_base, a cleared one is not kept; fire gives its colour RAM after its screens', async () => {
+    const scroll: BlockScript = { name: 'screen_scroll', code: 'js', source: SCREEN_ANIM_JS.find(t => t.name === 'screen_scroll')!.source };
+    const drawn = lines('* = $1000 "code"', 'start:  rts', '* = $4000 "screen"', '// @block screen', 'scr:    .byte $08, $09', '        .fill 998, $20', '// @end', '');
+    const r = await attach(drawn, scroll, 4);
+    expect(r.problems).toEqual([]);
+    expect([r.wrap!.kept, r.wrap!.ins]).toEqual(['scr_base', { source: 'scr_base' }]);
+    const c = checkAsm({ 'main.asm': r.text! }, 'main.asm', 'kickass'), at = c.names.get('scr')!;
+    expect(c.ok).toBe(true);
+    // 8 screens, 5 cells further right each: the second has HI at cells 5 and 6
+    expect([...c.asm.mem.slice(at, at + 3)]).toEqual([8, 9, 0x20]);
+    expect([...c.asm.mem.slice(at + 1000 + 4, at + 1000 + 8)]).toEqual([0x20, 8, 9, 0x20]);
+    expect(c.names.get('scr_count')).toBe(8);
+    expect(r.text).toMatch(/^\.const scr_count = \$08 /m);
+    // a cleared screen (all spaces) is not kept: the script moves its own box
+    const cleared = await attach(lines('* = $1000 "code"', 'start:  rts', '* = $4000 "screen"', '// @block screen', 'scr:    .fill 1000, $20', '// @end', ''), scroll, 4);
+    expect([cleared.wrap!.kept, cleared.wrap!.base]).toEqual([null, []]);
+    // fire: its 8 screens, and its colour RAM after them under scr_colorram
+    const fire: BlockScript = { name: 'screen_fire', code: 'js', source: SCREEN_ANIM_JS.find(t => t.name === 'screen_fire')!.source };
+    const b = await attach(drawn, fire, 4);
+    expect(b.problems).toEqual([]);
+    expect(b.wrap!.kept).toBe(null);
+    const cb = checkAsm({ 'main.asm': b.text! }, 'main.asm', 'kickass');
+    expect(cb.ok).toBe(true);
+    expect([cb.names.get('scr'), cb.names.get('scr_colorram')]).toEqual([0x4000, 0x4000 + 8000]);
+    expect([cb.asm.mem[0x4000 + 8000], cb.asm.mem[0x4000 + 8999]]).toEqual([9, 7]);
   });
 });
 

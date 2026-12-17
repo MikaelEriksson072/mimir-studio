@@ -578,8 +578,9 @@ To insert one: **Insert block** → **Script**, or + on **Scripts in the code**.
 
 1. Pick the script: one of the project's, the library's, or a template (*Sine table, for a script block*, *Waveforms,
    for a script block*, *Records sorted, for a script block*, *Code written out, for a script block*, the nine
-   [sprite animations](#sprite-animations), and the nine char and five bitmap
-   [animations](#char-and-bitmap-animations)), which is then added to the project.
+   [sprite animations](#sprite-animations), the nine char and five bitmap
+   [animations](#char-and-bitmap-animations), and the nine [screen animations](#screen-animations)), which is then
+   added to the project.
 2. Give each **Input** a value: a number (with arithmetic, such as `255+23*2-(3+4)`), a name of the program, or for a
    series **From a table…** of your source. The line under the field says what the value is read as, or what is wrong.
 3. Tick the **Outputs** to write and give each its label.
@@ -634,7 +635,7 @@ animation, a font, a pattern. The inspector's **Script**, under the block's Type
   JavaScript** / **New script · Python**: a script to start from, added to the project (a ball that grows for sprites,
   chars that fill from the bottom, rings for a bitmap, a pattern of screen codes). A sprite block also has the
   [sprite animations](#sprite-animations), a charset or bitmap block the [char and bitmap
-  animations](#char-and-bitmap-animations).
+  animations](#char-and-bitmap-animations), a screen block the [screen animations](#screen-animations).
 - The block becomes a [script block](#script-blocks): the script's lines over it, `// @endscript` under it, and its
   lines are what the script makes, under the block's own label. The script makes as many sprites or chars as it
   likes, and the block grows or shrinks to fit each time it runs. Its other outputs get the label with their name
@@ -720,6 +721,33 @@ the top of each template has the code for one step. The block's mark becomes `bi
 
 Each has `colors`, the four colours from 0 to 15 that the bands cycle through, such as `[6, 14, 3, 1]`. It must be
 four.
+
+### Screen animations
+
+A screen block has nine animations ready made in the same list. Each frame is a whole screen, 1000 screen codes, and
+the frames come one after another under the block's label, with `count` as a constant. A program shows a frame by
+copying its 1000 bytes to the screen. At most 32 frames can be made (32,000 bytes).
+
+| Animation | What it draws | Its inputs |
+|---|---|---|
+| Plasma | waves added up, in shades of chars, flowing in a loop | `scale` |
+| Fire | fire flickering up from the bottom, from a seed | `seed` |
+| Tunnel | rings coming towards you in a loop | `depth`, `twist` |
+| Stars flying | stars flying out from the middle in a loop, from a seed | `stars`, `seed` |
+| Checker floor | a floor and ceiling of squares coming towards you in a loop | `horizon`, `size` |
+| Life | Conway's Game of Life, a generation a frame, from a seed | `fill`, `seed` |
+| Screen scrolled | the block's screen moving a few cells a frame, round | `dx`, `dy` |
+| Screen wiped in | the block's screen coming cell by cell, the last frame whole | `out`, `blank`, `seed` |
+| Shine across a screen | a band of reversed cells sweeping across the block's screen | `width` |
+
+Each has `frames` too. The first six draw in shades from a space to a solid block, and give their colours as well:
+1000 bytes under the label with `_colorram` after it (`scr_colorram`), to copy to colour RAM at `$d800` once. It is
+the same for all the frames. Their `colors` input holds the four colours they paint with.
+
+The last three move the screen drawn in the block. It is kept as the label with `_base` after it (`scr_base`) and
+given as `source`, as with sprites and chars. A cleared screen, all spaces or all `@`, counts as nothing drawn, and
+then they move a box with a word in it. They do not give colours: colour RAM stays as the program has it. The wipe's
+`shape` setting picks how the screen comes: `"iris"` (from the middle), `"diagonal"`, `"blinds"` or `"random"`.
 
 ### Pictures in the editor
 
