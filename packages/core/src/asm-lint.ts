@@ -10,13 +10,15 @@
  *    the program and no word in its bytes points at.
  *  - jmp ($xxff), which takes the high byte from $xx00.
  *  - sed with no cld anywhere in the program.
- *  - A name that is defined and never used (info).
+ *  - A name that is defined and never used (info); not one of sprites, a charset, a bitmap or a screen (a block marked
+ *    so), which the VIC finds by the sprite pointers and $d018, not by the name.
  * A line whose comment says @ok is left alone.
  * ===================================================================== */
-import type { Addr, ScriptLang } from './types';
+import type { Addr, BlockKind, ScriptLang } from './types';
 import type { AsmCheck } from './asm-project';
 import { OPC } from './cpu/opcodes';
 import { asmNames } from './asm-names';
+import { asmBlockMarks, asmMarkAt } from './asm-blocks';
 
 export type AsmLintKind = 'immediate' | 'into-data' | 'never-runs' | 'jmp-ind' | 'sed' | 'unused';
 export interface AsmLint {
@@ -31,6 +33,8 @@ export interface AsmLint {
 /** the reads a value in place of an address goes wrong in */
 const READS = new Set(['LDA', 'LDX', 'LDY', 'CMP', 'CPX', 'CPY', 'ADC', 'SBC', 'AND', 'ORA', 'EOR', 'BIT']);
 const FLOW_END = new Set(['jmp', 'jmpi', 'ret', 'brk', 'jam']);
+/** the blocks the VIC reads by an address the program writes in its registers (a label of one is not "never used") */
+const VIC_KINDS = new Set<BlockKind>(['sprite', 'charset', 'bitmap', 'screen']);
 
 /** the comment of a line (`//` or `;`, not in a string), and the code before it */
 function split(line: string, lang: ScriptLang): { code: string; comment: string } {
@@ -168,6 +172,15 @@ export function asmLint(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names' |
     }
   }
   const start = c.entry != null ? [...c.names].filter(([, v]) => v === c.entry).map(([n]) => n) : [];
-  for (const [n, d] of defs) if (!uses.get(n) && !start.includes(n) && c.names.has(n)) add({ ...d, level: 'info', kind: 'unused', msg: `${n} is never used` });
+  // the VIC's graphics are left out: the VIC finds sprites by the sprite pointers, a charset, a bitmap and a screen by
+  // $d018 and the bank, numbers the program writes there, not the name (a label in a block marked so, or of its bytes)
+  const { marks } = asmBlockMarks(files);
+  const vicMark = (file: string, line: number) => VIC_KINDS.has(asmMarkAt(marks, file, line)?.kind ?? 'code');
+  const vicData = (n: string, d: { file: string; line: number }) => {
+    if (vicMark(d.file, d.line)) return true;
+    const v = c.names.get(n), w = v != null && v >= 0 && v < 0x10000 && written[v] ? where(v) : null;
+    return !!w && vicMark(w.file, w.line);
+  };
+  for (const [n, d] of defs) if (!uses.get(n) && !start.includes(n) && c.names.has(n) && !vicData(n, d)) add({ ...d, level: 'info', kind: 'unused', msg: `${n} is never used` });
   return out.sort((x, y) => x.file.localeCompare(y.file) || x.line - y.line);
 }

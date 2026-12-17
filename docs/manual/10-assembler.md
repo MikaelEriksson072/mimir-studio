@@ -307,7 +307,8 @@ with a warning on the line, listed under **Problems → Likely mistakes**:
 - Code that never runs: after a `jmp`, `rts` or a branch that is always taken, with nothing pointing at it.
 - `jmp ($xxff)`, which takes the high byte of the address from `$xx00`.
 - `sed` with no `cld` anywhere (information).
-- A label that is never used (information).
+- A label that is never used (information). A label of sprites, a charset, a bitmap or a screen (a block marked
+  `@block sprite` …) is left out: the VIC finds them by the sprite pointers and `$d018`, not by the name.
 
 The quick fix (`Ctrl+.` on the line) has **Put # before the value**, and **It is meant: mark the line // @ok**, which
 adds `@ok` to the line's comment. A line whose comment has `@ok` is left alone.

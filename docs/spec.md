@@ -6253,7 +6253,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - `jmp ($xxff)`, som tar adressens höga byte från $xx00.
     - `sed` utan någon `cld` i programmet (info).
     - En etikett som aldrig används (info; konstanter räknas inte, och en etikett som ett test anropar räknas som
-      använd).
+      använd). En etikett i ett block markerat som sprites, charset, bitmap eller skärm (`@block sprite` …), eller
+      vars bytes ligger i ett sådant, räknas inte heller: VIC:en hittar dem genom spritepekarna och $d018, tal som
+      programmet skriver dit, inte genom namnet.
   - **Där det syns:** i Problems under *Likely mistakes*, där varningarna räknas med, och som markeringar på raderna.
   - **Snabbfixar (Ctrl+.):** *Put # before the value* sätter in `#`, och *It is meant* lägger `@ok` i radens kommentar.
     En rad vars kommentar säger `@ok` lämnas i fred.

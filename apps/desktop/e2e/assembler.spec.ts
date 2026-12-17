@@ -1823,6 +1823,22 @@ test('Likely mistakes in the Assembler: a value read as an address, code that ru
   await expect(editor.locator('.squiggly-warning')).toHaveCount(0);
 });
 
+test('Likely mistakes in the Assembler: a label of sprites or a charset the VIC finds by its pointers is not "never used", one of data is', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'lint-vic');
+  mkdirSync(dir);
+  // (the sprite pointer and $d018 are written as numbers: ship, ship2 and font are named nowhere else)
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:  lda #$80', '        sta $07f8', '        lda #$1c', '        sta $d018', '        rts',
+    '        * = $2000 "sprites"', '// @block sprite', 'ship:   .fill 64, $ff', 'ship2:  .fill 64, $0f', '// @end',
+    '        * = $3000 "charset"', '// @block charset', 'font:   .fill 16, $55', '// @end',
+    '        * = $3800 "data"', 'table:  .byte 1, 2, 3', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await page.getByRole('tab', { name: /^Problems/ }).click();
+  await expect(page.getByRole('list', { name: 'Likely mistakes' }).getByRole('listitem')).toHaveText([/main\.asm:17.*table is never used/]);
+});
+
 test('Templates in Macros and code: a raster IRQ with its line set and music with a SID of the project (a double-click), each a file imported by the main file, its init called at the caret; the program assembles', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'templates');
   mkdirSync(dir);

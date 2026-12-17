@@ -38,6 +38,22 @@ describe('likely mistakes', () => {
     ]);
   });
 
+  it('a label of sprites, a charset, a bitmap or a screen is not "never used": the VIC finds them by its pointers', () => {
+    // (the sprite pointer and $d018 are numbers: no name of the blocks is written anywhere)
+    const src = [
+      'BasicUpstart2(start)', 'start:', '  lda #$80', '  sta $07f8', '  lda #$1c', '  sta $d018', '  rts',
+      '* = $2000 "Sprites"', '// @block sprite', 'ship:', '  .fill 64, 0', 'ship2:', '  .fill 64, $ff', '// @end',
+      '* = $3000 "Charset"', 'font:', '// @block charset', '  .fill 16, 0', '// @end',
+      '* = $3800 "Data"', '// @block data', 'table:', '  .byte 1, 2, 3', '// @end',
+      '* = $4000 "Screen"', '// @block screen', 'logo:', '  .fill 40, $20', '// @end', '',
+    ].join('\n');
+    // (font is written before its block's mark: its bytes are the charset's; the data's table is still said)
+    expect(lint(src)).toEqual(['22 unused: table is never used']);
+    expect(lint(['* = $c000', 'start', '  rts', '* = $2000', '; @block sprites', 'ball', '  .fill 64, 0', '; @end', 'rest', '  .byte 0', ''].join('\n'), '64tass')).toEqual([
+      '9 unused: rest is never used',
+    ]);
+  });
+
   it('leaves a line alone that says @ok, a label a test calls, and a clean program', () => {
     expect(lint(['BasicUpstart2(start)', 'start:', '  lda 0 // @ok: the 6510\'s port direction', '  rts', '// @test add A=1', '// @expect A=1', 'add:', '  rts', ''].join('\n'))).toEqual([]);
     expect(lint(['BasicUpstart2(start)', '.label border = $d020', 'start:', '  ldx #0', 'loop:', '  lda text,x', '  beq done', '  sta $0400,x', '  inx', '  bne loop', 'done:', '  lda #1', '  sta border', '  rts', 'text: .text "HI"', '  .byte 0', ''].join('\n'))).toEqual([]);
