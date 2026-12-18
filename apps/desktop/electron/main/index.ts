@@ -3,7 +3,7 @@ import { app, BrowserWindow, Menu, session, shell, type MenuItemConstructorOptio
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CHANNELS } from '../../shared/ipc';
-import { askBeforeClose } from './closing';
+import { askBeforeClose, tellWindows } from './closing';
 import { closeDeepSid } from './deepsid';
 import { bringOldSettings } from './migrate';
 import { registerIpc } from './ipc';
@@ -82,17 +82,14 @@ app.whenReady().then(() => {
   // the app's own page may write to the clipboard ("Copy file", "Copy command"); everything else
   // (camera, notifications, geolocation …) is denied
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(permission === 'clipboard-sanitized-write' && isTrustedUrl(wc.getURL())));
-  // the app's own windows (not DeepSID's); a window closing may still be listed with its contents destroyed, and
-  // reading its URL then throws ("Object has been destroyed": a change in a watched folder as the app quit)
-  const appWindows = () => BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && !w.webContents.isDestroyed() && isTrustedUrl(w.webContents.getURL()));
-  const watcher = new ExportWatcher(path => {
-    for (const w of appWindows()) w.webContents.send(CHANNELS.fsChanged, { path });
-  });
+  // told to the app's own windows (not DeepSID's) that are still there (tellWindows: one that is closing is left out)
+  const tell = (channel: string, value: unknown) => tellWindows(BrowserWindow.getAllWindows(), isTrustedUrl, channel, value);
+  const watcher = new ExportWatcher(path => { tell(CHANNELS.fsChanged, { path }); });
   // a new quicksave from VICE (Alt+F11) joins the kept ones, then goes to every window, which opens it
   const history = new QuicksaveHistory(join(app.getPath('userData'), 'quicksaves'));
   const quicksave = new QuicksaveWatcher(e => {
     void history.add(e.path, e.saved).catch(() => null).then(() => {
-      for (const w of appWindows()) w.webContents.send(CHANNELS.viceQuicksaved, e);
+      tell(CHANNELS.viceQuicksaved, e);
     });
   });
   const projects = new ProjectStore(app.getPath('userData'), app.getPath('documents'));
@@ -102,9 +99,7 @@ app.whenReady().then(() => {
   const scripts = new ScriptStore(() => library.root(), p => shell.trashItem(p));
   const codelib = new CodeLibStore(() => library.root(), p => shell.trashItem(p), Date.now, join(app.getPath('userData'), 'codelib-files.json'));
   // the folder open in the Assembler (spec 10.7), watched on its own: its changes go to the Assembler (fs:changed)
-  const asmWatcher = new ExportWatcher(path => {
-    for (const w of appWindows()) w.webContents.send(CHANNELS.fsChanged, { path });
-  });
+  const asmWatcher = new ExportWatcher(path => { tell(CHANNELS.fsChanged, { path }); });
   const recent = new RecentFolders(app.getPath('userData'));
   const policy = new PathPolicy();
   const files = createFiles({

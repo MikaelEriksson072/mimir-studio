@@ -1004,6 +1004,8 @@ The column has:
 Click the dot before a line to set a drive breakpoint: the whole C64 stops when the drive's CPU gets there, before that
 instruction runs ("Stopped: drive 8 is at its breakpoint at $0536, before the instruction there runs"). Double-click a
 line to run until the drive gets to it. During **Continue** both columns follow the run, with the lines that ran lit.
+While the program runs, the drive's column is drawn some ten times a second and holds the lines round the drive's PC;
+when the run stops, all the lines are there again to scroll through.
 
 Drag the column's edge to change its width; double-click the edge to set it back.
 

@@ -24,11 +24,13 @@ import { cx, store } from '../lib/util';
 import { Icon } from '../lib/icons';
 import { keepInView, useRanSince } from '../lib/livecode';
 import { Splitter } from './Splitter';
-import { useDebugTick, WhereTag, type ReasmDebugger } from './ReasmDebug';
+import { useDebugLiveTick, WhereTag, type ReasmDebugger } from './ReasmDebug';
 
 /** the column's width, as it was dragged (kept) */
 const WIDTH_KEY = 'kr.reasmDriveW';
 const WIDTH = 400, WIDTH_MIN = 220;
+/** how high a line of the drive's code is (debugger.css: .reasm-live-code's line height) */
+const DRIVE_ROW_PX = 20;
 
 const FLAGS = 'NV-BDIZC';
 
@@ -130,7 +132,9 @@ export function DriveCode(p: DriveCodeProps) {
     regs.current = { of: drive, cycles: drive.cycles, was: r.of === drive ? r.cur : null, cur: { pc: now.pc, a: now.a, x: now.x, y: now.y, s: now.s, p: now.p } };
   }
   const pc = now?.pc ?? -1;
-  useEffect(() => { keepInView(row.current, box.current); }, [pc, busy, !!c64]);
+  /** how high the lines' box is (as it was drawn last): what there is room for of them */
+  const boxH = useRef(900);
+  useEffect(() => { keepInView(row.current, box.current); if (box.current) boxH.current = box.current.clientHeight || boxH.current; }, [pc, busy, !!c64]);
   // the line being written over (its address), what is typed in its place and why it was not written
   const [editing, setEditing] = useState<{ a: number; text: string; why: string | null } | null>(null);
   useEffect(() => { if (busy) setEditing(null); }, [busy]);
@@ -141,6 +145,18 @@ export function DriveCode(p: DriveCodeProps) {
   const hit = busy || !c64 ? null : c64.driveHit, atBreak = !!hit && !hit.late && hit.pc === pc && driveLive.has(pc);
   const { width, setWidth } = columnWidth(widthKey, side, p.rowWidth);
   const lines = drive ? driveLiveLines(drive) : [];
+  // While the program runs, only the lines round the PC's are drawn: those there is room for above and below it, and
+  // some more; the rest are room left empty (a row as high as they are), so the lines stand where they stood. The
+  // lines are four pages of the drive's memory, some hundreds of them, read again as it runs with the PC's kept in
+  // view: all of them made and laid out each time took the running C64's time (a frame of 65 ms where 20 are a
+  // C64's, the CPU speed at half). Stopped, all the lines are there, to scroll through.
+  let first = 0, last = lines.length;
+  if (busy) {
+    const k = lines.findIndex(l => l.a <= pc && pc < l.a + Math.max(1, l.bytes.length));
+    const reach = Math.ceil(boxH.current / DRIVE_ROW_PX) + 12;
+    if (k >= 0) { first = Math.max(0, k - reach); last = Math.min(lines.length, k + reach + 1); }
+  }
+  const cols = 5 + (p.sourceOf ? 1 : 0) + (p.onWrite ? 1 : 0);
   const was = busy ? null : regs.current.was;
   const chg = (k: keyof Regs) => !!was && !!now && was[k] !== now[k];
   const reg = (k: 'a' | 'x' | 'y' | 's', label: string) => <><th className={cx(chg(k) && 'chg')}>{label}</th><td className={cx('mono', chg(k) && 'chg')} title={now ? `${label} = $${h2(now[k])} = ${now[k]} = %${now[k].toString(2).padStart(8, '0')}` : undefined}>{now ? h2(now[k]) : '--'}</td></>;
@@ -186,7 +202,8 @@ export function DriveCode(p: DriveCodeProps) {
           <DriveBreaks breaks={breaks} live={driveLive} onBreak={onBreak} breakSaid={p.breakSaid} at={atBreak ? pc : null} own={!!p.sourceOf} toast={p.toast} />
           <div className="reasm-live-code reasm-drive-code" ref={box}>
             <table aria-label="The drive's memory as code"><tbody>
-              {lines.map(l => {
+              {first > 0 && <tr className="live-gap" aria-hidden="true" style={{ height: first * DRIVE_ROW_PX }}><td colSpan={cols} /></tr>}
+              {lines.slice(first, last).map(l => {
                 const bp = !l.data && breaks.has(l.a), s = src(l), ed = editing?.a === l.a ? editing : null;
                 return (
                   <tr key={l.a} ref={l.a === now.pc ? row : undefined} className={cx('live-row', l.a === now.pc && 'at-pc', l.a === now.pc && bp && driveLive.has(l.a) && 'at-pc-bp', l.data && 'data', l.ran && 'ran', !l.data && ranSince(l.a) && 'lit', s && 'drv-own', ed && 'drv-editing')}
@@ -210,6 +227,7 @@ export function DriveCode(p: DriveCodeProps) {
                   </tr>
                 );
               })}
+              {last < lines.length && <tr className="live-gap" aria-hidden="true" style={{ height: (lines.length - last) * DRIVE_ROW_PX }}><td colSpan={cols} /></tr>}
             </tbody></table>
           </div>
         </> : <p className="reasm-drive-none small muted" role="note">{p.none}</p>}
@@ -330,7 +348,7 @@ export function DriveBuiltCode(p: DriveBuiltProps) {
  * following is on (`g.follow`). `rowWidth`: the width the listing, this and the panel share.
  */
 export function ReasmDriveCode({ g, rowWidth }: { g: ReasmDebugger; rowWidth: () => number }) {
-  useDebugTick();
+  useDebugLiveTick(g.busy);
   const d = g.d, c64 = d?.m instanceof AsmC64 ? d.m : null;
   if (!c64 || !g.follow) return null;
   const h = g.host;

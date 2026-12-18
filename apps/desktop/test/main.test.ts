@@ -10,7 +10,7 @@ import { CHANNELS } from '../shared/ipc';
 import { assertEntryName, PathPolicy } from '../electron/main/paths';
 import { bringOldSettings } from '../electron/main/migrate';
 import { RecentFolders } from '../electron/main/recent';
-import { answerClose, askBeforeClose, CLOSE_ANSWER_MS, type ClosingWindow } from '../electron/main/closing';
+import { answerClose, askBeforeClose, CLOSE_ANSWER_MS, tellWindows, type ClosingWindow, type ToldWindow } from '../electron/main/closing';
 import { findInFolder, startFolder, toolLook } from '../electron/main/locate';
 import { bundledExomizer, defaultToolchainSettings, SettingsStore } from '../electron/main/settings';
 import { codelibExportSchema, codelibFileSchema, codelibRevealSchema, codelibSaveSchema, deepSidPlaySchema, diskOpenSchema, libraryAddSchema, libraryFileSchema, libraryRevealSchema, libraryUpdateSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, filePickSchema, guidePdfSchema, packSchema, prgOpenSchema, projectSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, runSchema, serializedProjectSchema, smartAttachSchema, windowCloseSchema } from '../electron/main/schemas';
@@ -1684,5 +1684,32 @@ describe('collections of the macro library (spec 10.8)', () => {
     expect(codelibExportSchema.safeParse({ macros: [{ kind: 'macro', file: 'x.asm' }], to: 'C:\\x.asm', lines: false }).success).toBe(false);
     expect(codelibExportSchema.safeParse({ macros: [{ kind: 'macro', file: 'x.asm' }], to: { path: 'C:\\x.asm' }, lines: false }).success).toBe(false);
     expect(codelibExportSchema.safeParse({ macros: [], to: 'file', lines: false }).success).toBe(false);
+  });
+});
+
+describe('a message to the app\'s windows (tellWindows)', () => {
+  const win = (url: string, o: { gone?: boolean; noContents?: boolean; contentsGone?: boolean; sendThrows?: boolean } = {}) => {
+    const got: unknown[][] = [];
+    const contents = { isDestroyed: () => !!o.contentsGone, getURL: () => { if (o.contentsGone) throw new TypeError('Object has been destroyed'); return url; }, send: (...a: unknown[]) => { if (o.sendThrows) throw new TypeError('Object has been destroyed'); got.push(a); } };
+    const w: ToldWindow = { isDestroyed: () => !!o.gone, get webContents() { if (o.noContents) throw new TypeError('Object has been destroyed'); return contents; } };
+    return { w, got };
+  };
+  const trusted = (url: string) => url === 'app://mimir';
+
+  it('goes to each of the app\'s own windows, not to another page\'s', () => {
+    const a = win('app://mimir'), b = win('https://deepsid.example'), c = win('app://mimir');
+    expect(tellWindows([a.w, b.w, c.w], trusted, 'fs:changed', { path: 'x' })).toBe(2);
+    expect(a.got).toEqual([['fs:changed', { path: 'x' }]]);
+    expect(b.got).toEqual([]);
+    expect(c.got).toEqual([['fs:changed', { path: 'x' }]]);
+  });
+
+  it('leaves out a window that is closing, however far it has come, and tells the others: nothing is thrown', () => {
+    const open = win('app://mimir');
+    const closing = [win('app://mimir', { gone: true }), win('app://mimir', { noContents: true }), win('app://mimir', { contentsGone: true }), win('app://mimir', { sendThrows: true })];
+    expect(tellWindows([...closing.map(x => x.w), open.w], trusted, 'fs:changed', { path: 'x' })).toBe(1);
+    expect(open.got).toHaveLength(1);
+    for (const x of closing) expect(x.got).toEqual([]);
+    expect(tellWindows([], trusted, 'fs:changed', null)).toBe(0);
   });
 });

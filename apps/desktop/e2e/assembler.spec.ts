@@ -5926,6 +5926,36 @@ test('the drive\'s code beside the code in the Assembler\'s debugger (C64 + driv
     await expect(row('0506').locator('.live-text')).toHaveText('sta $0301');
   });
 
+  await test.step('as the program runs on, only the lines round the drive\'s PC are drawn, the room of the others kept; all of them are there again when it stops', async () => {
+    // (the breakpoint at $0500 taken away from its chip: the drive runs on in its loop)
+    await bps.getByRole('button', { name: 'Remove the drive\'s breakpoint at $0500' }).click();
+    await expect(bps).not.toContainText('$0500');
+    const rows = code.locator('tr.live-row'), gaps = code.locator('tr.live-gap');
+    /** the lines drawn and how high they and the room left empty are together */
+    const drawn = () => code.evaluate(t => ({ lines: t.querySelectorAll('tr.live-row').length, high: Math.round(t.getBoundingClientRect().height) }));
+    await expect(gaps).toHaveCount(0);
+    const stopped = await drawn();
+    // (four pages of the drive's memory, 20 px a line)
+    expect(stopped.lines).toBeGreaterThan(300);
+    expect(stopped.high).toBe(stopped.lines * 20);
+    await tools.getByRole('button', { name: /^Continue/ }).click();
+    await expect(tools.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await expect(gaps).not.toHaveCount(0);
+    await expect.poll(async () => (await drawn()).lines).toBeLessThan(stopped.lines / 2);
+    expect(await rows.count()).toBeGreaterThan(20);
+    // (the lines stand where they stood: the table is as high as with all its lines, the PC's line in view)
+    await expect.poll(async () => (await drawn()).high % 20).toBe(0);
+    await expect(code.locator('tr.at-pc')).toBeInViewport();
+    // the column follows the drive as it runs: where it is said in its head (drawn some ten times a second)
+    // (the drive is in the program's drive code, on its lines of the sources)
+    await expect(where).toContainText(/Drive 8, live: \$05[0-9a-f]{2} main\.asm line 3[2-5]/, { timeout: 30_000 });
+    await tools.getByRole('button', { name: 'Pause' }).click();
+    await expect(tools.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await expect(gaps).toHaveCount(0);
+    expect((await drawn()).lines).toBeGreaterThan(300);
+    await expect(code.locator('tr.at-pc')).toBeInViewport();
+  });
+
   await test.step('the dot before a line of the program\'s drive code is the breakpoint on its line of the sources: Continue stops the drive there', async () => {
     await row('0509').getByRole('button', { name: 'Drive breakpoint at $0509' }).click();
     await expect(bps).toContainText('$0509');
@@ -5934,9 +5964,6 @@ test('the drive\'s code beside the code in the Assembler\'s debugger (C64 + driv
     await tools.getByRole('button', { name: /^Continue/ }).click();
     await expect(toast(page, 'Stopped: drive 8 is at the breakpoint on main.asm line 35 ($0509), before the instruction there runs')).toBeVisible({ timeout: 30_000 });
     await expect(where).toContainText('Drive 8: $0509 main.asm line 35');
-    // (the breakpoint at $0500 taken away from its chip)
-    await bps.getByRole('button', { name: 'Remove the drive\'s breakpoint at $0500' }).click();
-    await expect(bps).not.toContainText('$0500');
     await tools.getByRole('button', { name: 'Stop' }).click();
     await expect(dbgPanel).toBeHidden();
     // (the line's breakpoint stays in the editor's margin)

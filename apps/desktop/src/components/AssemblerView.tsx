@@ -8,7 +8,8 @@
  * Debug runs it in Mimir's 6510 (or the whole C64) an instruction at a time, with breakpoints, the registers, the stack
  * and the C64 screen; under the code the problems, the last build and the last run. The start screen's Assembler page
  * (AssemblerHome) makes a new Assembler project, or makes one of a folder of sources. */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { create } from 'zustand';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
@@ -423,6 +424,40 @@ export function AssemblerTab(p: AssemblerTabProps) {
   if (!folder) return <div className={cx('scripts asm-ws', !p.active && 'asm-hidden')}><p className={cx('muted small asm-out-p', error && 'err-text')}>{error ?? 'Reading the project\'s folder…'}</p></div>;
   return <AsmWorkspace {...p} folder={folder} onFolder={setFolder} />;
 }
+
+/** the whole C64's picture shown, and a count that tells one from the next */
+interface RunPicture { p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null }
+/** how often what shows the machine as it runs on is drawn again (the debugger's panel, the drive's code), and how
+ *  often the Assembler's whole view is, for the rest (ms). The picture is drawn each animation frame. */
+const LIVE_TICK_MS = 100, VIEW_TICK_MS = 500;
+/**
+ * What a run in the C64's time changes each animation frame: the picture (with its raster lines, marks, sprites and
+ * the timeline), the speed reached, and `live`, a count for what shows the machine as it runs (at most one every
+ * LIVE_TICK_MS). Kept apart from the view's own state, as the re-assembler's is (ReasmDebug's useRun): a frame draws
+ * the C64 screen's panel, and not the Assembler's whole view with its file list, its problems and its editors, which
+ * took as long as the emulation did in a large project (spec 10.7, Fönstrets tid medan C64:an kör).
+ */
+const useAsmRun = create<{ pic: RunPicture | null; rate: number | null; live: number }>(() => ({ pic: null, rate: null, live: 0 }));
+
+type ScreenPanelProps = ComponentProps<typeof ScriptScreenPanel>;
+/** the last run's picture, kept after it ended */
+type KeptPicture = Pick<ScreenPanelProps, 'picture' | 'beam' | 'lines' | 'writes' | 'sprites'>;
+/**
+ * The Assembler's C64 screen. `of`: the whole C64 that is debugged (the run's picture from useAsmRun, drawn each
+ * frame, and its text screen read as it is now), the picture kept of the last run, or null (a run in memory only: the
+ * text screen the view gives).
+ */
+function AsmScreenPanel({ of, ...p }: Omit<ScreenPanelProps, keyof KeptPicture | 'frame' | 'media' | 'rate'> & { of: AsmC64 | KeptPicture | null }) {
+  const pic = useAsmRun(x => x.pic), rate = useAsmRun(x => x.rate);
+  const run = of instanceof AsmC64;
+  const shown: KeptPicture = run ? { picture: pic?.p ?? null, beam: pic?.beam ?? null, lines: pic?.lines ?? null, writes: pic?.writes ?? null, sprites: pic?.sprites ?? null }
+    : { picture: of?.picture ?? null, beam: of?.beam ?? null, lines: of?.lines ?? null, writes: of?.writes ?? null, sprites: of?.sprites ?? null };
+  return <ScriptScreenPanel {...p} {...shown} {...(run ? { screen: of.text() } : {})} frame={pic?.n ?? 0} media={run ? pic?.media ?? null : null} rate={rate} />;
+}
+/** the debugger's panel and the drive's code, drawn again as a run goes on (useAsmRun's `live`) with what the view
+ *  last gave them: both read the machine as it is */
+function LiveDebugPanel(p: ComponentProps<typeof DebugPanel>) { useAsmRun(x => x.live); return <DebugPanel {...p} />; }
+function LiveDriveCode(p: ComponentProps<typeof DriveCode>) { useAsmRun(x => x.live); return <DriveCode {...p} />; }
 
 interface WorkspaceProps extends AssemblerTabProps {
   folder: AsmFolder;
@@ -1291,6 +1326,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** the heat of this profile is hidden: the code was changed after its run, or the hover's link hid it (a new run
    *  shows the heat again, and Heat in the code ticked again) */
   const [heatHidden, setHeatHidden] = useState(false);
+  /** the profile is on the screen: its tab is the one shown under the code, or the heat is in the editor. As a run
+   *  goes on it is taken only then (publishLive): working it out for every line of the program and drawing the view
+   *  with it, three times a second, took the running C64's time in a large project. A stop takes it always. */
+  const profShown = useRef(false);
+  profShown.current = (ui.outTab === 'profile' && !ui.outFolded) || (ui.heat && !heatHidden);
   useEffect(() => {
     void import('../monaco/providers').then(({ asmContext }) => { asmContext.hideHeat = () => setHeatHidden(true); });
     return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.hideHeat = () => { }; }); };
@@ -1655,17 +1695,26 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     if (!busyRef.current) showPic(m, true);
     setTick(t => t + 1);
   }, [media?.disk]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** the whole C64's picture shown, and a count that tells one from the next */
-  const [pic, setPic] = useState<{ p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null>(null);
+  // (the picture and the speed of a run are useAsmRun's: nothing of a run before this view is shown in it)
+  useEffect(() => { useAsmRun.setState({ pic: null, rate: null }); }, []);
+  /** A frame of a run going on is shown: what shows the machine as it runs is drawn again at most every LIVE_TICK_MS,
+   *  the whole view every VIEW_TICK_MS (the picture itself each frame). A stop draws the view at once, as it changes
+   *  the view's own state. */
+  const runAt = useRef({ live: 0, view: 0 });
+  const runShown = () => {
+    const now = performance.now(), at = runAt.current;
+    if (now - at.live >= LIVE_TICK_MS) { at.live = now; useAsmRun.setState(x => ({ live: x.live + 1 })); }
+    if (now - at.view >= VIEW_TICK_MS) { at.view = now; setTick(t => t + 1); }
+  };
   /** (stopped, `now`: this frame as far as the beam has got; running, the last frame drawn whole, or slower than the
    *  C64, `slow`: the picture as the beam draws it, the frame before after the beam) */
-  const showPic = (m: AsmC64, now: boolean, slow = false) => setPic(x => ({ p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: slow ? m.vicLinesSoFar() : m.vicLines(now), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() }));
+  const showPic = (m: AsmC64, now: boolean, slow = false, frame = false) => { useAsmRun.setState(({ pic: x }) => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: slow ? m.vicLinesSoFar() : m.vicLines(now), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() } })); if (frame) runShown(); else setTick(t => t + 1); };
   /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, with its raster lines, the
    *  marks of its writes to the VIC and its sprites' boxes, the raster beam at the film's time in it (RunBack.marks), and
    *  the timeline at its time */
-  const showFilm = (m: AsmC64, f: BackFrame, k: FilmMarks | null) => setPic(x => { const t = m.timeline(); return { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (x?.n ?? 0) + 1, beam: k?.beam ?? null, lines: k?.lines ?? [], writes: k?.writes ?? [], sprites: k?.sprites ?? [], media: t ? { ...t, at: f.at } : null }; });
+  const showFilm = (m: AsmC64, f: BackFrame, k: FilmMarks | null) => { useAsmRun.setState(({ pic: x }) => { const t = m.timeline(); return { pic: { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (x?.n ?? 0) + 1, beam: k?.beam ?? null, lines: k?.lines ?? [], writes: k?.writes ?? [], sprites: k?.sprites ?? [], media: t ? { ...t, at: f.at } : null } }; }); runShown(); };
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
-  const [rate, setRate] = useState<number | null>(null);
+  const setRate = (rate: number | null) => { if (useAsmRun.getState().rate !== rate) useAsmRun.setState({ rate }); };
   /** an address's file and line, in words (a macro's code: the line of its body, the macro and the line that calls it) */
   const lineText = (c: AsmCheck, a: Addr): string | null => {
     const mc = asmMacroAt(c, a);
@@ -1870,17 +1919,23 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
    *  for), the C64's picture as it stands; at the end of the run (memory only: the program returned; the whole C64: a
    *  JAM), it is the last run */
   const liveAt = useRef(0);
-  /** the machine's memory to the window's Memory and Graphics (each stop; running, a few times a second) */
+  /** The machine's memory to the window's Memory and Graphics (each stop; running, a few times a second). As a run
+   *  goes on it is given only while one of them can be the tab shown, that is while the Assembler is not: the whole
+   *  window is drawn again with it (App reads it), which took two long frames three times a second in a large
+   *  project. The tab left for another gives it at once (the effect below). */
   const publishLive = (d: Debugging, running: boolean) => {
     const now = performance.now();
     if (running && now - liveAt.current < 300) return;
     liveAt.current = now;
-    takeProfile(d, running);
+    if (!running || profShown.current) takeProfile(d, running);
+    // (the Assembler is the tab shown: Memory and Graphics, which show the memory, are then not)
+    if (running && activeRef.current) return;
     const whole = d.m instanceof AsmC64, mem = d.m instanceof AsmC64 ? d.m.m.ram.slice() : asmMachineMemory(d.m);
     const l = asmLineAt(d.c, d.m.cpu.pc);
     useAsmLink.getState().set({ live: { mem, pc: d.m.cpu.pc, where: l ? `${l.file} line ${l.line}` : null, whole, running, n: (useAsmLink.getState().live?.n ?? 0) + 1 } });
   };
   useEffect(() => { if (!dbg) useAsmLink.getState().set({ live: null }); }, [dbg]);
+  useEffect(() => { const d = dbgRef.current; if (!active && d && busyRef.current) { liveAt.current = 0; publishLive(d, true); } }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
     // (a watched square of the screen that stopped the run: said where it stands)
@@ -2338,7 +2393,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
         const speed = useScripts.getState().c64.speed;
         const r = pace.frame(c64m, t, speed, stops(), () => performance.now());
         snd?.frame(speed);
-        showPic(c64m, false, speed !== C64_TURBO && speed < 1); setRate(pace.rate); setTick(n => n + 1); publishLive(d, true);
+        showPic(c64m, false, speed !== C64_TURBO && speed < 1, true); setRate(pace.rate); publishLive(d, true);
         if (r === 'more') { requestAnimationFrame(frame); return; }
         done();
       };
@@ -4658,7 +4713,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 </div>
               </>}
             </div>
-            {dbg?.m instanceof AsmC64 && follow && <DriveCode c64={dbg.m} busy={dbgBusy} breaks={driveShown} live={driveOn} onBreak={driveBreak} breakSaid={driveBreakSaid}
+            {dbg?.m instanceof AsmC64 && follow && <LiveDriveCode c64={dbg.m} busy={dbgBusy} breaks={driveShown} live={driveOn} onBreak={driveBreak} breakSaid={driveBreakSaid}
               onStep={driveStepDbg} onRunTo={driveRunTo} onClose={() => setFollow(false)} reopen="C64 + drive in the toolbar" toast={toast} rowWidth={() => editRow.current?.offsetWidth ?? 1200} widthKey="kr.asmDriveW"
               none="No 1541 is on the C64's serial bus in this run: VICE's ROMs were found without the 1541's DOS ROM (Settings → Toolchain), so drive 8 is not there."
               sourceOf={driveSource} onSource={(f, l) => openFile(f, { line: l, col: 1 })} onWrite={driveWrite} />}
@@ -4666,7 +4721,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
               stale={check && !check.ok ? `The program does not assemble now${first ? ` (${first.file}${first.line ? ` line ${first.line}` : ''}: ${first.msg})` : ''}: its drive code as it was built last. Its lines are written over again once it assembles` : null}
               onSource={(f, l) => openFile(f, { line: l, col: 1 })} statementOf={builtStatement} onEdit={driveEditLine}
               onClose={() => setFollow(false)} reopen="Drive code in the toolbar" toast={toast} rowWidth={() => editRow.current?.offsetWidth ?? 1200} widthKey="kr.asmDriveW" />}
-            {dbg && <DebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} running={backward ? 'Running back…' : undefined} atBp={atBp} note={dbgNote} lineOf={a => lineText(dbg.c, a)} via={via}
+            {dbg && <LiveDebugPanel m={dbg.m} prev={dbg.prev} names={names} busy={dbgBusy} running={backward ? 'Running back…' : undefined} atBp={atBp} note={dbgNote} lineOf={a => lineText(dbg.c, a)} via={via}
               more={dbg.m instanceof AsmC64 ? <LoadStopList stops={loadStops} onSwitch={switchLoadStop} onClear={clearLoadStops} /> : null} />}
             {c64.open && <>
               <Splitter dir="v" onDrag={d => {
@@ -4674,17 +4729,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                 setC64({ width: Math.max(240, Math.min(rowW - other, useScripts.getState().c64.width - d)) });
               }} />
               <div className="scr-screen-col" style={{ width: c64.width }}>
-                <ScriptScreenPanel cart={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? screenCart(cartState, { toast, canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, onFreeze: freezeDbg, canReset: dbg?.m instanceof AsmC64, onReset: resetDbg }) : null}
+                <AsmScreenPanel of={dbg ? (dbg.m instanceof AsmC64 ? dbg.m : null) : kept ?? null} cart={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? screenCart(cartState, { toast, canFreeze: dbg?.m instanceof AsmC64 && dbg.m.canFreeze, onFreeze: freezeDbg, canReset: dbg?.m instanceof AsmC64, onReset: resetDbg }) : null}
                   screen={dbg ? (dbg.m instanceof AsmC64 ? dbg.m.text() : dbg.m.screen.state()) : kept?.run.screen ?? null} live={!!dbg} extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
-                  picture={dbg ? (dbg.m instanceof AsmC64 ? pic?.p ?? null : null) : kept?.picture ?? null} frame={pic?.n ?? 0}
-                  beam={dbg ? (dbg.m instanceof AsmC64 ? pic?.beam ?? null : null) : kept?.beam ?? null} lines={dbg ? (dbg.m instanceof AsmC64 ? pic?.lines ?? null : null) : kept?.lines ?? null}
-                  writes={dbg ? (dbg.m instanceof AsmC64 ? pic?.writes ?? null : null) : kept?.writes ?? null} writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={writeWhere} onWrite={writeGo}
-                  sprites={dbg ? (dbg.m instanceof AsmC64 ? pic?.sprites ?? null : null) : kept?.sprites ?? null} spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
+                  writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={writeWhere} onWrite={writeGo}
+                  spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
                   raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
                   squares={dbg?.m instanceof AsmC64 ? screenList.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !dbgBusy && dbg.screenHit?.key === screenKey(s), name: s.name })) : null} onSquare={dbg?.m instanceof AsmC64 ? markSquare : null} regsAt={regsM ? (l, c) => regsM.vicRegsAt(l, c, true) : null}
-                  speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
+                  speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined}
                   sound={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? c64 : null} onSound={p => setC64(p)}
-                  media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu} onLoadAddr={dbg?.m instanceof AsmC64 ? loadAddr : null}
+                  loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu} onLoadAddr={dbg?.m instanceof AsmC64 ? loadAddr : null}
                   bar={dbg?.m instanceof AsmC64 && media && media.disks.length > 1 ? <MediaSwitch kind="disk" names={media.disks} at={media.diskAt} onPut={media.onDisk} onNext={media.onNextDisk} /> : null}
                   backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={dbg?.m instanceof AsmC64 && dbg.m.past ? goToTime : null}
                   keys={dbg?.m instanceof AsmC64 ? { onKey: c64Keys, onBlur: c64Release, ...(backward ? { hint: 'Running back: the screen shows the run\'s pictures, the last first.', more: 'The keys typed are not given to the C64 until it stops (Pause).' }

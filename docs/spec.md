@@ -7713,6 +7713,38 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     skärmen (screen-picture.spec.ts) föll i hela sviten efter ändringen: de tog bilden, eller pausade, så fort
     körningen var igång och räknade med att programmet då hunnit rita sin bitmap, vilket fönstret förut var långsamt
     nog för. De väntar nu på att en paus hittar programmet i dess slinga (`pausedInLoop`).
+  - **Assemblerns debugger: fönstrets tid i ett stort projekt** (2026-12-18, användaren: *är optimering gjord i
+    assembler deuggen också?*, sedan *Mät ett stort Assembler-projekt med drivkodskolumnen öppen* och *Åtgärda dem*).
+    Av de tre ställena ovan är två delade (C64-bilden, tidslinjen); den levande koden är re-assemblerns. Mätt på samma
+    sätt med ett genererat projekt (33 filer, 12 700 rader, egen drivkod i ett `.pseudopc`-block, hela C64:an i 100 %
+    med ljud): med *C64 + drive* stängd var en ruta 38,5 ms i median och tråden upptagen 99 %; med kolumnen öppen
+    64 ms, och CPU-hastigheten 42–68 %. Fyra ställen:
+    - *Hela Assembler-vyn ritades varje ruta.* Bilden, hastigheten och en räknare låg i vyns eget tillstånd
+      (`AsmWorkspace`), så varje ruta ritade om fillistan, problemen och editorns ram: 15–20 ms i det stora projektet,
+      lika mycket som emuleringen. Nu ligger det en körning ändrar varje ruta i ett eget lager, `useAsmRun` (bilden
+      med dess rasterrader, märken, sprites och tidslinje; hastigheten; en räknare `live`), som re-assemblerns
+      `useRun`. `AsmScreenPanel` läser bilden därifrån och ritas varje ruta; `LiveDebugPanel` och `LiveDriveCode`
+      (debuggerns panel och drivkodskolumnen, som själva läser maskinen) ritas vid `live`, högst var 100:e ms
+      (`LIVE_TICK_MS`); hela vyn ritas högst var 500:e ms medan körningen går (`VIEW_TICK_MS`) och genast vid varje
+      stopp, steg och annat som ändrar dess eget tillstånd. Filmen under *Run back* går samma väg.
+    - *Drivkodskolumnen* (`DriveCode`, delad av de två debuggrarna) ritade alla raderna i fyra sidor av drivens minne
+      (flera hundra) varje ruta, med PC:ns rad hållen i bild. Medan programmet kör ritas nu bara raderna kring drivens
+      PC, och resten är tomt rum (`live-gap`, `DRIVE_ROW_PX` 20 px), som i den levande koden; stoppad finns alla.
+      I re-assemblern ritas kolumnen tio gånger i sekunden medan körningen går (`useDebugLiveTick`: `slow` medan den
+      går, `tick` annars), inte varje ruta.
+    - *Profilen* räknades om för programmets alla rader var 300:e ms och ritade vyn, också när ingen såg den. Medan
+      körningen går tas den nu bara när den syns: fliken *Profile* visas under koden, eller värmen står i editorn
+      (`profShown`). Ett stopp tar den alltid.
+    - *Det levande minnet* till fönstrets Memory och Graphics (`useAsmLink`s `live`) gavs var 300:e ms, och hela
+      fönstret (`App`) ritas med det. Medan körningen går ges det nu bara när Assemblern inte är den flik som visas
+      (då kan en av dem vara det), och genast när man byter från den. Ett stopp ger det alltid.
+    Efter, samma projekt: kolumnen stängd 16,6 ms i median (661 rutor på 12 s, 5 över 40 ms); kolumnen
+    öppen med egen drivkod 17,9 ms och CPU-hastigheten 94–100 % (95 % av rutorna under 45 ms); kolumnen öppen medan
+    programmet laddar från disken 17,5 ms (95 % under 37 ms). Det som är kvar med kolumnen öppen är layouten av dess
+    rader när drivens PC byter sida: var tionde ruta är dubbelt så lång. Prövat och förkastat där: rader behållna
+    efter sin plats i stället för sin adress (ingen skillnad). Prövat: e2e *the drive's code beside the code in the
+    Assembler's debugger …*, steget *as the program runs on, only the lines round the drive's PC are drawn …*
+    (assembler.spec.ts).
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`
   skrev), *Build* (kommandoraden och vad assemblern skrev) och *Last run* (hur den senaste körningen i Mimir slutade,
   registren); raden till höger säger det senaste bygget och om VICE startades.

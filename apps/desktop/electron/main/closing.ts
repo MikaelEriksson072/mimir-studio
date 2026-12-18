@@ -55,3 +55,30 @@ function closeNow(win: ClosingWindow): void {
   s.ok = true;
   win.close();
 }
+
+/** a window as tellWindows needs it (Electron's BrowserWindow) */
+export interface ToldWindow {
+  isDestroyed(): boolean;
+  readonly webContents: { isDestroyed(): boolean; getURL(): string; send(channel: string, ...args: unknown[]): void };
+}
+
+/**
+ * A message sent to each of the app's own windows (`trusted`: by its URL, not DeepSID's) that is still there; says how
+ * many were told. A window that is closing can lose its contents between being listed and being told, and
+ * BrowserWindow.webContents, or a read of its URL, then throws "Object has been destroyed". Thrown in the main
+ * process that is a dialog which keeps the app from closing (a change in a watched folder as the app quits: the
+ * Assembler's folder taken away while its window closes). Such a window is left out: it needs no telling.
+ */
+export function tellWindows(windows: readonly ToldWindow[], trusted: (url: string) => boolean, channel: string, value: unknown): number {
+  let told = 0;
+  for (const w of windows) {
+    try {
+      if (w.isDestroyed()) continue;
+      const c = w.webContents;
+      if (c.isDestroyed() || !trusted(c.getURL())) continue;
+      c.send(channel, value);
+      told++;
+    } catch { /* gone as it was told */ }
+  }
+  return told;
+}

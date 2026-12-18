@@ -104,6 +104,10 @@ const ticked = () => { const now = performance.now(), slow = now - slowAt >= SLO
 /** drawn again as a run goes on (each part of it run, each frame of a run in the C64's time): for what shows the
  *  machine as it is beside the listing (the drive's code: ReasmDrive.tsx) */
 export const useDebugTick = (): number => useRun(s => s.tick);
+/** drawn again as a run goes on, for what shows the machine as it is and is long to draw each frame (the drive's code,
+ *  whose rows come and go as the drive's PC moves): each part of a run while it is stepped, at most some ten times a
+ *  second while it runs on (`busy`). The stop draws it by the debugger's own state. */
+export const useDebugLiveTick = (busy: boolean): number => useRun(s => (busy ? s.slow : s.tick));
 /** drawn again as a run goes on, at most some ten times a second: for what is long to draw (the Cheats tab's lists) */
 export const useDebugSlowTick = (): number => useRun(s => s.slow);
 /** the C64's screen is what a row too narrow for both shows beside it (the Cheats tab: the game is played there) */

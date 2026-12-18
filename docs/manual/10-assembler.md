@@ -1271,7 +1271,8 @@ that runs in the drive's RAM. Mimir knows where those lines run.
   motor, LED, the serial bus, and its code around its PC. A row of the program's own drive code shows its source line,
   and the line the drive's CPU is at is marked in the editor with an **8**. **Step** in the column's head (`Ctrl+Alt+F8`)
   steps the drive alone. While the run stands, the pencil on a row writes a new instruction or bytes into the drive's
-  RAM.
+  RAM. While the program runs, the column is drawn some ten times a second and holds the lines round the drive's PC;
+  when the run stops, all the lines are there again to scroll through.
 
 ### Raster time
 
