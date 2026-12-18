@@ -62,4 +62,21 @@ describe('likely mistakes', () => {
       '3 immediate@7: lda 5 reads the byte at $05: did you mean lda #5? (an address is written in hex; // @ok leaves it)',
     ]);
   });
+  it('code that runs at another address than its bytes have (.pseudopc, .logical): what its jumps, calls and names reach is there', () => {
+    // a fast loader's drive code, sent to the 1541's $0500: its routines are called by the addresses they run at
+    const kick = ['BasicUpstart2(start)', 'start:', '  lda #<dstart', '  sta $fb', '  lda #>dstart', '  sta $fc', '  rts', 'dstart:', '.pseudopc $0500 {', 'dloop:', '  jsr one', '  jsr two', '  jmp dloop + 3', 'one:', '  inc $0300', '  rts', 'two:', '  inc $0301', '  rts', '  inc $0302', '  rts', '}', ''];
+    expect(lint(kick.join('\n'))).toEqual([
+      '20 never-runs: This never runs: nothing jumps, branches or calls here, and the rts on line 19 comes before it',
+    ]);
+    // (a jump by a number to the address a line runs at reaches it too: no name is needed)
+    expect(lint(kick.map(l => (l === '  jmp dloop + 3' ? '  jmp $0511' : l)).join('\n'))).toEqual(['10 unused: dloop is never used']);
+    const tass = ['* = $0801', 'start:', '  lda #<dstart', '  sta $fb', '  lda #>dstart', '  sta $fc', '  rts', 'dstart:', '  .logical $0500', 'dloop:', '  jsr one', '  jsr two', '  jmp dloop + 3', 'one:', '  inc $0300', '  rts', 'two:', '  inc $0301', '  rts', '  inc $0302', '  rts', '  .here', ''];
+    expect(lint(tass.join('\n'), '64tass')).toEqual([
+      '20 never-runs: This never runs: nothing jumps, branches or calls here, and the rts on line 19 comes before it',
+    ]);
+    // the same code where its bytes are: as before
+    expect(lint(kick.filter(l => l !== '.pseudopc $0500 {' && l !== '}').join('\n'))).toEqual([
+      '19 never-runs: This never runs: nothing jumps, branches or calls here, and the rts on line 18 comes before it',
+    ]);
+  });
 });

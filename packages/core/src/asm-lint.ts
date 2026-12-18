@@ -7,7 +7,8 @@
  *    the flags before it always take counts as a jmp; .byte $2c and $24, the BIT that skips, are code, and so is data
  *    that reads as documented instructions without a BRK up to the next code: a delay slide written as .byte).
  *  - Code that never runs: instructions after a jmp, rts or rti that nothing jumps, branches or calls to, that no name of
- *    the program and no word in its bytes points at.
+ *    the program and no word in its bytes points at. Code in a .pseudopc block (64tass: .logical) is reached by the
+ *    addresses it runs at.
  *  - jmp ($xxff), which takes the high byte from $xx00.
  *  - sed with no cld anywhere in the program.
  *  - A name that is defined and never used (info); not one of sprites, a charset, a bitmap or a screen (a block marked
@@ -80,6 +81,11 @@ export function asmLint(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names' |
     if (o.flow === 'br') reached.add((a + 2 + ((mem[a + 1] ^ 0x80) - 0x80)) & 0xffff);
     else if (o.flow === 'jmp' || o.flow === 'jsr') reached.add(mem[a + 1] | (mem[(a + 2) & 0xffff] << 8));
   }
+  // Code a `.pseudopc` block (64tass: `.logical`) put at one address to run at another (a fast loader's drive code,
+  // code copied to its place) is reached by the addresses it runs at: its names have them, and so do the jumps and
+  // calls in it. What is reached there is reached where the bytes are. (Two blocks that run at the same address are
+  // both reached by it: one warning too few rather than a routine that is called said never to run.)
+  for (const m of c.asm.moved ?? []) for (let k = 0; k < m.len; k++) if (reached.has((m.run + k) & 0xffff)) reached.add((m.at + k) & 0xffff);
 
   /** a branch the instruction before it always takes (clc bcc, sec bcs, clv bvc, a load of 0 or not 0 before beq, bne) */
   const alwaysTaken = (a: Addr): boolean => {

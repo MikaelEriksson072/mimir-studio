@@ -6661,7 +6661,12 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       som läses som dokumenterade instruktioner utan BRK fram till nästa kod (en fördröjning skriven som `.byte`) räknas
       också som kod, liksom en odokumenterad opkod skriven som `.byte` på en egen rad.
     - Kod som aldrig körs: efter ett `jmp`, `rts`, `rti` eller en gren som alltid tas, och som inget hopp, ingen gren,
-      inget anrop, inget av programmets namn och inget ord i dess byte pekar på.
+      inget anrop, inget av programmets namn och inget ord i dess byte pekar på. Kod i ett `.pseudopc`-block
+      (64tass: `.logical`) nås av adresserna den körs på (2026-12-18): blockets namn, hopp och anrop har dem, inte
+      adresserna där dess byte ligger i programmet, så det som nås där (`asm.moved`: `run`) räknas som nått där
+      bytena ligger (`at`). Förut sades varje rutin efter ett `rts` i ett sådant block aldrig köras, fast den
+      anropades med `jsr` från samma block (sett i ett projekt med egen drivkod: 34 rutiner). Två block som körs på
+      samma adress nås båda av den. Prövat: asm-lint.test.ts *code that runs at another address than its bytes have …*.
     - `jmp ($xxff)`, som tar adressens höga byte från $xx00.
     - `sed` utan någon `cld` i programmet (info).
     - En etikett som aldrig används (info; konstanter räknas inte, och en etikett som ett test anropar räknas som

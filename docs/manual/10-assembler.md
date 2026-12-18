@@ -304,7 +304,8 @@ with a warning on the line, listed under **Problems → Likely mistakes**:
 - A value read as an address: `lda 5` with a decimal number, or `lda COLOR` where the program elsewhere uses `#COLOR`
   (a forgotten `#`).
 - Code that runs on into data with no `rts`, `rti` or `jmp` before it.
-- Code that never runs: after a `jmp`, `rts` or a branch that is always taken, with nothing pointing at it.
+- Code that never runs: after a `jmp`, `rts` or a branch that is always taken, with nothing pointing at it. Code in a
+  `.pseudopc` block (64tass: `.logical`) counts as pointed at by the addresses it runs at.
 - `jmp ($xxff)`, which takes the high byte of the address from `$xx00`.
 - `sed` with no `cld` anywhere (information).
 - A label that is never used (information). A label of sprites, a charset, a bitmap or a screen (a block marked
