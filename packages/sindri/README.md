@@ -194,6 +194,21 @@ Before 4 December 2026 it ran 12 seconds in the whole C64 and jumped into a BRK;
 seconds, until the read of `$dd0d` swallowed that NMI and the stack pointer was three too high. It now runs both
 sides, the CPU where VICE's is over 103 907 traced instructions.
 
+A read of timer B while it counts timer A's underflows sees those of the reading instruction's own cycles (`Cia.aheadB`):
+timer B counts an underflow the cycle after it, a read shows the new count from the cycle after that, and the latch it
+loads again from 0 a cycle sooner (it reads 0 a cycle less than its other counts). A read of the ICR shows timer B's
+flag from the cycle after the underflow that ran it out, and a timer that counts the clock never reads 0, also when it
+runs out more than once before the read. Measured in VICE 3.10 (timer A from 1, 3, 4 and 20, timer B from 7, read with
+LDA 2 to 69 cycles after the start; `test/timing.test.ts`). Next Level (Performers) needs it: in its greetings an NMI
+every fourth raster line changes `$D011` and `$D018`, so that a row of characters is 16 lines high, and jumps
+through `JMP ($DC05)`, CIA 1's timer B (counting timer A, two lines) the page of its routine. An NMI taken a cycle
+later than the others reads timer B after it has counted and gets the next page's routine, the same without its
+`BIT $DD0D`, so that `DEC $D011` still writes before the sprites' fetches take the bus. Until 18 December 2026 the
+count was read as it was when the JMP began: the DEC waited for the sprites, its write came 20 cycles late in the
+next line, a bad line was lost, and seven raster lines of idle graphics (`$3FFF` in black: stripes) went across the
+scroll in four frames of ten. From a VICE snapshot there the 56 882 instructions traced are now VICE's (PC, line and
+cycle), and the picture is VICE's pixel for pixel 2, 7 and 13 seconds on.
+
 The sprites' collisions (`$d01e`, `$d01f`, and their flags, bits 1 and 2 of `$d019`) need the picture's pixels, which
 Sindri does not draw: by itself it reads the two registers as 0. A host that draws the VIC along with the run (Mimir's
 C64 screen, core's `VicBeam`) sets `C64.onVicRead`, asked before each read of `$d019`, `$d01e` or `$d01f` with the

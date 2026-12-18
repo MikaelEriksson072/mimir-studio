@@ -427,6 +427,74 @@ ${body}       jmp *
     // five cycles after the write (four without the crossing)
     expect(m.ram[0xc100]).toBe(3);
   });
+
+  /**
+   * CIA 1's timer B counting timer A's underflows, from 7, timer A from `ta`: both loaded and started (STA $DC0F, then
+   * STA $DC0E), and `reg` read with LDA d cycles after that, d = 2 ... `n` + 1 (hex digits). The same program (with the
+   * screen off and a BASIC line in front) gave the same rows in VICE 3.10 (x64sc).
+   */
+  const cascade = (ta: number, reg: string, n: number): string => {
+    let body = '';
+    for (let i = 0; i < n; i++) {
+      body += `       lda #$00
+       sta $dc0e
+       sta $dc0f
+       lda #${ta}
+       sta $dc04
+       lda #$00
+       sta $dc05
+       lda #$07
+       sta $dc06
+       lda #$00
+       sta $dc07
+       lda $dc0d
+       lda #$51
+       sta $dc0f
+       lda #$11
+       sta $dc0e
+${delay(i + 2)}       lda ${reg}
+       sta $0340+${i}
+`;
+    }
+    const m = machine(`
+* = $2000
+       sei
+       lda #$7f
+       sta $dc0d
+       sta $dd0d
+${body}       jmp *
+`, 0x2000);
+    run(m, n * (24 + n));
+    return [...m.ram.subarray(0x0340, 0x0340 + n)].map(v => v.toString(16)).join(' ');
+  };
+  const row = (...parts: [string, number][]): string => parts.flatMap(([v, k]) => Array<string>(k).fill(v)).join(' ');
+
+  it('show timer B counting timer A\'s underflows one less from the second cycle after timer A reads its latch', () => {
+    // (Next Level's greetings: the NMI's JMP ($DC05) takes timer B's low byte as the page of its routine, and an NMI
+    // taken a cycle late is to get the next one, a routine three cycles shorter: with the count read as it was when
+    // the JMP began, DEC $D011 came after the sprites' fetches and a bad line was lost, seven raster lines of idle
+    // graphics across the scroll)
+    // timer A from 20 reads its latch 19 and 20 cycles after the start; timer B one less from 21 on
+    expect(cascade(20, '$dc04', 24).split(' ').slice(15).join(' ')).toBe('2 1 14 14 13 12 11 10 f');
+    expect(cascade(20, '$dc06', 24).split(' ').slice(15).join(' ')).toBe('7 7 7 7 6 6 6 6 6');
+    expect(cascade(20, '$dc06', 44)).toBe(row(['7', 19], ['6', 21], ['5', 4]));
+  });
+
+  it('show timer B\'s latch, loaded again from 0, a cycle before a count would show: 0 is read a cycle less', () => {
+    expect(cascade(3, '$dc06', 40)).toBe(row(['7', 2], ['6', 4], ['5', 4], ['4', 4], ['3', 4], ['2', 4], ['1', 4], ['0', 3], ['7', 5], ['6', 4], ['5', 2]));
+    expect(cascade(1, '$dc06', 20)).toBe(row(['6', 2], ['5', 2], ['4', 2], ['3', 2], ['2', 2], ['1', 2], ['0', 1], ['7', 3], ['6', 2], ['5', 2]));
+  });
+
+  it('never read 0 from a timer that counts the clock, also when it runs out more than once before the read', () => {
+    expect(cascade(3, '$dc04', 12)).toBe('3 3 2 1 3 3 2 1 3 3 2 1');
+    expect(cascade(1, '$dc04', 8)).toBe(row(['1', 8]));
+  });
+
+  it('show timer B running out on timer A\'s underflows to a read of the ICR the cycle after the underflow', () => {
+    // (timer A's own flag from the start: it has run out before the first read; timer B's from the eighth underflow)
+    expect(cascade(3, '$dc0d', 40)).toBe(row(['1', 29], ['3', 11]));
+    expect(cascade(1, '$dc0d', 20)).toBe(row(['1', 13], ['3', 7]));
+  });
 });
 
 describe('the VIC taking the bus', () => {

@@ -607,7 +607,41 @@ export class Cia {
     // underflow still comes a cycle later; Pirate Slayer's boot decrypts itself with these values)
     if (v === 0) return latch;
     if (v > 0) return v;
-    return cr & 8 ? latch : latch - ((-v - 1) % (latch + 1));
+    if (cr & 8) return latch;
+    // (the latch in the cycle of each underflow and the one after it, then down: 0 is never read)
+    const w = -v % (latch + 1);
+    return w ? latch + 1 - w : latch;
+  }
+
+  /** timer A's underflows in the instruction's cycles 0 to `upTo` (as advance counts them: the cycle it goes on from 0) */
+  private underflowsA(upTo: number): number {
+    if (!(this.cra & 1) || this.cra & 0x20) return 0;
+    const first = this.waitA + this.ta;
+    if (first > upTo) return 0;
+    return this.cra & 8 ? 1 : 1 + Math.floor((upTo - first) / (this.tal + 1));
+  }
+
+  /**
+   * Timer B counting timer A's underflows, as a read `at` cycles into the instruction sees it: the underflows of timer
+   * A in the instruction's own cycles before the read are counted too. Timer B counts an underflow the cycle after
+   * it, and a read sees the new count from the cycle after that; the latch it loads again from 0 shows a cycle
+   * before that, in the cycle it counts in (as a timer that counts the clock never reads 0). Measured in VICE 3.10:
+   * timer A from 20, LDA $DC04 reads $14 19 cycles after the start's write and LDA $DC06 one less from 21 cycles
+   * after it; timer A from 3, timer B reads 0 for three cycles and its latch for five. Next Level's greetings jump
+   * through JMP ($DC05) in their NMI, timer B's low byte the page of the routine: the one for an NMI taken a cycle
+   * late is another, chosen by timer B having counted.
+   */
+  private aheadB(at: number): number {
+    // (an underflow in the last cycle of the instruction before is counted in this one's first)
+    const seen = at >= 2 ? this.underflowsA(at - 2) : 0;
+    const count = (at >= 1 ? this.carryB : 0) + seen;
+    const counting = at >= 1 ? this.underflowsA(at - 1) - seen : this.carryB;
+    let v = this.tb - count;
+    while (v < 0) {
+      if (this.crb & 8) return this.tbl;
+      v += this.tbl + 1;
+    }
+    return v === 0 && counting ? this.tbl : v;
   }
 
   /** register r as the CPU reads it `at` cycles into the instruction (the timers count on meanwhile) */
@@ -619,8 +653,8 @@ export class Cia {
       case 0x3: return this.ddrb;
       case 0x4: return this.ahead(this.ta, this.tal, this.cra & 0x20 ? 0 : this.cra, this.waitA, at) & 0xff;
       case 0x5: return this.ahead(this.ta, this.tal, this.cra & 0x20 ? 0 : this.cra, this.waitA, at) >> 8;
-      case 0x6: return this.ahead(this.tb, this.tbl, this.crb & 0x60 ? 0 : this.crb, this.waitB, at) & 0xff;
-      case 0x7: return this.ahead(this.tb, this.tbl, this.crb & 0x60 ? 0 : this.crb, this.waitB, at) >> 8;
+      case 0x6: return (this.crb & 0x41) === 0x41 ? this.aheadB(at) & 0xff : this.ahead(this.tb, this.tbl, this.crb & 0x60 ? 0 : this.crb, this.waitB, at) & 0xff;
+      case 0x7: return (this.crb & 0x41) === 0x41 ? this.aheadB(at) >> 8 : this.ahead(this.tb, this.tbl, this.crb & 0x60 ? 0 : this.crb, this.waitB, at) >> 8;
       case 0x8: return this.tod[0];
       case 0x9: return this.tod[1];
       case 0xa: return this.tod[2];
@@ -639,6 +673,10 @@ export class Cia {
         if (this.crb & 1 && !(this.crb & 0x60)) {
           if (this.underflowsIn(this.tb, this.waitB, at + 1)) { icr |= 2; this.ackB = true; }
           else if (this.underflowsIn(this.tb, this.waitB, at + 2)) this.lateB = true;
+        } else if ((this.crb & 0x41) === 0x41) {
+          // (timer B counting timer A's underflows: it runs out the cycle after the underflow that finds it at 0,
+          // and a read in that cycle shows it; measured in VICE 3.10 with timer A from 1, 3, 4 and 20)
+          if (this.carryB + (at >= 1 ? this.underflowsA(at - 1) : 0) > this.tb) { icr |= 2; this.ackB = true; }
         }
         this.icr = 0;
         return icr | (icr & this.mask & 0x1f ? 0x80 : 0);

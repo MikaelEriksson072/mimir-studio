@@ -7027,6 +7027,20 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       samma instruktion tar flaggan men NMI:n kommer ändå (demot hittar sin cykel så, med NMI-rutinen som koden
       direkt efter, som drar tre bytes av stacken); samt de två VIC-reglerna ovan. Sindris `test/timing.test.ts`
       har CPU- och CIA-fallen, uppmätta i VICE med testprogram.
+    - Next Level (Performers, 2026-12-18), sida 1, hälsningarnas helskärmsscroll: en teckenrad med svarta ränder
+      (sju rasterrader idle-grafik, byten i `$3FFF` ritad i svart) gick över scrollen i fyra bildrutor av tio.
+      Delen byter `$D011` och `$D018` med en NMI var fjärde rasterrad (en teckenrad blir 16 rader hög) och
+      hoppar genom `JMP ($DC05)`: CIA 1:s timer B, som räknar timer A:s utlöp (två rader), är sidan för rutinen.
+      En NMI som tas en cykel senare än de andra läser timer B efter att den räknat och får nästa sidas rutin,
+      samma utan sin `BIT $DD0D`, så att `DEC $D011` ändå skriver innan spritarnas hämtningar tar bussen.
+      Sindri läste timer B som den stod när instruktionen började: `DEC` väntade på spritarna, skrivningen
+      kom 20 cykler för sent på nästa rad och en bad line uteblev. Rättat efter VICE (`Cia.aheadB`): timer B
+      räknar ett utlöp cykeln efter det, en läsning ser det nya värdet från cykeln därefter och latchen som
+      laddas om från 0 en cykel tidigare; ICR visar timer B:s flagga från cykeln efter utlöpet; en timer som
+      räknar klockan läses aldrig som 0, inte heller över flera utlöp. Från en VICE-snapshot i delen är 56 882
+      spårade instruktioner lika (PC, rad och cykel) och bilden lika pixel för pixel 2, 7 och 13 sekunder
+      senare. Sindris `test/timing.test.ts` har raderna, uppmätta i VICE med ett testprogram (timer A från 1,
+      3, 4 och 20).
   - **Från en snapshot** (`AsmC64` med `resume`) börjar `VicBeam` i det tillstånd snapshoten säger att VIC:en var
     i (`MachineState.vic.screen`, `VicSnapshot`, läst av `vsfMachine` ur VIC-II-modulen efter VICE:s
     vicii-snapshot.c): kantvipporna (en kant som stod öppen över bildrutegränsen förblir öppen), idle eller display,
