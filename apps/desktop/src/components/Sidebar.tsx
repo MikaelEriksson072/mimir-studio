@@ -2,7 +2,7 @@
  * The Explorer's sections are cards that fold up (closed when the app starts, the user's choice kept for the run), each with what it holds in a few words
  * beside its title. */
 import { useMemo, useState, type KeyboardEvent } from 'react';
-import { bootBank, cartModeName, chipAddress, chipTypeName, covertSummary, dlocSummary, crtBanks, crtBase, crtSourceName, crtTypeName, h2, h4, hwSymbol, ioSummary, kindInfo, reasmStartText, krillPackerName, overwritesSystemArea, parseVsf, pastEndText, startsFromMonitor, patchEnd, patchFileName, START_STUB, SYSTEM_AREA, type Addr, type AsmBookmark, type AnalysisResult, type Block, type BlockKind, type Crt, type D64File, type LoaderPart, type MusicPlayer, type PackingInfo, type Patch, type Project, type RenderResult, type StartIo, type SymbolRef, tapeDirectory, tapeDirEntry, tapeScreen, type TapeFile, type JunkArea, shiftText, viewOffsetProblem, type ViewOffset } from '@mimir/core';
+import { musicPlayerName, bootBank, cartModeName, chipAddress, chipTypeName, covertSummary, dlocSummary, crtBanks, crtBase, crtSourceName, crtTypeName, h2, h4, hwSymbol, ioSummary, kindInfo, reasmStartText, krillPackerName, overwritesSystemArea, parseVsf, pastEndText, startsFromMonitor, patchEnd, patchFileName, START_STUB, SYSTEM_AREA, type Addr, type AsmBookmark, type AnalysisResult, type Block, type BlockKind, type Crt, type D64File, type LoaderPart, type MusicPlayer, type PackingInfo, type Patch, type Project, type RenderResult, type StartIo, type SymbolRef, tapeDirectory, tapeDirEntry, tapeScreen, type TapeFile, type JunkArea, shiftText, viewOffsetProblem, type ViewOffset } from '@mimir/core';
 import { blockFolders, blockView, type BlockView } from '../lib/blockfolders';
 import { Icon } from '../lib/icons';
 import { parseGoto } from '../lib/goto';
@@ -108,7 +108,7 @@ interface SidebarProps {
   junk: JunkProps;
   /** the bytes the listing shows at another address (spec 10.4) */
   viewOffsets: ViewOffsetsProps;
-  /** play the music block that starts at `start` (the Blocks view's play button), in VICE or DeepSID as `musicPlayer`
+  /** play the music block that starts at `start` (the Blocks view's play button), in Mimir, VICE or DeepSID as `musicPlayer`
    *  says (Settings → Toolchain) */
   onPlayMusic?: (start: Addr) => void;
   musicPlayer?: MusicPlayer;
@@ -279,12 +279,12 @@ const showsIn = (v: BlockView) => (v.tab === 'gfx' ? `show it in Graphics, drawn
  * or folds it up (closed when the app starts, the user's choice kept for the run), on a block goes to it; the folder
  * with the block at the cursor is marked while it is closed. While the filter has text, only the folders with blocks it
  * keeps are there, open (one folded up stays so until the text changes), with how many of their blocks it keeps.
- * A music block has a play button at the end of its row: it plays the block in VICE or DeepSID, as Settings → Toolchain
+ * A music block has a play button at the end of its row: it plays the block in Mimir, VICE or DeepSID, as Settings → Toolchain
  * says, without moving the cursor. Shift+click on a block shows it, selected, in its type's own view (`blockView`):
  * a bitmap in Graphics as a bitmap, a text in Memory as PETSCII or screen codes, and so on; each row's tip says where.
  */
 function BlocksView({ A, R, cursor, q, setQ, onNavigate, onPlayMusic, musicPlayer = 'vice', onShowBlock }: Pick<SidebarProps, 'A' | 'R' | 'cursor' | 'onNavigate' | 'onPlayMusic' | 'musicPlayer' | 'onShowBlock'> & { q: string; setQ: (q: string) => void }) {
-  const playerName = musicPlayer === 'deepsid' ? 'DeepSID' : 'VICE';
+  const playerName = musicPlayerName(musicPlayer);
   const opened = useUi(s => s.blkOpen), setUi = useUi(s => s.set);
   const ql = q.trim().toLowerCase();
   // the folders folded up while the filter has this text

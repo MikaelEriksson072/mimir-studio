@@ -132,3 +132,48 @@ select.sg-input { padding: 0 4px; }
 .sg-run-progress { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; min-width: 260px; max-width: 60vw; padding: 7px 10px 7px 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: var(--shadow); font-size: 12.5px; }
 .sg-run-progress .sg-bar { flex: 0 0 110px; }
 .sg-run-progress > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Mimir's own SID player (components/SidPlayerWindow.tsx, spec 8.6): a script window's frame (.sg-win) over the app,
+   under the dialogs. Its texts change ten times a second while a tune plays: what is in it is laid out and painted
+   on its own (contain), each line with a height of its own */
+.sidp-win { z-index: 40; contain: layout paint; }
+.sidp-top { display: flex; align-items: flex-start; gap: 12px; padding: 9px 11px 6px; min-width: 0; }
+.sidp-what { flex: 1 1 0; min-width: 0; }
+.sidp-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidp-from { color: var(--fg-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidp-clock { flex: none; text-align: right; }
+.sidp-time { font-family: var(--font-code); font-size: 20px; line-height: 22px; font-variant-numeric: tabular-nums; }
+.sidp-say { color: var(--fg-3); font-size: 12px; white-space: nowrap; }
+.sidp-say.bad { color: var(--err); }
+.sidp-bar { display: flex; align-items: center; gap: 6px; padding: 2px 11px 8px; }
+.sidp-bar .btn { display: inline-flex; align-items: center; gap: 5px; }
+.sidp-play { min-width: 74px; justify-content: center; }
+.sidp-gap { flex: 1 1 0; }
+.sidp-step { width: 24px; height: 24px; }
+.sidp-step:disabled { opacity: .35; cursor: default; }
+.sidp-next svg { transform: rotate(180deg); }
+.sidp-song { min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; color: var(--fg-2); }
+.sidp-problem { margin: 0 11px 8px; padding: 6px 9px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--err) 55%, var(--line-2)); background: color-mix(in srgb, var(--err) 10%, transparent); line-height: 1.4; }
+.sidp-how { margin: 0 11px 8px; color: var(--fg-3); font-size: 12px; line-height: 1.4; max-height: 5.6em; overflow-y: auto; }
+.sidp-scope { display: block; margin: 0 11px; width: calc(100% - 22px); height: 56px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.sidp-voices { padding: 7px 11px 3px; }
+.sidp-voice { display: grid; grid-template-columns: 8px 12px 38px minmax(0, 1fr) 46px 70px 58px; align-items: center; gap: 8px; height: 28px; }
+.sidp-voice.off .sidp-note, .sidp-voice.off .sidp-wave, .sidp-voice.off .sidp-adsr { opacity: .45; }
+.sidp-gate { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--line-2); }
+.sidp-gate.on { background: var(--accent-hi); border-color: var(--accent-hi); }
+.sidp-vn { color: var(--fg-3); }
+.sidp-note { font-weight: 600; }
+.sidp-wave { color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidp-adsr { color: var(--fg-3); }
+.sidp-env, .sidp-level { display: block; height: 6px; border-radius: 3px; background: var(--bg); border: 1px solid var(--line-2); overflow: hidden; }
+.sidp-env span, .sidp-level span { display: block; height: 100%; background: var(--accent); }
+.sidp-mute { justify-content: center; padding: 0 6px; }
+.sidp-mute.on { border-color: var(--warn); color: var(--warn); }
+.sidp-facts { display: grid; gap: 2px; padding: 3px 11px 7px; color: var(--fg-2); font-size: 12px; }
+.sidp-facts span { height: 17px; line-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidp-foot { display: flex; align-items: center; gap: 12px; padding: 6px 11px; border-top: 1px solid var(--line); min-height: 36px; }
+.sidp-set { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-2); }
+.sidp-set select { height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; padding: 0 4px; }
+.sidp-vol input { width: 96px; }
+.sidp-level { flex: 1 1 40px; min-width: 30px; }
+.sidp-roms { flex: none; font-size: 12px; }

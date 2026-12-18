@@ -474,12 +474,12 @@ const buildPacked = js('build_packed', 'Pack and start', 'The program packed wit
   'build.start(packed.prg, { name: "packed.prg", debugger: inDebugger });',
   'build.requests.forEach(text => print("Then: " + text));',
 ]);
-const sidFiles = js('sid_files', 'List the music and make .sid files', 'The program\'s music listed, each tune made a .sid file, and one of them played in VICE or DeepSID.', [], [
+const sidFiles = js('sid_files', 'List the music and make .sid files', 'The program\'s music listed, each tune made a .sid file, and one of them played in Mimir, VICE or DeepSID.', [], [
   ...box('List the music and make .sid files', [
   'Lists the program\'s music as the analysis found it: each tune\'s block,',
   'its init and play routines, and whether it plays when it is run on its',
   'own. Each tune can be made a .sid file (Last run: To the project…, Save…)',
-  'and one of them played, in VICE with Mimir\'s player or in DeepSID. It',
+  'and one of them played, in Mimir\'s SID player, VICE or DeepSID. It',
   'shows what a script can do with SID music: sid.tunes, a tune\'s sid(),',
   'run() and player(), sid.parse and sid.make for .sid files, sid.play.',
   'Nothing is played before the run has ended well; nothing of the program',

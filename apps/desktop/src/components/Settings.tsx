@@ -438,9 +438,10 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           'Empty: C64SC.vsf (x64sc) or C64.vsf (x64) in VICE\'s settings folder (%APPDATA%\\vice), where Snapshot → Quicksave snapshot (Alt+F11) writes it. The Explorer can open each new one by itself.'),
       ] },
       { title: 'Music', items: [
-        sel('musicPlayer', 'Play music blocks in', [['vice', 'VICE: a PRG with a player that calls init and play'], ['deepsid', 'DeepSID (deepsid.chordian.net): the .sid file, online']],
+        sel('musicPlayer', 'Play music blocks in', [['mimir', 'Mimir: its own SID player, in a window of the app'], ['vice', 'VICE: a PRG with a player that calls init and play'], ['deepsid', 'DeepSID (deepsid.chordian.net): the .sid file, online']],
           'Play music (the block\'s right-click menu, the inspector, the command palette) plays the block here.',
-          'VICE: keys 1-9 and 0 start songs $00-$09, + and - the next and the one before, the border shows the raster time of play.\n'
+          'Mimir: its own SID player, in a small window over the app, with neither VICE nor the internet: the tune runs in a C64 of Mimir\'s own with the driver VICE is given and is heard through Mimir\'s SID (6581 or 8580). The window has the songs, the tune\'s time, the three voices (each can be muted), the filter and the raster time of play.\n'
+          + 'VICE: keys 1-9 and 0 start songs $00-$09, + and - the next and the one before, the border shows the raster time of play.\n'
           + 'DeepSID: a window of its own opens with DeepSID, and the .sid the export writes goes to its Load SID, which sends the file to DeepSID\'s server (it keeps it there to play it) and plays it with DeepSID\'s emulator; needs the internet.'),
       ] },
     ] },

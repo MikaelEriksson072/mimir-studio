@@ -234,7 +234,8 @@ mimir-studio/
 │  ├─ src/struct.ts                struct-block: fälten (`StructField`), deras storlek, text och värden (10.3)
 │  ├─ src/c64/vsf-mimir.ts         debuggerns hela C64 som snapshotfil (.vsf med Mimirs egen modul): skriva, läsa, bilden (10.6)
 │  ├─ src/script-library.ts        biblioteket för ett JavaScript-skript: `library` (SID, sprites, teckenset, bitmappar: läs, sök, lägg i minnet, lägg till) (10.3, 10.6)
-│  ├─ src/script-sid.ts            SID-musiken för ett JavaScript-skript: `sid` (programmets låtar, .sid-filer, spelaren körd bild för bild, spela i VICE/DeepSID) (10.3)
+│  ├─ src/script-sid.ts            SID-musiken för ett JavaScript-skript: `sid` (programmets låtar, .sid-filer, spelaren körd bild för bild, spela i Mimir/VICE/DeepSID) (10.3)
+│  ├─ src/c64/tune-player.ts       `TunePlayer`: Mimirs egen SID-spelare, VICE-drivrutinen körd i Sindris C64 och hörd genom `SidChip` (8.6)
 │  ├─ src/script-build.ts          bygge och körning för ett JavaScript-skript: `build` (senaste bygget, Verify, Build & Run, starta en PRG) (10.3)
 │  ├─ src/script-export.ts         exporten för ett JavaScript-skript: `exporter` (läs, ändra, lägg till, skriv) (10.3)
 │  ├─ src/script-loader.ts         loadern för ett JavaScript-skript: `loader` (loaderflikens filer, grupper, skript) (10.3)
@@ -990,6 +991,68 @@ båda) eller ljudeffekter:
 Yie Ar Kung-Fus `$890c` (tre gånger, spelets `jsr $890f` varje bildruta, 3 toner på 60 s, ojämnt ljud i VICE) och Ooze
 The Escapes `$329d` (4 toner). Yie Ar Kung-Fus låt på bandet (`file_8070`) har inte längre effekternas kod i sitt block
 (`$8070-$82e5` i stället för `$8070-$9fff`) och spelar lika (RMS 3 844). Tid lika (−1,3 %, medianen −1 ms).
+
+**I Mimirs egen SID-spelare** (2026-12-18). Användaren, när ljudet i Mimirs C64 fanns (13.2m): "nu när vi kan spela
+sid's i mimir, skapa ett alternativ till deepsid och vice spelning till att använda en egen sid spelare." Det är ett
+tredje val i Settings → Toolchain → VICE & music → *Play music blocks in* (`Settings.musicPlayer` = `'mimir'`;
+`MUSIC_PLAYERS`, `musicPlayerName` i `model.ts`): musikblock (högerklicksmenyn, inspektorn, Blocks-vyn, översikten,
+paletten), bibliotekets låtar (*Play in Mimir* finns alltid bredvid de två andra) och skriptens `sid.play` (`in: "mimir"`)
+spelar då i ett litet fönster i appen, utan VICE och utan internet. VICE är kvar som standard; valet är användarens.
+
+- **Kärnan** (`c64/tune-player.ts`, `TunePlayer`). Låten spelar efter samma regler som i VICE, för det som körs är
+  samma PRG (`sidPlayer()`): blockets byte och drivrutinen som lägger dem på plats, anropar init med låten i A, X och
+  Y och play varje bildruta från ett rasteravbrott. Samplingsspelare, snapshotspelare som spelar vidare och rutinerna
+  bredvid blocket (X och Y, kommandon, volymen, byte utanför blocket) behöver alltså ingenting eget här. Maskinen är
+  Sindris `C64` (CPU, VIC:ens tider med bad lines, båda CIA) och ljudet `SidChip` (13.2m), som får varje skrivning
+  till SID:en med sin cykel. Drivrutinens egen start (flytten av bytena, skärmen) körs ohörd, fram till
+  `SidPlayer.marks.start`: låtens tid räknas från att init anropas. `marks.call`/`marks.back` är drivrutinens
+  `jsr play` och raden efter: cyklerna däremellan är **rastertiden för play** (`playTime`: senaste, längsta, antal
+  anrop), det VICE-spelaren visar som en stapel i ramen. Ny låt = en ny maskin med `song`; inga tangenter.
+- **ROM.** Inga ROM-filer behövs: utan dem används Sindris ersättnings-ROM (`standInRoms()`), som har de bitar av
+  KERNAL som drivrutinen går igenom (avbrottens ingångar och slut), och RAM sätts som KERNAL lämnar det där det
+  betyder något (PAL i `$02a6`, vektorerna, tangentbordets portar). Finns VICE (Settings → Toolchain) används dess
+  ROM, från READY (`readyC64`). En låt som själv anropar KERNAL eller BASIC stannar med ersättningarna (en JAM), och
+  `end` säger var och att VICE:s ROM behövs; tiden och ljudet går vidare som registren lämnades.
+- **Ljudet går inte genom fönstrets tråd** (`workers/sid-player.worker.ts`, `workers/sid-out.worklet.js`,
+  `lib/sid-player.ts`). Låtens C64 kör i en egen worker, och ljudutgångens AudioWorklet ber den om sampel över en
+  egen port (`MessageChannel`) så att 90 ms alltid väntar; workern kör maskinen så långt det tar. Ljudutgångens
+  klocka styr alltså takten, och varken fönstrets ritande eller dess timrar är i vägen: låten spelar jämnt medan
+  fönstret analyserar, ritar eller är minimerat. (Debuggerns ljud, 13.2m, går genom fönstrets animationsrutor, för där
+  körs maskinen i fönstret.) Varje start har ett nummer (`gen`): det som väntar av en tidigare låt släpps, och en
+  begäran som kommer före låten besvaras tom, så att utgången frågar igen. Worklet-filen är ren JavaScript och laddas
+  som den är (`new URL(…, import.meta.url)`: sidans CSP tillåter bara skript från appen själv). I bygget måste den
+  vara en egen fil: Vite bäddar annars in en så liten fil som en `data:`-adress, som CSP stoppar (spelaren sade då
+  *the sound output could not be opened*; e2e-testet fann det, i förhandsvisningen syns det inte). Därför
+  `build.assetsInlineLimit` i `electron.vite.config.ts`, som säger nej för `.worklet.js`.
+- **Fönstret** (`components/SidPlayerWindow.tsx`, en `.sg-win` över appen, klasserna `sidp-…`): låtens namn, var den
+  kommer från, init, play och `$01`; tiden; *Pause*/*Play*, *From the start*, låten före och nästa (`Song 2 of 5` när
+  antalet är känt, annars `Song $01`, 0–255); ljudet som kurva (från där det stiger genom sitt medel, så en hållen
+  ton står still); de tre rösterna som låten lämnar registren (gate, ton, vågform med pulsbredd, sync/ring/test, AD
+  och SR, envelopens nivå) med *Mute* per röst (`SidChip.muted`: chippet kör rösten som vanligt; en annan låt börjar med alla röster
+  hörda, en annan sång i samma låt behåller dem); filtret och
+  volymen; rastertiden för play; antalet skrivningar per sekund till `$d418` när det är en samplingsspelare; SID-modell
+  (6581/8580), volym och nivån på det som faktiskt går till ljudutgången (en `AnalyserNode` efter volymen); vilka ROM.
+  Modell, volym och fönstrets plats sparas (`kr.sidPlayer`). Mellanslag pausar, ← → byter låt, Esc eller × stänger, och
+  att stänga stoppar låten. Texterna uppdateras tio gånger i sekunden, kurvan varje animationsruta; fönstret har
+  `contain: layout paint`, så resten av appen ritas inte om av det (10.7, ritandet under en körning).
+- **En körning i Mimirs C64 med ljud** (`soundRun`) pausar låten (`sidGiveWay`): fönstret säger *Paused for the C64's
+  run*, och *Play* låter den gå vidare.
+- **Mina val, inte användarens ord**: att det är ett val bredvid de två andra och inte standard; ett fönster i appen
+  och inte en flik; att drivrutinen återanvänds i stället för en spelare som anropar init och play från värden; mute,
+  kurvan och rastertiden; att stänga = stopp.
+- **Mätt** (2026-12-18): bibliotekets fem låtar (Bromance, IK+ under KERNAL, Intro 3, Rambo med sina kommandon, The Last
+  Ninja med X och Y) spelar alla 20 s utan stopp med både ersättnings-ROM och VICE:s, samma RMS och samma rastertid med
+  båda (Bromance 1 060 cykler, längst 1 827; Last Ninja 1 321, längst 3 525); 20 s låt tar 1,1–1,4 s att räkna fram
+  (6–7 % av en kärna, i workern), starten 10–35 ms. I webbläsaren (renderer-förhandsvisningen, utan `kr`, alltså
+  ersättnings-ROM) spelar demots `music_1000`: tiden går, röst 1 visar tonerna, play 24 cykler, och nivån efter volymen
+  är över noll; e2e-testet säger detsamma om den byggda appen. Ingen har lyssnat på den i den byggda appen än: fråga
+  hur den låter.
+- **Inte gjort**: flera anrop av play per bildruta eller CIA-takt enligt en .sid-fils `speed`-flaggor (som i VICE-vägen:
+  en gång per bildruta), NTSC, två SID, snabbspolning, en spellista, export till WAV.
+- **Tester**: core `test/tune-player.test.ts` (6: tonhöjd och tid utan ROM-filer, låt i A/X/Y, mute, modell,
+  rastertiden, stopp i KERNAL med ersättningarna, en låt utan play och en under KERNAL, samma med VICE:s ROM),
+  `script-sid.test.ts` (`in: "mimir"`, `ScriptSidRequest.tune`), `main.test.ts` (inställningen), e2e
+  `app-build.spec.ts` "with Mimir chosen in Settings, a music block plays in Mimir's own SID player…".
 
 **I DeepSID** (`electron/main/deepsid.ts`) går `.sid`-filen till sidans Load SID, och när den listats klickas dess rad. DeepSID
 hämtar sin mapplista med jQuery-anrop när sidan öppnas, och ett klick på en rad spelar `browser.songs[rad − subFolders]`.
@@ -4133,9 +4196,9 @@ $06, $08` i `.asm`-filen efter en körning.
     `sid.note(frekvens, { ntsc })` ett frekvensvärde som `{ name, octave, hz, cents }` (`"A-4"`; `null` för 0) och
     `sid.noteTables()` var nottabeller finns i `mem` (`noteTables`).
   - Spela: `sid.player(vad, { song, title })` gör spelar-PRG:n och `sid.play(vad, { song, in })` begär att något
-    spelas, där *vad* är en låt, en .sid-fil eller `{ bytes, load, init, play }` och `in` är `"vice"` eller
+    spelas, där *vad* är en låt, en .sid-fil eller `{ bytes, load, init, play }` och `in` är `"mimir"`, `"vice"` eller
     `"deepsid"` (inte givet: där Settings → Toolchain säger, `sid.musicPlayer`). Ingenting spelas under körningen:
-    körningen slutar med begäran (`ScriptRun.plays`, `ScriptSidRequest` med .sid-filen och spelar-PRG:n, högst
+    körningen slutar med begäran (`ScriptRun.plays`, `ScriptSidRequest` med .sid-filen, spelar-PRG:n och `tune`, det Mimirs egen spelare får, högst
     `SID_REQUESTS` = 4) och appen spelar dem när körningen slutat väl (`doScriptRequests`, `playScriptTune`), efter
     exporten och byggena. I safe mode spelas ingenting: *Last run* visar *Would play*; annars *Played*.
   - Låtarna ges bara till en körning av skriptet självt (inte *Run on files*, *Run with values* eller före Build &
@@ -4889,11 +4952,11 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   beside the cards*. Fliken läser bibliotekets mapp när den visas och har en egen knapp för att läsa den igen. Den
   listar allt som kort, det nyaste först, med en bild (de första tecknen, spritesarna, bilden) och var det togs; *All /
   SIDs / Sprites / Chars / Bitmaps / Snapshots* väljer sort och filtret letar i namn, källa och kompositör. Dubbelklick
-  på en låts kort spelar den i VICE eller DeepSID som Settings → Toolchain säger. Fliken visar det valda stort bredvid
+  på en låts kort spelar den i Mimirs egen SID-spelare, VICE eller DeepSID som Settings → Toolchain säger. Fliken visar det valda stort bredvid
   korten: tecknen och spritesarna med multicolor, fyra färger,
   antal per rad och zoom (sparas för det, en halv sekund efter senaste ändringen), sprites också som en animation
   (bildruta för bildruta, 2–50 per sekund, från och till), ett klick på ett tecken eller en sprite visar dess byte; en
-  låts texter, adresser, init och play med *Play in VICE* och *Play in DeepSID* och, med flera låtar, vilken som startar;
+  låts texter, adresser, init och play med *Play in Mimir*, *Play in VICE* och *Play in DeepSID* (den valda först) och, med flera låtar, vilken som startar;
   en bitmapp som bilden i de färger filen har (`pictureImage`: varje cell med sin skärmbyte och sitt färg-RAM), lika
   bred som rutan (*Fit*) eller 1–3×, med formatet och bakgrunden.
   VICE spelar en `.sid` ur biblioteket med Mimirs spelare (`sidPlayer`, 8.6): init med låten, sedan play varje
@@ -14675,7 +14738,7 @@ Sedan kommer analysens delar, ett kort var:
   vid typens första block, markerat och ritat som den typen (sprites, chars, bitmap, screens); därunder VIC-banken,
   bitmappsläge, multicolor och spritepekare.
 - **Music**: musikblocken (högst tre) med intervall, init och play (länkar till listningen) och vad körningen av dem
-  spelade (5.8). Varje block har en knapp **Play** som spelar det där Settings → Toolchain säger, i VICE eller DeepSID,
+  spelade (5.8). Varje block har en knapp **Play** som spelar det där Settings → Toolchain säger, i Mimirs egen SID-spelare, VICE eller DeepSID,
   som Blocks-vyns spelknapp (samma titel, samma `playMusic` i `App.tsx`); ett musikintervall vars byte du har märkt som
   något annat får ingen knapp.
 

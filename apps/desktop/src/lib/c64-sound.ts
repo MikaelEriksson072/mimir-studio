@@ -8,6 +8,7 @@
 
 import type { AsmC64 } from '@mimir/core';
 import { useScripts } from '../store/scripts';
+import { sidGiveWay } from './sid-player';
 
 /** how far ahead of now a block is put when playing starts or has run dry (s) */
 const LEAD = 0.06;
@@ -96,7 +97,8 @@ export const soundNow = (): SoundNow => ({ playing: c64Sound.playing, level: c64
  */
 export function soundRun(m: AsmC64): { frame: (speed: number) => void; end: () => void } {
   // (the sound output is open before the run starts to count its time; the C64 screen's panel has opened it already)
-  if (useScripts.getState().c64.sound) c64Sound.warm();
+  // (a tune playing in Mimir's SID player gives way to a C64 that has its own sound)
+  if (useScripts.getState().c64.sound) { c64Sound.warm(); sidGiveWay(); }
   return {
     frame: speed => {
       const p = useScripts.getState().c64;

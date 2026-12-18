@@ -161,12 +161,19 @@ describe('sid in a JavaScript script', () => {
     expect(sidRequestText(r.plays![1])).toMatch(/^music played in DeepSID/);
     // not said: where Settings says
     expect(run(['sid.play(sid.tune);', 'print(sid.musicPlayer);'], data('deepsid')).plays![0].player).toBe('deepsid');
+    // Mimir's own SID player: what its driver is made of goes with the request, with the song asked for
+    const own = run(['sid.play(sid.tune, { song: 2, in: "Mimir" });', 'print(sid.requests[0]);', 'print(sid.musicPlayer);'], data('mimir'));
+    expect(own.error).toBeUndefined();
+    expect(own.prints).toEqual(['music played in Mimir: init $1000 with song $02, then play $1003 each frame', 'Mimir']);
+    const req = own.plays![0];
+    expect([req.player, req.tune!.load, req.tune!.init, req.tune!.play, req.tune!.song]).toEqual(['mimir', 0x1000, 0x1000, 0x1003, 2]);
+    expect(req.tune!.data).toEqual(program.bytes);
   });
 
   it('plays nothing when the run stops with an error, four tunes at most, and not where playing is not given', () => {
     expect(run(['sid.play(sid.tune);', 'throw new Error("no");']).plays).toBeUndefined();
     expect(run(['for (let i = 0; i < 5; i++) sid.play(sid.tune);']).error?.msg).toBe('RangeError: sid.play: a run asks for 4 tunes to be played at most');
-    expect(run(['sid.play(sid.tune, { in: "winamp" });']).error?.msg).toMatch(/^RangeError: sid\.play: in is "vice" or "deepsid"/);
+    expect(run(['sid.play(sid.tune, { in: "winamp" });']).error?.msg).toMatch(/^RangeError: sid\.play: in is "mimir", "vice" or "deepsid"/);
     expect(run(['sid.play({ bytes: [0x60], load: 0x1000 });'], null).error?.msg).toMatch(/^Error: sid\.play: playing is not given here/);
   });
 });

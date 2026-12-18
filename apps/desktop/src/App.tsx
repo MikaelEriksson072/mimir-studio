@@ -131,6 +131,9 @@ import { asmBookmarkSpan, newBookmarkId } from './components/AsmBookmarks';
 import type { PackProgress, PackResult } from './components/Pack';
 import { ContextMenu } from './components/ContextMenu';
 import { ScriptWindows } from './components/ScriptWindows';
+import { SidPlayerWindow } from './components/SidPlayerWindow';
+import { sidPlay } from './lib/sid-player';
+import { MUSIC_PLAYERS, musicPlayerName as playerName, type MusicPlayer, type SidPlayerOptions } from '@mimir/core';
 import { Splitter } from './components/Splitter';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CloseNotSavedModal, CloseUnsavedModal, CreateProjectModal, gitNote, ignoreOut, StartScreen, UnsavedWorkModal } from './components/Start';
@@ -4156,7 +4159,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         tunes.push({ name, file: p1.files[A1.owner[b.start]]?.name ?? null, start: load, end: load + b.end - b.start, init, play, why: m?.why ?? [], score: m?.score ?? 0, data: d });
       } catch { /* a block that cannot play is not a tune */ }
     }
-    return { player: toolchain.musicPlayer === 'deepsid' ? 'deepsid' : 'vice', tunes };
+    return { player: toolchain.musicPlayer, tunes };
   };
   /** the library as it is now, for a JavaScript script's `library` (core script-library.ts): read first when it has
    *  not been; null outside the desktop app */
@@ -4189,10 +4192,17 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (there.length) toast(`"${script}": the library has ${there.length === 1 ? 'these bytes' : `${there.length} of them`} already: ${there.slice(0, 3).join(', ')}${there.length > 3 ? ', …' : ''}`, 'info');
     return true;
   };
-  /** a tune a script asked to be played (sid.play): in VICE with Mimir's player, or in DeepSID as its .sid */
+  /** a tune a script asked to be played (sid.play): in Mimir's own SID player, in VICE with Mimir's driver, or in
+   *  DeepSID as its .sid */
   const playScriptTune = async (script: string, p: ScriptSidRequest): Promise<boolean> => {
-    if (!kr) { needDesktop(); return false; }
     const where = p.player;
+    if (where === 'mimir') {
+      if (!p.tune) { toast(`"${script}": ${p.name} cannot play in Mimir: ${p.problem ?? 'the player could not be made'}`, 'err'); return false; }
+      void sidPlay({ name: p.name, from: `asked for by the script "${script}"`, how: null, tune: p.tune, songs: null });
+      for (const x of p.warnings) toast(x, 'warn');
+      return true;
+    }
+    if (!kr) { needDesktop(); return false; }
     try {
       if (where === 'deepsid') {
         const file = deepSidName(p.name, p.sid);
@@ -4556,10 +4566,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     } catch (e) { toast(`Save failed: ${errorText(e)}`, 'err'); }
   };
   /** where music blocks play (Settings → Toolchain) */
-  const musicPlayerName = toolchain.musicPlayer === 'deepsid' ? 'DeepSID' : 'VICE';
+  const musicPlayerName = playerName(toolchain.musicPlayer);
   /** the debugger Build & Run in a debugger (Shift+F5) starts the program in */
   const debuggerName = toolchain.debugger === 'c64d' ? 'C64 Debugger' : 'Retro Debugger';
-  /** The music block at `at` in VICE: a PRG of its bytes (those the export's .sid holds) with a driver that puts them
+  /** The music block at `at` in Mimir's own SID player (lib/sid-player.ts): the PRG VICE is given, run in a C64 of
+   *  Mimir's own and heard through Mimir's SID, in the player's window. Or in VICE: a PRG of its bytes (those the export's .sid holds) with a driver that puts them
    *  where they run, calls init with the song in A, X and Y and play each frame from a raster interrupt (c64/sidplayer.ts); or
    *  in DeepSID, the online player, as the .sid the export writes (electron/main/deepsid.ts). A snapshot's player that init
    *  no longer starts again plays on from the snapshot: init puts back the bytes outside the block it reads (musicPlayData) */
@@ -4584,7 +4595,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     return { m, load, init, play, name, span, dg, d };
   };
   const playMusic = async (at: Addr | null | undefined) => {
-    if (!kr) return needDesktop();
+    const where = toolchain.musicPlayer;
+    if (!kr && where !== 'mimir') return needDesktop();
     const b = at != null ? findBlock(A.blocks, at) : null;
     if (!b || b.type !== 'music') { toast('Put the cursor on a music block to play it', 'warn'); return; }
     const { m, load, init, play, name, span, dg, d } = musicData(b);
@@ -4612,7 +4624,17 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       : `${name} may not play: ${d.problem}. It plays with its init $${h4(init)} and the song in A, X and Y`, 'warn');
     // the player's PRG holds the block alone: a run of it on its own tells whether that is enough
     if (d.alone) toast(`${name} may not play: with only its block (${span}) in memory, ${d.alone}. The player may need bytes outside the block, or other entries`, 'warn');
-    if (toolchain.musicPlayer === 'deepsid') {
+    // what the player's driver takes: the bytes VICE's PRG and Mimir's own player are made of
+    const file0 = project.files[A.owner[b.start]]?.name;
+    const tune: SidPlayerOptions = { data: d.data, load: d.load, init: d.init, play: d.play, parts: d.parts, digi: d.digi, busy: d.busy, title: file0 ? `${name} IN ${file0}` : name,
+      ...(d.song != null ? { song: d.song } : {}), ...(d.regs ? { fixed: { x: d.regs.x, y: d.regs.y } } : {}) };
+    if (where === 'mimir') {
+      // (a snapshot's player played on has the one song it was in)
+      void sidPlay({ name, from: `${span}${file0 ? ` of ${file0}` : ''}`, how: how ? how.replace(/^./, c => c.toUpperCase()) : null, tune, songs: d.resume ? 1 : songCount ?? null });
+      return;
+    }
+    if (!kr) return needDesktop();
+    if (where === 'deepsid') {
       try {
         // (a sample player as an RSID, a real C64's interrupts, with its samples)
         const sid = musicSidFile(d, `${project.name || 'music'} ${h4(load)}`);
@@ -4628,9 +4650,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       return;
     }
     try {
-      const file0 = project.files[A.owner[b.start]]?.name;
-      const p = sidPlayer({ data: d.data, load: d.load, init: d.init, play: d.play, parts: d.parts, digi: d.digi, busy: d.busy, title: file0 ? `${name} IN ${file0}` : name,
-        ...(d.song != null ? { song: d.song } : {}), ...(d.regs ? { fixed: { x: d.regs.x, y: d.regs.y } } : {}) });
+      const p = sidPlayer(tune);
       const file = `${name}.prg`;
       const w = await kr.writeExport({ target: 'temp', name: 'play', files: { [file]: p.prg } });
       if (!w) return;
@@ -4741,8 +4761,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     } else if (useUi.getState().libFolded) setUi({ sidePanel: true, libFolded: false });
   }, [tab, setUi]);
   useEffect(() => { if (sidePanel && useUi.getState().libFolded) setUi({ libFolded: false }); }, [sidePanel, setUi]);
-  /** A SID of the library played: in DeepSID as it is, in VICE with Mimir's player (init with the song, then play
-   *  each frame; an RSID's interrupts as they start them, a sample player's as the entry says) */
+  /** A SID of the library played: in Mimir's own SID player or in VICE with Mimir's driver (init with the song, then
+   *  play each frame; an RSID's interrupts as they start them, a sample player's as the entry says) */
   /** a .sid played by the C64 Ultimate's own SID player, on its SID chip (13.2i); with no address set its window opens */
   const playOnUltimate = async (name: string, sid: Uint8Array) => {
     if (!kr) return needDesktop();
@@ -4757,13 +4777,19 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const { load, name, d } = musicData(b);
     try { void playOnUltimate(name, musicSidFile(d, `${project.name || 'music'} ${h4(load)}`)); } catch (e) { toast(`Could not make a .sid of ${name}: ${errorText(e)}`, 'err'); }
   };
-  const playLibrary = async (item: LibraryItem, o: { player?: 'vice' | 'deepsid'; song?: number } = {}) => {
+  const playLibrary = async (item: LibraryItem, o: { player?: MusicPlayer; song?: number } = {}) => {
     if (!kr) return needDesktop();
     if (item.kind === 'snapshots') { debugLibrarySnapshot(item); return; }
     if (item.kind !== 'sid') { showLibrary({ kind: item.kind, file: item.file }); return; }
     let s: ReturnType<typeof parsePsid>;
     try { s = parsePsid(item.data); } catch (e) { toast(`${item.file} is not a .sid Mimir can play: ${errorText(e)}`, 'err'); return; }
     const where = o.player ?? toolchain.musicPlayer;
+    if (where === 'mimir') {
+      const digi = item.digi ?? (s.play === 0 ? { nmi: false, hz: 0 } : undefined);
+      void sidPlay({ name: item.name, from: `the library (${item.file})`, how: null, songs: Math.max(1, Math.min(256, s.songs)), ...(s.author && s.author !== '<?>' ? { author: s.author } : {}), ...(s.released ? { released: s.released } : {}),
+        tune: { data: s.data, load: s.location, init: s.init, play: s.play, song: o.song ?? Math.max(0, s.startSong - 1), title: item.name, ...(digi ? { digi } : {}), ...(item.busy ? { busy: item.busy } : {}) } });
+      return;
+    }
     if (where === 'deepsid') {
       try {
         const file = deepSidName(item.name, item.data);
@@ -4870,12 +4896,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** an item's right-click menu (a card of the Library tab) */
   const libraryMenu = (item: LibraryItem, x: number, y: number) => {
-    const other = toolchain.musicPlayer === 'vice' ? 'deepsid' : 'vice';
     setMenu({ x, y, items: [
       { header: item.name },
       ...(item.kind === 'sid' ? [
         { label: `Play in ${musicPlayerName}`, icon: 'play', run: () => void playLibrary(item) },
-        { label: `Play in ${other === 'vice' ? 'VICE' : 'DeepSID'}`, run: () => void playLibrary(item, { player: other }) },
+        ...MUSIC_PLAYERS.filter(p => p !== toolchain.musicPlayer).map(p => ({ label: `Play in ${playerName(p)}`, run: () => void playLibrary(item, { player: p }) })),
         { label: 'Play on the C64 Ultimate (its own SID)', icon: 'ultimate', run: () => void playOnUltimate(item.name, item.data) },
         { sep: true },
       ] satisfies MenuItem[] : []),
@@ -7342,6 +7367,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         ? <div className="drop asm-drop"><div><Icon name="upload" size={28} /><p>Drop files to copy them into the project's folder: on a folder in the file list into it, else by kind (a SID in music, sprites in sprites, a picture in bitmaps, a source beside the main file, the rest in data)</p><small>A .d64, .g64, .tap or .t64 goes in the drive or the datasette, as Run takes it</small></div></div>
         : <div className="drop"><div><Icon name="upload" size={28} /><p>Drop .prg files, VICE snapshots (.vsf) or a cartridge (.crt) to open them, a .d64 or .g64 to mount it or a .tap or .t64 to put it in the datasette</p><small>Hold Shift to add them to the current project</small></div></div>)}
       <ScriptWindows onStop={stopScript} />
+      <SidPlayerWindow />
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
       {packSource && <div className="pack-over" role="dialog" aria-label="Pack a file">
         <QuickPack source={packSource} onBack={() => setPackSource(null)} back={{ label: home ? `Back to ${home.name}` : 'Back to the work', title: 'Back to the work, as it was' }} />

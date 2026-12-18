@@ -182,7 +182,8 @@ export interface Settings {
    * argument template: {dir} the export's folder, {file} its first .asm file */
   editorPath: string;
   editorArgs: string;
-  /** where a music block plays: in VICE (a PRG with a driver that calls init and play) or in DeepSID, the online SID
+  /** where a music block plays: in Mimir's own SID player (the same driver in a C64 of Mimir's own, heard through
+   *  Mimir's SID: c64/tune-player.ts), in VICE (a PRG with a driver that calls init and play) or in DeepSID, the online SID
    *  player (deepsid.chordian.net), as the .sid the export writes */
   musicPlayer: MusicPlayer;
   /** the debugger Build & Run in a debugger (Shift+F5) starts the program in, instead of VICE (spec 13.2b) */
@@ -209,7 +210,7 @@ export interface Settings {
   ultimatePassword: string;
 }
 
-export type MusicPlayer = 'vice' | 'deepsid';
+export type MusicPlayer = 'mimir' | 'vice' | 'deepsid';
 /** the assemblers the source can be written for (Settings.assembler) */
 export type AssemblerId = 'kick' | '64tass';
 /** Retro Debugger, or C64 Debugger (both Marcin Skoczylas', with VICE inside) */

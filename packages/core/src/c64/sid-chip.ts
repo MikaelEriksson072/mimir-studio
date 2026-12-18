@@ -76,6 +76,8 @@ export class SidChip {
   readonly regs = new Uint8Array(0x19);
   /** the cycle it has run to */
   at: number;
+  /** the voices that are not heard, a bit each (bit 0: voice 1): a player's own, the chip runs them as ever */
+  muted = 0;
 
   // the voices: accumulator, noise register, and the waveform's 12 bits while none is on
   private readonly acc = new Int32Array(3).fill(0x555555);
@@ -306,8 +308,10 @@ export class SidChip {
   private sample(): void {
     const regs = this.regs, route = regs[0x17], mode = regs[0x18];
     const zero = this.zero, dc = this.voiceDc, env = this.env;
+    const muted = this.muted;
     let vi = 0, vnf = 0;
     for (let i = 0; i < 3; i++) {
+      if (muted & (1 << i)) { this.wave(i); continue; }
       const v = (this.wave(i) - zero) * env[i] * (1 / (2048 * 255)) + dc;
       if (route & (1 << i)) vi += v;
       else if (i !== 2 || !(mode & 0x80)) vnf += v;

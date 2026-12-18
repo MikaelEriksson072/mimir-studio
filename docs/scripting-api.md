@@ -33,7 +33,7 @@ Addresses are numbers (`0xc000`) or names in quotes (`"tbl_001"`, a label, a var
 | [`tapes`](#api-g-tapes) | tape images made and changed: tapes.create("tap" or "t64", { name }), tapes.open(bytes), tapes.mounted (a copy of the tape in the datasette); a tape's files, add("name", bytes, { load }), remove, rename, toT64(), toTap(), save("name.tap") and insert(); a TAP's pulses, pause() and cut() |
 | [`cartridges`](#api-g-cartridges) | cartridge images made and changed: cartridges.create("normal", { name, size, data }) with the standard structures as templates (cartridges.layouts), cartridges.fromProgram(bytes), cartridges.open(bytes), cartridges.project (a copy of the project's cartridge); a cartridge's chips, add(bank, load, bytes), read, write, peek and poke by bank, setStart(cold), save("name.crt") and run() |
 | [`blocks`](#api-g-blocks) | the program's blocks: blocks.all, blocks.at(address), blocks.mark(start, end, type, { fmt, row }), blocks.struct("name", ["x: byte", "name: text[8]"]) for records of fields, blocks.define("name", …) for a custom type, a block's bytes, records, format() and split() |
-| [`sid`](#api-g-sid) | SID music: sid.tunes (the program's music, each with sid(), player() and run()), sid.parse(file), sid.make(bytes, { load, init, play }), sid.run({ init, play }) frame by frame, sid.play(tune) in VICE or DeepSID |
+| [`sid`](#api-g-sid) | SID music: sid.tunes (the program's music, each with sid(), player() and run()), sid.parse(file), sid.make(bytes, { load, init, play }), sid.run({ init, play }) frame by frame, sid.play(tune) in Mimir, VICE or DeepSID |
 | [`library`](#api-g-library) | the library of SIDs, sprites, charsets and bitmaps: library.items (and sids, sprites, chars, bitmaps), library.find("name"), an item's bytes, put(at) and asFile(), library.add(kind, bytes, { name }) |
 | [`loader`](#api-g-loader) | the loader of the mounted disk or tape, as its loader tab shows it, or null: loader.files, loader.groups, loader.find("name"), loader.load("name"), loader.script |
 | [`loaders`](#api-g-loaders) | the loaders of the mounted disk and the tape: a list (empty when Mimir knows none) |
@@ -574,7 +574,7 @@ From `blocks.define(…)`, `blocks.defined[i]`.
 
 ## <a id="api-g-sid"></a>sid
 
-SID music: sid.tunes (the program's music, each with sid(), player() and run()), sid.parse(file), sid.make(bytes, { load, init, play }), sid.run({ init, play }) frame by frame, sid.play(tune) in VICE or DeepSID.
+SID music: sid.tunes (the program's music, each with sid(), player() and run()), sid.parse(file), sid.make(bytes, { load, init, play }), sid.run({ init, play }) frame by frame, sid.play(tune) in Mimir, VICE or DeepSID.
 
 <a id="api-t-sid"></a>
 
@@ -588,11 +588,11 @@ SID music: sid.tunes (the program's music, each with sid(), player() and run()),
 | <a id="api-t-sid-load"></a>`load(file, at)` | a .sid file's bytes copied into mem where they load (or at an address) | [.sid file read](#api-t-sidFile) |
 | <a id="api-t-sid-run"></a>`run({ init, play, song, a, x, y, frames })` | a player run in a copy of mem: init, then play once a frame; gives what it wrote to the SID | [player run frame by frame](#api-t-sidRun) |
 | <a id="api-t-sid-player"></a>`player(tune, .sid file or { bytes, load, init, play }, { song, title })` | the PRG that plays it in VICE | [player prg](#api-t-sidPlayer) |
-| <a id="api-t-sid-play"></a>`play(tune, .sid file or { bytes, load, init, play }, { song, in })` | played when the run has ended well, in VICE or DeepSID |  |
+| <a id="api-t-sid-play"></a>`play(tune, .sid file or { bytes, load, init, play }, { song, in })` | played when the run has ended well, in Mimir's SID player, VICE or DeepSID (in: "mimir", "vice", "deepsid") |  |
 | <a id="api-t-sid-note"></a>`note(frequency, { ntsc })` | a voice's frequency value as { name, octave, hz, cents }, or null for 0 | [note](#api-t-sidNote) |
 | <a id="api-t-sid-voices"></a>`voices(registers)` | a dump's 25 registers read: the three voices, with volume, cutoff, resonance and filtered | [sid's three voices](#api-t-voices) |
 | <a id="api-t-sid-noteTables"></a>`noteTables()` | where note frequency tables are in mem: a list of { start, end } | [a list](#api-t-list) of [stretches of memory](#api-t-file) |
-| <a id="api-t-sid-musicPlayer"></a>`musicPlayer` | where music plays (Settings → Toolchain): "VICE" or "DeepSID" | [text](#api-t-text) |
+| <a id="api-t-sid-musicPlayer"></a>`musicPlayer` | where music plays (Settings → Toolchain): "Mimir", "VICE" or "DeepSID" | [text](#api-t-text) |
 | <a id="api-t-sid-requests"></a>`requests` | what the script has asked to be played so far, a text each | [a list](#api-t-list) of [texts](#api-t-text) |
 
 ### <a id="api-t-tune"></a>A tune of the program
@@ -614,7 +614,7 @@ From `sid.tunes[i]`, `sid.tune`, `sid.at(…)`.
 | <a id="api-t-tune-samples"></a>`samples` | a sample player's { nmi, hz }, else null |  |
 | <a id="api-t-tune-why"></a>`why` | what the analysis found it by, a text each | [a list](#api-t-list) of [texts](#api-t-text) |
 | <a id="api-t-tune-score"></a>`score` | how sure the analysis is |  |
-| <a id="api-t-tune-plays"></a>`plays` | what it plays with in VICE, in DeepSID and as a .sid: { start, end, bytes, init, play, parts, routine, problem, alone } | [what a tune plays with](#api-t-tunePlays) |
+| <a id="api-t-tune-plays"></a>`plays` | what it plays with in Mimir, in VICE, in DeepSID and as a .sid: { start, end, bytes, init, play, parts, routine, problem, alone } | [what a tune plays with](#api-t-tunePlays) |
 | <a id="api-t-tune-sid"></a>`sid({ name, author, released })` | its .sid file, as the export writes it | [bytes](#api-t-bytes) |
 | <a id="api-t-tune-player"></a>`player({ song, title })` | the PRG that plays it in VICE: { prg, port, driver, screen, warnings } | [player prg](#api-t-sidPlayer) |
 | <a id="api-t-tune-run"></a>`run({ song, frames })` | it run on its own: init, then play once a frame; gives what it wrote to the SID | [player run frame by frame](#api-t-sidRun) |
@@ -2489,7 +2489,7 @@ Written in Kick Assembler (a 64tass project gets them in 64tass). The decryption
 | List the loader's files | `loader_files` | The files the loader of the mounted disk or tape loads, as its loader tab lists them: each with its group, where it loads and its size; one or all of them made files. | `saveFile`, `showScript` |
 | Export with a header and a file list | `export_own` | The export written by a script: a comment line first in every source, a list of the export's files added, and the export written as Export writes it. | `header`, `listFile`, `elsewhere` |
 | Pack and start | `build_packed` | The program packed with Brokkr and the packed file started in VICE or the debugger, after the round-trip check. | `format`, `verifyFirst`, `inDebugger` |
-| List the music and make .sid files | `sid_files` | The program's music listed, each tune made a .sid file, and one of them played in VICE or DeepSID. | `makeFiles`, `author`, `playTune`, `playSong` |
+| List the music and make .sid files | `sid_files` | The program's music listed, each tune made a .sid file, and one of them played in Mimir, VICE or DeepSID. | `makeFiles`, `author`, `playTune`, `playSong` |
 | Print the notes a tune plays | `sid_notes` | A player run frame by frame, and what it wrote to the SID printed: each voice's note, waveform and gate. | `tune`, `init`, `play`, `song`, `frames` |
 | List the library and add the music | `library_items` | The library's SIDs, sprites, charsets and bitmaps listed, and the program's music added to it. | `kind`, `search`, `addMusic`, `author` |
 | List the blocks and mark a table of records | `block_records` | The program's blocks listed, and a table of records marked as a struct: a line a field in the listing. | `type`, `table`, `count`, `typeName`, `fields` |
@@ -2567,7 +2567,7 @@ The JavaScript templates written in Python, one for one: each does what the Java
 | List the loader's files | `loader_files` | The files the loader of the mounted disk or tape loads, as its loader tab lists them: each with its group, where it loads and its size; one or all of them made files. | `SAVE_FILE`, `SHOW_SCRIPT` |
 | Export with a header and a file list | `export_own` | The export written by a script: a comment line first in every source, a list of the export's files added, and the export written as Export writes it. | `HEADER`, `LIST_FILE`, `ELSEWHERE` |
 | Pack and start | `build_packed` | The program packed with Brokkr and the packed file started in VICE or the debugger, after the round-trip check. | `FORMAT`, `VERIFY_FIRST`, `IN_DEBUGGER` |
-| List the music and make .sid files | `sid_files` | The program's music listed, each tune made a .sid file, and one of them played in VICE or DeepSID. | `MAKE_FILES`, `AUTHOR`, `PLAY_TUNE`, `PLAY_SONG` |
+| List the music and make .sid files | `sid_files` | The program's music listed, each tune made a .sid file, and one of them played in Mimir, VICE or DeepSID. | `MAKE_FILES`, `AUTHOR`, `PLAY_TUNE`, `PLAY_SONG` |
 | Print the notes a tune plays | `sid_notes` | A player run frame by frame, and what it wrote to the SID printed: each voice's note, waveform and gate. | `TUNE`, `INIT`, `PLAY`, `SONG`, `FRAMES` |
 | List the library and add the music | `library_items` | The library's SIDs, sprites, charsets and bitmaps listed, and the program's music added to it. | `KIND`, `SEARCH`, `ADD_MUSIC`, `AUTHOR` |
 | List the blocks and mark a table of records | `block_records` | The program's blocks listed, and a table of records marked as a struct: a line a field in the listing. | `TYPE`, `TABLE`, `COUNT`, `TYPE_NAME`, `FIELDS` |

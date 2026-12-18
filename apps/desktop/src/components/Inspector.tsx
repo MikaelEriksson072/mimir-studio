@@ -2,7 +2,7 @@
  * was clicked: its name and comments), graphics/music/text preview. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { structSize, structText, textEncoding, zpPairable, ALL_BANKS, bankRange, banksOf, describePorts, findBlock, h2, h4, kindInfo, loadAddress, MARK_AS, mergeOverride, OPC, portName, portsOf, portText, refsShown, relocAt, relocLoadedAt, shiftText, viewOffsetAt, RAN_READ, RAN_START, type Addr, type AnalysisResult, type Block, type CyclePath, type Project, type RenderResult, FORMATTABLE, type NumberFormat, type CartMode, type SpriteColors } from '@mimir/core';
-import type { MusicPlayer, TypeGroup } from '@mimir/core';
+import { musicPlayerName, type MusicPlayer, type TypeGroup } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx, GROUP_LABEL, GROUP_ORDER, groupOfType } from '../lib/util';
 import { HelpTip } from './HelpTip';
@@ -29,7 +29,7 @@ interface InspectorProps {
   onNavigate: (a: Addr) => void; onSelect: (s: Addr, e: Addr) => void;
   onMark: (id: string, range: { start: Addr; end: Addr }) => void; onRename: (a: Addr, name: string) => void;
   onBlockComment: (a: Addr, text: string) => void; onClearOverride: (b: Block) => void;
-  /** play the music block that starts at `start`, in VICE or DeepSID as `musicPlayer` says (Settings → Toolchain) */
+  /** play the music block that starts at `start`, in Mimir, VICE or DeepSID as `musicPlayer` says (Settings → Toolchain) */
   onPlayMusic?: (start: Addr) => void;
   /** the music, sprite or charset block that starts at `start` to the library (spec 10.6) */
   onAddToLibrary?: (start: Addr) => void;
@@ -283,14 +283,16 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
                 <dt>Export</dt><dd className="mono small">music/music_{h4(music.start)}.sid (PSID v2) via LoadSid</dd>
               </dl>
               {onPlayMusic && <div className="merge-row"><button className="btn small" onClick={() => onPlayMusic(blk.start)}
-                title={musicPlayer === 'deepsid'
-                  ? 'DeepSID, the online SID player, plays the .sid the export writes, in a window of its own: its Load SID sends the file to DeepSID\'s server. Settings → Toolchain picks VICE or DeepSID'
-                  : music.digi && !music.play ? 'VICE plays the block\'s bytes with its samples and song: init with song $00 starts the interrupt that plays them, and nothing is called each frame. Settings → Toolchain picks VICE or DeepSID'
-                  : music.initRegs && (music.initRegs.x != null || music.initRegs.y != null) ? 'VICE plays the block\'s bytes with a routine next to them that gives init X and Y as the program does, the song in A, then play each frame from a raster interrupt. Settings → Toolchain picks VICE or DeepSID'
-                  : music.songs ? `VICE plays the block's bytes with a routine next to them that puts in place what the program's routine for song A leaves for play, then play each frame from a raster interrupt. ${music.songs.length > 1 ? `Keys 1-${Math.min(9, music.songs.length)} start the songs` : 'Key 1 starts it again'}. Settings → Toolchain picks VICE or DeepSID`
-                  : music.commands ? `VICE plays the block's bytes with routines next to them that call the player with song A's command, then with the frame's each frame from a raster interrupt, as the program does. ${music.commands.songs.length > 1 ? `Keys 1-${Math.min(9, music.commands.songs.length)} start the songs` : 'Key 1 starts it again'}. Settings → Toolchain picks VICE or DeepSID`
-                  : 'VICE plays the block\'s bytes (those the .sid holds): init with song $00, then play each frame from a raster interrupt. Keys 1-9 and 0 start songs $00-$09, + and - the next and the one before. Settings → Toolchain picks VICE or DeepSID'}>
-                Play in {musicPlayer === 'deepsid' ? 'DeepSID' : 'VICE'}</button>
+                title={musicPlayer === 'mimir'
+                  ? 'Mimir\'s own SID player plays the block\'s bytes (those the .sid holds) in a window of its own, as VICE would: in a C64 of Mimir\'s own, with a driver that calls init with the song and play each frame (a sample player\'s own interrupt, the routines Mimir puts next to a block), heard through Mimir\'s SID. The window has the songs, the three voices and the raster time of play. Settings → Toolchain picks Mimir, VICE or DeepSID'
+                  : musicPlayer === 'deepsid'
+                  ? 'DeepSID, the online SID player, plays the .sid the export writes, in a window of its own: its Load SID sends the file to DeepSID\'s server. Settings → Toolchain picks Mimir, VICE or DeepSID'
+                  : music.digi && !music.play ? 'VICE plays the block\'s bytes with its samples and song: init with song $00 starts the interrupt that plays them, and nothing is called each frame. Settings → Toolchain picks Mimir, VICE or DeepSID'
+                  : music.initRegs && (music.initRegs.x != null || music.initRegs.y != null) ? 'VICE plays the block\'s bytes with a routine next to them that gives init X and Y as the program does, the song in A, then play each frame from a raster interrupt. Settings → Toolchain picks Mimir, VICE or DeepSID'
+                  : music.songs ? `VICE plays the block's bytes with a routine next to them that puts in place what the program's routine for song A leaves for play, then play each frame from a raster interrupt. ${music.songs.length > 1 ? `Keys 1-${Math.min(9, music.songs.length)} start the songs` : 'Key 1 starts it again'}. Settings → Toolchain picks Mimir, VICE or DeepSID`
+                  : music.commands ? `VICE plays the block's bytes with routines next to them that call the player with song A's command, then with the frame's each frame from a raster interrupt, as the program does. ${music.commands.songs.length > 1 ? `Keys 1-${Math.min(9, music.commands.songs.length)} start the songs` : 'Key 1 starts it again'}. Settings → Toolchain picks Mimir, VICE or DeepSID`
+                  : 'VICE plays the block\'s bytes (those the .sid holds): init with song $00, then play each frame from a raster interrupt. Keys 1-9 and 0 start songs $00-$09, + and - the next and the one before. Settings → Toolchain picks Mimir, VICE or DeepSID'}>
+                Play in {musicPlayerName(musicPlayer ?? 'vice')}</button>
                 {onAddToLibrary && <button className="btn small" onClick={() => onAddToLibrary(blk.start)} title="Keep the tune as a .sid in the library (the Library tab), for every project, named after where it was found"><Icon name="library" size={13} />Add to library</button>}</div>}
             </>
           ) : textPreview ? <pre className="text-prev">{textPreview}</pre>

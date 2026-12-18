@@ -441,7 +441,7 @@ function RunPane({ script, kept, stale, onEdit, onMenu, onToProject, onSave, onG
         {kept.safe && <p className="small muted">Safe mode: nothing is started. Switch safe mode off and run it again.</p>}
       </div> : null}
       {run.plays?.length ? <div className="scr-wrote scr-acted">
-        <h5 className="scr-group-h" title="The tunes the script's sid.play() asked for: played when the run has ended well (after the export and the builds, when it asked for those too), in VICE with Mimir's player or in DeepSID. In safe mode nothing is played">{kept.safe ? 'Would play' : 'Played'}</h5>
+        <h5 className="scr-group-h" title="The tunes the script's sid.play() asked for: played when the run has ended well (after the export and the builds, when it asked for those too), in Mimir's own SID player, in VICE with Mimir's driver or in DeepSID. In safe mode nothing is played">{kept.safe ? 'Would play' : 'Played'}</h5>
         <ul className="scr-acted-list" aria-label={kept.safe ? 'What the run would play' : 'What the run played'}>
           {run.plays.map((p, i) => <li key={i}><Icon name={kept.safe ? 'shield' : 'check'} size={12} className={kept.safe ? undefined : 'scr-tab-ok'} />{sidRequestText(p)}</li>)}
         </ul>

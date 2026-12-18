@@ -84,7 +84,9 @@ export default defineConfig({
     root: resolve(__dirname, 'src'),
     plugins: [react(), devCsp(), pyodideFiles(), dataUrls()],
     worker: { format: 'es' },
-    build: { rollupOptions: { input: { index: resolve(__dirname, 'src/index.html') } } },
+    // (an AudioWorklet's module is a file of its own however small: as a data: URL the page's CSP, script-src 'self',
+    // would not let it load. The SID player's sound output, workers/sid-out.worklet.js)
+    build: { assetsInlineLimit: file => (file.endsWith('.worklet.js') ? false : undefined), rollupOptions: { input: { index: resolve(__dirname, 'src/index.html') } } },
     server: { fs: { allow: [resolve(__dirname, '../..')] } },
   },
 });

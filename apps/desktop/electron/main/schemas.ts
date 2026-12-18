@@ -96,7 +96,7 @@ export const toolchainSettingsSchema = z.object({
   viceQuicksave: z.string().max(1024),
   editorPath: z.string().max(1024),
   editorArgs: z.string().max(1024),
-  musicPlayer: z.enum(['vice', 'deepsid']),
+  musicPlayer: z.enum(['mimir', 'vice', 'deepsid']),
   debugger: z.enum(['retro', 'c64d']),
   retroDebuggerPath: z.string().max(1024),
   retroDebuggerArgs: z.string().max(1024),

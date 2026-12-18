@@ -954,7 +954,7 @@ test('a music block plays in VICE: from its right-click menu, the inspector, the
     const folder = page.getByRole('list', { name: 'Block types' }).locator('.blk-folder-head').filter({ hasText: 'Music (SID)' });
     if (await folder.getAttribute('aria-expanded') !== 'true') await folder.click();
     const play = page.getByRole('group', { name: 'Music (SID) blocks' }).getByRole('button', { name: 'Play music_1800 in VICE' });
-    await expect(play).toHaveAttribute('title', /^Play music_1800 in VICE: init with song \$00, then play each frame\. Settings → Toolchain picks VICE or DeepSID$/);
+    await expect(play).toHaveAttribute('title', /^Play music_1800 in VICE: init with song \$00, then play each frame\. Settings → Toolchain picks Mimir, VICE or DeepSID$/);
     // the toasts before it go first, so the one it brings is its own
     await expect(toast(page, played)).toHaveCount(0, { timeout: 15_000 });
     const before = newest();
@@ -966,6 +966,107 @@ test('a music block plays in VICE: from its right-click menu, the inspector, the
     await expect(statusBar(page)).not.toContainText('Music (SID)');
   });
   for (const d of new Set(seen)) rmSync(d, { recursive: true, force: true });
+});
+
+test('with Mimir chosen in Settings, a music block plays in Mimir\'s own SID player: its window has the tune\'s time, its voices and the raster time of play', async ({ page }) => {
+  await waitForListing(page);
+  await page.getByRole('button', { name: 'Demo', exact: true }).click();
+  await expect(toast(page, 'Showcase loaded: the Bookmarks view is a tour of it, F2 goes to the next stop')).toBeVisible();
+  await waitForListing(page);
+
+  await test.step('Settings → Toolchain → VICE & music picks Mimir for music blocks (VICE until then)', async () => {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.getByRole('tab', { name: 'VICE & music' }).click();
+    const player = page.locator('#set-musicPlayer');
+    await expect(player).toHaveValue('vice');
+    await player.selectOption('mimir');
+    await page.getByRole('button', { name: 'Save settings' }).click();
+  });
+
+  const win = page.getByRole('dialog', { name: 'SID player' });
+  const time = win.getByRole('timer', { name: 'The tune\'s time' });
+  const seconds = async () => { const [m, s] = ((await time.textContent()) ?? '0:00').split(':').map(Number); return m * 60 + s; };
+
+  await test.step('the right-click menu plays the block in the player\'s window: no VICE, no toast, the tune\'s time runs', async () => {
+    await listing(page).click();
+    await goTo(page, '1800');
+    await expect(statusBar(page)).toContainText('$1800 · Music (SID)');
+    await expect(headerRow(page, '1800')).toBeVisible();
+    await expect(win).toHaveCount(0);
+    await headerRow(page, '1800').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Play music in Mimir ($1800)' }).click();
+    await expect(win).toBeVisible();
+    await expect(win.locator('.sidp-name')).toHaveText('music_1800');
+    await expect(win.locator('.sidp-from').first()).toHaveText(/^\$1800-\$19cc of \S+ · init \$1800, play \$1803, \$01 = \$37$/);
+    await expect(win.getByRole('status')).toHaveText('Playing', { timeout: 20_000 });
+    await expect(win.locator('.sidp-song')).toHaveText('Song $00');
+    await expect.poll(seconds, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+    // what plays: a voice has a note, play's raster time is measured, and sound goes to the output
+    await expect.poll(async () => (await win.locator('.sidp-note').allTextContents()).some(t => /^[A-G][-#]\d$/.test(t))).toBe(true);
+    await expect(win.locator('.sidp-facts')).toContainText(/Play: [\d.]+ raster lines \(\d+ cycles\), most [\d.]+ \(\d+\)/);
+    await expect(win.locator('.sidp-facts')).toContainText(/Filter: .* volume \$[0-9a-f]/);
+    await expect.poll(async () => Number(await win.getByRole('meter', { name: 'Sound level' }).getAttribute('aria-valuenow')), { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect(win.locator('.sidp-problem')).toHaveCount(0);
+    // (it is not VICE's: nothing was started, nothing said in a toast)
+    await expect(toast(page, /plays music_1800/)).toHaveCount(0);
+  });
+
+  await test.step('Pause holds the tune still and Play lets it go on; a voice is muted and heard again', async () => {
+    await win.getByRole('button', { name: 'Pause' }).click();
+    await expect(win.getByRole('status')).toHaveText('Paused');
+    const at = await seconds();
+    await page.waitForTimeout(1600);
+    expect(await seconds()).toBe(at);
+    await expect(win.getByRole('meter', { name: 'Sound level' })).toHaveAttribute('aria-valuenow', '0');
+    await win.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(win.getByRole('status')).toHaveText('Playing');
+    await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThan(at);
+    const mute = win.getByRole('button', { name: /^Voice 1 / });
+    await expect(mute).toHaveAttribute('aria-pressed', 'false');
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-pressed', 'true');
+    await expect(mute).toHaveText('Muted');
+    await mute.click();
+    await expect(mute).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  await test.step('the next song starts from its init, and From the start starts the song again', async () => {
+    await expect(win.getByRole('button', { name: 'The song before' })).toBeDisabled();
+    await win.getByRole('button', { name: 'The next song' }).click();
+    await expect(win.locator('.sidp-song')).toHaveText('Song $01');
+    await expect(win.getByRole('status')).toHaveText('Playing', { timeout: 20_000 });
+    expect(await seconds()).toBeLessThan(2);
+    await win.getByRole('button', { name: 'The song before' }).click();
+    await expect(win.locator('.sidp-song')).toHaveText('Song $00');
+    await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+    await win.getByRole('button', { name: 'From the start' }).click();
+    await expect.poll(seconds).toBeLessThan(2);
+  });
+
+  await test.step('the SID model and the volume are the player\'s own, kept by the app', async () => {
+    await win.getByLabel('The SID model').selectOption('6581');
+    // (the arrow keys in the slider are the slider's, not the songs')
+    await win.getByLabel('The player\'s volume').focus();
+    await page.keyboard.press('ArrowLeft');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.sidPlayer') ?? '{}') as { volume: number; model: number })).toMatchObject({ volume: 69, model: 6581 });
+    await expect(win.locator('.sidp-song')).toHaveText('Song $00');
+    await expect(win.getByRole('status')).toHaveText('Playing');
+  });
+
+  await test.step('the inspector\'s button and the Blocks view\'s say Mimir and play it in the same window; closing it stops the tune', async () => {
+    await page.locator('aside.insp-col').getByRole('button', { name: 'Play in Mimir' }).click();
+    await expect(win).toHaveCount(1);
+    await expect.poll(seconds).toBeLessThan(2);
+    await page.locator('nav.activity').getByRole('button', { name: 'Blocks' }).click();
+    const folder = page.getByRole('list', { name: 'Block types' }).locator('.blk-folder-head').filter({ hasText: 'Music (SID)' });
+    if (await folder.getAttribute('aria-expanded') !== 'true') await folder.click();
+    const play = page.getByRole('group', { name: 'Music (SID) blocks' }).getByRole('button', { name: 'Play music_1800 in Mimir' });
+    await expect(play).toHaveAttribute('title', 'Play music_1800 in Mimir, Mimir\'s own SID player: init with song $00, then play each frame. Settings → Toolchain picks Mimir, VICE or DeepSID');
+    await play.click();
+    await expect(win.getByRole('status')).toHaveText('Playing', { timeout: 20_000 });
+    await win.getByRole('button', { name: 'Close the SID player' }).click();
+    await expect(win).toHaveCount(0);
+  });
 });
 
 test('with DeepSID chosen in Settings, a music block plays there: its .sid goes to DeepSID\'s Load SID, in a window of its own', async ({ app, page }) => {
@@ -1018,7 +1119,7 @@ test('with DeepSID chosen in Settings, a music block plays there: its .sid goes 
     const folder = page.getByRole('list', { name: 'Block types' }).locator('.blk-folder-head').filter({ hasText: 'Music (SID)' });
     if (await folder.getAttribute('aria-expanded') !== 'true') await folder.click();
     const play = page.getByRole('group', { name: 'Music (SID) blocks' }).getByRole('button', { name: 'Play music_1800 in DeepSID' });
-    await expect(play).toHaveAttribute('title', /^Play music_1800 in DeepSID: the \.sid the export writes, in DeepSID's window\. Settings → Toolchain picks VICE or DeepSID$/);
+    await expect(play).toHaveAttribute('title', /^Play music_1800 in DeepSID: the \.sid the export writes, in DeepSID's window\. Settings → Toolchain picks Mimir, VICE or DeepSID$/);
     // the toasts before it go first, so the one it brings is its own
     await expect(toast(page, /^DeepSID plays music_1800/)).toHaveCount(0, { timeout: 15_000 });
     await play.click();
@@ -1135,7 +1236,7 @@ test('a sample player (a digi) is found, and plays in VICE with its samples and 
     const folder = page.getByRole('list', { name: 'Block types' }).locator('.blk-folder-head').filter({ hasText: 'Music (SID)' });
     if (await folder.getAttribute('aria-expanded') !== 'true') await folder.click();
     const play = page.getByRole('group', { name: 'Music (SID) blocks' }).getByRole('button', { name: 'Play music_0814 in DeepSID' });
-    await expect(play).toHaveAttribute('title', 'Play music_0814 in DeepSID: an RSID of the block and its samples, in DeepSID\'s window. Settings → Toolchain picks VICE or DeepSID');
+    await expect(play).toHaveAttribute('title', 'Play music_0814 in DeepSID: an RSID of the block and its samples, in DeepSID\'s window. Settings → Toolchain picks Mimir, VICE or DeepSID');
     await play.click();
     await expect(toast(page, /^DeepSID plays music_0814 \(\$0814-\$0875\): init \$0814 starts its NMI/)).toBeVisible({ timeout: 30_000 });
     const got = await app.evaluate(async ({ BrowserWindow }, url) => {

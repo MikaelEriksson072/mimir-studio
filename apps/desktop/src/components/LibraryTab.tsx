@@ -1,10 +1,10 @@
 /* The Library tab (spec 10.6): everything in the library as cards, a kind or all of them, and the item picked shown
  * whole beside them: a charset or sprites large, in multicolour or not and in colours of their own (kept for the item),
  * sprites played one after the other as an animation; a bitmap as its picture; a SID's texts and addresses, played in
- * VICE or DeepSID; a snapshot of the debugger's as the picture its screen had, with where its CPU stood, Debug from it
+ * Mimir's own SID player, VICE or DeepSID; a snapshot of the debugger's as the picture its screen had, with where its CPU stood, Debug from it
  * and Open as a project; where each was taken from, its file, rename and the Recycle Bin. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { h2, h4, LIBRARY_KINDS, libraryStem, pictureFormatOf, pictureFormatName, safeFileName, type LibraryColors, type LibraryItem, type LibraryKind } from '@mimir/core';
+import { h2, h4, MUSIC_PLAYERS, musicPlayerName, type MusicPlayer, LIBRARY_KINDS, libraryStem, pictureFormatOf, pictureFormatName, safeFileName, type LibraryColors, type LibraryItem, type LibraryKind } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { C64, C64_NAMES } from '../lib/palette';
@@ -15,8 +15,8 @@ import { LibraryThumb } from './LibraryThumb';
 export interface LibraryTabProps {
   desktop: boolean;
   /** where SIDs play by default (Settings → Toolchain) */
-  player: 'vice' | 'deepsid';
-  onPlay: (item: LibraryItem, o?: { player?: 'vice' | 'deepsid'; song?: number }) => void;
+  player: MusicPlayer;
+  onPlay: (item: LibraryItem, o?: { player?: MusicPlayer; song?: number }) => void;
   /** a snapshot opened as a project of its own (its memory as a file, as a snapshot of VICE's opens) */
   onOpenSnapshot: (item: LibraryItem) => void;
   onReveal: (ref?: LibraryRef) => void;
@@ -24,7 +24,6 @@ export interface LibraryTabProps {
   toast: (msg: string, kind?: 'info' | 'ok' | 'warn' | 'err') => void;
 }
 
-const PLAYER = { vice: 'VICE', deepsid: 'DeepSID' } as const;
 
 export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onReveal, onMenu, toast }: LibraryTabProps) {
   const { listing, loading, selected, kind, q, set, load } = useLibrary();
@@ -53,7 +52,7 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onReveal, 
             <section key={g.k} className="lib-group" aria-label={LIB_KIND[g.k].folder}>
               {kind === 'all' && <h3 className="lib-group-head"><Icon name={LIB_KIND[g.k].icon} size={14} />{LIB_KIND[g.k].folder} <span className="muted">{g.list.length}</span></h3>}
               <div className="lib-cards">
-                {g.list.map(i => <LibraryCard key={`${i.kind}/${i.file}`} item={i} on={sameRef(selected, i)} player={PLAYER[player]}
+                {g.list.map(i => <LibraryCard key={`${i.kind}/${i.file}`} item={i} on={sameRef(selected, i)} player={musicPlayerName(player)}
                   onPick={() => set({ selected: { kind: i.kind, file: i.file } })} onPlay={() => onPlay(i)} onMenu={(x, y) => onMenu(i, x, y)} />)}
               </div>
             </section>
@@ -96,7 +95,7 @@ const PER: Record<'sprites' | 'chars', number[]> = { sprites: [1, 2, 4, 8, 16], 
 const FPS = [2, 4, 6, 8, 10, 12, 15, 20, 25, 50];
 
 /** the item picked, whole, beside the cards */
-function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose, toast }: { item: LibraryItem; player: 'vice' | 'deepsid'; onPlay: LibraryTabProps['onPlay']; onOpenSnapshot: LibraryTabProps['onOpenSnapshot']; onReveal: () => void; onClose: () => void; toast: LibraryTabProps['toast'] }) {
+function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose, toast }: { item: LibraryItem; player: MusicPlayer; onPlay: LibraryTabProps['onPlay']; onOpenSnapshot: LibraryTabProps['onOpenSnapshot']; onReveal: () => void; onClose: () => void; toast: LibraryTabProps['toast'] }) {
   const update = useLibrary(s => s.update), remove = useLibrary(s => s.remove);
   const gfx = item.kind === 'sprites' || item.kind === 'chars';
   const [mc, setMc] = useState(!!item.mc);
@@ -162,8 +161,8 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose
 
       {s ? <>
         <div className="merge-row lib-play-row">
-          <button className="btn primary small" onClick={() => onPlay(item, { player, ...(song != null ? { song } : {}) })}><Icon name="play" size={13} />Play in {PLAYER[player]}</button>
-          <button className="btn small" onClick={() => onPlay(item, { player: player === 'vice' ? 'deepsid' : 'vice', ...(song != null ? { song } : {}) })}>Play in {PLAYER[player === 'vice' ? 'deepsid' : 'vice']}</button>
+          <button className="btn primary small" onClick={() => onPlay(item, { player, ...(song != null ? { song } : {}) })}><Icon name="play" size={13} />Play in {musicPlayerName(player)}</button>
+          {MUSIC_PLAYERS.filter(p => p !== player).map(p => <button key={p} className="btn small" onClick={() => onPlay(item, { player: p, ...(song != null ? { song } : {}) })}>Play in {musicPlayerName(p)}</button>)}
           {s.songs > 1 && <label className="lib-song small">Song <select aria-label="Song" value={song ?? s.startSong - 1} onChange={e => setSong(+e.target.value)}>
             {Array.from({ length: Math.min(s.songs, 256) }, (_, i) => <option key={i} value={i}>{i + 1}{i === s.startSong - 1 ? ' (its first)' : ''}</option>)}</select></label>}
         </div>

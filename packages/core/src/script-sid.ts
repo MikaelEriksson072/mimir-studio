@@ -1,6 +1,7 @@
 /* =====================================================================
  * SID music for a JavaScript script (spec 10.3): the program's music as the analysis found it, .sid files read and
- * made, a player run frame by frame, and a tune played in VICE or DeepSID, as `sid` in a script's code (script-js.ts):
+ * made, a player run frame by frame, and a tune played in Mimir's SID player, VICE or DeepSID, as `sid` in a script's
+ * code (script-js.ts):
  *
  *   sid.tunes                      the program's music blocks: a list (empty when it has none). Each tune:
  *       name, file                 its label, and the program's file it is in
@@ -18,7 +19,7 @@
  *       run({ song, frames })      it run on its own, as sid.run
  *   sid.tune                       the first tune, or null
  *   sid.at(address)                the tune that covers an address, or null
- *   sid.musicPlayer                where music plays (Settings → Toolchain): "VICE" or "DeepSID"
+ *   sid.musicPlayer                where music plays (Settings → Toolchain): "Mimir", "VICE" or "DeepSID"
  *   sid.parse(file)                a .sid file read: { name, author, released, start, end, size, init, play, songs,
  *                                  song, rsid, bytes }
  *   sid.make(bytes, { load, init, play, name, author, released, song, songs, rsid })
@@ -36,8 +37,8 @@
  *   sid.player({ bytes, load, init, play, song, title } or a .sid file)
  *                                  the PRG that plays it in VICE: { prg, port, driver, screen, warnings }
  *   sid.play(what, { song, in })   a tune, a .sid file or { bytes, load, init, play } played when the run has ended
- *                                  well: in VICE with Mimir's player or in DeepSID (in: "vice" or "deepsid"; not
- *                                  given: where Settings says)
+ *                                  well: in Mimir's own SID player, in VICE with Mimir's driver or in DeepSID (in:
+ *                                  "mimir", "vice" or "deepsid"; not given: where Settings says)
  *   sid.note(frequency, { ntsc })  a voice's frequency value (registers 0 and 1) as { name, octave, hz, cents },
  *                                  name such as "A-4"; null for 0
  *   sid.voices(registers)          a dump's 25 registers read: [{ frequency, pulse, control, gate, wave, attack,
@@ -50,7 +51,9 @@
  * ===================================================================== */
 import { noteTables } from './analyze/music';
 import { makePsid, parsePsid } from './c64/psid';
-import { musicSidFile, sidPlayer, type MusicPlayData } from './c64/sidplayer';
+import { musicSidFile, sidPlayer, type MusicPlayData, type SidPlayerOptions } from './c64/sidplayer';
+import { musicPlayerName } from './model';
+import type { MusicPlayer } from './types';
 import { digiPlays, plays, runDigi, runPlayer, USED_RUN } from './c64/sidrun';
 import { sidWithTexts } from './library';
 
@@ -69,18 +72,20 @@ export interface ScriptSidTune {
 /** what the app hands a script's run of the program's music */
 export interface ScriptSidData {
   /** where music plays (Settings → Toolchain) */
-  player: 'vice' | 'deepsid';
+  player: MusicPlayer;
   tunes: ScriptSidTune[];
 }
 
 /** what a script asked to be played: done by the app when the run has ended well. `sid`: the .sid file (DeepSID plays
- *  it); `prg`: Mimir's player with it (VICE), null when it cannot be made (`problem` says why) */
+ *  it); `prg`: Mimir's driver with it (VICE), null when it cannot be made (`problem` says why); `tune`: what that PRG
+ *  is made of (Mimir's own SID player makes it again with the song it is asked for), null with `prg` */
 export interface ScriptSidRequest {
   name: string;
   /** where: as the script said, else where Settings says */
-  player: 'vice' | 'deepsid';
+  player: MusicPlayer;
   sid: Uint8Array;
   prg: Uint8Array | null;
+  tune: SidPlayerOptions | null;
   problem?: string;
   /** what the tune is, in words: "init $1000 with song $00, then play $1003 each frame" */
   how: string;
@@ -98,7 +103,7 @@ const WAVES = ['triangle', 'sawtooth', 'pulse', 'noise'];
 
 /** What a request does, in words: for Last run and the messages. */
 export function sidRequestText(r: ScriptSidRequest): string {
-  return `${r.name} played in ${r.player === 'deepsid' ? 'DeepSID' : 'VICE'}: ${r.how}`;
+  return `${r.name} played in ${musicPlayerName(r.player)}: ${r.how}`;
 }
 
 const ranges = (mask: ArrayLike<number>, bit: number): { start: number; end: number }[] => {
@@ -166,25 +171,28 @@ export function sidApi(data: ScriptSidData | null, ctx: { mem: Uint8Array; addr:
     if (d.digi && d.play === 0) return `init ${h(d.init)} starts its ${d.digi.nmi ? 'NMI' : 'IRQ'}, which plays ${d.digi.hz ? `${d.digi.hz} samples a second` : 'it'}; nothing is called each frame`;
     return `init ${h(d.init)} with song ${h(song, 2)}, then play ${h(d.play)} each frame`;
   };
-  const playerOf = (p: Playable, song: number, title?: unknown) => {
+  const tuneOf = (p: Playable, song: number, title?: unknown): SidPlayerOptions => {
     const d = p.d;
-    const r = sidPlayer({ data: d.data, load: d.load, init: d.init, play: d.play, song, title: String(title ?? p.name).slice(0, 40), ...(d.parts ? { parts: d.parts } : {}), ...(d.digi ? { digi: d.digi } : {}), ...(d.busy ? { busy: d.busy } : {}),
-      ...(d.regs ? { fixed: { x: d.regs.x, y: d.regs.y } } : {}) });
+    return { data: d.data, load: d.load, init: d.init, play: d.play, song, title: String(title ?? p.name).slice(0, 40), ...(d.parts ? { parts: d.parts } : {}), ...(d.digi ? { digi: d.digi } : {}), ...(d.busy ? { busy: d.busy } : {}),
+      ...(d.regs ? { fixed: { x: d.regs.x, y: d.regs.y } } : {}) };
+  };
+  const playerOf = (p: Playable, song: number, title?: unknown) => {
+    const r = sidPlayer(tuneOf(p, song, title));
     return { prg: r.prg, port: r.port, driver: r.driver, screen: r.screen, warnings: r.warnings };
   };
   const ask = (p: Playable, o: { song?: unknown; in?: unknown } = {}) => {
     if (!data) throw new Error('sid.play: playing is not given here (the script runs where it is not: Run on files, Run with values, before Build & Run)');
     if (made.length >= SID_REQUESTS) throw new RangeError(`sid.play: a run asks for ${SID_REQUESTS} tunes to be played at most`);
     const where = o?.in == null ? data.player : String(o.in).toLowerCase();
-    if (where !== 'vice' && where !== 'deepsid') throw new RangeError(`sid.play: in is "vice" or "deepsid" (not ${JSON.stringify(o.in)})`);
+    if (where !== 'mimir' && where !== 'vice' && where !== 'deepsid') throw new RangeError(`sid.play: in is "mimir", "vice" or "deepsid" (not ${JSON.stringify(o.in)})`);
     const song = songOf(o?.song, 'sid.play', p.d.song ?? 0);
     // the .sid: a file given is played as it is (with another song, its start song set); else made of the bytes
     let file = p.sid ?? musicSidFile(p.d, p.name);
     if (o?.song != null) { file = file.slice(); file[0x10] = 0; file[0x11] = Math.min(255, song) + 1; if (((file[0x0e] << 8) | file[0x0f]) < song + 1) { file[0x0e] = (song + 1) >> 8; file[0x0f] = (song + 1) & 0xff; } }
     let prg: Uint8Array | null = null, problem: string | undefined, warnings: string[] = [];
     try { const r = playerOf(p, song); prg = r.prg; warnings = r.warnings; } catch (e) { problem = e instanceof Error ? e.message : String(e); }
-    if (!prg && where === 'vice') throw new Error(`sid.play: ${problem}`);
-    const r: ScriptSidRequest = { name: p.name, player: where, sid: file, prg, ...(problem ? { problem } : {}), how: howText(p.d, song), warnings };
+    if (!prg && where !== 'deepsid') throw new Error(`sid.play: ${problem}`);
+    const r: ScriptSidRequest = { name: p.name, player: where, sid: file, prg, tune: prg ? tuneOf(p, song) : null, ...(problem ? { problem } : {}), how: howText(p.d, song), warnings };
     made.push(r); asked(r);
   };
 
@@ -290,7 +298,7 @@ export function sidApi(data: ScriptSidData | null, ctx: { mem: Uint8Array; addr:
     noteTables() { return noteTables(mem, a => ctx.files.some(f => a >= f.start && a < f.end)); },
   };
   const get = (name: string, f: () => unknown) => Object.defineProperty(api, name, { enumerable: true, get: f });
-  get('musicPlayer', () => (data?.player === 'deepsid' ? 'DeepSID' : 'VICE'));
+  get('musicPlayer', () => musicPlayerName(data?.player ?? 'vice'));
   get('requests', () => made.map(r => sidRequestText(r)));
   return api;
 }

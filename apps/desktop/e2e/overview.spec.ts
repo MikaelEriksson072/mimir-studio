@@ -325,7 +325,7 @@ test('the overview of the analysis opens after a load, and its links go where th
     const play = music.getByRole('button', { name: /^Play \S+ in VICE$/ });
     await expect(play).toHaveCount(1);
     await expect(play).toHaveText('Play');
-    await expect(play).toHaveAttribute('title', /^Play \S+ in VICE: init with song \$00, then play each frame\. Settings → Toolchain picks VICE or DeepSID$/);
+    await expect(play).toHaveAttribute('title', /^Play \S+ in VICE: init with song \$00, then play each frame\. Settings → Toolchain picks Mimir, VICE or DeepSID$/);
     const before = new Set(readdirSync(tmpdir()).filter(d => d.startsWith('mimir-play-')));
     await play.click();
     await expect(toast(page, /^VICE plays \S+ \(\$1000-\$10af\): init \$1000 with song \$00, then play \$\w{4} each frame\./)).toBeVisible();

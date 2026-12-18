@@ -43,6 +43,10 @@ export interface SidPlayer {
   screen: boolean;
   /** what may not play as on the C64 the program ran on */
   warnings: string[];
+  /** places in the driver, for a player that runs it itself (Mimir's own, c64/tune-player.ts): `start`, where all is in
+   *  place and the first song is about to be started; `call` and `back`, the call of play each frame and where it comes
+   *  back to (null: nothing is called each frame) */
+  marks: { start: Addr; call: Addr | null; back: Addr | null };
 }
 
 /** where the block's bytes are in the PRG, before the driver moves them */
@@ -174,7 +178,7 @@ export function sidPlayer(o: SidPlayerOptions): SidPlayer {
     ' lda #$7f', ' sta $dc0d', ' sta $dd0d', ' lda $dc0d', ' lda $dd0d',
     ...vectors,
     ' lda #$1b', ' sta $d011', ` lda #${hex(SID_PLAYER_LINE)}`, ' sta $d012', ` lda #${frames ? '$01' : '$00'}`, ' sta $d01a', ' lda #$ff', ' sta $d019',
-    ` lda #${hex(song)}`, ' jsr start_song',
+    `first_song: lda #${hex(song)}`, ' jsr start_song',
     // the keys: a key pressed starts its song once, until no key is held
     'keys: ldx #11',
     'scan: lda key_rows,x', ' sta $dc00', ' lda $dc01', ' and key_cols,x', ' beq pressed', ' dex', ' bpl scan',
@@ -196,7 +200,7 @@ export function sidPlayer(o: SidPlayerOptions): SidPlayer {
     ...(screen ? ['hex_digit: cmp #10', ' bcc decimal', ' sbc #9', ' rts', 'decimal: adc #$30', ' rts'] : []),
     // the interrupt: straight from the CPU's vector, or through the KERNAL's (which saved the registers)
     'irq: pha', ' txa', ' pha', ' tya', ' pha',
-    ...(frames ? ['irq_kernal: lda #$ff', ' sta $d019', ' inc $d020', ` jsr ${hex(o.play)}`, ' dec $d020'] : ['irq_kernal: lda #$ff', ' sta $d019', ' lda $dc0d']),
+    ...(frames ? ['irq_kernal: lda #$ff', ' sta $d019', ' inc $d020', `call_play: jsr ${hex(o.play)}`, 'played: dec $d020'] : ['irq_kernal: lda #$ff', ' sta $d019', ' lda $dc0d']),
     ' pla', ' tay', ' pla', ' tax', ' pla',
     'nmi: rti',
     `key_rows: .byte ${bytes(KEY_ROWS)}`,
@@ -236,7 +240,8 @@ export function sidPlayer(o: SidPlayerOptions): SidPlayer {
     const r = assemble({ 'player.asm': source }, 'player.asm');
     if (r.errors.length) throw new Error(`The player did not assemble: ${r.errors.map(e => `line ${e.line}: ${e.msg}`).join('; ')}`);
     const sym = (n: string) => Number(r.symbols.get(n));
-    return { mem: r.mem, codeEnd: sym('driver_end'), size: sym('driver_end') - sym('driver') };
+    return { mem: r.mem, codeEnd: sym('driver_end'), size: sym('driver_end') - sym('driver'),
+      marks: { start: sym('first_song'), call: frames ? sym('call_play') : null, back: frames ? sym('played') : null } };
   };
 
   // the driver's size does not depend on where it runs: measured once, then put where it is out of the way
@@ -250,7 +255,7 @@ export function sidPlayer(o: SidPlayerOptions): SidPlayer {
   const body = new Uint8Array(top - 0x0801);
   body.set(b.mem.subarray(0x0801, S));
   segs.forEach((g, k) => body.set(g.data, froms[k] - 0x0801));
-  return { prg: makePrg(0x0801, body), driver: { start: at, end: at + size }, port, screen, warnings };
+  return { prg: makePrg(0x0801, body), driver: { start: at, end: at + size }, port, screen, warnings, marks: b.marks };
 }
 
 /** Where each segment's bytes are in the PRG, from `lo` up to `hi`: one after the other, or (`inPlace`) where it runs

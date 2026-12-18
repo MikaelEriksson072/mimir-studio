@@ -2,7 +2,7 @@
  * worker, the renderer, Node tests and the CLI. Node-only helpers that
  * spawn the toolchain live in '@mimir/core/node'. */
 export * from './types';
-export { T, TYPE_INFO, TYPE_BY_KEY, MARK_AS, MARK_TYPE, DEFAULT_SETTINGS, TOOLCHAIN_KEYS, kindInfo, typeInfo } from './model';
+export { T, TYPE_INFO, TYPE_BY_KEY, MARK_AS, MARK_TYPE, DEFAULT_SETTINGS, TOOLCHAIN_KEYS, MUSIC_PLAYERS, musicPlayer, musicPlayerName, kindInfo, typeInfo } from './model';
 export type { TypeGroup, TypeInfo, MarkAs } from './model';
 export { h2, h4, $2, $4, word } from './util/hex';
 
@@ -70,6 +70,7 @@ export { IFFL_ENTRIES, IFFL_PACKER, IFFL_TABLE, ifflPartName, ifflPieceName, iff
 export { c1541Name, DLOC_BASE, DLOC_ROUTINE, dlocCallText, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, unpackDlocBoot, unpackDlocFile, unpackZx0, type DlocBoot, type DlocCall, type DlocDisk, type DlocEntry, type DlocFile, type DlocName, type DlocRoutine, type DlocScript, type DlocUnpacked } from './c64/dloc-disk';
 export { BITFIRE_VERSION, bitfireFileName, d64writeScript, readBitfireDisk, unpackBitnax, unpackDali, type BitfireDisk, type BitfireFile, type BitfireFormat, type BitfireUnpacked } from './c64/bitfire-disk';
 export { makePsid, parsePsid } from './c64/psid';
+export { TunePlayer, tuneLines, type TunePlayerOptions, type TunePlayTime } from './c64/tune-player';
 export { sidPlayer, musicPlayData, musicSidFile, type SidPlayer, type SidPlayerOptions, type MusicPlayData, type MusicPlayDigi } from './c64/sidplayer';
 export {
   findPictureColors, flatColors, picture, pictureData, pictureFormatName, pictureFormatOf, pictureFromData, PICTURE_FORMATS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, PICTURE_INFO, PICTURE_READS, readPicture, writePicture,

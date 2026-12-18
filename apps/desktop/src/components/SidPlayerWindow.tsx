@@ -1,0 +1,150 @@
+/* The window of Mimir's own SID player (spec 8.6, lib/sid-player.ts): a small window over the app that a music block
+ * or a .sid of the library plays in when Settings → Toolchain says Mimir. It shows the tune, its time and its song,
+ * the sound as a curve, each of the SID's three voices as the tune leaves its registers (note, waveform, pulse width,
+ * envelope) with a button that takes it out of the sound, the filter, and the raster time play takes. Closing it
+ * stops the tune. */
+import React, { useEffect, useRef, type PointerEvent as RPointerEvent } from 'react';
+import { h2, h4, SID_MODELS, tuneLines, type SidModel } from '@mimir/core';
+import { cx } from '../lib/util';
+import { Icon } from '../lib/icons';
+import { filterShown, playerTime, sidClose, sidMoved, sidMute, sidPause, sidScope, sidSetModel, sidSong, sidVolume, useSidPlayer, voiceShown } from '../lib/sid-player';
+
+const WIDTH = 500;
+
+/** the sound as a curve: the last of it, from where it rises through its middle (so that a held note stands still) */
+function Scope({ live }: { live: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const cv = ref.current;
+    if (!cv) return;
+    const g = cv.getContext('2d');
+    if (!g) return;
+    const css = getComputedStyle(cv), line = css.getPropertyValue('--accent-hi').trim() || '#8ab4ff', mid = css.getPropertyValue('--line-2').trim() || '#444';
+    let raf = 0, was: Float32Array | null | undefined;
+    const draw = () => {
+      raf = live ? requestAnimationFrame(draw) : 0;
+      const s = sidScope.samples;
+      if (s === was) return;
+      was = s;
+      const w = cv.width, h = cv.height, n = w;
+      g.clearRect(0, 0, w, h);
+      g.strokeStyle = mid; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(0, h / 2 + 0.5); g.lineTo(w, h / 2 + 0.5); g.stroke();
+      if (!s) return;
+      let mean = 0; for (let i = 0; i < s.length; i++) mean += s[i]; mean /= s.length;
+      let from = 0;
+      for (let i = 1; i < s.length - n; i++) if (s[i - 1] < mean && s[i] >= mean) { from = i; break; }
+      g.strokeStyle = line; g.lineWidth = 1.5;
+      g.beginPath();
+      for (let x = 0; x < n; x++) { const y = h / 2 - Math.max(-1, Math.min(1, s[from + x] * 1.6)) * (h / 2 - 2); if (x) g.lineTo(x, y); else g.moveTo(x, y); }
+      g.stroke();
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [live]);
+  return <canvas ref={ref} className="sidp-scope" width={WIDTH - 22} height={56} aria-hidden="true" />;
+}
+
+export function SidPlayerWindow() {
+  const s = useSidPlayer();
+  const el = useRef<HTMLDivElement>(null);
+  const { tune, song, status, now, loaded } = s;
+  if (!s.open || !tune) return null;
+  const t = tune.tune, playing = status === 'playing', songs = tune.songs;
+  const many = songs == null || songs > 1;
+  const regs = now?.regs ?? null;
+  const filter = regs ? filterShown(regs) : null;
+  const stopped = now?.end ?? null;
+  /** the head dragged moves the window */
+  const drag = (e: RPointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    e.preventDefault();
+    const box = el.current!.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+    const move = (m: PointerEvent) => sidMoved(Math.max(-box.width + 60, Math.min(window.innerWidth - 60, Math.round(box.left + m.clientX - x0))), Math.max(0, Math.min(window.innerHeight - 30, Math.round(box.top + m.clientY - y0))));
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  };
+  // (where it comes by itself: at the window's right edge, above the status bar)
+  const x = Math.max(4, Math.min(window.innerWidth - 60, s.x ?? window.innerWidth - WIDTH - 24)), y = Math.max(0, Math.min(window.innerHeight - 30, s.y ?? 96));
+  const toggle = () => { if (status === 'failed') sidSong(song); else sidPause(playing || status === 'starting'); };
+  const key = (e: React.KeyboardEvent) => {
+    const on = e.target as HTMLElement;
+    if (e.key === 'Escape') { e.stopPropagation(); sidClose(); return; }
+    if (on.closest('input, select')) return;
+    if (e.key === ' ' && !on.closest('button')) { e.preventDefault(); e.stopPropagation(); toggle(); }
+    else if (many && e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); sidSong(song + 1); }
+    else if (many && e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); sidSong(song - 1); }
+  };
+  const what = `${t.play ? `init $${h4(t.init)}, play $${h4(t.play)}` : `init $${h4(t.init)}, nothing called each frame`}${loaded ? `, $01 = $${h2(loaded.port)}` : ''}`;
+  const say = status === 'starting' ? 'Starting…' : status === 'failed' ? 'Not played' : stopped ? 'Stopped' : status === 'paused' ? (s.byRun ? 'Paused for the C64\'s run' : 'Paused') : 'Playing';
+  const time = now?.time ?? null;
+  return (
+    <div ref={el} className="sg-win front sidp-win" role="dialog" aria-label="SID player" tabIndex={-1} style={{ left: x, top: y, width: WIDTH }} onKeyDown={key}>
+      <div className="sg-head" onPointerDown={drag}>
+        <Icon name="music" size={13} /><span className="sg-title">SID player · {tune.name}</span>
+        <button className="icon-btn sg-x" aria-label="Close the SID player" title="Close the player: the tune stops (Esc)" onClick={sidClose}><Icon name="x" size={13} /></button>
+      </div>
+      <div className="sidp-top">
+        <div className="sidp-what">
+          <div className="sidp-name" title={tune.name}>{tune.name}</div>
+          <div className="sidp-from" title={`${tune.from} · ${what}`}>{tune.from} · {what}</div>
+          {(tune.author || tune.released) && <div className="sidp-from">{[tune.author, tune.released].filter(Boolean).join(' · ')}</div>}
+        </div>
+        <div className="sidp-clock">
+          <div className="sidp-time mono" role="timer" aria-label="The tune's time">{playerTime(now?.seconds ?? 0)}</div>
+          <div className={cx('sidp-say', (status === 'failed' || stopped) && 'bad')} role="status">{say}</div>
+        </div>
+      </div>
+      <div className="sidp-bar">
+        <button className="btn small primary sidp-play" onClick={toggle} title={playing ? 'Pause the tune (Space)' : status === 'failed' ? 'Try to play it again' : 'Let the tune go on (Space)'}>
+          <Icon name={playing || status === 'starting' ? 'pause' : 'play'} size={12} />{playing || status === 'starting' ? 'Pause' : 'Play'}</button>
+        <button className="btn small" onClick={() => sidSong(song)} title="Start the song again: its init is called anew"><Icon name="reset" size={12} />From the start</button>
+        <span className="sidp-gap" />
+        {many && <button className="icon-btn sidp-step" aria-label="The song before" title="The song before (←)" disabled={song <= 0} onClick={() => sidSong(song - 1)}><Icon name="left" size={13} /></button>}
+        <span className="sidp-song mono" title={songs == null ? 'The song init was given in A, X and Y. How many the tune has is not known: any of $00-$ff can be asked for' : `The song init was given (${song} in A, X and Y), of the ${songs} the tune has`}>
+          {songs == null ? `Song $${h2(song)}` : `Song ${song + 1} of ${songs}`}</span>
+        {many && <button className="icon-btn sidp-step sidp-next" aria-label="The next song" title="The next song (→)" disabled={songs != null ? song >= songs - 1 : song >= 255} onClick={() => sidSong(song + 1)}><Icon name="left" size={13} /></button>}
+      </div>
+      {s.problem && <p className="sidp-problem" role="alert">It cannot be played here: {s.problem}</p>}
+      {stopped && <p className="sidp-problem" role="alert">The tune stopped: {stopped}. The SID sounds on as it was left.</p>}
+      {tune.how && <p className="sidp-how">{tune.how}</p>}
+      <Scope live={playing} />
+      <div className="sidp-voices" role="group" aria-label="The SID's voices">
+        {[0, 1, 2].map(i => {
+          const v = regs ? voiceShown(regs, i) : null, off = (s.muted & (1 << i)) !== 0, env = now ? Math.round(now.env[i] / 255 * 100) : 0;
+          return (
+            <div key={i} className={cx('sidp-voice', off && 'off')} aria-label={`Voice ${i + 1}`}>
+              <span className={cx('sidp-gate', v?.gate && 'on')} title={v?.gate ? 'The gate is on: the note is held' : 'The gate is off: the note is released'} />
+              <span className="sidp-vn">{i + 1}</span>
+              <span className="sidp-note mono" title={v ? `${v.hz.toFixed(1)} Hz (PAL): $${h4(regs![i * 7] | (regs![i * 7 + 1] << 8))} in $${h4(0xd400 + i * 7)}/$${h4(0xd401 + i * 7)}` : undefined}>{v?.note ?? '---'}</span>
+              <span className="sidp-wave" title={v ? `The control register $${h4(0xd404 + i * 7)} = $${h2(regs![i * 7 + 4])}` : undefined}>{v ? `${v.wave}${v.pulse != null ? ` ${Math.round(v.pulse * 100)}%` : ''}${v.sync ? ' · sync' : ''}${v.ring ? ' · ring' : ''}${v.test ? ' · test' : ''}` : ''}</span>
+              <span className="sidp-adsr mono" title="Attack and decay, sustain and release, as the registers have them">{v ? `${h2(v.ad)} ${h2(v.sr)}` : ''}</span>
+              <span className="sidp-env" role="meter" aria-label={`Voice ${i + 1}'s envelope`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={env} title="The envelope's level now"><span style={{ width: `${env}%` }} /></span>
+              <button className={cx('btn small sidp-mute', off && 'on')} aria-pressed={off} aria-label={`Voice ${i + 1} ${off ? 'is muted: let it be heard' : 'heard: mute it'}`}
+                title={off ? `Voice ${i + 1} is not heard: click to hear it again` : `Take voice ${i + 1} out of the sound (the tune plays it as ever)`} onClick={() => sidMute(s.muted ^ (1 << i))}>{off ? 'Muted' : 'Mute'}</button>
+            </div>
+          );
+        })}
+      </div>
+      <div className="sidp-facts">
+        <span title="The filter and the volume, as $d415-$d418 have them">{filter
+          ? `Filter: ${filter.modes.length && filter.voices.length ? `${filter.modes.join(' + ')} on voice ${filter.voices.join(', ')}, cutoff $${filter.cutoff.toString(16).padStart(3, '0')}, resonance $${filter.resonance.toString(16)}` : 'off'} · volume $${filter.volume.toString(16)}${filter.voice3Off ? ' · voice 3 off' : ''}`
+          : 'Filter: —'}</span>
+        <span title="The time the tune's play routine takes of a frame: from the driver's call of it to its return, with the cycles the VIC holds the CPU up. A frame has 312 raster lines of 63 cycles">{time && time.calls
+          ? `Play: ${tuneLines(time.last)} raster lines (${time.last} cycles), most ${tuneLines(time.max)} (${time.max})`
+          : loaded && !loaded.frames ? 'Play: nothing is called each frame, the tune\'s own interrupt plays' : 'Play: —'}</span>
+        {now && now.volumeHz > 400 && <span title="Writes to the volume register ($d418) a second: samples played through it">Samples: {now.volumeHz.toLocaleString('en-US').replace(/,/g, ' ')} a second through the volume register</span>}
+      </div>
+      <div className="sidp-foot">
+        <label className="sidp-set" title="Which SID makes the sound: the 6581 of the breadbin C64, or the 8580 of the C64C (the one VICE has as it comes)">SID
+          <select value={s.model} onChange={e => sidSetModel(Number(e.target.value) as SidModel)} aria-label="The SID model">{SID_MODELS.map(m => <option key={m} value={m}>{m}</option>)}</select></label>
+        <label className="sidp-set sidp-vol" title="How loud the player is">Volume
+          <input type="range" min={0} max={100} value={s.volume} onChange={e => sidVolume(Number(e.target.value))} aria-label="The player's volume" /></label>
+        <span className="sidp-level" role="meter" aria-label="Sound level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={playing && now ? Math.round(Math.min(1, now.peak) * 100) : 0} title="How loud the sound is now"><span style={{ width: `${playing && now ? Math.round(Math.min(1, now.peak) * 100) : 0}%` }} /></span>
+        {loaded && <span className="sidp-roms muted" title={loaded.standIn
+          ? 'The tune\'s C64 runs with Mimir\'s stand-in ROMs: the pieces of the KERNAL the player\'s driver goes through. A tune that calls the KERNAL or BASIC itself needs the real ones: with VICE set in Settings → Toolchain its ROMs are used'
+          : `The tune's C64 runs with the ROMs of ${loaded.roms}`}>{loaded.standIn ? 'Stand-in ROMs' : 'VICE\'s ROMs'}</span>}
+      </div>
+    </div>
+  );
+}

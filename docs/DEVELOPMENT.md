@@ -1571,6 +1571,24 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     wrong, all fixed, and none of 60 on the final rules. Tests: `test/routine-names.test.ts`, e2e
     `routine-names.spec.ts`.
 
+75. Mimir's own SID player (spec 8.6, `Settings.musicPlayer` = `'mimir'`): a third place to play music blocks, the
+    library's tunes and a script's `sid.play`, in a window of the app, with no VICE and no internet. `TunePlayer`
+    (`packages/core/src/c64/tune-player.ts`) runs the PRG VICE gets (`sidPlayer()`: the driver and the block's bytes)
+    in a bare Sindri `C64` and gives the SID's writes to `SidChip`; with no ROM files it uses Sindri's stand-ins, with
+    VICE set its ROMs. `SidPlayer.marks` are the driver's addresses the player goes by: `start` (the driver's own start
+    is run unheard up to it) and `call`/`back` round `jsr play` (the raster time of play). In the app the tune's C64
+    runs in a worker (`src/workers/sid-player.worker.ts`) and an AudioWorklet (`src/workers/sid-out.worklet.js`, plain
+    JavaScript: the page's CSP) asks it for samples over a `MessageChannel` of their own, so the sound does not go
+    through the window's thread; `src/lib/sid-player.ts` is the store and `components/SidPlayerWindow.tsx` the window.
+    The worklet must be a file of its own in the build (`build.assetsInlineLimit` in `electron.vite.config.ts`): Vite
+    makes a file that small a `data:` URL, which the CSP stops, and only the built app shows it.
+    Two more things to know when changing it: a `Float32Array` posted with its buffer in the transfer list is empty
+    afterwards in the worker (copy what the scope shows before), and the worker answers every request for samples,
+    with none when it has no tune for that start (`gen`), or the worklet waits for ever. The renderer preview plays
+    real sound: set a low volume (`localStorage` `kr.sidPlayer`) before trying it there; the e2e runs are muted.
+    Tests: core `test/tune-player.test.ts`, `script-sid.test.ts`; e2e `app-build.spec.ts` (the window: time, voices,
+    raster time, pause, songs, mute, the chip and the volume kept).
+
 ## Roadmap
 
 M3 VICE binary monitor (`vice:attach` / `vice:command` already exist as stubs), M4 structs/macros/local labels,

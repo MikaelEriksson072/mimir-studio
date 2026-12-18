@@ -2,14 +2,14 @@
  * the app says what it found, part by part (the file and the block map, packing, the program start, the loaders, the
  * problems, the blocks by type, the code, graphics and music), with links to each part: the program start, a type of
  * block (its folder in the Blocks view), a loader's parts, the tabs Listing, the .asm source, Graphics and Memory; the
- * music found has a Play button (VICE or DeepSID, as the Blocks view's), which leaves the window open. A link, a click
+ * music found has a Play button (Mimir, VICE or DeepSID, as the Blocks view's), which leaves the window open. A link, a click
  * outside the window or Esc closes it; Settings → General (or the box at its foot) turns it off. The title bar's
  * Analysis overview button (and the command palette) opens it again at any time. While Sindri (or unp64 -i) is still
  * running a file to see whether it is packed, which can take half a minute, a card says it is looking, and what it
  * found once it is done. Its foot has the two ways on from it: Debug (Mimir's own debugger, 13.2c, as Ctrl+F5, which
  * works in the window too) and Re-assembler (the listing). */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { cryptStepsText, cryptWhereText, h4, T, type Addr, type AnalysisResult, type CryptLoop, type Block, type BlockKind, type LoaderPart, type MusicPlayer, type PackingInfo, type Project, type RoutineMatch } from '@mimir/core';
+import { musicPlayerName, cryptStepsText, cryptWhereText, h4, T, type Addr, type AnalysisResult, type CryptLoop, type Block, type BlockKind, type LoaderPart, type MusicPlayer, type PackingInfo, type Project, type RoutineMatch } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import type { IconName } from '../lib/icon-paths';
 import { animDataText, type AnimData } from '../lib/storeanim';
@@ -79,7 +79,7 @@ interface OverviewProps {
   scripts: readonly [BottomTab, string][];
   /** the overview opens by itself after a load (Settings → General) */
   auto: boolean; onAuto: (on: boolean) => void;
-  /** play the music block that starts at an address, in VICE or DeepSID as `musicPlayer` says (Settings → Toolchain) */
+  /** play the music block that starts at an address, in Mimir, VICE or DeepSID as `musicPlayer` says (Settings → Toolchain) */
   onPlayMusic?: (start: Addr) => void;
   musicPlayer: MusicPlayer;
   /** the routines known from other projects that have no name of the user's yet, with the names suggested (10.5), and
@@ -445,7 +445,7 @@ export function AnalysisOverview({ A, project, labels, snap, packing, animData =
                       <span className="muted mono">init ${h4(m.init)} · {m.digi && !m.play ? `samples, ${m.digi.nmi ? 'NMI' : 'IRQ'}` : `play $${h4(m.play)}`}</span>
                     </button>
                     {/* the overview stays open: the player opens a window of its own, and its message shows over this one */}
-                    {onPlayMusic && block && <button type="button" className="btn small ov-play" aria-label={`Play ${tune} in ${musicPlayer === 'deepsid' ? 'DeepSID' : 'VICE'}`}
+                    {onPlayMusic && block && <button type="button" className="btn small ov-play" aria-label={`Play ${tune} in ${musicPlayerName(musicPlayer)}`}
                       title={musicPlayTitle(tune, musicPlayer, m.digi, !m.play)} onClick={() => onPlayMusic(m.start)}><Icon name="play" size={12} />Play</button>}
                   </div>);
               })}

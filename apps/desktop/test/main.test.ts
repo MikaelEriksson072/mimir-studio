@@ -142,6 +142,9 @@ describe('SettingsStore', () => {
     expect(new SettingsStore(dir, () => toolchain()).get().musicPlayer).toBe('deepsid');
     expect(() => s.set({ musicPlayer: 'sidplay' as never })).toThrow();
     expect(s.get().musicPlayer).toBe('deepsid');
+    // (Mimir's own SID player)
+    s.set({ musicPlayer: 'mimir' });
+    expect(new SettingsStore(dir, () => toolchain()).get().musicPlayer).toBe('mimir');
   });
 
   it('ignores an unreadable settings file', () => {

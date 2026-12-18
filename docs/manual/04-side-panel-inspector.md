@@ -158,7 +158,8 @@ callouts:
 3. **A folder** — a block type, with how many blocks of it there are.
 4. **A block** — its name, its address and its size in bytes. Click it to go there.
 5. **The pencil** — its type is set by you.
-6. **Play** — plays the music in VICE or DeepSID, as Settings → Toolchain says, without moving the cursor.
+6. **Play** — plays the music in Mimir's own SID player, VICE or DeepSID, as Settings → Toolchain says, without moving
+   the cursor.
 
 Click a folder to open or fold it. While a folder is folded, it is marked when the block at the cursor is in it.
 
@@ -445,7 +446,7 @@ For a music block, the preview lists what Mimir found about the tune:
 | **Evidence** | What made the analysis call it music. |
 | **Export** | The `.sid` file the export writes. |
 
-**Play in VICE** (or **Play in DeepSID**) plays the tune; **Add to library** keeps it as a `.sid` in your library.
+**Play in VICE** (or **Play in Mimir** or **Play in DeepSID**) plays the tune; **Add to library** keeps it as a `.sid` in your library.
 
 #### Text and code
 

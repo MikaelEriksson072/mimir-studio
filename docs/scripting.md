@@ -491,7 +491,7 @@ Each is in the [API reference](scripting-api.md) with all its members; the edito
 | [`tapes`](scripting-api.md#api-g-tapes) | TAP and T64 images made and changed: files in the KERNAL's format, pulses, pauses; saved, or put in the datasette |
 | [`cartridges`](scripting-api.md#api-g-cartridges) | .crt images: the 84 standard structures as templates, a program as a Magic Desk cartridge, chips and banks; saved, or started in VICE |
 | [`blocks`](scripting-api.md#api-g-blocks) | the program's blocks: read, marked, split, commented; structs and block types of your own |
-| [`sid`](scripting-api.md#api-g-sid) | the program's music: each tune as a .sid file or a player PRG, a player run frame by frame, the notes it plays; played in VICE or DeepSID |
+| [`sid`](scripting-api.md#api-g-sid) | the program's music: each tune as a .sid file or a player PRG, a player run frame by frame, the notes it plays; played in Mimir's own SID player, VICE or DeepSID |
 | [`library`](scripting-api.md#api-g-library) | the library of SIDs, sprites, charsets and bitmaps: found, put into memory, made files; added to |
 | [`loader`](scripting-api.md#api-g-loader) | the loader of the mounted disk or tape, as its loader tab shows it: its groups and files, unpacked; a file loaded into `mem` |
 | [`sindri`](scripting-api.md#api-g-sindri) | Sindri: the unpacker on a file, a whole C64 to run, type into and read the screen of, the disassembler, BASIC lines |
@@ -525,7 +525,7 @@ when the run **has ended well** (to its end, or at its *Stop at*), never when it
 | `exporter.write()` | the export is verified and written, with the script's files laid over it |
 | `build.verify()`, `build.run()`, `build.start(prg)` | after the export, in order; one that fails ends the rest |
 | `library.add(…)` | after the builds (bytes the library has already are skipped) |
-| `sid.play(…)` | after that, in VICE or DeepSID |
+| `sid.play(…)` | after that, in Mimir's own SID player, VICE or DeepSID |
 | a disk image's `mount()`, a tape's `insert()`, a cartridge's `run()`, `snapshot.write()` | when the run has ended: mounted, put in the datasette, started in VICE, kept by the project |
 | `scripts.add`, `scripts.edit` | in the run's step to undo |
 | `scripts.run(…)` | last of all, one after another (a chain of eight at most) |

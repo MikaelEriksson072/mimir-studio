@@ -338,8 +338,47 @@ raster interrupt. In VICE, keys `1`–`9` and `0` start songs `$00`–`$09`, `+`
 the program starts its songs with routines of its own, or calls the player with commands, the player does the same, and
 the keys start the program's songs.
 
-Settings → **VICE & music** → **Play music blocks in** chooses **VICE** or **DeepSID** (the online SID player, which
-plays the `.sid` file in a window of its own and needs the internet). The button then says **Play in DeepSID**.
+Settings → **VICE & music** → **Play music blocks in** chooses where: **Mimir**, **VICE** or **DeepSID** (the online SID
+player, which plays the `.sid` file in a window of its own and needs the internet). The button then says **Play in
+Mimir** or **Play in DeepSID**.
+
+#### Mimir's own SID player
+
+With **Mimir** chosen, the tune plays in a small window of the app. It needs neither VICE nor the internet: the tune
+runs in Mimir's own C64 with its own SID, by the same rules as in VICE (init with the song, then play each frame from a
+raster interrupt, and the program's own routines where it has them).
+
+<!-- shot: sid-player
+setup: the showcase demo loaded; Mimir chosen in Settings → VICE & music → Play music blocks in; the cursor at $1800;
+right-click on the block's header, Play music in Mimir ($1800); four seconds of the tune
+area: the SID player's window
+-->
+![Mimir's SID player playing the showcase's tune: the time, the sound as a curve, the three voices and the raster time of play](images/sid-player.png)
+
+1. **The tune** — the block or file, and under it where it is from, its init and play addresses and `$01`.
+2. **The time** — how long the song has played, and whether it is playing or paused.
+3. **Pause** / **Play** — holds the tune and lets it go on (`Space`). **From the start**, beside it, starts the song
+   again.
+4. **Song** — the arrows start the song before and the next (`←` and `→`). It says `Song 2 of 5` when the number of
+   songs is known, else the song's number as init gets it, `Song $01`.
+5. **Scope** — the sound as a curve.
+6. **The voices** — each voice as the tune left the SID's registers: the gate (the dot), the note, the waveform (with
+   the pulse width), sync, ring and test, attack/decay and sustain/release, and the envelope's level.
+7. **Mute** — silences one voice; click again to hear it.
+8. **Filter** and **Play** — the filter's kind, cutoff and resonance, the voices that go through it and the volume;
+   then how much raster time the play routine took, the last call and the longest, in raster lines and cycles. For
+   sampled sound, **Samples** says how many times a second the volume register is written.
+9. **SID** — the chip: 6581 or 8580.
+10. **The volume** — the player's volume, and beside it the level of what goes to the sound output.
+11. **VICE's ROMs** or **Stand-in ROMs** — which ROMs the tune's C64 has.
+
+Drag the window by its head. `Esc` or **×** closes it, and that stops the tune. The chip, the volume and the window's
+place are remembered.
+
+The tune's C64 uses VICE's ROMs when VICE is set in Settings → Toolchain, else stand-ins of Mimir's own. Most tunes
+never call the ROMs and play the same with both. One that does stops with the stand-ins, and the window says so.
+
+A run of Mimir's C64 with **Sound** on pauses the player (*Paused for the C64's run*); **Play** lets it go on.
 
 With a C64 Ultimate set up, the palette can play the music block at the cursor on its real SID (see
 [C64 Ultimate](13-c64-ultimate.md)).
@@ -408,7 +447,7 @@ The cards are newest first. Click a card to show it in detail beside the cards. 
 
 | Menu item | What it does |
 |---|---|
-| **Play in VICE**, **Play in DeepSID** | (SIDs) plays the tune |
+| **Play in Mimir**, **Play in VICE**, **Play in DeepSID** | (SIDs) plays the tune, in the player set in Settings or in one of the other two |
 | **Play on the C64 Ultimate (its own SID)** | (SIDs) plays it on a real C64 |
 | **Debug from it**, **Open as a project** | (snapshots) see below |
 | **Insert in the source as a block…** | (Assembler projects) puts the item into your source as a block |
@@ -424,7 +463,7 @@ The detail view's head has the pencil, which renames the item, **Show its file**
 
 | Kind | In detail |
 |---|---|
-| **SIDs** | **Play in VICE**, **Play in DeepSID** and a song to start with; name, author, release, kind, memory, init and play addresses, samples |
+| **SIDs** | **Play in Mimir**, **Play in VICE**, **Play in DeepSID** and a song to start with; name, author, release, kind, memory, init and play addresses, samples |
 | **Sprites** | the sprites with **Multicolor**, the **BG** and **FG** colours (and **MC1** and **MC2** with **Multicolor** on), how many **A row**, and **Zoom**; an animation of them with **Play**, the frames from and to, and frames a second |
 | **Chars** | the characters with the same colour options, 8 to 40 a row, and **Zoom** |
 | **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×) |
