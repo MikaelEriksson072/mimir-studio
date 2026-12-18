@@ -256,7 +256,9 @@ test('the Breakpoints tab of an Assembler project: breakpoints on lines named, s
   });
 
   await test.step('removed in the list: the breakpoint goes from the margin, the watchpoint from the project', async () => {
-    // (the whole C64 stopped shows how its run ended, under Last run: the list is a click on its tab away)
+    // (the whole C64 stopped leaves the output at its tab, the list: Last run is a click away; the list's tab clicked
+    // again changes nothing)
+    await expect(page.getByRole('tablist', { name: 'Output of the Assembler' }).getByRole('tab', { name: /^Last run/ })).toHaveAttribute('aria-selected', 'false');
     await tab.click();
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await row('lmain.asm:4').getByRole('button', { name: 'Remove the breakpoint at main.asm:4' }).click();

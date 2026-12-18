@@ -18,6 +18,16 @@ const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHO
 const tree = (page: Page) => page.getByRole('tree', { name: 'Files' });
 /** the tab of the file shown in the editor (its name was in the toolbar too till 2026-12-10: spec 10.7, Assemblerns verktygsrad) */
 const shownTab = (page: Page) => page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { selected: true });
+/** the output's tab Last run */
+const lastRunTab = (page: Page) => page.getByRole('tablist', { name: 'Output of the Assembler' }).getByRole('tab', { name: /^Last run/ });
+/** the whole C64's run stopped: the output stays at the tab it was at (Stop does not open Last run), Last run says how
+ *  the run stood in its tip, and a click on it shows its pane (the pane, given back) */
+const lastRunAfterStop = async (page: Page) => {
+  const tab = lastRunTab(page);
+  await expect(tab).toHaveAttribute('title', /^The last run in Mimir: Stopped at \$/);
+  await tab.click();
+  return page.getByRole('tabpanel', { name: 'Last run' });
+};
 /** the project closed: the start screen */
 const closeProject = async (page: Page, name: string) => {
   await page.getByRole('button', { name: `Project ${name}` }).click();
@@ -629,11 +639,18 @@ test('the Assembler in the whole C64: RUN typed at READY, stopped at the program
   await page.getByRole('button', { name: /^Continue/ }).click();
   await expect.poll(async () => ((await page.getByLabel('Text on the C64 screen').textContent()) ?? '').split('READY.').length - 1, { timeout: 15_000 }).toBe(2);
   await shot(page, '10-c64-running');
-  // Pause, then Stop: the run is the last run, its screen kept
+  // Pause, then Stop: the run is the last run, its screen kept; the output is left as it was (folded or open, at its
+  // tab), and Last run is a click away
   await page.getByRole('button', { name: 'Pause' }).click();
   await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+  const outToggle = page.getByRole('button', { name: 'Output', exact: true });
+  await expect(lastRunTab(page)).toHaveAttribute('aria-selected', 'false');
+  const outOpen = await outToggle.getAttribute('aria-expanded');
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText(/Stopped at \$.* s of the C64's time\)\./);
+  await expect(toast(page, /^Stopped at \$.* s of the C64's time\)\./)).toBeVisible();
+  await expect(outToggle).toHaveAttribute('aria-expanded', outOpen ?? 'false');
+  await expect(lastRunTab(page)).toHaveAttribute('aria-selected', 'false');
+  await expect(await lastRunAfterStop(page)).toContainText(/Stopped at \$.* s of the C64's time\)\./);
   await expect(screen.getByRole('img')).toBeVisible();
   // the kept picture keeps where the beam was as the run stopped; Raster view off takes the line away
   await expect(beam).toHaveAttribute('aria-label', /^Raster beam\. Line \d+: \$D012 \$[0-9A-F]{2}, \$D011 bit 7 [01] · cycle \d+/);
@@ -721,7 +738,7 @@ test('the sprite view of the whole C64\'s screen: a box round each sprite the VI
   await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
   await expect(one).toBeVisible();
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText(/Stopped at \$/);
+  await expect(await lastRunAfterStop(page)).toContainText(/Stopped at \$/);
   await expect(one).toBeVisible();
   await screenView(screen, 'Sprite view', false);
   await expect(all).toHaveCount(0);
@@ -836,7 +853,7 @@ test('the sound of the whole C64: heard as it runs on at 100%, the Sound box in 
     await page.keyboard.press('Escape');
   });
   await page.getByRole('button', { name: 'Stop' }).click();
-  await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText(/Stopped at \$/);
+  await expect(await lastRunAfterStop(page)).toContainText(/Stopped at \$/);
   await asmRunsIn(page, 'memory');
 });
 
@@ -1003,7 +1020,7 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
     await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
     await page.waitForTimeout(ms);
     await page.getByRole('button', { name: 'Stop' }).click();
-    const last = page.getByRole('tabpanel', { name: 'Last run' });
+    const last = await lastRunAfterStop(page);
     await expect(last).toContainText(/s of the C64's time\)\./);
     return Number(/([\d.]+) s of the C64's time/.exec((await last.textContent()) ?? '')![1]);
   };

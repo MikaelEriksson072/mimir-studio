@@ -878,7 +878,9 @@ byte in the window, and a double-click goes to its line. It is the same switch a
 
 The output panel under the code starts folded to its row of tabs, so the code gets the height. It opens by itself when
 it has something to say (a failed build, a run that ends, Cycles turned on) for that moment; if you open it yourself it
-stays open next time. The arrow at the right folds and unfolds it, and its top edge is dragged for height.
+stays open next time. A run you stop yourself with **Stop** does not open it: the run is kept as the last run, and
+**Last run** shows it when you click it. The arrow at the right folds and unfolds it, and its top edge is dragged for
+height.
 
 | Tab | What it shows |
 |---|---|
@@ -1146,7 +1148,8 @@ callouts:
    the next instructions.
 5. **The C64 screen** — live while the program runs.
 6. **The note** — what the run is in; its ? tells how debugging works here.
-7. **Stop** — stops debugging.
+7. **Stop** — stops debugging. In the whole C64 the run is kept as the last run, with its screen; the output stays at
+   the tab it was at, and a click on **Last run** shows how the run stood.
 
 ### Whole C64 or memory only
 

@@ -2644,7 +2644,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   /** Continue: on to a breakpoint (the whole C64: in its own time, the screen live); not debugging, Debug and on */
   startDebugRef.current = (go, until) => startDebug(go, until);
   const contDbg = () => { const d = dbgRef.current; if (!d) void startDebug(true); else go(null, false, d.m instanceof AsmC64); };
-  /** stop debugging where it is (`quiet`: leaving; the whole C64's run is kept as the last run, with its screen) */
+  /** stop debugging where it is (`quiet`: leaving; the whole C64's run is kept as the last run, with its screen, and
+   *  the output stays at its tab: Last run is a click away, its mark says how the run stood) */
   const stopDbg = (quiet = false) => {
     pauseReq.current = true;
     const d = dbgRef.current;
@@ -2653,7 +2654,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     // (its snapshots go with it: the sources can change now, and a snapshot is of the program as it was assembled)
     dropDebugSnaps('asm', d);
     if (quiet) return;
-    if (d.m instanceof AsmC64) { const { text } = keepRun(d); ui.set({ outTab: 'run', outFolded: false }); toast(text, 'info'); return; }
+    if (d.m instanceof AsmC64) { const { text } = keepRun(d); toast(text, 'info'); return; }
     toast('Debugging stopped', 'info');
   };
   // A cartridge attached to Mimir's C64 or detached (spec 13.2h) while the whole C64 runs: the run starts anew, from

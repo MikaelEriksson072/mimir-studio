@@ -7985,7 +7985,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     sin siffra, *Build*, *Last run*, *KERNAL*, …, och det senaste bygget till höger), och koden får höjden. Den öppnar sig
     själv när den har något att säga, som förut: ett bygge som misslyckas (*Problems* eller *Build*), en körning som
     slutar (*Last run*), *Cycles* som slås på, paletten *KERNAL calls*; det är för stunden, och ett fönster som öppnas
-    igen har den ihopfälld. Det användaren själv gör behålls: öppnar man den (en flik i den ihopfällda raden, pilen)
+    igen har den ihopfälld. En körning som användaren själv stoppar med *Stop* öppnar den inte (2026-12-18;
+    användaren: "När man kört en project (Run knappen) och sedan stoppar. Öppna då inte automatiskt 'Last run', låt
+    användaren trycka på den själv."): hela C64:ans körning behålls som den senaste med sin skärm, notisen säger hur den
+    stod och fliken *Last run* har sin bock och samma text som tips, men panelen står kvar vid sin flik, ihopfälld
+    eller öppen (`stopDbg` i `AssemblerView.tsx`). En körning som slutar av sig själv (`finishDbg`: RTS, BRK, en CPU
+    som låser sig, det mesta en körning får ta) öppnar *Last run* som förut. Prövat: e2e *the Assembler in the whole
+    C64: …* (Stop lämnar panelen som den var och *Last run* ovald, ett klick visar körningen) och de tester som läser
+    *Last run* efter *Stop* (`lastRunAfterStop` i assembler.spec.ts). Det användaren själv gör behålls: öppnar man den (en flik i den ihopfällda raden, pilen)
     är den öppen nästa gång också, fäller man ihop den är den ihopfälld (`outOpen` i `kr.asmLayout`; ett klick på en
     annan flik i en öppen panel ändrar inget). Det som sparades förut (`outFolded`, öppen om inget var valt) läses inte,
     så en panel som var öppen fälls ihop en gång, som appens panel under (14.1). Prövat: e2e *the Assembler's output
