@@ -1337,27 +1337,48 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
    *  with it, three times a second, took the running C64's time in a large project. A stop takes it always. */
   const profShown = useRef(false);
   profShown.current = (ui.outTab === 'profile' && !ui.outFolded) || (ui.heat && !heatHidden);
+  /** (the Profile tab is the one shown: the view is drawn with each profile taken) */
+  const profTab = useRef(false);
+  profTab.current = ui.outTab === 'profile' && !ui.outFolded;
   useEffect(() => {
     void import('../monaco/providers').then(({ asmContext }) => { asmContext.hideHeat = () => setHeatHidden(true); });
     return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.hideHeat = () => { }; }); };
   }, []);
-  useEffect(() => {
+  /** the profile taken last, also one that was not put in the view's state (takeProfile, as a run goes on) */
+  const profNow = useRef<typeof prof>(null);
+  /** what the heat is drawn by: Heat in the code on and not hidden, and the files the editors show */
+  const heatAt = useRef<{ on: boolean; files: (string | null)[] }>({ on: false, files: [] });
+  heatAt.current = { on: ui.heat && !heatHidden, files: [shown, side] };
+  /** the lines and heats the heat of each file was drawn with last (a run going on: drawn again when they change) */
+  const heatSig = useRef<Record<string, string>>({});
+  /** The heat of the profile `pf` in the editors: the marks of the files they show (a file shown later gets its own
+   *  then: the effect below). As a run goes on the marks are made again when a line's heat is another, not for the
+   *  counts in a line's hover, which stay as they were when the marks were made until a stop makes them all again:
+   *  the marks of every file of a large project made again three times a second, with the view drawn for it, were
+   *  long frames of the running C64. */
+  const paintHeat = (pf: typeof prof) => {
     const monaco = monacoRef.current;
-    if (state !== 'ready' || !monaco) return;
-    const by = ui.heat && prof && !heatHidden ? prof.s.byFile : null, total = prof?.s.total ?? 0;
+    if (!monaco) return;
+    const at = heatAt.current, by = at.on && pf ? pf.s.byFile : null, total = pf?.s.total ?? 0;
     for (const [p, m] of Object.entries(models.current)) {
       if (m.isDisposed()) continue;
-      const n = m.getLineCount(), lines = by?.get(p);
-      heatDecos.current[p] = m.deltaDecorations(heatDecos.current[p] ?? [], lines ? [...lines.values()].filter(l => l.line <= n).map(l => ({
+      const n = m.getLineCount(), lines = at.files.includes(p) ? [...by?.get(p)?.values() ?? []].filter(l => l.line <= n) : [];
+      const sig = lines.map(l => `${l.line}:${l.heat}`).join(' ');
+      if (!lines.length ? !heatDecos.current[p]?.length : !!pf?.live && heatSig.current[p] === sig) continue;
+      heatSig.current[p] = sig;
+      heatDecos.current[p] = m.deltaDecorations(heatDecos.current[p] ?? [], lines.map(l => ({
         range: new monaco.Range(l.line, 1, l.line, m.getLineMaxColumn(l.line)),
         options: {
           isWholeLine: true, className: `asm-heat-line h${l.heat}`, linesDecorationsClassName: `asm-heat h${l.heat}`,
           ...(l.heat >= 5 ? { overviewRuler: { color: HEAT_COLOURS[l.heat - 1], position: monaco.editor.OverviewRulerLane.Left } } : {}),
           // (the link: a command, which Monaco runs only from a trusted text)
-          hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of the run's cycles on this line: ${Math.round(l.cycles).toLocaleString('en-US')} cycles, run ${l.runs.toLocaleString('en-US')} time${l.runs === 1 ? '' : 's'}${l.runs > 1 ? ` (${(l.cycles / l.runs).toFixed(1)} cycles a time)` : ''} · [Hide the heat](command:${HIDE_HEAT_CMD} "Take the colours of the last run's profile away (they go when the code is changed too); the next run shows them again")` },
+hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of the run's cycles on this line: ${Math.round(l.cycles).toLocaleString('en-US')} cycles, run ${l.runs.toLocaleString('en-US')} time${l.runs === 1 ? '' : 's'}${l.runs > 1 ? ` (${(l.cycles / l.runs).toFixed(1)} cycles a time)` : ''} · [Hide the heat](command:${HIDE_HEAT_CMD} "Take the colours of the last run's profile away (they go when the code is changed too); the next run shows them again")` },
         },
-      })) : []);
+      })));
     }
+  };
+  useEffect(() => {
+    if (state === 'ready') paintHeat(profNow.current ?? prof);
   }, [prof, ui.heat, heatHidden, state, shown, side]); // eslint-disable-line react-hooks/exhaustive-deps
   // the tests at their lines: a failed one's errors on the lines that say what failed, and on each @test line whether
   // it passed (its cycles) or failed, after the comment
@@ -2003,7 +2024,11 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** the profile of the run `d` as it stands (Profile, spec 10.7): by line and routine, for the tab and the heat */
   const takeProfile = (d: Debugging, running: boolean) => {
     const p = d.m.profile;
-    if (p) setProf({ s: asmProfile(d.c, p), c: d.c, live: running, seconds: d.m instanceof AsmC64 ? d.m.seconds : null });
+    if (!p) return;
+    const v = { s: asmProfile(d.c, p), c: d.c, live: running, seconds: d.m instanceof AsmC64 ? d.m.seconds : null };
+    profNow.current = v;
+    // (as a run goes on with only the heat on the screen: the heat is drawn in the editors, and not the view with it)
+    if (running && !profTab.current) paintHeat(v); else setProf(v);
   };
   /** the Profile tab: the last run's profile, Reset while it is debugged; a line's code from its model (or its text) */
   const profileView = (): AsmProfileView | null => prof && {

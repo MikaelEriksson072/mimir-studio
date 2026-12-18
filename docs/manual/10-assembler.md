@@ -1304,7 +1304,8 @@ program, the KERNAL, BASIC and other code, and the hottest routines and lines, e
 **Heat in the code** (on at first) colours the lines that ran: a bar in the margin from yellow to red, the line tinted
 the hotter it is, and the hottest marked in the scroll bar. Pointing at a line says its share, cycles, runs and cycles
 per run. The heat goes away when you change the code or click **Hide the heat** in the hover; the next run shows it
-again.
+again. While the program runs the colours follow it; the numbers in a line's hover are not kept up to date
+meanwhile, so pause to read them as they are now.
 
 ## Releasing and exporting
 

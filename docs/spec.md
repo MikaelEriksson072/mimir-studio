@@ -7789,8 +7789,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Efter, samma mätning: kolumnen stängd 8,5 ms i median, 3 rutor över 25 ms och ingen över 40 (1 338 rutor på
     12 s mot 661); kolumnen öppen med egen drivkod 8,6 ms, 13 över 25 ms och 0–1 över 40 (av 162 och 53);
     kolumnen öppen medan programmet laddar 8,7 ms, 5–11 över 25 ms (av 147). Ett litet projekt med kolumnen öppen:
-    ingen ruta över 17 ms. Re-assemblerns debugger (No Bounds, 45 s): 8,4 ms, ingen över 22 ms. De rutor som är
-    kvar är de där hela vyn ritas (var 500:e ms) och panelens och kolumnens egna.
+    ingen ruta över 17 ms. Re-assemblerns debugger (No Bounds, 45 s): 8,4 ms, ingen över 22 ms. (De rutor som var
+    kvar togs för dem där hela vyn ritas var 500:e ms; det var profilen till värmen i koden, se nästa stycke.)
     Prövat och förkastat (tre mätningar var): ett eget lager för bilden och tidslinjen (`will-change: transform`:
     ingen skillnad, 14 mot 16 rutor över 25 ms), och hela vyn ritad var annan sekund när ingen flik under koden
     visar maskinen medan den går (ingen skillnad). Hur det mättes: spåret summerat per sorts händelse i de långa
@@ -7798,6 +7798,26 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     `LayoutInvalidationTracking`/`InvalidateDisplayItemClient` (de tunga kategorierna gör appen långsam: bara
     för att se vem som ändrar vad, inte för tider). Prövat: e2e-steget ovan, som nu också ser att raderna som ritas
     är de rutan visar och fyra över och under, och att tabellen är lika hög som med alla rader.
+  - **Värmen i koden medan körningen går** (2026-12-18, användaren: "Åtgärda rutorna där hela Assembler-vyn
+    ritas"). En CPU-profil av rutorna över 22 ms (41 på 12 s med kolumnen öppen) sa att det inte var vyns egen
+    omritning var 500:e ms (rutorna där `AsmWorkspace` ritas var 11 ms i median, en över 25 ms), utan profilen:
+    med *Heat in the code* på (det är den från början) togs profilen var 300:e ms (`takeProfile`), lades i vyns
+    tillstånd, så att hela vyn ritades, och värmens effekt gjorde sedan om märkena i projektets *alla* filer
+    (`deltaDecorations` på 33 modeller, med en text per rad till dess hover) i rutan efter. Därför gav det inget
+    att rita vyn mer sällan. Nu:
+    - Profilen som tas medan körningen går läggs i vyns tillstånd bara när fliken *Profile* visas (`profTab`);
+      annars ritas värmen direkt i editorerna (`paintHeat`, med profilen i `profNow`), utan att vyn ritas. Ett
+      stopp lägger den alltid i tillståndet.
+    - Värmen ritas i de filer editorerna visar (`heatAt`: filen som visas och den i delningen); en fil som visas
+      senare får sin då (effekten går på `shown` och `side`), och de andras märken tas bort.
+    - Medan körningen går görs en fils märken om när en rads värme (1–8) är en annan (`heatSig`), inte för
+      siffrorna i radens hover, som står kvar från när filens märken senast gjordes tills nästa stopp ritar om
+      allt.
+    Efter, samma mätning, tre körningar var: kolumnen öppen med egen drivkod 1–2 rutor över 25 ms och ingen över
+    40 (13 förut), 1 330 rutor på 12 s (1 240), 99 % under 18 ms (25); kolumnen stängd 1–3 över 25 ms, 99 % under
+    15 ms; medan programmet laddar 2 över 25 ms. Prövat: e2e *the heat in the code as a run goes on: in the file
+    the editor shows, with the Profile tab not shown, and in a file shown later; a Pause gives each line its
+    cycles* (assembler.spec.ts).
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`
   skrev), *Build* (kommandoraden och vad assemblern skrev) och *Last run* (hur den senaste körningen i Mimir slutade,
   registren); raden till höger säger det senaste bygget och om VICE startades.

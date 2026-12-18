@@ -1682,6 +1682,49 @@ test('Raster time in the Assembler: a raster IRQ measured as the program runs in
   await asmRunsIn(page, 'memory');
 });
 
+test('the heat in the code as a run goes on: in the file the editor shows, with the Profile tab not shown, and in a file shown later; a Pause gives each line its cycles', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'heat');
+  mkdirSync(dir);
+  // a loop that never ends, with a call to a routine in a file of its own
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', '#import "sub.asm"', 'start:', '  inx', '  jsr sub', '  jmp start', ''].join('\n'));
+  writeFileSync(join(dir, 'sub.asm'), ['sub:', '  ldy #10', '!:', '  dey', '  bne !-', '  rts', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await asmRunsIn(page, 'memory');
+  const editor = page.locator('.scr-editor'), tools = page.locator('.asm-toolbar');
+  // (the panel under the code is folded to its tabs: the Profile tab is not on the screen)
+  await expect(page.getByRole('tabpanel', { name: 'Profile' })).toBeHidden();
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await tools.getByRole('button', { name: /^Continue/ }).click();
+  const pause = tools.getByRole('button', { name: 'Pause' });
+  await expect(pause).toBeVisible();
+  // the three lines of the loop have their heat while it runs
+  await expect(editor.locator('.asm-heat')).toHaveCount(3);
+  await expect(pause).toBeVisible();
+  // the routine's file shown now: its four lines get theirs, the bne the hottest
+  await tree(page).getByRole('treeitem', { name: 'sub.asm' }).first().click();
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { selected: true })).toHaveAccessibleName('sub.asm');
+  await expect(editor.locator('.asm-heat')).toHaveCount(4);
+  await expect(editor.locator('.asm-heat.h8')).toHaveCount(1);
+  await expect(pause).toBeVisible();
+  // a Pause: the hover of a line says the cycles it took in the run so far
+  await pause.click();
+  await expect(tools.getByRole('button', { name: /^Continue/ })).toBeVisible();
+  // (the editor shows the line the run stands at, which is in either file: the routine's again)
+  await tree(page).getByRole('treeitem', { name: 'sub.asm' }).first().click();
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { selected: true })).toHaveAccessibleName('sub.asm');
+  await expect(editor.locator('.asm-heat')).toHaveCount(4);
+  await editor.locator('.view-line', { hasText: 'dey' }).click();
+  await expect(editor.locator('.inputarea')).toBeFocused();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+i');
+  await expect(page.locator('.monaco-hover:not(.hidden)')).toContainText(/of the run's cycles on this line: [\d,]{4,} cycles, run [\d,]{4,} times \([\d.]+ cycles a time\)/);
+  await page.keyboard.press('Escape');
+});
+
 test('Profile in the Assembler: where a run\'s time goes by routine and line, the heat in the code\'s margin with each line\'s cycles, Reset at a breakpoint, Heat in the code off', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'profile');
   mkdirSync(dir);
