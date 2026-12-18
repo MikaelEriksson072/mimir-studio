@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
   DEFAULT_ASM_FORMAT, asmScriptBlocks, blockBytes, blockNumber, blockValueText, blockRead, blockTypeText, blockValue, blockWorld, checkAsm, parseBlockType, parseBlockWritten, blockFromWritten, runJs, scriptBlockFinish, scriptBlockJob,
-  scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, scriptBlockStates, runPy, JS_TEMPLATES, PY_TEMPLATES, asmCurve, asmWaveformBlock, waveformFits, type AsmCurve, type AsmDataAs, type AsmFormatRules, type BlockScript, type ScriptBlockJob, type ScriptBlockPlan, type ScriptEnv, type ScriptLang, type Vfs,
+  scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, scriptBlockStates, scriptBlockTables, runPy, JS_TEMPLATES, PY_TEMPLATES, asmCurve, asmWaveformBlock, waveformFits, type AsmCurve, type AsmDataAs, type AsmFormatRules, type BlockScript, type ScriptBlockJob, type ScriptBlockPlan, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
 const lines = (...l: string[]) => l.join('\n');
@@ -405,6 +405,83 @@ describe('a script block in the source', () => {
     expect(plan.text).toContain(lines('; @block data', 'twice', '        ; doubled: byte[] · the values, multiplied', '        .byte $02, $04, $06', '; @end'));
     expect(plan.text).toMatch(/^N = \$03 +; count: number/m);
     expect(plan.verified).toMatch(/the sources assemble/);
+  });
+
+  it('gives the tables the editor folds: .byte and .word lines under a label, more than one line of them', () => {
+    const src = lines(
+      '* = $1000', 'start:  rts',
+      '// @script make',
+      '// @out wave = wave',
+      '// @generated 00000000 00000000 - Mimir wrote the lines down to @endscript',
+      '// @block data',
+      'wave:',
+      '        // wave: byte[] · the values',
+      '        .byte $00, $01, $02, $03, $04, $05, $06, $07',
+      '        .byte $08, $09, $0a, $0b, $0c, $0d, $0e, $0f',
+      '        .byte $10, $11',
+      '// @end',
+      '// @block table',
+      'rows_lo:',
+      '        // rows: word[] lohi',
+      '        .byte <$0400, <$0428, <$0450, <$0478, <$04a0, <$04c8, <$04f0, <$0518',
+      '        .byte <$0540, <$0568',
+      'rows_hi:',
+      '        .byte >$0400, >$0428, >$0450, >$0478, >$04a0, >$04c8, >$04f0, >$0518',
+      '        .byte >$0540, >$0568',
+      '// @end',
+      '// @block words',
+      'ptrs:',
+      '        // ptrs: word[]',
+      '        .word $1000, $1001',
+      '        .word $1002',
+      '// @end',
+      '// @block data',
+      'one:',
+      '        // one: byte[] · a line only',
+      '        .byte $01, $02',
+      '// @end',
+      '// @block text screen',
+      'names:',
+      '        .text "BAT"',
+      '        .text "CAT"',
+      '// @end',
+      '// @block sprite',
+      'ship:',
+      '        .byte %00000000, %00000000, %00000000',
+      '        .byte %00000000, %00000000, %00000000',
+      '// @end',
+      '// @block data',
+      'moved:',
+      '        .byte $01',
+      '.byte $02',
+      '        .byte $03',
+      '// @end',
+      '.const N = $12                                  // count: number',
+      '// @endscript',
+      '// @script later',
+      '// @out wave = later',
+      '// @endscript',
+      'by_hand:',
+      '        .byte 1, 2',
+      '        .byte 3, 4',
+      '',
+    );
+    // (the sprite is a picture in the editor, the texts are .text, `one` has one line, a line of `moved` is at the
+    //  start of its own; the block not run and the table outside a block are not the script's)
+    expect(scriptBlockTables(src)).toEqual([
+      { label: 'wave', line: 7, end: 11 }, { label: 'rows_lo', line: 14, end: 17 }, { label: 'rows_hi', line: 18, end: 20 }, { label: 'ptrs', line: 23, end: 26 },
+    ]);
+    expect(scriptBlockTables(src.replace(/\n/g, '\r\n'))).toEqual(scriptBlockTables(src));
+    // a block as a run writes it, in both assemblers
+    const MANY: BlockScript = { name: 'many', code: 'js', source: lines('// @out steps: byte[]', 'block.output("steps", Array.from({ length: 20 }, (_, i) => i * 3));') };
+    for (const lang of ['kickass', '64tass'] as const) {
+      const cm = lang === '64tass' ? ';' : '//';
+      const { plan } = runBlock(lines('* = $1000', lang === '64tass' ? 'start   rts' : 'start:  rts', `${cm} @script many`, `${cm} @out steps = steps`, `${cm} @endscript`, ''), MANY, { lang });
+      expect(plan.problems).toEqual([]);
+      const t = plan.newText.split('\n'), at = t.findIndex(l => /^steps:?$/.test(l)) + 1;
+      expect(scriptBlockTables(plan.newText)).toEqual([{ label: 'steps', line: at, end: at + 4 }]);
+      expect(t.slice(at + 1, at + 4).every(l => /^ +\.byte /.test(l))).toBe(true);
+    }
   });
 });
 

@@ -499,3 +499,92 @@ test('Scripts in the code at the foot of the Assembler\'s file list, over Macros
     await expect(line).toHaveText(/^Scripts in the code\s*2$/);
   });
 });
+
+test('the tables a script block writes are folded in the editor: as the block is written, as its file opens and as its text comes from outside; the arrow opens one, and it stays open in its tab', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'sbfold');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\n#import "tables.asm"\nstart:  lda sine\n        rts\n');
+  // a block a run wrote before (folding does not read its sums): a table of three lines, one of one line
+  const TABLES = (ramp: string) => [
+    '// @script ramps', '// @out up = up', '// @out one = one', '// @generated 00000000 00000000 - Mimir wrote the lines down to @endscript',
+    '// @block data', 'up:', '        // up: byte[] · a ramp',
+    `        .byte ${ramp}, $01, $02, $03, $04, $05, $06, $07`, '        .byte $08, $09, $0a, $0b, $0c, $0d, $0e, $0f', '        .byte $10, $11, $12, $13, $14, $15, $16, $17', '// @end',
+    '// @block data', 'one:', '        // one: byte[] · a line only', '        .byte $aa, $bb', '// @end', '// @endscript', '',
+  ].join('\n');
+  writeFileSync(join(dir, 'tables.asm'), TABLES('$00'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').waitFor();
+  const editor = page.locator('.scr-editor');
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8');
+  const insert = page.getByRole('dialog', { name: 'Insert block' }), own = page.getByRole('dialog', { name: 'Script block' });
+  const lens = (name: string | RegExp) => editor.locator('.codelens-decoration a', { hasText: name });
+  /** the lines of values the editor shows, and the folds it has closed (their arrows in the margin) */
+  const shownValues = editor.locator('.view-line', { hasText: '.byte $' }), closed = editor.locator('.margin .codicon-folding-collapsed');
+  const label = (name: string) => editor.locator('.view-line', { hasText: new RegExp(`^${name}:\\s*$`) });
+  const tree = page.getByRole('tree', { name: 'Files' });
+  /** the arrow of the folded table clicked: its lines shown, and still shown a moment later (a click just after the tab
+   *  changed can be lost: it is clicked again) */
+  const openFold = async (lines: number) => {
+    await expect(async () => { await closed.click(); await expect(shownValues).toHaveCount(lines, { timeout: 2000 }); }).toPass({ timeout: 15_000 });
+    await page.waitForTimeout(600);
+    await expect(shownValues).toHaveCount(lines);
+    await expect(closed).toHaveCount(0);
+  };
+
+  await test.step('a block run by Insert block: its table of 32 values is folded under its label, the rest of the block shown', async () => {
+    await editor.locator('.view-lines').click();
+    await expect(editor.locator('.inputarea')).toBeFocused();
+    await page.keyboard.press('Control+End');
+    await page.getByRole('button', { name: 'Insert block' }).click();
+    await insert.getByRole('radio', { name: 'Script' }).click();
+    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · JavaScript' });
+    await insert.getByLabel('Input count', { exact: true }).fill('32');
+    await insert.getByRole('button', { name: 'Run and insert' }).click();
+    await expect(insert).toBeHidden();
+    await expect(toast(page, /Inserted the script block table_sine: sine \(32 bytes\)/)).toBeVisible();
+    await expect.poll(() => disk().match(/^ +\.byte \$/gm)?.length ?? 0).toBe(4);
+    await expect(label('sine')).toBeVisible();
+    await expect(closed).toHaveCount(1);
+    await expect(shownValues).toHaveCount(0);
+    await expect(editor.locator('.view-line', { hasText: '// @end' }).first()).toBeVisible();
+    await expect(lens('as its script and inputs make it')).toBeVisible();
+    await shot(page, 'script-block-folded');
+  });
+
+  await test.step('the arrow opens it, and the tab keeps it open: another file, folded as it opens, and back', async () => {
+    await openFold(4);
+    await tree.getByRole('treeitem', { name: 'tables.asm' }).click();
+    await expect(label('up')).toBeVisible();
+    // (the table of three lines folded, the one of one line not)
+    await expect(closed).toHaveCount(1);
+    await expect(shownValues).toHaveText([/\.byte\s\$aa,\s\$bb/]);
+    await tree.getByRole('treeitem', { name: 'main.asm' }).click();
+    await expect(label('sine')).toBeVisible();
+    await expect(shownValues).toHaveCount(4);
+    await expect(closed).toHaveCount(0);
+  });
+
+  await test.step('the block written anew (Edit…, Run and update): its table folded again', async () => {
+    await lens('Edit…').click();
+    await own.getByLabel('Input count', { exact: true }).fill('40');
+    await own.getByRole('button', { name: 'Run and update' }).click();
+    await expect(own).toBeHidden();
+    await expect.poll(() => disk().match(/^ +\.byte \$/gm)?.length ?? 0).toBe(5);
+    await expect(closed).toHaveCount(1);
+    await expect(shownValues).toHaveCount(0);
+  });
+
+  await test.step('a file changed outside the app: the editor takes its text with its tables folded', async () => {
+    await tree.getByRole('treeitem', { name: 'tables.asm' }).click();
+    await expect(label('up')).toBeVisible();
+    await openFold(4);
+    writeFileSync(join(dir, 'tables.asm'), TABLES('$80'));
+    await expect(closed).toHaveCount(1, { timeout: 10_000 });
+    await expect(shownValues).toHaveText([/\.byte\s\$aa,\s\$bb/]);
+    // (the new text's table, the one that was folded)
+    await openFold(4);
+    await expect(editor.locator('.view-line', { hasText: '.byte $80, $01' })).toBeVisible();
+  });
+});

@@ -613,6 +613,12 @@ stands (up to date, not run yet, its script or an input changed, changed by hand
 **Edit…**. A block is never written unless the sources assemble with it and every label holds exactly what the script
 gave; lines you changed by hand are not overwritten until you say so in the dialog.
 
+The tables a block writes are **folded** in the editor: only their label shows, with `⋯` after it and an arrow in the
+margin, and the arrow (or any of the editor's fold keys) opens one. A table is folded when the block is written (Run
+and insert, Run again, Run and update), when its file is first opened, and when the file is changed outside Mimir.
+Each tab remembers what you opened. A table with one line of values, texts, code and graphics (shown as pictures)
+are not folded.
+
 **Show the script** opens the script in the Scripts tab. How to write a script for a script block is in
 [the scripting guide](../scripting.md#g-script-blocks), with
 [code from a script](../scripting.md#g-script-block-code).

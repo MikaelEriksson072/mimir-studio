@@ -5466,6 +5466,31 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     och tar tabellerna som de står), raderna ändrade för hand, eller varför det inte kan köras. *Run again* kör med
     källan som den står nu och skriver raderna på nytt, som ett ångra-steg. Paletten (F1 i editorn) har *Script block:
     run again* och *Script block: edit…* för blocket markören står i.
+  - **Tabellerna hopfällda** (2026-12-18). Användaren: "När man skapar tabeller med scripts, fold .byte som standard."
+    En tabell som ett skriptblock skriver är hopfälld i editorn: dess etikett står kvar med Monacos `⋯` och pilen i
+    marginalen, och kommentaren med outputens namn och typ och raderna `.byte`/`.word` under den är dolda. Det är
+    Monacos egen hopfällning av raderna som är indragna under en rad, som vid all annan kod, så pilen fäller ut den
+    och tangenterna för hopfällning gäller; en markör som går in i tabellen (ett problem, ett hopp till en etikett,
+    debuggerns rad) fäller ut den som Monaco gör. Den fälls ihop **när Mimir skriver blocket** (*Run and insert*,
+    *Run and update*, *Run again*, Inspektorns *Run* och skript, en kurva ur *Insert block*), **när filen visas
+    första gången** i en editor (den första eller den delade) och **när dess text kommer ny utifrån** (filen ändrad
+    utanför appen, ett skript som skriver källan). Varje editor minns sin plats i varje fil som förut (dess view
+    state), så en tabell man fällt ut förblir utfälld när man byter flik och kommer tillbaka. En tabell som skrivs
+    medan en editor visar en annan fil fälls ihop där när den visar filen igen. **Vilka:** varje output som skrivs
+    som `.byte`- eller `.word`-rader mellan `@block data`, `table` eller `words` och `@end` (serier, poster, låga och
+    höga byte som två tabeller, färg-RAM ur animationerna), en tabell under varje etikett som står ensam först på
+    sin rad, när den har mer än en rad med värden och raderna under den är indragna (så som Mimir skriver dem; då
+    börjar Monacos hopfällning vid etiketten). Inte grafik (sprites, tecken, bitmappar och skärmar visas som bilder i
+    editorn), texter (`.text`), kod ur ett skript, konstanter och block som inte körts än (`scriptBlockTables` i
+    `asm-script-blocks.ts`, `foldScriptTables` i `apps/desktop/src/lib/asmfold.ts`). Monacos hopfällningsmodell är
+    inte i dess API: den nås genom editorns bidrag `editor.contrib.folding`, och en hopfällning stängs bara där den
+    börjar vid tabellens etikett och slutar i tabellen, och inte när markören står i tabellens rader. **Mina val,
+    inte användarens ord:** `.word`-rader och poster räknas som tabeller, en tabell med en rad värden fälls inte
+    ihop (den tar ingen plats), etiketten står kvar men kommentaren under den döljs, det gäller också när en fil
+    öppnas och när dess text kommer utifrån, och det finns ingen inställning för att stänga av det. Prövat: core
+    `asm-script-blocks.test.ts` (vilka tabeller, i båda assemblerna, med CRLF), e2e `script-block.spec.ts` *the
+    tables a script block writes are folded in the editor …* (Insert block, pilen, en annan flik och tillbaka, *Run
+    and update*, en fil ändrad utanför appen).
   - **Skriptblocken i fillistan** (`components/AsmScriptsDock.tsx`, 2026-12-16). Användaren: "I assembler/file ovanför
     macro/code, gör en liknande folder till aktiva scripts i asm koden. Gör att man aktivera ett skript, och hoppa till
     skriptet i asm filen." Längst ner i Assembler-flikens fillista, ovanför *Macros and code* (10.8), står **Scripts in

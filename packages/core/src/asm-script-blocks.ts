@@ -140,6 +140,47 @@ const bodyOf = (text: string, b: AsmScriptBlock): string[] => text.split(/\r?\n/
 /** whether a block's lines are others than Mimir wrote: changed by hand since, or never the script's */
 export const scriptBlockEdited = (text: string, b: AsmScriptBlock): boolean => b.loose || (b.made ? b.made.body !== bodySum(bodyOf(text, b)) : bodyOf(text, b).some(l => l.trim() !== ''));
 
+/* ---- the tables the editor folds ---- */
+
+/** a table a script block's run wrote: its label, the line of the label and the last line under it (from 1) */
+export interface ScriptBlockTable { label: string; line: number; end: number }
+/** the marks of the blocks whose lines are .byte or .word (graphics are pictures in the editor, texts .text lines) */
+const TABLE_MARK = new RegExp(`${C}@block[ \\t]+(?:data|table|words)\\b`);
+/** a label alone on its line, at its start (`sine:`, 64tass `sine`), a comment after it or none */
+const LABEL_ALONE = /^([A-Za-z_][\w.]*):?\s*(?:(?:\/\/|;).*)?$/;
+const VALUES = /^\s+\.(?:byte|word)\b/i;
+
+/** The tables in the script blocks of a source that the editor folds (spec 10.7, *Tabellerna hopfällda*): an output
+ *  written as lines of .byte or .word, between its `@block data`, `table` or `words` and its `@end`, a table under each
+ *  label at the start of a line (low and high bytes are two), when more than one line of values is under it and the
+ *  lines under it are indented (as Mimir writes them: the editor folds the lines indented under a line, so its fold
+ *  starts at the label). Blocks not run yet have none. */
+export function scriptBlockTables(text: string): ScriptBlockTable[] {
+  const out: ScriptBlockTable[] = [];
+  const blocks = asmScriptBlocks([{ path: '', text }]).blocks.filter(b => b.made && b.end != null);
+  if (!blocks.length) return out;
+  const lines = text.split(/\r?\n/);
+  for (const b of blocks) {
+    let inTable = false, cur: (ScriptBlockTable & { values: number; ok: boolean }) | null = null;
+    const close = () => { if (cur && cur.ok && cur.values > 1) out.push({ label: cur.label, line: cur.line, end: cur.end }); cur = null; };
+    for (let n = b.made!.line + 1; n < b.end!; n++) {
+      const l = lines[n - 1];
+      if (TABLE_MARK.test(l)) { close(); inTable = true; continue; }
+      if (ANY_MARK.test(l)) { close(); inTable = false; continue; }
+      if (!inTable) continue;
+      const lab = LABEL_ALONE.exec(l);
+      if (lab) { close(); cur = { label: lab[1], line: n, end: n, values: 0, ok: true }; continue; }
+      if (!cur || !l.trim()) continue;
+      // (a line at the start of its own is not under the label: the editor's fold ends before it)
+      if (!/^\s/.test(l)) { cur.ok = false; continue; }
+      cur.end = n;
+      if (VALUES.test(l)) cur.values++;
+    }
+    close();
+  }
+  return out;
+}
+
 /* ---- the program a block reads: its names and its tables ---- */
 
 /** the sources and the program they make, as the blocks read them (made once for a check) */

@@ -77,6 +77,7 @@ import type { AsmMacroDefined } from '../store/asmlink';
 import { asmBookmarkSpan } from './AsmBookmarks';
 import { asmLineBytes, linesSelCount, selCountText } from '../lib/selcount';
 import { usePcFlash } from '../lib/pcflash';
+import { foldScriptTables, tablesIn, type TablePick } from '../lib/asmfold';
 import { useGraphZones, useMacroZones, usePictureZones } from './AsmEditorZones';
 
 const kr = window.kr;
@@ -583,6 +584,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       if (m && !m.isDisposed() && m.getValue() !== text) {
         const had = bpList(p);
         applying.current = true; m.pushEditOperations([], [{ range: m.getFullModelRange(), text }], () => null); m.pushStackElement(); applying.current = false; dropBmDecos(p);
+        // (its script tables folded, as when it opens)
+        foldTables(p, true);
         if (had.length) setBps(p, had.map(b => b.line), undefined, new Map(had.map(b => [b.line, b.info])));
       }
     }
@@ -814,6 +817,30 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const ed2 = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
   const views2 = useRef<Record<string, Monaco.editor.ICodeEditorViewState | null>>({});
   const reveal2 = useRef<{ path: string; line?: number; col?: number; soft?: boolean; focus?: boolean } | null>(null);
+  /* ---- the script tables folded (spec 10.7, Tabellerna hopfällda, lib/asmfold.ts): when Mimir writes a block, when a
+     file is first shown in an editor, and when its text comes anew from outside the editor ---- */
+  /** per editor and file, the tables written while the editor showed another file (its place in the file kept): folded
+   *  when it shows the file again */
+  const foldWait = useRef<Record<'main' | 'side', Map<string, TablePick>>>({ main: new Map(), side: new Map() });
+  /** a file's script tables folded: now in the editors that show it, the next time in one that keeps its place in it */
+  const foldTables = (p: string, pick: TablePick) => {
+    const m = models.current[p];
+    if (!m || (pick !== true && !pick.size)) return;
+    for (const [w, e, kept] of [['main', ed.current, views.current], ['side', ed2.current, views2.current]] as const) {
+      if (e && e.getModel() === m) { void foldScriptTables(e, pick); continue; }
+      // (an editor that has not shown the file yet folds all of its tables when it does)
+      if (!kept[p]) continue;
+      const was = foldWait.current[w].get(p);
+      foldWait.current[w].set(p, pick === true || was === true ? true : new Set([...(was ?? []), ...pick]));
+    }
+  };
+  /** a file just put in an editor: all of its tables folded when the editor has no place kept in it, else those
+   *  written while it showed another file */
+  const foldOnShow = (e: Monaco.editor.ICodeEditor, w: 'main' | 'side', p: string, fresh: boolean) => {
+    const wait = foldWait.current[w].get(p);
+    foldWait.current[w].delete(p);
+    if (fresh) void foldScriptTables(e); else if (wait) void foldScriptTables(e, wait);
+  };
   /** the split's editors made (each a new one when the split opens: what is drawn in it is drawn again) */
   const [ed2Gen, setEd2Gen] = useState(0);
   /** the editor typed in last (the split's or the first): its keys, its menu, Insert block and the libraries act there,
@@ -1061,7 +1088,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       const was = cur ? pathOfUri(cur.uri) : null;
       if (was && cur && !cur.isDisposed()) views.current[was] = e.saveViewState();
       e.setModel(m);
-      if (m && shown && views.current[shown]) e.restoreViewState(views.current[shown]);
+      const kept = m && shown ? views.current[shown] : null;
+      if (kept) e.restoreViewState(kept);
+      if (m && shown) foldOnShow(e, 'main', shown, !kept);
     }
     const r = reveal.current;
     if (m && r && r.path === shown) {
@@ -1099,7 +1128,9 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       const was = cur ? pathOfUri(cur.uri) : null;
       if (was && cur && !cur.isDisposed()) views2.current[was] = e.saveViewState();
       e.setModel(m);
-      if (m && side && views2.current[side]) e.restoreViewState(views2.current[side]);
+      const kept = m && side ? views2.current[side] : null;
+      if (kept) e.restoreViewState(kept);
+      if (m && side) foldOnShow(e, 'side', side, !kept);
     }
     const r = reveal2.current;
     if (m && r && r.path === side) {
@@ -2941,7 +2972,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
           const m = models.current[w.path];
           if (m && !m.isDisposed() && monaco && w.path in textsRef.current) {
             // one step to undo in the file
-            if (m.getValue() !== w.text) { applying.current = true; m.pushStackElement(); m.pushEditOperations([], [{ range: m.getFullModelRange(), text: w.text }], () => null); m.pushStackElement(); applying.current = false; }
+            if (m.getValue() !== w.text) { applying.current = true; m.pushStackElement(); m.pushEditOperations([], [{ range: m.getFullModelRange(), text: w.text }], () => null); m.pushStackElement(); applying.current = false; foldTables(w.path, true); }
             const text = w.text;
             setTexts(t => ({ ...t, [w.path]: text }));
             schedule(w.path);
@@ -3629,6 +3660,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     const e = [ed.current, ed2.current].find(x => x?.getModel() === m) ?? null;
     if (e) { if (!opts.join) e.pushUndoStop(); e.executeEdits('script-block', [{ range, text, forceMoveMarkers: true }]); e.pushUndoStop(); e.setPosition({ lineNumber: at, column: 1 }); e.revealLineInCenterIfOutsideViewport(at); if (!stay) e.focus(); }
     else { if (!opts.join) m.pushStackElement(); m.pushEditOperations([], [{ range, text, forceMoveMarkers: true }], () => null); m.pushStackElement(); }
+    // (its tables folded: the lines just written, from the line the edit starts at)
+    foldTables(p, tablesIn(m.getValue(), range.startLineNumber, range.startLineNumber + text.split('\n').length - 1));
     const printed = said ? `. The script printed: ${said.length > 240 ? `${said.slice(0, 239)}…` : said}` : '';
     toast(`${(plan.edit || swap) && !opts.inserted ? 'Updated' : 'Inserted'} the ${what}: ${plan.outputs.map(o => `${o.label} (${o.what})`).join(', ')}${plan.warnings.length ? `. ${plan.warnings[0]}` : ''}${printed}`, plan.warnings.length ? 'warn' : 'ok');
     return true;
