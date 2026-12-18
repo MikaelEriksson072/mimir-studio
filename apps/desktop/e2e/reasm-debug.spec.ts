@@ -225,7 +225,7 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(at.locator('.live-adr')).toHaveText('080d');
   });
 
-  await test.step('F8 steps into the routine, Shift+F6 runs out of it, F6 goes over it, Ctrl+F6 runs the loop to its end', async () => {
+  await test.step('F8 steps into the routine, Shift+F6 runs out of it, F6 goes over it, steps the cpx and runs the loop to its end from its bne', async () => {
     await page.keyboard.press('F8');
     await expect(pcAdr(page)).toHaveText('080f');
     await page.keyboard.press('F8');
@@ -240,7 +240,9 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await page.keyboard.press('F6');
     await expect(pcAdr(page)).toHaveText('0812');
     await expect(panel.getByRole('table', { name: 'Registers' })).toContainText('$02');
-    await page.keyboard.press('Control+F6');
+    await page.keyboard.press('F6');
+    await expect(pcAdr(page)).toHaveText('0814');
+    await page.keyboard.press('F6');
     await expect(pcAdr(page)).toHaveText('0816');
     await expect(panel.getByRole('table', { name: 'Registers' })).toContainText('$03');
   });
@@ -331,22 +333,29 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     const below = async () => ((await where.boundingBox())?.y ?? 0) - ((await step.boundingBox())?.y ?? 0);
     const size = (w: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 920), w);
     await expect(bar.getByRole('group', { name: 'On and step' }).getByRole('button')).toHaveText([/^Continue/, /^Step/, /^Over/, /^Out/]);
-    await expect(bar.getByRole('group', { name: 'Run to and stop' }).getByRole('button')).toHaveText([/^Loop/, /^To cursor/, /^Stop/, '']);
+    await expect(bar.getByRole('group', { name: 'Run to and stop' }).getByRole('button')).toHaveText([/^To cursor/, /^Stop/, '']);
     await expect(bar.getByRole('group', { name: 'Run to and stop' }).getByRole('button').last()).toHaveAccessibleName('What Debug runs in');
     await expect(bar.getByRole('group', { name: 'Step back' })).toHaveCount(0);
     await expect(bar.getByRole('radiogroup', { name: 'Direction' })).toHaveCount(0);
-    // (the bar 1115 pixels wide: where the run is beside Loop, To cursor and Stop, the keys in the tooltips)
+    // (the bar 1115 pixels wide: where the run is beside To cursor and Stop, the keys in the tooltips)
     await expect(step.locator('kbd')).toBeHidden();
     await expect(step.locator('.lbl')).toBeVisible();
     await expect(step).toHaveAttribute('title', /\(F8\)$/);
     await expect.poll(async () => Math.abs(await below())).toBeLessThan(5);
     expect(await barFits(bar)).toEqual([]);
     await shot(page, 'reasm-2c-one-row');
-    await size(1920);
-    await expect.poll(async () => Math.abs(await below())).toBeLessThan(5);
-    await expect(step.locator('kbd')).toHaveText('F8');
-    expect(await barFits(bar)).toEqual([]);
+    // (one row with the keys from a bar of 1208 pixels, a window of about 1576; without them from 909, about 1277)
+    for (const w of [1920, 1600]) {
+      await size(w);
+      await expect.poll(async () => Math.abs(await below())).toBeLessThan(5);
+      await expect(step.locator('kbd')).toHaveText('F8');
+      expect(await barFits(bar)).toEqual([]);
+    }
     await size(1300);
+    await expect(step.locator('kbd')).toBeHidden();
+    await expect.poll(async () => Math.abs(await below())).toBeLessThan(5);
+    expect(await barFits(bar)).toEqual([]);
+    await size(1250);
     await expect(step.locator('kbd')).toBeVisible();
     await expect.poll(below).toBeGreaterThan(20);
     expect(await barFits(bar)).toEqual([]);
@@ -358,7 +367,7 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     expect(await barFits(bar)).toEqual([]);
     await size(1000);
     await expect.poll(() => width(step)).toBeLessThanOrEqual(30);
-    await expect(bar.getByRole('button', { name: /^(Continue|Step|Over|Out|Loop|To cursor|Stop)$/ })).toHaveCount(7);
+    await expect(bar.getByRole('button', { name: /^(Continue|Step|Over|Out|To cursor|Stop)$/ })).toHaveCount(6);
     await expect(where).toHaveText(/LISTING\s*\$0818/);
     expect(await barFits(bar)).toEqual([]);
     expect(await bar.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
@@ -2923,19 +2932,19 @@ test('Over and Out backwards in the whole C64: back over a routine that returned
     };
     const group = (name: string) => bar.getByRole('group', { name });
     const top = async (l: Locator) => Math.round((await l.boundingBox())?.y ?? -1);
-    // the bar 1000 pixels wide: the switch and the steps on the first row, Loop, To cursor, Stop and where the run is on
-    // the second, all with their keys
+    // the bar 1000 pixels wide: the switch, the steps, To cursor and Stop on the first row, where the run is on the
+    // second, all with their keys
     await size(1000);
     await expect(group('On and step').locator('kbd').first()).toBeVisible();
     await expect(bar.getByRole('button', { name: /^To cursor/ }).locator('kbd')).toHaveText('Ctrl+F10');
-    expect(await top(group('Run to and stop'))).toBeGreaterThan(await top(group('On and step')) + 20);
-    expect(await top(bar.getByRole('group', { name: 'Where the run is' }))).toBe(await top(group('Run to and stop')));
+    expect(Math.abs(await top(group('Run to and stop')) - await top(group('On and step')))).toBeLessThan(10);
+    expect(await top(bar.getByRole('group', { name: 'Where the run is' }))).toBeGreaterThan(await top(group('On and step')) + 20);
     expect(await barFits(bar)).toEqual([]);
     await shot(page, 'reasm-back-two-rows');
     // the bar as wide as in windows of 1920, 1480 (as the window opens), 1300, 1100 and 1000 pixels with the frame of
     // 13, and narrower, on Backward and on Forward
-    // (1115 is one row without the keys, spec 14.1, Debuggerns rad; 1085 two rows with them)
-    for (const [w, keys, rows] of [[1555, true, 1], [1115, false, 1], [1085, true, 2], [935, true, 2], [805, true, 2], [795, false, 2], [735, false, 2], [670, false, 2], [635, false, 2]] as const) {
+    // (spec 14.1, Debuggerns rad: one row with the keys from 1322, without them from 1024; 1015 two rows with them)
+    for (const [w, keys, rows] of [[1555, true, 1], [1325, true, 1], [1115, false, 1], [1025, false, 1], [1015, true, 2], [935, true, 2], [805, true, 2], [795, false, 2], [735, false, 2], [670, false, 2], [635, false, 2]] as const) {
       await size(w);
       for (const to of ['Backward', 'Forward'] as const) {
         await direction(bar, to);

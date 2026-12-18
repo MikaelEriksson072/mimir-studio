@@ -1175,9 +1175,8 @@ Before a run, the C64 screen shows the screen a C64 has after a reset. The code 
 | **Continue** | `Ctrl+Enter` | Runs on to the next breakpoint (whole C64: in the C64's time, at the speed chosen in the screen's head). |
 | **Pause** | | Stops where it is now. |
 | **Step** | `F8` | Runs the next instruction: into a JSR, and into a macro's own code. |
-| **Over** | `F6` | Runs the next instruction; a JSR runs until it returns, a macro to its end. |
+| **Over** | `F6` | Runs the next instruction; a JSR runs until it returns, a macro to its end. On the branch (or the `JMP` back) that closes a loop, it runs the loop to its end: on until the run leaves the loop. Routines it calls and interrupts run as they are; a breakpoint or Pause stops it. |
 | **Out** | `Shift+F6` | Runs until the routine it is in returns. |
-| **Loop** | `Ctrl+F6` | Runs the loop it is in to its end: on until it leaves the innermost loop around the PC. Routines it calls and interrupts run as they are; a breakpoint or Pause stops it. If the PC is in no loop, a message says so. |
 | **Run back**, **Back**, **Back over**, **Back out** | `Ctrl+Alt+Enter`, `Alt+F8`, `Alt+F6`, `Alt+Shift+F6` | Whole C64: the same moves backwards in time. |
 | **Snapshots** | `Ctrl+F9` | Whole C64: a moment of the run kept to go back to (`Ctrl+Shift+F9`: the last one). |
 | **C64 + drive** | `Ctrl+Alt+F8` steps the drive | Whole C64: the 1541's code beside the code. See [The drive's code](#the-drives-code). |
@@ -1410,7 +1409,7 @@ The **Git** tab stages, commits and pushes the project's folder. See [Export, ve
 | `Shift+F5` | Start it in Retro Debugger or C64 Debugger. |
 | `Alt+F5` | Run on the C64 Ultimate. |
 | `F8` | Debug; while debugging, Step. |
-| `F6`, `Shift+F6`, `Ctrl+F6` | Over, Out, Loop. |
+| `F6`, `Shift+F6` | Over (on a loop's branch: the loop to its end), Out. |
 | `Alt+F8`, `Alt+F6`, `Alt+Shift+F6`, `Ctrl+Alt+Enter` | Back, Back over, Back out, Run back (whole C64). |
 | `Ctrl+Alt+F8` | Step the drive alone (C64 + drive). |
 | `Ctrl+F9`, `Ctrl+Shift+F9` | Take a snapshot; go back to the last one (whole C64). |

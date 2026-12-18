@@ -138,9 +138,8 @@ the Assembler's debugger.
 | `Ctrl+F5` | start debugging in Mimir |
 | `Ctrl+Enter` | continue |
 | `F8` | step: one instruction |
-| `F6` | over: a JSR runs until it returns |
+| `F6` | over: a JSR runs until it returns; on a loop's branch, run until the loop ends |
 | `Shift+F6` | out: run until the routine returns |
-| `Ctrl+F6` | loop: run until the loop ends |
 | `Ctrl+F10` | run to the line of the cursor (starts the debugger when it is not running) |
 | `Ctrl+Alt+F8` | step the 1541 drive alone |
 | `Ctrl+Shift+F5` | stop debugging |
@@ -246,7 +245,7 @@ In an Assembler project's **Assembler** tab, the code editor takes most keys. Of
 | `Ctrl+Shift+B` | build |
 | `Ctrl+S` | write the files |
 | `F8` | Debug; while debugging, Step |
-| `F6` / `Shift+F6` / `Ctrl+F6` | over / out / loop |
+| `F6` / `Shift+F6` | over (on a loop's branch: the loop to its end) / out |
 | `Alt+F8` / `Alt+F6` / `Alt+Shift+F6` / `Ctrl+Alt+Enter` | back / back over / back out / run back |
 | `Ctrl+Alt+F8` | step the drive alone |
 | `Ctrl+F9` / `Ctrl+Shift+F9` | a snapshot / back to the last snapshot |

@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProp
 import { create } from 'zustand';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
-import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
 import { asmScriptBlockAt, asmScriptBlocks, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_GFX_OF, BLOCK_GFX, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, gfxScriptFits, gfxScriptStarter, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockPrepare, type BlockGfx, type ScriptBlockJob } from '@mimir/core';
@@ -799,7 +799,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** (`soft`: the debugger's line, scrolled to only when it is out of view, the focus left where it is) */
   const reveal = useRef<{ path: string; line: number; col?: number; soft?: boolean } | null>(null);
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
-  const keys = useRef({ ultimate: () => { }, blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, comment: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, loop: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, driveStep: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
+  const keys = useRef({ ultimate: () => { }, blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, comment: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, driveStep: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
     bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, bpSync: () => { }, bpFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
     split: () => { }, side: (_p: string, _o?: OpenAt) => { } });
 
@@ -856,8 +856,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
    *  the bookmarks take) and the byte count beside them; returns what places that count */
   const setUpEditor = (monaco: MonacoNs, editor: Monaco.editor.IStandaloneCodeEditor, which: 'main' | 'side') => {
     // Ctrl+Enter runs (debugging: goes on), Ctrl+Shift+B builds, Ctrl+S writes now; F8 steps (and starts debugging),
-    // F6 steps over a JSR, Shift+F6 out of one (Monaco's key commands are the window's, the last editor's run: each acts
-    // in the editor used last)
+    // F6 steps over a JSR or a loop's branch, Shift+F6 out of a routine (Monaco's key commands are the window's, the last
+    // editor's run: each acts in the editor used last)
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => { act().e?.trigger('run', 'hideSuggestWidget', null); if (dbgRef.current) keys.current.cont(); else keys.current.run(); });
     editor.addCommand(monaco.KeyCode.F5, () => keys.current.run());
     editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F5, () => keys.current.debugger());
@@ -867,7 +867,6 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     editor.addCommand(monaco.KeyCode.F8, () => keys.current.step());
     editor.addCommand(monaco.KeyCode.F6, () => keys.current.over());
     editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F6, () => keys.current.out());
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.F6, () => keys.current.loop());
     // (the steps back in the whole C64, the same keys with Alt: Back, Back over, Back out and Run back; spec 10.7,
     // Framåt och bakåt)
     editor.addCommand(monaco.KeyMod.Alt | monaco.KeyCode.F8, () => keys.current.back());
@@ -2463,7 +2462,14 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (m.peek(m.cpu.pc) !== 0x20) {
       // in a macro's code: on to the end of the call (back after the line that calls it), routines it calls run in it
       const mc = asmMacroAt(d.c, m.cpu.pc);
-      if (!mc) { stepDbg(); return; }
+      if (!mc) {
+        // at the branch or JMP that closes a loop (back to it or before it): the loop run to its end as a JSR's routine
+        // is, on until the PC has left it (asmLoopClosedAt); the routines it calls and interrupts run as they are, a
+        // breakpoint stops it. Anything else is a step
+        const loop = asmLoopClosedAt(a => m.peek(a), m.cpu.pc);
+        if (loop) go(asmLoopLeft(loop, m.cpu.s)); else stepDbg();
+        return;
+      }
       const s0 = m.cpu.s, inCall = (a: Addr) => { const l = asmLineAt(d.c, a); return !!l && l.file === mc.call.file && l.line === mc.call.line && !!asmMacroAt(d.c, a); };
       go(x => !inCall(x.cpu.pc) && x.cpu.s >= s0);
       return;
@@ -2623,9 +2629,10 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (l && (paths.has(l.file) || l.file in outside || isOutsidePath(l.file))) { openFile(l.file, { line: l.line || 1 }); return; }
     if (onMemory) onMemory(a); else toast(`$${h4(a)} is at no line of the sources`, 'info');
   };
-  /** Loop (Ctrl+F6): on until the PC has left the loop it is in (the innermost: from the branch or JMP after it that
-   *  goes back to it or before it, asmLoopAt), the routines it calls and interrupts run as they are; a breakpoint stops
-   *  it, and a loop with no way out runs on until Pause */
+  /** a script's debugger.loop() (the window has no button of it: Over at the loop's branch runs it to its end): on
+   *  until the PC has left the loop it is in (the innermost: from the branch or JMP after it that goes back to it or
+   *  before it, asmLoopAt), the routines it calls and interrupts run as they are; a breakpoint stops it, and a loop
+   *  with no way out runs on until Pause */
   const loopDbg = () => {
     const d = dbgRef.current; if (!d) { void startDebug(); return; }
     if (busyRef.current) return;
@@ -2745,7 +2752,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   };
   const goSnapDbg = (snap: DebugSnap) => { const why = snapGo(snap); if (why && dbgRef.current && snap.run === dbgRef.current) toast(why, 'info'); };
   const lastSnapDbg = () => { const d = dbgRef.current, s = d ? debugSnaps('asm').find(x => x.run === d) : null; if (s) goSnapDbg(s); else if (d) toast('No snapshot is taken yet: Snapshots beside Stop, or Ctrl+F9', 'info'); };
-  keys.current = { ...keys.current, ultimate: () => void runOnUltimate(), snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), loop: loopDbg, back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), driveStep: driveStepDbg, toggleBp,
+  keys.current = { ...keys.current, ultimate: () => void runOnUltimate(), snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), driveStep: driveStepDbg, toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
     closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into),
@@ -4483,7 +4490,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     const id = requestAnimationFrame(() => { ed.current?.layout(); ed2.current?.layout(); });
     return () => cancelAnimationFrame(id);
   }, [!!dbg, state, ui.outFolded, c64.open, active, split?.side, ed2Gen]); // eslint-disable-line react-hooks/exhaustive-deps
-  // the keys outside the editor: F5 runs, Ctrl+Shift+B builds, F8 / F6 / Shift+F6 / Ctrl+F6 (Loop) step, Ctrl+S writes; the tabs'
+  // the keys outside the editor: F5 runs, Ctrl+Shift+B builds, F8 / F6 / Shift+F6 step, Ctrl+S writes; the tabs'
   // Ctrl+Tab (Ctrl+PageDown), Ctrl+Shift+Tab (Ctrl+PageUp) and Ctrl+F4 also in the list and the output
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -4504,7 +4511,6 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       if (e.key === 'F5' && e.altKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); keys.current.ultimate(); }
       else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); keys.current.build(); }
       else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); void writeAll(); }
-      else if (ctrl && !e.shiftKey && !e.altKey && e.key === 'F6') { e.preventDefault(); keys.current.loop(); }
       // (Ctrl+Alt+F8: a step of the drive's alone, its code beside the code)
       else if (ctrl && e.altKey && !e.shiftKey && dbgRef.current && e.key === 'F8') { e.preventDefault(); keys.current.driveStep(); }
       // (the steps back: the same keys with Alt, while it debugs)
@@ -4654,7 +4660,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
                 {asmWhole && <button className="btn" {...unseen(!asmBack)} disabled={dbgBusy || !(dbg.m as AsmC64).canStepBack} onClick={backDbg} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen); Step runs the same instruction again${asmNeeds ? `. ${asmNeeds}` : ''} (${backKey('F8')})`}><Icon name="stepback" />Back<kbd>F8</kbd></button>}
               </span>
               <span className="dbg-pair">
-                <button className="btn" {...unseen(asmBack)} disabled={dbgBusy} onClick={overDbg} title="Run the next instruction; a JSR runs until it returns, a macro (in its code) to its end: back after the line that calls it (F6)">Over<kbd>F6</kbd></button>
+                <button className="btn" {...unseen(asmBack)} disabled={dbgBusy} onClick={overDbg} title="Run the next instruction; a JSR runs until it returns, a macro (in its code) to its end: back after the line that calls it; at the branch or JMP that closes a loop (back to it or before it), the loop to its end: on until it leaves the loop, the routines it calls and interrupts run as they are, a breakpoint or Pause stops it (F6)">Over<kbd>F6</kbd></button>
                 {asmWhole && <button className="btn" {...unseen(!asmBack)} disabled={dbgBusy || !(dbg.m as AsmC64).canStepBack} onClick={backOverDbg} title={`Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after${asmNeeds ? `. ${asmNeeds}` : ''} (${backKey('F6')})`}><Icon name="stepoverback" />Back over<kbd>F6</kbd></button>}
               </span>
               <span className="dbg-pair">
@@ -4662,7 +4668,6 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
                 {asmWhole && <button className="btn" {...unseen(!asmBack)} disabled={dbgBusy || !(dbg.m as AsmC64).canOutBack} onClick={backOutDbg} title={`Out, backwards: back to before the routine the PC is in was entered, at the JSR that called it or at the instruction its interrupt was taken after${asmNeeds ? `. ${asmNeeds}` : ''} (${backKey('Shift+F6')})`}><Icon name="stepoutback" />Back out<kbd>Shift+F6</kbd></button>}
               </span>
             </span>
-            <button className="btn" disabled={dbgBusy} onClick={loopDbg} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)">Loop<kbd>Ctrl+F6</kbd></button>
             {asmWhole && <SnapshotsButton by="asm" run={dbg} cannot={snapWhy} takeKey="Ctrl+F9" onTake={takeSnapDbg} onGo={goSnapDbg}
               foot="Kept while this Debug goes on: they go when it is stopped, as the code can be changed then." />}
             {asmWhole && <button className={cx('btn asm-follow-btn', follow && 'on')} aria-pressed={follow} onClick={() => setFollow(!follow)}
@@ -4683,8 +4688,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
               <button className="btn scr-debug-btn" disabled={!check?.ok || !!check.cpus.length} onClick={() => void startDebug()}
                 title={!check?.ok ? 'The program must assemble in Mimir before it can be debugged: see the problems'
                   : check.cpus.length ? `The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has. Run builds it with 64tass`
-                  : machineKind === 'c64' ? 'Debug in the whole C64: Sindri\'s C64 with VICE\'s ROMs, the VIC, the CIAs and their interrupts. The program is loaded as LOAD does, started with RUN (or SYS) typed at READY and stopped before its first instruction; then an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6), or on in the C64\'s own time with the screen live (Ctrl+Enter) to a breakpoint (click left of a line number).'
-                  : 'Debug: start the program in Mimir\'s 6510 and stop before its first instruction, then go an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6) or on to a breakpoint (click left of a line number). Memory only: no ROMs or I/O, the KERNAL\'s printing routines are done on the C64 screen (Runs in: Whole C64 has the rest)'}>Debug<kbd>F8</kbd></button>
+                  : machineKind === 'c64' ? 'Debug in the whole C64: Sindri\'s C64 with VICE\'s ROMs, the VIC, the CIAs and their interrupts. The program is loaded as LOAD does, started with RUN (or SYS) typed at READY and stopped before its first instruction; then an instruction at a time (F8), over a JSR or a loop (F6), or on in the C64\'s own time with the screen live (Ctrl+Enter) to a breakpoint (click left of a line number).'
+                  : 'Debug: start the program in Mimir\'s 6510 and stop before its first instruction, then go an instruction at a time (F8), over a JSR or a loop (F6) or on to a breakpoint (click left of a line number). Memory only: no ROMs or I/O, the KERNAL\'s printing routines are done on the C64 screen (Runs in: Whole C64 has the rest)'}>Debug<kbd>F8</kbd></button>
               <button className="btn tb-split-more" aria-label="What Debug runs in" aria-haspopup="menu" aria-expanded={menuOwner === 'asm-debug'}
                 onMouseDown={e => e.stopPropagation()} onClick={debugMenu} title={`What Debug runs the program in: now ${machineKind === 'c64' ? 'the whole C64' : 'Mimir\'s 6510, memory only'}`}>
                 <Icon name="down" size={12} /></button>

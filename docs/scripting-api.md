@@ -1086,7 +1086,7 @@ From `debug.start(…)`.
 | <a id="api-t-dbgSession-step"></a>`step(n)` | run one instruction (or n); gives why it stopped | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgSession-over"></a>`over()` | one instruction, a call (JSR) with all it calls | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgSession-out"></a>`out()` | on until the routine it is in returns | [why a session stopped](#api-t-dbgStop) |
-| <a id="api-t-dbgSession-loop"></a>`loop()` | on until the loop the PC is in is done (as the debugger's Loop button); null when it is in none | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgSession-loop"></a>`loop()` | on until the loop the PC is in is done, from anywhere in it (the debuggers' Over does it at the loop's branch); null when it is in none | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgSession-run"></a>`run(max)` | on until a breakpoint, a watch, a stop or its end (at most max instructions; in a whole C64: cycles) | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgSession-runFor"></a>`runFor(cycles)` | on for so many cycles (a breakpoint stops it sooner) | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgSession-runTo"></a>`runTo(address) or runTo(file, line)` | on until the PC is there | [why a session stopped](#api-t-dbgStop) |
@@ -1235,7 +1235,7 @@ From `debug.c64(…)`.
 | <a id="api-t-dbgC64-step"></a>`step(n)` | run one instruction (or n); gives why it stopped | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgC64-over"></a>`over()` | one instruction, a call (JSR) with all it calls | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgC64-out"></a>`out()` | on until the routine it is in returns | [why a session stopped](#api-t-dbgStop) |
-| <a id="api-t-dbgC64-loop"></a>`loop()` | on until the loop the PC is in is done (as the debugger's Loop button); null when it is in none | [why a session stopped](#api-t-dbgStop) |
+| <a id="api-t-dbgC64-loop"></a>`loop()` | on until the loop the PC is in is done, from anywhere in it (the debuggers' Over does it at the loop's branch); null when it is in none | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgC64-run"></a>`run(max)` | on until a breakpoint, a watch, a stop or its end (at most max instructions; in a whole C64: cycles) | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgC64-runFor"></a>`runFor(cycles)` | on for so many cycles (a breakpoint stops it sooner) | [why a session stopped](#api-t-dbgStop) |
 | <a id="api-t-dbgC64-runTo"></a>`runTo(address) or runTo(file, line)` | on until the PC is there | [why a session stopped](#api-t-dbgStop) |
@@ -1356,9 +1356,9 @@ From `debug.live`.
 | <a id="api-t-dbgLive-canFreeze"></a>`canFreeze` | true: the cartridge has a freeze button |  |
 | <a id="api-t-dbgLive-frozen"></a>`frozen` | true: it was pressed |  |
 | <a id="api-t-dbgLive-step"></a>`step(n)` | the debugger steps one instruction (or n), when the run has ended well |  |
-| <a id="api-t-dbgLive-over"></a>`over()` | steps over a call |  |
+| <a id="api-t-dbgLive-over"></a>`over()` | steps over a call, and at the branch or JMP that closes a loop runs the loop to its end: Over |  |
 | <a id="api-t-dbgLive-out"></a>`out()` | runs out of the routine |  |
-| <a id="api-t-dbgLive-loop"></a>`loop()` | runs the loop it is in to its end |  |
+| <a id="api-t-dbgLive-loop"></a>`loop()` | runs the loop it is in to its end, from anywhere in it |  |
 | <a id="api-t-dbgLive-back"></a>`back(n)` | Debug in the whole C64 (the re-assembler's or the Assembler's) steps one instruction back (or n): Back |  |
 | <a id="api-t-dbgLive-backOver"></a>`backOver()` | a step back, and over the routine whose RTS it goes back over: Back over |  |
 | <a id="api-t-dbgLive-backOut"></a>`backOut()` | back to before the call of the routine the PC is in: Back out |  |

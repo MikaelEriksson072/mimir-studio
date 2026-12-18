@@ -1111,7 +1111,7 @@ test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it
   await asmRunsIn(page, 'memory');
 });
 
-test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (Ctrl+F6 and the button), the routine it calls run in it; a raster wait in the whole C64; none where the PC is in no loop', async ({ workDir: work, app, page }) => {
+test('Over at a loop\'s branch in the Assembler\'s debugger: the loop run to its end (F6 and the button), the routine it calls run in it, a JSR in the loop gone over alone; a raster wait in the whole C64; a step elsewhere; no Loop button', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'loops');
   mkdirSync(dir);
   writeFileSync(join(dir, 'main.asm'), [
@@ -1124,32 +1124,44 @@ test('Loop in the Assembler\'s debugger: the loop the PC is in run to its end (C
   await expect(page.locator('.scr-check')).toContainText('Ready');
   const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
   const status = dbgPanel.getByRole('status'), regs = dbgPanel.getByRole('table', { name: 'Registers' });
-  // memory only: into the loop (the jsr on line 4), then Ctrl+F6 in the code: on to line 7, X counted down to 0
+  const over = page.getByRole('button', { name: /^Over(F6)?$/ });
+  // memory only: F6 in the code on the jsr in the loop goes over the routine alone, on the bne that closes the loop it
+  // runs the loop to its end: on to line 7, X counted down to 0, the routine run each time
   await asmRunsIn(page, 'memory');
   await page.getByRole('button', { name: /^Debug/ }).click();
   await expect(status).toContainText('main.asm line 3');
   await page.getByRole('button', { name: /^Step/ }).click();
   await expect(status).toContainText('main.asm line 4');
+  await expect(page.getByRole('button', { name: /^Loop\b/ })).toHaveCount(0);
   await page.locator('.scr-editor .view-lines').click();
-  await page.keyboard.press('Control+F6');
+  await page.keyboard.press('F6');
+  await expect(status).toContainText('main.asm line 5');
+  await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$05');
+  await page.keyboard.press('F8');
+  await expect(status).toContainText('main.asm line 6');
+  await page.keyboard.press('F6');
   await expect(status).toContainText('main.asm line 7');
   await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$00');
-  // on the ldy: no loop around it (the one after it does not go back to it)
-  await page.getByRole('button', { name: /^Loop\b/ }).click();
-  await expect(toast(page, /is in no loop/)).toBeVisible();
-  await expect(status).toContainText('main.asm line 7');
+  // on the ldy, which closes no loop: a step
+  await over.click();
+  await expect(status).toContainText('main.asm line 8');
   await page.getByRole('button', { name: 'Stop' }).click();
 
-  // the whole C64: the loop (interrupts come and go in it), then a wait for raster line $80 run to its end
+  // the whole C64: the loop (interrupts come and go in it), then a wait for raster line $80 run to its end from its bne
   await asmRunsIn(page, 'c64');
   await page.getByRole('button', { name: /^Debug/ }).click();
   await expect(status).toContainText('main.asm line 3', { timeout: 30_000 });
   await page.getByRole('button', { name: /^Step/ }).click();
-  await page.getByRole('button', { name: /^Loop\b/ }).click();
-  await expect(status).toContainText('main.asm line 7');
+  await over.click();
+  await expect(status).toContainText('main.asm line 5');
   await page.getByRole('button', { name: /^Step/ }).click();
-  await expect(status).toContainText('main.asm line 8');
-  await page.getByRole('button', { name: /^Loop\b/ }).click();
+  await over.click();
+  await expect(status).toContainText('main.asm line 7');
+  for (const line of [8, 9, 10]) {
+    await page.getByRole('button', { name: /^Step/ }).click();
+    await expect(status).toContainText(`main.asm line ${line}`);
+  }
+  await over.click();
   // (the debugger's buttons all in the toolbar: Stop not pushed out of it)
   const bar = page.locator('.scr-main .toolbar').first();
   expect(await bar.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);

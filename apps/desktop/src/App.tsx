@@ -3129,7 +3129,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     reasmDbg.runTo(a);
   };
   /** the debugger's keys pressed in the source tab's code: the commands the listing's keys run */
-  const SRC_KEYS: Record<SourceDebugKey, string> = { step: 'debug-step', back: 'debug-back', backOver: 'debug-back-over', backOut: 'debug-back-out', runBack: 'debug-run-back', over: 'debug-over', out: 'debug-out', loop: 'debug-loop', cont: 'debug-continue', to: 'debug-to', bp: 'breakpoint' };
+  const SRC_KEYS: Record<SourceDebugKey, string> = { step: 'debug-step', back: 'debug-back', backOver: 'debug-back-over', backOut: 'debug-back-out', runBack: 'debug-run-back', over: 'debug-over', out: 'debug-out', cont: 'debug-continue', to: 'debug-to', bp: 'breakpoint' };
   const srcDebug = {
     on: reasmDbg.on, pc: reasmDbg.pc, pcBp: reasmDbg.atBp, callAt: reasmDbg.site?.at ?? null, breakpoints: breakpointSet, breakOff: breakOffSet,
     condOf: (a: Addr) => { const c = tidyCond(project.breakConds?.[a]); return c ? condText(c) : null; },
@@ -6108,9 +6108,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { id: 'debug-back-over', label: 'Debug: back over, a step back and over the routine or interrupt that returned', key: 'Alt+F6', run: () => reasmDbg.backOver() },
       { id: 'debug-back-out', label: 'Debug: back out, to before the routine was called', key: 'Alt+Shift+F6', run: () => reasmDbg.backOut() },
       { id: 'debug-run-back', label: 'Debug: run back, to the last breakpoint or watchpoint before where the run stands', key: 'Ctrl+Alt+Enter', run: () => (reasmDbg.busy ? reasmDbg.pause() : reasmDbg.runBack()) },
-      { id: 'debug-over', label: 'Debug: over, a JSR runs until it returns', key: 'F6', run: () => reasmDbg.over() },
+      { id: 'debug-over', label: 'Debug: over, a JSR runs until it returns, a loop at its branch to its end', key: 'F6', run: () => reasmDbg.over() },
       { id: 'debug-out', label: 'Debug: out, run until the routine returns', key: 'Shift+F6', run: () => reasmDbg.out() },
-      { id: 'debug-loop', label: 'Debug: run the loop it is in to its end', key: 'Ctrl+F6', run: () => reasmDbg.loop() },
       { id: 'debug-pause', label: 'Debug: pause the run where it is', run: () => reasmDbg.pause() },
       ...(reasmDbg.canFreeze ? [{ id: 'debug-freeze', label: 'Debug: press the cartridge\'s freeze button', run: () => reasmDbg.freeze() }] : []),
       ...(reasmDbg.whole ? [{ id: 'debug-reset', label: 'Debug: reset the C64 (its reset button: the C64 and the cartridge in its port start anew, memory as it is)', run: () => reasmDbg.reset() }] : []),
@@ -6389,7 +6388,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (e.altKey && !ctrl && !e.shiftKey && !k.modal && /^[1-9]$/.test(e.key)) { const c = k.commands.find(x => x.key === `Alt+${e.key}` && x.id.startsWith('script-run-')); if (c) { e.preventDefault(); c.run(); return; } }
       // (an Assembler project's Shift+F5: its build in the debugger)
       // Mimir's own debugger (spec 13.2c): Ctrl+F5 starts it, Ctrl+Shift+F5 stops it; while it debugs, F8 steps, F6 goes
-      // over a JSR (Shift: out of the routine, Ctrl: the loop to its end) and Ctrl+Enter goes on, in the listing and in
+      // over a JSR or a loop at its branch (Shift: out of the routine) and Ctrl+Enter goes on, in the listing and in
       // Memory and Graphics (which show the machine's memory); Ctrl+F8 is then the breakpoint's key
       // (the analysis overview has a Debug button with the key on it: Ctrl+F5 closes it and starts as the button does)
       if (!k.asm && e.key === 'F5' && ctrl && !e.altKey) {
@@ -6400,12 +6399,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       // (a step of the drive's alone, Ctrl+Alt+F8: the debugger's key with Alt)
       if (k.dbg && !typing && !k.modal && !k.editing && e.altKey && ctrl && !e.shiftKey && e.key === 'F8' && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) { e.preventDefault(); return run('debug-drive-step'); }
       // the steps (spec 10.7, Framåt och bakåt): F8, F6, Shift+F6 and Ctrl+Enter go on in the direction picked in the
-      // debugger's row, and backwards with Alt held (Step back, Back over, Back out, Run back); Ctrl+F6 is Loop
+      // debugger's row, and backwards with Alt held (Step back, Back over, Back out, Run back)
       if (k.dbg && !typing && !k.modal && !k.editing && (k.tab === 'listing' || k.tab === 'source' || k.tab === 'mem' || k.tab === 'gfx')) {
         const back = keyGoesBack(e);
         if (e.key === 'F8' && !ctrl && !e.shiftKey) return run(back ? 'debug-back' : 'debug-step');
         if (e.key === 'F6' && !ctrl) return run(e.shiftKey ? (back ? 'debug-back-out' : 'debug-out') : back ? 'debug-back-over' : 'debug-over');
-        if (e.key === 'F6' && ctrl && !e.altKey && !e.shiftKey) return run('debug-loop');
         if (e.key === 'Enter' && ctrl && !e.shiftKey) return run(back ? 'debug-run-back' : 'debug-continue');
       }
       if (e.key === 'F8' && ctrl && !e.shiftKey && !e.altKey && !typing && !k.modal && !k.editing && k.tab === 'listing') return run('breakpoint');
@@ -7130,10 +7128,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               {!asmMode && project.files.length > 0 && !dbgBar && <div className="dbg-seg" role="group" aria-label="Debug in Mimir">
                 <button className={cx('btn ghost small dbg-start', reasmDbg.on && 'on')} aria-pressed={reasmDbg.on} onClick={() => (reasmDbg.on ? reasmDbg.stop() : startDebug())}
                   title={reasmDbg.on ? 'Stop debugging (Ctrl+Shift+F5)' : project.cart
-                    ? 'Debug the cartridge in Mimir, in the whole C64 (Sindri with VICE\'s ROMs, the VIC, the CIAs and their interrupts) with the cartridge in its expansion port: the C64 starts from its reset and is stopped before the first instruction of the cartridge\'s ROM; then an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6), or on in the C64\'s own time with its screen live (Ctrl+Enter) to a breakpoint (F8 on a line before debugging, Ctrl+F8 while) in any bank. Ctrl+F5'
+                    ? 'Debug the cartridge in Mimir, in the whole C64 (Sindri with VICE\'s ROMs, the VIC, the CIAs and their interrupts) with the cartridge in its expansion port: the C64 starts from its reset and is stopped before the first instruction of the cartridge\'s ROM; then an instruction at a time (F8), over a JSR or a loop (F6), or on in the C64\'s own time with its screen live (Ctrl+Enter) to a breakpoint (F8 on a line before debugging, Ctrl+F8 while) in any bank. Ctrl+F5'
                     : reasmDbg.kind === 'c64'
-                    ? 'Debug in Mimir, in the whole C64 (Sindri with VICE\'s ROMs, the VIC, the CIAs and their interrupts, the disk mounted in drive 8): the program is loaded and started as from READY and stopped before its first instruction (a snapshot goes on from where it was saved); then an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6), or on in the C64\'s own time with its screen live (Ctrl+Enter) to a breakpoint (F8 on a line before debugging, Ctrl+F8 while). Ctrl+F5'
-                    : 'Debug in Mimir\'s 6510, memory only: the program started at its first instruction, then an instruction at a time (F8), over a JSR (F6), a loop to its end (Ctrl+F6) or on to a breakpoint (Ctrl+Enter). No ROMs or I/O: the KERNAL\'s printing routines are done on the C64 screen (the arrow has the whole C64). Ctrl+F5'}>
+                    ? 'Debug in Mimir, in the whole C64 (Sindri with VICE\'s ROMs, the VIC, the CIAs and their interrupts, the disk mounted in drive 8): the program is loaded and started as from READY and stopped before its first instruction (a snapshot goes on from where it was saved); then an instruction at a time (F8), over a JSR or a loop (F6), or on in the C64\'s own time with its screen live (Ctrl+Enter) to a breakpoint (F8 on a line before debugging, Ctrl+F8 while). Ctrl+F5'
+                    : 'Debug in Mimir\'s 6510, memory only: the program started at its first instruction, then an instruction at a time (F8), over a JSR or a loop (F6) or on to a breakpoint (Ctrl+Enter). No ROMs or I/O: the KERNAL\'s printing routines are done on the C64 screen (the arrow has the whole C64). Ctrl+F5'}>
                   <Icon name={reasmDbg.on ? 'x' : 'play'} size={13} /><span className="tool-label">{reasmDbg.on ? 'Stop' : 'Debug'}</span>{!reasmDbg.on && <kbd>Ctrl+F5</kbd>}</button>
                 <button className="icon-btn dbg-more" aria-label="What Debug runs in" aria-haspopup="menu" aria-expanded={menu?.owner === 'debug'} title="What Debug runs the program in, and Debug from the cursor's instruction"
                   onMouseDown={e => e.stopPropagation()}

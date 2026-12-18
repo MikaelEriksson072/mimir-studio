@@ -167,9 +167,8 @@ Graphics and the source tab whenever no dialog or text field has the focus.
 | **Continue** | `Ctrl+Enter` | Runs until a breakpoint, a watchpoint or another stop. In the whole C64 it runs in the C64's own time, at the CPU speed set on the screen. |
 | **Pause** | `Ctrl+Enter` | In Continue's place while the program runs: stops it where it is. |
 | **Step** | `F8` | Runs one instruction. A `JSR` is stepped into. |
-| **Over** | `F6` | Runs one instruction; a `JSR` runs until its routine returns. |
+| **Over** | `F6` | Runs one instruction; a `JSR` runs until its routine returns, and the branch that closes a loop runs the loop to its end. |
 | **Out** | `Shift+F6` | Runs until the routine the run is in returns to its caller. |
-| **Loop** | `Ctrl+F6` | Runs the loop the run is in to its end: it stops at the first instruction after the loop. |
 | **To cursor** | `Ctrl+F10` | Runs until the instruction at the listing's cursor. |
 | **Freeze** | | Presses a freezer cartridge's freeze button (only with one attached). |
 | **Stop** | `Ctrl+Shift+F5` | Ends the run. The arrow beside it opens the [Debug menu](#the-debug-menu). |
@@ -192,15 +191,18 @@ After the buttons the bar has:
 On a narrow window the keys beside the buttons are left out first, and then the names: only the icons stay. Point at a
 button for its name and key.
 
-### Step, Over, Out and Loop
+### Step, Over and Out
 
 - **Step** (`F8`) is the smallest move: one instruction. In the whole C64 an interrupt that comes due is taken as the
   C64 would take it, so a step can land in the interrupt routine.
 - **Over** (`F6`) treats a `JSR` as one instruction: the routine runs and the run stops at the line after the `JSR`.
-  On any other instruction it is a Step.
+  On the branch that closes a loop (a `BNE`, `BPL` … or a `JMP` that goes back) it runs the rest of the loop: a delay
+  loop, a copy loop or a wait for a raster line, done in one go. The run stops at the first instruction after the loop,
+  or where the loop is left in its middle. Routines the loop calls and interrupts run as they are. On any other
+  instruction Over is a Step. So in a loop, step with Over to its branch, going over the routines it calls, and press
+  Over once more there. A `JMP` back to the start of a main loop that has no way out is stepped, as is `JMP *`.
 - **Out** (`Shift+F6`) runs until the routine the run is in returns. Use it when you stepped into a routine you do not
   want to read.
-- **Loop** (`Ctrl+F6`) runs until the run leaves the loop it is in: a delay loop or a copy loop, done in one go.
 - **To cursor** (`Ctrl+F10`) runs until the instruction at the cursor. With no run on, it starts Debug and runs there.
   The listing's right-click menu has the same as **Block** → **Run to here ($xxxx)**.
 
@@ -1075,11 +1077,10 @@ macro code, its own drive code) is in [the Assembler](10-assembler.md).
 | `Ctrl+Alt+Enter` | Run back. |
 | `F8` | Step. With no run on: set or remove a breakpoint. |
 | `Alt+F8` | Back (step back). |
-| `F6` | Over. |
+| `F6` | Over: over a `JSR`, and on a loop's branch the rest of the loop. |
 | `Alt+F6` | Back over. |
 | `Shift+F6` | Out. |
 | `Alt+Shift+F6` | Back out. |
-| `Ctrl+F6` | Loop. |
 | `Ctrl+F10` | Run to the cursor; with no run on, Debug and run to the cursor. |
 | `Ctrl+F8` | Set or remove a breakpoint while a run is on. |
 | `Shift+F8` | Watch or stop watching the address at the cursor. |

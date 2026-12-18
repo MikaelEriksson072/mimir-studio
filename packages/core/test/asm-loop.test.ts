@@ -1,7 +1,7 @@
 /* The loop the debugger stands in (asm-loop.ts, the Assembler's Loop, spec 10.7): found from the PC as the CPU goes
  * through the code, and run until it is left. */
 import { describe, expect, it } from 'vitest';
-import { asmLoopAt, asmLoopLeft } from '../src/asm-loop';
+import { asmLoopAt, asmLoopClosedAt, asmLoopLeft } from '../src/asm-loop';
 import { asmMachine, checkAsm } from '../src/asm-project';
 
 /** memory with these bytes at `at` */
@@ -31,6 +31,38 @@ describe('the loop around the PC', () => {
     const m = mem(0x1300, [0xa9, 0x01, 0x8d, 0x20, 0xd0, 0x60, 0xca, 0xd0, 0xfd]);
     expect(asmLoopAt(m, 0x1300)).toBeNull();
     expect(asmLoopAt(m, 0x1305)).toBeNull();
+  });
+});
+
+describe('the loop the instruction at the PC closes (Over)', () => {
+  // $1000 ldx #0 / $1002 lda $2000,x / $1005 inx / $1006 bne $1002 / $1008 dey / $1009 bne $1000 / $100b rts
+  const nested = mem(0x1000, [0xa2, 0x00, 0xbd, 0x00, 0x20, 0xe8, 0xd0, 0xfa, 0x88, 0xd0, 0xf5, 0x60]);
+
+  it('is a branch back to the PC or before it: the loop from its target to it', () => {
+    expect(asmLoopClosedAt(nested, 0x1006)).toEqual({ from: 0x1002, at: 0x1006, end: 0x1008 });
+    expect(asmLoopClosedAt(nested, 0x1009)).toEqual({ from: 0x1000, at: 0x1009, end: 0x100b });
+    // (a branch to itself: bit $d011 / bpl *-3 is a loop of two, bne * one of itself)
+    expect(asmLoopClosedAt(mem(0x1100, [0xd0, 0xfe]), 0x1100)).toEqual({ from: 0x1100, at: 0x1100, end: 0x1102 });
+  });
+
+  it('is none at an instruction that closes no loop: in the loop, a forward branch, a JSR, an RTS', () => {
+    for (const pc of [0x1000, 0x1002, 0x1005, 0x1008, 0x100b]) expect(asmLoopClosedAt(nested, pc)).toBeNull();
+    // $1200 beq $1203 / $1202 nop / $1203 jsr $1200
+    const m = mem(0x1200, [0xf0, 0x01, 0xea, 0x20, 0x00, 0x12]);
+    expect(asmLoopClosedAt(m, 0x1200)).toBeNull();
+    expect(asmLoopClosedAt(m, 0x1203)).toBeNull();
+  });
+
+  it('is a JMP back only when something in its loop goes out of it', () => {
+    // $1300 lda $dc01 / $1303 cmp #$ef / $1305 beq $130a / $1307 jmp $1300 / $130a rts: out by the beq
+    expect(asmLoopClosedAt(mem(0x1300, [0xad, 0x01, 0xdc, 0xc9, 0xef, 0xf0, 0x03, 0x4c, 0x00, 0x13, 0x60]), 0x1307)).toEqual({ from: 0x1300, at: 0x1307, end: 0x130a });
+    // $1400 lda $d012 / $1403 bne $1406 / $1405 rts / $1406 jmp $1400: out by the RTS
+    expect(asmLoopClosedAt(mem(0x1400, [0xad, 0x12, 0xd0, 0xd0, 0x01, 0x60, 0x4c, 0x00, 0x14]), 0x1406)).toEqual({ from: 0x1400, at: 0x1406, end: 0x1409 });
+    // a main loop with no way out: $1500 jsr $1600 / $1503 jsr $1600 / $1506 jmp $1500; and jmp *
+    expect(asmLoopClosedAt(mem(0x1500, [0x20, 0x00, 0x16, 0x20, 0x00, 0x16, 0x4c, 0x00, 0x15]), 0x1506)).toBeNull();
+    expect(asmLoopClosedAt(mem(0x1700, [0x4c, 0x00, 0x17]), 0x1700)).toBeNull();
+    // (a branch in it that stays in it is no way out: $1800 dex / $1801 bne $1804 / $1803 iny / $1804 jmp $1800)
+    expect(asmLoopClosedAt(mem(0x1800, [0xca, 0xd0, 0x01, 0xc8, 0x4c, 0x00, 0x18]), 0x1804)).toBeNull();
   });
 });
 

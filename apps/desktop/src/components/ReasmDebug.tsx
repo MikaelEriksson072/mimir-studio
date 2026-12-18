@@ -7,7 +7,7 @@
  * too) stop it and its watches are listed with their values; beside the listing are the registers, the flags, the
  * stack and the next instructions, and the C64's screen. Memory and Graphics show the machine's memory as it is.
  *
- * useReasmDebug holds the run and what moves it (Step, Over, Out, Loop, Continue, Pause, Stop); ReasmDebugBar is its
+ * useReasmDebug holds the run and what moves it (Step, Over, Out, Continue, Pause, Stop, and a script's loop()); ReasmDebugBar is its
  * row of buttons, ReasmDebugSide the panel beside the listing. */
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
@@ -23,7 +23,7 @@ import { usePcFlash } from '../lib/pcflash';
 import { asListed, copiedFrom, listedAt, liveBytes, liveLines, liveRangeText, liveSpan, LIVE_CODE, type LiveLine, type LiveListed, loadStopChoices, loadStopText, sameLoadStop, VIC_BANK, type LoadStop, type MediaTimeline, type VicLineUse, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { screenHitText, screenKey, type ScreenHit, type ScreenStop } from '@mimir/core';
-import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watchNext, watchOnSentence, watchSet, type WatchHit, type WatchSet, type WatchState, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
+import { keepWatchSeen, newWatchState, watchAfter, watchBefore, watchCond, watchNext, watchOnSentence, watchSet, type WatchHit, type WatchSet, type WatchState, AsmC64, asmC64Text, asmEndText, asmLoopAt, asmLoopClosedAt, asmLoopLeft, asmMachineMemory, c64Held, c64Key, C64Pace, C64_TURBO, PAL_CLOCK, cartModeName, crtMode, endedWell, h2, h4, reasmC64, reasmCallSite, reasmDebugProgram, reasmMachine, SPACE,
   type AccessStop, type Addr, type AnalysisResult, type AttachedCart, type AsmC64DiskLoad, type AsmC64TapeLoad, type C64Key, type ReasmDebugProgram, type ReasmDebugProject, type RasterBeam, type Roms, type ScriptMachine, type VicScreen } from '@mimir/core';
 import type { MenuItem, ToastKind } from '../lib/types';
 import { Icon } from '../lib/icons';
@@ -881,7 +881,14 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const over = () => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
     const m = d.m;
-    if (m.peek(m.cpu.pc) !== 0x20) { step(); return; }
+    if (m.peek(m.cpu.pc) !== 0x20) {
+      // at the branch or JMP that closes a loop (back to it or before it): the loop run to its end as a JSR's routine
+      // is, on until the PC has left it (asmLoopClosedAt); the routines it calls and interrupts run as they are, a
+      // breakpoint stops it. Anything else is a step
+      const l = asmLoopClosedAt(a => m.peek(a), m.cpu.pc);
+      if (l) go(asmLoopLeft(l, m.cpu.s)); else step();
+      return;
+    }
     const s0 = m.cpu.s, back = (m.cpu.pc + 3) & 0xffff;
     before(d); stepOne(d);
     // (ended, back already, or the drive got to a breakpoint of its own before the JSR ran)
@@ -891,8 +898,9 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const out = () => { const d = dbgRef.current; if (!d || busyRef.current) return; const s0 = d.m.cpu.s; go(x => x.cpu.lastOp === 0x60 && x.cpu.s > s0); };
   const steps = (n: number) => { if (n <= 1) { step(); return; } let left = n; go(() => --left <= 0); };
   const now = () => ({ d: dbgRef.current, busy: busyRef.current || starting.current });
-  /** Loop: on until the PC has left the loop it is in (the innermost, asmLoopAt), the routines it calls and
-   *  interrupts run as they are; a breakpoint stops it, and a loop with no way out runs on until Pause */
+  /** a script's debugger.loop() (the bar has no button of it: Over at the loop's branch runs it to its end): on until
+   *  the PC has left the loop it is in (the innermost, asmLoopAt), the routines it calls and interrupts run as they
+   *  are; a breakpoint stops it, and a loop with no way out runs on until Pause */
   const loop = () => {
     const d = dbgRef.current; if (!d || busyRef.current) return;
     const m = d.m, pc = m.cpu.pc, l = asmLoopAt(a => m.peek(a), pc);
@@ -1414,7 +1422,7 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow, o
             {whole && <button className="btn small" {...unseen(!back)} disabled={g.busy || !g.canBack} onClick={g.back} title={`Step back: the whole C64 as it was before the instruction it ran last, and the interrupt taken after it (its CPU, memory, screen, drive, tape); Step runs it again. What was recorded after it stays until something else is done to the C64${needs ? `. ${needs}` : ''} (${backKey('F8')})`}><Icon name="stepback" size={13} /><span className="lbl">Back</span><kbd>F8</kbd></button>}
           </span>
           <span className="dbg-pair">
-            <button className="btn small" {...unseen(back)} disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
+            <button className="btn small" {...unseen(back)} disabled={g.busy} onClick={g.over} title="Run the next instruction; a JSR runs until it returns; at the branch or JMP that closes a loop (back to it or before it), the loop to its end: on until it leaves the loop, the routines it calls and interrupts run as they are, a breakpoint or Pause stops it (F6)"><Icon name="stepover" size={13} /><span className="lbl">Over</span><kbd>F6</kbd></button>
             {whole && <button className="btn small" {...unseen(!back)} disabled={g.busy || !g.canBack} onClick={g.backOver} title={`Over, backwards: a step back, and when the instruction gone back over is the RTS of a routine or the RTI of an interrupt, back over all of it, to its JSR or to the instruction the interrupt was taken after${needs ? `. ${needs}` : ''} (${backKey('F6')})`}><Icon name="stepoverback" size={13} /><span className="lbl">Back over</span><kbd>F6</kbd></button>}
           </span>
           <span className="dbg-pair">
@@ -1423,7 +1431,6 @@ export function ReasmDebugBar({ g, onToCursor, findings, onFindings, onFollow, o
           </span>
         </div>
         <div className="scr-dbg-tools" role="group" aria-label="Run to and stop">
-          <button className="btn small" disabled={g.busy} onClick={g.loop} title="Run the loop it is in to its end: on until it leaves the loop (from the branch or JMP after it that goes back to it or before it, the innermost); the routines the loop calls and interrupts run as they are, a breakpoint stops it, Pause too (Ctrl+F6)"><Icon name="loop" size={13} /><span className="lbl">Loop</span><kbd>Ctrl+F6</kbd></button>
           <button className="btn small" disabled={g.busy} onClick={onToCursor} title="Run on to the instruction the listing's cursor is on, without a breakpoint; a breakpoint or a stop on access before it stops the run there (Ctrl+F10)"><Icon name="tocursor" size={13} /><span className="lbl">To cursor</span><kbd>Ctrl+F10</kbd></button>
           {g.canFreeze && <button className="btn small dbg-freeze" onClick={g.freeze} title="Press the cartridge's freeze button: the CPU takes its NMI after the instruction it is in, and the cartridge has the machine from there (its freezer's menu, with Continue). Stopped, the next Step goes into the cartridge's NMI routine"><Icon name="freeze" size={13} /><span className="lbl">Freeze</span></button>}
           {/* (Stop with the ▾ of the tab row's Debug, which gives way while the bar is shown) */}

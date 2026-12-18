@@ -6540,18 +6540,34 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - **Prövat:** core `test/asm-macro-debug.test.ts` (Kick med nästlade makron, och 64tass) och e2e *a macro's own code
       in the Assembler's debugger* (Step in, raden som anropar markerad, Over, en brytpunkt i kroppen, ett makro från en
       fil utanför mappen).
-  - ***Loop*** (`Ctrl+F6` och knappen efter Out; `asm-loop.ts`, 2026-12-01) kör färdigt loopen PC står i.
-    - **Loopen** är den innersta runt PC (`asmLoopAt`). Koden läses från PC som CPU:n går genom den, till den första
-      branch eller JMP som går tillbaka till PC eller före den. Den stänger loopen, från sitt mål till sig själv. En
-      som går tillbaka till efter PC stänger en inre loop som PC inte är i och hoppas över.
-    - **Läsningen** fortsätter förbi en RTS, RTI eller JMP som en branch före den går förbi (en utgång mitt i loopen).
-      Där koden tar slut utan en sådan, eller efter 2 KB, finns ingen loop, och debuggern säger det (*$xxxx is in no
-      loop*).
+  - ***Over* vid en loops branch** (`asm-loop.ts`; 2026-12-01 en egen knapp *Loop*, `Ctrl+F6`, sedan 2026-12-18 en del
+    av *Over*). Användaren: *"slå ihop over och loop (kalle den för over). Om over är i en loop kör då igenom loopen."*
+    *Over* (F6) på instruktionen som stänger en loop kör loopen färdigt, som den kör en JSR:s rutin; på alla andra
+    instruktioner är den som förut (en JSR körs tills den returnerar, i ett makros kod resten av makrot, annars ett
+    steg). Knappen *Loop* och `Ctrl+F6` finns inte längre, i Assemblern och i re-assemblerns debugger (13.2c).
+    - **Instruktionen som stänger loopen** (`asmLoopClosedAt`) är en branch eller en JMP abs som går tillbaka till sig
+      själv eller före sig (högst 2 KB), och loopen är från dess mål till den. En branch har alltid sin väg ut (den tas
+      inte). En JMP räknas bara när någon instruktion från dess mål till den går ut ur loopen: en branch eller JMP
+      förbi dess ändar, en RTS, RTI eller JMP ( ). En JMP tillbaka till början av en huvudloop utan väg ut, och `jmp *`,
+      stegas alltså som förut i stället för att köras tills Pause.
+    - **Varför vid branchen** och inte var som helst i loopen: nästan all kod är i någon loop (en huvudloop som går runt
+      för alltid), så Over överallt i en loop skulle köra iväg och göra Over över en JSR i loopen omöjligt. Vid branchen
+      är det som *step over* på en LOOP- eller REP-instruktion i x86-debuggers: körningen går till instruktionen efter.
+      Man stegar fram till loopens branch (Over går över JSR:er i den) och kör resten med Over.
     - **Körningen** går som Over och Out tills PC är utanför loopen med stacken där den var eller högre
       (`asmLoopLeft`). Rutiner som loopen anropar och avbrott körs alltså i den. En RTS ut ur rutinen loopen är i
-      räknas som att lämna den. En brytpunkt stoppar körningen; en loop utan väg ut går tills Pause.
-    - **Prövat:** core `test/asm-loop.test.ts` och e2e *Loop in the Assembler's debugger*: loopen med en JSR körs
-      färdigt till raden efter, och i hela C64:an en väntan på rasterrad $80 till sin RTS.
+      räknas som att lämna den. En brytpunkt eller Pause stoppar körningen. Tas branchen inte nu är det ett steg.
+    - **Skriptens** `debugger.loop()` (och `debug.live.loop()`, skriptens egna maskiners `loop()`) finns kvar och kör
+      den innersta loopen runt PC färdigt var den än står i den (`asmLoopAt`): koden läses från PC som CPU:n går genom
+      den, till den första branch eller JMP som går tillbaka till PC eller före den; en som går tillbaka till efter PC
+      stänger en inre loop och hoppas över; läsningen fortsätter förbi en RTS, RTI eller JMP som en branch före den går
+      förbi; där koden tar slut utan en sådan, eller efter 2 KB, finns ingen loop (*$xxxx is in no loop*). Skriptens
+      `over()` till debuggerna är knappens Over, med loopen.
+    - **Prövat:** core `test/asm-loop.test.ts` (`asmLoopClosedAt`: branch, JMP med och utan väg ut, `jmp *`, inget
+      vid andra instruktioner) och e2e *Over at a loop's branch in the Assembler's debugger* (F6 på JSR:en i loopen går
+      bara över rutinen, på `bne` körs loopen färdigt, ett steg på `ldy`, i hela C64:an en väntan på rasterrad $80 från
+      sin `bne` till raden efter; ingen Loop-knapp) och *the re-assembler's debugger: …* (F6 på `cpx` stegar, på `bne`
+      körs loopen färdigt).
   - ***Back***, ***Back over*** och ***Back out*** (2026-12-06; `Alt+F8`, `Alt+F6`, `Alt+Shift+F6`, före 2026-12-09
     `Ctrl+Shift+F8`, `Ctrl+Shift+F6`, `Ctrl+Alt+F6`; på *Step*s, *Over*s och *Out*s platser när raden står på
     *Backward*, med deras tangenter: 10.7, *Framåt och bakåt*; i hela C64:an med *Rewind* på) går bakåt i körningen: en instruktion, över en hel rutin som
@@ -9339,9 +9355,8 @@ inte för en cartridge, och *Debug from here* finns inte (den startar från rese
 | *Back* | `F8` på *Backward*, `Alt+F8` | ett steg bakåt: hela C64:an som den var före instruktionen den körde sist (bara hela C64:an, med *Rewind* på; 10.7, Tillbaka i tiden) |
 | *Back over* | `F6` på *Backward*, `Alt+F6` | ett steg bakåt; över en hel rutin eller ett avbrott när instruktionen före är dess `RTS` eller `RTI` |
 | *Back out* | `Shift+F6` på *Backward*, `Alt+Shift+F6` | till före rutinen den är i anropades (dess `JSR`, eller instruktionen avbrottet togs efter) |
-| *Over* | `F6` | nästa instruktion; en `JSR` körs tills den returnerar |
+| *Over* | `F6` | nästa instruktion; en `JSR` körs tills den returnerar, och på branchen eller JMP:en som stänger en loop körs loopen klart (`asmLoopClosedAt`, som i Assemblern; före 2026-12-18 knappen *Loop*, `Ctrl+F6`) |
 | *Out* | `Shift+F6` | tills rutinen den är i returnerar |
-| *Loop* | `Ctrl+F6` | loopen den är i körs klart (`asmLoopAt`, som i Assemblern) |
 | *To cursor* | `Ctrl+F10` | kör fram till instruktionen markören står på, utan brytpunkt |
 | *Snapshots* | `Ctrl+F9` tar en, `Ctrl+Shift+F9` går till den senaste | hela C64:an sparad som den står, med namn och skärmens bild, att sätta C64:an tillbaka till och börja om från; finns kvar efter *Stop* (bara hela C64:an; 10.7, Snapshots) |
 | *Step* i stationens kolumn | `Ctrl+Alt+F8` | ett steg i stationen ensam: en instruktion i 1541:ans CPU, C64:an följer med i tid (bara hela C64:an; nedan, Ett steg i stationen ensam) |
@@ -9355,7 +9370,8 @@ med `Alt` nedtryckt går tangenterna bakåt och raden visar bakåtstegen.
 öppen och inget fält har fokus.
 
 Knapparna står i grupper med ett streck mellan: *Continue*/*Pause*, *Step*, *Over*, *Out*; i hela C64:an *Run back*,
-*Back*, *Back over*, *Back out*; *Loop*, *To cursor*, (*Freeze*), *Stop*. Efter dem kommer var körningen är, hur den debuggas,
+*Back*, *Back over*, *Back out*; *To cursor*, (*Freeze*), *Stop* (*Loop* stod först i gruppen till 2026-12-18, då den
+blev en del av *Over*). Efter dem kommer var körningen är, hur den debuggas,
 fynden, *C64 + drive* och *C64 screen*. Har raden inte plats för allt bryts den på två rader: en grupp som inte får
 plats börjar nästa rad (strecket före den syns inte där), och var körningen är med resten flyttar ned som en del,
 efter en egen bredd (400 px, 385 sedan 14.1 *Dubbletter i debuggern*) så att en längre plats eller fynden som tillkommer
@@ -9495,7 +9511,7 @@ brytpunktens färg när den stannade på en), brytpunkterna har en röd punkt br
 tooltipen), och är körningen utanför programmet markeras raden den körs för. Markören följer med, och består
 projektet av flera källfiler byter fliken till filen instruktionen ligger i. Raden med knappar och panelen visas där
 också, och `Ctrl+F5` från källfliken startar debuggern där i stället för att byta till listningen. Tangenterna
-gäller i koden (`F8`, `F6`, `Shift+F6`, `Ctrl+Enter` och med Alt `Alt+F8`, `Alt+F6`, `Alt+Shift+F6`, `Ctrl+Alt+Enter`, på *Backward* stegen bakåt; `Ctrl+F6`, `Ctrl+F10` och `Ctrl+F8` för radens brytpunkt);
+gäller i koden (`F8`, `F6`, `Shift+F6`, `Ctrl+Enter` och med Alt `Alt+F8`, `Alt+F6`, `Alt+Shift+F6`, `Ctrl+Alt+Enter`, på *Backward* stegen bakåt; `Ctrl+F10` och `Ctrl+F8` för radens brytpunkt);
 när det inte debuggas sätter `F8` i koden en brytpunkt på radens instruktion, som i listningen. De är Monaco-actions
 med ett eget villkor (`mimirSourceDebug`), inte kommandon: en kommandotangent hade gällt alla Monaco-editorer, och
 skripteditorn och Assemblern har egna `F8`. Källan är fortfarande skrivskyddad; var en instruktion ligger kommer
@@ -14629,6 +14645,12 @@ tangenter på två rader som förut, och under 800 px utan dem. En cartridges *F
 gruppen bredare: dess rad behåller två rader med tangenter. Prövat: e2e i *the re-assembler's debugger: …* (en rad
 utan tangenter som fönstret öppnas och åter vid 1480, en rad med dem vid 1920, två rader med dem vid 1300) och *Over and
 Out backwards in the whole C64: …* (raderna och tangenterna vid 1555, 1115, 1085, 935, 805 … px, framåt och bakåt).
+- **2026-12-18, utan *Loop*** (den blev en del av *Over*, 10.7): den andra gruppen (*To cursor*, *Stop* med pilen) är
+  263 px med tangenterna och 191 utan (mätt i e2e). En rad utan tangenter från 1020 px i hela C64:an och 905 i bara
+  minnet, med dem från 1318 och 1204; reglerna är nu 1024–1321 och 909–1207 px. Vid 1000 px i hela C64:an står
+  stegen och den andra gruppen på första raden, var körningen står på den andra. Prövat: samma e2e, i bara minnet en
+  rad med tangenter vid 1920 och 1600, utan vid 1480 och 1300, två rader med dem vid 1250; i hela C64:an 1555, 1325,
+  1115, 1025, 1015, 935, 805 … px.
 
 **Explorer efter en laddning:** när en fil har laddats, hur den än öppnades eller lades till (File-menyn, Ctrl+O, Smart
 attach, ett drag in i fönstret, Disk, Tape, ett laddskript, Pirate Slayer, en VICE-quicksave), fälls *Files* ihop direkt.
