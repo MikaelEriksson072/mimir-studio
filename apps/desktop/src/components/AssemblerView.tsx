@@ -55,6 +55,7 @@ import { ScriptScreenPanel } from './ScriptScreen';
 import { ScreenEditWindow } from './ScreenEdit';
 import { asmConstEdit, asmScreenAt, machineScreen, machineScreenWrite, screenDoc, screenDocChanges, screenDocOf, screenDocSource, type AsmScreen, type MachineScreen, type ScreenDoc, type ScreenDocWrite } from '@mimir/core';
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
+import { soundRun } from '../lib/c64-sound';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
 import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type AsmRunKept } from './AsmOutput';
 import { AsmBlockDialog, type AsmBlockInsert, type AsmGfxPick, type AsmPreviewRan } from './AsmBlockDialog';
@@ -2319,20 +2320,24 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // (the instruction the run stands at runs first, without being asked about: the watchpoints are told of it)
     watchArm(d);
     pauseReq.current = false; byPause.current = false; busyRef.current = true; setDbgBusy(true);
+    const c64m = d.m instanceof AsmC64 ? d.m : null;
+    // (the whole C64's sound, heard as it runs on in its time)
+    const snd = c64m && live ? soundRun(c64m) : null;
     const done = () => {
+      snd?.end();
       busyRef.current = false; setDbgBusy(false); setRate(null); stopped(d);
       if (byPause.current) { byPause.current = false; if (dbgRef.current === d && !d.m.end) flashes.flash(d.m.cpu.pc); }
     };
-    const c64m = d.m instanceof AsmC64 ? d.m : null;
     if (c64m && live) {
       const pace = new C64Pace(performance.now());
       const frame = (t: number) => {
-        if (dbgRef.current !== d) { setRate(null); return; }
+        if (dbgRef.current !== d) { snd?.end(); setRate(null); return; }
         if (pauseReq.current) { done(); return; }
         // the C64's time since the last frame at the speed picked (C64Pace: at most three of its frames' time is made
         // up for, so a window that was busy does not race on; Turbo: as many frames as the animation frame has time for)
         const speed = useScripts.getState().c64.speed;
         const r = pace.frame(c64m, t, speed, stops(), () => performance.now());
+        snd?.frame(speed);
         showPic(c64m, false, speed !== C64_TURBO && speed < 1); setRate(pace.rate); setTick(n => n + 1); publishLive(d, true);
         if (r === 'more') { requestAnimationFrame(frame); return; }
         done();
@@ -4678,6 +4683,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
                   raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
                   squares={dbg?.m instanceof AsmC64 ? screenList.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !dbgBusy && dbg.screenHit?.key === screenKey(s), name: s.name })) : null} onSquare={dbg?.m instanceof AsmC64 ? markSquare : null} regsAt={regsM ? (l, c) => regsM.vicRegsAt(l, c, true) : null}
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined} rate={rate}
+                  sound={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? c64 : null} onSound={p => setC64(p)}
                   media={dbg?.m instanceof AsmC64 ? pic?.media ?? null : null} loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu} onLoadAddr={dbg?.m instanceof AsmC64 ? loadAddr : null}
                   bar={dbg?.m instanceof AsmC64 && media && media.disks.length > 1 ? <MediaSwitch kind="disk" names={media.disks} at={media.diskAt} onPut={media.onDisk} onNext={media.onNextDisk} /> : null}
                   backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={dbg?.m instanceof AsmC64 && dbg.m.past ? goToTime : null}

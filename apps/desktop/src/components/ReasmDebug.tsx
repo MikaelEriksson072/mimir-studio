@@ -29,6 +29,7 @@ import type { MenuItem, ToastKind } from '../lib/types';
 import { Icon } from '../lib/icons';
 import { cx, errorText, store } from '../lib/util';
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
+import { soundRun } from '../lib/c64-sound';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
 import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type DebugFolds, type DebugRegs } from './ScriptDebug';
@@ -808,7 +809,10 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
     watchArm(d);
     pauseReq.current = false; byPause.current = false; busyRef.current = true; setBusy(true);
     const c64m = d.m instanceof AsmC64 ? d.m : null;
+    // (the whole C64's sound, heard as it runs on in its time)
+    const snd = c64m && inTime ? soundRun(c64m) : null;
     const done = () => {
+      snd?.end();
       busyRef.current = false; setBusy(false); setTimed(false); showRate(null); setEntered(enteredRef.current); if (c64m && inTime) showSide('regs'); stopped(d);
       if (byPause.current) { byPause.current = false; if (dbgRef.current === d && !d.m.end) flashes.flash(d.m.cpu.pc); }
     };
@@ -817,13 +821,14 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
       showSide('screen');
       const pace = new C64Pace(performance.now());
       const frame = (t: number) => {
-        if (dbgRef.current !== d) { showRate(null); return; }
+        if (dbgRef.current !== d) { snd?.end(); showRate(null); return; }
         if (pauseReq.current) { done(); return; }
         // the C64's time since the last frame at the speed picked (C64Pace: at most three of its frames' time is made
         // up for, so a window that was busy does not race on; Turbo: as many frames as the animation frame has time for)
         const speed = useScripts.getState().c64.speed;
         applyCheats(d);
         const r = pace.frame(c64m, t, speed, stops(), () => performance.now());
+        snd?.frame(speed);
         showPic(c64m, false, speed !== C64_TURBO && speed < 1); showRate(pace.rate); publishLive(d, true);
         // (the frame that ends the run is drawn by its stop: what is lit as run since the last draw is then the part
         // of a frame that ran up to the stop, not the few cycles the drive is caught up by)
@@ -1636,6 +1641,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             onSquare={m instanceof AsmC64 ? g.host.onScreenMark : null} markReq={markReq}
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null} regsAt={m instanceof AsmC64 && !g.busy ? (l, c) => m.vicRegsAt(l, c, true) : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })} rate={rate}
+            sound={!m || m instanceof AsmC64 ? c64 : null} onSound={p => setC64(p)}
             bar={m instanceof AsmC64 && (g.host.media.disks.length > 1 || g.host.media.tapes.length > 1) ? <MediaBar media={g.host.media} /> : null}
             cart={m instanceof AsmC64 ? screenCart(cartState, { toast, own: d.p.cart && !d.p.cart.attached ? g.host.project.cart?.name ?? 'the project\'s cartridge' : null, canFreeze: g.canFreeze, onFreeze: g.freeze, canReset: true, onReset: g.reset }) : null}
             tools={m instanceof AsmC64 ? <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}
@@ -1668,6 +1674,9 @@ function MediaBar({ media }: { media: ReasmMedia }) {
     {tapes && <MediaSwitch kind="tape" names={media.tapes} at={media.tapeAt} onPut={media.onTape} onNext={media.onNextTape} />}
   </>;
 }
+
+/** how high a line of the live code is (debugger.css: .reasm-live-code's line height; its lines do not wrap) */
+const LIVE_ROW_PX = 20;
 
 /** Where the lines selected in the live code go (spec 13.2c, Spara markerad levande kod): the re-assembler's code
  *  library, a file as source (.asm) or as the debugger shows them (.txt), the clipboard as either */
@@ -1711,10 +1720,13 @@ export function ReasmLiveCode({ g, names, cursor, onMemory, onSave }: { g: Reasm
   // (the PC's line in view: the lines stay where they are while it is among them, step after step and as the program
   // runs; when it leaves them it is put a third of the way down, the code that runs next under it. A place asked for
   // is put there each time it is asked for)
+  /** how high the lines' box is (as it was drawn last): what there is room for of them */
+  const boxH = useRef(1200);
   useEffect(() => {
     const asked = !!look && look.n !== lookN.current;
     lookN.current = look?.n ?? 0;
     keepInView(row.current, box.current, asked, 1 / 3);
+    if (box.current) boxH.current = box.current.clientHeight || boxH.current;
   }, [at, d, view, run, look]);
   // (the instructions that ran since the lines were drawn last are lit: one after a step, the loop a run is in)
   const lit = useTracedSince(d ? d.m.trace : null);
@@ -1780,6 +1792,17 @@ export function ReasmLiveCode({ g, names, cursor, onMemory, onSave }: { g: Reasm
   // (the lines are those of the PC's page and the pages around it, so a step or a loop does not move them)
   const span = liveSpan(look ? look.a : at);
   const lines = view === 'live' ? liveLines(peek, m.cover, at, span.from, span.to, names, listedOr) : [];
+  // While the program runs, only the lines round the one marked are drawn: as many as the box has room for above it
+  // and below it, and some more; the rest are room left empty (a row as high as they are), so the lines stand where
+  // they stood. The lines are read again ten times a second as it runs, some thousand of them when the run is in other
+  // pages than before, and the marked line is kept in view: all of them made and laid out each time took the running
+  // C64's time (a frame in three seconds over 40 ms in a demo). Stopped, all the lines are there, to scroll through.
+  let first = 0, last = lines.length;
+  if (run) {
+    const marked = look ? look.a : at, k = lines.findIndex(l => l.a <= marked && marked < l.a + Math.max(1, l.n));
+    const reach = Math.ceil(boxH.current / LIVE_ROW_PX) + 12;
+    if (k >= 0) { first = Math.max(0, k - reach); last = Math.min(lines.length, k + reach + 1); }
+  }
   const pickLo = pick ? Math.min(pick.a, pick.b) : -1, pickHi = pick ? Math.max(pick.a, pick.b) : -1;
   const picked = pick ? lines.filter(l => l.a >= pickLo && l.a <= pickHi) : [];
   /** the keys of the lines: Ctrl+C copies those selected as source, Ctrl+A selects all that are shown, Esc none */
@@ -1838,7 +1861,8 @@ export function ReasmLiveCode({ g, names, cursor, onMemory, onSave }: { g: Reasm
       </div>
       {view === 'live' && <div className="reasm-live-code" ref={box} tabIndex={0} onKeyDown={keys}>
         <table aria-label="The machine's memory as code"><tbody>
-          {lines.map(l => {
+          {first > 0 && <tr className="live-gap" aria-hidden="true" style={{ height: first * LIVE_ROW_PX }}><td colSpan={4} /></tr>}
+          {(first > 0 || last < lines.length ? lines.slice(first, last) : lines).map(l => {
             // (a breakpoint is the listing's where the listing has the address: a cartridge's bank by its bank address)
             const ba = breakAt(l.a), bp = breakpoints.has(ba), listedHere = has(ba);
             return (
@@ -1856,6 +1880,7 @@ export function ReasmLiveCode({ g, names, cursor, onMemory, onSave }: { g: Reasm
                 <td className={cx('live-text', l.ill && 'ill')}>{l.text}{names.get(l.a) ? <span className="dim"> · {names.get(l.a)}</span> : null}</td>
               </tr>);
           })}
+          {last < lines.length && <tr className="live-gap" aria-hidden="true" style={{ height: (lines.length - last) * LIVE_ROW_PX }}><td colSpan={4} /></tr>}
         </tbody></table>
       </div>}
     </section>

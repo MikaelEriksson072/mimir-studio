@@ -141,10 +141,31 @@ export const SHOTS: Shot[] = [
       page => screen(page).getByRole('combobox', { name: 'CPU speed' }),
       page => screen(page).getByRole('button', { name: 'Reset the C64' }),
       page => screen(page).getByRole('button', { name: 'Cartridge' }),
+      page => screen(page).getByRole('button', { name: 'Sound' }),
       page => screen(page).getByRole('button', { name: 'Views', exact: true }),
       page => screen(page).getByRole('button', { name: 'Take a picture of the screen' }),
       page => screen(page).getByRole('group', { name: /^Raster beam\./ }),
       page => screen(page).locator('.c64s-sbox:not(.before)').first(),
+    ],
+  },
+  {
+    name: 'debugger-sound',
+    size: [1920, 1000],
+    setup: async ({ page }) => {
+      await debugWhole(page, 0);
+      await page.getByRole('button', { name: /^Continue/ }).click();
+      await screen(page).getByRole('button', { name: 'Sound' }).click();
+      // (on until the demo's tune is heard in the box's meter)
+      const meter = page.getByRole('meter', { name: 'Sound level' });
+      await until(async () => Number(await meter.getAttribute('aria-valuenow')) > 20, 30_000);
+    },
+    area: page => screen(page),
+    callouts: [
+      page => screen(page).getByRole('button', { name: 'Sound' }),
+      page => page.getByRole('dialog', { name: 'Sound' }).getByRole('switch', { name: 'Sound' }),
+      page => page.getByRole('dialog', { name: 'Sound' }).getByRole('slider', { name: 'Volume' }),
+      page => page.getByRole('dialog', { name: 'Sound' }).getByRole('radiogroup', { name: 'SID model' }),
+      page => page.getByRole('dialog', { name: 'Sound' }).getByRole('meter', { name: 'Sound level' }),
     ],
   },
   {

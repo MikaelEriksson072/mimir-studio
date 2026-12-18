@@ -1,0 +1,110 @@
+/* The sound of Mimir's C64 played (spec 13.2m): the samples the whole C64's SID makes (core's SidChip, at the sound
+ * output's own rate) put one block after the other on the computer's sound output, a block for each animation frame
+ * the C64 ran in. The blocks are played a moment after they are made (LEAD), which is the room an animation frame
+ * that comes late has. The C64 is paced by the computer's clock and the sound output by its own, and frames come
+ * unevenly: where more is waiting than LEAD the blocks are played a little faster (at most 3%, which is not heard as
+ * a pitch), where less, slower. Sound that runs dry (the window was busy, the computer is too slow for the C64)
+ * starts again LEAD ahead; far too much waiting is left out. */
+
+import type { AsmC64 } from '@mimir/core';
+import { useScripts } from '../store/scripts';
+
+/** how far ahead of now a block is put when playing starts or has run dry (s) */
+const LEAD = 0.06;
+/** more than this ahead (s): the blocks came far faster than they play, the one that came is left out */
+const AHEAD = 0.3;
+/** how much faster or slower the blocks are played to get back to LEAD, at the most */
+const BEND = 0.03;
+
+export class C64SoundOut {
+  private ctx: AudioContext | null = null;
+  private gain: GainNode | null = null;
+  private next = 0;
+  private vol = -1;
+  /** blocks played, and blocks that had to start anew because the sound had run dry, since it opened */
+  blocks = 0;
+  dry = 0;
+  /** the last blocks' loudest sample (0-1), and when the last block came (performance.now) */
+  private peak = 0;
+  private cameAt = 0;
+
+  /** the output's samples a second (the output is opened) */
+  get rate(): number { return this.open()?.sampleRate ?? 48000; }
+
+  /** how loud what is played now is, 0-1 (0: nothing is played) */
+  get level(): number { return performance.now() - this.cameAt < 250 ? this.peak : 0; }
+  /** blocks are coming: a C64 that runs is heard */
+  get playing(): boolean { return performance.now() - this.cameAt < 250; }
+
+  /** a block of samples (-1 to 1, at `rate`), played at the `volume` 0-100 */
+  push(samples: Float32Array, volume: number): void {
+    const ctx = this.open(), gain = this.gain, n = samples.length;
+    if (!ctx || !gain || !n) return;
+    if (volume !== this.vol) { this.vol = volume; const v = Math.max(0, Math.min(100, volume)) / 100; gain.gain.value = v * v; }
+    let peak = 0;
+    for (let i = 0; i < n; i += 8) { const a = Math.abs(samples[i]); if (a > peak) peak = a; }
+    this.peak = Math.max(peak, this.peak * 0.85); this.cameAt = performance.now();
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+    const now = ctx.currentTime;
+    if (this.next < now + 0.004) { if (this.next) this.dry++; this.next = now + LEAD; }
+    else if (this.next > now + AHEAD) return;
+    const off = this.next - now - LEAD;
+    const speed = Math.abs(off) < 0.008 ? 1 : 1 + Math.max(-BEND, Math.min(BEND, off * 0.5));
+    const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+    buf.getChannelData(0).set(samples);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    if (speed !== 1) src.playbackRate.value = speed;
+    src.connect(gain);
+    src.start(this.next);
+    this.next += n / ctx.sampleRate / speed;
+    this.blocks++;
+  }
+
+  /** The output opened, if it is not: before the first block, so that the run does not wait for it (opening it takes
+   *  some 65 ms the first time). */
+  warm(): void { this.open(); }
+
+  /** nothing more comes for now (the C64 stopped): what comes next starts anew, and is not counted as run dry */
+  rest(): void { this.next = 0; this.peak = 0; this.cameAt = 0; }
+
+  private open(): AudioContext | null {
+    if (this.ctx) return this.ctx;
+    try {
+      const ctx = new AudioContext({ latencyHint: 'interactive' });
+      const gain = ctx.createGain();
+      gain.connect(ctx.destination);
+      if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
+      this.ctx = ctx; this.gain = gain; this.next = 0; this.vol = -1;
+    } catch { this.ctx = null; this.gain = null; }
+    return this.ctx;
+  }
+}
+
+/** the one sound output of Mimir's C64: the Assembler's debugger and the re-assembler's share it, one runs at a time */
+export const c64Sound = new C64SoundOut();
+
+/** what is said of the sound now, for the head's box: playing, or why nothing is heard */
+export interface SoundNow { playing: boolean; level: number; rate: number }
+export const soundNow = (): SoundNow => ({ playing: c64Sound.playing, level: c64Sound.level, rate: c64Sound.blocks ? c64Sound.rate : 0 });
+
+/**
+ * The sound of a whole C64 as it runs on in its time: `frame` after each animation frame's run takes the samples of
+ * the time gone and plays them, by the C64 screen's settings as they are then (Sound on, its volume, the SID's
+ * model); `end` when the run stops. Heard at the C64's own speed only (`speed` 1): slower or faster, and stepped, the
+ * chip just keeps up with the registers. With Sound off the machine has no chip, which costs nothing.
+ */
+export function soundRun(m: AsmC64): { frame: (speed: number) => void; end: () => void } {
+  // (the sound output is open before the run starts to count its time; the C64 screen's panel has opened it already)
+  if (useScripts.getState().c64.sound) c64Sound.warm();
+  return {
+    frame: speed => {
+      const p = useScripts.getState().c64;
+      if (!p.sound) { if (m.soundModel != null) { m.sound(null); c64Sound.rest(); } return; }
+      m.sound({ rate: c64Sound.rate, model: p.sid });
+      const s = m.takeSound(speed === 1);
+      if (s?.length) c64Sound.push(s, p.volume);
+    },
+    end: () => { m.takeSound(false); c64Sound.rest(); },
+  };
+}

@@ -2039,6 +2039,60 @@ test('a Pause lights the line the run stands at for a moment: in the live code a
   await expect(bar).toBeHidden();
 });
 
+test('the live code as the program runs: only the lines round the one marked are drawn, the room of the others kept, and all of them are there again when it stops', async ({ app, page, workDir }) => {
+  const file = join(workDir, 'spin.prg');
+  writeFileSync(file, Uint8Array.from(SPIN));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded spin.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /memory only/);
+  await page.keyboard.press('Control+F5');
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  await expect(bar).toContainText('Mimir\'s 6510, memory only');
+  const live = page.getByRole('region', { name: 'Live code' });
+  const table = live.getByRole('table', { name: 'The machine\'s memory as code' });
+  const rows = live.locator('tr.live-row'), gaps = live.locator('tr.live-gap'), livePc = live.locator('tr.at-pc');
+  const pause = bar.getByRole('button', { name: 'Pause' }), cont = bar.getByRole('button', { name: /^Continue/ });
+  /** the lines drawn, how high they and the room left empty are together, and how high a line is */
+  const drawn = () => table.evaluate(t => {
+    const all = [...t.querySelectorAll('tr')], lines = all.filter(r => r.classList.contains('live-row'));
+    return { lines: lines.length, gaps: all.length - lines.length, high: Math.round(t.getBoundingClientRect().height), line: lines[0].getBoundingClientRect().height };
+  });
+
+  // stopped: every line of the PC's pages (the page before it and three from it), 20 px each
+  await expect(livePc.locator('.live-adr')).toHaveText('080d');
+  await expect(gaps).toHaveCount(0);
+  const stopped = await drawn();
+  expect(stopped.lines).toBeGreaterThan(300);
+  expect(stopped.line).toBe(20);
+  expect(stopped.high).toBe(stopped.lines * 20);
+
+  // running: the lines round the PC's, and rows as high as the others in their place, so the table is as high as it was
+  await cont.click();
+  await expect(pause).toBeVisible();
+  await expect(gaps).not.toHaveCount(0);
+  await expect.poll(async () => (await drawn()).lines).toBeLessThan(stopped.lines / 2);
+  const running = await drawn();
+  expect(running.lines).toBeGreaterThan(20);
+  expect(running.high).toBe(stopped.high);
+  await expect(livePc).toBeInViewport();
+  await expect(gaps.first()).toHaveAttribute('aria-hidden', 'true');
+  // (the loop it is in is lit)
+  await expect(live.locator('tr.lit').first()).toBeVisible();
+
+  // stopped again: all the lines, where they were
+  await pause.click();
+  await expect(cont).toBeVisible();
+  await expect(gaps).toHaveCount(0);
+  await expect(rows).toHaveCount(stopped.lines);
+  expect((await drawn()).high).toBe(stopped.high);
+  await expect(livePc).toBeInViewport();
+  await bar.getByRole('button', { name: 'Stop' }).click();
+  await expect(bar).toBeHidden();
+});
+
 test('Build & Run runs the program in Mimir\'s C64 until VICE is picked beside it: built and verified, then Debug in the whole C64 going on at once, what Debug runs in as it was picked; VICE from the menu runs it there and is F5\'s from then on', async ({ app, page, workDir }) => {
   const vice = 'C:\\C64\\VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };

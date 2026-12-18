@@ -25,6 +25,18 @@ const PRG = [0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
 const all = (b: Uint8Array, from: number, n: number, v: number) => b.subarray(from, from + n).every(x => x === v);
 
+/** The run paused in the program's loop at $0856, where the bitmap, the screen and colour RAM are all written: a pause
+ *  that finds it earlier (the window is quick, the program still draws) runs on and pauses again. */
+async function pausedInLoop(page: Page): Promise<void> {
+  const pause = page.getByRole('button', { name: 'Pause' }).first();
+  await expect(async () => {
+    if (!(await pause.isVisible())) { await page.keyboard.press('Control+Enter'); await expect(pause).toBeVisible({ timeout: 2000 }); }
+    await page.waitForTimeout(150);
+    await pause.click({ timeout: 2000 });
+    await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('0856', { timeout: 2000 });
+  }).toPass({ timeout: 30_000 });
+}
+
 test('a picture of the whole C64\'s screen, taken while it runs, is saved as a PNG and as a Koala Painter and an Art Studio picture', async ({ app, page, workDir }) => {
   test.setTimeout(120_000);
   const file = join(workDir, 'mcbitmap.prg');
@@ -55,6 +67,10 @@ test('a picture of the whole C64\'s screen, taken while it runs, is saved as a P
     await page.getByRole('group', { name: 'Debug in Mimir' }).getByRole('button', { name: /^Debug/ }).click();
     await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('080d', { timeout: 30_000 });
     await showScreen();
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
+    // (the picture is taken while it runs, once the program has drawn all of it)
+    await pausedInLoop(page);
     await page.keyboard.press('Control+Enter');
     await expect(page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
     await take();
@@ -180,11 +196,7 @@ test('a script takes the debugger\'s C64 screen (debug.live.picture()) and saves
     await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('080d', { timeout: 30_000 });
     await page.keyboard.press('Control+Enter');
     await expect(page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
-    // (the PC in the loop at $0856 once a pause finds it there: the bitmap, the screen and colour RAM are written)
-    await expect(async () => {
-      await page.getByRole('button', { name: 'Pause' }).first().click({ timeout: 2000 });
-      await expect(listing(page).locator('.row.at-pc .adr')).toHaveText('0856', { timeout: 2000 });
-    }).toPass({ timeout: 30_000 });
+    await pausedInLoop(page);
   });
 
   await test.step('pictures. lists what it has; the script reads the picture, makes it a bitmap and saves it twice', async () => {

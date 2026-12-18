@@ -882,6 +882,9 @@ export class C64 implements Bus {
   /** called before each write to RAM or to the colour RAM, with the cycle it is made in (a VIC drawn along with the
    *  run does its fetches of that cycle first, from memory as it was) */
   onMemWrite: ((at: number) => void) | null = null;
+  /** told of each write to the SID's registers (`reg` $00-$1f, the mirrors up to $d7ff as their register) with the
+   *  cycle it is made in: a SID that makes the sound (Mimir's C64) plays them */
+  onSidWrite: ((reg: number, value: number, at: number) => void) | null = null;
   /** asked before the CPU reads $D019 (the VIC's interrupt flags) or a collision register, $D01E or $D01F (`reg`
    *  $19, $1e, $1f), in cycle `at`: a VIC drawn along with the run (Mimir's C64 screen) is the one that knows which
    *  sprites have touched, so it tells of the collisions up to that cycle first (collided) and gives the register's
@@ -1290,6 +1293,7 @@ export class C64 implements Bus {
       // (voice 2's and 3's registers: oscillator 3 runs up to the write's cycle first)
       if (r >= 0x07 && r <= 0x12) this.osc3.write(r, v, this.busCycle);
       else this.sidRegs[r] = v;
+      this.onSidWrite?.(r, v, this.busCycle);
     }
     else if (a < 0xdc00) { this.onMemWrite?.(this.busCycle); this.color[a & 0x3ff] = v & 0x0f; }
     else if (a < 0xdd00) {

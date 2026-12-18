@@ -22,6 +22,7 @@ import type { ScriptCheck, ScriptEnd, ScriptRun, StackEntry } from './script';
 import { c64TextScreen, type ScriptScreen } from './script-screen';
 import { VIC_SCREEN, type RasterBeam, type VicScreen, type VicSpriteShow, type VicWriteMark } from './c64/vicscreen';
 import { VicBeam, VIC_BANK, type VicCarry, type VicWrite } from './c64/vic-beam';
+import { SidChip, type SidModel } from './c64/sid-chip';
 import { ScreenWatch } from './screen-watch';
 import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
@@ -452,6 +453,11 @@ export class AsmC64 {
    *  leaves them as they are (`foreign`). `quiet`: no stop holds, as the past is run again. */
   private readonly ds: { stops: Uint8Array; n: number; hit: DriveHit | null; quiet: boolean; stepping: boolean } = { stops: new Uint8Array(0x10000), n: 0, hit: null, quiet: false, stepping: false };
 
+  /** the SID that makes the sound (sound; null: none is made), and whether the time the machine runs is heard
+   *  (takeSound). Not the machine's own state: the chip only listens, and going back in time leaves it (`foreign`);
+   *  it then reads its registers from the machine's as they are there (quietly). */
+  private readonly snd: { sid: SidChip | null; heard: boolean } = { sid: null, heard: false };
+
   constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
     let m: C64 | null;
@@ -493,7 +499,7 @@ export class AsmC64 {
     this.diskIn = o.disk ?? diskLoad?.disk ?? null;
     this.tapeIn = tapeLoad?.tap ?? o.tape?.tap ?? null;
     this.written = c.asm.written;
-    for (const x of [this.ds, this.ds.stops, c.check, c.asm.written, o.roms.basic, o.roms.kernal, o.roms.chargen, o.roms.drive, o.cart?.bases, this.ramOwn, this.diskIn, inDrive, this.tapeIn]) if (x) this.foreign.add(x);
+    for (const x of [this.ds, this.ds.stops, this.snd, c.check, c.asm.written, o.roms.basic, o.roms.kernal, o.roms.chargen, o.roms.drive, o.cart?.bases, this.ramOwn, this.diskIn, inDrive, this.tapeIn]) if (x) this.foreign.add(x);
     // the VIC that draws the picture, from where the beam is now with the registers as they are: before each write to
     // memory it does its own of that cycle, and it takes each write to its registers in the cycle it is made in
     this.frameAt = m.cycles - (m.vic.line * LINE_CYCLES + m.vic.lineCycle);
@@ -513,6 +519,13 @@ export class AsmC64 {
     if (o.resume && o.picture?.length === drawer.pixels.length) drawer.pixels.set(o.picture);
     this.screens = new ScreenWatch({ ram: m.ram, color: m.color });
     m.onMemWrite = at => { drawer.touch(at); this.wrote = true; };
+    // the SID that makes the sound is given each write to its registers in the cycle it is made in. A machine run again
+    // quietly (set back in time) is not heard: the chip takes the registers as they then are
+    m.onSidWrite = (reg, value, at) => {
+      const snd = this.snd, sid = snd.sid;
+      if (!sid || this.ds.quiet) return;
+      if (snd.heard) sid.write(reg, value, at); else sid.set(reg, value);
+    };
     // (the writes kept with the instruction that made each, for the marks of the writes; $d012, $d019 and $d01a for
     // the marks only)
     m.onVicWrite = (reg, value, at, pc, port) => {
@@ -779,7 +792,42 @@ export class AsmC64 {
     const ds = this.ds;
     ds.quiet = true;
     try { return f(); }
-    finally { ds.quiet = false; ds.hit = null; ds.stepping = false; this.screens.hit = null; const d = this.m.drive; if (d) { d.stopHit = -1; d.stopMissed = -1; d.stepIn = -1; } }
+    finally { ds.quiet = false; this.snd.sid?.sync(this.m.sidRegs, this.m.cycles); ds.hit = null; ds.stepping = false; this.screens.hit = null; const d = this.m.drive; if (d) { d.stopHit = -1; d.stopMissed = -1; d.stepIn = -1; } }
+  }
+
+  /**
+   * The sound of the machine made from now on (spec 13.2m): a SID that is given the program's writes to $d400-$d418
+   * as they are made and makes `rate` samples a second of them, as the `model` sounds (SidChip). It starts from the
+   * registers as they are (a tune that is playing goes on at its next note). null: no sound is made, which costs
+   * nothing. The chip only listens: the machine runs the same with it and without.
+   */
+  sound(o: { rate: number; model?: SidModel } | null): void {
+    const snd = this.snd;
+    if (!o) { snd.sid = null; return; }
+    if (snd.sid && snd.sid.rate === o.rate) { if (o.model && snd.sid.model !== o.model) snd.sid.setModel(o.model); return; }
+    snd.sid = new SidChip({ rate: o.rate, model: o.model, at: this.m.cycles });
+    snd.sid.sync(this.m.sidRegs, this.m.cycles);
+    snd.heard = false;
+  }
+  /** the model of the SID that makes the sound (null: no sound is made) */
+  get soundModel(): SidModel | null { return this.snd.sid?.model ?? null; }
+
+  /**
+   * The samples of the sound for the C64's time gone since they were last taken (-1 to 1, at sound()'s rate), and the
+   * time from here on is heard: its writes to the SID are taken in their cycles. `heard` false: none are made for the
+   * time gone (null), nor for the time from here on until they are asked for again: a machine that is stepped, or
+   * runs at another speed than a C64's, has no sound to play, and the chip only keeps its registers. null with no
+   * sound made.
+   */
+  takeSound(heard = true): Float32Array | null {
+    const snd = this.snd, sid = snd.sid;
+    if (!sid) return null;
+    const now = this.m.cycles;
+    const was = snd.heard;
+    snd.heard = heard;
+    if (!heard || !was) { sid.skip(now); return heard ? new Float32Array(0) : null; }
+    sid.run(now);
+    return sid.take();
   }
 
   /** a stop in the drive's code passed in the middle of the instruction step() just ran (the C64 read or wrote the
@@ -790,7 +838,7 @@ export class AsmC64 {
     if (p?.canStepBack) {
       ds.quiet = true;
       let back = 0;
-      try { back = p.stepBack(1); } finally { ds.quiet = false; }
+      try { back = p.stepBack(1); } finally { ds.quiet = false; this.snd.sid?.sync(this.m.sidRegs, this.m.cycles); }
       const d = this.m.drive;
       if (back && d) {
         // (the same instructions as it ran then, to the one the stop is at: the stops before it, in the same

@@ -36,9 +36,15 @@ import type { ScreenCart } from '../lib/c64cart';
 import type { ToastKind } from '../lib/types';
 import { cx, errorText } from '../lib/util';
 import { SCREEN_MAGS, SCREEN_ZOOMS, type TimelineLanes } from '../store/scripts';
+import { c64Sound, soundNow } from '../lib/c64-sound';
+import { SID_MODELS, type SidModel } from '@mimir/core';
 import { builtinLower } from './C64Screen';
 import { ALL_LANES, LoadTimeline, type LoadPlace } from './LoadTimeline';
 import { VicRegsBox } from './VicRegsBox';
+
+/** the C64's colours as a canvas's pixels are in memory (red in the lowest byte, opaque): a pixel of the VIC's picture
+ *  is one store */
+const C64_RGBA = Uint32Array.from(C64.map(hexRgb), ([r, g, b]) => (0xff000000 | (b << 16) | (g << 8) | r) >>> 0);
 
 /** the border round the characters, in C64 pixels (VICE shows 32 at each side, 35 above and 37 below) */
 const BX = 32, BY = 36;
@@ -115,6 +121,10 @@ export interface ScriptScreenProps {
   speed?: number;
   onSpeed?: (speed: number) => void;
   rate?: number | null;
+  /** the whole C64's sound (spec 13.2m): heard or not, how loud (0-100) and the SID that makes it. Given with
+   *  `onSound`, the head has the Sound button and its box (the switch, the volume, the model, and what is played now) */
+  sound?: ScreenSound | null;
+  onSound?: (p: Partial<ScreenSound>) => void;
   /** what the whole C64's disk drive and datasette did since the run started (AsmC64.media): with a drive or a tape
    *  and `loadsOn`, a timeline under the picture (LoadTimeline), the head's Loads switch turning it on and off; a
    *  click on a LOAD in it goes to where it loaded (`onLoadAddr`) */
@@ -217,6 +227,29 @@ function Squares({ squares, mark, scale, pw }: { squares: ScreenSquare[]; mark: 
       {mark && <div className="c64s-sq sq-aim" role="group" aria-label={`${had ? 'Click: stop watching the square at' : 'Click: watch the square at'} ${screenSquareText(mark)}`} style={{ left: mark.x * scale, top: mark.y * scale, width: side, height: side }}>
         <span className={cx('c64s-sq-tag', mark.y < 24 && 'below', mark.x > pw / 2 ? 'left' : 'right')} aria-hidden="true">{had ? 'Click: stop watching' : 'Click: watch'} {screenSquareText(mark)}</span>
       </div>}
+    </div>
+  );
+}
+
+/** the whole C64's sound as the head's Sound box has it (the C64 screen's settings of the same names) */
+export interface ScreenSound { sound: boolean; volume: number; sid: SidModel }
+
+/** what each SID is, for the choice of them */
+const SID_NOTE: Record<SidModel, string> = {
+  6581: 'The C64\'s first SID: samples played through the volume register are loud, the filter\'s cutoff follows a bent curve',
+  8580: 'The later SID (the C64C\'s, and VICE\'s own choice): a clean filter with an even cutoff, samples through the volume register faint',
+};
+
+/** What is played now, in the Sound box: a meter of how loud it is and a line that says it, or why nothing is heard
+ *  (`why`). Read ten times a second while the box is open. */
+function SoundMeter({ why }: { why: string | null }) {
+  const [now, setNow] = useState(soundNow);
+  useEffect(() => { const t = window.setInterval(() => setNow(soundNow()), 100); return () => window.clearInterval(t); }, []);
+  const level = why ? 0 : Math.round(Math.min(1, now.level) * 100);
+  return (
+    <div className="c64s-sound-now">
+      <div className="c64s-meter" role="meter" aria-label="Sound level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={level} title="How loud the C64's sound is now: the loudest sample of the last moments, of the most the output can play"><span style={{ width: `${level}%` }} /></div>
+      <span className="c64s-sound-say" role="status">{why ?? (now.playing ? `Playing, ${now.rate.toLocaleString('en-US').replace(/,/g, ' ')} samples a second` : 'Nothing is played yet')}</span>
     </div>
   );
 }
@@ -497,7 +530,7 @@ function AimLine({ aim, scale, pw, click, use }: { aim: RasterAim; scale: number
 }
 
 /** The screen's picture (a C64 pixel a canvas pixel in `base`) at a scale, with the blinking cursor. */
-function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = '', writes = null, hot = null, hotWhere = null, hotClick = false, sprites = null, squares = null, mark = null, pin = null }: { squares?: ScreenSquare[] | null; mark?: { x: number; y: number } | null; pin?: { x: number; y: number } | null; base: HTMLCanvasElement; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: string; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean; sprites?: VicSpriteShow[] | null }) {
+function Picture({ base, n, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = '', writes = null, hot = null, hotWhere = null, hotClick = false, sprites = null, squares = null, mark = null, pin = null }: { squares?: ScreenSquare[] | null; mark?: { x: number; y: number } | null; pin?: { x: number; y: number } | null; base: HTMLCanvasElement; /** the paintings of `base`: it is drawn again at each */ n: number; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: string; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean; sprites?: VicSpriteShow[] | null }) {
   const pw = base.width, ph = base.height, { k, pixelated } = drawing(scale, dpr, pw, ph);
   const cv = useRef<HTMLCanvasElement>(null), cc = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -505,7 +538,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
     if (!ctx) return;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(base, 0, 0, pw * k, ph * k);
-  }, [base, k, pw, ph]);
+  }, [base, n, k, pw, ph]);
   const glyph = cursor?.glyph ?? null;
   useLayoutEffect(() => {
     const ctx = cc.current?.getContext('2d');
@@ -531,7 +564,7 @@ function Picture({ base, cursor, scale, dpr, label, beam = null, lines = null, a
   );
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, regsAt = null, speed = 1, onSpeed, rate = null, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast, edit = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, regsAt = null, speed = 1, onSpeed, rate = null, sound = null, onSound, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast, edit = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -646,19 +679,32 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     : zoomed ? devicePixels(mag, room.dpr) / room.dpr : fit;
 
   const border = shown?.border ?? C64_BORDER, background = shown?.background ?? C64_BACKGROUND;
-  // the picture, a C64 pixel a pixel
+  // the picture, a C64 pixel a pixel: one canvas of its size, painted again as the picture changes (a running C64's:
+  // fifty times a second, so nothing is made anew for a frame). `baseN` counts the paintings, for what draws it
   const base = useMemo(() => {
     const cv = document.createElement('canvas');
     cv.width = pw; cv.height = ph;
-    const ctx = cv.getContext('2d');
-    if (!ctx) return cv;
-    const img = ctx.createImageData(pw, ph), px = img.data;
+    return cv;
+  }, [pw, ph]);
+  const basePaint = useRef<{ of: HTMLCanvasElement; ctx: CanvasRenderingContext2D; img: ImageData; px32: Uint32Array; n: number } | null>(null);
+  const baseN = useMemo(() => {
+    let paint = basePaint.current;
+    if (!paint || paint.of !== base) {
+      // (kept in memory, not on the graphics card: it is written a pixel at a time each frame, and read for a picture
+      // of the screen)
+      const c = base.getContext('2d', { willReadFrequently: true });
+      if (!c) return 0;
+      const data = c.createImageData(pw, ph);
+      paint = basePaint.current = { of: base, ctx: c, img: data, px32: new Uint32Array(data.data.buffer), n: paint?.n ?? 0 };
+    }
+    const { ctx, img, px32 } = paint, px = img.data;
+    paint.n++;
     // the VIC's picture, a colour a pixel
     if (picture) {
-      const pal = C64.map(hexRgb);
-      for (let i = 0; i < picture.pixels.length; i++) { const [r, g, b] = pal[picture.pixels[i] & 15], o = i * 4; px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = 255; }
+      const from = picture.pixels, n = Math.min(from.length, px32.length);
+      for (let i = 0; i < n; i++) px32[i] = C64_RGBA[from[i] & 15];
       ctx.putImageData(img, 0, 0);
-      return cv;
+      return paint.n;
     }
     const rgb = C64.map(hexRgb), [br, bgc, bb] = rgb[border & 15], bg = rgb[background & 15];
     for (let o = 0; o < px.length; o += 4) { px[o] = br; px[o + 1] = bgc; px[o + 2] = bb; px[o + 3] = 255; }
@@ -674,8 +720,8 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
       }
     }
     ctx.putImageData(img, 0, 0);
-    return cv;
-  }, [shown, glyphs, grid, pw, ph, border, background, picture, frame]); // eslint-disable-line react-hooks/exhaustive-deps
+    return paint.n;
+  }, [base, shown, glyphs, grid, pw, ph, border, background, picture, frame]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the cursor: the character under it inverse, in the cursor's colour, blinking (none on a whole C64's screen)
   const cur = picture ? null : shown ? shown.cursor : { col: 0, row: 0, color: C64_TEXT };
@@ -854,6 +900,35 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     return () => { document.removeEventListener('mousedown', close); window.removeEventListener('keydown', esc, true); };
   }, [views]);
   useEffect(() => { if (!hasViews) setViews(null); }, [hasViews]);
+  // the head's Sound: the whole C64's sound on or off, its volume, the SID that makes it and what is played now, in a
+  // box under its icon as Views is; a click outside or Esc closes it
+  const hasSound = !!sound && !!onSound;
+  const [soundAt, setSoundAt] = useState<{ top: number; right: number } | null>(null);
+  const soundBtn = useRef<HTMLButtonElement>(null), soundBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!soundAt) return;
+    const close = (e: MouseEvent) => { if (!soundBox.current?.contains(e.target as Node) && !soundBtn.current?.contains(e.target as Node)) setSoundAt(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSoundAt(null); soundBtn.current?.focus(); } };
+    document.addEventListener('mousedown', close);
+    window.addEventListener('keydown', esc, true);
+    soundBox.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
+    return () => { document.removeEventListener('mousedown', close); window.removeEventListener('keydown', esc, true); };
+  }, [soundAt]);
+  useEffect(() => { if (!hasSound) setSoundAt(null); }, [hasSound]);
+  // (the sound output is opened as the whole C64's screen comes with the sound on, a moment after it is drawn: opening
+  // it takes some 65 ms the first time, which the first Continue would else wait for)
+  const soundOn = hasSound && sound!.sound;
+  useEffect(() => { if (!soundOn) return; const t = window.setTimeout(() => c64Sound.warm(), 300); return () => window.clearTimeout(t); }, [soundOn]);
+  const openSound = () => {
+    if (soundAt) { setSoundAt(null); return; }
+    const r = soundBtn.current?.getBoundingClientRect(), head = soundBtn.current?.closest('.c64s-head')?.getBoundingClientRect();
+    if (r) setSoundAt({ top: Math.max(r.bottom, head?.bottom ?? 0) + 4, right: Math.max(4, window.innerWidth - r.right) });
+  };
+  // (why nothing is heard now, where that is so)
+  const soundWhy = !sound?.sound ? 'Sound is off'
+    : rate == null ? 'The C64 stands still: it is heard as it runs on in its time (Continue)'
+    : speed !== 1 ? `Not heard at ${c64SpeedText(speed)}: the sound is the C64's at its own speed, 100%`
+    : null;
   const openViews = () => {
     if (views) { setViews(null); return; }
     // (under the whole head: one too narrow for its parts goes on on a second row, which the box would cover)
@@ -918,6 +993,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           title={cart.now ? `Cartridge: ${cart.now} is in the C64's expansion port${cart.own ? '' : `, attached to Mimir's C64: ${cart.leave ? 'the whole C64 starts from its reset, the program in memory' : 'the whole C64 is taken to READY with it, past its start menu, and the program is started there'}. Its menu detaches it`}${cart.freezer ? ', and presses its freeze button' : ''}` : 'Cartridge: attach a cartridge image (.crt) to Mimir\'s C64, an Action Replay or another freezer, a fast loader, a monitor. The whole C64 is then switched on with it in its expansion port and taken to READY, past the cartridge\'s start menu, where the program is started as before; or the start is left to the cartridge'}
           onClick={openCart}><Icon name="cartridge" size={14} /></button>}
         {edit && <button className="icon-btn c64s-edit-btn" aria-label="Edit the screen" disabled={!!edit.why} onClick={edit.run} title={edit.why ?? edit.title}><Icon name="pencil" size={14} /></button>}
+        {hasSound && <button ref={soundBtn} className={cx('icon-btn c64s-sound-btn', sound!.sound && 'on')} aria-label="Sound" aria-haspopup="dialog" aria-expanded={!!soundAt}
+          title={`Sound: the C64's SID heard as the whole C64 runs on in its time (Continue) at 100% CPU speed. It is ${sound!.sound ? `on, at volume ${sound!.volume}, as a ${sound!.sid} sounds` : 'off'}. The box has the switch, the volume, the SID's model and what is played now`}
+          onClick={openSound}><Icon name={sound!.sound ? 'speaker' : 'speaker-off'} size={14} /></button>}
         {hasViews && <button ref={viewsBtn} className={cx('icon-btn c64s-views-btn', overOn && 'on')} aria-label="Views" aria-haspopup="dialog" aria-expanded={!!views}
           title="Views: what is shown over the picture (Raster, Writes, Sprites), a square to watch, and the timeline under it, its lanes each on its own (Disk drive, Disk map, Tape, Memory, Screen history), and Rewind"
           onClick={openViews}><Icon name="sliders" size={14} /></button>}
@@ -962,7 +1040,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           if (regsOn) { const p = pixelAt(e), r = body?.getBoundingClientRect(); if (p && r) setPin({ ...p, cx: e.clientX, cy: e.clientY, left: r.left, right: r.right }); }
         }}
         onDoubleClick={() => { if (!aimOn && !regsOn && !marking) setLarge(true); }}>
-        <Picture base={base} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn ? (regsOn ? 'Shift+click' : 'Click') : ''} pin={regs ? pin : null}
+        <Picture base={base} n={baseN} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn ? (regsOn ? 'Shift+click' : 'Click') : ''} pin={regs ? pin : null}
           writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} sprites={shownSprites} squares={canMark ? squares ?? [] : null} mark={marking ? mark : null} />
       </div>
       {regs && pin && <VicRegsBox regs={regs} anchor={{ x: pin.cx, y: pin.cy, left: pin.left, right: pin.right }} where={writeWhere} onWrite={onWrite} onRunTo={onRasterLine} onClose={() => setPin(null)} />}
@@ -989,7 +1067,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <button ref={bigClose} className="icon-btn" aria-label="Close the large screen" title="Put the screen back beside the code (Esc)" onClick={closeLarge}><Icon name="x" size={14} /></button>
           </div>
           <div className="c64s-large-body" ref={setBigBody} onClick={closeLarge}>
-            {bigRoom.w > 0 && <Picture base={base} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} sprites={shownSprites} squares={canMark ? squares ?? [] : null} />}
+            {bigRoom.w > 0 && <Picture base={base} n={baseN} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} sprites={shownSprites} squares={canMark ? squares ?? [] : null} />}
           </div>
         </div>,
         document.body,
@@ -1014,6 +1092,26 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           {!cart.fixed && <button role="menuitemcheckbox" aria-checked={!cart.leave} className={cx('c64s-cart-start', !cart.leave && 'on')} onClick={cartDo(() => cart.onLeave(!cart.leave))}
             title={`Ticked: Mimir takes the C64 to READY with the cartridge, past the cartridge's start menu (it presses the key that leaves the menu: F3, Normal reset, of an Action Replay; F7, Exit, of a Super Snapshot), and starts the program there as with nothing in the port: RUN or SYS typed, or its file loaded. Not ticked: the start is left to the cartridge. The C64 starts from the cartridge's reset with the program in memory and nothing is typed, for the cartridge's own menu (its fast loader, its utilities). A Debug or a run going on in the whole C64 starts anew`}><span className="c64s-cart-tick" aria-hidden="true">{cart.leave ? '' : '✓'}</span>Start the program at READY</button>}
           {cart.fixed && <div className="c64s-take-head c64s-cart-fixed" role="note">{cart.fixed}</div>}
+        </div>,
+        document.body,
+      )}
+      {soundAt && hasSound && createPortal(
+        <div ref={soundBox} className="c64s-views c64s-sound" role="dialog" aria-label="Sound" style={{ top: soundAt.top, right: soundAt.right, maxHeight: `calc(100vh - ${soundAt.top + 8}px)` }}>
+          <ViewSwitch cls="c64s-snd" label="Sound" word="Sound" note="The SID heard as the whole C64 runs on in its time, at 100% CPU speed" on={sound!.sound} set={on => onSound!({ sound: on })}
+            title="Sound: the program's writes to the SID ($D400-$D418) made the sound they make on a C64: the three voices with their waveforms and envelopes, the filter, and samples played through the volume register. It is heard while the whole C64 runs on in its time (Continue) at 100% CPU speed; stepped, slower, faster and in Turbo it is silent. Off, no sound is made, which takes no time at all; on, a second of sound takes some 15 ms to make" />
+          <label className={cx('c64s-vol', !sound!.sound && 'c64s-view-dim')} title="Volume: how loud the C64's sound is played, 0 to 100">
+            <span className="lbl">Volume</span>
+            <input type="range" aria-label="Volume" min={0} max={100} step={5} value={sound!.volume} disabled={!sound!.sound} onChange={e => onSound!({ volume: +e.target.value })} />
+            <span className="c64s-vol-n">{sound!.volume}</span>
+          </label>
+          <div className={cx('c64s-sid', !sound!.sound && 'c64s-view-dim')}>
+            <span className="lbl">SID</span>
+            <div className="c64s-sid-pick" role="radiogroup" aria-label="SID model">
+              {SID_MODELS.map(m => <button key={m} type="button" role="radio" aria-checked={sound!.sid === m} className={cx(sound!.sid === m && 'on')} disabled={!sound!.sound} title={SID_NOTE[m]} onClick={() => onSound!({ sid: m })}>{m}</button>)}
+            </div>
+            <span className="c64s-view-note">{SID_NOTE[sound!.sid]}</span>
+          </div>
+          <SoundMeter why={soundWhy} />
         </div>,
         document.body,
       )}

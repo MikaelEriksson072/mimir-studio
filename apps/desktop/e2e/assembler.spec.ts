@@ -729,6 +729,117 @@ test('the sprite view of the whole C64\'s screen: a box round each sprite the VI
   await asmRunsIn(page, 'memory');
 });
 
+test('the sound of the whole C64: heard as it runs on at 100%, the Sound box in the screen\'s head with its switch, volume, SID model and what is played now; silent stopped and at another speed; kept', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const dir = join(work, 'sound');
+  mkdirSync(dir);
+  // a sawtooth held at full volume, and the border's colour counted up for ever
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:\n  lda #$0f\n  sta $d418\n  lda #$1d\n  sta $d401\n  lda #$f0\n  sta $d406\n  lda #$21\n  sta $d404\nloop:\n  inc $d020\n  jmp loop\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await asmRunsIn(page, 'c64');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const button = screen.getByRole('button', { name: 'Sound' });
+  const box = page.getByRole('dialog', { name: 'Sound' });
+  const on = box.getByRole('switch', { name: 'Sound' }), volume = box.getByRole('slider', { name: 'Volume' });
+  const models = box.getByRole('radiogroup', { name: 'SID model' });
+  const meter = box.getByRole('meter', { name: 'Sound level' }), says = box.getByRole('status');
+  const level = async () => Number(await meter.getAttribute('aria-valuenow'));
+  const kept = () => page.evaluate(() => { const v = JSON.parse(localStorage.getItem('kr.scriptScreen') ?? '{}'); return [v.sound, v.volume, v.sid]; });
+  const playing = /^Playing, \d\d \d{3} samples a second$/;
+
+  await page.getByRole('button', { name: /^Debug/ }).click();
+  await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
+  // the head's Sound button: on from the start, its box closed
+  await expect(button).toHaveClass(/\bon\b/);
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await expect(box).toHaveCount(0);
+  // (the head has room for it: its last button is not cut off)
+  const head = await screen.locator('.c64s-head').boundingBox(), close = await screen.getByRole('button', { name: 'Close the C64 screen' }).boundingBox();
+  expect(close!.x + close!.width).toBeLessThanOrEqual(head!.x + head!.width);
+
+  await test.step('the box: the switch on, the volume 70, the 8580, and nothing heard while the C64 stands still', async () => {
+    await button.click();
+    await expect(box).toBeVisible();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect(on).toBeChecked();
+    await expect(on).toBeFocused();
+    await expect(volume).toHaveValue('70');
+    await expect(models.getByRole('radio')).toHaveText(['6581', '8580']);
+    await expect(models.getByRole('radio', { name: '8580' })).toBeChecked();
+    await expect(says).toHaveText('The C64 stands still: it is heard as it runs on in its time (Continue)');
+    expect(await level()).toBe(0);
+    await shot(page, 'asm-c64-sound');
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveCount(0);
+    await expect(button).toBeFocused();
+  });
+
+  await test.step('running at 100%: the sound is played, the meter moves', async () => {
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await button.click();
+    await expect(says).toHaveText(playing);
+    await expect.poll(level).toBeGreaterThan(5);
+    await shot(page, 'asm-c64-sound-playing');
+  });
+
+  await test.step('at another speed it is not heard, and says so; back at 100% it plays again', async () => {
+    await screen.getByRole('combobox', { name: 'CPU speed' }).selectOption({ label: '50%' });
+    await expect(says).toHaveText('Not heard at 50%: the sound is the C64\'s at its own speed, 100%');
+    await expect.poll(level).toBe(0);
+    await screen.getByRole('combobox', { name: 'CPU speed' }).selectOption({ label: 'Turbo' });
+    await expect(says).toHaveText('Not heard at Turbo: the sound is the C64\'s at its own speed, 100%');
+    await screen.getByRole('combobox', { name: 'CPU speed' }).selectOption({ label: '100%' });
+    await expect(says).toHaveText(playing);
+    await expect.poll(level).toBeGreaterThan(5);
+  });
+
+  await test.step('the SID\'s model and the volume are changed as it plays, and kept', async () => {
+    await models.getByRole('radio', { name: '6581' }).click();
+    await expect(models.getByRole('radio', { name: '6581' })).toBeChecked();
+    await expect(models.getByRole('radio', { name: '8580' })).not.toBeChecked();
+    await expect(box.locator('.c64s-sid .c64s-view-note')).toContainText('first SID');
+    await volume.fill('40');
+    await expect(box.locator('.c64s-vol-n')).toHaveText('40');
+    expect(await kept()).toEqual([true, 40, 6581]);
+    await expect(says).toHaveText(playing);
+    await expect.poll(level).toBeGreaterThan(5);
+  });
+
+  await test.step('off: nothing is made or played, the rest of the box dimmed; on again it plays', async () => {
+    await on.uncheck();
+    await expect(says).toHaveText('Sound is off');
+    await expect.poll(level).toBe(0);
+    await expect(volume).toBeDisabled();
+    await expect(models.getByRole('radio', { name: '8580' })).toBeDisabled();
+    await expect(button).not.toHaveClass(/\bon\b/);
+    expect(await kept()).toEqual([false, 40, 6581]);
+    await on.check();
+    await expect(says).toHaveText(playing);
+    await expect.poll(level).toBeGreaterThan(5);
+    await expect(button).toHaveClass(/\bon\b/);
+  });
+
+  await test.step('paused, the sound stops; a click outside closes the box', async () => {
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await expect(box).toHaveCount(0);
+    await button.click();
+    await expect(says).toHaveText('The C64 stands still: it is heard as it runs on in its time (Continue)');
+    await expect.poll(level).toBe(0);
+    await page.keyboard.press('Escape');
+  });
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Last run' })).toContainText(/Stopped at \$/);
+  await asmRunsIn(page, 'memory');
+});
+
 test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it with the picture shown as the beam draws it, Turbo faster; picked in the screen\'s head, changed as it runs, kept', async ({ workDir: work, app, page }) => {
   const vice = 'C:\\C64\\VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };

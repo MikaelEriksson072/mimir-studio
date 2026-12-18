@@ -12,6 +12,9 @@ export const ICONS = {
   search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM20 20l-4.6-4.6',
   // a magnifying glass with a plus: seen larger (the script's C64 screen shown large)
   zoomin: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM20 20l-4.6-4.6M10.5 7.75v5.5M7.75 10.5h5.5',
+  // a loudspeaker with its waves, and one crossed out: the C64's sound heard or not
+  speaker: 'M11 5 6.5 9H3v6h3.5L11 19zM15.2 9a4.2 4.2 0 0 1 0 6M17.8 6.2a8.2 8.2 0 0 1 0 11.6',
+  'speaker-off': 'M11 5 6.5 9H3v6h3.5L11 19zM15.5 9.5l5 5M20.5 9.5l-5 5',
   // a camera: a picture taken of the C64 screen
   camera: 'M3.5 8.5A1.5 1.5 0 0 1 5 7h2.5L9 4.5h6L16.5 7H19a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
   // a flag on its pole: a snapshot, a moment of a debugged run that is kept to go back to

@@ -121,6 +121,9 @@ function useWidth(el: HTMLElement | null): { w: number; dpr: number } {
   return s;
 }
 
+/** as the run goes on, the timeline's canvas is drawn again after this long at the earliest (ms) */
+const TIMELINE_DRAW_MS = 100;
+
 /** the time shown across: zoomed (`span` cycles wide, its right edge at `end`, or going on with the run: null), or
  *  the whole run (null) */
 type Zoom = { span: number; end: number | null } | null;
@@ -227,7 +230,7 @@ export function LoadTimeline({ t, lanes: show = ALL_LANES, onAddr = null, onMenu
   const xOf = (c: number) => LEFT + ((c - from) / span) * plotW;
   const tOf = (x: number) => from + ((x - LEFT) / plotW) * span;
 
-  useEffect(() => {
+  const draw = () => {
     const c = cv.current;
     if (!c || !w) return;
     c.width = Math.round(w * dpr); c.height = Math.round(height * dpr);
@@ -410,7 +413,32 @@ export function LoadTimeline({ t, lanes: show = ALL_LANES, onAddr = null, onMenu
     }
     // the pointer's time
     if (hover != null) { g.fillStyle = 'rgba(255, 255, 255, 0.55)'; g.fillRect(Math.round(hover), 0, 1, lanesH); }
-  }); // (drawn after each render: the log grows as the run goes on)
+  };
+  // The canvas is drawn after a render that changed what it shows. What a hand changed (the size, the zoom, the lanes,
+  // the pointer, the machine set back in time) is drawn at once. The log growing as the run goes on is drawn some ten
+  // times a second, not at each of the window's frames: the whole log is gone through for a drawing, which takes longer
+  // the longer the run is, and that time is the running C64's (a drawing that took long waits longer for the next, so
+  // the timeline takes a twelfth of the time at most). The last state is always drawn: a moment after the run stops.
+  const drawRef = useRef(draw); drawRef.current = draw;
+  const drawn = useRef<{ t: MediaTimeline | null; key: string; at: number; took: number; later: number | null }>({ t: null, key: '', at: 0, took: 0, later: null });
+  const drawKey = `${w} ${dpr} ${height} ${zoom?.span ?? ''} ${zoom?.end ?? ''} ${hover ?? ''} ${lanes.map(l => l.kind).join()} ${t.at ?? ''} ${t.back ?? ''}`;
+  useEffect(() => {
+    const d = drawn.current;
+    const now = () => {
+      if (d.later != null) { window.clearTimeout(d.later); d.later = null; }
+      const t0 = performance.now();
+      drawRef.current();
+      d.at = performance.now(); d.took = d.at - t0;
+    };
+    // (the same log and nothing else changed: the canvas has it)
+    if (d.t === t && d.key === drawKey) return;
+    const grew = d.key === drawKey && d.t != null && t.n >= d.t.n && t.now >= d.t.now;
+    d.t = t; d.key = drawKey;
+    const wait = grew ? d.at + Math.max(TIMELINE_DRAW_MS, 12 * d.took) - performance.now() : 0;
+    if (wait <= 0) now();
+    else if (d.later == null) d.later = window.setTimeout(() => { d.later = null; now(); }, wait);
+  });
+  useEffect(() => () => { const d = drawn.current; if (d.later != null) window.clearTimeout(d.later); d.later = null; d.t = null; }, []);
 
   // the wheel zooms at the pointer (not the panel's scroll)
   const wheel = useRef<(e: WheelEvent) => void>(() => {});

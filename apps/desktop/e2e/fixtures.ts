@@ -43,9 +43,11 @@ export async function launchApp(userData: string): Promise<ElectronApplication> 
   // load out/renderer/index.html, never a dev server
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[0] !== 'ELECTRON_RENDERER_URL' && e[1] !== undefined));
   const profile = `--user-data-dir=${userData}`;
+  // (the sound of Mimir's C64 is made and played as always, and not heard: the tests run on a computer someone sits at)
+  const quiet = '--mute-audio';
   const app = await electron.launch(packagedExe
-    ? { executablePath: packagedExe, args: [profile], env }
-    : { executablePath: electronPath, args: [mainEntry, profile], cwd: appDir, env });
+    ? { executablePath: packagedExe, args: [profile, quiet], env }
+    : { executablePath: electronPath, args: [mainEntry, profile, quiet], cwd: appDir, env });
   // The windows open on the desktop, under the real mouse pointer: its moves (by hand, or sent by Windows when a window
   // changes under it) would reach the page between the test's own, and one without the button held ends a drag in
   // the listing (the button was let go outside the window). Playwright's input does not come through Windows, so the

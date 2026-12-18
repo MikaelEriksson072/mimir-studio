@@ -286,7 +286,8 @@ with its names, comments and blocks). Each Debug starts on **LIVE**.
   change a block. `G` (Go to) still works, the arrow keys scroll, and `Ctrl+C` copies the selected lines.
 
 While the program runs, the head says "The C64's code, live: at $…" and the lines are drawn again about ten times a
-second.
+second. Only the lines around the marked one are drawn then, so that the drawing does not take the running C64's
+time; **Pause** to scroll through all of them.
 
 A line's right-click menu has **Breakpoint here ($xxxx)** (or **Remove the breakpoint**), **Breakpoint with a
 condition…**, **Run to here ($xxxx)**, **Set the PC here ($xxxx): this instruction runs next**, **Show in the
@@ -629,6 +630,7 @@ the screen says where the beam is: "Stopped on raster line 120, cycle 30."
 | **Reset the C64** | The C64's reset button. |
 | **Cartridge** | The expansion port: attach, detach, freeze. |
 | **Edit the screen** (pencil) | The screen editor on the screen as it stands. Pause first. See [The screen editor](11-screen-editor.md). |
+| **Sound** (loudspeaker) | The C64's sound: on or off, the volume, the SID's model. See [Sound](#sound). |
 | **Views** (sliders) | What is drawn over and under the picture. |
 | **Take a picture of the screen** (camera) | Save the picture as an image or as C64 data. |
 | **Show the screen large** | The screen over the whole window. `Esc` or a click goes back. |
@@ -643,10 +645,11 @@ callouts:
 2. the CPU speed select
 3. the Reset the C64 button
 4. the Cartridge button
-5. the Views button (sliders)
-6. the Take a picture of the screen button (camera)
-7. the beam line of the raster view
-8. a sprite's box of the sprite view
+5. the Sound button (loudspeaker)
+6. the Views button (sliders)
+7. the Take a picture of the screen button (camera)
+8. the beam line of the raster view
+9. a sprite's box of the sprite view
 -->
 ![The C64 screen with its head, the raster view's beam and IRQ lines, the dots of register writes and the sprites' boxes](images/debugger-screen-views.png)
 
@@ -654,10 +657,11 @@ callouts:
 2. **CPU speed** — slower to watch the beam draw, Turbo to get past a wait.
 3. **Reset the C64** — the reset button: the program's memory stays.
 4. **Cartridge** — the expansion port.
-5. **Views** — the raster, register writes, sprites, watched squares, the timeline and Rewind.
-6. **Take a picture of the screen** — PNG, Koala, Art Studio, raw bitmap or source.
-7. **Beam line** — where the VIC-II is drawing.
-8. **Sprite box** — each sprite drawn, numbered.
+5. **Sound** — the SID: on or off, the volume, the model.
+6. **Views** — the raster, register writes, sprites, watched squares, the timeline and Rewind.
+7. **Take a picture of the screen** — PNG, Koala, Art Studio, raw bitmap or source.
+8. **Beam line** — where the VIC-II is drawing.
+9. **Sprite box** — each sprite drawn, numbered.
 
 ### Keys and joystick
 
@@ -687,6 +691,42 @@ past a long load or an intro. A pill beside the select shows the speed reached (
 warning colour when the PC cannot keep up.
 
 Step, Over, Out, Loop, To cursor and a run to a raster line always run at full speed.
+
+### Sound
+
+The whole C64 has its SID: while **Continue** runs the C64 at 100% **CPU speed**, you hear what the program plays. The
+three voices with their waveforms and envelopes, the filter, ring modulation and sync are there, and samples played
+through the volume register.
+
+The **Sound** button (a loudspeaker) in the screen's head opens a box:
+
+<!-- shot: debugger-sound
+setup: window 1920 × 1000; the showcase demo loaded; Debug in the whole C64 (Ctrl+F5); Continue; the Sound button in the C64 screen's head clicked; on until the meter moves
+area: the C64 screen with its head and the Sound box
+callouts:
+1. the Sound button (loudspeaker)
+2. the Sound switch
+3. the Volume slider
+4. the SID model's two buttons
+5. the meter
+-->
+![The Sound box under its button in the C64 screen's head, the meter showing the tune that plays](images/debugger-sound.png)
+
+1. **Sound** (the button) — opens the box. The loudspeaker is crossed out when the sound is off.
+2. **Sound** (the switch) — turns the sound on or off. Off, no sound is made at all.
+3. **Volume** — how loud it is played, 0 to 100.
+4. **SID** — **6581**, the C64's first SID: samples through the volume register are loud, and the filter's cutoff follows a bent curve. **8580**, the later SID and VICE's own choice: a clean filter, faint samples. A tune sounds right on the chip it was written for.
+5. **The meter and the line under it** — what is played now, or why nothing is heard.
+
+The sound is the C64's at its own speed, so it is silent at any other **CPU speed**, in **Turbo**, while you step, and
+when the program runs in memory only. **Pause** stops it at once.
+
+The chip is measured against VICE: the same test tune sounds the same in both to within a fraction of a decibel on the
+8580. The 6581's filter is close, not the same: VICE's distorts as the real chip does, and this one does not. Waveforms
+switched on together (`$31`, `$51`, `$61`, `$71`) have the right level but not each chip's exact shape.
+
+If the sound crackles, the PC does not keep up with the C64: the pill beside **CPU speed** then shows a speed under
+100%. Turning off **Rewind** in **Views** gives the C64 more time.
 
 ### Reset the C64
 

@@ -42,6 +42,7 @@ export { DRIVE_CPU_PARTS, DRIVE_CPU_WORDS, driveCodeBytes, driveCodeLines, drive
 export { busLineText, driveLiveLines, driveNow, drivePeek, liveSpan, type BusLine, type DriveLiveLine, type DriveNow } from './c64/drive-live';
 export { beamPixel, pixelBeam, snapshotVicState, vicScreen, vicState, VIC_SCREEN, type RasterBeam, type VicWriteMark, type VicSpriteShow, type VicMode, type VicScreen, type VicSprite, type VicState } from './c64/vicscreen';
 export { VicBeam, vicFrame, VIC_BANK, type VicWrite, type VicCarry, type VicSpriteCarry, type VicMemory } from './c64/vic-beam';
+export { SidChip, SID_MODELS, sidModel, type SidModel, type SidOptions } from './c64/sid-chip';
 export {
   bankFiles, bootBank, cartMode, cartModeName, cartridgeSource, chipAddress, chipFromPrg, chipName, chipTypeName, compareCrt, crtBanks, crtBase, crtMode, crtOffsetText, crtOutputName, crtSourceName, crtTypeName, CRT_TYPES, projectCartMode,
   cartImageLines, cartLineText, describeCrt, isCrt, makeCrt, openCartridge, parseCrt, rebuildCrt, repairCrt, type CartLine, type CartSourceOptions, type ChipFile, type Crt, type CrtChip,

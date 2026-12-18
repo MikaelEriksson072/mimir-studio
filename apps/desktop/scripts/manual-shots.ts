@@ -63,7 +63,7 @@ async function launch(shot: Shot): Promise<Ctx> {
   writeFileSync(join(profile, 'settings.json'), JSON.stringify({ viceQuicksave: join(profile, 'vice', 'C64SC.vsf'), libraryDir: join(profile, 'library'), ...shot.settings }));
   shot.prepare?.({ profile, work });
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[0] !== 'ELECTRON_RENDERER_URL' && e[1] !== undefined));
-  const app = await electron.launch({ executablePath: electronPath, args: [mainEntry, `--user-data-dir=${profile}`, ...(shot.zoom ? [`--force-device-scale-factor=${shot.zoom}`] : [])], cwd: appDir, env });
+  const app = await electron.launch({ executablePath: electronPath, args: [mainEntry, `--user-data-dir=${profile}`, '--mute-audio', ...(shot.zoom ? [`--force-device-scale-factor=${shot.zoom}`] : [])], cwd: appDir, env });
   const [w, h] = shot.size ?? [1480, 920];
   // (the real mouse goes through the window, so that it does not reach the page between the steps)
   await app.evaluate(({ app: a, BrowserWindow }, size) => {

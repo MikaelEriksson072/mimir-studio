@@ -7670,6 +7670,35 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     körning som startar på en gång (*Continue* utan debugger igång, ett skripts `debug.open({ go: true })`) går också
     i den valda hastigheten; förut gick den för fullt. *Step*, *Over*, *Out*, *Loop*, *To cursor* och klick på en
     rasterrad kör alltid direkt, så fort det går, och körning i enbart minnet har ingen tid att hålla.
+  - **Fönstrets tid medan C64:an kör** (2026-12-17, användaren: *upplever redan nu att vi dippar under 100% cpu
+    ibland*, inför ljud i Mimirs C64, som hörs hacka där bilden bara dröjer). C64:an kör i fönstrets egen tråd, en bit
+    per animationsruta, så allt annat fönstret gör i en ruta tas från den. Mätt i den byggda appen (rutornas tider,
+    CPU-profil och webbläsarens egna mått över CDP) med No Bounds sida 1 i re-assemblerns Debug var tråden upptagen
+    69 % av tiden, varav emuleringen en fjärdedel: resten var omritning. Kärnan ensam (`AsmC64.runFor` utan fönster)
+    tar 1,4–2,6 ms per C64-bildruta, hälften av det VIC:ens ritning. Tre ställen stod för omritningen:
+    - *C64-bilden* (`ScriptScreenPanel`): en canvas per storlek, som målas om när bilden ändras (`baseN` räknar
+      målningarna och `Picture` ritar den igen vid varje), i minnet (`willReadFrequently`), med färgerna som färdiga
+      32-bitars pixlar (`C64_RGBA`: en pixel är en tilldelning). Förut gjordes en ny canvas och ny bilddata varje ruta,
+      och varje pixel slogs upp som tre tal.
+    - *Tidslinjen* (`LoadTimeline`, loggen över laddningar ovan): ritas när något den visar har ändrats. Det en hand ändrar (storleken,
+      zoomen, banorna, pekaren, maskinen ställd tillbaka i tiden) ritas genast; loggen som växer medan körningen går
+      ritas högst tio gånger i sekunden (`TIMELINE_DRAW_MS`), och en ritning som tog lång tid väntar tolv gånger sin
+      tid till nästa, så att tidslinjen tar högst en tolftedel av tiden. Det sista läget ritas alltid, en stund efter
+      att körningen stannat. Förut gicks hela loggen igenom varje ruta, och den tiden växte med körningens längd.
+    - *Den levande koden* (`ReasmLiveCode`, 13.2c): medan programmet kör ritas bara raderna kring den markerade (så
+      många som rutan har plats för åt varje håll, och tolv till), och resten är tomt rum: en rad (`live-gap`) lika
+      hög som de rader den står för (`LIVE_ROW_PX`, 20 px), så att raderna står där de stod och rutan är lika hög.
+      Stoppad finns alla raderna, att rulla bland. Förut gjordes och lades alla raderna ut (upp till tusen) tio
+      gånger i sekunden, varje gång körningen var i andra sidor än nyss: var tredje sekund en ruta över 40 ms.
+    Efter: tråden upptagen 48 % (Assemblerns debugger med en ramloop: från 66 % till 47 %), en ruta av 2 200 över
+    25 ms mot 277, den längsta 26 ms mot 50. Prövat och förkastat för den levande koden: rader utanför bilden
+    överhoppade med `content-visibility` (layouten billigare, men en ruta på 75 ms var gång körningen startar), och
+    tabell med fasta kolumner och rader behållna efter sin plats (layouten dyrare). Att brickan *CPU speed now* syntes
+    en sekund in i mätningarna var profilerarens egen start, inte appen. Prövat: e2e *the live code as the program
+    runs: only the lines round the one marked are drawn …* (reasm-debug.spec.ts). Två e2e-tester för bilden av
+    skärmen (screen-picture.spec.ts) föll i hela sviten efter ändringen: de tog bilden, eller pausade, så fort
+    körningen var igång och räknade med att programmet då hunnit rita sin bitmap, vilket fönstret förut var långsamt
+    nog för. De väntar nu på att en paus hittar programmet i dess slinga (`pausedInLoop`).
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`
   skrev), *Build* (kommandoraden och vad assemblern skrev) och *Last run* (hur den senaste körningen i Mimir slutade,
   registren); raden till höger säger det senaste bygget och om VICE startades.
@@ -9358,7 +9387,8 @@ debuggas har *Live code* hela listningens plats (`.reasm-live.over`, över listn
 rullning), var körningen än står: i listningen (*Live code at $080d, in the listing*), i en kopia (*…, a copy of the
 listing's $0827*), i minne listningen inte har (*…, not in the listing*), i ROM (*The C64's code at $ffd2, in the
 KERNAL*) och medan programmet kör (*The C64's code, live: at $…*, läst om tio gånger i sekunden, `useRun`s `slow`:
-några hundra rader varje bild skulle bromsa körningen). Förut visades den
+några hundra rader varje bild skulle bromsa körningen; sedan 2026-12-17 ritas då bara raderna kring den markerade,
+se *Fönstrets tid medan C64:an kör* i 10.7). Förut visades den
 bara där listningen inte hade stället, och med *C64 + drive* medan programmet körde. Växeln i dess huvud
 (`LISTING | LIVE`, radiogrupp *Shown in the listing's place*) visar listningen, re-assemblerns kod, i stället, med
 huvudet kvar över den: *The listing, the program as its files have it: the run is here, at $080d* (eller *… the run
@@ -10583,6 +10613,97 @@ projekt) går tillbaka till det. Dialogen öppnas där Smart attach senast anvä
 *Pack a file* över arbetet med Brokkr vald; med KickAss.jar assembleras och packas `my border.asm`; `g` öppnar inte
 *Go to*; *Back to the work* lämnar filerna som de var) och en projektfil (en PRG bredvid lämnas, projektet öppnas).
 `test/main.test.ts` prövar `smartKind`, `smartPlan` och kanalens schema.
+
+### 13.2m Ljud i Mimirs C64 (SID:en hörs)
+
+2026-12-17, användaren: *en sak jag saknar är ljud, är det något vi skulle kunna införa?* Hela C64:an (10.7, 13.2c) hade
+SID:ens register och röst 3:s oscillator för läsningar av `$D41B` (Sindris `Osc3`), men inget chip som gör ljud. Nu
+hörs den: medan hela C64:an kör vidare i sin tid (*Continue*) i 100 % *CPU speed* spelas det programmet skriver till
+`$D400`–`$D418` som på en C64. Först mättes vad fönstret gör medan C64:an kör och omritningen gjordes billigare
+(10.7, *Fönstrets tid medan C64:an kör*), eftersom ljud hackar där en bild bara dröjer.
+
+**Chippet** (core `c64/sid-chip.ts`, `SidChip`). Sindris `C64` säger varje skrivning till SID:ens register med
+cykeln den görs i (`onSidWrite`, som `onVicWrite` för bilden), och chippet räknar fram ljudet fram till den cykeln
+innan registret ändras: en ton, ett sampel genom volymregistret och en pulsbredd ändrad mitt i en bildruta kommer när
+programmet gör dem.
+- *Rösterna*: 24-bitars ackumulator som lägger till frekvensen varje cykel; triangel, sågtand, puls och brus
+  (23-bitars skiftregister som klockas när ackumulatorns bit 19 stiger); testbiten, hård synk (räknad från cykeln
+  källans toppbit steg i) och ringmodulation.
+- *Envelopen*: 15-bitars takträknare med de sexton perioderna (9 … 31251 cykler), attack ett steg i taget, decay och
+  release långsammare ju lägre nivån är (exponentialräknarens perioder vid `$5D`, `$36`, `$1A`, `$0E`, `$06`), stilla
+  vid noll, och räknaren som måste gå varvet runt när en snabbare takt skrivs förbi den (*ADSR-buggen*, som musik är
+  skriven kring). Tiderna är databladets: attack 8 är 100 ms, release 9 är 750 ms.
+- *Filtret*: en slinga med två integratorer och lågpass-, bandpass- och högpassutgång, rösterna genom eller förbi det
+  (`$D417`), röst 3 avstängd med bit 7 i `$D418`, volymen; efter det kortets lågpass (16 kHz) och högpass (16 Hz).
+- *Två modeller* (`SidModel`, `setModel`). 6581 har vågformens nolla lågt och en likspänning på varje röst:
+  volymregistret flyttar den, och så spelas sampel på den. 8580 har nästan ingen, så dess sampel är svaga.
+- *Tid*: oscillatorer och envelope stegas cykelexakt i delar om högst fyra cykler, ljudet sätts ihop var fjärde cykel
+  (246 kHz), och utgångens sampel läses ur det med ett fönstrat sinc-filter (64 tappar, Hamming, 64 lägen mellan två
+  sampel; allt upp till 16 kHz går igenom i 48 kHz, och det som skulle vikas ned under 18 kHz är 50 dB ned). En sekund
+  ljud tar omkring 16 ms att räkna fram, alltså 1,6 % av fönstrets tråd.
+
+**Måttstocken är VICE** (3.10, x64sc, reSID som det kommer; dess eget val av SID är 8580). Samma testprogram (alla
+vågformer, pulsbredd, brus, de tre filterlägena svepta, ackord med lång release, ringmodulation och synk, kombinerade
+vågformer, sampel genom volymregistret) spelades in i VICE (`-sounddev wav`) och räknades fram här, och delarna
+jämfördes i nivå, spektrum och envelope. För 8580 ligger alla delar inom 0,2 dB i nivå och 1 % i spektrets tyngdpunkt,
+kombinerade vågformer undantagna (1 dB). Filtrets tal är avlästa ur VICE:s inspelningar, en sågtand genom bandpasset
+med varje brytfrekvens stillastående:
+- 8580: brytfrekvensen är 9,03 Hz per steg i registret (18,5 kHz överst, inte databladets 12,5 kHz), resonansen
+  1/Q = 2^((4 − res)/8) med det lyft en slinga som är en cykel sen ger vid höga brytfrekvenser.
+- 6581: brytfrekvensen följer en böjd kurva (`CUTOFF_6581`: 305 Hz vid 0, 2,3 kHz vid 512, 7,4 kHz vid 1024, 17 kHz
+  överst), resonansen Q 0,63–2,2. VICE:s 6581-filter förvränger dessutom, vilket det här inte gör: filtersvep på 6581
+  skiljer 2–3 dB i nivå.
+- Kombinerade vågformer är OCH av dem, på 6581 nedtagna till den nivå de har där (triangel + sågtand en åttondel, puls
+  + triangel fem åttondelar, sågtand med puls tyst). Ett riktigt chip har en egen form för var och en.
+- Likspänningarna är satta så att ett sampel genom volymregistret är lika starkt som i VICE, för båda modellerna.
+Inte emulerat: brus kombinerat med en annan vågform tömmer inte skiftregistret, vågformen som tonar bort när ingen är
+vald, `$D41C` (läser 0 som förut) och paddlarna. Inga två chip av en modell låter lika: det här är inget av dem.
+
+**Hela C64:an** (`AsmC64`): `sound({ rate, model })` ger maskinen chippet (från registren som de står, så en melodi som
+spelar fortsätter vid sin nästa ton), `sound(null)` tar bort det; utan chip kostar ljudet ingenting. `takeSound()`
+ger samplen för C64:ans tid sedan de senast togs (−1 till 1). `takeSound(false)` säger att tiden inte hörs: inga
+sampel görs för tiden som gått eller för den som kommer, och chippet följer bara med i registren (stegning, annan
+hastighet). Chippet lyssnar bara: maskinen kör likadant med och utan, och det hör inte till det som sparas när tiden
+hålls kvar (`foreign`). När maskinen ställs tillbaka i tiden (`quietly`: *Rewind*, steg bakåt, ögonblicksbilder)
+läser chippet om registren som de står där och fortsätter därifrån.
+
+**Uppspelningen** (`lib/c64-sound.ts`). `soundRun(m)` hör till en körning: efter varje animationsruta tar den
+rutans sampel och lägger dem efter varandra på datorns ljudutgång (`C64SoundOut`, en `AudioContext` för båda
+debuggrarna, i ljudkortets egen takt, som chippet räknar i). Blocken spelas 60 ms efter att de gjorts (`LEAD`), vilket
+är rummet en animationsruta som dröjer har. C64:an går efter datorns klocka och ljudkortet efter sin egen: väntar
+mer än 60 ms spelas blocken högst 3 % fortare, väntar mindre långsammare, vilket inte hörs som tonhöjd. Tar ljudet
+slut (fönstret var upptaget, datorn hinner inte med C64:an) börjar det om 60 ms fram.
+- Mätt i den byggda appen (2026-12-17): chippet och uppspelningen tar tillsammans 0,2–0,4 ms av en animationsruta
+  (omkring 960 sampel i rutan). No Bounds i re-assemblerns Debug med ljudet på: 2 230 rutor på 45 s, median 20,0 ms,
+  ingen över 25 ms, alltså som utan ljud.
+- Att öppna datorns ljudutgång tar omkring 65 ms första gången. Den öppnas därför en stund efter att hela C64:ans
+  skärm visats med ljudet på (`C64SoundOut.warm`), och inte i den första *Continue*, där det gav en lång ruta.
+- Hörs bara i **100 %**: långsammare, fortare och i *Turbo* är det tyst, liksom vid *Step*, *Over*, *Out*, *Loop*, *To
+  cursor*, *Run back* och körning i enbart minnet (som ingen tid har).
+- *Pause* och ett stopp tystnar genast; *Continue* börjar om.
+
+**Knappen Sound i C64-skärmens huvud** (`ScriptScreenPanel`, `sound`/`onSound`; högtalare, överkorsad när ljudet
+är av, i accentfärg när det är på) öppnar en ruta som *Views* (`role="dialog"` *Sound*, *Esc* eller klick utanför
+stänger):
+- växeln **Sound** (på från början),
+- **Volume** 0–100 (70 från början; kvadratisk, så att halva reglaget är en fjärdedel av effekten),
+- **SID** *6581* | *8580* (8580 från början, som VICE), med en rad om vad den valda är,
+- en mätare (`role="meter"` *Sound level*) och en rad som säger vad som spelas nu: *Playing, 48 000 samples a
+  second*, eller varför inget hörs (*Sound is off*, *The C64 stands still: it is heard as it runs on in its time
+  (Continue)*, *Not heard at 50%: the sound is the C64's at its own speed, 100%*).
+Valen sparas med skärmens inställningar (`ScreenPrefs.sound`, `volume`, `sid`), gemensamma för Assemblerns debugger
+och re-assemblerns, och kan ändras medan C64:an kör. Knappen finns där *CPU speed* finns: för hela C64:an.
+
+Prövat: core `sid-chip.test.ts` (antalet sampel och att delningen av körningen inte ändrar dem, tonhöjd för sågtand,
+triangel och puls, tystnad, envelopens tider, pulsbredden, bruset, filtret i båda modellerna, resonansen, röst 3 av,
+sampel genom volymregistret starkt på 6581 och svagt på 8580, synk, ringmodulation, `sync` och `skip`) och
+`asm-c64-sound.test.ts` (ett program som byter ton: inget ljud förrän det begärs, tonerna i rätt höjd en bildruta i
+taget, ljud begärt mitt i en melodi, tid som inte hörs, maskinen likadan med och utan ljud, ljudet efter att maskinen
+ställts tillbaka i tiden); e2e *the sound of the whole C64: …* (assembler.spec.ts: rutan, mätaren som rör sig medan
+C64:an kör, tyst stoppad och i 50 % och Turbo, modell och volym ändrade och sparade, av och på). E2e-körningarna
+och manualens bilder (`docs:shots`) startar appen med `--mute-audio`: ljudet görs och spelas som alltid, men hörs
+inte på datorn de körs på. Manualen: *Sound* i 08-debugger.md med bilden `debugger-sound`, och knappen i bilden av
+skärmens huvud.
 
 ### 13.5 Diskavbilder (.d64, .g64)
 

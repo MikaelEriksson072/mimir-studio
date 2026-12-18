@@ -181,6 +181,8 @@
 .reasm-live-code { flex: 1; min-height: 0; overflow: auto; font: 13px/20px var(--font-code); font-variant-ligatures: none; }
 .reasm-live-code table { border-collapse: collapse; width: 100%; }
 .reasm-live-code td { padding: 0 8px 0 0; white-space: pre; vertical-align: top; }
+/* (as the program runs, the lines far from the one marked are not drawn: a row as high as they are, in their place) */
+.reasm-live-code .live-gap td { padding: 0; }
 .reasm-live-code .live-bp { width: 22px; padding: 0 2px 0 6px; }
 .live-bp-btn { width: 12px; height: 12px; border-radius: 50%; border: 1px solid transparent; background: transparent; padding: 0; cursor: pointer; vertical-align: -1px; }
 .live-row:hover .live-bp-btn { border-color: color-mix(in srgb, var(--err) 55%, transparent); }
