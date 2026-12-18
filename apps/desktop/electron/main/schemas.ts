@@ -1,6 +1,6 @@
 /* zod schemas for everything that crosses the IPC boundary or is read from disk (spec 4.2). */
 import { z } from 'zod';
-import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
+import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, PLAYLIST_NAME_MAX, PLAYLIST_TUNES_MAX, PLAYLISTS_MAX, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
 import { ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
 
 const addr = z.number().int().min(0).max(0x10000);
@@ -538,6 +538,11 @@ export const libraryAddSchema = z.object({
 export const libraryFileSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255) }).strict().refine(r => isLibraryFileName(r.kind, r.file), 'not a plain file name of the kind');
 export const libraryUpdateSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255), name: z.string().max(200).optional(), stem: libraryStem.optional(), mc: z.boolean().optional(), colors: libraryColors.optional() }).strict()
   .refine(r => isLibraryFileName(r.kind, r.file), 'not a plain file name of the kind');
+/** the playlists of the library's SIDs: a name and its tunes, each a plain file name of the SIDs with its bytes' hash */
+export const libraryPlaylistsSchema = z.object({ playlists: z.array(z.object({
+  name: z.string().trim().min(1).max(PLAYLIST_NAME_MAX),
+  tunes: z.array(z.object({ file: z.string().min(1).max(255).refine(f => isLibraryFileName('sid', f), 'not a plain .sid file name'), hash: z.string().regex(/^[0-9a-f]{8}$/), song: z.number().int().min(0).max(255).optional() }).strict()).max(PLAYLIST_TUNES_MAX),
+}).strict()).max(PLAYLISTS_MAX) }).strict();
 export const libraryRevealSchema = z.object({ kind: libraryKind.optional(), file: z.string().min(1).max(255).optional() }).strict()
   .refine(r => r.file == null || (r.kind != null && isLibraryFileName(r.kind, r.file)), 'not a plain file name of the kind');
 const scriptFile = z.string().min(1).max(130).refine(isScriptFileName, 'not a plain name of a script\'s file');

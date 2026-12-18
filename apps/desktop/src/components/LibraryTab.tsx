@@ -9,8 +9,9 @@ import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { C64, C64_NAMES } from '../lib/palette';
 import { itemCount, itemFrom, itemWhat, LIB_COLORS, LIB_KIND, libraryMatches, libraryOrder, sidInfo, snapInfo } from '../lib/library';
-import { itemOf, sameRef, useLibrary, type LibraryRef } from '../store/library';
+import { addToPlaylist, itemOf, sameRef, useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
+import { LibraryPlaylists } from './LibraryPlaylists';
 
 export interface LibraryTabProps {
   desktop: boolean;
@@ -31,8 +32,10 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onReveal, 
   useEffect(() => { void load(); }, [load]);
   const items = useMemo(() => libraryOrder(listing?.items ?? []), [listing]);
   const shown = items.filter(i => (kind === 'all' || i.kind === kind) && libraryMatches(i, q));
-  const item = itemOf(listing?.items, selected);
-  const groups = (kind === 'all' ? LIBRARY_KINDS : [kind]).map(k => ({ k, list: shown.filter(i => i.kind === k) })).filter(g => g.list.length);
+  // (the playlists have the tab to themselves: no item beside them)
+  const lists = kind === 'playlists';
+  const item = lists ? null : itemOf(listing?.items, selected);
+  const groups = (kind === 'all' ? LIBRARY_KINDS : kind === 'playlists' ? [] : [kind]).map(k => ({ k, list: shown.filter(i => i.kind === k) })).filter(g => g.list.length);
   return (
     <div className={cx('lib-tab', !item && 'none')}>
       <div className="lib-gallery">
@@ -41,13 +44,14 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onReveal, 
             {(['all', ...LIBRARY_KINDS] as const).map(k => (
               <button key={k} role="tab" aria-selected={kind === k} className={cx(kind === k && 'on')} onClick={() => set({ kind: k })}>{k === 'all' ? 'All' : LIB_KIND[k].folder} <span className="lib-n">{k === 'all' ? items.length : items.filter(i => i.kind === k).length}</span></button>
             ))}
+            <button role="tab" aria-selected={lists} className={cx(lists && 'on')} title="Lists of the library's SIDs in an order of your own, played one after the other in Mimir's SID player" onClick={() => set({ kind: 'playlists' })}>Playlists <span className="lib-n">{listing?.playlists.length ?? 0}</span></button>
           </div>
-          <div className="side-search lib-search"><Icon name="search" size={14} /><label htmlFor="lib-tab-q" className="sr-only">Filter the library</label><input id="lib-tab-q" value={q} onChange={e => set({ q: e.target.value })} placeholder="Filter by name, source or author" /></div>
+          {!lists && <div className="side-search lib-search"><Icon name="search" size={14} /><label htmlFor="lib-tab-q" className="sr-only">Filter the library</label><input id="lib-tab-q" value={q} onChange={e => set({ q: e.target.value })} placeholder="Filter by name, source or author" /></div>}
           <span className="grow" />
           <button className="icon-btn" title="Read the library's folder again" aria-label="Read the library again" disabled={!desktop || loading} onClick={() => void load()}><Icon name="refresh" size={14} /></button>
           <button className="btn ghost small" disabled={!desktop} title={listing ? `Open the library's folder: ${listing.dir}` : undefined} onClick={() => onReveal()}><Icon name="folder" size={14} /><span className="tool-label">Folder</span></button>
         </div>
-        <div className="lib-cards-wrap">
+        {lists ? <LibraryPlaylists desktop={desktop} toast={toast} /> : <div className="lib-cards-wrap">
           {groups.map(g => (
             <section key={g.k} className="lib-group" aria-label={LIB_KIND[g.k].folder}>
               {kind === 'all' && <h3 className="lib-group-head"><Icon name={LIB_KIND[g.k].icon} size={14} />{LIB_KIND[g.k].folder} <span className="muted">{g.list.length}</span></h3>}
@@ -65,7 +69,7 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onReveal, 
             </div>
               : items.length > 0 && !shown.length ? <p className="muted lib-hint">Nothing matches the filter.</p>
                 : !item && items.length > 0 ? <p className="muted lib-hint small">Click one to see it large beside them: a charset or sprites in colours of their own, sprites as an animation, a bitmap as its picture, a SID with its texts and play buttons, a snapshot with the screen it had and Debug from it.</p> : null}
-        </div>
+        </div>}
       </div>
       {item && <div className="lib-detail">
         <LibraryDetail key={`${item.kind}/${item.file}`} item={item} player={player} onPlay={onPlay} onOpenSnapshot={onOpenSnapshot} onReveal={() => onReveal({ kind: item.kind, file: item.file })} onClose={() => set({ selected: null })} toast={toast} />
@@ -107,6 +111,11 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose
   const [renaming, setRenaming] = useState<string | null>(null);
   const [trash, setTrash] = useState(false);
   const [song, setSong] = useState<number | null>(null);
+  const playlists = useLibrary(st => st.listing?.playlists) ?? [];
+  /** the tune put in a playlist (null: a new one), with the song picked when that is not the one it starts with */
+  const toPlaylist = (name: string | null) => {
+    addToPlaylist(item, name, song != null && s && song !== s.startSong - 1 ? song : undefined).then(r => toast(r.text, r.added ? 'ok' : 'info'), e => toast(`Could not add it to the playlist: ${e instanceof Error ? e.message : String(e)}`, 'err'));
+  };
   const s = sidInfo(item), n = itemCount(item), unit = item.kind === 'sprites' ? 64 : 8;
   const snap = snapInfo(item);
   // how it is drawn is kept for the item (library.json), a moment after the last change
@@ -165,6 +174,13 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose
           {MUSIC_PLAYERS.filter(p => p !== player).map(p => <button key={p} className="btn small" onClick={() => onPlay(item, { player: p, ...(song != null ? { song } : {}) })}>Play in {musicPlayerName(p)}</button>)}
           {s.songs > 1 && <label className="lib-song small">Song <select aria-label="Song" value={song ?? s.startSong - 1} onChange={e => setSong(+e.target.value)}>
             {Array.from({ length: Math.min(s.songs, 256) }, (_, i) => <option key={i} value={i}>{i + 1}{i === s.startSong - 1 ? ' (its first)' : ''}</option>)}</select></label>}
+        </div>
+        <div className="merge-row lib-play-row">
+          <label className="lib-song small" title="Put the tune last in a playlist (the Playlists of this tab): with the song picked here when it is not the one the tune starts with">Add to playlist <select aria-label="Add to a playlist" value="" onChange={e => { if (e.target.value === '+') toPlaylist(null); else if (e.target.value) toPlaylist(e.target.value.slice(1)); }}>
+            <option value="">Pick a playlist…</option>
+            {playlists.map(l => <option key={l.name} value={`=${l.name}`}>{l.name} ({l.tunes.length})</option>)}
+            <option value="+">A new playlist</option>
+          </select></label>
         </div>
         <dl className="kv lib-kv">
           <dt>Name</dt><dd>{s.name || '—'}</dd>

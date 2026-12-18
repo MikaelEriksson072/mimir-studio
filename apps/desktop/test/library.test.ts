@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { AsmC64, checkAsm, libraryHash, makePsid, picture, pictureData, sidWithTexts, writeSnapshot, type LibraryItem } from '@mimir/core';
 import { findC64Roms } from '@mimir/core/node';
+import { playlistTunes, stepOf, tuneOfLibrary } from '../src/lib/player-tune';
 import { deepSidName, itemCount, itemFrom, itemImage, itemWhat, LIB_COLORS, LIB_KIND, libraryKindOf, libraryMatches, libraryOrder, sameInLibrary, sidInfo, snapInfo } from '../src/lib/library';
 
 const roms = findC64Roms();
@@ -120,5 +121,38 @@ describe('the library in the app', () => {
     expect(snapInfo({ kind: 'snapshots', data: new Uint8Array(100) })).toBeNull();
     expect(snapInfo({ kind: 'sid', data })).toBeNull();
     expect(itemWhat({ kind: 'snapshots', data: new Uint8Array(100) })).toBe('snapshot');
+  });
+});
+
+describe('the library\'s tunes in Mimir\'s own SID player', () => {
+  it('hands a .sid over with its texts, its songs and the song asked for', () => {
+    const two = sidWithTexts(makePsid(new Uint8Array([0x60, 0x60, 0x60]), 0x1000, 0x1000, 0x1001, 'Tune', false, 1, 3), { author: 'Me', released: '1987 Us' });
+    const t = tuneOfLibrary(item({ data: two, name: 'My tune', file: 'my.sid' }));
+    expect(t).toMatchObject({ name: 'My tune', from: 'the library (my.sid)', how: null, songs: 3, author: 'Me', released: '1987 Us', tune: { load: 0x1000, init: 0x1000, play: 0x1001, song: 1, title: 'My tune' } });
+    expect(tuneOfLibrary(item({ data: two }), 2).tune.song).toBe(2);
+    expect(tuneOfLibrary(item({ data: two }), 9).tune.song).toBe(2);
+    expect(() => tuneOfLibrary(item({ data: new Uint8Array(40) }))).toThrow();
+  });
+
+  it('plays a playlist\'s tunes that are there, from the one asked for', () => {
+    const items = [item({ file: 'a.sid', name: 'A' }), item({ file: 'b.sid', name: 'B' }), item({ file: 'bad.sid', name: 'Bad', data: new Uint8Array(40) }), item({ kind: 'chars', file: 'c.sid', name: 'C' })];
+    const list = { name: 'Mine', tunes: [{ file: 'B.SID', hash: '1' }, { file: 'gone.sid', hash: '2' }, { file: 'bad.sid', hash: '3' }, { file: 'a.sid', hash: '4', song: 0 }, { file: 'c.sid', hash: '5' }] };
+    expect(playlistTunes(list, items).tunes.map(t => t.name)).toEqual(['B', 'A']);
+    expect(playlistTunes(list, items).at).toBe(0);
+    // (the tune at 1 is gone: the first after it that can be played)
+    expect(playlistTunes(list, items, 1).at).toBe(1);
+    expect(playlistTunes(list, items, 4).at).toBe(1);
+    expect(playlistTunes({ name: 'None', tunes: [{ file: 'gone.sid', hash: '2' }] }, items)).toEqual({ tunes: [], at: 0 });
+  });
+
+  it('goes to the next tune of the list and the one before, and stops at its ends', () => {
+    const tunes = ['a', 'b', 'c'].map(n => tuneOfLibrary(item({ file: `${n}.sid`, name: n.toUpperCase() })));
+    const list = { name: 'Mine', tunes, at: 1 };
+    expect(stepOf(list, 1)).toEqual({ name: 'Mine', tunes, at: 2 });
+    expect(stepOf(stepOf(list, 1), 1)).toBeNull();
+    expect(stepOf(list, -1)?.at).toBe(0);
+    expect(stepOf(stepOf(list, -1), -1)).toBeNull();
+    expect(stepOf(null, 1)).toBeNull();
+    expect(list.at).toBe(1);
   });
 });

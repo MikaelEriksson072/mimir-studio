@@ -2,12 +2,13 @@
  * or a .sid of the library plays in when Settings → Toolchain says Mimir. It shows the tune, its time and its song,
  * the sound as a curve, each of the SID's three voices as the tune leaves its registers (note, waveform, pulse width,
  * envelope) with a button that takes it out of the sound, the filter, and the raster time play takes. Closing it
- * stops the tune; minimised it is a strip with the tune's name, its time and Pause, and the tune plays on. */
+ * stops the tune; minimised it is a strip with the tune's name, its time and Pause, and the tune plays on. A tune of
+ * a playlist of the library (or of the library's SIDs) has two arrows more: the tune before and the next one. */
 import React, { useEffect, useRef, type PointerEvent as RPointerEvent } from 'react';
 import { h2, h4, SID_MODELS, tuneLines, type SidModel } from '@mimir/core';
 import { cx } from '../lib/util';
 import { Icon } from '../lib/icons';
-import { filterShown, playerTime, sidClose, sidMoved, sidMute, sidPause, sidScope, sidSetModel, sidSmall, sidSong, sidVolume, useSidPlayer, voiceShown } from '../lib/sid-player';
+import { filterShown, playerTime, sidClose, sidMoved, sidMute, sidPause, sidScope, sidSetModel, sidSmall, sidSong, sidStep, sidVolume, useSidPlayer, voiceShown } from '../lib/sid-player';
 
 const WIDTH = 500, SMALL = 330;
 
@@ -48,7 +49,7 @@ function Scope({ live }: { live: boolean }) {
 export function SidPlayerWindow() {
   const s = useSidPlayer();
   const el = useRef<HTMLDivElement>(null);
-  const { tune, song, status, now, loaded } = s;
+  const { tune, song, status, now, loaded, list } = s;
   if (!s.open || !tune) return null;
   const t = tune.tune, playing = status === 'playing', songs = tune.songs;
   const many = songs == null || songs > 1;
@@ -66,13 +67,16 @@ export function SidPlayerWindow() {
   };
   // (where it comes by itself: at the window's right edge, above the status bar)
   const width = s.small ? SMALL : WIDTH;
-  const x = Math.max(4, Math.min(window.innerWidth - 60, s.x ?? window.innerWidth - width - 24)), y = Math.max(0, Math.min(window.innerHeight - 30, s.y ?? 96));
+  // (the strip and the whole window have a place each: the strip is where the whole window is until it has been moved)
+  const px = s.small ? s.sx ?? s.x : s.x, py = s.small ? s.sy ?? s.y : s.y;
+  const x = Math.max(4, Math.min(window.innerWidth - 60, px ?? window.innerWidth - width - 24)), y = Math.max(0, Math.min(window.innerHeight - 30, py ?? 96));
   const toggle = () => { if (status === 'failed') sidSong(song); else sidPause(playing || status === 'starting'); };
   const key = (e: React.KeyboardEvent) => {
     const on = e.target as HTMLElement;
     if (e.key === 'Escape') { e.stopPropagation(); sidClose(); return; }
     if (on.closest('input, select')) return;
-    if (e.key === ' ' && !on.closest('button')) { e.preventDefault(); e.stopPropagation(); toggle(); }
+    if (list && (e.key === 'PageDown' || e.key === 'PageUp')) { e.preventDefault(); e.stopPropagation(); sidStep(e.key === 'PageDown' ? 1 : -1); }
+    else if (e.key === ' ' && !on.closest('button')) { e.preventDefault(); e.stopPropagation(); toggle(); }
     else if (many && e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); sidSong(song + 1); }
     else if (many && e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); sidSong(song - 1); }
   };
@@ -82,6 +86,10 @@ export function SidPlayerWindow() {
   const going = playing || status === 'starting';
   /** the head double-clicked minimises the window, and shows it whole again */
   const flip = (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest('button')) sidSmall(!s.small); };
+  // the tunes it is one of: the one before and the next (a playlist of the library, or the library's SIDs)
+  const first = !list || list.at <= 0, last = !list || list.at >= list.tunes.length - 1;
+  const before = list && <button className="icon-btn sg-x sidp-tune-step" aria-label="The tune before" title={first ? `This is the first tune of ${list.name}` : `The tune before in ${list.name}: ${list.tunes[list.at - 1].name} (PageUp)`} disabled={first} onClick={() => sidStep(-1)}><Icon name="prev" size={13} /></button>;
+  const next = list && <button className="icon-btn sg-x sidp-tune-step" aria-label="The next tune" title={last ? `This is the last tune of ${list.name}` : `The next tune in ${list.name}: ${list.tunes[list.at + 1].name} (PageDown)`} disabled={last} onClick={() => sidStep(1)}><Icon name="next" size={13} /></button>;
   const close = <button className="icon-btn sg-x" aria-label="Close the SID player" title="Close the player: the tune stops (Esc)" onClick={sidClose}><Icon name="x" size={13} /></button>;
   // minimised: the head alone, with the tune's name, its time and Pause. The tune plays on, and the keys are the same
   if (s.small) return (
@@ -90,7 +98,9 @@ export function SidPlayerWindow() {
         <Icon name="music" size={13} /><span className="sg-title" title={`${tune.name} · ${tune.from}`}>{tune.name}</span>
         <span className={cx('sidp-say', (status === 'failed' || stopped) && 'bad')} role="status">{say === 'Playing' ? (songs == null ? (song ? `Song $${h2(song)}` : '') : songs > 1 ? `Song ${song + 1} of ${songs}` : '') : say}</span>
         <span className="sidp-time mono" role="timer" aria-label="The tune's time">{playerTime(now?.seconds ?? 0)}</span>
+        {before}
         <button className="icon-btn sg-x" aria-label={going ? 'Pause the tune' : 'Play the tune'} title={going ? 'Pause the tune (Space)' : status === 'failed' ? 'Try to play it again' : 'Let the tune go on (Space)'} onClick={toggle}><Icon name={going ? 'pause' : 'play'} size={13} /></button>
+        {next}
         <button className="icon-btn sg-x" aria-label="Show the whole SID player" title="Show the whole player: the voices, the curve and the rest (or double-click the strip)" onClick={() => sidSmall(false)}><Icon name="expand" size={13} /></button>
         {close}
       </div>
@@ -114,6 +124,12 @@ export function SidPlayerWindow() {
           <div className={cx('sidp-say', (status === 'failed' || stopped) && 'bad')} role="status">{say}</div>
         </div>
       </div>
+      {list && <div className="sidp-list" role="group" aria-label="The tunes it is one of">
+        {before}
+        <span className="sidp-list-name" title={`${list.name}: ${list.tunes.length === 1 ? 'a tune' : `${list.tunes.length} tunes`}. The arrows play the one before and the next (PageUp, PageDown)`}><Icon name="library" size={12} />{list.name}</span>
+        <span className="sidp-list-at mono">{list.at + 1} of {list.tunes.length}</span>
+        {next}
+      </div>}
       <div className="sidp-bar">
         <button className="btn small primary sidp-play" onClick={toggle} title={playing ? 'Pause the tune (Space)' : status === 'failed' ? 'Try to play it again' : 'Let the tune go on (Space)'}>
           <Icon name={playing || status === 'starting' ? 'pause' : 'play'} size={12} />{playing || status === 'starting' ? 'Pause' : 'Play'}</button>

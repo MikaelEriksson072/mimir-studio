@@ -299,3 +299,137 @@ export function libraryItems(index: readonly LibraryEntry[], files: readonly Lib
   if (next.length !== index.length) changed = true;
   return { items, index: next, changed };
 }
+
+// ---- playlists (spec 10.6): lists of the library's SIDs, in an order of the user's, played one after the other in Mimir's
+// own SID player (its arrows: the next tune, the one before). Kept in a file of their own in the library's folder, so
+// that an index written again never touches them.
+
+/** the playlists' file in the library's folder */
+export const LIBRARY_PLAYLISTS = 'playlists.json';
+export const PLAYLISTS_MAX = 200;
+export const PLAYLIST_TUNES_MAX = 2000;
+export const PLAYLIST_NAME_MAX = 80;
+
+/** A tune of a playlist: a .sid of the library's SIDs by its file's name there, with its bytes' hash (a file renamed by
+ *  hand is found again by it), and the song to start (0: the first; not given: the one the .sid starts with). */
+export interface PlaylistTune { file: string; hash: string; song?: number }
+/** a playlist: its name (one of a name, whatever its case) and its tunes in order; a tune can be in it more than once */
+export interface LibraryPlaylist { name: string; tunes: PlaylistTune[] }
+
+/** a name as a playlist has it: spaces run together, none at the ends, at most PLAYLIST_NAME_MAX characters */
+// eslint-disable-next-line no-control-regex
+export const playlistName = (s: string): string => s.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, PLAYLIST_NAME_MAX).trim();
+const sameList = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** the playlist of a name, whatever its case */
+export const playlistOf = (lists: readonly LibraryPlaylist[], name: string): LibraryPlaylist | undefined => lists.find(l => sameList(l.name, name));
+
+function readTune(v: unknown): PlaylistTune | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const file = str(o.file, 255), hash = str(o.hash, 16);
+  if (!file || !isLibraryFileName('sid', file) || !hash) return null;
+  return { file, hash, ...(isByte(o.song) ? { song: o.song } : {}) };
+}
+
+/** playlists.json's playlists, those that are playlists (anything else in it left out; a name twice: the first) */
+export function readPlaylists(v: unknown): LibraryPlaylist[] {
+  const all = v && typeof v === 'object' && Array.isArray((v as { playlists?: unknown }).playlists) ? (v as { playlists: unknown[] }).playlists : Array.isArray(v) ? v as unknown[] : [];
+  const out: LibraryPlaylist[] = [];
+  for (const x of all) {
+    if (out.length >= PLAYLISTS_MAX) break;
+    if (!x || typeof x !== 'object') continue;
+    const o = x as Record<string, unknown>;
+    const name = typeof o.name === 'string' ? playlistName(o.name) : '';
+    if (!name || playlistOf(out, name)) continue;
+    const tunes = (Array.isArray(o.tunes) ? o.tunes : []).map(readTune).filter((t): t is PlaylistTune => !!t).slice(0, PLAYLIST_TUNES_MAX);
+    out.push({ name, tunes });
+  }
+  return out;
+}
+
+/** playlists.json as it is written */
+export const playlistsJson = (lists: readonly LibraryPlaylist[]): string => JSON.stringify({ version: 1, playlists: lists }, null, 1);
+
+/**
+ * The playlists as the library's SIDs are now: a tune whose file is there keeps it (its hash as the file's is now); one
+ * whose file is gone takes the file that has its bytes (renamed by hand), when there is one. A tune whose file is
+ * nowhere stays as it is: the list is the user's work, and the file may come back (the app shows it as gone, and it
+ * can be taken out there). `changed`: the playlists are not as they were given.
+ */
+export function playlistsNow(lists: readonly LibraryPlaylist[], sids: readonly Pick<LibraryEntry, 'file' | 'hash'>[]): { playlists: LibraryPlaylist[]; changed: boolean } {
+  const byFile = new Map(sids.map(i => [i.file.toLowerCase(), i]));
+  let changed = false;
+  const playlists = lists.map(l => ({ name: l.name, tunes: l.tunes.map(t => {
+    const there = byFile.get(t.file.toLowerCase()) ?? sids.find(i => i.hash === t.hash);
+    if (!there || (there.file === t.file && there.hash === t.hash)) return t;
+    changed = true;
+    return { ...t, file: there.file, hash: there.hash };
+  }) }));
+  return { playlists, changed };
+}
+
+/** a name no playlist has yet: "Playlist 1", "Playlist 2" … */
+export function newPlaylistName(lists: readonly LibraryPlaylist[]): string {
+  for (let n = 1; ; n++) if (!playlistOf(lists, `Playlist ${n}`)) return `Playlist ${n}`;
+}
+
+const listOr = (lists: readonly LibraryPlaylist[], name: string): number => {
+  const i = lists.findIndex(l => sameList(l.name, name));
+  if (i < 0) throw new Error(`There is no playlist "${name}"`);
+  return i;
+};
+const withList = (lists: readonly LibraryPlaylist[], name: string, fn: (l: LibraryPlaylist) => LibraryPlaylist): LibraryPlaylist[] => {
+  const i = listOr(lists, name);
+  return lists.map((l, k) => (k === i ? fn(l) : l));
+};
+
+/** a new, empty playlist last; an Error says why not (no name, a name there is, too many) */
+export function addPlaylist(lists: readonly LibraryPlaylist[], name: string): LibraryPlaylist[] {
+  const n = playlistName(name);
+  if (!n) throw new Error('A playlist needs a name');
+  if (playlistOf(lists, n)) throw new Error(`There is a playlist "${playlistOf(lists, n)!.name}" already`);
+  if (lists.length >= PLAYLISTS_MAX) throw new Error(`The library has ${PLAYLISTS_MAX} playlists, the most it keeps`);
+  return [...lists, { name: n, tunes: [] }];
+}
+export function renamePlaylist(lists: readonly LibraryPlaylist[], name: string, to: string): LibraryPlaylist[] {
+  const n = playlistName(to), i = listOr(lists, name);
+  if (!n) throw new Error('A playlist needs a name');
+  const other = lists.findIndex(l => sameList(l.name, n));
+  if (other >= 0 && other !== i) throw new Error(`There is a playlist "${lists[other].name}" already`);
+  return lists.map((l, k) => (k === i ? { ...l, name: n } : l));
+}
+export const removePlaylist = (lists: readonly LibraryPlaylist[], name: string): LibraryPlaylist[] => { const i = listOr(lists, name); return lists.filter((_l, k) => k !== i); };
+
+const sameTune = (a: PlaylistTune, b: PlaylistTune) => a.file.toLowerCase() === b.file.toLowerCase() && (a.song ?? -1) === (b.song ?? -1);
+/** tunes put last in a playlist, those it does not have already (the same file with the same song); `added`: how many */
+export function addPlaylistTunes(lists: readonly LibraryPlaylist[], name: string, tunes: readonly PlaylistTune[]): { playlists: LibraryPlaylist[]; added: number } {
+  let added = 0;
+  const playlists = withList(lists, name, l => {
+    const next = l.tunes.slice();
+    for (const t of tunes) {
+      if (next.some(x => sameTune(x, t))) continue;
+      if (next.length >= PLAYLIST_TUNES_MAX) throw new Error(`The playlist has ${PLAYLIST_TUNES_MAX} tunes, the most it keeps`);
+      next.push({ file: t.file, hash: t.hash, ...(t.song != null ? { song: t.song } : {}) });
+      added++;
+    }
+    return { ...l, tunes: next };
+  });
+  return { playlists, added };
+}
+/** the tune at `index` taken out of a playlist */
+export const removePlaylistTune = (lists: readonly LibraryPlaylist[], name: string, index: number): LibraryPlaylist[] => withList(lists, name, l => ({ ...l, tunes: l.tunes.filter((_t, i) => i !== index) }));
+/** the tune at `from` moved to `to` in a playlist (both in it, else nothing is moved) */
+export function movePlaylistTune(lists: readonly LibraryPlaylist[], name: string, from: number, to: number): LibraryPlaylist[] {
+  return withList(lists, name, l => {
+    if (from === to || from < 0 || to < 0 || from >= l.tunes.length || to >= l.tunes.length) return l;
+    const tunes = l.tunes.slice(), [t] = tunes.splice(from, 1);
+    tunes.splice(to, 0, t);
+    return { ...l, tunes };
+  });
+}
+/** a file of the library's SIDs under another name or with other bytes (renamed in the app): the playlists' tunes follow */
+export const playlistsFileChanged = (lists: readonly LibraryPlaylist[], was: string, file: string, hash: string): LibraryPlaylist[] =>
+  lists.map(l => (l.tunes.some(t => t.file.toLowerCase() === was.toLowerCase()) ? { ...l, tunes: l.tunes.map(t => (t.file.toLowerCase() === was.toLowerCase() ? { ...t, file, hash } : t)) } : l));
+/** a file of the library's SIDs moved to the Recycle Bin in the app: its tunes are taken out of the playlists */
+export const playlistsFileRemoved = (lists: readonly LibraryPlaylist[], file: string): LibraryPlaylist[] =>
+  lists.map(l => (l.tunes.some(t => t.file.toLowerCase() === file.toLowerCase()) ? { ...l, tunes: l.tunes.filter(t => t.file.toLowerCase() !== file.toLowerCase()) } : l));

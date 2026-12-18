@@ -30,7 +30,7 @@ const toolchain = (patch: Partial<ToolchainSettings> = {}): ToolchainSettings =>
 
 describe('IPC contract', () => {
   it('has exactly the channels of spec 13.4', () => {
-    expect(Object.values(CHANNELS).sort()).toEqual(['disk:open', 'tape:open', 'media:restore', 'file:smart', 'export:write', 'fs:changed', 'prg:open', 'project:open', 'project:save', 'project:start', 'project:create', 'project:parent', 'project:unsaved', 'project:reveal', 'project:forget', 'settings:get', 'settings:set', 'settings:locate', 'terminal:open', 'editor:open', 'editor:find', 'asm:pick', 'toolchain:build', 'toolchain:identify', 'toolchain:pack', 'toolchain:roms', 'toolchain:run', 'toolchain:unpack', 'vice:attach', 'vice:command', 'file:save', 'file:pick', 'vice:quicksave', 'vice:quicksave-info', 'vice:quicksaves', 'vice:quicksave-open', 'vice:quicksave-rename', 'vice:quicksave-save', 'vice:quicksave-favourite', 'vice:quicksaved', 'vice:chargen', 'deepsid:play', 'ultimate:call', 'ultimate:stream', 'files:call', 'files:progress', 'window:close', 'window:closing', 'git:version', 'git:status', 'git:init', 'git:stage', 'git:unstage', 'git:commit', 'git:push', 'git:remote', 'git:diff', 'git:compare', 'library:list', 'library:add', 'library:update', 'library:remove', 'library:reveal', 'library:pick', 'scripts:list', 'scripts:save', 'scripts:remove', 'scripts:reveal', 'guide:pdf', 'codelib:list', 'codelib:save', 'codelib:remove', 'codelib:reveal', 'codelib:import', 'codelib:export', 'assembler:start', 'assembler:open', 'assembler:create', 'assembler:forget', 'assembler:close', 'assembler:list', 'assembler:read', 'assembler:readOutside', 'assembler:write', 'assembler:change', 'assembler:reveal', 'assembler:pickData', 'assembler:pickImport'].sort());
+    expect(Object.values(CHANNELS).sort()).toEqual(['disk:open', 'tape:open', 'media:restore', 'file:smart', 'export:write', 'fs:changed', 'prg:open', 'project:open', 'project:save', 'project:start', 'project:create', 'project:parent', 'project:unsaved', 'project:reveal', 'project:forget', 'settings:get', 'settings:set', 'settings:locate', 'terminal:open', 'editor:open', 'editor:find', 'asm:pick', 'toolchain:build', 'toolchain:identify', 'toolchain:pack', 'toolchain:roms', 'toolchain:run', 'toolchain:unpack', 'vice:attach', 'vice:command', 'file:save', 'file:pick', 'vice:quicksave', 'vice:quicksave-info', 'vice:quicksaves', 'vice:quicksave-open', 'vice:quicksave-rename', 'vice:quicksave-save', 'vice:quicksave-favourite', 'vice:quicksaved', 'vice:chargen', 'deepsid:play', 'ultimate:call', 'ultimate:stream', 'files:call', 'files:progress', 'window:close', 'window:closing', 'git:version', 'git:status', 'git:init', 'git:stage', 'git:unstage', 'git:commit', 'git:push', 'git:remote', 'git:diff', 'git:compare', 'library:list', 'library:add', 'library:update', 'library:remove', 'library:playlists', 'library:reveal', 'library:pick', 'scripts:list', 'scripts:save', 'scripts:remove', 'scripts:reveal', 'guide:pdf', 'codelib:list', 'codelib:save', 'codelib:remove', 'codelib:reveal', 'codelib:import', 'codelib:export', 'assembler:start', 'assembler:open', 'assembler:create', 'assembler:forget', 'assembler:close', 'assembler:list', 'assembler:read', 'assembler:readOutside', 'assembler:write', 'assembler:change', 'assembler:reveal', 'assembler:pickData', 'assembler:pickImport'].sort());
   });
 });
 
@@ -1312,9 +1312,35 @@ describe('the library (spec 10.6)', () => {
 
   it('is empty before anything is added, and writes nothing then', async () => {
     const dir = join(tmp(), 'Library');
-    expect(await store(dir).list()).toEqual({ dir, exists: false, items: [] });
+    expect(await store(dir).list()).toEqual({ dir, exists: false, items: [], playlists: [] });
     expect(existsSync(dir)).toBe(false);
     expect(defaultLibraryDir(join('C:', 'Docs'))).toBe(join('C:', 'Docs', 'Mimir', 'Library'));
+  });
+
+  it('keeps the playlists of its SIDs in playlists.json: they follow a .sid that is renamed, and lose one moved to the Recycle Bin', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir);
+    const other = () => makePsid(new Uint8Array([0xea, 0x60, 0x60]), 0x1000, 0x1000, 0x1001, 'Other');
+    const one = (await lib.add({ kind: 'sid', stem: 'One', bytes: tune(), entry: { name: 'One' } })).item;
+    const two = (await lib.add({ kind: 'sid', stem: 'Two', bytes: other(), entry: { name: 'Two' } })).item;
+    expect((await lib.list()).playlists).toEqual([]);
+    expect(existsSync(join(dir, 'playlists.json'))).toBe(false);
+    const lists = [{ name: 'Mine', tunes: [{ file: two.file, hash: two.hash }, { file: one.file, hash: one.hash, song: 0 }, { file: 'Gone.sid', hash: '00000000' }] }, { name: 'Empty', tunes: [] }];
+    expect((await lib.setPlaylists(lists)).playlists).toEqual(lists);
+    expect(JSON.parse(readFileSync(join(dir, 'playlists.json'), 'utf8'))).toEqual({ version: 1, playlists: lists });
+    // library.json written again leaves them alone
+    await lib.update({ kind: 'sid', file: one.file, name: 'One', stem: 'First' });
+    const renamed = (await lib.list());
+    expect(renamed.items.map(i => i.file).sort()).toEqual(['First.sid', 'Two.sid']);
+    expect(renamed.playlists[0].tunes.map(t => t.file)).toEqual(['Two.sid', 'First.sid', 'Gone.sid']);
+    expect(renamed.playlists[0].tunes[1]).toMatchObject({ song: 0, hash: renamed.items.find(i => i.file === 'First.sid')!.hash });
+    // a file renamed by hand is found by its bytes
+    renameSync(join(dir, 'SIDs', 'Two.sid'), join(dir, 'SIDs', 'Second.sid'));
+    expect((await lib.list()).playlists[0].tunes.map(t => t.file)).toEqual(['Second.sid', 'First.sid', 'Gone.sid']);
+    expect(JSON.parse(readFileSync(join(dir, 'playlists.json'), 'utf8')).playlists[0].tunes[0].file).toBe('Second.sid');
+    // moved to the Recycle Bin in the app: out of the playlists; the tune whose file was never there stays
+    expect((await lib.remove({ kind: 'sid', file: 'First.sid' })).playlists).toEqual([{ name: 'Mine', tunes: [{ file: 'Second.sid', hash: two.hash }, { file: 'Gone.sid', hash: '00000000' }] }, { name: 'Empty', tunes: [] }]);
+    // what is no playlist is not written
+    expect((await lib.setPlaylists([{ name: ' A ', tunes: [] }, { name: 'a', tunes: [] }])).playlists).toEqual([{ name: 'A', tunes: [] }]);
   });
 
   it('writes a file under a name of its own in its kind\'s folder, with its entry', async () => {

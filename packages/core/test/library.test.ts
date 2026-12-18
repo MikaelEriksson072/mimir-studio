@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import {
   charsetFile, isLibraryFileName, libraryHash, libraryIndexJson, libraryItems, librarySourceText, libraryStem, makePsid, parsePsid, readLibraryFile, readLibraryIndex,
   safeFileName, sidWithTexts, spriteFile, uniqueLibraryName, type LibraryEntry,
+  addPlaylist, addPlaylistTunes, movePlaylistTune, newPlaylistName, playlistName, playlistOf, playlistsFileChanged, playlistsFileRemoved, playlistsJson, playlistsNow, readPlaylists, removePlaylist, removePlaylistTune,
+  renamePlaylist, PLAYLIST_NAME_MAX, type LibraryPlaylist,
 } from '../src';
 
 describe('file names', () => {
@@ -123,5 +125,64 @@ describe('library.json and the folders', () => {
     const r = libraryItems([entry({})], [{ kind: 'sid', file: 'tune.sid', bytes: other, mtime: 9 }]);
     expect(r.changed).toBe(true);
     expect(r.index[0].hash).toBe(libraryHash(other));
+  });
+});
+
+describe('playlists of the library\'s SIDs', () => {
+  const a = { file: 'Commando.sid', hash: '0000000a' }, b = { file: 'Monty.sid', hash: '0000000b' }, c = { file: 'Rambo.sid', hash: '0000000c' };
+  const lists: LibraryPlaylist[] = [{ name: 'Hubbard', tunes: [a, b] }, { name: 'Games', tunes: [c, { ...a, song: 2 }] }];
+
+  it('are made, renamed and deleted by their names, one of a name whatever its case', () => {
+    expect(addPlaylist([], '  Rob   Hubbard ')).toEqual([{ name: 'Rob Hubbard', tunes: [] }]);
+    expect(() => addPlaylist(lists, 'hubbard')).toThrow('There is a playlist "Hubbard" already');
+    expect(() => addPlaylist(lists, '   ')).toThrow('A playlist needs a name');
+    expect(playlistName('x'.repeat(200))).toHaveLength(PLAYLIST_NAME_MAX);
+    expect(newPlaylistName(lists)).toBe('Playlist 1');
+    expect(newPlaylistName([...lists, { name: 'playlist 1', tunes: [] }])).toBe('Playlist 2');
+    expect(playlistOf(lists, 'GAMES')?.tunes).toHaveLength(2);
+    expect(renamePlaylist(lists, 'games', 'Game music').map(l => l.name)).toEqual(['Hubbard', 'Game music']);
+    // its own name in another case is a rename, another list's name is not
+    expect(renamePlaylist(lists, 'Games', 'GAMES')[1].name).toBe('GAMES');
+    expect(() => renamePlaylist(lists, 'Games', 'hubbard')).toThrow('There is a playlist "Hubbard" already');
+    expect(() => renamePlaylist(lists, 'None', 'x')).toThrow('There is no playlist "None"');
+    expect(removePlaylist(lists, 'hubbard').map(l => l.name)).toEqual(['Games']);
+  });
+
+  it('take tunes last, each once with a song, and have them moved and taken out', () => {
+    const r = addPlaylistTunes(lists, 'Hubbard', [c, a, { ...a, song: 1 }]);
+    expect(r.added).toBe(2);
+    expect(r.playlists[0].tunes).toEqual([a, b, c, { ...a, song: 1 }]);
+    expect(r.playlists[1]).toBe(lists[1]);
+    expect(addPlaylistTunes(lists, 'Hubbard', [{ file: 'COMMANDO.SID', hash: 'x' }]).added).toBe(0);
+    expect(movePlaylistTune(lists, 'Hubbard', 0, 1)[0].tunes).toEqual([b, a]);
+    expect(movePlaylistTune(lists, 'Hubbard', 0, 2)[0]).toBe(lists[0]);
+    expect(removePlaylistTune(lists, 'Games', 0)[1].tunes).toEqual([{ ...a, song: 2 }]);
+    expect(lists[0].tunes).toEqual([a, b]);
+  });
+
+  it('are read from their file, what is no playlist left out', () => {
+    expect(readPlaylists(JSON.parse(playlistsJson(lists)))).toEqual(lists);
+    expect(readPlaylists({ playlists: [
+      { name: ' Mine ', tunes: [a, { file: '..\\evil.sid', hash: 'x' }, { file: 'x.prg', hash: 'x' }, { file: 'ok.sid' }, { file: 'Song.sid', hash: '12345678', song: 3 }, { file: 'Odd.sid', hash: '1', song: 999 }, 7] },
+      { name: 'mine', tunes: [] }, { name: '', tunes: [a] }, { tunes: [a] }, 'x', null,
+      { name: 'Empty' },
+    ] })).toEqual([{ name: 'Mine', tunes: [a, { file: 'Song.sid', hash: '12345678', song: 3 }, { file: 'Odd.sid', hash: '1' }] }, { name: 'Empty', tunes: [] }]);
+    expect(readPlaylists(null)).toEqual([]);
+    expect(readPlaylists({ playlists: 'x' })).toEqual([]);
+  });
+
+  it('follow the files: one renamed by hand is found by its bytes, one that is gone stays in its list', () => {
+    const sids = [{ file: 'Commando (Hubbard).sid', hash: '0000000a' }, { file: 'Monty.sid', hash: '000000bb' }];
+    const now = playlistsNow(lists, sids);
+    expect(now.changed).toBe(true);
+    expect(now.playlists[0].tunes).toEqual([{ file: 'Commando (Hubbard).sid', hash: '0000000a' }, { file: 'Monty.sid', hash: '000000bb' }]);
+    // (Rambo.sid is not there: its tune stays as it was; the song stays with the tune)
+    expect(now.playlists[1].tunes).toEqual([c, { file: 'Commando (Hubbard).sid', hash: '0000000a', song: 2 }]);
+    expect(playlistsNow(now.playlists, sids)).toEqual({ playlists: now.playlists, changed: false });
+    // renamed or moved to the Recycle Bin in the app
+    expect(playlistsFileChanged(lists, 'commando.sid', 'Commando 2.sid', '000000aa')[1].tunes).toEqual([c, { file: 'Commando 2.sid', hash: '000000aa', song: 2 }]);
+    expect(playlistsFileChanged(lists, 'Other.sid', 'x.sid', '1')).toEqual(lists);
+    expect(playlistsFileRemoved(lists, 'COMMANDO.sid').map(l => l.tunes)).toEqual([[b], [c]]);
+    expect(playlistsFileRemoved(lists, 'Monty.sid')[1]).toBe(lists[1]);
   });
 });

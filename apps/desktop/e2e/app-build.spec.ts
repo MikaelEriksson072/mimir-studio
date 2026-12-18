@@ -1077,6 +1077,42 @@ test('a music block plays in Mimir\'s own SID player, as the app comes: its wind
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.sidPlayer') ?? '{}') as { small: boolean })).toMatchObject({ small: false });
   });
 
+  await test.step('the whole window and the strip have a place each: moved, each comes back where it was left', async () => {
+    const place = async () => { const b = (await win.boundingBox())!; return { x: Math.round(b.x), y: Math.round(b.y) }; };
+    /** the window dragged by its head's title */
+    const drag = async (dx: number, dy: number) => {
+      const t = (await win.locator('.sg-title').boundingBox())!;
+      await page.mouse.move(t.x + 20, t.y + t.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(t.x + 20 + dx / 2, t.y + t.height / 2 + dy / 2, { steps: 4 });
+      await page.mouse.move(t.x + 20 + dx, t.y + t.height / 2 + dy, { steps: 4 });
+      await page.mouse.up();
+    };
+    const w0 = await place();
+    await drag(-300, 120);
+    const whole = await place();
+    expect(whole).toEqual({ x: w0.x - 300, y: w0.y + 120 });
+    // (the strip comes where the whole window is, until it is moved itself)
+    await win.getByRole('button', { name: 'Minimise the SID player' }).click();
+    await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toHaveCount(0);
+    expect(await place()).toEqual(whole);
+    await drag(-200, 380);
+    const strip = await place();
+    expect(strip).toEqual({ x: whole.x - 200, y: whole.y + 380 });
+    await win.getByRole('button', { name: 'Show the whole SID player' }).click();
+    await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toBeVisible();
+    expect(await place()).toEqual(whole);
+    await win.getByRole('button', { name: 'Minimise the SID player' }).click();
+    await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toHaveCount(0);
+    expect(await place()).toEqual(strip);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.sidPlayer') ?? '{}') as object)).toMatchObject({ x: whole.x, y: whole.y, sx: strip.x, sy: strip.y, small: true });
+    // (a double-click on the head shows it whole again, where the whole window was)
+    await win.locator('.sg-title').dblclick();
+    await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toBeVisible();
+    expect(await place()).toEqual(whole);
+    await expect(win.getByRole('status')).toHaveText('Playing');
+  });
+
   await test.step('the inspector\'s button and the Blocks view\'s say Mimir and play it in the same window; closing it stops the tune', async () => {
     await page.locator('aside.insp-col').getByRole('button', { name: 'Play in Mimir' }).click();
     await expect(win).toHaveCount(1);

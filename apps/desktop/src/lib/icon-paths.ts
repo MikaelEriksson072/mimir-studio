@@ -43,6 +43,8 @@ export const ICONS = {
   // the editor split in two: beside each other, one under the other
   split: 'M4 4h16v16H4zM12 4v16', 'split-down': 'M4 4h16v16H4zM4 12h16', 'insp-hide': 'M4 4h16v16H4zM15 4v16M8 9l3 3-3 3',
   pin: 'M9 4h6M10 4v5l-3 4h10l-3-4V4M12 13v7', copy: 'M9 9h11v11H9zM15 9V4H4v11h5',
+  // the tune before and the next one (a player's)
+  prev: 'M19 5.5v13L9 12zM5.5 5.5v13', next: 'M5 5.5v13L15 12zM18.5 5.5v13',
   left: 'M19 12H5M11 6l-6 6 6 6', right: 'M5 12h14M13 6l6 6-6 6', pencil: 'M4 20h4L19.5 8.5l-4-4L4 16z',
   comment: 'M5 4.5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4.5 4v-4H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM8 9h8M8 12h5',
   music: 'M9 18V5.5L20 3.5v12.5M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',

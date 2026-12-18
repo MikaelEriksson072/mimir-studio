@@ -100,6 +100,7 @@ const api: KrApi = {
   libraryAdd: req => invoke(CHANNELS.libraryAdd, req),
   libraryUpdate: req => invoke(CHANNELS.libraryUpdate, req),
   libraryRemove: req => invoke(CHANNELS.libraryRemove, req),
+  libraryPlaylists: req => invoke(CHANNELS.libraryPlaylists, req),
   libraryReveal: req => invoke(CHANNELS.libraryReveal, req ?? {}),
   libraryPick: req => invoke(CHANNELS.libraryPick, req ?? {}),
   codelibList: () => invoke(CHANNELS.codelibList),

@@ -3,11 +3,24 @@
  * counts them: one marker a line, each line starting with `page =>`, `{ at:` or a helper's call). */
 import type { Page } from '@playwright/test';
 import { graphicsTab } from './common';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { button, goTo, tab, type Shot } from '../manual-shots';
 
 /** the editor with room: the inspector folded in at the right edge, the bottom panel closed */
 const roomy = { 'kr.inspector': '"auto"', 'kr.bottomPanel': 'false' };
 const main = (page: Page) => page.getByRole('main');
+
+/** a .sid that plays nothing (init and play are an rts each), with its three texts */
+function silentSid(name: string, author: string, released: string): Buffer {
+  const b = Buffer.alloc(0x7c + 2 + 3);
+  b.write('PSID', 0, 'latin1');
+  b.writeUInt16BE(2, 4); b.writeUInt16BE(0x7c, 6); b.writeUInt16BE(0x1000, 0x0a); b.writeUInt16BE(0x1001, 0x0c); b.writeUInt16BE(1, 0x0e); b.writeUInt16BE(1, 0x10);
+  b.write(name.slice(0, 31), 0x16, 'latin1'); b.write(author.slice(0, 31), 0x36, 'latin1'); b.write(released.slice(0, 31), 0x56, 'latin1');
+  b.writeUInt16BE(0x14, 0x76);
+  b[0x7c] = 0x00; b[0x7d] = 0x10; b.fill(0x60, 0x7e);
+  return b;
+}
 
 /** the block at `at` added to the library as the Add to library box offers it */
 async function addToLibrary(page: Page, at: string): Promise<void> {
@@ -135,6 +148,50 @@ export const SHOTS: Shot[] = [
       page => page.locator('.lib-card.on'),
       page => page.locator('.lib-show'),
       page => page.locator('.lib-kv'),
+    ],
+  },
+  {
+    name: 'lib-playlists',
+    storage: roomy,
+    prepare: ({ profile }) => {
+      // tunes "added before" (each an rts for init and play) and two playlists of them
+      const dir = join(profile, 'library');
+      mkdirSync(join(dir, 'SIDs'), { recursive: true });
+      const tunes = ['Title tune', 'Level one', 'Boss fight', 'High scores'];
+      for (const name of tunes) writeFileSync(join(dir, 'SIDs', `${name}.sid`), silentSid(name, 'Mimir Studio', '2026 Mimir Studio'));
+      const tune = (name: string) => ({ file: `${name}.sid`, hash: '00000000' });
+      writeFileSync(join(dir, 'playlists.json'), JSON.stringify({ version: 1, playlists: [{ name: 'Game music', tunes: tunes.map(tune) }, { name: 'Favourites', tunes: [tune('Boss fight'), tune('Title tune')] }] }));
+    },
+    setup: async ({ page }) => {
+      await addToLibrary(page, '1800');
+      await tab(page, 'Library').click();
+      await page.locator('.lib-tab').getByRole('tab', { name: /^Playlists/ }).click();
+      const show = page.getByRole('region', { name: 'The playlist Game music' });
+      // the showcase's tune first in the playlist, and played: the player's window below the tunes
+      const add = show.getByLabel('Add a tune of the library');
+      await add.selectOption((await add.locator('option').evaluateAll(all => all.map(o => (o as HTMLOptionElement).value))).find(v => v.includes('music_1800'))!);
+      for (let i = 0; i < 4; i++) { await show.getByRole('button', { name: 'Move music_1800 up' }).click(); await page.waitForTimeout(250); }
+      await show.getByRole('button', { name: 'Play', exact: true }).click();
+      const win = page.getByRole('dialog', { name: 'SID player' });
+      await win.getByRole('status').filter({ hasText: 'Playing' }).waitFor({ timeout: 20_000 });
+      const head = (await win.locator('.sg-title').boundingBox())!, at = (await win.boundingBox())!, room = (await main(page).boundingBox())!;
+      await page.mouse.move(head.x + 20, head.y + head.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(head.x + 20 + (room.x + room.width - at.width - 28 - at.x), head.y + head.height / 2 + (room.y + room.height - at.height - 22 - at.y), { steps: 8 });
+      await page.mouse.up();
+      await page.waitForTimeout(3200);
+    },
+    area: page => main(page),
+    pad: 0,
+    callouts: [
+      page => page.locator('.lib-tab').getByRole('tab', { name: /^Playlists/ }),
+      { at: page => page.locator('.lib-pl-new'), place: 'right' },
+      { at: page => page.getByRole('listbox', { name: 'Playlists' }).getByRole('option').nth(1), place: 'right' },
+      page => page.getByRole('region', { name: 'The playlist Game music' }).getByRole('button', { name: 'Play', exact: true }),
+      { at: page => page.getByRole('combobox', { name: 'Add a tune of the library' }), place: 'right' },
+      { at: page => page.locator('.lib-pl-tune').first().locator('.lib-pl-what'), place: 'right' },
+      { at: page => page.locator('.lib-pl-tune').nth(1).getByRole('button', { name: /^Move .* down$/ }), place: 'top' },
+      { at: page => page.getByRole('group', { name: 'The tunes it is one of' }), place: 'left' },
     ],
   },
 ];

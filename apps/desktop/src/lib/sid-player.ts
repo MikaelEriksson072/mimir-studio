@@ -5,24 +5,11 @@
  * evenly while the window is busy drawing, analysing or hidden. This file is the part in the window: it starts the
  * two, hands a tune over, and keeps what the player's window shows (components/SidPlayerWindow.tsx). */
 import { create } from 'zustand';
-import { sidModel, type Roms, type SidModel, type SidPlayerOptions, type TunePlayTime } from '@mimir/core';
+import { sidModel, type LibraryItem, type LibraryPlaylist, type Roms, type SidModel, type TunePlayTime } from '@mimir/core';
+import { playlistTunes, stepOf, type PlayerList, type PlayerTune } from './player-tune';
+export { playlistTunes, tuneOfLibrary, type PlayerList, type PlayerTune } from './player-tune';
 import { store } from './util';
 import type { SidWorkerIn, SidWorkerOut } from '../workers/sid-player.worker';
-
-/** a tune handed to the player */
-export interface PlayerTune {
-  name: string;
-  /** where it is from, in a few words: `$1000-$1fff of demo.prg`, `the library (Commando.sid)` */
-  from: string;
-  /** how it plays when that is not init with the song and play each frame, in words; null: it is */
-  how: string | null;
-  /** the bytes, init and play, as the player's driver takes them */
-  tune: SidPlayerOptions;
-  /** how many songs it has; null: not known (any of 0-255 can be asked for) */
-  songs: number | null;
-  /** more to say of it: what its .sid's texts are */
-  author?: string; released?: string;
-}
 
 /** what the worker said of the tune as it loaded it */
 export interface PlayerLoaded { port: number; driver: { start: number; end: number }; warnings: string[]; roms: string; standIn: boolean; frames: boolean }
@@ -33,6 +20,8 @@ export interface PlayerNow { seconds: number; regs: Uint8Array; env: [number, nu
 export interface SidPlayerState {
   open: boolean;
   tune: PlayerTune | null;
+  /** the tunes the tune that plays is one of (the arrows: the next, the one before); null: it was played by itself */
+  list: PlayerList | null;
   song: number;
   /** 'starting': the output and the worker are on their way; 'failed': it could not start (`problem`) */
   status: 'idle' | 'starting' | 'playing' | 'paused' | 'failed';
@@ -46,25 +35,28 @@ export interface SidPlayerState {
   /** kept by the app: how loud (0-100), which SID, where the window is (null: where it comes by itself), and whether
    *  it is minimised: a strip with the tune's name, its time and Pause */
   volume: number; model: SidModel; x: number | null; y: number | null; small: boolean;
+  /** where the strip is: a place of its own, so that minimising the window and showing it whole again put each back
+   *  where it was left (null: where the whole window is) */
+  sx: number | null; sy: number | null;
   set: (p: Partial<SidPlayerState>) => void;
 }
 
 const PREFS = 'kr.sidPlayer';
-interface Prefs { volume: number; model: SidModel; x: number | null; y: number | null; small: boolean }
+interface Prefs { volume: number; model: SidModel; x: number | null; y: number | null; small: boolean; sx: number | null; sy: number | null }
 const readPrefs = (): Prefs => {
   const v = store.get<Partial<Prefs> | null>(PREFS, null) ?? {};
   const place = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n) : null);
-  return { volume: typeof v.volume === 'number' && Number.isFinite(v.volume) ? Math.max(0, Math.min(100, Math.round(v.volume))) : 70, model: sidModel(v.model), x: place(v.x), y: place(v.y), small: v.small === true };
+  return { volume: typeof v.volume === 'number' && Number.isFinite(v.volume) ? Math.max(0, Math.min(100, Math.round(v.volume))) : 70, model: sidModel(v.model), x: place(v.x), y: place(v.y), small: v.small === true, sx: place(v.sx), sy: place(v.sy) };
 };
 
 export const useSidPlayer = create<SidPlayerState>(set => ({
-  open: false, tune: null, song: 0, status: 'idle', byRun: false, problem: null, loaded: null, now: null, muted: 0,
+  open: false, tune: null, list: null, song: 0, status: 'idle', byRun: false, problem: null, loaded: null, now: null, muted: 0,
   ...readPrefs(),
   set: p => set(p),
 }));
 const get = useSidPlayer.getState;
 const put = (p: Partial<SidPlayerState>) => useSidPlayer.setState(p);
-const keep = () => { const s = get(); store.set(PREFS, { volume: s.volume, model: s.model, x: s.x, y: s.y, small: s.small } satisfies Prefs); };
+const keep = () => { const s = get(); store.set(PREFS, { volume: s.volume, model: s.model, x: s.x, y: s.y, small: s.small, sx: s.sx, sy: s.sy } satisfies Prefs); };
 
 /** the last of the sound, for the window's picture of it (not React's: it changes twenty times a second) */
 export const sidScope: { samples: Float32Array | null } = { samples: null };
@@ -149,11 +141,16 @@ const c64Roms = (): Promise<Roms | null> => roms ??= (window.kr?.c64Roms() ?? Pr
  * A tune played from its start, with `song` (0: the first; not given: the one it starts with). The player's window
  * opens; what cannot be played is said there.
  */
-export async function sidPlay(t: PlayerTune, song: number = t.tune.song ?? 0): Promise<void> {
+export function sidPlay(t: PlayerTune, song: number = t.tune.song ?? 0): Promise<void> {
+  // (another song of the tune that plays, or the same from its start: the tunes it is one of stay)
+  return begin(t, song, get().tune === t ? get().list : null);
+}
+
+async function begin(t: PlayerTune, song: number, list: PlayerList | null): Promise<void> {
   const g = ++gen;
   sidScope.samples = null;
   // (another tune is heard whole: the voices muted were the last tune's; another song of the same tune keeps them)
-  put({ open: true, tune: t, song, status: 'starting', byRun: false, problem: null, loaded: null, now: null, ...(get().tune === t ? {} : { muted: 0 }) });
+  put({ open: true, tune: t, list, song, status: 'starting', byRun: false, problem: null, loaded: null, now: null, ...(get().tune === t ? {} : { muted: 0 }) });
   const [problem, r] = await Promise.all([start(), c64Roms()]);
   if (g !== gen) return;
   if (problem || !ctx || !node) { put({ status: 'failed', problem: problem ?? 'the sound output is not there' }); return; }
@@ -185,6 +182,30 @@ export function sidSong(song: number): void {
   void sidPlay(s.tune, Math.max(0, Math.min(max, song)));
 }
 
+/**
+ * Tunes played one after the other as the user asks (the player's arrows): `tunes` under `name` (a playlist's, or
+ * "Library"), the one at `at` from its start. With none nothing is played.
+ */
+export function sidPlayList(name: string, tunes: readonly PlayerTune[], at = 0): Promise<void> {
+  if (!tunes.length) return Promise.resolve();
+  const i = Math.max(0, Math.min(tunes.length - 1, at));
+  return begin(tunes[i], tunes[i].tune.song ?? 0, { name, tunes: tunes.slice(), at: i });
+}
+
+/** the next tune of the list that plays (`by` 1) or the one before (-1); at its ends nothing */
+export function sidStep(by: number): void {
+  const l = stepOf(get().list, by);
+  if (l) void begin(l.tunes[l.at], l.tunes[l.at].tune.song ?? 0, l);
+}
+
+/** a playlist played in Mimir's own SID player from the tune at `from`; false: none of its tunes can be played */
+export function playPlaylist(list: LibraryPlaylist, items: readonly LibraryItem[], from = 0): boolean {
+  const { tunes, at } = playlistTunes(list, items, from);
+  if (!tunes.length) return false;
+  void sidPlayList(list.name, tunes, at);
+  return true;
+}
+
 /** the window closed: the tune stops */
 export function sidClose(): void {
   gen++;
@@ -192,7 +213,7 @@ export function sidClose(): void {
   send({ t: 'stop' });
   void ctx?.suspend().catch(() => undefined);
   sidScope.samples = null;
-  put({ open: false, tune: null, status: 'idle', byRun: false, problem: null, loaded: null, now: null });
+  put({ open: false, tune: null, list: null, status: 'idle', byRun: false, problem: null, loaded: null, now: null });
 }
 
 export function sidVolume(volume: number): void {
@@ -202,7 +223,8 @@ export function sidVolume(volume: number): void {
 }
 export function sidSetModel(model: SidModel): void { put({ model }); keep(); send({ t: 'model', model }); }
 export function sidMute(muted: number): void { put({ muted: muted & 7 }); send({ t: 'mute', muted: muted & 7 }); }
-export function sidMoved(x: number, y: number): void { put({ x, y }); keep(); }
+/** the window moved: the strip's place when it is minimised, else the whole window's */
+export function sidMoved(x: number, y: number): void { put(get().small ? { sx: x, sy: y } : { x, y }); keep(); }
 /** the window minimised (a strip: the tune plays on), or whole again */
 export function sidSmall(small: boolean): void { put({ small }); keep(); }
 

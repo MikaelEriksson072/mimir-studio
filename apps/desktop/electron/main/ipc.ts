@@ -32,7 +32,7 @@ import {
   buildSchema, deepSidPlaySchema, ultimateSchema, filesSchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
   quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
-  scriptsFileSchema, scriptsRevealSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
+  scriptsFileSchema, scriptsRevealSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPlaylistsSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
 } from './schemas';
 import type { LibraryStore } from './library';
 import type { CodeLibStore } from './code-library';
@@ -446,6 +446,7 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.libraryAdd, libraryAddSchema, req => library.add(req));
   handle(CHANNELS.libraryUpdate, libraryUpdateSchema, req => library.update(req));
   handle(CHANNELS.libraryRemove, libraryFileSchema, req => library.remove(req));
+  handle(CHANNELS.libraryPlaylists, libraryPlaylistsSchema, req => library.setPlaylists(req.playlists));
   handle(CHANNELS.libraryReveal, libraryRevealSchema, async req => {
     if (req.kind && req.file) { shell.showItemInFolder(library.path(req.kind, req.file)); return; }
     // a folder not made yet is made, so the file manager has something to show

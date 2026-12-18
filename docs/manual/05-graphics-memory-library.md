@@ -381,7 +381,16 @@ Minimised, the strip has a button that shows the whole window again; a double-cl
 ways. `Space` and the arrow keys work in the strip too. A tune started while the player is minimised comes in the
 strip.
 
-The chip, the volume, the window's place and whether it is minimised are remembered.
+The strip and the whole window have a place each: put the strip in a corner and the window where there is room, and
+each comes back where you left it when you switch between them. Until you move the strip it is where the window is.
+
+The chip, the volume, both places and whether it is minimised are remembered.
+
+A tune from the library has a row more, above **Pause**: the name of the playlist it is played from (or **Library**,
+for a tune played by itself), where the tune is in it (`2 of 5`), and two arrows. The left arrow plays **the tune
+before**, the right one **the next tune** (`PageUp` and `PageDown`). At the first and the last tune an arrow is greyed
+out. The strip has the two arrows too, on each side of **Pause**. The player does not go on to the next tune by
+itself: a SID tune has no end to wait for. See [Playlists](#playlists).
 
 The tune's C64 uses VICE's ROMs when VICE is set in Settings → Toolchain, else stand-ins of Mimir's own. Most tunes
 never call the ROMs and play the same with both. One that does stops with the stand-ins, and the window says so.
@@ -416,7 +425,8 @@ area: the Library tab
 -->
 ![The Library tab with a tune, sprites, a charset and a bitmap, the sprites shown in detail](images/lib-tab.png)
 
-1. **Kinds** — show everything or one kind, with the number of each.
+1. **Kinds** — show everything or one kind, with the number of each. **Playlists**, last, shows your
+   [playlists](#playlists).
 2. **Filter** — by name, source or author.
 3. **Folder** — opens the library's folder.
 4. **A card** — one item; double-click a SID to play it.
@@ -457,6 +467,7 @@ The cards are newest first. Click a card to show it in detail beside the cards. 
 |---|---|
 | **Play in Mimir**, **Play in VICE**, **Play in DeepSID** | (SIDs) plays the tune, in the player set in Settings or in one of the other two |
 | **Play on the C64 Ultimate (its own SID)** | (SIDs) plays it on a real C64 |
+| **Add to playlist** | (SIDs) puts the tune last in one of your playlists, or in **A new playlist** |
 | **Debug from it**, **Open as a project** | (snapshots) see below |
 | **Insert in the source as a block…** | (Assembler projects) puts the item into your source as a block |
 | **Show it beside the cards** | shows its details |
@@ -471,7 +482,7 @@ The detail view's head has the pencil, which renames the item, **Show its file**
 
 | Kind | In detail |
 |---|---|
-| **SIDs** | **Play in Mimir**, **Play in VICE**, **Play in DeepSID** and a song to start with; name, author, release, kind, memory, init and play addresses, samples |
+| **SIDs** | **Play in Mimir**, **Play in VICE**, **Play in DeepSID** and a song to start with; **Add to playlist**; name, author, release, kind, memory, init and play addresses, samples |
 | **Sprites** | the sprites with **Multicolor**, the **BG** and **FG** colours (and **MC1** and **MC2** with **Multicolor** on), how many **A row**, and **Zoom**; an animation of them with **Play**, the frames from and to, and frames a second |
 | **Chars** | the characters with the same colour options, 8 to 40 a row, and **Zoom** |
 | **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×) |
@@ -482,7 +493,8 @@ its file.
 
 ### Using what you keep
 
-- **A SID** plays from the library in any project: double-click its card.
+- **A SID** plays from the library in any project: double-click its card. In Mimir's player, the arrows then go
+  through the library's other tunes, in the order of the cards.
 - **A snapshot**: **Debug from it** (or a double-click on its card) starts Mimir's debugger from the moment it was
   taken; **Open as a project** opens it as a VICE snapshot opens: its memory as a program to take apart. Either takes
   the place of the program in the window and of a Debug going on; an Assembler project is closed, saved as it was. A
@@ -500,6 +512,42 @@ its file.
   in a folder of its own. **Folder** opens the library's folder.
 
 > **Note:** A snapshot in the library holds the C64 alone: its memory, CPU and chips, not a drive, tape or cartridge.
+
+### Playlists
+
+A playlist is a list of the library's SID tunes in an order of your own. It plays in Mimir's own SID player, where
+two arrows play the next tune and the one before. Click **Playlists**, last among the kinds, to make and change them.
+
+<!-- shot: lib-playlists
+setup: the showcase demo loaded; four tunes and two playlists in the library's folder; the block at $1800 added to
+the library; the Library tab, Playlists; the showcase's tune added to Game music and moved first; Play; the player's
+window dragged below the tunes; three seconds of the tune
+area: the Library tab
+-->
+![The Library tab's playlists: two playlists, the tunes of one in order, and the SID player playing its first tune](images/lib-playlists.png)
+
+1. **Playlists** — beside the kinds, with the number of playlists.
+2. **New playlist** — type a name and press `Enter` or click the button. Two playlists cannot have the same name.
+3. **The playlists** — click one to show its tunes; double-click plays it.
+4. **Play** — plays the playlist from its first tune. The pencil beside it renames the playlist, and the bin deletes
+   it after asking (**Delete it** or **Cancel**). Its tunes stay in the library.
+5. **Add a tune** — pick one of the library's SIDs: it is put last. A tune is in a playlist once.
+6. **A tune** — its name, author and release. Double-click it, or click its play button, to play the playlist from
+   there. The tune that plays has a frame.
+7. **Up**, **down** and **×** — move the tune in the playlist, or take it out of it. It stays in the library.
+8. **The tune before** and **The next tune** — the player's arrows, with the playlist's name and where the tune is
+   in it.
+
+You can also add a tune from its card: right-click it and choose **Add to playlist**, then a playlist or **A new
+playlist** (named `Playlist 1`; rename it here). The detail view of a SID has **Add to playlist** too. With another
+song than the tune's first picked there, the playlist starts that song.
+
+A playlist always plays in Mimir's own player, whatever player Settings picks.
+
+A tune you rename in the library stays in its playlists, and one you move to the Recycle Bin there is taken out of
+them. A tune whose file was taken away outside Mimir stays in the playlist, struck out; the playlist plays the others.
+
+The playlists are kept in `playlists.json` in the library's folder.
 
 ### Library settings
 

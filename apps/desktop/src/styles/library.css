@@ -207,6 +207,37 @@
 .lib-card-sid { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--g-music); text-align: center; }
 .lib-card-sid span { color: #c9c6ef; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-card-name { font-size: 12.5px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the playlists (components/LibraryPlaylists.tsx): their names at the left with the field that makes one, the tunes of
+   the one picked beside them */
+.lib-pl { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); }
+.lib-pl-lists { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.lib-pl-new { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.lib-pl-new input { flex: 1 1 0; min-width: 0; height: 26px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 8px; outline: none; }
+.lib-pl-new input:focus { border-color: var(--accent); }
+.lib-pl-new .btn { flex: none; display: inline-flex; align-items: center; gap: 5px; }
+.lib-pl-names { flex: 1; min-height: 0; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.lib-pl-name { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fg-2); text-align: left; cursor: pointer; }
+.lib-pl-name:hover { background: var(--panel-2); color: var(--fg); }
+.lib-pl-name.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--fg); }
+.lib-pl-name .icon { flex: none; color: var(--fg-3); }
+.lib-pl-name-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-pl-none { margin: 10px 8px; line-height: 1.5; }
+.lib-pl-show { min-width: 0; min-height: 0; overflow: auto; padding: 10px 14px 16px; }
+.lib-pl-count { flex: none; }
+.lib-pl-add { margin: 0 0 8px; }
+.lib-pl-add select { max-width: 340px; }
+.lib-pl-tunes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.lib-pl-tune { display: grid; grid-template-columns: 30px minmax(0, 1fr) repeat(4, 26px); align-items: center; gap: 4px; min-height: 38px; padding: 2px 6px; border-radius: 6px; border: 1px solid transparent; }
+.lib-pl-tune:hover { background: var(--panel-2); }
+.lib-pl-tune.on { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.lib-pl-tune.gone .lib-pl-tune-name { color: var(--fg-3); text-decoration: line-through; }
+.lib-pl-no { color: var(--fg-3); text-align: right; padding-right: 6px; font-variant-numeric: tabular-nums; }
+.lib-pl-what { min-width: 0; display: flex; flex-direction: column; }
+.lib-pl-tune-name, .lib-pl-tune-by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-pl-tune-name { color: var(--fg); }
+.lib-pl-tune .icon-btn { width: 26px; height: 26px; }
+.lib-pl-tune .icon-btn:disabled { opacity: .3; cursor: default; }
+@container editor (max-width: 620px) { .lib-pl { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(120px, 34%) minmax(0, 1fr); } .lib-pl-lists { border-right: 0; border-bottom: 1px solid var(--line); } }
 .lib-hint { max-width: 520px; margin: 30px auto; text-align: center; line-height: 1.5; }
 .lib-hint h2 { font-size: 15px; margin: 8px 0; color: var(--fg); }
 .lib-hint .icon { color: var(--fg-3); }

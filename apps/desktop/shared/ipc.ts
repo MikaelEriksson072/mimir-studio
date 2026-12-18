@@ -4,7 +4,7 @@
  * exactly these functions as `window.kr`.
  * ===================================================================== */
 import type { ContainerKind, UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
-import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, FilesLook, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
+import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, FilesLook, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LibraryPlaylist, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
 
 export const CHANNELS = {
   projectOpen: 'project:open',
@@ -67,6 +67,7 @@ export const CHANNELS = {
   libraryAdd: 'library:add',
   libraryUpdate: 'library:update',
   libraryRemove: 'library:remove',
+  libraryPlaylists: 'library:playlists',
   libraryReveal: 'library:reveal',
   libraryPick: 'library:pick',
   scriptsList: 'scripts:list',
@@ -641,7 +642,7 @@ export interface GitInitOutcome { ok: boolean; root: string; nested: string | nu
 /** the library's folder of scripts (spec 10.3) and its files: each a script, its name and its text (script-file.ts) */
 export interface ScriptsListing { dir: string; files: { file: string; text: string; mtime: number }[] }
 /** the library's folder and what is in it; `exists`: the folder is there (nothing was added yet when it is not) */
-export interface LibraryListing { dir: string; exists: boolean; items: LibraryItem[] }
+export interface LibraryListing { dir: string; exists: boolean; items: LibraryItem[]; /** the playlists of its SIDs (playlists.json) */ playlists: LibraryPlaylist[] }
 /** a file for the library: its kind, the name its file gets without the extension (made unique in the folder), its
  *  bytes as the file has them (a .sid, raw sprites, a charset with its load address, a picture in `format`) and what
  *  library.json keeps */
@@ -830,6 +831,8 @@ export interface KrApi {
   libraryUpdate(req: LibraryUpdateRequest): Promise<LibraryChangeResult>;
   /** the file moved to the Recycle Bin, and its entry taken out of library.json */
   libraryRemove(req: LibraryFileRequest): Promise<LibraryListing>;
+  /** the playlists of the library's SIDs written as given (playlists.json in its folder) */
+  libraryPlaylists(req: { playlists: LibraryPlaylist[] }): Promise<LibraryListing>;
   libraryReveal(req?: LibraryRevealRequest): Promise<void>;
   /** a folder dialog for the library's folder (Settings stores it); null: cancelled */
   libraryPick(req?: { current?: string }): Promise<{ dir: string } | null>;

@@ -1041,8 +1041,22 @@ skilja från det som bara stod där, och det ändras inte bakom användarens ryg
   bara sitt huvud, 330 px brett: låtens namn, sången (eller *Paused*, *Stopped* …), tiden, Pause/Play, en knapp som
   visar hela fönstret igen, och ×. Låten spelar vidare, tangenterna är desamma, och kurvan ritas inte. Läget sparas:
   en låt som startas medan spelaren är minimerad kommer i remsan. Mitt val: en remsa på fönstrets plats, inte en
-  plats i statusraden eller titelraden. Texterna uppdateras tio gånger i sekunden, kurvan varje animationsruta; fönstret har
+  plats i statusraden eller titelraden. Remsan och hela fönstret har **var sin plats** (`sx`/`sy` och `x`/`y` i
+  `kr.sidPlayer`; `sidMoved` skriver den som visas): användaren, samma dag: "när man växlar mellan minimera och
+  maximera, kom ihåg positionerna på fönstret så man inte måste flytta fönstret varje gång." Remsan flyttad till ett
+  hörn och fönstret någon annanstans kommer alltså tillbaka dit de lämnades, varje växling. En remsa som aldrig
+  flyttats står där hela fönstret står. Texterna uppdateras tio gånger i sekunden, kurvan varje animationsruta; fönstret har
   `contain: layout paint`, så resten av appen ritas inte om av det (10.7, ritandet under en körning).
+- **Låten före och nästa låt** (2026-12-18; användaren: "i spelaren skall man kunna klicka på pilar för att spela nästa
+  eller den innan"). En låt ur biblioteket spelas som en av flera (`SidPlayerState.list`: `PlayerList { name, tunes, at }`
+  i `lib/player-tune.ts`; `sidPlayList`, `sidStep`, `stepOf`): en spellistas låtar (10.6), eller bibliotekets SID:ar
+  i kortens ordning när en låt spelas för sig (listan heter då *Library*). Fönstret har då en rad över Pause: pilen
+  *The tune before*, listans namn, `2 of 5`, pilen *The next tune*; remsan har de två pilarna på var sida om
+  Pause/Play, lika bred som förut. PageUp och PageDown gör detsamma (← → är fortfarande sångerna i låten). Vid första
+  och sista låten är pilen grå: listan går inte runt. En annan sång i samma låt, och *From the start*, behåller listan;
+  ett musikblock eller ett skripts `sid.play` har ingen lista och inga pilar. Mina val: tangenterna, att listan inte
+  går runt, att en ensam bibliotekslåt får bibliotekets SID:ar bakom pilarna, och att spelaren **inte går vidare av
+  sig själv**: en SID-låt har inget slut att vänta på (ingen längd i filen, och HVSC:s Songlengths finns inte här).
 - **En körning i Mimirs C64 med ljud** (`soundRun`) pausar låten (`sidGiveWay`): fönstret säger *Paused for the C64's
   run*, och *Play* låter den gå vidare.
 - **Mina val, inte användarens ord**: att det först var ett val bredvid de två andra och inte standard; ett fönster i appen
@@ -1056,12 +1070,14 @@ skilja från det som bara stod där, och det ändras inte bakom användarens ryg
   är över noll; e2e-testet säger detsamma om den byggda appen. Ingen har lyssnat på den i den byggda appen än: fråga
   hur den låter.
 - **Inte gjort**: flera anrop av play per bildruta eller CIA-takt enligt en .sid-fils `speed`-flaggor (som i VICE-vägen:
-  en gång per bildruta), NTSC, två SID, snabbspolning, en spellista, export till WAV.
+  en gång per bildruta), NTSC, två SID, snabbspolning, export till WAV; att gå vidare till nästa låt av sig själv
+  (efter en tid, eller efter HVSC:s Songlengths), blanda och upprepa.
 - **Tester**: core `test/tune-player.test.ts` (6: tonhöjd och tid utan ROM-filer, låt i A/X/Y, mute, modell,
   rastertiden, stopp i KERNAL med ersättningarna, en låt utan play och en under KERNAL, samma med VICE:s ROM),
   `script-sid.test.ts` (`in: "mimir"`, `ScriptSidRequest.tune`), `main.test.ts` (inställningen), e2e
   `app-build.spec.ts` "a music block plays in Mimir's own SID player, as the app comes…" (med remsan); testerna som
-  spelar i VICE väljer VICE i Settings först (`playMusicIn` i `e2e/helpers.ts`).
+  spelar i VICE väljer VICE i Settings först (`playMusicIn` i `e2e/helpers.ts`). Pilarna: `apps/desktop/test/library.test.ts`
+  (`tuneOfLibrary`, `playlistTunes`, `stepOf`) och e2e `library.spec.ts` "playlists of the library's SIDs…" (10.6).
 
 **I DeepSID** (`electron/main/deepsid.ts`) går `.sid`-filen till sidans Load SID, och när den listats klickas dess rad. DeepSID
 hämtar sin mapplista med jQuery-anrop när sidan öppnas, och ett klick på en rad spelar `browser.songs[rad − subFolders]`.
@@ -5085,17 +5101,49 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     snapshot, *Do not save*, koden ändrad och snapshoten inte debuggad).
   - Inte byggt: driven, datasetten och en cartridge i filen (egna moduler bredvid `MIMIR` är platsen för dem), en
     fil som VICE säkert läser, snapshots i skriptens `library`.
-- **IPC.** `library:list`, `library:add`, `library:update`, `library:remove`, `library:reveal`, `library:pick` (13.4);
+- **Spellistor** (2026-12-18). Användaren: "låt användaren skapa spellistor i library, och i spelaren skall man kunna
+  klicka på pilar för att spela nästa eller den innan."
+  - **Vad en spellista är**: ett namn och bibliotekets SID:ar i användarens ordning (`LibraryPlaylist { name, tunes }`,
+    `PlaylistTune { file, hash, song? }` i core `library.ts`). Namnet är listans identitet, ett per namn oavsett
+    skiftläge, högst 80 tecken; en låt finns en gång i en lista (samma fil med samma sång). Högst 200 listor och 2 000
+    låtar i en.
+  - **Var de sparas**: `playlists.json` i bibliotekets mapp (`{ version: 1, playlists }`), en egen fil så att
+    `library.json`, som skrivs om vid varje ändring, aldrig rör dem. En låt anges med sin fils namn i `SIDs` och
+    filens hash: en fil som döpts om för hand hittas på sina byte när mappen läses (`playlistsNow`), och filen
+    skrivs då om. En låt vars fil är borta **står kvar** i listan, överstruken (*its file is not in the library's SIDs
+    any more*), och spelas inte: listan är användarens arbete och filen kan komma tillbaka. Döps en SID om i appen
+    följer listorna med (`playlistsFileChanged`); läggs den i papperskorgen i appen tas den ur dem
+    (`playlistsFileRemoved`).
+  - **Library-fliken**: *Playlists* sist bland sorterna, med antalet. Till vänster ett fält och *New playlist* (Enter
+    gör detsamma) och listorna med antal låtar; till höger den valda listans låtar i ordning med namn, upphovsman och
+    utgivning. *Add a tune* lägger en av bibliotekets SID:ar sist; varje rad har spela härifrån, upp, ner och ta ut;
+    huvudet har *Play*, döp om (pennan) och ta bort (frågar: *Delete it* / *Cancel*; låtarna ligger kvar i
+    biblioteket). Dubbelklick på en lista spelar den, dubbelklick på en låt spelar listan därifrån. Låten som spelar
+    är markerad. Ett SID-korts högerklicksmeny har *Add to playlist* med listorna och *A new playlist* (som får
+    namnet *Playlist 1* …), och SID:ens detaljvy har samma val, med den valda sången om den inte är låtens första.
+  - **Spelas** alltid i Mimirs egen SID-spelare (8.6), vad Settings än väljer: VICE och DeepSID spelar en fil i taget
+    och har inga pilar. Spelarens pilar går till låten före och nästa.
+  - **Ändringarna i kö** (`editPlaylists` i `store/library.ts`): varje ändring utgår från listorna som de är när
+    dess tur kommer. E2e-testet hittade varför: tre låtar tillagda snabbt efter varandra skrev över varandra när
+    varje utgick från vad fönstret visade.
+  - **Mina val, inte användarens ord**: en egen flik bland sorterna och inte ett eget fönster; en egen fil; att en
+    borttagen fils låt står kvar; knappar för upp och ner och inte dra och släpp; att en ny lista från ett kort får
+    ett namn direkt i stället för en fråga.
+  - **Inte gjort**: dra och släpp för ordningen, flera låtar tillagda på en gång, importera eller exportera en lista
+    (`.m3u`), spellistor i skriptens `library`, blanda och upprepa.
+- **IPC.** `library:list`, `library:add`, `library:update`, `library:remove`, `library:playlists`, `library:reveal`, `library:pick` (13.4);
   sidan anger alltid en fil med sort och rent filnamn i sortens mapp, aldrig en sökväg, och huvudprocessen kontrollerar
   det (`isLibraryFileName`).
 
 Test: `packages/core/test/library.test.ts` (namnen, filformaten, `.sid`-texterna, `library.json` med filer som döpts
-om, ändrats och lagts dit för hand), `packages/core/test/pictures.test.ts` (de fyra bildformaten skrivna och lästa,
+om, ändrats och lagts dit för hand; spellistorna: namn, låtar, filen läst, filerna som döps om och försvinner), `packages/core/test/pictures.test.ts` (de fyra bildformaten skrivna och lästa,
 var en bitmapps skärm och färg-RAM hittas, showcasens logga; Spindles tre Koala-bilder lästes och skrevs byte för byte
 lika och hittades som Koala när det byggdes), `apps/desktop/test/main.test.ts` (mappen: lägga till, en bitmapp i valt
-format, döpa om, papperskorgen, IPC-scheman), `apps/desktop/test/library.test.ts` (vad som får läggas till, sökningen,
+format, döpa om, papperskorgen, IPC-scheman; `playlists.json` genom omdöpning, papperskorg och en fil döpt om för hand), `apps/desktop/test/library.test.ts` (vad som får läggas till, sökningen,
 samma byte, bilderna, en bitmapps celler) och `apps/desktop/e2e/library.spec.ts` (också: formatet i Settings, loggan
-från listningen och Graphics-fliken med skärmen $6000 och färg-RAM från `logo_colors`).
+från listningen och Graphics-fliken med skärmen $6000 och färg-RAM från `logo_colors`; spellistorna: *playlists of
+the library's SIDs are made in the Library tab and play in Mimir's SID player, whose arrows play the next tune and the
+one before*, med remsans pilar, PageUp/PageDown och en fil borttagen för hand).
 
 ### 10.7 Assemblern
 
@@ -10746,6 +10794,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `library:add` | renderer → main | `{ kind, stem, format?, bytes, entry }` → `{ item, listing }`: filen skriven i sortens mapp under ett säkert, unikt namn (en bitmapp med `format`s ändelse) |
 | `library:update` | renderer → main | `{ kind, file, name?, stem?, mc?, colors? }` → `{ item, listing }`: namnet (filen döps om till `stem`), hur den ritas |
 | `library:remove` | renderer → main | `{ kind, file }` → bibliotekets innehåll: filen till papperskorgen, posten ut ur `library.json` |
+| `library:playlists` | renderer → main | `{ playlists }` → bibliotekets innehåll: spellistorna skrivna som de ges i `playlists.json` (namn och låtar kontrolleras: rena `.sid`-namn, en lista per namn) |
 | `library:reveal` | renderer → main | `{ kind?, file? }`: filhanteraren vid filen, eller vid sortens eller bibliotekets mapp |
 | `library:pick` | renderer → main | `{ current? }` → `{ dir }` eller `null`: en mappdialog för bibliotekets mapp (Settings sparar den) |
 | `scripts:list` | renderer → main | → `{ dir, files: [{ file, text, mtime }] }`: skripten i bibliotekets mapp `Scripts`, en fil var (10.3) |

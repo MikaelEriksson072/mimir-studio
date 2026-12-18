@@ -150,6 +150,11 @@ select.sg-input { padding: 0 4px; }
 .sidp-time { font-family: var(--font-code); font-size: 20px; line-height: 22px; font-variant-numeric: tabular-nums; }
 .sidp-say { color: var(--fg-3); font-size: 12px; white-space: nowrap; }
 .sidp-say.bad { color: var(--err); }
+/* the tunes it is one of (a playlist): the tune before, the list's name, where the tune is in it, the next tune */
+.sidp-list { display: flex; align-items: center; gap: 6px; margin: 0 11px 7px; padding: 2px 4px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); min-width: 0; }
+.sidp-list-name { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
+.sidp-list-at { flex: none; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.sidp-tune-step:disabled { opacity: .35; cursor: default; }
 .sidp-bar { display: flex; align-items: center; gap: 6px; padding: 2px 11px 8px; }
 .sidp-bar .btn { display: inline-flex; align-items: center; gap: 5px; }
 .sidp-play { min-width: 74px; justify-content: center; }

@@ -114,12 +114,12 @@ import { MemoryGfx } from './components/MemoryGfx';
 import { MemoryDump } from './components/MemoryDump';
 import { LibraryTab } from './components/LibraryTab';
 import { LibraryAddModal, type LibraryAnswer, type LibraryDraft } from './components/LibraryAdd';
-import { useLibrary, type LibraryRef } from './store/library';
+import { addToPlaylist, useLibrary, type LibraryRef } from './store/library';
 import { useCodeLib } from './store/codelib';
 import { CODE_LIB_TITLE, CodeLibView, focusCodeLibSearch, itemMacro, type CodeLibInsert, type CodeLibViewProps } from './components/CodeLibView';
 import { CodeLibExportDialog } from './components/CodeLibExportDialog';
 import { CodeLibDialog } from './components/CodeLibDialog';
-import { deepSidName, LIB_COLORS, LIB_KIND, libraryKindOf, sameInLibrary } from './lib/library';
+import { deepSidName, LIB_COLORS, LIB_KIND, libraryKindOf, libraryOrder, sameInLibrary } from './lib/library';
 import type { BankChoice } from './components/ViewModes';
 import { bookmarkList, bookmarkSpan } from './components/Bookmarks';
 import { BreakpointsPanel, breakWhat, type BreakAddKind } from './components/Breakpoints';
@@ -132,7 +132,7 @@ import type { PackProgress, PackResult } from './components/Pack';
 import { ContextMenu } from './components/ContextMenu';
 import { ScriptWindows } from './components/ScriptWindows';
 import { SidPlayerWindow } from './components/SidPlayerWindow';
-import { sidPlay } from './lib/sid-player';
+import { sidPlay, sidPlayList, tuneOfLibrary, type PlayerTune } from './lib/sid-player';
 import { MUSIC_PLAYERS, musicPlayerName as playerName, type MusicPlayer, type SidPlayerOptions } from '@mimir/core';
 import { Splitter } from './components/Splitter';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -4743,6 +4743,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** the Library tab, with `ref` shown (the library is in the tab row alone: the user, of the activity bar's Library
    *  button, "flytta library från vänster panelen upp till tab menyn") */
   const showLibrary = (ref?: LibraryRef) => {
+    // (an item is shown beside the cards of its kind, not beside the playlists)
     if (ref) libState().set({ selected: ref, ...(libState().kind !== 'all' && libState().kind !== ref.kind ? { kind: ref.kind } : {}) });
     setUi({ tab: 'library' });
     setDrawer(null);
@@ -4785,9 +4786,16 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     try { s = parsePsid(item.data); } catch (e) { toast(`${item.file} is not a .sid Mimir can play: ${errorText(e)}`, 'err'); return; }
     const where = o.player ?? toolchain.musicPlayer;
     if (where === 'mimir') {
-      const digi = item.digi ?? (s.play === 0 ? { nmi: false, hz: 0 } : undefined);
-      void sidPlay({ name: item.name, from: `the library (${item.file})`, how: null, songs: Math.max(1, Math.min(256, s.songs)), ...(s.author && s.author !== '<?>' ? { author: s.author } : {}), ...(s.released ? { released: s.released } : {}),
-        tune: { data: s.data, load: s.location, init: s.init, play: s.play, song: o.song ?? Math.max(0, s.startSong - 1), title: item.name, ...(digi ? { digi } : {}), ...(item.busy ? { busy: item.busy } : {}) } });
+      // the library's SIDs are the tunes the player's arrows go through (the next, the one before), as its cards have
+      // them; this one with the song asked for
+      const tunes: PlayerTune[] = [];
+      let at = -1;
+      for (const i of libraryOrder(libState().listing?.items ?? [item]).filter(x => x.kind === 'sid')) {
+        const me = i.file === item.file;
+        try { tunes.push(tuneOfLibrary(i, me ? o.song : undefined)); if (me) at = tunes.length - 1; } catch { /* no .sid Mimir plays: not one of them */ }
+      }
+      if (at < 0) void sidPlay(tuneOfLibrary(item, o.song));
+      else void sidPlayList('Library', tunes, at);
       return;
     }
     if (where === 'deepsid') {
@@ -4902,6 +4910,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: `Play in ${musicPlayerName}`, icon: 'play', run: () => void playLibrary(item) },
         ...MUSIC_PLAYERS.filter(p => p !== toolchain.musicPlayer).map(p => ({ label: `Play in ${playerName(p)}`, run: () => void playLibrary(item, { player: p }) })),
         { label: 'Play on the C64 Ultimate (its own SID)', icon: 'ultimate', run: () => void playOnUltimate(item.name, item.data) },
+        // a playlist of the library's SIDs (the Library tab's Playlists): this tune put last in one, or in a new one
+        { label: 'Add to playlist', icon: 'plus', children: [
+          ...(libState().listing?.playlists ?? []).map(l => ({ label: `${l.name} (${l.tunes.length})`, run: () => { addToPlaylist(item, l.name).then(r => toast(r.text, r.added ? 'ok' : 'info'), e => toast(`Could not add it to the playlist: ${errorText(e)}`, 'err')); } })),
+          ...((libState().listing?.playlists.length ?? 0) ? [{ sep: true } as MenuItem] : []),
+          { label: 'A new playlist', icon: 'plus', run: () => { addToPlaylist(item, null).then(r => toast(r.text, r.added ? 'ok' : 'info'), e => toast(`Could not add it to the playlist: ${errorText(e)}`, 'err')); } },
+        ] },
         { sep: true },
       ] satisfies MenuItem[] : []),
       // an Assembler project (spec 10.7): the item as a block of the source the Assembler shows, where its caret is

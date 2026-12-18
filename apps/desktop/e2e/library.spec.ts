@@ -353,3 +353,226 @@ test('a bitmap goes into the library as a picture in the format Settings picks, 
     await expect(show.getByRole('img', { name: /multicolour bitmap, Advanced Art Studio$/ })).toBeVisible();
   });
 });
+
+test('playlists of the library\'s SIDs are made in the Library tab and play in Mimir\'s SID player, whose arrows play the next tune and the one before', async ({ page, userData }) => {
+  const lib = join(userData, 'library');
+  /** a .sid that plays nothing: init and play are an rts each */
+  const sid = (name: string, author: string, songs = 1): Buffer => {
+    const b = Buffer.alloc(0x7c + 2 + 3);
+    b.write('PSID', 0, 'latin1');
+    b.writeUInt16BE(2, 4); b.writeUInt16BE(0x7c, 6); b.writeUInt16BE(0x1000, 0x0a); b.writeUInt16BE(0x1001, 0x0c); b.writeUInt16BE(songs, 0x0e); b.writeUInt16BE(1, 0x10);
+    b.write(name, 0x16, 'latin1'); b.write(author, 0x36, 'latin1'); b.write('1987 Test', 0x56, 'latin1');
+    b.writeUInt16BE(0x14, 0x76);
+    b[0x7c] = 0x00; b[0x7d] = 0x10; b[0x7e] = 0x60; b[0x7f] = 0x60; b[0x80] = 0x60;
+    return b;
+  };
+  mkdirSync(join(lib, 'SIDs'), { recursive: true });
+  writeFileSync(join(lib, 'SIDs', 'Alpha.sid'), sid('Alpha', 'Ann'));
+  writeFileSync(join(lib, 'SIDs', 'Beta.sid'), sid('Beta', 'Bo', 3));
+  writeFileSync(join(lib, 'SIDs', 'Gamma.sid'), sid('Gamma', 'Cy'));
+  await waitForListing(page);
+  const tab = page.locator('.lib-tab');
+  const lists = tab.getByRole('listbox', { name: 'Playlists' });
+  const win = page.getByRole('dialog', { name: 'SID player' });
+  const saved = () => JSON.parse(readFileSync(join(lib, 'playlists.json'), 'utf8')) as { version: number; playlists: { name: string; tunes: { file: string; hash: string; song?: number }[] }[] };
+  const tunes = (name: string) => tab.getByRole('list', { name: `The tunes of ${name}` }).getByRole('listitem');
+  const names = async (name: string) => (await tunes(name).locator('.lib-pl-tune-name').allTextContents());
+
+  await test.step('the Library tab has Playlists beside its kinds: none yet, and a field that makes one', async () => {
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    await expect(tab.locator('.lib-card')).toHaveCount(3);
+    await tab.getByRole('tab', { name: /^Playlists/ }).click();
+    await expect(tab.getByRole('tab', { name: /^Playlists/ })).toHaveText('Playlists 0');
+    await expect(tab.locator('.lib-card')).toHaveCount(0);
+    await expect(tab).toContainText('No playlists yet');
+    await expect(tab.getByRole('button', { name: 'New playlist' })).toBeDisabled();
+    await tab.getByLabel('The new playlist\'s name').fill('  My   favourites ');
+    await tab.getByRole('button', { name: 'New playlist' }).click();
+    await expect(lists.getByRole('option')).toHaveText(['My favourites0']);
+    await expect(lists.getByRole('option', { name: /My favourites/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(tab.getByLabel('The new playlist\'s name')).toHaveValue('');
+    await expect(tab.getByRole('tab', { name: /^Playlists/ })).toHaveText('Playlists 1');
+    expect(saved()).toEqual({ version: 1, playlists: [{ name: 'My favourites', tunes: [] }] });
+    // a name there is already, whatever its case
+    await tab.getByLabel('The new playlist\'s name').fill('my favourites');
+    await tab.getByLabel('The new playlist\'s name').press('Enter');
+    await expect(toast(page, 'There is a playlist "My favourites" already')).toBeVisible();
+    await expect(lists.getByRole('option')).toHaveCount(1);
+    await tab.getByLabel('The new playlist\'s name').fill('');
+  });
+
+  await test.step('tunes are added from the library\'s SIDs, each once, and moved and taken out', async () => {
+    const show = tab.getByRole('region', { name: 'The playlist My favourites' });
+    await expect(show).toContainText('No tunes in it yet');
+    await expect(show.getByRole('button', { name: 'Play', exact: true })).toBeDisabled();
+    const add = show.getByLabel('Add a tune of the library');
+    await expect(add.locator('option')).toHaveCount(4);
+    for (const f of ['Alpha.sid', 'Beta.sid', 'Gamma.sid']) await add.selectOption(f);
+    await expect.poll(() => names('My favourites')).toEqual(['Alpha', 'Beta', 'Gamma']);
+    await expect(tunes('My favourites').nth(1)).toContainText('Bo · 1987 Test');
+    await expect(show).toContainText('3 tunes');
+    await add.selectOption('Beta.sid');
+    await expect(toast(page, 'Beta is in My favourites already')).toBeVisible();
+    await expect(tunes('My favourites')).toHaveCount(3);
+    await expect(show.getByRole('button', { name: 'Move Alpha up' })).toBeDisabled();
+    await expect(show.getByRole('button', { name: 'Move Gamma down' })).toBeDisabled();
+    await show.getByRole('button', { name: 'Move Gamma up' }).click();
+    await expect.poll(() => names('My favourites')).toEqual(['Alpha', 'Gamma', 'Beta']);
+    await show.getByRole('button', { name: 'Move Alpha down' }).click();
+    await expect.poll(() => names('My favourites')).toEqual(['Gamma', 'Alpha', 'Beta']);
+    await show.getByRole('button', { name: 'Take Alpha out of the playlist' }).click();
+    await expect.poll(() => names('My favourites')).toEqual(['Gamma', 'Beta']);
+    expect(saved().playlists[0].tunes.map(t => t.file)).toEqual(['Gamma.sid', 'Beta.sid']);
+    expect(saved().playlists[0].tunes[0].hash).toMatch(/^[0-9a-f]{8}$/);
+  });
+
+  await test.step('a SID\'s card and its page add it to a playlist: one there is, or a new one; its page with the song picked', async () => {
+    await tab.getByRole('tab', { name: /^SIDs/ }).click();
+    await tab.locator('.lib-card').filter({ hasText: 'Alpha' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Add to playlist', exact: true }).hover();
+    await expect(page.getByRole('menuitem', { name: 'A new playlist' })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'My favourites (2)' }).click();
+    await expect(toast(page, 'Alpha is in the playlist My favourites (3 tunes)')).toBeVisible();
+    await tab.locator('.lib-card').filter({ hasText: 'Alpha' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Add to playlist', exact: true }).hover();
+    await page.getByRole('menuitem', { name: 'My favourites (3)' }).click();
+    await expect(toast(page, 'Alpha is in the playlist My favourites already')).toBeVisible();
+    // its page: song 3 of Beta in a new playlist
+    await tab.locator('.lib-card').filter({ hasText: 'Beta' }).click();
+    const show = page.getByLabel('Beta in the library');
+    await show.getByLabel('Song', { exact: true }).selectOption({ value: '2' });
+    await expect(show.getByLabel('Add to a playlist').locator('option')).toHaveText(['Pick a playlist…', 'My favourites (3)', 'A new playlist']);
+    await show.getByLabel('Add to a playlist').selectOption('+');
+    await expect(toast(page, 'Beta is in the new playlist Playlist 1: the Library tab\'s Playlists renames it')).toBeVisible();
+    await expect(show.getByLabel('Add to a playlist')).toHaveValue('');
+    expect(saved().playlists.map(l => [l.name, l.tunes.map(t => `${t.file}${t.song != null ? ` #${t.song}` : ''}`)])).toEqual([['My favourites', ['Gamma.sid', 'Beta.sid', 'Alpha.sid']], ['Playlist 1', ['Beta.sid #2']]]);
+  });
+
+  await test.step('a playlist is renamed and deleted; its tunes stay in the library', async () => {
+    await tab.getByRole('tab', { name: /^Playlists/ }).click();
+    await expect(lists.getByRole('option')).toHaveText(['My favourites3', 'Playlist 11']);
+    await lists.getByRole('option', { name: /Playlist 1/ }).click();
+    const show = tab.getByRole('region', { name: 'The playlist Playlist 1' });
+    await expect(tunes('Playlist 1')).toContainText(['Bo · 1987 Test · song 3 of 3']);
+    await show.getByRole('button', { name: 'Rename the playlist' }).click();
+    await show.getByLabel('The playlist\'s name').fill('Bo\'s best');
+    await show.getByLabel('The playlist\'s name').press('Enter');
+    await expect(toast(page, 'The playlist is Bo\'s best now')).toBeVisible();
+    await expect(lists.getByRole('option')).toHaveText(['My favourites3', 'Bo\'s best1']);
+    await expect(lists.getByRole('option', { name: /Bo's best/ })).toHaveAttribute('aria-selected', 'true');
+    const best = tab.getByRole('region', { name: 'The playlist Bo\'s best' });
+    await best.getByRole('button', { name: 'Delete the playlist' }).click();
+    const ask = best.getByRole('alertdialog', { name: 'Delete the playlist?' });
+    await expect(ask).toContainText('Delete the playlist Bo\'s best? Its tunes stay in the library.');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(ask).toHaveCount(0);
+    await best.getByRole('button', { name: 'Delete the playlist' }).click();
+    await ask.getByRole('button', { name: 'Delete it' }).click();
+    await expect(toast(page, 'The playlist Bo\'s best is deleted')).toBeVisible();
+    await expect(lists.getByRole('option')).toHaveText(['My favourites3']);
+    expect(saved().playlists.map(l => l.name)).toEqual(['My favourites']);
+    expect(readdirSync(join(lib, 'SIDs')).sort()).toEqual(['Alpha.sid', 'Beta.sid', 'Gamma.sid']);
+  });
+
+  const before = win.getByRole('button', { name: 'The tune before' }), next = win.getByRole('button', { name: 'The next tune' });
+  const row = win.getByRole('group', { name: 'The tunes it is one of' });
+  await test.step('Play plays the playlist in Mimir\'s SID player: its arrows play the next tune and the one before, and stop at the ends', async () => {
+    const show = tab.getByRole('region', { name: 'The playlist My favourites' });
+    await show.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(win.locator('.sidp-name')).toHaveText('Gamma');
+    // (the window is moved down to the left, off the playlist's tunes)
+    const head = (await win.locator('.sg-title').boundingBox())!, view = page.viewportSize() ?? await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    await page.mouse.move(head.x + 20, head.y + head.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(120, view.height - 200, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await win.boundingBox())!.x).toBeLessThan(140);
+    await expect(win.locator('.sidp-from').first()).toContainText('the library (Gamma.sid)');
+    await expect(row).toContainText('My favourites');
+    await expect(row.locator('.sidp-list-at')).toHaveText('1 of 3');
+    await expect(win.locator('.sidp-play')).toHaveText('Pause');
+    await expect(before).toBeDisabled();
+    await expect(before).toHaveAttribute('title', 'This is the first tune of My favourites');
+    await expect(next).toHaveAttribute('title', 'The next tune in My favourites: Beta (PageDown)');
+    // (the tune that plays is marked in the playlist)
+    await expect(tunes('My favourites').nth(0)).toHaveAttribute('aria-current', 'true');
+    await next.click();
+    await expect(win.locator('.sidp-name')).toHaveText('Beta');
+    await expect(row.locator('.sidp-list-at')).toHaveText('2 of 3');
+    await expect(win.locator('.sidp-play')).toHaveText('Pause');
+    await expect(win.getByRole('timer')).not.toHaveText('0:00', { timeout: 15_000 });
+    await expect(tunes('My favourites').nth(1)).toHaveAttribute('aria-current', 'true');
+    await expect(before).toHaveAttribute('title', 'The tune before in My favourites: Gamma (PageUp)');
+    // another song of the tune stays in the playlist
+    await win.getByRole('button', { name: 'The next song' }).click();
+    await expect(win.locator('.sidp-song')).toHaveText('Song 2 of 3');
+    await expect(row.locator('.sidp-list-at')).toHaveText('2 of 3');
+    await next.click();
+    await expect(win.locator('.sidp-name')).toHaveText('Alpha');
+    await expect(row.locator('.sidp-list-at')).toHaveText('3 of 3');
+    await expect(next).toBeDisabled();
+    await expect(next).toHaveAttribute('title', 'This is the last tune of My favourites');
+    await before.click();
+    await expect(win.locator('.sidp-name')).toHaveText('Beta');
+    await expect(win.locator('.sidp-song')).toHaveText('Song 1 of 3');
+    // PageUp and PageDown do the same
+    await win.locator('.sidp-name').click();
+    await page.keyboard.press('PageUp');
+    await expect(win.locator('.sidp-name')).toHaveText('Gamma');
+    await page.keyboard.press('PageDown');
+    await page.keyboard.press('PageDown');
+    await expect(win.locator('.sidp-name')).toHaveText('Alpha');
+  });
+
+  await test.step('the minimised player has the two arrows too', async () => {
+    await win.getByRole('button', { name: 'Minimise the SID player' }).click();
+    await expect(row).toHaveCount(0);
+    await expect(next).toBeDisabled();
+    await before.click();
+    await expect(win.locator('.sg-title')).toHaveText('Beta');
+    await expect(win.getByRole('status')).toHaveText('Song 1 of 3');
+    await next.click();
+    await expect(win.locator('.sg-title')).toHaveText('Alpha');
+    // (the strip is as wide as it was: the name, the time and five buttons in a line)
+    expect((await win.boundingBox())!.width).toBe(330);
+    expect((await win.boundingBox())!.height).toBeLessThan(40);
+    await win.getByRole('button', { name: 'Show the whole SID player' }).click();
+    await expect(row.locator('.sidp-list-at')).toHaveText('3 of 3');
+  });
+
+  await test.step('a tune of the playlist plays it from there; a tune played from its card has the library\'s SIDs behind the arrows', async () => {
+    await tunes('My favourites').nth(1).dblclick();
+    await expect(win.locator('.sidp-name')).toHaveText('Beta');
+    await expect(row.locator('.sidp-list-at')).toHaveText('2 of 3');
+    await tab.getByRole('region', { name: 'The playlist My favourites' }).getByRole('button', { name: 'Play Alpha' }).click();
+    await expect(win.locator('.sidp-name')).toHaveText('Alpha');
+    await expect(row.locator('.sidp-list-at')).toHaveText('3 of 3');
+    await tab.getByRole('tab', { name: /^SIDs/ }).click();
+    await tab.locator('.lib-card').filter({ hasText: 'Gamma' }).dblclick();
+    await expect(win.locator('.sidp-name')).toHaveText('Gamma');
+    await expect(row).toContainText('Library');
+    await expect(row.locator('.sidp-list-at')).toHaveText(/^[123] of 3$/);
+    const at = +(await row.locator('.sidp-list-at').innerText())[0];
+    await (at === 3 ? before : next).click();
+    await expect(win.locator('.sidp-name')).toHaveText(/^(Alpha|Beta)$/);
+    await win.getByRole('button', { name: 'Close the SID player' }).click();
+    await expect(win).toHaveCount(0);
+  });
+
+  await test.step('a tune moved to the Recycle Bin in the app leaves the playlist; one whose file is taken away by hand stays in it, struck out', async () => {
+    rmSync(join(lib, 'SIDs', 'Gamma.sid'));
+    await tab.getByRole('button', { name: 'Read the library again' }).click();
+    await tab.getByRole('tab', { name: /^Playlists/ }).click();
+    await expect.poll(() => names('My favourites')).toEqual(['Gamma', 'Beta', 'Alpha']);
+    await expect(tunes('My favourites').nth(0)).toHaveClass(/gone/);
+    await expect(tunes('My favourites').nth(0)).toContainText('its file is not in the library\'s SIDs any more');
+    await expect(tunes('My favourites').nth(0).getByRole('button', { name: 'Play Gamma' })).toBeDisabled();
+    // the playlist plays the tunes that are there
+    await tab.getByRole('region', { name: 'The playlist My favourites' }).getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(win.locator('.sidp-name')).toHaveText('Beta');
+    await expect(row.locator('.sidp-list-at')).toHaveText('1 of 2');
+    await win.getByRole('button', { name: 'Close the SID player' }).click();
+    await tunes('My favourites').nth(0).getByRole('button', { name: 'Take Gamma out of the playlist' }).click();
+    await expect.poll(() => names('My favourites')).toEqual(['Beta', 'Alpha']);
+  });
+});

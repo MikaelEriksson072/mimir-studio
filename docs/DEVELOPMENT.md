@@ -1587,9 +1587,29 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     with none when it has no tune for that start (`gen`), or the worklet waits for ever. The renderer preview plays
     real sound: set a low volume (`localStorage` `kr.sidPlayer`) before trying it there; the e2e runs are muted.
     Tests: core `test/tune-player.test.ts`, `script-sid.test.ts`; e2e `app-build.spec.ts` (the window: time, voices,
-    raster time, pause, songs, mute, the chip and the volume kept, minimised to a strip). An e2e test that plays in
+    raster time, pause, songs, mute, the chip and the volume kept, minimised to a strip, the strip's place and the
+    whole window's each kept). An e2e test that plays in
     VICE picks VICE first with `playMusicIn(page, 'vice')` (`e2e/helpers.ts`), before it gives the main process a
     `vicePath` of its own: the Settings dialog's Save writes the dialog's settings.
+76. Playlists of the library's SIDs (spec 10.6) and the player's two tune arrows (8.6). A playlist is a name and
+    tunes in order (`LibraryPlaylist`, `PlaylistTune { file, hash, song? }` in core `library.ts`, with the pure
+    changes `addPlaylist`, `renamePlaylist`, `removePlaylist`, `addPlaylistTunes`, `movePlaylistTune`,
+    `removePlaylistTune`); they are in `playlists.json` in the library's folder, a file of their own, since
+    `library.json` is written whole at every change. `LibraryStore.read()` gives them in `LibraryListing.playlists`
+    as the SIDs are now (`playlistsNow`: a file renamed by hand is found by its hash, one that is gone stays in its
+    list), `update()` and `remove()` of a .sid keep them in step, and `library:playlists` writes them all. An IPC
+    request is an object, never a bare array (the preload's `invoke` refuses it: "expected an object argument"), so
+    the request is `{ playlists }`. The window changes them through `useLibrary().editPlaylists(change)`, a queue:
+    each change is given the playlists as they are when its turn comes. Changes worked out from what a component
+    showed lost each other when three tunes were added quickly (the e2e test found it). The view is
+    `components/LibraryPlaylists.tsx` (the Library tab's kind `'playlists'`). The player's list is
+    `SidPlayerState.list` (`PlayerList` in `lib/player-tune.ts`, which has what needs no window: `tuneOfLibrary`,
+    `playlistTunes`, `stepOf`; the tests' TypeScript project has no DOM, so a test cannot import
+    `lib/sid-player.ts`); `sidPlayList` starts one, `sidStep` goes on in it, `sidPlay` of another tune drops it.
+    The manual's picture `lib-playlists` writes its tunes and playlists into the profile's library in `prepare`.
+    Tests: core `test/library.test.ts`, desktop `test/main.test.ts` and `test/library.test.ts`, e2e
+    `library.spec.ts` (the player's window is dragged off the playlist first: where it comes at first it covers the
+    playlist's buttons).
 
 ## Roadmap
 

@@ -1,5 +1,5 @@
 /* The library's folder (spec 10.6): a folder for each kind (SIDs, Sprites, Chars, Bitmaps, Snapshots) with the files the user added and
- * library.json, which keeps where each was taken from. Only this store touches the folder; the renderer names a file
+ * library.json, which keeps where each was taken from; playlists.json has the playlists of its SIDs. Only this store touches the folder; the renderer names a file
  * by its kind and its plain name in that kind's folder. One change at a time (a queue), as the quicksaves' history. */
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import {
   isLibraryFileName, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, libraryMaxBytes, libraryHash, libraryIndexJson, libraryItems, readLibraryFile, readLibraryIndex,
   safeFileName, sidWithTexts, uniqueLibraryName, withSnapshotNote, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind,
+  LIBRARY_PLAYLISTS, playlistsFileChanged, playlistsFileRemoved, playlistsJson, playlistsNow, readPlaylists, type LibraryPlaylist,
 } from '@mimir/core';
 import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
 
@@ -37,6 +38,14 @@ export class LibraryStore {
     await mkdir(this.dirOf(), { recursive: true });
     await writeFile(join(this.dirOf(), LIBRARY_INDEX), libraryIndexJson(entries));
   }
+  /** the playlists as playlists.json has them (none when it is not there or not read) */
+  private async readPlaylists(): Promise<LibraryPlaylist[]> {
+    try { return readPlaylists(JSON.parse(await readFile(join(this.dirOf(), LIBRARY_PLAYLISTS), 'utf8'))); } catch { return []; }
+  }
+  private async writePlaylists(lists: readonly LibraryPlaylist[]): Promise<void> {
+    await mkdir(this.dirOf(), { recursive: true });
+    await writeFile(join(this.dirOf(), LIBRARY_PLAYLISTS), playlistsJson(lists));
+  }
   /** the files in the kinds' folders (none that are too large, or not files) */
   private async files(): Promise<LibraryFile[]> {
     const out: LibraryFile[] = [];
@@ -57,13 +66,24 @@ export class LibraryStore {
   /** the library as the folders hold it; library.json is written again when a file was renamed or removed by hand */
   private async read(): Promise<LibraryListing> {
     const dir = this.dirOf(), exists = existsSync(dir);
-    if (!exists) return { dir, exists, items: [] };
+    if (!exists) return { dir, exists, items: [], playlists: [] };
     const r = libraryItems(await this.readIndex(), await this.files());
     if (r.changed) await this.writeIndex(r.index).catch(() => undefined);
-    return { dir, exists, items: r.items };
+    // the playlists' tunes follow a .sid renamed by hand (found by its bytes); one whose file is gone stays in its list
+    const p = playlistsNow(await this.readPlaylists(), r.items.filter(i => i.kind === 'sid'));
+    if (p.changed) await this.writePlaylists(p.playlists).catch(() => undefined);
+    return { dir, exists, items: r.items, playlists: p.playlists };
   }
 
   list(): Promise<LibraryListing> { return this.run(() => this.read()); }
+
+  /** The playlists written as they are given (playlists.json): the app makes and changes them, a list at a time. */
+  setPlaylists(lists: readonly LibraryPlaylist[]): Promise<LibraryListing> {
+    return this.run(async () => {
+      await this.writePlaylists(readPlaylists({ playlists: lists }));
+      return this.read();
+    });
+  }
 
   /** The file written in its kind's folder under a name of its own (`stem` made safe, and unique there), its entry
    *  in library.json. */
@@ -114,6 +134,11 @@ export class LibraryStore {
       const entry: LibraryEntry = { ...was, file, hash: req.kind === 'sid' || req.kind === 'snapshots' ? libraryHash(data) : was.hash,
         ...(req.name != null && req.name.trim() ? { name: req.name.trim() } : {}), ...(req.mc != null ? { mc: req.mc } : {}), ...(req.colors ? { colors: req.colors } : {}) };
       await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === req.kind && e.file.toLowerCase() === req.file.toLowerCase())), entry]);
+      // (a .sid renamed, or with another name in it: the playlists' tunes are still that file)
+      if (req.kind === 'sid' && (file !== req.file || entry.hash !== item.hash)) {
+        const lists = await this.readPlaylists(), next = playlistsFileChanged(lists, req.file, file, entry.hash);
+        if (lists.some((l, i) => l !== next[i])) await this.writePlaylists(next);
+      }
       return this.changed(req.kind, file);
     });
   }
@@ -126,6 +151,11 @@ export class LibraryStore {
       const index = await this.readIndex();
       const next = index.filter(e => !(e.kind === req.kind && e.file.toLowerCase() === req.file.toLowerCase()));
       if (next.length !== index.length) await this.writeIndex(next);
+      // (a .sid moved to the Recycle Bin here is taken out of the playlists)
+      if (req.kind === 'sid') {
+        const lists = await this.readPlaylists(), left = playlistsFileRemoved(lists, req.file);
+        if (lists.some((l, i) => l !== left[i])) await this.writePlaylists(left);
+      }
       return this.read();
     });
   }
