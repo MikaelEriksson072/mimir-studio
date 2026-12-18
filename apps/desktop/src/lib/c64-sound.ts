@@ -8,7 +8,7 @@
 
 import type { AsmC64 } from '@mimir/core';
 import { useScripts } from '../store/scripts';
-import { sidGiveWay } from './sid-player';
+import { sidGiveWay, sidOverRun, sidRunOver } from './sid-player';
 
 /** how far ahead of now a block is put when playing starts or has run dry (s) */
 const LEAD = 0.06;
@@ -85,28 +85,42 @@ export class C64SoundOut {
 /** the one sound output of Mimir's C64: the Assembler's debugger and the re-assembler's share it, one runs at a time */
 export const c64Sound = new C64SoundOut();
 
-/** what is said of the sound now, for the head's box: playing, or why nothing is heard */
-export interface SoundNow { playing: boolean; level: number; rate: number }
-export const soundNow = (): SoundNow => ({ playing: c64Sound.playing, level: c64Sound.level, rate: c64Sound.blocks ? c64Sound.rate : 0 });
+/** a run goes on whose sound Mimir's SID player has muted (its button: the tune that plays there is the one heard) */
+let hushed = false;
+
+/** what is said of the sound now, for the head's box: playing, or why nothing is heard (`hushed`: the SID player's
+ *  tune is heard in its place) */
+export interface SoundNow { playing: boolean; level: number; rate: number; hushed: boolean }
+export const soundNow = (): SoundNow => ({ playing: c64Sound.playing, level: c64Sound.level, rate: c64Sound.blocks ? c64Sound.rate : 0, hushed });
 
 /**
  * The sound of a whole C64 as it runs on in its time: `frame` after each animation frame's run takes the samples of
  * the time gone and plays them, by the C64 screen's settings as they are then (Sound on, its volume, the SID's
  * model); `end` when the run stops. Heard at the C64's own speed only (`speed` 1): slower or faster, and stepped, the
  * chip just keeps up with the registers. With Sound off the machine has no chip, which costs nothing.
+ *
+ * A tune in Mimir's SID player and the run are not heard together: the tune gives way to a run that is heard and
+ * goes on when the run stops (or its Sound is turned off); with the player's own button the run is the one muted,
+ * for as long as a tune plays there.
  */
 export function soundRun(m: AsmC64): { frame: (speed: number) => void; end: () => void } {
+  let heard = false;
+  /** the run is heard from now on, or not any more: the player's tune gives way to it, and comes back after it */
+  const hear = (on: boolean) => { if (on === heard) return; heard = on; if (on) sidGiveWay(); else sidRunOver(); };
   // (the sound output is open before the run starts to count its time; the C64 screen's panel has opened it already)
-  // (a tune playing in Mimir's SID player gives way to a C64 that has its own sound)
-  if (useScripts.getState().c64.sound) { c64Sound.warm(); sidGiveWay(); }
+  if (useScripts.getState().c64.sound) c64Sound.warm();
   return {
     frame: speed => {
       const p = useScripts.getState().c64;
-      if (!p.sound) { if (m.soundModel != null) { m.sound(null); c64Sound.rest(); } return; }
+      if (!p.sound) { if (m.soundModel != null) { m.sound(null); c64Sound.rest(); } hushed = false; hear(false); return; }
       m.sound({ rate: c64Sound.rate, model: p.sid });
-      const s = m.takeSound(speed === 1);
+      // the player's tune is the one heard: the chip just keeps up with the registers, as at another speed
+      const over = sidOverRun(), now = !over && speed === 1;
+      if (over !== hushed) { hushed = over; if (over) c64Sound.rest(); }
+      hear(now);
+      const s = m.takeSound(now);
       if (s?.length) c64Sound.push(s, p.volume);
     },
-    end: () => { m.takeSound(false); c64Sound.rest(); },
+    end: () => { m.takeSound(false); c64Sound.rest(); hushed = false; hear(false); },
   };
 }

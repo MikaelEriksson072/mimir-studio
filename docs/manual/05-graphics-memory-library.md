@@ -374,6 +374,7 @@ area: the SID player's window
 10. **The volume** — the player's volume, and beside it the level of what goes to the sound output.
 11. **VICE's ROMs** or **Stand-in ROMs** — which ROMs the tune's C64 has.
 12. **Minimise** — makes the window a strip with the tune's name, its time and **Pause**. The tune plays on.
+13. **C64** — mutes the runs of Mimir's C64 while a tune plays here (see [The tune and a run](#the-tune-and-a-run)).
 
 Drag the window by its head. `Esc` or **×** closes it, and that stops the tune.
 
@@ -389,13 +390,42 @@ The chip, the volume, both places and whether it is minimised are remembered.
 A tune from the library has a row more, above **Pause**: the name of the playlist it is played from (or **Library**,
 for a tune played by itself), where the tune is in it (`2 of 5`), and two arrows. The left arrow plays **the tune
 before**, the right one **the next tune** (`PageUp` and `PageDown`). At the first and the last tune an arrow is greyed
-out. The strip has the two arrows too, on each side of **Pause**. The player does not go on to the next tune by
-itself: a SID tune has no end to wait for. See [Playlists](#playlists).
+out. The strip has the two arrows too, on each side of **Pause**. See [Playlists](#playlists).
+
+The player goes on to the next tune by itself. A SID tune has no end of its own, so the row has a choice of when:
+
+| Choice | The next tune plays |
+|---|---|
+| **Next: after 3:00** (as it comes; 1 to 10 minutes) | when the tune has played that long, or has been silent for five seconds before that |
+| **Next: when silent** | only when the tune has been silent for five seconds: a tune that loops plays until you click an arrow |
+| **Next: by hand** | never: only the arrows change the tune |
+
+A tune that stops or cannot be played is followed by the next one after three seconds, unless the choice is **by
+hand**. The time is the tune's own, so a pause does not count. The last tune of the list plays on. The choice is
+remembered.
 
 The tune's C64 uses VICE's ROMs when VICE is set in Settings → Toolchain, else stand-ins of Mimir's own. Most tunes
 never call the ROMs and play the same with both. One that does stops with the stand-ins, and the window says so.
 
-A run of Mimir's C64 with **Sound** on pauses the player (*Paused for the C64's run*); **Play** lets it go on.
+#### The tune and a run
+
+A tune in the player and a run of Mimir's C64 (in the Assembler's or the re-assembler's debugger) are not heard
+together. The **C64** button in the player's head, also in the strip, picks which one you hear:
+
+| The **C64** button | A run with **Sound** on | The tune |
+|---|---|---|
+| not pressed (as it comes) | is heard | pauses for the run (*Paused for the C64's run*) and goes on by itself half a second after the run stops |
+| pressed | is muted while a tune plays | plays on through the run |
+
+- **The tune comes back** when the run stops at a breakpoint or a **Pause**, when you leave the debugger, when the
+  C64's **Sound** is turned off, and at another CPU speed than 100% (the C64 is silent then). **Continue** within half
+  a second leaves it paused.
+- **A tune you paused yourself** stays paused when the run stops.
+- **Play** while a run holds the tune lets it go on over the run, both heard, as before.
+- **With the button pressed**, the run is muted only while a tune plays: pause the tune or close the player and the
+  run is heard again. The C64 screen's **Sound** box then says *Muted by the SID player while its tune plays*.
+
+The button is remembered.
 
 With a C64 Ultimate set up, the palette can play the music block at the cursor on its real SID (see
 [C64 Ultimate](13-c64-ultimate.md)).
@@ -535,8 +565,8 @@ area: the Library tab
 6. **A tune** — its name, author and release. Double-click it, or click its play button, to play the playlist from
    there. The tune that plays has a frame.
 7. **Up**, **down** and **×** — move the tune in the playlist, or take it out of it. It stays in the library.
-8. **The tune before** and **The next tune** — the player's arrows, with the playlist's name and where the tune is
-   in it.
+8. **The tune before** and **The next tune** — the player's arrows, with the playlist's name, where the tune is
+   in it, and when the next tune plays by itself (see [Mimir's own SID player](#mimirs-own-sid-player)).
 
 You can also add a tune from its card: right-click it and choose **Add to playlist**, then a playlist or **A new
 playlist** (named `Playlist 1`; rename it here). The detail view of a SID has **Add to playlist** too. With another

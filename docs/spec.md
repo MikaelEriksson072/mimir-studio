@@ -1055,10 +1055,48 @@ skilja från det som bara stod där, och det ändras inte bakom användarens ryg
   Pause/Play, lika bred som förut. PageUp och PageDown gör detsamma (← → är fortfarande sångerna i låten). Vid första
   och sista låten är pilen grå: listan går inte runt. En annan sång i samma låt, och *From the start*, behåller listan;
   ett musikblock eller ett skripts `sid.play` har ingen lista och inga pilar. Mina val: tangenterna, att listan inte
-  går runt, att en ensam bibliotekslåt får bibliotekets SID:ar bakom pilarna, och att spelaren **inte går vidare av
-  sig själv**: en SID-låt har inget slut att vänta på (ingen längd i filen, och HVSC:s Songlengths finns inte här).
-- **En körning i Mimirs C64 med ljud** (`soundRun`) pausar låten (`sidGiveWay`): fönstret säger *Paused for the C64's
-  run*, och *Play* låter den gå vidare.
+  går runt, och att en ensam bibliotekslåt får bibliotekets SID:ar bakom pilarna.
+- **Vidare till nästa låt av sig själv** (2026-12-18; först inte byggt, sedan användaren: "låt spelaren gå vidare
+  till nästa låt av sig själv"). En SID-låt har inget slut i filen, så slutet är en regel (`lib/player-tune.ts`:
+  `AUTO_NEXT`, `nextDue`, `quietNow`; `told` i `lib/sid-player.ts` frågar vid varje besked från workern):
+  - **Tiden**: låten har spelat så länge som radens val säger, *Next: after 3:00* som den kommer (1, 2, 3, 4, 5, 7
+    eller 10 minuter). Det är låtens egen tid: en paus räknas inte.
+  - **Tystnad**: SID:en har inte låtit på fem sekunder av låtens tid (`QUIET_SECONDS`): alla tre rösters envelope
+    är 0 eller volymen är 0, och volymregistret skrivs inte som samplingar gör (`volumeHz`). *Next: when silent*
+    är den regeln ensam, så en låt som går runt spelar tills användaren klickar.
+  - **Stopp**: en låt som stannat (`end`, t.ex. ett anrop av KERNAL med ersättnings-ROM) eller inte gick att spela
+    följs av nästa efter tre sekunder (`STOPPED_MS`), så att fönstret hinner säga varför.
+  - *Next: by hand* stänger av alla tre. Valet sparas (`auto` i `kr.sidPlayer`, `sidAuto`). Sista låten spelar
+    vidare; remsan har inget val men följer det.
+  - **Mätt**: bibliotekets fem låtar är aldrig tysta längre än 0,1 s under fyra minuter (alla går runt), så där är
+    det tiden som byter låt; tystnadsregeln klipper ingen av dem.
+  - **Mina val, inte användarens ord**: tre minuter som standard, fem sekunders tystnad, att valet sitter i spelarens
+    rad och gäller alla listor, också bibliotekets SID:ar bakom en ensam låt, och att sista låten spelar vidare.
+  - **Inte gjort**: låtens riktiga längd (HVSC:s Songlengths, som går på filens MD5, eller en längd per låt i
+    spellistan), en toning ut före bytet, blanda och upprepa.
+- **Låten och en körning i Mimirs C64** hörs inte samtidigt (`soundRun` i `lib/c64-sound.ts`). Först pausade en
+  körning med ljud låten och den stod kvar pausad; sedan användaren (2026-12-18): "inför en snabb knapp för mute
+  assembler/debug musiken i musikspelar fönstret. Fall jag bara vill höra musiken från library/spellistan. I annat
+  fall, mute musiken jag spelar från library och fortsätt spela när jag hoppar ur assembler/debuggers körningar."
+  - **Knappen C64** i spelarens huvud, också i remsan (högtalare och texten *C64*, `aria-pressed`; `quietRuns` i
+    `kr.sidPlayer`, `sidQuietRuns`). **Intryckt** är körningens ljud tyst så länge en låt spelar i spelaren
+    (`sidOverRun`): chippet följer bara registren, som i en annan fart, och C64-skärmens Sound-ruta säger *Muted by
+    the SID player while its tune plays*. Pausas låten för hand eller stängs spelaren hörs körningen igen.
+  - **Inte intryckt** (som den kommer) ger låten vika för en körning som hörs (`sidGiveWay`: *Paused for the C64's
+    run*) och **fortsätter av sig själv** när körningen inte hörs längre (`sidRunOver`, en halv sekund efter,
+    `RUN_OVER_MS`): körningen stannade vid en brytpunkt eller Pause, debuggern lämnades, C64:ans Sound stängdes av,
+    eller farten är en annan än 100 %. En körning som startar igen inom den halva sekunden (Continue förbi en
+    brytpunkt) lämnar låten pausad, så att den inte hackar. En låt som användaren själv pausat står kvar pausad;
+    *Play* medan körningen håller låten låter båda höras, som förut.
+  - Knappen tryckt medan en körning går: låten fortsätter genast och körningen tystnar; släppt: låten ger vika i
+    nästa bildruta.
+  - **Mina val, inte användarens ord**: att knappen bara tystar körningen medan en låt faktiskt spelar; den halva
+    sekunden; att låten kommer tillbaka vid varje stopp (också en brytpunkt), inte först när debuggern stängs; att
+    knappen gäller alla låtar i spelaren, också ett musikblock, inte bara bibliotekets.
+  - **Inte gjort**: en egen volym för körningen i spelaren; att låten tonas in och ut.
+  - Test: e2e `assembler.spec.ts` "a tune in Mimir's SID player and a run of the C64 are not heard together…"
+    (Continue och Pause, knappen före och under en körning, låten pausad för hand, Sound av, 50 %, och en handpausad
+    låt som står kvar).
 - **Mina val, inte användarens ord**: att det först var ett val bredvid de två andra och inte standard; ett fönster i appen
   och inte en flik; att drivrutinen återanvänds i stället för en spelare som anropar init och play från värden; mute,
   kurvan och rastertiden; att stänga = stopp.
@@ -1070,14 +1108,14 @@ skilja från det som bara stod där, och det ändras inte bakom användarens ryg
   är över noll; e2e-testet säger detsamma om den byggda appen. Ingen har lyssnat på den i den byggda appen än: fråga
   hur den låter.
 - **Inte gjort**: flera anrop av play per bildruta eller CIA-takt enligt en .sid-fils `speed`-flaggor (som i VICE-vägen:
-  en gång per bildruta), NTSC, två SID, snabbspolning, export till WAV; att gå vidare till nästa låt av sig själv
-  (efter en tid, eller efter HVSC:s Songlengths), blanda och upprepa.
+  en gång per bildruta), NTSC, två SID, snabbspolning, export till WAV.
 - **Tester**: core `test/tune-player.test.ts` (6: tonhöjd och tid utan ROM-filer, låt i A/X/Y, mute, modell,
   rastertiden, stopp i KERNAL med ersättningarna, en låt utan play och en under KERNAL, samma med VICE:s ROM),
   `script-sid.test.ts` (`in: "mimir"`, `ScriptSidRequest.tune`), `main.test.ts` (inställningen), e2e
   `app-build.spec.ts` "a music block plays in Mimir's own SID player, as the app comes…" (med remsan); testerna som
   spelar i VICE väljer VICE i Settings först (`playMusicIn` i `e2e/helpers.ts`). Pilarna: `apps/desktop/test/library.test.ts`
-  (`tuneOfLibrary`, `playlistTunes`, `stepOf`) och e2e `library.spec.ts` "playlists of the library's SIDs…" (10.6).
+  (`tuneOfLibrary`, `playlistTunes`, `stepOf`, `nextDue`, `quietNow`, `autoNext`) och e2e `library.spec.ts` "playlists of
+  the library's SIDs…" (10.6; också: tysta låtar som går vidare av sig själva till den sista, och *by hand* som stannar).
 
 **I DeepSID** (`electron/main/deepsid.ts`) går `.sid`-filen till sidans Load SID, och när den listats klickas dess rad. DeepSID
 hämtar sin mapplista med jQuery-anrop när sidan öppnas, och ett klick på en rad spelar `browser.songs[rad − subFolders]`.
@@ -5122,7 +5160,7 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     är markerad. Ett SID-korts högerklicksmeny har *Add to playlist* med listorna och *A new playlist* (som får
     namnet *Playlist 1* …), och SID:ens detaljvy har samma val, med den valda sången om den inte är låtens första.
   - **Spelas** alltid i Mimirs egen SID-spelare (8.6), vad Settings än väljer: VICE och DeepSID spelar en fil i taget
-    och har inga pilar. Spelarens pilar går till låten före och nästa.
+    och har inga pilar. Spelarens pilar går till låten före och nästa, och spelaren går vidare av sig själv (8.6).
   - **Ändringarna i kö** (`editPlaylists` i `store/library.ts`): varje ändring utgår från listorna som de är när
     dess tur kommer. E2e-testet hittade varför: tre låtar tillagda snabbt efter varandra skrev över varandra när
     varje utgick från vad fönstret visade.

@@ -30,6 +30,37 @@ export function stepOf(list: PlayerList | null, by: number): PlayerList | null {
   return at < 0 || at >= list.tunes.length ? null : { ...list, at };
 }
 
+/**
+ * When the player goes on to the next tune of its list by itself (the user: "låt spelaren gå vidare till nästa låt av
+ * sig själv"). A SID tune has no end in its file, so the end is taken to be: so many seconds played, or no sound for
+ * QUIET_SECONDS (a tune that ended went silent). AUTO_OFF: never; AUTO_QUIET: when it is silent only; else the
+ * seconds, and when it is silent before them.
+ */
+export const AUTO_OFF = 0, AUTO_QUIET = -1;
+export const AUTO_NEXT: readonly number[] = [AUTO_OFF, AUTO_QUIET, 60, 120, 180, 240, 300, 420, 600];
+export const AUTO_NEXT_DEFAULT = 180;
+/** so long without a sound, in the tune's time, and the tune is taken to be over */
+export const QUIET_SECONDS = 5;
+/** so long after a tune stopped or could not be played (in the clock's time) the next one is played */
+export const STOPPED_MS = 3000;
+export const autoNext = (v: unknown): number => (typeof v === 'number' && AUTO_NEXT.includes(v) ? v : AUTO_NEXT_DEFAULT);
+/** a choice of AUTO_NEXT in words */
+export const autoNextName = (v: number): string => (v === AUTO_OFF ? 'Next: by hand' : v === AUTO_QUIET ? 'Next: when silent' : `Next: after ${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`);
+
+/** Whether the SID makes no sound: the three voices' envelopes are at 0 (0-255 each) or the volume is, and the volume
+ *  register is not written as samples are (`volumeHz`: its writes a second). */
+export function quietNow(o: { env: readonly number[]; regs: ArrayLike<number>; volumeHz: number }): boolean {
+  if (o.volumeHz > 0) return false;
+  return ((o.regs[0x18] ?? 0) & 0x0f) === 0 || o.env.every(v => v <= 0);
+}
+
+/** why the next tune is due: `seconds` of the tune played, `quiet` of them last without a sound; null: it is not */
+export function nextDue(auto: number, seconds: number, quiet: number): 'time' | 'quiet' | null {
+  if (auto === AUTO_OFF) return null;
+  if (auto > 0 && seconds >= auto) return 'time';
+  return quiet >= QUIET_SECONDS ? 'quiet' : null;
+}
+
 /** A .sid of the library as the player takes it, with `song` (not given: the one it starts with). Throws when its
  *  file is no PSID. */
 export function tuneOfLibrary(item: LibraryItem, song?: number): PlayerTune {

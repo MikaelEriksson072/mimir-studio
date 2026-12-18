@@ -126,6 +126,7 @@ export const SHOTS: Shot[] = [
       page => page.getByRole('slider', { name: 'The player\'s volume' }),
       { at: page => page.locator('.sidp-roms'), place: 'right' },
       { at: page => page.getByRole('button', { name: 'Minimise the SID player' }), place: 'top' },
+      { at: page => page.getByRole('button', { name: 'Mute the C64\'s runs' }), place: 'top' },
     ],
   },
   {

@@ -1606,6 +1606,16 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `SidPlayerState.list` (`PlayerList` in `lib/player-tune.ts`, which has what needs no window: `tuneOfLibrary`,
     `playlistTunes`, `stepOf`; the tests' TypeScript project has no DOM, so a test cannot import
     `lib/sid-player.ts`); `sidPlayList` starts one, `sidStep` goes on in it, `sidPlay` of another tune drops it.
+    The player goes on to the next tune by itself (`SidPlayerState.auto`, one of `AUTO_NEXT`; `nextDue` and
+    `quietNow` in `lib/player-tune.ts`, asked in `told` at each state the worker sends): after the time picked, when
+    the SID has been silent for `QUIET_SECONDS` of the tune's time, or `STOPPED_MS` after the tune stopped or failed
+    (`afterStop`). A test whose tunes are silent (an rts for init and play) therefore sees them change after five
+    seconds unless it picks *Next: by hand* first.
+    The tune and a run of Mimir's C64 are not heard together (`soundRun` in `lib/c64-sound.ts`): each frame says
+    whether the run is heard now (Sound on, 100%, and not `sidOverRun()`), and a change calls `sidGiveWay` (the
+    tune pauses, `byRun`) or `sidRunOver` (it goes on `RUN_OVER_MS` later, unless a run is heard again before or the
+    user paused it). The player's C64 button (`quietRuns`, `sidQuietRuns`) mutes the run instead while a tune
+    plays; e2e `assembler.spec.ts`.
     The manual's picture `lib-playlists` writes its tunes and playlists into the profile's library in `prepare`.
     Tests: core `test/library.test.ts`, desktop `test/main.test.ts` and `test/library.test.ts`, e2e
     `library.spec.ts` (the player's window is dragged off the playlist first: where it comes at first it covers the

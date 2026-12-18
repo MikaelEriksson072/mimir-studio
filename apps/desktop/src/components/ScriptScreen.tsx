@@ -249,7 +249,7 @@ function SoundMeter({ why }: { why: string | null }) {
   return (
     <div className="c64s-sound-now">
       <div className="c64s-meter" role="meter" aria-label="Sound level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={level} title="How loud the C64's sound is now: the loudest sample of the last moments, of the most the output can play"><span style={{ width: `${level}%` }} /></div>
-      <span className="c64s-sound-say" role="status">{why ?? (now.playing ? `Playing, ${now.rate.toLocaleString('en-US').replace(/,/g, ' ')} samples a second` : 'Nothing is played yet')}</span>
+      <span className="c64s-sound-say" role="status">{why ?? (now.hushed ? 'Muted by the SID player while its tune plays' : now.playing ? `Playing, ${now.rate.toLocaleString('en-US').replace(/,/g, ' ')} samples a second` : 'Nothing is played yet')}</span>
     </div>
   );
 }

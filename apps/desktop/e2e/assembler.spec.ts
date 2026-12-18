@@ -840,6 +840,144 @@ test('the sound of the whole C64: heard as it runs on at 100%, the Sound box in 
   await asmRunsIn(page, 'memory');
 });
 
+test('a tune in Mimir\'s SID player and a run of the C64 are not heard together: the tune pauses for the run and goes on when it stops; the player\'s C64 button mutes the runs instead', async ({ workDir: work, app, page, userData }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  // a tune of the library (init and play an rts each), and a program that holds a sawtooth at full volume
+  const sid = Buffer.alloc(0x7c + 2 + 3);
+  sid.write('PSID', 0, 'latin1');
+  sid.writeUInt16BE(2, 4); sid.writeUInt16BE(0x7c, 6); sid.writeUInt16BE(0x1000, 0x0a); sid.writeUInt16BE(0x1001, 0x0c); sid.writeUInt16BE(1, 0x0e); sid.writeUInt16BE(1, 0x10);
+  sid.write('Alpha', 0x16, 'latin1'); sid.write('Ann', 0x36, 'latin1'); sid.write('1987 Test', 0x56, 'latin1');
+  sid.writeUInt16BE(0x14, 0x76);
+  sid[0x7c] = 0x00; sid[0x7d] = 0x10; sid.fill(0x60, 0x7e);
+  mkdirSync(join(userData, 'library', 'SIDs'), { recursive: true });
+  writeFileSync(join(userData, 'library', 'SIDs', 'Alpha.sid'), sid);
+  const dir = join(work, 'sound');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:\n  lda #$0f\n  sta $d418\n  lda #$1d\n  sta $d401\n  lda #$f0\n  sta $d406\n  lda #$21\n  sta $d404\nloop:\n  inc $d020\n  jmp loop\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await asmRunsIn(page, 'c64');
+  const tabs = page.locator('.main-tabs');
+  const dbgPanel = page.getByRole('complementary', { name: 'Debugger' });
+  const screen = page.getByRole('region', { name: 'C64 screen' });
+  const button = screen.getByRole('button', { name: 'Sound' });
+  const box = page.getByRole('dialog', { name: 'Sound' });
+  const meter = box.getByRole('meter', { name: 'Sound level' });
+  const level = async () => Number(await meter.getAttribute('aria-valuenow'));
+  /** what the C64's Sound box says of the sound now (the box opened when it is not) */
+  const c64Says = async (text: string | RegExp) => { if (!await box.isVisible()) await button.click(); await expect(box.getByRole('status')).toHaveText(text); };
+  const playing = /^Playing, \d\d \d{3} samples a second$/;
+  const win = page.getByRole('dialog', { name: 'SID player' });
+  const runs = win.getByRole('button', { name: 'Mute the C64\'s runs' });
+  /** the tune goes on (the strip's button would pause it) or is held */
+  const tuneGoes = () => expect(win.getByRole('button', { name: 'Pause the tune' })).toBeVisible();
+  const tuneHeld = async (why: string) => { await expect(win.getByRole('button', { name: 'Play the tune' })).toBeVisible(); await expect(win.getByRole('status')).toHaveText(why); };
+  const time = async () => { const [m, sec] = (await win.getByRole('timer').innerText()).split(':').map(Number); return m * 60 + sec; };
+
+  await test.step('a tune of the library plays in the player, minimised to its strip down to the left; its head has the C64 button, not pressed', async () => {
+    await tabs.getByRole('tab', { name: 'Library', exact: true }).click();
+    await page.locator('.lib-tab .lib-card').filter({ hasText: 'Alpha' }).dblclick();
+    await expect(win.locator('.sidp-name')).toHaveText('Alpha');
+    await expect(runs).toHaveAttribute('aria-pressed', 'false');
+    await expect(runs).toHaveText('C64');
+    await expect(runs).toHaveAttribute('title', /^A run of Mimir's C64 with Sound on pauses the tune, and the tune goes on when the run stops\. Click to mute the runs instead/);
+    await win.getByRole('button', { name: 'Minimise the SID player' }).click();
+    await expect(runs).toBeVisible();
+    const head = (await win.locator('.sg-title').boundingBox())!, view = page.viewportSize() ?? await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    await page.mouse.move(head.x + 10, head.y + head.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(60, view.height - 70, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await win.boundingBox())!.x).toBeLessThan(80);
+    await tuneGoes();
+    await tabs.getByRole('tab', { name: 'Assembler' }).click();
+  });
+
+  await test.step('Continue: the run is heard and the tune is held for it; the run paused, the tune goes on by itself', async () => {
+    await page.getByRole('button', { name: /^Debug/ }).click();
+    await expect(dbgPanel.getByRole('status')).toContainText('main.asm line 3', { timeout: 30_000 });
+    await tuneGoes();
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await tuneHeld('Paused for the C64\'s run');
+    await c64Says(playing);
+    await expect.poll(level).toBeGreaterThan(5);
+    const held = await time();
+    await page.waitForTimeout(1500);
+    expect(await time()).toBe(held);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await tuneGoes();
+    await expect.poll(time, { timeout: 15_000 }).toBeGreaterThan(held);
+  });
+
+  await test.step('the C64 button pressed: a run is muted while the tune plays, and the C64\'s Sound box says so', async () => {
+    await runs.click();
+    await expect(runs).toHaveAttribute('aria-pressed', 'true');
+    await expect(runs).toHaveAttribute('title', /^The sound of Mimir's C64 \(a run in the Assembler's or the re-assembler's debugger\) is muted while a tune plays here\./);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.sidPlayer') ?? '{}').quietRuns)).toBe(true);
+    await page.getByRole('button', { name: /^Continue/ }).click();
+    await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+    await c64Says('Muted by the SID player while its tune plays');
+    expect(await level()).toBe(0);
+    await tuneGoes();
+    const was = await time();
+    await expect.poll(time, { timeout: 15_000 }).toBeGreaterThan(was);
+  });
+
+  await test.step('the tune paused by hand, the run is heard; played again, the run is muted again', async () => {
+    await win.getByRole('button', { name: 'Pause the tune' }).click();
+    await tuneHeld('Paused');
+    await c64Says(playing);
+    await expect.poll(level).toBeGreaterThan(5);
+    await win.getByRole('button', { name: 'Play the tune' }).click();
+    await tuneGoes();
+    await c64Says('Muted by the SID player while its tune plays');
+    await expect.poll(level).toBe(0);
+  });
+
+  await test.step('the button let go while the run goes on: the tune is held for the run; pressed again, it goes on at once', async () => {
+    await runs.click();
+    await expect(runs).toHaveAttribute('aria-pressed', 'false');
+    await tuneHeld('Paused for the C64\'s run');
+    await c64Says(playing);
+    await runs.click();
+    await tuneGoes();
+    await c64Says('Muted by the SID player while its tune plays');
+    await runs.click();
+    await tuneHeld('Paused for the C64\'s run');
+  });
+
+  await test.step('the C64\'s Sound turned off, or another speed: the run is not heard, and the tune goes on', async () => {
+    if (!await box.isVisible()) await button.click();
+    await box.getByRole('switch', { name: 'Sound' }).click();
+    await tuneGoes();
+    await box.getByRole('switch', { name: 'Sound' }).click();
+    await tuneHeld('Paused for the C64\'s run');
+    await page.keyboard.press('Escape');
+    await screen.getByRole('combobox', { name: 'CPU speed' }).selectOption({ label: '50%' });
+    await tuneGoes();
+    await screen.getByRole('combobox', { name: 'CPU speed' }).selectOption({ label: '100%' });
+    await tuneHeld('Paused for the C64\'s run');
+  });
+
+  await test.step('a tune paused by hand stays paused when the run stops', async () => {
+    await win.getByRole('button', { name: 'Play the tune' }).click();
+    await tuneGoes();
+    await win.getByRole('button', { name: 'Pause the tune' }).click();
+    await tuneHeld('Paused');
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Continue/ })).toBeVisible();
+    await page.waitForTimeout(1200);
+    await tuneHeld('Paused');
+    await win.getByRole('button', { name: 'Close the SID player' }).click();
+  });
+});
+
 test('the speed of the whole C64: 100% is the C64\'s own time, 10% a tenth of it with the picture shown as the beam draws it, Turbo faster; picked in the screen\'s head, changed as it runs, kept', async ({ workDir: work, app, page }) => {
   const vice = 'C:\\C64\\VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };

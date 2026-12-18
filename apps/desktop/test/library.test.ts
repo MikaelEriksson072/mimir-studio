@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { AsmC64, checkAsm, libraryHash, makePsid, picture, pictureData, sidWithTexts, writeSnapshot, type LibraryItem } from '@mimir/core';
 import { findC64Roms } from '@mimir/core/node';
-import { playlistTunes, stepOf, tuneOfLibrary } from '../src/lib/player-tune';
+import { AUTO_NEXT, AUTO_NEXT_DEFAULT, AUTO_OFF, AUTO_QUIET, autoNext, autoNextName, nextDue, playlistTunes, quietNow, QUIET_SECONDS, stepOf, tuneOfLibrary } from '../src/lib/player-tune';
 import { deepSidName, itemCount, itemFrom, itemImage, itemWhat, LIB_COLORS, LIB_KIND, libraryKindOf, libraryMatches, libraryOrder, sameInLibrary, sidInfo, snapInfo } from '../src/lib/library';
 
 const roms = findC64Roms();
@@ -154,5 +154,32 @@ describe('the library\'s tunes in Mimir\'s own SID player', () => {
     expect(stepOf(stepOf(list, -1), -1)).toBeNull();
     expect(stepOf(null, 1)).toBeNull();
     expect(list.at).toBe(1);
+  });
+
+  it('goes on by itself when the tune has played its time or has been silent a while', () => {
+    // after three minutes as it comes; what is no choice is that too
+    expect(AUTO_NEXT_DEFAULT).toBe(180);
+    expect([autoNext(undefined), autoNext(61), autoNext('60'), autoNext(60), autoNext(AUTO_OFF), autoNext(AUTO_QUIET)]).toEqual([180, 180, 180, 60, AUTO_OFF, AUTO_QUIET]);
+    expect(AUTO_NEXT.map(autoNextName)).toEqual(['Next: by hand', 'Next: when silent', 'Next: after 1:00', 'Next: after 2:00', 'Next: after 3:00', 'Next: after 4:00', 'Next: after 5:00', 'Next: after 7:00', 'Next: after 10:00']);
+    // by hand: never
+    expect(nextDue(AUTO_OFF, 9999, 9999)).toBeNull();
+    // the time, or silence before it
+    expect(nextDue(180, 179.9, 0)).toBeNull();
+    expect(nextDue(180, 180, 0)).toBe('time');
+    expect(nextDue(180, 40, QUIET_SECONDS - 0.1)).toBeNull();
+    expect(nextDue(180, 40, QUIET_SECONDS)).toBe('quiet');
+    // when silent only: no time ends it
+    expect(nextDue(AUTO_QUIET, 9999, 0)).toBeNull();
+    expect(nextDue(AUTO_QUIET, 9999, QUIET_SECONDS)).toBe('quiet');
+  });
+
+  it('takes a tune to be silent when no voice sounds or the volume is 0, unless samples are played', () => {
+    const regs = (volume: number) => { const r = new Uint8Array(25); r[0x18] = volume; return r; };
+    expect(quietNow({ env: [0, 0, 0], regs: regs(0x1f), volumeHz: 0 })).toBe(true);
+    expect(quietNow({ env: [0, 3, 0], regs: regs(0x1f), volumeHz: 0 })).toBe(false);
+    // the volume at 0 (the filter's bits beside it do not count)
+    expect(quietNow({ env: [255, 255, 255], regs: regs(0x10), volumeHz: 0 })).toBe(true);
+    // samples: the volume register is the sound
+    expect(quietNow({ env: [0, 0, 0], regs: regs(0x00), volumeHz: 7800 })).toBe(false);
   });
 });

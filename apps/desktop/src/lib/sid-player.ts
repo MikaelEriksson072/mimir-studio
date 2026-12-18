@@ -6,8 +6,8 @@
  * two, hands a tune over, and keeps what the player's window shows (components/SidPlayerWindow.tsx). */
 import { create } from 'zustand';
 import { sidModel, type LibraryItem, type LibraryPlaylist, type Roms, type SidModel, type TunePlayTime } from '@mimir/core';
-import { playlistTunes, stepOf, type PlayerList, type PlayerTune } from './player-tune';
-export { playlistTunes, tuneOfLibrary, type PlayerList, type PlayerTune } from './player-tune';
+import { AUTO_OFF, autoNext, nextDue, playlistTunes, quietNow, STOPPED_MS, stepOf, type PlayerList, type PlayerTune } from './player-tune';
+export { AUTO_NEXT, autoNextName, playlistTunes, tuneOfLibrary, type PlayerList, type PlayerTune } from './player-tune';
 import { store } from './util';
 import type { SidWorkerIn, SidWorkerOut } from '../workers/sid-player.worker';
 
@@ -38,15 +38,21 @@ export interface SidPlayerState {
   /** where the strip is: a place of its own, so that minimising the window and showing it whole again put each back
    *  where it was left (null: where the whole window is) */
   sx: number | null; sy: number | null;
+  /** when the next tune of the list is played by itself (AUTO_NEXT of lib/player-tune.ts: never, when the tune is
+   *  silent, or after so many seconds too) */
+  auto: number;
+  /** The sound of Mimir's C64 (a run in the Assembler's or the re-assembler's debugger) is muted while a tune plays
+   *  here: the tune is the one heard. Off, a run that is heard pauses the tune, which goes on when the run stops. */
+  quietRuns: boolean;
   set: (p: Partial<SidPlayerState>) => void;
 }
 
 const PREFS = 'kr.sidPlayer';
-interface Prefs { volume: number; model: SidModel; x: number | null; y: number | null; small: boolean; sx: number | null; sy: number | null }
+interface Prefs { volume: number; model: SidModel; x: number | null; y: number | null; small: boolean; sx: number | null; sy: number | null; auto: number; quietRuns: boolean }
 const readPrefs = (): Prefs => {
   const v = store.get<Partial<Prefs> | null>(PREFS, null) ?? {};
   const place = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n) : null);
-  return { volume: typeof v.volume === 'number' && Number.isFinite(v.volume) ? Math.max(0, Math.min(100, Math.round(v.volume))) : 70, model: sidModel(v.model), x: place(v.x), y: place(v.y), small: v.small === true, sx: place(v.sx), sy: place(v.sy) };
+  return { volume: typeof v.volume === 'number' && Number.isFinite(v.volume) ? Math.max(0, Math.min(100, Math.round(v.volume))) : 70, model: sidModel(v.model), x: place(v.x), y: place(v.y), small: v.small === true, auto: autoNext(v.auto), quietRuns: v.quietRuns === true, sx: place(v.sx), sy: place(v.sy) };
 };
 
 export const useSidPlayer = create<SidPlayerState>(set => ({
@@ -56,7 +62,7 @@ export const useSidPlayer = create<SidPlayerState>(set => ({
 }));
 const get = useSidPlayer.getState;
 const put = (p: Partial<SidPlayerState>) => useSidPlayer.setState(p);
-const keep = () => { const s = get(); store.set(PREFS, { volume: s.volume, model: s.model, x: s.x, y: s.y, small: s.small, sx: s.sx, sy: s.sy } satisfies Prefs); };
+const keep = () => { const s = get(); store.set(PREFS, { volume: s.volume, model: s.model, x: s.x, y: s.y, small: s.small, sx: s.sx, sy: s.sy, auto: s.auto, quietRuns: s.quietRuns } satisfies Prefs); };
 
 /** the last of the sound, for the window's picture of it (not React's: it changes twenty times a second) */
 export const sidScope: { samples: Float32Array | null } = { samples: null };
@@ -72,6 +78,16 @@ let roms: Promise<Roms | null> | null = null;
 /** each tune or song started has a number of its own: what is told of an earlier one is let go */
 let gen = 0;
 let shownAt = 0;
+/** the tune's time when it went silent (null: it sounds), and the tune (its `gen`) whose stop the next one waits for */
+let quietFrom: number | null = null, stoppedGen = 0;
+
+/** The tune stopped or could not be played: the next one of its list in a moment, when the player goes on by itself. */
+function afterStop(): void {
+  const g = gen;
+  if (stoppedGen === g || get().auto === AUTO_OFF || !stepOf(get().list, 1)) return;
+  stoppedGen = g;
+  setTimeout(() => { if (gen === g && get().auto !== AUTO_OFF && get().status !== 'paused') sidStep(1); }, STOPPED_MS);
+}
 
 /** how loud what goes to the sound output is now, 0-1: its loudest sample of the last moments */
 export function sidLevel(): number {
@@ -116,6 +132,7 @@ const send = (m: SidWorkerIn, transfer: Transferable[] = []) => worker?.postMess
 function failed(problem: string): void {
   node?.port.postMessage({ paused: true });
   put({ status: 'failed', problem });
+  afterStop();
 }
 
 function told(d: SidWorkerOut): void {
@@ -127,6 +144,15 @@ function told(d: SidWorkerOut): void {
     return;
   }
   sidScope.samples = d.scope;
+  // the next tune of the list by itself: the tune has played its time, has been silent a while, or stopped
+  const s = get();
+  if (s.list && s.auto !== AUTO_OFF && s.status === 'playing') {
+    if (d.end != null) afterStop();
+    else {
+      quietFrom = quietNow(d) ? quietFrom ?? d.seconds : null;
+      if (nextDue(s.auto, d.seconds, quietFrom == null ? 0 : d.seconds - quietFrom) && stepOf(s.list, 1)) { sidStep(1); return; }
+    }
+  }
   // (the window's texts ten times a second, and at once when the tune stops)
   const t = performance.now(), was = get().now;
   if (t - shownAt < 95 && d.end === (was?.end ?? null)) return;
@@ -149,6 +175,7 @@ export function sidPlay(t: PlayerTune, song: number = t.tune.song ?? 0): Promise
 async function begin(t: PlayerTune, song: number, list: PlayerList | null): Promise<void> {
   const g = ++gen;
   sidScope.samples = null;
+  quietFrom = null;
   // (another tune is heard whole: the voices muted were the last tune's; another song of the same tune keeps them)
   put({ open: true, tune: t, list, song, status: 'starting', byRun: false, problem: null, loaded: null, now: null, ...(get().tune === t ? {} : { muted: 0 }) });
   const [problem, r] = await Promise.all([start(), c64Roms()]);
@@ -171,8 +198,35 @@ export function sidPause(on: boolean, byRun = false): void {
   put({ status: on ? 'paused' : 'playing', byRun: on && byRun });
 }
 
-/** a run of Mimir's C64 that has its own sound starts: the tune gives way (the window says so, Play lets it go on) */
-export function sidGiveWay(): void { if (get().status === 'playing') sidPause(true, true); }
+/** so long after the run it gave way to stopped the tune goes on: a run that starts again at once (a breakpoint
+ *  passed, Continue) leaves it paused */
+export const RUN_OVER_MS = 500;
+let backTimer = 0;
+
+/** whether a run of Mimir's C64 is to be silent now: its sound is muted here and a tune plays */
+export const sidOverRun = (): boolean => { const s = get(); return s.quietRuns && (s.status === 'playing' || s.status === 'starting'); };
+
+/** a run of Mimir's C64 is heard from now on: the tune gives way (the window says so; Play lets it go on over the run) */
+export function sidGiveWay(): void {
+  clearTimeout(backTimer);
+  if (get().status === 'playing') sidPause(true, true);
+}
+
+/** the run the tune gave way to is not heard any more (it stopped, or its sound was turned off): the tune goes on in
+ *  a moment, when it is still the run that holds it (not after a Pause by hand) */
+export function sidRunOver(): void {
+  clearTimeout(backTimer);
+  if (!get().byRun) return;
+  backTimer = window.setTimeout(() => { const s = get(); if (s.byRun && s.status === 'paused') sidPause(false); }, RUN_OVER_MS);
+}
+
+/** the sound of Mimir's C64 muted while a tune plays here, or heard again (the tune then gives way to a run). A tune
+ *  a run holds goes on at once when the runs are muted. */
+export function sidQuietRuns(on: boolean): void {
+  put({ quietRuns: on });
+  keep();
+  if (on && get().byRun && get().status === 'paused') { clearTimeout(backTimer); sidPause(false); }
+}
 
 /** the song it has started again, or another song */
 export function sidSong(song: number): void {
@@ -225,6 +279,8 @@ export function sidSetModel(model: SidModel): void { put({ model }); keep(); sen
 export function sidMute(muted: number): void { put({ muted: muted & 7 }); send({ t: 'mute', muted: muted & 7 }); }
 /** the window moved: the strip's place when it is minimised, else the whole window's */
 export function sidMoved(x: number, y: number): void { put(get().small ? { sx: x, sy: y } : { x, y }); keep(); }
+/** when the next tune of the list is played by itself (one of AUTO_NEXT) */
+export function sidAuto(auto: number): void { put({ auto: autoNext(auto) }); quietFrom = null; keep(); }
 /** the window minimised (a strip: the tune plays on), or whole again */
 export function sidSmall(small: boolean): void { put({ small }); keep(); }
 

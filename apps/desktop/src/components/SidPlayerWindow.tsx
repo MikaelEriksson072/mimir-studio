@@ -8,7 +8,7 @@ import React, { useEffect, useRef, type PointerEvent as RPointerEvent } from 're
 import { h2, h4, SID_MODELS, tuneLines, type SidModel } from '@mimir/core';
 import { cx } from '../lib/util';
 import { Icon } from '../lib/icons';
-import { filterShown, playerTime, sidClose, sidMoved, sidMute, sidPause, sidScope, sidSetModel, sidSmall, sidSong, sidStep, sidVolume, useSidPlayer, voiceShown } from '../lib/sid-player';
+import { filterShown, playerTime, sidClose, sidMoved, sidMute, sidPause, sidScope, sidSetModel, sidSmall, sidSong, sidStep, sidVolume, useSidPlayer, voiceShown, AUTO_NEXT, autoNextName, sidAuto, sidQuietRuns } from '../lib/sid-player';
 
 const WIDTH = 500, SMALL = 330;
 
@@ -90,6 +90,12 @@ export function SidPlayerWindow() {
   const first = !list || list.at <= 0, last = !list || list.at >= list.tunes.length - 1;
   const before = list && <button className="icon-btn sg-x sidp-tune-step" aria-label="The tune before" title={first ? `This is the first tune of ${list.name}` : `The tune before in ${list.name}: ${list.tunes[list.at - 1].name} (PageUp)`} disabled={first} onClick={() => sidStep(-1)}><Icon name="prev" size={13} /></button>;
   const next = list && <button className="icon-btn sg-x sidp-tune-step" aria-label="The next tune" title={last ? `This is the last tune of ${list.name}` : `The next tune in ${list.name}: ${list.tunes[list.at + 1].name} (PageDown)`} disabled={last} onClick={() => sidStep(1)}><Icon name="next" size={13} /></button>;
+  // the sound of Mimir's C64 (the debuggers' runs) muted while a tune plays here, or the tune pausing for a run
+  const runs = <button className={cx('icon-btn sg-x sidp-runs', s.quietRuns && 'on')} aria-label="Mute the C64's runs" aria-pressed={s.quietRuns} onClick={() => sidQuietRuns(!s.quietRuns)}
+    title={s.quietRuns
+      ? 'The sound of Mimir\'s C64 (a run in the Assembler\'s or the re-assembler\'s debugger) is muted while a tune plays here. Click to hear the runs again: the tune then pauses for a run and goes on when the run stops'
+      : 'A run of Mimir\'s C64 with Sound on pauses the tune, and the tune goes on when the run stops. Click to mute the runs instead and hear the tune through them'}>
+    <Icon name={s.quietRuns ? 'speaker-off' : 'speaker'} size={13} /><span>C64</span></button>;
   const close = <button className="icon-btn sg-x" aria-label="Close the SID player" title="Close the player: the tune stops (Esc)" onClick={sidClose}><Icon name="x" size={13} /></button>;
   // minimised: the head alone, with the tune's name, its time and Pause. The tune plays on, and the keys are the same
   if (s.small) return (
@@ -101,6 +107,7 @@ export function SidPlayerWindow() {
         {before}
         <button className="icon-btn sg-x" aria-label={going ? 'Pause the tune' : 'Play the tune'} title={going ? 'Pause the tune (Space)' : status === 'failed' ? 'Try to play it again' : 'Let the tune go on (Space)'} onClick={toggle}><Icon name={going ? 'pause' : 'play'} size={13} /></button>
         {next}
+        {runs}
         <button className="icon-btn sg-x" aria-label="Show the whole SID player" title="Show the whole player: the voices, the curve and the rest (or double-click the strip)" onClick={() => sidSmall(false)}><Icon name="expand" size={13} /></button>
         {close}
       </div>
@@ -110,6 +117,7 @@ export function SidPlayerWindow() {
     <div ref={el} className="sg-win front sidp-win" role="dialog" aria-label="SID player" tabIndex={-1} style={{ left: x, top: y, width }} onKeyDown={key}>
       <div className="sg-head" onPointerDown={drag} onDoubleClick={flip}>
         <Icon name="music" size={13} /><span className="sg-title">SID player · {tune.name}</span>
+        {runs}
         <button className="icon-btn sg-x" aria-label="Minimise the SID player" title="Minimise the player to a strip with the tune's name, its time and Pause: the tune plays on (or double-click here)" onClick={() => sidSmall(true)}><Icon name="minus" size={13} /></button>
         {close}
       </div>
@@ -128,6 +136,10 @@ export function SidPlayerWindow() {
         {before}
         <span className="sidp-list-name" title={`${list.name}: ${list.tunes.length === 1 ? 'a tune' : `${list.tunes.length} tunes`}. The arrows play the one before and the next (PageUp, PageDown)`}><Icon name="library" size={12} />{list.name}</span>
         <span className="sidp-list-at mono">{list.at + 1} of {list.tunes.length}</span>
+        <select className="sidp-auto" aria-label="When the next tune plays by itself" value={s.auto} onChange={e => sidAuto(+e.target.value)}
+          title="When the player goes on to the next tune by itself. A SID tune has no end of its own: the next one plays when this one has been silent for five seconds or has stopped, and after the time picked here. By hand: only the arrows">
+          {AUTO_NEXT.map(v => <option key={v} value={v}>{autoNextName(v)}</option>)}
+        </select>
         {next}
       </div>}
       <div className="sidp-bar">

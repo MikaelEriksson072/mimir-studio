@@ -487,6 +487,11 @@ test('playlists of the library\'s SIDs are made in the Library tab and play in M
     await page.mouse.move(120, view.height - 200, { steps: 6 });
     await page.mouse.up();
     await expect.poll(async () => (await win.boundingBox())!.x).toBeLessThan(140);
+    // (the tunes are silent: the player would go on to the next by itself after five seconds; by hand for now)
+    const auto = win.getByLabel('When the next tune plays by itself');
+    await expect(auto).toHaveValue('180');
+    await expect(auto.locator('option')).toHaveText(['Next: by hand', 'Next: when silent', 'Next: after 1:00', 'Next: after 2:00', 'Next: after 3:00', 'Next: after 4:00', 'Next: after 5:00', 'Next: after 7:00', 'Next: after 10:00']);
+    await auto.selectOption({ label: 'Next: by hand' });
     await expect(win.locator('.sidp-from').first()).toContainText('the library (Gamma.sid)');
     await expect(row).toContainText('My favourites');
     await expect(row.locator('.sidp-list-at')).toHaveText('1 of 3');
@@ -555,6 +560,31 @@ test('playlists of the library\'s SIDs are made in the Library tab and play in M
     const at = +(await row.locator('.sidp-list-at').innerText())[0];
     await (at === 3 ? before : next).click();
     await expect(win.locator('.sidp-name')).toHaveText(/^(Alpha|Beta)$/);
+    await win.getByRole('button', { name: 'Close the SID player' }).click();
+    await expect(win).toHaveCount(0);
+  });
+
+  await test.step('the player goes on to the next tune by itself when the tune has been silent for five seconds, up to the last one; by hand it stays', async () => {
+    await tab.getByRole('tab', { name: /^Playlists/ }).click();
+    await tab.getByRole('region', { name: 'The playlist My favourites' }).getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(win.locator('.sidp-name')).toHaveText('Gamma');
+    const auto = win.getByLabel('When the next tune plays by itself');
+    await expect(auto).toHaveValue('0');
+    // by hand: six seconds of the silent tune and it is still the one
+    await expect(win.getByRole('timer')).toHaveText(/^0:0[6-9]$/, { timeout: 20_000 });
+    await expect(win.locator('.sidp-name')).toHaveText('Gamma');
+    await auto.selectOption({ label: 'Next: when silent' });
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.sidPlayer') ?? '{}').auto)).toBe(-1);
+    await expect(win.locator('.sidp-name')).toHaveText('Beta', { timeout: 20_000 });
+    await expect(row.locator('.sidp-list-at')).toHaveText('2 of 3');
+    await expect(win.locator('.sidp-play')).toHaveText('Pause');
+    await expect(win.locator('.sidp-name')).toHaveText('Alpha', { timeout: 20_000 });
+    await expect(row.locator('.sidp-list-at')).toHaveText('3 of 3');
+    // the last tune of the playlist plays on
+    await expect(win.getByRole('timer')).toHaveText(/^0:0[7-9]$/, { timeout: 20_000 });
+    await expect(win.locator('.sidp-name')).toHaveText('Alpha');
+    await expect(win.locator('.sidp-play')).toHaveText('Pause');
+    await auto.selectOption({ label: 'Next: by hand' });
     await win.getByRole('button', { name: 'Close the SID player' }).click();
     await expect(win).toHaveCount(0);
   });
