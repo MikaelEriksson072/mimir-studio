@@ -352,6 +352,22 @@ function useRoom(el: HTMLElement | null): Room {
 /** VICE's character ROM: 'rom' found, 'none' not found (the built-in letters then), null while it is asked for */
 type FontState = { rom: Uint8Array | null; state: 'rom' | 'none' | null };
 
+/** how often the whole C64's text screen is read for the panel while the machine runs on (ms) */
+const C64_TEXT_MS = 100;
+/**
+ * The whole C64's text screen for its panel (what a screen reader reads of the picture, what Copy takes): read as the
+ * machine stands, and at most ten times a second while it runs on (`running`). Read each animation frame, a
+ * program that moves its text (a scroller, a counter) had the text in the page written again each frame, and the
+ * window's layout and its layers gone through for it: some milliseconds of every frame.
+ */
+export function useC64Text(m: { text(): ScriptScreen } | null, running: boolean): ScriptScreen | null {
+  const kept = useRef<{ m: object; at: number; v: ScriptScreen } | null>(null);
+  if (!m) { kept.current = null; return null; }
+  const now = performance.now(), k = kept.current;
+  if (!k || k.m !== m || !running || now - k.at >= C64_TEXT_MS) kept.current = { m, at: now, v: m.text() };
+  return kept.current!.v;
+}
+
 /** the screen's rows as text: what the C64 shows, `·` for a graphics character */
 export const screenLines = (s: ScriptScreen, cols = s.cols, rows = s.rows): string[] => Array.from({ length: Math.min(rows, s.rows) }, (_, r) => {
   const codes = s.codes.subarray(r * s.cols, r * s.cols + Math.min(cols, s.cols));

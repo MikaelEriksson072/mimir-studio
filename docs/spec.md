@@ -7446,7 +7446,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     från dess slut tillbaka till stoppet. Skärmen går alltså baklänges, en del efter sökningen, och tidslinjens
     markör står vid rutans tid. Den går i
     CPU-hastigheten som är vald i skärmens huvud, som *Continue*: sökningen släpps fram bara så långt som filmen
-    har C64-tid att visa (`RunBack.showing`), i Turbo och innan det finns någon film så fort den kan. Första delen
+    har C64-tid att visa (`RunBack.showing`), i Turbo och innan det finns någon film så fort den kan. (2026-12-18:
+    när filmen börjar i en ruta släpps sökningen inte vidare i den rutan. Den gick så fort den kunde resten av
+    rutans tid, och filmens första bilder, en till tre, gick förbi osedda: e2e *Run back in the whole C64 shows the
+    run's pictures the last first …* föll i hälften av körningarna sedan fönstret ritar i skärmens 120 Hz.) Första delen
     har ingen film: bilden står stilla tills den är genomsökt (en bråkdel av en sekund, upp till ett par sekunder
     med åtta sekunder långa delar). *Pause* stannar där bilden står: maskinen körs till rutan som visas (allt efter
     den är genomsökt, och inget stopp fanns där), med räknarna som de var där. Mätt på bandet (Ikari Warriors,
@@ -7750,6 +7753,51 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     efter sin plats i stället för sin adress (ingen skillnad). Prövat: e2e *the drive's code beside the code in the
     Assembler's debugger …*, steget *as the program runs on, only the lines round the drive's PC are drawn …*
     (assembler.spec.ts).
+  - **De långa bildrutorna med drivkodskolumnen öppen** (2026-12-18, användaren: "Åtgärda de långa bildrutorna med
+    drivkodskolumnen öppen"). Samma projekt och mätning (33 filer, hela C64:an i 100 % med ljud, 12 s) på en skärm
+    med 120 Hz: fönstret ritade i 60 bilder i sekunden (medianen 16,6–17,9 ms), och med kolumnen öppen var 162
+    rutor över 25 ms och 53 över 40 ms. Ett spår av huvudtråden (CDP `Tracing`, `devtools.timeline`) sa vad
+    rutorna bestod av: *PrePaint* 20 % av trådens tid, *Layout* 9 %, *Paint* 7 %, mer än emuleringen själv. Fyra
+    ställen, i den ordning de gav något:
+    - *Skärmens text varje ruta.* C64-skärmen har sin text i sidan för skärmläsare och *Copy* (`<pre>` *Text on the
+      C64 screen*, osynlig), läst ur maskinen (`AsmC64.text()`) varje gång skärmen ritades. Ett program som rullar
+      text ändrar den varje bild, och en ändrad text i sidan gör att hela fönstret läggs ut och målas om, också när
+      inget syns: 84 ändringar i sekunden i mätningen. Nu läses texten högst tio gånger i sekunden medan körningen
+      går (`useC64Text`, `C64_TEXT_MS` 100; ScriptScreen.tsx), och genast när den stannar. Båda debuggrarna.
+      Kolumnen stängd: medianen 16,6 → 8,4 ms (skärmens 120 Hz), 65 → 8 rutor över 25 ms.
+    - *Bilden ritad utan att vara ny.* C64:an gör 50 bilder i sekunden, och en skärm med 60 eller 120 Hz har fler
+      rutor än så: samma bild lades i lagret och ritades igen. Nu visas bilden när VIC-II har ritat en ny
+      (`AsmC64.framesDrawn` mot den som visades sist; långsammare än C64:an, där bilden växer med strålen, varje
+      ruta som förut). I re-assemblern ritades dessutom hela sidan bredvid listningen (panelen med register, stack
+      och nästa instruktioner) med varje bild: skärmen är nu en egen del (`RunScreenPanel`, som läser bilden ur
+      `useRun`), och panelen ritas tio gånger i sekunden medan körningen går (`useDebugLiveTick`).
+    - *Panelen och kolumnen i samma ruta.* Debuggerns panel och drivkodskolumnen ritades vid samma `live`, var
+      100:e ms, ofta i en ruta som också hade en ny bild: tre saker lagda ut och målade i en ruta, 19 ms där en
+      bild har 8. Nu har panelen en egen räknare (`useAsmRun`s `panel`), en halv period efter kolumnens, och
+      det som är dags väntar upp till 24 ms (`TICK_WAIT_MS`) på en ruta utan ny bild (`runShown(drew)`); en
+      sak ritas per ruta.
+    - *Kolumnens rader.* Medan programmet kör ritades raderna en skärmhöjd över och under drivens PC (omkring 110
+      rader), och `keepInView` läste radens och rutans rektanglar, vilket lägger ut sidan mitt i rutan. Nu räknas
+      rullningsläget ut ur radhöjden (`DRIVE_ROW_PX`): rutan står kvar medan PC:ns rad är i dess mittersta 70 %,
+      annars ställs raden i mitten, och det som ritas är raderna rutan då visar och fyra över och under
+      (`DRIVE_ROWS_MORE`), omkring 35. Rutans höjd kommer från en `ResizeObserver` och rullningsläget från dess
+      `scroll`-händelser, så inget mått läses medan raderna byts. Stoppad finns alla rader, och PC:ns rad hålls i
+      bild som förut.
+    Dessutom `contain: strict` på debuggerns panel (`.scr-debug`) och på rutan med levande kod och drivkod
+    (`.reasm-live-code`): deras storlek ges av raden de står i, aldrig av innehållet, så det som ändras i dem
+    läggs ut och målas inom dem (tre mätningar var: 16 mot 20 rutor över 25 ms, 3 % fler rutor).
+    Efter, samma mätning: kolumnen stängd 8,5 ms i median, 3 rutor över 25 ms och ingen över 40 (1 338 rutor på
+    12 s mot 661); kolumnen öppen med egen drivkod 8,6 ms, 13 över 25 ms och 0–1 över 40 (av 162 och 53);
+    kolumnen öppen medan programmet laddar 8,7 ms, 5–11 över 25 ms (av 147). Ett litet projekt med kolumnen öppen:
+    ingen ruta över 17 ms. Re-assemblerns debugger (No Bounds, 45 s): 8,4 ms, ingen över 22 ms. De rutor som är
+    kvar är de där hela vyn ritas (var 500:e ms) och panelens och kolumnens egna.
+    Prövat och förkastat (tre mätningar var): ett eget lager för bilden och tidslinjen (`will-change: transform`:
+    ingen skillnad, 14 mot 16 rutor över 25 ms), och hela vyn ritad var annan sekund när ingen flik under koden
+    visar maskinen medan den går (ingen skillnad). Hur det mättes: spåret summerat per sorts händelse i de långa
+    uppgifterna, en `MutationObserver` som säger vilka element som ändras per sekund, och Chromiums egna
+    `LayoutInvalidationTracking`/`InvalidateDisplayItemClient` (de tunga kategorierna gör appen långsam: bara
+    för att se vem som ändrar vad, inte för tider). Prövat: e2e-steget ovan, som nu också ser att raderna som ritas
+    är de rutan visar och fyra över och under, och att tabellen är lika hög som med alla rader.
 - **Under koden** flikarna *Problems* (kontrollens problem medan man skriver, det senaste byggets, och vad `.print`
   skrev), *Build* (kommandoraden och vad assemblern skrev) och *Last run* (hur den senaste körningen i Mimir slutade,
   registren); raden till höger säger det senaste bygget och om VICE startades.

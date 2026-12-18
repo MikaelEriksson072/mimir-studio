@@ -1475,9 +1475,16 @@ test('a cartridge attached to Mimir\'s C64 in the Assembler: the whole C64 is ta
     const pause = tools.getByRole('button', { name: 'Pause' });
     await expect(pause).toBeVisible();
     await pause.click();
-    await expect(tools.getByRole('button', { name: /^Continue/ })).toBeVisible();
-    // (the program's loop: inc $d020 at $080e, jmp at $0811)
-    await expect(dbgPanel.getByRole('table', { name: 'Registers' })).toContainText(/\$08(0e|11)/);
+    const on = tools.getByRole('button', { name: /^Continue/ }), regs = dbgPanel.getByRole('table', { name: 'Registers' });
+    await expect(on).toBeVisible();
+    // (the program's loop: inc $d020 at $080e, jmp at $0811. A Pause stops the C64 where it is, and that can be in the
+    // KERNAL's interrupt, which the loop is in a fifteenth of its time: then on and paused again. The run after an
+    // attach starts with an animation frame and the interrupt comes 60 times a second, so with a display of 60 or
+    // 120 Hz the first Pause is in the same part of it each time)
+    await expect(async () => {
+      if (!/\$08(0e|11)/.test(await regs.innerText())) { await on.click(); await expect(pause).toBeVisible(); await pause.click(); await expect(on).toBeVisible(); }
+      await expect(regs).toContainText(/\$08(0e|11)/, { timeout: 500 });
+    }).toPass({ timeout: 20_000 });
   });
 
   await test.step('Freeze in its menu: the next instruction is followed by the cartridge\'s NMI routine', async () => {
@@ -5941,10 +5948,14 @@ test('the drive\'s code beside the code in the Assembler\'s debugger (C64 + driv
     await tools.getByRole('button', { name: /^Continue/ }).click();
     await expect(tools.getByRole('button', { name: 'Pause' })).toBeVisible();
     await expect(gaps).not.toHaveCount(0);
-    await expect.poll(async () => (await drawn()).lines).toBeLessThan(stopped.lines / 2);
-    expect(await rows.count()).toBeGreaterThan(20);
+    // (those the box shows, and four above and four below them: what its height has room for at 20 px a line, and
+    // one more as it is scrolled to a part of a line)
+    const room = await code.evaluate(t => Math.ceil(t.parentElement!.clientHeight / 20));
+    expect(room).toBeGreaterThan(8);
+    await expect.poll(async () => (await drawn()).lines).toBeLessThanOrEqual(room + 9);
+    expect(await rows.count()).toBeGreaterThanOrEqual(Math.min(room, 20));
     // (the lines stand where they stood: the table is as high as with all its lines, the PC's line in view)
-    await expect.poll(async () => (await drawn()).high % 20).toBe(0);
+    await expect.poll(async () => (await drawn()).high).toBe(stopped.high);
     await expect(code.locator('tr.at-pc')).toBeInViewport();
     // the column follows the drive as it runs: where it is said in its head (drawn some ten times a second)
     // (the drive is in the program's drive code, on its lines of the sources)

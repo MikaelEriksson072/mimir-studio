@@ -178,7 +178,9 @@
 .zp-tag.copy-tag { color: var(--bg); background: var(--live); border-color: transparent; text-transform: none; letter-spacing: 0; font-weight: 600; }
 .reasm-live-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 4px 10px 4px 12px; border-bottom: 1px solid color-mix(in srgb, var(--live) 35%, var(--line)); background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--fg); }
 .reasm-live-head svg { vertical-align: -2px; }
-.reasm-live-code { flex: 1; min-height: 0; overflow: auto; font: 13px/20px var(--font-code); font-variant-ligatures: none; }
+/* (contain: the box has the room its column gives it, whatever its lines are, and they change ten times a second as a
+   run goes on: they are laid out and painted inside it, without the rest of the window being gone through) */
+.reasm-live-code { flex: 1; min-height: 0; overflow: auto; font: 13px/20px var(--font-code); font-variant-ligatures: none; contain: strict; }
 .reasm-live-code table { border-collapse: collapse; width: 100%; }
 .reasm-live-code td { padding: 0 8px 0 0; white-space: pre; vertical-align: top; }
 /* (as the program runs, the lines far from the one marked are not drawn: a row as high as they are, in their place) */

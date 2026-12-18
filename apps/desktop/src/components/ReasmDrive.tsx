@@ -31,6 +31,8 @@ const WIDTH_KEY = 'kr.reasmDriveW';
 const WIDTH = 400, WIDTH_MIN = 220;
 /** how high a line of the drive's code is (debugger.css: .reasm-live-code's line height) */
 const DRIVE_ROW_PX = 20;
+/** the lines drawn above and below those the box shows while the program runs */
+const DRIVE_ROWS_MORE = 4;
 
 const FLAGS = 'NV-BDIZC';
 
@@ -134,7 +136,25 @@ export function DriveCode(p: DriveCodeProps) {
   const pc = now?.pc ?? -1;
   /** how high the lines' box is (as it was drawn last): what there is room for of them */
   const boxH = useRef(900);
-  useEffect(() => { keepInView(row.current, box.current); if (box.current) boxH.current = box.current.clientHeight || boxH.current; }, [pc, busy, !!c64]);
+  /** how far the lines' box is scrolled (as its scroll events say), and where the lines drawn while the program runs
+   *  are for (`want`): the box is put there once they are drawn */
+  const scrolled = useRef(0), want = useRef<number | null>(null);
+  useEffect(() => {
+    const b = box.current;
+    if (!b) return;
+    // (its height as it is laid out, without asking for it while the lines are being changed)
+    const ro = new ResizeObserver(es => { for (const e of es) if (e.contentRect.height > 0) boxH.current = e.contentRect.height; });
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, [!!c64]);
+  useEffect(() => {
+    const b = box.current;
+    if (!b) return;
+    // running: where the lines were drawn for (worked out from the lines' height, no rectangle is read: reading one
+    // lays the page out in the middle of the frame); stopped: the PC's line as it is found in the page
+    if (busy && want.current != null) { if (want.current !== scrolled.current) { b.scrollTop = want.current; scrolled.current = want.current; } }
+    else keepInView(row.current, b);
+  }, [pc, busy, !!c64]);
   // the line being written over (its address), what is typed in its place and why it was not written
   const [editing, setEditing] = useState<{ a: number; text: string; why: string | null } | null>(null);
   useEffect(() => { if (busy) setEditing(null); }, [busy]);
@@ -151,10 +171,20 @@ export function DriveCode(p: DriveCodeProps) {
   // view: all of them made and laid out each time took the running C64's time (a frame of 65 ms where 20 are a
   // C64's, the CPU speed at half). Stopped, all the lines are there, to scroll through.
   let first = 0, last = lines.length;
+  want.current = null;
   if (busy) {
     const k = lines.findIndex(l => l.a <= pc && pc < l.a + Math.max(1, l.bytes.length));
-    const reach = Math.ceil(boxH.current / DRIVE_ROW_PX) + 12;
-    if (k >= 0) { first = Math.max(0, k - reach); last = Math.min(lines.length, k + reach + 1); }
+    if (k >= 0) {
+      // the box stays where it is scrolled while the PC's line is in its middle part, else the line is put in its
+      // middle (as keepInView does it with the page's rectangles): the lines drawn are those the box then shows, and
+      // some above and below them
+      const h = boxH.current, top = k * DRIVE_ROW_PX, edge = h * 0.15, most = Math.max(0, lines.length * DRIVE_ROW_PX - h);
+      let at = Math.min(most, Math.max(0, scrolled.current));
+      if (top < at + edge || top + DRIVE_ROW_PX > at + h - edge) at = Math.min(most, Math.max(0, Math.round(top + DRIVE_ROW_PX / 2 - h / 2)));
+      want.current = at;
+      first = Math.max(0, Math.floor(at / DRIVE_ROW_PX) - DRIVE_ROWS_MORE);
+      last = Math.min(lines.length, Math.ceil((at + h) / DRIVE_ROW_PX) + DRIVE_ROWS_MORE);
+    }
   }
   const cols = 5 + (p.sourceOf ? 1 : 0) + (p.onWrite ? 1 : 0);
   const was = busy ? null : regs.current.was;
@@ -200,7 +230,7 @@ export function DriveCode(p: DriveCodeProps) {
             </span>
           </div>
           <DriveBreaks breaks={breaks} live={driveLive} onBreak={onBreak} breakSaid={p.breakSaid} at={atBreak ? pc : null} own={!!p.sourceOf} toast={p.toast} />
-          <div className="reasm-live-code reasm-drive-code" ref={box}>
+          <div className="reasm-live-code reasm-drive-code" ref={box} onScroll={e => { scrolled.current = e.currentTarget.scrollTop; }}>
             <table aria-label="The drive's memory as code"><tbody>
               {first > 0 && <tr className="live-gap" aria-hidden="true" style={{ height: first * DRIVE_ROW_PX }}><td colSpan={cols} /></tr>}
               {lines.slice(first, last).map(l => {

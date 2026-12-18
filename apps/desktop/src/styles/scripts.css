@@ -744,7 +744,9 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
   .scr-main .toolbar kbd { display: none; }
   .scr-main .toolbar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
-.scr-debug { width: 300px; flex: none; overflow: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 8px 10px 12px; font-size: 12px; }
+.scr-debug { width: 300px; flex: none; overflow: auto; border-left: 1px solid var(--line); background: var(--panel); padding: 8px 10px 12px; font-size: 12px; contain: strict; }
+/* (contain: its size is its place in the row's, never its contents', and it is drawn ten times a second as a run goes on:
+   what changes in it is laid out and painted inside it, without the rest of the window being gone through) */
 .scr-debug h4 { display: flex; align-items: baseline; gap: 6px; margin: 8px 0 3px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
 .scr-debug h4 .muted { text-transform: none; letter-spacing: 0; }
 .dbg-where { font-weight: 600; color: var(--fg); line-height: 1.4; }
