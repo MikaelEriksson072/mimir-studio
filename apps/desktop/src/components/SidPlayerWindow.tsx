@@ -4,10 +4,11 @@
  * envelope) with a button that takes it out of the sound, the filter, and the raster time play takes. Closing it
  * stops the tune; minimised it is a strip with the tune's name, its time and Pause, and the tune plays on. A tune of
  * a playlist of the library (or of the library's SIDs) has two arrows more: the tune before and the next one. */
-import React, { useEffect, useRef, type PointerEvent as RPointerEvent } from 'react';
+import React, { useEffect, useLayoutEffect, useReducer, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { h2, h4, SID_MODELS, tuneLines, type SidModel } from '@mimir/core';
 import { cx } from '../lib/util';
 import { Icon } from '../lib/icons';
+import { playerPlace } from '../lib/player-tune';
 import { filterShown, playerTime, sidClose, sidMoved, sidMute, sidPause, sidScope, sidSetModel, sidSmall, sidSong, sidStep, sidVolume, useSidPlayer, voiceShown, AUTO_NEXT, autoNextName, sidAuto, sidQuietRuns } from '../lib/sid-player';
 
 const WIDTH = 500, SMALL = 330;
@@ -49,6 +50,15 @@ function Scope({ live }: { live: boolean }) {
 export function SidPlayerWindow() {
   const s = useSidPlayer();
   const el = useRef<HTMLDivElement>(null);
+  // the app window made smaller (or larger) places the player again: the whole of it is kept inside (playerPlace)
+  const [, resized] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => { window.addEventListener('resize', resized); return () => window.removeEventListener('resize', resized); }, []);
+  // how large the player is as it is drawn (the strip, or the whole window with what it has now), before it is painted
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const e = el.current;
+    if (e && (e.offsetWidth !== size.w || e.offsetHeight !== size.h)) setSize({ w: e.offsetWidth, h: e.offsetHeight });
+  });
   const { tune, song, status, now, loaded, list } = s;
   if (!s.open || !tune) return null;
   const t = tune.tune, playing = status === 'playing', songs = tune.songs;
@@ -61,7 +71,7 @@ export function SidPlayerWindow() {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
     e.preventDefault();
     const box = el.current!.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
-    const move = (m: PointerEvent) => sidMoved(Math.max(-box.width + 60, Math.min(window.innerWidth - 60, Math.round(box.left + m.clientX - x0))), Math.max(0, Math.min(window.innerHeight - 30, Math.round(box.top + m.clientY - y0))));
+    const move = (m: PointerEvent) => { const p = playerPlace(Math.round(box.left + m.clientX - x0), Math.round(box.top + m.clientY - y0), Math.ceil(box.width), Math.ceil(box.height), window.innerWidth, window.innerHeight); sidMoved(p.x, p.y); };
     const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
     window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
   };
@@ -69,7 +79,8 @@ export function SidPlayerWindow() {
   const width = s.small ? SMALL : WIDTH;
   // (the strip and the whole window have a place each: the strip is where the whole window is until it has been moved)
   const px = s.small ? s.sx ?? s.x : s.x, py = s.small ? s.sy ?? s.y : s.y;
-  const x = Math.max(4, Math.min(window.innerWidth - 60, px ?? window.innerWidth - width - 24)), y = Math.max(0, Math.min(window.innerHeight - 30, py ?? 96));
+  // (shown with the whole of it inside the app window; the place kept is the one it was put at)
+  const { x, y } = playerPlace(px, py, size.w || width, size.h, window.innerWidth, window.innerHeight);
   const toggle = () => { if (status === 'failed') sidSong(song); else sidPause(playing || status === 'starting'); };
   const key = (e: React.KeyboardEvent) => {
     const on = e.target as HTMLElement;

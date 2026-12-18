@@ -969,7 +969,7 @@ test('a music block plays in VICE: from its right-click menu, the inspector, the
   for (const d of new Set(seen)) rmSync(d, { recursive: true, force: true });
 });
 
-test('a music block plays in Mimir\'s own SID player, as the app comes: its window has the tune\'s time, its voices and the raster time of play, and is minimised to a strip', async ({ page }) => {
+test('a music block plays in Mimir\'s own SID player, as the app comes: its window has the tune\'s time, its voices and the raster time of play, and is minimised to a strip', async ({ app, page }) => {
   await waitForListing(page);
   await page.getByRole('button', { name: 'Demo', exact: true }).click();
   await expect(toast(page, 'Showcase loaded: the Bookmarks view is a tour of it, F2 goes to the next stop')).toBeVisible();
@@ -1110,6 +1110,51 @@ test('a music block plays in Mimir\'s own SID player, as the app comes: its wind
     await win.locator('.sg-title').dblclick();
     await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toBeVisible();
     expect(await place()).toEqual(whole);
+    await expect(win.getByRole('status')).toHaveText('Playing');
+  });
+
+  await test.step('the app window made smaller keeps the whole player inside it, the strip and the whole window; larger again, each is back where it was put', async () => {
+    const view = () => page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
+    /** the player's box, and whether the whole of it is inside the app window */
+    const inside = async () => {
+      const b = (await win.boundingBox())!, v = await view();
+      return b.x >= 0 && b.y >= 0 && b.x + b.width <= v.w - 3 && b.y + b.height <= v.h - 3;
+    };
+    const place = async () => { const b = (await win.boundingBox())!; return { x: Math.round(b.x), y: Math.round(b.y) }; };
+    const whole = await place();
+    // the strip dragged as far as it goes to the bottom right: it stops with the whole of it inside
+    await win.getByRole('button', { name: 'Minimise the SID player' }).click();
+    await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toHaveCount(0);
+    const t = (await win.locator('.sg-title').boundingBox())!;
+    await page.mouse.move(t.x + 20, t.y + t.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(t.x + 1200, t.y + 900, { steps: 6 });
+    await page.mouse.up();
+    expect(await inside()).toBe(true);
+    const corner = await place();
+    const v0 = await view(), b0 = (await win.boundingBox())!;
+    expect(v0.w - (b0.x + b0.width)).toBeLessThan(8);
+    expect(v0.h - (b0.y + b0.height)).toBeLessThan(8);
+    // (paused: nothing but the window's new size draws the player again)
+    await win.getByRole('button', { name: 'Pause the tune' }).click();
+    await expect(win.getByRole('status')).toHaveText('Paused');
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1000, 600));
+    await expect.poll(async () => (await view()).w).toBeLessThan(1001);
+    await expect.poll(inside).toBe(true);
+    // the whole window too, wherever it was put
+    await win.getByRole('button', { name: 'Show the whole SID player' }).click();
+    await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toBeVisible();
+    await expect.poll(inside).toBe(true);
+    await win.getByRole('button', { name: 'Minimise the SID player' }).click();
+    await expect.poll(inside).toBe(true);
+    // the places kept are the ones they were put at: the app window as large as it was puts each back
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.sidPlayer') ?? '{}') as object)).toMatchObject({ x: whole.x, y: whole.y, sx: corner.x, sy: corner.y });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1480, 920));
+    await expect.poll(place).toEqual(corner);
+    await win.getByRole('button', { name: 'Show the whole SID player' }).click();
+    await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toBeVisible();
+    expect(await place()).toEqual(whole);
+    await win.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(win.getByRole('status')).toHaveText('Playing');
   });
 

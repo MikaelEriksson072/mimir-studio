@@ -86,3 +86,14 @@ export function playlistTunes(list: LibraryPlaylist, items: readonly LibraryItem
   return { tunes, at: at < 0 ? Math.max(0, tunes.length - 1) : at };
 }
 
+
+/** the gap the player's window keeps to the app window's edges */
+export const PLACE_GAP = 4;
+/** Where the player's window (or its strip), `w` × `h`, is shown in an app window `W` × `H` when it was put at `x`, `y`
+ *  (null: where it comes by itself, the app window's right edge): the whole of it inside the app window, so that a
+ *  window made smaller brings the player in with it. Its place is kept as it was put, so that the app window made
+ *  larger again puts it back there. A player larger than the app window has its head inside, at the left and the top. */
+export function playerPlace(x: number | null, y: number | null, w: number, h: number, W: number, H: number): { x: number; y: number } {
+  const g = PLACE_GAP;
+  return { x: Math.max(g, Math.min(W - w - g, x ?? W - w - 24)), y: Math.max(0, Math.min(H - h - g, y ?? 96)) };
+}

@@ -384,6 +384,8 @@ strip.
 
 The strip and the whole window have a place each: put the strip in a corner and the window where there is room, and
 each comes back where you left it when you switch between them. Until you move the strip it is where the window is.
+The whole of the player stays inside Mimir's window: make the window smaller and the strip (or the whole player) moves
+in with its edge, and when the window is made larger again it goes back where you put it.
 
 The chip, the volume, both places and whether it is minimised are remembered.
 

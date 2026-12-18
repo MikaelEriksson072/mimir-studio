@@ -1045,7 +1045,13 @@ skilja från det som bara stod där, och det ändras inte bakom användarens ryg
   `kr.sidPlayer`; `sidMoved` skriver den som visas): användaren, samma dag: "när man växlar mellan minimera och
   maximera, kom ihåg positionerna på fönstret så man inte måste flytta fönstret varje gång." Remsan flyttad till ett
   hörn och fönstret någon annanstans kommer alltså tillbaka dit de lämnades, varje växling. En remsa som aldrig
-  flyttats står där hela fönstret står. Texterna uppdateras tio gånger i sekunden, kurvan varje animationsruta; fönstret har
+  flyttats står där hela fönstret står. **Hela spelaren hålls inne i appens fönster** (2026-12-18; användaren: "när man
+  minimerat sid spelaren, och sedan ändrar storleken på huvudfönstret försvinner sid player fönstret nästan utanför.
+  Håll den så man ser hela även när fönstret minskar i storlek."): remsan och hela fönstret visas med hela sin bredd och
+  höjd inne, 4 px från kanterna (`playerPlace` i `lib/player-tune.ts`, med spelarens uppmätta storlek), och ritas om när
+  appens fönster ändrar storlek. Platsen som sparas är den spelaren lades på, inte den den trycktes in till: görs
+  fönstret stort igen står spelaren där den lades. Att dra den håller den också hel inne (förut fick allt utom 60 px
+  hamna utanför). En spelare större än appens fönster har sitt huvud inne, upptill till vänster. Texterna uppdateras tio gånger i sekunden, kurvan varje animationsruta; fönstret har
   `contain: layout paint`, så resten av appen ritas inte om av det (10.7, ritandet under en körning).
 - **Låten före och nästa låt** (2026-12-18; användaren: "i spelaren skall man kunna klicka på pilar för att spela nästa
   eller den innan"). En låt ur biblioteket spelas som en av flera (`SidPlayerState.list`: `PlayerList { name, tunes, at }`

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { AsmC64, checkAsm, libraryHash, makePsid, picture, pictureData, sidWithTexts, writeSnapshot, type LibraryItem } from '@mimir/core';
 import { findC64Roms } from '@mimir/core/node';
-import { AUTO_NEXT, AUTO_NEXT_DEFAULT, AUTO_OFF, AUTO_QUIET, autoNext, autoNextName, nextDue, playlistTunes, quietNow, QUIET_SECONDS, stepOf, tuneOfLibrary } from '../src/lib/player-tune';
+import { AUTO_NEXT, AUTO_NEXT_DEFAULT, AUTO_OFF, AUTO_QUIET, autoNext, autoNextName, nextDue, playerPlace, playlistTunes, quietNow, QUIET_SECONDS, stepOf, tuneOfLibrary } from '../src/lib/player-tune';
 import { deepSidName, itemCount, itemFrom, itemImage, itemWhat, LIB_COLORS, LIB_KIND, libraryKindOf, libraryMatches, libraryOrder, sameInLibrary, sidInfo, snapInfo } from '../src/lib/library';
 
 const roms = findC64Roms();
@@ -181,5 +181,18 @@ describe('the library\'s tunes in Mimir\'s own SID player', () => {
     expect(quietNow({ env: [255, 255, 255], regs: regs(0x10), volumeHz: 0 })).toBe(true);
     // samples: the volume register is the sound
     expect(quietNow({ env: [0, 0, 0], regs: regs(0x00), volumeHz: 7800 })).toBe(false);
+  });
+
+  it('keeps the whole player inside the app window, the place it was put kept for a larger window', () => {
+    // where it comes by itself: the right edge, 96 down
+    expect(playerPlace(null, null, 330, 32, 1480, 880)).toEqual({ x: 1480 - 330 - 24, y: 96 });
+    // put inside: as it was put
+    expect(playerPlace(700, 500, 330, 32, 1480, 880)).toEqual({ x: 700, y: 500 });
+    // the app window made smaller: brought in at the right and the bottom, 4 from the edges
+    expect(playerPlace(1100, 840, 330, 32, 1000, 600)).toEqual({ x: 1000 - 330 - 4, y: 600 - 32 - 4 });
+    expect(playerPlace(1100, 300, 500, 450, 900, 560)).toEqual({ x: 900 - 500 - 4, y: 560 - 450 - 4 });
+    // never out at the left or the top, and a player larger than the app window has its head inside
+    expect(playerPlace(-200, -50, 330, 32, 1000, 600)).toEqual({ x: 4, y: 0 });
+    expect(playerPlace(300, 200, 800, 700, 760, 520)).toEqual({ x: 4, y: 0 });
   });
 });
