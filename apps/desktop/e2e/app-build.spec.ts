@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, listing, listingRows, openSection, statusBar, stubDialogs, libScript, templateFolder, toast, waitForListing } from './helpers';
+import { dialogOptions, fromBuildMenu, fromFileMenu, fromSubmenu, goTo, expectFiles, headerRow, listing, listingRows, openSection, statusBar, stubDialogs, libScript, templateFolder, toast, waitForListing, playMusicIn } from './helpers';
 import { OLD, NEW, outTab, rowAt } from './app-helpers';
 
 test('exclude a block from the build', async ({ page }) => {
@@ -905,6 +905,7 @@ test('a music block plays in VICE: from its right-click menu, the inspector, the
   await page.getByRole('button', { name: 'Demo', exact: true }).click();
   await expect(toast(page, 'Showcase loaded: the Bookmarks view is a tour of it, F2 goes to the next stop')).toBeVisible();
   await waitForListing(page);
+  await playMusicIn(page, 'vice');
   await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
   await listing(page).click();
   // (no label at $1800: the source calls it as music.init, through LoadSid; the export's file is music_1800.sid)
@@ -968,18 +969,16 @@ test('a music block plays in VICE: from its right-click menu, the inspector, the
   for (const d of new Set(seen)) rmSync(d, { recursive: true, force: true });
 });
 
-test('with Mimir chosen in Settings, a music block plays in Mimir\'s own SID player: its window has the tune\'s time, its voices and the raster time of play', async ({ page }) => {
+test('a music block plays in Mimir\'s own SID player, as the app comes: its window has the tune\'s time, its voices and the raster time of play, and is minimised to a strip', async ({ page }) => {
   await waitForListing(page);
   await page.getByRole('button', { name: 'Demo', exact: true }).click();
   await expect(toast(page, 'Showcase loaded: the Bookmarks view is a tour of it, F2 goes to the next stop')).toBeVisible();
   await waitForListing(page);
 
-  await test.step('Settings → Toolchain → VICE & music picks Mimir for music blocks (VICE until then)', async () => {
+  await test.step('Settings → Toolchain → VICE & music has Mimir for music blocks, as the app comes', async () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'VICE & music' }).click();
-    const player = page.locator('#set-musicPlayer');
-    await expect(player).toHaveValue('vice');
-    await player.selectOption('mimir');
+    await expect(page.locator('#set-musicPlayer')).toHaveValue('mimir');
     await page.getByRole('button', { name: 'Save settings' }).click();
   });
 
@@ -1053,6 +1052,31 @@ test('with Mimir chosen in Settings, a music block plays in Mimir\'s own SID pla
     await expect(win.getByRole('status')).toHaveText('Playing');
   });
 
+  await test.step('minimised, the window is a strip with the tune\'s name, its time and Pause: the tune plays on, and the app keeps it so', async () => {
+    const whole = await win.boundingBox();
+    await win.getByRole('button', { name: 'Minimise the SID player' }).click();
+    await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toHaveCount(0);
+    await expect(win.locator('.sg-title')).toHaveText('music_1800');
+    const strip = await win.boundingBox();
+    expect(strip!.height).toBeLessThan(40);
+    expect(strip!.height).toBeLessThan(whole!.height / 4);
+    const t0 = await seconds();
+    await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThanOrEqual(t0 + 2);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.sidPlayer') ?? '{}') as { small: boolean })).toMatchObject({ small: true });
+    await win.getByRole('button', { name: 'Pause the tune' }).click();
+    await expect(win.getByRole('status')).toHaveText('Paused');
+    const held = await seconds();
+    await page.waitForTimeout(1300);
+    expect(await seconds()).toBe(held);
+    await win.getByRole('button', { name: 'Play the tune' }).click();
+    await expect.poll(seconds, { timeout: 15_000 }).toBeGreaterThan(held);
+    // (another tune or song started comes in the strip too; the whole window is a click away)
+    await win.getByRole('button', { name: 'Show the whole SID player' }).click();
+    await expect(win.getByRole('group', { name: 'The SID\'s voices' })).toBeVisible();
+    await expect(win.getByRole('status')).toHaveText('Playing');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.sidPlayer') ?? '{}') as { small: boolean })).toMatchObject({ small: false });
+  });
+
   await test.step('the inspector\'s button and the Blocks view\'s say Mimir and play it in the same window; closing it stops the tune', async () => {
     await page.locator('aside.insp-col').getByRole('button', { name: 'Play in Mimir' }).click();
     await expect(win).toHaveCount(1);
@@ -1079,11 +1103,11 @@ test('with DeepSID chosen in Settings, a music block plays there: its .sid goes 
   await expect(toast(page, 'Showcase loaded: the Bookmarks view is a tour of it, F2 goes to the next stop')).toBeVisible();
   await waitForListing(page);
 
-  await test.step('Settings → Toolchain → VICE & music picks DeepSID for music blocks (VICE until then)', async () => {
+  await test.step('Settings → Toolchain → VICE & music picks DeepSID for music blocks (Mimir until then)', async () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'VICE & music' }).click();
     const player = page.locator('#set-musicPlayer');
-    await expect(player).toHaveValue('vice');
+    await expect(player).toHaveValue('mimir');
     await player.selectOption('deepsid');
     await page.getByRole('button', { name: 'Save settings' }).click();
   });
@@ -1141,6 +1165,7 @@ test('a player the program calls with a command in A, and a tune with JMP play f
   await fromFileMenu(page, 'Open PRG files…');
   await expect(toast(page, 'Loaded command-tune.prg at $0801')).toBeVisible();
   await waitForListing(page);
+  await playMusicIn(page, 'vice');
   await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
   const insp = page.locator('aside.insp-col');
   const newest = (file: string) => readdirSync(tmpdir()).filter(d => d.startsWith('mimir-play-')).map(d => join(tmpdir(), d)).filter(d => existsSync(join(d, file)))
@@ -1188,6 +1213,7 @@ test('a sample player (a digi) is found, and plays in VICE with its samples and 
   await fromFileMenu(page, 'Open PRG files…');
   await expect(toast(page, 'Loaded sample-demo.prg at $0801')).toBeVisible();
   await waitForListing(page);
+  await playMusicIn(page, 'vice');
   await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
   const insp = page.locator('aside.insp-col');
 

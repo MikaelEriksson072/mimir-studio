@@ -43,17 +43,18 @@ export interface SidPlayerState {
   now: PlayerNow | null;
   /** the voices not heard, a bit each */
   muted: number;
-  /** kept by the app: how loud (0-100), which SID, where the window is (null: where it comes by itself) */
-  volume: number; model: SidModel; x: number | null; y: number | null;
+  /** kept by the app: how loud (0-100), which SID, where the window is (null: where it comes by itself), and whether
+   *  it is minimised: a strip with the tune's name, its time and Pause */
+  volume: number; model: SidModel; x: number | null; y: number | null; small: boolean;
   set: (p: Partial<SidPlayerState>) => void;
 }
 
 const PREFS = 'kr.sidPlayer';
-interface Prefs { volume: number; model: SidModel; x: number | null; y: number | null }
+interface Prefs { volume: number; model: SidModel; x: number | null; y: number | null; small: boolean }
 const readPrefs = (): Prefs => {
   const v = store.get<Partial<Prefs> | null>(PREFS, null) ?? {};
   const place = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.round(n) : null);
-  return { volume: typeof v.volume === 'number' && Number.isFinite(v.volume) ? Math.max(0, Math.min(100, Math.round(v.volume))) : 70, model: sidModel(v.model), x: place(v.x), y: place(v.y) };
+  return { volume: typeof v.volume === 'number' && Number.isFinite(v.volume) ? Math.max(0, Math.min(100, Math.round(v.volume))) : 70, model: sidModel(v.model), x: place(v.x), y: place(v.y), small: v.small === true };
 };
 
 export const useSidPlayer = create<SidPlayerState>(set => ({
@@ -63,7 +64,7 @@ export const useSidPlayer = create<SidPlayerState>(set => ({
 }));
 const get = useSidPlayer.getState;
 const put = (p: Partial<SidPlayerState>) => useSidPlayer.setState(p);
-const keep = () => { const s = get(); store.set(PREFS, { volume: s.volume, model: s.model, x: s.x, y: s.y } satisfies Prefs); };
+const keep = () => { const s = get(); store.set(PREFS, { volume: s.volume, model: s.model, x: s.x, y: s.y, small: s.small } satisfies Prefs); };
 
 /** the last of the sound, for the window's picture of it (not React's: it changes twenty times a second) */
 export const sidScope: { samples: Float32Array | null } = { samples: null };
@@ -202,6 +203,8 @@ export function sidVolume(volume: number): void {
 export function sidSetModel(model: SidModel): void { put({ model }); keep(); send({ t: 'model', model }); }
 export function sidMute(muted: number): void { put({ muted: muted & 7 }); send({ t: 'mute', muted: muted & 7 }); }
 export function sidMoved(x: number, y: number): void { put({ x, y }); keep(); }
+/** the window minimised (a strip: the tune plays on), or whole again */
+export function sidSmall(small: boolean): void { put({ small }); keep(); }
 
 /** a time as the player shows it: 0:07, 12:34 */
 export const playerTime = (seconds: number): string => { const s = Math.max(0, Math.floor(seconds)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };

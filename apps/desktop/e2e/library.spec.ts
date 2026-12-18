@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
-import { goTo, headerRow, listing, statusBar, toast, waitForListing } from './helpers';
+import { goTo, headerRow, listing, statusBar, toast, waitForListing, playMusicIn } from './helpers';
 
 test('blocks go into the library as files named after where they were found; the Library tab shows and plays them', async ({ app, page, userData }) => {
   // VICE itself is not started: a Windows program that ends at once stands in for it
@@ -24,6 +24,7 @@ test('blocks go into the library as files named after where they were found; the
   await page.getByRole('button', { name: 'Demo', exact: true }).click();
   await expect(toast(page, 'Showcase loaded: the Bookmarks view is a tour of it, F2 goes to the next stop')).toBeVisible();
   await waitForListing(page);
+  await playMusicIn(page, 'vice');
   await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
   await listing(page).click();
   const dialog = page.getByRole('dialog', { name: 'Add to library' });

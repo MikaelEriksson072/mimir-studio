@@ -1571,7 +1571,7 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     wrong, all fixed, and none of 60 on the final rules. Tests: `test/routine-names.test.ts`, e2e
     `routine-names.spec.ts`.
 
-75. Mimir's own SID player (spec 8.6, `Settings.musicPlayer` = `'mimir'`): a third place to play music blocks, the
+75. Mimir's own SID player (spec 8.6, `Settings.musicPlayer` = `'mimir'`, what the setting comes with): a place to play music blocks, the
     library's tunes and a script's `sid.play`, in a window of the app, with no VICE and no internet. `TunePlayer`
     (`packages/core/src/c64/tune-player.ts`) runs the PRG VICE gets (`sidPlayer()`: the driver and the block's bytes)
     in a bare Sindri `C64` and gives the SID's writes to `SidChip`; with no ROM files it uses Sindri's stand-ins, with
@@ -1587,7 +1587,9 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     with none when it has no tune for that start (`gen`), or the worklet waits for ever. The renderer preview plays
     real sound: set a low volume (`localStorage` `kr.sidPlayer`) before trying it there; the e2e runs are muted.
     Tests: core `test/tune-player.test.ts`, `script-sid.test.ts`; e2e `app-build.spec.ts` (the window: time, voices,
-    raster time, pause, songs, mute, the chip and the volume kept).
+    raster time, pause, songs, mute, the chip and the volume kept, minimised to a strip). An e2e test that plays in
+    VICE picks VICE first with `playMusicIn(page, 'vice')` (`e2e/helpers.ts`), before it gives the main process a
+    `vicePath` of its own: the Settings dialog's Save writes the dialog's settings.
 
 ## Roadmap
 

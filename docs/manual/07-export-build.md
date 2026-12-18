@@ -576,7 +576,7 @@ in the folders inside it, so the folder a zip unpacked to will do.
 | **VICE emulator (x64sc)** | Build & Run starts the program in it when VICE is picked. Mimir's C64 and the unpacker use its ROMs. |
 | **Extra VICE arguments** | Added to every start of VICE. |
 | **VICE quicksave snapshot** | The snapshot `F9` opens (see [opening files](02-opening-files.md)). |
-| **Play music blocks in** | Mimir's own SID player, VICE, or DeepSID online (see [music](05-graphics-memory-library.md)). |
+| **Play music blocks in** | Mimir's own SID player (as the app comes), VICE, or DeepSID online (see [music](05-graphics-memory-library.md)). |
 
 ### Debuggers
 

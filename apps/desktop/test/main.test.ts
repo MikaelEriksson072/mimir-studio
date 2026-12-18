@@ -133,11 +133,16 @@ describe('SettingsStore', () => {
     expect(s.get().outDir).toBe('build');
   });
 
-  it('plays music blocks in VICE, or in DeepSID when that is set; a settings file from before keeps VICE', () => {
+  it('plays music blocks where the settings say: a settings file from before the setting gets the one the app comes with, and VICE, DeepSID and Mimir are kept', () => {
     const dir = tmp();
     writeFileSync(join(dir, 'settings.json'), JSON.stringify({ javaPath: 'java', outDir: 'out' }));
     const s = new SettingsStore(dir, () => toolchain());
-    expect(s.get().musicPlayer).toBe('vice');
+    expect(s.get().musicPlayer).toBe(toolchain().musicPlayer);
+    // (as the app comes: Mimir's own SID player)
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ javaPath: 'java', outDir: 'out' }));
+    expect(new SettingsStore(dir).get().musicPlayer).toBe('mimir');
+    s.set({ musicPlayer: 'vice' });
+    expect(new SettingsStore(dir, () => toolchain()).get().musicPlayer).toBe('vice');
     s.set({ musicPlayer: 'deepsid' });
     expect(new SettingsStore(dir, () => toolchain()).get().musicPlayer).toBe('deepsid');
     expect(() => s.set({ musicPlayer: 'sidplay' as never })).toThrow();

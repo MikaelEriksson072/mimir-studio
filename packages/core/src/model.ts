@@ -84,8 +84,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // the external editor for the export (empty: the first found of Sublime Text and Visual Studio Code); {dir} the
   // export's folder, {file} its first .asm file
   editorPath: '', editorArgs: '{dir} {file}',
-  // a music block plays in VICE, in DeepSID (online), or in Mimir's own SID player ('mimir')
-  musicPlayer: 'vice',
+  // a music block plays in Mimir's own SID player, as it comes, or in VICE or in DeepSID (online)
+  musicPlayer: 'mimir',
   // Build & Run in a debugger (Shift+F5): Retro Debugger or C64 Debugger, where they are; Retro Debugger loads the
   // program 3 s after it starts, when the C64 is at READY
   debugger: 'retro', retroDebuggerPath: '', retroDebuggerArgs: '', c64DebuggerPath: '', c64DebuggerArgs: '', debuggerWait: 3000,
@@ -100,7 +100,7 @@ export const DEFAULT_SETTINGS: Settings = {
 /** where music plays (Settings.musicPlayer), each as it is named: Mimir's own SID player first */
 export const MUSIC_PLAYERS: readonly MusicPlayer[] = ['mimir', 'vice', 'deepsid'];
 export const musicPlayerName = (p: MusicPlayer): 'Mimir' | 'VICE' | 'DeepSID' => (p === 'mimir' ? 'Mimir' : p === 'deepsid' ? 'DeepSID' : 'VICE');
-/** a setting read as one of them (VICE when it is none) */
-export const musicPlayer = (v: unknown): MusicPlayer => (v === 'mimir' || v === 'deepsid' ? v : 'vice');
+/** a setting read as one of them (Mimir's own, as the setting comes, when it is none) */
+export const musicPlayer = (v: unknown): MusicPlayer => (v === 'vice' || v === 'deepsid' ? v : 'mimir');
 
 export const TOOLCHAIN_KEYS = ['javaPath', 'kickJar', 'vicePath', 'outDir', 'kickArgs', 'tassPath', 'tassArgs', 'viceArgs', 'unpackerPath', 'unpackerArgs', 'exomizerPath', 'viceQuicksave', 'editorPath', 'editorArgs', 'musicPlayer', 'debugger', 'retroDebuggerPath', 'retroDebuggerArgs', 'c64DebuggerPath', 'c64DebuggerArgs', 'debuggerWait', 'libraryDir', 'bitmapFormatMc', 'bitmapFormatHires', 'ultimateHost', 'ultimatePassword'] as const;

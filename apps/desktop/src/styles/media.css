@@ -137,6 +137,11 @@ select.sg-input { padding: 0 4px; }
    under the dialogs. Its texts change ten times a second while a tune plays: what is in it is laid out and painted
    on its own (contain), each line with a height of its own */
 .sidp-win { z-index: 40; contain: layout paint; }
+/* minimised: the head alone (the tune's name, what it is doing, its time, Pause, whole again, close) */
+.sidp-small { min-height: 0; }
+.sidp-small .sg-head { border-bottom: 0; border-radius: 9px; gap: 6px; }
+.sidp-small .sidp-time { font-size: 13px; line-height: 30px; color: var(--fg); }
+.sidp-small .sidp-say { flex: none; }
 .sidp-top { display: flex; align-items: flex-start; gap: 12px; padding: 9px 11px 6px; min-width: 0; }
 .sidp-what { flex: 1 1 0; min-width: 0; }
 .sidp-name { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

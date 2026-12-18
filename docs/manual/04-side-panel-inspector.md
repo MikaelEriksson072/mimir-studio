@@ -446,7 +446,7 @@ For a music block, the preview lists what Mimir found about the tune:
 | **Evidence** | What made the analysis call it music. |
 | **Export** | The `.sid` file the export writes. |
 
-**Play in VICE** (or **Play in Mimir** or **Play in DeepSID**) plays the tune; **Add to library** keeps it as a `.sid` in your library.
+**Play in Mimir** (or **Play in VICE** or **Play in DeepSID**) plays the tune; **Add to library** keeps it as a `.sid` in your library.
 
 #### Text and code
 

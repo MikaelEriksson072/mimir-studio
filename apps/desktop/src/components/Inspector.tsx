@@ -292,7 +292,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
                   : music.songs ? `VICE plays the block's bytes with a routine next to them that puts in place what the program's routine for song A leaves for play, then play each frame from a raster interrupt. ${music.songs.length > 1 ? `Keys 1-${Math.min(9, music.songs.length)} start the songs` : 'Key 1 starts it again'}. Settings → Toolchain picks Mimir, VICE or DeepSID`
                   : music.commands ? `VICE plays the block's bytes with routines next to them that call the player with song A's command, then with the frame's each frame from a raster interrupt, as the program does. ${music.commands.songs.length > 1 ? `Keys 1-${Math.min(9, music.commands.songs.length)} start the songs` : 'Key 1 starts it again'}. Settings → Toolchain picks Mimir, VICE or DeepSID`
                   : 'VICE plays the block\'s bytes (those the .sid holds): init with song $00, then play each frame from a raster interrupt. Keys 1-9 and 0 start songs $00-$09, + and - the next and the one before. Settings → Toolchain picks Mimir, VICE or DeepSID'}>
-                Play in {musicPlayerName(musicPlayer ?? 'vice')}</button>
+                Play in {musicPlayerName(musicPlayer ?? 'mimir')}</button>
                 {onAddToLibrary && <button className="btn small" onClick={() => onAddToLibrary(blk.start)} title="Keep the tune as a .sid in the library (the Library tab), for every project, named after where it was found"><Icon name="library" size={13} />Add to library</button>}</div>}
             </>
           ) : textPreview ? <pre className="text-prev">{textPreview}</pre>

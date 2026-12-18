@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, repoDir, test } from './fixtures';
-import { fromFileMenu, goTo, inViewBox, listing, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { fromFileMenu, goTo, inViewBox, listing, statusBar, stubDialogs, toast, waitForListing, playMusicIn } from './helpers';
 
 /* Routines known from other projects (spec 10.5): a routine named in one project is kept by its fingerprint, and the
  * next project with the routine gets the name suggested: in the overview, the command palette and the right-click
@@ -319,6 +319,7 @@ test('the overview of the analysis opens after a load, and its links go where th
     // VICE itself is not started: a Windows program that ends at once stands in for it (app.spec.ts tests the PRG it gets)
     const standIn = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
     expect(existsSync(standIn)).toBe(true);
+    await playMusicIn(page, 'vice');
     await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
     await palette();
     const music = overview.getByRole('region', { name: 'Music' });

@@ -214,6 +214,17 @@ export async function goTo(page: Page, target: string): Promise<void> {
 }
 
 /** The header row of the block that starts at `adr` (lower-case hex, as the listing shows it). */
+/**
+ * Where music plays, picked in Settings → Toolchain → VICE & music (Mimir's own SID player as the app comes). Before a
+ * test gives the main process a setting of its own (kr.setSettings): Save writes the dialog's settings.
+ */
+export async function playMusicIn(page: Page, where: 'mimir' | 'vice' | 'deepsid'): Promise<void> {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'VICE & music' }).click();
+  await page.locator('#set-musicPlayer').selectOption(where);
+  await page.getByRole('button', { name: 'Save settings' }).click();
+}
+
 export const headerRow = (page: Page, adr: string): Locator => listing(page).locator('.row.hdr', { has: page.locator('.adr', { hasText: new RegExp(`^${adr}$`) }) });
 
 /**

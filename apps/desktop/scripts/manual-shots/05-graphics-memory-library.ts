@@ -89,7 +89,6 @@ export const SHOTS: Shot[] = [
   {
     name: 'sid-player',
     storage: roomy,
-    settings: { musicPlayer: 'mimir' },
     zoom: 1.5,
     setup: async ({ page }) => {
       await goTo(page, '1800');
@@ -113,6 +112,7 @@ export const SHOTS: Shot[] = [
       page => page.getByRole('combobox', { name: 'The SID model' }),
       page => page.getByRole('slider', { name: 'The player\'s volume' }),
       { at: page => page.locator('.sidp-roms'), place: 'right' },
+      { at: page => page.getByRole('button', { name: 'Minimise the SID player' }), place: 'top' },
     ],
   },
   {

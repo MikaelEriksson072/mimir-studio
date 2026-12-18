@@ -693,7 +693,7 @@ The menu's items, top to bottom:
 
 | Item | What it does |
 |---|---|
-| **Play music in VICE** (or in Mimir or DeepSID) | On a music block: plays the tune. |
+| **Play music in Mimir** (or in VICE or DeepSID) | On a music block: plays the tune. |
 | **Add to library (…)…** | On sprites, a charset, a bitmap or music: keeps it in your library. See [Graphics, memory, music and the library](05-graphics-memory-library.md). |
 | **Patch "name"** | On a patched line: **Edit patch…**, **Switch on** / **Switch off**, **Save as PRG…**, **Remove patch**. |
 | **Rename …** / **Add label at $xxxx…** | Renames the line's label (`N`). |

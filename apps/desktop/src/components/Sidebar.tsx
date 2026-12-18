@@ -283,7 +283,7 @@ const showsIn = (v: BlockView) => (v.tab === 'gfx' ? `show it in Graphics, drawn
  * says, without moving the cursor. Shift+click on a block shows it, selected, in its type's own view (`blockView`):
  * a bitmap in Graphics as a bitmap, a text in Memory as PETSCII or screen codes, and so on; each row's tip says where.
  */
-function BlocksView({ A, R, cursor, q, setQ, onNavigate, onPlayMusic, musicPlayer = 'vice', onShowBlock }: Pick<SidebarProps, 'A' | 'R' | 'cursor' | 'onNavigate' | 'onPlayMusic' | 'musicPlayer' | 'onShowBlock'> & { q: string; setQ: (q: string) => void }) {
+function BlocksView({ A, R, cursor, q, setQ, onNavigate, onPlayMusic, musicPlayer = 'mimir', onShowBlock }: Pick<SidebarProps, 'A' | 'R' | 'cursor' | 'onNavigate' | 'onPlayMusic' | 'musicPlayer' | 'onShowBlock'> & { q: string; setQ: (q: string) => void }) {
   const playerName = musicPlayerName(musicPlayer);
   const opened = useUi(s => s.blkOpen), setUi = useUi(s => s.set);
   const ql = q.trim().toLowerCase();

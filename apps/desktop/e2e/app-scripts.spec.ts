@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, listing, listingRows, openSection, statusBar, stubDialogs, libScript, templateFolder, toast, waitForListing } from './helpers';
+import { dialogOptions, fromFileMenu, fromSubmenu, goTo, expectFiles, listing, listingRows, openSection, statusBar, stubDialogs, libScript, templateFolder, toast, waitForListing, playMusicIn } from './helpers';
 import { outTab } from './app-helpers';
 
 test('patch with the cycle count kept, where the original has a branch: the code must have the same branch', async ({ page }) => {
@@ -2974,6 +2974,7 @@ test('a JavaScript script has the SID music: the program\'s tunes listed and mad
   await page.getByRole('button', { name: 'Demo', exact: true }).click();
   await expect(toast(page, 'Showcase loaded: the Bookmarks view is a tour of it, F2 goes to the next stop')).toBeVisible();
   await waitForListing(page);
+  await playMusicIn(page, 'vice');
   await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
   await page.getByRole('tab', { name: 'Scripts' }).click();
   const editor = page.locator('.scr-editor');

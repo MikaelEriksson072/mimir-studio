@@ -329,27 +329,29 @@ Put the cursor in a music block and the inspector shows what was found:
 
 To hear a tune:
 
-- click **Play in VICE** in the inspector, or
-- right-click in the music block and choose **Play music in VICE (…)**, with the block's name in the brackets, or
+- click **Play in Mimir** in the inspector, or
+- right-click in the music block and choose **Play music in Mimir (…)**, with the block's name in the brackets, or
 - click the play button of the block in the Blocks view.
 
-VICE starts with a small player around the block's bytes: it calls init with song `$00`, then play each frame from a
-raster interrupt. In VICE, keys `1`–`9` and `0` start songs `$00`–`$09`, `+` and `-` the next and the one before. When
-the program starts its songs with routines of its own, or calls the player with commands, the player does the same, and
-the keys start the program's songs.
+The tune plays in Mimir's own SID player, a small window of the app (below). A small player is put around the block's
+bytes: it calls init with song `$00`, then play each frame from a raster interrupt. When the program starts its songs
+with routines of its own, or calls the player with commands, the player does the same.
 
-Settings → **VICE & music** → **Play music blocks in** chooses where: **Mimir**, **VICE** or **DeepSID** (the online SID
-player, which plays the `.sid` file in a window of its own and needs the internet). The button then says **Play in
-Mimir** or **Play in DeepSID**.
+Settings → **VICE & music** → **Play music blocks in** chooses where: **Mimir** (as the app comes), **VICE** or
+**DeepSID**. The buttons then say **Play in VICE** or **Play in DeepSID**.
+
+- **VICE** starts with the same small player as a program. Keys `1`–`9` and `0` start songs `$00`–`$09`, `+` and `-`
+  the next and the one before, and the border shows the raster time of play.
+- **DeepSID** is the online SID player: it plays the `.sid` file in a window of its own and needs the internet.
 
 #### Mimir's own SID player
 
-With **Mimir** chosen, the tune plays in a small window of the app. It needs neither VICE nor the internet: the tune
-runs in Mimir's own C64 with its own SID, by the same rules as in VICE (init with the song, then play each frame from a
-raster interrupt, and the program's own routines where it has them).
+The tune plays in a small window over the app. It needs neither VICE nor the internet: the tune runs in Mimir's own
+C64 with its own SID, by the same rules as in VICE (init with the song, then play each frame from a raster interrupt,
+and the program's own routines where it has them).
 
 <!-- shot: sid-player
-setup: the showcase demo loaded; Mimir chosen in Settings → VICE & music → Play music blocks in; the cursor at $1800;
+setup: the showcase demo loaded; the cursor at $1800;
 right-click on the block's header, Play music in Mimir ($1800); four seconds of the tune
 area: the SID player's window
 -->
@@ -371,9 +373,15 @@ area: the SID player's window
 9. **SID** — the chip: 6581 or 8580.
 10. **The volume** — the player's volume, and beside it the level of what goes to the sound output.
 11. **VICE's ROMs** or **Stand-in ROMs** — which ROMs the tune's C64 has.
+12. **Minimise** — makes the window a strip with the tune's name, its time and **Pause**. The tune plays on.
 
-Drag the window by its head. `Esc` or **×** closes it, and that stops the tune. The chip, the volume and the window's
-place are remembered.
+Drag the window by its head. `Esc` or **×** closes it, and that stops the tune.
+
+Minimised, the strip has a button that shows the whole window again; a double-click on the head does the same, both
+ways. `Space` and the arrow keys work in the strip too. A tune started while the player is minimised comes in the
+strip.
+
+The chip, the volume, the window's place and whether it is minimised are remembered.
 
 The tune's C64 uses VICE's ROMs when VICE is set in Settings → Toolchain, else stand-ins of Mimir's own. Most tunes
 never call the ROMs and play the same with both. One that does stops with the stand-ins, and the window says so.
@@ -387,7 +395,7 @@ With a C64 Ultimate set up, the palette can play the music block at the cursor o
 
 Some programs play sampled sound ("digis") instead of, or beside, a SID tune: an interrupt writes the samples to the
 SID many thousand times a second. Mimir finds them by running the program's init and its interrupt, and the inspector's
-**Samples** row says which interrupt plays them and how fast. **Play in VICE** plays them as the program does.
+**Samples** row says which interrupt plays them and how fast. **Play in Mimir** plays them as the program does.
 
 ### The .sid file
 

@@ -997,7 +997,10 @@ sid's i mimir, skapa ett alternativ till deepsid och vice spelning till att anv�
 tredje val i Settings → Toolchain → VICE & music → *Play music blocks in* (`Settings.musicPlayer` = `'mimir'`;
 `MUSIC_PLAYERS`, `musicPlayerName` i `model.ts`): musikblock (högerklicksmenyn, inspektorn, Blocks-vyn, översikten,
 paletten), bibliotekets låtar (*Play in Mimir* finns alltid bredvid de två andra) och skriptens `sid.play` (`in: "mimir"`)
-spelar då i ett litet fönster i appen, utan VICE och utan internet. VICE är kvar som standard; valet är användarens.
+spelar då i ett litet fönster i appen, utan VICE och utan internet. Sedan samma dag är Mimir det inställningen kommer
+med (`DEFAULT_SETTINGS.musicPlayer`; användaren: "gör mimir till standard spelare, och gör det möjligt att minimera
+spelaren"). En inställningsfil som redan har `vice` behåller det: filen skrivs hel, så ett VICE som valts går inte att
+skilja från det som bara stod där, och det ändras inte bakom användarens rygg.
 
 - **Kärnan** (`c64/tune-player.ts`, `TunePlayer`). Låten spelar efter samma regler som i VICE, för det som körs är
   samma PRG (`sidPlayer()`): blockets byte och drivrutinen som lägger dem på plats, anropar init med låten i A, X och
@@ -1033,11 +1036,16 @@ spelar då i ett litet fönster i appen, utan VICE och utan internet. VICE är k
   volymen; rastertiden för play; antalet skrivningar per sekund till `$d418` när det är en samplingsspelare; SID-modell
   (6581/8580), volym och nivån på det som faktiskt går till ljudutgången (en `AnalyserNode` efter volymen); vilka ROM.
   Modell, volym och fönstrets plats sparas (`kr.sidPlayer`). Mellanslag pausar, ← → byter låt, Esc eller × stänger, och
-  att stänga stoppar låten. Texterna uppdateras tio gånger i sekunden, kurvan varje animationsruta; fönstret har
+  att stänga stoppar låten.
+- **Minimerad** (`small` i `kr.sidPlayer`, `sidSmall`; knappen − i huvudet eller dubbelklick på huvudet) är fönstret
+  bara sitt huvud, 330 px brett: låtens namn, sången (eller *Paused*, *Stopped* …), tiden, Pause/Play, en knapp som
+  visar hela fönstret igen, och ×. Låten spelar vidare, tangenterna är desamma, och kurvan ritas inte. Läget sparas:
+  en låt som startas medan spelaren är minimerad kommer i remsan. Mitt val: en remsa på fönstrets plats, inte en
+  plats i statusraden eller titelraden. Texterna uppdateras tio gånger i sekunden, kurvan varje animationsruta; fönstret har
   `contain: layout paint`, så resten av appen ritas inte om av det (10.7, ritandet under en körning).
 - **En körning i Mimirs C64 med ljud** (`soundRun`) pausar låten (`sidGiveWay`): fönstret säger *Paused for the C64's
   run*, och *Play* låter den gå vidare.
-- **Mina val, inte användarens ord**: att det är ett val bredvid de två andra och inte standard; ett fönster i appen
+- **Mina val, inte användarens ord**: att det först var ett val bredvid de två andra och inte standard; ett fönster i appen
   och inte en flik; att drivrutinen återanvänds i stället för en spelare som anropar init och play från värden; mute,
   kurvan och rastertiden; att stänga = stopp.
 - **Mätt** (2026-12-18): bibliotekets fem låtar (Bromance, IK+ under KERNAL, Intro 3, Rambo med sina kommandon, The Last
@@ -1052,7 +1060,8 @@ spelar då i ett litet fönster i appen, utan VICE och utan internet. VICE är k
 - **Tester**: core `test/tune-player.test.ts` (6: tonhöjd och tid utan ROM-filer, låt i A/X/Y, mute, modell,
   rastertiden, stopp i KERNAL med ersättningarna, en låt utan play och en under KERNAL, samma med VICE:s ROM),
   `script-sid.test.ts` (`in: "mimir"`, `ScriptSidRequest.tune`), `main.test.ts` (inställningen), e2e
-  `app-build.spec.ts` "with Mimir chosen in Settings, a music block plays in Mimir's own SID player…".
+  `app-build.spec.ts` "a music block plays in Mimir's own SID player, as the app comes…" (med remsan); testerna som
+  spelar i VICE väljer VICE i Settings först (`playMusicIn` i `e2e/helpers.ts`).
 
 **I DeepSID** (`electron/main/deepsid.ts`) går `.sid`-filen till sidans Load SID, och när den listats klickas dess rad. DeepSID
 hämtar sin mapplista med jQuery-anrop när sidan öppnas, och ett klick på en rad spelar `browser.songs[rad − subFolders]`.
