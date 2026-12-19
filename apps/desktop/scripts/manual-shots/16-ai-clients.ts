@@ -43,6 +43,7 @@ export const SHOTS: Shot[] = [
       page => settings(page).getByLabel('Port'),
       { at: page => settings(page).locator('#mcp-status'), place: 'left' },
       { at: page => settings(page).locator('#mcp-command'), place: 'left' },
+      { at: page => settings(page).locator('#mcp-install'), place: 'left' },
       page => settings(page).getByRole('button', { name: 'Copy as JSON' }),
       page => settings(page).getByRole('button', { name: 'New key' }),
     ],

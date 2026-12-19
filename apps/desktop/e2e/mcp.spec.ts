@@ -53,7 +53,12 @@ test('MCP: an AI client reads the project, and its changes are made when the use
     await openMcpSettings();
     await expect(settings.locator('#mcp-status')).toHaveText(`Running: clients connect at http://127.0.0.1:${port}/mcp.`);
     const command = settings.locator('#mcp-command');
-    await expect(command).toContainText(`claude mcp add --transport http mimir http://127.0.0.1:${port}/mcp --header "Authorization: Bearer ${status.token.slice(0, 6)}…"`);
+    // (for every folder: without --scope user Claude Code keeps the server for the folder the command is run in)
+    await expect(command).toHaveText(`claude mcp add --transport http mimir --scope user http://127.0.0.1:${port}/mcp --header "Authorization: Bearer ${status.token.slice(0, 6)}…"`);
+    // what to do when the terminal has no `claude`, and the way without it
+    await expect(settings.locator('#mcp-install')).toHaveText('irm https://claude.ai/install.ps1 | iex');
+    await expect(settings.locator('.mcp-setup')).toContainText('The Claude app alone does not install it: run this in PowerShell, then open a new terminal.');
+    await expect(settings.locator('.mcp-setup')).toContainText('for a file named .mcp.json in the folder you work in');
     await expect(command).not.toContainText(status.token);
     await shot(page, 'mcp-settings');
     await settings.getByRole('button', { name: 'Close' }).first().click();

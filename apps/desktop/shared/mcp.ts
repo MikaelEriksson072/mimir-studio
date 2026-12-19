@@ -30,7 +30,12 @@ export interface McpStatus {
 /** the longest answer the window gives a tool (a listing of 400 lines is some 40 KB) */
 export const MCP_ANSWER_MAX = 1_000_000;
 
-/** the command that adds the server to Claude Code (`claude mcp add`), as Settings → MCP shows it to copy */
-export const claudeCommand = (s: Pick<McpStatus, 'url' | 'token'>): string => `claude mcp add --transport http mimir ${s.url} --header "Authorization: Bearer ${s.token}"`;
+/** the command that adds the server to Claude Code (`claude mcp add`), as Settings → MCP shows it to copy. `--scope
+ *  user`: for every folder (without it Claude Code keeps the server for the folder the command was run in only, and a
+ *  `claude` started anywhere else does not have it) */
+export const claudeCommand = (s: Pick<McpStatus, 'url' | 'token'>): string => `claude mcp add --transport http mimir --scope user ${s.url} --header "Authorization: Bearer ${s.token}"`;
+/** the command that installs Claude Code's own command `claude` on Windows (PowerShell), as its documentation gives
+ *  it: the Claude desktop app alone does not put `claude` in the terminal */
+export const CLAUDE_INSTALL = 'irm https://claude.ai/install.ps1 | iex';
 /** the same for a client set up with a JSON file (Claude Desktop, Cursor, VS Code: `mcpServers` in its settings) */
 export const mcpJson = (s: Pick<McpStatus, 'url' | 'token'>): string => JSON.stringify({ mcpServers: { mimir: { type: 'http', url: s.url, headers: { Authorization: `Bearer ${s.token}` } } } }, null, 2);

@@ -3,7 +3,7 @@
  * Settings → MCP with how a client is set up. The calls themselves are answered in lib/mcp-host.ts. */
 import { useEffect, useState } from 'react';
 import { mcpNotDone } from '@mimir/core';
-import { claudeCommand, mcpJson } from '../../shared/mcp';
+import { CLAUDE_INSTALL, claudeCommand, mcpJson } from '../../shared/mcp';
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
@@ -111,7 +111,9 @@ export function McpApprove() {
 }
 
 /** Settings → MCP, under its settings: how the server stands as saved, and how a client is set up for it: the command
- *  for Claude Code, the same as JSON for other clients, and the key. `on`, `port`: as the dialog has them now (not yet
+ *  for Claude Code (and the one that installs Claude Code's `claude`, which the Claude desktop app alone does not
+ *  have: the user met "The term 'claude' is not recognized"), the same as JSON for a .mcp.json file and for other
+ *  clients, and the key. `on`, `port`: as the dialog has them now (not yet
  *  saved when they differ from the server's) */
 export function McpSetup({ on, port }: { on: boolean; port: number }) {
   const status = useMcp(s => s.status);
@@ -128,13 +130,19 @@ export function McpSetup({ on, port }: { on: boolean; port: number }) {
         {unsaved && ' Save settings makes it as set here.'}
       </p>
       {status.on && status.token && <>
-        <div className="mcp-sub">Connect a client</div>
-        <p className="small">Claude Code: run this once in a terminal (the key is in it; Copy takes the whole command).</p>
+        <div className="mcp-sub">Connect Claude Code</div>
+        <p className="small">Run this once in a terminal; Copy takes it with the whole key. Then <span className="mono">claude</span> starts it, and <span className="mono">claude mcp list</span> says Connected.</p>
         <div className="field-row">
           <code className="mcp-cmd mono" id="mcp-command">{claudeCommand({ url: status.url, token: short })}</code>
           <button type="button" className="btn small" onClick={() => copy(claudeCommand(status), 'Copied the command for Claude Code')}><Icon name="copy" size={13} />Copy</button>
         </div>
-        <p className="small">Another client (Codex, Cursor, VS Code, Claude Desktop): an HTTP server at the address above with the header <span className="mono">Authorization: Bearer</span> and the key.</p>
+        <p className="small">The terminal does not know <span className="mono">claude</span>? The Claude app alone does not install it: run this in PowerShell, then open a new terminal.</p>
+        <div className="field-row">
+          <code className="mcp-cmd mono" id="mcp-install">{CLAUDE_INSTALL}</code>
+          <button type="button" className="btn small" aria-label="Copy the install command" onClick={() => copy(CLAUDE_INSTALL, 'Copied the command that installs Claude Code')}><Icon name="copy" size={13} />Copy</button>
+        </div>
+        <div className="mcp-sub">A .mcp.json file, and other clients</div>
+        <p className="small"><b>Copy as JSON</b>: the server as an <span className="mono">mcpServers</span> entry, for a file named <span className="mono">.mcp.json</span> in the folder you work in (Claude Code and the Claude app's Code sessions there) and for Codex, Cursor and VS Code.</p>
         <div className="field-row">
           <button type="button" className="btn small" onClick={() => copy(mcpJson(status), 'Copied the server as JSON (mcpServers)')}><Icon name="copy" size={13} />Copy as JSON</button>
           <button type="button" className="btn small" onClick={() => copy(status.token, 'Copied the key')}><Icon name="copy" size={13} />Copy the key</button>

@@ -40,7 +40,7 @@ The server is off until you switch it on, and Mimir listens for nothing while it
 
 The title bar now shows **MCP** with a green dot, and the page shows how a client connects.
 
-<!-- shot: Settings → MCP with the server running: the switch, what clients may do, the port, the status line, the command for Claude Code and the buttons for other clients and the key -->
+<!-- shot: Settings → MCP with the server running: the switch, what clients may do, the port, the status line, the command for Claude Code, the command that installs Claude Code, and the buttons for a .mcp.json file, other clients and the key -->
 ![Settings, the MCP page](images/mcp-settings.png)
 
 1. The switch. The setting is kept by the app, for every project.
@@ -49,23 +49,67 @@ The title bar now shows **MCP** with a green dot, and the page shows how a clien
 3. The port the server listens on. Change it when another program has it.
 4. How the server stands: running and where, off, or why it could not start.
 5. The command that adds Mimir to Claude Code. The key in it is shortened here; **Copy** takes the whole command.
-6. The same for other clients: **Copy as JSON** copies an `mcpServers` entry, **Copy the key** the key alone.
-7. **New key** makes another key. Click it twice: every client set up with the old key is refused from then on.
+6. The command that installs Claude Code, for a terminal that does not know `claude`.
+7. The server for a `.mcp.json` file and for other clients: **Copy as JSON** copies an `mcpServers` entry,
+   **Copy the key** the key alone.
+8. **New key** makes another key. Click it twice: every client set up with the old key is refused from then on.
 
 ## Connecting a client
 
-**Claude Code:** choose **Copy** beside the command, paste it in a terminal and run it once. It looks like this, with
-your port and your key:
+### Claude Code, in a terminal
+
+Claude Code is Claude as a program you run in a terminal. It is its own program: the Claude desktop app alone does not
+put its command, `claude`, in the terminal.
+
+1. Open a terminal (PowerShell, or Mimir's own from the title bar).
+2. In Mimir, choose **Copy** beside the command on the MCP page, paste it in the terminal and press `Enter`. It is
+   run once, and looks like this with your port and your key:
+
+   ```
+   claude mcp add --transport http mimir --scope user http://127.0.0.1:6464/mcp --header "Authorization: Bearer <key>"
+   ```
+
+   `--scope user` adds the server for every folder. Without it, Claude Code has the server only when it is started in
+   the folder the command was run in.
+3. Check it: `claude mcp list` answers `mimir: http://127.0.0.1:6464/mcp (HTTP) - Connected` while Mimir runs with
+   the server on.
+4. Type `claude` and press `Enter`. Claude Code starts in the terminal, and you write to it as in a chat. The first
+   time, it has you sign in. Ask it something about the program; `/exit` leaves it.
+
+Mimir must be running with a project open. The first time Claude Code uses one of Mimir's tools, it asks you in the
+terminal whether it may.
+
+> **Note:** When the terminal answers that `claude` is not recognized, Claude Code is not installed. Install it with
+> the second command on the MCP page (**Copy** beside it), run in PowerShell:
+> `irm https://claude.ai/install.ps1 | iex`. Run it once and wait until it says that the installation is complete,
+> then open a new terminal and go on from step 2.
+
+### The Claude desktop app, or without the command
+
+Choose **Copy as JSON** on the MCP page, and save what it copied as a file named `.mcp.json` in the folder you work
+in. Claude Code started in that folder, and a Code session of the Claude desktop app working in it, have the server
+from then on. The file looks like this:
 
 ```
-claude mcp add --transport http mimir http://127.0.0.1:6464/mcp --header "Authorization: Bearer <key>"
+{
+  "mcpServers": {
+    "mimir": {
+      "type": "http",
+      "url": "http://127.0.0.1:6464/mcp",
+      "headers": { "Authorization": "Bearer <key>" }
+    }
+  }
+}
 ```
 
-Start Claude Code after that, and ask it something about the program. Mimir must be running with a project open.
+The key is in the file: do not put it in a repository others read. A server added with the command above (with
+`--scope user`) is kept where the desktop app reads its servers too, so a new Code session has it without the file.
 
-**Another client** (Codex, Cursor, VS Code, Claude Desktop): add an HTTP server at the address the page shows, with the
-header `Authorization: Bearer` followed by the key. Many clients take a JSON file with their servers; **Copy as JSON**
-gives the entry for it.
+### Other clients
+
+Codex, Cursor and VS Code: add an HTTP server at the address the page shows, with the header `Authorization: Bearer`
+followed by the key, in the client's own settings. Many take a JSON file with their servers; **Copy as JSON** gives
+the entry for it.
 
 > **Tip:** Tell the assistant what you are after, in your own words: "Use Mimir. What does the routine at $0866 do?"
 > or "Find the routine that plays the music and name its parts". It starts with `project_overview` and reads on from

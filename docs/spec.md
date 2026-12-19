@@ -14793,9 +14793,16 @@ statusen (`Port 6464 is taken …`) och visas i Settings, i titelradens chip och
 **Inställningarna** (appens, inte projektets; Settings → Toolchain → **MCP**): `mcpOn` (av), `mcpAccess`
 (`read` Read only, `ask` Ask before each change, `write` Change without asking; `ask` som appen kommer) och
 `mcpPort` (6464, 1024–65535). Under dem (`McpSetup`): hur servern står, kommandot som lägger till den i Claude Code
-(`claude mcp add --transport http mimir <url> --header "Authorization: Bearer <nyckel>"`, nyckeln visad förkortad,
-*Copy* tar hela), *Copy as JSON* (en `mcpServers`-post för andra klienter), *Copy the key* och *New key* (två
-klick: klienter med den gamla nyckeln avvisas).
+(`claude mcp add --transport http mimir --scope user <url> --header "Authorization: Bearer <nyckel>"`, nyckeln
+visad förkortad, *Copy* tar hela; `--scope user` för att servern ska gälla i varje mapp: utan det sparar Claude Code
+den för mappen där kommandot kördes), en rad om hur man ser att det gick (`claude mcp list` → `Connected`) och hur
+Claude Code startas (`claude` i terminalen), kommandot som installerar Claude Code (`CLAUDE_INSTALL`,
+`irm https://claude.ai/install.ps1 | iex`, med egen *Copy*: Claudes skrivbordsapp ger inte `claude` i terminalen),
+*Copy as JSON* (en `mcpServers`-post: sparad som `.mcp.json` i en mapp ger den servern till Claude Code och
+skrivbordsappens Code-sessioner där, och är posten andra klienter tar), *Copy the key* och *New key* (två klick:
+klienter med den gamla nyckeln avvisas). Tillagt 2026-12-19 efter att användaren provat: terminalen kände inte
+`claude` (bara skrivbordsappen var installerad), och kommandot utan `--scope user` lade servern i mappen det kördes
+i.
 
 **Verktygen** (`packages/core/src/mcp.ts`: `MCP_TOOLS`, `mcpRead`, `mcpAnnotatePlan`; rena funktioner över
 projektet, analysen och källan, så att ett senare `mimir mcp` kan ge samma verktyg). Svaren är text för en
