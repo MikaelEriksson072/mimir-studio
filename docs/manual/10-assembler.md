@@ -700,8 +700,8 @@ labels and its line:
 
 **Deleting a script block:** **✕ Delete…** on the line over the block, or the bin on its row in Scripts in the code.
 Before anything goes, a dialog shows which lines go (from `@script` to `@endscript`) and the names they define, and
-lists every place in your sources that names them: lines of code, and the inputs of other script blocks. A click on a
-place shows its line, and the block stays. Mimir then asks whether you are sure: **Delete** takes the lines out, and
+lists every line of code in your sources that names them (comments are not counted). A click on a place shows its
+line, and the block stays. Mimir then asks whether you are sure: **Delete** takes the lines out, and
 Ctrl+Z in the editor puts them back.
 
 <!-- shot: asm-delete-block

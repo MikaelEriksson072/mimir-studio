@@ -1,6 +1,6 @@
 /* A script block deleted in the Assembler (spec 10.7, Skriptblock → Ta bort): from its row in Scripts in the code (the
- * bin) and from the lens over it (✕ Delete…). Before anything goes, the dialog shows every place that names what its
- * lines define (code, and another block's input), each a click away, and asks; Cancel and a reference leave it, Delete
+ * bin) and from the lens over it (✕ Delete…). Before anything goes, the dialog shows every line of code that names what
+ * its lines define (not comments: another block's @in line is not one), each a click away, and asks; Cancel and a reference leave it, Delete
  * takes its lines out (the empty line between it and the next with them), and Ctrl+Z puts them back. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -61,7 +61,7 @@ test('a script block deleted from Scripts in the code and from its lens: what na
     await all.nth(order[nth]).click();
   };
 
-  await test.step('the bin in Scripts in the code: the block\'s lines and names, the three places that name them, the question', async () => {
+  await test.step('the bin in Scripts in the code: the block\'s lines and names, the two lines of code that name them (not the next block\'s @in), the question', async () => {
     // (Scripts in the code starts folded at the foot of the file list)
     const line = page.locator('.asm-list').getByRole('region', { name: 'Scripts in the code', exact: true }).getByRole('button', { name: 'Scripts in the code', exact: true });
     if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
@@ -69,14 +69,15 @@ test('a script block deleted from Scripts in the code and from its lens: what na
     const d = dialog('colortable');
     await expect(d).toBeVisible();
     await expect(d).toContainText('main.asm lines 9–20: the block\'s head (@script, its inputs and outputs) and the lines its script wrote, which define colors, colors_count.');
-    await expect(d.locator('.sec-sub')).toHaveText('3 references');
+    await expect(d.locator('.sec-sub')).toHaveText('2 references');
     const refs = d.getByRole('list', { name: 'References' }).getByRole('listitem');
-    await expect(refs).toHaveCount(3);
+    await expect(refs).toHaveCount(2);
     await expect(refs.nth(0)).toHaveText('main.asm:4lda colors,x');
     await expect(refs.nth(1)).toHaveText('main.asm:6ldy #colors_count');
-    await expect(refs.nth(2)).toHaveText('main.asm:22// @in count = colors_count * 2the input count of the script block waveform (line 21)');
+    // (waveform's `// @in count = colors_count * 2` on line 22 is a comment: not listed)
+    await expect(d).not.toContainText('main.asm:22');
     await expect(refs.nth(0).locator('mark')).toHaveText('colors');
-    await expect(d.getByRole('status')).toHaveText('With the block gone, these 3 places name what is no more: the program does not assemble until they are changed.');
+    await expect(d.getByRole('status')).toHaveText('With the block gone, these 2 places name what is no more: the program does not assemble until they are changed.');
     await expect(d).toContainText('Are you sure you want to delete it?');
     await expect(d.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await shot(page, 'script-block-delete');
@@ -101,7 +102,7 @@ test('a script block deleted from Scripts in the code and from its lens: what na
     await dialog('colortable').getByRole('button', { name: 'Delete' }).click();
     await expect(dialog('colortable')).toBeHidden();
     await expect.poll(disk).toBe(SOURCE.split('\n').filter((_, i) => i < 8 || i >= 20).join('\n'));
-    await expect(toast(page, 'The script block colortable is deleted (main.asm lines 9–20): main.asm line 4, main.asm line 6, main.asm line 22 still name colors, colors_count. Ctrl+Z puts it back')).toBeVisible();
+    await expect(toast(page, 'The script block colortable is deleted (main.asm lines 9–20): main.asm line 4, main.asm line 6 still name colors, colors_count. Ctrl+Z puts it back')).toBeVisible();
     await expect(bin('colortable', 9)).toHaveCount(0);
     await page.locator('.scr-editor .inputarea').focus();
     await page.keyboard.press('Control+z');

@@ -286,7 +286,6 @@
 .adb-at { color: var(--fg-3); white-space: nowrap; }
 .adb-text { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .adb-text mark { background: rgba(229, 83, 75, .28); color: inherit; border-radius: 2px; padding: 0 1px; }
-.adb-in { grid-column: 2; }
 .asd-empty { margin: 4px 6px; }
 .asd-need { flex: none; margin-left: auto; padding: 0 5px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); font: 600 10.5px var(--font-code); letter-spacing: 0; }
 .asd-need.bad { background: color-mix(in srgb, var(--err) 22%, transparent); color: var(--err); }

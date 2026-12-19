@@ -40,7 +40,6 @@ export function AsmDeleteBlock({ block: b, removal: r, onGo, onDelete, onClose }
                 <button type="button" className="adb-ref" onClick={() => onGo(x.file, x.line)} title={`Go to ${x.file} line ${x.line} (the block is not deleted)`}>
                   <span className="mono adb-at">{x.file}:{x.line}</span>
                   <span className="mono adb-text"><RefText r={x} /></span>
-                  {x.input && <span className="muted small adb-in">the input {x.input.name} of the script block {x.input.script} (line {x.input.block})</span>}
                 </button>
               </li>
             ))}

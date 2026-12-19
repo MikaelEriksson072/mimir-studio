@@ -5669,19 +5669,19 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     när det också står en före, så att koden runt sluter sig som den var), om skriptet skrivit dem, och vilka namn de
     definierar (etiketterna, konstanterna; ett block som inte körts: dess outputs etiketter). Under det **alla
     referenser**: varje ställe i källorna som nämner ett av namnen, fil för fil och rad för rad, med filen och raden,
-    raden som den står och namnet markerat. Det är kod (`asmNames`: instruktioner, direktiv, uttryck; inte kommentarer)
-    och andra skriptblocks inputs (`// @in count = colors_count * 2`, med vilket blocks vilken input); blockets egna rader
-    räknas inte. Ett klick på en referens stänger dialogen och visar raden (blocket står kvar). Finns det referenser
+    raden som den står och namnet markerat. Det är kod (`asmNames`: instruktioner, direktiv, uttryck); kommentarer räknas
+    inte, inte heller blockets egna rader. Andra skriptblocks `@in`-rader (`// @in count = colors_count * 2`) togs med
+    först men är kommentarer, och programmet assemblerar utan dem; användaren om en sådan i listan: "jag såg på bilden,
+    att du tog med en referense som var en kommentar. … Känns onödigt." De räknas nu inte (2026-12-19). Ett klick på en referens stänger dialogen och visar raden (blocket står kvar). Finns det referenser
     säger dialogen att programmet inte assemblerar förrän de ändrats; finns inga säger den det. Sist frågan **Are you
     sure you want to delete it?** med *Cancel* (som har fokus, och Esc) och *Delete*. Delete tar bort raderna i editorn,
     ett ångra-steg (Ctrl+Z sätter tillbaka dem), och en toast säger vilka rader som togs och vilka ställen som fortfarande
     nämner namnen (core `scriptBlockRemoval` i `asm-script-blocks.ts`: namnen, referenserna, raderna). Mina val, inte
     användarens ord: att det är skriptblock som tas bort (de knappar användaren pekade på är deras), hela blocket med
-    huvudet och inte bara tabellen, den tomma raden efter, att andra blocks inputs räknas som referenser, att en
-    referens stänger dialogen, och knappen i listan som en papperskorg. Test: core `script-block-removal.test.ts`
-    (namn och referenser i kod, en annan fil och ett annat blocks input, inte i kommentarer eller blockets egna rader;
+    huvudet och inte bara tabellen, den tomma raden efter, att en referens stänger dialogen, och knappen i listan som en papperskorg. Test: core `script-block-removal.test.ts`
+    (namn och referenser i kod och i en annan fil, inte i kommentarer, ett annat blocks `@in` eller blockets egna rader;
     den tomma raden; ett block som inte körts; 64tass), e2e `script-block-delete.spec.ts` (papperskorgen: raderna,
-    namnen, tre referenser med namnet markerat, varningen, frågan, Cancel med fokus; linsen: en referens visar sin rad;
+    namnen, två referenser med namnet markerat och inte nästa blocks `@in`-rad, varningen, frågan, Cancel med fokus; linsen: en referens visar sin rad;
     Delete tar raderna och den tomma raden, toasten, Ctrl+Z; ett block som inget nämner tas bort vid filens slut).
   - **Det som skyddar** (`scriptBlockPrepare`, `scriptBlockFinish`, `scriptBlockRun`): (1) en körning ändrar bara
     blockets egna rader; vad skriptet annars ber om (filer, bygge, ändringar i projektet eller programmet) görs inte och

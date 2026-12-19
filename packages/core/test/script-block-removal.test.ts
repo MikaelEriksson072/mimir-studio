@@ -1,5 +1,5 @@
 /* A script block taken out of the source (the Assembler's Delete…, spec 10.7): what its lines define, who names it
- * (code and other blocks' inputs, not its own lines or comments), and the lines that go. */
+ * (code, not its own lines, comments or other blocks' @in lines), and the lines that go. */
 import { describe, expect, it } from 'vitest';
 import { asmScriptBlocks, scriptBlockRemoval } from '../src';
 
@@ -32,19 +32,17 @@ const SRC = lines(
 );
 
 describe('a script block taken out of the source', () => {
-  it('names what its lines define, and the code and the other blocks\' inputs that name them', () => {
+  it('names what its lines define, and the code that names them: not comments, not another block\'s @in line', () => {
     const files = [{ path: 'main.asm', text: SRC }, { path: 'other.asm', text: 'show:\n  lda colors+1\n  // colors in a comment\n  rts\n' }];
     const b = asmScriptBlocks(files).blocks.find(x => x.script === 'colortable')!;
     const r = scriptBlockRemoval(files, 'kickass', b);
     expect(r.names).toEqual(['colors', 'colors_count']);
-    expect(r.refs.map(x => [x.file, x.line, x.name, x.text, x.input ?? null])).toEqual([
-      ['main.asm', 4, 'colors', 'lda colors,x      // the bar', null],
-      ['main.asm', 6, 'colors_count', 'ldy #colors_count', null],
-      ['main.asm', 22, 'colors_count', '// @in  count = colors_count * 2 // "colors" in a comment is no name', { script: 'waveform', block: 21, name: 'count' }],
-      ['other.asm', 2, 'colors', 'lda colors+1', null],
+    expect(r.refs.map(x => [x.file, x.line, x.name, x.text])).toEqual([
+      ['main.asm', 4, 'colors', 'lda colors,x      // the bar'],
+      ['main.asm', 6, 'colors_count', 'ldy #colors_count'],
+      ['other.asm', 2, 'colors', 'lda colors+1'],
     ]);
     expect(r.refs[0].col).toBe(7);
-    expect(r.refs[2].col).toBe(17);
     // (lines 9 to 19, and the empty line after it: there is one before it too)
     expect([r.from, r.to]).toEqual([9, 20]);
   });
