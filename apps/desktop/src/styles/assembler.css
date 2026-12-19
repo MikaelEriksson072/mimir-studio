@@ -271,6 +271,22 @@
 .asd-row:hover .asd-run:not(:disabled), .asd-run:focus-visible { color: var(--ok); }
 .asd-run:disabled { opacity: 0.35; }
 .asd-row.busy .asd-run { color: var(--accent); opacity: 1; }
+/* the row's bin (AsmDeleteBlock asks first): grey until the row is pointed at */
+.asd-del { flex: none; width: 22px; height: 22px; color: var(--fg-3); opacity: 0.55; }
+.asd-row:hover .asd-del:not(:disabled), .asd-del:focus-visible { color: var(--err, #e5534b); opacity: 1; }
+.asd-del:disabled { opacity: 0.25; }
+/* a script block's Delete…: the references to its names, each a click away */
+.asm-delete-block .modal-body { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
+.asm-delete-block .modal-body > p { margin: 0; }
+.asm-delete-block .sec-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-3); margin-top: 4px; }
+.adb-refs { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
+.adb-refs li + li { border-top: 1px solid var(--line); }
+.adb-ref { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; row-gap: 2px; width: 100%; padding: 5px 8px; text-align: left; background: none; border: 0; color: inherit; cursor: pointer; }
+.adb-ref:hover, .adb-ref:focus-visible { background: var(--bg-2, rgba(255,255,255,.05)); }
+.adb-at { color: var(--fg-3); white-space: nowrap; }
+.adb-text { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.adb-text mark { background: rgba(229, 83, 75, .28); color: inherit; border-radius: 2px; padding: 0 1px; }
+.adb-in { grid-column: 2; }
 .asd-empty { margin: 4px 6px; }
 .asd-need { flex: none; margin-left: auto; padding: 0 5px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); font: 600 10.5px var(--font-code); letter-spacing: 0; }
 .asd-need.bad { background: color-mix(in srgb, var(--err) 22%, transparent); color: var(--err); }

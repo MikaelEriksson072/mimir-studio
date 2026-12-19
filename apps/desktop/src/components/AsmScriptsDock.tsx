@@ -31,6 +31,8 @@ export interface AsmScriptsDockProps {
   running: string | null;
   onGo: (file: string, line: number) => void;
   onRun: (file: string, line: number) => void;
+  /** the row's bin: the block deleted, after what refers to its tables is shown and it is asked (AsmDeleteBlock) */
+  onDelete: (file: string, line: number) => void;
   /** the row's menu (right-click, or the keyboard's menu key) */
   onMenu: (x: number, y: number, row: ScriptBlockStatus) => void;
   /** a new block where the caret is (Insert block → Script) */
@@ -39,7 +41,7 @@ export interface AsmScriptsDockProps {
 
 const keyOf = (r: ScriptBlockStatus) => `${r.block.file}:${r.block.line}`;
 
-export function AsmScriptsDock({ rows, main, running, onGo, onRun, onMenu, onNew }: AsmScriptsDockProps) {
+export function AsmScriptsDock({ rows, main, running, onGo, onRun, onDelete, onMenu, onNew }: AsmScriptsDockProps) {
   const open = useUi(s => s.scriptsDock);
   const name = SCRIPTS_DOCK;
   // by file (the main file first, then by path), each file's blocks in the order of their lines
@@ -78,7 +80,7 @@ export function AsmScriptsDock({ rows, main, running, onGo, onRun, onMenu, onNew
             {g.list.map(r => {
               const b = r.block, k = keyOf(r), busy = running === k, script = b.script || '(no script)';
               const outs = b.outs.map(o => o.label).join(', ');
-              const tip = [`${script} · ${b.file} line ${b.line}: ${r.msg}`, ...b.ins.map(i => `@in  ${i.name} = ${i.value}`), ...b.outs.map(o => `@out ${o.name} = ${o.label}`), 'A click goes to the block in its source; ▶ runs its script; right-click: Edit…, the script'].join('\n');
+              const tip = [`${script} · ${b.file} line ${b.line}: ${r.msg}`, ...b.ins.map(i => `@in  ${i.name} = ${i.value}`), ...b.outs.map(o => `@out ${o.name} = ${o.label}`), 'A click goes to the block in its source; ▶ runs its script; the bin deletes it (what refers to it is shown first); right-click: Edit…, the script'].join('\n');
               return (
                 <div key={k} role="listitem" className={cx('asm-row asd-row', busy && 'busy')} onContextMenu={e => menu(e, r)}>
                   <button type="button" className="asd-go" onClick={() => onGo(b.file, b.line)} aria-label={`${script}, ${b.file} line ${b.line}: ${STATE_WORD[r.state]}`} title={tip}>
@@ -90,6 +92,10 @@ export function AsmScriptsDock({ rows, main, running, onGo, onRun, onMenu, onNew
                   <button type="button" className="icon-btn asd-run" disabled={!!running && !busy} onClick={() => onRun(b.file, b.line)} aria-label={`Run the script block ${script} (${b.file} line ${b.line})`}
                     title={busy ? `${script} runs` : `Run ${script} with the block's inputs as the source has them now, and write its lines anew (Run again)${r.state === 'edited' ? ': its lines were changed by hand, so its dialog asks first' : ''}`}>
                     {busy ? <span className="spinner" aria-hidden /> : <Icon name="play" size={12} />}
+                  </button>
+                  <button type="button" className="icon-btn asd-del" disabled={busy} onClick={() => onDelete(b.file, b.line)} aria-label={`Delete the script block ${script} (${b.file} line ${b.line})…`}
+                    title={`Delete ${script}: the block and the lines it wrote taken out of the source. What refers to its tables is shown first, and it asks`}>
+                    <Icon name="trash" size={12} />
                   </button>
                 </div>
               );

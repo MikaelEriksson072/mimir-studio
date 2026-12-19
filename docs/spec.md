@@ -5660,6 +5660,29 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     pekaren. Mina val, inte användarens ord: att "aktivera" är att köra blocket (som NPM Scripts i VS Code kör ett
     skript), namnet *Scripts in the code* (inte bara *Scripts*, som är en flik), att listan alltid finns i ett
     Assembler-projekt (också utan block), märket med antalet att köra, 30 % som början, + i huvudet och menyn.
+  - **Ta bort** (`components/AsmDeleteBlock.tsx`, 2026-12-19). Användaren: "lägg till en snabb knapp för att ta bort en
+    tabell i asm koden, se bilden vart jag vill ha knappar för att ta bort. Innan bort tagning, visa alla referenser till
+    tabellen. fråga om man är säker att man vill ta bort den." Bilderna visade linsen över blocket och raderna i
+    *Scripts in the code*. Linsen har nu **✕ Delete…** efter *Edit…*, varje rad i listan en papperskorg efter ▶ (grå tills
+    man pekar på raden), och radens meny *Delete…*. Alla tre visar blocket i editorn (utan att ta fokus) och öppnar
+    dialogen **Delete the script block …?**: blockets rader (från `@script` till `@endscript`, och en tom rad efter
+    när det också står en före, så att koden runt sluter sig som den var), om skriptet skrivit dem, och vilka namn de
+    definierar (etiketterna, konstanterna; ett block som inte körts: dess outputs etiketter). Under det **alla
+    referenser**: varje ställe i källorna som nämner ett av namnen, fil för fil och rad för rad, med filen och raden,
+    raden som den står och namnet markerat. Det är kod (`asmNames`: instruktioner, direktiv, uttryck; inte kommentarer)
+    och andra skriptblocks inputs (`// @in count = colors_count * 2`, med vilket blocks vilken input); blockets egna rader
+    räknas inte. Ett klick på en referens stänger dialogen och visar raden (blocket står kvar). Finns det referenser
+    säger dialogen att programmet inte assemblerar förrän de ändrats; finns inga säger den det. Sist frågan **Are you
+    sure you want to delete it?** med *Cancel* (som har fokus, och Esc) och *Delete*. Delete tar bort raderna i editorn,
+    ett ångra-steg (Ctrl+Z sätter tillbaka dem), och en toast säger vilka rader som togs och vilka ställen som fortfarande
+    nämner namnen (core `scriptBlockRemoval` i `asm-script-blocks.ts`: namnen, referenserna, raderna). Mina val, inte
+    användarens ord: att det är skriptblock som tas bort (de knappar användaren pekade på är deras), hela blocket med
+    huvudet och inte bara tabellen, den tomma raden efter, att andra blocks inputs räknas som referenser, att en
+    referens stänger dialogen, och knappen i listan som en papperskorg. Test: core `script-block-removal.test.ts`
+    (namn och referenser i kod, en annan fil och ett annat blocks input, inte i kommentarer eller blockets egna rader;
+    den tomma raden; ett block som inte körts; 64tass), e2e `script-block-delete.spec.ts` (papperskorgen: raderna,
+    namnen, tre referenser med namnet markerat, varningen, frågan, Cancel med fokus; linsen: en referens visar sin rad;
+    Delete tar raderna och den tomma raden, toasten, Ctrl+Z; ett block som inget nämner tas bort vid filens slut).
   - **Det som skyddar** (`scriptBlockPrepare`, `scriptBlockFinish`, `scriptBlockRun`): (1) en körning ändrar bara
     blockets egna rader; vad skriptet annars ber om (filer, bygge, ändringar i projektet eller programmet) görs inte och
     sägs; (2) varje input kontrolleras mot sin typ innan skriptet körs, varje output när den ges, och saknas eller

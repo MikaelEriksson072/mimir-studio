@@ -695,7 +695,31 @@ labels and its line:
 
 - A click on a row goes to the block in its source.
 - ▶ runs the block, as **Run again** does.
-- Right-click: **Run**, **Go to the block**, **Edit…** and **Show the script …** (for a project script).
+- The bin deletes the block (see below).
+- Right-click: **Run**, **Go to the block**, **Edit…**, **Delete…** and **Show the script …** (for a project script).
+
+**Deleting a script block:** **✕ Delete…** on the line over the block, or the bin on its row in Scripts in the code.
+Before anything goes, a dialog shows which lines go (from `@script` to `@endscript`) and the names they define, and
+lists every place in your sources that names them: lines of code, and the inputs of other script blocks. A click on a
+place shows its line, and the block stays. Mimir then asks whether you are sure: **Delete** takes the lines out, and
+Ctrl+Z in the editor puts them back.
+
+<!-- shot: asm-delete-block
+setup: a new Assembler project (Kick Assembler) with a colour table of the script colortable (Insert block → Table →
+Colours, Blue bar, Cycle, Name bar) and two lines before its rts that read it (ldx #bar_count-1, lda bar,x); the bin on
+its row in Scripts in the code
+area: the dialog
+callouts:
+1. the lines that go and the names they define
+2. every place that names them
+3. Delete, after Cancel
+-->
+![The dialog Delete the script block colortable?: the lines and names that go, two references in the code with the names marked, a warning and the question with Cancel and Delete](images/asm-delete-block.png)
+
+1. **What goes** — the block's lines, from its `@script` to its `@endscript`, and the labels and constants they define.
+2. **The references** — every line that names one of them, with the file and line; the name is marked. A click goes
+   there. With references left, the program does not assemble until you change them; the dialog says so.
+3. **Delete** — Mimir asks first; **Cancel** (or Esc) keeps the block.
 
 ### The inspector's Type and Multicolor
 

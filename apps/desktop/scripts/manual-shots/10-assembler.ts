@@ -204,6 +204,48 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'asm-delete-block',
+    start: 'start',
+    size: [1240, 900],
+    setup: async ctx => {
+      const { page } = ctx;
+      await newAsmProject(ctx, 'hello');
+      await caretAtEnd(page);
+      await page.keyboard.press('Enter');
+      await toolbar(page).getByRole('button', { name: 'Insert block' }).click();
+      const d = insertDialog(page);
+      await d.getByRole('radio', { name: 'Table', exact: true }).click();
+      await d.getByRole('radio', { name: 'Colours', exact: true }).check();
+      await d.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'Blue bar' }).click();
+      await d.getByRole('radiogroup', { name: 'Effect' }).getByRole('radio', { name: 'Cycle' }).check();
+      await d.getByLabel('Name').fill('bar');
+      await d.getByRole('button', { name: 'Insert' }).click();
+      await page.getByRole('group', { name: /^Colours / }).waitFor({ timeout: 15_000 });
+      // (two lines of code that read the table, before the rts)
+      await page.locator('.scr-editor .view-line', { hasText: /^\s*rts\s*$/ }).first().click();
+      await page.keyboard.press('Home');
+      await page.keyboard.type('ldx #bar_count-1');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('lda bar,x');
+      await page.keyboard.press('Enter');
+      await ready(page);
+      // (Scripts in the code opened, the block's bin)
+      const line = page.locator('.asm-list').getByRole('region', { name: 'Scripts in the code', exact: true }).getByRole('button', { name: 'Scripts in the code', exact: true });
+      if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+      await page.getByRole('button', { name: /^Delete the script block colortable \(main\.asm line \d+\)…$/ }).click();
+      await page.getByRole('dialog', { name: 'Delete the script block colortable?' }).waitFor();
+      await page.waitForTimeout(300);
+      await maskPaths(ctx);
+    },
+    area: page => page.getByRole('dialog', { name: 'Delete the script block colortable?' }),
+    pad: 16,
+    callouts: [
+      { at: page => page.getByRole('dialog', { name: 'Delete the script block colortable?' }).locator('.modal-body > p').first(), place: 'right' },
+      { at: page => page.getByRole('list', { name: 'References' }), place: 'right' },
+      { at: page => page.getByRole('dialog', { name: 'Delete the script block colortable?' }).getByRole('button', { name: 'Delete' }), place: 'right' },
+    ],
+  },
+  {
     name: 'asm-pictures',
     size: [1240, 880],
     setup: async ctx => {

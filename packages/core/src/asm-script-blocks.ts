@@ -125,6 +125,59 @@ export function asmScriptBlocks(files: readonly { path: string; text: string }[]
 export const asmScriptBlockAt = (blocks: readonly AsmScriptBlock[], file: string, line: number): AsmScriptBlock | null =>
   blocks.find(b => b.file === file && line >= b.line && line <= b.last) ?? null;
 
+/** A place outside a script block that names one of its names: a line of code, or the input of another script block */
+export interface ScriptBlockRef {
+  file: string; line: number; col: number; name: string;
+  /** the line, as it is written (its white space at the start left out) */
+  text: string;
+  /** the input of another script block that names it (its script, the line of its `@script`, the input's name) */
+  input?: { script: string; block: number; name: string };
+}
+/** What taking a script block out of the source takes away and who will miss it (the Assembler's Delete…, spec 10.7) */
+export interface ScriptBlockRemoval {
+  /** the names the block's lines define (its tables' labels, its constants), else, before it has been run, its outputs' */
+  names: string[];
+  /** the places outside the block that name one of them, file by file, line by line */
+  refs: ScriptBlockRef[];
+  /** the lines taken away, `from` its `@script` `to` its last, and the empty line after it when one is before it too */
+  from: number; to: number;
+}
+
+/**
+ * What a script block's removal takes away (its lines, from its `@script` to its `@endscript`) and every place in the
+ * sources that names what its lines define: code (asmNames: an instruction, a directive, an expression; not a
+ * comment) and other script blocks' inputs (`// @in data = colors`). Its own lines are not counted.
+ */
+export function scriptBlockRemoval(files: readonly { path: string; text: string }[], lang: ScriptLang, b: AsmScriptBlock): ScriptBlockRemoval {
+  const linesOf = (text: string) => text.split('\n').map(l => l.replace(/\r$/, ''));
+  const own = linesOf(files.find(f => f.path === b.file)?.text ?? '');
+  const defs = asmNames(own.slice(b.line - 1, b.last).join('\n'), lang).filter(n => n.def).map(n => n.name);
+  const names = [...new Set(defs.length ? defs : b.outs.map(o => o.label).filter(Boolean))];
+  const want = new Set(names), mine = (file: string, line: number) => file === b.file && line >= b.line && line <= b.last;
+  const refs: ScriptBlockRef[] = [];
+  for (const f of files) {
+    if (!ASM_SOURCE.test(f.path)) continue;
+    const ls = linesOf(f.text);
+    for (const n of asmNames(f.text, lang)) if (want.has(n.name) && !n.def && !mine(f.path, n.line)) refs.push({ file: f.path, line: n.line, col: n.col, name: n.name, text: (ls[n.line - 1] ?? '').trim() });
+  }
+  // (the inputs of the other blocks: a table read by name, an expression; written in comments, which asmNames skips)
+  for (const o of asmScriptBlocks(files).blocks) {
+    if (o.file === b.file && o.line === b.line) continue;
+    const ls = linesOf(files.find(f => f.path === o.file)?.text ?? '');
+    for (const i of o.ins) {
+      const line = ls[i.line - 1] ?? '', at = Math.max(0, line.indexOf(i.value));
+      for (const w of i.value.replace(/"(?:[^"\\]|\\.)*"/g, m => ' '.repeat(m.length)).matchAll(/[A-Za-z_]\w*/g)) {
+        if (want.has(w[0]) && !refs.some(r => r.file === o.file && r.line === i.line && r.name === w[0])) refs.push({ file: o.file, line: i.line, col: at + w.index! + 1, name: w[0], text: line.trim(), input: { script: o.script, block: o.line, name: i.name } });
+      }
+    }
+  }
+  refs.sort((x, y) => (x.file === y.file ? x.line - y.line || x.col - y.col : x.file < y.file ? -1 : 1));
+  // (an empty line after it goes with it when it stands between two: the code round it closes up as it was)
+  let to = b.last;
+  if (own[to] != null && !own[to].trim() && (b.line === 1 || !own[b.line - 2]?.trim())) to++;
+  return { names, refs, from: b.line, to };
+}
+
 /** FNV-1a of a text, as eight hex digits */
 function sum(s: string): string {
   let h = 0x811c9dc5;

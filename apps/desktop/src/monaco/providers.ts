@@ -47,13 +47,15 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
   /** what most likely comes next at the caret is suggested (asmSuggest; Settings → General) */
   suggestNext: boolean;
   /** the script blocks of a file (spec 10.7): the line of each one's @script and how it stands; a lens over that line
-   *  runs the block again or shows its dialog (the Assembler sets these, and says when the blocks have changed) */
+   *  runs the block again, shows its dialog, or asks to delete it, its references shown first (the Assembler sets
+   *  these, and says when the blocks have changed) */
   scriptBlocks: (file: string) => readonly { line: number; state: string; msg: string }[];
   runScriptBlock: (file: string, line: number) => void;
   editScriptBlock: (file: string, line: number) => void;
-  scriptBlocksChanged: () => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true, scriptBlocks: () => [], runScriptBlock: () => { }, editScriptBlock: () => { }, scriptBlocksChanged: () => { } };
+  deleteScriptBlock: (file: string, line: number) => void;
+  scriptBlocksChanged: () => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true, scriptBlocks: () => [], runScriptBlock: () => { }, editScriptBlock: () => { }, deleteScriptBlock: () => { }, scriptBlocksChanged: () => { } };
 /** the commands of a script block's lens */
-const BLOCK_RUN_CMD = 'mimir.asm.scriptBlockRun', BLOCK_EDIT_CMD = 'mimir.asm.scriptBlockEdit';
+const BLOCK_RUN_CMD = 'mimir.asm.scriptBlockRun', BLOCK_EDIT_CMD = 'mimir.asm.scriptBlockEdit', BLOCK_DELETE_CMD = 'mimir.asm.scriptBlockDelete';
 /** how a script block stands, in the few words its lens has room for */
 const BLOCK_SAID: Record<string, string> = { ok: 'as its script and inputs make it', new: 'not run yet', stale: 'its script or an input has changed: run it again', edited: 'its lines were changed by hand', unknown: 'the program does not assemble' };
 
@@ -337,9 +339,11 @@ export function registerProviders(monaco: typeof Monaco): void {
   // (a library macro chosen: the project gets it)
   monaco.editor.registerCommand(USE_MACRO_CMD, (_: unknown, name: string) => asmContext.useMacro(name));
   monaco.editor.registerCommand(HIDE_HEAT_CMD, () => asmContext.hideHeat());
-  // a script block of an Assembler project's source (spec 10.7): over its first line, Run again and Edit…, and how it stands
+  // a script block of an Assembler project's source (spec 10.7): over its first line, Run again, Edit…, Delete… and how
+  // it stands
   monaco.editor.registerCommand(BLOCK_RUN_CMD, (_: unknown, file: string, line: number) => asmContext.runScriptBlock(file, line));
   monaco.editor.registerCommand(BLOCK_EDIT_CMD, (_: unknown, file: string, line: number) => asmContext.editScriptBlock(file, line));
+  monaco.editor.registerCommand(BLOCK_DELETE_CMD, (_: unknown, file: string, line: number) => asmContext.deleteScriptBlock(file, line));
   const lenses = new monaco.Emitter<Monaco.languages.CodeLensProvider>();
   const lensProvider: Monaco.languages.CodeLensProvider = {
     onDidChange: lenses.event,
@@ -352,6 +356,7 @@ export function registerProviders(monaco: typeof Monaco): void {
           return [
             { range, command: { id: BLOCK_RUN_CMD, title: b.state === 'new' ? '▶ Run' : '▶ Run again', tooltip: 'Run the block\'s script with the inputs as the source has them now, and write its tables anew', arguments: [file, b.line] } },
             { range, command: { id: BLOCK_EDIT_CMD, title: 'Edit…', tooltip: 'The block\'s script, its inputs and its outputs', arguments: [file, b.line] } },
+            { range, command: { id: BLOCK_DELETE_CMD, title: '✕ Delete…', tooltip: 'Take the block and the tables it wrote out of the source: what refers to them is shown first, and it asks', arguments: [file, b.line] } },
             { range, command: { id: BLOCK_EDIT_CMD, title: said.length > 90 ? `${said.slice(0, 88)}…` : said, tooltip: b.msg, arguments: [file, b.line] } },
           ];
         }),
