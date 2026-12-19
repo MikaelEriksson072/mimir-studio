@@ -100,10 +100,11 @@ import { AsmBlockType } from './components/AsmBlockType';
 import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPanel, IfflPanel, KrillPanel, LogList, MessagesPanel, DiskSpeedPanel, ParaProtectPanel, PirateSlayerPanel, ProblemsPanel, RasterPanel, RelocPanel, SparklePanel, SpindlePanel, StatsPanel, TapePanel, XrefPanel } from './components/BottomPanel';
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
 import { McpActivity, McpApprove, McpChip } from './components/Mcp';
-import { setMcpHost, startMcp } from './lib/mcp-host';
+import { mcpHear, mcpSaid, setMcpHost, startMcp } from './lib/mcp-host';
 import { refreshMcp, useMcp } from './store/mcp';
 import type { McpCallEvent } from '../shared/mcp';
 import { applyActionsPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, type McpAnswer, type McpContext } from '@mimir/core';
+import { MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
 import { asmMachineOf, NO_TABS, useAssembler } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
 import { debugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
@@ -543,6 +544,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const id = uid();
     setToasts(t => [...t.slice(-3), { id, msg, kind }]);
     setMessages(m => [...m.slice(-199), { id, msg, kind, at: Date.now() }]);
+    // (an AI client's tool that acts is told what the app said while it was carried out, spec 13.11)
+    mcpSaid(msg, kind);
     if (kind !== 'err') setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), Math.min(9000, Math.max(4200, msg.length * 40)));
   }, []);
   const dismissToast = (id: string) => setToasts(t => t.filter(x => x.id !== id));
@@ -3990,13 +3993,118 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     update(`Take out what "${s.name}" changed`, d => { d.files = w.files; d.patches = w.patches; });
     toast(`What "${s.name}" changed is out of the program: the original bytes are back (Ctrl+Z puts it back; Run writes it again)`, 'ok');
   };
+  /** The app's debugger as an AI client's tools read it (spec 13.11, core mcp-live.ts): the re-assembler's with the
+   *  project's breakpoints, or the Assembler's with its breakpoints on lines; and what a plan of debug's actions is
+   *  made from. As a JavaScript script is given the debugger (debug.live). */
+  const mcpDebugger = (): { info: McpDebugInfo; ctx: McpDebugCtx } => {
+    if (asmModeRef.current) {
+      const link = useAsmLink.getState(), c = link.check, dir = useProject.getState().home?.dir ?? '', as = useAssembler.getState();
+      const byName = new Map<string, number>(c ? [...c.names].filter(([, v]) => Number.isInteger(v) && v >= 0 && v <= 0xffff) : []);
+      const labels = c?.check.labels, names = { byName, of: (x: Addr) => labels?.get(x) ?? null };
+      const lines = Object.entries(as.bps).filter(([k]) => k.startsWith(`${dir}|`)).flatMap(([k, ls]) => ls.map(line => ({ file: k.slice(dir.length + 1), line })));
+      const data = link.scriptData();
+      return {
+        info: { in: 'assembler', machine: asmMachineOf(as.machines, dir), live: link.debugLive(), names, breakpoints: lines, ...(labels ? { labels } : {}), lineAt: x => (c ? asmLineAt(c, x) : null) },
+        ctx: { in: 'assembler', names, lines, files: data ? Object.entries(data.files).filter(([, t]) => typeof t === 'string').map(([f]) => f) : [] },
+      };
+    }
+    const { A: a1, R: r1, project: p1, S: s1 } = latest.current, data = scriptDebugData(''), names = mcpNames({ project: p1, A: a1, R: r1, S: s1 });
+    return {
+      info: { in: 'reassembler', machine: data.machine, live: data.live ?? null, names, breakpoints: data.marks ? mcpBreakpointsOf(data.marks) : [] },
+      ctx: { in: 'reassembler', names, ...(data.marks ? { marks: data.marks } : {}) },
+    };
+  };
+  // (asked again after what a tool did: the debugger as the latest render has it)
+  const mcpDebuggerRef = useRef(mcpDebugger); mcpDebuggerRef.current = mcpDebugger;
+  const doDebugRequestRef = useRef(doDebugRequest); doDebugRequestRef.current = doDebugRequest;
+  /** the debugger's run waited for, `seconds` at most (a run that goes on is answered as running) */
+  const mcpStopped = async (seconds: number) => {
+    const busy = () => (asmModeRef.current ? !!useAsmLink.getState().debugLive()?.running : reasmDbgRef.current.now().busy);
+    const t0 = Date.now(), nap = (ms: number) => new Promise<void>(ok => setTimeout(ok, ms));
+    await nap(120);
+    while (busy() && Date.now() - t0 < seconds * 1000) await nap(100);
+  };
+  /** the tools that run the program and work on an Assembler project's files (core mcp-live.ts). debug and build_run
+   *  change nothing of the project and are done unless clients read only; asm_write is made as annotate is: refused,
+   *  at once, or when the user has said yes in the dialog. They go through what a script's run goes through: the
+   *  debugger's requests (doDebugRequest, the Assembler's debugDo), the Assembler's file writes (scriptDo). What the
+   *  app said in its notices meanwhile is told the client: why something was not done is said there. */
+  const mcpLive = async (e: McpCallEvent): Promise<McpAnswer> => {
+    const asm = asmModeRef.current, access = latest.current.S.mcpAccess, link = () => useAsmLink.getState();
+    const input = (e.args && typeof e.args === 'object' ? e.args : {}) as Record<string, unknown>;
+    const seconds = (v: unknown, def: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(30, Math.floor(v))) : def);
+    if (!asm) await analysisSettled();
+    switch (e.tool) {
+      case 'debugger_state': return { text: mcpDebuggerText(mcpDebuggerRef.current().info, e.args) };
+      case 'screen': return mcpScreen(mcpDebuggerRef.current().info.live, e.args);
+      case 'asm_read': return mcpAsmRead(asm ? link().scriptData() : null, asm, e.args);
+      case 'asm_check': return mcpAsmCheck(asm ? link().scriptData() : null, asm);
+      case 'debug': {
+        if (access === 'read') return { text: MCP_READ_ONLY, isError: true };
+        if (!asm && !latest.current.project.files.length) return { text: 'No file is open: there is nothing to debug', isError: true };
+        const plan = mcpDebugPlan(mcpDebuggerRef.current().ctx, e.args);
+        if ('error' in plan) return { text: plan.error, isError: true };
+        if (asm) setUi({ tab: 'asm' });
+        const heard = mcpHear();
+        let said: McpHeard[] = [];
+        try {
+          for (const s of plan.steps) { if (asm) await link().debugDo(s.request, e.client); else await doDebugRequestRef.current(e.client, s.request); }
+          await mcpStopped(plan.wait);
+        } finally { said = heard(); }
+        return mcpDebugAnswer(mcpDebuggerRef.current().info, plan, said);
+      }
+      case 'build_run': {
+        if (access === 'read') return { text: MCP_READ_ONLY, isError: true };
+        const run = input.run !== false, heard = mcpHear();
+        let said: McpHeard[] = [], result: McpBuildResult;
+        try {
+          if (asm) {
+            setUi({ tab: 'asm' });
+            const b = await link().buildDo(run);
+            result = { in: 'assembler', tool: b?.tool ?? 'the assembler', ok: b?.ok ?? null, log: b?.log ?? '', problems: b?.problems ?? [], run, started: !!b?.started };
+          } else {
+            const v = run ? await runInMimir() : await runVerify({ quiet: true });
+            result = { in: 'reassembler', tool: 'Mimir\'s own assembler', ok: v ? v.ok : null, log: v?.log ?? '', problems: (v?.V.results ?? []).flatMap(x => x.errors.map(er => ({ file: er.file, line: er.line, msg: er.msg }))), run, started: run && !!v?.ok && !!reasmDbgRef.current.now().d };
+          }
+          if (result.started) await mcpStopped(seconds(input.wait, 2));
+        } finally { said = heard(); }
+        return mcpBuildAnswer(result, mcpDebuggerRef.current().info, said);
+      }
+      case 'asm_write': {
+        const plan = mcpAsmWritePlan(asm ? link().scriptData() : null, asm, e.args);
+        if ('error' in plan) return { text: plan.error, isError: true };
+        if (access === 'read') return mcpAsmWriteAnswer(plan, 'readonly');
+        if (link().debugLive()) return mcpAsmWriteAnswer(plan, 'debugging');
+        if (access === 'ask') {
+          const log = useMcp.getState();
+          log.moved(e.id, 'asking');
+          const yes = await new Promise<boolean>(answer => { log.ask({ id: e.id, client: e.client, write: plan, answer }); });
+          useMcp.getState().asked(e.id);
+          if (!yes) {
+            if (useMcp.getState().calls.find(c => c.id === e.id)?.state === 'asking') useMcp.getState().moved(e.id, 'declined');
+            return mcpAsmWriteAnswer(plan, 'declined');
+          }
+          // (the files as they were when the changes were shown: written over only while they are still those)
+          const now = link().scriptData();
+          if (!now || Object.entries(plan.before).some(([path, t]) => (typeof now.files[path] === 'string' ? now.files[path] : null) !== t)) return mcpAsmWriteAnswer(plan, 'changed');
+          if (link().debugLive()) return mcpAsmWriteAnswer(plan, 'debugging');
+        }
+        const heard = mcpHear();
+        let said: McpHeard[] = [];
+        try { await link().scriptDo({ writes: plan.writes.map(w => ({ path: w.path, text: w.text, isNew: w.isNew })), removes: [] }, e.client); } finally { said = heard(); }
+        return mcpAsmWriteAnswer(plan, 'done', said);
+      }
+    }
+    return { text: `Mimir has no tool "${e.tool.slice(0, 64)}"`, isError: true };
+  };
   /** a tool an AI client called over MCP (spec 13.11), answered from the project as it is now: the read tools from the
    *  analysis and the source (core mcpRead), annotate as the setting What clients may do says: refused, made at once,
    *  or made when the user has said yes in the dialog (McpApprove). The changes are one step to undo */
   const mcpCall = async (e: McpCallEvent): Promise<McpAnswer> => {
+    if (MCP_LIVE_TOOLS.some(t => t.name === e.tool)) return mcpLive(e);
     await analysisSettled();
     const { A: a, R: r, project: p, S: st } = latest.current;
-    const ctx: McpContext = { project: p, A: a, R: r, S: st, home: useProject.getState().home, asm: asmModeRef.current };
+    const ctx: McpContext = { project: p, A: a, R: r, S: st, home: useProject.getState().home, asm: asmModeRef.current, liveMem: () => mcpDebuggerRef.current().info.live?.mem ?? null };
     if (e.tool !== 'annotate') return mcpRead(ctx, e.tool, e.args);
     const planned = mcpAnnotatePlan(ctx, e.args);
     if ('error' in planned) return { text: planned.error, isError: true };
@@ -5326,14 +5434,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  too, then Debug in Mimir from the program's start in the whole C64, going on at once in the C64's time with its
    *  screen beside the listing (the disk in drive 8 and the tape in the datasette as Debug has them). A Debug going on is
    *  stopped for it; what Debug is set to run in stays as it was picked. */
-  const runInMimir = async () => {
+  const runInMimir = async (): Promise<BuildState | null> => {
     const emu = 'Mimir\'s C64';
     const verified = await runVerify({ quiet: true });
     setUi({ bottom: 'build', panelOpen: true });
-    if (!verified) return;
-    if (!verified.ok) { toast(`Build failed verification; ${emu} was not started`, 'err'); return; }
+    if (!verified) return null;
+    if (!verified.ok) { toast(`Build failed verification; ${emu} was not started`, 'err'); return verified; }
     const res = await withBuildScripts(verified, emu);
-    if (!res) return;
+    if (!res) return verified;
     // (what the scripts changed is run: the built files in the place of the project's)
     const files = res === verified ? null : res.V.results.map(x => (x.prg && x.prg.length > 2 ? { load: x.prg[0] | (x.prg[1] << 8), bytes: x.prg.slice(2) } : null));
     const g = () => reasmDbgRef.current;
@@ -5342,12 +5450,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     setBuildBusy(`Starting ${emu}`);
     try { await g().start(null, true, null, 'c64', undefined, { files, once: true }); } finally { setBuildBusy(null); }
     const d = g().now().d;
-    if (!d) { setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} was not started (the message says why). VICE is in the menu on the arrow beside Build & Run` }); return; }
+    if (!d) { setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} was not started (the message says why). VICE is in the menu on the arrow beside Build & Run` }); return verified; }
     const { project: p } = latest.current, m = d.m;
     const how = !(m instanceof AsmC64) ? 'in memory only' : m.cartStart && m.cartStart !== 'ready' ? m.cartHow()! : p.cart ? 'the cartridge started from the C64\'s reset' : m.typed ? `${m.typed} typed at READY${m.cartStart ? `, ${m.cartHow()}` : ''}` : 'the snapshot gone on from as it was taken';
     const has = d.has.length ? `, ${d.has.join(' and ')}` : '';
     setBuild(b => b && { ...b, log: `${b.log}\n\n> ${emu} runs it: Debug in Mimir, ${how}${has}${files ? ', the built program as the scripts left it' : ''}, on in the C64's time` });
     toast(`${emu} runs it (${how}${has}): Pause, Step and Stop are in the debugger's bar. VICE is in the menu on the arrow beside Build & Run`, 'ok');
+    return verified;
   };
   /** the address of the C64 Ultimate (and its network password) kept as the app's settings; the device there is then
    *  asked what it is (the C64 Ultimate window does, as the address it shows changes) */

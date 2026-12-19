@@ -2,9 +2,12 @@
  * name is its file in docs/manual/images, and its markers are numbered as the list under the picture is
  * (test/manual.test.ts counts them: one marker a line, each line starting with `page =>`, `{ at:` or a helper's call).
  * The MCP server is on in the profile's settings; the client is the official MCP client, calling as an assistant would. */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { type Shot } from '../manual-shots';
+import { button, stubDialogs, type Shot } from '../manual-shots';
+import { ready } from './10-assembler';
 
 const settings = (page: Page): Locator => page.getByRole('dialog', { name: 'Settings' });
 const approve = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to change the project' });
@@ -24,6 +27,19 @@ const CHANGES = {
     { op: 'comment', address: '$0862', text: 'wait until space is pressed' },
     { op: 'block_comment', address: 'setup_screen', text: 'Clears the screen and draws the logo\'s frame' },
     { op: 'name', address: '$0810', name: 'irq_top' },
+  ],
+};
+
+/** the Assembler project of the picture of a client's change to its files */
+const HELLO = [
+  'BasicUpstart2(start)', '', 'start:  lda #$00', '        sta $d020', '        sta $d021', '        ldx #0', 'loop:   lda message,x', '        beq done', '        sta $0400,x',
+  '        inx', '        bne loop', 'done:   rts', '', 'message:', '        .text "hello from mimir"', '        .byte 0', '',
+].join('\n');
+const EDITS = {
+  reason: 'The letters are written with no colour set: write white into the colour RAM for each, on a blue screen',
+  edits: [
+    { file: 'main.asm', from: 3, to: 3, text: 'start:  lda #$06' },
+    { file: 'main.asm', from: 10, text: '        lda #$01\n        sta $d800,x' },
   ],
 };
 
@@ -63,6 +79,32 @@ export const SHOTS: Shot[] = [
       { at: page => approve(page).locator('.mcp-reason'), place: 'left' },
       { at: page => approve(page).getByLabel('Changes', { exact: true }), place: 'left' },
       { at: page => approve(page).getByLabel('Not possible'), place: 'left' },
+      page => approve(page).getByRole('button', { name: 'Decline' }),
+      page => approve(page).getByRole('button', { name: 'Apply' }),
+    ],
+  },
+  {
+    name: 'mcp-approve-write',
+    start: 'start',
+    settings: { mcpOn: true },
+    prepare: ({ work }) => { mkdirSync(join(work, 'hello')); writeFileSync(join(work, 'hello', 'main.asm'), HELLO); },
+    setup: async ctx => {
+      const { page } = ctx;
+      await button(page, 'Assembler…').click();
+      await stubDialogs(ctx.app, { open: [join(ctx.work, 'hello')] });
+      await button(page, 'Open folder…').click();
+      await ready(page);
+      const client = await connect(page);
+      // (not waited for: the call is answered when the dialog is, and the app closes with it open)
+      void client.callTool({ name: 'asm_write', arguments: EDITS }).catch(() => undefined);
+      await approve(page).waitFor();
+    },
+    area: page => approve(page),
+    callouts: [
+      { at: page => approve(page).locator('.modal-head span').first(), place: 'left' },
+      { at: page => approve(page).locator('.mcp-reason'), place: 'left' },
+      { at: page => approve(page).getByLabel('Changes to main.asm'), place: 'left' },
+      { at: page => approve(page).locator('#mcp-write-check'), place: 'left' },
       page => approve(page).getByRole('button', { name: 'Decline' }),
       page => approve(page).getByRole('button', { name: 'Apply' }),
     ],

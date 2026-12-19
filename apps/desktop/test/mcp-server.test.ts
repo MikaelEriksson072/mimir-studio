@@ -18,7 +18,7 @@ afterEach(async () => {
 
 interface Rig { service: McpService; calls: McpCallEvent[]; cancelled: number[]; set: { mcpOn: boolean; mcpAccess: McpAccess; mcpPort: number }; dir: string }
 /** a server on a free port whose window answers each call with `answer` (null: it takes the call and says nothing) */
-function rig(answer: ((e: McpCallEvent) => { text: string; isError?: boolean } | null) | 'none' = e => ({ text: `${e.tool} ${JSON.stringify(e.args)}` }), deps: Partial<McpDeps> = {}): Rig {
+function rig(answer: ((e: McpCallEvent) => { text: string; isError?: boolean; image?: string } | null) | 'none' = e => ({ text: `${e.tool} ${JSON.stringify(e.args)}` }), deps: Partial<McpDeps> = {}): Rig {
   const dir = mkdtempSync(join(tmpdir(), 'mimir-mcp-test-'));
   const r: Rig = { calls: [], cancelled: [], set: { mcpOn: true, mcpAccess: 'ask', mcpPort: 0 }, dir, service: null as unknown as McpService };
   r.service = new McpService({
@@ -72,6 +72,10 @@ describe('the MCP server', () => {
       expect(listing.inputSchema).toMatchObject({ type: 'object', properties: { lines: { type: 'integer', maximum: 400 } } });
       expect(listing.annotations).toMatchObject({ readOnlyHint: true });
       expect(tools.find(t => t.name === 'annotate')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+      // the tools of step 2: those that run the program or write files are not read-only
+      const readOnly = (name: string) => tools.find(t => t.name === name)!.annotations?.readOnlyHint;
+      expect(['debugger_state', 'screen', 'asm_read', 'asm_check'].map(readOnly)).toEqual([true, true, true, true]);
+      expect(['debug', 'asm_write', 'build_run'].map(readOnly)).toEqual([false, false, false]);
 
       const res = await client.callTool({ name: 'listing', arguments: { from: '$0810', lines: 5 } });
       expect(textOf(res)).toBe('listing {"from":"$0810","lines":5}');
@@ -98,6 +102,24 @@ describe('the MCP server', () => {
       await client.close();
     });
   }
+
+  it('sends a picture with an answer as an image, and takes a nested action or edit as the tool names it', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]).toString('base64');
+    const r = rig(e => (e.tool === 'screen' ? { text: 'The C64\'s screen', image: png } : { text: JSON.stringify(e.args) }));
+    const client = await connect(r, true);
+    const res = await client.callTool({ name: 'screen', arguments: {} });
+    expect(res.content).toEqual([{ type: 'text', text: 'The C64\'s screen' }, { type: 'image', data: png, mimeType: 'image/png' }]);
+    // an answer with no picture is its text alone
+    const plain = await client.callTool({ name: 'debug', arguments: { actions: [{ do: 'step', count: 2 }], wait: 1 } });
+    expect(plain.content).toEqual([{ type: 'text', text: '{"actions":[{"do":"step","count":2}],"wait":1}' }]);
+    // what an action or an edit does not name never reaches the window
+    for (const [name, args] of [['debug', { actions: [{ do: 'step', times: 2 }] }], ['debug', { actions: [{ do: 'fly' }] }], ['asm_write', { edits: [{ file: 'main.asm', text: 'x', mode: 'append' }] }], ['asm_write', { edits: [{ file: 'main.asm' }] }]] as const) {
+      const bad = await client.callTool({ name, arguments: args }).then(x => (x.isError ? textOf(x) : 'taken'), e => String(e));
+      expect(bad, JSON.stringify(args)).not.toBe('taken');
+    }
+    expect(r.calls.map(c => c.tool)).toEqual(['screen', 'debug']);
+    await client.close();
+  });
 
   it('answers that there is no window, and that the window did not take or answer a call in time', async () => {
     const none = rig('none');

@@ -3,18 +3,23 @@
 Mimir can let an AI assistant work in the project you have open. The assistant runs in a program of its own, such as
 Claude Code, Codex or Cursor, and connects to Mimir through **MCP** (the Model Context Protocol), which is how such
 programs are given tools. Through Mimir's tools it reads the listing, the blocks, the cross-references and the bytes
-of the program, searches them, and reads this manual. It can also name what it finds, comment it and say what bytes
-are, and Mimir asks you before any of that is done.
+of the program, searches them, and reads this manual. It can name what it finds, comment it and say what bytes are.
+It can run the program in Mimir's debugger, step through it and look at the C64's screen. In an
+[Assembler project](10-assembler.md) it can read the source files, check them, change them, and build and run the
+program. Mimir asks you before anything in your project is changed.
 
 Use this part when you want help taking a program apart: ask the assistant what a routine does, let it find where the
-lives are counted, or let it name and comment a loader while you look at something else.
+lives are counted, or let it name and comment a loader while you look at something else. In an Assembler project,
+ask it why the program does not do what you meant: it can run it, see the screen and propose the lines to change.
 
 > **Note:** Mimir has no AI of its own and sends nothing anywhere. The assistant is the program you connect, with your
 > own account in it. What it reads from Mimir goes to the AI service that program uses.
 
 ## What a client can do
 
-Mimir gives a client nine tools. All but the last only read.
+Mimir gives a client sixteen tools, in three groups.
+
+**Reading the program.** These nine work on the program as it is analysed. All but the last only read.
 
 | Tool | What it gives |
 |---|---|
@@ -22,13 +27,33 @@ Mimir gives a client nine tools. All but the last only read.
 | `listing` | The program as source, each line with its address and an instruction's bytes, from an address or a name on. At most 400 lines an answer; the answer says where the next part starts. |
 | `blocks` | The blocks with their range, type, size, name and why the analysis read them so, by type or range. |
 | `xrefs` | Who refers to an address (calls, jumps, reads, writes, pointers), and what the line there refers to. |
-| `memory` | The program's bytes as a hex dump with their text, at most 2048 bytes an answer. |
+| `memory` | The program's bytes as a hex dump with their text, at most 2048 bytes an answer. With `live`, the memory of the machine the debugger runs, as it is now. |
 | `search` | Lines of the source with a text, or places in memory with a series of bytes (`??` is any byte). |
 | `problems` | What the analysis is unsure of: errors, warnings and tips. |
 | `help` | A search in this manual and the [scripting guide](../scripting.md). |
 | `annotate` | Changes to the project: a name for an address, a comment on a line, a comment above a block, what bytes are (as **Mark as** in [the listing](03-listing.md)), and junk areas. |
 
-A client cannot run or debug the program, write files, build, run scripts or change settings.
+**Running the program.** These work with Mimir's debugger, in a re-assembled program and in an Assembler project
+alike. See [Running and debugging](#running-and-debugging) below.
+
+| Tool | What it gives or does |
+|---|---|
+| `debugger_state` | The debugger as it stands: on or off, running or stopped and where, the registers and flags, the next instruction, the raster beam, the calls it is in and the breakpoints. Optionally the code from the PC on and the last instructions that ran. |
+| `debug` | Runs the debugger: start, stop, step, step over, step out, continue, pause, run to an address or a line, run to a raster line, step back, set a register, write bytes to memory, put a breakpoint in or take one away. Several actions in one call are done in order. |
+| `screen` | The C64's screen as the debugger has it: its 25 lines of text, and its picture with the border. |
+| `build_run` | Builds the project and starts the program in Mimir's C64 with the debugger on. It can also build without running. |
+
+**An Assembler project's files.** These work in an [Assembler project](10-assembler.md) only. See
+[Files of an Assembler project](#files-of-an-assembler-project) below.
+
+| Tool | What it gives or does |
+|---|---|
+| `asm_read` | The files of the project's folder, or the lines of one file with their numbers, as the editor has them now. |
+| `asm_check` | Whether the sources assemble with Mimir's own assembler: the errors by file and line, warnings and likely mistakes, and where the program starts. |
+| `asm_write` | Changes to the project's text files: lines replaced, lines put in, lines taken away, or a whole file written (a new file is made). |
+
+A client cannot delete or rename files, write outside the project's folder, start VICE or a real C64, run scripts or
+change settings.
 
 ## Switching it on
 
@@ -117,13 +142,19 @@ the entry for it.
 
 ## Changes a client asks for
 
-What happens when a client calls `annotate` is set by **What clients may do**:
+Two tools change your project: `annotate` (names, comments and types in a re-assembled program) and `asm_write`
+(the files of an Assembler project). Two tools run the program without changing the project: `debug` and
+`build_run`. What happens when a client calls them is set by **What clients may do**:
 
-| Setting | What happens |
-|---|---|
-| **Read only** | The changes are refused, and the client is told that Mimir is set to read only. |
-| **Ask before each change** | Mimir shows you the changes and makes them when you choose **Apply**. This is how Mimir comes. |
-| **Change without asking** | The changes are made at once, and a notice in the corner says how many. |
+| Setting | `annotate` and `asm_write` | `debug` and `build_run` |
+|---|---|---|
+| **Read only** | Refused. The client is told that Mimir is set to read only. | Refused, with the same message. |
+| **Ask before each change** | Mimir shows you the changes and makes them when you choose **Apply**. This is how Mimir comes. | Done without asking. |
+| **Change without asking** | Made at once. A notice in the corner says so. | Done without asking. |
+
+> **Note:** With the last two settings a client starts the debugger, sets breakpoints and builds the project without
+> asking you. That changes nothing in your project but its breakpoints. Choose **Read only** when you want a client to
+> look and do nothing.
 
 With **Ask before each change**, this dialog comes up over the window:
 
@@ -142,6 +173,71 @@ The client is told which changes were made and which were not.
 
 > **Note:** The dialog waits for you for ten minutes. After that the client is told that nothing was done. When the
 > client itself gives up, the dialog goes away.
+
+## Running and debugging
+
+A client runs the program in the same debugger you use: [the re-assembler's](08-debugger.md) in a re-assembled
+program, [the Assembler's](10-assembler.md) in an Assembler project. You see what it does as it does it: the debugger
+opens, the line of the PC is marked, and the C64's screen shows what the program draws. You can step in yourself at
+any time, and stop the debugger with its own **Stop**.
+
+What a client can ask of the debugger with `debug`:
+
+| Action | What it does |
+|---|---|
+| `start` | Starts Debug stopped at the program's start. The client can choose the whole C64 or memory only, and can let it run on at once. |
+| `step`, `over`, `out` | One instruction (or a number of them), over a `JSR`'s routine, out of the routine. |
+| `continue`, `pause` | Runs on until a breakpoint is met, and stops a run that goes on. |
+| `run_to`, `run_to_raster` | Runs on to an address or a name, to a line of a file in an Assembler project, or to a raster line. |
+| `back`, `back_over`, `back_out` | Steps back in the run. This needs the whole C64 with its past kept (**Rewind** in the C64 screen's views). |
+| `set`, `poke` | Sets a register, or writes bytes into the machine's memory. |
+| `breakpoint` | Puts a breakpoint in or takes one away: at an address in a re-assembled program, on a file's line in an Assembler project. |
+| `stop` | Stops debugging. |
+
+Each answer says what was asked, what Mimir said in its notices meanwhile, and how the debugger stands afterwards.
+A run that is still going when the client's wait is over (5 seconds unless it asks for another, 30 at most) is
+answered as running, and `pause` stops it.
+
+The breakpoints a client sets are your project's: you see them in the listing or the editor's margin and in the
+[list of breakpoints](08-debugger.md), and they stay when the client is done.
+
+`screen` needs the debugger on in the whole C64. It gives the 25 lines of the text screen and the picture a
+[picture taken](08-debugger.md) of the C64's screen has, 384 × 272 pixels with the border. A client that can
+look at pictures sees what the program draws, sprites and bitmaps included.
+
+`build_run` does what [**Build & Run**](07-export-build.md) does with Mimir's C64 picked. A re-assembled program is built with Mimir's own
+assembler and verified to be byte for byte the original first. An Assembler project is built with the assembler you
+have set up, and what is not saved is written first. The program then runs in Mimir's C64 with the debugger on. A
+client never starts VICE or a real C64.
+
+> **Tip:** A typical round in an Assembler project: the client reads the file, changes lines with `asm_write`, calls
+> `build_run`, looks at `screen`, and goes round again.
+
+## Files of an Assembler project
+
+`asm_read` shows a client the files as the editor has them, with what you have typed and not saved yet.
+`asm_check` is the check you see in the Assembler's bar: Mimir's own assembler run over the sources.
+
+`asm_write` changes sources and notes only. It does not write data files, and it does not write files that run on
+your computer when you start them: batch files, shell scripts, makefiles and scripts. With **Ask before each
+change**, this dialog comes up over the window:
+
+<!-- shot: the dialog that asks before a client writes an Assembler project's files: who asks, its reason, the lines taken away and put in, whether the sources assemble, Decline and Apply -->
+![The dialog that asks before a client writes an Assembler project's files](images/mcp-approve-write.png)
+
+1. Who asks: the client, as it names itself.
+2. Its reason, in its own words.
+3. The file, and its lines: red with `-` for a line taken away, green with `+` for a line put in, each with its line number.
+4. Whether the sources assemble with the changes, and the first errors when they do not.
+5. **Decline** writes nothing and tells the client so. It has the focus, and `Esc` does the same.
+6. **Apply** writes the files.
+
+A file that is open in an editor is changed there, and `Ctrl+Z` in that editor takes the change back. A file that is
+not open is written to disk. A call's edits are all written or none: when one of them cannot be made (lines that are
+not in the file, a data file, a batch file, a path outside the folder), the client is told why and nothing is written.
+
+> **Note:** While the Assembler is debugging, the sources cannot change, and `asm_write` is refused. The client is
+> told to stop the debugger first.
 
 ## Seeing what clients asked
 
@@ -163,8 +259,9 @@ The list is kept while Mimir runs, the newest 200 calls.
 
 - The server listens on this computer only (`127.0.0.1`). Nothing on your network reaches it.
 - Every call must carry the key. A web page in a browser is refused even with it.
-- A client gets what the tools give: the program's listing, bytes, names and comments, the project's name and folder,
-  and this manual. The client sends what it reads to its AI service, as it does with anything else you show it.
+- A client gets what the tools give: the program's listing, bytes, names and comments, the debugger's state, the
+  C64's screen as text and as a picture, an Assembler project's files, the project's name and folder, and this manual.
+  The client sends what it reads to its AI service, as it does with anything else you show it.
 - The key is kept in `mcp.json` in Mimir's settings folder. Anyone who can read your files can read it; make a new one
   if you think someone has.
 - Texts inside a program (a game's messages, a disk's name) are the program's. Mimir tells clients to treat them as
@@ -180,10 +277,17 @@ The list is kept while Mimir runs, the newest 200 calls.
 | *Mimir is set to let MCP clients read only* | What the client is told when **What clients may do** is **Read only**. |
 | *The project was changed in Mimir while the changes waited for the user* | The project changed between the question and your answer, so nothing was made. The client can ask again. |
 | *Mimir's window did not take the call* | The window was starting or busy. The client can try again. |
+| *The debugger is not on* | The client asked for the screen or the machine's memory with no Debug going. It can start one with `debug` or `build_run`. |
+| *The debugger runs in memory only* | The client asked for the screen of a Debug with no C64. It can start one in the whole C64. |
+| *This is not an Assembler project* | The client called `asm_read`, `asm_check` or `asm_write` in a re-assembled program. |
+| *The files were changed in Mimir while the changes waited for the user* | You edited a file between the question and your answer, so nothing was written. The client can read it again and ask anew. |
+| *The Assembler is debugging the program, and its sources cannot change meanwhile* | The client tried to write while Debug was on. |
 
 ## What it does not do
 
-- The debugger, Mimir's C64 and its screen are not reachable from a client.
-- In an [Assembler project](10-assembler.md) the tools show the program as it assembles; a client cannot read or change
-  the project's source files, and `annotate` is refused.
-- A client cannot open files, export, build or run scripts.
+- In an [Assembler project](10-assembler.md), `annotate` is refused: the names and comments are in the source files,
+  which `asm_write` changes.
+- A client cannot delete or rename a file, write a data file, a batch file, a shell script, a makefile or a script,
+  or write outside the project's folder.
+- A client cannot open another project or file, mount a disk, export, run scripts, or start VICE or a real C64.
+- A client cannot change watchpoints or a breakpoint's condition, only put breakpoints in and take them away.

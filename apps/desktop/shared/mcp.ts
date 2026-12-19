@@ -8,8 +8,11 @@ import type { McpAccess } from '@mimir/core';
 export interface McpCallEvent { id: number; tool: string; args: unknown; client: string }
 /** main -> window: the client gave up on a call (it disconnected, or waited too long): what is shown for it goes */
 export interface McpCancelEvent { id: number }
-/** window -> main: `ack`, the call is taken; else its answer (`isError`: the tool could not do it, the text says why) */
-export interface McpResultRequest { id: number; ack?: boolean; text?: string; isError?: boolean }
+/** window -> main: `ack`, the call is taken; else its answer (`isError`: the tool could not do it, the text says why;
+ *  `image`: a picture with it, a PNG in base64: the C64's screen) */
+export interface McpResultRequest { id: number; ack?: boolean; text?: string; isError?: boolean; image?: string }
+/** the longest picture an answer has, in base64 characters (the C64's screen is some 10 KB) */
+export const MCP_IMAGE_MAX = 2_000_000;
 
 /** the server as Settings → MCP and the title bar show it */
 export interface McpStatus {

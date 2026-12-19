@@ -75,7 +75,8 @@ test('MCP: an AI client reads the project, and its changes are made when the use
   const call = async (name: string, args: Record<string, unknown> = {}) => { const r = await client.callTool({ name, arguments: args }); return { text: textOf(r), isError: !!r.isError }; };
 
   await test.step('the client reads the project in the window', async () => {
-    expect((await client.listTools()).tools.map(t => t.name)).toEqual(['project_overview', 'listing', 'blocks', 'xrefs', 'memory', 'search', 'problems', 'help', 'annotate']);
+    // (the seven after annotate run the program and write an Assembler project: mcp-live.spec.ts)
+    expect((await client.listTools()).tools.map(t => t.name)).toEqual(['project_overview', 'listing', 'blocks', 'xrefs', 'memory', 'search', 'problems', 'help', 'annotate', 'debugger_state', 'debug', 'screen', 'asm_read', 'asm_check', 'asm_write', 'build_run']);
     const overview = await call('project_overview');
     expect(overview.isError).toBe(false);
     expect(overview.text).toContain('raster-demo.prg  $0801-$37ff  12287 bytes');

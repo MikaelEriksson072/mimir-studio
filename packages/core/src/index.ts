@@ -182,7 +182,9 @@ export { padStoreAt, padStoreLine, padStoreReach, type PadStore, type PadStoreFi
 export { callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CallScript, type CryptLoop, type CryptScript, type CryptStep } from './script-suggest';
 export { runScriptInC64, SCRIPT_C64_CYCLES, type ScriptC64 } from './script-machine';
 export { MARK_NAMES, planScriptActions, scriptActions, scriptDirectives, type ActionsPlan, type ScriptAction, type ScriptDirective } from './script-actions';
-export { applyActionsPlan, MCP_INSTRUCTIONS, MCP_LIMITS, MCP_TOOLS, mcpAnnotateAnswer, mcpAnnotatePlan, mcpCallText, mcpNotDone, mcpRead, mcpTool, type McpAnnotatePlan, type McpAnswer, type McpContext, type McpTool } from './mcp';
+export { applyActionsPlan, MCP_INSTRUCTIONS, MCP_LIMITS, MCP_TOOLS, mcpAnnotateAnswer, mcpAnnotatePlan, mcpCallText, mcpNames, mcpNotDone, mcpRead, mcpTool, type McpAnnotatePlan, type McpAnswer, type McpContext, type McpTool } from './mcp';
+export type { McpNames } from './mcp-base';
+export { MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpScreen, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpBreakpoint, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpDebugPlan, type McpHeard } from './mcp-live';
 export { JS_CALL_LIMIT, JS_RUN_LIMIT, PADS_LIVE_MS, runJs, type JsExtras, type ScriptEngine, type ScriptPadsNow } from './script-js';
 export { GUI_APP_TABS, GUI_CANVAS, GUI_DRAW, GUI_ROWS, GUI_TEXT, GUI_TIMERS, GUI_WIDGETS, GUI_WINDOWS, guiApi, guiNumber, type GuiContext, type GuiDialogSpec, type GuiFieldSpec, type GuiFrameSpec, type GuiIn, type GuiMenuItemSpec, type GuiNodeSpec, type GuiOut, type GuiPointer, type GuiWindowSpec, type ScriptGuiHost } from './script-gui';
 export { PYODIDE_FILES, PYODIDE_VERSION, PYTHON_VERSION, pythonGlobals, pythonLoaded, runPy, setPython, type PythonRuntime } from './script-py';

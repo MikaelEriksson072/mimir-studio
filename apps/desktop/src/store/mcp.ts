@@ -2,7 +2,7 @@
  * made, and the changes that wait for the user's yes. The calls are answered in lib/mcp-host.ts; this is what is
  * shown of them: the title bar's chip, the activity window and the dialog that asks. */
 import { create } from 'zustand';
-import type { McpAnnotatePlan } from '@mimir/core';
+import type { McpAnnotatePlan, McpAsmWritePlan } from '@mimir/core';
 import type { McpStatus } from '../../shared/mcp';
 
 /** how a call stands: being answered, waiting for the user, answered, answered with an error (the tool could not do
@@ -10,8 +10,9 @@ import type { McpStatus } from '../../shared/mcp';
 export type McpCallState = 'running' | 'asking' | 'done' | 'error' | 'declined' | 'gone';
 /** a call in the activity list */
 export interface McpCall { id: number; at: number; client: string; tool: string; text: string; state: McpCallState; /** the first line of its answer */ note: string; ms: number | null }
-/** changes that wait for the user's yes: `answer` says it (true: apply them) */
-export interface McpAsk { id: number; client: string; plan: McpAnnotatePlan; answer: (apply: boolean) => void }
+/** changes that wait for the user's yes: `answer` says it (true: apply them). `plan`: annotate's, changes to the
+ *  project; `write`: asm_write's, changes to an Assembler project's files (one of the two) */
+export interface McpAsk { id: number; client: string; plan?: McpAnnotatePlan; write?: McpAsmWritePlan; answer: (apply: boolean) => void }
 
 /** the calls kept in the list */
 export const MCP_LOG_MAX = 200;

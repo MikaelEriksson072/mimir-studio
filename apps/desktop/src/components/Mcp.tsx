@@ -2,12 +2,12 @@
  * window with the calls AI clients made, the dialog that asks before a client's changes are made, and the box of
  * Settings → MCP with how a client is set up. The calls themselves are answered in lib/mcp-host.ts. */
 import { useEffect, useState } from 'react';
-import { mcpNotDone } from '@mimir/core';
+import { mcpNotDone, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan } from '@mimir/core';
 import { CLAUDE_INSTALL, claudeCommand, mcpJson } from '../../shared/mcp';
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
-import { refreshMcp, useMcp, type McpCall } from '../store/mcp';
+import { refreshMcp, useMcp, type McpAsk, type McpCall } from '../store/mcp';
 
 const ACCESS_TEXT = { read: 'clients read only', ask: 'changes are asked about here first', write: 'clients change the project without asking' } as const;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -84,7 +84,10 @@ export function McpApprove() {
     return () => window.removeEventListener('keydown', k, true);
   }, [id]);
   if (!ask) return null;
-  const { plan } = ask, made = plan.plan.done, not = mcpNotDone(plan);
+  if (ask.write) return <McpApproveWrite ask={ask} plan={ask.write} more={more} />;
+  const plan = ask.plan;
+  if (!plan) return null;
+  const made = plan.plan.done, not = mcpNotDone(plan);
   return (
     <div className="modal-back mcp-back">
       <div className="modal wide mcp-approve" role="alertdialog" aria-modal="true" aria-label="An AI client asks to change the project">
@@ -102,6 +105,44 @@ export function McpApprove() {
         </div>
         <div className="modal-foot">
           <span className="grow">Apply {made.length === 1 ? 'this change' : `these ${made.length} changes`}?</span>
+          <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
+          <button className="btn primary" onClick={() => ask.answer(true)}>Apply</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** the lines of a change shown at most (the rest is counted) */
+const DIFF_SHOWN = 30;
+/** the same dialog for asm_write: the files of an Assembler project a client asks to write, each with the lines taken
+ *  away and put in, and whether the sources assemble with them */
+function McpApproveWrite({ ask, plan, more }: { ask: McpAsk; plan: McpAsmWritePlan; more: number }) {
+  const n = plan.writes.length, check = mcpWriteCheck(plan);
+  const rows = (lines: string[], at: number, sign: '-' | '+') => [
+    ...lines.slice(0, DIFF_SHOWN).map((l, i) => <div key={`${sign}${i}`} className={sign === '-' ? 'mcp-del' : 'mcp-add'}><span className="mcp-ln">{sign} {at + i}</span>{l || ' '}</div>),
+    ...(lines.length > DIFF_SHOWN ? [<div key={`${sign}more`} className="mcp-more">… and {plural(lines.length - DIFF_SHOWN, 'more line')} {sign === '-' ? 'taken away' : 'put in'}</div>] : []),
+  ];
+  return (
+    <div className="modal-back mcp-back">
+      <div className="modal wide mcp-approve" role="alertdialog" aria-modal="true" aria-label="An AI client asks to change the project">
+        <div className="modal-head"><span><Icon name="warn" size={14} /> {ask.client} asks to change the project's files</span></div>
+        <div className="modal-body">
+          <p>An AI client connected to Mimir's MCP server asks to write {plural(n, 'file')} of the Assembler project. Nothing is written until you apply {n === 1 ? 'it' : 'them'}, and Ctrl+Z in a file's editor undoes its change.</p>
+          {plan.reason && <p className="mcp-reason"><span className="muted">Its reason, in its own words:</span> <q>{plan.reason}</q></p>}
+          {plan.shown.map(f => (
+            <div key={f.path} className="mcp-file">
+              <div className="mcp-sub">{mcpWriteLine(f)}</div>
+              <div className="mcp-diff mono" aria-label={`Changes to ${f.path}`}>
+                {f.hunks.map((h, i) => <div key={i} className="mcp-hunk">{rows(h.del, h.at, '-')}{rows(h.add, h.at, '+')}</div>)}
+              </div>
+            </div>
+          ))}
+          {check && <p className={cx('small', plan.check?.ok ? 'ok-text' : 'warn-text')} id="mcp-write-check">{check}</p>}
+          {more > 0 && <p className="muted small" role="status">{plural(more, 'more request')} {more === 1 ? 'is' : 'are'} waiting after this one.</p>}
+        </div>
+        <div className="modal-foot">
+          <span className="grow">Write {n === 1 ? 'this file' : `these ${n} files`}?</span>
           <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
           <button className="btn primary" onClick={() => ask.answer(true)}>Apply</button>
         </div>

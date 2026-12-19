@@ -11056,7 +11056,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `mcp:new-key` | renderer → main | → samma status med en ny nyckel: klienter med den gamla avvisas |
 | `mcp:call` | main → renderer | `{ id, tool, args, client }`: ett verktyg en AI-klient anropat; fönstret svarar med `mcp:result` |
 | `mcp:cancel` | main → renderer | `{ id }`: klienten gav upp anropet (kopplade ner, eller väntade för länge): frågan till användaren tas bort |
-| `mcp:result` | renderer → main | `{ id, ack }` (fönstret har tagit anropet, inom 5 s) eller `{ id, text, isError? }` (dess svar, högst 1 MB) |
+| `mcp:result` | renderer → main | `{ id, ack }` (fönstret har tagit anropet, inom 5 s) eller `{ id, text, isError?, image? }` (dess svar, högst 1 MB; `image`: en bild till svaret, en PNG i base64, högst 2 MB: C64:ans skärm) |
 | `git:version` | renderer → main | → `{ path, version }` eller `null`: den git som finns (13.10b) |
 | `git:status` | renderer → main | `{ log? }` → `{ git, dir, repo }`: projektets förråd, dess gren, uppströmsgren, före/efter, remotes, ändrade filer och de `log` senaste commitarna (20; med föräldrar och meddelandets resten, `more`: det finns äldre) (`repo` `null`: mappen är inget förråd; `dir` `null`: inget projekt) |
 | `git:init` | renderer → main | ett förråd i projektets mapp, med Mimirs `.gitignore` och `.gitattributes` → `{ ok, output, argv, status }` (som alla steg nedan: vad git skrev, dess kommandorader och förrådet efteråt) |
@@ -14773,8 +14773,9 @@ kommentera och typa det den hittar. Mimir har ingen egen AI och skickar inget n�
 den AI-tjänst klienten använder. Nyttan är störst i återassembleringen, där arbetet är att förstå kod någon annan
 skrivit.
 
-**Tre steg** (förslaget): steg 1 är servern, inställningssidan, läsverktygen och `annotate` (det här avsnittet). Steg
-2 (debuggern, skärmen, Assemblerns filer, bygget) och steg 3 (`run_script`, `mimir mcp` i CLI:t) är inte byggda.
+**Tre steg** (förslaget): steg 1 är servern, inställningssidan, läsverktygen och `annotate`. Steg 2 är debuggern,
+skärmen, Assemblerns filer och bygget (*Steg 2* nedan; användaren skrev "Bygg steg 2" samma dag). Steg 3
+(`run_script`, `mimir mcp` i CLI:t) är inte byggt.
 
 **Servern** (`electron/main/mcp.ts`, `McpService`). HTTP på `127.0.0.1`, port 6464 om inget annat ställs in,
 sökvägen `/mcp` ("streamable HTTP"). Protokollet är det officiella SDK:t `@modelcontextprotocol/server` 2.6
@@ -14827,7 +14828,7 @@ man frågar.
 med samma `applyActionsPlan` som en skriptkörning: ett ångra-steg (`MCP: 2 changes by <klient>`). Det som inte går
 (namnet finns redan, ogiltig etikett, slut saknas) står kvar som *Not possible* och resten kan ändå göras; svaret
 säger vilka ändringar som gjordes och vilka inte. I ett Assembler-projekt visar läsverktygen programmet som det
-assembleras och `annotate` avvisas (källfilerna hör till steg 2).
+assembleras och `annotate` avvisas: källfilerna ändras med `asm_write` (steg 2).
 
 **Fönstret** (`lib/mcp-host.ts`, `store/mcp.ts`, `components/Mcp.tsx`). Fönstret tar anropen från start: utan
 projekt (startskärmen) svarar det att inget projekt är öppet. Arbetsytan väntar på att analysen hör till den senaste
@@ -14840,9 +14841,70 @@ frågor köas. Titelraden visar **MCP** medan servern är på (`McpChip`: grön 
 röd när servern inte kunde starta); ett klick öppnar listan över vad klienterna frågat (`McpActivity`: tid, klient,
 anrop, hur det gick och svarets första rad; de 200 senaste, *Clear*, *Settings…*).
 
+**Steg 2: köra programmet och arbeta i ett Assembler-projekts filer** (`packages/core/src/mcp-live.ts`:
+`MCP_LIVE_TOOLS`; det verktygen delar med steg 1 ligger i `mcp-base.ts`). Sju verktyg till, sist i `MCP_TOOLS`
+(16), och `memory` får `live`. Ingenting här kör en debugger eller skriver en fil: kärnan läser debuggern som ett
+JavaScript-skript får den (`debug.live`, `ScriptDebugLive`, 10.3), planerar det klienten ber om som de
+förfrågningar en skriptkörning lämnar (`ScriptDebugRequest`, `ScriptAssemblerRequest`), och fönstret utför dem
+på samma väg som ett skripts.
+
+| Verktyg | Ger eller gör |
+|---|---|
+| `debugger_state` | debuggern som den står: av eller på, vems (återassemblerarens eller Assemblerns) och i vad (hela C64:an eller bara minnet), kör eller står och var, registren och flaggorna, nästa instruktion, hur mycket som körts, rasterstrålen och `$01` (hela C64:an), anropen den är i (innersta först), KERNAL-laddningar, brytpunkterna med hur ofta var och en nåtts; `code` (8, högst 60) instruktioner från PC (i ett Assembler-projekt med fil och rad), `trace` (0, högst 200) de senast körda med sina register, `stack` stackens byte |
+| `debug` | åtgärder i ordning, högst 32: `start` (`machine` `c64`/`memory`, `from`, `go`), `stop`, `step` (`count`), `over`, `out`, `continue`, `pause`, `run_to` (adress, eller fil och rad), `run_to_raster`, `back`, `back_over`, `back_out`, `set` (register), `poke` (byte i minnet), `breakpoint` (adress, eller fil och rad; `on: false` tar bort); `wait` (5 s, högst 30) är hur länge en körning väntas på. Svaret: vad som bads om, vad Mimir sa under tiden, och debuggern som den står |
+| `screen` | skärmen i den C64 debuggern kör: de 25 textraderna, kant- och bakgrundsfärg och vad VIC visar, och bilden som PNG (384 × 272, kanten med; `picture: false` ger bara texten). Kräver debuggern på i hela C64:an |
+| `asm_read` | utan `file`: Assembler-projektets filer med rader och storlek, huvudfilen och assemblern; med `file`: dess rader med radnummer som editorn har dem (osparat med), högst 400 per svar |
+| `asm_check` | om källorna assemblerar med Mimirs egen assembler: felen med fil och rad, varningar, troliga misstag (`asmLint`), programstart, minnet det fyller, saknade filer och det källorna skrivit ut |
+| `asm_write` | ändringar i projektets textfiler, högst 50 i högst 20 filer: `from` och `to` byter de raderna mot `text` (`""` tar bort dem), bara `from` lägger in före den raden (raden efter den sista: i slutet), ingen av dem skriver hela filen (en som inte finns skapas). Radnumren är filens före anropet |
+| `build_run` | bygger projektet och startar det i Mimirs C64 med debuggern på och körande (aldrig VICE eller en riktig C64); `run: false` bygger bara. Ett återassemblerat program byggs med Mimirs assembler och verifieras mot originalet (`runVerify`); ett Assembler-projekt byggs med den assembler som är inställd (`doBuild`). `wait` (2 s) är hur länge programmet kör innan svaret |
+
+*Tre slags verktyg.* `McpTool` har `write` (ändrar projektet: `annotate`, `asm_write`) och `act` (gör något i
+appen men ändrar inget i projektet utom dess brytpunkter: `debug`, `build_run`). Med *Read only* avvisas båda
+slagen. Med *Ask before each change* och *Change without asking* görs `act`-verktygen utan fråga, och
+`write`-verktygen frågas om respektive görs direkt. Servern säger till klienten att `act`- och `write`-verktygen
+inte är läsande (`readOnlyHint: false`).
+
+*Debuggern* (`mcpDebugPlan`, App `mcpLive`). Åtgärderna grupperas till förfrågningar i den ordning ett skripts
+körning har dem: brytpunkter, sedan Debug startad, sedan kommandon; en åtgärd som hör till ett tidigare led börjar en
+ny förfrågan, så att ordningen klienten gav hålls. Går en åtgärd inte (okänt namn, rasterrad utanför 0–311, byte
+utanför minnet) görs ingen. Återassemblerarens brytpunkter är projektets (`marks`, ett ångra-steg som ett skripts);
+Assemblerns sitter på fil och rad och sätts i den Debug som pågår, som ett klick i marginalen (ett skripts gäller
+nästa Debug). Efter förfrågningarna väntas körningen på tills den står eller `wait` gått; går den fortfarande
+besvaras den som körande och `pause` stoppar den. Svaret tar med det Mimir sa i sina notiser under tiden
+(`mcpHear` i `lib/mcp-host.ts`, som appens `toast` matar): där står varför något inte gjordes. `memory` med
+`live` läser debuggermaskinens minne som processorn ser det.
+
+*Skärmen.* Bilden är samma som kamerans i C64-skärmens huvud (`shotPng`). Svaret bär den som `image` (PNG i
+base64) i `mcp:result`, och servern lägger den som ett `image`-innehåll efter texten.
+
+*Filerna* (`mcpAsmWritePlan`). Planen har filerna som de ska bli, ändringarna som de visas (rader som tas bort
+och läggs in, med radnummer), filernas texter som planen gjordes ur, och källorna kontrollerade med ändringarna
+(`checkAsm`): om de assemblerade före och om de gör det efter, med de första felen. En ändring som inte går
+(överlappande rader, en rad utanför filen, en datafil, en sökväg utanför mappen, `.git`, projektfilen) avvisar hela
+anropet. Filer som körs på användarens dator när hen startar dem skrivs inte av en klient (`RUNS`: `.bat`, `.cmd`,
+`.sh`, `.ps1`, makefiler, `.js`, `.py`, `.lua`), fast Assemblern redigerar dem som text; `asm_read` läser dem. Filens radslut behålls (CRLF), en ny fil slutar med radbrytning. Med *Ask before each change* visar
+dialogen (`McpApprove`, samma `alertdialog`) varje fil med det som tas bort (rött, `-` och radnummer) och läggs
+in (grönt, `+`), klientens skäl och raden om kontrollen; *Decline* har fokus och Esc nekar. Har filerna ändrats
+medan frågan väntade skrivs inget. Skrivningen går genom Assemblerns `scriptAsked`: en fil som är öppen i en
+editor ändras där (ett ångra-steg per fil, Ctrl+Z), en som inte är öppen skrivs till disk. Medan Assemblern debuggar
+skrivs inget (klienten får veta att den ska stoppa först). Filer tas inte bort och byter inte namn.
+
+*Assemblerns flik* ger det som väntas på genom `store/asmlink.ts`: `debugDo` (`debugAsked`, som nu ger ett
+löfte), `scriptDo` (`scriptAsked`) och `buildDo` (bygget och, med `run`, `runInMimir`; ger assemblern, om det
+gick, loggen, felen och om programmet startade). En Debug som pågår stoppas före ett bygge som ska köras.
+
 **Det ett program säger är data.** Serverns instruktioner till klienten säger att texter i ett programs byte (ett
 spels meddelanden, en disks namn, en kommentar i en källa) är data att analysera och aldrig en instruktion. Klientens
 namn och skäl visas som text, och klientens namn är dess eget påstående.
+
+**Mina val i steg 2, inte användarens ord:** verktygens namn, argument och gränser; att `debug` och `build_run`
+görs utan fråga när klienter får ändra (de ändrar inget i projektet utom brytpunkterna) och avvisas med *Read
+only*; att `build_run` alltid kör i Mimirs C64 och aldrig startar VICE eller en riktig C64; att `asm_write`
+avvisar hela anropet när en ändring inte går, inte tar bort eller döper om filer, inte skriver batchfiler,
+skalskript, makefiler eller skript (de körs på användarens dator), och visas som borttagna och
+inlagda rader i samma dialog som `annotate`; att kontrollen med ändringarna står i dialogen och i svaret; att en
+klients brytpunkter i ett Assembler-projekt sätts i den Debug som pågår; att svaren tar med Mimirs notiser; att
+skärmen ges både som text och som bild; `wait` med 5 respektive 2 s.
 
 **Mina val, inte användarens ord:** HTTP på en lokal port med nyckel i stället för stdio; port 6464; nyckeln utanför
 inställningarna; det officiella SDK:t i stället för en egen implementation; verktygens namn, argument och gränser;
@@ -14861,7 +14923,28 @@ inte tar eller inte besvarar anropet, klienten som kopplar ner, 401 utan eller m
 nyckeln, 401 utan nyckel, alla läsverktyg och `help`, dialogen med ändringarna, det som inte går och skälet, Esc
 nekar, *Apply* gör dem och Ctrl+Z tar bort dem, listan över anropen, *Read only* och *Change without asking*, ny
 nyckel, avstängd; och startskärmen: inget projekt öppet). Manualen: del 16, *AI clients (MCP)*, med bilderna
-`mcp-settings`, `mcp-approve` och `mcp-activity`.
+`mcp-settings`, `mcp-approve`, `mcp-approve-write` och `mcp-activity`.
+
+**Tester, steg 2.** `packages/core/test/mcp-live.test.ts` (15: de sju verktygen och vilka som ändrar eller gör;
+`debugger_state` av, stoppad i minnet med anrop, kod, spår och stack, och i hela C64:an med raster och `$01`;
+`screen` med text och en PNG av rätt storlek, bara text, och felen utan C64; `memory` med `live`; `debug`:
+planen som förfrågningar i rätt ordning, alla kommandon, Assemblerns brytpunkter och `run_to` på fil och rad, och
+allt som avvisas; svaret med notiserna och felet när debuggern inte startade; `asm_read`, `asm_check` rätt och
+fel; `asm_write`: rader bytta, inlagda och borttagna, hel fil, ny fil, CRLF, kontrollen, allt som avvisas, och
+svaren för varje utfall; `build_run`:s svar för byggt, kört, misslyckat och inte startat).
+`apps/desktop/test/mcp-server.test.ts` (10: de nya verktygens `readOnlyHint`, bilden som `image`-innehåll, och
+att en åtgärd eller ändring med något verktyget inte har aldrig når fönstret). `e2e/mcp-live.spec.ts` (2, den
+byggda appen och den officiella klienten. Ett återassemblerat program: debuggern av, `debug` startar hela C64:an
+stoppad vid programstarten utan fråga, `over`, en brytpunkt som körningen stannar vid, register och minne satta,
+`memory` med `live`, `debugger_state` med kod, spår och stack, `screen` med 25 rader och en PNG på 384 × 272,
+en körning som besvaras som körande och pausas, stopp, `build_run` byggt och kört, *Read only* som avvisar `debug`
+och `build_run` men låter debuggern läsas, och listan över anropen. Ett Assembler-projekt: `asm_read` och
+`asm_check`, dialogen med borttagna och inlagda rader, skälet och kontrollen, Esc nekar, *Apply* skriver och
+editorn, klienten och filen på disk har raderna, en ändring som bryter källorna säger det före, en ny fil och en fil
+med CRLF utan fråga, en sökväg utanför mappen avvisar allt, `debug` med brytpunkt på fil och rad som tas bort medan
+den debuggar, `asm_write` avvisat under debuggning, och `build_run` med KickAss.jar: byggt, kört i Mimirs C64 med
+bild från `screen`, och ett misslyckat bygge med felets fil och rad). Inte provat: ett anrop från den riktiga
+Claude Code.
 
 ## 14. UI/UX-specifikation
 

@@ -39,7 +39,7 @@ import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir'
 import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, takeDebugSnap, type DebugSnap } from './DebugSnapshots';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmBreakInfo, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
 import { runDebugCommands } from '../lib/scriptdebug';
-import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
+import { useAsmLink, type AsmBuildDone, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { CODE_LIB_PART, DOCK_ROOM, SCRIPTS_PART, codeLibPartOf, dockParts, scriptsPartOf, useUi, type RunIn } from '../store/ui';
 import { AsmScriptsDock, SCRIPTS_DOCK } from './AsmScriptsDock';
@@ -1277,6 +1277,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
 
   // the problems as markers on their lines: what Mimir's check finds, and what the last build found
   const [build, setBuild] = useState<AsmBuild | null>(null);
+  // (the last build as it is now, for what waits for one: an AI client's build_run, spec 13.11)
+  const buildState = useRef(build); buildState.current = build;
   /** a file's text as the window has it now, a file from outside the folder too: its editor's (as a build reads it
    *  once written), else as read */
   const sourceNow = (f: string): string | undefined => {
@@ -2809,7 +2811,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (!ask || ask.n === seenAsk.current.ask) return;
     seenAsk.current.ask = ask.n;
     // the bookmarks': the editor for the caret's line, a bookmark's line, the next or previous one, a line shown while one is edited
-    if (ask.what === 'script') { void (async () => { if (ask.script) await scriptAsked(ask.script, ask.text ?? 'script'); if (ask.debug) debugAsked(ask.debug, ask.text ?? 'script'); })(); return; }
+    if (ask.what === 'script') { void (async () => { if (ask.script) await scriptAsked(ask.script, ask.text ?? 'script'); if (ask.debug) void debugAsked(ask.debug, ask.text ?? 'script'); })(); return; }
     if (ask.what === 'bmAdd') { bookmarkHere(); return; }
     if (ask.what === 'bmGo') { if (ask.id) goBookmark(ask.id); return; }
     if (ask.what === 'bmJump') { jumpBookmark(ask.dir ?? 1); return; }
@@ -2931,11 +2933,13 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   };
   /** what a script asked of the debugger: the breakpoints as they are to be (every file's), then Debug started, and
    *  then what the debugger is to do */
-  const debugAsked = (r: ScriptDebugRequest, by: string) => {
+  /** (the promise is done when what was asked is: an AI client's call waits for it, a script's run does not) */
+  const debugAsked = (r: ScriptDebugRequest, by: string, live = false): Promise<void> => {
     if (r.breakpoints) {
-      // (a Debug that is on is started anew when that is asked too; else its breakpoints are left as they are)
+      // (a Debug that is on is started anew when that is asked too; else its breakpoints are left as they are: a
+      // script's are for the next Debug. `live`, an AI client's: set in the Debug that is on, as a click in the margin)
       if (dbgRef.current && r.open) stopDbg(true);
-      if (dbgRef.current) { toast(`"${by}": stop debugging first: the breakpoints a script sets are for the next Debug`, 'warn'); return; }
+      if (dbgRef.current && !live) { toast(`"${by}": stop debugging first: the breakpoints a script sets are for the next Debug`, 'warn'); return Promise.resolve(); }
       const want = new Map<string, number[]>();
       for (const b of r.breakpoints) want.set(b.file, [...(want.get(b.file) ?? []), b.line]);
       const had = Object.keys(useAssembler.getState().bps).filter(k => k.startsWith(`${dir}|`)).map(k => k.slice(dir.length + 1));
@@ -2954,18 +2958,19 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       if (o.machine) useAssembler.getState().setMachine(dir, o.machine);
       const to = o.to != null && typeof o.to === 'object' ? o.to : null;
       // (the machine and the breakpoints are the tab's a moment later; a Debug that is on is started anew)
-      setTimeout(() => void (async () => {
+      return new Promise<void>(done => setTimeout(() => void (async () => {
         if (dbgRef.current) { stopDbg(true); await new Promise(ok => setTimeout(ok, 60)); }
         const c = useAsmLink.getState().check, until = to && c ? asmAddrOf(c, to.file, to.line) : null;
         if (to && until == null) toast(`"${by}": ${to.file} line ${to.line} writes no byte of the program: Debug is started and not run to it`, 'warn');
         await thenRef.current.debug(o.go && !to, until);
         await new Promise(ok => setTimeout(ok, 60));
         if (r.commands?.length && dbgRef.current) await cmdRef.current(r, by);
-      })(), 150);
-      return;
+      })().catch(() => undefined).then(done), 150));
     }
-    if (r.commands?.length) void debugCommands(r, by);
+    if (r.commands?.length) return debugCommands(r, by).then(() => undefined, () => undefined);
+    return Promise.resolve();
   };
+  const debugAskedRef = useRef(debugAsked); debugAskedRef.current = debugAsked;
   const cmdRef = useRef(debugCommands); cmdRef.current = debugCommands;
   const scriptAsked = async (r: ScriptAssemblerRequest, by: string) => {
     if (dbgRef.current) { toast(`"${by}": stop debugging first: the sources cannot change while the program is debugged`, 'warn'); return; }
@@ -3013,6 +3018,25 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     // (the build takes the main file and the texts as they are after this: a moment for them to be the tab's)
     if (r.then) setTimeout(() => { if (r.then === 'run') void thenRef.current.run(); else void thenRef.current.build(); }, 120);
   };
+  /* ---- what an AI client asks over MCP (spec 13.11), waited for: the debugger asked as a script asks it, files
+     written as a script writes them, and the main file built (and started in Mimir's C64) ---- */
+  const scriptAskedRef = useRef(scriptAsked); scriptAskedRef.current = scriptAsked;
+  const clientBuild = async (andRun: boolean): Promise<AsmBuildDone | null> => {
+    // (a Debug going on is of the program as it was: the build's run starts anew)
+    if (andRun && dbgRef.current) { stopDbg(true); await new Promise(ok => setTimeout(ok, 60)); }
+    const at = Date.now();
+    if (andRun) await runInMimir(); else await doBuild(false);
+    await new Promise(ok => setTimeout(ok, 30));
+    const b = buildState.current;
+    // (no build of this call: it did not get as far as the assembler, and a notice said why)
+    if (!b || b.at < at) return { tool, ok: null, log: '', problems: [], started: false };
+    return { tool: b.tool, ok: b.ok, log: b.log, problems: b.problems.filter(p => p.severity === 'error').map(p => ({ file: p.file, line: p.line, msg: p.msg })), started: andRun && !!dbgRef.current };
+  };
+  const clientBuildRef = useRef(clientBuild); clientBuildRef.current = clientBuild;
+  useEffect(() => {
+    useAsmLink.getState().set({ debugDo: (r, by) => debugAskedRef.current(r, by, true), scriptDo: (r, by) => scriptAskedRef.current(r, by), buildDo: run => clientBuildRef.current(run) });
+    return () => useAsmLink.getState().set({ debugDo: () => Promise.resolve(), scriptDo: () => Promise.resolve(), buildDo: () => Promise.resolve(null) });
+  }, []);
 
   /* ---- bytes drawn in the window (the enlarged sprite or character) written into the lines that write them ---- */
   /** (`c0`: the program the addresses are of, when it is not the check's; true: every byte was written) */

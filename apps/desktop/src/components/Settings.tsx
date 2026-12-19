@@ -501,17 +501,18 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
       ] },
     ] },
     // the MCP server (spec 13.11)
-    { id: 'mcp', label: 'MCP', group: 'Toolchain', where: desktop ? 'Kept by the app, for every project. An AI client on this computer (Claude Code, Codex, Cursor, any MCP client) connects to Mimir and works in the project that is open: it reads the listing, the blocks, the cross-references and the memory, and names, comments and marks what it finds.' : 'Running outside the desktop app: the MCP server is in the desktop app only.', sections: [
+    { id: 'mcp', label: 'MCP', group: 'Toolchain', where: desktop ? 'Kept by the app, for every project. An AI client on this computer (Claude Code, Codex, Cursor, any MCP client) connects to Mimir and works in the project that is open: it reads the listing, the blocks, the cross-references and the memory, names, comments and marks what it finds, runs the program in Mimir\'s debugger and sees the C64\'s screen, and reads, checks, changes and builds an Assembler project\'s files.' : 'Running outside the desktop app: the MCP server is in the desktop app only.', sections: [
       { items: [
         chk('mcpOn', 'Let AI clients on this computer connect (MCP server)', 'Off: Mimir listens for nothing.',
           'The server listens on this computer only (127.0.0.1): nothing on the network reaches it. A client gives the key below with every call, and a web page in a browser is refused.\n'
-          + 'A client gets what the tools give it: the program\'s listing, bytes, names and comments, the project\'s name and folder, and Mimir\'s manual. What it reads goes to the AI service the client uses.\n'
+          + 'A client gets what the tools give it: the program\'s listing, bytes, names and comments, the debugger\'s state and the C64\'s screen, an Assembler project\'s files, the project\'s name and folder, and Mimir\'s manual. What it reads goes to the AI service the client uses.\n'
           + 'The title bar shows `MCP` while the server is on: a click lists what the clients asked.'),
         sel('mcpAccess', 'What clients may do', [['read', 'Read only'], ['ask', 'Ask before each change'], ['write', 'Change without asking']], 'Ask: Mimir shows the changes a client wants, and makes them when you say yes.',
-          'Read only: the tool that changes (`annotate`) is refused.\n'
-          + 'Ask before each change: a dialog lists the names, comments and types the client wants to set, with its reason. Apply makes them as one step to undo, Decline tells the client no.\n'
-          + 'Change without asking: they are made at once, still one step to undo, and a toast says so.\n'
-          + 'What a client can change: names (labels), line comments, comments above blocks, what bytes are (Mark as) and junk areas. It cannot run programs, write files or change settings.'),
+          'Read only: the tools that change (`annotate`, `asm_write`) and those that run the program (`debug`, `build_run`) are refused.\n'
+          + 'Ask before each change: a dialog lists the names, comments and types the client wants to set, or the lines it wants to write in an Assembler project\'s files, with its reason. Apply makes them (one step to undo), Decline tells the client no.\n'
+          + 'Change without asking: they are made at once, and a toast says so.\n'
+          + 'With the last two a client also runs the program without asking: it starts Mimir\'s debugger, steps, sets breakpoints, and builds and runs the project in Mimir\'s C64. That changes nothing of the project but its breakpoints.\n'
+          + 'What a client can change: names (labels), line comments, comments above blocks, what bytes are (Mark as) and junk areas; in an Assembler project the sources and notes of its folder. It cannot delete or rename files, write batch files, shell scripts or makefiles, write outside the project\'s folder, start other programs (VICE, a real C64) or change settings.'),
         { id: 'mcpPort', label: 'Port', help: 'The server\'s address is `http://127.0.0.1:<port>/mcp`. Change it when another program has the port; the clients then need the new address.',
           control: <input id="set-mcpPort" className="mono" type="number" min={1024} max={65535} value={s.mcpPort} aria-describedby="set-mcpPort-help" onChange={e => set('mcpPort', Math.max(1024, Math.min(65535, Math.round(Number(e.target.value) || 6464))))} /> },
       ], extra: desktop ? <McpSetup on={s.mcpOn} port={s.mcpPort} /> : undefined },

@@ -14,14 +14,16 @@ const refused = (tool: string, args: unknown = {}) => { const r = read(tool, arg
 const plan = (args: unknown, c = ctx): McpAnnotatePlan => { const p = mcpAnnotatePlan(c, args); if ('error' in p) throw new Error(p.error); return p; };
 
 describe('the MCP tools', () => {
-  it('are nine, each with a schema that takes nothing it does not name, and only annotate changes', () => {
-    expect(MCP_TOOLS.map(t => t.name)).toEqual(['project_overview', 'listing', 'blocks', 'xrefs', 'memory', 'search', 'problems', 'help', 'annotate']);
+  it('start with nine that read and annotate, each with a schema that takes nothing it does not name', () => {
+    // (the seven after them run the program and write an Assembler project: mcp-live.test.ts)
+    expect(MCP_TOOLS).toHaveLength(16);
+    expect(MCP_TOOLS.slice(0, 9).map(t => t.name)).toEqual(['project_overview', 'listing', 'blocks', 'xrefs', 'memory', 'search', 'problems', 'help', 'annotate']);
     for (const t of MCP_TOOLS) {
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
       expect(t.description.length).toBeGreaterThan(40);
       expect(mcpTool(t.name)).toBe(t);
     }
-    expect(MCP_TOOLS.filter(t => t.write).map(t => t.name)).toEqual(['annotate']);
+    expect(MCP_TOOLS.slice(0, 9).filter(t => t.write || t.act).map(t => t.name)).toEqual(['annotate']);
     expect(mcpTool('format_disk')).toBeUndefined();
     expect(read('format_disk')).toMatchObject({ isError: true });
   });

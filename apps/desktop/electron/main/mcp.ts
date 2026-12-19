@@ -16,10 +16,12 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { CLIENT_INFO_META_KEY, createMcpHandler, fromJsonSchema, hostHeaderValidationResponse, localhostAllowedHostnames, localhostAllowedOrigins, McpServer, originValidationResponse, type McpHttpHandler } from '@modelcontextprotocol/server';
-import { MCP_INSTRUCTIONS, MCP_TOOLS, type McpAnswer, type ToolchainSettings } from '@mimir/core';
-import { MCP_ANSWER_MAX, type McpCallEvent, type McpResultRequest, type McpStatus } from '../../shared/mcp';
+import { MCP_INSTRUCTIONS, MCP_TOOLS, type ToolchainSettings } from '@mimir/core';
+import { MCP_ANSWER_MAX, MCP_IMAGE_MAX, type McpCallEvent, type McpResultRequest, type McpStatus } from '../../shared/mcp';
 import { writeFileSafeSync } from './safe-write';
 
+/** a call's answer as the window gave it: its text, and a picture with it (a PNG in base64) */
+interface Answer { text: string; isError?: boolean; image?: string }
 /** where a client connects */
 export const MCP_PATH = '/mcp';
 /** the most a client may send in one request */
@@ -79,7 +81,7 @@ export class McpService {
   private token: string;
   private readonly file: string;
   private nextId = 1;
-  private readonly waiting = new Map<number, { done: (a: McpAnswer) => void; ack: NodeJS.Timeout; answer: NodeJS.Timeout }>();
+  private readonly waiting = new Map<number, { done: (a: Answer) => void; ack: NodeJS.Timeout; answer: NodeJS.Timeout }>();
   /** one change of the settings carried out at a time */
   private applying: Promise<void> = Promise.resolve();
   /** the tools' schemas as the SDK takes them (made once: each request gets a server of its own) */
@@ -131,7 +133,7 @@ export class McpService {
     if (!w) return;
     clearTimeout(w.ack);
     if (r.ack) return;
-    w.done({ text: (r.text ?? '').slice(0, MCP_ANSWER_MAX) || 'Mimir gave no answer', ...(r.isError ? { isError: true } : {}) });
+    w.done({ text: (r.text ?? '').slice(0, MCP_ANSWER_MAX) || 'Mimir gave no answer', ...(r.isError ? { isError: true } : {}), ...(r.image && r.image.length <= MCP_IMAGE_MAX ? { image: r.image } : {}) });
   }
 
   async close(): Promise<void> {
@@ -169,22 +171,22 @@ export class McpService {
   private mcpServer(): McpServer {
     const s = new McpServer({ name: 'mimir-studio', title: 'Mimir Studio', version: this.deps.version }, { instructions: MCP_INSTRUCTIONS, maxToolInputElements: 4000, logger: QUIET });
     MCP_TOOLS.forEach((t, i) => {
-      s.registerTool(t.name, { title: t.title, description: t.description, inputSchema: this.schemas[i], annotations: { readOnlyHint: !t.write, destructiveHint: false, idempotentHint: !t.write, openWorldHint: false } }, async (args, ctx) => {
+      s.registerTool(t.name, { title: t.title, description: t.description, inputSchema: this.schemas[i], annotations: { readOnlyHint: !t.write && !t.act, destructiveHint: false, idempotentHint: !t.write && !t.act, openWorldHint: false } }, async (args, ctx) => {
         const info = (ctx.mcpReq.envelope as Record<string, unknown> | undefined)?.[CLIENT_INFO_META_KEY] as { name?: unknown; version?: unknown } | undefined;
         const client = tidy(typeof info?.name === 'string' ? `${info.name}${typeof info.version === 'string' ? ` ${info.version}` : ''}` : ctx.http?.req?.headers.get('user-agent') ?? '') || 'An MCP client';
         const a = await this.call(t.name, args, client, ctx.mcpReq.signal);
-        return { content: [{ type: 'text' as const, text: a.text }], ...(a.isError ? { isError: true } : {}) };
+        return { content: [{ type: 'text' as const, text: a.text }, ...(a.image ? [{ type: 'image' as const, data: a.image, mimeType: 'image/png' }] : [])], ...(a.isError ? { isError: true } : {}) };
       });
     });
     return s;
   }
 
   /** a tool call handed to the window, and its answer; an answer saying why when there is none */
-  private call(tool: string, args: unknown, client: string, signal: AbortSignal): Promise<McpAnswer> {
+  private call(tool: string, args: unknown, client: string, signal: AbortSignal): Promise<Answer> {
     if (this.waiting.size >= CALLS_MAX) return Promise.resolve({ text: `Mimir is answering ${CALLS_MAX} calls already: wait for one of them`, isError: true });
     const id = this.nextId++;
-    return new Promise<McpAnswer>(resolve => {
-      const done = (a: McpAnswer) => {
+    return new Promise<Answer>(resolve => {
+      const done = (a: Answer) => {
         const w = this.waiting.get(id);
         if (!w) return;
         clearTimeout(w.ack); clearTimeout(w.answer); this.waiting.delete(id);

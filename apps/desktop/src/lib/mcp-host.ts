@@ -5,8 +5,8 @@
  *
  * The workspace gives the tools (setMcpHost) while a project's window is shown; with none (the start screen) a call
  * is answered that no project is open. The manual's search (help) is answered here: it needs no project. */
-import { mcpCallText, mcpTool, type McpAnswer } from '@mimir/core';
-import { MCP_ANSWER_MAX, type McpCallEvent } from '../../shared/mcp';
+import { mcpCallText, mcpTool, type McpAnswer, type McpHeard } from '@mimir/core';
+import { MCP_ANSWER_MAX, MCP_IMAGE_MAX, type McpCallEvent } from '../../shared/mcp';
 import { searchGuide, searchSnippet, guideSections, type GuideSection } from './guide';
 import { refreshMcp, useMcp } from '../store/mcp';
 
@@ -15,6 +15,25 @@ export type McpHost = (e: McpCallEvent) => Promise<McpAnswer>;
 let host: McpHost | null = null;
 /** the workspace takes the calls (null: it is gone) */
 export const setMcpHost = (h: McpHost | null): void => { host = h; };
+
+/** What the app says in its notices while a tool that acts is carried out (debug, build_run, asm_write): the reason
+ *  something was not done is said there (the debugger's "… was not done", a build's "VICE did not start"), and the
+ *  client is told it. The app's toast gives each notice to `mcpSaid`; `mcpHear` starts listening and gives what
+ *  ends it, with what was heard. */
+const ears = new Set<McpHeard[]>();
+export const mcpSaid = (msg: string, kind: string): void => { for (const e of ears) if (e.length < 40) e.push({ msg, kind }); };
+export function mcpHear(): () => McpHeard[] {
+  const e: McpHeard[] = [];
+  ears.add(e);
+  return () => { ears.delete(e); return e; };
+}
+
+/** a picture's bytes in base64, as an answer carries it */
+function base64(b: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
 
 /** the manual and the scripting guide as their searches read them, loaded when first asked for */
 let docs: Promise<{ where: string; s: GuideSection }[]> | null = null;
@@ -75,7 +94,8 @@ export function startMcp(): () => void {
       // (the state a change left: declined stays declined)
       const now = useMcp.getState().calls.find(c => c.id === e.id)?.state;
       useMcp.getState().moved(e.id, now === 'declined' ? 'declined' : a.isError ? 'error' : 'done', firstLine(a.text));
-      void kr.mcpResult({ id: e.id, text: a.text.length > MCP_ANSWER_MAX ? `${a.text.slice(0, MCP_ANSWER_MAX - 80)}\n… (cut: the answer was longer than Mimir sends)` : a.text, ...(a.isError ? { isError: true } : {}) }).catch(() => undefined);
+      const image = a.image ? base64(a.image) : '';
+      void kr.mcpResult({ id: e.id, text: a.text.length > MCP_ANSWER_MAX ? `${a.text.slice(0, MCP_ANSWER_MAX - 80)}\n… (cut: the answer was longer than Mimir sends)` : a.text, ...(a.isError ? { isError: true } : {}), ...(image && image.length <= MCP_IMAGE_MAX ? { image } : {}) }).catch(() => undefined);
     });
   });
   const offCancel = kr.onMcpCancel(({ id }) => {

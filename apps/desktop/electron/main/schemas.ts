@@ -380,7 +380,7 @@ export const projectForgetSchema = z.object({ file: z.string().min(1).max(4096) 
 /** the page's answer when its window is to close (closing.ts) */
 export const windowCloseSchema = z.object({ close: z.boolean() }).strict();
 /** the page's word on an MCP tool call (spec 13.11): that it took it (`ack`), or its answer */
-export const mcpResultSchema = z.object({ id: z.number().int().min(1), ack: z.boolean().optional(), text: z.string().max(1_000_000).optional(), isError: z.boolean().optional() }).strict();
+export const mcpResultSchema = z.object({ id: z.number().int().min(1), ack: z.boolean().optional(), text: z.string().max(1_000_000).optional(), isError: z.boolean().optional(), image: z.string().max(2_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/).optional() }).strict();
 /** `zeroPage`: VICE snapshots open from $0002 (zero page and stack included); `kind`: what the dialog asks for */
 export const prgOpenSchema = z.object({ paths: z.array(z.string().max(4096)).max(64).optional(), zeroPage: z.boolean().optional(), kind: z.enum(['prg', 'crt', 'vsf', 'add']).optional() }).default({});
 export const diskOpenSchema = z.object({ path: z.string().max(4096).optional(), add: z.boolean().optional() }).default({});
