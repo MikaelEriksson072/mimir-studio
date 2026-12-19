@@ -2,7 +2,8 @@
  * ramp, the palette clicked into the strip (at its end, in place of the one picked), one taken away, the tools; an
  * effect played as raster bars, its frames a line each in the block of the script colortable, the template put in the
  * project; the block's frames drawn as colours in the editor (a row a frame, its lines hidden, not folded); Edit… on the
- * block has the colours again by sight, a change written in its input. */
+ * block has the colours again by sight, a change written in its input; the Inspector plays the block's frames with the
+ * caret on its mark. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -160,5 +161,40 @@ test('Insert block in the Assembler: a colour table made by sight (a ramp, the p
     await expect(page.locator('.scr-check')).toContainText('Ready');
     // (the picture is the new frames)
     await expect(page.getByRole('group', { name: /^Colours / }).locator('canvas[aria-label="5 frames of 14 colours"]')).toBeVisible();
+  });
+
+  await test.step('the Inspector plays the block\'s colours with the caret on its mark: raster bars, a wash and a row a frame, the frames as the program has them', async () => {
+    const block = page.locator('.inspector .insp-asm');
+    const player = block.getByRole('group', { name: 'The colours played' }), shown = player.getByRole('status', { name: 'The frame shown' });
+    const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+    const want = disk().split('\n').findIndex(l => l.startsWith('// @block table colours=14')) + 1;
+    expect(want).toBeGreaterThan(0);
+    // (the caret on the mark's line, clicked again until the Inspector has it: the editor may still be scrolling)
+    await expect(async () => {
+      await page.locator('.scr-editor .view-line', { hasText: '@block table colours=14' }).first().click();
+      if ((await rail.getAttribute('aria-expanded')) === 'false') await rail.click();
+      await expect(block).toContainText(`marked on line ${want}`, { timeout: 1500 });
+    }).toPass({ timeout: 15_000 });
+    await expect(player).toBeVisible();
+    await expect(block.getByLabel('What the colours are')).toHaveText('5 frames of 14 colours, 14 a frame (colours=14): as the program has them now.');
+    await expect(player.locator('canvas[aria-label="The 5 frames, a row each"]')).toBeVisible();
+    await expect(shown).toHaveText(/^Frame [1-5] of 5$/);
+    // paused on the first frame, then the second: the bars left of the screen are the frame's colours (a band of 12
+    // lines each, the third at line 30: grey in the first frame, dark grey in the second)
+    await player.getByRole('button', { name: 'Pause' }).click();
+    for (let i = 0; i < 5 && (await shown.textContent()) !== 'Frame 1 of 5'; i++) await player.getByRole('button', { name: 'Next frame' }).click();
+    await expect(shown).toHaveText('Frame 1 of 5');
+    const bars = player.locator('canvas.ct-bars');
+    const pixel = (x: number, y: number) => bars.evaluate((c: HTMLCanvasElement, [x, y]) => [...c.getContext('2d')!.getImageData(x, y, 1, 1).data].slice(0, 3).join(','), [x, y]);
+    expect(await pixel(2, 30)).toBe('108,108,108');
+    await expect(bars).toHaveAttribute('aria-label', 'Raster bars, frame 1 of 5');
+    await player.getByRole('button', { name: 'Next frame' }).click();
+    await expect(shown).toHaveText('Frame 2 of 5');
+    expect(await pixel(2, 30)).toBe('68,68,68');
+    // (as narrow as the Inspector: nothing of it outside)
+    const [ib, pb] = [await page.locator('.inspector').boundingBox(), await player.boundingBox()];
+    expect(pb!.x + pb!.width).toBeLessThanOrEqual(ib!.x + ib!.width + 1);
+    await player.getByRole('button', { name: 'Play' }).click();
+    await shot(page, 'color-table-inspector');
   });
 });

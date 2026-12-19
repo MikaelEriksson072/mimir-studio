@@ -7,7 +7,8 @@
  * after its last, or a number typed (AssemblerView's setBlockCount, core asmBlockCountEdits). A block of graphics
  * (sprites, a charset, a bitmap, a screen) has its Script under them (AsmBlockScriptRow): a script that makes its
  * graphics, its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts); and its frames played
- * (AsmFramePlayer), scripted or not. */
+ * (AsmFramePlayer), scripted or not. A block of colours (a mark's word `colours`) has its frames played as raster bars,
+ * a colour wash and a row each frame (AsmColourPlayer). */
 import { useEffect, useMemo, useState } from 'react';
 import { ASM_TYPE_CHOICES, BLOCK_GFX, asmLineSpans, asmTypeChoiceOf, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
 import { useAsmLink, type AsmScriptDo } from '../store/asmlink';
@@ -15,7 +16,9 @@ import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { STATE_ICON, STATE_WORD } from './AsmScriptsDock';
 import { AsmFramePlayer } from './AsmFramePlayer';
+import { ColorFramesPreview } from './AsmColorTable';
 import type { GfxColors } from '../lib/gfxview';
+import { asmColourFrames } from '../lib/asmgfx';
 
 export function AsmBlockType({ blk, look, lang }: { blk: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors }; lang: ScriptLang }) {
   const t = useAsmLink(s => s.blockTarget), check = useAsmLink(s => s.check), bs = useAsmLink(s => s.blockScript);
@@ -48,6 +51,33 @@ export function AsmBlockType({ blk, look, lang }: { blk: { start: Addr; end: Add
         : <>{t.file} {lines}: a type puts <span className="mono">{cm} @block …</span> and <span className="mono">{cm} @end</span> around them.</>}</p>
       <AsmBlockCountRow t={t} made={made ? bs!.sb!.script : null} />
       <AsmBlockScriptRow t={t} lang={lang} span={span} look={look} />
+      {t.colours && (t.kind === 'table' || t.kind === 'data') && <AsmColourPlayer t={t} />}
+    </div>
+  );
+}
+
+/**
+ * The Inspector's player of a block of colours (spec 10.7, Färgtabeller → Spelaren i Inspektorn): its bytes as the last
+ * check has them, in frames as the editor draws them (rows of as many as the mark says, `colours=14`, else a row each
+ * line), played as the dialog plays them: raster bars, a colour wash and every frame as a row. The colour is the low
+ * nibble, or the high one when every low nibble is 0. A script's new frames play as soon as it has run.
+ */
+function AsmColourPlayer({ t }: { t: AsmTypeTarget }) {
+  const check = useAsmLink(s => s.check);
+  const frames = useMemo(() => {
+    if (!check || !t.colours) return [];
+    const spans = asmLineSpans(check).get(t.file), mem = check.asm.mem;
+    const lines: number[][] = [];
+    for (let l = t.from; l <= t.to; l++) { const s = spans?.get(l); if (s && s.end > s.start) lines.push([...mem.subarray(s.start, s.end)]); }
+    return asmColourFrames(lines, t.colours.row);
+  }, [check, t]);
+  if (!frames.length) return null;
+  const n = frames.length, size = frames[0].length, row = t.colours?.row;
+  return (
+    <div className="insp-asm-colours">
+      <div className="sec-sub">Played</div>
+      <ColorFramesPreview frames={frames} label="The colours played" compact />
+      <p className="muted small" aria-label="What the colours are">{n > 1 ? `${n} ${row ? 'frames' : 'rows'} of ${size} colour${size === 1 ? '' : 's'}` : `${size} colour${size === 1 ? '' : 's'}`}{row ? `, ${row} a frame (colours=${row})` : ', a row each line'}: as the program has them now.</p>
     </div>
   );
 }

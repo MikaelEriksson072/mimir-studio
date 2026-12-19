@@ -184,6 +184,17 @@ function lineSpans(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, fi: number, in
 }
 
 /**
+ * A block of colours' frames, as the Inspector plays them (AsmBlockType's AsmColourPlayer): the bytes of its lines
+ * (each line's, in order) in rows of `row` (a mark's `colours=14`), else a row each line; each byte's colour its low
+ * nibble, or its high one when every low nibble is 0 and a high one is not (as the editor's picture draws them).
+ */
+export function asmColourFrames(lines: readonly (readonly number[])[], row?: number): number[][] {
+  const all = lines.flat(), rows = row ? Array.from({ length: Math.ceil(all.length / row) }, (_, i) => all.slice(i * row, (i + 1) * row)) : lines.filter(l => l.length).map(l => [...l]);
+  const high = all.every(v => !(v & 15)) && all.some(v => v >> 4);
+  return rows.map(r => r.map(v => (high ? v >> 4 : v) & 15));
+}
+
+/**
  * The pictures of the blocks of colours marked in `file` (`@block table colours` or `data colours`, with `=14` or
  * without): each run of its lines that writes the block's bytes one after another (with the comment lines and empty
  * lines between them), drawn as rows of colours, a row each line or, by the mark's number, rows of so many (a frame

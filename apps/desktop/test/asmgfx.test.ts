@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyze, asmBlockMarks, asmBlockText, asmProgram, checkAsm, render, type GfxLine, type ProjectInput, type ScriptLang } from '@mimir/core';
-import { asmColourPictures, asmHiddenRanges, asmPictureHeight, asmPictureLine, asmPictures } from '../src/lib/asmgfx';
+import { asmColourFrames, asmColourPictures, asmHiddenRanges, asmPictureHeight, asmPictureLine, asmPictures } from '../src/lib/asmgfx';
 import { gfxListing, gfxPixelAt } from '../src/lib/gfxlines';
 
 /** a program's source with a block in it (as Insert block writes it), checked, and the pictures of its file */
@@ -222,5 +222,19 @@ describe('colours in the Assembler’s editor', () => {
       [lineOf(/\.byte 3, 4/), lineOf(/\.byte 3, 4/), lineOf(/\.byte 3, 4/) - 1, [{ a: c.names.get('b')!, n: 2 }]],
       [lineOf(/\.fill/) + 1, lineOf(/\.fill/), lineOf(/\.fill/), [{ a: c.names.get('b')! + 2, n: 4 }]],
     ]);
+  });
+
+  it('the Inspector plays a block\'s frames: rows of so many across its lines, else a row a line; the high nibble when the low ones are 0', () => {
+    // (rows of 3 across lines of 4 and 2: two frames)
+    expect(asmColourFrames([[6, 14, 3, 1], [3, 14]], 3)).toEqual([[6, 14, 3], [1, 3, 14]]);
+    // (a last frame shorter, as the bytes end)
+    expect(asmColourFrames([[1, 2, 3, 4, 5]], 2)).toEqual([[1, 2], [3, 4], [5]]);
+    // (no number: a row a line, a line with no bytes left out)
+    expect(asmColourFrames([[6, 14], [], [1]])).toEqual([[6, 14], [1]]);
+    // (the colour is the low nibble; a bitmap's screen bytes, every low nibble 0: the high one)
+    expect(asmColourFrames([[0x16, 0xfe]])).toEqual([[6, 14]]);
+    expect(asmColourFrames([[0x60, 0xe0, 0x00]])).toEqual([[6, 14, 0]]);
+    expect(asmColourFrames([[0, 0]])).toEqual([[0, 0]]);
+    expect(asmColourFrames([])).toEqual([]);
   });
 });

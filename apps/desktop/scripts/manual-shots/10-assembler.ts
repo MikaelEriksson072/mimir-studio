@@ -161,6 +161,48 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'asm-colour-player',
+    start: 'start',
+    size: [1240, 900],
+    storage: { 'kr.inspector': '"auto"', 'kr.bottomPanel': 'false' },
+    setup: async ctx => {
+      const { page } = ctx;
+      await newAsmProject(ctx, 'hello');
+      await caretAtEnd(page);
+      await page.keyboard.press('Enter');
+      await toolbar(page).getByRole('button', { name: 'Insert block' }).click();
+      const d = insertDialog(page);
+      await d.getByRole('radio', { name: 'Table', exact: true }).click();
+      await d.getByRole('radio', { name: 'Colours', exact: true }).check();
+      await d.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'Blue bar' }).click();
+      await d.getByLabel('Each colour so many times').fill('2');
+      await d.getByRole('radiogroup', { name: 'Effect' }).getByRole('radio', { name: 'Cycle' }).check();
+      await d.getByLabel('Name').fill('bar');
+      await d.getByRole('button', { name: 'Insert' }).click();
+      await page.getByRole('group', { name: /^Colours / }).waitFor({ timeout: 15_000 });
+      // (the caret on the block's mark: the Inspector has the block and plays it; paused on the fourth frame)
+      const player = page.locator('.inspector').getByRole('group', { name: 'The colours played' });
+      const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+      await until(async () => {
+        await page.locator('.scr-editor .view-line', { hasText: '@block table colours=14' }).first().click();
+        if ((await rail.isVisible()) && (await rail.getAttribute('aria-expanded')) === 'false') await rail.click();
+        return player.isVisible();
+      });
+      await player.getByRole('button', { name: 'Pause' }).click();
+      const shown = player.getByRole('status', { name: 'The frame shown' });
+      for (let i = 0; i < 14 && (await shown.textContent()) !== 'Frame 4 of 14'; i++) await player.getByRole('button', { name: 'Next frame' }).click();
+      await page.mouse.move(5, 5);
+      await maskPaths(ctx);
+    },
+    area: page => page.locator('.inspector .insp-asm-type'),
+    pad: 16,
+    callouts: [
+      { at: page => page.locator('.inspector canvas.ct-bars'), place: 'center' },
+      { at: page => page.locator('.inspector .ct-grid-wrap'), place: 'center' },
+      { at: page => page.locator('.inspector .insp-asm-colours').getByRole('status', { name: 'The frame shown' }), place: 'right' },
+    ],
+  },
+  {
     name: 'asm-pictures',
     size: [1240, 880],
     setup: async ctx => {

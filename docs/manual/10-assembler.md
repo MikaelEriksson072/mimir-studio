@@ -965,6 +965,27 @@ the type `byte[] colours` is written with it (`byte[] colours size a line`: a fr
 every byte has its colour in the high nibble (a bitmap's screen bytes), that nibble is drawn. A colour table drawn this
 way is not folded when a script writes it, since the picture stands for its lines.
 
+With the caret on a block of colours (its mark, or any of its lines), the Inspector plays its frames under *Type*, as
+Insert block's dialog plays them: as raster bars, as a colour wash across a line of text, and every frame as a row with
+the one shown marked. It plays the bytes the program has now, so the new frames play as soon as a script has run.
+
+<!-- shot: asm-colour-player
+setup: the colour table of the picture above (Blue bar, Lines 2, Cycle, Name bar); the caret on its mark, the Inspector
+shown; paused on the fourth frame
+area: the Inspector's Type and the player under it
+callouts:
+1. the frame as raster bars
+2. every frame a row
+3. the frame shown
+-->
+![The Inspector with a colour table's Type and its player: raster bars, a colour wash, its 14 frames as rows and the controls](images/asm-colour-player.png)
+
+1. **Raster bars** — the frame shown, each colour a band down the border, the C64's blue screen in the middle.
+2. **Every frame** — a row each, the first at the top; the one shown is marked. Above them the colour wash.
+3. **The frame shown** — ▶/⏸ plays or stops, ‹ and › go a frame back or on (and stop), and the menu says how long
+   each frame is shown, in the C64's frames (50 a second). The line under it says how many frames of how many colours
+   there are, and how the mark groups them (`colours=14`, or a row each line).
+
 ### Graphs of data
 
 **Graphs** in the toolbar draws the values that a run of data lines writes (`.byte`, `.fill`, `.word`, `.import

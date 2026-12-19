@@ -193,9 +193,10 @@ let lastSpeed = 4;
 /**
  * A colour table's frames played: as raster bars down the border (each colour a band), as a wash across a line of
  * text, and every frame a row under them with the one shown marked. ▶/⏸, a frame back and on, and how long each is
- * shown (the C64's frames, 50 a second).
+ * shown (the C64's frames, 50 a second). The dialog's, and the Inspector's for a block of colours (AsmBlockType's
+ * AsmColourPlayer), `compact`: as narrow as the Inspector (narrower bars, a smaller wash, the rows fitted to 170 pixels).
  */
-export function ColorFramesPreview({ frames, label = 'The colour table played' }: { frames: readonly (readonly number[])[]; label?: string }) {
+export function ColorFramesPreview({ frames, label = 'The colour table played', compact = false }: { frames: readonly (readonly number[])[]; label?: string; compact?: boolean }) {
   const n = frames.length, size = frames[0]?.length ?? 0;
   const [at, setAt] = useState(0), [playing, setPlaying] = useState(true), [speed, setSpeedState] = useState(lastSpeed);
   const setSpeed = (v: number) => { lastSpeed = v; setSpeedState(v); };
@@ -205,7 +206,7 @@ export function ColorFramesPreview({ frames, label = 'The colour table played' }
   // the bars: each colour a band, as many lines as fit 168 (1 to 8 a colour), the table again under it while there is room
   const band = size ? Math.max(1, Math.min(8, Math.floor(168 / size))) : 1;
   const bars = useRef<HTMLCanvasElement>(null), grid = useRef<HTMLCanvasElement>(null);
-  const H = 168, W = 120;
+  const H = 168, W = compact ? 80 : 120;
   useEffect(() => {
     const g = bars.current?.getContext('2d');
     if (!g) return;
@@ -213,11 +214,11 @@ export function ColorFramesPreview({ frames, label = 'The colour table played' }
     if (!size) return;
     for (let y = 0; y < H; y += band) { g.fillStyle = C64[f[Math.floor(y / band) % size] & 15]; g.fillRect(0, y, W, band); }
     // (the screen in the middle, as the border's bars are seen round it)
-    g.fillStyle = C64[6]; g.fillRect(20, 24, W - 40, H - 48);
-  }, [f, size, band]);
+    g.fillStyle = C64[6]; g.fillRect(W / 6, 24, W - W / 3, H - 48);
+  }, [f, size, band, W]);
   // every frame a row: a cell each colour (1 to 16 px wide, 480 at most), a row each frame (1 to 10 px high, so that it
   // fits under the colour wash beside the bars)
-  const cw = size ? Math.max(1, Math.min(16, Math.floor(480 / size))) : 1, ch = n ? Math.max(1, Math.min(10, Math.floor(128 / n))) : 1;
+  const cw = size ? Math.max(1, Math.min(16, Math.floor((compact ? 170 : 480) / size))) : 1, ch = n ? Math.max(1, Math.min(10, Math.floor(128 / n))) : 1;
   const GW = Math.max(1, size * cw), GH = Math.max(1, Math.min(n, 168) * ch);
   useEffect(() => {
     const g = grid.current?.getContext('2d');
@@ -227,9 +228,9 @@ export function ColorFramesPreview({ frames, label = 'The colour table played' }
   }, [frames, GW, GH, cw, ch]);
   const wash = 'MIMIR COLOUR TABLE';
   return (
-    <div className="ct-play" role="group" aria-label={label}>
+    <div className={cx('ct-play', compact && 'compact')} role="group" aria-label={label}>
       <div className="ct-play-pics">
-        <canvas ref={bars} className="ct-bars" width={W} height={H} aria-label={`Raster bars, frame ${shown + 1} of ${n}`} data-frame={shown} />
+        <canvas ref={bars} className="ct-bars" width={W} height={H} style={{ width: W }} aria-label={`Raster bars, frame ${shown + 1} of ${n}`} data-frame={shown} />
         <div className="ct-play-side">
           <div className="ct-wash mono" aria-label="A colour wash">{[...wash].map((x, i) => <span key={i} style={{ color: x === ' ' ? undefined : C64[(f[i % Math.max(1, size)] ?? 1) & 15] }}>{x}</span>)}</div>
           <div className="ct-grid-wrap" title="Every frame a row, the first at the top; the one shown is marked">

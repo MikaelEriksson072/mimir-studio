@@ -627,6 +627,12 @@
 .insp-asm-frames-ctl .btn { min-width: 26px; justify-content: center; display: inline-flex; align-items: center; }
 .insp-asm-frames-ctl select, .insp-asm-frames-tile select { width: auto; }
 .insp-asm-frames-ctl [role=status] { min-width: 92px; }
+/* the Inspector's player of a block of colours (AsmColourPlayer) */
+.insp-asm-colours { display: flex; flex-direction: column; gap: 6px; }
+.insp-asm-colours .sec-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-3); margin-top: 2px; }
+.insp-asm-colours > p { margin: 0; }
+.ct-play.compact .ct-play-pics { gap: 10px; min-height: 0; }
+.ct-play.compact .ct-wash { font-size: 11px; padding: 4px 6px; letter-spacing: 0; }
 /* a block of the script colortable's colours in its dialog (Edit…), above its inputs */
 .asm-script-block .scb-colors { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
 .asm-script-block .scb-colors > p { margin: 0; }

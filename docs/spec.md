@@ -5483,7 +5483,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - Mina val, inte användarens ord: slaget heter *Colours* under *Table* (inte ett eget slag), de elva ramperna och
       effekterna med sina namn, stegen mörkare och ljusare, raderna `namn_size` och `namn_count`, en ram per rad,
       förhandsvisningens staplar och svep, att remsan rymmer 256 färger och skriptet 1000, och att *Edit…* visar
-      färgerna med ögat. Inte byggt: färgtabeller som bilder i editorn, en egen spelare i Inspektorn.
+      färgerna med ögat. Inte byggt då: färgtabeller som bilder i editorn, en egen spelare i Inspektorn (båda byggda
+      2026-12-19, nedan).
     - Testat: `color-tables.test.ts` (stegen mörkare och ljusare når svart och vitt utan att bli ljusare/mörkare;
       tabellens vändning, spegling, sträckning, upprepning och längd; varje effekts ramar och vad som inte går;
       skriptets deklarationer i båda språken; 50 uppsättningar inputs, alla effekter, med samma ramar i JavaScript,
@@ -5521,6 +5522,24 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       storlek, bara märkta block, en etikett och en `.fill`) och e2e `color-table.spec.ts` (bilden efter *Insert*,
       raderna dolda och inte hopfällda, färgerna i bilden, verktygstipset, ett dubbelklick visar ramens rad, de nya
       ramarna efter *Run and update*).
+    - **Spelaren i Inspektorn** (2026-12-19). Användaren: "Lägg till en spelare för färgtabeller i Inspektorn". Med
+      markören i ett block av färger (märket med ordet `colours`, på märkets rad eller någon av blockets rader) spelar
+      Inspektorn dess ramar under *Type*, som dialogen spelar dem (`ColorFramesPreview`, här `compact`: staplarna 80
+      bildpunkter breda, svepet mindre, raderna högst 170 breda, så att den ryms i Inspektorns bredd): som rasterstaplar,
+      som ett färgsvep över en textrad och varje ram som en rad med den som visas markerad, med ▶/⏸, en ram bakåt och
+      framåt och hur länge varje ram visas (samma val som dialogen, som minns det sista). Ramarna är blockets byte som
+      den senaste kontrollen har dem (programmets minne), så ett skripts nya ramar spelas så fort det kört; de delas som
+      editorns bild delar dem: rader med så många som märket säger (`colours=14`) tvärs över raderna, annars en rad per
+      `.byte`-rad, och färgen är den låga halvbyten eller den höga när alla låga är 0 (`asmColourFrames` i
+      `lib/asmgfx.ts`, `AsmColourPlayer` i `components/AsmBlockType.tsx`). Raden under säger hur många ramar av hur
+      många färger och hur märket delar dem. Core `asmTypeTarget` ger märkets `colours` med målet (`AsmTypeTarget.colours`).
+      Mina val, inte användarens ord: samma spelare som dialogens, under *Type*, att den syns för alla block med ordet
+      `colours` (med eller utan skript), att den spelar från början när markören kommer dit, och att en rad per
+      `.byte`-rad är en ram var när märket inte säger något tal. Test: core `color-tables.test.ts` (målet har
+      `colours` med sitt tal, inte utan ordet), desktop `test/asmgfx.test.ts` (`asmColourFrames`: rader tvärs över
+      raderna, en kortare sista ram, en rad per rad, den höga halvbyten) och e2e `color-table.spec.ts` (markören på
+      märket efter *Run and update*: fem ramar av 14 färger, raden under, pausad på ram 1 och 2 med staplarnas färger,
+      spelaren inom Inspektorn).
 - **Skriptblock** (`asm-script-blocks.ts`, `script-block.ts`, `components/AsmScriptBlock.tsx`, 2026-12-11). Användaren:
   "I assemblern, lägg till en ny blocktyp bland blocks, script block, lägger till script call i .asm koden. I blocket
   skall du se vad skriptet har för inputs och outputs, och du skall kunna sätta dom parametrarna från assemblern koden,

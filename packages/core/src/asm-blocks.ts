@@ -252,8 +252,9 @@ export function asmTypeChoiceOf(kind: BlockKind | null, enc?: TextEncoding | nul
 
 /** The lines a type applies to: a mark's (its `@block` line, its `@end` line when it has one, the lines between: `kind`
  *  is the mark's, `enc` a text mark's encoding when it says one), or lines with no mark that one goes around (`kind`
- *  null) */
-export interface AsmTypeTarget { file: string; from: number; to: number; kind: BlockKind | null; markLine: number | null; endLine: number | null; enc?: TextEncoding }
+ *  null); `colours`: a mark's word `colours` (`colours=14`: rows of 14), its bytes the C64's colours (the Inspector plays
+ *  them) */
+export interface AsmTypeTarget { file: string; from: number; to: number; kind: BlockKind | null; markLine: number | null; endLine: number | null; enc?: TextEncoding; colours?: { row?: number } }
 
 const DATA_LINE = /^\s*(?:[A-Za-z_@!][\w.]*:?\s+)?(?:\.(?:byte|by|text|fill|fillword|word|wo|dword|lohifill|import\s+binary|binary|char|ptext|null|shift|shiftl|rta|addr|long|sint|dint|lint|db|dw)|!(?:byte|by|8|08|word|wo|16|fill|fi|text|tx|pet|scr|binary|bin)|dc\.[bw])\b/i;
 /** a label alone on its line (Kick Assembler's with a colon, 64tass's at the start), not an instruction */
@@ -271,7 +272,7 @@ export function asmTypeTarget(text: string, file: string, line: number, selectio
   const m = mine.find(k => line >= k.line && line <= k.end);
   if (m) {
     const endLine = m.end <= n && END.test(lines[m.end - 1]) ? m.end : null;
-    return { file, from: m.line + 1, to: Math.min(m.end - 1, n), kind: m.kind, markLine: m.line, endLine, ...(m.props.enc ? { enc: m.props.enc } : {}) };
+    return { file, from: m.line + 1, to: Math.min(m.end - 1, n), kind: m.kind, markLine: m.line, endLine, ...(m.props.enc ? { enc: m.props.enc } : {}), ...(m.props.colours ? { colours: { ...m.props.colours } } : {}) };
   }
   if (selection && selection.to > selection.from) {
     if (mine.some(k => (k.line >= selection.from && k.line <= selection.to) || (k.end >= selection.from && k.end <= selection.to))) return null;

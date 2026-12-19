@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  ASM_COLOURS_ROW_MAX, asmBlockMarks, asmBlockText, asmTypeEdits, blockTypeText, parseBlockType, scriptBlockTables, COLOR_DARKER, COLOR_EFFECTS, COLOR_LIGHTER, COLOR_LUMA, COLOR_RAMPS, COLOR_TABLE_DEFAULTS, COLORTABLE_JS, COLORTABLE_PY, JS_TEMPLATES, PY_TEMPLATES, asmColorTableBlock, blockWorld, checkAsm, colorTableColors, colorTableFrames, colortableFits,
+  ASM_COLOURS_ROW_MAX, asmBlockMarks, asmBlockText, asmTypeEdits, asmTypeTarget, blockTypeText, parseBlockType, scriptBlockTables, COLOR_DARKER, COLOR_EFFECTS, COLOR_LIGHTER, COLOR_LUMA, COLOR_RAMPS, COLOR_TABLE_DEFAULTS, COLORTABLE_JS, COLORTABLE_PY, JS_TEMPLATES, PY_TEMPLATES, asmColorTableBlock, blockWorld, checkAsm, colorTableColors, colorTableFrames, colortableFits,
   runJs, runPy, scriptBlockFinish, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, type BlockScript, type ColorTable, type ScriptBlockJob, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
@@ -239,6 +239,14 @@ describe('the word colours: a block of colours, drawn as colours in the editor',
     const t = { file: 'm.asm', from: 1, to: 3, kind: 'table' as const, markLine: 1, endLine: 3 };
     expect(asmTypeEdits(src, t, 'data', 'kickass')).toEqual([{ line: 1, text: '// @block data colours=14 // the bar' }]);
     expect(asmTypeEdits(src, t, 'sprite', 'kickass')).toEqual([{ line: 1, text: '// @block sprite // the bar' }]);
+  });
+
+  it('is in the Inspector\'s target with the caret in the block (so it plays its frames), with its number', () => {
+    const src = lines('// @block table colours=14', 'bar: .byte 6, 14', '// @end', '// @block data colours', 'b: .byte 1', '// @end', '// @block table', 'c: .byte 2', '// @end');
+    const { marks } = asmBlockMarks([{ path: 'm.asm', text: src }]);
+    expect(asmTypeTarget(src, 'm.asm', 2, null, marks)).toMatchObject({ from: 2, to: 2, kind: 'table', markLine: 1, colours: { row: 14 } });
+    expect(asmTypeTarget(src, 'm.asm', 5, null, marks)).toMatchObject({ kind: 'data', markLine: 4, colours: {} });
+    expect(asmTypeTarget(src, 'm.asm', 8, null, marks)?.colours).toBeUndefined();
   });
 
   it('is a script type for a series of bytes, written as a block marked colours (rows of as many as a line says)', () => {
