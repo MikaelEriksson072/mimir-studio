@@ -14,6 +14,7 @@ import type { DiskLook, InspectorMode, Theme } from '../store/ui';
 import type { AsmMachineKind } from '../store/assembler';
 import type { EditorInfo, LocateKey } from '../../shared/ipc';
 import { Modal } from './Modal';
+import { McpSetup } from './Mcp';
 
 type Key = keyof Settings;
 
@@ -105,7 +106,7 @@ export interface AsmSettings {
 /** what the page shows besides: the sources in the folder, the main file Mimir finds */
 export interface AsmSettingsInfo { sources: string[]; found: string | null }
 
-type PageId = 'general' | 'format' | 'analysis' | 'output' | 'asmproject' | 'assemblers' | 'vice' | 'debuggers' | 'ultimate' | 'tools';
+type PageId = 'general' | 'format' | 'analysis' | 'output' | 'asmproject' | 'assemblers' | 'vice' | 'debuggers' | 'ultimate' | 'tools' | 'mcp';
 export type SettingsPage = PageId;
 type Group = 'App' | 'Project' | 'Toolchain';
 const GROUPS: readonly Group[] = ['App', 'Project', 'Toolchain'];
@@ -498,6 +499,22 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           more: 'Sent with every call (the header `X-Password`; firmware 3.12 and later). It is kept as typed in the app\'s settings file on this computer, and goes over the network unencrypted, as the device\'s web server takes it.',
           control: <input id="set-ultimatePassword" className="mono" type="password" autoComplete="off" value={s.ultimatePassword} aria-describedby="set-ultimatePassword-help" onChange={e => { set('ultimatePassword', e.target.value); setUltTest(null); }} /> },
       ] },
+    ] },
+    // the MCP server (spec 13.11)
+    { id: 'mcp', label: 'MCP', group: 'Toolchain', where: desktop ? 'Kept by the app, for every project. An AI client on this computer (Claude Code, Codex, Cursor, any MCP client) connects to Mimir and works in the project that is open: it reads the listing, the blocks, the cross-references and the memory, and names, comments and marks what it finds.' : 'Running outside the desktop app: the MCP server is in the desktop app only.', sections: [
+      { items: [
+        chk('mcpOn', 'Let AI clients on this computer connect (MCP server)', 'Off: Mimir listens for nothing.',
+          'The server listens on this computer only (127.0.0.1): nothing on the network reaches it. A client gives the key below with every call, and a web page in a browser is refused.\n'
+          + 'A client gets what the tools give it: the program\'s listing, bytes, names and comments, the project\'s name and folder, and Mimir\'s manual. What it reads goes to the AI service the client uses.\n'
+          + 'The title bar shows `MCP` while the server is on: a click lists what the clients asked.'),
+        sel('mcpAccess', 'What clients may do', [['read', 'Read only'], ['ask', 'Ask before each change'], ['write', 'Change without asking']], 'Ask: Mimir shows the changes a client wants, and makes them when you say yes.',
+          'Read only: the tool that changes (`annotate`) is refused.\n'
+          + 'Ask before each change: a dialog lists the names, comments and types the client wants to set, with its reason. Apply makes them as one step to undo, Decline tells the client no.\n'
+          + 'Change without asking: they are made at once, still one step to undo, and a toast says so.\n'
+          + 'What a client can change: names (labels), line comments, comments above blocks, what bytes are (Mark as) and junk areas. It cannot run programs, write files or change settings.'),
+        { id: 'mcpPort', label: 'Port', help: 'The server\'s address is `http://127.0.0.1:<port>/mcp`. Change it when another program has the port; the clients then need the new address.',
+          control: <input id="set-mcpPort" className="mono" type="number" min={1024} max={65535} value={s.mcpPort} aria-describedby="set-mcpPort-help" onChange={e => set('mcpPort', Math.max(1024, Math.min(65535, Math.round(Number(e.target.value) || 6464))))} /> },
+      ], extra: desktop ? <McpSetup on={s.mcpOn} port={s.mcpPort} /> : undefined },
     ] },
   ];
   const pages = allPages.filter(p => shows(p.id));

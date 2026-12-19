@@ -7,6 +7,7 @@ import { askBeforeClose, tellWindows } from './closing';
 import { closeDeepSid } from './deepsid';
 import { bringOldSettings } from './migrate';
 import { registerIpc } from './ipc';
+import { McpService } from './mcp';
 import { PathPolicy } from './paths';
 import { ExportWatcher } from './project-fs';
 import { ProjectStore } from './projects';
@@ -115,7 +116,15 @@ app.whenReady().then(() => {
     ],
   });
   app.on('will-quit', () => files.close());
-  registerIpc({ scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
+  // the MCP server (spec 13.11): off until Settings → MCP switches it on. A tool an AI client calls is handed to the
+  // window, which has the project
+  const mcp = new McpService({
+    dir: app.getPath('userData'), version: app.getVersion(), settings: () => settings.get(),
+    send: e => tell(CHANNELS.mcpCall, e) > 0, cancel: id => { tell(CHANNELS.mcpCancel, { id }); },
+  });
+  void mcp.apply();
+  app.on('will-quit', () => { void mcp.close(); });
+  registerIpc({ mcp, scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
   buildMenu();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });

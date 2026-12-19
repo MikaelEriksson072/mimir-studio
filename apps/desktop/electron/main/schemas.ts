@@ -108,6 +108,10 @@ export const toolchainSettingsSchema = z.object({
   bitmapFormatHires: z.enum(['art', 'doodle']),
   ultimateHost: z.string().max(255),
   ultimatePassword: z.string().max(128),
+  // the MCP server (spec 13.11): a port a program of the user's own may listen on (not the system's, below 1024)
+  mcpOn: z.boolean(),
+  mcpAccess: z.enum(['read', 'ask', 'write']),
+  mcpPort: z.number().int().min(1024).max(65535),
 });
 
 /** settings:locate: which tool's folder to ask for, and the path in the form (where the dialog opens) */
@@ -375,6 +379,8 @@ export const projectCreateSchema = z.object({
 export const projectForgetSchema = z.object({ file: z.string().min(1).max(4096) }).strict();
 /** the page's answer when its window is to close (closing.ts) */
 export const windowCloseSchema = z.object({ close: z.boolean() }).strict();
+/** the page's word on an MCP tool call (spec 13.11): that it took it (`ack`), or its answer */
+export const mcpResultSchema = z.object({ id: z.number().int().min(1), ack: z.boolean().optional(), text: z.string().max(1_000_000).optional(), isError: z.boolean().optional() }).strict();
 /** `zeroPage`: VICE snapshots open from $0002 (zero page and stack included); `kind`: what the dialog asks for */
 export const prgOpenSchema = z.object({ paths: z.array(z.string().max(4096)).max(64).optional(), zeroPage: z.boolean().optional(), kind: z.enum(['prg', 'crt', 'vsf', 'add']).optional() }).default({});
 export const diskOpenSchema = z.object({ path: z.string().max(4096).optional(), add: z.boolean().optional() }).default({});

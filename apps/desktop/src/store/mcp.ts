@@ -1,0 +1,50 @@
+/* The MCP server as the window knows it (spec 13.11): how it stands (the main process says), the calls AI clients
+ * made, and the changes that wait for the user's yes. The calls are answered in lib/mcp-host.ts; this is what is
+ * shown of them: the title bar's chip, the activity window and the dialog that asks. */
+import { create } from 'zustand';
+import type { McpAnnotatePlan } from '@mimir/core';
+import type { McpStatus } from '../../shared/mcp';
+
+/** how a call stands: being answered, waiting for the user, answered, answered with an error (the tool could not do
+ *  it), declined by the user, or given up by the client */
+export type McpCallState = 'running' | 'asking' | 'done' | 'error' | 'declined' | 'gone';
+/** a call in the activity list */
+export interface McpCall { id: number; at: number; client: string; tool: string; text: string; state: McpCallState; /** the first line of its answer */ note: string; ms: number | null }
+/** changes that wait for the user's yes: `answer` says it (true: apply them) */
+export interface McpAsk { id: number; client: string; plan: McpAnnotatePlan; answer: (apply: boolean) => void }
+
+/** the calls kept in the list */
+export const MCP_LOG_MAX = 200;
+
+interface McpState {
+  status: McpStatus | null;
+  calls: McpCall[];
+  asks: McpAsk[];
+  /** the activity window is open */
+  open: boolean;
+  set: (patch: Partial<Pick<McpState, 'status' | 'open'>>) => void;
+  began: (c: Pick<McpCall, 'id' | 'client' | 'tool' | 'text'>) => void;
+  /** a call's state changes; an answered one gets its time */
+  moved: (id: number, state: McpCallState, note?: string) => void;
+  ask: (a: McpAsk) => void;
+  /** a question is over (answered, or its client gave up) */
+  asked: (id: number) => void;
+  clear: () => void;
+}
+
+export const useMcp = create<McpState>((set) => ({
+  status: null, calls: [], asks: [], open: false,
+  set: patch => set(patch),
+  began: c => set(s => ({ calls: [...s.calls.slice(-(MCP_LOG_MAX - 1)), { ...c, at: Date.now(), state: 'running', note: '', ms: null }] })),
+  moved: (id, state, note) => set(s => ({ calls: s.calls.map(c => (c.id !== id ? c : { ...c, state, note: note ?? c.note, ms: state === 'running' || state === 'asking' ? null : Date.now() - c.at })) })),
+  ask: a => set(s => ({ asks: [...s.asks, a] })),
+  asked: id => set(s => ({ asks: s.asks.filter(a => a.id !== id) })),
+  clear: () => set(s => ({ calls: s.calls.filter(c => c.state === 'running' || c.state === 'asking') })),
+}));
+
+/** the status asked of the main process and kept (after the settings are saved, a new key, the app's start) */
+export async function refreshMcp(): Promise<McpStatus | null> {
+  const kr = typeof window !== 'undefined' ? window.kr : undefined;
+  if (!kr) return null;
+  try { const status = await kr.mcpStatus(); useMcp.getState().set({ status }); return status; } catch { return null; }
+}

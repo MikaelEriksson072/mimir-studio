@@ -211,7 +211,17 @@ export interface Settings {
    *  password, where it has one. The password is kept as it is typed, in the app's settings file on this computer */
   ultimateHost: string;
   ultimatePassword: string;
+  /** the MCP server (spec 13.11): on, AI clients on this computer can connect to Mimir and read the project that is
+   *  open (off as the app comes); what they may do besides reading; and the port it listens on, at 127.0.0.1 only.
+   *  The key a client has to give is not a setting: the main process keeps it (mcp.json) */
+  mcpOn: boolean;
+  mcpAccess: McpAccess;
+  mcpPort: number;
 }
+
+/** what an MCP client may do (Settings.mcpAccess): only read; change the project once the user has said yes to the
+ *  change in Mimir; or change it without being asked */
+export type McpAccess = 'read' | 'ask' | 'write';
 
 export type MusicPlayer = 'mimir' | 'vice' | 'deepsid';
 /** the assemblers the source can be written for (Settings.assembler) */
@@ -219,7 +229,7 @@ export type AssemblerId = 'kick' | '64tass';
 /** Retro Debugger, or C64 Debugger (both Marcin Skoczylas', with VICE inside) */
 export type DebuggerKind = 'retro' | 'c64d';
 
-export type ToolchainSettings = Pick<Settings, 'javaPath' | 'kickJar' | 'vicePath' | 'outDir' | 'kickArgs' | 'tassPath' | 'tassArgs' | 'viceArgs' | 'unpackerPath' | 'unpackerArgs' | 'exomizerPath' | 'viceQuicksave' | 'editorPath' | 'editorArgs' | 'musicPlayer' | 'debugger' | 'retroDebuggerPath' | 'retroDebuggerArgs' | 'c64DebuggerPath' | 'c64DebuggerArgs' | 'debuggerWait' | 'libraryDir' | 'bitmapFormatMc' | 'bitmapFormatHires' | 'ultimateHost' | 'ultimatePassword'>;
+export type ToolchainSettings = Pick<Settings, 'javaPath' | 'kickJar' | 'vicePath' | 'outDir' | 'kickArgs' | 'tassPath' | 'tassArgs' | 'viceArgs' | 'unpackerPath' | 'unpackerArgs' | 'exomizerPath' | 'viceQuicksave' | 'editorPath' | 'editorArgs' | 'musicPlayer' | 'debugger' | 'retroDebuggerPath' | 'retroDebuggerArgs' | 'c64DebuggerPath' | 'c64DebuggerArgs' | 'debuggerWait' | 'libraryDir' | 'bitmapFormatMc' | 'bitmapFormatHires' | 'ultimateHost' | 'ultimatePassword' | 'mcpOn' | 'mcpAccess' | 'mcpPort'>;
 
 /** A comment on lines of its own above an address: one `//` line per text line, or (block) one multi-line block comment.
  *  `below`: empty lines between it and the line (the empty lines of Project.blanks go above it). */

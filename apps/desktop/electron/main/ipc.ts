@@ -30,7 +30,7 @@ import { findEditors } from '@mimir/core/node';
 import { openedPrg } from './project-fs';
 import {
   buildSchema, deepSidPlaySchema, ultimateSchema, filesSchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
-  quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema,
+  quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema, mcpResultSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
   scriptsFileSchema, scriptsRevealSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPlaylistsSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
 } from './schemas';
@@ -39,10 +39,13 @@ import type { CodeLibStore } from './code-library';
 import type { ScriptStore } from './scripts';
 import { initRepository, type GitService } from './git';
 import { answerClose } from './closing';
+import type { McpService } from './mcp';
 import { changeInFolder, createAsmFolder, inFolder, listFolder, readInFolder, readOutside, writeInFolder, type AsmStore } from './assembler';
 import { FILE_PICK_MAX, FILE_PICK_TOTAL, filePickSchema, ASM_DATA_MAX, ASM_IMPORT_MAX, ASM_IMPORT_TOTAL, asmPickImportSchema, asmChangeSchema, asmCreateSchema, asmDirSchema, asmOpenSchema, asmPickDataSchema, asmOutsideSchema, asmReadSchema, asmRevealSchema, asmWriteSchema } from './schemas';
 
 export interface IpcDeps {
+  /** the MCP server (spec 13.11): started and stopped as the settings say */
+  mcp: McpService;
   policy: PathPolicy;
   settings: SettingsStore;
   watcher: ExportWatcher;
@@ -589,9 +592,16 @@ export function registerIpc(deps: IpcDeps): void {
     return dir ? { dir } : null;
   });
   handle(CHANNELS.settingsGet, z.undefined().or(z.object({}).strict()), () => settings.get());
+  // the MCP server (spec 13.11). Its status is asked for after the settings are saved: it is given once the server
+  // listens (or could not), and a server that could not start is tried again
+  handle(CHANNELS.mcpStatus, z.undefined().or(z.object({}).strict()), () => deps.mcp.apply());
+  handle(CHANNELS.mcpNewKey, z.undefined().or(z.object({}).strict()), () => deps.mcp.newKey());
+  handle(CHANNELS.mcpResult, mcpResultSchema, req => { deps.mcp.result(req); });
   handle(CHANNELS.settingsSet, toolchainSettingsSchema.partial(), req => {
     const next = settings.set(req);
     quicksave.watch(quicksaveFiles(next.viceQuicksave));
+    // the MCP server as the settings now say: started, stopped or moved (the page asks for its status after)
+    void deps.mcp.apply();
     kept = keepCurrent();
     return next;
   });

@@ -95,6 +95,9 @@ export const DEFAULT_SETTINGS: Settings = {
   bitmapFormatMc: 'koala', bitmapFormatHires: 'art',
   // a C64 Ultimate on the network: none until its address is set
   ultimateHost: '', ultimatePassword: '',
+  // the MCP server for AI clients (spec 13.11): off until it is switched on; changes are asked about; port 6464
+  // (6502 and 6510 are VICE's monitors)
+  mcpOn: false, mcpAccess: 'ask', mcpPort: 6464,
 };
 
 /** where music plays (Settings.musicPlayer), each as it is named: Mimir's own SID player first */
@@ -103,4 +106,4 @@ export const musicPlayerName = (p: MusicPlayer): 'Mimir' | 'VICE' | 'DeepSID' =>
 /** a setting read as one of them (Mimir's own, as the setting comes, when it is none) */
 export const musicPlayer = (v: unknown): MusicPlayer => (v === 'vice' || v === 'deepsid' ? v : 'mimir');
 
-export const TOOLCHAIN_KEYS = ['javaPath', 'kickJar', 'vicePath', 'outDir', 'kickArgs', 'tassPath', 'tassArgs', 'viceArgs', 'unpackerPath', 'unpackerArgs', 'exomizerPath', 'viceQuicksave', 'editorPath', 'editorArgs', 'musicPlayer', 'debugger', 'retroDebuggerPath', 'retroDebuggerArgs', 'c64DebuggerPath', 'c64DebuggerArgs', 'debuggerWait', 'libraryDir', 'bitmapFormatMc', 'bitmapFormatHires', 'ultimateHost', 'ultimatePassword'] as const;
+export const TOOLCHAIN_KEYS = ['javaPath', 'kickJar', 'vicePath', 'outDir', 'kickArgs', 'tassPath', 'tassArgs', 'viceArgs', 'unpackerPath', 'unpackerArgs', 'exomizerPath', 'viceQuicksave', 'editorPath', 'editorArgs', 'musicPlayer', 'debugger', 'retroDebuggerPath', 'retroDebuggerArgs', 'c64DebuggerPath', 'c64DebuggerArgs', 'debuggerWait', 'libraryDir', 'bitmapFormatMc', 'bitmapFormatHires', 'ultimateHost', 'ultimatePassword', 'mcpOn', 'mcpAccess', 'mcpPort'] as const;

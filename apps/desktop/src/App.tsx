@@ -99,6 +99,11 @@ import { Inspector } from './components/Inspector';
 import { AsmBlockType } from './components/AsmBlockType';
 import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPanel, IfflPanel, KrillPanel, LogList, MessagesPanel, DiskSpeedPanel, ParaProtectPanel, PirateSlayerPanel, ProblemsPanel, RasterPanel, RelocPanel, SparklePanel, SpindlePanel, StatsPanel, TapePanel, XrefPanel } from './components/BottomPanel';
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
+import { McpActivity, McpApprove, McpChip } from './components/Mcp';
+import { setMcpHost, startMcp } from './lib/mcp-host';
+import { refreshMcp, useMcp } from './store/mcp';
+import type { McpCallEvent } from '../shared/mcp';
+import { applyActionsPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, type McpAnswer, type McpContext } from '@mimir/core';
 import { asmMachineOf, NO_TABS, useAssembler } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
 import { debugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
@@ -239,6 +244,8 @@ export function App() {
   // with what it worked on
   const [startScreen, setStartScreen] = useState<{ resume: boolean } | null>(kr ? { resume: true } : null);
   const [note, setNote] = useState<Note | null>(null);
+  // the tools AI clients call over MCP (spec 13.11) are answered from the start on: with no project open, that none is
+  useEffect(() => startMcp(), []);
   if (startScreen) return <StartScreen resume={startScreen.resume} onStarted={text => { setNote(text ? { text, n: Date.now() } : null); setStartScreen(null); }} />;
   return <Studio note={note} onStartScreen={() => setStartScreen({ resume: false })} />;
 }
@@ -3983,6 +3990,37 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     update(`Take out what "${s.name}" changed`, d => { d.files = w.files; d.patches = w.patches; });
     toast(`What "${s.name}" changed is out of the program: the original bytes are back (Ctrl+Z puts it back; Run writes it again)`, 'ok');
   };
+  /** a tool an AI client called over MCP (spec 13.11), answered from the project as it is now: the read tools from the
+   *  analysis and the source (core mcpRead), annotate as the setting What clients may do says: refused, made at once,
+   *  or made when the user has said yes in the dialog (McpApprove). The changes are one step to undo */
+  const mcpCall = async (e: McpCallEvent): Promise<McpAnswer> => {
+    await analysisSettled();
+    const { A: a, R: r, project: p, S: st } = latest.current;
+    const ctx: McpContext = { project: p, A: a, R: r, S: st, home: useProject.getState().home, asm: asmModeRef.current };
+    if (e.tool !== 'annotate') return mcpRead(ctx, e.tool, e.args);
+    const planned = mcpAnnotatePlan(ctx, e.args);
+    if ('error' in planned) return { text: planned.error, isError: true };
+    if (st.mcpAccess === 'read') return mcpAnnotateAnswer(planned, 'readonly');
+    const n = planned.plan.done.length;
+    if (!n) return mcpAnnotateAnswer(planned, 'done');
+    if (st.mcpAccess === 'ask') {
+      const before = useProject.getState().present, log = useMcp.getState();
+      log.moved(e.id, 'asking');
+      const yes = await new Promise<boolean>(answer => { log.ask({ id: e.id, client: e.client, plan: planned, answer }); });
+      useMcp.getState().asked(e.id);
+      if (!yes) {
+        // (a call its client gave up is said so, not as declined)
+        if (useMcp.getState().calls.find(c => c.id === e.id)?.state === 'asking') useMcp.getState().moved(e.id, 'declined');
+        return mcpAnnotateAnswer(planned, 'declined');
+      }
+      if (useProject.getState().present !== before) return { text: 'The project was changed in Mimir while the changes waited for the user: none was made. Read it again and ask anew.', isError: true };
+    }
+    update(`MCP: ${n} change${n === 1 ? '' : 's'} by ${e.client}`, d => applyActionsPlan(d, planned.plan));
+    toast(`${e.client} made ${n} change${n === 1 ? '' : 's'} over MCP: Ctrl+Z undoes ${n === 1 ? 'it' : 'them'}`, 'ok');
+    return mcpAnnotateAnswer(planned, 'done');
+  };
+  const mcpCallRef = useRef(mcpCall); mcpCallRef.current = mcpCall;
+  useEffect(() => { setMcpHost(e => mcpCallRef.current(e)); return () => setMcpHost(null); }, []);
   /** a run ended: what it changed goes into the program as the script's patches (in place of its earlier ones, a change
    *  the user switched off staying off), what its scratchpads hold into the project, as one step */
   const ranUserScript = (id: string, run: ScriptRun, text: string) => {
@@ -4002,14 +4040,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (plan?.changed) d.userScripts = plan.scripts;
       if (snap) { const at = d.files.findIndex(x => x.vsf); if (at >= 0) d.files = d.files.map((x, i) => (i === at ? { ...x, vsf: snap } : x)); }
       if (acts) {
-        d.overrides.push(...acts.overrides);
-        for (const [at, name] of acts.labels) d.labels[at] = name;
-        for (const [at, c] of acts.comments) d.comments[at] = c;
-        if (acts.junk) d.junk = acts.junk;
-        // what a JavaScript script's blocks asked for: comments above blocks, blocks in or out of the build, binary files
-        for (const [at, c] of acts.blockComments) { if (c) d.blockComments[at] = c; else delete d.blockComments[at]; }
-        for (const [at, on] of acts.excluded) d.excluded = on ? [...new Set([...d.excluded, at])] : d.excluded.filter(x => x !== at);
-        for (const [at, on] of acts.binary) d.binary = on ? [...new Set([...d.binary, at])] : d.binary.filter(x => x !== at);
+        // (and what a JavaScript script's blocks asked for: comments above blocks, blocks in or out of the build, binary
+        // files)
+        applyActionsPlan(d, acts);
       }
       const t = d.userScripts?.find(x => x.id === id); if (!t) return;
       for (const pad of t.pads) { const b = run.pads.find(x => x.name === pad.name); if (b && b.bytes.length === pad.size) pad.bytes = b.bytes; }
@@ -5896,6 +5929,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const saveSettings = async (s: Settings, prefs: AppPrefs, asm: AsmSettings | null) => {
     const tc = pickToolchain(s);
     try { setToolchain(kr ? await kr.setSettings(tc) : tc); } catch (e) { toast(`Toolchain settings rejected: ${errorText(e)}`, 'err'); return; }
+    // the MCP server as the settings now say (13.11): started, stopped or moved, and said when it could not start
+    if (tc.mcpOn !== toolchain.mcpOn || tc.mcpPort !== toolchain.mcpPort || tc.mcpAccess !== toolchain.mcpAccess) void refreshMcp().then(m => { if (m?.error) toast(`The MCP server did not start: ${m.error}`, 'err'); });
     // another library folder: the library is read from it (10.6)
     if (tc.libraryDir !== toolchain.libraryDir && libState().listing) void libState().load();
     setUi(prefs);
@@ -7057,7 +7092,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   return (
     <AssemblerContext.Provider value={asm}>
     <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
-      <TitleBar asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart} runIn={ui.runIn}
+      <TitleBar mcp={<McpChip />} asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart} runIn={ui.runIn}
         onFile={fileMenu} fileOpen={menu?.owner === 'file'} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
         onBuild={() => void runBuild()} onBuildMenu={buildMenu} buildOpen={menu?.owner === 'build'} onTerminal={() => void openTerminal()}
         editor={editors?.current?.name ?? null} onEditor={() => void openEditor()}
@@ -7393,6 +7428,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         asm={asmMode && home && stored.asm ? { lang: stored.asm.lang, main: stored.asm.main ?? null, args: stored.asm.args ?? '', machine: asmMachineOf(useAssembler.getState().machines, home.dir) } : null}
         asmInfo={{ sources: useAsmLink.getState().sources, found: useAsmLink.getState().found }} page={settingsPage}
         onSave={(s, prefs, asm) => void saveSettings(s, prefs, asm)} onClose={() => { setModal(null); setSettingsPage(undefined); }} />}
+      <McpActivity onSettings={() => { setSettingsPage('mcp'); setModal('settings'); }} />
+      <McpApprove />
       {modal === 'goto' && <GotoModal R={R} resolve={(a, bank) => { const r = resolveAddr(a, bank); return shownTarget(R.viewOffsets, r)?.at ?? r; }} onGo={a => { setModal(null); nav(a); }} onSelect={(s, e) => { setModal(null); selectRange(s, e); }} onClose={() => setModal(null)} />}
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
       {ultScreen && <UltimateScreen toast={toast} onWindow={() => setModal('ultimate')} {...ultDisks} />}

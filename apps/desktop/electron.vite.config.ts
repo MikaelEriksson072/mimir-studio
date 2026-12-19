@@ -73,7 +73,10 @@ export default defineConfig({
     // @mimir/core is TypeScript source in the workspace: bundle it into the main process; Brokkr packs in a worker
     // thread of its own (electron/main/brokkr-worker.ts), a second entry, and Sindri unpacks for the file manager
     // in another (electron/main/sindri-worker.ts)
-    plugins: [externalizeDepsPlugin({ exclude: ['@mimir/core'] })],
+    // The MCP server's protocol (spec 13.11) is the official SDK, bundled too: it is not among the packaged app's
+    // modules. zod is bundled with them: the SDK asks for zod 4 and the IPC schemas are written for zod 3, and left
+    // outside the bundle both would get the one in node_modules (each now gets its own)
+    plugins: [externalizeDepsPlugin({ exclude: ['@mimir/core', '@modelcontextprotocol/server', 'zod'] })],
     build: { rollupOptions: { input: { index: resolve(__dirname, 'electron/main/index.ts'), 'brokkr-worker': resolve(__dirname, 'electron/main/brokkr-worker.ts'), 'sindri-worker': resolve(__dirname, 'electron/main/sindri-worker.ts') } } },
   },
   preload: {

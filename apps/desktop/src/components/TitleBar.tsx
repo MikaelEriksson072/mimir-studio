@@ -1,10 +1,12 @@
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { Icon } from '../lib/icons';
 import { Logo } from './Logo';
 import { cx } from '../lib/util';
 import type { RunIn } from '../store/ui';
 
 interface TitleBarProps {
+  /** the MCP server's chip, shown while the server is on (spec 13.11) */
+  mcp?: ReactNode;
   projectName: string; undoLabel: string | null; canRedo: boolean;
   /** the project's name (null: work without a project); its button opens what can be done with it */
   home: string | null; onProject: (e: MouseEvent<HTMLElement>) => void;
@@ -84,6 +86,7 @@ export function TitleBar(p: TitleBarProps) {
       </div>
       <button className="cmd-search hide-narrow" onClick={p.onPalette}><Icon name="search" size={14} /><span>{p.projectName}</span><kbd>Ctrl+Shift+P</kbd></button>
       <span className="grow" />
+      {p.mcp}
       {p.asm ? <div className="tb-group">
         {filesButton(p)}
         {ultimateButton(p)}

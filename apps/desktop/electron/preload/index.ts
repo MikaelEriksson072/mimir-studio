@@ -1,6 +1,7 @@
 /* Preload (sandboxed): exposes the narrow, typed `window.kr` API (spec 4.1). It never exposes
  * ipcRenderer itself; arguments get a cheap shape check here and full validation in main. */
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
+import type { McpCallEvent, McpCancelEvent } from '../../shared/mcp';
 import { CHANNELS, type FsChangedEvent, type InvokeChannel, type KrApi, type QuicksaveEvent, type UltimateStreamEvent, type FmProgress } from '../../shared/ipc';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -86,6 +87,21 @@ const api: KrApi = {
     return () => { ipcRenderer.removeListener(CHANNELS.windowClosing, listener); };
   },
   answerClose: req => invoke(CHANNELS.windowClose, req),
+  mcpStatus: () => invoke(CHANNELS.mcpStatus),
+  mcpNewKey: () => invoke(CHANNELS.mcpNewKey),
+  mcpResult: req => invoke(CHANNELS.mcpResult, req),
+  onMcpCall: cb => {
+    if (typeof cb !== 'function') throw new TypeError('onMcpCall expects a function');
+    const listener = (_e: IpcRendererEvent, data: McpCallEvent) => { if (isObj(data) && typeof data.id === 'number' && typeof data.tool === 'string') cb({ id: data.id, tool: data.tool, args: data.args, client: String(data.client ?? '') }); };
+    ipcRenderer.on(CHANNELS.mcpCall, listener);
+    return () => { ipcRenderer.removeListener(CHANNELS.mcpCall, listener); };
+  },
+  onMcpCancel: cb => {
+    if (typeof cb !== 'function') throw new TypeError('onMcpCancel expects a function');
+    const listener = (_e: IpcRendererEvent, data: McpCancelEvent) => { if (isObj(data) && typeof data.id === 'number') cb({ id: data.id }); };
+    ipcRenderer.on(CHANNELS.mcpCancel, listener);
+    return () => { ipcRenderer.removeListener(CHANNELS.mcpCancel, listener); };
+  },
   gitVersion: () => invoke(CHANNELS.gitVersion),
   gitStatus: req => invoke(CHANNELS.gitStatus, req ?? {}),
   gitInit: () => invoke(CHANNELS.gitInit),

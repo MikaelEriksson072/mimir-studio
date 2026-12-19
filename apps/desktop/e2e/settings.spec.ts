@@ -12,7 +12,7 @@ test('Settings: pages by group, More, a search over every page, and the page it 
   const tab = (name: string) => dialog.getByRole('tab', { name, exact: true });
 
   await test.step('the pages, General first, with the search focused', async () => {
-    await expect(dialog.getByRole('tab')).toHaveText(['General', 'Format assist', 'Analysis', 'Assembler output', 'Assemblers', 'VICE & music', 'Debuggers', 'Packers & editor', 'C64 Ultimate']);
+    await expect(dialog.getByRole('tab')).toHaveText(['General', 'Format assist', 'Analysis', 'Assembler output', 'Assemblers', 'VICE & music', 'Debuggers', 'Packers & editor', 'C64 Ultimate', 'MCP']);
     await expect(dialog.locator('.set-group')).toHaveText(['App', 'Project', 'Toolchain']);
     await expect(tab('General')).toHaveAttribute('aria-selected', 'true');
     await expect(search).toBeFocused();

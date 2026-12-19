@@ -1,0 +1,148 @@
+/* What the window shows of the MCP server (spec 13.11): the title bar's chip (while the server is on), the activity
+ * window with the calls AI clients made, the dialog that asks before a client's changes are made, and the box of
+ * Settings → MCP with how a client is set up. The calls themselves are answered in lib/mcp-host.ts. */
+import { useEffect, useState } from 'react';
+import { mcpNotDone } from '@mimir/core';
+import { claudeCommand, mcpJson } from '../../shared/mcp';
+import { Modal } from './Modal';
+import { Icon } from '../lib/icons';
+import { cx } from '../lib/util';
+import { refreshMcp, useMcp, type McpCall } from '../store/mcp';
+
+const ACCESS_TEXT = { read: 'clients read only', ask: 'changes are asked about here first', write: 'clients change the project without asking' } as const;
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** the title bar's chip, shown while the server is switched on: lit while a client is being answered, red when the
+ *  server could not start; a click opens the activity window */
+export function McpChip() {
+  const status = useMcp(s => s.status), busy = useMcp(s => s.calls.some(c => c.state === 'running' || c.state === 'asking')), asks = useMcp(s => s.asks.length);
+  if (!status?.on) return null;
+  const state = status.error ? 'err' : busy ? 'busy' : 'on';
+  return (
+    <button className={cx('btn ghost mcp-chip', `mcp-${state}`)} data-state={state} onClick={() => useMcp.getState().set({ open: true })} aria-label="MCP server"
+      title={status.error ? `MCP server: ${status.error}` : `MCP server: AI clients on this computer can connect at ${status.url} (${ACCESS_TEXT[status.access]}). Click for what they asked${asks ? `; ${plural(asks, 'request')} waiting for you` : ''}`}>
+      <span className="mcp-dot" aria-hidden="true" /><span>MCP</span>
+    </button>
+  );
+}
+
+const STATE_TEXT: Record<McpCall['state'], string> = { running: 'Answering…', asking: 'Waiting for you', done: 'Answered', error: 'Refused', declined: 'Declined', gone: 'Given up' };
+const clock = (at: number) => new Date(at).toLocaleTimeString('en-GB', { hour12: false });
+
+/** the activity window: how the server stands and the calls the clients made, the newest first */
+export function McpActivity({ onSettings }: { onSettings: () => void }) {
+  const open = useMcp(s => s.open), status = useMcp(s => s.status), calls = useMcp(s => s.calls);
+  useEffect(() => { if (open) void refreshMcp(); }, [open]);
+  if (!open) return null;
+  const close = () => useMcp.getState().set({ open: false });
+  const rows = calls.slice().reverse();
+  return (
+    <Modal title="MCP: what AI clients asked" onClose={close} wide className="mcp-activity">
+      <div className="modal-body">
+        <p className={cx('small', status?.error ? 'warn-text' : 'muted')} role="status">
+          {!status ? 'The MCP server is in the desktop app only.'
+            : status.error ? `The server is not running: ${status.error}`
+            : status.running ? <>Listening at <span className="mono">{status.url}</span>: {ACCESS_TEXT[status.access]}.</>
+            : 'The server is switched off (Settings → MCP).'}
+        </p>
+        {rows.length ? (
+          <table className="mcp-calls" aria-label="Calls">
+            <thead><tr><th>Time</th><th>Client</th><th>Call</th><th>Result</th></tr></thead>
+            <tbody>
+              {rows.map(c => (
+                <tr key={c.id} className={`mcp-call-${c.state}`} data-state={c.state}>
+                  <td className="mono">{clock(c.at)}</td>
+                  <td>{c.client}</td>
+                  <td className="mono">{c.text}</td>
+                  <td title={c.note}><b>{STATE_TEXT[c.state]}</b>{c.ms != null && <span className="muted"> · {c.ms < 1000 ? `${c.ms} ms` : `${(c.ms / 1000).toFixed(1)} s`}</span>}{c.note && <div className="mcp-note">{c.note}</div>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <p className="muted small">No client has called yet. Settings → MCP shows how to connect one.</p>}
+      </div>
+      <div className="modal-foot">
+        <button className="btn" onClick={() => { close(); onSettings(); }}><Icon name="sliders" size={13} />Settings…</button>
+        <button className="btn" onClick={() => useMcp.getState().clear()} disabled={!rows.length}>Clear</button>
+        <span className="grow" />
+        <button className="btn" onClick={close} autoFocus>Close</button>
+      </div>
+    </Modal>
+  );
+}
+
+/** the dialog that asks before a client's changes are made (What clients may do: Ask before each change): the changes
+ *  as they would be made, what cannot be made, and the client's reason. Decline has the focus; Esc declines. It is
+ *  over every other dialog, and its Esc closes none of them. */
+export function McpApprove() {
+  const ask = useMcp(s => s.asks[0]), more = useMcp(s => s.asks.length - 1);
+  const id = ask?.id;
+  useEffect(() => {
+    if (id == null) return undefined;
+    const k = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation(); useMcp.getState().asks.find(a => a.id === id)?.answer(false); };
+    window.addEventListener('keydown', k, true);
+    return () => window.removeEventListener('keydown', k, true);
+  }, [id]);
+  if (!ask) return null;
+  const { plan } = ask, made = plan.plan.done, not = mcpNotDone(plan);
+  return (
+    <div className="modal-back mcp-back">
+      <div className="modal wide mcp-approve" role="alertdialog" aria-modal="true" aria-label="An AI client asks to change the project">
+        <div className="modal-head"><span><Icon name="warn" size={14} /> {ask.client} asks to change the project</span></div>
+        <div className="modal-body">
+          <p>An AI client connected to Mimir's MCP server asks for {plural(made.length, 'change')}. Nothing is changed until you apply {made.length === 1 ? 'it' : 'them'}, and Ctrl+Z undoes {made.length === 1 ? 'it' : 'them all in one step'}.</p>
+          {plan.reason && <p className="mcp-reason"><span className="muted">Its reason, in its own words:</span> <q>{plan.reason}</q></p>}
+          <div className="mcp-sub">{plural(made.length, 'change')}</div>
+          <ul className="mcp-changes" aria-label="Changes">{made.map((d, i) => <li key={i} className="mono">{d}</li>)}</ul>
+          {not.length > 0 && <>
+            <div className="mcp-sub">Not possible ({not.length})</div>
+            <ul className="mcp-changes mcp-not" aria-label="Not possible">{not.map((d, i) => <li key={i}>{d}</li>)}</ul>
+          </>}
+          {more > 0 && <p className="muted small" role="status">{plural(more, 'more request')} {more === 1 ? 'is' : 'are'} waiting after this one.</p>}
+        </div>
+        <div className="modal-foot">
+          <span className="grow">Apply {made.length === 1 ? 'this change' : `these ${made.length} changes`}?</span>
+          <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
+          <button className="btn primary" onClick={() => ask.answer(true)}>Apply</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Settings → MCP, under its settings: how the server stands as saved, and how a client is set up for it: the command
+ *  for Claude Code, the same as JSON for other clients, and the key. `on`, `port`: as the dialog has them now (not yet
+ *  saved when they differ from the server's) */
+export function McpSetup({ on, port }: { on: boolean; port: number }) {
+  const status = useMcp(s => s.status);
+  const [sure, setSure] = useState(false), [said, setSaid] = useState('');
+  useEffect(() => { void refreshMcp(); }, []);
+  if (!status) return <p className="muted small">The MCP server is in the desktop app only.</p>;
+  const unsaved = on !== status.on || (on && port !== status.port);
+  const copy = (text: string, what: string) => void navigator.clipboard.writeText(text).then(() => setSaid(what));
+  const short = status.token ? `${status.token.slice(0, 6)}…` : '';
+  return (
+    <div className="mcp-setup">
+      <p className={cx('small', status.error ? 'warn-text' : status.running ? 'ok-text' : 'muted')} role="status" id="mcp-status">
+        {status.error ? `Not running: ${status.error}.` : status.running ? <>Running: clients connect at <span className="mono">{status.url}</span>.</> : 'The server is off.'}
+        {unsaved && ' Save settings makes it as set here.'}
+      </p>
+      {status.on && status.token && <>
+        <div className="mcp-sub">Connect a client</div>
+        <p className="small">Claude Code: run this once in a terminal (the key is in it; Copy takes the whole command).</p>
+        <div className="field-row">
+          <code className="mcp-cmd mono" id="mcp-command">{claudeCommand({ url: status.url, token: short })}</code>
+          <button type="button" className="btn small" onClick={() => copy(claudeCommand(status), 'Copied the command for Claude Code')}><Icon name="copy" size={13} />Copy</button>
+        </div>
+        <p className="small">Another client (Codex, Cursor, VS Code, Claude Desktop): an HTTP server at the address above with the header <span className="mono">Authorization: Bearer</span> and the key.</p>
+        <div className="field-row">
+          <button type="button" className="btn small" onClick={() => copy(mcpJson(status), 'Copied the server as JSON (mcpServers)')}><Icon name="copy" size={13} />Copy as JSON</button>
+          <button type="button" className="btn small" onClick={() => copy(status.token, 'Copied the key')}><Icon name="copy" size={13} />Copy the key</button>
+          <button type="button" className={cx('btn small', sure && 'danger')} onBlur={() => setSure(false)} title="Another key: every client set up with the old one is refused until it is given the new one"
+            onClick={() => { if (!sure) { setSure(true); return; } setSure(false); void window.kr?.mcpNewKey().then(s => { useMcp.getState().set({ status: s }); setSaid('A new key is made: the clients need it'); }); }}>{sure ? 'Click again: the old key stops working' : 'New key'}</button>
+        </div>
+        {said && <small className="ok-text" role="status" id="mcp-said">{said}</small>}
+      </>}
+    </div>
+  );
+}

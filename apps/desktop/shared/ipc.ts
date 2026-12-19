@@ -5,6 +5,7 @@
  * ===================================================================== */
 import type { ContainerKind, UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
 import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, FilesLook, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LibraryPlaylist, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
+import type { McpCallEvent, McpCancelEvent, McpResultRequest, McpStatus } from './mcp';
 
 export const CHANNELS = {
   projectOpen: 'project:open',
@@ -53,6 +54,9 @@ export const CHANNELS = {
   settingsSet: 'settings:set',
   settingsLocate: 'settings:locate',
   windowClose: 'window:close',
+  mcpStatus: 'mcp:status',
+  mcpNewKey: 'mcp:new-key',
+  mcpResult: 'mcp:result',
   gitVersion: 'git:version',
   gitStatus: 'git:status',
   gitInit: 'git:init',
@@ -97,9 +101,11 @@ export const CHANNELS = {
   fsChanged: 'fs:changed',
   viceQuicksaved: 'vice:quicksaved',
   windowClosing: 'window:closing',
+  mcpCall: 'mcp:call',
+  mcpCancel: 'mcp:cancel',
 } as const;
 
-export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream' | 'files:progress'>;
+export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream' | 'files:progress' | 'mcp:call' | 'mcp:cancel'>;
 
 /** The page's answer when its window is to close (electron/main/closing.ts): `close`, it closes now; else it waits
  *  (the page asks the user, and answers again) */
@@ -810,6 +816,17 @@ export interface KrApi {
   onCloseAsked(cb: () => void): () => void;
   /** the page's answer: the window closes now, or waits for the page (it asks the user first) */
   answerClose(req: WindowCloseRequest): Promise<void>;
+  /** the MCP server (spec 13.11) as it is now: whether it listens, where, and the key a client gives */
+  mcpStatus(): Promise<McpStatus>;
+  /** another key for the MCP server: clients set up with the old one are refused */
+  mcpNewKey(): Promise<McpStatus>;
+  /** Subscribe to the tools AI clients call: the page says at once that it has a call and answers it with `mcpResult`.
+   *  Returns an unsubscribe function. */
+  onMcpCall(cb: (e: McpCallEvent) => void): () => void;
+  /** Subscribe to calls a client gave up. Returns an unsubscribe function. */
+  onMcpCancel(cb: (e: McpCancelEvent) => void): () => void;
+  /** the page's word on a call: that it took it, or its answer */
+  mcpResult(req: McpResultRequest): Promise<void>;
   /** the git found on this computer; null: none */
   gitVersion(): Promise<GitVersion>;
   /** the project's repository: its branch, remotes, changed files and newest commits */
