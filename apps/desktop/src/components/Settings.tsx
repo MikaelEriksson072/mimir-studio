@@ -501,7 +501,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
       ] },
     ] },
     // the MCP server (spec 13.11)
-    { id: 'mcp', label: 'MCP', group: 'Toolchain', where: desktop ? 'Kept by the app, for every project. An AI client on this computer (Claude Code, Codex, Cursor, any MCP client) connects to Mimir and works in the project that is open: it reads the listing, the blocks, the cross-references and the memory, names, comments and marks what it finds, runs the program in Mimir\'s debugger and sees the C64\'s screen, and reads, checks, changes and builds an Assembler project\'s files.' : 'Running outside the desktop app: the MCP server is in the desktop app only.', sections: [
+    { id: 'mcp', label: 'MCP', group: 'Toolchain', where: desktop ? 'Kept by the app, for every project. An AI client on this computer (Claude Code, Codex, Cursor, any MCP client) connects to Mimir and works in the project that is open: it reads the listing, the blocks, the cross-references and the memory, names, comments and marks what it finds, runs the program in Mimir\'s debugger and sees the C64\'s screen, and reads, checks, changes and builds an Assembler project\'s files. The MCP tab starts one in a terminal of its own, already connected.' : 'Running outside the desktop app: the MCP server is in the desktop app only.', sections: [
       { items: [
         chk('mcpOn', 'Let AI clients on this computer connect (MCP server)', 'Off: Mimir listens for nothing.',
           'The server listens on this computer only (127.0.0.1): nothing on the network reaches it. A client gives the key below with every call, and a web page in a browser is refused.\n'
@@ -516,6 +516,20 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
         { id: 'mcpPort', label: 'Port', help: 'The server\'s address is `http://127.0.0.1:<port>/mcp`. Change it when another program has the port; the clients then need the new address.',
           control: <input id="set-mcpPort" className="mono" type="number" min={1024} max={65535} value={s.mcpPort} aria-describedby="set-mcpPort-help" onChange={e => set('mcpPort', Math.max(1024, Math.min(65535, Math.round(Number(e.target.value) || 6464))))} /> },
       ], extra: desktop ? <McpSetup on={s.mcpOn} port={s.mcpPort} /> : undefined },
+      // the MCP tab's terminal and the client started in it (core mcp-clients.ts)
+      { title: 'The MCP tab', items: [
+        sel('mcpClient', 'The AI client the MCP tab starts', [['claude', 'Claude Code'], ['codex', 'Codex (OpenAI)'], ['gemini', 'Gemini CLI (Google)'], ['copilot', 'GitHub Copilot CLI'], ['other', 'Other: a command of your own']],
+          'The MCP tab, under the listing and under the Assembler\'s code, is a terminal in the project\'s folder with this client started in it and connected to Mimir.',
+          'Mimir gives the client its server for that run only: the client\'s own configuration is left as it is. Claude Code gets `--mcp-config` with a file of Mimir\'s, Codex `-c mcp_servers.mimir.url=…` with the key in `MIMIR_MCP_KEY`, Gemini CLI a settings file of Mimir\'s through `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` (its own settings still apply over it) and Copilot CLI `--additional-mcp-config` with a file of Mimir\'s. The files are in the app\'s user data folder, with the key in them.\n'
+          + 'The client has to be installed on this computer. The tab says so when it is not found; for Claude Code it has a button that runs Claude Code\'s own installer (`irm https://claude.ai/install.ps1 | iex`) in the terminal.\n'
+          + 'The terminal is PowerShell, as the terminal button\'s (VICE and 64tass on PATH, `kickass` for Kick Assembler): when the client ends, its prompt is there. Restart starts the client again, as after a change here, another project or a new key.\n'
+          + 'The client asks for nothing it may not do: what Mimir lets clients do (above) holds for it as for any other.'),
+        ...(s.mcpClient === 'other'
+          ? [txt('mcpClientCommand', 'The command that starts it', 'As typed in PowerShell, in the project\'s folder: `aider --model sonnet`, `& "C:\\Tools\\agent.exe"`.',
+            'Mimir\'s server is in its environment: `$env:MIMIR_MCP_URL` (the address), `$env:MIMIR_MCP_KEY` (the key, given as `Authorization: Bearer <key>`) and `$env:MIMIR_MCP_CONFIG` (a file with the server as an `mcpServers` entry, the form Claude Code, Cursor and others read). Give the client those, or connect it once with what the box above shows (Copy as JSON).')]
+          : [txt('mcpClientArgs', 'More arguments for it', 'Typed after the client\'s name, as in a terminal: `--model opus`, `--continue`. Empty: none.',
+            'They come before what Mimir adds to connect the client. As typed in PowerShell: quote a value with spaces.')]),
+      ] },
     ] },
   ];
   const pages = allPages.filter(p => shows(p.id));

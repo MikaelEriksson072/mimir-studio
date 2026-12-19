@@ -185,6 +185,7 @@ export { MARK_NAMES, planScriptActions, scriptActions, scriptDirectives, type Ac
 export { applyActionsPlan, MCP_INSTRUCTIONS, MCP_LIMITS, MCP_TOOLS, mcpAnnotateAnswer, mcpAnnotatePlan, mcpCallText, mcpNames, mcpNotDone, mcpRead, mcpTool, type McpAnnotatePlan, type McpAnswer, type McpContext, type McpTool } from './mcp';
 export type { McpNames } from './mcp-base';
 export { MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpScreen, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpBreakpoint, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpDebugPlan, type McpHeard } from './mcp-live';
+export { commandProgram, MCP_CLIENT_IDS, MCP_CLIENTS, MCP_ENV, mcpClientFile, mcpClientId, mcpClientInfo, mcpClientLaunch, type McpClientInfo, type McpClientLaunch } from './mcp-clients';
 export { JS_CALL_LIMIT, JS_RUN_LIMIT, PADS_LIVE_MS, runJs, type JsExtras, type ScriptEngine, type ScriptPadsNow } from './script-js';
 export { GUI_APP_TABS, GUI_CANVAS, GUI_DRAW, GUI_ROWS, GUI_TEXT, GUI_TIMERS, GUI_WIDGETS, GUI_WINDOWS, guiApi, guiNumber, type GuiContext, type GuiDialogSpec, type GuiFieldSpec, type GuiFrameSpec, type GuiIn, type GuiMenuItemSpec, type GuiNodeSpec, type GuiOut, type GuiPointer, type GuiWindowSpec, type ScriptGuiHost } from './script-gui';
 export { PYODIDE_FILES, PYODIDE_VERSION, PYTHON_VERSION, pythonGlobals, pythonLoaded, runPy, setPython, type PythonRuntime } from './script-py';

@@ -11057,6 +11057,9 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `mcp:call` | main → renderer | `{ id, tool, args, client }`: ett verktyg en AI-klient anropat; fönstret svarar med `mcp:result` |
 | `mcp:cancel` | main → renderer | `{ id }`: klienten gav upp anropet (kopplade ner, eller väntade för länge): frågan till användaren tas bort |
 | `mcp:result` | renderer → main | `{ id, ack }` (fönstret har tagit anropet, inom 5 s) eller `{ id, text, isError?, image? }` (dess svar, högst 1 MB; `image`: en bild till svaret, en PNG i base64, högst 2 MB: C64:ans skärm) |
+| `term:start` | renderer → main | `{ cols, rows, dir?, client? }` → `{ id, dir, client, name, line, exe, found, connected, server, install, keyTail }`: MCP-flikens terminal (13.11) i `dir` (kontrollerad; annars mappen terminalknappen öppnar i) med klienten ur inställningarna (`client` falskt: bara skalet); fönstrets förra terminal avslutas |
+| `term:write` / `term:resize` / `term:stop` | renderer → main | `{ id, data }` (högst 1 MB) / `{ id, cols, rows }` / `{ id }`: det användaren skriver, terminalens storlek, terminalen avslutad; bara fönstrets egen |
+| `term:data` / `term:exit` | main → renderer | `{ id, data }` / `{ id, code }`: det terminalen skrev (samlat i 6 ms), och att den slutade (`-1`: stoppad) |
 | `git:version` | renderer → main | → `{ path, version }` eller `null`: den git som finns (13.10b) |
 | `git:status` | renderer → main | `{ log? }` → `{ git, dir, repo }`: projektets förråd, dess gren, uppströmsgren, före/efter, remotes, ändrade filer och de `log` senaste commitarna (20; med föräldrar och meddelandets resten, `more`: det finns äldre) (`repo` `null`: mappen är inget förråd; `dir` `null`: inget projekt) |
 | `git:init` | renderer → main | ett förråd i projektets mapp, med Mimirs `.gitignore` och `.gitattributes` → `{ ok, output, argv, status }` (som alla steg nedan: vad git skrev, dess kommandorader och förrådet efteråt) |
@@ -14945,6 +14948,86 @@ med CRLF utan fråga, en sökväg utanför mappen avvisar allt, `debug` med bryt
 den debuggar, `asm_write` avvisat under debuggning, och `build_run` med KickAss.jar: byggt, kört i Mimirs C64 med
 bild från `screen`, och ett misslyckat bygge med felets fil och rad). Inte provat: ett anrop från den riktiga
 Claude Code.
+
+**MCP-fliken: en AI-klient i en terminal** (tillagd 2026-12-19; användarens ord: "lägg till en mcp tab på både
+re-assembler och assembler. Det skall vara ett terminal fönster, I settings skall användaren kunna sätta vilken llm
+client som skall användas och då starta med rätt klient, claude skall vara standard. Om du inte vet hur man starta
+upp dom andra, låt användaren då skriva in i settings hur det skall starta upp."). Fliken **MCP** finns i
+återassemblerarens bottenpanel (efter de andra, `BottomTab` `'mcp'`) och i Assemblerns utdata (`AsmOutTab` `'mcp'`,
+sist). Den är en terminal i fönstret (`components/McpTerminal.tsx`, `lib/terminal.ts`: xterm.js 6 med
+`@xterm/addon-fit`) med den AI-klient Settings säger, startad i projektets mapp och redan kopplad till Mimirs
+MCP-server.
+- **Terminalen** (`electron/main/pty.ts`, `PtyService`): ett skal i en pseudoterminal (`node-pty` 1.1, ConPTY på
+  Windows), PowerShell som terminalknappens (13.6: `kickass`, `64tass`, VICE på `PATH`, samma hälsning) med
+  `-NoLogo -NoExit -Command`: skalet skriver `> <kommandoraden>` och kör den, och skalet står kvar när klienten
+  avslutas. Ett annat system: `$SHELL -l -c '…; exec $SHELL -l'`. Mappen: projektets (fönstret ger den), annars
+  den terminalknappen öppnar i (13.6), annars hemmappen. `PATH` läses om ur registret (`HKCU\Environment` och
+  `Session Manager\Environment`, `reg query`) och läggs efter appens, så en klient som installerats medan appen var
+  öppen hittas. Klientens program letas upp på den `PATH` skalet får (med `PATHEXT` och `.PS1`, `findOnPath`); finns
+  det inte skriver skalet det, och installationskommandot. Variablerna `CLAUDECODE` (appen startad ur en Claude
+  Code), `ELECTRON_RUN_AS_NODE` och `ELECTRON_NO_ATTACH_CONSOLE` tas bort; `COLORTERM=truecolor` (och
+  `TERM=xterm-256color` utanför Windows) läggs till. Det terminalen skriver samlas i 6 ms och skickas till fönstret
+  som startade den (`term:data`); ett fönster har en terminal åt gången: en ny start avslutar den förra, och ett
+  fönster som stängs eller laddar om sidan avslutar sin. Allt avslutas när appen går ner.
+- **Klienterna** (`packages/core/src/mcp-clients.ts`: `MCP_CLIENTS`, `mcpClientLaunch`, `mcpClientFile`; rena
+  funktioner). Servern ges klienten för den körningen, och inget i klientens egna inställningar skrivs. Nyckeln står
+  aldrig på kommandoraden: den är i en fil i användardatamappen eller i miljön.
+  - *Claude Code* (som appen kommer): `claude <argument> --mcp-config '<fil>'`, filen `mcp-client.json` (en
+    `mcpServers`-post `mimir` med `type: http`, URL och `Authorization`). Flaggan tar varje ord efter sig som en fil
+    till, så den står sist (provat: `claude --mcp-config f mcp list` tog `mcp` och `list` för filer).
+  - *Codex*: `codex <argument> -c mcp_servers.mimir.url=<url> -c
+    mcp_servers.mimir.bearer_token_env_var=MIMIR_MCP_KEY`, nyckeln i `MIMIR_MCP_KEY`.
+  - *Gemini CLI*: `gemini <argument>` med `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` på `mcp-client-gemini.json`
+    (`httpUrl`, `headers`): Geminis lägsta inställningslager, som användarens egna läggs över.
+  - *GitHub Copilot CLI*: `copilot <argument> --additional-mcp-config '@<fil>'`, `mcp-client-copilot.json`
+    (`tools: ["*"]`).
+  - *Other*: kommandot som användaren skrev det, som i PowerShell, med `MIMIR_MCP_URL`, `MIMIR_MCP_KEY` och
+    `MIMIR_MCP_CONFIG` (en fil i `mcpServers`-formen som Claude Code, Cursor och andra läser) i miljön.
+  Installationskommandona (PowerShell): `irm https://claude.ai/install.ps1 | iex`, `npm install -g @openai/codex`,
+  `npm install -g @google/gemini-cli`, `winget install GitHub.Copilot`; hur Codex, Gemini och Copilot tar en
+  server för en körning är hämtat ur deras dokumentation, inte provat här (ingen av dem är installerad).
+- **Inställningarna** (appens; Settings → Toolchain → **MCP**, avsnittet *The MCP tab*): `mcpClient` (`claude`,
+  `codex`, `gemini`, `copilot`, `other`; `claude` som appen kommer), `mcpClientArgs` (fler argument till klienten,
+  t.ex. `--model …`; högst 2000 tecken) och `mcpClientCommand` (Others kommando, visas bara då, i stället för
+  argumenten).
+- **Fliken.** Första gången fliken visas startar klienten, om servern lyssnar. Är servern av står det på raden över
+  terminalen (*Mimir's MCP server is off: … would not reach the project.*) med **Switch the server on and start …**
+  (`mcpOn` sätts och sparas, sedan start) och **Start without it**. Raden säger vad som kör (*Starting …*, *Claude
+  Code, connected to Mimir*, *PowerShell* när ingen klient startades, *Stopped*, *Ended (exit code n)*) och i vilken
+  mapp, och har **Start**/**Restart** (en ny terminal: den som kör avslutas), **Stop** och en knapp till Settings →
+  MCP. Under den en rad när något behöver sägas: klienten finns inte (**Install …** skriver
+  installationskommandot i terminalen och kör det; **Another client…**), inställningarna har ändrats sedan start,
+  servern har slagits på eller av sedan dess, nyckeln har bytts (klienten avvisas tills den startas om), eller
+  projektet som är öppet är ett annat än mappen den kör i. Terminalen är en för hela fönstret: den flyttas mellan
+  de två flikarna och kör vidare när fliken inte visas (en annan flik, ett annat projekt). Tangenterna i terminalen
+  stannar där (F1, Ctrl+P och appens andra kortkommandon gör inget när terminalen har fokus); Ctrl+C kopierar en
+  markering och skickar annars Ctrl+C, Ctrl+Shift+C kopierar, Ctrl+V klistrar in. Färgerna följer temat.
+- **Paketeringen**: `node-pty` packas upp ur `app.asar` (`asarUnpack`, dess `.exe` och DLL:er kan inte köras inifrån
+  arkivet; `loadPty` tar den uppackade), utan källor och andra plattformars program, och byggs inte om
+  (`npmRebuild: false`: N-API-programmen följer med paketet).
+
+**Mina val för MCP-fliken, inte användarens ord:** en terminal i fönstret (xterm.js och node-pty) i stället för ett
+eget terminalfönster; PowerShell som står kvar när klienten avslutas; klienterna Codex, Gemini CLI och GitHub Copilot
+CLI (de jag vet hur man startar med en server) och *Other* för resten; servern given för en körning (fil eller miljö)
+i stället för att skriva i klienternas inställningar; fliken sist i båda panelerna; att klienten startar när fliken
+visas första gången men frågar när servern är av; en terminal för fönstret som flyttas mellan flikarna; att
+installationen görs av en knapp som skriver kommandot i terminalen; namnet `mimir` på servern också när användaren
+har en egen `mimir` i Claude Codes inställningar.
+
+**Tester, MCP-fliken.** `packages/core/test/mcp-clients.test.ts` (6: Claude Code som appen kommer och som en
+verktygsinställning, `--mcp-config` sist, Codex med `-c` och nyckelns variabel, Gemini CLI:s och Copilot CLI:s filer,
+*Other* som det skrevs med servern i miljön, filerna i varje klients form). `packages/core/test/terminal.test.ts`
+(6 till: klienten efter verktygskedjans rad och `> rad`, installationskommandot i stället för PowerShells fel,
+registrets `PATH` efter appens utan dubbletter, inloggningsskalet utanför Windows, `findOnPath` med `PATHEXT` och
+`.ps1`, `reg.exe`:s svar med variablerna satta).
+`apps/desktop/test/pty.test.ts` (5: fyra med en låtsad pty: filerna och kommandoraden, nyckeln aldrig på raden,
+servern av, en ny start som avslutar den förra, ägaren, utdata samlad, slut; och en med den riktiga `node-pty` och
+PowerShell). `e2e/mcp-tab.spec.ts` (2, den byggda appen: i återassembleraren servern av, **Switch the server on and
+start Other**, ett eget kommando som anropar `project_overview` med `MIMIR_MCP_KEY` och får 200, nyckeln inte
+synlig, anropet i aktivitetslistan, skrivet i terminalen, F1 öppnar inte kommandopaletten, en annan flik och
+tillbaka med texten kvar, Stop och Restart, ändrade inställningar och Restart; i ett Assembler-projekt fliken i
+utdata som startar i projektets mapp, svaret och skrivet). Provat för hand med den riktiga Claude Code 2.1.353 i
+den byggda appen: fliken startade den med `--mcp-config`, och `/mcp` visade `mimir` med 17 verktyg.
 
 ## 14. UI/UX-specifikation
 

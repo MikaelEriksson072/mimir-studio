@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, PLAYLIST_NAME_MAX, PLAYLIST_TUNES_MAX, PLAYLISTS_MAX, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
 import { ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
+import { TERM_WRITE_MAX } from '../../shared/terminal';
 
 const addr = z.number().int().min(0).max(0x10000);
 /** an address in the project's work: in a cartridge's bank s, s * $10000 + the address (spec 13.9b) */
@@ -112,6 +113,11 @@ export const toolchainSettingsSchema = z.object({
   mcpOn: z.boolean(),
   mcpAccess: z.enum(['read', 'ask', 'write']),
   mcpPort: z.number().int().min(1024).max(65535),
+  // the MCP tab's client (core mcp-clients.ts), the arguments typed for it and the command of Other: run in the
+  // user's own terminal, as typed (they are the user's, as a command typed in a terminal is)
+  mcpClient: z.enum(['claude', 'codex', 'gemini', 'copilot', 'other']),
+  mcpClientArgs: z.string().max(2000),
+  mcpClientCommand: z.string().max(2000),
 });
 
 /** settings:locate: which tool's folder to ask for, and the path in the form (where the dialog opens) */
@@ -389,6 +395,12 @@ export const tapeOpenSchema = z.object({ path: z.string().max(4096).optional(), 
 export const mediaRestoreSchema = z.object({ disks: z.array(mediaPath).max(MEDIA_MAX).optional(), tapes: z.array(mediaPath).max(MEDIA_MAX).optional() }).strict();
 export const smartAttachSchema = z.object({ zeroPage: z.boolean().optional() }).strict().default({});
 export const terminalOpenSchema = z.object({ dir: z.string().min(1).max(4096).optional() }).default({});
+// the MCP tab's terminal (pty.ts): its size in characters, its folder, keys typed, a stop
+const termCols = z.number().int().min(2).max(1000), termRows = z.number().int().min(1).max(500);
+export const termStartSchema = z.object({ cols: termCols, rows: termRows, dir: z.string().min(1).max(4096).optional(), client: z.boolean().optional() }).strict();
+export const termWriteSchema = z.object({ id: z.number().int().positive(), data: z.string().max(TERM_WRITE_MAX) }).strict();
+export const termResizeSchema = z.object({ id: z.number().int().positive(), cols: termCols, rows: termRows }).strict();
+export const termStopSchema = z.object({ id: z.number().int().positive() }).strict();
 /** the folder of the export (one of this session) and its first source, a plain .asm name */
 export const editorOpenSchema = z.object({ dir: z.string().min(1).max(4096).optional(), file: z.string().min(1).max(255) }).strict();
 /** a packed PRG (load address first) for the external unpacker */

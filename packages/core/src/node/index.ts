@@ -3,8 +3,8 @@ export type { KickRunOptions, KickRunResult, TassRunOptions, ViceLaunch, ViceSta
 export { DEBUGGERS, debugInfoBeside, debuggerArgv, labelsBeside, launchDebugger, prepareDebugger, retroBorderMode, retroDiskRefusal, retroSettingsPath } from './debugger';
 export type { DebuggerLaunch, DebuggerPrepared } from './debugger';
 export { find64tass, findC64Roms, findExomizer, findKickAssJar, findUnp64, findVice, viceRomFolders } from './detect';
-export { launchTerminal, terminalCommand, windowsStartLine } from './terminal';
-export type { TerminalCommand, TerminalLaunch } from './terminal';
+export { expandWinVars, findOnPath, launchTerminal, psQuote, registryPath, shQuote, terminalCommand, windowsStartLine } from './terminal';
+export type { TerminalCommand, TerminalLaunch, TerminalRun } from './terminal';
 export { editorCommand, editorName, findEditors, launchEditor } from './editor';
 export type { EditorCommand, EditorInfo, EditorLaunch, EditorWhere } from './editor';
 export { canIdentify, identifyPacker, pickUnpacked, runUnpacker, UNPACK_OUT, unpackArgs, unpackEntry, unpackInputName, unpackPacker } from './unpack';

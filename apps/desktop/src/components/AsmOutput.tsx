@@ -96,13 +96,15 @@ interface AsmOutputProps {
   onClearMessages?: () => void;
   /** the list of breakpoints (spec 13.2e): how many stops it has and how many of them are on, and the list itself */
   breaks?: { count: number; on: number; node: React.ReactNode };
+  /** the MCP tab (spec 13.11): the terminal with the AI client of Settings → MCP in it */
+  mcp?: React.ReactNode;
 }
 /** a C64 check's finding at its line (file '': no line writes the byte) */
 export interface AsmNote { file: string; line: number; level: 'warning' | 'info'; msg: string }
 /** a line of one of the folder's makefiles that make stops at (asm-files.ts asmMakeProblems) */
 export interface AsmMakeLine { file: string; line: number; msg: string }
 
-export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint, makes = [], messages, onClearMessages, breaks }: AsmOutputProps) {
+export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFold, onGo, onScreen, cycles, notes, lang, onInsertCall, raster, profile, heat, onHeat, tests, onAddTest, zp, lint, makes = [], messages, onClearMessages, breaks, mcp }: AsmOutputProps) {
   const rasterWarned = raster?.summary.warnings.length ?? 0;
   // (a test that fails: one of the problems too, at its line)
   const testFails = (tests?.results ?? []).filter(r => !r.ok).flatMap(r => r.fails.map(f => ({ file: r.test.file, line: f.line, msg: `Test ${r.test.name}: ${f.msg}` })));
@@ -132,6 +134,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
       badge: zp && zp.used.length > 0 && <span className="count">{zp.used.length}</span> },
     ...(messages ? [{ k: 'messages' as const, label: 'Messages', tip: 'What the notices in the corner said in this run, the newest first (the window\'s Messages, here under the code)',
       badge: messages.length > 0 && <span className={cx('count', messages.some(m => m.kind === 'err') ? 'bad' : '')}>{messages.length}</span> }] : []),
+    ...(mcp ? [{ k: 'mcp' as const, label: 'MCP', tip: 'A terminal with the AI client of Settings → MCP (Claude Code as the app comes), started in the project\'s folder and connected to Mimir: it reads, checks, changes, builds and debugs the project with Mimir\'s tools', badge: null }] : []),
   ];
   const label = tabs.find(t => t.k === tab)?.label ?? 'Output';
   return (
@@ -160,6 +163,7 @@ export function AsmOutput({ check, build, kept, tab, folded, height, onTab, onFo
         {tab === 'zp' && <ZeroPagePane map={zp} onGo={onGo} />}
         {tab === 'breaks' && breaks?.node}
         {tab === 'messages' && messages && <MessagesPanel items={messages} onClear={() => onClearMessages?.()} />}
+        {tab === 'mcp' && mcp}
       </div>}
     </>
   );

@@ -30,7 +30,7 @@ import { findEditors } from '@mimir/core/node';
 import { openedPrg } from './project-fs';
 import {
   buildSchema, deepSidPlaySchema, ultimateSchema, filesSchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
-  quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema, mcpResultSchema,
+  quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, termResizeSchema, termStartSchema, termStopSchema, termWriteSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema, mcpResultSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
   scriptsFileSchema, scriptsRevealSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPlaylistsSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
 } from './schemas';
@@ -40,12 +40,15 @@ import type { ScriptStore } from './scripts';
 import { initRepository, type GitService } from './git';
 import { answerClose } from './closing';
 import type { McpService } from './mcp';
+import type { PtyOwner, PtyService } from './pty';
 import { changeInFolder, createAsmFolder, inFolder, listFolder, readInFolder, readOutside, writeInFolder, type AsmStore } from './assembler';
 import { FILE_PICK_MAX, FILE_PICK_TOTAL, filePickSchema, ASM_DATA_MAX, ASM_IMPORT_MAX, ASM_IMPORT_TOTAL, asmPickImportSchema, asmChangeSchema, asmCreateSchema, asmDirSchema, asmOpenSchema, asmPickDataSchema, asmOutsideSchema, asmReadSchema, asmRevealSchema, asmWriteSchema } from './schemas';
 
 export interface IpcDeps {
   /** the MCP server (spec 13.11): started and stopped as the settings say */
   mcp: McpService;
+  /** the MCP tab's terminal (spec 13.11): a window's own, with the AI client of the settings in it */
+  pty: PtyService;
   policy: PathPolicy;
   settings: SettingsStore;
   watcher: ExportWatcher;
@@ -597,6 +600,23 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.mcpStatus, z.undefined().or(z.object({}).strict()), () => deps.mcp.apply());
   handle(CHANNELS.mcpNewKey, z.undefined().or(z.object({}).strict()), () => deps.mcp.newKey());
   handle(CHANNELS.mcpResult, mcpResultSchema, req => { deps.mcp.result(req); });
+  // the MCP tab's terminal: the window that starts one gets what it writes; its terminal ends when the window goes or
+  // loads its page again. The folder is the project's (one the window may use) or, named by none, the one the
+  // terminal button opens in
+  const ptyWatched = new Set<number>();
+  const ptyOwner = (e: IpcMainInvokeEvent): PtyOwner => {
+    const wc = e.sender, id = wc.id;
+    if (!ptyWatched.has(id)) {
+      ptyWatched.add(id);
+      wc.once('destroyed', () => { ptyWatched.delete(id); deps.pty.ownerGone(id); });
+      wc.on('did-navigate', () => deps.pty.ownerGone(id));
+    }
+    return { id, send: (channel, value) => { if (!wc.isDestroyed()) wc.send(channel, value); } };
+  };
+  handle(CHANNELS.termStart, termStartSchema, (req, e) => deps.pty.start(ptyOwner(e), { ...req, dir: req.dir ? policy.assert(req.dir, 'Folder') : projectTerminal() ?? lastChosen ?? homedir() }));
+  handle(CHANNELS.termWrite, termWriteSchema, (req, e) => { deps.pty.write(ptyOwner(e), req.id, req.data); });
+  handle(CHANNELS.termResize, termResizeSchema, (req, e) => { deps.pty.resize(ptyOwner(e), req.id, req.cols, req.rows); });
+  handle(CHANNELS.termStop, termStopSchema, (req, e) => { deps.pty.stop(ptyOwner(e), req.id); });
   handle(CHANNELS.settingsSet, toolchainSettingsSchema.partial(), req => {
     const next = settings.set(req);
     quicksave.watch(quicksaveFiles(next.viceQuicksave));

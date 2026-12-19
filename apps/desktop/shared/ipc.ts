@@ -6,6 +6,7 @@
 import type { ContainerKind, UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
 import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, FilesLook, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LibraryPlaylist, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
 import type { McpCallEvent, McpCancelEvent, McpResultRequest, McpStatus } from './mcp';
+import type { TermDataEvent, TermExitEvent, TermResizeRequest, TermStartRequest, TermStartResult, TermStopRequest, TermWriteRequest } from './terminal';
 
 export const CHANNELS = {
   projectOpen: 'project:open',
@@ -57,6 +58,10 @@ export const CHANNELS = {
   mcpStatus: 'mcp:status',
   mcpNewKey: 'mcp:new-key',
   mcpResult: 'mcp:result',
+  termStart: 'term:start',
+  termWrite: 'term:write',
+  termResize: 'term:resize',
+  termStop: 'term:stop',
   gitVersion: 'git:version',
   gitStatus: 'git:status',
   gitInit: 'git:init',
@@ -103,9 +108,11 @@ export const CHANNELS = {
   windowClosing: 'window:closing',
   mcpCall: 'mcp:call',
   mcpCancel: 'mcp:cancel',
+  termData: 'term:data',
+  termExit: 'term:exit',
 } as const;
 
-export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream' | 'files:progress' | 'mcp:call' | 'mcp:cancel'>;
+export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream' | 'files:progress' | 'mcp:call' | 'mcp:cancel' | 'term:data' | 'term:exit'>;
 
 /** The page's answer when its window is to close (electron/main/closing.ts): `close`, it closes now; else it waits
  *  (the page asks the user, and answers again) */
@@ -827,6 +834,15 @@ export interface KrApi {
   onMcpCancel(cb: (e: McpCancelEvent) => void): () => void;
   /** the page's word on a call: that it took it, or its answer */
   mcpResult(req: McpResultRequest): Promise<void>;
+  /** the MCP tab's terminal (spec 13.11): started (the window's one before ends) with the client of Settings -> MCP in
+   *  it; keys typed in it; its size; stopped */
+  termStart(req: TermStartRequest): Promise<TermStartResult>;
+  termWrite(req: TermWriteRequest): Promise<void>;
+  termResize(req: TermResizeRequest): Promise<void>;
+  termStop(req: TermStopRequest): Promise<void>;
+  /** Subscribe to what the terminal writes, and to its end. Each returns an unsubscribe function. */
+  onTermData(cb: (e: TermDataEvent) => void): () => void;
+  onTermExit(cb: (e: TermExitEvent) => void): () => void;
   /** the git found on this computer; null: none */
   gitVersion(): Promise<GitVersion>;
   /** the project's repository: its branch, remotes, changed files and newest commits */

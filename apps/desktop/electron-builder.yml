@@ -1,6 +1,6 @@
 # Windows packaging (spec 3). `pnpm --filter @mimir/desktop package` runs `electron-vite build`
 # and then electron-builder, which writes an NSIS installer and a portable exe to release/<version>/.
-# The packaged app is out/ (main, preload, renderer) plus the production dependencies (zod);
+# The packaged app is out/ (main, preload, renderer) plus the production dependencies (zod, node-pty);
 # @mimir/core is bundled into out/ by electron-vite.
 appId: studio.mimir.desktop
 productName: Mimir Studio
@@ -13,11 +13,23 @@ directories:
 files:
   - out/**/*
   - package.json
+  # node-pty (the MCP tab's terminal, spec 13.11) as it runs on Windows x64: its prebuilt binaries, not its sources, the
+  # sources of winpty and ConPTY, the debug symbols or the other platforms' binaries
+  - "!node_modules/node-pty/{src,deps,third_party,scripts,typings}/**"
+  - "!node_modules/node-pty/prebuilds/{darwin-arm64,darwin-x64,win32-arm64}/**"
+  - "!node_modules/node-pty/**/*.pdb"
+  - "!node_modules/node-pty/binding.gyp"
 
 # reuse the Electron binary pnpm installed instead of downloading it again
 electronDist: node_modules/electron/dist
 
 asar: true
+# node-pty starts programs and DLLs of its own (ConPTY's OpenConsole.exe, winpty) and a worker from its folder: they
+# cannot run from inside app.asar, so its folder is unpacked beside it (electron/main/pty.ts loads it from there). Its
+# binaries are prebuilt for Node's N-API, which Electron runs as they are: nothing is rebuilt
+asarUnpack:
+  - node_modules/node-pty/**
+npmRebuild: false
 
 # Exomizer for the Pack view (vendor/exomizer/README.md): installed as resources\exomizer\, where the main process
 # finds it and points the settings at it. Its notice (LICENSE.txt) comes along, as its license asks. Packed PRGs are

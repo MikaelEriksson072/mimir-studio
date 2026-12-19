@@ -2,7 +2,7 @@
 
 Mimir can let an AI assistant work in the project you have open. The assistant runs in a program of its own, such as
 Claude Code, Codex or Cursor, and connects to Mimir through **MCP** (the Model Context Protocol), which is how such
-programs are given tools. Through Mimir's tools it reads the listing, the blocks, the cross-references and the bytes
+programs are given tools. Mimir's **MCP** tab starts one for you, in a terminal inside Mimir. Through Mimir's tools it reads the listing, the blocks, the cross-references and the bytes
 of the program, searches them, and reads this manual. It can name what it finds, comment it and say what bytes are.
 It can run the program in Mimir's debugger, step through it and look at the C64's screen. In an
 [Assembler project](10-assembler.md) it can read the source files, check them, change them, and build and run the
@@ -80,6 +80,67 @@ The title bar now shows **MCP** with a green dot, and the page shows how a clien
 8. **New key** makes another key. Click it twice: every client set up with the old key is refused from then on.
 
 ## Connecting a client
+
+### In Mimir's MCP tab
+
+The quickest way needs no command at all. The **MCP** tab, the last tab of the panel under the listing and of the
+Assembler's output, is a terminal with the AI client in it, started in the project's folder and already connected to
+Mimir. As Mimir comes, the client is Claude Code.
+
+1. Choose the **MCP** tab.
+2. The first time, the server is off: choose **Switch the server on and start Claude Code**. The setting is saved, and
+   from then on the client starts as soon as you show the tab.
+3. Claude Code starts in the terminal. The first time, it has you sign in, and in a folder it has not seen, it asks
+   whether you trust it. Then write to it as in a chat: "Use Mimir. What does the routine at irq_top do?"
+
+<!-- shot: the MCP tab in the re-assembler's panel the first time it is shown, with the server off: what it starts, the row that offers to switch the server on, and the buttons -->
+![The MCP tab, before the server is switched on](images/mcp-tab.png)
+
+1. The **MCP** tab. The Assembler has the same tab in its output, and both show the same terminal.
+2. What runs: the client, and *connected to Mimir* when it has Mimir's tools. Beside it, once it runs, the folder it
+   runs in.
+3. **Switch the server on and start Claude Code**: the server is switched on (as in Settings) and the client starts.
+4. **Start without it** starts the client without Mimir's tools.
+5. **Start** starts the client in a new terminal. While one runs, it is **Restart**, which ends that one first.
+6. **Stop** ends the terminal and what runs in it.
+7. Opens Settings at the MCP page: which client the tab starts, and the server.
+
+The terminal is PowerShell, as Mimir's terminal from the title bar: `kickass`, `64tass` and VICE work in it. It stays
+when the client ends (`/exit` in Claude Code), and **Restart** starts the client again. It goes on running while
+another tab is shown. While it has the focus, the keys you press go to it and Mimir's own shortcuts (`F1`,
+`Ctrl+P` …) do not work: click outside it first. `Ctrl+C` copies what is selected and otherwise goes to the client,
+`Ctrl+Shift+C` copies and `Ctrl+V` pastes.
+
+The row over the terminal says when something needs doing: the client is not on this computer (**Install Claude
+Code** runs its installer in the terminal, from the internet; then choose **Restart**), the settings or the server's
+key have changed since it started (**Restart**), or the project now open is another than the folder it runs in.
+
+#### Choosing the client
+
+In **Settings** → **MCP**, under **The MCP tab**, choose the client the tab starts:
+
+| Client | What the tab runs | Installed with (in PowerShell) |
+|---|---|---|
+| **Claude Code** (as Mimir comes) | `claude`, with Mimir's server in a file of its own (`--mcp-config`) | `irm https://claude.ai/install.ps1 \| iex` |
+| **Codex** (OpenAI) | `codex`, with the server's address and the key's variable (`-c mcp_servers.mimir…`) | `npm install -g @openai/codex` |
+| **Gemini CLI** (Google) | `gemini`, with Mimir's server in a settings file under your own | `npm install -g @google/gemini-cli` |
+| **GitHub Copilot CLI** | `copilot`, with Mimir's server for that run (`--additional-mcp-config`) | `winget install GitHub.Copilot` |
+| **Other: a command of your own** | The command you write | |
+
+**More arguments for it** are put after the client's name, such as `--model` and a model's name. With **Other**,
+write the command that starts your client, as you would in PowerShell. Mimir gives it the server in three variables:
+`MIMIR_MCP_URL` (the address), `MIMIR_MCP_KEY` (the key) and `MIMIR_MCP_CONFIG` (a file with the server as an
+`mcpServers` entry, the form Claude Code, Cursor and many others read). For example:
+
+```
+mycli --mcp-config $env:MIMIR_MCP_CONFIG
+```
+
+The tab gives a client the server for that run only: nothing is written in the client's own settings, and the key is
+never on the command line. A change in Settings is used the next time the client starts; the row says so.
+
+> **Note:** Mimir has been tried with Claude Code. Codex, Gemini CLI and Copilot CLI are started as their own
+> documentation describes. If one of them comes to take a server another way, choose **Other** and write its command.
 
 ### Claude Code, in a terminal
 
@@ -262,6 +323,8 @@ The list is kept while Mimir runs, the newest 200 calls.
 - A client gets what the tools give: the program's listing, bytes, names and comments, the debugger's state, the
   C64's screen as text and as a picture, an Assembler project's files, the project's name and folder, and this manual.
   The client sends what it reads to its AI service, as it does with anything else you show it.
+- The MCP tab gives its client the key in a file in Mimir's settings folder (`mcp-client.json`) or in its
+  environment, never on its command line.
 - The key is kept in `mcp.json` in Mimir's settings folder. Anyone who can read your files can read it; make a new one
   if you think someone has.
 - Texts inside a program (a game's messages, a disk's name) are the program's. Mimir tells clients to treat them as
@@ -282,6 +345,9 @@ The list is kept while Mimir runs, the newest 200 calls.
 | *This is not an Assembler project* | The client called `asm_read`, `asm_check` or `asm_write` in a re-assembled program. |
 | *The files were changed in Mimir while the changes waited for the user* | You edited a file between the question and your answer, so nothing was written. The client can read it again and ask anew. |
 | *The Assembler is debugging the program, and its sources cannot change meanwhile* | The client tried to write while Debug was on. |
+| *Mimir's MCP server is off: … would not reach the project* | Shown in the MCP tab. Choose **Switch the server on and start …**, or **Start without it**. |
+| *… is not on this computer* | The MCP tab's client is not installed, or not where PowerShell finds programs. Choose **Install …**, or another client in Settings. |
+| *Mimir's key has changed since … started* | You made a new key while the MCP tab's client ran. Choose **Restart**. |
 
 ## What it does not do
 

@@ -2,6 +2,7 @@
  * ipcRenderer itself; arguments get a cheap shape check here and full validation in main. */
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { McpCallEvent, McpCancelEvent } from '../../shared/mcp';
+import type { TermDataEvent, TermExitEvent } from '../../shared/terminal';
 import { CHANNELS, type FsChangedEvent, type InvokeChannel, type KrApi, type QuicksaveEvent, type UltimateStreamEvent, type FmProgress } from '../../shared/ipc';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -95,6 +96,22 @@ const api: KrApi = {
     const listener = (_e: IpcRendererEvent, data: McpCallEvent) => { if (isObj(data) && typeof data.id === 'number' && typeof data.tool === 'string') cb({ id: data.id, tool: data.tool, args: data.args, client: String(data.client ?? '') }); };
     ipcRenderer.on(CHANNELS.mcpCall, listener);
     return () => { ipcRenderer.removeListener(CHANNELS.mcpCall, listener); };
+  },
+  termStart: req => invoke(CHANNELS.termStart, req),
+  termWrite: req => invoke(CHANNELS.termWrite, req),
+  termResize: req => invoke(CHANNELS.termResize, req),
+  termStop: req => invoke(CHANNELS.termStop, req),
+  onTermData: cb => {
+    if (typeof cb !== 'function') throw new TypeError('onTermData expects a function');
+    const listener = (_e: IpcRendererEvent, data: TermDataEvent) => { if (isObj(data) && typeof data.id === 'number' && typeof data.data === 'string') cb({ id: data.id, data: data.data }); };
+    ipcRenderer.on(CHANNELS.termData, listener);
+    return () => { ipcRenderer.removeListener(CHANNELS.termData, listener); };
+  },
+  onTermExit: cb => {
+    if (typeof cb !== 'function') throw new TypeError('onTermExit expects a function');
+    const listener = (_e: IpcRendererEvent, data: TermExitEvent) => { if (isObj(data) && typeof data.id === 'number') cb({ id: data.id, code: Number(data.code) }); };
+    ipcRenderer.on(CHANNELS.termExit, listener);
+    return () => { ipcRenderer.removeListener(CHANNELS.termExit, listener); };
   },
   onMcpCancel: cb => {
     if (typeof cb !== 'function') throw new TypeError('onMcpCancel expects a function');

@@ -369,6 +369,8 @@ export interface AssemblerTabProps {
   /** the window's Messages, a tab of the output panel (spec 10.7, En panel under) */
   messages?: Message[];
   onClearMessages?: () => void;
+  /** the MCP tab's terminal (spec 13.11), a tab of the output panel too */
+  mcp?: ReactNode;
   /** how Import writes a disassembled program's hardware registers and KERNAL routines (Settings → Assembler project):
    *  names from include/c64-hardware.asm, names defined in its sources, or their addresses */
   hw: Settings['hwInclude'];
@@ -474,7 +476,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -4977,7 +4979,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
           <AsmOutput check={check} build={buildNow} kept={kept} tab={ui.outTab} folded={ui.outFolded} height={ui.outH} lang={lang} onInsertCall={(r, o) => void insertCall(r, o)}
             onTab={t => ui.set({ outTab: t })} onFold={v => { if (v !== useAssembler.getState().outFolded) ui.set({ outFolded: v, outOpen: !v }); }} onGo={(f, l) => { if (paths.has(f) || f === '<command line>' || f in outside || isOutsidePath(f)) openFile(f, { line: l || 1 }); }} onScreen={() => setC64({ open: true })} cycles={cycles} notes={notes} raster={rasterView()}
             profile={profileView()} heat={ui.heat} onHeat={v => { ui.set({ heat: v }); if (v) setHeatHidden(false); }} tests={tests} onAddTest={addTest} zp={zpMap} lint={lint} makes={makeLines}
-            messages={messages} onClearMessages={onClearMessages} breaks={{ count: breakList.rows.length, on: breaksOn, node: breaksPanel }} />
+            messages={messages} onClearMessages={onClearMessages} breaks={{ count: breakList.rows.length, on: breaksOn, node: breaksPanel }} mcp={mcp} />
         </div>
       </div>
       {screenEd && (() => {

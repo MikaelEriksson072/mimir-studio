@@ -8,7 +8,7 @@ export { CODE_LIB_PART, DOCK_ROOM, SCRIPTS_PART, codeLibPartOf, dockParts, scrip
 
 export type Theme = 'dark' | 'light';
 export type EditorTab = 'listing' | 'drive' | 'source' | 'spec' | 'gfx' | 'mem' | 'scripts' | 'git' | 'library' | 'asm' | 'guide' | 'manual' | 'cheats';
-export type BottomTab = 'log' | 'messages' | 'problems' | 'xrefs' | 'irqs' | 'relocs' | 'breaks' | 'debug' | 'spindle' | 'bitfire' | 'booze' | 'sparkle' | 'krill' | 'iffl' | 'covert' | 'dloc' | 'pirateslayer' | 'paraprotect' | 'diskspeed' | 'tape' | 'stats' | 'build';
+export type BottomTab = 'log' | 'messages' | 'problems' | 'xrefs' | 'irqs' | 'relocs' | 'breaks' | 'debug' | 'spindle' | 'bitfire' | 'booze' | 'sparkle' | 'krill' | 'iffl' | 'covert' | 'dloc' | 'pirateslayer' | 'paraprotect' | 'diskspeed' | 'tape' | 'stats' | 'build' | 'mcp';
 export type Activity = 'explorer' | 'blocks' | 'symbols' | 'bookmarks' | 'pack' | 'codelib';
 export interface Sizes { side: number; insp: number; bottom: number }
 /** the inspector (the panel on the right): always open, or folded into a strip at the right edge that opens it over the

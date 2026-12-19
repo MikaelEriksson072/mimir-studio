@@ -12,6 +12,8 @@ import { ready } from './10-assembler';
 const settings = (page: Page): Locator => page.getByRole('dialog', { name: 'Settings' });
 const approve = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to change the project' });
 const activity = (page: Page): Locator => page.getByRole('dialog', { name: 'MCP: what AI clients asked' });
+const panels = (page: Page): Locator => page.getByRole('region', { name: 'Panels' });
+const term = (page: Page): Locator => page.getByRole('region', { name: 'MCP terminal' });
 
 /** a client connected to the app's server, named as Claude Code names itself */
 async function connect(page: Page): Promise<Client> {
@@ -62,6 +64,29 @@ export const SHOTS: Shot[] = [
       { at: page => settings(page).locator('#mcp-install'), place: 'left' },
       page => settings(page).getByRole('button', { name: 'Copy as JSON' }),
       page => settings(page).getByRole('button', { name: 'New key' }),
+    ],
+  },
+  {
+    // the MCP tab the first time it is shown, the server off as the app comes (nothing is started)
+    name: 'mcp-tab',
+    // (the side panel and the inspector narrow: the row's buttons stand apart from the note's)
+    storage: { 'kr.bottomPanel': 'true', 'kr.sizes': '{"side":200,"insp":240,"bottom":230}' },
+    setup: async ({ page }) => {
+      await panels(page).getByRole('tab', { name: 'MCP', exact: true }).click();
+      await term(page).getByRole('button', { name: /^Switch the server on and start/ }).waitFor();
+      await page.waitForTimeout(300);
+    },
+    area: page => [panels(page).getByRole('tablist'), term(page).locator('.mcp-term-bar'), term(page).getByRole('note')],
+    pad: 30,
+    zoom: 1.25,
+    callouts: [
+      { at: page => panels(page).getByRole('tab', { name: 'MCP', exact: true }), place: 'top' },
+      { at: page => term(page).getByRole('status'), place: 'right' },
+      { at: page => term(page).getByRole('button', { name: /^Switch the server on and start/ }), place: 'bottom' },
+      { at: page => term(page).getByRole('button', { name: 'Start without it' }), place: 'bottom' },
+      { at: page => term(page).getByRole('button', { name: 'Start', exact: true }), place: 'bottom' },
+      { at: page => term(page).getByRole('button', { name: 'Stop', exact: true }), place: 'bottom' },
+      { at: page => term(page).getByRole('button', { name: 'MCP settings' }), place: 'bottom' },
     ],
   },
   {

@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { findKickAssJar, findVice, terminalCommand, windowsStartLine } from '../src/node';
+import { expandWinVars, findKickAssJar, findOnPath, findVice, registryPath, terminalCommand, windowsStartLine } from '../src/node';
 
 describe('terminal command', () => {
   it('opens PowerShell on Windows with VICE on PATH and kickass defined', () => {
@@ -65,4 +65,53 @@ describe.skipIf(process.platform !== 'win32')('the PowerShell it opens', () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 90_000);
+});
+
+describe('the MCP tab\'s shell (spec 13.11)', () => {
+  const run = { line: "claude --mcp-config 'C:\\data\\mcp-client.json'", exe: 'claude', name: 'Claude Code', found: true, install: 'irm https://claude.ai/install.ps1 | iex' };
+  it('starts the client in PowerShell after the toolchain\'s line, and says what it runs', () => {
+    const c = terminalCommand({ dir: 'C:\\work', platform: 'win32', shell: true, run, env: { Path: 'C:\\Windows' }, envMore: { MIMIR_MCP_KEY: 'k' } });
+    expect(c.file).toBe('powershell.exe');
+    expect(c.args.slice(0, 3)).toEqual(['-NoLogo', '-NoExit', '-Command']);
+    expect(c.args[3]).toBe("Write-Host 'Mimir Studio terminal' -ForegroundColor DarkGray; Write-Host '> claude --mcp-config ''C:\\data\\mcp-client.json''' -ForegroundColor DarkGray; claude --mcp-config 'C:\\data\\mcp-client.json'");
+    expect(c.env.MIMIR_MCP_KEY).toBe('k');
+  });
+  it('says how a client that is not there is installed, instead of PowerShell\'s error', () => {
+    const c = terminalCommand({ dir: 'C:\\work', platform: 'win32', shell: true, run: { ...run, found: false }, env: { Path: 'C:\\Windows' } });
+    expect(c.args[3]).not.toContain('; claude');
+    expect(c.args[3]).toContain("Write-Host 'Claude Code (claude) is not on this computer, or not on its PATH.' -ForegroundColor Yellow");
+    expect(c.args[3]).toContain('irm https://claude.ai/install.ps1 | iex');
+    const other = terminalCommand({ dir: 'C:\\work', platform: 'win32', shell: true, run: { ...run, found: false, install: null }, env: { Path: 'C:\\Windows' } });
+    expect(other.args[3]).toContain('Settings -> MCP');
+  });
+  it('puts the registry\'s folders after the PATH the app has, without the ones it has', () => {
+    const c = terminalCommand({ dir: 'C:\\w', platform: 'win32', shell: true, vicePath: 'C:\\VICE\\bin\\x64sc.exe', env: { Path: 'C:\\Windows;C:\\Users\\u\\.local\\bin' }, pathMore: ['c:\\windows', 'C:\\Users\\u\\.local\\bin', 'C:\\Users\\u\\AppData\\Roaming\\npm'] });
+    expect(c.env.Path).toBe('C:\\VICE\\bin;C:\\Windows;C:\\Users\\u\\.local\\bin;C:\\Users\\u\\AppData\\Roaming\\npm');
+  });
+  it('runs the client in the login shell elsewhere, which stays when it ends', () => {
+    const c = terminalCommand({ dir: '/w', platform: 'linux', shell: true, run: { ...run, line: "claude --mcp-config '/d/m.json'" }, env: { PATH: '/usr/bin', SHELL: '/bin/zsh' } });
+    expect(c.file).toBe('/bin/zsh');
+    expect(c.args).toEqual(['-l', '-c', "printf '%s\\n' '> claude --mcp-config '\\''/d/m.json'\\'''; claude --mcp-config '/d/m.json'; exec '/bin/zsh' -l"]);
+    expect(terminalCommand({ dir: '/w', platform: 'darwin', shell: true, env: {} })).toMatchObject({ file: '/bin/zsh', args: ['-l'] });
+  });
+  it('finds a program on PATH as PowerShell does: PATHEXT\'s extensions and .ps1', () => {
+    const files = new Set(['c:\\a\\codex.cmd', 'c:\\b\\claude.exe', 'c:\\b\\gemini.ps1', 'c:\\tools\\my agent.exe']);
+    const exists = (p: string) => files.has(p.toLowerCase());
+    const o = { platform: 'win32' as const, pathext: '.COM;.EXE;.BAT;.CMD', exists };
+    expect(findOnPath('claude', 'C:\\a;"C:\\b"', o)?.toLowerCase()).toBe('c:\\b\\claude.exe');
+    expect(findOnPath('codex', 'C:\\a;C:\\b', o)?.toLowerCase()).toBe('c:\\a\\codex.cmd');
+    expect(findOnPath('gemini', 'C:\\a;C:\\b', o)?.toLowerCase()).toBe('c:\\b\\gemini.ps1');
+    expect(findOnPath('C:\\Tools\\my agent', '', o)?.toLowerCase()).toBe('c:\\tools\\my agent.exe');
+    expect(findOnPath('copilot', 'C:\\a;C:\\b', o)).toBeNull();
+    expect(findOnPath('', 'C:\\a', o)).toBeNull();
+  });
+  it('reads the user\'s and the machine\'s PATH from reg.exe\'s answer, the variables in it set', () => {
+    const answers: Record<string, string> = {
+      'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment': '\r\nHKEY_LOCAL_MACHINE\\SYSTEM\\...\\Environment\r\n    Path    REG_EXPAND_SZ    %SystemRoot%\\system32;C:\\Program Files\\Git\\cmd\r\n\r\n',
+      'HKCU\\Environment': '\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    %USERPROFILE%\\.local\\bin;%NOPE%\\x;C:\\Program Files\\Git\\cmd;\r\n\r\n',
+    };
+    expect(registryPath({ SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\u' }, k => answers[k])).toEqual(['C:\\Windows\\system32', 'C:\\Program Files\\Git\\cmd', 'C:\\Users\\u\\.local\\bin', '%NOPE%\\x']);
+    expect(registryPath({}, () => { throw new Error('no reg.exe'); })).toEqual([]);
+    expect(expandWinVars('%userprofile%\\a;%X%', { USERPROFILE: 'C:\\U' })).toBe('C:\\U\\a;%X%');
+  });
 });

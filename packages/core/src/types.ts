@@ -217,7 +217,15 @@ export interface Settings {
   mcpOn: boolean;
   mcpAccess: McpAccess;
   mcpPort: number;
+  /** the AI client the MCP tab starts in its terminal (Claude Code as the app comes, mcp-clients.ts), more arguments
+   *  for it as typed in the terminal, and the command that starts the client Other (the user's own, as typed) */
+  mcpClient: McpClientId;
+  mcpClientArgs: string;
+  mcpClientCommand: string;
 }
+
+/** the AI clients the MCP tab knows how to start (mcp-clients.ts MCP_CLIENTS), and Other: a command of the user's */
+export type McpClientId = 'claude' | 'codex' | 'gemini' | 'copilot' | 'other';
 
 /** what an MCP client may do (Settings.mcpAccess): only read; change the project once the user has said yes to the
  *  change in Mimir; or change it without being asked */
@@ -229,7 +237,7 @@ export type AssemblerId = 'kick' | '64tass';
 /** Retro Debugger, or C64 Debugger (both Marcin Skoczylas', with VICE inside) */
 export type DebuggerKind = 'retro' | 'c64d';
 
-export type ToolchainSettings = Pick<Settings, 'javaPath' | 'kickJar' | 'vicePath' | 'outDir' | 'kickArgs' | 'tassPath' | 'tassArgs' | 'viceArgs' | 'unpackerPath' | 'unpackerArgs' | 'exomizerPath' | 'viceQuicksave' | 'editorPath' | 'editorArgs' | 'musicPlayer' | 'debugger' | 'retroDebuggerPath' | 'retroDebuggerArgs' | 'c64DebuggerPath' | 'c64DebuggerArgs' | 'debuggerWait' | 'libraryDir' | 'bitmapFormatMc' | 'bitmapFormatHires' | 'ultimateHost' | 'ultimatePassword' | 'mcpOn' | 'mcpAccess' | 'mcpPort'>;
+export type ToolchainSettings = Pick<Settings, 'javaPath' | 'kickJar' | 'vicePath' | 'outDir' | 'kickArgs' | 'tassPath' | 'tassArgs' | 'viceArgs' | 'unpackerPath' | 'unpackerArgs' | 'exomizerPath' | 'viceQuicksave' | 'editorPath' | 'editorArgs' | 'musicPlayer' | 'debugger' | 'retroDebuggerPath' | 'retroDebuggerArgs' | 'c64DebuggerPath' | 'c64DebuggerArgs' | 'debuggerWait' | 'libraryDir' | 'bitmapFormatMc' | 'bitmapFormatHires' | 'ultimateHost' | 'ultimatePassword' | 'mcpOn' | 'mcpAccess' | 'mcpPort' | 'mcpClient' | 'mcpClientArgs' | 'mcpClientCommand'>;
 
 /** A comment on lines of its own above an address: one `//` line per text line, or (block) one multi-line block comment.
  *  `below`: empty lines between it and the line (the empty lines of Project.blanks go above it). */

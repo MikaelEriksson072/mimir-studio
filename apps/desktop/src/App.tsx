@@ -100,6 +100,7 @@ import { AsmBlockType } from './components/AsmBlockType';
 import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPanel, IfflPanel, KrillPanel, LogList, MessagesPanel, DiskSpeedPanel, ParaProtectPanel, PirateSlayerPanel, ProblemsPanel, RasterPanel, RelocPanel, SparklePanel, SpindlePanel, StatsPanel, TapePanel, XrefPanel } from './components/BottomPanel';
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
 import { McpActivity, McpApprove, McpChip } from './components/Mcp';
+import { McpTerminal } from './components/McpTerminal';
 import { mcpHear, mcpSaid, setMcpHost, startMcp } from './lib/mcp-host';
 import { refreshMcp, useMcp } from './store/mcp';
 import type { McpCallEvent } from '../shared/mcp';
@@ -6054,6 +6055,18 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** Settings at the Assembler project page (the Assembler's settings button, the palette) */
   const asmSettings = () => { setSettingsPage('asmproject'); setModal('settings'); };
+  const mcpSettings = () => { setSettingsPage('mcp'); setModal('settings'); };
+  /** the MCP server switched on from the MCP tab (Settings → MCP's first setting, saved): whether it listens */
+  const mcpServerOn = async (): Promise<boolean> => {
+    if (!kr) return false;
+    try { setToolchain(await kr.setSettings({ mcpOn: true })); } catch (e) { toast(`The MCP server was not switched on: ${errorText(e)}`, 'err'); return false; }
+    const m = await refreshMcp();
+    if (m?.error) toast(`The MCP server did not start: ${m.error}`, 'err');
+    return !!m?.running;
+  };
+  /** the MCP tab (spec 13.11): the terminal with the AI client of the settings, in the project's folder; `shown`: its
+   *  view is the one shown (the Assembler's output keeps its tab while another tab is shown) */
+  const mcpTerminal = (shown: boolean) => <McpTerminal dir={home?.dir ?? null} client={toolchain.mcpClient} args={toolchain.mcpClientArgs} command={toolchain.mcpClientCommand} shown={shown} theme={theme} onSettings={mcpSettings} onServerOn={mcpServerOn} />;
   /** Settings at the rules of format assist (the menu of the Assembler's Format button, the palette) */
   const formatSettings = () => { setSettingsPage('format'); setModal('settings'); };
 
@@ -6951,7 +6964,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // the Spindle script tab is there when the analysis found Spindle's drivers
   // (an Assembler project: Messages and the tape; on the Assembler tab its output panel has Messages, so the panel under
   // is there only for a tape: spec 10.7, En panel under)
-  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!asmMode || (k === 'messages' && tab !== 'asm') || k === 'tape') && (k !== 'debug' || !!runSeen) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
+  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!asmMode || ((k === 'messages' || k === 'mcp') && tab !== 'asm') || k === 'tape') && (k !== 'debug' || !!runSeen) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
   const shownBottom = bottomTabs.some(([k]) => k === bottom) ? bottom : asmMode ? (tab === 'asm' ? 'tape' : 'messages') : 'log';
   /** a tab the mounted disk's own load script fills is marked, and comes in anew (it pulses) with each disk mounted:
    *  the disk's number is in its key */
@@ -7311,7 +7324,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         <div className="editor">
           <ErrorBoundary>
             {dbgBar && <ReasmDebugBar g={reasmDbg} onMenu={debugMenu} menuOpen={menu?.owner === 'debug'} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
-            {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onRelease={() => setAsmRelease(true)} messages={messages} onClearMessages={() => setMessages([])}
+            {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onRelease={() => setAsmRelease(true)} messages={messages} onClearMessages={() => setMessages([])} mcp={mcpTerminal(tab === 'asm')}
               onMenu={(x, y, items, owner) => { if (owner && menu?.owner === owner) { setMenu(null); return; } setMenu({ x, y, items, ...(owner ? { owner } : {}) }); }} menuOwner={menu?.owner ?? null}
               toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings} onFormatRules={formatSettings} hw={stored.settings.hwInclude}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
@@ -7490,6 +7503,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             {shownBottom === 'diskspeed' && disk?.diskspeed && <DiskSpeedPanel disk={disk} open={loaderOpen} onCopy={(t, what) => void copyText(t, what)} onOpenFile={openDiskSpeedFile} onExportFiles={exportDiskSpeedFiles} onSaveFiles={() => void saveDiskSpeedFiles()} />}
             {shownBottom === 'tape' && tape && <TapePanel tape={tape} open={tapeOpen} onCopy={(t, what) => void copyText(t, what)} onOpenFile={openFromTape} onExportFiles={exportTapeFiles} onSaveFiles={() => void saveTapeFiles()} />}
             {shownBottom === 'stats' && <StatsPanel A={A} />}
+            {shownBottom === 'mcp' && mcpTerminal(true)}
             {shownBottom === 'build' && <BuildPanel build={build} S={S} names={R.fileNames} cart={cartBuild({ ...project, settings: S })} stale={stale} busy={buildBusy} onVerify={() => void runVerify()} onRun={() => void runBuild()} onCopy={t => void copyText(t)} />}
           </ErrorBoundary></div>
         </section>}
@@ -7537,7 +7551,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         asm={asmMode && home && stored.asm ? { lang: stored.asm.lang, main: stored.asm.main ?? null, args: stored.asm.args ?? '', machine: asmMachineOf(useAssembler.getState().machines, home.dir) } : null}
         asmInfo={{ sources: useAsmLink.getState().sources, found: useAsmLink.getState().found }} page={settingsPage}
         onSave={(s, prefs, asm) => void saveSettings(s, prefs, asm)} onClose={() => { setModal(null); setSettingsPage(undefined); }} />}
-      <McpActivity onSettings={() => { setSettingsPage('mcp'); setModal('settings'); }} />
+      <McpActivity onSettings={mcpSettings} />
       <McpApprove />
       {modal === 'goto' && <GotoModal R={R} resolve={(a, bank) => { const r = resolveAddr(a, bank); return shownTarget(R.viewOffsets, r)?.at ?? r; }} onGo={a => { setModal(null); nav(a); }} onSelect={(s, e) => { setModal(null); selectRange(s, e); }} onClose={() => setModal(null)} />}
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}

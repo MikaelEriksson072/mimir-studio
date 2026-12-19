@@ -8,6 +8,7 @@ import { closeDeepSid } from './deepsid';
 import { bringOldSettings } from './migrate';
 import { registerIpc } from './ipc';
 import { McpService } from './mcp';
+import { PtyService } from './pty';
 import { PathPolicy } from './paths';
 import { ExportWatcher } from './project-fs';
 import { ProjectStore } from './projects';
@@ -124,7 +125,10 @@ app.whenReady().then(() => {
   });
   void mcp.apply();
   app.on('will-quit', () => { void mcp.close(); });
-  registerIpc({ mcp, scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
+  // the MCP tab's terminal (spec 13.11): PowerShell with the AI client of the settings, connected to the server above
+  const pty = new PtyService({ dir: app.getPath('userData'), settings: () => settings.get(), mcp: () => mcp.status(), folder: () => projects.current?.dir ?? app.getPath('home') });
+  app.on('will-quit', () => pty.closeAll());
+  registerIpc({ mcp, pty, scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
   buildMenu();
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
