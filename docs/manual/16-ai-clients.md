@@ -6,7 +6,8 @@ programs are given tools. Mimir's **MCP** tab starts one for you, in a terminal 
 of the program, searches them, and reads this manual. It can name what it finds, comment it and say what bytes are.
 It can run the program in Mimir's debugger, step through it and look at the C64's screen. In an
 [Assembler project](10-assembler.md) it can read the source files, check them, change them, and build and run the
-program. Mimir asks you before anything in your project is changed.
+program. For what no tool does, it can write a [script](14-scripts.md) and run it in Mimir. Mimir asks you before
+anything in your project is changed.
 
 Use this part when you want help taking a program apart: ask the assistant what a routine does, let it find where the
 lives are counted, or let it name and comment a loader while you look at something else. In an Assembler project,
@@ -17,7 +18,7 @@ ask it why the program does not do what you meant: it can run it, see the screen
 
 ## What a client can do
 
-Mimir gives a client sixteen tools, in three groups.
+Mimir gives a client seventeen tools, in four groups.
 
 **Reading the program.** These nine work on the program as it is analysed. All but the last only read.
 
@@ -52,8 +53,14 @@ alike. See [Running and debugging](#running-and-debugging) below.
 | `asm_check` | Whether the sources assemble with Mimir's own assembler: the errors by file and line, warnings and likely mistakes, and where the program starts. |
 | `asm_write` | Changes to the project's text files: lines replaced, lines put in, lines taken away, or a whole file written (a new file is made). |
 
-A client cannot delete or rename files, write outside the project's folder, start VICE or a real C64, run scripts or
-change settings.
+**Running a script.** See [Scripts a client runs](#scripts-a-client-runs) below.
+
+| Tool | What it does |
+|---|---|
+| `run_script` | Runs a script the client wrote, in JavaScript or Python, with the script API of the [Scripts tab](14-scripts.md), and gives what it printed and what its run would change. |
+
+A client cannot delete or rename files, write outside the project's folder, start VICE or a real C64, run the scripts
+of your project or change settings.
 
 ## Switching it on
 
@@ -204,18 +211,19 @@ the entry for it.
 ## Changes a client asks for
 
 Two tools change your project: `annotate` (names, comments and types in a re-assembled program) and `asm_write`
-(the files of an Assembler project). Two tools run the program without changing the project: `debug` and
-`build_run`. What happens when a client calls them is set by **What clients may do**:
+(the files of an Assembler project). A third does when the client asks it to: `run_script`, with what its script's
+run changed. Two tools run the program without changing the project: `debug` and `build_run`. What happens when a
+client calls them is set by **What clients may do**:
 
-| Setting | `annotate` and `asm_write` | `debug` and `build_run` |
+| Setting | `annotate`, `asm_write`, and the changes of `run_script` | `debug`, `build_run`, and a script's run |
 |---|---|---|
 | **Read only** | Refused. The client is told that Mimir is set to read only. | Refused, with the same message. |
 | **Ask before each change** | Mimir shows you the changes and makes them when you choose **Apply**. This is how Mimir comes. | Done without asking. |
 | **Change without asking** | Made at once. A notice in the corner says so. | Done without asking. |
 
-> **Note:** With the last two settings a client starts the debugger, sets breakpoints and builds the project without
-> asking you. That changes nothing in your project but its breakpoints. Choose **Read only** when you want a client to
-> look and do nothing.
+> **Note:** With the last two settings a client starts the debugger, sets breakpoints, builds the project and runs
+> scripts it writes without asking you. That changes nothing in your project but its breakpoints. Choose **Read only**
+> when you want a client to look and do nothing.
 
 With **Ask before each change**, this dialog comes up over the window:
 
@@ -300,6 +308,53 @@ not in the file, a data file, a batch file, a path outside the folder), the clie
 > **Note:** While the Assembler is debugging, the sources cannot change, and `asm_write` is refused. The client is
 > told to stop the debugger first.
 
+## Scripts a client runs
+
+Some questions no tool answers: what a table holds once it is decrypted, what a packed part unpacks to, which files
+of the mounted disk have a given byte in them. For those a client writes a script and runs it with `run_script`.
+The script is JavaScript or Python, and it gets what a script of the [Scripts tab](14-scripts.md) gets: the
+program's memory and names, the program's own routines to call, Sindri and Brokkr, the mounted disk and tape, the
+loaders, the music and the blocks. The [scripting guide](../scripting.md) describes it all, and the client reads it
+with `help`. What the script prints is the client's answer.
+
+**A run changes nothing.** The script runs in safe mode, as a script of your own does with **Safe mode** on: the
+answer lists what the run would change, and nothing is changed. These are the bytes of the program it wrote, and
+what it named, commented, marked and made junk.
+
+**The client can ask for the changes.** It runs the script again and asks for them to be made. With **Ask before
+each change**, this dialog comes up over the window. The script has already run when you see it, in safe mode, so
+the changes shown are exactly the ones **Apply** makes:
+
+<!-- shot: the dialog that asks before the changes of a client's script are made: who asks, its reason, the changes, the script, Decline and Apply -->
+![The dialog that asks before the changes of a client's script are made](images/mcp-approve-script.png)
+
+1. Who asks: the client, as it names itself.
+2. Its reason, in its own words.
+3. The changes its run came to: bytes of the program as they were and as the script left them, then names, comments
+   and types.
+4. The script. Click the line to read it.
+5. **Decline** makes none of them and tells the client so. It has the focus, and `Esc` does the same.
+6. **Apply** makes them all.
+
+The changes are one step, and `Ctrl+Z` takes them all back. Bytes the script changed become patches, listed with
+your own under **Patches**, where each can be switched off or taken out. In an
+[Assembler project](10-assembler.md) the program's bytes are what the sources assemble to, so a script's changes to
+them are not kept there; a client changes the sources with `asm_write`.
+
+**What a script cannot do from here.** A script of the Scripts tab can ask Mimir to write an export, build and run,
+play a tune, add to the library, mount a disk, change the project's scripts, write an Assembler project's files and
+start the debugger. A client's script can ask too, and nothing of it is done: the answer lists what was asked. The
+tools `debug`, `build_run` and `asm_write` do what they cover. A client's script also has no windows of its own,
+and files it makes with `save()` are not kept.
+
+**A run that does not end.** A run is stopped after 30 seconds, or after the time the client asked for, at most five
+minutes. To stop one yourself, click **MCP** in the title bar and choose **Stop** on its row. One script runs at a
+time: while a client's script runs, **Run** in the Scripts tab waits, and the other way round.
+
+> **Note:** A script is a program the client wrote, running in Mimir. It runs where your own scripts run, with no
+> network and no files of your computer. It can read what a script of yours can: the mounted disk and tape, the
+> [library](05-graphics-memory-library.md) and the project's scripts. With **Read only**, no script is run.
+
 ## Seeing what clients asked
 
 Click **MCP** in the title bar. The dot is green while the server runs, blinks while a client is being answered, and
@@ -310,7 +365,8 @@ is red when the server could not start.
 
 1. The chip in the title bar. It is there while the server is switched on.
 2. How the server stands, and what clients may do.
-3. A call: when, which client, what it asked, and how it went with the first line of the answer.
+3. A call: when, which client, what it asked, and how it went with the first line of the answer. A script that is
+   running has a **Stop** button here.
 4. A call Mimir refused, with the reason the client was given.
 5. **Settings…** opens the MCP page. **Clear** empties the list.
 
@@ -322,6 +378,7 @@ The list is kept while Mimir runs, the newest 200 calls.
 - Every call must carry the key. A web page in a browser is refused even with it.
 - A client gets what the tools give: the program's listing, bytes, names and comments, the debugger's state, the
   C64's screen as text and as a picture, an Assembler project's files, the project's name and folder, and this manual.
+  A script it runs can also print what is on the mounted disk and tape, in the library and in the project's scripts.
   The client sends what it reads to its AI service, as it does with anything else you show it.
 - The MCP tab gives its client the key in a file in Mimir's settings folder (`mcp-client.json`) or in its
   environment, never on its command line.
@@ -345,6 +402,9 @@ The list is kept while Mimir runs, the newest 200 calls.
 | *This is not an Assembler project* | The client called `asm_read`, `asm_check` or `asm_write` in a re-assembled program. |
 | *The files were changed in Mimir while the changes waited for the user* | You edited a file between the question and your answer, so nothing was written. The client can read it again and ask anew. |
 | *The Assembler is debugging the program, and its sources cannot change meanwhile* | The client tried to write while Debug was on. |
+| *The script ran longer than … seconds and was stopped* | A client's script did not end in its time. Nothing was changed. |
+| *The script was stopped in Mimir before it ended* | You chose **Stop** on a client's script in the list of calls. |
+| *A script is running in Mimir (one runs at a time)* | The client asked for a script while one of yours, or another of its own, was running. |
 | *Mimir's MCP server is off: … would not reach the project* | Shown in the MCP tab. Choose **Switch the server on and start …**, or **Start without it**. |
 | *… is not on this computer* | The MCP tab's client is not installed, or not where PowerShell finds programs. Choose **Install …**, or another client in Settings. |
 | *Mimir's key has changed since … started* | You made a new key while the MCP tab's client ran. Choose **Restart**. |
@@ -355,5 +415,6 @@ The list is kept while Mimir runs, the newest 200 calls.
   which `asm_write` changes.
 - A client cannot delete or rename a file, write a data file, a batch file, a shell script, a makefile or a script,
   or write outside the project's folder.
-- A client cannot open another project or file, mount a disk, export, run scripts, or start VICE or a real C64.
+- A client cannot open another project or file, mount a disk, export, run a script of your project, or start VICE or
+  a real C64. A script it writes itself can ask for some of this, and it is not done.
 - A client cannot change watchpoints or a breakpoint's condition, only put breakpoints in and take them away.

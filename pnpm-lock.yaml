@@ -125,7 +125,13 @@ importers:
       '@mimir/core':
         specifier: workspace:*
         version: link:../core
+      '@modelcontextprotocol/server':
+        specifier: 2.6.0
+        version: 2.6.0
     devDependencies:
+      '@modelcontextprotocol/client':
+        specifier: 2.6.0
+        version: 2.6.0
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5

@@ -9,6 +9,8 @@ import { mcpCallText, mcpTool, type McpAnswer, type McpHeard } from '@mimir/core
 import { MCP_ANSWER_MAX, MCP_IMAGE_MAX, type McpCallEvent } from '../../shared/mcp';
 import { searchGuide, searchSnippet, guideSections, type GuideSection } from './guide';
 import { refreshMcp, useMcp } from '../store/mcp';
+import { useScripts } from '../store/scripts';
+import { stopScript } from './scriptrun';
 
 /** the workspace's answer to a call (every tool but help) */
 export type McpHost = (e: McpCallEvent) => Promise<McpAnswer>;
@@ -72,6 +74,17 @@ const firstLine = (t: string): string => { const l = t.split('\n', 1)[0]; return
 
 /** the calls being answered: one a client gave up is not answered */
 const gone = new Set<number>();
+/** what is told when a call is given up while it is carried out (run_script stops its run) */
+const whenGone = new Map<number, () => void>();
+export function mcpWhenGone(id: number, then: () => void): () => void {
+  whenGone.set(id, then);
+  return () => { whenGone.delete(id); };
+}
+
+/** the script a client's run_script runs is the running one under this id (no script of the project has it) */
+export const MCP_RUN_ID = 'mcp:run';
+/** the client's script that is running is stopped (the activity window's Stop); another script's run is left */
+export function stopMcpScript(): void { if (useScripts.getState().running === MCP_RUN_ID) stopScript(); }
 
 async function answer(e: McpCallEvent): Promise<McpAnswer> {
   if (!mcpTool(e.tool)) return { text: `Mimir has no tool "${e.tool.slice(0, 64)}"`, isError: true };
@@ -103,6 +116,7 @@ export function startMcp(): () => void {
     if (!c || (c.state !== 'running' && c.state !== 'asking')) return;
     gone.add(id);
     s.moved(id, 'gone', 'The client gave the call up');
+    whenGone.get(id)?.();
     // a question to the user about it goes: nothing is changed
     s.asks.find(a => a.id === id)?.answer(false);
     s.asked(id);

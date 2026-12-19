@@ -198,6 +198,14 @@ test.describe('an Assembler project', () => {
       expect((await call('project_overview')).text).toContain('asm_read');
     });
 
+    await test.step('run_script reads the sources with the script API; the program\'s bytes are the sources\' own and are not changed', async () => {
+      const r = await call('run_script', { apply: true, code: 'print(assembler.files.map(f => f.path).sort().join(","));\nprint(assembler.read("main.asm").split("\\n")[1].trim());\nmem[files[0].start + 2] ^= 0xff;' });
+      expect(r.isError, r.text).toBe(false);
+      expect(r.text).toContain('It printed (2 lines):\nmain.asm,notes.txt\nstart:  ldx #0');
+      expect(r.text).toMatch(/Cannot be made \(1\):\n- 1 byte of the program changed: in an Assembler project .* Change the sources with asm_write/);
+      expect(r.text).toMatch(/The run changed nothing in the project, so there was nothing to make\.$/);
+    });
+
     await test.step('asm_write shows the lines taken away and put in; Esc declines and nothing is written', async () => {
       const asked = call('asm_write', { reason: 'count to five instead', edits: [{ file: 'main.asm', from: 5, to: 5, text: '        cpx #5' }, { file: 'main.asm', from: 7, text: '        inc $d020' }] });
       await expect(approve).toBeVisible();

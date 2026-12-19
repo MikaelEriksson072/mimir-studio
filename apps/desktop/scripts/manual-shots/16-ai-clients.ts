@@ -33,6 +33,19 @@ const CHANGES = {
 };
 
 /** the Assembler project of the picture of a client's change to its files */
+/** run_script's picture: a script that comments every instruction that sets the border colour */
+const SCRIPT = {
+  apply: true,
+  reason: 'Comment every instruction that sets the border colour, to see which interrupts change it',
+  code: [
+    '// every instruction that sets the border colour',
+    'let n = 0;',
+    'for (const b of blocks.all.filter(b => b.type === "code"))',
+    '  for (let a = b.start; a < b.end - 2; a++)',
+    '    if (mem[a] === 0x8d && word(a + 1) === 0xd020) { note(a, "sets the border colour"); n++; }',
+    'print(n, "places set the border colour");',
+  ].join('\n'),
+};
 const HELLO = [
   'BasicUpstart2(start)', '', 'start:  lda #$00', '        sta $d020', '        sta $d021', '        ldx #0', 'loop:   lda message,x', '        beq done', '        sta $0400,x',
   '        inx', '        bne loop', 'done:   rts', '', 'message:', '        .text "hello from mimir"', '        .byte 0', '',
@@ -130,6 +143,26 @@ export const SHOTS: Shot[] = [
       { at: page => approve(page).locator('.mcp-reason'), place: 'left' },
       { at: page => approve(page).getByLabel('Changes to main.asm'), place: 'left' },
       { at: page => approve(page).locator('#mcp-write-check'), place: 'left' },
+      page => approve(page).getByRole('button', { name: 'Decline' }),
+      page => approve(page).getByRole('button', { name: 'Apply' }),
+    ],
+  },
+  {
+    name: 'mcp-approve-script',
+    settings: { mcpOn: true },
+    setup: async ({ page }) => {
+      const client = await connect(page);
+      // (not waited for: the call is answered when the dialog is, and the app closes with it open)
+      void client.callTool({ name: 'run_script', arguments: SCRIPT }).catch(() => undefined);
+      await approve(page).waitFor();
+      await approve(page).locator('.mcp-script summary').click();
+    },
+    area: page => approve(page),
+    callouts: [
+      { at: page => approve(page).locator('.modal-head span').first(), place: 'left' },
+      { at: page => approve(page).locator('.mcp-reason'), place: 'left' },
+      { at: page => approve(page).getByLabel('Changes', { exact: true }), place: 'left' },
+      { at: page => approve(page).locator('.mcp-script summary'), place: 'left' },
       page => approve(page).getByRole('button', { name: 'Decline' }),
       page => approve(page).getByRole('button', { name: 'Apply' }),
     ],

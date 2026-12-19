@@ -2,12 +2,13 @@
  * window with the calls AI clients made, the dialog that asks before a client's changes are made, and the box of
  * Settings → MCP with how a client is set up. The calls themselves are answered in lib/mcp-host.ts. */
 import { useEffect, useState } from 'react';
-import { mcpNotDone, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan } from '@mimir/core';
+import { mcpNotDone, mcpScriptChanges, mcpScriptNot, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpScriptPlan } from '@mimir/core';
 import { CLAUDE_INSTALL, claudeCommand, mcpJson } from '../../shared/mcp';
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { refreshMcp, useMcp, type McpAsk, type McpCall } from '../store/mcp';
+import { stopMcpScript } from '../lib/mcp-host';
 
 const ACCESS_TEXT = { read: 'clients read only', ask: 'changes are asked about here first', write: 'clients change the project without asking' } as const;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -54,7 +55,7 @@ export function McpActivity({ onSettings }: { onSettings: () => void }) {
                   <td className="mono">{clock(c.at)}</td>
                   <td>{c.client}</td>
                   <td className="mono">{c.text}</td>
-                  <td title={c.note}><b>{STATE_TEXT[c.state]}</b>{c.ms != null && <span className="muted"> · {c.ms < 1000 ? `${c.ms} ms` : `${(c.ms / 1000).toFixed(1)} s`}</span>}{c.note && <div className="mcp-note">{c.note}</div>}</td>
+                  <td title={c.note}><b>{STATE_TEXT[c.state]}</b>{c.state === 'running' && c.tool === 'run_script' && <button className="btn tiny mcp-stop" onClick={() => stopMcpScript()} title="Stop the script this client is running: nothing is changed">Stop</button>}{c.ms != null && <span className="muted"> · {c.ms < 1000 ? `${c.ms} ms` : `${(c.ms / 1000).toFixed(1)} s`}</span>}{c.note && <div className="mcp-note">{c.note}</div>}</td>
                 </tr>
               ))}
             </tbody>
@@ -85,6 +86,7 @@ export function McpApprove() {
   }, [id]);
   if (!ask) return null;
   if (ask.write) return <McpApproveWrite ask={ask} plan={ask.write} more={more} />;
+  if (ask.script) return <McpApproveScript ask={ask} plan={ask.script} more={more} />;
   const plan = ask.plan;
   if (!plan) return null;
   const made = plan.plan.done, not = mcpNotDone(plan);
@@ -101,6 +103,44 @@ export function McpApprove() {
             <div className="mcp-sub">Not possible ({not.length})</div>
             <ul className="mcp-changes mcp-not" aria-label="Not possible">{not.map((d, i) => <li key={i}>{d}</li>)}</ul>
           </>}
+          {more > 0 && <p className="muted small" role="status">{plural(more, 'more request')} {more === 1 ? 'is' : 'are'} waiting after this one.</p>}
+        </div>
+        <div className="modal-foot">
+          <span className="grow">Apply {made.length === 1 ? 'this change' : `these ${made.length} changes`}?</span>
+          <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
+          <button className="btn primary" onClick={() => ask.answer(true)}>Apply</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** the lines of a script and of its changes shown at most (the rest is counted) */
+const SCRIPT_SHOWN = 400, CHANGES_SHOWN = 200;
+/** the same dialog for run_script: the script a client ran (it has run, in safe mode: nothing is changed yet), what
+ *  its run changes in the project, and what of it cannot be made */
+function McpApproveScript({ ask, plan, more }: { ask: McpAsk; plan: McpScriptPlan; more: number }) {
+  const made = mcpScriptChanges(plan), not = mcpScriptNot(plan), code = plan.ask.code.replace(/\r\n?/g, '\n').split('\n');
+  return (
+    <div className="modal-back mcp-back">
+      <div className="modal wide mcp-approve" role="alertdialog" aria-modal="true" aria-label="An AI client asks to change the project">
+        <div className="modal-head"><span><Icon name="warn" size={14} /> {ask.client} asks to change the project with a script</span></div>
+        <div className="modal-body">
+          <p>An AI client connected to Mimir's MCP server ran a {plan.ask.lang === 'py' ? 'Python' : 'JavaScript'} script in safe mode and asks for the {made.length === 1 ? 'change' : `${made.length} changes`} its run came to. Nothing is changed until you apply {made.length === 1 ? 'it' : 'them'}, and Ctrl+Z undoes {made.length === 1 ? 'it' : 'them all in one step'}.</p>
+          {plan.ask.reason && <p className="mcp-reason"><span className="muted">Its reason, in its own words:</span> <q>{plan.ask.reason}</q></p>}
+          <div className="mcp-sub">{plural(made.length, 'change')}</div>
+          <ul className="mcp-changes" aria-label="Changes">
+            {made.slice(0, CHANGES_SHOWN).map((d, i) => <li key={i} className="mono">{d}</li>)}
+            {made.length > CHANGES_SHOWN && <li className="muted">… and {plural(made.length - CHANGES_SHOWN, 'more change')}</li>}
+          </ul>
+          {not.length > 0 && <>
+            <div className="mcp-sub">Not possible ({not.length})</div>
+            <ul className="mcp-changes mcp-not" aria-label="Not possible">{not.slice(0, CHANGES_SHOWN).map((d, i) => <li key={i}>{d}</li>)}</ul>
+          </>}
+          <details className="mcp-script">
+            <summary>The script ({plural(code.length, 'line')})</summary>
+            <pre className="mono" aria-label="The script">{code.slice(0, SCRIPT_SHOWN).join('\n')}{code.length > SCRIPT_SHOWN ? `\n… and ${plural(code.length - SCRIPT_SHOWN, 'more line')}` : ''}</pre>
+          </details>
           {more > 0 && <p className="muted small" role="status">{plural(more, 'more request')} {more === 1 ? 'is' : 'are'} waiting after this one.</p>}
         </div>
         <div className="modal-foot">

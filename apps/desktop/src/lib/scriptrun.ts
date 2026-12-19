@@ -43,12 +43,13 @@ export function warmPython(): void {
   void workerOf('py').remote.python(pythonUrl()).catch(() => { /* the run says why */ });
 }
 
-/** Run a script that checked ok; rejects with "stopped" when stopScript() ends the run. */
-export function runScriptInWorker(env: ScriptEnv, script: Pick<UserScript, 'source' | 'lang' | 'code' | 'pads' | 'init'>, opts: ScriptRunOpts = {}): Promise<ScriptRun> {
+/** Run a script that checked ok; rejects with "stopped" when stopScript() ends the run. `windows` false: the run has
+ *  no windows of its own (gui.available is false): one an MCP client asked for, which nobody is there to answer. */
+export function runScriptInWorker(env: ScriptEnv, script: Pick<UserScript, 'source' | 'lang' | 'code' | 'pads' | 'init'>, opts: ScriptRunOpts = {}, windows = true): Promise<ScriptRun> {
   const kind: Kind = script.code === 'py' ? 'py' : 'other', { remote, gui } = workerOf(kind);
   if (kind === 'py') opts = { ...opts, python: pythonUrl() };
   // a JavaScript or Python script has windows (gui): what is done in them goes to this run
-  if (script.code && gui) { opts = { ...opts, gui }; guiStart(gui); }
+  if (script.code && gui && windows) { opts = { ...opts, gui }; guiStart(gui); }
   const files = env.files.map(f => ({ load: f.load, bytes: f.bytes }));
   return new Promise<ScriptRun>((ok, fail) => {
     reject = fail; running = kind;

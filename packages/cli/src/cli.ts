@@ -1,4 +1,4 @@
-/* mimir analyse | export | verify | unpack | measure | disks | demo — batch and CI front end for @mimir/core. */
+/* mimir analyse | export | verify | unpack | measure | disks | mcp | demo — batch and CI front end for @mimir/core. */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -10,9 +10,15 @@ import {
   covertSummary, dlocSummary, krillPackerName, readBitfireDisk, readBoozeDisk, readCovertDisk, readDlocDisk, readKrillDisk, readDiskSpeedDisk, readOceanDisk, readParaProtectDisk, readPirateSlayerDisk, readSparkleDisk, readSpindleDisk,
   type Cartridge, type DecisionCheck, type FileInput, type GoneWhy, type ProblemCode, type Project, type RunCheck, type SerializedProject, type Settings, type UnpackRun, type UnpackTape,
 } from '@mimir/core';
+import type { Readable, Writable } from 'node:stream';
+import { serveMcp } from './mcp';
 import { find64tass, findC64Roms, findKickAssJar, findVice, run64tass, runKickAssembler, splitArgs, writeVfs, type KickRunResult } from '@mimir/core/node';
 
-export interface Io { out: (s: string) => void; err: (s: string) => void; cwd: string }
+/** `stdin` and `stdout`: the streams of `mimir mcp`'s protocol (the process's own when not given) */
+export interface Io { out: (s: string) => void; err: (s: string) => void; cwd: string; stdin?: Readable; stdout?: Writable }
+
+/** the version `mimir mcp` says it is (the package's) */
+const VERSION = '1.0.0';
 
 const USAGE = `Mimir Studio command line
 
@@ -33,6 +39,13 @@ Usage:
                 it mounts one, and counts the disks each loader's reader takes (Spindle, Bitfire,
                 BoozeLoader, Sparkle, Krill's loader, the Covert Bitops loader, DLoC's loader, Pirate Slayer), all and
                 different ones; --list prints a line per disk a reader takes
+  mimir mcp     <file.prg | cartridge.crt | project.mimir.json>... [--bank <n>]
+                an MCP server over stdio for an AI client (Claude Code, Codex, Cursor): the files analysed as
+                the app analyses them, and the tools that read the result (project_overview, listing, blocks,
+                xrefs, memory, search, problems). Nothing is changed, built or run; the files are read again
+                when they change. The client starts the command itself, as
+                  claude mcp add mimir-file -- node <repo>/packages/cli/dist/index.js mcp <file.prg>
+                (not through pnpm, which writes to the standard output the protocol is on)
   mimir demo    [-o raster-demo.prg]
 
 Options:
@@ -502,6 +515,13 @@ export async function main(argv: string[], io: Io): Promise<number> {
         writeFileSync(target, run.saved.prg);
         io.out(`Wrote ${target} (${run.saved.prg.length} bytes, start $${h4(run.saved.entry)})`);
         return 0;
+      }
+      case 'mcp': {
+        if (!inputs.length) { io.err('mcp needs a file: mimir mcp <file.prg | cartridge.crt | project.mimir.json>'); return 2; }
+        const paths = inputs.map(f => resolve(io.cwd, f)), bank = bankFlag(flags);
+        const home = /\.json$/i.test(paths[0]) ? { name: basename(paths[0]).replace(/(\.mimir)?\.json$/i, ''), dir: dirname(paths[0]) } : null;
+        // (what loading says goes to standard error: standard output is the protocol's)
+        return serveMcp({ load: () => loadProject(inputs, io, sets, bank), paths, home, version: VERSION, err: io.err, stdin: io.stdin, stdout: io.stdout });
       }
       case 'measure':
         return measureCmd(inputs, io, sets, flags);

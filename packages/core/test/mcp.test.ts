@@ -15,8 +15,9 @@ const plan = (args: unknown, c = ctx): McpAnnotatePlan => { const p = mcpAnnotat
 
 describe('the MCP tools', () => {
   it('start with nine that read and annotate, each with a schema that takes nothing it does not name', () => {
-    // (the seven after them run the program and write an Assembler project: mcp-live.test.ts)
-    expect(MCP_TOOLS).toHaveLength(16);
+    // (the seven after them run the program and write an Assembler project: mcp-live.test.ts; the last runs a script:
+    // mcp-script.test.ts)
+    expect(MCP_TOOLS).toHaveLength(17);
     expect(MCP_TOOLS.slice(0, 9).map(t => t.name)).toEqual(['project_overview', 'listing', 'blocks', 'xrefs', 'memory', 'search', 'problems', 'help', 'annotate']);
     for (const t of MCP_TOOLS) {
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
@@ -49,6 +50,11 @@ describe('the MCP tools', () => {
     expect(t).toContain('0943            irq_top:');
     expect(t.find(l => l.startsWith('0943  ee 19 d0'))).toMatch(/inc VIC_IRQ_STATUS/);
     expect(t[t.length - 1]).toBe('… more follows: call listing with from "$0951"');
+    // a few lines asked for at a block's start: its head and label, and the first instruction with them, so that
+    // the next part starts after it
+    const few = text('listing', { from: 'start', lines: 2 }).split('\n');
+    expect(few.some(l => l.startsWith('0810  20 44 e5'))).toBe(true);
+    expect(few[few.length - 1]).toBe('… more follows: call listing with from "$0813"');
     // the part asked for goes on where the last ended
     expect(text('listing', { from: '$0951', lines: 1 })).toContain('0951  ');
 

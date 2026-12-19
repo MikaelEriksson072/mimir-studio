@@ -2,7 +2,7 @@
   "name": "@mimir/cli",
   "version": "1.0.0",
   "private": true,
-  "description": "mimir analyse | export | verify — batch and CI front end for @mimir/core.",
+  "description": "mimir analyse | export | verify | mcp — batch and CI front end for @mimir/core.",
   "license": "GPL-3.0-only",
   "type": "module",
   "bin": {
@@ -15,9 +15,11 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@mimir/core": "workspace:*"
+    "@mimir/core": "workspace:*",
+    "@modelcontextprotocol/server": "2.6.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "^22.20.5",
     "tsup": "^8.5.1",
     "tsx": "^4.20.0",

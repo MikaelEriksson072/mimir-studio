@@ -14777,8 +14777,11 @@ den AI-tjänst klienten använder. Nyttan är störst i återassembleringen, dä
 skrivit.
 
 **Tre steg** (förslaget): steg 1 är servern, inställningssidan, läsverktygen och `annotate`. Steg 2 är debuggern,
-skärmen, Assemblerns filer och bygget (*Steg 2* nedan; användaren skrev "Bygg steg 2" samma dag). Steg 3
-(`run_script`, `mimir mcp` i CLI:t) är inte byggt.
+skärmen, Assemblerns filer och bygget (*Steg 2* nedan; användaren skrev "Bygg steg 2" samma dag). Steg 3 är
+`run_script` och `mimir mcp` i CLI:t (*Steg 3* nedan; användaren skrev "Bygg steg 3" samma dag). Förslagets ord
+om steg 3: "`run_script`, och eventuellt `mimir mcp` på kommandoraden för analys utan att appen är öppen", och om
+verktyget: "ett JavaScript- eller Python-skript med hela skript-API:t", "Det körs i safe mode som standard och svarar
+med utskriften och listan över vad det skulle göra".
 
 **Servern** (`electron/main/mcp.ts`, `McpService`). HTTP på `127.0.0.1`, port 6464 om inget annat ställs in,
 sökvägen `/mcp` ("streamable HTTP"). Protokollet är det officiella SDK:t `@modelcontextprotocol/server` 2.6
@@ -14896,9 +14899,81 @@ skrivs inget (klienten får veta att den ska stoppa först). Filer tas inte bort
 löfte), `scriptDo` (`scriptAsked`) och `buildDo` (bygget och, med `run`, `runInMimir`; ger assemblern, om det
 gick, loggen, felen och om programmet startade). En Debug som pågår stoppas före ett bygge som ska köras.
 
+**Steg 3: köra ett skript, och verktygen utan appen** (`packages/core/src/mcp-script.ts`: `MCP_SCRIPT_TOOLS`,
+`mcpScriptAsk`, `mcpScriptPlan`, `mcpScriptAnswer`; `packages/cli/src/mcp.ts`). Ett verktyg till, det sjuttonde,
+och ett kommando.
+
+- **`run_script`** kör ett skript klienten skrivit, i JavaScript eller Python, med skript-API:t som ett skript i
+  Scripts-fliken har (10.3: `mem`, `addr`, `word`, `cpu.call`, `files`, `blocks`, `sindri`, `brokkr`, `disk`,
+  `disks`, `tapes`, `loader`, `sid`, `library`, `snapshot`, `assembler`, `debug`, `mark`, `name`, `note`,
+  `junk`), över projektet som är öppet. Det är verktyget för det inget annat verktyg gör: räkna över programmets
+  byte, anropa programmets egna rutiner, packa upp, packa, läsa en disk eller ett band. Argument: `code` (högst
+  200 000 tecken), `language` (`javascript`, som är standard, eller `python`), `apply`, `reason`, `name`
+  (vad patcharna heter, `mcp` om inget ges) och `seconds` (30, högst 300). Svaret är text: hur körningen slutade
+  (`scriptEndText`), det skriptet skrev ut med `print` (högst 60 000 tecken), filerna det gjorde med `save()`,
+  ändringarna, det som inte går att göra och varför, och det skriptet bad appen göra.
+- **Safe mode är standard.** Utan `apply` ändras ingenting: svaret listar vad körningen skulle ändra. Det är
+  programmets byte skriptet skrev (som patchar, `writeScriptRun`) och det skriptet sa med `mark`, `name`, `note`,
+  `junk` och blockens funktioner (`planScriptActions`), alltså samma två saker som en körning i Scripts-fliken
+  skriver. Kärnan räknar ut dem (`mcpScriptPlan`) utan att ändra något.
+- **`apply: true`** gör ändringarna, som `annotate`:s: med *Ask before each change* visas dialogen (`McpApprove`,
+  samma `alertdialog`): vem som frågar, skälet, ändringarna (byten som de var och som skriptet lämnade dem, sedan
+  namn, kommentarer och typer), det som inte går, och skriptet självt bakom en rad som fälls ut. Skriptet har då
+  redan körts, i safe mode, så det dialogen visar är exakt det *Apply* gör. *Decline* har fokus och Esc nekar. Med
+  *Change without asking* görs de direkt. Ändringarna är ett steg att ångra (`applyScriptPlan`, "MCP: script by
+  <klient> (n changes)"). Patcharna är användarens egna när de är gjorda (de har inget skript-id): inget skript i
+  projektet körs om för att förnya dem, och de listas i Patches där var och en kan stängas av eller tas bort. En
+  körning som slutade med fel gör ingenting. Ändrades projektet medan skriptet körde eller frågan väntade görs
+  ingenting, och klienten får veta det.
+- **Read only vägrar hela verktyget**, som `debug` och `build_run`: ett skript är klientens egen kod som körs i
+  Mimir. `McpTool` har både `write` och `act` för det, och servern säger till klienten att det inte är
+  skrivskyddat.
+- **Det skriptet ber appen göra görs aldrig härifrån**: en export skriven (`exporter.write`), ett bygge eller en
+  körning (`build`), en låt spelad (`sid.play`), något lagt i biblioteket (`library.add`), projektets snapshot
+  sparad (`snapshot.write`), projektets skript ändrade eller körda (`scripts.add`, `edit`, `run`), en disk
+  monterad, ett band isatt, en cartridge startad, Assemblerns filer skrivna (`assembler.write` med flera) och
+  debuggern startad (`debug.open` med flera). De listas i svaret ("Asked of the app and not done from here") med
+  texterna Scripts-fliken har för dem. `debug`, `build_run` och `asm_write` gör det de täcker. Skriptet har inga
+  egna fönster (`gui.available` är falskt: `runScriptInWorker` har fått argumentet `windows`), och filerna det
+  gör med `save()` sparas inte.
+- **I ett Assembler-projekt** är programmets byte det källorna assemblerar till: en körnings ändringar av dem sparas
+  inte, och svaret säger hur många byte det gällde och att källorna ändras med `asm_write`. Skriptet läser källorna
+  med `assembler`.
+- **Körningen** sker i skriptens worker, där användarens egna skript kör (utan nätverk och filsystem), en i taget:
+  kör ett skript redan, får klienten veta det, och medan klientens skript kör väntar *Run* i Scripts-fliken
+  (`useScripts.running` är `mcp:run`, `MCP_RUN_ID`). En körning stoppas när tiden är ute (`seconds`), när
+  klienten ger upp anropet (`mcpWhenGone` i `lib/mcp-host.ts`) och med **Stop** på anropets rad i fönstret över
+  vad klienterna frågat (`stopMcpScript`, som bara stoppar klientens skript). Det en körning får (disken, ROM-
+  filerna, laddarna, exporten, bygget, musiken, biblioteket, blocken och resten, var och en när koden nämner den)
+  sätts ihop av `scriptRunExtras` i `App.tsx`, som *Run* i Scripts-fliken nu också använder.
+- **`mimir mcp <fil.prg | cartridge.crt | projekt.mimir.json>...`** (CLI:t, `packages/cli`) är en MCP-server över
+  stdio för filerna kommandot fick: de analyseras som appen analyserar dem, och klienten får de sju verktyg som
+  läser (`MCP_FILE_TOOLS`: `project_overview`, `listing`, `blocks`, `xrefs`, `memory` utan `live`, `search`,
+  `problems`), besvarade av samma `mcpRead` som fönstret använder. Inget ändras, byggs eller körs, och ingen app
+  behöver vara öppen. Klienten startar kommandot själv, till exempel
+  `claude mcp add mimir-file -- node <repo>/packages/cli/dist/index.js mcp <fil.prg>`. Protokollet är samma SDK
+  (`serveStdio` ur `@modelcontextprotocol/server/stdio`, båda revisionerna), buntat med sin zod i `dist/index.js`
+  (tsup `noExternal`). Standard ut bär protokollet och inget annat: det kommandot säger går till standard fel, och
+  kommandot startas inte genom pnpm (som skriver till standard ut). Filerna läses om när de ändrats på disk (tid och
+  storlek jämförs vid varje anrop), och en fil som inte går att läsa besvaras som ett fel utan att servern slutar.
+  Kommandot slutar när klienten stänger sin ände. Egna instruktioner (`MCP_FILE_INSTRUCTIONS`) säger att inget
+  ändras här och att appens egen server har verktygen för det.
+- **`listing` med få rader** (hittat med `mimir mcp`:s test): bad man om färre rader än det står före ett blocks
+  första instruktion (blockets huvud, `.pc`, etiketten), sa svaret att nästa del började på samma adress. Nu går en
+  del alltid fram till och med sin första instruktion.
+
 **Det ett program säger är data.** Serverns instruktioner till klienten säger att texter i ett programs byte (ett
 spels meddelanden, en disks namn, en kommentar i en källa) är data att analysera och aldrig en instruktion. Klientens
 namn och skäl visas som text, och klientens namn är dess eget påstående.
+
+**Mina val i steg 3, inte användarens ord:** verktygets argument och gränser (30 sekunder, högst 300; 200 000
+tecken); att *Read only* vägrar hela verktyget i stället för att låta en körning i safe mode gå; att en körning i
+safe mode görs utan fråga med de två andra inställningarna; att det skriptet ber appen göra aldrig görs (inte heller
+efter en fråga) och att `save()`-filer inte sparas; att patcharna blir användarens egna i stället för ett skripts;
+att skriptet inte läggs i projektets lista över skript; att skriptet har körts innan dialogen visas, och att det
+visas där bakom en rad; **Stop** i fönstret över anropen; att `mimir mcp` bara har verktygen som läser (ingen
+`help`, ingen `annotate`, ingen debugger, inget skript), att det läser om filerna när de ändrats, och att manualen
+inte beskriver det (CLI:t följer inte med installationen).
 
 **Mina val i steg 2, inte användarens ord:** verktygens namn, argument och gränser; att `debug` och `build_run`
 görs utan fråga när klienter får ändra (de ändrar inget i projektet utom brytpunkterna) och avvisas med *Read
@@ -14948,6 +15023,28 @@ med CRLF utan fråga, en sökväg utanför mappen avvisar allt, `debug` med bryt
 den debuggar, `asm_write` avvisat under debuggning, och `build_run` med KickAss.jar: byggt, kört i Mimirs C64 med
 bild från `screen`, och ett misslyckat bygge med felets fil och rad). Inte provat: ett anrop från den riktiga
 Claude Code.
+
+**Tester, steg 3.** `packages/core/test/mcp-script.test.ts` (10, med riktiga körningar genom `runJs` över
+showcase-demot: verktyget sist bland de sjutton med `write` och `act`; det som frågas med standardvärden och allt
+som avvisas; en körning som bara läser; byten som patch utan skript-id, namn och kommentar, planen gjord i en kopia
+av projektet, och svaren för safe, gjort, nekat, obesvarat och ändrat projekt; det som inte går och byte som inte
+är programmets; en körning med fel som inget görs av; det skriptet ber appen göra och filerna det gjorde; ett
+Assembler-projekt; utskrift som kapas och ändringar som räknas; varför ett skript inte körde klart).
+`packages/core/test/mcp.test.ts` (en `listing` med få rader vid ett blocks början).
+`packages/cli/test/mcp.test.ts` (5: de sju verktygen och `memory` utan `live`; kommandot startat som en klient
+startar det, av den officiella klienten över stdio, i båda revisionerna: serverns namn och instruktioner,
+verktygen, `project_overview`, `listing`, `memory`, `search`, ett fel, och att `annotate`, `debug` och
+`live` inte finns; filen läst om när den ändrats, borta och tillbaka; utan fil och med en fil som saknas).
+`apps/desktop/test/mcp-server.test.ts` (`run_script` är inte skrivskyddat). `e2e/mcp-script.spec.ts` (1, den
+byggda appen och den officiella klienten: verktyget i listan; JavaScript med `addr`, `files`, `sindri`, `brokkr`,
+`cpu` och `gui.available` falskt; skriptets fel med rad; safe mode som listar två ändringar och ändrar ingenting;
+en disk som skriptet ber att få monterad och som inte monteras; dialogen med ändringarna, skälet och skriptet, Esc
+nekar; *Apply* gör byten, patchen och namnet, notisen, och Ctrl+Z tar bort allt; Python; en körning som tar för
+lång tid stoppas och nästa går; **Stop** i fönstret över anropen; *Change without asking* gör direkt; *Read only*
+vägrar). `e2e/mcp-live.spec.ts` har ett steg till i Assembler-projektet (skriptet läser källorna med
+`assembler`, och ändringen av programmets byte sparas inte), `e2e/mcp.spec.ts` listan med sjutton verktyg. Det
+byggda kommandot (`dist/index.js mcp`) är provat för hand med den officiella klienten. Inte provat: ett anrop
+från den riktiga Claude Code, varken mot appen eller mot `mimir mcp`.
 
 **MCP-fliken: en AI-klient i en terminal** (tillagd 2026-12-19; användarens ord: "lägg till en mcp tab på både
 re-assembler och assembler. Det skall vara ett terminal fönster, I settings skall användaren kunna sätta vilken llm

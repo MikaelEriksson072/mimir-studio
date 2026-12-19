@@ -1410,6 +1410,11 @@ button.tpl-ph:disabled { cursor: default; color: var(--fg-2); }
 .mcp-cmd { flex: 1 1 320px; min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 11.5px; overflow-wrap: anywhere; user-select: text; }
 .mcp-calls th:nth-child(3) { width: 34%; }
 
+/* run_script: the script in its approval dialog, and Stop in the activity window */
+.mcp-script { margin-top: 8px; }
+.mcp-script summary { cursor: pointer; color: var(--fg-3); font-size: 12px; }
+.mcp-script pre { margin: 6px 0 0; padding: 6px 8px; max-height: 220px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; white-space: pre; }
+.mcp-stop { margin-left: 8px; }
 /* the MCP tab (spec 13.11, MCP-fliken): the row over the terminal, a line of what to do, and the terminal itself */
 .mcp-term { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .mcp-term-bar { min-height: 32px; padding: 2px 8px; flex-wrap: nowrap; }

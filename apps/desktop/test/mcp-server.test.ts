@@ -76,6 +76,8 @@ describe('the MCP server', () => {
       const readOnly = (name: string) => tools.find(t => t.name === name)!.annotations?.readOnlyHint;
       expect(['debugger_state', 'screen', 'asm_read', 'asm_check'].map(readOnly)).toEqual([true, true, true, true]);
       expect(['debug', 'asm_write', 'build_run'].map(readOnly)).toEqual([false, false, false]);
+      // and the one of step 3, which runs a client's script
+      expect(readOnly('run_script')).toBe(false);
 
       const res = await client.callTool({ name: 'listing', arguments: { from: '$0810', lines: 5 } });
       expect(textOf(res)).toBe('listing {"from":"$0810","lines":5}');

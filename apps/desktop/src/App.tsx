@@ -101,10 +101,10 @@ import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPan
 import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
 import { McpActivity, McpApprove, McpChip } from './components/Mcp';
 import { McpTerminal } from './components/McpTerminal';
-import { mcpHear, mcpSaid, setMcpHost, startMcp } from './lib/mcp-host';
+import { MCP_RUN_ID, mcpHear, mcpSaid, mcpWhenGone, setMcpHost, startMcp } from './lib/mcp-host';
 import { refreshMcp, useMcp } from './store/mcp';
 import type { McpCallEvent } from '../shared/mcp';
-import { applyActionsPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, type McpAnswer, type McpContext } from '@mimir/core';
+import { applyActionsPlan, applyScriptPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, mcpScriptAnswer, mcpScriptAsk, mcpScriptCount, mcpScriptNotRun, mcpScriptOf, mcpScriptPlan, type McpAnswer, type McpContext } from '@mimir/core';
 import { MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
 import { asmMachineOf, NO_TABS, useAssembler } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
@@ -4103,6 +4103,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  or made when the user has said yes in the dialog (McpApprove). The changes are one step to undo */
   const mcpCall = async (e: McpCallEvent): Promise<McpAnswer> => {
     if (MCP_LIVE_TOOLS.some(t => t.name === e.tool)) return mcpLive(e);
+    if (e.tool === 'run_script') return mcpScript(e);
     await analysisSettled();
     const { A: a, R: r, project: p, S: st } = latest.current;
     const ctx: McpContext = { project: p, A: a, R: r, S: st, home: useProject.getState().home, asm: asmModeRef.current, liveMem: () => mcpDebuggerRef.current().info.live?.mem ?? null };
@@ -4127,6 +4128,53 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     update(`MCP: ${n} change${n === 1 ? '' : 's'} by ${e.client}`, d => applyActionsPlan(d, planned.plan));
     toast(`${e.client} made ${n} change${n === 1 ? '' : 's'} over MCP: Ctrl+Z undoes ${n === 1 ? 'it' : 'them'}`, 'ok');
     return mcpAnnotateAnswer(planned, 'done');
+  };
+  /** run_script: a client's script run in the scripts' worker over the project as it is, without windows of its own
+   *  and stopped when its time is up or its client gives up. What its run comes to in the project is worked out (safe
+   *  mode), and made when the client asked for that: refused, asked about or made as annotate's changes are, in one
+   *  step. What it asked the app to do beyond the project is only said. */
+  const mcpScript = async (e: McpCallEvent): Promise<McpAnswer> => {
+    const ask = mcpScriptAsk(e.args);
+    if ('error' in ask) return { text: ask.error, isError: true };
+    // (a script is the client's own code run here: not for a client that is to read only, as debug and build_run)
+    if (latest.current.S.mcpAccess === 'read') return { text: MCP_READ_ONLY, isError: true };
+    if (useScripts.getState().running) return mcpScriptNotRun(ask, 'busy');
+    await analysisSettled();
+    const { project: p, R: r, S: st, A: a } = latest.current, before = useProject.getState().present, asm = asmModeRef.current;
+    const script: UserScript = { id: MCP_RUN_ID, name: ask.name, ...mcpScriptOf(ask, codeLang) };
+    const env = scriptEnv(p, r, st, a.blocks, a.music);
+    const c = checkScript(env, script);
+    if (!c.ok) return mcpScriptNotRun(ask, { error: c.problems.find(x => x.level === 'error')?.msg ?? 'it does not check out' });
+    const opts = await scriptRunOpts(script, env, [], c, ask.code);
+    if (!opts) return mcpScriptNotRun(ask, { error: 'Mimir could not set its run up' });
+    await scriptRunExtras(script, MCP_RUN_ID, ask.code, opts);
+    // (another run may have started while this one was set up)
+    if (useScripts.getState().running) return mcpScriptNotRun(ask, 'busy');
+    useScripts.getState().set({ running: MCP_RUN_ID });
+    let late = false;
+    const timer = window.setTimeout(() => { late = true; stopScript(); }, ask.seconds * 1000), offGone = mcpWhenGone(e.id, () => stopScript());
+    let run: ScriptRun;
+    try { run = await runScriptInWorker(env, script, opts, false); }
+    catch (err) { return mcpScriptNotRun(ask, late ? 'time' : err instanceof Error && err.message === 'stopped' ? 'stopped' : { error: err instanceof Error ? err.message : String(err) }); }
+    finally { window.clearTimeout(timer); offGone(); useScripts.getState().set({ running: null }); }
+    const plan = mcpScriptPlan({ project: p, A: a, R: r, S: st, asm }, ask, run), n = mcpScriptCount(plan);
+    if (!ask.apply) return mcpScriptAnswer(plan, 'safe');
+    if (!plan.ok || !n) return mcpScriptAnswer(plan, 'applied');
+    if (useProject.getState().present !== before) return mcpScriptAnswer(plan, 'moved');
+    if (st.mcpAccess === 'ask') {
+      const log = useMcp.getState();
+      log.moved(e.id, 'asking');
+      const yes = await new Promise<boolean>(answer => { log.ask({ id: e.id, client: e.client, script: plan, answer }); });
+      useMcp.getState().asked(e.id);
+      if (!yes) {
+        if (useMcp.getState().calls.find(x => x.id === e.id)?.state === 'asking') useMcp.getState().moved(e.id, 'declined');
+        return mcpScriptAnswer(plan, 'declined');
+      }
+      if (useProject.getState().present !== before) return mcpScriptAnswer(plan, 'moved');
+    }
+    update(`MCP: script by ${e.client} (${n} change${n === 1 ? '' : 's'})`, d => applyScriptPlan(d, plan));
+    toast(`${e.client} made ${n} change${n === 1 ? '' : 's'} with a script over MCP: Ctrl+Z undoes ${n === 1 ? 'it' : 'them'}`, 'ok');
+    return mcpScriptAnswer(plan, 'applied');
   };
   const mcpCallRef = useRef(mcpCall); mcpCallRef.current = mcpCall;
   useEffect(() => { setMcpHost(e => mcpCallRef.current(e)); return () => setMcpHost(null); }, []);
@@ -4392,16 +4440,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (image && !roms.drive) toast('The ROMs have no 1541 DOS ROM: the script runs without the disk', 'warn');
     return { stopAt: stop, c64: { roms, disk: image && roms.drive ? image : null } };
   };
-  /** Run a script (`text`: its code as the editor has it, else as the project has it), in its worker; one at a time.
-   *  `write`: what it changes goes into the program also when the script is in safe mode (Write into the program) */
-  const runUserScript = async (id: string, text?: string, write = false, chain = 0) => {
-    const s = latest.current.project.userScripts?.find(x => x.id === id); if (!s) return;
-    if (useScripts.getState().running) { toast('A script is running: wait for it, or stop it in the Scripts tab', 'info'); return; }
-    const source = text ?? s.source, env = scriptEnvFor(id);
-    const c = checkScript(env, { source, lang: s.lang, code: s.code, pads: s.pads, init: s.init });
-    if (!c.ok) { const e = c.problems.find(p => p.level === 'error'); toast(`"${s.name}" does not check out${e?.line ? ` (line ${e.line})` : ''}: ${e?.msg}`, 'warn'); return; }
-    const opts = await scriptRunOpts(s, env, s.pads, c, source);
-    if (!opts) return;
+  /** what a JavaScript or Python script's run is given beyond scriptRunOpts, each when its code names it (`id`: the
+   *  script's own, whose code in the project's list of scripts is `source`) */
+  const scriptRunExtras = async (s: UserScript, id: string, source: string, opts: ScriptRunOpts): Promise<void> => {
     // the export, for a script whose code names it (a run of the script itself: not one on files or with values)
     if (s.code && /\bexporter\b/.test(source)) { await analysisSettled(); opts.export = scriptExportData(); }
     // and the build: the last one, and what it may ask to be built and started
@@ -4438,6 +4479,18 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (s.code && /\bsnapshot\b/.test(source)) { const f = latest.current.project.files.find(x => x.vsf); opts.snapshot = f?.vsf ? { name: f.name.replace(/\.prg$/i, '.vsf'), vsf: f.vsf } : null; }
     // and the program's blocks, as the analysis has them now
     if (s.code && /\bblocks\b/.test(source)) { await analysisSettled(); const { A: a1, R: r1, project: p1 } = latest.current; opts.blocks = scriptBlocksData(a1, r1, p1); }
+  };
+  /** Run a script (`text`: its code as the editor has it, else as the project has it), in its worker; one at a time.
+   *  `write`: what it changes goes into the program also when the script is in safe mode (Write into the program) */
+  const runUserScript = async (id: string, text?: string, write = false, chain = 0) => {
+    const s = latest.current.project.userScripts?.find(x => x.id === id); if (!s) return;
+    if (useScripts.getState().running) { toast('A script is running: wait for it, or stop it in the Scripts tab', 'info'); return; }
+    const source = text ?? s.source, env = scriptEnvFor(id);
+    const c = checkScript(env, { source, lang: s.lang, code: s.code, pads: s.pads, init: s.init });
+    if (!c.ok) { const e = c.problems.find(p => p.level === 'error'); toast(`"${s.name}" does not check out${e?.line ? ` (line ${e.line})` : ''}: ${e?.msg}`, 'warn'); return; }
+    const opts = await scriptRunOpts(s, env, s.pads, c, source);
+    if (!opts) return;
+    await scriptRunExtras(s, id, source, opts);
     useScripts.getState().set({ running: id });
     try {
       const r = await runScriptInWorker(env, { source, lang: s.lang, code: s.code, pads: s.pads, init: s.init }, opts);
