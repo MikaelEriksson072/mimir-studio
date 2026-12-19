@@ -37,7 +37,8 @@
  *                                             `@block table`, as the re-assembler's Table (curve/values), not data)
  *     byte[] 40 a line                        how many of a series of numbers an output writes a line (1 to 64;
  *                                             missing: 8): colour RAM a row of 40 a line; or as many as an input
- *                                             that is a number says (byte[] cols a line)
+ *                                             that is a number says (byte[] cols a line), or an output that is
+ *                                             one (byte[] size a line, @out size: number: a frame a line)
  *     { x: byte, y: byte, name: textsc[8] }   a record: fields of any type, also series and records ({ … }[] is a
  *                                             table of them: mixed types in a series)
  *     code                                    an output only: assembler code. The script gives lines of source (a
@@ -343,16 +344,19 @@ export function scriptBlockSpec(source: string, code?: ScriptCode | null): Scrip
     if (type.kind === 'code' && m[1] === 'in') { bad(`the input ${name}: code is what a script gives (@out ${name}: code): an input that is text or byte[] takes a text or bytes`); return; }
     list.push({ name, type, typeText: blockTypeText(type), ...(def !== undefined && def !== '' ? { default: def } : {}), comment, line });
   });
-  // a count or a length by name is an input that is a number
-  const numbers = new Set(spec.inputs.filter(p => p.type.kind === 'num' && p.type.of !== 'bool').map(p => p.name));
-  const named = (t: BlockType, out: string[] = []): string[] => {
-    if (t.kind === 'text' && typeof t.length === 'string') out.push(t.length);
-    if (t.kind === 'list') { if (typeof t.count === 'string') out.push(t.count); if (typeof t.line === 'string') out.push(t.line); named(t.of, out); }
+  // a count or a length by name is an input that is a number; how many an output writes a line also an output that is
+  // a number (`frames: byte[] size a line` with `@out size: number`: the script gives it, the block lays the lines out
+  // by it)
+  const isNum = (p: BlockPort) => p.type.kind === 'num' && p.type.of !== 'bool';
+  const numbers = new Set(spec.inputs.filter(isNum).map(p => p.name)), outNumbers = new Set(spec.outputs.filter(isNum).map(p => p.name));
+  const named = (t: BlockType, out: { n: string; line: boolean }[] = []): { n: string; line: boolean }[] => {
+    if (t.kind === 'text' && typeof t.length === 'string') out.push({ n: t.length, line: false });
+    if (t.kind === 'list') { if (typeof t.count === 'string') out.push({ n: t.count, line: false }); if (typeof t.line === 'string') out.push({ n: t.line, line: true }); named(t.of, out); }
     if (t.kind === 'record') for (const f of t.fields) named(f.type, out);
     return out;
   };
-  for (const p of [...spec.inputs, ...spec.outputs]) for (const n of named(p.type)) {
-    if (!numbers.has(n)) spec.problems.push({ line: p.line, msg: `${p.name}: "${n}" in its type is no input that is a number (declare it: @in ${n}: word = 16)` });
+  for (const [p, isOut] of [...spec.inputs.map(x => [x, false] as const), ...spec.outputs.map(x => [x, true] as const)]) for (const { n, line } of named(p.type)) {
+    if (!numbers.has(n) && !(line && isOut && outNumbers.has(n))) spec.problems.push({ line: p.line, msg: `${p.name}: "${n}" in its type is no input that is a number (declare it: @in ${n}: word = 16)${line && isOut ? `, or an output that is one (@out ${n}: number)` : ''}` });
     else if (n === p.name) spec.problems.push({ line: p.line, msg: `${p.name}: its type counts by itself` });
   }
   return spec;

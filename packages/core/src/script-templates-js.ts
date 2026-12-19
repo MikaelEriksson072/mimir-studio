@@ -11,6 +11,7 @@ import { ANIM_JS } from './sprite-anims';
 import { CHAR_ANIM_JS } from './char-anims';
 import { BITMAP_ANIM_JS } from './bitmap-anims';
 import { SCREEN_ANIM_JS } from './screen-anims';
+import { COLORTABLE_JS } from './color-tables';
 
 const W = 76;
 const box = (title: string, text: readonly string[]): string[] => [
@@ -1812,4 +1813,4 @@ const debugSnapshots = js('debug_snapshots', 'Snapshots: tries from the same mom
   '}',
 ]);
 
-export const JS_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, debugSnapshots, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, waveform, tableRecords, codeUnrolled, ...ANIM_JS, ...CHAR_ANIM_JS, ...BITMAP_ANIM_JS, ...SCREEN_ANIM_JS];
+export const JS_TEMPLATES: readonly ScriptTemplate[] = [xor, findText, findBytes, jumpTable, rle, diskFiles, callMany, sindriUnpack, sindriRun, brokkrPack, loaderFiles, exportOwn, buildPacked, sidFiles, sidNotes, libraryItems, blockRecords, snapshotState, scriptTools, diskMake, tapeMake, cartProgram, cartMake, cartList, asmCheck, debugTrace, debugProfile, debugC64, debugLive, debugSnapshots, screenShow, hexDump, guiXor, guiSprites, guiFind, tableSine, waveform, COLORTABLE_JS, tableRecords, codeUnrolled, ...ANIM_JS, ...CHAR_ANIM_JS, ...BITMAP_ANIM_JS, ...SCREEN_ANIM_JS];

@@ -1113,12 +1113,16 @@ A block cannot do harm to the source:
 - lines of the block that were changed by hand are not written over until you say so in its dialog;
 - a script that runs for more than 30 seconds is stopped; the code cannot change while it is debugged.
 
-The templates *Sine table, for a script block*, *Waveforms, for a script block*, *Records sorted, for a script block*
-and *Code written out, for a script block* (JavaScript and Python) are scripts to start from; the second makes a wave
-of 24 shapes (sine, triangle, saw, square, half sines, harmonics, noise, easing curves …) with its waves, phase, duty,
-envelope, steps, noise and rounding, as bytes, words or low/high tables (*Insert block* → *Table* → *A curve* puts in a
-block that calls it, and puts the script in the project the first time), the third reads a table of records with
-numbers and a text each, and gives records, texts and low/high tables, and the fourth gives code.
+The templates *Sine table, for a script block*, *Waveforms, for a script block*, *Colour tables, for a script block*,
+*Records sorted, for a script block* and *Code written out, for a script block* (JavaScript and Python) are scripts to
+start from; the second makes a wave of 24 shapes (sine, triangle, saw, square, half sines, harmonics, noise, easing
+curves …) with its waves, phase, duty, envelope, steps, noise and rounding, as bytes, words or low/high tables (*Insert
+block* → *Table* → *A curve* puts in a block that calls it, and puts the script in the project the first time), the
+third makes a table of C64 colours and animates it as frames (cycle, ping-pong, fades, a flash, a pulse, grow, sparkle,
+shine: *Insert block* → *Table* → *Colours* puts in a block that calls it, chosen by sight, and *Edit…* on the block
+shows the colours by sight again), the fourth reads a table of records with numbers and a text each, and gives records,
+texts and low/high tables, and the last gives code. How many numbers an output writes a line can be an output that is a
+number: colortable's `frames: byte[] table size a line` writes a frame a line by its `size`.
 
 ### <a id="g-script-block-code"></a>Code from a script
 

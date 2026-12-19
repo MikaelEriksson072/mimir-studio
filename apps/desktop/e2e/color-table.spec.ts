@@ -1,0 +1,131 @@
+/* Colour tables in an Assembler project (spec 10.7, Färgtabeller): Insert block → Table → Colours. The colours from a
+ * ramp, the palette clicked into the strip (at its end, in place of the one picked), one taken away, the tools; an
+ * effect played as raster bars, its frames a line each in the block of the script colortable, the template put in the
+ * project; Edit… on the block has the colours again by sight, a change written in its input. */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { stubDialogs, toast } from './helpers';
+
+test.use({ start: 'none' });
+
+/** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
+const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
+
+test('Insert block in the Assembler: a colour table made by sight (a ramp, the palette, the strip, the tools), animated by an effect played as raster bars, written as a block of the script colortable a frame a line; Edit… has the colours again', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'colours');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, 'BasicUpstart2(start)\nstart:\n  rts\n\n');
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const code = page.locator('.scr-editor .view-lines');
+  const dialog = page.getByRole('dialog', { name: 'Insert block' });
+  const lines = dialog.getByLabel('The lines');
+  const disk = () => readFileSync(file, 'utf8');
+  const strip = dialog.getByRole('listbox', { name: 'Its colours' });
+  const cells = strip.getByRole('option');
+  const palette = (name: string) => dialog.getByRole('group', { name: 'The palette' }).getByRole('button', { name, exact: true });
+  const colours = async () => (await cells.evaluateAll(els => els.map(e => e.getAttribute('aria-label')!.replace(/^Colour \d+: /, ''))));
+  await code.click();
+  await expect(page.locator('.scr-editor .inputarea')).toBeFocused();
+  await page.keyboard.press('Control+End');
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  await dialog.getByRole('radio', { name: 'Table', exact: true }).click();
+
+  await test.step('Colours: a blue bar to start with, played as raster bars; a ramp, the palette and the tools change the strip', async () => {
+    await dialog.getByRole('radio', { name: 'Colours' }).check();
+    await expect(dialog.getByRole('radiogroup', { name: 'Its values as' })).toHaveCount(0);
+    await expect(cells).toHaveCount(7);
+    expect(await colours()).toEqual(['blue', 'light blue', 'cyan', 'white', 'cyan', 'light blue', 'blue']);
+    await expect(dialog.getByLabel('What the block is')).toHaveText('7 colours, 7 bytes');
+    await expect(dialog.getByLabel('Raster bars, frame 1 of 1')).toBeVisible();
+    await expect(dialog.getByLabel('Name')).toHaveValue('colors');
+    await expect(dialog.getByRole('radio', { name: 'A block of the script colortable' })).toBeChecked();
+    // a ramp to start from
+    await dialog.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'Fire' }).click();
+    expect(await colours()).toEqual(['black', 'brown', 'red', 'orange', 'light red', 'yellow', 'white']);
+    // the palette: at the end; in place of the one picked; the picked one taken away (Delete)
+    await palette('Light grey (15)').click();
+    await expect(cells).toHaveCount(8);
+    await cells.nth(0).click();
+    await expect(cells.nth(0)).toHaveAttribute('aria-selected', 'true');
+    await palette('Blue (6)').click();
+    expect((await colours()).slice(0, 2)).toEqual(['blue', 'brown']);
+    await page.keyboard.press('Delete');
+    expect(await colours()).toEqual(['brown', 'red', 'orange', 'light red', 'yellow', 'white', 'light grey']);
+    await dialog.getByRole('button', { name: 'Remove' }).click();
+    expect(await colours()).toEqual(['red', 'orange', 'light red', 'yellow', 'white', 'light grey']);
+    // the tools: back to front, a step darker, there and back
+    await dialog.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Reverse' }).click();
+    expect(await colours()).toEqual(['light grey', 'white', 'yellow', 'light red', 'orange', 'red']);
+    await dialog.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Darker' }).click();
+    expect(await colours()).toEqual(['grey', 'light grey', 'light red', 'orange', 'red', 'brown']);
+    await dialog.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Clear' }).click();
+    await expect(cells).toHaveCount(0);
+    await expect(dialog.getByRole('alert')).toContainText('colors: one colour at least');
+    await dialog.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'Blue bar' }).click();
+    await dialog.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Clear' }).click();
+    for (const c of ['Blue (6)', 'Light blue (14)', 'Cyan (3)', 'White (1)']) await palette(c).click();
+    await dialog.getByRole('group', { name: 'Tools' }).getByRole('button', { name: 'Mirror' }).click();
+    expect(await colours()).toEqual(['blue', 'light blue', 'cyan', 'white', 'cyan', 'light blue', 'blue']);
+  });
+
+  await test.step('an effect: cycle makes a frame for each place, played, written a frame a line with its size and count', async () => {
+    await dialog.getByLabel('Each colour so many times').fill('2');
+    await dialog.getByRole('radio', { name: 'Cycle' }).check();
+    await expect(dialog.getByLabel('What the block is')).toHaveText('14 frames of cycle, 14 colours a frame: 196 bytes');
+    await expect(dialog.getByLabel('Frames', { exact: true })).toHaveAttribute('placeholder', '14');
+    await expect(dialog.getByRole('status', { name: 'The frame shown' })).toHaveText(/^Frame \d+ of 14$/);
+    // (it plays: the frame shown moves on)
+    const first = await dialog.getByRole('status', { name: 'The frame shown' }).textContent();
+    await expect(dialog.getByRole('status', { name: 'The frame shown' })).not.toHaveText(first!);
+    await dialog.getByRole('button', { name: 'Pause' }).click();
+    await expect(lines).toContainText(['// @script colortable', '// @in  colors  = [6, 14, 3, 1, 3, 14, 6]', '// @in  effect  = "cycle"', '// @in  stretch = 2', '// @out frames  = colors', '// @out size    = colors_size', '// @out count   = colors_count'].join('\n'));
+    await expect(lines).toContainText('// @block table\ncolors:\n        // frames: byte[] table size a line · every frame, one after the other, a frame a line\n        .byte $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06, $06\n        .byte $06, $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06\n');
+    await expect(dialog.getByLabel('About the script')).toContainText('The script colortable goes in the project\'s scripts with the block');
+    await expect(dialog.getByLabel('About the script')).toContainText('how many colours a frame has colors_size and how many frames colors_count');
+    // (as values: a frame a line too)
+    await dialog.getByRole('radio', { name: '.byte lines of its values' }).check();
+    await expect(lines).toContainText('// @block table\ncolors:\n        // colours: 14 frames of cycle, 14 colours a frame, a frame a line\n        .byte $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06, $06\n');
+    await dialog.getByRole('radio', { name: 'A block of the script colortable' }).check();
+    await dialog.getByLabel('Name').fill('bar');
+    await shot(page, 'color-table-insert');
+    await dialog.getByRole('button', { name: 'Insert' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(toast(page, /^Inserted the colour table of the script colortable/)).toBeVisible();
+    await expect.poll(disk, { timeout: 5000 }).toContain('// @script colortable\n// @in  colors  = [6, 14, 3, 1, 3, 14, 6]\n// @in  effect  = "cycle"\n// @in  stretch = 2\n// @out frames  = bar\n// @out size    = bar_size\n// @out count   = bar_count\n');
+    expect(disk()).toContain('bar:\n        // frames: byte[] table size a line · every frame, one after the other, a frame a line\n        .byte $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06, $06\n');
+    expect(disk()).toMatch(/\.const bar_size = \$0e +\/\/ size: number/);
+    expect(disk()).toMatch(/\.const bar_count = \$0e +\/\/ count: number/);
+    await expect(page.locator('.scr-check')).toContainText('Ready');
+  });
+
+  await test.step('Edit… on the block has its colours by sight: a change is written in its input, Run and update writes the block again', async () => {
+    const lens = (name: string) => page.locator('.scr-editor .codelens-decoration a', { hasText: name });
+    await expect(lens('as its script and inputs make it')).toBeVisible();
+    await lens('Edit…').click();
+    const own = page.getByRole('dialog', { name: 'Script block' });
+    await expect(own.getByLabel('Script', { exact: true })).toHaveValue('colortable');
+    const ownCells = own.getByRole('listbox', { name: 'Its colours' }).getByRole('option');
+    await expect(ownCells).toHaveCount(7);
+    await expect(own.getByRole('radio', { name: 'Cycle' })).toBeChecked();
+    await expect(own.getByRole('status', { name: 'The frame shown' })).toHaveText(/ of 14$/);
+    // a fade out in place of the cycle, and a ramp: the inputs' fields say them
+    await own.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'Grey bar' }).click();
+    await expect(own.getByLabel('Input colors', { exact: true })).toHaveValue('[11, 12, 15, 1, 15, 12, 11]');
+    await own.getByRole('radio', { name: 'Fade out' }).check();
+    await expect(own.getByLabel('Input effect', { exact: true })).toHaveValue('"fadeout"');
+    await expect(own.getByRole('status', { name: 'The frame shown' })).toHaveText(/ of 5$/);
+    await shot(page, 'color-table-edit');
+    await own.getByRole('button', { name: 'Run and update' }).click();
+    await expect(own).toBeHidden();
+    await expect.poll(disk).toContain('// @in  colors  = [11, 12, 15, 1, 15, 12, 11]\n// @in  effect  = "fadeout"\n// @in  stretch = 2\n');
+    expect(disk()).toContain('        .byte $0b, $0b, $0c, $0c, $0f, $0f, $01, $01, $0f, $0f, $0c, $0c, $0b, $0b\n        .byte $00, $00, $0b, $0b, $0c, $0c, $0f, $0f, $0c, $0c, $0b, $0b, $00, $00\n');
+    expect(disk()).toMatch(/\.const bar_count = \$05 /);
+    await expect(page.locator('.scr-check')).toContainText('Ready');
+  });
+});

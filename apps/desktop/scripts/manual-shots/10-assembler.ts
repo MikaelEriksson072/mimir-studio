@@ -95,6 +95,40 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'asm-colour-table',
+    start: 'start',
+    size: [1480, 1100],
+    setup: async ctx => {
+      await newAsmProject(ctx, 'hello');
+      await caretAtEnd(ctx.page);
+      await ctx.page.keyboard.press('Enter');
+      await toolbar(ctx.page).getByRole('button', { name: 'Insert block' }).click();
+      const d = insertDialog(ctx.page);
+      await d.getByRole('radio', { name: 'Table', exact: true }).click();
+      await d.getByRole('radio', { name: 'Colours', exact: true }).check();
+      await d.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'Blue bar' }).click();
+      await d.getByLabel('Each colour so many times').fill('2');
+      await d.getByRole('radiogroup', { name: 'Effect' }).getByRole('radio', { name: 'Cycle' }).check();
+      await d.getByRole('button', { name: 'Pause' }).click();
+      // (paused on frame 3 of 14, wherever the player was)
+      for (let i = 0; i < 14 && (await d.getByRole('status', { name: 'The frame shown' }).textContent()) !== 'Frame 3 of 14'; i++) await d.getByRole('button', { name: 'Next frame' }).click();
+      await ctx.page.waitForTimeout(600);
+      await maskPaths(ctx);
+    },
+    area: page => insertDialog(page),
+    pad: 14,
+    callouts: [
+      { at: page => insertDialog(page).getByRole('group', { name: 'Start from' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('group', { name: 'The palette' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('listbox', { name: 'Its colours' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('group', { name: 'Tools' }), place: 'tr' },
+      { at: page => insertDialog(page).locator('.ab-row').filter({ has: page.getByLabel('Each colour so many times') }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('radiogroup', { name: 'Effect' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('group', { name: 'The colour table played' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('radiogroup', { name: 'Written as' }), place: 'tr' },
+    ],
+  },
+  {
     name: 'asm-pictures',
     size: [1240, 880],
     setup: async ctx => {

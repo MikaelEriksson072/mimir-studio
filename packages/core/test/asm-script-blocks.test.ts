@@ -1025,8 +1025,8 @@ describe('a table of a curve as a block of the waveform script', () => {
     expect(parseBlockType('byte[] cols a line')).toEqual({ kind: 'list', of: { kind: 'num', of: 'byte' }, line: 'cols' });
     expect(blockTypeText(parseBlockType('byte[] cols A Line'))).toBe('byte[] cols a line');
     expect(scriptBlockSpec(lines('// @in cols: byte = 3', '// @out t: byte[] cols a line'), 'js').problems).toEqual([]);
-    expect(scriptBlockSpec(lines('// @in cols: text = "3"', '// @out t: byte[] cols a line'), 'js').problems.map(x => x.msg)).toEqual(['t: "cols" in its type is no input that is a number (declare it: @in cols: word = 16)']);
-    expect(scriptBlockSpec('// @out t: byte[] rows a line', 'js').problems.map(x => x.msg)).toEqual(['t: "rows" in its type is no input that is a number (declare it: @in rows: word = 16)']);
+    expect(scriptBlockSpec(lines('// @in cols: text = "3"', '// @out t: byte[] cols a line'), 'js').problems.map(x => x.msg)).toEqual(['t: "cols" in its type is no input that is a number (declare it: @in cols: word = 16), or an output that is one (@out cols: number)']);
+    expect(scriptBlockSpec('// @out t: byte[] rows a line', 'js').problems.map(x => x.msg)).toEqual(['t: "rows" in its type is no input that is a number (declare it: @in rows: word = 16), or an output that is one (@out rows: number)']);
     // 3 a line from the input; one of 100 writes 64 a line
     const by = (cols: number) => {
       const sc: BlockScript = { name: 'u', code: 'js', source: lines('// @in cols: byte = 3', '// @out t: byte[] cols a line', 'block.output("t", Array.from({ length: 130 }, (_, i) => i & 7));') };

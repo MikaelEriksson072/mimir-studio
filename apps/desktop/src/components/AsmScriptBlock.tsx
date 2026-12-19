@@ -3,14 +3,17 @@
  * (`@in name: type`, `@out name: type`): here its inputs are given their values (a number, a name of the program, a
  * table of the source by its label, values written out), its outputs their labels, the script is run and what it gave
  * is shown as the lines that go in the source. Core asm-script-blocks.ts reads the inputs, writes the lines and checks
- * the sources with them in; nothing goes in the source while anything is wrong. */
+ * the sources with them in; nothing goes in the source while anything is wrong. A block of the script colortable (a
+ * colour table, Insert block → Table → Colours) has its colours here as Insert block has them (AsmColorTable.tsx): the
+ * strip, the palette, the effect and its frames played, each change written in its input's field. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BLOCK_NUMBER_FUNCS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
+  BLOCK_NUMBER_FUNCS, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
   type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockJob, type ScriptBlockPlan, type ScriptBlockPrepared, type ScriptBlockRan, type ScriptLang, type ScriptTemplate, type Vfs,
 } from '@mimir/core';
 import type { ReactNode } from 'react';
 import { Icon } from '../lib/icons';
+import { ColorFramesPreview, ColorTableEditor } from './AsmColorTable';
 import { cx, errorText } from '../lib/util';
 
 /** a script a block can call: the project's own, or the library's */
@@ -47,6 +50,20 @@ const codeWord = (c: BlockScript['code']) => (c === 'py' ? 'Python' : 'JavaScrip
 const CALC_TIP = `A number ($7f, %1010, 127, 1.5), a name of the program, or arithmetic with them: + - * / % (the remainder) ** (to the power of) and brackets, & | ^ ~ << >> for the bits, < or > first for the low or the high byte, and ${BLOCK_NUMBER_FUNCS.join(', ')}. A division keeps its fraction: floor, round and int make a whole number.`;
 const TABLE_TIP = 'A table of the source by its label (ramp, ramp[16] for 16 values, ramp+4 from its fifth byte), or the values written out: [1, 2*8, $ff], { x: 1, y: 2 }, "HELLO".';
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** a colour table as a block's inputs read it (what an input does not say: the script's own value) */
+function colorTableOf(inputs: Readonly<Record<string, unknown>>): ColorTable {
+  const d = COLOR_TABLE_DEFAULTS, num = (k: keyof ColorTable, v: number) => (typeof inputs[k] === 'number' && Number.isFinite(inputs[k] as number) ? inputs[k] as number : v);
+  const list = Array.isArray(inputs.colors) ? (inputs.colors as unknown[]).filter((c): c is number => typeof c === 'number') : null;
+  const word = (k: string) => String(inputs[k] ?? '').trim().toLowerCase();
+  return {
+    colors: list ?? [...d.colors], effect: (COLOR_EFFECTS as readonly string[]).includes(word('effect')) ? word('effect') as ColorTable['effect'] : d.effect,
+    frames: num('frames', d.frames), step: num('step', d.step), stretch: num('stretch', d.stretch), repeat: num('repeat', d.repeat), length: num('length', d.length),
+    back: num('back', d.back), spark: num('spark', d.spark), seed: num('seed', d.seed), mirror: typeof inputs.mirror === 'boolean' ? inputs.mirror : d.mirror,
+    reverse: typeof inputs.reverse === 'boolean' ? inputs.reverse : d.reverse, nibble: ['low', 'high', 'both'].includes(word('nibble')) ? word('nibble') as ColorTable['nibble'] : d.nibble,
+  };
+}
+/** a colour table's value as its input's field writes it */
+const colorInputText = (k: keyof ColorTable, v: ColorTable[keyof ColorTable]) => (k === 'colors' ? `[${(v as readonly number[]).join(', ')}]` : k === 'effect' || k === 'nibble' ? JSON.stringify(v) : String(v));
 
 export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: AsmScriptBlockHost; kinds: ReactNode; onApply: (plan: ScriptBlockPlan, what: string) => void; onClose: () => void }) {
   const { world, block } = host;
@@ -137,6 +154,22 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     if (plan?.ok && alive.current) onApply(plan, what());
   };
 
+  // a colour table: its colours by sight, each change in its input's field (the script's own value: the field empty)
+  const colorBlock = !!script && colortableFits(script);
+  const colorNow = useMemo(() => (colorBlock && prep ? colorTableOf('inputs' in prep ? prep.inputs : {}) : null), [colorBlock, prep]);
+  const colorFrames = useMemo(() => { if (!colorNow) return null; const r = colorTableFrames(colorNow); return 'problem' in r ? null : r; }, [colorNow]);
+  const changeColors = (t: Partial<ColorTable>) => {
+    if (!spec) return;
+    setIns(x => {
+      const next = { ...x };
+      for (const [k, v] of Object.entries(t) as [keyof ColorTable, ColorTable[keyof ColorTable]][]) {
+        const text = colorInputText(k, v), own = spec.inputs.find(i => i.name === k)?.default?.trim();
+        next[k] = own != null && own === text ? '' : text;
+      }
+      return next;
+    });
+  };
+  const ownTemplate = !!script && (script.source === COLORTABLE_JS.source || script.source === COLORTABLE_PY.source);
   const problems = fresh ? fresh.plan.problems : prep?.problems ?? [];
   const canRun = !!job && !!prep && !prep.problems.length && !busy;
   const shownLines = fresh?.plan.ok ? fresh.plan.text.replace(/\n$/, '').split('\n') : null;
@@ -160,6 +193,11 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
       </div>
       {!scripts.length && <p className="muted small scb-none">No script of the project or the library declares an output yet. A script for a block says what it takes and gives in comments (<span className="mono">@in count: word = 256</span>, <span className="mono">@out sine: byte[count]</span>) and gives its outputs with <span className="mono">block.output("sine", values)</span>: choose a template above to start from one.</p>}
       {spec?.about && <p className="small scb-about">{spec.about}</p>}
+      {colorNow && <div className="scb-colors" role="group" aria-label="The colours">
+        <ColorTableEditor table={colorNow} onChange={changeColors} auto={colorFrames?.auto ?? null} />
+        <ColorFramesPreview frames={colorFrames?.frames ?? []} />
+        <p className="muted small">{ownTemplate ? 'The frames as the script makes them.' : 'The frames as the template colortable makes them: the script has been changed, Try it shows what it makes.'} Each change is written in its input's field below.</p>
+      </div>}
       {spec && script && <>
         {spec.inputs.length > 0 && <div className="scb-ports" role="table" aria-label="Inputs">
           <div className="scb-ports-head muted small">Inputs <span>· a number, a name of the program or arithmetic with them (<span className="mono">255+23*2-(3+4)</span>, <span className="mono">STEPS*2</span>); a series, a record or a text from a table of the source (its label, <span className="mono">label[16]</span> for so many values) or written out (<span className="mono">[1, 2, $ff]</span>)</span></div>

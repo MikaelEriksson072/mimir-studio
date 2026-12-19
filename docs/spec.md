@@ -5416,6 +5416,81 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       assemblerna: blockets rader före körningen är körningens, och programmet håller `asmCurve`s bytes),
       mallistorna, och e2e "Insert block in the Assembler: a table of a curve …" (blocket, mallen i projektet,
       *Edit…* till en fyrkantsvåg med `duty` 25).
+  - **Färgtabeller** (2026-12-19, `color-tables.ts`, `components/AsmColorTable.tsx`). Användaren: "I
+    asselmbler/block/tabell, låt användaren skapa color tabeller. Dom skall stöda skript, för att animera, cykla och
+    manipulera. Det skall vara visuellt och lätt." *Table* har ett tredje slag av värden, **Colours** (bredvid *A
+    curve*): en tabell av C64:ans färger, 0–15, för rasterstaplar, en färgsvep över en text, färg-RAM som cyklas, en
+    tonning. *As* (bytes, ord, lo/hi) visas inte: en färgtabell är bytes.
+    - **Färgerna väljs med ögat.** *Start from*: elva ramper att börja från, var och en med sina färger ritade på
+      knappen (*Blue bar*, *Red bar*, *Green bar*, *Grey bar*, *Purple bar*, *Fire*, *Ice*, *Gold*, *Black to white*,
+      *Rainbow*, *By brightness* med alla 16 från den mörkaste till den ljusaste). *Palette*: de 16 färgerna, med
+      sitt nummer i hex; ett klick sätter färgen sist i tabellen, eller i stället för den som är vald i remsan
+      (Shift: efter den), och en färg kan dras dit den ska. *The table*: remsan med tabellens färger (högst 256 i
+      remsan); ett klick väljer en, den dras till en annan plats, Delete tar bort den, ← → flyttar valet, Alt+← →
+      flyttar färgen, tangenterna 0–9 och a–f sätter in den färgen. *Tools*: *Reverse* (baklänges), *Mirror* (dit
+      och tillbaka: färgerna och samma baklänges utan den sista, en rasterstapel ur sin halva), *Darker* och *Lighter*
+      (varje färg ett steg, se nedan), *Remove* och *Clear*. *Each colour*: *Lines* (varje färg så många gånger, en
+      rasterstapels rader per färg, `stretch`) och var färgen hamnar i byten: *As it is* (0–15: `$d020`, färg-RAM),
+      *High nibble* (gånger 16: en bitmaps skärmbyte) eller *Both nibbles* (`$11`, `$66` …).
+    - **Effekten** animerar tabellen som ramar: *None* (en tabell), *Cycle* (färgerna flyttas runt `step` platser per
+      ram, den sista in först igen), *Ping-pong* (dit och tillbaka), *Fade out* (ett steg mörkare per ram ned till
+      svart), *Fade in* (från svart upp till sina egna), *Fade to white*, *Flash* (upp till vitt och ned igen), *Pulse*
+      (ned till svart och upp igen), *Grow* (färgerna kommer en och en, bakgrundsfärgen där ingen är än), *Sparkle* (en
+      färg här och där blinkar till gnistans färg, samma `seed` samma gnistor) och *Shine* (ett ljus som löper över
+      färgerna). *Frames* tomt: så många ramar som effekten behöver för att komma runt (fältet visar talet), annars så
+      många; *Step* för cykel, ping-pong och shine (under 0 åt andra hållet).
+    - **Spelas medan den väljs**: som rasterstaplar längs ramen (varje färg ett band, tabellen om igen nedåt), som en
+      färgsvep över raden `MIMIR COLOUR TABLE` på svart (på blått försvann bokstäverna i blått, en vanlig färg i
+      staplarna), och varje ram som en rad under dem (en ruta per färg, upp till 16 × 10 bildpunkter) med den visade
+      markerad; ▶/⏸, en ram
+      bakåt och framåt, *Frame N of M* och hur länge varje ram visas (C64:ans ramar, 50 per sekund), som Inspektorns
+      spelare. Raden under säger vad blocket blir (`14 frames of cycle, 14 colours a frame: 196 bytes`).
+    - **Mörkare och ljusare**: varje färg har en ljusstyrka 0–8 (VIC-II:ns nio nivåer: svart 0; blå och brun 1; röd och
+      mörkgrå 2; lila och orange 3; grå och ljusblå 4; grön och ljusröd 5; cyan och ljusgrå 6; gul och ljusgrön 7; vit
+      8), och ett steg mörkare behåller nyansen där paletten har en: gul, ljusröd, orange, röd, brun, svart; cyan,
+      ljusblå, blå, svart; ljusgrön, grön, grå, mörkgrå, svart; vit, ljusgrå, grå, mörkgrå, svart. Ljusare går åt andra
+      hållet till vitt. Tonningarna går så många steg som tabellens längsta väg till svart (vitt) och fördelar dem över
+      ramarna (`floor(f * steg / (ramar - 1) + 0.5)`).
+    - **Written as**: **A block of the script colortable** (förvalt, se Skriptblock nedan) eller *.byte lines of its
+      values* (en ram per rad, högst 64 färger per rad, kommentaren säger ramarna). Utan effekt skriver blocket
+      tabellen (outputen `colors`) under namnet och hur många färger den har som konstanten `namn_size`; med en effekt
+      alla ramar efter varandra (`frames`), en ram per rad, `namn_size` och hur många ramar som `namn_count`. Namnet är
+      `colors` tills ett annat skrivs, och prövas med konstanterna (en som programmet redan har sägs). Finns inget
+      skript `colortable` i projektet eller biblioteket med mallens inputs och outputs (`colortableFits`) läggs mallen
+      *Colour tables, for a script block* i projektets skript när blocket sätts in. Dialogen visar raderna innan
+      skriptet körts (`asmColorTableBlock` ger ramarna ur `colorTableFrames`, `scriptBlockFinish` med `draft`), och
+      *Insert* kör skriptet som *Run again* gör. Blockets inputs skrivs bara när de inte är skriptets egna (färgerna och
+      effekten alltid). Det som valdes sist (tabellen och hur den skrivs) gäller för nästa färgtabell i samma session.
+    - **Edit… på blocket** visar färgerna med ögat igen ovanför inputs (samma remsa, palett, verktyg, effekt och
+      spelare): varje ändring skrivs i sin inputs fält (tomt när värdet är skriptets eget), och *Run and update* skriver
+      blocket på nytt. Är skriptet ändrat sedan mallen sägs att ramarna som visas är mallens och att *Try it* visar
+      skriptets.
+    - **Skriptet `colortable`** (samma bytes i JavaScript och Python, `COLORTABLE_JS`/`COLORTABLE_PY`): inputs `colors:
+      byte[]` (förvalt en blå stapel), `effect: text` (de elva, och alias: `rotate`, `roll`, `scroll`, `bounce`,
+      `fade`, `glow`, `wipe`, `twinkle`, `glint` …), `frames: word` (0: så många som effekten behöver), `step: sbyte`,
+      `stretch`, `mirror`, `reverse`, `repeat` (hela tabellen så många gånger), `length` (tabellen så lång, upprepad
+      eller avkortad), `back` (grow), `spark` och `seed` (sparkle), `nibble: text` (`low`, `high`, `both`); inställningar
+      `SHINE` (ljusets bredd, 3 färger åt varje håll) och `SPARKS` (en av så många gnistrar per ram); tabellerna
+      `DARKER` och `LIGHTER` står i skriptet att ändra. Outputs: `colors: byte[] table` (första ramen), `frames: byte[]
+      table size a line` (alla ramar, en per rad), `size: number`, `count: number`. Ordningen: baklänges, speglad,
+      sträckt, upprepad, så lång, effekten, nibbeln. Det som inte går sägs: ingen färg, en färg över 15, en effekt som
+      inte finns (med listan), `step` 0 för cykel, ping-pong och shine, mer än 1000 färger, ramar gånger färger över
+      65536 bytes, en `nibble` som inte är någon.
+    - **Typordet `a line` med en output** (`script-block.ts`): hur många tal en output skriver per rad kan nu också vara
+      en output som är ett tal (`frames: byte[] size a line` med `@out size: number`): skriptet ger den, och blocket
+      lägger ut raderna efter den även när den inte skrivs (då utan varningen att den inte skrivs). Ett antal (`byte[n]`)
+      och en längd är som förut en inputs.
+    - Mina val, inte användarens ord: slaget heter *Colours* under *Table* (inte ett eget slag), de elva ramperna och
+      effekterna med sina namn, stegen mörkare och ljusare, raderna `namn_size` och `namn_count`, en ram per rad,
+      förhandsvisningens staplar och svep, att remsan rymmer 256 färger och skriptet 1000, och att *Edit…* visar
+      färgerna med ögat. Inte byggt: färgtabeller som bilder i editorn, en egen spelare i Inspektorn.
+    - Testat: `color-tables.test.ts` (stegen mörkare och ljusare når svart och vitt utan att bli ljusare/mörkare;
+      tabellens vändning, spegling, sträckning, upprepning och längd; varje effekts ramar och vad som inte går;
+      skriptets deklarationer i båda språken; 50 uppsättningar inputs, alla effekter, med samma ramar i JavaScript,
+      Python och `colorTableFrames`; blocket i båda språken och båda assemblerna: raderna före körningen är
+      körningens, programmet håller ramarna, `_size` och `_count`, en ram per rad; `a line` med en output),
+      mallistorna (72 per språk) och e2e `color-table.spec.ts` (ramp, palett, remsan, verktygen, cykel spelad och
+      skriven en ram per rad, mallen i projektet, *Edit…* med färgerna till en grå stapel som tonas ut).
 - **Skriptblock** (`asm-script-blocks.ts`, `script-block.ts`, `components/AsmScriptBlock.tsx`, 2026-12-11). Användaren:
   "I assemblern, lägg till en ny blocktyp bland blocks, script block, lägger till script call i .asm koden. I blocket
   skall du se vad skriptet har för inputs och outputs, och du skall kunna sätta dom parametrarna från assemblern koden,

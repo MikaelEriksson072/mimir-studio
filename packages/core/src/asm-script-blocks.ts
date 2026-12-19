@@ -759,11 +759,15 @@ export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared
   const own = block ? { file: block.file, from: block.line, to: block.last } : null;
   const inSources = (n: string) => (W.defs.get(n) ?? []).find(x => !(own && x.file === own.file && x.line >= own.from && x.line <= own.to)) ?? null;
   const labels = new Set(outs.flatMap(p => outputLabels(p.type, job.outs[p.name].trim())));
+  // (how many numbers a line an output writes can be an output that is a number: the script gives it, written or not)
+  const counts: Record<string, unknown> = { ...prep.inputs };
+  for (const p of prep.spec.outputs) if (p.type.kind === 'num' && !(p.name in counts) && typeof run.outputs[p.name] === 'number') counts[p.name] = run.outputs[p.name];
+  const lineNames = new Set(outs.flatMap(p => (p.type.kind === 'list' && typeof p.type.line === 'string' ? [p.type.line] : [])));
   for (const p of outs) {
     if (!(p.name in run.outputs)) { problems.push(`the script gave no output ${p.name}: block.output("${p.name}", …) gives it`); continue; }
     try {
       const value = blockValue(p.type, run.outputs[p.name], p.name, prep.inputs);
-      const o = outputText(p, value, job.outs[p.name].trim(), lang, prep.inputs, encBefore, W.format ?? DEFAULT_ASM_FORMAT, n => labels.has(n) || !!inSources(n));
+      const o = outputText(p, value, job.outs[p.name].trim(), lang, counts, encBefore, W.format ?? DEFAULT_ASM_FORMAT, n => labels.has(n) || !!inSources(n));
       // the names a code's own lines define are new ones
       for (const n of o.code?.names ?? []) {
         const d = inSources(n);
@@ -777,7 +781,7 @@ export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared
       if (!o.code) plan.bytes += o.bytes;
     } catch (e) { if (!(e instanceof BlockError)) throw e; problems.push(`the output ${e.message.startsWith(p.name) ? e.message : `${p.name}: ${e.message}`}`); }
   }
-  for (const k of Object.keys(run.outputs)) if (!outs.some(p => p.name === k) && prep.spec.outputs.some(p => p.name === k)) warnings.push(`the script's output ${k} is not written: the block gives it no label`);
+  for (const k of Object.keys(run.outputs)) if (!outs.some(p => p.name === k) && !lineNames.has(k) && prep.spec.outputs.some(p => p.name === k)) warnings.push(`the script's output ${k} is not written: the block gives it no label`);
   if (plan.bytes > BLOCK_BYTES) problems.push(`the outputs are ${plan.bytes} bytes together: ${BLOCK_BYTES} at most`);
   if (Math.max(body.length, rawBody.length) > BLOCK_LINES) problems.push(`the outputs are ${Math.max(body.length, rawBody.length)} lines: ${BLOCK_LINES} at most`);
   if (problems.length) return plan;

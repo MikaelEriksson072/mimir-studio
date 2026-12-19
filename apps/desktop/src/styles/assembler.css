@@ -87,6 +87,44 @@
 /* a table's curve, drawn as the graphs of data draw it */
 .asm-block .ab-graph { flex: none; }
 .asm-block .ab-graph .dgraph-plot { cursor: default; }
+/* a colour table (Table → Colours, AsmColorTable.tsx): the ramps to start from, the palette, the strip of the table's
+   colours (picked, dragged), and its frames played as raster bars, a colour wash and a row each */
+.ct-effects { flex-wrap: nowrap !important; align-items: flex-start !important; }
+.ct-effects > .ab-head { padding-top: 2px; }
+.ct-effect-list { display: flex; flex-wrap: wrap; gap: 6px 16px; flex: 1; min-width: 0; }
+.ct-effect-list > .check { margin: 0; }
+.ct-mini { display: inline-flex; border-radius: 2px; overflow: hidden; vertical-align: middle; box-shadow: 0 0 0 1px var(--line); flex: none; }
+.ct-mini > span { width: 5px; height: 100%; }
+.ct-edit { display: flex; flex-direction: column; gap: 8px; }
+.ct-edit .ab-row { align-items: center; }
+.ct-ramps { gap: 6px !important; }
+.ct-ramp { display: inline-flex; align-items: center; gap: 6px; }
+.ct-palette { display: flex; gap: 3px; flex-wrap: wrap; }
+.ct-sw { --sw: #000; background: var(--sw); border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 3px; box-sizing: border-box; }
+.ct-pal { width: 24px; height: 24px; padding: 0; cursor: pointer; position: relative; }
+.ct-pal:hover, .ct-pal:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ct-pal-n { position: absolute; right: 2px; bottom: 0; font-size: 9px; color: #fff; mix-blend-mode: difference; opacity: 0.75; }
+.ct-strip-row { align-items: flex-start !important; flex-wrap: nowrap !important; }
+.ct-strip { display: flex; flex-wrap: wrap; gap: 2px; min-height: 32px; padding: 4px; border: 1px solid var(--line); border-radius: 6px; flex: 1; min-width: 200px; align-content: flex-start; box-sizing: border-box; }
+.ct-strip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ct-cell { width: 18px; height: 24px; cursor: grab; position: relative; }
+.ct-cell.on { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 1; }
+.ct-cell.moving { opacity: 0.4; }
+.ct-cell.drop-before::before, .ct-cell.drop-after::after { content: ''; position: absolute; top: -3px; bottom: -3px; width: 3px; background: var(--accent); border-radius: 2px; }
+.ct-cell.drop-before::before { left: -4px; }
+.ct-cell.drop-after::after { right: -4px; }
+.ct-empty { align-self: center; padding: 0 4px; }
+.ct-count { min-width: 3ch; padding-top: 10px; }
+.ct-select { display: inline-flex; align-items: center; gap: 4px; }
+.ct-dot { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); }
+.ct-play { display: flex; flex-direction: column; gap: 6px; }
+.ct-play-pics { display: flex; gap: 14px; align-items: flex-start; min-height: 168px; }
+.ct-bars { width: 120px; height: 168px; border-radius: 3px; flex: none; }
+.ct-play-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ct-wash { background: #000; font-weight: 700; letter-spacing: 1px; padding: 6px 10px; border-radius: 3px; font-size: 14px; white-space: pre; align-self: flex-start; }
+.ct-grid-wrap { position: relative; align-self: flex-start; }
+.ct-grid { image-rendering: pixelated; display: block; border-radius: 2px; }
+.ct-grid-at { position: absolute; left: 0; box-shadow: 0 0 0 1px #fff, 0 0 0 2px #000; pointer-events: none; }
 .asm-block .ab-grid { display: flex; align-items: flex-end; gap: 16px; }
 .asm-block .ab-grid .field { flex: 1; margin: 0; }
 .asm-block .ab-mc { padding-bottom: 6px; }
@@ -588,3 +626,6 @@
 .insp-asm-frames-ctl .btn { min-width: 26px; justify-content: center; display: inline-flex; align-items: center; }
 .insp-asm-frames-ctl select, .insp-asm-frames-tile select { width: auto; }
 .insp-asm-frames-ctl [role=status] { min-width: 92px; }
+/* a block of the script colortable's colours in its dialog (Edit…), above its inputs */
+.asm-script-block .scb-colors { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
+.asm-script-block .scb-colors > p { margin: 0; }

@@ -499,7 +499,7 @@ callouts:
 | **Screen** | A screen of 1000 bytes, 40 a line, aligned to `$400`. |
 | **Music** | A SID's music at the address it is played from, with its init and play. |
 | **Data** | Bytes, words or low/high tables: empty, from a file, typed in or a sequence. |
-| **Table** | A table of values: a curve, or values as for Data. |
+| **Table** | A table of values: a curve, colours (raster bars, a colour wash, a fade), or values as for Data. |
 | **Text** | Text you type, in screen codes or PETSCII, with the end you choose. |
 | **Fill** | One value, as many bytes as you ask for (`.fill`). |
 | **Script** | A block that calls a script and holds the tables it gives. See [Script blocks](#script-blocks). |
@@ -572,6 +572,68 @@ A curve is **Written as**:
   assembler works the values out as it builds.
 
 All three give the same bytes. A **Fill** is **Bytes** (1–65536) of one **Value** (`$00`–`$ff`), written as `.fill`.
+
+### Colour tables
+
+A **Table**'s values can also be **Colours**: a table of the C64's colours (0–15) for raster bars, a colour wash over a
+text, colour RAM to cycle or a fade. Everything is chosen by sight, and the table plays as you change it.
+
+<!-- shot: asm-colour-table
+setup: a new Assembler project (Kick Assembler); the caret on a new line at the end of main.asm; Insert block → Table →
+Colours; Start from Blue bar; Each colour Lines 2; Effect Cycle; paused on frame 3
+area: the Insert block dialog
+callouts:
+1. Start from: the ramps
+2. the palette
+3. the table's colours (the strip)
+4. the tools
+5. Each colour: lines and nibble
+6. Effect, Frames and Step
+7. the raster bars, the colour wash and every frame as a row
+8. Written as
+-->
+![Insert block on Table → Colours: a blue bar, each colour two lines, cycled, played as raster bars, a colour wash and a row each frame](images/asm-colour-table.png)
+
+1. **Start from** — a ramp to begin with: *Blue bar*, *Red bar*, *Green bar*, *Grey bar*, *Purple bar*, *Fire*,
+   *Ice*, *Gold*, *Black to white*, *Rainbow* or *By brightness* (all 16 colours from the darkest to the brightest).
+2. **Palette** — click a colour to add it at the end of the table, or to put it in place of the colour picked in the
+   strip (Shift+click: after it). You can also drag a colour from the palette to where it should go.
+3. **The table** — the strip of the table's colours. Click one to pick it; drag it to move it; **Delete** removes it;
+   **←**/**→** move the pick and **Alt+←**/**→** move the colour; the keys **0**–**9** and **a**–**f** put that colour
+   in.
+4. **Tools** — **Reverse** (back to front), **Mirror** (there and back: a raster bar from its top half), **Darker** and
+   **Lighter** (each colour one step, keeping its hue where the palette has one), **Remove** and **Clear**.
+5. **Each colour** — **Lines**: each colour so many times (a raster bar's lines); and where the colour goes in the
+   byte: **As it is** (`$d020`, colour RAM), **High nibble** (a bitmap's screen byte) or **Both nibbles**.
+6. **Effect** — what animates the table, as frames: **None**, **Cycle** (the colours move round), **Ping-pong** (there
+   and back), **Fade out** (to black), **Fade in** (from black), **Fade to white**, **Flash** (to white and back),
+   **Pulse** (to black and back), **Grow** (the colours come one by one), **Sparkle** (colours flash here and there) or
+   **Shine** (a light runs over them). Leave **Frames** empty for as many as the effect needs to come round; **Step**
+   is how many places the colours move a frame (below 0 the other way).
+7. The frames played as **raster bars** down the border, as a **colour wash** across a line, and every frame as a row
+   underneath, with ▶/⏸, a frame back and on, and the speed.
+8. **Written as** — **A block of the script colortable** (the default): a [script block](#script-blocks) that makes the
+   table. With no effect the block holds the table under its name and `name_size` (how many colours); with an effect
+   it holds every frame one after the other, a frame a line, `name_size` (colours a frame) and `name_count` (how many
+   frames). The template *Colour tables, for a script block* goes in the project's scripts the first time. Or
+   **.byte lines of its values**, a frame a line.
+
+**Edit…** on a colortable block opens it with the same strip, palette, effect and player above its inputs: each change
+is written into its input's field, and **Run and update** writes the block again. The script also has inputs the
+dialog does not show — `repeat`, `length`, `reverse`, `mirror`, `seed` — and its `DARKER` and `LIGHTER`
+tables can be changed to fade a colour another way.
+
+A raster bar from a table with no effect, a colour each line:
+
+```
+        ldx #0
+loop:   lda bar,x
+        sta $d021
+        ; wait for the next raster line
+        inx
+        cpx #bar_size
+        bne loop
+```
 
 ### Text blocks
 
