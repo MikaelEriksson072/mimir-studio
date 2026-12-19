@@ -197,6 +197,7 @@ export const SHOTS: Shot[] = [
     area: page => page.locator('.inspector .insp-asm-type'),
     pad: 16,
     callouts: [
+      { at: page => page.locator('.inspector .insp-asm-colours-row label.check'), place: 'right' },
       { at: page => page.locator('.inspector canvas.ct-bars'), place: 'center' },
       { at: page => page.locator('.inspector .ct-grid-wrap'), place: 'center' },
       { at: page => page.locator('.inspector .insp-asm-colours').getByRole('status', { name: 'The frame shown' }), place: 'right' },

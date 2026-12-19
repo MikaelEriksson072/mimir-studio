@@ -3,7 +3,9 @@
  * effect played as raster bars, its frames a line each in the block of the script colortable, the template put in the
  * project; the block's frames drawn as colours in the editor (a row a frame, its lines hidden, not folded); Edit… on the
  * block has the colours again by sight, a change written in its input; the Inspector plays the block's frames with the
- * caret on its mark. */
+ * caret on its mark. The Inspector's Colours: unticked on the block, the project's colortable gives frames as a table
+ * (as a copy of it from before colours did) and the block is run again with no colours; ticked, colours again; on a
+ * table marked by hand it puts the word colours on its mark and takes it off. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -21,7 +23,8 @@ test('Insert block in the Assembler: a colour table made by sight (a ramp, the p
   const dir = join(work, 'colours');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
-  writeFileSync(file, 'BasicUpstart2(start)\nstart:\n  rts\n\n');
+  // (a table of colours marked by hand, with no word colours: the last step gives it one)
+  writeFileSync(file, 'BasicUpstart2(start)\nstart:\n  rts\n\n// @block table\nhand:\n  .byte 6, 14, 3, 1\n// @end\n\n');
   await page.getByRole('button', { name: 'Assembler…' }).click();
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
@@ -196,5 +199,63 @@ test('Insert block in the Assembler: a colour table made by sight (a ramp, the p
     expect(pb!.x + pb!.width).toBeLessThanOrEqual(ib!.x + ib!.width + 1);
     await player.getByRole('button', { name: 'Play' }).click();
     await shot(page, 'color-table-inspector');
+  });
+
+  const block = page.locator('.inspector .insp-asm');
+  const tick = block.getByRole('checkbox', { name: 'Colours' }), says = block.getByLabel('What Colours does');
+  const player = block.getByRole('group', { name: 'The colours played' });
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const scriptSource = () => (JSON.parse(readFileSync(join(dir, 'colours.mimir.json'), 'utf8')) as { userScripts?: { name: string; source: string }[] }).userScripts?.find(x => x.name === 'colortable')?.source ?? '';
+  // (the caret on a block's label, the line under its mark, clicked again until the Inspector has the block: the
+  // editor may still be scrolling)
+  const onBlock = async (label: string) => {
+    const want = disk().split('\n').findIndex(l => l === `${label}:`);
+    expect(want).toBeGreaterThan(0);
+    await expect(async () => {
+      await page.locator('.scr-editor .view-line').filter({ hasText: new RegExp(`^${label}:\\s*$`) }).first().click();
+      if ((await rail.getAttribute('aria-expanded')) === 'false') await rail.click();
+      await expect(block).toContainText(`marked on line ${want}`, { timeout: 1500 });
+    }).toPass({ timeout: 15_000 });
+  };
+
+  await test.step('Colours in the Inspector on the block colortable writes: unticked, the script gives frames as a table (as a copy of it from before colours), the block run again with no colours; ticked, colours again', async () => {
+    await onBlock('bar');
+    await expect(tick).toBeChecked();
+    await expect(says).toHaveText('The script colortable gives frames as byte[] colours. Untick it to make it a table in the script again; its blocks run again with it.');
+    await tick.click();
+    await expect.poll(scriptSource, { timeout: 15_000 }).toContain('// @out frames:  byte[] table size a line');
+    await expect.poll(disk).toContain('// @block table\nbar:\n        // frames: byte[] table size a line');
+    expect(disk()).not.toContain('colours=14');
+    await expect(page.getByRole('group', { name: /^Colours \$/ })).toHaveCount(0);
+    // (the user's project of 2026-12-19: the block of a colortable from before, its mark with no colours)
+    await onBlock('bar');
+    await expect(tick).not.toBeChecked();
+    await expect(says).toHaveText('The script colortable gives frames as a table. Tick it to make it byte[] colours in the project\'s script: its blocks run again with it, drawn as colours in the editor and played here.');
+    await expect(player).toHaveCount(0);
+    await shot(page, 'color-table-colours-off');
+    await tick.click();
+    await expect.poll(scriptSource, { timeout: 15_000 }).toContain('// @out frames:  byte[] colours size a line');
+    await expect.poll(disk).toContain('// @block table colours=14\nbar:\n        // frames: byte[] colours size a line');
+    await onBlock('bar');
+    await expect(tick).toBeChecked();
+    await expect(player).toBeVisible();
+    await expect(page.getByRole('group', { name: /^Colours / }).locator('canvas[aria-label="5 frames of 14 colours"]')).toBeVisible();
+  });
+
+  await test.step('Colours in the Inspector on a table marked by hand: the word colours put on its mark, its bytes drawn and played; unticked, taken off', async () => {
+    await onBlock('hand');
+    await expect(block).toContainText('marked on line 5');
+    await expect(tick).not.toBeChecked();
+    await expect(says).toHaveText('Tick it when the bytes are the C64\'s colours: the mark gets the word colours, and they are drawn as colours in the editor and played here.');
+    await tick.click();
+    await expect.poll(disk).toContain('// @block table colours\nhand:\n  .byte 6, 14, 3, 1\n// @end\n');
+    await expect(tick).toBeChecked();
+    await expect(says).toHaveText('Its mark says colours: the bytes are drawn as colours in the editor and played below. Untick it to take the word off.');
+    await expect(block.getByLabel('What the colours are')).toHaveText('4 colours, a row each line: as the program has them now.');
+    await expect(page.locator('.scr-editor canvas[aria-label="4 colours"]')).toBeVisible();
+    await tick.click();
+    await expect.poll(disk).toContain('// @block table\nhand:\n');
+    await expect(tick).not.toBeChecked();
+    await expect(player).toHaveCount(0);
   });
 });

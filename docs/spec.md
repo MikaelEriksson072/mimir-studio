@@ -5540,6 +5540,30 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       raderna, en kortare sista ram, en rad per rad, den höga halvbyten) och e2e `color-table.spec.ts` (markören på
       märket efter *Run and update*: fem ramar av 14 färger, raden under, pausad på ram 1 och 2 med staplarnas färger,
       spelaren inom Inspektorn).
+      **Colours** (samma dag). Användaren såg ingen spelare på sina färgtabeller: "jag ser inte Knappar: ▶/⏸, ‹ och
+      › … eller något nytt i inspectorn när jag väljer ett färgtabell block". Blocken var skrivna av en kopia av
+      *colortable* som lagts i projektet före ordet `colours` (dess `@out frames: byte[] table size a line`), så
+      märket sade inget om färger. Under *Type* har ett data- eller tabellblock med ett märke nu kryssrutan
+      **Colours** (`AsmColoursRow` i `AsmBlockType.tsx`), ikryssad när märket säger `colours`, med en rad under som
+      säger vad ett klick gör. Ett märke som källan själv har får ordet `colours` efter sitt slag eller förlorar det
+      (`asmColoursEdits` i `asm-blocks.ts`; andra ord och kommentaren står kvar), ett steg att ångra. Ett block som ett
+      skriptblock skriver får det av typen hos den output i skriptet som skriver tabellen (den vars etikett står först
+      under märket): Colours ändrar typen i projektets skript (`scriptOutColours` i `script-block.ts`: `colours` i
+      stället för `table`, annars efter serien, och `table` igen; kommentaren på sin plats så länge det finns
+      mellanslag; bara en serie av byte), sparar skriptet (`onScriptSource`, ett steg att ångra i projektet) och kör
+      skriptets alla körda block igen med det, det sista först (de som ändrats för hand lämnas, och toasten säger vilka).
+      Ett bibliotekets skript ändras inte härifrån (rutan är avstängd och raden säger var det görs). När skriptet redan
+      säger det andra än blocket (blocket inte kört sedan dess) säger raden det, och ett klick kör blocken igen
+      (`AsmBlockColours` i asmlink: skriptet, dess rad, outputen, om skriptet är projektets och vad dess typ säger).
+      Mina val, inte användarens ord: en kryssruta i stället för att känna igen färgtabeller av sig själv, att den
+      ändrar skriptets output och kör alla dess block, inte bara det med markören, och bara den output som skriver
+      blocket (*colortable*s `colors` blir kvar som tabell tills ett av dess block kryssas). Test: core
+      `color-tables.test.ts` (ordet på och av ett märke med andra ord och en kommentar, inget för sprites och rader
+      utan märke; *colortable*s rader från före `colours` i JavaScript, kommentaren på sin plats, tillbaka, Python med
+      CRLF och `byte[count]`, ingen sådan output, ett tal och ord), e2e `color-table.spec.ts` (kryss ur på blocket:
+      skriptets `frames` blir en tabell i projektfilen, blocket körs igen utan `colours` och bilden försvinner; som
+      användarens projekt: kryss i ger `byte[] colours` och `colours=14` igen, spelaren och bilden; en tabell märkt
+      för hand får och förlorar ordet, med spelaren och bilden).
 - **Skriptblock** (`asm-script-blocks.ts`, `script-block.ts`, `components/AsmScriptBlock.tsx`, 2026-12-11). Användaren:
   "I assemblern, lägg till en ny blocktyp bland blocks, script block, lägger till script call i .asm koden. I blocket
   skall du se vad skriptet har för inputs och outputs, och du skall kunna sätta dom parametrarna från assemblern koden,

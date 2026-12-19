@@ -14,9 +14,9 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
-import { asmScriptBlockAt, asmScriptBlocks, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockStates, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
+import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_GFX_OF, BLOCK_GFX, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, gfxScriptFits, gfxScriptStarter, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockPrepare, type BlockGfx, type ScriptBlockJob } from '@mimir/core';
-import type { AsmBlockScript, AsmScriptDo } from '../store/asmlink';
+import type { AsmBlockColours, AsmBlockScript, AsmScriptDo } from '../store/asmlink';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
@@ -390,6 +390,8 @@ export interface AssemblerTabProps {
   scripts: readonly UserScript[];
   onAddBlockScript: (t: ScriptTemplate) => string;
   onOpenScript: (name: string) => void;
+  /** a project's script given a new source (`what`: the step to undo, as it is named); false: there is no such script */
+  onScriptSource: (name: string, source: string, what: string) => boolean;
   /** the macro and code libraries (spec 10.8), App's view in its form for the foot of the file list: a line there that
    *  opens them upward over the files, as an editor's Outline is in VS Code */
   libDock?: ReactNode;
@@ -471,7 +473,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -2831,7 +2833,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (ask.what === 'breaks') { ui.set({ outTab: 'breaks', outFolded: false, outOpen: true }); setBreaksAsk(n => n + 1); return; }
     if (ask.what === 'screen') { openScreenEd(false); return; }
     if (ask.what === 'debug' && ask.snap) { void debugFromSnap(ask.snap); return; }
-    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else if (ask.what === 'blockCount') { if (ask.count) setBlockCount(ask.count); } else if (ask.what === 'blockScript') { if (ask.scriptDo) void gfxScriptDo(ask.scriptDo); } else void startDebug();
+    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else if (ask.what === 'blockCount') { if (ask.count) setBlockCount(ask.count); } else if (ask.what === 'blockScript') { if (ask.scriptDo) void gfxScriptDo(ask.scriptDo); } else if (ask.what === 'blockColours') { if (ask.colours != null) void setBlockColours(ask.colours); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
   useEffect(() => { useAsmLink.getState().set({ main }); }, [main]);
@@ -3681,14 +3683,15 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   const blockRunning = useRef(false);
   /** the block whose script runs now (`file:line` of its @script): its row in Scripts in the code shows it */
   const [blockBusy, setBlockBusy] = useState<string | null>(null);
-  const rerunScriptBlock = async (file: string, line: number, inspector = false) => {
+  const rerunScriptBlock = async (file: string, line: number, inspector = false, script?: BlockScriptChoice) => {
     const over = inspector;
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
     if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
     if (!main) { toast('There is no main file yet: the block\'s tables cannot be checked in the program', 'warn'); return; }
     const n = blockNow(), b = asmScriptBlockAt(asmScriptBlocks(n.files).blocks, file, line), text0 = n.texts[file] ?? '';
     if (!b) { toast('There is no script block on that line any more', 'info'); return; }
-    const s = blockScripts.find(x => x.name === b.script);
+    // (a script given: the one changed this moment, before the project's scripts here have it)
+    const s = script && script.name === b.script ? script : blockScripts.find(x => x.name === b.script);
     if (!s) { toast(`No script is called "${b.script}" (JavaScript or Python, in the project or the library): Edit… over the block chooses another`, 'warn'); return; }
     if (!over && scriptBlockEdited(text0, b)) { toast(`The lines of the script block ${b.script} were changed by hand since the script wrote them: its dialog asks before they are written over`, 'info'); editScriptBlock(file, line); return; }
     blockRunning.current = true;
@@ -3783,6 +3786,65 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   useEffect(() => useAsmLink.subscribe((n, o) => { if (n.blockTarget !== o.blockTarget) scriptRef.current(); }), []);
   useEffect(() => { scriptNow(); }, [check, quiet, blockStates, gfxChoices, blockBusy]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => useAsmLink.getState().set({ blockScript: null }), []);
+
+  /* ---- the Inspector's Colours (spec 10.7, Färgtabeller → Spelaren i Inspektorn): a data or table block made one of
+   * colours or not: by its mark's word, or, when a script block writes it, by the type of the output of the project's
+   * script that writes it, and the script's blocks run again with it (a copy of colortable put in a project before
+   * colours were drawn has `byte[] table`) ---- */
+  const colourNow = () => {
+    const link = useAsmLink.getState(), t = link.blockTarget;
+    if (!t || t.markLine == null || (t.kind !== 'data' && t.kind !== 'table')) { if (link.blockColours) link.set({ blockColours: null }); return; }
+    const m = models.current[t.file], text = m && !m.isDisposed() ? m.getValue() : (quiet[t.file] ?? '').replace(/\r\n/g, '\n');
+    const b = asmScriptBlockAt(asmScriptBlocks([{ path: t.file, text }]).blocks, t.file, t.markLine);
+    let made: AsmBlockColours['made'] = null;
+    if (b && t.markLine > b.head) {
+      // (the output that writes the table: the one with the first label alone on a line under the mark)
+      const label = text.split('\n').slice(t.markLine, t.to).map(l => /^([A-Za-z_][\w.]*):?[ \t]*(?:(?:\/\/|;).*)?$/.exec(l)?.[1]).find(Boolean) ?? null;
+      const o = label ? b.outs.find(x => x.label === label) ?? null : null, s = blockScripts.find(x => x.name === b.script) ?? null;
+      let colours: boolean | null = null;
+      if (o && s) { const p = scriptBlockSpec(s.source, s.code).outputs.find(x => x.name === o.name); colours = p ? p.type.kind === 'list' && !!p.type.colours : null; }
+      made = { script: b.script, line: b.line, out: o?.name ?? null, mine: s?.from === 'project', colours };
+    }
+    const had = link.blockColours;
+    if (had && had.file === t.file && had.markLine === t.markLine && JSON.stringify(had.made) === JSON.stringify(made)) return;
+    link.set({ blockColours: { file: t.file, markLine: t.markLine, made } });
+  };
+  const colourRef = useRef(colourNow); colourRef.current = colourNow;
+  useEffect(() => useAsmLink.subscribe((n, o) => { if (n.blockTarget !== o.blockTarget) colourRef.current(); }), []);
+  useEffect(() => { colourNow(); }, [quiet, blockScripts]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => useAsmLink.getState().set({ blockColours: null }), []);
+  /** the block at the caret made one of colours (`on`) or not, as the Inspector's Colours asked */
+  const setBlockColours = async (on: boolean) => {
+    const link = useAsmLink.getState(), t = link.blockTarget, c = link.blockColours;
+    if (!t || t.markLine == null || !c || c.file !== t.file || c.markLine !== t.markLine) return;
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    const m = models.current[t.file];
+    if (!m || m.isDisposed()) return;
+    // (a mark of the source's own: its word)
+    if (!c.made) {
+      const edits = asmColoursEdits(m.getValue(), t, on);
+      if (!edits.length) return;
+      editLines(t.file, m, edits);
+      retarget(t.file, m);
+      toast(on ? `${t.file} line ${t.markLine}: the block's bytes are colours now, its mark says so: drawn as colours in the editor and played in the Inspector` : `${t.file} line ${t.markLine}: the block's bytes are no colours now, the word colours is taken off its mark`, 'ok');
+      return;
+    }
+    // (a block a script writes: the type of its output in the script, and the script's blocks run again)
+    const made = c.made, s = blockScripts.find(x => x.name === made.script);
+    if (!s) { toast(`No script is called "${made.script}" (JavaScript or Python, in the project or the library)`, 'warn'); return; }
+    if (!made.out) { toast(`The script block ${made.script} has no output with this table's label: Edit… over the block`, 'warn'); return; }
+    if (s.from !== 'project') { toast(`The script ${made.script} is the library's: give its output ${made.out} the type byte[] colours there, or in a copy of it in the project`, 'info'); return; }
+    const source = scriptOutColours(s.source, s.code, made.out, on);
+    if (source == null) { toast(`The output ${made.out} of the script ${made.script} is no series of bytes: it cannot be colours`, 'warn'); return; }
+    if (source !== s.source && !onScriptSource(s.name, source, `The script ${s.name}: its output ${made.out} ${on ? 'colours' : 'a table'}`)) return;
+    const script = { ...s, source };
+    // (every block of the script that has been run, run again with it, the last first: the lines a block writes move
+    // the blocks after it; those changed by hand are left as they are)
+    const n = blockNow(), blocks = asmScriptBlocks(n.files).blocks.filter(b => b.script === made.script && b.made);
+    const hand = blocks.filter(b => scriptBlockEdited(n.texts[b.file] ?? '', b));
+    toast(`${source !== s.source ? `The script ${s.name} gives ${made.out} as ${on ? 'byte[] colours' : 'a table'} now` : `The script ${s.name} gives ${made.out} as ${on ? 'colours' : 'a table'}`}: ${blocks.length - hand.length === 1 ? 'its block runs' : `its ${blocks.length - hand.length} blocks run`} again with it${hand.length ? ` (not ${hand.map(b => `${b.file} line ${b.line}`).join(', ')}, changed by hand: Run again over it)` : ''}`, 'ok');
+    for (const b of [...blocks].reverse()) if (!hand.includes(b)) await rerunScriptBlock(b.file, b.line, false, script);
+  };
 
   /** what the Inspector's Script asked of the block of graphics at the caret */
   const gfxScriptDo = async (d: AsmScriptDo) => {

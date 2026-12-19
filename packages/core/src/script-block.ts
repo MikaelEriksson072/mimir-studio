@@ -330,6 +330,38 @@ function outside(s: string, marks: readonly string[], from = 0): number {
   return -1;
 }
 
+/**
+ * A script's output `out` made a series of the C64's colours (`on`) or not, in its source (the Assembler Inspector's
+ * Colours, spec 10.7): the word `colours` in its type in place of `table`, else after its series (`byte[] colours`),
+ * and `table` again for off. The rest of its line as it was, its comment where it was while there is room. The source
+ * as it was when the type says so already; null when there is no such output or it is no series of bytes.
+ */
+export function scriptOutColours(source: string, code: ScriptCode | null | undefined, out: string, on: boolean): string | null {
+  const note = code === 'py' ? ['#'] : ['//'], lines = source.split('\n');
+  for (let k = 0; k < lines.length; k++) {
+    const cr = lines[k].endsWith('\r') ? '\r' : '', l = cr ? lines[k].slice(0, -1) : lines[k];
+    const m = DECL.exec(l);
+    if (!m || m[1] !== 'out') continue;
+    const d = /^([A-Za-z_]\w*)\s*:\s*/.exec(m[2]);
+    if (!d || d[1] !== out) continue;
+    // (the type: from after the name to the comment)
+    const at = l.length - m[2].length + d[0].length, rest = l.slice(at), c = outside(rest, note), end = c >= 0 ? c : rest.length;
+    const typeText = rest.slice(0, end).trimEnd(), pad = rest.slice(typeText.length, end);
+    let t: BlockType;
+    try { t = parseBlockType(typeText); } catch { return null; }
+    if (t.kind !== 'list' || t.of.kind !== 'num' || t.of.of !== 'byte') return null;
+    if (!!t.colours === on) return source;
+    const next = on
+      ? (/(^|\s)table(?=\s|$)/.test(typeText) ? typeText.replace(/(^|\s)table(?=\s|$)/, (_, s: string) => `${s}colours`) : typeText.replace(/^(byte\s*\[[^\]]*\])/, (_, s: string) => `${s} colours`))
+      : typeText.replace(/(^|\s)colou?rs(?=\s|$)/, (_, s: string) => `${s}table`);
+    try { const n = parseBlockType(next); if (n.kind !== 'list' || !!n.colours !== on) return null; } catch { return null; }
+    const gap = c >= 0 ? ' '.repeat(Math.max(1, pad.length - (next.length - typeText.length))) : pad;
+    lines[k] = `${l.slice(0, at)}${next}${gap}${rest.slice(end)}${cr}`;
+    return lines.join('\n');
+  }
+  return null;
+}
+
 /** What a script declares for a block of the source (its `@in`, `@out` and `@about` comment lines). */
 export function scriptBlockSpec(source: string, code?: ScriptCode | null): ScriptBlockSpec {
   const spec: ScriptBlockSpec = { about: '', inputs: [], outputs: [], problems: [] };

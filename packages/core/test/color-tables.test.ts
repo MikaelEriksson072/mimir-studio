@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  ASM_COLOURS_ROW_MAX, asmBlockMarks, asmBlockText, asmTypeEdits, asmTypeTarget, blockTypeText, parseBlockType, scriptBlockTables, COLOR_DARKER, COLOR_EFFECTS, COLOR_LIGHTER, COLOR_LUMA, COLOR_RAMPS, COLOR_TABLE_DEFAULTS, COLORTABLE_JS, COLORTABLE_PY, JS_TEMPLATES, PY_TEMPLATES, asmColorTableBlock, blockWorld, checkAsm, colorTableColors, colorTableFrames, colortableFits,
+  ASM_COLOURS_ROW_MAX, asmBlockMarks, asmBlockText, asmColoursEdits, asmTypeEdits, asmTypeTarget, blockTypeText, scriptOutColours, parseBlockType, scriptBlockTables, COLOR_DARKER, COLOR_EFFECTS, COLOR_LIGHTER, COLOR_LUMA, COLOR_RAMPS, COLOR_TABLE_DEFAULTS, COLORTABLE_JS, COLORTABLE_PY, JS_TEMPLATES, PY_TEMPLATES, asmColorTableBlock, blockWorld, checkAsm, colorTableColors, colorTableFrames, colortableFits,
   runJs, runPy, scriptBlockFinish, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, type BlockScript, type ColorTable, type ScriptBlockJob, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
@@ -239,6 +239,41 @@ describe('the word colours: a block of colours, drawn as colours in the editor',
     const t = { file: 'm.asm', from: 1, to: 3, kind: 'table' as const, markLine: 1, endLine: 3 };
     expect(asmTypeEdits(src, t, 'data', 'kickass')).toEqual([{ line: 1, text: '// @block data colours=14 // the bar' }]);
     expect(asmTypeEdits(src, t, 'sprite', 'kickass')).toEqual([{ line: 1, text: '// @block sprite // the bar' }]);
+  });
+
+  it('is put on a mark and taken off by the Inspector\'s Colours, its other words and its comment kept', () => {
+    const src = lines('// @block table // the bar', 'bar: .byte 6, 14', '// @end', '; @block data colours=14, other', 'b: .byte 1', '; @end', '// @block sprite', 'c: .fill 64, 0', '// @end');
+    const { marks } = asmBlockMarks([{ path: 'm.asm', text: src }]);
+    const at = (line: number) => asmTypeTarget(src, 'm.asm', line, null, marks)!;
+    expect(asmColoursEdits(src, at(2), true)).toEqual([{ line: 1, text: '// @block table colours // the bar' }]);
+    expect(asmColoursEdits(src, at(2), false)).toEqual([]);
+    expect(asmColoursEdits(src, at(5), false)).toEqual([{ line: 4, text: '; @block data, other' }]);
+    expect(asmColoursEdits(src, at(5), true)).toEqual([]);
+    // (a sprite's mark, and lines with no mark: none)
+    expect(asmColoursEdits(src, at(8), true)).toEqual([]);
+    expect(asmColoursEdits('a: .byte 1', { file: 'm.asm', from: 1, to: 1, kind: null, markLine: null, endLine: null }, true)).toEqual([]);
+  });
+
+  it('is put in a script\'s output by the Inspector\'s Colours: a copy of colortable from before it (byte[] table) and back', () => {
+    // (the lines of the template as it was put in projects on 2026-12-19 before colours, JavaScript and Python)
+    const js = ['// @in  stretch: byte = 1 // each colour so many times', '// @out colors:  byte[] table             // the table: the first frame', '// @out frames:  byte[] table size a line // every frame, one after the other, a frame a line', '// @out size:    number                  // how many colours a frame has', 'block.output("frames", [])'].join('\n');
+    const made = scriptOutColours(js, 'js', 'frames', true)!;
+    expect(made.split('\n')[2]).toBe('// @out frames:  byte[] colours size a line // every frame, one after the other, a frame a line');
+    expect(made.split('\n').filter((_, i) => i !== 2)).toEqual(js.split('\n').filter((_, i) => i !== 2));
+    expect(scriptBlockSpec(made, 'js').outputs.find(o => o.name === 'frames')!.typeText).toBe('byte[] colours size a line');
+    // (the comment kept where it was while there is room: two spaces fewer before it)
+    expect(scriptOutColours(js, 'js', 'colors', true)!.split('\n')[1]).toBe('// @out colors:  byte[] colours           // the table: the first frame');
+    // (and back: table again; the same source when the type says so already)
+    // (the comment two spaces further on then: one space was all there was before it)
+    expect(scriptOutColours(made, 'js', 'frames', false)).toBe(js.replace('size a line // every', 'size a line   // every'));
+    expect(scriptOutColours(made, 'js', 'frames', true)).toBe(made);
+    // (Python's comment, CRLF, a series with a count and no word table)
+    const py = '# @out frames: byte[count] # the frames\r\n# @out size: number\r\n';
+    expect(scriptOutColours(py, 'py', 'frames', true)).toBe('# @out frames: byte[count] colours # the frames\r\n# @out size: number\r\n');
+    // (no such output, an output that is no series of bytes: null)
+    expect(scriptOutColours(js, 'js', 'nothing', true)).toBeNull();
+    expect(scriptOutColours(js, 'js', 'size', true)).toBeNull();
+    expect(scriptOutColours('// @out w: word[] // words', 'js', 'w', true)).toBeNull();
   });
 
   it('is in the Inspector\'s target with the caret in the block (so it plays its frames), with its number', () => {

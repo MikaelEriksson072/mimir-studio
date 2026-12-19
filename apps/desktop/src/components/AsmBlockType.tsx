@@ -7,9 +7,11 @@
  * after its last, or a number typed (AssemblerView's setBlockCount, core asmBlockCountEdits). A block of graphics
  * (sprites, a charset, a bitmap, a screen) has its Script under them (AsmBlockScriptRow): a script that makes its
  * graphics, its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts); and its frames played
- * (AsmFramePlayer), scripted or not. A block of colours (a mark's word `colours`) has its frames played as raster bars,
- * a colour wash and a row each frame (AsmColourPlayer). */
-import { useEffect, useMemo, useState } from 'react';
+ * (AsmFramePlayer), scripted or not. Data or a table has Colours (AsmColoursRow): its bytes made the C64's colours by
+ * its mark's word `colours`, or by the type of the output of the script that writes it (AssemblerView's
+ * setBlockColours); a block of colours has its frames played as raster bars, a colour wash and a row each frame
+ * (AsmColourPlayer). */
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ASM_TYPE_CHOICES, BLOCK_GFX, asmLineSpans, asmTypeChoiceOf, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
 import { useAsmLink, type AsmScriptDo } from '../store/asmlink';
 import { Icon } from '../lib/icons';
@@ -49,9 +51,37 @@ export function AsmBlockType({ blk, look, lang }: { blk: { start: Addr; end: Add
       <p className="muted small">{made ? <>{t.file} {lines}, marked on line {t.markLine}: the script {bs!.sb!.script} writes them.</> : t.markLine != null
         ? <>{t.file} {lines}, marked on line {t.markLine}: another type changes the mark's word, Code takes the mark away.</>
         : <>{t.file} {lines}: a type puts <span className="mono">{cm} @block …</span> and <span className="mono">{cm} @end</span> around them.</>}</p>
+      {(t.kind === 'table' || t.kind === 'data') && t.markLine != null && <AsmColoursRow t={t} />}
       <AsmBlockCountRow t={t} made={made ? bs!.sb!.script : null} />
       <AsmBlockScriptRow t={t} lang={lang} span={span} look={look} />
       {t.colours && (t.kind === 'table' || t.kind === 'data') && <AsmColourPlayer t={t} />}
+    </div>
+  );
+}
+
+/**
+ * The Inspector's Colours of a data or table block (spec 10.7, Färgtabeller → Spelaren i Inspektorn): ticked, its bytes
+ * are the C64's colours, drawn as colours in the editor and played here. A mark of the source's own gets the word
+ * `colours` (or loses it); a block a script writes gets it from the type of the script's output that writes it, which
+ * Colours changes in the project's script (`byte[] colours`, or `table` again), and the script's blocks run again.
+ */
+function AsmColoursRow({ t }: { t: AsmTypeTarget }) {
+  const c = useAsmLink(s => s.blockColours);
+  if (!c || c.file !== t.file || c.markLine !== t.markLine) return null;
+  const on = !!t.colours, m = c.made, mono = (x: string) => <span className="mono">{x}</span>;
+  const can = !m || (m.out != null && m.mine && m.colours != null);
+  let say: ReactNode;
+  if (!m) say = on ? <>Its mark says {mono(t.colours?.row ? `colours=${t.colours.row}` : 'colours')}: the bytes are drawn as colours in the editor and played below. Untick it to take the word off.</>
+    : <>Tick it when the bytes are the C64's colours: the mark gets the word {mono('colours')}, and they are drawn as colours in the editor and played here.</>;
+  else if (!m.out) say = <>The script {m.script} writes the block, but none of its outputs has this table's label: Edit… over the block.</>;
+  else if (!m.mine) say = <>The library's script {m.script} writes the block: give its output {mono(m.out)} the type {mono('byte[] colours')} there, or in a copy of it in the project.</>;
+  else if (m.colours != null && m.colours !== on) say = <>The script {m.script} gives {mono(m.out)} as {m.colours ? 'colours' : 'a table'} now, its block not yet: {m.colours ? 'tick' : 'untick'} it to run its blocks again.</>;
+  else say = on ? <>The script {m.script} gives {mono(m.out)} as {mono('byte[] colours')}. Untick it to make it a table in the script again; its blocks run again with it.</>
+    : <>The script {m.script} gives {mono(m.out)} as a table. Tick it to make it {mono('byte[] colours')} in the project's script: its blocks run again with it, drawn as colours in the editor and played here.</>;
+  return (
+    <div className="insp-asm-colours-row">
+      <label className="check"><input type="checkbox" aria-label="Colours" checked={on} disabled={!can} onChange={e => useAsmLink.getState().request('blockColours', { colours: e.target.checked })} /><span>Colours</span></label>
+      <p className="muted small" aria-label="What Colours does">{say}</p>
     </div>
   );
 }

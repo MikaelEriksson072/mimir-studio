@@ -296,6 +296,18 @@ export type AsmLineEdit = { at: number; text: string } | { line: number; text: s
  *  text, colours for data and tables */
 const KEEPS: Partial<Record<BlockKind, RegExp>> = { sprite: /^(multicolou?r|mc|hires)$/i, charset: /^(multicolou?r|mc|hires)$/i, bitmap: /^(multicolou?r|mc|hires)$/i, music: /^(init|play)=/i, text: /^(petscii|screen|petscii-mixed|screen-mixed|screencodes)$/i, data: /^colou?rs?(=\d+)?$/i, table: /^colou?rs?(=\d+)?$/i };
 
+/** The edit that makes a data or table mark's block one of colours (`on`: the word `colours` after its kind, the
+ *  Inspector's Colours, spec 10.7) or not (its word `colours`, `colours=14`, taken away). None: no mark of data or a
+ *  table, or it says so already. */
+export function asmColoursEdits(text: string, t: AsmTypeTarget, on: boolean): AsmLineEdit[] {
+  if (t.markLine == null || (t.kind !== 'data' && t.kind !== 'table') || !!t.colours === on) return [];
+  const line = text.split('\n')[t.markLine - 1]?.replace(/\r$/, '') ?? '';
+  const m = /^(\s*(?:\/\/|;)\s*@block\b\s*)([A-Za-z-]+)(.*)$/.exec(line);
+  if (!m) return [];
+  const rest = on ? ` colours${m[3]}` : m[3].replace(/([ \t,]+)colou?rs?(?:=\d+)?(?=[\s,]|$)/i, '');
+  return rest === m[3] ? [] : [{ line: t.markLine, text: `${m[1]}${m[2]}${rest}` }];
+}
+
 /** The edits that give the target's lines the type `kind` (text: in the encoding `enc`, which the mark then says): the
  *  mark's word changed (the words of it the kind keeps), the mark taken away (code), or a mark put around the lines.
  *  None: they have it already. */
