@@ -109,6 +109,9 @@ export interface OverrideProps {
   /** a struct (data only): the fields its bytes are a record of, repeated to the block's end; the listing and the
    *  source write a line a field, with the field's name as its comment */
   struct?: StructField[];
+  /** data or a table of the C64's colours (an Assembler mark's word `colours`): the Assembler's editor draws its bytes
+   *  as their colours, a row each line, or (`colours=14`, `row`) rows of so many, a frame of an animation each */
+  colours?: { row?: number };
 }
 
 /** C64 colour numbers (0-15) of sprites as the VIC gives them: the background ($d021, seen where a pixel is 0 or 00),

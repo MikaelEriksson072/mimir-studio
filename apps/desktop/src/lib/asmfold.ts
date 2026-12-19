@@ -4,7 +4,8 @@
  * editor's place in the file (its view state, kept per file) keeps it as it was left.
  *
  * Monaco's folding model is not in its API: it is reached through the editor's folding contribution, and a fold is closed
- * only where one starts at the table's label and ends in the table, so that no other lines are ever folded. */
+ * only where one starts at the table's label and ends in the table, so that no other lines are ever folded. A table of
+ * colours (`@block table colours`) is not folded while the editor draws pictures: its picture stands for its lines. */
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { scriptBlockTables, type ScriptBlockTable } from '@mimir/core';
 
@@ -16,15 +17,16 @@ interface FoldController { getFoldingModel(): Promise<FoldModel | null> | null }
 export type TablePick = true | ReadonlySet<string>;
 
 /** The script tables of the editor's file folded (those `pick` names), once Monaco has its folds for the text; a table
- *  with the caret in its lines is left open (Monaco would open it again). Resolves to how many were folded. */
-export async function foldScriptTables(e: Monaco.editor.ICodeEditor, pick: TablePick = true): Promise<number> {
+ *  with the caret in its lines is left open (Monaco would open it again), and with `pictures` (the editor draws them) a
+ *  table of colours. Resolves to how many were folded. */
+export async function foldScriptTables(e: Monaco.editor.ICodeEditor, pick: TablePick = true, pictures = false): Promise<number> {
   const m = e.getModel();
   if (!m || (pick !== true && !pick.size)) return 0;
   const c = e.getContribution('editor.contrib.folding') as unknown as FoldController | null;
   const fm = await c?.getFoldingModel?.();
   // (the editor shows another file by now)
   if (!fm || e.getModel() !== m || m.isDisposed()) return 0;
-  const tables = scriptBlockTables(m.getValue()).filter(t => pick === true || pick.has(t.label));
+  const tables = scriptBlockTables(m.getValue()).filter(t => (pick === true || pick.has(t.label)) && !(pictures && t.colours));
   const sel = e.getSelections() ?? [];
   const inside = (t: ScriptBlockTable, end: number) => sel.some(s => [s.startLineNumber, s.endLineNumber].some(l => l > t.line && l <= end));
   const shut: FoldRegion[] = [];

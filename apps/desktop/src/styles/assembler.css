@@ -33,6 +33,7 @@
 .asm-pic-rows { display: flex; flex-direction: column; align-items: flex-start; }
 .asm-pic .gfx-strip { cursor: pointer; }
 .asm-pic.drawing .gfx-strip { cursor: crosshair; }
+.asm-colours-cells { display: block; cursor: pointer; image-rendering: pixelated; border-radius: 2px; }
 /* Draw beside the picture (faint until the pointer is on the picture or Draw is on), the pens with it */
 .asm-pic-tools { position: absolute; display: flex; align-items: center; gap: 4px; opacity: .5; transition: opacity .12s; }
 .asm-pic:hover .asm-pic-tools, .asm-pic.drawing .asm-pic-tools { opacity: 1; }

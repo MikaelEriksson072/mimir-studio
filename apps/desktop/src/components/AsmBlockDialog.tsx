@@ -470,7 +470,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
       file: filePlan ? { path: relPath(dirOf(p.source), filePlan.path), offset: filePlan.offset } : null,
       ...(isTabular(kind) ? { as: shapeNow, values: ok.values ?? null, note: ok.note ?? null } : {}),
       // (a colour table's frames a line each, 64 colours a line at most)
-      ...(isColors && ok.colorFrames ? { per: Math.min(64, ok.colorFrames[0].length) } : {}),
+      ...(isColors && ok.colorFrames ? { per: Math.min(64, ok.colorFrames[0].length), colours: ok.colorFrames[0].length } : {}),
       ...(asFormula ? { formula: curveNow } : {}),
       ...(kind === 'text' ? { enc: textEnc, end: textEnd, texts: ok.texts ?? null, encBefore: p.encBefore ?? null } : {}),
     };

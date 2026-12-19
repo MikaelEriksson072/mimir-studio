@@ -190,10 +190,10 @@ const DECL = [
   '// @in  spark:   byte = 1        // sparkle: the colour that flashes',
   '// @in  seed:    word = 1        // sparkle: where its chance starts (the same seed, the same sparkles)',
   '// @in  nibble:  text = "low"    // low: the colour as it is ($d020, colour RAM); high: in the high nibble (a bitmap\'s screen byte); both',
-  '// @out colors:  byte[] table             // the table: the first frame',
-  '// @out frames:  byte[] table size a line // every frame, one after the other, a frame a line',
-  '// @out size:    number                   // how many colours a frame has',
-  '// @out count:   number                   // how many frames',
+  '// @out colors:  byte[] colours size a line // the table: the first frame (colours: the editor draws them as colours)',
+  '// @out frames:  byte[] colours size a line // every frame, one after the other, a frame a line',
+  '// @out size:    number                     // how many colours a frame has',
+  '// @out count:   number                     // how many frames',
 ];
 
 const TEXT = [

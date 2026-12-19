@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { analyze, asmBlockMarks, asmBlockText, asmProgram, checkAsm, render, type GfxLine, type ProjectInput, type ScriptLang } from '@mimir/core';
-import { asmHiddenRanges, asmPictureHeight, asmPictureLine, asmPictures } from '../src/lib/asmgfx';
+import { asmColourPictures, asmHiddenRanges, asmPictureHeight, asmPictureLine, asmPictures } from '../src/lib/asmgfx';
 import { gfxListing, gfxPixelAt } from '../src/lib/gfxlines';
 
 /** a program's source with a block in it (as Insert block writes it), checked, and the pictures of its file */
@@ -163,5 +163,64 @@ describe('pictures in the Assembler’s editor', () => {
     const chars = row({ a: 0x3000, n: 64, kind: 'chars', unit: 8, cols: 32, blk: 0x3000 });
     expect(gfxPixelAt(chars, 8 * 2 + 3, 5)).toEqual({ addr: 0x3000 + 16 + 5, shift: 4, mask: 1 });
     expect(gfxPixelAt(row({ a: 0x4000, n: 8000, kind: 'bitmap', unit: 8, cols: 40, blk: 0x4000 }), 8 * 39 + 7, 8 * 24 + 7)).toEqual({ addr: 0x4000 + 7999, shift: 0, mask: 1 });
+  });
+});
+
+describe('colours in the Assembler’s editor', () => {
+  /** a program with a block of colours, checked, and the pictures of its colours (as much room as `room`) */
+  const colours = (lang: ScriptLang, body: string, room = 640) => {
+    const tass = lang === '64tass';
+    const src = `${tass ? '        * = $0801\n        .byte $0b, $08, $ea, $07, $9e\n        .text "2061"\n        .byte 0, 0, 0\nstart   rts\n' : 'BasicUpstart2(start)\nstart:  rts\n'}${body}`;
+    const c = checkAsm({ 'main.asm': src }, 'main.asm', lang);
+    expect(c.problems).toEqual([]);
+    const lines = src.split('\n'), lineOf = (re: RegExp) => lines.findIndex(l => re.test(l)) + 1;
+    return { c, lines, lineOf, pics: asmColourPictures(c, 'main.asm', src, asmBlockMarks([{ path: 'main.asm', text: src }]).marks, lang, room) };
+  };
+  const vals = (n: number, f: (i: number) => number) => Array.from({ length: n }, (_, i) => `$${f(i).toString(16).padStart(2, '0')}`);
+
+  it('draws Insert block’s frames a row each: the .byte lines one picture, the label and the comment above it stay', () => {
+    for (const lang of ['kickass', '64tass'] as const) {
+      // (3 frames of 5 colours, written a frame a line)
+      const text = asmBlockText({ kind: 'table', lang, name: 'bar', bytes: new Uint8Array(0), at: null, values: vals(15, i => i % 5 + 1), per: 5, colours: 5, note: 'colours: 3 frames of cycle' }).text;
+      const { c, pics, lines, lineOf } = colours(lang, text);
+      expect(pics).toHaveLength(1);
+      const p = pics[0], at = c.names.get('bar')!;
+      expect(p.kind).toBe('colours');
+      expect([p.from, p.to]).toEqual([lineOf(/^\s*\.byte \$01/), lineOf(/^\s*\.byte \$01/) + 2]);
+      expect(lines[p.after - 1]).toMatch(/colours: 3 frames of cycle/);
+      expect(p.colours).toEqual({ rows: [{ a: at, n: 5 }, { a: at + 5, n: 5 }, { a: at + 10, n: 5 }], cell: 16, rowH: 14, frames: true });
+      expect(asmPictureLine(p, at + 7)).toBe(p.from + 1);
+      expect(asmPictureHeight(p)).toBe(6 + 3 * 14 + 6);
+      // (its lines hidden while the caret is not on one)
+      expect(asmHiddenRanges([p], [p.from + 1])).toEqual([]);
+      expect(asmHiddenRanges([p], [1])).toEqual([{ startLineNumber: p.from, startColumn: 1, endLineNumber: p.to, endColumn: 1 }]);
+    }
+  });
+
+  it('takes a frame longer than a line as one row, a row a line without a number, and fits the cells to the room', () => {
+    // (100 colours, 64 a line: one row of 100)
+    const one = colours('kickass', asmBlockText({ kind: 'table', lang: 'kickass', name: 'bar', bytes: new Uint8Array(0), at: null, values: vals(100, i => i & 15), per: 64, colours: 100 }).text);
+    expect(one.pics[0].colours!.rows).toEqual([{ a: one.c.names.get('bar')!, n: 100 }]);
+    expect(one.pics[0].colours!.cell).toBe(6);
+    expect(one.pics[0].colours!.frames).toBe(false);
+    // (colours alone: a row each line, as the lines are)
+    const lines = colours('kickass', '// @block data colours\nwash:\n  .byte 1, 2, 3\n  // the second\n  .byte 4, 5\n// @end\n', 40);
+    const w = lines.c.names.get('wash')!;
+    expect(lines.pics[0].colours).toEqual({ rows: [{ a: w, n: 3 }, { a: w + 3, n: 2 }], cell: 13, rowH: 14, frames: false });
+    expect([lines.pics[0].from, lines.pics[0].to]).toEqual([lines.lineOf(/\.byte 1, 2, 3/), lines.lineOf(/\.byte 4, 5/)]);
+    // (many frames: rows less high, so that it is no higher than 336)
+    const many = colours('kickass', asmBlockText({ kind: 'table', lang: 'kickass', name: 'f', bytes: new Uint8Array(0), at: null, values: vals(200, i => i & 15), per: 2, colours: 2 }).text);
+    expect(many.pics[0].colours!.rows).toHaveLength(100);
+    expect(many.pics[0].colours!.rowH).toBe(3);
+  });
+
+  it('draws only blocks marked colours; a label in one starts another picture, a .fill stays with its picture under it', () => {
+    expect(colours('kickass', '// @block table\nt: .byte 1, 2, 3\n// @end\n').pics).toEqual([]);
+    const { pics, c, lineOf } = colours('kickass', '// @block table colours\na: .byte 1, 2\nb:\n  .byte 3, 4\n  .fill 4, 6\n// @end\n');
+    expect(pics.map(p => [p.from, p.to, p.after, p.colours!.rows])).toEqual([
+      [lineOf(/^a: \.byte/), lineOf(/^a: \.byte/), lineOf(/^a: \.byte/) - 1, [{ a: c.names.get('a')!, n: 2 }]],
+      [lineOf(/\.byte 3, 4/), lineOf(/\.byte 3, 4/), lineOf(/\.byte 3, 4/) - 1, [{ a: c.names.get('b')!, n: 2 }]],
+      [lineOf(/\.fill/) + 1, lineOf(/\.fill/), lineOf(/\.fill/), [{ a: c.names.get('b')! + 2, n: 4 }]],
+    ]);
   });
 });

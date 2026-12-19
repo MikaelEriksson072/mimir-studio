@@ -33,7 +33,7 @@
  * ===================================================================== */
 import type { ScriptCode, ScriptLang, Vfs } from './types';
 import { ASM_SOURCE, checkAsm, type AsmCheck, type AsmProblem } from './asm-project';
-import { ASM_BLOCK_INFO, asmBlockText, asmCurve, asmEncodingAt, asmLabel, type AsmCurve, type AsmDataAs } from './asm-blocks';
+import { ASM_BLOCK_INFO, ASM_COLOURS_ROW_MAX, asmBlockText, asmCurve, asmEncodingAt, asmLabel, type AsmCurve, type AsmDataAs } from './asm-blocks';
 import { asmNames } from './asm-names';
 import { DEFAULT_ASM_FORMAT, asmFormat, type AsmFormatRules } from './asm-format';
 import { OPC } from './cpu/opcodes';
@@ -142,10 +142,13 @@ export const scriptBlockEdited = (text: string, b: AsmScriptBlock): boolean => b
 
 /* ---- the tables the editor folds ---- */
 
-/** a table a script block's run wrote: its label, the line of the label and the last line under it (from 1) */
-export interface ScriptBlockTable { label: string; line: number; end: number }
+/** a table a script block's run wrote: its label, the line of the label and the last line under it (from 1); `colours`:
+ *  its mark says it is colours (the editor draws them as a picture, when it draws pictures) */
+export interface ScriptBlockTable { label: string; line: number; end: number; colours?: boolean }
 /** the marks of the blocks whose lines are .byte or .word (graphics are pictures in the editor, texts .text lines) */
 const TABLE_MARK = new RegExp(`${C}@block[ \\t]+(?:data|table|words)\\b`);
+/** a mark's word that says its bytes are colours (`@block table colours=14`) */
+const COLOURS_MARK = /@block[ \t]+\w+[^\n]*?[ \t,]colou?rs?(?:=\d+)?(?:[\s,]|$)/i;
 /** a label alone on its line, at its start (`sine:`, 64tass `sine`), a comment after it or none */
 const LABEL_ALONE = /^([A-Za-z_][\w.]*):?\s*(?:(?:\/\/|;).*)?$/;
 const VALUES = /^\s+\.(?:byte|word)\b/i;
@@ -161,11 +164,11 @@ export function scriptBlockTables(text: string): ScriptBlockTable[] {
   if (!blocks.length) return out;
   const lines = text.split(/\r?\n/);
   for (const b of blocks) {
-    let inTable = false, cur: (ScriptBlockTable & { values: number; ok: boolean }) | null = null;
-    const close = () => { if (cur && cur.ok && cur.values > 1) out.push({ label: cur.label, line: cur.line, end: cur.end }); cur = null; };
+    let inTable = false, colours = false, cur: (ScriptBlockTable & { values: number; ok: boolean }) | null = null;
+    const close = () => { if (cur && cur.ok && cur.values > 1) out.push({ label: cur.label, line: cur.line, end: cur.end, ...(colours ? { colours } : {}) }); cur = null; };
     for (let n = b.made!.line + 1; n < b.end!; n++) {
       const l = lines[n - 1];
-      if (TABLE_MARK.test(l)) { close(); inTable = true; continue; }
+      if (TABLE_MARK.test(l)) { close(); inTable = true; colours = COLOURS_MARK.test(l); continue; }
       if (ANY_MARK.test(l)) { close(); inTable = false; continue; }
       if (!inTable) continue;
       const lab = LABEL_ALONE.exec(l);
@@ -402,8 +405,13 @@ interface OutputText {
 /** An output's lines: a block of its kind with its label (a number: a constant), and the bytes its label is to have. */
 /** how many numbers an output writes a line: its type's number, or the value of the input it names (1 to 64; none: 8) */
 const linePer = (line: number | string | undefined, counts: Readonly<Record<string, unknown>>): number | null => {
+  const v = lineCount(line, counts);
+  return v == null ? null : Math.min(64, v);
+};
+/** how many a line says, as many as it is (colours: a row of a frame, `colours=100` though its lines have 64) */
+const lineCount = (line: number | string | undefined, counts: Readonly<Record<string, unknown>>): number | null => {
   const v = typeof line === 'string' ? counts[line] : line;
-  return typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(64, Math.floor(v))) : null;
+  return typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(ASM_COLOURS_ROW_MAX, Math.floor(v))) : null;
 };
 
 function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLang, counts: Readonly<Record<string, unknown>>, encBefore: string, rules: AsmFormatRules, taken: (name: string) => boolean): OutputText {
@@ -444,8 +452,10 @@ function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLan
   const nums = t.kind === 'num' ? { of: t, list: [value] } : t.kind === 'list' && t.of.kind === 'num' ? { of: t.of, list: value as unknown[] } : null;
   if (nums && nums.list.length) {
     const two = nums.of.of === 'word' || nums.of.of === 'sword', lohi = t.kind === 'list' && !!t.lohi;
-    // (a series that is a table is marked as one: `@block table`)
-    const b = asmBlockText({ kind: t.kind === 'list' && t.table ? 'table' : 'data', lang, name: label, bytes: new Uint8Array(0), at: null, as: lohi ? 'lohi' : two ? 'words' : 'bytes', values: nums.list.map(v => fmtNum(nums.of, v)), note: said, per: t.kind === 'list' ? linePer(t.line, counts) : null });
+    // (a series that is a table is marked as one: `@block table`; colours: `@block table colours`, rows of as many as a
+    // line says)
+    const colours = t.kind === 'list' && t.colours ? lineCount(t.line, counts) ?? true : null;
+    const b = asmBlockText({ kind: t.kind === 'list' && (t.table || t.colours) ? 'table' : 'data', lang, name: label, bytes: new Uint8Array(0), at: null, as: lohi ? 'lohi' : two ? 'words' : 'bytes', values: nums.list.map(v => fmtNum(nums.of, v)), note: said, per: t.kind === 'list' ? linePer(t.line, counts) : null, colours });
     const n = nums.list.length;
     return {
       lines: strip(b.text), what: lohi ? `two tables of ${plural(n, 'byte')}` : two ? `${plural(n, 'word')}, ${plural(bytes.length, 'byte')}` : plural(n, 'byte'),

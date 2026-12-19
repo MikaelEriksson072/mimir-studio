@@ -35,6 +35,10 @@
  *     word[] lohi                             a series of words as two tables: their low bytes, then their high bytes
  *     byte[] table                            a series of numbers that is a table (an output's block is marked
  *                                             `@block table`, as the re-assembler's Table (curve/values), not data)
+ *     byte[] colours                          a series of bytes that are the C64's colours (an output's block is
+ *                                             marked `@block table colours`: the Assembler's editor draws them as
+ *                                             colours, a row a line; with `size a line`, rows of that many, a frame
+ *                                             of an animation each, `colours=14`)
  *     byte[] 40 a line                        how many of a series of numbers an output writes a line (1 to 64;
  *                                             missing: 8): colour RAM a row of 40 a line; or as many as an input
  *                                             that is a number says (byte[] cols a line), or an output that is
@@ -71,9 +75,10 @@ export type BlockType =
   | { kind: 'text'; enc: TextEncoding; length?: number | string; end?: Exclude<AsmTextEnd, 'none'> }
   | { kind: 'record'; fields: { name: string; type: BlockType }[] }
   /** `count`: how many (a number, or the name of a number input; missing: any number); `lohi`: words as two tables;
-   *  `table`: numbers that are a table (an output is written as a block marked table); `line`: how many numbers an
-   *  output writes a line (`40 a line`, or the name of a number input: `cols a line`; missing: 8) */
-  | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean; table?: boolean; line?: number | string }
+   *  `table`: numbers that are a table (an output is written as a block marked table); `colours`: bytes that are the
+   *  C64's colours (an output is written as a block marked table colours); `line`: how many numbers an output writes a
+   *  line (`40 a line`, or the name of a number input: `cols a line`; missing: 8) */
+  | { kind: 'list'; of: BlockType; count?: number | string; lohi?: boolean; table?: boolean; colours?: boolean; line?: number | string }
   /** assembler code, an output only: its value is a BlockCode */
   | { kind: 'code' }
   /** graphics: a sprite, a char, a bitmap or a screen; `mc`: drawn multicolour (false: hires; missing: as the VIC
@@ -239,6 +244,13 @@ export function parseBlockType(text: string): BlockType {
         (t as { table?: boolean }).table = true;
         continue;
       }
+      if (w === 'colours' || w === 'colors') {
+        take();
+        if (t.kind !== 'list' || t.of.kind !== 'num' || t.of.of !== 'byte') fail(`${w} is for a series of bytes: byte[] ${w}`);
+        if ((t as { colours?: boolean }).colours) fail(`${w} is said twice`);
+        (t as { colours?: boolean }).colours = true;
+        continue;
+      }
       return t;
     }
   };
@@ -256,7 +268,7 @@ function check(t: BlockType, top: boolean, series = false): void {
   if (t.kind === 'code' && !top) fail('code is a whole output, not a part of a series or a record');
   if (t.kind === 'gfx' && !top && !series) fail(`a ${t.of} is a whole input or output, or a series of them (${t.of}[]): not a part of a record or of a series of series`);
   if (t.kind === 'num' && t.of === 'number' && !top) fail('a number is a value of the script\'s, not bytes: in a series or a record write byte, sbyte, word or sword');
-  if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); if (t.table && !top) fail('table is for a whole input or output, not inside a series or a record'); if (t.line && !top) fail('a line\'s numbers are said for a whole input or output, not inside a series or a record'); check(t.of, false, top); }
+  if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); if (t.table && !top) fail('table is for a whole input or output, not inside a series or a record'); if (t.colours && !top) fail('colours is for a whole input or output, not inside a series or a record'); if (t.line && !top) fail('a line\'s numbers are said for a whole input or output, not inside a series or a record'); check(t.of, false, top); }
   if (t.kind === 'record') for (const f of t.fields) check(f.type, false);
 }
 
@@ -272,7 +284,7 @@ export function blockTypeText(t: BlockType): string {
     case 'list': {
       // (the words of what it is a series of go after its brackets: byte[8] dec, textsc zero[4])
       const m = /^(.*?)((?: (?:dec|bin|multicolor|hires))?)$/.exec(blockTypeText(t.of))!;
-      return `${m[1]}[${t.count ?? ''}]${m[2]}${t.lohi ? ' lohi' : ''}${t.table ? ' table' : ''}${t.line ? ` ${t.line} a line` : ''}`;
+      return `${m[1]}[${t.count ?? ''}]${m[2]}${t.lohi ? ' lohi' : ''}${t.table ? ' table' : ''}${t.colours ? ' colours' : ''}${t.line ? ` ${t.line} a line` : ''}`;
     }
     case 'code': return 'code';
     case 'gfx': return `${t.of}${t.mc === true ? ' multicolor' : t.mc === false ? ' hires' : ''}`;

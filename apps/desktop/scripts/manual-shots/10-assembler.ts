@@ -129,6 +129,38 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'asm-colour-picture',
+    start: 'start',
+    size: [1240, 900],
+    setup: async ctx => {
+      const { page } = ctx;
+      await newAsmProject(ctx, 'hello');
+      await caretAtEnd(page);
+      await page.keyboard.press('Enter');
+      await toolbar(page).getByRole('button', { name: 'Insert block' }).click();
+      const d = insertDialog(page);
+      await d.getByRole('radio', { name: 'Table', exact: true }).click();
+      await d.getByRole('radio', { name: 'Colours', exact: true }).check();
+      await d.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'Blue bar' }).click();
+      await d.getByLabel('Each colour so many times').fill('2');
+      await d.getByRole('radiogroup', { name: 'Effect' }).getByRole('radio', { name: 'Cycle' }).check();
+      await d.getByLabel('Name').fill('bar');
+      await d.getByRole('button', { name: 'Insert' }).click();
+      await page.getByRole('group', { name: /^Colours / }).waitFor({ timeout: 15_000 });
+      // (the caret on the file's last line: the block's lines hidden, its mark and its picture in view)
+      await page.locator('.scr-editor .view-lines').first().click();
+      await page.keyboard.press('Control+End');
+      await page.waitForTimeout(800);
+      await maskPaths(ctx);
+    },
+    area: page => page.locator('.scr-editor').first(),
+    pad: 0,
+    callouts: [
+      { at: page => page.locator('.scr-editor .view-line span[class*="mtk"]', { hasText: 'colours=14' }).first(), place: 'right' },
+      { at: page => page.getByRole('group', { name: /^Colours / }).locator('canvas'), place: 'right' },
+    ],
+  },
+  {
     name: 'asm-pictures',
     size: [1240, 880],
     setup: async ctx => {

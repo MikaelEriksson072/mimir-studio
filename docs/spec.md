@@ -5491,6 +5491,36 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       körningens, programmet håller ramarna, `_size` och `_count`, en ram per rad; `a line` med en output),
       mallistorna (72 per språk) och e2e `color-table.spec.ts` (ramp, palett, remsan, verktygen, cykel spelad och
       skriven en ram per rad, mallen i projektet, *Edit…* med färgerna till en grå stapel som tonas ut).
+    - **Som bilder i editorn** (2026-12-19). Användaren: "Visa färgtabeller som bilder i editorn". Ett block av färger
+      ritas i Assemblerns editor som sina färger, som sprites och teckenset ritas (*Grafik som bilder i editorn*, samma
+      inställning *Show graphics as pictures in the listing and the Assembler*): en ruta per byte i C64:ans färg, en rad
+      per `.byte`-rad eller, när märket säger hur många (`colours=14`), rader med så många, en ram av en animation
+      var. Bilden står ovanför raderna, som är dolda tills markören står på en av dem (ett dubbelklick på bilden visar
+      den rad som skriver rutan); etiketten och kommentaren ovanför står kvar. Rutorna är 3–16 bildpunkter breda, så
+      som editorn har plats, och raderna 1–14 höga, så att bilden aldrig blir högre än 336 (100 ramar: 3 per rad);
+      mellan rutor och rader som är stora nog går en mörk linje. Färgen är den låga halvbyten, eller den höga när alla
+      låga är 0 (en bitmapps skärmbyte). Pekaren över en ruta säger dess byte och färg, adress, ram (`frame 2 of 14`)
+      och rad; ett klick väljer byten i fönstret (inspektorn, statusraden), `Shift`+klick fram till den, och fönstrets
+      markering och markör syns i bilden. Vilka rader bilden tar in avgörs som för grafiken: blockets rader som skriver
+      dess byte i följd med kommentarer och tomma rader emellan; en etikett i blocket och allt annat bryter den, och en
+      `.fill`-rad står kvar med sin bild under sig (`asmColourPictures` i `lib/asmgfx.ts`, `AsmColourZone` i
+      `components/AsmPictures.tsx`). **Märket:** ordet `colours` (eller `colors`) på ett `@block table` eller
+      `@block data`: `colours` ensamt en rad per rad, `colours=14` rader med 14 (1–4096); vilket block som helst kan
+      märkas så för hand, och *Type* i Inspektorn behåller ordet mellan data och tabell. Mimir skriver det själv:
+      *Insert block*s `.byte`-rader av värden får `@block table colours=<färger per ram>`, och skripttypen
+      **`byte[] colours`** (en serie byte som är färger) skrivs som `@block table colours`, med `size a line` som
+      `colours=<size>` också när raderna bryts vid 64 värden (en ram på 100 färger är en rad i bilden). Mallen
+      *colortable* ger `colors` och `frames` som `byte[] colours size a line` (en tabell utan effekt är då en rad).
+      Ett skript som kopierats in i ett projekt före detta har `byte[] table` och ger inga bilder förrän dess två
+      `@out`-rader säger `colours`. En färgtabell som skriptblock skrivit fälls inte ihop (*Tabellerna hopfällda*)
+      när bilderna visas, eftersom bilden står för raderna; med bilderna av fälls den ihop som förut. Mina val, inte
+      användarens ord: ordet `colours` och `colours=N` i märket, en rad per rad utan tal, cellernas storlek, den höga
+      halvbyten, ingen penna och ingen uppspelning i editorn (dialogen spelar ramarna). Test: core
+      `color-tables.test.ts` (märket, *Type*, skripttypen, `colours=100` ur colortable och att tabellen säger
+      `colours`), desktop `test/asmgfx.test.ts` (ramar en rad var, en ram längre än en rad, en rad per rad, rutornas
+      storlek, bara märkta block, en etikett och en `.fill`) och e2e `color-table.spec.ts` (bilden efter *Insert*,
+      raderna dolda och inte hopfällda, färgerna i bilden, verktygstipset, ett dubbelklick visar ramens rad, de nya
+      ramarna efter *Run and update*).
 - **Skriptblock** (`asm-script-blocks.ts`, `script-block.ts`, `components/AsmScriptBlock.tsx`, 2026-12-11). Användaren:
   "I assemblern, lägg till en ny blocktyp bland blocks, script block, lägger till script call i .asm koden. I blocket
   skall du se vad skriptet har för inputs och outputs, och du skall kunna sätta dom parametrarna från assemblern koden,
@@ -5556,7 +5586,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     höga byte som två tabeller, färg-RAM ur animationerna), en tabell under varje etikett som står ensam först på
     sin rad, när den har mer än en rad med värden och raderna under den är indragna (så som Mimir skriver dem; då
     börjar Monacos hopfällning vid etiketten). Inte grafik (sprites, tecken, bitmappar och skärmar visas som bilder i
-    editorn), texter (`.text`), kod ur ett skript, konstanter och block som inte körts än (`scriptBlockTables` i
+    editorn), inte färgtabeller (`@block table colours`) när bilderna visas (*Färgtabeller → Som bilder i editorn*), texter (`.text`), kod ur ett skript, konstanter och block som inte körts än (`scriptBlockTables` i
     `asm-script-blocks.ts`, `foldScriptTables` i `apps/desktop/src/lib/asmfold.ts`). Monacos hopfällningsmodell är
     inte i dess API: den nås genom editorns bidrag `editor.contrib.folding`, och en hopfällning stängs bara där den
     börjar vid tabellens etikett och slutar i tabellen, och inte när markören står i tabellens rader. **Mina val,
@@ -6429,7 +6459,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   problem, ett bokmärke) visar dem likadant, och när markören lämnar dem döljs de igen. Medan man skriver väntar bilderna
   på kontrollen av det som skrivits (Monaco flyttar det dolda och zonerna med texten under tiden). Test:
   `apps/desktop/test/asmgfx.test.ts` (även att raderna blir desamma som listningens bilder av samma block) och e2e
-  *sprites and a charset in the Assembler drawn as pictures …*.
+  *sprites and a charset in the Assembler drawn as pictures …*. Block av färger (`@block table colours`) ritas
+  likadant som sina färger (2026-12-19, se *Färgtabeller → Som bilder i editorn* i 10.7).
   **Rita i bilderna** (2026-11-27): pennan direkt efter det en bild ritar (svag tills pekaren är på bilden) slår på
   *Draw* i alla editorns bilder, som *Draw* i Graphics-fliken: ett klick eller ett drag sätter pixlar (hires: den färg
   den första pixeln inte hade; flerfärg: pennan, ett av de fyra bitparen, som väljs bredvid pennan i Graphics-flikens

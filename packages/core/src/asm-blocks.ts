@@ -169,6 +169,10 @@ function curveLines(c: AsmCurve, as: AsmDataAs, tass: boolean, out: string[], la
 export interface AsmBlockMark { file: string; line: number; end: number; kind: BlockKind; props: OverrideProps }
 
 const BEGIN = /^\s*(?:\/\/|;)\s*@block\b\s*([A-Za-z-]*)(.*)$/;
+/** a mark's word that says its bytes are colours (`colours`, `colors`), with how many a row (`colours=14`) */
+const COLOURS_WORD = /^colou?rs?(?:=(\d+))?$/;
+/** the most colours a row of a block of colours has */
+export const ASM_COLOURS_ROW_MAX = 4096;
 const END = /^\s*(?:\/\/|;)\s*@end\b/;
 /** the words a marker takes for each kind */
 const MARK_KINDS: Record<string, BlockKind> = {
@@ -202,13 +206,19 @@ export function asmBlockMarks(files: readonly { path: string; text: string }[]):
       if (!kind) warnings.push({ file: f.path, line: n, msg: `@block ${m[1] || '(no kind)'}: not a kind of block (${ASM_MARK_CHOICES.filter(k => k !== 'code').join(', ')}); its bytes are data` });
       const props: OverrideProps = {};
       for (const a of m[2].trim().split(/[\s,]+/).filter(Boolean)) {
-        const w = a.toLowerCase(), kv = w.match(/^(init|play)=(.+)$/);
-        if (/^(multicolou?r|mc)$/.test(w)) props.mc = true;
+        const w = a.toLowerCase(), kv = w.match(/^(init|play)=(.+)$/), col = COLOURS_WORD.exec(w);
+        if (col) {
+          // (colours: a row a line; colours=14: rows of 14)
+          const row = col[1] != null ? Number(col[1]) : null;
+          if (row != null && (row < 1 || row > ASM_COLOURS_ROW_MAX)) { warnings.push({ file: f.path, line: n, msg: `@block: ${a}: 1 to ${ASM_COLOURS_ROW_MAX} colours a row` }); props.colours = {}; }
+          else props.colours = row != null ? { row } : {};
+        }
+        else if (/^(multicolou?r|mc)$/.test(w)) props.mc = true;
         else if (w === 'hires') props.mc = false;
         else if (kv) { const v = num(kv[2]); if (v != null) props[kv[1] as 'init' | 'play'] = v; else warnings.push({ file: f.path, line: n, msg: `@block: ${a} is not an address` }); }
         else if (ENCS[w]) props.enc = ENCS[w];
         else if (w.startsWith('//') || w.startsWith(';')) break;
-        else { warnings.push({ file: f.path, line: n, msg: `@block: "${a}" is not understood (multicolor, hires, init=$xxxx, play=$xxxx, petscii, screen)` }); break; }
+        else { warnings.push({ file: f.path, line: n, msg: `@block: "${a}" is not understood (multicolor, hires, init=$xxxx, play=$xxxx, petscii, screen, colours, colours=14)` }); break; }
       }
       open = { file: f.path, line: n, end: lines.length + 1, kind: kind ?? 'data', props };
     });
@@ -281,8 +291,9 @@ export function asmTypeTarget(text: string, file: string, line: number, selectio
  *  taken away */
 export type AsmLineEdit = { at: number; text: string } | { line: number; text: string } | { line: number; remove: true };
 
-/** what of a mark's words a kind keeps: multicolour or hires for graphics, init and play for music, the encoding for text */
-const KEEPS: Partial<Record<BlockKind, RegExp>> = { sprite: /^(multicolou?r|mc|hires)$/i, charset: /^(multicolou?r|mc|hires)$/i, bitmap: /^(multicolou?r|mc|hires)$/i, music: /^(init|play)=/i, text: /^(petscii|screen|petscii-mixed|screen-mixed|screencodes)$/i };
+/** what of a mark's words a kind keeps: multicolour or hires for graphics, init and play for music, the encoding for
+ *  text, colours for data and tables */
+const KEEPS: Partial<Record<BlockKind, RegExp>> = { sprite: /^(multicolou?r|mc|hires)$/i, charset: /^(multicolou?r|mc|hires)$/i, bitmap: /^(multicolou?r|mc|hires)$/i, music: /^(init|play)=/i, text: /^(petscii|screen|petscii-mixed|screen-mixed|screencodes)$/i, data: /^colou?rs?(=\d+)?$/i, table: /^colou?rs?(=\d+)?$/i };
 
 /** The edits that give the target's lines the type `kind` (text: in the encoding `enc`, which the mark then says): the
  *  mark's word changed (the words of it the kind keeps), the mark taken away (code), or a mark put around the lines.
@@ -520,6 +531,9 @@ export interface AsmBlockRequest {
   note?: string | null;
   /** data, table: how many values a line (missing: 8) */
   per?: number | null;
+  /** data, table: its bytes are the C64's colours, said by the mark's word `colours` (the Assembler's editor draws them
+   *  as colours): `true` a row a line, a number rows of so many (`colours=14`: a frame each) */
+  colours?: number | true | null;
   /** table: a curve the assembler works out from its formula (curveLines) in place of `values` */
   formula?: AsmCurve | null;
   /** text: its encoding (missing: PETSCII), how each of its texts ends (missing: none), and the texts' characters
@@ -702,7 +716,7 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
           if (!r.values && b.length & 1) out.push(cmt(`${IN}.byte ${hex(b[b.length - 1])}`, 'a byte left over: half a word'));
         }
       } else {
-        mark(r.kind === 'table' ? 'table' : 'data'); label(name);
+        mark(r.kind === 'table' ? 'table' : 'data', r.colours === true ? ' colours' : r.colours ? ` colours=${r.colours}` : ''); label(name);
         if (r.note) comment(r.note);
         if (r.file) imported(0, b.length, `${b.length} bytes`); else if (vals) list('.byte', vals, per); else rows(b, per, hex);
       }

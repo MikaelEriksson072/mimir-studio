@@ -822,12 +822,14 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   /** per editor and file, the tables written while the editor showed another file (its place in the file kept): folded
    *  when it shows the file again */
   const foldWait = useRef<Record<'main' | 'side', Map<string, TablePick>>>({ main: new Map(), side: new Map() });
+  /** an editor's script tables folded (not those of colours, when they are pictures) */
+  const foldIn = (e: Monaco.editor.ICodeEditor, pick?: TablePick) => foldScriptTables(e, pick, useUi.getState().gfxPictures);
   /** a file's script tables folded: now in the editors that show it, the next time in one that keeps its place in it */
   const foldTables = (p: string, pick: TablePick) => {
     const m = models.current[p];
     if (!m || (pick !== true && !pick.size)) return;
     for (const [w, e, kept] of [['main', ed.current, views.current], ['side', ed2.current, views2.current]] as const) {
-      if (e && e.getModel() === m) { void foldScriptTables(e, pick); continue; }
+      if (e && e.getModel() === m) { void foldIn(e, pick); continue; }
       // (an editor that has not shown the file yet folds all of its tables when it does)
       if (!kept[p]) continue;
       const was = foldWait.current[w].get(p);
@@ -839,7 +841,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const foldOnShow = (e: Monaco.editor.ICodeEditor, w: 'main' | 'side', p: string, fresh: boolean) => {
     const wait = foldWait.current[w].get(p);
     foldWait.current[w].delete(p);
-    if (fresh) void foldScriptTables(e); else if (wait) void foldScriptTables(e, wait);
+    if (fresh) void foldIn(e); else if (wait) void foldIn(e, wait);
   };
   /** the split's editors made (each a new one when the split opens: what is drawn in it is drawn again) */
   const [ed2Gen, setEd2Gen] = useState(0);

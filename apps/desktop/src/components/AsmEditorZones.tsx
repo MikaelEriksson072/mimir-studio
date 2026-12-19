@@ -1,5 +1,5 @@
 /* What the Assembler draws in an editor's lines (spec 10.7), for each of its editors (the first and the split's): the
- * pictures of a block of sprites, a charset or a bitmap over its .byte lines (lib/asmgfx.ts), which are hidden while the
+ * pictures of a block of sprites, a charset, a bitmap or colours over its .byte lines (lib/asmgfx.ts), which are hidden while the
  * caret is not on one of them, and the list of the project's macros under the line that imports the macro file (10.8).
  * Each is a view zone that keeps the lines free and an overlay widget over it that takes the pointer (the editor's lines
  * lie over a view zone's own nodes). Zones and hidden areas are the editor's own (its view's): another file in it starts
@@ -9,10 +9,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { ASM_SOURCE, type Addr, type AnalysisResult, type AsmBlockMark, type AsmCheck, type CodeLibBuilt, type ScriptLang } from '@mimir/core';
 import { gfxColsFor, vicMc } from '../lib/gfxlines';
-import { asmHiddenRanges, asmPictureHeight, asmPictures, type AsmPicture } from '../lib/asmgfx';
+import { asmColourPictures, asmHiddenRanges, asmPictureHeight, asmPictures, type AsmPicture } from '../lib/asmgfx';
 import { asmGraphLine, asmGraphs, asmGraphSeries, GRAPH_ZONE_H, graphCell, graphIndexAt, type AsmGraph } from '../lib/datagraph';
 import { useAsmLink } from '../store/asmlink';
-import { AsmPictureZone } from './AsmPictures';
+import { AsmColourZone, AsmPictureZone } from './AsmPictures';
 import { AsmMacroZone, macroZoneRows } from './AsmMacroList';
 import { DataGraph } from './DataGraph';
 
@@ -66,8 +66,10 @@ export function usePictureZones(o: PictureZonesOpts) {
     if (!on || !check || !path || !ASM_SOURCE.test(path) || typeof text !== 'string') return [];
     // (multicolour as the mark says, else as the analysis's VIC evidence says: as the listing draws the block)
     const mc = (m: AsmBlockMark, s: Addr, e: Addr) => m.props.mc ?? (analysis ? vicMc(analysis, m.kind, s, e) : false);
-    return asmPictures(check, path, text, [...marks], lang, { mc, cols: { chars: cols.chars, sprite: cols.sprite } });
-  }, [on, check, path, text, marks, lang, analysis, cols.chars, cols.sprite]);
+    // (and the blocks of colours, as their colours)
+    return [...asmPictures(check, path, text, [...marks], lang, { mc, cols: { chars: cols.chars, sprite: cols.sprite } }), ...asmColourPictures(check, path, text, [...marks], lang, room || 640)]
+      .sort((a, b) => a.after - b.after || a.from - b.from);
+  }, [on, check, path, text, marks, lang, analysis, cols.chars, cols.sprite, room]);
   const zones = useRef<Zones>(noZones());
   /** the pictures in the editor, the model and its version they were made for (typed since: Monaco moves what it hides
    *  and the zones with the text, the pictures' line numbers wait for the check of it), the lines hidden */
@@ -132,9 +134,9 @@ export function usePictureZones(o: PictureZonesOpts) {
       for (const c of t) { if (c === ' ') col++; else if (c === '\t') col += 8 - (col % 8); else break; }
       return Math.round(col * ch);
     };
-    const zone = (p: AsmPicture) => <AsmPictureZone p={p} mem={mem} sprites={sprites} onPick={(c, extend) => pickRef.current(c, extend)}
-      onOpen={line => { e.setPosition({ lineNumber: line, column: m.getLineFirstNonWhitespaceColumn(line) || 1 }); e.focus(); }}
-      onDraw={changes => drawRef.current(changes)} />;
+    const open = (line: number) => { e.setPosition({ lineNumber: line, column: m.getLineFirstNonWhitespaceColumn(line) || 1 }); e.focus(); };
+    const zone = (p: AsmPicture) => p.colours ? <AsmColourZone p={p} mem={mem} onPick={(c, extend) => pickRef.current(c, extend)} onOpen={open} />
+      : <AsmPictureZone p={p} mem={mem} sprites={sprites} onPick={(c, extend) => pickRef.current(c, extend)} onOpen={open} onDraw={changes => drawRef.current(changes)} />;
     const key = `${path}\n${pictures.map(p => `${p.after}:${asmPictureHeight(p)}:${indent(p)}`).join(',')}`;
     const z = zones.current;
     if (key === z.key && z.e === e) { pictures.forEach((p, i) => z.roots[i]?.render(zone(p))); hideRef.current(); return; }

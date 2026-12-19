@@ -1,7 +1,8 @@
 /* Colour tables in an Assembler project (spec 10.7, Färgtabeller): Insert block → Table → Colours. The colours from a
  * ramp, the palette clicked into the strip (at its end, in place of the one picked), one taken away, the tools; an
  * effect played as raster bars, its frames a line each in the block of the script colortable, the template put in the
- * project; Edit… on the block has the colours again by sight, a change written in its input. */
+ * project; the block's frames drawn as colours in the editor (a row a frame, its lines hidden, not folded); Edit… on the
+ * block has the colours again by sight, a change written in its input. */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -12,6 +13,8 @@ test.use({ start: 'none' });
 
 /** a screenshot for a person looking at the work (MIMIR_E2E_SHOTS: the folder they go in) */
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
+/** the editor's lines as they are drawn, top to bottom (Monaco draws only those in view) */
+const editorText = (page: Page) => page.locator('.scr-editor .view-lines').evaluate(el => [...el.querySelectorAll<HTMLElement>('.view-line')].sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top)).map(l => (l.textContent ?? '').replace(/\u00a0/g, ' ')).join('\n'));
 
 test('Insert block in the Assembler: a colour table made by sight (a ramp, the palette, the strip, the tools), animated by an effect played as raster bars, written as a block of the script colortable a frame a line; Edit… has the colours again', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'colours');
@@ -85,12 +88,12 @@ test('Insert block in the Assembler: a colour table made by sight (a ramp, the p
     await expect(dialog.getByRole('status', { name: 'The frame shown' })).not.toHaveText(first!);
     await dialog.getByRole('button', { name: 'Pause' }).click();
     await expect(lines).toContainText(['// @script colortable', '// @in  colors  = [6, 14, 3, 1, 3, 14, 6]', '// @in  effect  = "cycle"', '// @in  stretch = 2', '// @out frames  = colors', '// @out size    = colors_size', '// @out count   = colors_count'].join('\n'));
-    await expect(lines).toContainText('// @block table\ncolors:\n        // frames: byte[] table size a line · every frame, one after the other, a frame a line\n        .byte $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06, $06\n        .byte $06, $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06\n');
+    await expect(lines).toContainText('// @block table colours=14\ncolors:\n        // frames: byte[] colours size a line · every frame, one after the other, a frame a line\n        .byte $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06, $06\n        .byte $06, $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06\n');
     await expect(dialog.getByLabel('About the script')).toContainText('The script colortable goes in the project\'s scripts with the block');
     await expect(dialog.getByLabel('About the script')).toContainText('how many colours a frame has colors_size and how many frames colors_count');
     // (as values: a frame a line too)
     await dialog.getByRole('radio', { name: '.byte lines of its values' }).check();
-    await expect(lines).toContainText('// @block table\ncolors:\n        // colours: 14 frames of cycle, 14 colours a frame, a frame a line\n        .byte $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06, $06\n');
+    await expect(lines).toContainText('// @block table colours=14\ncolors:\n        // colours: 14 frames of cycle, 14 colours a frame, a frame a line\n        .byte $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06, $06\n');
     await dialog.getByRole('radio', { name: 'A block of the script colortable' }).check();
     await dialog.getByLabel('Name').fill('bar');
     await shot(page, 'color-table-insert');
@@ -98,10 +101,38 @@ test('Insert block in the Assembler: a colour table made by sight (a ramp, the p
     await expect(dialog).toHaveCount(0);
     await expect(toast(page, /^Inserted the colour table of the script colortable/)).toBeVisible();
     await expect.poll(disk, { timeout: 5000 }).toContain('// @script colortable\n// @in  colors  = [6, 14, 3, 1, 3, 14, 6]\n// @in  effect  = "cycle"\n// @in  stretch = 2\n// @out frames  = bar\n// @out size    = bar_size\n// @out count   = bar_count\n');
-    expect(disk()).toContain('bar:\n        // frames: byte[] table size a line · every frame, one after the other, a frame a line\n        .byte $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06, $06\n');
+    expect(disk()).toContain('// @block table colours=14\nbar:\n        // frames: byte[] colours size a line · every frame, one after the other, a frame a line\n        .byte $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06, $06\n');
     expect(disk()).toMatch(/\.const bar_size = \$0e +\/\/ size: number/);
     expect(disk()).toMatch(/\.const bar_count = \$0e +\/\/ count: number/);
     await expect(page.locator('.scr-check')).toContainText('Ready');
+  });
+
+  await test.step('the frames drawn as colours in the editor: a row a frame over its lines, which are hidden (not folded) until a double-click', async () => {
+    const pic = page.getByRole('group', { name: /^Colours \$[0-9a-f]{4}–\$[0-9a-f]{4}, lines \d+–\d+$/ });
+    await expect(pic).toBeVisible({ timeout: 15_000 });
+    const cells = pic.locator('canvas[aria-label="14 frames of 14 colours"]');
+    await expect(cells).toBeVisible();
+    await expect.poll(() => editorText(page)).not.toContain('.byte $06, $06, $0e, $0e');
+    const text = await editorText(page);
+    expect(text).toContain('bar:');
+    expect(text).toContain('// frames: byte[] colours size a line');
+    // (a cell 16 pixels wide, a row 14 high: the first frame blue, blue, light blue …, white at its 7th; the second one
+    // a place on, cyan there and white at its 8th)
+    const pixel = (x: number, y: number) => cells.evaluate((c: HTMLCanvasElement, [x, y]) => [...c.getContext('2d')!.getImageData(x, y, 1, 1).data].slice(0, 3).join(','), [x, y]);
+    expect(await pixel(4, 4)).toBe('53,40,121');
+    expect(await pixel(6 * 16 + 4, 4)).toBe('255,255,255');
+    expect(await pixel(6 * 16 + 4, 14 + 4)).toBe('112,164,178');
+    expect(await pixel(7 * 16 + 4, 14 + 4)).toBe('255,255,255');
+    await cells.hover({ position: { x: 4, y: 14 + 4 } });
+    await expect(cells).toHaveAttribute('title', /^\$06 blue · \$[0-9a-f]{4} · frame 2 of 14 · line \d+ · a double-click shows the lines$/);
+    await shot(page, 'color-table-picture');
+    // a double-click on the second frame: its line shown under the picture
+    await cells.dblclick({ position: { x: 4, y: 14 + 4 } });
+    await expect.poll(() => editorText(page)).toContain('.byte $06, $06, $06, $0e, $0e, $03, $03, $01, $01, $03, $03, $0e, $0e, $06');
+    await expect(pic).toBeVisible();
+    // (the caret to the top again: the lines hidden, the block's head in view)
+    await page.keyboard.press('Control+Home');
+    await expect.poll(() => editorText(page)).not.toContain('.byte $06, $06, $06, $0e');
   });
 
   await test.step('Edit… on the block has its colours by sight: a change is written in its input, Run and update writes the block again', async () => {
@@ -127,5 +158,7 @@ test('Insert block in the Assembler: a colour table made by sight (a ramp, the p
     expect(disk()).toContain('        .byte $0b, $0b, $0c, $0c, $0f, $0f, $01, $01, $0f, $0f, $0c, $0c, $0b, $0b\n        .byte $00, $00, $0b, $0b, $0c, $0c, $0f, $0f, $0c, $0c, $0b, $0b, $00, $00\n');
     expect(disk()).toMatch(/\.const bar_count = \$05 /);
     await expect(page.locator('.scr-check')).toContainText('Ready');
+    // (the picture is the new frames)
+    await expect(page.getByRole('group', { name: /^Colours / }).locator('canvas[aria-label="5 frames of 14 colours"]')).toBeVisible();
   });
 });

@@ -1,11 +1,12 @@
 /* Colour tables (spec 10.7, Färgtabeller): the colours' darker and lighter steps, a table's colours and its frames for
  * each effect, the script colortable in JavaScript and Python (the same bytes as colorTableFrames from the same
  * inputs), and the block Insert block → Table → Colours writes: the lines shown before the run are the run's, the
- * program holds the frames, a frame a line. */
+ * program holds the frames, a frame a line. The mark's word colours (`@block table colours=14`, which the editor draws
+ * as colours) and the script type's (`byte[] colours size a line`). */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  COLOR_DARKER, COLOR_EFFECTS, COLOR_LIGHTER, COLOR_LUMA, COLOR_RAMPS, COLOR_TABLE_DEFAULTS, COLORTABLE_JS, COLORTABLE_PY, JS_TEMPLATES, PY_TEMPLATES, asmColorTableBlock, blockWorld, checkAsm, colorTableColors, colorTableFrames, colortableFits,
+  ASM_COLOURS_ROW_MAX, asmBlockMarks, asmBlockText, asmTypeEdits, blockTypeText, parseBlockType, scriptBlockTables, COLOR_DARKER, COLOR_EFFECTS, COLOR_LIGHTER, COLOR_LUMA, COLOR_RAMPS, COLOR_TABLE_DEFAULTS, COLORTABLE_JS, COLORTABLE_PY, JS_TEMPLATES, PY_TEMPLATES, asmColorTableBlock, blockWorld, checkAsm, colorTableColors, colorTableFrames, colortableFits,
   runJs, runPy, scriptBlockFinish, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec, type BlockScript, type ColorTable, type ScriptBlockJob, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
@@ -102,7 +103,7 @@ describe('the script colortable', () => {
       expect((code === 'js' ? JS_TEMPLATES : PY_TEMPLATES).filter(x => x.name === 'colortable')).toEqual([t]);
       expect(spec.inputs.map(p => `${p.name}: ${p.typeText} = ${p.default}`)).toEqual(['colors: byte[] = [6, 14, 3, 1, 3, 14, 6]', 'effect: text = "none"', 'frames: word = 0', 'step: sbyte = 1', 'stretch: byte = 1', 'mirror: bool = false', 'reverse: bool = false',
         'repeat: byte = 1', 'length: word = 0', 'back: byte = 0', 'spark: byte = 1', 'seed: word = 1', 'nibble: text = "low"']);
-      expect(spec.outputs.map(p => `${p.name}: ${p.typeText}`)).toEqual(['colors: byte[] table', 'frames: byte[] table size a line', 'size: number', 'count: number']);
+      expect(spec.outputs.map(p => `${p.name}: ${p.typeText}`)).toEqual(['colors: byte[] colours size a line', 'frames: byte[] colours size a line', 'size: number', 'count: number']);
       expect(colortableFits({ source: t.source, code })).toBe(true);
       const wave = (code === 'js' ? JS_TEMPLATES : PY_TEMPLATES).find(x => x.name === 'waveform')!;
       expect(colortableFits({ source: wave.source, code })).toBe(false);
@@ -212,7 +213,7 @@ describe('a colour table as a block of the script colortable', () => {
     const job: ScriptBlockJob = { world, file: 'main.asm', text, block: null, at: 3, script: { name: 'colortable', source: COLORTABLE_JS.source, code: 'js' }, ins: b.ins, outs: b.outs };
     const draft = scriptBlockFinish(job, scriptBlockPrepare(job), b.gives, sources(text), null, true);
     expect(draft.text.split('\n').slice(0, 17)).toEqual(['// @script colortable', '// @in  colors  = [6, 14, 3, 1]', '// @in  effect  = "cycle"', '// @in  step    = -1', '// @in  stretch = 2', '// @out frames  = bar', '// @out size    = bar_size', '// @out count   = bar_count',
-      expect.stringMatching(/^\/\/ @generated [0-9a-f]{8} [0-9a-f]{8} - Mimir wrote the lines/), '// @block table', 'bar:', '        // frames: byte[] table size a line · every frame, one after the other, a frame a line',
+      expect.stringMatching(/^\/\/ @generated [0-9a-f]{8} [0-9a-f]{8} - Mimir wrote the lines/), '// @block table colours=8', 'bar:', '        // frames: byte[] colours size a line · every frame, one after the other, a frame a line',
       '        .byte $06, $06, $0e, $0e, $03, $03, $01, $01', '        .byte $06, $0e, $0e, $03, $03, $01, $01, $06', '        .byte $0e, $0e, $03, $03, $01, $01, $06, $06', '        .byte $0e, $03, $03, $01, $01, $06, $06, $0e', '        .byte $03, $03, $01, $01, $06, $06, $0e, $0e']);
   });
 
@@ -221,5 +222,53 @@ describe('a colour table as a block of the script colortable', () => {
     expect(scriptBlockSpec(lines('// @out t: byte[] rows a line'), 'js').problems.map(x => x.msg)).toEqual(['t: "rows" in its type is no input that is a number (declare it: @in rows: word = 16), or an output that is one (@out rows: number)']);
     // (a count is an input's still)
     expect(scriptBlockSpec(lines('// @out t: byte[size]', '// @out size: number'), 'js').problems.map(x => x.msg)).toEqual(['t: "size" in its type is no input that is a number (declare it: @in size: word = 16)']);
+  });
+});
+
+describe('the word colours: a block of colours, drawn as colours in the editor', () => {
+  it('is read from a mark: a row a line, or rows of so many', () => {
+    const src = lines('// @block table colours', 'a: .byte 1, 2', '// @end', '; @block data colors=14', 'b: .byte 3', '; @end', '// @block table colours=0 // a note', 'c: .byte 4', '// @end', '// @block table', 'd: .byte 5', '// @end');
+    const { marks, warnings } = asmBlockMarks([{ path: 'm.asm', text: src }]);
+    expect(marks.map(m => [m.kind, m.props.colours])).toEqual([['table', {}], ['data', { row: 14 }], ['table', {}], ['table', undefined]]);
+    expect(warnings.map(w => [w.line, w.msg])).toEqual([[7, `@block: colours=0: 1 to ${ASM_COLOURS_ROW_MAX} colours a row`]]);
+    expect(asmBlockMarks([{ path: 'm.asm', text: '// @block table colourful' }]).warnings[0].msg).toContain('(multicolor, hires, init=$xxxx, play=$xxxx, petscii, screen, colours, colours=14)');
+  });
+
+  it('is kept when the Inspector makes data a table and back, and goes with another type', () => {
+    const src = lines('// @block table colours=14 // the bar', 'bar: .byte 6, 14', '// @end');
+    const t = { file: 'm.asm', from: 1, to: 3, kind: 'table' as const, markLine: 1, endLine: 3 };
+    expect(asmTypeEdits(src, t, 'data', 'kickass')).toEqual([{ line: 1, text: '// @block data colours=14 // the bar' }]);
+    expect(asmTypeEdits(src, t, 'sprite', 'kickass')).toEqual([{ line: 1, text: '// @block sprite // the bar' }]);
+  });
+
+  it('is a script type for a series of bytes, written as a block marked colours (rows of as many as a line says)', () => {
+    expect(blockTypeText(parseBlockType('byte[] colours size a line'))).toBe('byte[] colours size a line');
+    expect(blockTypeText(parseBlockType('byte[16] table colors'))).toBe('byte[16] table colours');
+    expect(() => parseBlockType('word[] colours')).toThrow('colours is for a series of bytes: byte[] colours');
+    expect(() => parseBlockType('byte colours')).toThrow('colours is for a series of bytes: byte[] colours');
+    expect(() => parseBlockType('byte[] colours colours')).toThrow('colours is said twice');
+    expect(() => parseBlockType('{ c: byte[] colours }')).toThrow('colours is for a whole input or output');
+    // (Insert block's values: the word on the mark, the lines as many a line as they are given)
+    const b = asmBlockText({ kind: 'table', lang: '64tass', name: 'bar', bytes: new Uint8Array(0), at: null, values: ['$06', '$0e', '$03'], per: 2, colours: 3 });
+    expect(b.text.split('\n').slice(0, 4)).toEqual(['; @block table colours=3', 'bar', '        .byte $06, $0e', '        .byte $03']);
+    expect(asmBlockText({ kind: 'data', lang: 'kickass', name: 'c', bytes: new Uint8Array([1]), at: null, colours: true }).text.split('\n')[0]).toBe('// @block data colours');
+  });
+
+  it('marks a colortable block colours, as many a row as a frame has (more than a line\'s 64), and its tables say so', () => {
+    // (100 colours, no effect: one row of 100, written 64 a line)
+    const b = asmColorTableBlock(ct({ colors: [6, 14, 3, 1], stretch: 25 }), 'bar');
+    if ('problem' in b) throw new Error(b.problem);
+    const text = lines('* = $1000', 'start:  rts', '', 'after:  .byte 1', ''), files = [{ path: 'main.asm', text }];
+    const world = blockWorld(checkAsm({ 'main.asm': text }, 'main.asm', 'kickass'), files, 'kickass');
+    const job: ScriptBlockJob = { world, file: 'main.asm', text, block: null, at: 3, script: { name: 'colortable', source: COLORTABLE_JS.source, code: 'js' }, ins: b.ins, outs: b.outs };
+    const draft = scriptBlockFinish(job, scriptBlockPrepare(job), b.gives, { vfs: { 'main.asm': text } as Vfs, main: 'main.asm' }, null, true);
+    expect(draft.problems).toEqual([]);
+    const out = draft.text.split('\n'), at = out.indexOf('// @block table colours=100');
+    expect(at).toBeGreaterThan(0);
+    expect(out[at + 1]).toBe('bar:');
+    expect(out.slice(at + 3, at + 5).map(l => l.split(',').length)).toEqual([64, 36]);
+    expect(scriptBlockTables(draft.text)).toEqual([{ label: 'bar', line: at + 2, end: at + 5, colours: true }]);
+    // (a table not marked colours says nothing of them)
+    expect(scriptBlockTables(draft.text.replace('// @block table colours=100', '// @block table')).map(t => t.colours)).toEqual([undefined]);
   });
 });

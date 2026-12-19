@@ -623,6 +623,9 @@ is written into its input's field, and **Run and update** writes the block again
 dialog does not show — `repeat`, `length`, `reverse`, `mirror`, `seed` — and its `DARKER` and `LIGHTER`
 tables can be changed to fade a colour another way.
 
+In the editor a colour table is drawn as its colours, a row each frame, in place of its `.byte` lines (see
+[Colours in the editor](#colours-in-the-editor)).
+
 A raster bar from a table with no effect, a colour each line:
 
 ```
@@ -934,6 +937,33 @@ You can also draw in the inspector's enlarged sprite or character and in the Gra
 [Graphics](05-graphics-memory-library.md)). A `.byte` line gets the new value where the old one stood, written in the
 same form; a file a line loads is written at the offset it reads. A byte written by an expression, a `.fill`, a loop or
 a macro is not changed, and a message says why and where.
+
+### Colours in the editor
+
+With the same setting on, a block of colours is drawn as its colours: a cell for each byte in the C64's colour, a row
+for each `.byte` line, or a row for each frame of an animation. Its label and the comment under it stay; the lines are
+hidden while the caret is not on them, as a picture's are.
+
+<!-- shot: asm-colour-picture
+setup: a new Assembler project (Kick Assembler); Insert block → Table → Colours, Blue bar, Each colour Lines 2, Effect
+Cycle, Name bar, Insert; the caret back on the first line
+area: the editor
+callouts:
+1. the mark: a table of colours, 14 a row
+2. the frames drawn as colours, a row each
+-->
+![The editor with a colour table of 14 frames drawn as rows of colours under its label, its .byte lines hidden](images/asm-colour-picture.png)
+
+1. **The mark** — `// @block table colours=14`: the block's bytes are colours, 14 a row (a frame). With `colours`
+   alone each line is a row.
+2. **The colours** — the first frame at the top. Point at a cell to see its colour, address, frame and line; a click
+   selects its byte, and a double-click shows its line under the picture.
+
+Insert block's colour tables and the script *colortable* write the mark themselves. You can also put the word on any
+table or data of colours by hand: `// @block table colours`, or `colours=40` for rows of 40. A script's output of
+the type `byte[] colours` is written with it (`byte[] colours size a line`: a frame of `size` colours a row). When
+every byte has its colour in the high nibble (a bitmap's screen bytes), that nibble is drawn. A colour table drawn this
+way is not folded when a script writes it, since the picture stands for its lines.
 
 ### Graphs of data
 
