@@ -5738,9 +5738,9 @@ test("one panel under the code in an Assembler project: Messages is a tab of the
     await expect(messages).toHaveText('Messages');
   });
 
-  await test.step("on another tab the window's panel has Messages, as before", async () => {
+  await test.step("on another tab the window's panel has Messages, as before, and the MCP tab after it (spec 13.11)", async () => {
     await main.getByRole('tab', { name: 'Graphics' }).click();
-    await expect(panels.getByRole('tab')).toHaveText([/^Messages/]);
+    await expect(panels.getByRole('tab')).toHaveText([/^Messages/, 'MCP']);
     await main.getByRole('tab', { name: 'Assembler' }).click();
     await expect(panels).toHaveCount(0);
   });
@@ -5751,7 +5751,7 @@ test("one panel under the code in an Assembler project: Messages is a tab of the
     await main.getByRole('tab', { name: 'Assembler' }).click();
     await expect(panels.getByRole('tab')).toHaveText([/^Tape/]);
     await main.getByRole('tab', { name: 'Graphics' }).click();
-    await expect(panels.getByRole('tab')).toHaveText([/^Messages/, /^Tape/]);
+    await expect(panels.getByRole('tab')).toHaveText([/^Messages/, /^Tape/, 'MCP']);
   });
 });
 
