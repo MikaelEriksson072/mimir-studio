@@ -1,28 +1,24 @@
 /* The sound of Mimir's C64 played (spec 13.2m): the samples the whole C64's SID makes (core's SidChip, at the sound
- * output's own rate) put one block after the other on the computer's sound output, a block for each animation frame
- * the C64 ran in. The blocks are played a moment after they are made (LEAD), which is the room an animation frame
- * that comes late has. The C64 is paced by the computer's clock and the sound output by its own, and frames come
- * unevenly: where more is waiting than LEAD the blocks are played a little faster (at most 3%, which is not heard as
- * a pitch), where less, slower. Sound that runs dry (the window was busy, the computer is too slow for the C64)
- * starts again LEAD ahead; far too much waiting is left out. */
+ * output's own rate), a block for each animation frame the C64 ran in, handed to the sound output's thread
+ * (workers/c64-out.worklet.js), which plays them as one stream a moment after they came (LEAD): the room an animation
+ * frame that comes late has. There the stream is read a little faster or slower to keep LEAD (the C64 is paced by the
+ * computer's clock, the output by its own), fades out where it runs dry and in as it starts again.
+ *
+ * (The blocks were once played as an AudioBufferSource each, put one after the other at their times: the output put
+ * each at the sample frame its time rounded to, and at one join in six or seven a sample was left out or one of
+ * silence came between, a click several times a second in a loud bright tone.) */
 
 import type { AsmC64 } from '@mimir/core';
 import { useScripts } from '../store/scripts';
 import { sidGiveWay, sidOverRun, sidRunOver } from './sid-player';
 
-/** how far ahead of now a block is put when playing starts or has run dry (s) */
-const LEAD = 0.06;
-/** more than this ahead (s): the blocks came far faster than they play, the one that came is left out */
-const AHEAD = 0.3;
-/** how much faster or slower the blocks are played to get back to LEAD, at the most */
-const BEND = 0.03;
-
 export class C64SoundOut {
   private ctx: AudioContext | null = null;
   private gain: GainNode | null = null;
-  private next = 0;
+  /** the stream's player on the output's thread (null until its module is loaded) */
+  private node: AudioWorkletNode | null = null;
   private vol = -1;
-  /** blocks played, and blocks that had to start anew because the sound had run dry, since it opened */
+  /** blocks played, and the times the stream ran dry and started anew, since it opened */
   blocks = 0;
   dry = 0;
   /** the last blocks' loudest sample (0-1), and when the last block came (performance.now) */
@@ -37,7 +33,9 @@ export class C64SoundOut {
   /** blocks are coming: a C64 that runs is heard */
   get playing(): boolean { return performance.now() - this.cameAt < 250; }
 
-  /** a block of samples (-1 to 1, at `rate`), played at the `volume` 0-100 */
+  /** a block of samples (-1 to 1, at `rate`), played at the `volume` 0-100. The block is handed over (its buffer is
+   *  the output's from then on). Before the stream's player is there (the first moment after the output opens) it is
+   *  not played. */
   push(samples: Float32Array, volume: number): void {
     const ctx = this.open(), gain = this.gain, n = samples.length;
     if (!ctx || !gain || !n) return;
@@ -46,28 +44,20 @@ export class C64SoundOut {
     for (let i = 0; i < n; i += 8) { const a = Math.abs(samples[i]); if (a > peak) peak = a; }
     this.peak = Math.max(peak, this.peak * 0.85); this.cameAt = performance.now();
     if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
-    const now = ctx.currentTime;
-    if (this.next < now + 0.004) { if (this.next) this.dry++; this.next = now + LEAD; }
-    else if (this.next > now + AHEAD) return;
-    const off = this.next - now - LEAD;
-    const speed = Math.abs(off) < 0.008 ? 1 : 1 + Math.max(-BEND, Math.min(BEND, off * 0.5));
-    const buf = ctx.createBuffer(1, n, ctx.sampleRate);
-    buf.getChannelData(0).set(samples);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    if (speed !== 1) src.playbackRate.value = speed;
-    src.connect(gain);
-    src.start(this.next);
-    this.next += n / ctx.sampleRate / speed;
+    const node = this.node;
+    if (!node) return;
+    // (a block that is a part of a bigger buffer is copied: only its own buffer is handed over)
+    const own = samples.byteOffset === 0 && samples.byteLength === samples.buffer.byteLength ? samples : samples.slice();
+    node.port.postMessage({ samples: own }, [own.buffer as ArrayBuffer]);
     this.blocks++;
   }
 
-  /** The output opened, if it is not: before the first block, so that the run does not wait for it (opening it takes
-   *  some 65 ms the first time). */
+  /** The output opened, if it is not: before the first block, so that the run does not wait for it (opening it and
+   *  loading the stream's player take some 65 ms the first time). */
   warm(): void { this.open(); }
 
   /** nothing more comes for now (the C64 stopped): what comes next starts anew, and is not counted as run dry */
-  rest(): void { this.next = 0; this.peak = 0; this.cameAt = 0; }
+  rest(): void { this.node?.port.postMessage({ rest: true }); this.peak = 0; this.cameAt = 0; }
 
   private open(): AudioContext | null {
     if (this.ctx) return this.ctx;
@@ -76,7 +66,13 @@ export class C64SoundOut {
       const gain = ctx.createGain();
       gain.connect(ctx.destination);
       if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
-      this.ctx = ctx; this.gain = gain; this.next = 0; this.vol = -1;
+      this.ctx = ctx; this.gain = gain; this.vol = -1;
+      ctx.audioWorklet.addModule(new URL('../workers/c64-out.worklet.js', import.meta.url)).then(() => {
+        const node = new AudioWorkletNode(ctx, 'mimir-c64-out', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+        node.port.onmessage = (e: MessageEvent<{ dry?: boolean }>) => { if (e.data.dry) this.dry++; };
+        node.connect(gain);
+        this.node = node;
+      }).catch(() => undefined);
     } catch { this.ctx = null; this.gain = null; }
     return this.ctx;
   }

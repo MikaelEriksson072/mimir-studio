@@ -11230,12 +11230,23 @@ hastighet). Chippet lyssnar bara: maskinen kör likadant med och utan, och det h
 hålls kvar (`foreign`). När maskinen ställs tillbaka i tiden (`quietly`: *Rewind*, steg bakåt, ögonblicksbilder)
 läser chippet om registren som de står där och fortsätter därifrån.
 
-**Uppspelningen** (`lib/c64-sound.ts`). `soundRun(m)` hör till en körning: efter varje animationsruta tar den
-rutans sampel och lägger dem efter varandra på datorns ljudutgång (`C64SoundOut`, en `AudioContext` för båda
-debuggrarna, i ljudkortets egen takt, som chippet räknar i). Blocken spelas 60 ms efter att de gjorts (`LEAD`), vilket
-är rummet en animationsruta som dröjer har. C64:an går efter datorns klocka och ljudkortet efter sin egen: väntar
-mer än 60 ms spelas blocken högst 3 % fortare, väntar mindre långsammare, vilket inte hörs som tonhöjd. Tar ljudet
-slut (fönstret var upptaget, datorn hinner inte med C64:an) börjar det om 60 ms fram.
+**Uppspelningen** (`lib/c64-sound.ts`, `workers/c64-out.worklet.js`). `soundRun(m)` hör till en körning: efter
+varje animationsruta tar den rutans sampel och lämnar dem till ljudutgångens egen tråd (`C64SoundOut`, en
+`AudioContext` för båda debuggrarna, i ljudkortets egen takt, som chippet räknar i; där en `AudioWorkletNode`,
+`mimir-c64-out`, med strömmen `C64Stream`), som spelar blocken som **en obruten ström** 60 ms efter att de kommit
+(`LEAD`), vilket är rummet en animationsruta som dröjer har. C64:an går efter datorns klocka och ljudkortet efter
+sin egen: väntade mer än LEAD när det senaste blocket kom läses strömmen högst 3 % fortare, väntade mindre
+långsammare, vilket inte hörs som tonhöjd; med det i fas igen går läsningen (med 0,2 % i taget) tillbaka till hela
+sampel och strömmen spelas sampel för sampel som den kom. Tar ljudet slut (fönstret var upptaget, datorn hinner inte
+med C64:an) tonar det ut på 4 ms och tonar in igen när LEAD kommit; långt mer än 300 ms som väntar släpps.
+- *Varför en ström* (2026-12-20). Användaren: *I denna del (se bilden) i demot … Catch It, är ljudet konstigt,
+  knäppande ljud om man jämför med vice körning* (Fairlights Catch It, delen Basil Strikes Back: en stark sågtand på
+  1,1 kHz). Ljudet räknat utan tidspress låg inom 1 dB av VICE i alla tersband, för både 8580 och 6581; felet var
+  uppspelningen. Blocken spelades då som en `AudioBufferSourceNode` var, lagda efter varandra på sina tider, och
+  ljudutgången satte varje block på den samplingsruta tiden avrundades till: vid en skarv av sex eller sju föll ett
+  sampel bort eller kom ett tyst emellan (en ren sinuston i block i appens takt: 224 sampel långt från tonen på 4,4 s,
+  upp till 0,62 i utslag; samma ton genom strömmen: inget utom utklingningen när blocken slutade komma). Det hördes som
+  knäppar flera gånger i sekunden i en stark ljus ton.
 - Mätt i den byggda appen (2026-12-17): chippet och uppspelningen tar tillsammans 0,2–0,4 ms av en animationsruta
   (omkring 960 sampel i rutan). No Bounds i re-assemblerns Debug med ljudet på: 2 230 rutor på 45 s, median 20,0 ms,
   ingen över 25 ms, alltså som utan ljud.
@@ -11257,7 +11268,10 @@ stänger):
 Valen sparas med skärmens inställningar (`ScreenPrefs.sound`, `volume`, `sid`), gemensamma för Assemblerns debugger
 och re-assemblerns, och kan ändras medan C64:an kör. Knappen finns där *CPU speed* finns: för hela C64:an.
 
-Prövat: core `sid-chip.test.ts` (antalet sampel och att delningen av körningen inte ändrar dem, tonhöjd för sågtand,
+Prövat: desktop `c64-out.test.ts` (strömmen: tyst tills LEAD kommit, sedan sampel för sampel som blocken kom i 50,
+60, 120 och 144 rutor i sekunden, ingen skarv; datorns klocka 1 % fortare eller långsammare och ojämna rutor: LEAD
+hålls, aldrig torrt, inget steg större än tonens eget; tillbaka till sampel för sampel när klockan håller takt igen;
+torrt när rutorna slutar komma, ut- och intonat; `rest`; för mycket som väntar släpps), core `sid-chip.test.ts` (antalet sampel och att delningen av körningen inte ändrar dem, tonhöjd för sågtand,
 triangel och puls, tystnad, envelopens tider, pulsbredden, bruset, filtret i båda modellerna, resonansen, röst 3 av,
 sampel genom volymregistret starkt på 6581 och svagt på 8580, synk, ringmodulation, `sync` och `skip`) och
 `asm-c64-sound.test.ts` (ett program som byter ton: inget ljud förrän det begärs, tonerna i rätt höjd en bildruta i

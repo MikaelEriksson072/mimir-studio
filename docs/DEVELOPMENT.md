@@ -1620,6 +1620,14 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     Tests: core `test/library.test.ts`, desktop `test/main.test.ts` and `test/library.test.ts`, e2e
     `library.spec.ts` (the player's window is dragged off the playlist first: where it comes at first it covers the
     playlist's buttons).
+77. The sound of Mimir's C64 played (spec 13.2m): `lib/c64-sound.ts` hands each animation frame's samples to an
+    AudioWorklet (`src/workers/c64-out.worklet.js`, plain JavaScript and a module, built as a file of its own as the
+    SID player's is), which plays them as one stream (`C64Stream`, exported for `test/c64-out.test.ts`; its types in
+    `c64-out.worklet.d.ts`). Do not go back to an `AudioBufferSourceNode` a block started at its time: the output
+    puts each at the sample frame the time rounds to, and joins lose or add a sample (clicks several times a second in
+    a loud tone, Catch It's Basil part; a pure sine in blocks at the app's pace had 224 bad samples in 4.4 s). To
+    look at what a run really plays, an e2e test can tap the worklet's `GainNode` with a `ScriptProcessorNode`
+    (patch `AudioNode.prototype.connect` before Debug starts: the output opens 300 ms after the C64 screen shows).
 
 ## Roadmap
 
