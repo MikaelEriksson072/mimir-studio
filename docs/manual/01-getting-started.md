@@ -500,6 +500,7 @@ Some settings you may want early:
 | --- | --- |
 | **Show the start screen when Mimir starts** | **General** |
 | **Open the window where it was on these screens** | **General** |
+| **File picker** (Mimir's own, or Windows' dialog) | **General** |
 | **Show an overview of the analysis when a file is opened** | **General** |
 | **Unpack packed files when they are opened** | **General** |
 | **Theme** (Dark or Light) | **General** |

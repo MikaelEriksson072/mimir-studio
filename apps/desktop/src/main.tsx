@@ -21,5 +21,7 @@ import './styles/files.css';
 import './styles/screenedit.css';
 import './styles/tailwind.css';
 import { App } from './App';
+import { FilePickerHost } from './components/FilePicker';
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+// (Mimir's own file picker beside the app, so that the start screen's dialogs have it too: spec 13.5v)
+createRoot(document.getElementById('root')!).render(<StrictMode><App /><FilePickerHost /></StrictMode>);

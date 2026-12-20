@@ -3,6 +3,7 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import type { McpCallEvent, McpCancelEvent } from '../../shared/mcp';
 import type { TermDataEvent, TermExitEvent } from '../../shared/terminal';
+import type { PickerAskEvent } from '../../shared/picker';
 import { CHANNELS, type FsChangedEvent, type InvokeChannel, type KrApi, type QuicksaveEvent, type UltimateStreamEvent, type FmProgress } from '../../shared/ipc';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -118,6 +119,21 @@ const api: KrApi = {
     const listener = (_e: IpcRendererEvent, data: McpCancelEvent) => { if (isObj(data) && typeof data.id === 'number') cb({ id: data.id }); };
     ipcRenderer.on(CHANNELS.mcpCancel, listener);
     return () => { ipcRenderer.removeListener(CHANNELS.mcpCancel, listener); };
+  },
+  pickerAnswer: req => invoke(CHANNELS.pickerAnswer, req),
+  onPickerAsk: cb => {
+    if (typeof cb !== 'function') throw new TypeError('onPickerAsk expects a function');
+    const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+    const listener = (_e: IpcRendererEvent, d: PickerAskEvent) => {
+      if (!isObj(d) || typeof d.id !== 'number') return;
+      cb({
+        id: d.id, title: String(d.title ?? ''), folder: d.folder === true, many: d.many === true,
+        filters: Array.isArray(d.filters) ? d.filters.filter(isObj).map(f => ({ name: String(f.name ?? ''), extensions: strings(f.extensions) })) : [],
+        start: typeof d.start === 'string' ? d.start : null, name: typeof d.name === 'string' ? d.name : null,
+      });
+    };
+    ipcRenderer.on(CHANNELS.pickerAsk, listener);
+    return () => { ipcRenderer.removeListener(CHANNELS.pickerAsk, listener); };
   },
   gitVersion: () => invoke(CHANNELS.gitVersion),
   gitStatus: req => invoke(CHANNELS.gitStatus, req ?? {}),

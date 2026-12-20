@@ -60,7 +60,7 @@ export interface Shot {
 async function launch(shot: Shot): Promise<Ctx> {
   const profile = mkdtempSync(join(tmpdir(), 'mimir-shots-'));
   const work = mkdtempSync(join(tmpdir(), 'mimir-shots-work-'));
-  writeFileSync(join(profile, 'settings.json'), JSON.stringify({ viceQuicksave: join(profile, 'vice', 'C64SC.vsf'), libraryDir: join(profile, 'library'), ...shot.settings }));
+  writeFileSync(join(profile, 'settings.json'), JSON.stringify({ viceQuicksave: join(profile, 'vice', 'C64SC.vsf'), libraryDir: join(profile, 'library'), filePicker: 'windows', ...shot.settings }));
   shot.prepare?.({ profile, work });
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[0] !== 'ELECTRON_RENDERER_URL' && e[1] !== undefined));
   const app = await electron.launch({ executablePath: electronPath, args: [mainEntry, `--user-data-dir=${profile}`, '--mute-audio', ...(shot.zoom ? [`--force-device-scale-factor=${shot.zoom}`] : [])], cwd: appDir, env });

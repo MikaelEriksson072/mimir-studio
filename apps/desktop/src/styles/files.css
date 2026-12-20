@@ -149,3 +149,20 @@
 .da-error { margin: 30px; font-size: 13px; color: var(--fg-2); }
 .da-error p { color: var(--err); }
 @media (max-width: 1020px) { .da-body { grid-template-columns: 1fr 1fr; overflow-y: auto; } .da-edit-col { grid-column: 1 / -1; } .fm-cols, .fm-row { grid-template-columns: minmax(0, 1fr) 70px 80px; } .fm-date, .fm-col.date { display: none; } }
+/* ---- Mimir's own file picker (spec 13.5v): one side of the file manager, the dialog's filter and name under it; above
+   the other dialogs (a folder asked for from Settings), under the toasts ---- */
+.modal-back.fp-back { z-index: 65; }
+.modal.fp-modal { width: min(920px, 100%); height: min(660px, calc(100vh - 32px)); display: flex; flex-direction: column; }
+.fp-modal .modal-head > span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-pane { flex: 1 1 auto; margin: 0 12px; }
+.fp-newdir { display: flex; align-items: center; gap: 6px; padding: 2px 8px 6px; font-size: 12px; color: var(--fg-2); }
+.fp-newdir label { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.fp-newdir input, .fp-field input { flex: 1 1 auto; min-width: 0; height: 26px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 7px; font-size: 12.5px; outline: none; }
+.fp-newdir input:focus, .fp-field input:focus { border-color: var(--accent); }
+.fp-bottom { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0; }
+.fp-field { display: flex; align-items: center; gap: 7px; flex: 1 1 320px; min-width: 0; font-size: 12px; color: var(--fg-2); }
+.fp-filter { flex: 0 1 300px; height: 28px; }
+.fp-folder { flex: 1 1 auto; min-width: 0; font: 12px/1.4 var(--font-code); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-bottom .grow { flex: 0 0 4px; }
+.fp-note { color: var(--warn); overflow: hidden; text-overflow: ellipsis; }
+.fp-keys { padding-top: 6px; min-height: 30px; }

@@ -11068,6 +11068,8 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
 | `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla, i `ids` ordning; `name` är ett eget namn på den enda filen som skrivs), `packlook` (programmen lästa före en sådan packning: svaret har `look`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
+| `picker:ask` | main → renderer | `{ id, title, folder, many, filters, start, name }`: filer (eller en mapp) att välja i Mimirs egna filväljare (13.5v) |
+| `picker:answer` | renderer → main | `{ id, paths: string[] \| null, windows? }`: väljarens svar, kontrollerat mot frågan (picker.ts); `windows`: Windows dialog i dess ställe |
 | `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
@@ -13971,6 +13973,61 @@ blir ett Assembler-projekt med filen visad, en källa i en undermapp som det öp
 projektet är öppet med toasten om att det stängts och översikten, projektfilen som öppnar projektet igen, en `.png`
 som sägs medan fönstret står kvar, och två slag markerade).
 
+
+### 13.5v Mimirs egen filväljare (en sida av Files, filtret satt, en mapp för varje slags fil)
+
+Användaren: "Gör egna 'file commander' som standard. När man öppnar/mount en fil så öppnas egna fil hanterare med rätt
+filter satt. Kom ihåg directory som väljs och dela upp dom efter efter filtyp. Så om man väljer öppna tape filer så
+sparas file path för tape, så nästa gång man öppnar en tape fil så hamnar man på det directoryt, så d64 har en annan
+start directory som länkas till senaste öppna d64 directory. I settings skall man sätta windows standard som fil
+väljare."
+
+**Var.** Varje öppningsdialog Mimir har (alla anrop som går genom `pickPaths` i ipc.ts: Open PRG files, en cartridge,
+en VICE-snapshot, diskar, band, Smart attach, ett projekt, Assemblerns mapp, källor och Import, Insert blocks data,
+skripts `gui.openFile`, kodbibliotekens Import, bibliotekets mapp, ett verktygs mapp i Settings) visar Mimirs egen
+väljare i stället för Windows dialog, när inställningen **File picker** (Settings → General → Starting and opening
+files, `filePicker`, en verktygsinställning i settings.json) är *Mimir's own* (som appen kommer). *Windows' own dialog*:
+Windows Open-dialog som förut. Spara-dialogerna är alltid Windows egna.
+
+**Hur.** Main-processen skickar frågan till fönstret som bad (`picker:ask`: id, titel, filer eller en mapp, en eller
+flera, filtren, mappen den öppnar i och en fil där markören ställs, ur dialogens `defaultPath`) och väntar på svaret
+(`picker:answer`: sökvägarna, avbrutet, eller `windows`: Windows dialog den här gången). Svaret kontrolleras som
+Windows dialog skulle ge det (electron/main/picker.ts `pickerChecked`): absoluta sökvägar som finns, filer eller en
+mapp som det frågades efter, en om inte flera får väljas (högst 256), varje en gång; ett svar från ett annat fönster
+eller på en fråga som inte ställdes tas inte emot. Ett fönster som stängs eller laddar om sidan medan det frågas har
+avbrutit. Det valda tillåts sedan som det som väljs i Windows dialog (PathPolicy, av anropet som frågade). Väljaren
+läser mapparna genom filhanterarens `files:call` (`places`, `list`, `locate`, `mkdir`), undantaget från sökvägspolicyn
+som Files redan har.
+
+**Fönstret** (components/FilePicker.tsx, `FilePickerHost` bredvid appen i main.tsx, så att startskärmens dialoger
+också har den; över andra dialoger, under notiserna): en sida av Files med Go to… (enheterna och mapparna `places`
+ger, utan C64 Ultimaten, och Files favoriter på datorn, delade med Files: stjärnan och `Ctrl+D` skriver i
+`kr.files`), upp, läs igen, ny mapp (`F7`), Find, brödsmulor, kolumnerna Name/Size/Kind/Date (ordningen sparas i
+`kr.picker`), statusraden (hur många som visas eller är markerade, och hur många filer av andra slag mappen har), och
+under den **Name** (filen under markören, de markerade inom citattecken; ett namn eller en hel sökväg skrivs här: en
+mapp går man in i, en fil väljs, `Ctrl+L`), **Kind of file** (dialogens filter, det första valt, och *All files* när
+dialogen inte har det; mappar visas alltid), **Windows' dialog…**, **Open** (*Open 2* med flera markerade) och
+**Cancel**. Tangenterna är filhanterarens: `Enter` in i en mapp eller väljer en fil, `Backspace` upp, `Space`/`Insert`
+markerar där flera får väljas, `Ctrl+A` alla filer som visas, en bokstav till nästa namn som börjar på den, `Esc`
+avbryter (bara väljaren: tangenterna når inte appen eller dialogen bakom). En fil släppt från Utforskaren: väljaren går
+till dess mapp med markören på den. Frågas efter en mapp listas bara mappar och **Choose this folder** väljer den
+väljaren står i.
+
+**En mapp för varje slags fil** (recent.ts, `recent-folders.json`, som förut): `prg`, `crt` och `vsf` (nya: en
+cartridges och en snapshots egna; Ctrl+O och Open PRG files har programmens), `disk`, `tape`, `project`, `smart`,
+`asm` … Väljs filer i en dialog sparas mappen för dialogens slag och för varje fils eget slag (`recentKindOfPicked`:
+d64/g64/d71/g71/d81 disk, tap/t64 tape, crt, vsf, prg/p00 prg): en disk vald i Smart attach eller med Ctrl+O gör att
+diskdialogen öppnar där nästa gång. Ett slag utan mapp öppnar där någon dialog användes sist. Gäller med båda väljarna.
+
+Mina val, inte användarens ord: väljaren visar bara datorns mappar (inte C64 Ultimaten eller insidan av en avbild: en
+avbild är en fil som väljs); mappar per dialogslag och per fils slag, inte per filändelse (d64 och g64 delar diskarnas);
+filer av andra slag döljs men räknas i statusraden; Windows dialog kan väljas en gång från knappen; spara-dialogerna
+är kvar som de var. Tester: desktop picker.test.ts (inställningen, filtren, frågan ur dialogens alternativ, svaret
+kontrollerat, frågan till rätt fönster och ett fönster som försvinner, mapparna för varje slag); e2e file-picker.spec.ts
+(filtret och All files, en bokstav och Enter, diskar och band i var sin mapp, recent-folders.json, Windows' dialog…, en
+mapp i Settings med Esc som bara stänger väljaren, inställningen Windows dialog; flera markerade med Ctrl+A och Open 2,
+F7, programmens mapp igen). Testernas profil har Windows dialog (fixtures.ts, manual-shots.ts), som de svarar på i
+main-processen. Manualen del 2 (The file picker, bilden file-picker), del 1 (inställningen), del 12.
 
 ### 13.6 Terminal
 

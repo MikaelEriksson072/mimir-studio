@@ -226,6 +226,10 @@ export interface Settings {
    *  or with a large screen beside it): kept for each set of screens by the main process (window-place.ts, in
    *  window-places.json). On as the app comes; off, it opens in the middle of the main screen */
   rememberWindow: boolean;
+  /** what a file is picked in where Mimir opens or mounts one (programs, disks, tapes, a project, a folder): Mimir's own
+   *  picker, a list as the Files window has with the dialog's filter set, opening in the folder last used for that kind
+   *  of file (the app comes with it), or Windows' own dialog */
+  filePicker: 'mimir' | 'windows';
 }
 
 /** the AI clients the MCP tab knows how to start (mcp-clients.ts MCP_CLIENTS), and Other: a command of the user's */
@@ -241,7 +245,7 @@ export type AssemblerId = 'kick' | '64tass';
 /** Retro Debugger, or C64 Debugger (both Marcin Skoczylas', with VICE inside) */
 export type DebuggerKind = 'retro' | 'c64d';
 
-export type ToolchainSettings = Pick<Settings, 'javaPath' | 'kickJar' | 'vicePath' | 'outDir' | 'kickArgs' | 'tassPath' | 'tassArgs' | 'viceArgs' | 'unpackerPath' | 'unpackerArgs' | 'exomizerPath' | 'viceQuicksave' | 'editorPath' | 'editorArgs' | 'musicPlayer' | 'debugger' | 'retroDebuggerPath' | 'retroDebuggerArgs' | 'c64DebuggerPath' | 'c64DebuggerArgs' | 'debuggerWait' | 'libraryDir' | 'bitmapFormatMc' | 'bitmapFormatHires' | 'ultimateHost' | 'ultimatePassword' | 'mcpOn' | 'mcpAccess' | 'mcpPort' | 'mcpClient' | 'mcpClientArgs' | 'mcpClientCommand' | 'rememberWindow'>;
+export type ToolchainSettings = Pick<Settings, 'javaPath' | 'kickJar' | 'vicePath' | 'outDir' | 'kickArgs' | 'tassPath' | 'tassArgs' | 'viceArgs' | 'unpackerPath' | 'unpackerArgs' | 'exomizerPath' | 'viceQuicksave' | 'editorPath' | 'editorArgs' | 'musicPlayer' | 'debugger' | 'retroDebuggerPath' | 'retroDebuggerArgs' | 'c64DebuggerPath' | 'c64DebuggerArgs' | 'debuggerWait' | 'libraryDir' | 'bitmapFormatMc' | 'bitmapFormatHires' | 'ultimateHost' | 'ultimatePassword' | 'mcpOn' | 'mcpAccess' | 'mcpPort' | 'mcpClient' | 'mcpClientArgs' | 'mcpClientCommand' | 'rememberWindow' | 'filePicker'>;
 
 /** A comment on lines of its own above an address: one `//` line per text line, or (block) one multi-line block comment.
  *  `below`: empty lines between it and the line (the empty lines of Project.blanks go above it). */

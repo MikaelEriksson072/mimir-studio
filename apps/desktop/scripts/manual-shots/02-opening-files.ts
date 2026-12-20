@@ -2,13 +2,66 @@
  * is its file in docs/manual/images, and its markers are numbered as the list under the picture is (test/manual.test.ts
  * counts them: one marker a line, each line starting with `page =>`, `{ at:` or a helper's call). */
 import type { Page } from '@playwright/test';
-import { fixture, openThrough, tab, waitForListing, type Shot } from '../manual-shots';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fixture, maskPaths, openThrough, tab, waitForListing, type Shot } from '../manual-shots';
 
 const disk = (page: Page) => page.getByRole('region', { name: 'Disk' });
 const tape = (page: Page) => page.getByRole('region', { name: 'Tape' });
 const overview = (page: Page) => page.getByRole('dialog', { name: 'Analysis overview' });
 
+const picker = (page: Page) => page.getByRole('dialog', { name: /^Mount disk images/ });
+
 export const SHOTS: Shot[] = [
+  {
+    name: 'file-picker',
+    start: 'empty',
+    settings: { filePicker: 'mimir' },
+    prepare: ({ work }) => {
+      for (const [kind, name] of [['d64', 'mimir-demo.d64'], ['d64', 'turn-disk-a.d64'], ['d64', 'turn-disk-b.d64'], ['d64', 'keytrack-demo.g64'], ['t64', 'mimir-demo.t64'], ['prg', 'raster-demo.prg']]) copyFileSync(fixture(kind, name), join(work, name));
+      mkdirSync(join(work, 'Demos'));
+      writeFileSync(join(work, 'notes.txt'), 'notes');
+    },
+    setup: async ctx => {
+      const { page } = ctx;
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      await page.getByRole('menu').getByRole('menuitem', { name: /^Mount disk images/ }).click();
+      const name = picker(page).getByRole('textbox', { name: 'File name or path' });
+      await name.fill(ctx.work);
+      await name.press('Enter');
+      await picker(page).getByRole('option', { name: 'mimir-demo.d64' }).waitFor();
+      await picker(page).getByRole('listbox', { name: 'Files' }).press('m');
+      await page.waitForTimeout(300);
+      // (the temp folder's crumbs as a user's own folder: C: › Users › you › Documents › Mimir)
+      await page.evaluate(work => {
+        const nav = document.querySelector('.fp-modal .fm-crumbs');
+        if (!nav) return;
+        const spans = [...nav.children] as HTMLElement[];
+        const at = spans.findIndex(sp => sp.querySelector('button')?.title === work);
+        const parts = ['C:', 'Users', 'you', 'Documents', 'Mimir'];
+        for (let k = spans.length - 1; k >= 0; k--) {
+          const btn = spans[k].querySelector('button');
+          if (k > at) continue;
+          if (k >= parts.length - 1 && k !== at) spans[k].remove();
+          else if (btn) btn.textContent = k === at ? parts[parts.length - 1] : parts[k];
+        }
+      }, ctx.work);
+      await maskPaths(ctx);
+    },
+    area: page => picker(page),
+    callouts: [
+      page => picker(page).getByRole('combobox', { name: 'Go to' }),
+      page => picker(page).getByRole('button', { name: 'Add this folder to the favourites' }),
+      page => picker(page).getByRole('textbox', { name: 'Find in the names' }),
+      page => picker(page).getByRole('navigation', { name: 'Where the picker is' }),
+      { at: page => picker(page).getByRole('option', { name: 'mimir-demo.d64' }), place: 'right' },
+      page => picker(page).getByRole('status', { name: 'Picker status' }),
+      page => picker(page).getByRole('textbox', { name: 'File name or path' }),
+      page => picker(page).getByRole('combobox', { name: 'Kind of file' }),
+      page => picker(page).getByRole('button', { name: 'Windows\' dialog…' }),
+      page => picker(page).locator('.fm-keys'),
+    ],
+  },
   {
     name: 'open-disk-explorer',
     start: 'empty',

@@ -240,6 +240,12 @@ Files dropped on Mimir's own window open as they always do. The next time you op
 computer starts in the folder of the dropped file, with the cursor on it; Mimir's own file dialogs for that kind of
 file open in that folder too.
 
+## The file picker
+
+Where Mimir asks for a file to open or mount, it shows one side of this window as its file picker, with the kind of
+file asked for set as the filter and the favourites of both sides in its Go to… list. See
+[The file picker](02-opening-files.md#the-file-picker).
+
 ## Opening files in Mimir
 
 **Open in Mimir** opens the files under the cursor (or marked) in Mimir, each as what it is, and closes the window.

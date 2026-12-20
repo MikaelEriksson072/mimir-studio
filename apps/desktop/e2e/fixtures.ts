@@ -95,7 +95,8 @@ export const test = base.extend<Fixtures & Options>({
     // the VICE quicksave is looked for in the profile, never in the user's VICE settings folder (the app keeps a copy
     // of the one it finds); a test that needs one sets its own file in Settings. The library (spec 10.6) is in the
     // profile too, never in the user's documents folder
-    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ viceQuicksave: join(dir, 'vice', 'C64SC.vsf'), libraryDir: join(dir, 'library') }));
+    // Windows' own dialog, which the tests answer in the main process (stubDialogs); Mimir's own picker has its tests
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ viceQuicksave: join(dir, 'vice', 'C64SC.vsf'), libraryDir: join(dir, 'library'), filePicker: 'windows' }));
     await use(dir);
     removeDir(dir);
   },

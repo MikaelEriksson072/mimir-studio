@@ -10,7 +10,9 @@ import { assertEntryName, type PathPolicy } from './paths';
 import { z, type ZodTypeAny } from 'zod';
 import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type FilePickResult, type GuidePdfResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
 import { SMART_EXTENSIONS, smartPlan } from '../../shared/smart-attach';
-import type { RecentFolders, RecentKind } from './recent';
+import { recentKindOfPicked, type RecentFolders, type RecentKind } from './recent';
+import type { FilePicker } from './picker';
+import { pickerAnswerSchema } from './schemas';
 import type { KnownMedia } from './media-known';
 import type { SettingsStore } from './settings';
 import { createProjectFolder, gatherWork, homeOf, nearestFolder, type ProjectStore } from './projects';
@@ -79,6 +81,8 @@ export interface IpcDeps {
   trash: (path: string) => Promise<void>;
   /** the file manager (spec 13.5u): this computer's folders, the C64 Ultimate's over FTP, what disk images hold */
   files: Files;
+  /** Mimir's own file picker (spec 13.5v): the window asked for files in place of Windows' dialog */
+  picker: FilePicker;
 }
 
 const windowOf = (wc: WebContents) => BrowserWindow.fromWebContents(wc) ?? undefined;
@@ -113,6 +117,10 @@ const ASM_PICK: Record<AsmPickDataRequest['kind'], { what: string; name: string;
   data: { what: 'data', name: 'Data', ext: ['bin', 'raw', 'dat', 'prg'] },
 };
 
+/** the folder a dialog of the File menu's choices starts in and is kept for: a cartridge's and a snapshot's their own,
+ *  any other's the programs' */
+const OPEN_RECENT: Record<'any' | PrgOpenKind, RecentKind> = { any: 'prg', prg: 'prg', add: 'prg', crt: 'crt', vsf: 'vsf' };
+
 /** the open dialog for each of the File menu's choices (`any`: Ctrl+O, Open PRG… elsewhere): a cartridge or a snapshot
  *  is one file, a project of its own */
 const OPEN_KINDS: Record<'any' | PrgOpenKind, { title: string; name: string; extensions: string[]; many: boolean }> = {
@@ -123,7 +131,8 @@ const OPEN_KINDS: Record<'any' | PrgOpenKind, { title: string; name: string; ext
   add: { title: 'Add PRG files to the project', name: 'C64 programs', extensions: ['prg', 'PRG'], many: true },
 };
 
-async function pickPaths(e: IpcMainInvokeEvent, options: OpenDialogOptions): Promise<string[]> {
+/** Windows' own open dialog */
+async function windowsPick(e: IpcMainInvokeEvent, options: OpenDialogOptions): Promise<string[]> {
   const win = windowOf(e.sender);
   const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
   return r.canceled ? [] : r.filePaths;
@@ -144,6 +153,23 @@ export function registerIpc(deps: IpcDeps): void {
   let lastChosen: string | null = null;
   /** a folder the user picked: allowed for this session, and where this kind of dialog opens next time */
   const chose = (dir: string, kind: RecentKind, remember = dir) => { lastChosen = policy.allow(dir); recent.remember(kind, remember); return lastChosen; };
+  /** files (or a folder) picked: in Mimir's own picker (spec 13.5v), else, as the setting says or when the picker asks
+   *  for it, in Windows' own dialog */
+  const pickPaths = async (e: IpcMainInvokeEvent, options: OpenDialogOptions): Promise<string[]> => {
+    if (settings.get().filePicker !== 'windows') {
+      const r = await deps.picker.ask(e.sender, options);
+      if ('paths' in r) return r.paths;
+    }
+    return windowsPick(e, options);
+  };
+  /** files picked in a dialog of `kind`: its folder is kept for that dialog, and for the dialog of each file's own kind
+   *  (a disk picked in Smart attach or in Ctrl+O: the disks' dialog opens there next time) */
+  const choseFiles = (paths: string[], kind: RecentKind) => {
+    if (!paths.length) return;
+    chose(dirname(paths[0]), kind);
+    for (const p of paths) { const k = recentKindOfPicked(p); if (k && k !== kind) recent.remember(k, dirname(p)); }
+    recent.remember(kind, dirname(paths[0]));
+  };
   const pick = (e: IpcMainInvokeEvent, kind: RecentKind, options: OpenDialogOptions) => {
     const start = recent.folder(kind);
     return pickPaths(e, start ? { ...options, defaultPath: start } : options);
@@ -234,9 +260,10 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.prgOpen, prgOpenSchema, async (req, e) => {
     let paths = req.paths?.map(p => policy.assert(p, 'PRG file')) ?? [];
     if (!req.paths?.length) {
-      const ask = OPEN_KINDS[req.kind ?? 'any'];
-      paths = await pick(e, 'prg', { title: ask.title, properties: ask.many ? ['openFile', 'multiSelections'] : ['openFile'], filters: [{ name: ask.name, extensions: ask.extensions }, { name: 'All files', extensions: ['*'] }] });
-      for (const p of paths) chose(dirname(p), 'prg');
+      const ask = OPEN_KINDS[req.kind ?? 'any'], kind = OPEN_RECENT[req.kind ?? 'any'];
+      paths = await pick(e, kind, { title: ask.title, properties: ask.many ? ['openFile', 'multiSelections'] : ['openFile'], filters: [{ name: ask.name, extensions: ask.extensions }, { name: 'All files', extensions: ['*'] }] });
+      for (const p of paths) policy.allow(dirname(p));
+      choseFiles(paths, kind);
     }
     return readPrgFiles(paths, { zeroPage: req.zeroPage });
   });
@@ -247,7 +274,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (!paths.length) {
       paths = await pick(e, 'disk', { title: req.add ? 'Add disk images (D64, G64) to the disks mounted' : 'Mount disk images (D64, G64; a D81 for scripts): pick several for a game or a demo on more disks', properties: ['openFile', 'multiSelections'], filters: [{ name: 'C64 disk images', extensions: ['d64', 'D64', 'g64', 'G64', 'd81', 'D81'] }, { name: 'All files', extensions: ['*'] }] });
       if (!paths.length) return null;
-      chose(dirname(paths[0]), 'disk');
+      choseFiles(paths, 'disk');
     }
     const r = await readDiskImages(paths, !!req.add);
     media.remember([r.path, ...r.sides.map(s => s.path)]);
@@ -259,7 +286,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (!paths.length) {
       paths = await pick(e, 'tape', { title: req.add ? 'Add tape images (TAP, T64) to the tapes there' : 'Insert tape images (TAP, T64): pick several for a game on more tapes or sides', properties: ['openFile', 'multiSelections'], filters: [{ name: 'C64 tape images (TAP, T64)', extensions: ['tap', 'TAP', 't64', 'T64'] }, { name: 'All files', extensions: ['*'] }] });
       if (!paths.length) return null;
-      chose(dirname(paths[0]), 'tape');
+      choseFiles(paths, 'tape');
     }
     const r = await readTapeImages(paths);
     media.remember([r.path, ...(r.more ?? []).map(s => s.path)]);
@@ -279,7 +306,7 @@ export function registerIpc(deps: IpcDeps): void {
       { name: 'All files', extensions: ['*'] },
     ] });
     if (!paths.length) return null;
-    chose(dirname(paths[0]), 'smart');
+    choseFiles(paths, 'smart');
     const plan = smartPlan(paths);
     const out: SmartAttachResult = { files: [], disk: null, tape: null, project: null, asm: null, left: plan.left.map(l => ({ name: basename(l.path), why: l.why })), problems: [] };
     /** one file read: a file that cannot be read is told about, and the others still open */
@@ -600,6 +627,8 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.mcpStatus, z.undefined().or(z.object({}).strict()), () => deps.mcp.apply());
   handle(CHANNELS.mcpNewKey, z.undefined().or(z.object({}).strict()), () => deps.mcp.newKey());
   handle(CHANNELS.mcpResult, mcpResultSchema, req => { deps.mcp.result(req); });
+  // Mimir's own picker's answer (spec 13.5v): checked against the question it answers (picker.ts)
+  handle(CHANNELS.pickerAnswer, pickerAnswerSchema, (req, e) => { deps.picker.answer(e.sender, req); });
   // the MCP tab's terminal: the window that starts one gets what it writes; its terminal ends when the window goes or
   // loads its page again. The folder is the project's (one the window may use) or, named by none, the one the
   // terminal button opens in

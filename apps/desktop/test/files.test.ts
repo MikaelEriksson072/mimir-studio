@@ -275,7 +275,7 @@ describe('the file manager on this computer', () => {
     await ask({ op: 'locate', path: join(root, 'work', 'sub'), dialogs: true });
     await expect(ask({ op: 'locate', path: join(root, 'work', 'no-such.d64'), dialogs: true })).rejects.toThrow(/is not there/);
     expect(droppedAt).toEqual([[join(root, 'work'), 'game.d64'], [join(root, 'work', 'sub'), '']]);
-    expect(['a.d64', 'B.G64', 'c.d71', 'd.d81', 'e.tap', 'f.T64', 'g.mimir.json', 'h.prg', 'i.vsf', 'j.crt', 'k'].map(recentKindOfFile)).toEqual(['disk', 'disk', 'disk', 'disk', 'tape', 'tape', 'project', 'prg', 'prg', 'prg', 'prg']);
+    expect(['a.d64', 'B.G64', 'c.d71', 'd.d81', 'e.tap', 'f.T64', 'g.mimir.json', 'h.prg', 'i.vsf', 'j.crt', 'k'].map(recentKindOfFile)).toEqual(['disk', 'disk', 'disk', 'disk', 'tape', 'tape', 'project', 'prg', 'vsf', 'crt', 'prg']);
     expect(filesSchema.safeParse({ op: 'locate', path: 'C:\\x', dialogs: 'yes' }).success).toBe(false);
   });
 

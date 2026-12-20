@@ -95,7 +95,7 @@ const ROWS_MAX = 3000;
 
 export const fmSize = (n: number): string => (n >= 1073741824 ? `${(n / 1073741824).toFixed(1)} GB` : n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${(n / 1024).toFixed(n >= 10240 ? 0 : 1)} KB` : `${n} B`);
 const p2 = (n: number) => String(n).padStart(2, '0');
-const fmDate = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+export const fmDate = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
 const h4 = (n: number) => n.toString(16).padStart(4, '0');
 const baseOf = (p: FmPlace): string => p.path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
 

@@ -6,6 +6,7 @@
 import type { ContainerKind, UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
 import type { AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, FilesLook, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LibraryPlaylist, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
 import type { McpCallEvent, McpCancelEvent, McpResultRequest, McpStatus } from './mcp';
+import type { PickerAnswerRequest, PickerAskEvent } from './picker';
 import type { TermDataEvent, TermExitEvent, TermResizeRequest, TermStartRequest, TermStartResult, TermStopRequest, TermWriteRequest } from './terminal';
 
 export const CHANNELS = {
@@ -102,6 +103,8 @@ export const CHANNELS = {
   assemblerReveal: 'assembler:reveal',
   assemblerPickData: 'assembler:pickData',
   assemblerPickImport: 'assembler:pickImport',
+  /** the files Mimir's own picker gave (or Windows' dialog asked for in its place), spec 13.5v */
+  pickerAnswer: 'picker:answer',
   /** main -> renderer */
   fsChanged: 'fs:changed',
   viceQuicksaved: 'vice:quicksaved',
@@ -110,9 +113,11 @@ export const CHANNELS = {
   mcpCancel: 'mcp:cancel',
   termData: 'term:data',
   termExit: 'term:exit',
+  /** files to pick in Mimir's own picker */
+  pickerAsk: 'picker:ask',
 } as const;
 
-export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream' | 'files:progress' | 'mcp:call' | 'mcp:cancel' | 'term:data' | 'term:exit'>;
+export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream' | 'files:progress' | 'mcp:call' | 'mcp:cancel' | 'term:data' | 'term:exit' | 'picker:ask'>;
 
 /** The page's answer when its window is to close (electron/main/closing.ts): `close`, it closes now; else it waits
  *  (the page asks the user, and answers again) */
@@ -834,6 +839,11 @@ export interface KrApi {
   onMcpCancel(cb: (e: McpCancelEvent) => void): () => void;
   /** the page's word on a call: that it took it, or its answer */
   mcpResult(req: McpResultRequest): Promise<void>;
+  /** Subscribe to files the main process asks Mimir's own picker for (spec 13.5v): the page shows the picker and answers
+   *  with `pickerAnswer`. Returns an unsubscribe function. */
+  onPickerAsk(cb: (e: PickerAskEvent) => void): () => void;
+  /** the picker's answer: the paths picked, a cancel, or Windows' own dialog asked for in its place */
+  pickerAnswer(req: PickerAnswerRequest): Promise<void>;
   /** the MCP tab's terminal (spec 13.11): started (the window's one before ends) with the client of Settings -> MCP in
    *  it; keys typed in it; its size; stopped */
   termStart(req: TermStartRequest): Promise<TermStartResult>;

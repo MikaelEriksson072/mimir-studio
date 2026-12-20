@@ -23,6 +23,7 @@ import { KnownMedia } from './media-known';
 import { SettingsStore } from './settings';
 import { ultimateStopWatching, ultimateWatched } from './ultimate';
 import { createFiles } from './files';
+import { FilePicker } from './picker';
 import { c64Roms, packInWorker, unpackInWorker } from './toolchain';
 import { keepWindowPlace, openingPlace, putWindow, WINDOW_MIN, WindowPlaces } from './window-place';
 
@@ -141,7 +142,7 @@ app.whenReady().then(() => {
   // the MCP tab's terminal (spec 13.11): PowerShell with the AI client of the settings, connected to the server above
   const pty = new PtyService({ dir: app.getPath('userData'), settings: () => settings.get(), mcp: () => mcp.status(), folder: () => projects.current?.dir ?? app.getPath('home') });
   app.on('will-quit', () => pty.closeAll());
-  registerIpc({ mcp, pty, scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
+  registerIpc({ mcp, pty, scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files, picker: new FilePicker() });
   buildMenu();
   createWindow(remember, places);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(remember, places); });

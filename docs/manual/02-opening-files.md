@@ -33,6 +33,54 @@ The **File** menu:
 Mimir knows a snapshot or a cartridge by what is in the file, whatever it is called. A snapshot or a cartridge opened
 with **Open PRG files…** opens as what it is.
 
+### The file picker
+
+Each of these items, and every other place where Mimir asks for a file or a folder (a project, a source, Insert block's
+data, a tool's folder in Settings), opens **Mimir's own file picker**. It is one side of the
+[file manager](12-file-manager.md), with the kind of file asked for set as its filter.
+
+<!-- shot: file-picker
+setup: the work folder with three D64s, a G64, a T64, a PRG, notes.txt and a folder Demos in it; File → Mount disk images; the folder's path typed in the name field and Enter; m pressed in the list, the cursor on mimir-demo.d64
+area: the whole picker
+callouts:
+1. the Go to… list
+2. the star beside it
+3. the Find field
+4. the breadcrumbs (C: › Users › you › Documents › Mimir)
+5. the row mimir-demo.d64 under the cursor
+6. the status line (3 not of this kind)
+7. the Name field (mimir-demo.d64)
+8. the Kind of file list (C64 disk images)
+9. the Windows' dialog… button
+10. the line of keys at the bottom
+-->
+![Mimir's file picker for Mount disk images: a folder's disk images listed, the other files left out, the cursor on mimir-demo.d64](images/file-picker.png)
+
+1. **Go to…** — your drives, the project's folder, Desktop, Documents, Downloads and Home, and the favourites of the
+   file manager.
+2. **The star** — makes the folder a favourite (`Ctrl+D`), here and in the Files window, or takes it out again.
+3. **Find** — narrows the list to the names that have what you type in them.
+4. **The breadcrumbs** — where the picker is. Click a part to go back to it.
+5. **The list** — the folders, then the files of the kind asked for. `Enter` or a double-click goes into a folder or
+   picks a file; `Backspace` goes up; a letter goes to the next name that starts with it.
+6. **The status line** — how many are shown or marked, and how many files of other kinds the folder has.
+7. **Name** — the file the cursor is on, or the files marked. Type a name, or a whole path (`D:\C64\Games\elite.d64`,
+   or a folder to go to it), and press `Enter` (`Ctrl+L` puts you here).
+8. **Kind of file** — the filter. **All files** shows every file of the folder.
+9. **Windows' dialog…** — picks this one in Windows' own Open dialog instead.
+10. **The keys** — `Space` or `Insert` marks a file where several may be picked (disks, tapes, programs), `Ctrl+A`
+    marks them all, `F7` makes a folder, `Esc` cancels.
+
+Where a folder is asked for, the picker lists folders only, and **Choose this folder** picks the one it is in.
+
+**Each kind of file has its own folder.** The tape picker opens in the folder you last picked a tape from, the disk
+picker where you last picked a disk, and programs, cartridges, VICE snapshots, projects and sources each have their
+own. A disk or a tape you pick with **Smart attach…** or `Ctrl+O` counts too. A kind you have not picked yet opens
+where you last picked any file. Mimir keeps the folders when it closes.
+
+To use Windows' own Open dialog every time, set **File picker** to *Windows' own dialog* in **Settings → General**.
+The folders for each kind are kept with either one. Saving a file always uses Windows' Save dialog.
+
 ### When nothing is open yet
 
 A new project, or Quick work, shows an empty listing with buttons to start:
