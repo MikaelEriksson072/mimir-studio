@@ -1075,12 +1075,14 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
       {large && createPortal(
         <div className="c64s-large" role="dialog" aria-modal="true" aria-label="The C64 screen, large">
           <div className="c64s-large-head">
+            {/* the way back at the left: at the right it stood under the window's own close button, one slip from
+                closing Mimir */}
+            <button ref={bigClose} className="btn small c64s-large-back" aria-label="Close the large screen" title="Put the screen back beside the code (Esc, or a click on the screen)" onClick={closeLarge}><Icon name="left" size={13} />Back</button>
             <Icon name="screen" size={14} /><span className="c64s-title">C64 screen</span>
             <span className="pill c64s-size">{sizeText}</span>
             {live && <span className="pill c64s-live">now</span>}
             <span className="grow" />
             <span className="c64s-large-hint">A click or Esc puts it back</span>
-            <button ref={bigClose} className="icon-btn" aria-label="Close the large screen" title="Put the screen back beside the code (Esc)" onClick={closeLarge}><Icon name="x" size={14} /></button>
           </div>
           <div className="c64s-large-body" ref={setBigBody} onClick={closeLarge}>
             {bigRoom.w > 0 && <Picture base={base} n={baseN} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} sprites={shownSprites} squares={canMark ? squares ?? [] : null} />}

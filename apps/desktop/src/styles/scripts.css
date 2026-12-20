@@ -523,7 +523,9 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-large-head .c64s-title { color: #f1effa; cursor: default; }
 .c64s-large-head .icon-btn { color: #c9c6dc; }
 .c64s-large-head .icon-btn:hover { color: #fff; background: rgb(255 255 255 / 0.1); }
-.c64s-large-hint { color: #8d8aa3; }
+.c64s-large-hint { color: #8d8aa3; padding-right: 6px; }
+.c64s-large-head .c64s-large-back { margin-right: 6px; color: #f1effa; background: rgb(255 255 255 / 0.08); border-color: rgb(255 255 255 / 0.18); }
+.c64s-large-head .c64s-large-back:hover { background: rgb(255 255 255 / 0.16); }
 .c64s-large-body { flex: 1; min-height: 0; display: flex; overflow: hidden; margin: 0 16px 16px; cursor: zoom-out; }
 .c64s-pic canvas { display: block; }
 /* the raster beam over a whole C64's picture (Raster in the head; ScriptScreen.tsx): a line on the beam's line, white

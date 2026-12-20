@@ -635,7 +635,7 @@ the screen says where the beam is: "Stopped on raster line 120, cycle 30."
 | **Sound** (loudspeaker) | The C64's sound: on or off, the volume, the SID's model. See [Sound](#sound). |
 | **Views** (sliders) | What is drawn over and under the picture. |
 | **Take a picture of the screen** (camera) | Save the picture as an image or as C64 data. |
-| **Show the screen large** | The screen over the whole window. `Esc` or a click goes back. |
+| **Show the screen large** | The screen over the whole window. **Back** at the top left, `Esc` or a click goes back. |
 | **Copy the screen as text** | The 40 × 25 characters as text. |
 | **Close the C64 screen** | Hides it. |
 

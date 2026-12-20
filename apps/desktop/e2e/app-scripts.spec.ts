@@ -2428,6 +2428,14 @@ test('scripts: a C64 screen beside the code that JavaScript and assembler print 
     await expect(large).toBeVisible();
     await large.locator('.c64s-large-body').click();
     await expect(large).toHaveCount(0);
+    // the way back stands at the left, not under the window's own close button at the right
+    await panel.getByRole('button', { name: 'Show the screen large' }).click();
+    const back = large.getByRole('button', { name: 'Close the large screen' });
+    await expect(back).toHaveText('Back');
+    const at = await back.boundingBox(), win = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    expect(at!.x + at!.width).toBeLessThan(win.width / 4);
+    await back.click();
+    await expect(large).toHaveCount(0);
   });
 
   await test.step('extended mode gives it as many columns and rows as the panel has room for, and the next run gets them', async () => {
