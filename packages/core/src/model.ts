@@ -100,6 +100,8 @@ export const DEFAULT_SETTINGS: Settings = {
   mcpOn: false, mcpAccess: 'ask', mcpPort: 6464,
   // the MCP tab's client: Claude Code, as it is started, with no arguments of the user's
   mcpClient: 'claude', mcpClientArgs: '', mcpClientCommand: '',
+  // the window opens where it was on the same screens
+  rememberWindow: true,
 };
 
 /** where music plays (Settings.musicPlayer), each as it is named: Mimir's own SID player first */
@@ -108,4 +110,4 @@ export const musicPlayerName = (p: MusicPlayer): 'Mimir' | 'VICE' | 'DeepSID' =>
 /** a setting read as one of them (Mimir's own, as the setting comes, when it is none) */
 export const musicPlayer = (v: unknown): MusicPlayer => (v === 'vice' || v === 'deepsid' ? v : 'mimir');
 
-export const TOOLCHAIN_KEYS = ['javaPath', 'kickJar', 'vicePath', 'outDir', 'kickArgs', 'tassPath', 'tassArgs', 'viceArgs', 'unpackerPath', 'unpackerArgs', 'exomizerPath', 'viceQuicksave', 'editorPath', 'editorArgs', 'musicPlayer', 'debugger', 'retroDebuggerPath', 'retroDebuggerArgs', 'c64DebuggerPath', 'c64DebuggerArgs', 'debuggerWait', 'libraryDir', 'bitmapFormatMc', 'bitmapFormatHires', 'ultimateHost', 'ultimatePassword', 'mcpOn', 'mcpAccess', 'mcpPort', 'mcpClient', 'mcpClientArgs', 'mcpClientCommand'] as const;
+export const TOOLCHAIN_KEYS = ['javaPath', 'kickJar', 'vicePath', 'outDir', 'kickArgs', 'tassPath', 'tassArgs', 'viceArgs', 'unpackerPath', 'unpackerArgs', 'exomizerPath', 'viceQuicksave', 'editorPath', 'editorArgs', 'musicPlayer', 'debugger', 'retroDebuggerPath', 'retroDebuggerArgs', 'c64DebuggerPath', 'c64DebuggerArgs', 'debuggerWait', 'libraryDir', 'bitmapFormatMc', 'bitmapFormatHires', 'ultimateHost', 'ultimatePassword', 'mcpOn', 'mcpAccess', 'mcpPort', 'mcpClient', 'mcpClientArgs', 'mcpClientCommand', 'rememberWindow'] as const;

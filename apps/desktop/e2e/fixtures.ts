@@ -36,8 +36,9 @@ interface Options {
   start: 'without' | 'none';
 }
 
-/** The app with the profile `userData` (a test that restarts it launches it again with the same one). */
-export async function launchApp(userData: string): Promise<ElectronApplication> {
+/** The app with the profile `userData` (a test that restarts it launches it again with the same one). `asOpened`:
+ *  the window keeps the place and size it opened with (the test of where it opens, spec 13.1 rememberWindow) */
+export async function launchApp(userData: string, o: { asOpened?: boolean } = {}): Promise<ElectronApplication> {
   if (packagedExe && !existsSync(packagedExe)) throw new Error(`MIMIR_E2E_EXE: ${packagedExe} does not exist`);
   if (!packagedExe && !existsSync(mainEntry)) throw new Error(`${mainEntry} is missing: run \`electron-vite build\` first (the e2e script does).`);
   // load out/renderer/index.html, never a dev server
@@ -56,13 +57,16 @@ export async function launchApp(userData: string): Promise<ElectronApplication> 
     for (const w of BrowserWindow.getAllWindows()) w.setIgnoreMouseEvents(true);
     electronApp.on('browser-window-created', (_e, w) => w.setIgnoreMouseEvents(true));
   });
-  // The window opens at 1480 × 920 (electron/main), but Windows shrinks it to a smaller screen's work area (a laptop
-  // screen of 1440 × 900 at 200 %: 1440 × 852), and the editor column then has the narrower tab row. The tests see the
-  // window as it opens on a screen it fits on, whatever screen they run on.
-  await app.evaluate(({ app: electronApp, BrowserWindow }) => {
-    for (const w of BrowserWindow.getAllWindows()) w.setSize(1480, 920);
-    electronApp.on('browser-window-created', (_e, w) => w.setSize(1480, 920));
-  });
+  // The window opens at 1480 × 920 (electron/main/window-place.ts), or as much of it as a smaller screen's work area has
+  // (a laptop screen of 1440 × 900 at 200 %: 1440 × 852), and the editor column then has the narrower tab row; a test
+  // that starts the app again gets it where it was. The tests see the window as it opens on a screen it fits on,
+  // whatever screen they run on.
+  if (!o.asOpened) {
+    await app.evaluate(({ app: electronApp, BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows()) w.setSize(1480, 920);
+      electronApp.on('browser-window-created', (_e, w) => w.setSize(1480, 920));
+    });
+  }
   return app;
 }
 

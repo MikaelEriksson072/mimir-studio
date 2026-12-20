@@ -1,5 +1,5 @@
 /* Main process: window, menu, lifecycle (spec 4.1). */
-import { app, BrowserWindow, Menu, session, shell, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, Menu, screen, session, shell, type MenuItemConstructorOptions } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { CHANNELS } from '../../shared/ipc';
@@ -24,6 +24,7 @@ import { SettingsStore } from './settings';
 import { ultimateStopWatching, ultimateWatched } from './ultimate';
 import { createFiles } from './files';
 import { c64Roms, packInWorker, unpackInWorker } from './toolchain';
+import { keepWindowPlace, openingPlace, putWindow, WINDOW_MIN, WindowPlaces } from './window-place';
 
 // the settings of KickReasm Studio, as Mimir Studio was called, come along once (before the window opens its storage)
 bringOldSettings(app.getPath('appData'), app.getPath('userData'), app.getName());
@@ -37,16 +38,26 @@ const rendererFile = join(__dirname, '../renderer/index.html');
 const rendererUrl = pathToFileURL(rendererFile).href;
 const isTrustedUrl = (url: string) => (devUrl ? url.startsWith(devUrl) : url.split('#')[0].split('?')[0] === rendererUrl);
 
-function createWindow(): BrowserWindow {
+/** The app's window. It opens where it was, and as large, when the app last closed on the same screens (`remember`,
+ *  the setting rememberWindow, window-place.ts); else, and on screens it has not been on, in the middle of the main
+ *  screen at 1480 × 920, or as much of that as the screen has. */
+function createWindow(remember: () => boolean, places: WindowPlaces): BrowserWindow {
+  const place = openingPlace(remember() ? places : null, screen);
   const win = new BrowserWindow({
-    width: 1480, height: 920, minWidth: 760, minHeight: 520,
+    ...place.bounds, minWidth: WINDOW_MIN.width, minHeight: WINDOW_MIN.height,
     show: false, backgroundColor: '#121218', autoHideMenuBar: true, title: 'Mimir Studio',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false,
     },
   });
-  win.once('ready-to-show', () => win.show());
+  const put = putWindow(win, place.bounds);
+  win.once('ready-to-show', () => {
+    if (place.maximized) win.maximize();
+    win.show();
+    if (place.fullScreen) win.setFullScreen(true);
+  });
+  keepWindowPlace(win, { screens: screen, places, on: remember, put });
   // no in-app navigation and no new windows; external https links open in the browser
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//i.test(url)) void shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!isTrustedUrl(url)) e.preventDefault(); });
@@ -96,6 +107,8 @@ app.whenReady().then(() => {
   });
   const projects = new ProjectStore(app.getPath('userData'), app.getPath('documents'));
   const settings = new SettingsStore(app.getPath('userData'));
+  const places = new WindowPlaces(app.getPath('userData'));
+  const remember = () => settings.get().rememberWindow;
   // the library's folder: the one in the settings, else Mimir\Library in the documents folder (spec 10.6)
   const library = new LibraryStore(() => settings.get().libraryDir || defaultLibraryDir(app.getPath('documents')), p => shell.trashItem(p));
   const scripts = new ScriptStore(() => library.root(), p => shell.trashItem(p));
@@ -130,8 +143,8 @@ app.whenReady().then(() => {
   app.on('will-quit', () => pty.closeAll());
   registerIpc({ mcp, pty, scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files });
   buildMenu();
-  createWindow();
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  createWindow(remember, places);
+  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(remember, places); });
   // not before-quit: that comes before the windows close, and a window whose page asks about unsaved work may stay
   let ultimateTold = false;
   app.on('will-quit', (e) => {

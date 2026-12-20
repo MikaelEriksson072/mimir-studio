@@ -350,6 +350,20 @@ In a narrow window (under 900 pixels), the side panel and the inspector become d
 The title bar gets a **Toggle sidebar** button at the left and a **Toggle inspector** button at the right. The labels
 in the title bar also give way to icons as the window narrows.
 
+### Where the window opens
+
+Mimir opens its window where it was, and as large, when you last closed it on the same screens. It keeps this for each
+set of screens: the laptop's screen alone is one set, the laptop with a large screen beside it another. Work on the
+laptop one day and at the large screen the next, and the window opens as you left it on each. A maximized or full
+screen window opens so again.
+
+- If the screens change while Mimir runs (you put the laptop in its dock, or unplug a screen), the window goes to where
+  it was on the new set, if it has been there before.
+- On screens Mimir has not opened on, the window opens in the middle of the main screen, 1480 × 920 or as much of that
+  as the screen has.
+- To always open in the middle of the main screen, turn off **Open the window where it was on these screens** on the
+  **General** page of Settings.
+
 ## The command palette
 
 Everything Mimir does can be found in the command palette. Press `Ctrl+Shift+P` (or `F1`), or click the command search
@@ -409,6 +423,7 @@ Some settings you may want early:
 | Setting | Page |
 | --- | --- |
 | **Show the start screen when Mimir starts** | **General** |
+| **Open the window where it was on these screens** | **General** |
 | **Show an overview of the analysis when a file is opened** | **General** |
 | **Unpack packed files when they are opened** | **General** |
 | **Theme** (Dark or Light) | **General** |

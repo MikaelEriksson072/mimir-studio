@@ -222,6 +222,10 @@ export interface Settings {
   mcpClient: McpClientId;
   mcpClientArgs: string;
   mcpClientCommand: string;
+  /** the app's window opens where it was, and as large, when the app last closed on the same screens (a laptop's alone,
+   *  or with a large screen beside it): kept for each set of screens by the main process (window-place.ts, in
+   *  window-places.json). On as the app comes; off, it opens in the middle of the main screen */
+  rememberWindow: boolean;
 }
 
 /** the AI clients the MCP tab knows how to start (mcp-clients.ts MCP_CLIENTS), and Other: a command of the user's */
@@ -237,7 +241,7 @@ export type AssemblerId = 'kick' | '64tass';
 /** Retro Debugger, or C64 Debugger (both Marcin Skoczylas', with VICE inside) */
 export type DebuggerKind = 'retro' | 'c64d';
 
-export type ToolchainSettings = Pick<Settings, 'javaPath' | 'kickJar' | 'vicePath' | 'outDir' | 'kickArgs' | 'tassPath' | 'tassArgs' | 'viceArgs' | 'unpackerPath' | 'unpackerArgs' | 'exomizerPath' | 'viceQuicksave' | 'editorPath' | 'editorArgs' | 'musicPlayer' | 'debugger' | 'retroDebuggerPath' | 'retroDebuggerArgs' | 'c64DebuggerPath' | 'c64DebuggerArgs' | 'debuggerWait' | 'libraryDir' | 'bitmapFormatMc' | 'bitmapFormatHires' | 'ultimateHost' | 'ultimatePassword' | 'mcpOn' | 'mcpAccess' | 'mcpPort' | 'mcpClient' | 'mcpClientArgs' | 'mcpClientCommand'>;
+export type ToolchainSettings = Pick<Settings, 'javaPath' | 'kickJar' | 'vicePath' | 'outDir' | 'kickArgs' | 'tassPath' | 'tassArgs' | 'viceArgs' | 'unpackerPath' | 'unpackerArgs' | 'exomizerPath' | 'viceQuicksave' | 'editorPath' | 'editorArgs' | 'musicPlayer' | 'debugger' | 'retroDebuggerPath' | 'retroDebuggerArgs' | 'c64DebuggerPath' | 'c64DebuggerArgs' | 'debuggerWait' | 'libraryDir' | 'bitmapFormatMc' | 'bitmapFormatHires' | 'ultimateHost' | 'ultimatePassword' | 'mcpOn' | 'mcpAccess' | 'mcpPort' | 'mcpClient' | 'mcpClientArgs' | 'mcpClientCommand' | 'rememberWindow'>;
 
 /** A comment on lines of its own above an address: one `//` line per text line, or (block) one multi-line block comment.
  *  `below`: empty lines between it and the line (the empty lines of Project.blanks go above it). */

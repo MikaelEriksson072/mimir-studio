@@ -118,6 +118,7 @@ export const toolchainSettingsSchema = z.object({
   mcpClient: z.enum(['claude', 'codex', 'gemini', 'copilot', 'other']),
   mcpClientArgs: z.string().max(2000),
   mcpClientCommand: z.string().max(2000),
+  rememberWindow: z.boolean(),
 });
 
 /** settings:locate: which tool's folder to ask for, and the path in the form (where the dialog opens) */

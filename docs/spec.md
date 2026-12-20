@@ -9200,7 +9200,7 @@ Verifieringen är produktens kvalitetsgrind:
 ### 13.1 Inställningar
 
 Dialogen **Settings** (Ctrl+,) har sina sidor i en lista till vänster, i tre grupper efter var inställningarna sparas:
-**App** (*General*: startskärmen, översikten efter analysen, uppackning när filen öppnas, grafik som bilder, auto merge,
+**App** (*General*: startskärmen, fönstrets plats, översikten efter analysen, uppackning när filen öppnas, grafik som bilder, auto merge,
 inspektorn och disken och bandet i Explorer; *Format assist*: Assemblerns format assist och dess regler, 10.7; sparas av
 appen), **Project** (*Analysis* och *Assembler output*; sparas i
 projektet, och en fil som öppnas härnäst behåller dem) och **Toolchain** (sparas av appen, för alla projekt; tabellen
@@ -9232,6 +9232,48 @@ fönster under 720 px har sidorna på en rad över sidan. Meddelanden som säger
 | VICE quicksave snapshot | tom: `C64SC.vsf`/`C64.vsf` i VICE:s inställningsmapp (`%APPDATA%\vice`) | Filen som Alt+F11 i VICE skriver och F9 öppnar (13.7b) |
 | C64 Ultimate: adress, nätverkslösenord | tomma | Den riktiga C64:an över nätverket (13.2i): IP-adress eller värdnamn, och lösenordet om enheten har ett |
 | Exomizer | den medföljande Exomizer 3.1.1 i installationen (`resources\exomizer\exomizer.exe`); i ett utvecklingsbygge den som hittas i `C:\C64` (och `win32\` i undermappar), `EXOMIZER` eller `PATH`, annars tom | Packar det byggda programmet i vyn Pack (13.8) |
+
+**Fönstrets plats per uppsättning skärmar** (2026-12-20; användaren: "Kan du göra en check på skärmens storlek, och spara
+positioner och storlek efter skärmstorleken när man avslutar. (jag jobbar ibland med laptoppen, och ibland på stor
+skärm. Så det skulle vara trevligt om mimir öppnar skärmen på samma sätt, på liten skärm och min stora skärm. Du kanske
+kan sätta en settings för att slå på och av denna funktion."). Appens fönster öppnas där det stod, och lika stort, när
+appen senast stängdes på samma skärmar, maximerat eller i helskärm som det var. Inställningen **Open the window where it
+was on these screens** (`rememberWindow`, på från början) står under Settings → General → *Starting and opening files*
+och sparas med verktygskedjans inställningar i `settings.json` (huvudprocessen läser den när fönstret skapas). En
+uppsättning skärmar är de anslutna skärmarna, var och en med plats, storlek (i Windows enheter, DIP) och skala, i den
+ordning de står: `-1440,-83 1440x901 200% | 0,0 3440x1440 100%` (`screensKey`); arbetsytan (skärmen utan aktivitetsfältet)
+ingår inte. Platserna sparas i `window-places.json` i användardatamappen (`electron/main/window-place.ts`,
+`WindowPlaces`), de 16 senast använda uppsättningarna. Platsen sparas en halv sekund efter att fönstret flyttats eller
+ändrat storlek och när det stängs: `getNormalBounds()` (rektangeln fönstret går tillbaka till) och om det är maximerat
+eller i helskärm (för ett minimerat fönster det det var innan). På skärmar appen inte stått på öppnas fönstret mitt på
+huvudskärmen, 1480 × 920 eller så mycket av det som skärmens arbetsyta rymmer (`middleOf`; förut alltid 1480 × 920,
+som Windows krympte på en laptopskärm). En sparad plats vars namnlist inte ligger på någon skärm flyttas in på den
+skärm den har mest av, och görs mindre där den måste. Avslaget öppnas fönstret alltid mitt på huvudskärmen och inget
+sparas; det som sparats för andra skärmar står kvar.
+
+Byts skärmarna medan appen körs (laptopen i dockan, en skärm urkopplad) går fönstret till sin plats på den nya
+uppsättningen, om det stått där förut. Windows berättar om en sådan ändring i flera steg och flyttar fönstret själv:
+inget sparas från det att skärmarna inte längre är de fönstret står på tills de varit oförändrade i en sekund
+(`SCREENS_SETTLE_MS`), och det som väntade på att sparas glöms (det var platsen på de förra skärmarna). Samma skärmar
+som berättas om igen (det gör Windows när fönstret visas första gången) eller en arbetsyta som ändrats väntar inte på
+något. Electron ger ett fönster på en skärm med annan skala än huvudskärmens några pixlar mer än det bes om (på
+laptopens skärm i 200 % bredvid en stor i 100 %: 704 för 700 när det skapas, 701 när det sätts igen), och ett fönster
+som flyttas mellan sådana skärmar får först sin storlek räknad i den förra skärmens skala (2400 × 1401 för 1200 × 700).
+Gränserna sätts därför två gånger (`putWindow`), och ett fönster som står som det placerades sparas med det det bads om,
+så att storleken inte växer varje gång appen startar.
+
+*Mina val*, inte användarens ord: uppsättningen skärmar som nyckel (inte bara huvudskärmens storlek), så att laptopen
+ensam, laptopen med den stora skärmen och den stora skärmen ensam är var sin; att flytta fönstret när skärmarna byts
+under körningen (annars skulle platsen Windows ger det sparas över den användaren hade); att spara under körningen och
+inte bara vid stängning; inställningen på från början; ett nytt fönsters storlek anpassad till skärmen också när
+inställningen är av. *Prövat:* desktop `window-place.test.ts` (18: inställningen, nyckeln i alla ordningar och utan
+arbetsytan, mitten och storleken som ryms, en sparad plats tillbaka också över båda skärmarna, flyttad in på en skärm,
+minsta storlek, filen läst igen, de 16 senaste, en trasig fil, sparat efter en stund och vid stängning, ingen tillväxt
+över tre starter, ett minimerat fönsters maximering, avslaget, skärmarna bytta under körningen med Windows flytt inte
+sparad, nya skärmar utan plats, samma skärmar igen, lyssnarna borta med fönstret); e2e `window-place.spec.ts` (den
+byggda appen startad om med samma profil på laptopens skärm bredvid den stora: mitten första gången, flyttat och stängt
+och öppnat där igen, oförändrat och stängt utan att växa, maximerat och tillbaka, inställningen av i Settings och
+fönstret mitt på huvudskärmen). Inte prövat: att koppla ur eller i en skärm medan appen körs (bara i enhetstesterna).
 
 ### 13.2 Bygg och kör (F5)
 
