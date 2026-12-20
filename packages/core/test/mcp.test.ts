@@ -15,9 +15,9 @@ const plan = (args: unknown, c = ctx): McpAnnotatePlan => { const p = mcpAnnotat
 
 describe('the MCP tools', () => {
   it('start with nine that read and annotate, each with a schema that takes nothing it does not name', () => {
-    // (the seven after them run the program and write an Assembler project: mcp-live.test.ts; the last runs a script:
-    // mcp-script.test.ts)
-    expect(MCP_TOOLS).toHaveLength(17);
+    // (the seven after them run the program and write an Assembler project: mcp-live.test.ts; then one runs a script:
+    // mcp-script.test.ts; the last adds to the library: mcp-library.test.ts)
+    expect(MCP_TOOLS).toHaveLength(18);
     expect(MCP_TOOLS.slice(0, 9).map(t => t.name)).toEqual(['project_overview', 'listing', 'blocks', 'xrefs', 'memory', 'search', 'problems', 'help', 'annotate']);
     for (const t of MCP_TOOLS) {
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });

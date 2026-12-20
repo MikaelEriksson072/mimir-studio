@@ -2,13 +2,15 @@
  * window with the calls AI clients made, the dialog that asks before a client's changes are made, and the box of
  * Settings → MCP with how a client is set up. The calls themselves are answered in lib/mcp-host.ts. */
 import { useEffect, useState } from 'react';
-import { mcpNotDone, mcpScriptChanges, mcpScriptNot, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpScriptPlan } from '@mimir/core';
+import { mcpLibraryNot, mcpNotDone, mcpScriptChanges, mcpScriptNot, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpLibraryPlan, type McpScriptPlan } from '@mimir/core';
 import { CLAUDE_INSTALL, claudeCommand, mcpJson } from '../../shared/mcp';
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { refreshMcp, useMcp, type McpAsk, type McpCall } from '../store/mcp';
 import { stopMcpScript } from '../lib/mcp-host';
+import { LIB_COLORS } from '../lib/library';
+import { LibraryThumb } from './LibraryThumb';
 
 const ACCESS_TEXT = { read: 'clients read only', ask: 'changes are asked about here first', write: 'clients change the project without asking' } as const;
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -87,6 +89,7 @@ export function McpApprove() {
   if (!ask) return null;
   if (ask.write) return <McpApproveWrite ask={ask} plan={ask.write} more={more} />;
   if (ask.script) return <McpApproveScript ask={ask} plan={ask.script} more={more} />;
+  if (ask.library) return <McpApproveLibrary ask={ask} plan={ask.library} more={more} />;
   const plan = ask.plan;
   if (!plan) return null;
   const made = plan.plan.done, not = mcpNotDone(plan);
@@ -147,6 +150,46 @@ function McpApproveScript({ ask, plan, more }: { ask: McpAsk; plan: McpScriptPla
           <span className="grow">Apply {made.length === 1 ? 'this change' : `these ${made.length} changes`}?</span>
           <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
           <button className="btn primary" onClick={() => ask.answer(true)}>Apply</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** the same dialog for library_add: the files a client asks to add to the library, taken from the open program, each
+ *  drawn as the library will keep it (a tune: what it is), and what of the call is not added */
+function McpApproveLibrary({ ask, plan, more }: { ask: McpAsk; plan: McpLibraryPlan; more: number }) {
+  const n = plan.adds.length, not = mcpLibraryNot(plan);
+  return (
+    <div className="modal-back mcp-back">
+      <div className="modal wide mcp-approve" role="alertdialog" aria-modal="true" aria-label="An AI client asks to add to the library">
+        <div className="modal-head"><span><Icon name="warn" size={14} /> {ask.client} asks to add to the library</span></div>
+        <div className="modal-body">
+          <p>An AI client connected to Mimir's MCP server asks to add {plural(n, 'file')} to your library, taken from the program that is open. Nothing is added until you say so, and nothing of the project is changed. A file can be removed again in the Library tab.</p>
+          {plan.reason && <p className="mcp-reason"><span className="muted">Its reason, in its own words:</span> <q>{plan.reason}</q></p>}
+          <div className="mcp-sub">{plural(n, 'file')}</div>
+          <ul className="mcp-changes mcp-lib" aria-label="Files to add">
+            {plan.adds.map(a => (
+              <li key={a.line}>
+                <span className="mcp-lib-pic">
+                  {a.kind === 'sid' ? <Icon name="music" size={22} />
+                    : a.kind === 'bitmaps' ? <LibraryThumb item={a} mc={!!a.mc} colors={LIB_COLORS} per={1} scale={1} max={160} label={`${a.name} as it goes in the library`} />
+                      : <LibraryThumb item={a} mc={!!a.mc} colors={a.colors ?? LIB_COLORS} per={a.kind === 'chars' ? 32 : 8} count={a.kind === 'chars' ? 128 : 16} scale={2} max={160} label={`${a.name} as it goes in the library`} />}
+                </span>
+                <span className="mono">{a.text}</span>
+              </li>
+            ))}
+          </ul>
+          {not.length > 0 && <>
+            <div className="mcp-sub">Not added ({not.length})</div>
+            <ul className="mcp-changes mcp-not" aria-label="Not added">{not.map((d, i) => <li key={i}>{d}</li>)}</ul>
+          </>}
+          {more > 0 && <p className="muted small" role="status">{plural(more, 'more request')} {more === 1 ? 'is' : 'are'} waiting after this one.</p>}
+        </div>
+        <div className="modal-foot">
+          <span className="grow">Add {n === 1 ? 'this file' : `these ${n} files`} to the library?</span>
+          <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
+          <button className="btn primary" onClick={() => ask.answer(true)}>Add</button>
         </div>
       </div>
     </div>

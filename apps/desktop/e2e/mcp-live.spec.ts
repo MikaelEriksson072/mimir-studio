@@ -206,6 +206,18 @@ test.describe('an Assembler project', () => {
       expect(r.text).toMatch(/The run changed nothing in the project, so there was nothing to make\.$/);
     });
 
+    await test.step('library_add takes bytes of the program the sources make, shown first; nothing of the project is changed', async () => {
+      const add = page.getByRole('alertdialog', { name: 'An AI client asks to add to the library' });
+      const asked = call('library_add', { items: [{ address: '$080e', kind: 'chars', length: 8, name: 'one char' }, { address: '$080e' }], reason: 'A character' });
+      await expect(add.getByRole('list', { name: 'Files to add' }).getByRole('listitem')).toHaveText([/^Chars: one char \(1 character, \$080e-\$0815\)$/]);
+      await expect(add.getByRole('list', { name: 'Not added' }).getByRole('listitem')).toHaveText([/^item 2: \$080e is in a code block/]);
+      await add.getByRole('button', { name: 'Add', exact: true }).click();
+      const r = await asked;
+      expect(r.isError, r.text).toBe(false);
+      expect(r.text).toMatch(/^Added 1 file to the library:\n- item 1: Chars\\[^\n]*one char \(\$080e-\$0815\)\.64c {2}\(Chars: one char \(1 character, \$080e-\$0815\)\)/);
+      expect(onDisk('main.asm')).toBe(SOURCE);
+    });
+
     await test.step('asm_write shows the lines taken away and put in; Esc declines and nothing is written', async () => {
       const asked = call('asm_write', { reason: 'count to five instead', edits: [{ file: 'main.asm', from: 5, to: 5, text: '        cpx #5' }, { file: 'main.asm', from: 7, text: '        inc $d020' }] });
       await expect(approve).toBeVisible();

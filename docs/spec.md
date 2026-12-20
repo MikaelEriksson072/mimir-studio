@@ -14823,7 +14823,8 @@ skärmen, Assemblerns filer och bygget (*Steg 2* nedan; användaren skrev "Bygg 
 `run_script` och `mimir mcp` i CLI:t (*Steg 3* nedan; användaren skrev "Bygg steg 3" samma dag). Förslagets ord
 om steg 3: "`run_script`, och eventuellt `mimir mcp` på kommandoraden för analys utan att appen är öppen", och om
 verktyget: "ett JavaScript- eller Python-skript med hela skript-API:t", "Det körs i safe mode som standard och svarar
-med utskriften och listan över vad det skulle göra".
+med utskriften och listan över vad det skulle göra". Efter de tre stegen kom `library_add`, som lägger programmets
+musik och grafik i biblioteket (*Biblioteket* nedan, 2026-12-20).
 
 **Servern** (`electron/main/mcp.ts`, `McpService`). HTTP på `127.0.0.1`, port 6464 om inget annat ställs in,
 sökvägen `/mcp` ("streamable HTTP"). Protokollet är det officiella SDK:t `@modelcontextprotocol/server` 2.6
@@ -15087,6 +15088,59 @@ vägrar). `e2e/mcp-live.spec.ts` har ett steg till i Assembler-projektet (skript
 `assembler`, och ändringen av programmets byte sparas inte), `e2e/mcp.spec.ts` listan med sjutton verktyg. Det
 byggda kommandot (`dist/index.js mcp`) är provat för hand med den officiella klienten. Inte provat: ett anrop
 från den riktiga Claude Code, varken mot appen eller mot `mimir mcp`.
+
+**Biblioteket: `library_add`** (tillagt 2026-12-20; användarens ord: "låt mcp lägga till sids, alla typer av grafik
+till minmir's library"). Det artonde verktyget (`packages/core/src/mcp-library.ts`: `MCP_LIBRARY_TOOLS`, sist i
+`MCP_TOOLS`) lägger det öppna programmets SID-musik och grafik i biblioteket (10.6), som filer: ett musikblock blir
+en `.sid`, sprites en `.spr`, en teckenuppsättning en `.64c` och en bitmap en bild i ett ritprograms format. Det är
+samma filer som **Add to library** i fönstret gör.
+- **Det som anges.** `items` (högst 16 i ett anrop) och `reason`. Ett objekt med bara `address` är hela blocket där
+  (musik, sprite, teckenuppsättning eller bitmap), med blockets etikett som namn och projektet, filen och disken som
+  källa. Med `kind` (`sprites`, `chars`, `bitmap`) och `end` eller `length` tas vilka byte som helst i programmet
+  som den sorten: sprites i hela 64 byte, tecken i hela 8, en bitmap 8000 byte (utan `end`). Musik är alltid ett
+  musikblock, eftersom en `.sid` behöver spelarens init- och play-adresser, som blocket har; `annotate` märker byte
+  som musik. `name`, `from` och `author` sätter namnet, källans text och (i en `.sid`) kompositören.
+  `multicolor` och `colors` säger hur sprites och tecken ritas i biblioteket (annars som VIC-registren säger och i
+  Graphics-flikens färger). En bitmap får sina färger därifrån Mimir hittar skärmmatrisen och färg-RAM i minnet
+  (`findPictureColors`, som dialogen), eller från `screen`, `color_ram` och `background`; `format` väljer
+  ritprogrammets format i stället för inställningens. `again` lägger till byte som biblioteket redan har.
+- **Hur filerna görs.** Det som **Add to library** gjorde i `App.tsx` är utflyttat till
+  `apps/desktop/src/lib/library-draft.ts` (`libraryDraft`, `draftPicture`, `DraftEnv`), som dialogen och verktyget
+  delar. `lib/mcp-library.ts` (`mcpLibraryPlan`) gör av det som frågats en plan: filerna som skulle läggas till
+  (`McpLibraryAdd`: filens byte, de byte biblioteket jämför och ritar, namn, källa, färger, en rad som säger vad
+  det är), det biblioteket redan har (`sameInLibrary`; en låt under ett annat namn är samma låt) och det som inte
+  går, med skälet. Två objekt i samma anrop med samma byte läggs till en gång.
+- **Rättigheten.** Verktyget ändrar ingenting i projektet men skriver filer i användarens bibliotek, så det är ett
+  verktyg som ändrar (`write`): med *Read only* vägras det, med *Ask before each change* visas filerna först, med
+  *Change without asking* läggs de till direkt, med en notis. Dialogen (`McpApproveLibrary` i `Mcp.tsx`,
+  `McpAsk.library`) visar klienten, skälet, filerna ritade som biblioteket kommer att ha dem (`LibraryThumb`; en
+  låt med sitt tecken) med raden om var de togs och, för en bitmap, var färgerna kommer ifrån, det som inte läggs
+  till, och **Decline** (fokus, Esc) och **Add**. Finns inget att lägga till frågas inget.
+- **Svaret** (`mcpLibraryAnswer`): varje fil som biblioteket döpte den (`Sprites\mimir-showcase - spr_2000
+  ($2000-$20ff).spr`), det som redan fanns med filen som har det, och det som inte gick. Att allt redan fanns är
+  inget fel; att inget gick att lägga till, eller att skrivandet stannade, är det. `run_script` säger nu att
+  `library_add` gör det ett skripts `library.add` ber om.
+- **Mina val, inte användarens ord:** att bara det öppna programmets byte kan läggas till (inte en fil på datorn och
+  inte byte klienten själv gjort; ett skripts `library.add` görs fortfarande inte från `run_script`); att musik
+  måste vara ett musikblock; att verktyget frågas om som en ändring; att det som redan finns inte läggs till igen
+  utan `again`; gränsen 16; att ögonblicksbilder och spellistor inte är med; att klienten inte kan ta bort, döpa
+  om eller lista det som finns i biblioteket; `mimir mcp` har inte verktyget. I ett Assembler-projekt tas byten ur
+  programmet källorna bygger.
+- **Tester.** `packages/core/test/mcp-library.test.ts` (8: verktyget sist bland de arton, som `write`; ett block
+  med adress eller namn, byte som en sort med `end` eller `length`; ritning och en bitmaps färger; allt som frågas
+  fel, med de andra objekten lästa; minst ett och högst 16; svaret med filerna, det som fanns och det som inte
+  gick; att allt fanns är inget fel; nekat, obesvarat och skrivskyddat).
+  `apps/desktop/test/mcp-library.test.ts` (5, över showcase-demot: musikblocket som `.sid` med namn, kompositör
+  och källa; sprite-, tecken- och bitmapblock hela, bitmapen lika med den dialogen gör; byte som sprites, tecken
+  och en hires-bild i Doodle-format med skärmen från minnet; det biblioteket har, `again` och samma byte två
+  gånger; skälen till det som inte går). `e2e/mcp-library.spec.ts` (1, den byggda appen och den officiella
+  klienten: verktyget i listan; dialogen med fyra filer, tre ritade, och ett kodblock som inte läggs till; **Decline**
+  lägger inget; **Add** skriver filerna i bibliotekets mappar med rätt namn och innehåll, notisen, och
+  Library-fliken har dem; det som finns läggs inte till igen och frågas inte om, `again` ger en fil till; det som
+  inte går; *Change without asking* lägger till direkt; *Read only* vägrar; fönstret över anropen).
+  `e2e/mcp-live.spec.ts` har ett steg till i Assembler-projektet (byte ur programmet källorna bygger läggs till som
+  ett tecken, ett kodblock gör det inte, och källorna är orörda). `e2e/mcp.spec.ts` och `e2e/mcp-script.spec.ts` har
+  arton verktyg. Inte provat: ett anrop från den riktiga Claude Code.
 
 **MCP-fliken: en AI-klient i en terminal** (tillagd 2026-12-19; användarens ord: "lägg till en mcp tab på både
 re-assembler och assembler. Det skall vara ett terminal fönster, I settings skall användaren kunna sätta vilken llm

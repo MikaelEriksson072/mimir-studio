@@ -32,7 +32,7 @@ describe('the MCP tools that run the program and write an Assembler project', ()
   it('are seven after the nine that read and annotate: two act, one writes, and each schema takes nothing it does not name', () => {
     expect(MCP_LIVE_TOOLS.map(t => t.name)).toEqual(['debugger_state', 'debug', 'screen', 'asm_read', 'asm_check', 'asm_write', 'build_run']);
     expect(MCP_TOOLS.slice(9, 16)).toEqual(MCP_LIVE_TOOLS);
-    expect(MCP_TOOLS.filter(t => t.write).map(t => t.name)).toEqual(['annotate', 'asm_write', 'run_script']);
+    expect(MCP_TOOLS.filter(t => t.write).map(t => t.name)).toEqual(['annotate', 'asm_write', 'run_script', 'library_add']);
     expect(MCP_TOOLS.filter(t => t.act).map(t => t.name)).toEqual(['debug', 'build_run', 'run_script']);
     for (const t of MCP_LIVE_TOOLS) {
       expect(t.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });

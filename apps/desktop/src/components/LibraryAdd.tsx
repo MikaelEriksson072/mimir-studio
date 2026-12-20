@@ -5,41 +5,18 @@
  * screen matrix and colour RAM are taken from where they were found in memory, or are one set of colours. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  flatColors, libraryExt, libraryRange, librarySourceText, libraryStem, picture, pictureData, pictureFormatName, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, PICTURE_INFO, writePicture,
-  type Addr, type LibraryColors, type LibraryDigi, type LibraryItem, type LibraryKind, type LibrarySource, type PictureColorsAt, type PictureFormat,
+  libraryExt, libraryRange, librarySourceText, libraryStem, pictureData, pictureFormatName, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, PICTURE_INFO, writePicture,
+  type Addr, type LibraryColors, type LibraryItem, type PictureColorsAt, type PictureFormat,
 } from '@mimir/core';
 import { LIB_KIND, LIB_COLORS, sidInfo, itemWhat } from '../lib/library';
 import { C64, C64_NAMES } from '../lib/palette';
 import { cx } from '../lib/util';
 import { Modal } from './Modal';
 import { LibraryThumb } from './LibraryThumb';
+import { draftPicture, type LibraryDraft, type PictureDraft } from '../lib/library-draft';
 
-/** a bitmap for the library: its bytes, the 64 KB they are in (to take its screen and colour RAM from), where its
- *  colours are found there (multicolour or hires), and the formats Settings picks */
-export interface PictureDraft {
-  bitmap: Uint8Array;
-  /** the bitmap's address, and the memory around it (64 KB, as the C64 has it) */
-  at: Addr;
-  mem: Uint8Array;
-  find: (mc: boolean) => PictureColorsAt;
-  formats: { mc: PictureFormat; hires: PictureFormat };
-}
-
-/** what is to go in the library: the file's bytes as written (a .sid, raw sprites, a charset with its load address),
- *  the bytes the preview draws (a .sid's whole; sprites and a charset without the load address), its name and source;
- *  a bitmap's file is made by the dialog (`pic`) */
-export interface LibraryDraft {
-  kind: LibraryKind;
-  bytes: Uint8Array;
-  data: Uint8Array;
-  name: string;
-  from: LibrarySource;
-  mc?: boolean;
-  colors?: LibraryColors;
-  digi?: LibraryDigi;
-  busy?: [number, number][];
-  pic?: PictureDraft;
-}
+// (what goes in the dialog is made in lib/library-draft.ts, which the MCP tool library_add shares)
+export type { LibraryDraft, PictureDraft } from '../lib/library-draft';
 
 /** what the user gave: the name, where it was taken from (the file's name says it), a SID's author, and a bitmap's
  *  picture as its file has it */
@@ -103,8 +80,7 @@ export function LibraryAddModal({ draft, findSame, onAdd, onShow, onClose }: {
   const scr = st ? parseAddr(st.screen) : null, col = st?.mc ? parseAddr(st.color) : null;
   const pic = useMemo(() => {
     if (!p || !st) return null;
-    const flat = flatColors(st.mc, st);
-    return picture({ mc: st.mc, bitmap: p.bitmap, screen: scr != null ? p.mem.subarray(scr, scr + 1000) : flat.screen, color: col != null ? p.mem.subarray(col, col + 1000) : flat.color, bg: st.bg });
+    return draftPicture(p, { ...st, screen: scr ?? null, color: col ?? null });
   }, [p, st, scr, col]);
   const preview = useMemo(() => (pic && st ? { kind: draft.kind, data: pictureData(pic), mc: st.mc, file: `x.${PICTURE_INFO[st.format].ext}` } : { kind: draft.kind, data: draft.data, mc: draft.mc }), [draft, pic, st]);
   const same = useMemo(() => findSame(preview.data), [findSame, preview.data]);

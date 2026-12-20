@@ -18,7 +18,7 @@ ask it why the program does not do what you meant: it can run it, see the screen
 
 ## What a client can do
 
-Mimir gives a client seventeen tools, in four groups.
+Mimir gives a client eighteen tools, in five groups.
 
 **Reading the program.** These nine work on the program as it is analysed. All but the last only read.
 
@@ -59,8 +59,14 @@ alike. See [Running and debugging](#running-and-debugging) below.
 |---|---|
 | `run_script` | Runs a script the client wrote, in JavaScript or Python, with the script API of the [Scripts tab](14-scripts.md), and gives what it printed and what its run would change. |
 
-A client cannot delete or rename files, write outside the project's folder, start VICE or a real C64, run the scripts
-of your project or change settings.
+**Adding to the library.** See [Music and graphics for the library](#music-and-graphics-for-the-library) below.
+
+| Tool | What it does |
+|---|---|
+| `library_add` | Adds SID music, sprites, charsets and bitmaps of the open program to [the library](05-graphics-memory-library.md#the-library), as files. |
+
+A client cannot delete or rename files, write outside the project's folder, take anything out of the library, start
+VICE or a real C64, run the scripts of your project or change settings.
 
 ## Switching it on
 
@@ -212,10 +218,11 @@ the entry for it.
 
 Two tools change your project: `annotate` (names, comments and types in a re-assembled program) and `asm_write`
 (the files of an Assembler project). A third does when the client asks it to: `run_script`, with what its script's
-run changed. Two tools run the program without changing the project: `debug` and `build_run`. What happens when a
+run changed. One more changes nothing in the project but writes files of yours: `library_add`, which adds to the
+library. Two tools run the program without changing the project: `debug` and `build_run`. What happens when a
 client calls them is set by **What clients may do**:
 
-| Setting | `annotate`, `asm_write`, and the changes of `run_script` | `debug`, `build_run`, and a script's run |
+| Setting | `annotate`, `asm_write`, `library_add`, and the changes of `run_script` | `debug`, `build_run`, and a script's run |
 |---|---|---|
 | **Read only** | Refused. The client is told that Mimir is set to read only. | Refused, with the same message. |
 | **Ask before each change** | Mimir shows you the changes and makes them when you choose **Apply**. This is how Mimir comes. | Done without asking. |
@@ -344,7 +351,7 @@ them are not kept there; a client changes the sources with `asm_write`.
 **What a script cannot do from here.** A script of the Scripts tab can ask Mimir to write an export, build and run,
 play a tune, add to the library, mount a disk, change the project's scripts, write an Assembler project's files and
 start the debugger. A client's script can ask too, and nothing of it is done: the answer lists what was asked. The
-tools `debug`, `build_run` and `asm_write` do what they cover. A client's script also has no windows of its own,
+tools `debug`, `build_run`, `asm_write` and `library_add` do what they cover. A client's script also has no windows of its own,
 and files it makes with `save()` are not kept.
 
 **A run that does not end.** A run is stopped after 30 seconds, or after the time the client asked for, at most five
@@ -354,6 +361,55 @@ time: while a client's script runs, **Run** in the Scripts tab waits, and the ot
 > **Note:** A script is a program the client wrote, running in Mimir. It runs where your own scripts run, with no
 > network and no files of your computer. It can read what a script of yours can: the mounted disk and tape, the
 > [library](05-graphics-memory-library.md) and the project's scripts. With **Read only**, no script is run.
+
+## Music and graphics for the library
+
+A client can put what it finds in a program into [the library](05-graphics-memory-library.md#the-library), where
+you keep SID music, sprites, charsets and bitmaps for every project. It does that with `library_add`. Each thing
+becomes the file that **Add to library** makes of it:
+
+| In the program | In the library |
+|---|---|
+| A music block | A `.sid` file in **SIDs**, with the name, the author and where it was taken from as its texts. |
+| Sprites | A `.spr` file in **Sprites**, 64 bytes a sprite. |
+| A charset | A `.64c` file in **Chars**, with its load address. |
+| A bitmap | A picture of a paint program in **Bitmaps**, in the format that **Settings → General → Library** names. |
+
+**A block, or any bytes.** The client names a block by an address in it, and the whole block is added, named as its
+label. For graphics it can also name any bytes of the program and say what they are: sprites, characters or a
+bitmap. Music is always a music block, since a `.sid` needs the addresses of the player's init and play routines,
+which the block has. A client that finds music Mimir did not can mark the bytes as music with `annotate` first.
+
+**A bitmap's colours.** Mimir looks for the bitmap's screen matrix and colour RAM in memory, as
+[Add to library](05-graphics-memory-library.md#adding-to-the-library) does, and the client can say where they are
+instead. With none, the picture gets one set of colours.
+
+**Nothing is added twice.** When the library has the same bytes already, the client is told which file has them and
+nothing is added. A tune under another name counts as the same tune. The client can ask for the bytes to be added
+once more, and they then get a file name of their own.
+
+With **Ask before each change**, this dialog comes up over the window:
+
+<!-- shot: the dialog that asks before a client's files are added to the library: who asks, its reason, the files drawn as they will be kept, what is not added, Decline and Add -->
+![The dialog that asks before a client's files are added to the library](images/mcp-approve-library.png)
+
+1. Who asks: the client, as it names itself.
+2. Its reason, in its own words.
+3. The files it asks to add. Sprites, characters and a picture are drawn as the library will keep them, and each
+   line says what it is and where in the program it was taken from. A bitmap's line also says where its colours
+   come from.
+4. What it asked for that is not added, and why: bytes the library has already, and things that cannot go in the
+   library, such as a block of code.
+5. **Decline** adds nothing and tells the client so. It has the focus, and `Esc` does the same.
+6. **Add** writes the files into the library's folders.
+
+The client is told the name each file got. The files are named after where they were taken from, as
+[Add to library](05-graphics-memory-library.md#adding-to-the-library) names them, and the **Library** tab shows
+them at once.
+
+> **Note:** Adding to the library changes nothing in your project, so `Ctrl+Z` does not take it back. To take a file
+> out again, choose **Move to the Recycle Bin** on it in the **Library** tab. A client cannot remove, rename or change what is in the
+> library.
 
 ## Seeing what clients asked
 
@@ -405,6 +461,8 @@ The list is kept while Mimir runs, the newest 200 calls.
 | *The script ran longer than … seconds and was stopped* | A client's script did not end in its time. Nothing was changed. |
 | *The script was stopped in Mimir before it ended* | You chose **Stop** on a client's script in the list of calls. |
 | *A script is running in Mimir (one runs at a time)* | The client asked for a script while one of yours, or another of its own, was running. |
+| *… the library has these bytes already* | The client asked to add something that is in the library. Nothing is added twice unless the client asks for that. |
+| *… only a music, sprite, charset or bitmap block goes in the library as it is* | The client asked to add a block that is not music, sprites, a charset or a bitmap. |
 | *Mimir's MCP server is off: … would not reach the project* | Shown in the MCP tab. Choose **Switch the server on and start …**, or **Start without it**. |
 | *… is not on this computer* | The MCP tab's client is not installed, or not where PowerShell finds programs. Choose **Install …**, or another client in Settings. |
 | *Mimir's key has changed since … started* | You made a new key while the MCP tab's client ran. Choose **Restart**. |
@@ -417,4 +475,6 @@ The list is kept while Mimir runs, the newest 200 calls.
   or write outside the project's folder.
 - A client cannot open another project or file, mount a disk, export, run a script of your project, or start VICE or
   a real C64. A script it writes itself can ask for some of this, and it is not done.
+- A client adds to the library only what is in the open program: not a file of your computer, and not bytes it
+  made itself. It cannot remove, rename or change a file of the library, or its playlists and snapshots.
 - A client cannot change watchpoints or a breakpoint's condition, only put breakpoints in and take them away.

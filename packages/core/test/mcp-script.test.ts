@@ -23,7 +23,7 @@ const planOf = (code: string, more: Record<string, unknown> = {}, c = ctx) => { 
 describe('run_script', () => {
   it('is the last of the tools, one that changes and acts, and takes a script', () => {
     expect(MCP_SCRIPT_TOOLS.map(t => t.name)).toEqual(['run_script']);
-    expect(MCP_TOOLS).toHaveLength(17);
+    expect(MCP_TOOLS).toHaveLength(18);
     expect(MCP_TOOLS[16]).toBe(MCP_SCRIPT_TOOLS[0]);
     const t = MCP_SCRIPT_TOOLS[0];
     expect(t).toMatchObject({ write: true, act: true });
@@ -141,7 +141,7 @@ describe('run_script', () => {
     expect(p.asked[0]).toMatch(/^a disk's mount\(\): .* mounted \(a D64, 1 file, \d+ blocks free\)$/);
     const a = mcpScriptAnswer(p, 'safe');
     expect(a.text).toContain('Files it made with save() (1; they are not kept from here: print what is needed of them):\n- part.prg  $c000  1 byte');
-    expect(a.text).toContain('Asked of the app and not done from here (1; the tools debug, build_run and asm_write do what they cover):\n- a disk\'s mount(): ');
+    expect(a.text).toContain('Asked of the app and not done from here (1; the tools debug, build_run, asm_write and library_add do what they cover):\n- a disk\'s mount(): ');
     // (what it changed in the program is still what apply makes)
     expect(mcpScriptCount(p)).toBe(1);
   });

@@ -1396,6 +1396,10 @@ button.tpl-ph:disabled { cursor: default; color: var(--fg-2); }
 .mcp-changes li { padding: 4px 10px; font-size: 12px; overflow-wrap: anywhere; }
 .mcp-changes li + li { border-top: 1px solid var(--line); }
 .mcp-changes.mcp-not li { color: var(--fg-2); }
+/* (a client's files for the library: each drawn as the library keeps it, before what it is) */
+.mcp-lib li { display: flex; align-items: center; gap: 12px; padding: 6px 10px; }
+.mcp-lib-pic { flex: 0 0 172px; display: flex; justify-content: center; align-items: center; min-height: 28px; color: var(--fg-3); }
+.mcp-lib-pic .lib-thumb { padding: 4px; background: #161434; border-radius: 4px; box-sizing: content-box; }
 /* (a client's change to an Assembler project's files: the lines taken away and put in) */
 .mcp-file + .mcp-file { margin-top: 8px; }
 /* (a file's name is as it is written, not in capitals) */

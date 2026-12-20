@@ -105,6 +105,7 @@ import { McpTerminal } from './components/McpTerminal';
 import { MCP_RUN_ID, mcpHear, mcpSaid, mcpWhenGone, setMcpHost, startMcp } from './lib/mcp-host';
 import { refreshMcp, useMcp } from './store/mcp';
 import type { McpCallEvent } from '../shared/mcp';
+import { mcpLibraryAnswer, mcpLibraryAsk, type LibraryDigi } from '@mimir/core';
 import { applyActionsPlan, applyScriptPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, mcpScriptAnswer, mcpScriptAsk, mcpScriptCount, mcpScriptNotRun, mcpScriptOf, mcpScriptPlan, type McpAnswer, type McpContext } from '@mimir/core';
 import { MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmOutTab } from './store/assembler';
@@ -121,7 +122,9 @@ import { PatchModal, type PatchDraft } from './components/Patch';
 import { MemoryGfx } from './components/MemoryGfx';
 import { MemoryDump } from './components/MemoryDump';
 import { LibraryTab } from './components/LibraryTab';
-import { LibraryAddModal, type LibraryAnswer, type LibraryDraft } from './components/LibraryAdd';
+import { LibraryAddModal, type LibraryAnswer } from './components/LibraryAdd';
+import { libraryDraft, type DraftEnv, type DraftGfx, type LibraryDraft } from './lib/library-draft';
+import { mcpLibraryPlan } from './lib/mcp-library';
 import { addToPlaylist, useLibrary, type LibraryRef } from './store/library';
 import { useCodeLib } from './store/codelib';
 import { CODE_LIB_TITLE, CodeLibView, focusCodeLibSearch, itemMacro, type CodeLibInsert, type CodeLibViewProps } from './components/CodeLibView';
@@ -4105,6 +4108,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const mcpCall = async (e: McpCallEvent): Promise<McpAnswer> => {
     if (MCP_LIVE_TOOLS.some(t => t.name === e.tool)) return mcpLive(e);
     if (e.tool === 'run_script') return mcpScript(e);
+    if (e.tool === 'library_add') return mcpLibrary(e);
     await analysisSettled();
     const { A: a, R: r, project: p, S: st } = latest.current;
     const ctx: McpContext = { project: p, A: a, R: r, S: st, home: useProject.getState().home, asm: asmModeRef.current, liveMem: () => mcpDebuggerRef.current().info.live?.mem ?? null };
@@ -4176,6 +4180,38 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     update(`MCP: script by ${e.client} (${n} change${n === 1 ? '' : 's'})`, d => applyScriptPlan(d, plan));
     toast(`${e.client} made ${n} change${n === 1 ? '' : 's'} with a script over MCP: Ctrl+Z undoes ${n === 1 ? 'it' : 'them'}`, 'ok');
     return mcpScriptAnswer(plan, 'applied');
+  };
+  /** library_add: the program's music and graphics a client asked to have in the library, made as Add to library
+   *  makes them (lib/mcp-library.ts) and added as annotate's changes are made: refused, at once, or when the user has
+   *  said yes in the dialog, which draws them. Nothing of the project is changed. */
+  const mcpLibrary = async (e: McpCallEvent): Promise<McpAnswer> => {
+    await analysisSettled();
+    const { A: a, R: r, project: p, S: st } = latest.current;
+    if (!a.files.length) return { text: 'No file is open: there is nothing to add to the library', isError: true };
+    const ask = mcpLibraryAsk(e.args, mcpNames({ project: p, A: a, R: r, S: st }));
+    if ('error' in ask) return { text: ask.error, isError: true };
+    if (!kr) return { text: 'The library is in the desktop app only', isError: true };
+    if (!useLibrary.getState().listing) await useLibrary.getState().load();
+    const items = useLibrary.getState().listing?.items;
+    if (!items) return { text: `Mimir could not read its library${useLibrary.getState().error ? `: ${useLibrary.getState().error}` : ''}`, isError: true };
+    const plan = mcpLibraryPlan({ ...draftEnv(), items }, ask);
+    if (st.mcpAccess === 'read') return mcpLibraryAnswer(plan, 'readonly');
+    if (!plan.adds.length) return mcpLibraryAnswer(plan, 'done');
+    if (st.mcpAccess === 'ask') {
+      const log = useMcp.getState();
+      log.moved(e.id, 'asking');
+      const yes = await new Promise<boolean>(answer => { log.ask({ id: e.id, client: e.client, library: plan, answer }); });
+      useMcp.getState().asked(e.id);
+      if (!yes) {
+        if (useMcp.getState().calls.find(c => c.id === e.id)?.state === 'asking') useMcp.getState().moved(e.id, 'declined');
+        return mcpLibraryAnswer(plan, 'declined');
+      }
+    }
+    // (the files are those the plan has, and were shown: none is left out now for being in the library)
+    const done = await libraryAddAll(plan.adds.map(x => ({ ...x, again: true })));
+    const n = done.added.length;
+    if (n) toast(`${e.client} added ${n} file${n === 1 ? '' : 's'} to the library over MCP: ${done.added.slice(0, 3).join(', ')}${n > 3 ? `, and ${n - 3} more` : ''}`, 'ok');
+    return mcpLibraryAnswer(plan, 'done', { files: done.added, ...(done.error ? { error: done.error } : {}) });
   };
   const mcpCallRef = useRef(mcpCall); mcpCallRef.current = mcpCall;
   useEffect(() => { setMcpHost(e => mcpCallRef.current(e)); return () => setMcpHost(null); }, []);
@@ -4365,23 +4401,30 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  the library has already are left as they are */
   const addScriptLibrary = async (script: string, adds: readonly ScriptLibraryRequest[]): Promise<boolean> => {
     if (!kr) { needDesktop(); return false; }
+    const proj = home?.name ?? latest.current.project.name;
+    const { added, there, error } = await libraryAddAll(adds.map(a => ({ ...a, from: { ...(proj ? { project: proj } : {}), ...a.from } })));
+    if (error) { toast(`"${script}": could not add to the library: ${error}${added.length ? ` (${added.length} added before it)` : ''}`, 'err'); return false; }
+    if (added.length) toast(`"${script}": added to the library: ${added.slice(0, 3).join(', ')}${added.length > 3 ? `, and ${added.length - 3} more` : ''}`, 'ok');
+    if (there.length) toast(`"${script}": the library has ${there.length === 1 ? 'these bytes' : `${there.length} of them`} already: ${there.slice(0, 3).join(', ')}${there.length > 3 ? ', …' : ''}`, 'info');
+    return true;
+  };
+  /** files added to the library one after another, each as Add to library writes it; bytes the library has already
+   *  are left as they are (`again`: added all the same). Gives the files added (as the library names them), those it
+   *  had, and why the adding stopped before the last */
+  const libraryAddAll = async (adds: readonly (Omit<ScriptLibraryRequest, 'from'> & { from: LibrarySource; digi?: LibraryDigi; busy?: [Addr, Addr][]; again?: boolean })[]): Promise<{ added: string[]; there: string[]; error?: string }> => {
     const lib = useLibrary.getState();
     if (!lib.listing) await lib.load();
     const added: string[] = [], there: string[] = [];
     try {
       for (const a of adds) {
-        const same = sameInLibrary(useLibrary.getState().listing?.items ?? [], a.kind, a.data);
+        const same = a.again ? null : sameInLibrary(useLibrary.getState().listing?.items ?? [], a.kind, a.data);
         if (same) { there.push(`${a.name} (${same.file})`); continue; }
-        const proj = home?.name ?? latest.current.project.name;
-        const from: LibrarySource = { ...(proj ? { project: proj } : {}), ...a.from };
-        const r = await lib.add({ kind: a.kind, stem: libraryStem(a.name, from), bytes: a.bytes, ...(a.format ? { format: a.format } : {}),
-          entry: { name: a.name, from, ...(a.mc != null ? { mc: a.mc } : {}), ...(a.colors ? { colors: a.colors } : {}) } });
+        const r = await lib.add({ kind: a.kind, stem: libraryStem(a.name, a.from), bytes: a.bytes, ...(a.format ? { format: a.format } : {}),
+          entry: { name: a.name, from: a.from, ...(a.mc != null ? { mc: a.mc } : {}), ...(a.colors ? { colors: a.colors } : {}), ...(a.digi ? { digi: a.digi } : {}), ...(a.busy ? { busy: a.busy } : {}) } });
         added.push(`${LIB_KIND[a.kind].folder}\\${r.item.file}`);
       }
-    } catch (e) { toast(`"${script}": could not add to the library: ${errorText(e)}${added.length ? ` (${added.length} added before it)` : ''}`, 'err'); return false; }
-    if (added.length) toast(`"${script}": added to the library: ${added.slice(0, 3).join(', ')}${added.length > 3 ? `, and ${added.length - 3} more` : ''}`, 'ok');
-    if (there.length) toast(`"${script}": the library has ${there.length === 1 ? 'these bytes' : `${there.length} of them`} already: ${there.slice(0, 3).join(', ')}${there.length > 3 ? ', …' : ''}`, 'info');
-    return true;
+    } catch (e) { return { added, there, error: errorText(e) }; }
+    return { added, there };
   };
   /** a tune a script asked to be played (sid.play): in Mimir's own SID player, in VICE with Mimir's driver, or in
    *  DeepSID as its .sid */
@@ -4871,52 +4914,24 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const [manualAsk, setManualAsk] = useState<ManualAsk | null>(null);
   /** where bytes at `start`-`end` (work addresses) were taken from: the project, the file they are in, and the disk or
    *  tape that file was opened from while it is mounted */
-  const librarySource = (start: Addr, end: Addr): LibrarySource => {
-    const f = project.files[A.owner[start]];
+  const librarySource = (start: Addr, end: Addr, a: AnalysisResult = A, p: Project = project): LibrarySource => {
+    const f = p.files[a.owner[start]];
     const media = f && disk && diskOf.current.get(f.id) === disk.bytes ? disk.name : f && tape && tapeOf.current.get(f.id)?.tap === tape.bytes ? tape.name : undefined;
-    const proj = home?.name ?? project.name;
+    const proj = home?.name ?? p.name;
     return { ...(proj ? { project: proj } : {}), ...(f ? { file: f.name } : {}), ...(media ? { disk: media } : {}), start: spaceAddr(start), end: spaceAddr(end - 1) + 1 };
+  };
+  /** what a draft for the library is made with (lib/library-draft.ts), of the program as it is now */
+  const draftEnv = (): DraftEnv => {
+    const { A: a, R: r, project: p } = latest.current;
+    return { A: a, R: r, source: (s, e) => librarySource(s, e, a, p), music: b => musicData(b, a, r), colors: { ...useUi.getState().gfx.colors }, formats: { mc: toolchain.bitmapFormatMc, hires: toolchain.bitmapFormatHires } };
   };
   /** The block at `at` (a music, sprite, charset or bitmap block) in the Add to library dialog; `gfx`: a selection the
    *  Graphics tab shows as characters, sprites or a bitmap, drawn as there */
-  const startLibraryAdd = (at: Addr | null | undefined, gfx?: { start: Addr; end: Addr; kind: 'chars' | 'sprites' | 'bitmap'; mc: boolean; colors: LibraryColors; bitmap?: Uint8Array; colorMem?: { screen: Addr | null; color: Addr | null } }) => {
+  const startLibraryAdd = (at: Addr | null | undefined, gfx?: DraftGfx) => {
     if (!kr) return needDesktop();
-    const b = gfx ? null : at != null ? findBlock(A.blocks, at) : null;
-    const kind: LibraryKind | null = gfx ? (gfx.kind === 'bitmap' ? 'bitmaps' : gfx.kind) : b ? libraryKindOf(b.type) : null;
-    if (!kind || (!b && !gfx)) { toast('Put the cursor on a music, sprite, charset or bitmap block to add it to the library', 'warn'); return; }
-    const start = gfx ? gfx.start : b!.start, end = gfx ? gfx.end : b!.end;
-    const from = librarySource(start, end);
-    if (kind === 'bitmaps') {
-      // the 64 KB the bitmap is in (a cartridge bank's own), its screen and colour RAM looked for there: bytes loaded
-      // that are no code
-      const base = start - spaceAddr(start), at64 = spaceAddr(start);
-      const mem = A.mem.subarray(base, base + 0x10000);
-      const ok = (s: Addr, e: Addr) => { for (let a = s; a < e; a++) { const w = base + a; if (A.owner[w] < 0 || findBlock(A.blocks, w)?.type === 'code') return false; } return true; };
-      const screens = A.blocks.filter(x => x.type === 'screen' && x.start >= base && x.start < base + 0x10000).map(x => x.start - base);
-      // (a part of a bitmap drawn in the Graphics tab: its 8000 bytes with only that part's)
-      const bitmap = gfx?.bitmap ?? A.mem.slice(start, Math.min(end, start + 8000));
-      const label = R.labels.get(start)?.name ?? `bitmap_${h4(at64)}`;
-      const mc = gfx ? gfx.mc : blockMc(A, b!);
-      // the Graphics tab's colours from memory (14.5, Färgerna i minnet), in the bitmap's 64 KB, for the mode it draws in:
-      // the picture has them, as it is drawn there
-      const in64 = (a: Addr | null | undefined) => (a != null && a >= base && a + 1000 <= base + 0x10000 ? a - base : null);
-      const set = gfx?.colorMem ? { screen: in64(gfx.colorMem.screen), color: in64(gfx.colorMem.color) } : null;
-      const setFor = (m: boolean) => (set && m === gfx!.mc && (set.screen != null || (m && set.color != null)) ? { screen: set.screen, color: m ? set.color : null, bg: null, by: 'set' as const } : null);
-      setLibDraft({ kind, bytes: bitmap, data: bitmap, name: label, from, mc, colors: gfx ? gfx.colors : { ...useUi.getState().gfx.colors },
-        pic: { bitmap, at: at64, mem, find: m => setFor(m) ?? findPictureColors(mem, at64, m, ok, screens, (A.vic.colorRam ?? []).filter(c => c >= base && c < base + 0x10000).map(c => c - base)), formats: { mc: toolchain.bitmapFormatMc, hires: toolchain.bitmapFormatHires } } });
-    } else if (kind === 'sid') {
-      const { d, name, dg } = musicData(b!);
-      const sid = musicSidFile(d, name);
-      setLibDraft({ kind, bytes: sid, data: sid, name, from, ...(dg && d.digi && d.play === 0 ? { digi: d.digi, ...(d.busy?.length ? { busy: d.busy.map(([s, e]): [number, number] => [s, e]) } : {}) } : {}) });
-    } else {
-      const raw = A.mem.slice(start, end);
-      const bytes = kind === 'chars' ? charsetFile(raw, spaceAddr(start)) : spriteFile(raw);
-      const label = R.labels.get(start)?.name ?? `${kind === 'chars' ? 'charset' : 'sprites'}_${h4(spaceAddr(start))}`;
-      const mc = gfx ? gfx.mc : blockMc(A, b!);
-      // sprites in the colours given them in the inspector, else (and a charset) the Graphics tab's
-      const own = !gfx && b!.type === 'sprite' ? b!.props.colors : undefined;
-      setLibDraft({ kind, bytes, data: kind === 'chars' ? raw : bytes, name: label, from, mc, colors: gfx ? gfx.colors : own ? spritePairColors(own, mc) : { ...useUi.getState().gfx.colors } });
-    }
+    const draft = libraryDraft(draftEnv(), at, gfx);
+    if (!draft) { toast('Put the cursor on a music, sprite, charset or bitmap block to add it to the library', 'warn'); return; }
+    setLibDraft(draft);
     if (!libState().listing) void libState().load();
     setModal('library');
   };

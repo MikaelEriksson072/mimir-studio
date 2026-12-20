@@ -11,6 +11,7 @@ import { ready } from './10-assembler';
 
 const settings = (page: Page): Locator => page.getByRole('dialog', { name: 'Settings' });
 const approve = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to change the project' });
+const approveLibrary = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to add to the library' });
 const activity = (page: Page): Locator => page.getByRole('dialog', { name: 'MCP: what AI clients asked' });
 const panels = (page: Page): Locator => page.getByRole('region', { name: 'Panels' });
 const term = (page: Page): Locator => page.getByRole('region', { name: 'MCP terminal' });
@@ -45,6 +46,17 @@ const SCRIPT = {
     '    if (mem[a] === 0x8d && word(a + 1) === 0xd020) { note(a, "sets the border colour"); n++; }',
     'print(n, "places set the border colour");',
   ].join('\n'),
+};
+/** library_add's picture: the showcase's tune and its graphics, and one thing that is neither */
+const LIBRARY = {
+  reason: 'The demo\'s tune and graphics, to have for other projects',
+  items: [
+    { address: '$1800', name: 'Showcase tune', author: 'Mimir' },
+    { address: '$2000' },
+    { address: '$2800' },
+    { address: '$4000' },
+    { address: '$0810' },
+  ],
 };
 const HELLO = [
   'BasicUpstart2(start)', '', 'start:  lda #$00', '        sta $d020', '        sta $d021', '        ldx #0', 'loop:   lda message,x', '        beq done', '        sta $0400,x',
@@ -165,6 +177,25 @@ export const SHOTS: Shot[] = [
       { at: page => approve(page).locator('.mcp-script summary'), place: 'left' },
       page => approve(page).getByRole('button', { name: 'Decline' }),
       page => approve(page).getByRole('button', { name: 'Apply' }),
+    ],
+  },
+  {
+    name: 'mcp-approve-library',
+    settings: { mcpOn: true },
+    setup: async ({ page }) => {
+      const client = await connect(page);
+      // (not waited for: the call is answered when the dialog is, and the app closes with it open)
+      void client.callTool({ name: 'library_add', arguments: LIBRARY }).catch(() => undefined);
+      await approveLibrary(page).waitFor();
+    },
+    area: page => approveLibrary(page),
+    callouts: [
+      { at: page => approveLibrary(page).locator('.modal-head span').first(), place: 'left' },
+      { at: page => approveLibrary(page).locator('.mcp-reason'), place: 'left' },
+      { at: page => approveLibrary(page).getByLabel('Files to add'), place: 'left' },
+      { at: page => approveLibrary(page).getByLabel('Not added'), place: 'left' },
+      page => approveLibrary(page).getByRole('button', { name: 'Decline' }),
+      page => approveLibrary(page).getByRole('button', { name: 'Add', exact: true }),
     ],
   },
   {
