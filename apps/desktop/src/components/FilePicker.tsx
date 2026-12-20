@@ -7,10 +7,14 @@
  *
  * The keys are a file commander's: Enter into a folder, or on a file picks it; Backspace up; Insert or Space marks
  * where several may be picked; a letter goes to the next name starting with it; Ctrl+L to the path; F7 a new folder.
- * Esc cancels. Windows' dialog… asks for Windows' own dialog this once. */
+ * Esc cancels. Windows' dialog… asks for Windows' own dialog this once.
+ *
+ * To save (in place of Windows' Save dialog) the name field has the name suggested: a name typed there is written in
+ * the folder the picker is in (the filter's extension added when it has none), a whole path where it says, a folder
+ * typed is gone into; a file picked in the list is written over once that is said yes to. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { FmEntry, FmListing, FmPlace, FmRequest, FmResult, FmStart } from '../../shared/ipc';
-import { filterLabel, filterTakes, type PickerAskEvent, type PickerFilter } from '../../shared/picker';
+import { filterExtensions, filterLabel, filterTakes, type PickerAskEvent, type PickerFilter } from '../../shared/picker';
 import { favAt, favsOf, favToggle, favWhere, samePlace, FAVS_MAX, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
 import { cx, errorText } from '../lib/util';
@@ -71,7 +75,11 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
   const [sort, setSort] = useState(keptSort);
   const [starts, setStarts] = useState<FmStart[]>([]);
   const [favs, setFavs] = useState<FmFav[]>(keptFavs);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(q.save ? q.name ?? '' : '');
+  /** to save: the file there already that would be written over, asked about */
+  const [replace, setReplace] = useState<string | null>(null);
+  /** the cursor moved by the user: only then does it put a file's name in the name field to save as */
+  const touched = useRef(false);
   const [note, setNote] = useState<string | null>(null);
   const [newDir, setNewDir] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null), nameRef = useRef<HTMLInputElement>(null), last = useRef<FmPlace | null>(null);
@@ -135,7 +143,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
   useEffect(() => { listRef.current?.querySelector('[data-cur="true"]')?.scrollIntoView({ block: 'nearest' }); }, [at, rows]);
   // (the name field says what Open takes: the marked files, else the file under the cursor)
   useEffect(() => {
-    if (q.folder) return;
+    if (q.folder || (q.save && !touched.current)) return;
     const marked = rows.filter(e => sel.has(e.id));
     if (marked.length) setName(marked.map(e => (marked.length > 1 ? `"${e.name}"` : e.name)).join(' '));
     else if (cur && cur.kind !== 'dir') setName(cur.name);
@@ -147,6 +155,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
   /** the files picked: the marked ones, else `e` (the row under the cursor) */
   const pickFiles = (e: FmEntry | null) => {
     if (!listing) return;
+    if (q.save) { if (e && e.kind !== 'dir') { setName(e.name); setReplace(pathOf(listing.place, e)); } return; }
     const marked = rows.filter(r => sel.has(r.id) && r.kind !== 'dir');
     const list = marked.length && (!e || sel.has(e.id)) ? marked : e && e.kind !== 'dir' ? [e] : [];
     if (!list.length) return;
@@ -156,6 +165,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
   const pickTyped = async () => {
     const t = name.trim();
     if (q.folder) { if (listing && !drives) onAnswer([listing.place.path]); return; }
+    if (q.save) { await saveTyped(t); return; }
     if (!t) { pickFiles(cur); return; }
     // (several names in quotes, as the field shows marked files: those in this folder)
     const quoted = [...t.matchAll(/"([^"]+)"/g)].map(m => m[1]);
@@ -170,6 +180,27 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
     const r = await ask({ op: 'locate', path });
     if (!r.ok || !r.listing) { setNote(r.ok ? `${one} is not there` : r.error); return; }
     if (!r.name) { await load(r.listing.place, null, r.listing); setName(''); return; }
+    onAnswer([path]);
+  };
+  /** to save: the name or path typed; a folder is gone into, a file there is asked about, else it is written */
+  const saveTyped = async (t: string) => {
+    if (!t) { setNote('Type a name for the file'); return; }
+    const abs = /^([a-z]:[\\/]|\\\\|\/)/i.test(t);
+    if (!abs && !listing?.place.path) { setNote('Go into a drive or a folder first, or type the whole path'); return; }
+    const typed = abs ? t : `${listing!.place.path.replace(/[\\/]+$/, '')}\\${t}`;
+    const there = await ask({ op: 'locate', path: typed });
+    if (there.ok && there.listing && !there.name) { await load(there.listing.place, null, there.listing); setName(q.name ?? ''); return; }
+    const base = baseOf(typed);
+    if (!base || /[<>:"|?*]/.test(base)) { setNote(`${base || 'That'} cannot be a file's name in Windows`); return; }
+    // (no extension typed: the filter's, as Windows' dialog adds it)
+    const ext = filterExtensions(filters[filter]);
+    const path = ext && !/\.[^.\\/]+$/.test(base) ? `${typed}.${ext[0]}` : typed;
+    const r = path === typed ? there : await ask({ op: 'locate', path });
+    if (r.ok && r.name) { setReplace(path); return; }
+    if (r.ok && r.listing && !r.name) { setNote(`${baseOf(path)} is a folder`); return; }
+    const dir = path.replace(/[\\/][^\\/]*$/, '') || path;
+    const d = await ask({ op: 'locate', path: /^[a-z]:$/i.test(dir) ? `${dir}\\` : dir });
+    if (!d.ok || d.name) { setNote(`The folder ${dir} is not there`); return; }
     onAnswer([path]);
   };
   const makeDir = async (dirName: string) => {
@@ -187,6 +218,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
   };
 
   const move = (to: number, mark = false) => {
+    touched.current = true;
     const n = rows.length + up, next = Math.max(0, Math.min(n - 1, to));
     if (mark && q.many) {
       const e = rows[at - up];
@@ -231,6 +263,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
     }
   };
   const onRow = (k: number, e: MouseEvent) => {
+    touched.current = true;
     const row = rows[k - up];
     if (q.many && row && row.kind !== 'dir' && (e.ctrlKey || e.metaKey)) { setSel((s) => { const m = new Set(s); if (m.has(row.id)) m.delete(row.id); else m.add(row.id); return m; }); setAt(k); return; }
     if (q.many && e.shiftKey) {
@@ -258,7 +291,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
     if (place) void load(place);
   };
   const marked = rows.filter(e => sel.has(e.id));
-  const canOpen = q.folder ? !!listing && !drives : !!name.trim() || marked.length > 0 || (!!cur && cur.kind !== 'dir');
+  const canOpen = q.folder ? !!listing && !drives : q.save ? !!name.trim() : !!name.trim() || marked.length > 0 || (!!cur && cur.kind !== 'dir');
   const head = (by: SortBy, label: string, cls: string) => (
     <button className={cx('fm-col', cls, sort.by === by && 'on')} onClick={() => sortBy(by)} title={`Sort by ${label.toLowerCase()}`}>
       {label}{sort.by === by && <span aria-hidden="true">{sort.desc ? ' ▾' : ' ▴'}</span>}
@@ -269,7 +302,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
     <div className="modal-back fp-back" onMouseDown={() => onAnswer(null)} onDragOver={(e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.stopPropagation(); } }} onDrop={onDrop}>
       <div className="modal fp-modal" role="dialog" aria-modal="true" aria-label={q.title} onMouseDown={e => e.stopPropagation()}
         // (the picker's keys are its own: nothing behind it, the window's shortcuts and the other dialogs, sees them)
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); if (newDir != null) setNewDir(null); else onAnswer(null); } e.stopPropagation(); }}>
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); if (replace) setReplace(null); else if (newDir != null) setNewDir(null); else onAnswer(null); } e.stopPropagation(); }}>
         <div className="modal-head"><span><Icon name={q.folder ? 'folder' : 'files'} size={15} /> {q.title}</span>
           <button className="icon-btn" onClick={() => onAnswer(null)} aria-label="Close" title="Cancel (Esc)"><Icon name="x" /></button></div>
         <section className="fm-pane on fp-pane" aria-label="Files to pick from">
@@ -348,12 +381,20 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
             )}
           </div>
         </section>
+        {replace && (
+          <div className="fp-replace" role="alertdialog" aria-label="Replace the file">
+            <span><b>{baseOf(replace)}</b> is there already. Replace it?</span>
+            <span className="grow" />
+            <button className="btn small danger" autoFocus onClick={() => onAnswer([replace])}>Replace</button>
+            <button className="btn small ghost" onClick={() => { setReplace(null); nameRef.current?.focus(); }}>No</button>
+          </div>
+        )}
         <div className="fp-bottom">
           {q.folder ? (
             <span className="fp-folder" title={listing?.place.path}>{listing && !drives ? listing.place.path : 'Go into a drive and to the folder'}</span>
           ) : (
             <>
-              <label className="fp-field">{q.many ? 'Names' : 'Name'}
+              <label className="fp-field">{q.save ? 'Save as' : q.many ? 'Names' : 'Name'}
                 <input ref={nameRef} value={name} onChange={e => setName(e.target.value)} spellCheck={false} aria-label="File name or path"
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); void pickTyped(); } else if (e.key === 'ArrowDown') { e.preventDefault(); listRef.current?.focus(); } }} /></label>
               <select className="fm-places fp-filter" aria-label="Kind of file" value={filter} onChange={e => { setFilter(Number(e.target.value)); setAt(0); listRef.current?.focus(); }}>
@@ -363,10 +404,10 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
           )}
           <span className="grow" />
           <button className="btn ghost small" onClick={() => onAnswer(null, true)} title="Pick it in Windows' own dialog this time (Settings → General → File picker makes it the one always used)">Windows' dialog…</button>
-          <button className="btn primary" disabled={!canOpen} onClick={() => void pickTyped()}>{q.folder ? 'Choose this folder' : q.many && marked.length > 1 ? `Open ${marked.length}` : 'Open'}</button>
+          <button className="btn primary" disabled={!canOpen} onClick={() => void pickTyped()}>{q.folder ? 'Choose this folder' : q.save ? 'Save' : q.many && marked.length > 1 ? `Open ${marked.length}` : 'Open'}</button>
           <button className="btn ghost" onClick={() => onAnswer(null)}>Cancel</button>
         </div>
-        <div className="fm-status fp-keys"><span className="fm-keys"><kbd>Enter</kbd> {q.folder ? 'into a folder' : 'into a folder, or picks a file'} · <kbd>Backspace</kbd> up{q.many ? <> · <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all</> : null} · a letter: the next name · <kbd>Ctrl+L</kbd> {q.folder ? 'the path' : 'a name or path'} · <kbd>F7</kbd> new folder · <kbd>Esc</kbd> cancels</span></div>
+        <div className="fm-status fp-keys"><span className="fm-keys"><kbd>Enter</kbd> {q.folder ? 'into a folder' : q.save ? 'into a folder, or a file to write over' : 'into a folder, or picks a file'} · <kbd>Backspace</kbd> up{q.many ? <> · <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all</> : null} · a letter: the next name · <kbd>Ctrl+L</kbd> {q.folder ? 'the path' : 'a name or path'} · <kbd>F7</kbd> new folder · <kbd>Esc</kbd> cancels</span></div>
       </div>
     </div>
   );

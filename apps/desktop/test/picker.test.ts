@@ -96,6 +96,30 @@ describe('the answer', () => {
   });
 });
 
+describe('a file to save as', () => {
+  const f = folder();
+  it('suggests the name of the dialog\'s defaultPath, in its folder, there or not', () => {
+    expect(pickerQuestion(5, { title: 'Save Mimir project', defaultPath: join(f.dir, 'game.mimir.json'), filters: [{ name: 'Mimir project', extensions: ['json'] }] }, true))
+      .toEqual({ id: 5, title: 'Save Mimir project', folder: false, many: false, filters: [{ name: 'Mimir project', extensions: ['json'] }], start: f.dir, name: 'game.mimir.json', save: true });
+    // (a file there: still the name suggested, to be written over once said yes to)
+    expect(pickerQuestion(5, { defaultPath: f.prg }, true)).toMatchObject({ start: f.dir, name: 'raster.prg', save: true });
+    // (its folder not there: the nearest one above it that is)
+    expect(pickerQuestion(5, { defaultPath: join(f.sub, 'gone', 'x.prg') }, true)).toMatchObject({ start: f.sub, name: 'x.prg' });
+    // (a name alone: in the folder given for it)
+    expect(pickerQuestion(5, { defaultPath: 'packed.prg' }, true, f.sub)).toMatchObject({ start: f.sub, name: 'packed.prg', title: 'Save' });
+    expect(pickerQuestion(5, { defaultPath: 'packed.prg' }, true)).toMatchObject({ start: null, name: 'packed.prg' });
+  });
+  it('takes one file in a folder that is there, new or written over, never a folder', () => {
+    const q = pickerQuestion(1, {}, true);
+    expect(pickerChecked(q, { id: 1, paths: [join(f.dir, 'new.prg'), f.tap] })).toEqual({ paths: [join(f.dir, 'new.prg')] });
+    expect(pickerChecked(q, { id: 1, paths: [f.prg] })).toEqual({ paths: [f.prg] });
+    expect(pickerChecked(q, { id: 1, paths: [f.sub] })).toEqual({ paths: [] });
+    expect(pickerChecked(q, { id: 1, paths: [join(f.dir, 'no folder', 'x.prg')] })).toEqual({ paths: [] });
+    expect(pickerChecked(q, { id: 1, paths: ['x.prg'] })).toEqual({ paths: [] });
+    expect(pickerChecked(q, { id: 1, paths: null })).toEqual({ paths: [] });
+  });
+});
+
 describe('asking the window', () => {
   it('sends the question to the window that asked and gives what it answers', async () => {
     const f = folder(), wc = new FakeContents(), picker = new FilePicker();

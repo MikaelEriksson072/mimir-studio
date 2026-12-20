@@ -2,7 +2,7 @@
  * dialog's filter set, opening in the folder last used for that kind of file; Windows' dialog once from its button, or
  * always as Settings → General → File picker says. The profile of the tests has Windows' dialog (fixtures.ts): each
  * test here sets Mimir's own first. */
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
@@ -152,5 +152,63 @@ test('several files marked and opened at once, a new folder, and a folder kept f
     await expect(add.locator('.fm-crumb.last')).toHaveText('Programs');
     await add.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(add).toBeHidden();
+  });
+});
+
+test('saving: a name typed in the picker\'s folder, the extension added, a file there written over only when said yes to', async ({ workDir: work, page }) => {
+  await waitForListing(page);
+  await useMimirPicker(page);
+  const saveTo = join(work, 'Saved');
+  mkdirSync(saveTo);
+  const picker = page.getByRole('dialog', { name: 'Save Mimir project' });
+  const name = picker.getByRole('textbox', { name: 'File name or path' });
+
+  await test.step('Save a copy of the project file: the name suggested, a folder typed gone into, a name saved there', async () => {
+    await fromFileMenu(page, 'Save a copy of the project file…');
+    await expect(picker).toBeVisible();
+    await expect(name).toHaveValue(/\.mimir\.json$/);
+    const suggested = await name.inputValue();
+    await expect(picker.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+    await name.fill(saveTo);
+    await name.press('Enter');
+    await expect(picker.locator('.fm-crumb.last')).toHaveText('Saved');
+    await expect(name).toHaveValue(suggested);
+    // (no extension typed: the filter's, .json)
+    await name.fill('copy');
+    await name.press('Enter');
+    await expect(picker).toBeHidden();
+    await expect(toast(page, `A copy of the project saved to ${join(saveTo, 'copy.json')}`)).toBeVisible();
+    expect(existsSync(join(saveTo, 'copy.json'))).toBe(true);
+  });
+
+  await test.step('the file there: asked about, No keeps the picker, Replace writes it', async () => {
+    writeFileSync(join(saveTo, 'copy.json'), 'old');
+    await fromFileMenu(page, 'Save a copy of the project file…');
+    await expect(picker.locator('.fm-crumb.last')).toHaveText('Saved');
+    // (the file picked in the list: its name to save as, and the question)
+    await picker.getByRole('option', { name: 'copy.json' }).dblclick();
+    const ask = picker.getByRole('alertdialog', { name: 'Replace the file' });
+    await expect(ask).toContainText('copy.json is there already. Replace it?');
+    await ask.getByRole('button', { name: 'No' }).click();
+    await expect(ask).toBeHidden();
+    await expect(picker).toBeVisible();
+    expect(readFileSync(join(saveTo, 'copy.json'), 'utf8')).toBe('old');
+    await name.press('Enter');
+    await ask.getByRole('button', { name: 'Replace' }).click();
+    await expect(picker).toBeHidden();
+    await expect.poll(() => readFileSync(join(saveTo, 'copy.json'), 'utf8')).not.toBe('old');
+  });
+
+  await test.step('a name Windows does not take, and a folder that is not there, are said; Esc cancels', async () => {
+    await fromFileMenu(page, 'Save a copy of the project file…');
+    await name.fill('a:b?.json');
+    await name.press('Enter');
+    await expect(picker.getByRole('status', { name: 'Picker status' })).toContainText('cannot be a file\'s name');
+    await name.fill(join(work, 'No such folder', 'x.json'));
+    await name.press('Enter');
+    await expect(picker.getByRole('status', { name: 'Picker status' })).toContainText('is not there');
+    await page.keyboard.press('Escape');
+    await expect(picker).toBeHidden();
+    expect(existsSync(join(work, 'No such folder'))).toBe(false);
   });
 });

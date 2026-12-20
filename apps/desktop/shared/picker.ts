@@ -18,8 +18,10 @@ export interface PickerAskEvent {
   filters: PickerFilter[];
   /** the folder it opens in (the kind's last, else any dialog's last); null: the drives of this computer */
   start: string | null;
-  /** a file in that folder the cursor goes to (the dialog's defaultPath was a file) */
+  /** a file in that folder the cursor goes to (the dialog's defaultPath was a file); to save, the name suggested */
   name: string | null;
+  /** a file to save as (Windows' Save dialog's place): a name typed or a file picked to write over, not files to open */
+  save?: boolean;
 }
 
 /** the window -> main: the paths picked; null: cancelled; `windows`: Windows' own dialog asked for in its place */

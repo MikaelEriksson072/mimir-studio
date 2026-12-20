@@ -13987,7 +13987,9 @@ en VICE-snapshot, diskar, band, Smart attach, ett projekt, Assemblerns mapp, kä
 skripts `gui.openFile`, kodbibliotekens Import, bibliotekets mapp, ett verktygs mapp i Settings) visar Mimirs egen
 väljare i stället för Windows dialog, när inställningen **File picker** (Settings → General → Starting and opening
 files, `filePicker`, en verktygsinställning i settings.json) är *Mimir's own* (som appen kommer). *Windows' own dialog*:
-Windows Open-dialog som förut. Spara-dialogerna är alltid Windows egna.
+Windows Open- och Spara-dialoger som förut. Spara-dialogerna (alla anrop som går genom `saveDialog` i ipc.ts: projektet,
+`file:save` (den packade filen, grafik, patchar …), skriptguiden och manualen som PDF, en quicksave, makron som
+exporteras) visar också väljaren, se *Spara* nedan.
 
 **Hur.** Main-processen skickar frågan till fönstret som bad (`picker:ask`: id, titel, filer eller en mapp, en eller
 flera, filtren, mappen den öppnar i och en fil där markören ställs, ur dialogens `defaultPath`) och väntar på svaret
@@ -14019,10 +14021,23 @@ cartridges och en snapshots egna; Ctrl+O och Open PRG files har programmens), `d
 d64/g64/d71/g71/d81 disk, tap/t64 tape, crt, vsf, prg/p00 prg): en disk vald i Smart attach eller med Ctrl+O gör att
 diskdialogen öppnar där nästa gång. Ett slag utan mapp öppnar där någon dialog användes sist. Gäller med båda väljarna.
 
+**Spara** (användaren, efteråt: "Gör också spara-dialogerna med egna filväljaren"). Frågan har `save`; dialogens
+`defaultPath` ger mappen och namnet som föreslås, finns filen eller inte (ett namn utan mapp börjar i Dokument;
+`pickerQuestion(id, o, true, near)`). Fältet heter **Save as** och har det namnet; knappen **Save**. Ett namn som
+skrivs sparas i mappen väljaren står i, med filtrets första filändelse när det inte har någon (som Windows dialog); en
+hel sökväg där den säger; en mapp som skrivs går man in i (namnet blir det föreslagna igen). Ett namn Windows inte
+tar (`<>:"|?*`) och en mapp som inte finns sägs i statusraden. En fil som finns (vald i listan med `Enter` eller
+dubbelklick, eller ett namn som skrivs) frågas om först: *… is there already. Replace it?* med **Replace** och **No**
+(`Esc` är No). Markören flyttad av användaren lägger filens namn i fältet; annars står det föreslagna kvar. Main
+tar emot en sökväg: absolut, i en mapp som finns, inte en mapp (`pickerChecked`); en fil som finns skrivs över, som
+väljaren frågade om. Mappen som sparas för slaget är som förut (`chose` i varje anrop). Tester: picker.test.ts (*a
+file to save as*: namnet och mappen ur `defaultPath`, svaret kontrollerat); e2e file-picker.spec.ts (*saving*: en mapp
+som skrivs, `copy` sparad som copy.json, en fil som finns med No och Replace, ett namn Windows inte tar, en mapp som
+inte finns, Esc).
+
 Mina val, inte användarens ord: väljaren visar bara datorns mappar (inte C64 Ultimaten eller insidan av en avbild: en
 avbild är en fil som väljs); mappar per dialogslag och per fils slag, inte per filändelse (d64 och g64 delar diskarnas);
-filer av andra slag döljs men räknas i statusraden; Windows dialog kan väljas en gång från knappen; spara-dialogerna
-är kvar som de var. Tester: desktop picker.test.ts (inställningen, filtren, frågan ur dialogens alternativ, svaret
+filer av andra slag döljs men räknas i statusraden; Windows dialog kan väljas en gång från knappen. Tester: desktop picker.test.ts (inställningen, filtren, frågan ur dialogens alternativ, svaret
 kontrollerat, frågan till rätt fönster och ett fönster som försvinner, mapparna för varje slag); e2e file-picker.spec.ts
 (filtret och All files, en bokstav och Enter, diskar och band i var sin mapp, recent-folders.json, Windows' dialog…, en
 mapp i Settings med Esc som bara stänger väljaren, inställningen Windows dialog; flera markerade med Ctrl+A och Open 2,

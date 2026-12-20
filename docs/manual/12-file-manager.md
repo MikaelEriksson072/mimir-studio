@@ -242,7 +242,7 @@ file open in that folder too.
 
 ## The file picker
 
-Where Mimir asks for a file to open or mount, it shows one side of this window as its file picker, with the kind of
+Where Mimir asks for a file to open, mount or save, it shows one side of this window as its file picker, with the kind of
 file asked for set as the filter and the favourites of both sides in its Go to… list. See
 [The file picker](02-opening-files.md#the-file-picker).
 

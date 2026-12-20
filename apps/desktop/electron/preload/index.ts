@@ -130,6 +130,7 @@ const api: KrApi = {
         id: d.id, title: String(d.title ?? ''), folder: d.folder === true, many: d.many === true,
         filters: Array.isArray(d.filters) ? d.filters.filter(isObj).map(f => ({ name: String(f.name ?? ''), extensions: strings(f.extensions) })) : [],
         start: typeof d.start === 'string' ? d.start : null, name: typeof d.name === 'string' ? d.name : null,
+        ...(d.save === true ? { save: true } : {}),
       });
     };
     ipcRenderer.on(CHANNELS.pickerAsk, listener);

@@ -36,7 +36,7 @@ with **Open PRG files…** opens as what it is.
 ### The file picker
 
 Each of these items, and every other place where Mimir asks for a file or a folder (a project, a source, Insert block's
-data, a tool's folder in Settings), opens **Mimir's own file picker**. It is one side of the
+data, a tool's folder in Settings) or saves a file, opens **Mimir's own file picker**. It is one side of the
 [file manager](12-file-manager.md), with the kind of file asked for set as its filter.
 
 <!-- shot: file-picker
@@ -78,8 +78,15 @@ picker where you last picked a disk, and programs, cartridges, VICE snapshots, p
 own. A disk or a tape you pick with **Smart attach…** or `Ctrl+O` counts too. A kind you have not picked yet opens
 where you last picked any file. Mimir keeps the folders when it closes.
 
-To use Windows' own Open dialog every time, set **File picker** to *Windows' own dialog* in **Settings → General**.
-The folders for each kind are kept with either one. Saving a file always uses Windows' Save dialog.
+**Saving uses the picker too:** a project, a packed file, a picture, a quicksave, a PDF or exported macros. Its
+**Save as** field has the name Mimir suggests. Type a name and press `Enter` (or **Save**): the file is saved in the
+folder the picker is in, and the extension of the kind of file is added when you type none (`copy` becomes
+`copy.json` for a project). A whole path is saved where it says, and a folder you type is gone into. A file you pick
+in the list, or a name that is there already, is written over only when you press **Replace**; **No** lets you choose
+another name.
+
+To use Windows' own Open and Save dialogs every time, set **File picker** to *Windows' own dialog* in
+**Settings → General**. The folders for each kind are kept with either one.
 
 ### When nothing is open yet
 

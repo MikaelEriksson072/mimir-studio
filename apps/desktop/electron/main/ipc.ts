@@ -1,6 +1,6 @@
 /* Registers the IPC allowlist (spec 13.4). Every request is checked for a trusted sender and
  * validated with zod before it touches the file system or starts a process. */
-import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions, type WebContents } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { guessAssembler, type AssemblerId } from '@mimir/core';
@@ -162,6 +162,17 @@ export function registerIpc(deps: IpcDeps): void {
     }
     return windowsPick(e, options);
   };
+  /** a file to save as: in Mimir's own picker (spec 13.5v), else, as the setting says or when the picker asks for it,
+   *  in Windows' own Save dialog; the answer as Windows' dialog gives it (a name given alone starts in the documents
+   *  folder) */
+  const saveDialog = async (e: IpcMainInvokeEvent, options: SaveDialogOptions): Promise<{ canceled: boolean; filePath?: string }> => {
+    if (settings.get().filePicker !== 'windows') {
+      const r = await deps.picker.ask(e.sender, options, true, app.getPath('documents'));
+      if ('paths' in r) return r.paths[0] ? { canceled: false, filePath: r.paths[0] } : { canceled: true };
+    }
+    const win = windowOf(e.sender);
+    return win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options);
+  };
   /** files picked in a dialog of `kind`: its folder is kept for that dialog, and for the dialog of each file's own kind
    *  (a disk picked in Smart attach or in Ctrl+O: the disks' dialog opens there next time) */
   const choseFiles = (paths: string[], kind: RecentKind) => {
@@ -245,10 +256,9 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.projectSave, projectSaveSchema, async (req, e): Promise<ProjectSaveResult | null> => {
     let path = req.path && policy.isAllowed(req.path) ? req.path : null;
     if (!path) {
-      const win = windowOf(e.sender);
       const start = projects.current?.dir ?? recent.folder('project'), file = `${req.project.name}.mimir.json`;
       const options = { title: 'Save Mimir project', defaultPath: start ? join(start, file) : file, filters: [{ name: 'Mimir project', extensions: ['json'] }] };
-      const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+      const r = await saveDialog(e, options);
       if (r.canceled || !r.filePath) return null;
       path = r.filePath;
       chose(dirname(path), 'project');
@@ -374,12 +384,11 @@ export function registerIpc(deps: IpcDeps): void {
     return keepPacked(r, to);
   });
   handle(CHANNELS.fileSave, fileSaveSchema, async (req, e): Promise<FileSaveResult | null> => {
-    const win = windowOf(e.sender);
     // a project's files are saved in its folder unless the user goes elsewhere
     const start = projects.current?.dir ?? recent.folder('pack') ?? recent.folder('export');
     const ext = /\.(\w+)$/.exec(req.name)?.[1].toLowerCase() ?? 'prg';
     const options = { title: req.title ?? 'Save packed file', defaultPath: start ? join(start, req.name) : req.name, filters: [{ name: SAVE_KINDS[ext] ?? 'C64 file', extensions: [ext] }, { name: 'All files', extensions: ['*'] }] };
-    const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    const r = await saveDialog(e, options);
     if (r.canceled || !r.filePath) return null;
     chose(dirname(r.filePath), 'pack');
     await writeFile(r.filePath, req.bytes);
@@ -408,9 +417,9 @@ export function registerIpc(deps: IpcDeps): void {
   // the scripting guide (10.3) or the user manual as a PDF: where the save dialog says, printed from the page the
   // renderer made (the manual's cover says the version, which only this side knows)
   handle(CHANNELS.guidePdf, guidePdfSchema, async (req, e): Promise<GuidePdfResult | null> => {
-    const win = windowOf(e.sender), start = recent.folder('pdf') ?? app.getPath('documents'), manual = req.doc === 'manual';
+    const start = recent.folder('pdf') ?? app.getPath('documents'), manual = req.doc === 'manual';
     const options = { title: manual ? 'Save the user manual as a PDF' : 'Save the scripting guide as a PDF', defaultPath: join(start, req.name), filters: [{ name: 'PDF document', extensions: ['pdf'] }, { name: 'All files', extensions: ['*'] }] };
-    const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    const r = await saveDialog(e, options);
     if (r.canceled || !r.filePath) return null;
     chose(dirname(r.filePath), 'pdf');
     const html = manual ? req.html.replace('<!--mimir-version-->', `Version ${app.getVersion()} · `) : req.html;
@@ -448,9 +457,9 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.viceQuicksaveFavourite, quicksaveFavouriteSchema, req => history.favourite(req.id, req.on));
   handle(CHANNELS.viceQuicksaveSave, quicksaveSaveSchema, async (req, e): Promise<FileSaveResult | null> => {
     const { entry, bytes } = await history.get(req.id);
-    const win = windowOf(e.sender), start = projects.current?.dir ?? recent.folder('snapshot'), file = quicksaveFileName(entry.name);
+    const start = projects.current?.dir ?? recent.folder('snapshot'), file = quicksaveFileName(entry.name);
     const options = { title: `Save the quicksave "${entry.name}"`, defaultPath: start ? join(start, file) : file, filters: [{ name: 'VICE snapshot', extensions: ['vsf'] }, { name: 'All files', extensions: ['*'] }] };
-    const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    const r = await saveDialog(e, options);
     if (r.canceled || !r.filePath) return null;
     chose(dirname(r.filePath), 'snapshot');
     await writeFile(r.filePath, bytes);
@@ -510,9 +519,9 @@ export function registerIpc(deps: IpcDeps): void {
   // macros exported: to a file picked in the save dialog here, to the one an item was exported to before (the store
   // remembers it, never the renderer), or to a collection of the macro library
   handle(CHANNELS.codelibExport, codelibExportSchema, (req, e) => codelib.export(req, async (name, at) => {
-    const win = windowOf(e.sender), start = recent.folder('codelib');
+    const start = recent.folder('codelib');
     const options = { title: 'Export the macros', defaultPath: at ?? (start ? join(start, name) : name), filters: CODELIB_FILTERS };
-    const r = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
+    const r = await saveDialog(e, options);
     if (r.canceled || !r.filePath) return null;
     chose(dirname(r.filePath), 'codelib');
     return r.filePath;
