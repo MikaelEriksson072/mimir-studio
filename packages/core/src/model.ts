@@ -49,6 +49,9 @@ export const MARK_AS: MarkAs[] = [
   { id: 'textmix', label: 'Text (PETSCII, mixed case)', type: T.TEXT, props: { enc: 'petscii-mixed' } },
   { id: 'textscmix', label: 'Text (screen codes, mixed case)', type: T.TEXT, props: { enc: 'screen-mixed' } },
   { id: 'table', label: 'Table (curve/values)', type: T.TABLE, props: { sub: 'table' } },
+  // a table of the C64's colours (what the analysis finds where bytes are stored to the VIC's colour registers): the
+  // listing draws it as its colours, a row each line, and the Inspector plays its rows
+  { id: 'colours', label: 'Colour table', type: T.TABLE, props: { sub: 'colors' } },
   { id: 'sprite', label: 'Sprite data', type: T.SPRITE },
   { id: 'charset', label: 'Charset', type: T.CHARSET },
   { id: 'bitmap', label: 'Bitmap', type: T.BITMAP },
@@ -59,7 +62,7 @@ export const MARK_AS: MarkAs[] = [
 
 /** "Mark as" id -> override type stored in the project. */
 export const MARK_TYPE: Record<string, BlockKind> = {
-  code: 'code', bytes: 'data', words: 'words', text: 'text', textsc: 'text', textmix: 'text', textscmix: 'text', table: 'table',
+  code: 'code', bytes: 'data', words: 'words', text: 'text', textsc: 'text', textmix: 'text', textscmix: 'text', table: 'table', colours: 'table',
   sprite: 'sprite', charset: 'charset', bitmap: 'bitmap', screen: 'screen', music: 'music', fill: 'fill',
 };
 

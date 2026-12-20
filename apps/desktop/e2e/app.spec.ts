@@ -1630,10 +1630,10 @@ test('merge a range into one block after confirming it', async ({ page }) => {
     await page.keyboard.press('m');
     await expect(dialog).toContainText('The cursor is in the Table block at $0939 (colors_0939): the range starts there and the type is taken from it.');
     await expect(dialog.locator('#merge-start')).toHaveAttribute('placeholder', '$0939 (this block)');
-    await expect(dialog.locator('#merge-type')).toHaveValue('table');
+    await expect(dialog.locator('#merge-type')).toHaveValue('colours');
     await expect(dialog.getByRole('button', { name: 'Merge…' })).toBeDisabled();
     await dialog.locator('#merge-end').fill('$0ab4');
-    await expect(dialog).toContainText(`${before.length} blocks become one Table (curve/values) block $0939–$0ab4 (380 bytes).`);
+    await expect(dialog).toContainText(`${before.length} blocks become one Colour table block $0939–$0ab4 (380 bytes).`);
     await dialog.locator('#merge-type').selectOption('bytes');
     await expect(dialog).toContainText('one Bytes (.byte) block $0939–$0ab4');
   });

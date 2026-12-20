@@ -727,7 +727,8 @@ With the caret in the code, the inspector's **Type** gives the lines there a typ
 **Mark as** does. Lines inside a block get a new kind on their `@block` line; **Code (no mark)** takes the marks away;
 lines without marks (the selected lines, otherwise the data lines around the caret) get `@block` before them and
 `@end` after. The choices are the re-assembler's: Code (no mark), Bytes (.byte), Words (.word), the four text
-encodings, Table (curve/values), Sprite data, Charset, Bitmap, Screen matrix, Music (SID binary) and Fill.
+encodings, Table (curve/values), Sprite data, Charset, Bitmap, Screen matrix, Music (SID binary) and Fill (the
+re-assembler's Colour table is the **Colours** box here).
 
 The preview's **Multicolor** box for sprites, a charset or a bitmap writes `multicolor` (ticked) or `hires` (unticked)
 on the block's `@block` line, or takes the word away (**as the VIC registers say**). Graphics' **Multicolor** does the

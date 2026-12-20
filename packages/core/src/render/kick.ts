@@ -623,6 +623,8 @@ function renderWith(A: AnalysisResult, project: ProjectInput, opts: RenderOption
       }
       case 'text': return `@block text ${p.enc || 'petscii'}`;
       case 'lohi': return '@block table';
+      // (a colour table: the Assembler's editor draws it as its colours, a row a line)
+      case 'table': return p.sub === 'colors' ? '@block table colours' : '@block table';
       default: return `@block ${b.type}`;
     }
   };

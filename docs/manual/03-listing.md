@@ -125,6 +125,15 @@ Some lines carry a small tag or a tint:
 Sprites, charsets and bitmaps are drawn as pictures in the listing, in the colours of the Graphics tab. Click a
 character, a sprite or a bitmap cell to select its bytes. Settings → General → **Show graphics as pictures in the
 listing and the Assembler** turns this off; the source always writes `.byte` rows. A music block has a play button.
+
+A colour table (one the analysis found, where a program stores its bytes to the VIC's colour registers, or bytes
+marked **Colour table**) is drawn as its colours in a box under its header: a row of cells for each `.byte` line, each
+byte its colour (the low nibble, or the high one when every low nibble is 0). The `.byte` lines stay under the box, so
+the bytes can still be picked and changed. The pointer over a cell shows its colour, address and row; a click picks its
+byte, and a drag over the cells selects them. With the cursor in the table, the inspector plays its rows as frames:
+raster bars, a colour wash and every row, with ▶/⏸ and the speed, as the Assembler plays a colour table. The row
+length in the inspector sets how many colours a row (a frame) has. With Data graphs on, a colour table drawn so has no
+graph.
 See [Graphics, memory, music and the library](05-graphics-memory-library.md) for the Graphics and Memory tabs and
 for music.
 
@@ -390,6 +399,7 @@ Select the bytes (or put the cursor on a line) and press a key, or right-click a
 | **Text (PETSCII, mixed case)** | | PETSCII text in upper and lower case. |
 | **Text (screen codes, mixed case)** | | Screen-code text in upper and lower case. |
 | **Table (curve/values)** | | A table of values, such as a sine curve. |
+| **Colour table** | | The C64's colours, a byte each: raster bars, a colour cycle, a fade. Drawn as its colours. |
 | **Sprite data** | | Sprites, 64 bytes each. |
 | **Charset** | | A character set. |
 | **Bitmap** | | A bitmap picture. |

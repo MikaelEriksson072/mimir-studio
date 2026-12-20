@@ -15,6 +15,8 @@ import { blockMc, sameSpriteColors, spriteColorsOf, spritePairColors } from '../
 import type { GfxColors } from '../lib/gfxview';
 import { libraryKindOf } from '../lib/library';
 import { CyclesSection } from './Cycles';
+import { ColourTablePlayer } from './ColourStrip';
+import { isColourBlock } from '../lib/colourlines';
 import { asmWords, useAssembler } from '../lib/assembler';
 
 interface InspectorProps {
@@ -153,7 +155,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
   const [nameV, setNameV] = useState(''); const [cmtV, setCmtV] = useState('');
   useEffect(() => { setNameV(lb ? lb.name : ''); setCmtV(blk ? (project.blockComments[blk.start] || '') : ''); }, [blk?.start, lb?.name, project.blockComments]); // eslint-disable-line react-hooks/exhaustive-deps
   const TEXT_ID: Record<string, string> = { petscii: 'text', screen: 'textsc', 'petscii-mixed': 'textmix', 'screen-mixed': 'textscmix' };
-  const markId = blk ? (blk.type === 'text' ? TEXT_ID[blk.props.enc ?? 'petscii'] ?? 'text' : MARK_ID[blk.type] || '') : '';
+  const markId = blk ? (isColourBlock(blk) ? 'colours' : blk.type === 'text' ? TEXT_ID[blk.props.enc ?? 'petscii'] ?? 'text' : MARK_ID[blk.type] || '') : '';
   const music = blk && blk.type === 'music' ? A.music.find(m => m.start === blk.start) : null;
   // the characters the export writes in .text (textEncoding); RETURN and the PETSCII terminator get their own marks
   const te = blk && blk.type === 'text' ? textEncoding(blk.props.enc) : null;
@@ -214,6 +216,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
             </select></label>}
           {FORMATTABLE.includes(blk.type) && <FormatFields blk={blk} defaultRow={blk.type === 'words' ? 1 : A.S.bytesPerRow} onFormat={onFormat} />}
           {blk.type === 'sprite' && <SpriteFields key={`${blk.start}-${blk.end}`} blk={blk} onSprites={onSprites} />}
+          {isColourBlock(blk) && <ColourTablePlayer A={A} R={R} blk={blk} />}
           {/* (what each does in its tip, not in a line under it: spec 14.1, Hjälptexterna) */}
           <label className="check" title={runRl ? `Written inside the ${words.pseudopc} of the relocated block: leave out the whole relocated block instead` : 'When off, the block stays in the source under #if and its bytes are left out'}><input type="checkbox" aria-label="Include in the build" disabled={!!runRl} checked={!project.excluded.includes(blk.start)} onChange={() => onToggleExcluded(blk.start)} /><span>Include in the build</span></label>
           <label className="check" title={`The export writes data/${lb ? lb.name : `block_${h4(blk.start)}`}.bin and the source loads it with .import binary`}><input type="checkbox" aria-label="Save as a binary file" checked={project.binary.includes(blk.start)} onChange={() => onToggleBinary(blk.start)} /><span>Save as a binary file</span></label>

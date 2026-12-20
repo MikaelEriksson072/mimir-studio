@@ -1628,6 +1628,13 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     a loud tone, Catch It's Basil part; a pure sine in blocks at the app's pace had 224 bad samples in 4.4 s). To
     look at what a run really plays, an e2e test can tap the worklet's `GainNode` with a `ScriptProcessorNode`
     (patch `AudioNode.prototype.connect` before Debug starts: the output opens 300 ms after the C64 screen shows).
+78. Colour tables in the re-assembler's listing (spec 10, Färgtabeller i listningen): Mark as → Colour table is a table
+    of kind `colors`, the kind the analysis gives one stored to the VIC's colour registers (so `markIdOf` says
+    `colours` for both). `lib/colourlines.ts` puts a `GraphLine` with `colours` under the header (after `gfxListing`,
+    before `graphListing`, which then gives it no graph); its row is `.row.k-colours`, not `.row.k-graph`, so tests
+    that count graphs are not changed by the colour tables of the demo program. The `.byte` lines stay under the box:
+    tests that pick cells of `colors_0939` keep working. The Assembler's Type leaves the choice out
+    (`ASM_TYPE_CHOICES`): its Colours box does it there.
 
 ## Roadmap
 

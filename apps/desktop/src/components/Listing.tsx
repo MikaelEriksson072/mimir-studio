@@ -16,6 +16,8 @@ import { GfxStrip } from './GfxStrip';
 import { gfxHead, gfxItemAt, gfxSize } from '../lib/gfxlines';
 import { blockSeries, graphCell, graphIndexAt } from '../lib/datagraph';
 import { DataGraph } from './DataGraph';
+import { ColourStrip } from './ColourStrip';
+import { colourCellAt } from '../lib/colourlines';
 import { listingSelCount, selCountText } from '../lib/selcount';
 import { HoverCard, HwHover, InstructionCard } from './HwRegisterTip';
 
@@ -376,6 +378,15 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     const el = t.closest<HTMLElement>('.cell');
     if (el) return { a: Number(el.dataset.a), n: Number(el.dataset.n) };
     const gr = t.closest<HTMLElement>('.row.k-graph'), plot = gr && (drag ? gr.querySelector<SVGSVGElement>('.dgraph-plot') : t.closest<SVGSVGElement>('.dgraph-plot'));
+    // (a colour table's picture, lib/colourlines: the byte of the cell at the point)
+    const cr = t.closest<HTMLElement>('.row.k-colours'), cs = cr?.querySelector<HTMLCanvasElement>('.colour-strip canvas'), cl = cs ? latest.current.lines[Number(cr!.dataset.i)] : null;
+    if (cs && cl?.k === 'graph' && cl.colours) {
+      const r = cs.getBoundingClientRect(), c = cl.colours, x0 = x - r.left, y0 = y - r.top;
+      if (!drag) return colourCellAt(c, x0, y0);
+      // (dragging: the nearest cell in the picture)
+      const row = c.rows[Math.max(0, Math.min(c.rows.length - 1, Math.floor(y0 / c.rowH)))];
+      return row ? { a: row.a + Math.max(0, Math.min(row.n - 1, Math.floor(x0 / c.cell))), n: 1 } : null;
+    }
     if (gr && plot) {
       const { lines: ls, A: an } = latest.current, gl = ls[Number(gr.dataset.i)], b = gl?.k === 'graph' ? an.blocks[gl.blk] : null, s = b ? blockSeries(an, b) : null;
       if (!s) return null;
@@ -729,16 +740,16 @@ export function Listing({ lines, lineNo, folded, hidden, onToggleFold, excluded,
     // are drawn by it. A click on a value picks its byte (or word), a drag along it selects values
     if (l.k === 'graph') {
       if (l.pad) continue;
-      const b = A.blocks[l.blk], s = b ? blockSeries(A, b) : null;
-      if (!s) continue;
+      const b = A.blocks[l.blk], s = b && !l.colours ? blockSeries(A, b) : null;
+      if (!s && !l.colours) continue;
       rows.push(
-        <div key={i} data-i={i} className={cx('row', 'k-graph', blk && excluded.has(blk.start) && 'excluded', drop && 'drop-into', run && 'in-reloc')} style={{ top: i * ROW, height: l.rows * ROW }}
+        <div key={i} data-i={i} className={cx('row', l.colours ? 'k-colours' : 'k-graph', blk && excluded.has(blk.start) && 'excluded', drop && 'drop-into', run && 'in-reloc')} style={{ top: i * ROW, height: l.rows * ROW }}
           onMouseDown={e => down(l, i, e)} onContextMenu={e => onContext(e, l, cellOf(e))}>
           <span className="gut" style={g ? { background: `var(--g-${g})` } : undefined} />{stripe(i, i + l.rows - 1)}
           {offCell(null)}<span className={cx('adr', byLine && 'lno')} />
           <span className="hex" />
           {cycles && <span className="cyc" />}
-          <span className="src graph-src"><DataGraph s={s} i={i} table={g === 'table'} sel={sel?.multi ? sel : null} cur={cursor} tip="A click picks the value's byte in the listing, a drag along the curve selects values" /></span>
+          <span className="src graph-src">{l.colours ? <ColourStrip c={l.colours} i={i} mem={A.mem} sel={sel && b && sel.start < b.end && sel.end > b.start ? sel : null} cur={cursor} /> : s && <DataGraph s={s} i={i} table={g === 'table'} sel={sel?.multi ? sel : null} cur={cursor} tip="A click picks the value's byte in the listing, a drag along the curve selects values" />}</span>
         </div>);
       continue;
     }

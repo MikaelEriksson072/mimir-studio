@@ -86,6 +86,9 @@ export function graphListing(lines: readonly ListingLine[], nums: Int32Array | n
     out.push(l); no.push(n0[i]);
     // (a block shown as code, Data as code, is not drawn: its lines are instructions now)
     if (l.k !== 'hdr' || l.preview) return;
+    // (a colour table drawn as its colours, lib/colourlines, has no graph: its values are colours, not a curve)
+    const nx = lines[i + 1];
+    if (nx?.k === 'graph' && nx.colours) return;
     const b = A.blocks[l.blk];
     if (!b || !blockSeries(A, b)) return;
     const g: GraphLine = { k: 'graph', a: b.start, blk: l.blk, rows: GRAPH_ROWS };

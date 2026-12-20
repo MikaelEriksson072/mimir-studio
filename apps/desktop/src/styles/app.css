@@ -529,8 +529,8 @@ main.main { container: editor / inline-size; }
 .gfx-src { align-self: stretch; display: flex; align-items: center; gap: 14px; }
 /* graphs of data (lib/datagraph, components/DataGraph): the box under a data block's header (its room the rows after
    it), and above a data block's lines in the Assembler's editor */
-.row.k-graph { align-items: flex-start; }
-.row.k-graph > .adr, .row.k-graph > .hex, .row.k-graph > .off, .row.k-graph > .cyc { line-height: 20px; }
+.row.k-graph, .row.k-colours { align-items: flex-start; }
+.row.k-graph > .adr, .row.k-graph > .hex, .row.k-graph > .off, .row.k-graph > .cyc, .row.k-colours > .adr, .row.k-colours > .hex, .row.k-colours > .off, .row.k-colours > .cyc { line-height: 20px; }
 .graph-src { align-self: stretch; display: flex; align-items: center; }
 .dgraph { --gc: var(--accent); display: inline-flex; align-items: stretch; gap: 8px; max-width: 100%; box-sizing: border-box; padding: 3px 10px 3px 6px; border-radius: 6px; background: color-mix(in srgb, var(--gc) 6%, var(--editor)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gc) 30%, var(--line)); font: 10.5px/1.25 var(--font-code); color: var(--fg-3); white-space: nowrap; }
 .dgraph-axis { flex: none; display: flex; flex-direction: column; justify-content: space-between; text-align: right; }
@@ -538,6 +538,9 @@ main.main { container: editor / inline-size; }
 .dgraph-area { fill: color-mix(in srgb, var(--gc) 18%, transparent); stroke: none; }
 .dgraph-line { fill: none; stroke: var(--gc); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .dgraph-dot { fill: var(--gc); }
+/* a colour table's picture (components/ColourStrip, lib/colourlines: COLOUR_PAD round the cells) */
+.colour-strip { display: inline-flex; padding: 4px; border-radius: 6px; background: #000; box-shadow: inset 0 0 0 1px var(--line); max-width: 100%; box-sizing: border-box; overflow: hidden; }
+.colour-strip canvas { display: block; flex: none; cursor: pointer; image-rendering: pixelated; }
 .dgraph-zero { stroke: var(--line-2); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .dgraph-sel { fill: color-mix(in srgb, var(--accent) 28%, transparent); }
 .dgraph-cur line { stroke: var(--accent-hi); vector-effect: non-scaling-stroke; }

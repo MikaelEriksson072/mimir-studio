@@ -1397,7 +1397,13 @@ export interface GfxLine { k: 'gfx'; a: Addr; n: number; kind: 'sprite' | 'chars
  * under its header (spec 10, Grafer av data). It holds no bytes of its own (the block's lines under it do): it takes
  * `rows` rows of the listing, the lines after it with `pad` are its room.
  */
-export interface GraphLine { k: 'graph'; a: Addr; blk: number; rows: number; pad?: boolean }
+export interface GraphLine { k: 'graph'; a: Addr; blk: number; rows: number; pad?: boolean; colours?: ColourRows }
+/**
+ * A colour table's picture in the listing (a GraphLine with `colours`, spec 10, Färgtabeller i listningen): its bytes
+ * as the C64's colours, a row of cells for each of its lines (`rows`: each line's first byte and how many), `cell`
+ * pixels wide and `rowH` high; `high`: the colours are in the high nibbles (every low nibble 0, a high one not).
+ */
+export interface ColourRows { rows: { a: Addr; n: number }[]; cell: number; rowH: number; high: boolean }
 export type ListingLine = Line | FileLine | GfxLine | GraphLine;
 
 /** `why`, `plain`: as LabelInfo's, for a name from what a routine's code does (spec 8.9b) */

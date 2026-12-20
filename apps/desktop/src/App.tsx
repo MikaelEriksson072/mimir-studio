@@ -66,6 +66,7 @@ import { blockStep, foldLines } from './lib/fold';
 import { closeWindow, holdClose, whenClosing } from './lib/closing';
 import { blockMc, gfxColsFor, gfxListing, gfxMcChanges, markMc, spritePairColors } from './lib/gfxlines';
 import { graphListing } from './lib/datagraph';
+import { colourListing, isColourBlock } from './lib/colourlines';
 import { C64_NAMES } from './lib/palette';
 import { gfxLayout } from './lib/gfxview';
 import { blockView } from './lib/blockfolders';
@@ -477,8 +478,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // as many characters and sprites a row as the listing has room for (left of the picture: the gutter, the address,
   // the bytes, and the offset and cycles columns when they are on)
   const [listW, setListW] = useState(0);
-  const cols = gfxColsFor(listW ? listW - (3 + 57 + 96 + 30 + (offsets ? 66 : 0) + (cycles ? 76 : 0)) : 1e9);
-  const pictured = useMemo(() => (gfxPictures ? gfxListing(R.lines, A, { chars: cols.chars, sprite: cols.sprite }) : null), [R, A, gfxPictures, cols.chars, cols.sprite]);
+  const picRoom = listW ? listW - (3 + 57 + 96 + 30 + (offsets ? 66 : 0) + (cycles ? 76 : 0)) : 1e9;
+  const cols = gfxColsFor(picRoom);
+  // (colour tables as their colours under their headers, lib/colourlines: their cells as wide as fit, up to 16 px)
+  const colourRoom = Math.min(picRoom, 16 * 64 + 8);
+  const pictured = useMemo(() => {
+    if (!gfxPictures) return null;
+    const g = gfxListing(R.lines, A, { chars: cols.chars, sprite: cols.sprite });
+    return A.blocks.some(isColourBlock) ? colourListing(g.lines, g.nums, A, colourRoom) : g;
+  }, [R, A, gfxPictures, cols.chars, cols.sprite, colourRoom]);
   // and with Data graphs on, a graph of each data block's values under its header (lib/datagraph, spec 10)
   const shown = useMemo(() => (dataGraphs ? graphListing(pictured?.lines ?? R.lines, pictured?.nums ?? null, A) : pictured), [pictured, R, A, dataGraphs]);
   const listLines = shown?.lines ?? R.lines;

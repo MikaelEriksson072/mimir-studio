@@ -166,11 +166,15 @@ describe('the showcase', () => {
     expect(markOverride(A0, 0x0949, 0x0960, 'bytes').override).toEqual({ start: 0x0949, end: 0x0960, type: 'data' });
   });
 
-  it('merges with the table before it, which gives its kind', () => {
-    const m = markOverride(A0, 0x0949, 0x0960, 'table');
+  it('merges a colour table with the colour table before it; a table of values stays a block of its own', () => {
+    const m = markOverride(A0, 0x0949, 0x0960, 'colours');
     expect(m.override).toEqual({ start: 0x0939, end: 0x0960, type: 'table', props: { sub: 'colors' } });
     const { A } = withOverrides(p, [m.override]);
-    expect(findBlock(A.blocks, 0x0950)).toMatchObject({ start: 0x0939, end: 0x0960, type: 'table' });
+    expect(findBlock(A.blocks, 0x0950)).toMatchObject({ start: 0x0939, end: 0x0960, type: 'table', props: { sub: 'colors' } });
+    // (Table (curve/values) and Colour table are two marks, as the text encodings are)
+    const t = markOverride(A0, 0x0949, 0x0960, 'table');
+    expect(t.override).toEqual({ start: 0x0949, end: 0x0960, type: 'table', props: { sub: 'table' } });
+    expect(t.prev).toBeNull();
   });
   // the color table $0939-$0948, then the texts $0949-$095f and $0960-$0984
   it('has the blocks the tests use', () => {

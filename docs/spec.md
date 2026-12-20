@@ -2973,6 +2973,29 @@ Markören och markeringen syns i kurvan. Ett ihopfällt block visar ingen ruta. 
 detsamma som Assemblerns *Graphs* (10.7, *Grafer av data i editorn*). Prövat: `apps/desktop/test/datagraph.test.ts`
 och e2e *graphs of data in the listing: …*.
 
+**Färgtabeller i listningen** (2026-12-20, användarens önskan: "I re-assembler, lägg till färg-tabell block. Visa det
+visuellt som i assembler."). *Mark as* har valet **Colour table** (`colours` i `MARK_AS`, efter *Table
+(curve/values)*): en tabell av sorten `colors`, samma sort som analysen ger en tabell vars byte lagras i VIC:ens
+färgregister (rubriken *Color table*, etiketten `colors_xxxx`). `markIdOf` ger `colours` för den, så inspektorns
+*Type*, *Merge range* och Auto merge håller färgtabeller isär från andra tabeller. Med bilder på (Settings → General,
+`gfxPictures`, som för sprites, tecken och bitmappar) ritas en färgtabell som sina färger i en ruta direkt under
+rubriken, som Assemblerns editor ritar ett färgblock (10.7, *Färgtabeller → Bilder i editorn*): en rad celler för varje
+`.byte`-rad, varje byte sin färg (den låga halvbyten, eller den höga när varje låg är 0 och någon hög inte är det).
+Cellerna är 4–16 px breda efter listningens plats, raderna 2–12 px höga så att rutan är högst 200 px; rutan är en
+`GraphLine` med `colours` (`ColourRows`) och sina `pad`-rader, `colourListing` i `apps/desktop/src/lib/colourlines.ts`
+efter `gfxListing` och före `graphListing`, raden `.row.k-colours` (`ColourStrip`). `.byte`-raderna står kvar under
+rutan (till skillnad från en bild, som ersätter dem), så att byten kan väljas, skrivas och flyttas som förut. Pekaren
+över en cell säger dess färg, adress och rad; ett klick väljer dess byte (listningen rullar inte, `stay`), `Shift`+klick
+fram till den, ett drag över cellerna markerar dem; markeringen tonar cellerna och markörens cell har en ram. Ett
+ihopfällt block visar ingen ruta; med *Data graphs* på får en färgtabell som ritas så ingen graf. Med markören i
+tabellen spelar inspektorn dess rader som ramar (`ColourTablePlayer`, med Assemblerns `ColorFramesPreview` i
+`compact`): rasterstaplar, en färgsvep och alla rader, en ram per rad, så *Row length* ger ramar av så många färger.
+Exporten till ett Assembler-projekt (`blockMarks`) skriver `// @block table colours`, så Assemblern ritar den också.
+Assemblerns *Type* har inte valet (där gör rutan *Colours* ett data- eller tabellblock till färger). Mina val, inte
+användarens ord: samma sort som analysens färgtabeller (inte en ny egenskap); rutan under rubriken med `.byte`-raderna
+kvar, inte i deras ställe; bilderna på/av styr den; spelaren i inspektorn. Prövat: `apps/desktop/test/colourlines.test.ts`
+och e2e *colour tables in the listing: …* (`e2e/listing-colours.spec.ts`).
+
 **Listningens tangenter** (2026-12-10, användarens önskan: "kan du se hur du kan göra Gui mer slimmad, och mer lätt
 arbetad?"). Raden över listningen när ett program är analyserat var ett stycke med alla listningens tangenter, 208 px
 av ett fönster på 885, och listningen fick 343 px. Nu är den en rad: filens namn och vad analysen hittade (block,

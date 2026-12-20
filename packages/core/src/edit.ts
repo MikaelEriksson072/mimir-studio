@@ -288,6 +288,7 @@ const KIND_MARK: Partial<Record<BlockKind, string>> = { code: 'code', data: 'byt
 
 /** The "Mark as" id (MARK_AS) that gives a block of this type, text encoding included; detected-only kinds are Bytes. */
 export function markIdOf(b: Pick<Block, 'type' | 'props'>): string {
+  if (b.type === 'table' && b.props.sub === 'colors') return 'colours';
   return b.type === 'text' ? TEXT_MARK[b.props.enc ?? 'petscii'] ?? 'text' : KIND_MARK[b.type] ?? 'bytes';
 }
 

@@ -240,7 +240,8 @@ export const ASM_MARK_CHOICES: readonly BlockKind[] = ['code', 'sprite', 'charse
 /** a choice of the Inspector's Type in the Assembler: the re-assembler's Mark as, by its names (text in each of its
  *  encodings), and code, which has no mark */
 export interface AsmTypeChoice { id: string; label: string; kind: BlockKind; enc?: TextEncoding }
-export const ASM_TYPE_CHOICES: readonly AsmTypeChoice[] = MARK_AS.map(m => ({
+// (not the Colour table: an Assembler mark of data or a table is made one of colours by the Inspector's Colours)
+export const ASM_TYPE_CHOICES: readonly AsmTypeChoice[] = MARK_AS.filter(m => m.id !== 'colours').map(m => ({
   id: m.id, label: m.id === 'code' ? 'Code (no mark)' : m.label, kind: TYPE_INFO[m.type].key, ...(m.props?.enc ? { enc: m.props.enc } : {}),
 }));
 /** The Type choice a block's mark is (`kind` and its encoding; null: code) */
