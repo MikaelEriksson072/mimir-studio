@@ -22,10 +22,16 @@ export interface PickerAskEvent {
   name: string | null;
   /** a file to save as (Windows' Save dialog's place): a name typed or a file picked to write over, not files to open */
   save?: boolean;
+  /** Auto Run offered (Mount disk, Smart attach in the re-assembler): the disk images picked with it are mounted and
+   *  the first program of the one in drive 8 is loaded and run */
+  run?: boolean;
 }
 
 /** the window -> main: the paths picked; null: cancelled; `windows`: Windows' own dialog asked for in its place */
-export interface PickerAnswerRequest { id: number; paths: string[] | null; windows?: boolean }
+export interface PickerAnswerRequest { id: number; paths: string[] | null; windows?: boolean; run?: boolean }
+
+/** a disk image Auto Run takes: a .d64 or a .g64, the disks drive 8 runs (a .d81 is for scripts) */
+export const runnableDisk = (name: string): boolean => /\.(d64|g64)$/i.test(name);
 
 /** the most files one pick gives (Electron's dialog has no such limit; the requests that read them have their own) */
 export const PICKER_MAX = 256;

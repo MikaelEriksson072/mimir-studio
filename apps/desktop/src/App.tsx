@@ -795,7 +795,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  `gfx`: a file from a loader's script or the tape, whose start Graphics shows (14.6b); `overview`: the overview of
    *  the analysis opens once it is in, whatever Settings say (Open in Mimir, 13.5u); `debug`: a snapshot of the library
    *  the files are of, which Debug starts from once their analysis is in (debugLibrarySnapshot) */
-  const addFiles = (opened: OpenedPrg[], add: boolean, opts: { undoLabel?: string; note?: string; what?: string; asked?: boolean; show?: boolean; gfx?: boolean; overview?: boolean; debug?: LibDebug } = {}) => {
+  const addFiles = (opened: OpenedPrg[], add: boolean, opts: { undoLabel?: string; note?: string; what?: string; asked?: boolean; show?: boolean; gfx?: boolean; overview?: boolean; debug?: LibDebug; run?: string } = {}) => {
     if (!opened.length) return;
     // an Assembler project's program is what its sources make: nothing is loaded into it (spec 10.7)
     if (asmMode) { toast(`${opened.map(f => f.name).slice(0, 3).join(', ')} ${opened.length === 1 ? 'was' : 'were'} not opened: an Assembler project's program is what its sources make. Open ${opened.length === 1 ? 'it' : 'them'} in another project (Close the project, then Without a project or a project of its own)`, 'warn'); return; }
@@ -837,6 +837,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (opts.show) setUi({ activity: 'explorer', sidePanel: true });
     afterLoad(files.map(f => f.id), add, false, opts.overview);
     debugAfter.current = opts.debug ? { ids: files.map(f => f.id), lib: opts.debug, n: Date.now() } : null;
+    // Auto Run (the file picker): run as F5 runs it once the analysis is in; the overview and an unpack do not come between
+    runAfter.current = opts.run ? { ids: files.map(f => f.id), what: opts.run, n: Date.now() } : null;
+    if (opts.run) { overviewFor.current = null; for (const f of files) toUnpack.current.delete(f.id); }
     if (note) { toast(note, 'ok'); return; }
     toast(`Loaded ${opened.map(f => `${f.name} at $${h4(f.load)}${f.snapshot ? ` from a ${f.snapshot}${f.entries?.length ? `; traced from ${f.entries.map(e => `$${h4(e)}`).join(', ')}` : ''}${f.start != null && !add ? `; program start $${h4(f.start)}` : ''}` : ''}`).join(', ')}${leftNote}`, 'ok');
   };
@@ -856,6 +859,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** a snapshot of the library opened in the program's place, which Debug starts from once the analysis is of its files
    *  (the effect after the re-assembler's debugger's) */
   const debugAfter = useRef<{ ids: string[]; lib: LibDebug; n: number } | null>(null);
+  /** files Auto Run loaded (the file picker, a disk's first program): Build & Run runs them once the analysis is of
+   *  them; `what`: the disk, for the toast */
+  const runAfter = useRef<{ ids: string[]; what: string; n: number } | null>(null);
   /** files loaded while *Unpack packed files when they are opened* is on (Settings → General): each is unpacked once
    *  its unpacker says it is packed (see `unpackFile`), or left as it is */
   const toUnpack = useRef(new Set<string>());
@@ -1023,14 +1029,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  the one worked on, and Build & Run gives VICE no medium left from before); both stay when they come together
    *  (`keepOther`: Smart attach or a drop with both). `sides`: the disks mounted after it, ready to go into drive 8
    *  when the program asks for them; `add`: they all go after the disks mounted already, the one in drive 8 stays */
-  const mountBytes = (name: string, path: string | null, bytes: Uint8Array, sides: DiskSide[] = [], keepOther = false, add = false) => {
+  const mountBytes = (name: string, path: string | null, bytes: Uint8Array, sides: DiskSide[] = [], keepOther = false, add = false): MountedDisk | null => {
     const now = mediaNow.current;
     // a 1581 disk is for scripts (disks.mounted): Mimir's own disk is a 1541's, and stays as it is
     if (diskKindOf(bytes) === 'd81') {
       const d = new DiskEdit(bytes);
       setScriptD81({ name, bytes });
       toast(`${name}: "${d.name}", a D81 with ${d.files.length} file${d.files.length === 1 ? '' : 's'}, kept for scripts: disks.mounted in a JavaScript or Python script is this disk${now.disk ? ` (${now.disk.name} stays mounted)` : ''}. Mimir's own disk, with its files and loaders, is a D64 or a G64`, 'ok');
-      return;
+      return null;
     }
     // (a D81 picked with the others is left out: drive 8 is a 1541)
     // a G64 made without the key track its own drive code looks for gets the track back as it is mounted (the file is
@@ -1040,14 +1046,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const repairs = () => { for (const e of set) if (e.repaired) toast(e.repaired, 'warn'); };
     if (add && now.disk) {
       const fresh = set.filter(e => !now.disks.some(d => sameImage(d, e)));
-      if (!fresh.length) { toast(`${set.map(e => e.name).join(', ')} ${set.length === 1 ? 'is' : 'are'} mounted already`, 'info'); return; }
+      if (!fresh.length) { toast(`${set.map(e => e.name).join(', ')} ${set.length === 1 ? 'is' : 'are'} mounted already`, 'info'); return null; }
       const all = [...now.disks, ...fresh], at = all.findIndex(d => d.bytes === now.disk!.bytes);
       setDisks(all);
       setDisk({ ...now.disk, sides: readDisk(now.disk, all.slice(at + 1)).sides });
       showSection('disk');
       toast(`Added ${fresh.map(e => e.name).join(', ')}: ${all.length} disks mounted, ${now.disk.name} stays in drive 8. The Disk section's buttons put another in, Alt+N the next`, 'ok');
       for (const e of fresh) if (e.repaired) toast(e.repaired, 'warn');
-      return;
+      return null;
     }
     setScriptD81(null);
     const d = readDisk(set[0], set.slice(1));
@@ -1058,11 +1064,26 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const then = set.length > 1 ? `; ${set.slice(1).map(e => e.name).join(', ')} mounted after it, ready to go into drive 8 when the program asks (the Disk section's buttons, Alt+N the next; Sindri turns to them itself)` : '';
     toast(`Mounted ${name}: ${diskWords(d)}${then}${out}`, 'ok');
     repairs();
+    return d;
+  };
+  /** Auto Run (the file picker, spec 13.5v): the first program of the disk just mounted (what LOAD"*",8,1 loads: the
+   *  directory's first PRG) opened as Open from the disk opens it, then run as F5 runs it (Build & Run, in Mimir's C64
+   *  or VICE as its menu is set) */
+  const autoRunDisk = (d: MountedDisk | null) => {
+    if (!d) return;
+    const first = d.img.files.find(f => f.type === 'PRG' && f.track);
+    if (!first) { toast(`Auto Run: ${d.name} is mounted, but its directory has no program to load (LOAD"*",8,1 finds none)`, 'warn'); return; }
+    openFromDisk(first, false, d, d.name);
   };
   /** (`add`: beside the disks mounted already) */
   const mountDisk = async (add = false) => {
     if (!kr) return needDesktop();
-    try { const r = await kr.openDisk(add ? { add: true } : undefined); if (r) mountBytes(r.name, r.path, r.bytes, r.sides, false, add); } catch (e) { toast(errorText(e), 'err'); }
+    try {
+      const r = await kr.openDisk(add ? { add: true } : asmMode ? undefined : { autorun: true });
+      if (!r) return;
+      const d = mountBytes(r.name, r.path, r.bytes, r.sides, false, add);
+      if (r.run) autoRunDisk(d);
+    } catch (e) { toast(errorText(e), 'err'); }
   };
   /** Disk `i` of the ones mounted into drive 8, as a hand changes it: the Explorer shows it, and a run of the whole C64
    *  being debugged gets it in its drive (`why`: said in the toast) */
@@ -1242,14 +1263,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const smartAttach = async () => {
     if (!kr) return needDesktop();
     try {
-      const r = await kr.smartAttach({ zeroPage: !!project.settings.snapshotZeroPage });
+      const r = await kr.smartAttach({ zeroPage: !!project.settings.snapshotZeroPage, ...(asmMode ? {} : { autorun: true }) });
       if (!r) return;
       for (const p of r.problems) toast(`${p.name}: ${p.message}`, 'err');
       if (r.left.length) toast(`Not opened: ${r.left.map(l => `${l.name} (${l.why})`).join(', ')}`, 'warn');
       if (r.project) { await openProject(r.project); return; }
-      if (r.disk) mountBytes(r.disk.name, r.disk.path, r.disk.bytes, r.disk.sides, !!r.tape);
+      const d = r.disk ? mountBytes(r.disk.name, r.disk.path, r.disk.bytes, r.disk.sides, !!r.tape) : null;
       if (r.tape) insertTapeBytes(r.tape.name, r.tape.path, r.tape.bytes, !!r.disk);
       if (r.files.length) addFiles(r.files, false, { show: true });
+      else if (r.run) autoRunDisk(d);
       if (r.asm) setPackSource(r.asm);
     } catch (e) { toast(errorText(e), 'err'); }
   };
@@ -1262,7 +1284,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** a file a disk's loader loads that the directory does not list (a Disk-Speed file): the disk, its next sides and its
    *  boot file, which Sindri runs when the file does not run alone (its loader loads it with the rest of the program) */
   const diskBootOf = useRef(new Map<string, { disk: Uint8Array; sides: Uint8Array[]; boot: UnpackDiskBoot }>());
-  const openFromDisk = (f: D64File, add: boolean) => {
+  /** (`on`: the disk the file is on, the one in drive 8 unless it was mounted just now; `run`: Auto Run of that disk) */
+  const openFromDisk = (f: D64File, add: boolean, on: MountedDisk | null = disk, run?: string) => {
+    const disk = on;
     if (!disk) return;
     lastFrom.current = { kind: 'disk', f };
     // an IFFL file is no program: its first bytes are a table, not a load address, so it opens as its parts
@@ -1280,7 +1304,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       diskOf.current.set(file.id, disk.bytes);
       diskFileOf.current.set(file.id, f);
       sidesOf.current.set(file.id, disk.sides.map(s => s.bytes));
-      addFiles([file], add);
+      addFiles([file], add, run ? { run } : {});
     } catch (e) { toast(`"${f.name}": ${errorText(e)}`, 'err'); }
   };
   /* ---- the images mounted are the project's (spec 13.5t): it keeps their paths, and has them back as it opens ---- */
@@ -2957,6 +2981,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (reasmDbg.on) reasmDbg.stop(true);
     showDebugTab();
     void reasmDbg.start(null, false, null, 'c64', d.lib);
+  }, [rProject, project, asmMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Auto Run's program (runAfter): Build & Run, as F5, once the analysis is of its files (none in a minute: said)
+  useEffect(() => {
+    const r = runAfter.current;
+    if (!r || rProject !== project || asmMode) return;
+    if (!r.ids.every(id => project.files.some(f => f.id === id))) return;
+    runAfter.current = null;
+    if (Date.now() - r.n > 60000) { toast(`Auto Run did not start ${r.what}: its analysis took longer than a minute. Build & Run (F5) runs it`, 'warn'); return; }
+    void runBuild(false);
   }, [rProject, project, asmMode]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Memory and Graphics while the program is debugged: the machine's memory as it is now, all of it */
   const dbgLive = reasmDbg.live;

@@ -155,12 +155,15 @@ export function registerIpc(deps: IpcDeps): void {
   const chose = (dir: string, kind: RecentKind, remember = dir) => { lastChosen = policy.allow(dir); recent.remember(kind, remember); return lastChosen; };
   /** files (or a folder) picked: in Mimir's own picker (spec 13.5v), else, as the setting says or when the picker asks
    *  for it, in Windows' own dialog */
-  const pickPaths = async (e: IpcMainInvokeEvent, options: OpenDialogOptions): Promise<string[]> => {
+  const pickPaths = async (e: IpcMainInvokeEvent, options: OpenDialogOptions): Promise<string[]> => (await pickOrRun(e, options)).paths;
+  /** as pickPaths, with Auto Run offered in Mimir's picker when `run` (`run` in the answer: it was picked; Windows'
+   *  dialog has no Auto Run) */
+  const pickOrRun = async (e: IpcMainInvokeEvent, options: OpenDialogOptions, run = false): Promise<{ paths: string[]; run: boolean }> => {
     if (settings.get().filePicker !== 'windows') {
-      const r = await deps.picker.ask(e.sender, options);
-      if ('paths' in r) return r.paths;
+      const r = await deps.picker.ask(e.sender, options, false, null, run);
+      if ('paths' in r) return { paths: r.paths, run: !!r.run };
     }
-    return windowsPick(e, options);
+    return { paths: await windowsPick(e, options), run: false };
   };
   /** a file to save as: in Mimir's own picker (spec 13.5v), else, as the setting says or when the picker asks for it,
    *  in Windows' own Save dialog; the answer as Windows' dialog gives it (a name given alone starts in the documents
@@ -181,9 +184,11 @@ export function registerIpc(deps: IpcDeps): void {
     for (const p of paths) { const k = recentKindOfPicked(p); if (k && k !== kind) recent.remember(k, dirname(p)); }
     recent.remember(kind, dirname(paths[0]));
   };
-  const pick = (e: IpcMainInvokeEvent, kind: RecentKind, options: OpenDialogOptions) => {
+  const pick = async (e: IpcMainInvokeEvent, kind: RecentKind, options: OpenDialogOptions) => (await pickRun(e, kind, options)).paths;
+  /** as pick, with Auto Run offered when `run` */
+  const pickRun = (e: IpcMainInvokeEvent, kind: RecentKind, options: OpenDialogOptions, run = false) => {
     const start = recent.folder(kind);
-    return pickPaths(e, start ? { ...options, defaultPath: start } : options);
+    return pickOrRun(e, start ? { ...options, defaultPath: start } : options, run);
   };
 
   const handle = <S extends ZodTypeAny>(channel: InvokeChannel, schema: S, fn: (req: z.output<S>, e: IpcMainInvokeEvent) => Promise<unknown> | unknown) => {
@@ -280,15 +285,16 @@ export function registerIpc(deps: IpcDeps): void {
 
   // (several picked: mounted together, the drive's first and the others ready to go in when the program asks)
   handle(CHANNELS.diskOpen, diskOpenSchema, async (req, e) => {
-    let paths = req.path ? [policy.assert(req.path, 'Disk image')] : [];
+    let paths = req.path ? [policy.assert(req.path, 'Disk image')] : [], run = false;
     if (!paths.length) {
-      paths = await pick(e, 'disk', { title: req.add ? 'Add disk images (D64, G64) to the disks mounted' : 'Mount disk images (D64, G64; a D81 for scripts): pick several for a game or a demo on more disks', properties: ['openFile', 'multiSelections'], filters: [{ name: 'C64 disk images', extensions: ['d64', 'D64', 'g64', 'G64', 'd81', 'D81'] }, { name: 'All files', extensions: ['*'] }] });
+      // (Auto Run: offered to mount, not to add beside the disks mounted)
+      ({ paths, run } = await pickRun(e, 'disk', { title: req.add ? 'Add disk images (D64, G64) to the disks mounted' : 'Mount disk images (D64, G64; a D81 for scripts): pick several for a game or a demo on more disks', properties: ['openFile', 'multiSelections'], filters: [{ name: 'C64 disk images', extensions: ['d64', 'D64', 'g64', 'G64', 'd81', 'D81'] }, { name: 'All files', extensions: ['*'] }] }, !!req.autorun && !req.add));
       if (!paths.length) return null;
       choseFiles(paths, 'disk');
     }
     const r = await readDiskImages(paths, !!req.add);
     media.remember([r.path, ...r.sides.map(s => s.path)]);
-    return r;
+    return run ? { ...r, run: true } : r;
   });
 
   handle(CHANNELS.tapeOpen, tapeOpenSchema, async (req, e) => {
@@ -311,10 +317,10 @@ export function registerIpc(deps: IpcDeps): void {
   // folders picked are open in this session, as each kind's own dialog would leave them
   handle(CHANNELS.fileSmart, smartAttachSchema, async (req, e): Promise<SmartAttachResult | null> => {
     const all = [...new Set(Object.values(SMART_EXTENSIONS).flat())];
-    const paths = await pick(e, 'smart', { title: 'Smart attach', properties: ['openFile', 'multiSelections'], filters: [
+    const { paths, run } = await pickRun(e, 'smart', { title: 'Smart attach', properties: ['openFile', 'multiSelections'], filters: [
       { name: 'PRGs, snapshots, cartridges, D64 and G64 disks, TAP and T64 tapes, Mimir projects and Kick Assembler or 64tass sources', extensions: all.flatMap(x => [x, x.toUpperCase()]) },
       { name: 'All files', extensions: ['*'] },
-    ] });
+    ] }, !!req.autorun);
     if (!paths.length) return null;
     choseFiles(paths, 'smart');
     const plan = smartPlan(paths);
@@ -332,6 +338,7 @@ export function registerIpc(deps: IpcDeps): void {
     if (plan.tape) { const path = plan.tape; out.tape = await read(path, () => readTapeImage(path)); }
     for (const p of plan.files) out.files.push(...(await read(p, () => readPrgFiles([p], { zeroPage: req.zeroPage }))) ?? []);
     media.remember([out.disk?.path, ...(out.disk?.sides ?? []).map(s => s.path), out.tape?.path]);
+    if (run && out.disk) out.run = true;
     return out;
   });
 

@@ -52,7 +52,8 @@ callouts:
 7. the Name field (mimir-demo.d64)
 8. the Kind of file list (C64 disk images)
 9. the Windows' dialog… button
-10. the line of keys at the bottom
+10. the Auto Run button
+11. the line of keys at the bottom
 -->
 ![Mimir's file picker for Mount disk images: a folder's disk images listed, the other files left out, the cursor on mimir-demo.d64](images/file-picker.png)
 
@@ -68,10 +69,27 @@ callouts:
    or a folder to go to it), and press `Enter` (`Ctrl+L` puts you here).
 8. **Kind of file** — the filter. **All files** shows every file of the folder.
 9. **Windows' dialog…** — picks this one in Windows' own Open dialog instead.
-10. **The keys** — `Space` or `Insert` marks a file where several may be picked (disks, tapes, programs), `Ctrl+A`
+10. **Auto Run** — mounts the disk the cursor is on (a `.d64` or a `.g64`), loads its first program and runs it
+    (`Ctrl+Enter`). See [Auto Run](#auto-run) below.
+11. **The keys** — `Space` or `Insert` marks a file where several may be picked (disks, tapes, programs), `Ctrl+A`
     marks them all, `F7` makes a folder, `Esc` cancels.
 
 Where a folder is asked for, the picker lists folders only, and **Choose this folder** picks the one it is in.
+
+#### Auto Run
+
+In **Mount disk images…** and **Smart attach…** the picker has an **Auto Run** button. Put the cursor on a `.d64` or a
+`.g64` and press it, or press `Ctrl+Enter`:
+
+1. the disk is mounted in drive 8, as **Open** mounts it;
+2. its first program is loaded — the first PRG of the directory, the file `LOAD"*",8,1` loads;
+3. it is run as `F5` (**Build & Run**) runs it: in Mimir's C64, or in VICE when you picked VICE in the menu beside
+   **Build & Run**.
+
+The analysis overview does not open first, and the program is not unpacked first when **Unpack packed files when
+they are opened** is on. **Stop** in the debugger's bar ends the run. With several disks marked, they are all mounted,
+and the one that goes into drive 8 first is run. Auto Run is grey while the cursor is on a folder or another kind of
+file, and it is not there when you add disks beside the ones mounted, in an Assembler project or in Windows' dialog.
 
 **Each kind of file has its own folder.** The tape picker opens in the folder you last picked a tape from, the disk
 picker where you last picked a disk, and programs, cartridges, VICE snapshots, projects and sources each have their

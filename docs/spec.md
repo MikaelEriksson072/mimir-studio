@@ -11068,8 +11068,8 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
 | `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla, i `ids` ordning; `name` är ett eget namn på den enda filen som skrivs), `packlook` (programmen lästa före en sådan packning: svaret har `look`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
-| `picker:ask` | main → renderer | `{ id, title, folder, many, filters, start, name }`: filer (eller en mapp) att välja i Mimirs egna filväljare (13.5v) |
-| `picker:answer` | renderer → main | `{ id, paths: string[] \| null, windows? }`: väljarens svar, kontrollerat mot frågan (picker.ts); `windows`: Windows dialog i dess ställe |
+| `picker:ask` | main → renderer | `{ id, title, folder, many, filters, start, name, save?, run? }`: filer (eller en mapp) att välja i Mimirs egna filväljare (13.5v) |
+| `picker:answer` | renderer → main | `{ id, paths: string[] \| null, windows?, run? }`: väljarens svar, kontrollerat mot frågan (picker.ts); `windows`: Windows dialog i dess ställe; `run`: Auto Run (13.5v) |
 | `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
 | `media:restore` | renderer → main | `{ disks?, tapes? }` (sökvägar) → `{ disks, tapes }`, per avbild `{ path, name, bytes }` eller `{ path, name, error }`: avbilderna ett projekt hade monterade, lästa igen när det öppnas (13.5t); ingen dialog, så bara avbilder användaren monterat från en dialog förut (eller i en mapp vald i sessionen) läses |
 | `file:smart` | renderer → main | `{ zeroPage? }` → `{ files, disk, project, asm, left, problems }`: **Smart attach** (13.4b), en dialog för alla slags filer, var och en läst som dess filändelse säger; mapparna får användas under sessionen (`null` om dialogen avbryts) |
@@ -14034,6 +14034,25 @@ väljaren frågade om. Mappen som sparas för slaget är som förut (`chose` i v
 file to save as*: namnet och mappen ur `defaultPath`, svaret kontrollerat); e2e file-picker.spec.ts (*saving*: en mapp
 som skrivs, `copy` sparad som copy.json, en fil som finns med No och Replace, ett namn Windows inte tar, en mapp som
 inte finns, Esc).
+
+**Auto Run** (användaren, efteråt: "I den egna filhanteraren, om man väljer en .d64 fil. Ha en knapp längst ner för
+'Auto Run', laddar första körbara filen i .d64 valda filen"). Knappen **Auto Run** (`Ctrl+Enter` i listan) står
+bredvid Open i väljaren när frågan har `run`: Mount disk images… (`disk:open` med `autorun`, inte med `add`) och
+Smart attach… (`file:smart` med `autorun`), som re-assemblern frågar dem (inte i ett Assembler-projekt). Den är grå
+tills det Open skulle ta (de markerade filerna, annars filen under markören) bara är .d64 eller .g64 (`runnableDisk`;
+en .d81 är skriptens). Svaret har `run`; main tar det bara där det erbjöds och bara för diskavbilder
+(`pickerChecked`: annars öppnas filerna som Open öppnar dem), och svaret på `disk:open` eller `file:smart` har då
+`run`. Fönstret monterar disken som förut och `autoRunDisk` (App.tsx) öppnar diskens första program, katalogens
+första PRG (det LOAD"*",8,1 laddar), som Open från disken gör (`openFromDisk`); när analysen är av den filen kör
+Build & Run den som F5 (`runAfter`, `runBuild`): i Mimirs C64, eller i VICE när det är valt i menyn bredvid Build &
+Run. Översikten öppnas inte och filen packas inte upp först (Unpack packed files when they are opened). En disk utan
+PRG i katalogen monteras och det sägs. Windows dialog har ingen Auto Run. Tester: picker.test.ts (*Auto Run*: frågan
+bara där den erbjuds och för att öppna, svaret bara för .d64/.g64, till fönstret och tillbaka); e2e file-picker.spec.ts
+(*Auto Run*: grå på .., Mount disk images kör diskens första program i hela C64:an, inte i Insert tape images eller Add
+disk images, Smart attach med Ctrl+Enter, inte på ett band). Mina val, inte användarens ord: .g64 också; bara där en
+disk monteras i re-assemblern (inte Ctrl+O, Assemblerns Import); körningen som F5 (Mimirs C64 eller VICE som menyn
+säger) efter LOAD"*",8,1:s fil öppnad i projektet; knappen alltid där i de dialogerna, grå utan disk, så att raden
+inte hoppar; `Ctrl+Enter`.
 
 Mina val, inte användarens ord: väljaren visar bara datorns mappar (inte C64 Ultimaten eller insidan av en avbild: en
 avbild är en fil som väljs); mappar per dialogslag och per fils slag, inte per filändelse (d64 och g64 delar diskarnas);

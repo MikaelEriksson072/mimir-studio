@@ -120,6 +120,39 @@ describe('a file to save as', () => {
   });
 });
 
+describe('Auto Run', () => {
+  const f = folder();
+  it('is offered only where it was asked for, and only to open files', () => {
+    const o = { title: 'Mount disk images', properties: ['openFile', 'multiSelections'] as const, defaultPath: f.dir };
+    expect(pickerQuestion(1, { ...o, properties: [...o.properties] }, false, null, true)).toMatchObject({ run: true, many: true });
+    expect(pickerQuestion(1, { ...o, properties: [...o.properties] })).not.toHaveProperty('run');
+    expect(pickerQuestion(1, { defaultPath: f.prg }, true, null, true)).not.toHaveProperty('run');
+    expect(pickerQuestion(1, { properties: ['openDirectory'] }, false, null, true)).not.toHaveProperty('run');
+  });
+  it('is said in the answer for disk images (.d64, .g64) where it was offered; else the files are opened', () => {
+    const g64 = join(f.dir, 'Side B.G64'), d81 = join(f.dir, 'scripts.d81');
+    writeFileSync(g64, 'x'); writeFileSync(d81, 'x');
+    const q = pickerQuestion(1, { properties: ['openFile', 'multiSelections'] }, false, null, true);
+    expect(pickerChecked(q, { id: 1, paths: [f.d64], run: true })).toEqual({ paths: [f.d64], run: true });
+    expect(pickerChecked(q, { id: 1, paths: [f.d64, g64], run: true })).toEqual({ paths: [f.d64, g64], run: true });
+    expect(pickerChecked(q, { id: 1, paths: [f.d64] })).toEqual({ paths: [f.d64] });
+    // (a tape, a program or a D81 with it: opened as Open opens them, nothing run)
+    expect(pickerChecked(q, { id: 1, paths: [f.d64, f.tap], run: true })).toEqual({ paths: [f.d64, f.tap] });
+    expect(pickerChecked(q, { id: 1, paths: [d81], run: true })).toEqual({ paths: [d81] });
+    // (not offered: not taken)
+    expect(pickerChecked(pickerQuestion(1, { properties: ['openFile'] }), { id: 1, paths: [f.d64], run: true })).toEqual({ paths: [f.d64] });
+    expect(pickerChecked(q, { id: 1, paths: null, run: true })).toEqual({ paths: [] });
+    expect(pickerAnswerSchema.parse({ id: 2, paths: ['C:\\a.d64'], run: true })).toEqual({ id: 2, paths: ['C:\\a.d64'], run: true });
+  });
+  it('goes to the window with the question and back with the answer', async () => {
+    const wc = new FakeContents(), picker = new FilePicker();
+    const got = picker.ask(asWc(wc), { properties: ['openFile'], defaultPath: f.dir }, false, null, true);
+    expect(wc.sent[0].q.run).toBe(true);
+    picker.answer(asWc(wc), { id: wc.sent[0].q.id, paths: [f.d64], run: true });
+    await expect(got).resolves.toEqual({ paths: [f.d64], run: true });
+  });
+});
+
 describe('asking the window', () => {
   it('sends the question to the window that asked and gives what it answers', async () => {
     const f = folder(), wc = new FakeContents(), picker = new FilePicker();

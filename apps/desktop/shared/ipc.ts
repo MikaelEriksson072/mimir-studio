@@ -171,11 +171,12 @@ export type OpenedPrg = LoadedFile & { entries?: number[]; snapshot?: string; st
 /** A .d64 or .g64 disk image to mount. `path` given: read it (in a folder the user picked); otherwise a file dialog,
  *  where several can be picked: they are mounted together, one in the drive and the others ready to go in when a game
  *  or a demo asks for them. `add`: they go beside the disks mounted already (the dialog's title says so). */
-export interface DiskOpenRequest { path?: string; add?: boolean }
+/** `autorun`: the picker offers Auto Run (the window runs the disk once it is mounted, when the result has `run`) */
+export interface DiskOpenRequest { path?: string; add?: boolean; autorun?: boolean }
 /** `sides`: the disks that go after it, read, in order: the others picked with it (core's releaseOrder), or, with one
  *  picked to mount (not `add`), the release's next disks or sides in its folder (core's nextSides: Mathematical_SideA's
  *  Mathematical_SideB); Sindri turns to them when the program asks for them */
-export interface DiskOpenResult { path: string; name: string; bytes: Uint8Array; sides: DiskSide[] }
+export interface DiskOpenResult { path: string; name: string; bytes: Uint8Array; sides: DiskSide[]; run?: boolean }
 /** a disk image (or a tape image) mounted with another: its file name, where it was read from, and its bytes */
 export interface DiskSide { name: string; bytes: Uint8Array; path?: string }
 /** A .tap tape image (or a .t64 tape archive) to put in the datasette, as disk:open does it for a disk: several can be
@@ -194,8 +195,8 @@ export interface MediaRestored { path: string; name: string; bytes?: Uint8Array;
 export interface MediaRestoreResult { disks: MediaRestored[]; tapes: MediaRestored[] }
 
 /** Smart attach: a dialog for every kind of file Mimir opens (shared/smart-attach.ts says what each is opened as).
- *  `zeroPage` as for prg:open. */
-export interface SmartAttachRequest { zeroPage?: boolean }
+ *  `zeroPage` as for prg:open; `autorun` as for disk:open. */
+export interface SmartAttachRequest { zeroPage?: boolean; autorun?: boolean }
 /** What was picked, read: PRGs, snapshots and cartridges as prg:open gives them, a disk image as disk:open does (a tape
  *  image as tape:open does), the path of a project to open with project:open, and a Kick Assembler source as asm:pick
  *  gives it (its folder open in this session), for Brokkr to pack. `left`: files not opened, and why; `problems`: files
@@ -208,6 +209,8 @@ export interface SmartAttachResult {
   asm: AsmPickResult | null;
   left: { name: string; why: string }[];
   problems: { name: string; message: string }[];
+  /** Auto Run was picked: the disk is run once it is mounted */
+  run?: boolean;
 }
 
 /**

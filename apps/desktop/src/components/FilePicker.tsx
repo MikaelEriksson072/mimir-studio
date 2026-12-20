@@ -9,12 +9,15 @@
  * where several may be picked; a letter goes to the next name starting with it; Ctrl+L to the path; F7 a new folder.
  * Esc cancels. Windows' dialog… asks for Windows' own dialog this once.
  *
+ * Where a disk is mounted (Mount disk, Smart attach in the re-assembler) Auto Run (Ctrl+Enter) is there too: with a .d64
+ * or a .g64 picked, the disk is mounted as Open mounts it, and its first program is loaded and run as F5 runs it.
+ *
  * To save (in place of Windows' Save dialog) the name field has the name suggested: a name typed there is written in
  * the folder the picker is in (the filter's extension added when it has none), a whole path where it says, a folder
  * typed is gone into; a file picked in the list is written over once that is said yes to. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { FmEntry, FmListing, FmPlace, FmRequest, FmResult, FmStart } from '../../shared/ipc';
-import { filterExtensions, filterLabel, filterTakes, type PickerAskEvent, type PickerFilter } from '../../shared/picker';
+import { filterExtensions, filterLabel, filterTakes, runnableDisk, type PickerAskEvent, type PickerFilter } from '../../shared/picker';
 import { favAt, favsOf, favToggle, favWhere, samePlace, FAVS_MAX, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
 import { cx, errorText } from '../lib/util';
@@ -59,8 +62,9 @@ const baseOf = (path: string): string => path.replace(/[\\/]+$/, '').split(/[\\/
 
 export interface FilePickerProps {
   ask: PickerAskEvent;
-  /** the paths picked (checked by the main process again); null: cancelled; `windows`: Windows' own dialog in its place */
-  onAnswer: (paths: string[] | null, windows?: boolean) => void;
+  /** the paths picked (checked by the main process again); null: cancelled; `windows`: Windows' own dialog in its place;
+   *  `run`: Auto Run, the disk images picked mounted and run */
+  onAnswer: (paths: string[] | null, windows?: boolean, run?: boolean) => void;
 }
 
 export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
@@ -161,6 +165,17 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
     if (!list.length) return;
     onAnswer((q.many ? list : list.slice(0, 1)).map(r => pathOf(listing.place, r)));
   };
+  /** the files Auto Run takes: the marked ones, else the one under the cursor; none unless they are all disk images */
+  const runFiles = (): FmEntry[] => {
+    if (!q.run || !listing) return [];
+    const marked = rows.filter(r => sel.has(r.id) && r.kind !== 'dir');
+    const list = marked.length ? marked : cur && cur.kind !== 'dir' ? [cur] : [];
+    return list.length && list.every(e => runnableDisk(e.name)) ? list : [];
+  };
+  const autoRun = () => {
+    const list = runFiles();
+    if (listing && list.length) onAnswer((q.many ? list : list.slice(0, 1)).map(r => pathOf(listing.place, r)), false, true);
+  };
   /** what is typed in the name field: a path of its own or a name in this folder; a folder is gone into, a file picked */
   const pickTyped = async () => {
     const t = name.trim();
@@ -241,6 +256,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
       case 'F7': done(); if (!drives && listing) setNewDir(''); return;
       case 'Enter': {
         done();
+        if (ctrl) { autoRun(); return; }
         if (at < up) { goUp(); return; }
         if (!cur) return;
         if (cur.kind === 'dir') into(cur); else pickFiles(cur);
@@ -291,6 +307,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
     if (place) void load(place);
   };
   const marked = rows.filter(e => sel.has(e.id));
+  const canRun = runFiles().length > 0;
   const canOpen = q.folder ? !!listing && !drives : q.save ? !!name.trim() : !!name.trim() || marked.length > 0 || (!!cur && cur.kind !== 'dir');
   const head = (by: SortBy, label: string, cls: string) => (
     <button className={cx('fm-col', cls, sort.by === by && 'on')} onClick={() => sortBy(by)} title={`Sort by ${label.toLowerCase()}`}>
@@ -404,10 +421,15 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
           )}
           <span className="grow" />
           <button className="btn ghost small" onClick={() => onAnswer(null, true)} title="Pick it in Windows' own dialog this time (Settings → General → File picker makes it the one always used)">Windows' dialog…</button>
+          {q.run && (
+            <button className="btn fp-run" disabled={!canRun} onClick={autoRun}
+              title={canRun ? 'Mount the disk and run its first program, as LOAD"*",8,1 and RUN, the way F5 runs a program (Ctrl+Enter)' : 'Pick a .d64 or a .g64 disk image: Auto Run mounts it and runs its first program (Ctrl+Enter)'}>
+              <Icon name="play" size={13} /> Auto Run</button>
+          )}
           <button className="btn primary" disabled={!canOpen} onClick={() => void pickTyped()}>{q.folder ? 'Choose this folder' : q.save ? 'Save' : q.many && marked.length > 1 ? `Open ${marked.length}` : 'Open'}</button>
           <button className="btn ghost" onClick={() => onAnswer(null)}>Cancel</button>
         </div>
-        <div className="fm-status fp-keys"><span className="fm-keys"><kbd>Enter</kbd> {q.folder ? 'into a folder' : q.save ? 'into a folder, or a file to write over' : 'into a folder, or picks a file'} · <kbd>Backspace</kbd> up{q.many ? <> · <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all</> : null} · a letter: the next name · <kbd>Ctrl+L</kbd> {q.folder ? 'the path' : 'a name or path'} · <kbd>F7</kbd> new folder · <kbd>Esc</kbd> cancels</span></div>
+        <div className="fm-status fp-keys"><span className="fm-keys"><kbd>Enter</kbd> {q.folder ? 'into a folder' : q.save ? 'into a folder, or a file to write over' : 'into a folder, or picks a file'} · <kbd>Backspace</kbd> up{q.many ? <> · <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all</> : null} · a letter: the next name{q.run ? <> · <kbd>Ctrl+Enter</kbd> Auto Run</> : null} · <kbd>Ctrl+L</kbd> {q.folder ? 'the path' : 'a name or path'} · <kbd>F7</kbd> new folder · <kbd>Esc</kbd> cancels</span></div>
       </div>
     </div>
   );
@@ -419,8 +441,8 @@ export function FilePickerHost() {
   useEffect(() => window.kr?.onPickerAsk?.(q => setAsks(a => [...a, q])), []);
   const q = asks[0];
   if (!q) return null;
-  const answer = (paths: string[] | null, windows?: boolean) => {
-    void window.kr?.pickerAnswer({ id: q.id, paths, ...(windows ? { windows: true } : {}) });
+  const answer = (paths: string[] | null, windows?: boolean, run?: boolean) => {
+    void window.kr?.pickerAnswer({ id: q.id, paths, ...(windows ? { windows: true } : {}), ...(run ? { run: true } : {}) });
     setAsks(a => a.filter(x => x.id !== q.id));
   };
   return <FilePicker key={q.id} ask={q} onAnswer={answer} />;

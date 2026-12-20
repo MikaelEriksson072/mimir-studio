@@ -390,15 +390,15 @@ export const projectForgetSchema = z.object({ file: z.string().min(1).max(4096) 
 export const windowCloseSchema = z.object({ close: z.boolean() }).strict();
 /** the page's word on an MCP tool call (spec 13.11): that it took it (`ack`), or its answer */
 /** Mimir's own picker's answer (spec 13.5v): the paths picked are checked again by picker.ts */
-export const pickerAnswerSchema = z.object({ id: z.number().int().min(1), paths: z.array(z.string().min(1).max(4096)).max(4096).nullable(), windows: z.boolean().optional() }).strict();
+export const pickerAnswerSchema = z.object({ id: z.number().int().min(1), paths: z.array(z.string().min(1).max(4096)).max(4096).nullable(), windows: z.boolean().optional(), run: z.boolean().optional() }).strict();
 export const mcpResultSchema = z.object({ id: z.number().int().min(1), ack: z.boolean().optional(), text: z.string().max(1_000_000).optional(), isError: z.boolean().optional(), image: z.string().max(2_000_000).regex(/^[A-Za-z0-9+/]*={0,2}$/).optional() }).strict();
 /** `zeroPage`: VICE snapshots open from $0002 (zero page and stack included); `kind`: what the dialog asks for */
 export const prgOpenSchema = z.object({ paths: z.array(z.string().max(4096)).max(64).optional(), zeroPage: z.boolean().optional(), kind: z.enum(['prg', 'crt', 'vsf', 'add']).optional() }).default({});
-export const diskOpenSchema = z.object({ path: z.string().max(4096).optional(), add: z.boolean().optional() }).default({});
+export const diskOpenSchema = z.object({ path: z.string().max(4096).optional(), add: z.boolean().optional(), autorun: z.boolean().optional() }).default({});
 export const tapeOpenSchema = z.object({ path: z.string().max(4096).optional(), add: z.boolean().optional() }).default({});
 /** the images a project had mounted, to read again (spec 13.5t) */
 export const mediaRestoreSchema = z.object({ disks: z.array(mediaPath).max(MEDIA_MAX).optional(), tapes: z.array(mediaPath).max(MEDIA_MAX).optional() }).strict();
-export const smartAttachSchema = z.object({ zeroPage: z.boolean().optional() }).strict().default({});
+export const smartAttachSchema = z.object({ zeroPage: z.boolean().optional(), autorun: z.boolean().optional() }).strict().default({});
 export const terminalOpenSchema = z.object({ dir: z.string().min(1).max(4096).optional() }).default({});
 // the MCP tab's terminal (pty.ts): its size in characters, its folder, keys typed, a stop
 const termCols = z.number().int().min(2).max(1000), termRows = z.number().int().min(1).max(500);

@@ -2,7 +2,7 @@
  * dialog's filter set, opening in the folder last used for that kind of file; Windows' dialog once from its button, or
  * always as Settings → General → File picker says. The profile of the tests has Windows' dialog (fixtures.ts): each
  * test here sets Mimir's own first. */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
@@ -210,5 +210,84 @@ test('saving: a name typed in the picker\'s folder, the extension added, a file 
     await page.keyboard.press('Escape');
     await expect(picker).toBeHidden();
     expect(existsSync(join(work, 'No such folder'))).toBe(false);
+  });
+});
+
+test('Auto Run: a disk picked in Mount disk images or Smart attach is mounted and its first program run as F5 runs it', async ({ workDir: work, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  await waitForListing(page);
+  await useMimirPicker(page);
+  const disks = join(work, 'Disks');
+  mkdirSync(disks);
+  copyFileSync(join(repoDir, 'fixtures/d64/mimir-demo.d64'), join(disks, 'mimir-demo.d64'));
+  copyFileSync(join(repoDir, 'fixtures/t64/mimir-demo.t64'), join(disks, 'mimir-demo.t64'));
+  const bar = page.getByRole('group', { name: 'Debugging' });
+  const runs = () => toast(page, /^Mimir's C64 runs it \(/).first();
+
+  await test.step('Mount disk images: Auto Run waits for a disk, then mounts it, loads its first program and runs it', async () => {
+    await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+    const picker = page.getByRole('dialog', { name: /^Mount disk images/ });
+    const name = picker.getByRole('textbox', { name: 'File name or path' });
+    await name.fill(disks);
+    await name.press('Enter');
+    await expect(picker.locator('.fm-crumb.last')).toHaveText('Disks');
+    const autoRun = picker.getByRole('button', { name: 'Auto Run' });
+    // (the cursor on .. : no disk picked yet)
+    await expect(autoRun).toBeDisabled();
+    await expect(picker.locator('.fp-keys')).toContainText('Ctrl+Enter Auto Run');
+    const list = picker.getByRole('listbox', { name: 'Files' });
+    await list.focus();
+    await list.press('m');
+    await expect(list.locator('[data-cur="true"]')).toHaveAttribute('aria-label', 'mimir-demo.d64');
+    await expect(autoRun).toBeEnabled();
+    await autoRun.click();
+    await expect(picker).toBeHidden();
+    await expect(toast(page, 'Mounted mimir-demo.d64: "MIMIR DEMO", 3 files')).toBeVisible();
+    await expect(toast(page, /^Loaded .+ at \$/)).toBeVisible();
+    await expect(runs()).toBeVisible({ timeout: 120_000 });
+    await expect(bar).toContainText('the whole C64: RUN typed at READY, the disk in drive 8');
+    await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await bar.getByRole('button', { name: 'Stop' }).click();
+    await expect(bar).toBeHidden();
+  });
+
+  await test.step('not offered where no disk is mounted to run: the tapes\' dialog, Add disk images', async () => {
+    await fromFileMenu(page, 'Insert tape images (TAP, T64)…');
+    const tapes = page.getByRole('dialog', { name: /^Insert tape images/ });
+    await expect(tapes).toBeVisible();
+    await expect(tapes.getByRole('button', { name: 'Auto Run' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(tapes).toBeHidden();
+    await fromFileMenu(page, 'Add disk images beside the disks mounted…');
+    const add = page.getByRole('dialog', { name: /^Add disk images/ });
+    await expect(add).toBeVisible();
+    await expect(add.getByRole('button', { name: 'Auto Run' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(add).toBeHidden();
+  });
+
+  await test.step('Smart attach: Ctrl+Enter on the disk runs it; on the tape it does nothing', async () => {
+    await fromFileMenu(page, 'Smart attach…');
+    const picker = page.getByRole('dialog', { name: 'Smart attach' });
+    await expect(picker.locator('.fm-crumb.last')).toHaveText('Disks');
+    const list = picker.getByRole('listbox', { name: 'Files' });
+    await list.focus();
+    await list.press('End');
+    await expect(list.locator('[data-cur="true"]')).toHaveAttribute('aria-label', 'mimir-demo.t64');
+    await expect(picker.getByRole('button', { name: 'Auto Run' })).toBeDisabled();
+    await list.press('Control+Enter');
+    await expect(picker).toBeVisible();
+    await list.press('ArrowUp');
+    await expect(list.locator('[data-cur="true"]')).toHaveAttribute('aria-label', 'mimir-demo.d64');
+    await list.press('Control+Enter');
+    await expect(picker).toBeHidden();
+    // (a project with files there may ask first: the disk's program takes their place)
+    const replace = page.getByRole('dialog').getByRole('button', { name: /^(Open|Replace|Don't save|Discard)/ }).first();
+    if (await replace.isVisible().catch(() => false)) await replace.click();
+    await expect(runs()).toBeVisible({ timeout: 120_000 });
+    await expect(bar.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await bar.getByRole('button', { name: 'Stop' }).click();
   });
 });

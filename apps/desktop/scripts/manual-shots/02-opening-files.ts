@@ -59,6 +59,7 @@ export const SHOTS: Shot[] = [
       page => picker(page).getByRole('textbox', { name: 'File name or path' }),
       page => picker(page).getByRole('combobox', { name: 'Kind of file' }),
       page => picker(page).getByRole('button', { name: 'Windows\' dialog…' }),
+      page => picker(page).getByRole('button', { name: 'Auto Run' }),
       page => picker(page).locator('.fm-keys'),
     ],
   },
