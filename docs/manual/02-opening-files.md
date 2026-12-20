@@ -469,7 +469,9 @@ area: the Analysis overview
 5. **Program start** — where the program starts, and how Mimir knows.
 6. **Blocks** — how many blocks of each type, and how many bytes.
 7. **Show this overview when a file is opened** — turn it off to skip the overview.
-8. **Go on in** — **Debug** (`Ctrl+F5`) runs the program in the debugger, **Re-assembler** goes to the listing.
+8. **Go on in** — **Debug** (`Ctrl+F5`) runs the program in the debugger, **Assembler** makes an Assembler project of
+   the program's source and shows its code there (as **File → Continue in the Assembler…**), **Re-assembler** goes to
+   the listing.
 
 ### What the overview shows
 

@@ -197,12 +197,22 @@ test('the overview of the analysis opens after a load, and its links go where th
     await expect(page.getByRole('tab', { name: 'Memory', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
 
-  await test.step('its foot has the two ways on: Re-assembler shows the listing, Debug starts Mimir\'s debugger, as Ctrl+F5 does with the overview open', async () => {
+  await test.step('its foot has the three ways on: Re-assembler shows the listing, Assembler opens Continue in the Assembler, Debug starts Mimir\'s debugger, as Ctrl+F5 does with the overview open', async () => {
     const on = overview.getByRole('group', { name: 'Go on in' });
     const listingTab = page.getByRole('tab', { name: 'Listing', exact: true });
     const bar = page.getByRole('group', { name: 'Debugging' });
     await palette();
-    await expect(on.getByRole('button')).toHaveText(['DebugCtrl+F5', 'Re-assembler']);
+    await expect(on.getByRole('button')).toHaveText(['DebugCtrl+F5', 'Assembler', 'Re-assembler']);
+    // (no hint after the box: the title bar's button and Settings say it themselves)
+    await expect(overview.locator('.ov-auto')).toHaveText('Show this overview when a file is opened');
+    // Assembler: the window closes and Continue in the Assembler asks for the project's name and folder
+    await on.getByRole('button', { name: 'Assembler', exact: true }).click();
+    await expect(overview).toBeHidden();
+    const cont = page.getByRole('dialog', { name: 'Continue in the Assembler' });
+    await expect(cont.getByRole('form', { name: 'Continue in the Assembler' }).getByRole('textbox')).toHaveValue(/-asm$/);
+    await cont.getByRole('button', { name: 'Cancel' }).click();
+    await expect(cont).toBeHidden();
+    await palette();
     await on.getByRole('button', { name: 'Re-assembler' }).click();
     await expect(overview).toBeHidden();
     await expect(listingTab).toHaveAttribute('aria-selected', 'true');
@@ -222,7 +232,7 @@ test('the overview of the analysis opens after a load, and its links go where th
     await page.getByRole('tab', { name: 'Scripts' }).click();
     await expect(bar).toBeHidden();
     await titleButton.click();
-    await expect(on.getByRole('button')).toHaveText(['Debugger', 'Re-assembler']);
+    await expect(on.getByRole('button')).toHaveText(['Debugger', 'Assembler', 'Re-assembler']);
     await on.getByRole('button', { name: 'Debugger' }).click();
     await expect(overview).toBeHidden();
     await expect(bar).toBeVisible();

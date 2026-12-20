@@ -15598,16 +15598,18 @@ Sedan kommer analysens delar, ett kort var:
 
 Varje länk stänger fönstret och går sedan dit den säger; *Play* gör det inte (spelaren öppnar ett eget fönster, och
 meddelandet om vad som spelas syns ovanpå översikten). Ett klick utanför fönstret, `Esc`, krysset och *Close* stänger
-det också. Fönstrets fot har de två vägarna vidare (gruppen *Go on in*), alltid synliga hur korten än rullas: **Debug**
+det också. Fönstrets fot har de tre vägarna vidare (gruppen *Go on in*), alltid synliga hur korten än rullas: **Debug**
 (med `Ctrl+F5` på knappen) stänger fönstret och startar Mimirs egen debugger (13.2c) som knappen *Debug* över listningen
 gör, i det den är inställd att köra i (hela C64:an, bara minnet, eller för en cartridge C64:an från reset), och
 `Ctrl+F5` gör detsamma medan fönstret är öppet; sidopanelen (Explorer) fälls då ihop tills debuggningen slutar
 (13.2c, *Fönstret medan det debuggas*). Debuggas programmet redan heter knappen *Debugger* och går tillbaka
-dit. **Re-assembler** stänger fönstret och visar listningen. Har programmet rutiner som är kända från andra projekt (10.5) och som användaren inte namngett visar kortet
+dit. **Assembler** stänger fönstret och gör *Continue in the Assembler* (10.7): dess dialog frågar efter projektets namn
+och mapp, och *Create and open* öppnar Assembler-projektet av programmets källkod med koden i Assemblerns editor; knappen
+finns inte för en cartridge (inget program att bygga) eller i ett Assembler-projekt. **Re-assembler** stänger fönstret och visar listningen. Har programmet rutiner som är kända från andra projekt (10.5) och som användaren inte namngett visar kortet
 *Known routines* dem med adress, namn och projektet namnet kom från; *Name it* / *Name all N* ger dem namnen och
 lämnar fönstret öppet. Settings → General → *Show an overview of the analysis when a file is opened* (på från början, sparas per
 användare som `overview` i `apps/desktop/src/store/ui.ts`) slår av och på det, liksom rutan *Show this overview when a
-file is opened* i fönstrets fot. Knappen **Analysis overview** i titelraden (en ikon med fyra rutor, först bland
+file is opened* i fönstrets fot (utan text efter sig om Settings och titelradens knapp). Knappen **Analysis overview** i titelraden (en ikon med fyra rutor, först bland
 knapparna till höger, före *Verify*) öppnar fönstret igen när det har stängts, när som helst och även när det är
 avslaget, med vad analysen av filerna nu säger; utan filer (ingen fil öppnad, ingen cartridge) är den grå.
 Kommandopaletten har samma sak som *Show the analysis overview*. Vad korten säger räknas fram i

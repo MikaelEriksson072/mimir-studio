@@ -6,8 +6,9 @@
  * outside the window or Esc closes it; Settings → General (or the box at its foot) turns it off. The title bar's
  * Analysis overview button (and the command palette) opens it again at any time. While Sindri (or unp64 -i) is still
  * running a file to see whether it is packed, which can take half a minute, a card says it is looking, and what it
- * found once it is done. Its foot has the two ways on from it: Debug (Mimir's own debugger, 13.2c, as Ctrl+F5, which
- * works in the window too) and Re-assembler (the listing). */
+ * found once it is done. Its foot has the three ways on from it: Debug (Mimir's own debugger, 13.2c, as Ctrl+F5, which
+ * works in the window too), Assembler (Continue in the Assembler, 10.7: a project of the program's source, its code
+ * shown) and Re-assembler (the listing). */
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { musicPlayerName, cryptStepsText, cryptWhereText, h4, T, type Addr, type AnalysisResult, type CryptLoop, type Block, type BlockKind, type LoaderPart, type MusicPlayer, type PackingInfo, type Project, type RoutineMatch } from '@mimir/core';
 import { Icon } from '../lib/icons';
@@ -92,6 +93,9 @@ interface OverviewProps {
   fitting?: readonly T_Fitting[]; onAddFitting?: (s: T_Fitting) => void;
   /** Mimir's own debugger (13.2c), started from the overview's foot; null where there is none (no file to run) */
   debug?: OverviewDebug | null;
+  /** Continue in the Assembler (10.7): its dialog, then an Assembler project of the program's source with its code
+   *  shown; absent where there is none (no program, a cartridge, an Assembler project) */
+  onAssembler?: () => void;
   links: OverviewLinks; onClose: () => void;
 }
 
@@ -152,7 +156,7 @@ function useSeenRunning(looks: readonly PackLook[]) {
   return (l: PackLook) => seen.has(`${l.id}@${l.since}`);
 }
 
-export function AnalysisOverview({ A, project, labels, snap, packing, animData = [], looking = [], problems, source, unpackLabel, busy, scripts, auto, onAuto, onPlayMusic, musicPlayer, known = [], onNameKnown, crypt = [], onCryptScript, fitting = [], onAddFitting, debug, links, onClose }: OverviewProps) {
+export function AnalysisOverview({ A, project, labels, snap, packing, animData = [], looking = [], problems, source, unpackLabel, busy, scripts, auto, onAuto, onPlayMusic, musicPlayer, known = [], onNameKnown, crypt = [], onCryptScript, fitting = [], onAddFitting, debug, onAssembler, links, onClose }: OverviewProps) {
   /** every link closes the window, then goes there */
   const go = (f: () => void) => () => { onClose(); f(); };
   const start = startOf(A, project);
@@ -458,13 +462,14 @@ export function AnalysisOverview({ A, project, labels, snap, packing, animData =
       </div>
       <div className="modal-foot">
         <label className="check ov-auto"><input type="checkbox" checked={auto} onChange={e => onAuto(e.target.checked)} />
-          <span>Show this overview when a file is opened<small className="muted"> — also in Settings → General; the title bar's <Icon name="overview" size={11} /> button shows it again</small></span></label>
+          <span>Show this overview when a file is opened</span></label>
         <span className="grow" />
-        {/* what to go on with: the debugger, or the re-assembler (the listing) */}
+        {/* what to go on with: the debugger, the Assembler (a project of the program's source) or the re-assembler (the listing) */}
         <div className="ov-start" role="group" aria-label="Go on in">
           {debug && (debug.on
             ? <button type="button" className="btn primary" title="The program is being debugged: back to the debugger, beside the listing" onClick={go(debug.show)}><Icon name="play" size={13} />Debugger</button>
             : <button type="button" className="btn primary" title={DEBUG_TITLE[debug.machine]} onClick={go(debug.start)}><Icon name="play" size={13} />Debug<kbd>Ctrl+F5</kbd></button>)}
+          {onAssembler && <button type="button" className="btn" title="Continue in the Assembler: a new Assembler project of the program's source, its blocks marked, opened with its code in the Assembler's editor (a dialog asks for the project's name and folder first)" onClick={go(onAssembler)}><Icon name="code" size={13} />Assembler</button>}
           <button type="button" className="btn" title="The re-assembler: the listing, where the program is read, marked, named and commented" onClick={go(() => links.tab('listing'))}><Icon name="list" size={13} />Re-assembler</button>
         </div>
         <button type="button" className="btn" onClick={onClose}>Close</button>
