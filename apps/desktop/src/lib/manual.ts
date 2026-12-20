@@ -44,6 +44,15 @@ const unesc = (s: string) => s.replace(/&(lt|gt|quot|#39|amp);/g, (_m, e: string
 export const manualId = (num: string, slug: string): string => `m${num}-${slug}`;
 /** the id of part `num`'s place (its first heading's section) */
 export const partId = (num: string): string => `m${num}`;
+/** the parts by their number and title, for the title bar's Help menu (the manual's files are bundled only with its
+ *  tab: test/manual.test.ts checks this against them) */
+export const MANUAL_CONTENTS: readonly { num: string; title: string }[] = [
+  { num: '01', title: 'Getting started' }, { num: '02', title: 'Opening programs, disks and tapes' }, { num: '03', title: 'The listing' },
+  { num: '04', title: 'The side panel, the inspector and the bottom panel' }, { num: '05', title: 'Graphics, memory, music and the library' },
+  { num: '06', title: 'Unpacking and packing' }, { num: '07', title: 'Export, verify and build' }, { num: '08', title: 'Debugging in Mimir\'s C64' },
+  { num: '09', title: 'Cheats' }, { num: '10', title: 'The Assembler' }, { num: '11', title: 'The screen editor' }, { num: '12', title: 'The file manager' },
+  { num: '13', title: 'C64 Ultimate' }, { num: '14', title: 'Scripts' }, { num: '15', title: 'Keyboard shortcuts' }, { num: '16', title: 'AI clients (MCP)' },
+];
 
 /**
  * Where a link of part `num` goes: `{ id }` a place of the manual, `{ guide }` a place of the scripting guide or its

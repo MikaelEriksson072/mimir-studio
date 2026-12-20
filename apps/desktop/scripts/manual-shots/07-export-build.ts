@@ -42,7 +42,6 @@ export const SHOTS: Shot[] = [
       { at: page => item(page, /^C64 Ultimate: build/), place: 'left' },
       { at: page => item(page, /^Verify the round-trip/), place: 'left' },
       { at: page => item(page, /^Export the /), place: 'left' },
-      { at: page => item(page, /^Open the export in/), place: 'left' },
     ],
   },
   {

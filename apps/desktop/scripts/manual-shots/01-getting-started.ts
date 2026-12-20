@@ -55,6 +55,26 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'window-menus',
+    setup: async ({ page }) => {
+      await page.locator('[data-tb-menu="view"]').click();
+      await page.getByRole('menu').first().waitFor();
+      await page.waitForTimeout(400);
+    },
+    area: page => [page.locator('header.titlebar .brand'), page.getByRole('menu').first(), page.locator('[data-tb-menu="help"]')],
+    pad: 18,
+    callouts: [
+      { at: page => page.locator('[data-tb-menu="project"]'), place: 'bottom' },
+      { at: page => page.locator('[data-tb-menu="file"]'), place: 'bottom', bare: true },
+      { at: page => page.locator('[data-tb-menu="tools"]'), place: 'br', bare: true },
+      { at: page => page.locator('[data-tb-menu="help"]'), place: 'br', bare: true },
+      { at: page => page.getByRole('menu').first().locator('.ctx-head').nth(0), place: 'right', bare: true },
+      { at: page => page.getByRole('menu').first().locator('.ctx-head').nth(1), place: 'right', bare: true },
+      { at: page => page.getByRole('menu').first().locator('.ctx-head').nth(2), place: 'right', bare: true },
+      { at: page => page.getByRole('menuitemcheckbox', { name: 'Light theme' }), place: 'right' },
+    ],
+  },
+  {
     name: 'window-command-palette',
     setup: async ctx => {
       await openThrough(ctx, /^Mount disk images/, [fixture('d64', 'mimir-demo.d64')]);

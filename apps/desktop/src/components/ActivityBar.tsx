@@ -3,7 +3,8 @@ import { cx } from '../lib/util';
 import type { Activity } from '../store/ui';
 
 // (the scripts and the library are tabs of the tab row, not views here: 10.3, 10.6)
-const ITEMS: [Activity, IconName, string][] = [['explorer', 'files', 'Explorer'], ['blocks', 'blocks', 'Blocks'], ['symbols', 'tag', 'Symbols'], ['bookmarks', 'bookmark', 'Bookmarks (Ctrl+B)'], ['pack', 'pack', 'Pack (Brokkr or Exomizer)'], ['codelib', 'codelib', 'Macros and code (Ctrl+Shift+M)']];
+/** the side panel's views, each with its icon and name (the title bar's View menu lists them too) */
+export const ACTIVITY_ITEMS: [Activity, IconName, string][] = [['explorer', 'files', 'Explorer'], ['blocks', 'blocks', 'Blocks'], ['symbols', 'tag', 'Symbols'], ['bookmarks', 'bookmark', 'Bookmarks (Ctrl+B)'], ['pack', 'pack', 'Pack (Brokkr or Exomizer)'], ['codelib', 'codelib', 'Macros and code (Ctrl+Shift+M)']];
 /** what a view at work is doing, in its button's tip */
 const BUSY: Partial<Record<Activity, string>> = { pack: 'packing' };
 
@@ -22,7 +23,7 @@ export function ActivityBar({ activity, counts = {}, busy = {}, hide, labels, on
 }) {
   return (
     <nav className="activity" aria-label="Views">
-      {ITEMS.filter(([k]) => !hide?.includes(k)).map(([k, ic, own]) => [k, ic, labels?.[k] ?? own] as const).map(([k, ic, l]) => {
+      {ACTIVITY_ITEMS.filter(([k]) => !hide?.includes(k)).map(([k, ic, own]) => [k, ic, labels?.[k] ?? own] as const).map(([k, ic, l]) => {
         const on = activity === k;
         return (
           <button key={k} className={cx(on && 'on', busy[k] && 'busy')} title={busy[k] ? `${l}: ${BUSY[k] ?? 'working'}…` : on ? `${l}: a click collapses the side panel (Ctrl+Shift+B)` : l} aria-label={l.replace(/ \(.*\)$/, '')} aria-pressed={on} aria-busy={busy[k] || undefined} onClick={() => onActivity(k)}>

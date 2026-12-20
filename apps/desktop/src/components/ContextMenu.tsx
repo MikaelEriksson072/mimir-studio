@@ -17,7 +17,8 @@ const withHot = (hot: number[], level: number, i: number) => { const h = hot.sli
 /**
  * The right-click menu and the other menus: submenus to any depth, headings and separators, an icon or a tick in
  * front of an item, and its key behind it. The mouse and the keys move the same highlight: ↑/↓ (Home/End) through the
- * items, → or Enter into a submenu, ← or Escape back out of it, Enter or Space chooses. Escape on the menu itself closes
+ * items, → or Enter into a submenu, ← or Escape back out of it, Enter or Space chooses; in a menu of the title bar's
+ * row ← and → on the menu itself open the menu beside it. Escape on the menu itself closes
  * it, and only that (in the listing it would go back too); any other key closes it and goes on to the app, so the keys
  * the items show work with the menu open.
  */
@@ -71,8 +72,9 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
         case 'ArrowUp': stop(); move(step(items, cur < 0 ? 0 : cur, -1)); return;
         case 'Home': stop(); move(step(items, -1, 1)); return;
         case 'End': stop(); move(step(items, 0, -1)); return;
-        case 'ArrowRight': stop(); if (isSub(it)) openSub(level, cur, true); return;
-        case 'ArrowLeft': stop(); back(); return;
+        // (on a menu of the title bar's row, ← and → past its submenus open the menu beside it)
+        case 'ArrowRight': stop(); if (isSub(it)) openSub(level, cur, true); else menu.side?.(1); return;
+        case 'ArrowLeft': stop(); if (level > 0) back(); else menu.side?.(-1); return;
         case 'Enter': case ' ':
           stop();
           if (isSub(it)) openSub(level, cur, true);
@@ -85,7 +87,7 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [nav, levels, onClose]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [nav, levels, onClose, menu]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** the pointer on an item: it is highlighted, and its submenu opens (or the open one closes) at once, or after a
    *  moment when another submenu of this level is open, so the pointer can cross items on its way into that one */

@@ -62,8 +62,7 @@ test('Smart attach opens each file as its extension says, and Brokkr packs a Kic
   await test.step('a project file opens the project, by itself', async () => {
     const copy = join(work, 'copy.mimir.json');
     await stubDialogs(app, { save: copy });
-    await page.getByRole('button', { name: /^No project/ }).click();
-    await page.getByRole('menuitem', { name: 'Save a copy of the project file…' }).click();
+    await fromFileMenu(page, 'Save a copy of the project file…');
     await expect(toast(page, `A copy of the project saved to ${copy}`)).toBeVisible();
     await smart(copy, join(repoDir, 'fixtures/prg/raster-demo.prg'));
     await expect(toast(page, 'Not opened: raster-demo.prg (a project opens by itself)')).toBeVisible();
@@ -2194,8 +2193,7 @@ test('a mounted Sparkle disk: its bundles in the Sparkle script tab, their files
     // the work made a project first, with the three files in it
     const parent = join(workDir, 'projects'), out = join(parent, 'sparkle', 'sparkle-demo');
     mkdirSync(parent, { recursive: true });
-    await page.getByRole('button', { name: /^No project/ }).click();
-    await page.getByRole('menuitem', { name: /^Create a project from this work…/ }).click();
+    await fromFileMenu(page, 'Save: create a project from this work…');
     const dialog = page.getByRole('dialog', { name: 'Create a project from this work' });
     await dialog.getByLabel('Name').fill('sparkle');
     await stubDialogs(app, { open: [parent] });

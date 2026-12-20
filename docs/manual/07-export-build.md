@@ -41,7 +41,6 @@ callouts:
 5. C64 Ultimate: build with KickAss.jar and run on it
 6. Verify the round-trip: re-assemble and compare byte by byte
 7. Export the Kick Assembler project to a folder…
-8. Open the export in … (Open a terminal in the project folder under it)
 -->
 ![The Build & Run button in the title bar with its menu open under the arrow: Mimir's C64 is ticked](images/export-build-menu.png)
 
@@ -54,8 +53,9 @@ callouts:
    set, the item says that it asks for one first. See [C64 Ultimate](13-c64-ultimate.md).
 6. **Verify the round-trip** — re-assembles and compares (`F7`).
 7. **Export** — writes the project to a folder (`Ctrl+E`). With 64tass as the assembler it says *64tass project*.
-8. **Open the export in …** opens the exported folder in your external editor, and **Open a terminal in the project
-   folder** opens a terminal there.
+
+The exported folder opens in your external editor with the **Editor** icon beside Build & Run, and a terminal opens
+there with the **Terminal** icon; both are in the **Tools** menu too.
 
 The menu also has **C64 Ultimate…: its window**, which opens the [C64 Ultimate](13-c64-ultimate.md) window.
 

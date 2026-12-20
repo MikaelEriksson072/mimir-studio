@@ -175,8 +175,9 @@ area: the whole window; each marker on an area
 -->
 ![Mimir's window with the showcase demo loaded, its areas numbered](images/window-areas.png)
 
-1. **Title bar** — the project, the **File** menu, undo and redo, the command search, and buttons for the analysis
-   overview, files, the C64 Ultimate, the terminal, the editor, Build & Run, this manual (**?**) and Settings.
+1. **Title bar** — the project, the menus **File**, **View**, **Tools** and **Help**, undo and redo, the command
+   search, and buttons for the analysis overview, files, the C64 Ultimate, the terminal, the editor, Build & Run, this
+   manual (**?**) and Settings.
 2. **Activity bar** — picks the view in the side panel.
 3. **Side panel** — the view picked: here **Bookmarks**, with the tour.
 4. **Editor tabs** — the listing, the graphics, the memory, the source and more.
@@ -193,6 +194,9 @@ From left to right:
 | --- | --- |
 | Project button | Shows the project's name, or **No project**. Click it for the project menu (see below). |
 | **File** | Opens programs, cartridges, snapshots, disks and tapes, and saves the project. |
+| **View** | Shows a tab, a view of the side panel or a tab of the bottom panel, and switches the panels and the theme. |
+| **Tools** | Opens Settings (or one of its pages), the command palette, the file manager, the C64 Ultimate and the terminal. |
+| **Help** | Opens this manual (or one of its parts), the keyboard shortcuts and the scripting guide. |
 | Undo, Redo | Undo and redo the last change. The tip names the change. |
 | Command search | Shows the project's name and `Ctrl+Shift+P`. Click it to open the command palette. |
 | **Analysis overview** (icon) | Shows the overview of what the analysis found. Greyed out until a file is open. |
@@ -204,27 +208,41 @@ From left to right:
 | **User manual** (icon) | Opens this manual in a tab of its own. |
 | **Settings** (icon) | Opens Settings (`Ctrl+,`). |
 
-The **Build & Run** arrow menu chooses where `F5` runs the program (Mimir's C64 or VICE), and has **Verify the
-round-trip** (`F7`), the export (`Ctrl+E`), the C64 Ultimate and the terminal. See
-[Export, build and run](07-export-build.md).
+The **Build & Run** arrow menu chooses where `F5` runs the program (Mimir's C64 or VICE), and has the C64 Ultimate,
+**Verify the round-trip** (`F7`) and the export (`Ctrl+E`). See [Export, build and run](07-export-build.md).
 
 In an Assembler project, the title bar has only **Files**, **Ultimate**, **Terminal**, **User manual** and **Settings**
-on its right.
+on its right, and its menus have what an Assembler project has (see each menu below).
 
-#### The File menu
+#### The menus
 
-| Item | Key | What it does |
-| --- | --- | --- |
-| **Smart attach…** | | Opens any file Mimir knows, each as its extension says. |
-| **Open PRG files…** | `Ctrl+O` | Opens one or more programs. |
-| **Open a cartridge (.crt)…** | | Opens a cartridge image. |
-| **Open a VICE snapshot (.vsf)…** | | Opens a snapshot VICE saved. |
-| **Mount disk images (D64, G64)…** | | Puts one or more disks in drive 8. |
-| **Insert tape images (TAP, T64)…** | | Puts one or more tapes in the datasette. |
-| **Continue in the Assembler…** | | Goes on with the program as an Assembler project. See [the Assembler](10-assembler.md). |
-| **Save project** | `Ctrl+S` | Saves the project. Without a project, it creates one from the work. |
+Each thing is in one menu only: the project button switches the project, **File** has what goes in and out and
+saving, **View** what is shown, **Tools** the windows and settings, **Help** the manual and the guide. While a menu is
+open, point at another menu's name to open that one instead; `←` and `→` go to the menu beside it.
 
-How each kind of file opens is in [Opening programs, disks and tapes](02-opening-files.md).
+<!-- shot: window-menus
+setup: the showcase demo loaded; View in the title bar clicked
+area: the left of the title bar with the View menu open under it
+callouts:
+1. the project button
+2. File
+3. Tools
+4. Help
+5. Tabs
+6. Side panel
+7. Bottom panel
+8. Light theme
+-->
+![The title bar's menus with View open: the tabs, the side panel's views, the bottom panel's tabs and the panels](images/window-menus.png)
+
+1. **The project button** — the project's menu: its folder, the projects opened last, another project, the start screen.
+2. **File** — programs, cartridges, snapshots, disks and tapes, and saving.
+3. **Tools** — Settings and its pages, the command palette, the file manager, the C64 Ultimate, the terminal.
+4. **Help** — this manual and its parts, the keyboard shortcuts, the scripting guide.
+5. **Tabs** — in **View**, the menu open here (beside File): each tab of the tab row; the one shown is ticked.
+6. **Side panel** — each view of the side panel.
+7. **Bottom panel** — each tab the bottom panel has now.
+8. **Light theme** — after the switches of the panels and the inspector.
 
 #### The project menu
 
@@ -232,12 +250,70 @@ Click the project button at the left of the title bar:
 
 | Item | What it does |
 | --- | --- |
-| **Show the project folder** | Opens the project's folder in Windows Explorer. |
-| **Save project** | Saves at once (`Ctrl+S`). Mimir also saves as you work. |
-| **Create a project from this work…** | Shown instead of the two above when there is no project. |
-| **Save a copy of the project file…** | Writes the project file somewhere else, as it is now. |
+| **Show the project folder** | Opens the project's folder in Windows Explorer. Not there without a project. |
+| **Projects opened last** | The projects you opened last, up to eight: click one to open it. An Assembler project has the code icon. |
 | **Open project…** | Opens another project. |
 | **Close the project (start screen)** | Saves and goes back to the start screen. Without a project it says **Start screen**. |
+
+Saving is in the **File** menu.
+
+#### The File menu
+
+| Item | Key | What it does |
+| --- | --- | --- |
+| **Smart attach…** | | Opens any file Mimir knows, each as its extension says. |
+| **Open PRG files…** | `Ctrl+O` | Opens one or more programs. |
+| **Add PRG files to the project…** | | Adds programs beside those open. Shown once a program is open. |
+| **Open a cartridge (.crt)…** | | Opens a cartridge image. |
+| **Open a VICE snapshot (.vsf)…** | | Opens a snapshot VICE saved. |
+| **Open the VICE quicksave snapshot** | `F9` | Opens the snapshot `Alt+F11` in VICE saved last. |
+| **Mount disk images (D64, G64)…** | | Puts one or more disks in drive 8. With a disk in, **Add disk images…** and **Eject** follow. |
+| **Insert tape images (TAP, T64)…** | | Puts one or more tapes in the datasette. With a tape in, **Add tape images…** and **Eject** follow. |
+| **Continue in the Assembler…** | | Goes on with the program as an Assembler project. See [the Assembler](10-assembler.md). |
+| **Save project** | `Ctrl+S` | Saves the project at once (Mimir also saves as you work). Without a project it says **Save: create a project from this work…**. |
+| **Save a copy of the project file…** | | Writes the project file somewhere else, as it is now. |
+
+In an Assembler project the File menu has the disks and the tapes, **Export to a disk image…**, **Release…**,
+**Write build.bat and build.sh beside the main file**, and the two saves; it opens no programs, since the program is
+what the sources make.
+
+How each kind of file opens is in [Opening programs, disks and tapes](02-opening-files.md).
+
+#### The View menu
+
+| Part | What it has |
+| --- | --- |
+| **Tabs** | Each tab of the tab row: a click shows it. The tab shown is ticked. |
+| **Side panel** | Each view of the side panel: **Explorer**, **Blocks**, **Symbols**, **Bookmarks** (`Ctrl+B`), **Pack**. |
+| **Bottom panel** | Each tab of the bottom panel. In an Assembler project, the tabs under the Assembler's code instead (**Problems**, **Build**, **KERNAL**, **Zero page** and the rest). |
+| **Show the side panel**, **Show the bottom panel** | Switch the panels on and off (`Ctrl+Shift+B`, `Ctrl+J`). |
+| **Keep the inspector open beside the editor** | Off: the inspector folds to a strip at the right edge. |
+| **Light theme** | The light theme; off, the dark one. |
+
+#### The Tools menu
+
+| Item | What it does |
+| --- | --- |
+| **Settings…** | Opens Settings (`Ctrl+,`). |
+| **Settings page** | Opens Settings at one of its pages: **General**, **MCP** and the rest, each with its group. |
+| **Command palette** | Every command, searched by its name (`Ctrl+Shift+P`). |
+| **Files: the file manager** | See [the file manager](12-file-manager.md). |
+| **C64 Ultimate…** | See [the C64 Ultimate](13-c64-ultimate.md). |
+| **Terminal in the project folder** | The same as the **Terminal** icon. |
+| **Open the export in …** | The same as the **Editor** icon. Not in an Assembler project. |
+| **Analysis overview**, **Build templates…** | Not in an Assembler project, which has **Templates** and the **Macro and code libraries** instead. |
+
+#### The Help menu
+
+| Item | What it does |
+| --- | --- |
+| **User manual** | Opens this manual in a tab of its own. |
+| **User manual: a part** | Opens the manual at one of its parts. |
+| **Keyboard shortcuts** | Opens [Keyboard shortcuts](15-keyboard.md). |
+| **Save the user manual as a PDF…** | The whole manual, with its pictures, as one PDF. |
+| **Scripting guide** | Opens the guide to scripts (`Shift+F1`); also in a tab of its own, and as a PDF. |
+| **The listing's keys**, **Load the showcase demo** | Not in an Assembler project. |
+| **Technical specification (SPEC.md)** | How Mimir is built, in detail. |
 
 ### The activity bar and the side panel
 
@@ -483,7 +559,7 @@ them instead. See [Opening programs, disks and tapes](02-opening-files.md).
 Without a project, the project button says **No project**, with a dot when the work has changes that are in no
 project. To keep the work:
 
-1. Press `Ctrl+S`, or click the project button and pick **Create a project from this work…**.
+1. Press `Ctrl+S`, or open the **File** menu and pick **Save: create a project from this work…**.
 2. Type a name and pick the folder, as for a new project.
 3. Click **Create project**.
 
@@ -503,7 +579,7 @@ When you close Mimir with such work, it asks **Save the work before Mimir closes
 
 ### A copy of the project file
 
-**Save a copy of the project file…** (in the project menu and the palette) writes the project file somewhere else, as
+**Save a copy of the project file…** (in the File menu and the palette) writes the project file somewhere else, as
 it is now. The project goes on in its own folder.
 
 ### Back to the start screen

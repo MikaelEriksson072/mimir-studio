@@ -366,6 +366,20 @@ Scratchpads window. See [Scripts](14-scripts.md) and [the scripting guide](../sc
 
 ## Lists and dialogs
 
+### Menus
+
+The menus of the title bar (**File**, **View**, **Tools**, **Help** and the project button's), the right-click menus and the
+others:
+
+| Key | What it does |
+|---|---|
+| `↑` `↓` `Home` `End` | move |
+| `→` or `Enter` | into a submenu |
+| `←` | out of a submenu; on a menu of the title bar, the menu to the left |
+| `→` on a menu of the title bar (not on a submenu's item) | the menu to the right |
+| `Enter` or `Space` | choose |
+| `Esc` | out of a submenu, then closes the menu |
+
 ### The Breakpoints list
 
 | Key | What it does |

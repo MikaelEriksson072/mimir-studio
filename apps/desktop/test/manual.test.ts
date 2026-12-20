@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { guideSections } from '../src/lib/guide';
-import { manualLink, manualParts, manualPrintPage, manualSections, partId, renderManual, shownMarkdown, type ManualPart } from '../src/lib/manual';
+import { MANUAL_CONTENTS, manualLink, manualParts, manualPrintPage, manualSections, partId, renderManual, shownMarkdown, type ManualPart } from '../src/lib/manual';
 
 const DOCS = join(__dirname, '..', '..', '..', 'docs');
 const DIR = join(DOCS, 'manual');
@@ -27,6 +27,10 @@ describe('the user manual', () => {
       expect(md.trimStart().startsWith('# '), `${p.file} starts with its title`).toBe(true);
       expect(guideSections(md).filter(s => s.level === 1), `${p.file} has one title`).toHaveLength(1);
     }
+  });
+
+  it('has the contents the Help menu lists: each part with its title, in their order', () => {
+    expect(MANUAL_CONTENTS).toEqual(parts.map(p => ({ num: p.num, title: /^# (.+)$/m.exec(p.md)?.[1] })));
   });
 
   it('has links that all reach a place: in the manual, the scripting guide and its API reference', () => {

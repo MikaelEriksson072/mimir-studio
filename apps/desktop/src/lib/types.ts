@@ -75,8 +75,9 @@ export type MenuItem =
   | { header: string }
   | { label: string; key?: string; checked?: boolean; icon?: IconName; run: () => void }
   | { label: string; icon?: IconName; children: MenuItem[] };
-/** `owner`: the button that opened it, which closes it again */
-export interface ContextMenuState { x: number; y: number; items: MenuItem[]; owner?: string }
+/** `owner`: the button that opened it, which closes it again; `side`: a menu of the title bar's row, where ← and → on
+ *  the menu itself (not in a submenu) open the menu beside it (-1 the one to the left, 1 to the right) */
+export interface ContextMenuState { x: number; y: number; items: MenuItem[]; owner?: string; side?: (dir: -1 | 1) => void }
 
 export interface KickBuild {
   ok: boolean;

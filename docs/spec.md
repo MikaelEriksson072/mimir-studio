@@ -15174,7 +15174,7 @@ den byggda appen: fliken startade den med `--mcp-config`, och `/mcp` visade `mim
 
 | Region | Innehåll |
 |---|---|
-| Titelrad | File-menyn (Smart attach, 13.4b; öppna PRG-filer, en cartridge eller en VICE-snapshot, montera en D64; spara), Ångra/Gör om, kommandosök, Analysis overview (14.1b), Terminal (13.6) och Editor som ikoner, **Build & Run** med sin meny (Verify, Export …, se *Titelraden* nedan), inställningar |
+| Titelrad | Projektets knapp och menyraden File, View, Tools, Help (se *Menyraden* nedan: File har Smart attach, 13.4b; öppna PRG-filer, en cartridge eller en VICE-snapshot, montera en D64; spara), Ångra/Gör om, kommandosök, Analysis overview (14.1b), Terminal (13.6) och Editor som ikoner, **Build & Run** med sin meny (Verify, Export …, se *Titelraden* nedan), inställningar |
 | Aktivitetsrad | Explorer, Blocks, Symbols, Bookmarks (med antal), Pack (med antal intervall), re-assemblerns kodbibliotek (10.8; ett Assembler-projekts *Macros and code* står längst ner i Assemblerns fillista), specifikation, kommandopalett. Skripten och biblioteket har ingen knapp här: deras flikar står alltid i flikraden (10.3, 10.6). Knappen för vyn som visas fäller ihop sidopanelen; är den ihopfälld är ingen knapp vald, och en vys knapp visar panelen igen med den vyn |
 | Sidopanel | **Explorer**: filer, monterad disk (13.5) direkt under dem, VICE-quicksave, patchar (10.2, när det finns några), skräp (11.7, när det finns), loaders, programstart och minneskarta (64 KB-remsa och segmentlista), var och en ett kort vars rubrik öppnar och fäller ihop det (alla kort är stängda när appen startar; det användaren öppnar står öppet resten av körningen men sparas inte, `sideOpen`) med vad det rymmer bredvid rubriken (*1 file*, *none found*, quicksavens tid, startadressen, antal block). *Demo* och *+* (lägg till PRG-filer) står i Files rubrik och **Add PRG file…** under filerna: båda lägger PRG-filer till projektet (ett tomt projekt öppnar dem), medan File-menyn öppnar ett nytt program eller monterar en D64; hjälptexterna är en rad, resten står i knapparnas tips. Pack-vyns sektioner är likadana kort. **Blocks**: filtrerbar lista, en mapp per blocktyp. Ett klick på ett block går till det i listningen; Shift+klick visar det markerat i typens egen vy (`blockView`): sprites, charset, bitmapp och skärmmatris i Graphics ritade som sin typ (multicolor som blocket, en bitmapp så hög som den är, rutnätet flyttat så att en cell börjar vid blocket), text i Memory som `i` (PETSCII) eller `ii` (skärmkoder) med raderna från dess första byte, övriga data (bytes, ord, tabeller, musik, fill) i Memory som `m`, och kod, BASIC och flyttad kod markerad i listningen. Varje rads tips säger vart Shift+klick går. **Symbols**: etiketter (med antal referenser) och använda hårdvaruregister. **Bookmarks**: anteckningarna efter adress (10). **Scripts**: projektets skript, att köra, öppna och ta bort (10.3). **Pack**: packning med Brokkr eller Exomizer (13.8). Vyns rubrik står kvar överst när vyn rullas, och knappen längst till höger på den fäller ihop panelen (se nedan) |
 | Editor | Flikar: **Listing** (interaktiv, virtualiserad; vänsterkolumnen visar adress eller radnummer, och längst till vänster, som i SourceGen, var byten står i filen den öppnades från: `+000050`. En PRG:s byte står efter dess laddadress (`$0801` är `+000002`), ett cartridge-chips i dess CHIP-paket i `.crt`-filen (bank 0:s `$8000` i en vanlig cartridge är `+000050`, efter huvudet och paketets huvud) och en snapshots RAM i dess C64MEM-modul i `.vsf`-filen; tipset säger offseten decimalt och filen. Brytaren *Offset* i listningens vy slår av och på kolumnen, som är på från början och sparas med de andra valen; `fileOffsetBases`, `packages/core/src/offsets.ts`), **Graphics** (allt minne som tecken, sprites eller bitmappar, 14.5), **Memory** (minnet som VICE-monitorns `m`, `i` och `ii`, 14.6), **main.asm** (Monaco), **SPEC.md** |
@@ -15202,6 +15202,58 @@ General → *Panels* (*Theme*: Dark / Light, sparas som förut i `kr.theme`), oc
 beside Build & Run, Terminal and Editor as icons, the theme in Settings* (inga knappar för Verify, Export och tema, ikonerna,
 Build & Run och inställningarna i ett fönster på 1100 px, menyn under pilen i fönstret, Verify från den, temat ljust och
 mörkt igen från Settings), och testerna som exporterar (`fromBuildMenu` i `e2e/helpers.ts`) och byter tema.
+
+**Menyraden** (2026-12-20, användaren: "skulle behöva fixa till den övre meny raden. Save projekt är i båda flikarna(se bild),
+skulle också vilja uppdatera med mer tab's. En med shortcuts till olika delar(settings
+tillexempel), en help meny som ger tillgång till user manualen och script manualen. Gör en övergripande analys av
+menyerna och gör förändringarna efter vilket läge man kör i (assembler, re-assembler/debug)"). Analysen: projektets
+meny och File hade båda *Save project* (och utan projekt *Create a project from this work…* i den ena, *Save: create a
+project…* i den andra, samma sak), *Save a copy of the project file…* låg i projektets meny fast den sparar, menyn vid
+Build & Run hade *Open the export in …* och *Open a terminal …* som också är ikoner bredvid den, manualen hade bara sin
+ikon och skriptguiden bara paletten och Shift+F1, Settings sidor nåddes bara inifrån Settings, och vyerna, flikarna och
+panelerna hade inget annat ställe än sina egna knappar och paletten. Nu har titelraden efter projektets knapp en rad
+med fyra menyer (`TITLE_MENUS` i `TitleBar.tsx`, `titleMenuItems` och `openTitleMenu` i `App.tsx`), och var sak finns
+i en meny:
+- **Projektets knapp** byter projekt: *Show the project folder* (med projekt), *Projects opened last* (de åtta senaste
+  som finns kvar, utom det öppna, från `projectStart`; ett Assembler-projekt med kodikonen; två med samma namn med sin
+  mapp), *Open project…*, *Close the project (start screen)* / *Start screen*. Inget sparande.
+- **File** har det som går in och ut och sparandet. Re-assemblern: *Smart attach…*, *Open PRG files…* (Ctrl+O), *Add
+  PRG files to the project…* (med ett program öppet), *Open a cartridge*, *Open a VICE snapshot*, *Open the VICE
+  quicksave snapshot* (F9), diskarna och banden (*Mount*, och med en disk eller ett band i *Add … beside* och *Eject*),
+  *Continue in the Assembler…*, *Save project* / *Save: create a project from this work…* (Ctrl+S), *Save a copy of the
+  project file…*. Ett Assembler-projekt: diskarna och banden, *Export to a disk image…*, *Release…*, *Write build.bat
+  and build.sh beside the main file* och de två sparandena (inga program öppnas: programmet är det källorna gör).
+- **View** visar: *Tabs* (flikarna i flikraden utom guidens, manualens och specens, som är Help:s; den som visas
+  bockad), *Side panel* (`ACTIVITY_ITEMS` som aktivitetsfältet har dem, tangenten bakom namnet), *Bottom panel* (de flikar
+  panelen har just nu) eller i ett Assembler-projekt *Under the Assembler's code* (Problems, Build, Last run,
+  Breakpoints, KERNAL, Raster time, Profile, Tests, Zero page, Messages, MCP: fliken visas och panelen fälls ut), sedan
+  *Show the side panel* (Ctrl+Shift+B), *Show the bottom panel* / *Show the Assembler's output* (Ctrl+J), *Keep the
+  inspector open beside the editor* och *Light theme*.
+- **Tools**: *Settings…* (Ctrl+,), *Settings page* (en undermeny med sidorna som Settings har dem i läget, `SETTINGS_PAGES`
+  och `settingsPageShown` i `Settings.tsx`, "Grupp: sida"), *Command palette*, *Files*, *C64 Ultimate…*, *Terminal in the
+  project folder*, och i re-assemblern *Open the export in …*, *Analysis overview* (med något att analysera) och *Build
+  templates…*, i ett Assembler-projekt *Templates…* och *Macro and code libraries*.
+- **Help**: *User manual*, *User manual: a part* (de sexton delarna, `MANUAL_CONTENTS` i `lib/manual.ts`, som
+  `test/manual.test.ts` jämför med delarnas rubriker: manualens filer laddas bara med dess flik), *Keyboard shortcuts*
+  (del 15), *Save the user manual as a PDF…*, *Scripting guide* (Shift+F1), *Scripting guide in a tab of its own*, *Save
+  the scripting guide as a PDF…*, i re-assemblern *The listing's keys* och *Load the showcase demo*, och *Technical
+  specification (SPEC.md)*.
+
+Menyn vid Build & Run har inte längre editorn och terminalen (de är ikoner bredvid den och finns i Tools). Ikonerna till
+höger (Files, Ultimate, Terminal, Editor, manualen, Settings) är kvar: de är knappar, inte en meny, och det smala fönstret
+har dem när menyraden inte får plats (`hide-narrow`). Medan en av radens menyer är öppen (projektets också) öppnar
+pekaren på en annan av dess knappar den i stället, och `←`/`→` på menyn själv (inte i en undermeny) öppnar menyn
+bredvid, runt raden (`ContextMenuState.side`, `ContextMenu.tsx`); en klick på den öppnas egna knapp stänger den. Under
+1100 px tappar Files och Ultimate sina namn och menyorden blir tätare, under 1000 px Mimirs namn, så att raden får plats
+till 900 px, där det smala läget tar över. Mina val, inte användarens ord: namnen och ordningen File, View, Tools, Help;
+projektets knapp som det som byter projekt (med de senast öppnade) och sparandet bara i File; ingen Edit- eller
+Run-meny (ångra och gör om är ikoner, och Build & Run och Debug har sina menyer); ikonerna kvar bredvid menyerna;
+Settings sidor som en undermeny; manualens delar som en undermeny; editorn och terminalen ur menyn vid Build & Run.
+Prövat: e2e `title-menus.spec.ts` (re-assemblern: varje meny, inget i två menyer, ett Save, pekaren och pilarna, View
+visar en flik, en tabb i panelen och en vy, Tools öppnar Settings på MCP och sidorna är Settings egna i dess ordning,
+Help öppnar del 8 och guidens flik, menyn vid Build & Run utan editor och terminal; ett Assembler-projekt: dess menyer,
+inget två gånger, View öppnar KERNAL under koden, Settings sidor ett Assembler-projekts, ett projekt i *Projects opened
+last* öppnas).
 
 **Hjälptexterna** (2026-12-10, samma önskan, förslaget om hjälptext som alltid syns). Hjälp som stod under en vy eller
 en sektion hela tiden, två eller tre rader, ligger nu under ett **?** (`HelpTip`, `src/components/HelpTip.tsx`): ett

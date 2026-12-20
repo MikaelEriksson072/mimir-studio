@@ -51,7 +51,7 @@ test('open a PRG, save and export through stubbed file dialogs', async ({ workDi
   await test.step('File → Open PRG files… opens a PRG; the File button closes its menu too', async () => {
     await file.click();
     await expect(file).toHaveAttribute('aria-expanded', 'true');
-    await expect(menu.getByRole('menuitem')).toHaveText(['Smart attach…', 'Open PRG files…Ctrl+O', 'Open a cartridge (.crt)…', 'Open a VICE snapshot (.vsf)…', 'Mount disk images (D64, G64)…', 'Insert tape images (TAP, T64)…', 'Continue in the Assembler…', 'Save: create a project from this work…Ctrl+S']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Smart attach…', 'Open PRG files…Ctrl+O', 'Add PRG files to the project…', 'Open a cartridge (.crt)…', 'Open a VICE snapshot (.vsf)…', 'Open the VICE quicksave snapshotF9', 'Mount disk images (D64, G64)…', 'Insert tape images (TAP, T64)…', 'Continue in the Assembler…', 'Save: create a project from this work…Ctrl+S', 'Save a copy of the project file…']);
     await file.click();
     await expect(menu).toBeHidden();
     await expect(file).toHaveAttribute('aria-expanded', 'false');
@@ -889,8 +889,7 @@ test('pack with Exomizer: the whole build or chosen blocks, checked with desfx, 
     // without a project, a copy of the project file (Save makes a project of the work)
     const out = join(work, 'packed.mimir.json');
     await stubDialogs(app, { save: out });
-    await page.getByRole('button', { name: 'No project' }).click();
-    await page.getByRole('menuitem', { name: 'Save a copy of the project file…' }).click();
+    await fromFileMenu(page, 'Save a copy of the project file…');
     await expect(toast(page, `A copy of the project saved to ${out}`)).toBeVisible();
     expect(JSON.parse(readFileSync(out, 'utf8')).pack).toMatchObject({ mode: 'sfx', start: 'jmp', jmp: 0x0810, effect: 'default' });
   });
@@ -1608,14 +1607,14 @@ test('the title bar: Verify and Export in the menu beside Build & Run, Terminal 
     await expect(bar.getByRole('button', { name: /Build & Run/ })).toContainText('Build & Run');
   });
 
-  await test.step('the menu: where Build & Run runs it (Mimir\'s C64 ticked, VICE), Verify, Export, the editor and the terminal; Verify from it verifies', async () => {
+  await test.step('the menu: where Build & Run runs it (Mimir\'s C64 ticked, VICE), Verify and Export (the editor and the terminal are icons and in Tools); Verify from it verifies', async () => {
     await more.click();
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     const menu = page.getByRole('menu');
     await expect(menu.getByRole('menuitemcheckbox')).toHaveText([/^Mimir's C64: build with KickAss.jar and run there, Debug in Mimir going on\s*F5$/, /^VICE \(x64sc\): build with KickAss.jar and run there$/]);
     await expect(menu.getByRole('menuitemcheckbox', { name: /^Mimir's C64/ })).toBeChecked();
     await expect(menu.getByRole('menuitemcheckbox', { name: /^VICE/ })).not.toBeChecked();
-    await expect(menu.getByRole('menuitem')).toHaveText([/^C64 Ultimate: build with KickAss\.jar and run on it \(its address is asked for first\)\s*Alt\+F5$/, /^C64 Ultimate…: its window/, /^Verify the round-trip/, /^Export the Kick Assembler project to a folder…/, /^Open the export in/, /^Open a terminal in the project folder/]);
+    await expect(menu.getByRole('menuitem')).toHaveText([/^C64 Ultimate: build with KickAss\.jar and run on it \(its address is asked for first\)\s*Alt\+F5$/, /^C64 Ultimate…: its window/, /^Verify the round-trip/, /^Export the Kick Assembler project to a folder…/]);
     // in the window, under the button
     const m = (await menu.boundingBox())!, b = (await more.boundingBox())!;
     expect(m.y).toBeGreaterThanOrEqual(b.y + b.height);

@@ -81,8 +81,9 @@ import { animDataText, chunkAnimData, type AnimData } from './lib/storeanim';
 import { packKeyOf, projectPack } from './lib/pack';
 import { Icon, LVL_ICON } from './lib/icons';
 import type { BuildState, CartCheck, Changed, Command, ContextMenuState, DiskSide, Editing, KickBuild, MediaImage, MenuItem, Message, MountedDisk, MountedTape, NavOptions, ScrollReq, Sel, Toast, ToastKind, UiProblem, ViewAt } from './lib/types';
-import { TitleBar } from './components/TitleBar';
-import { ActivityBar } from './components/ActivityBar';
+import { TitleBar, TITLE_MENUS, type TitleMenu } from './components/TitleBar';
+import { ActivityBar, ACTIVITY_ITEMS } from './components/ActivityBar';
+import { MANUAL_CONTENTS, partId } from './lib/manual';
 import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
@@ -98,7 +99,7 @@ import { FindBar } from './components/FindBar';
 import { Inspector } from './components/Inspector';
 import { AsmBlockType } from './components/AsmBlockType';
 import { BitfirePanel, BoozePanel, BOTTOM_TABS, BuildPanel, CovertPanel, DlocPanel, IfflPanel, KrillPanel, LogList, MessagesPanel, DiskSpeedPanel, ParaProtectPanel, PirateSlayerPanel, ProblemsPanel, RasterPanel, RelocPanel, SparklePanel, SpindlePanel, StatsPanel, TapePanel, XrefPanel } from './components/BottomPanel';
-import { SettingsModal, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
+import { SETTINGS_PAGES, SettingsModal, settingsPageShown, type AppPrefs, type AsmSettings, type SettingsPage } from './components/Settings';
 import { McpActivity, McpApprove, McpChip } from './components/Mcp';
 import { McpTerminal } from './components/McpTerminal';
 import { MCP_RUN_ID, mcpHear, mcpSaid, mcpWhenGone, setMcpHost, startMcp } from './lib/mcp-host';
@@ -106,7 +107,7 @@ import { refreshMcp, useMcp } from './store/mcp';
 import type { McpCallEvent } from '../shared/mcp';
 import { applyActionsPlan, applyScriptPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, mcpScriptAnswer, mcpScriptAsk, mcpScriptCount, mcpScriptNotRun, mcpScriptOf, mcpScriptPlan, type McpAnswer, type McpContext } from '@mimir/core';
 import { MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
-import { asmMachineOf, NO_TABS, useAssembler } from './store/assembler';
+import { asmMachineOf, NO_TABS, useAssembler, type AsmOutTab } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
 import { debugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
 import { CommandPalette, GotoModal } from './components/CommandPalette';
@@ -7135,44 +7136,143 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       setMemGo({ addr: b.start, n });
     }
   };
-  /** the title bar's project button: what can be done with the project, or with the work without one */
-  const projectMenu = (e: ReactMouseEvent<HTMLElement>) => {
-    if (menu?.owner === 'project') { setMenu(null); return; }
-    const r = e.currentTarget.getBoundingClientRect();
-    setMenu({ owner: 'project', x: r.left, y: r.bottom + 2, items: [
-      ...(home
-        ? [{ label: 'Show the project folder', run: () => void kr?.revealProject().catch((err: unknown) => toast(errorText(err), 'err')) }, { label: 'Save project', key: 'Ctrl+S', run: () => void saveProject() }]
-        : [{ label: 'Create a project from this work…', key: 'Ctrl+S', run: () => setModal('project') }]),
-      { label: 'Save a copy of the project file…', run: () => void saveProjectCopy() },
-      { sep: true },
-      { label: 'Open project…', run: () => void openProject() },
-      { label: home ? 'Close the project (start screen)' : 'Start screen', run: () => void toStartScreen() },
-    ] });
-  };
-  /** the title bar's File menu: Smart attach (any of them, by its extension), what to open (PRGs, a cartridge, a VICE
-   *  snapshot, a D64 to mount), each shown in its section of the Explorer, and save the project (a project made of the
-   *  work without one) */
-  const fileMenu = (e: ReactMouseEvent<HTMLElement>) => {
-    if (menu?.owner === 'file') { setMenu(null); return; }
-    const r = e.currentTarget.getBoundingClientRect();
-    setMenu({ owner: 'file', x: r.left, y: r.bottom + 2, items: asmMode ? [
-      { label: 'Mount disk images (D64, G64)…', run: () => void mountDisk() },
-      { label: 'Insert tape images (TAP, T64)…', run: () => void insertTape() },
-      { sep: true },
-      { label: 'Save project', key: 'Ctrl+S', run: () => void saveProject() },
-    ] : [
-      { label: 'Smart attach…', run: () => void smartAttach() },
-      { sep: true },
-      { label: 'Open PRG files…', key: 'Ctrl+O', run: () => void openPrgs(false, 'prg') },
-      { label: 'Open a cartridge (.crt)…', run: () => void openPrgs(false, 'crt') },
-      { label: 'Open a VICE snapshot (.vsf)…', run: () => void openPrgs(false, 'vsf') },
-      { label: 'Mount disk images (D64, G64)…', run: () => void mountDisk() },
-      { label: 'Insert tape images (TAP, T64)…', run: () => void insertTape() },
-      { sep: true },
-      { label: 'Continue in the Assembler…', run: () => void startContinue() },
-      { sep: true },
+  /* ---- the title bar's menus (spec 14.1, Menyraden): the project's button, then File, View, Tools and Help, each as
+   * the mode has it. Each thing is in one menu only: the project's button switches the project (its folder, the
+   * projects opened last, another one, the start screen), File has what goes in and out (files, disks, tapes) and
+   * saving, View what is shown, Tools the windows and settings, Help the manual and the scripting guide ---- */
+  /** the latest menu asked for: the project's waits for the projects opened last, and a menu asked for after it wins */
+  const titleAsk = useRef(0);
+  /** the items of one of the title bar's menus, as the mode and the work have it now */
+  const titleMenuItems = async (m: TitleMenu): Promise<MenuItem[]> => {
+    const asmPages = !!(asmMode && home && stored.asm);
+    const save: MenuItem[] = [
       { label: home ? 'Save project' : 'Save: create a project from this work…', key: 'Ctrl+S', run: () => void saveProject() },
-    ] });
+      { label: 'Save a copy of the project file…', run: () => void saveProjectCopy() },
+    ];
+    // the disks and the tapes: the Explorer shows what is mounted, in both modes
+    const media: MenuItem[] = [
+      { label: 'Mount disk images (D64, G64)…', icon: 'disk', run: () => void mountDisk() },
+      ...(disk ? [{ label: 'Add disk images beside the disks mounted…', run: () => void mountDisk(true) },
+        { label: disks.length > 1 ? `Eject ${disk.name} and the other disks mounted` : `Eject ${disk.name}`, run: ejectDisk }] : []),
+      { label: 'Insert tape images (TAP, T64)…', icon: 'tape', run: () => void insertTape() },
+      ...(tape ? [{ label: 'Add tape images beside the tapes there…', run: () => void insertTape(true) },
+        { label: tapes.length > 1 ? `Eject the tape ${tape.name} and the other tapes` : `Eject the tape ${tape.name}`, run: ejectTape }] : []),
+    ];
+    switch (m) {
+      case 'project': {
+        const recent = kr ? (await kr.projectStart().catch(() => null))?.recent ?? [] : [];
+        const others = recent.filter(r => r.exists && r.file !== home?.file).slice(0, 8);
+        // (two projects of one name: each with its folder)
+        const twice = (n: string) => others.filter(r => r.name === n).length > 1;
+        return [
+          ...(home ? [{ label: 'Show the project folder', icon: 'folder', run: () => void kr?.revealProject().catch((err: unknown) => toast(errorText(err), 'err')) } as MenuItem, { sep: true } as MenuItem] : []),
+          ...(others.length ? [{ header: 'Projects opened last' } as MenuItem, ...others.map((r): MenuItem => ({ label: twice(r.name) ? `${r.name} (${r.dir})` : r.name, icon: r.asm ? 'code' : 'folder', run: () => void openProject(r.file) }))] : []),
+          { label: 'Open project…', run: () => void openProject() },
+          { sep: true },
+          { label: home ? 'Close the project (start screen)' : 'Start screen', run: () => void toStartScreen() },
+        ];
+      }
+      case 'file': return asmMode ? [
+        ...media,
+        { sep: true },
+        { label: 'Export to a disk image: the program and the project\'s files on a D64 or D81…', run: () => asmAsk2('disk') },
+        { label: 'Release: a disk image, a tape, a cartridge or a PRG, packed or not…', run: () => setAsmRelease(true) },
+        { label: 'Write build.bat and build.sh beside the main file', run: () => void asmScripts() },
+        { sep: true },
+        ...save,
+      ] : [
+        { label: 'Smart attach…', run: () => void smartAttach() },
+        { sep: true },
+        { label: 'Open PRG files…', key: 'Ctrl+O', run: () => void openPrgs(false, 'prg') },
+        ...(project.files.length ? [{ label: 'Add PRG files to the project…', run: () => void openPrgs(true, 'add') }] : []),
+        { label: 'Open a cartridge (.crt)…', icon: 'cartridge', run: () => void openPrgs(false, 'crt') },
+        { label: 'Open a VICE snapshot (.vsf)…', run: () => void openPrgs(false, 'vsf') },
+        { label: 'Open the VICE quicksave snapshot', key: 'F9', run: () => void openQuicksave() },
+        { sep: true },
+        ...media,
+        { sep: true },
+        { label: 'Continue in the Assembler…', run: () => void startContinue() },
+        { sep: true },
+        ...save,
+      ];
+      case 'view': {
+        const a = useAssembler.getState(), onAsm = asmMode && tab === 'asm';
+        // (the guide's, the manual's and the specification's tabs are Help's)
+        const shownTabs: MenuItem[] = tabs.filter(([k]) => k !== 'guide' && k !== 'manual' && k !== 'spec')
+          .map(([k, , l]) => ({ label: l, checked: tab === k, run: () => (k === 'library' ? showLibrary() : k === 'cheats' ? openCheats() : setUi({ tab: k })) }));
+        const views: MenuItem[] = ACTIVITY_ITEMS.filter(([k]) => !(asmMode ? ASM_HIDDEN_VIEWS : ASM_ONLY_VIEWS).includes(k)).map(([k, , own]) => {
+          const l = (!asmMode && REASM_LABELS[k]) || own, keyed = /^(.*) \((Ctrl\+[^)]*)\)$/.exec(l);
+          return { label: keyed ? keyed[1] : l, ...(keyed ? { key: keyed[2] } : {}), checked: sidePanel && activity === k, run: () => setUi({ activity: k, sidePanel: true }) };
+        });
+        // an Assembler project's output under the code (the Assembler tab's), else the window's bottom panel
+        const outs: [AsmOutTab, string][] = [['problems', 'Problems'], ['build', 'Build'], ['run', 'Last run'], ['breaks', 'Breakpoints'], ['kernal', 'KERNAL'], ['raster', 'Raster time'], ['profile', 'Profile'], ['tests', 'Tests'], ['zp', 'Zero page'], ['messages', 'Messages'], ['mcp', 'MCP']];
+        const under: MenuItem[] = asmMode
+          ? [{ header: 'Under the Assembler\'s code' }, ...outs.map(([k, l]): MenuItem => ({ label: l, ...(k === 'breaks' ? { key: 'Ctrl+Alt+B' } : {}), checked: onAsm && !a.outFolded && a.outTab === k, run: () => { setUi({ tab: 'asm' }); useAssembler.getState().set({ outTab: k, outFolded: false }); } }))]
+          : bottomTabs.length ? [{ header: 'Bottom panel' }, ...bottomTabs.map(([k, l]): MenuItem => ({ label: l, ...(k === 'breaks' ? { key: 'Ctrl+Alt+B' } : {}), checked: panelOpen && shownBottom === k, run: () => (k === 'breaks' ? showBreakList() : setUi({ bottom: k, panelOpen: true })) }))] : [];
+        return [
+          { header: 'Tabs' }, ...shownTabs,
+          { sep: true }, { header: 'Side panel' }, ...views,
+          { sep: true }, ...under,
+          { sep: true },
+          { label: 'Show the side panel', key: 'Ctrl+Shift+B', checked: sidePanel, run: () => toggleSide() },
+          { label: onAsm ? 'Show the Assembler\'s output' : 'Show the bottom panel', key: 'Ctrl+J', checked: onAsm ? !a.outFolded : panelOpen,
+            run: () => { if (onAsm) { const s = useAssembler.getState(); s.set({ outFolded: !s.outFolded, outOpen: s.outFolded }); } else setUi({ panelOpen: !useUi.getState().panelOpen }); } },
+          { label: 'Keep the inspector open beside the editor', checked: inspector !== 'auto', run: () => setInspector(inspector === 'auto' ? 'open' : 'auto') },
+          { sep: true },
+          { label: 'Light theme', checked: theme === 'light', run: () => setUi({ theme: theme === 'dark' ? 'light' : 'dark' }) },
+        ];
+      }
+      case 'tools': return [
+        { label: 'Settings…', key: 'Ctrl+,', icon: 'sliders', run: () => { setSettingsPage(undefined); setModal('settings'); } },
+        { label: 'Settings page', children: SETTINGS_PAGES.filter(pg => settingsPageShown(pg.id, asmPages)).map((pg): MenuItem => ({ label: `${pg.group}: ${pg.label}`, run: () => { setSettingsPage(pg.id); setModal('settings'); } })) },
+        { label: 'Command palette', key: 'Ctrl+Shift+P', icon: 'search', run: () => setModal('palette') },
+        { sep: true },
+        { label: 'Files: the file manager', icon: 'files', run: () => setModal('files') },
+        { label: 'C64 Ultimate…', icon: 'ultimate', run: () => setModal('ultimate') },
+        { label: 'Terminal in the project folder', icon: 'prompt', run: () => void openTerminal() },
+        ...(asmMode ? [] : [{ label: `Open the export in ${editors?.current?.name ?? 'an external editor'}`, icon: 'code', run: () => void openEditor() } as MenuItem]),
+        { sep: true },
+        ...(asmMode ? [
+          { label: 'Templates: ready-made code to add to the project…', run: showAsmTemplates },
+          { label: 'Macro and code libraries', key: 'Ctrl+Shift+M', icon: 'codelib', run: () => showCodeLib() },
+        ] as MenuItem[] : [
+          ...(project.files.length > 0 || project.cart ? [{ label: 'Analysis overview', icon: 'overview', run: () => setModal('overview') } as MenuItem] : []),
+          { label: 'Build templates…', run: () => openTemplates() },
+        ] as MenuItem[]),
+      ];
+      case 'help': return [
+        { label: 'User manual', icon: 'help', run: () => openManual() },
+        { label: 'User manual: a part', children: MANUAL_CONTENTS.map((c): MenuItem => ({ label: `${+c.num}. ${c.title}`, run: () => openManual(partId(c.num)) })) },
+        { label: 'Keyboard shortcuts', run: () => openManual(partId('15')) },
+        { label: 'Save the user manual as a PDF…', run: () => void saveManualPdf() },
+        { sep: true },
+        { label: 'Scripting guide', key: 'Shift+F1', icon: 'guide', run: () => openScriptGuide() },
+        { label: 'Scripting guide in a tab of its own', run: () => openGuideTab() },
+        { label: 'Save the scripting guide as a PDF…', run: () => void saveScriptGuidePdf() },
+        { sep: true },
+        ...(asmMode ? [] : [
+          { label: 'The listing\'s keys', key: '?', run: () => { if (useUi.getState().tab !== 'listing') { setUi({ tab: 'listing' }); requestAnimationFrame(() => useListingKeys.getState().toggle(null)); } else useListingKeys.getState().toggle(document.querySelector('.welcome-keys-btn')); } },
+          { label: 'Load the showcase demo (every block type, with a guided tour)', run: () => loadDemo() },
+        ] as MenuItem[]),
+        { label: 'Technical specification (SPEC.md)', icon: 'doc', run: () => setUi({ tab: 'spec' }) },
+      ];
+    }
+  };
+  /** open menu `m` of the title bar under its button; `click`: the button was clicked, so its own menu open closes */
+  const openTitleMenu = async (m: TitleMenu, el: HTMLElement | null, click = false) => {
+    if (click && menu?.owner === m) { setMenu(null); return; }
+    if (!el) return;
+    const ask = ++titleAsk.current, r = el.getBoundingClientRect();
+    const items = await titleMenuItems(m);
+    if (ask !== titleAsk.current) return;
+    setMenu({ owner: m, x: r.left, y: r.bottom + 2, items, side: dir => {
+      // (← and → go round the row; a menu whose button is not shown, in a narrow window, is passed)
+      const n = TITLE_MENUS.length;
+      for (let i = 1; i < n; i++) {
+        const next = TITLE_MENUS[(TITLE_MENUS.indexOf(m) + dir * i + n * n) % n], b = document.querySelector<HTMLElement>(`[data-tb-menu="${next}"]`);
+        if (b && b.offsetParent) { void openTitleMenu(next, b); return; }
+      }
+    } });
   };
   /** what Debug runs in, how it stops, the window while debugging, the breakpoints, cheats and Debug from here: the menu
    *  of the ▾ beside Debug in the listing's tab row, and while debugging beside Stop in the debugger's bar (spec 14.1,
@@ -7221,8 +7321,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** the debugger's bar is over the view (the listing, the source, Memory, Graphics or Cheats) */
   const dbgBar = reasmDbg.on && !!reasmDbg.d && (tab === 'listing' || tab === 'source' || tab === 'mem' || tab === 'gfx' || tab === 'cheats');
   /** the title bar's menu beside Build & Run (spec 14.1, Titelraden): where Build & Run runs the program (Mimir's C64 or
-   *  VICE: the one clicked runs it now and is Build & Run's from then on, spec 13.2), Verify and Export, which had
-   *  buttons of their own, and the external editor and the terminal, which are icons beside it */
+   *  VICE: the one clicked runs it now and is Build & Run's from then on, spec 13.2), the C64 Ultimate, and Verify and
+   *  Export, which had buttons of their own (the external editor and the terminal are icons beside it, and in Tools) */
   const buildMenu = (e: ReactMouseEvent<HTMLElement>) => {
     if (menu?.owner === 'build') { setMenu(null); return; }
     const r = e.currentTarget.getBoundingClientRect(), tool = asmTool === '64tass' ? '64tass' : 'Kick Assembler';
@@ -7240,8 +7340,6 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       { label: 'Verify the round-trip: re-assemble and compare byte by byte', key: 'F7', icon: 'check', run: () => void runVerify() },
       { sep: true },
       { label: `Export the ${tool} project to a folder…`, key: 'Ctrl+E', icon: 'folder', run: () => void exportProject() },
-      { label: `Open the export in ${editors?.current?.name ?? 'an external editor'}`, icon: 'code', run: () => void openEditor() },
-      { label: 'Open a terminal in the project folder', icon: 'prompt', run: () => void openTerminal() },
     ] });
   };
   // (the Library always, last of those always there: the library has no view in the side panel, 10.6)
@@ -7267,8 +7365,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   return (
     <AssemblerContext.Provider value={asm}>
     <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
-      <TitleBar mcp={<McpChip />} asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} onProject={projectMenu} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart} runIn={ui.runIn}
-        onFile={fileMenu} fileOpen={menu?.owner === 'file'} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
+      <TitleBar mcp={<McpChip />} asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart} runIn={ui.runIn}
+        onMenu={(m, e, hover) => void openTitleMenu(m, e.currentTarget, !hover)} openMenu={menu?.owner ?? null} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
         onBuild={() => void runBuild()} onBuildMenu={buildMenu} buildOpen={menu?.owner === 'build'} onTerminal={() => void openTerminal()}
         editor={editors?.current?.name ?? null} onEditor={() => void openEditor()}
         onSettings={() => setModal('settings')} onManual={() => openManual()} onFiles={() => setModal('files')} onUltimate={() => setModal('ultimate')} ultimate={toolchain.ultimateHost.trim() ? (ultimateInfo ? 'on' : 'set') : 'none'}

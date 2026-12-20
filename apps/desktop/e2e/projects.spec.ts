@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { closeApp, expect, launchApp, pressClose, repoDir, test } from './fixtures';
-import { dialogOptions, goTo, listing, listingRows, occurrences, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { dialogOptions, fromFileMenu, goTo, listing, listingRows, occurrences, statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 const OLD = 'var_092d';
 const NEW = 'sine_pos';
@@ -564,8 +564,7 @@ test('a project made afterwards from the work without one: the work and its expo
   });
 
   await test.step('Save: the project is made and the work moves there', async () => {
-    await page.getByRole('button', { name: 'No project' }).click();
-    await page.getByRole('menuitem', { name: /^Create a project from this work…/ }).click();
+    await fromFileMenu(page, 'Save: create a project from this work…');
     const dialog = page.getByRole('dialog', { name: 'Create a project from this work' });
     await expect(dialog).toContainText(`Moves there: the project (its files, labels, comments, bookmarks and patches), the export (copied from ${exported})`);
     await dialog.getByLabel('Name').fill('raster');

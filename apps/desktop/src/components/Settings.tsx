@@ -110,6 +110,17 @@ type PageId = 'general' | 'format' | 'analysis' | 'output' | 'asmproject' | 'ass
 export type SettingsPage = PageId;
 type Group = 'App' | 'Project' | 'Toolchain';
 const GROUPS: readonly Group[] = ['App', 'Project', 'Toolchain'];
+/** the pages by their group, in the order Settings lists them, with the names it gives them: the title bar's Tools menu
+ *  opens Settings at one (an Assembler project has no Analysis or Assembler output page, a re-assembled program no
+ *  Assembler project page: `shows`) */
+export const SETTINGS_PAGES: readonly { id: PageId; label: string; group: Group }[] = [
+  { id: 'general', label: 'General', group: 'App' }, { id: 'format', label: 'Format assist', group: 'App' },
+  { id: 'asmproject', label: 'Assembler project', group: 'Project' }, { id: 'analysis', label: 'Analysis', group: 'Project' }, { id: 'output', label: 'Assembler output', group: 'Project' },
+  { id: 'assemblers', label: 'Assemblers', group: 'Toolchain' }, { id: 'vice', label: 'VICE & music', group: 'Toolchain' }, { id: 'debuggers', label: 'Debuggers', group: 'Toolchain' },
+  { id: 'tools', label: 'Packers & editor', group: 'Toolchain' }, { id: 'ultimate', label: 'C64 Ultimate', group: 'Toolchain' }, { id: 'mcp', label: 'MCP', group: 'Toolchain' },
+];
+/** the pages a project has: an Assembler project no Analysis or Assembler output, another no Assembler project */
+export const settingsPageShown = (p: PageId, asm: boolean): boolean => (asm ? p !== 'analysis' && p !== 'output' : p !== 'asmproject');
 
 /** the page the dialog opens at: the one it was last on, while the app runs */
 let lastPage: PageId = 'general';
@@ -147,7 +158,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
   const [prefs, setPrefs] = useState<AppPrefs>(prefs0);
   const [asm, setAsm] = useState<AsmSettings | null>(asm0 ?? null);
   // (an Assembler project has no Analysis or Assembler output page, a re-assembled program no Assembler project page)
-  const shows = (p: PageId) => (asm0 ? p !== 'analysis' && p !== 'output' : p !== 'asmproject');
+  const shows = (p: PageId) => settingsPageShown(p, !!asm0);
   const [page, setPageState] = useState<PageId>(() => [page0, lastPage].find((p): p is PageId => !!p && shows(p)) ?? 'general');
   const setPage = (p: PageId) => { lastPage = p; setPageState(p); };
   const [query, setQuery] = useState('');
