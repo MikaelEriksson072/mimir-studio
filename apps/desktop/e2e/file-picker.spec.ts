@@ -291,3 +291,48 @@ test('Auto Run: a disk picked in Mount disk images or Smart attach is mounted an
     await bar.getByRole('button', { name: 'Stop' }).click();
   });
 });
+
+test('the path of the folder the picker is in copied to the clipboard: the copy button, Ctrl+Shift+C, a crumb right-clicked', async ({ workDir: work, app, page }) => {
+  await waitForListing(page);
+  await useMimirPicker(page);
+  const inner = join(work, 'Copy me', 'Inner');
+  mkdirSync(inner, { recursive: true });
+  const clip = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  await app.evaluate(({ clipboard }) => clipboard.writeText('nothing yet'));
+  await fromFileMenu(page, 'Open PRG files…');
+  const picker = page.getByRole('dialog', { name: 'Open PRG files' });
+  const name = picker.getByRole('textbox', { name: 'File name or path' });
+  await name.fill(inner);
+  await name.press('Enter');
+  await expect(picker.locator('.fm-crumb.last')).toHaveText('Inner');
+  const foot = picker.getByRole('status', { name: 'Picker status' });
+  const copy = picker.getByRole('button', { name: 'Copy the path' });
+
+  await test.step('the copy button at the end of the crumbs copies the folder\'s path, and the status line says so', async () => {
+    await copy.click();
+    await expect.poll(clip).toBe(inner);
+    await expect(foot).toHaveText(`Copied ${inner}`);
+  });
+
+  await test.step('Ctrl+Shift+C in the list copies it too, a crumb right-clicked its own path; the next folder clears the line', async () => {
+    const list = picker.getByRole('listbox', { name: 'Files' });
+    await list.focus();
+    await list.press('Backspace');
+    await expect(picker.locator('.fm-crumb.last')).toHaveText('Copy me');
+    await expect(foot).not.toContainText('Copied');
+    await list.press('Control+Shift+C');
+    await expect.poll(clip).toBe(join(work, 'Copy me'));
+    await picker.locator('.fm-crumb').nth(-2).click({ button: 'right' });
+    await expect.poll(clip).toBe(work);
+    // (right-clicking goes nowhere)
+    await expect(picker.locator('.fm-crumb.last')).toHaveText('Copy me');
+  });
+
+  await test.step('This PC has no path: the button is grey there', async () => {
+    await picker.locator('.fm-crumb').first().click();
+    await expect(picker.locator('.fm-crumb.last')).toHaveText('This PC');
+    await expect(copy).toBeDisabled();
+    await picker.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(picker).toBeHidden();
+  });
+});

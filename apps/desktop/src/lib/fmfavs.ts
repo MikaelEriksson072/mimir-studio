@@ -82,3 +82,8 @@ export function favWhere(f: FmFav): string {
   const path = f.place.dev === 'pc' && f.place.path === '' ? 'This PC' : f.place.path;
   return `${f.place.dev === 'ult' ? 'C64 Ultimate: ' : ''}${path}${(f.place.sub ?? []).map(s => ` › ${subName(s)}`).join('')}`;
 }
+
+/** the path Copy path puts on the clipboard (spec 13.5u, 13.5v): the folder's on this computer, a C64 Ultimate's as
+ *  the Ultimate writes it, and for a place inside a disk image or a tape the image's own file (a path Windows has);
+ *  '' for This PC, the list of drives, which has none */
+export const placePath = (p: FmPlace): string => (p.dev === 'pc' && p.path === '' ? '' : p.path);

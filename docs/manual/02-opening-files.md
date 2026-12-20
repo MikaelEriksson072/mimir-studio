@@ -61,7 +61,8 @@ callouts:
    file manager.
 2. **The star** — makes the folder a favourite (`Ctrl+D`), here and in the Files window, or takes it out again.
 3. **Find** — narrows the list to the names that have what you type in them.
-4. **The breadcrumbs** — where the picker is. Click a part to go back to it.
+4. **The breadcrumbs** — where the picker is. Click a part to go back to it. The copy button at the end of the row
+   puts the folder's path on the clipboard (`Ctrl+Shift+C` does too); right-click a part to copy its own path.
 5. **The list** — the folders, then the files of the kind asked for. `Enter` or a double-click goes into a folder or
    picks a file; `Backspace` goes up; a letter goes to the next name that starts with it.
 6. **The status line** — how many are shown or marked, and how many files of other kinds the folder has.
@@ -72,7 +73,7 @@ callouts:
 10. **Auto Run** — mounts the disk the cursor is on (a `.d64` or a `.g64`), loads its first program and runs it
     (`Ctrl+Enter`). See [Auto Run](#auto-run) below.
 11. **The keys** — `Space` or `Insert` marks a file where several may be picked (disks, tapes, programs), `Ctrl+A`
-    marks them all, `F7` makes a folder, `Esc` cancels.
+    marks them all, `F7` makes a folder, `Ctrl+Shift+C` copies the folder's path, `Esc` cancels.
 
 Where a folder is asked for, the picker lists folders only, and **Choose this folder** picks the one it is in.
 

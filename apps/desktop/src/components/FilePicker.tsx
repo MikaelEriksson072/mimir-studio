@@ -6,8 +6,9 @@
  * keeps for each kind (recent.ts: a tape's folder is not a disk's).
  *
  * The keys are a file commander's: Enter into a folder, or on a file picks it; Backspace up; Insert or Space marks
- * where several may be picked; a letter goes to the next name starting with it; Ctrl+L to the path; F7 a new folder.
- * Esc cancels. Windows' dialog… asks for Windows' own dialog this once.
+ * where several may be picked; a letter goes to the next name starting with it; Ctrl+L to the path; F7 a new folder;
+ * Ctrl+Shift+C copies the folder's path (as the copy button at the end of the crumbs does; a crumb right-clicked copies
+ * its own). Esc cancels. Windows' dialog… asks for Windows' own dialog this once.
  *
  * Where a disk is mounted (Mount disk, Smart attach in the re-assembler) Auto Run (Ctrl+Enter) is there too: with a .d64
  * or a .g64 picked, the disk is mounted as Open mounts it, and its first program is loaded and run as F5 runs it.
@@ -18,7 +19,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { FmEntry, FmListing, FmPlace, FmRequest, FmResult, FmStart } from '../../shared/ipc';
 import { filterExtensions, filterLabel, filterTakes, runnableDisk, type PickerAskEvent, type PickerFilter } from '../../shared/picker';
-import { favAt, favsOf, favToggle, favWhere, samePlace, FAVS_MAX, type FmFav } from '../lib/fmfavs';
+import { favAt, favsOf, favToggle, favWhere, placePath, samePlace, FAVS_MAX, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
 import { cx, errorText } from '../lib/util';
 import { fmDate, fmKind, fmSize } from './FileManager';
@@ -85,6 +86,8 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
   /** the cursor moved by the user: only then does it put a file's name in the name field to save as */
   const touched = useRef(false);
   const [note, setNote] = useState<string | null>(null);
+  /** what was done, said in the status line until the next folder (a path copied) */
+  const [said, setSaid] = useState<string | null>(null);
   const [newDir, setNewDir] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null), nameRef = useRef<HTMLInputElement>(null), last = useRef<FmPlace | null>(null);
   /** the name the cursor goes to once the rows of a folder listed are made */
@@ -122,7 +125,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
     }
     const l = r.listing;
     last.current = l.place;
-    setListing(l); setError(null); setNote(null); setSel(new Set()); setFind(''); setAt(0);
+    setListing(l); setError(null); setNote(null); setSaid(null); setSel(new Set()); setFind(''); setAt(0);
     want.current = on ?? null;
   }, []);
   useEffect(() => {
@@ -232,6 +235,13 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
     setFavs(r.favs); keepFavs(r.favs);
   };
 
+  /** the path of the folder the picker is in (or of a crumb) on the clipboard */
+  const copyPath = (place = listing?.place) => {
+    const path = place ? placePath(place) : '';
+    if (!path) { setNote('This PC has no path: go into a drive or a folder first'); return; }
+    navigator.clipboard.writeText(path).then(() => { setNote(null); setSaid(`Copied ${path}`); }, err => setNote(`Not copied: ${errorText(err)}`));
+  };
+
   const move = (to: number, mark = false) => {
     touched.current = true;
     const n = rows.length + up, next = Math.max(0, Math.min(n - 1, to));
@@ -264,6 +274,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
       }
       default:
     }
+    if (ctrl && e.shiftKey && e.key.toLowerCase() === 'c') { done(); copyPath(); return; }
     if (ctrl && e.key.toLowerCase() === 'a' && q.many) { done(); setSel(new Set(rows.filter(r => r.kind !== 'dir').map(r => r.id))); return; }
     if (ctrl && e.key.toLowerCase() === 'l') { done(); nameRef.current?.focus(); nameRef.current?.select(); return; }
     if (ctrl && e.key.toLowerCase() === 'r') { done(); if (listing) void load(listing.place, cur?.name); return; }
@@ -344,9 +355,11 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
           <nav className="fm-crumbs" aria-label="Where the picker is">
             {(listing?.crumbs ?? []).map((c, k, all) => (
               <span key={k}>{k > 0 && <span className="fm-sep" aria-hidden="true">›</span>}
-                <button className={cx('fm-crumb', k === all.length - 1 && 'last')} onClick={() => void load(c.place)} title={c.place.path || c.name}>{c.name}</button></span>
+                <button className={cx('fm-crumb', k === all.length - 1 && 'last')} onClick={() => void load(c.place)}
+                  onContextMenu={(e) => { e.preventDefault(); copyPath(c.place); }} title={placePath(c.place) ? `${placePath(c.place)} (right-click copies the path)` : c.name}>{c.name}</button></span>
             ))}
             {!listing && <span className="fm-crumb last">This PC</span>}
+            <button className="icon-btn fm-copy" disabled={!listing || drives} onClick={() => copyPath()} title="Copy this folder's path to the clipboard (Ctrl+Shift+C)" aria-label="Copy the path"><Icon name="copy" size={13} /></button>
           </nav>
           {newDir != null && (
             <form className="fp-newdir" onSubmit={(e) => { e.preventDefault(); if (newDir.trim()) void makeDir(newDir.trim()); }}>
@@ -389,7 +402,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
             )}
           </div>
           <div className="fm-foot" role="status" aria-label="Picker status">
-            {busy ? 'Reading…' : note ? <span className="fp-note" role="alert">{note}</span> : listing && (
+            {busy ? 'Reading…' : note ? <span className="fp-note" role="alert">{note}</span> : said ? <span className="fp-said">{said}</span> : listing && (
               <>
                 <span>{marked.length ? `${marked.length} marked` : `${rows.length} shown`}{hidden > 0 && !q.folder ? `, ${hidden} not of this kind` : ''}</span>
                 <span className="grow" />
@@ -429,7 +442,7 @@ export function FilePicker({ ask: q, onAnswer }: FilePickerProps) {
           <button className="btn primary" disabled={!canOpen} onClick={() => void pickTyped()}>{q.folder ? 'Choose this folder' : q.save ? 'Save' : q.many && marked.length > 1 ? `Open ${marked.length}` : 'Open'}</button>
           <button className="btn ghost" onClick={() => onAnswer(null)}>Cancel</button>
         </div>
-        <div className="fm-status fp-keys"><span className="fm-keys"><kbd>Enter</kbd> {q.folder ? 'into a folder' : q.save ? 'into a folder, or a file to write over' : 'into a folder, or picks a file'} · <kbd>Backspace</kbd> up{q.many ? <> · <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all</> : null} · a letter: the next name{q.run ? <> · <kbd>Ctrl+Enter</kbd> Auto Run</> : null} · <kbd>Ctrl+L</kbd> {q.folder ? 'the path' : 'a name or path'} · <kbd>F7</kbd> new folder · <kbd>Esc</kbd> cancels</span></div>
+        <div className="fm-status fp-keys"><span className="fm-keys"><kbd>Enter</kbd> {q.folder ? 'into a folder' : q.save ? 'into a folder, or a file to write over' : 'into a folder, or picks a file'} · <kbd>Backspace</kbd> up{q.many ? <> · <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all</> : null} · a letter: the next name{q.run ? <> · <kbd>Ctrl+Enter</kbd> Auto Run</> : null} · <kbd>Ctrl+L</kbd> {q.folder ? 'the path' : 'a name or path'} · <kbd>F7</kbd> new folder · <kbd>Ctrl+Shift+C</kbd> copies the path · <kbd>Esc</kbd> cancels</span></div>
       </div>
     </div>
   );

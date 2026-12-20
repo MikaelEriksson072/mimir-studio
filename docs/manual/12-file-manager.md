@@ -41,7 +41,8 @@ callouts:
    Documents, Downloads and Home, and your [favourites](#favourites).
 3. **The star** — makes the place this side shows a favourite (`Ctrl+D`), or takes it out again.
 4. **Filter** — narrows the side to the names that have what you type in them.
-5. **The breadcrumbs** — where the side is. Click a part to go back to it.
+5. **The breadcrumbs** — where the side is. Click a part to go back to it, or right-click it to copy its path. The
+   copy button at the end of the row copies the path of the place the side is in (`Ctrl+Shift+C`).
 6. **The columns** — a click sorts by that column, a second click sorts the other way.
 7. **The status line** — how many entries the side has (or how many are marked, and their size) and what the place
    is: a disk image's name, ID and free blocks, a drive's free space, or the C64 Ultimate's address.
@@ -83,12 +84,18 @@ Click a row to put the cursor on it, double-click it to go into it (or open it).
 | `Tab` | the other side |
 | `Ctrl+R` | read the place again |
 | `Ctrl+L` | go to a path you type |
+| `Ctrl+Shift+C` | copy the path of the place to the clipboard |
 | `Ctrl+D` | make the place a favourite, or no longer one |
 
 With nothing marked, a command takes the row the cursor is on. With rows marked, it takes the marked rows.
 
 **Go to a path** (`Ctrl+L`) asks for a folder. On this computer type `C:\…`; a path that starts with `/` is the C64
 Ultimate's (`/Usb0/games`).
+
+**Copy the path** (`Ctrl+Shift+C`, or the copy button at the end of the breadcrumbs) puts the path of the place on
+the clipboard: a folder's path on this computer, the C64 Ultimate's path (which Go to a path takes back), and inside
+a disk image or a tape the path of the image's own file. Right-click a part of the breadcrumbs to copy that part's
+path.
 
 ## Copying and moving
 

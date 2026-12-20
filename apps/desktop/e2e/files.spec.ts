@@ -1064,3 +1064,37 @@ test('Pack in the file manager: several programs packed into one file, which lea
     await pack().getByRole('button', { name: 'Cancel' }).click();
   });
 });
+
+test('the path of a side\'s place copied to the clipboard: Ctrl+Shift+C, the copy button, a crumb right-clicked, a disk image\'s own file', async ({ page, app, workDir }) => {
+  mkdirSync(join(workDir, 'paths', 'deep'), { recursive: true });
+  writeFileSync(join(workDir, 'paths', 'disk.d64'), containerNew('d64', 'PATHS', 'PT'));
+  await waitForListing(page);
+  const clip = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  await titleButton(page).click();
+  await goTo(page, 'Left', join(workDir, 'paths', 'deep'));
+  await goTo(page, 'Right', join(workDir, 'paths'));
+
+  await test.step('Ctrl+Shift+C on a side copies the path of the place it is in, with a toast', async () => {
+    await files(page, 'Left').focus();
+    await files(page, 'Left').press('Control+Shift+C');
+    await expect.poll(clip).toBe(join(workDir, 'paths', 'deep'));
+    await expect(toast(page, `Copied ${join(workDir, 'paths', 'deep')}`)).toBeVisible();
+  });
+
+  await test.step('the copy button of the other side copies its path; a crumb right-clicked its own, going nowhere', async () => {
+    await side(page, 'Right').getByRole('button', { name: 'Copy the path' }).click();
+    await expect.poll(clip).toBe(join(workDir, 'paths'));
+    await side(page, 'Left').locator('.fm-crumb').nth(-2).click({ button: 'right' });
+    await expect.poll(clip).toBe(join(workDir, 'paths'));
+    await expect(side(page, 'Left').locator('.fm-crumb.last')).toHaveText('deep');
+  });
+
+  await test.step('inside a disk image the path is the image\'s own file', async () => {
+    await files(page, 'Right').focus();
+    await row(files(page, 'Right'), 'disk.d64').click();
+    await files(page, 'Right').press('Enter');
+    await expect(side(page, 'Right').locator('.fm-crumb.last')).toHaveText('disk.d64');
+    await files(page, 'Right').press('Control+Shift+C');
+    await expect.poll(clip).toBe(join(workDir, 'paths', 'disk.d64'));
+  });
+});

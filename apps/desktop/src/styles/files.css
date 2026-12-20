@@ -28,6 +28,8 @@
 .fm-crumb { border: 0; background: none; color: var(--fg-2); padding: 1px 3px; border-radius: 4px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-crumb:hover { background: var(--row-hover); color: var(--fg); }
 .fm-crumb.last { color: var(--fg); font-weight: 600; }
+/* (Copy the path, at the end of the crumbs) */
+.fm-crumbs .fm-copy { margin-left: auto; width: 22px; height: 20px; }
 .fm-sep { color: var(--fg-3); padding: 0 1px; }
 .fm-cols, .fm-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 132px 118px; align-items: center; }
 .fm-cols { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--panel); }
@@ -165,6 +167,7 @@
 .fp-folder { flex: 1 1 auto; min-width: 0; font: 12px/1.4 var(--font-code); color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fp-bottom .grow { flex: 0 0 4px; }
 .fp-note { color: var(--warn); overflow: hidden; text-overflow: ellipsis; }
+.fp-said { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fp-keys { padding-top: 6px; min-height: 30px; }
 /* to save: a file there already, asked about before it is written over */
 .fp-replace { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); border-radius: 7px; background: color-mix(in srgb, var(--warn) 8%, var(--panel)); font-size: 12.5px; color: var(--fg); }

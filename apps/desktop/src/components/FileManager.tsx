@@ -6,7 +6,8 @@
  * The keys are a file commander's: Tab to the other side, Enter into a folder or an image (on a program, a source or
  * a .sid: opened in Mimir, as Open in Mimir opens it), Backspace up, Insert or Space marks, F5 copies and F6 moves to the other side, F7 a new folder, F8 or Delete removes, F2 renames. With
  * nothing marked, the row the cursor is on is what a command takes. Places come back to are favourites (Ctrl+D, the
- * star beside the Go to… list; lib/fmfavs.ts), in the Go to… list of both sides.
+ * star beside the Go to… list; lib/fmfavs.ts), in the Go to… list of both sides. Ctrl+Shift+C, or the copy button at
+ * the end of a side's crumbs, puts the path of the place it is in on the clipboard; a crumb right-clicked, its own.
  *
  * Pack (Alt+F5) and Unpack (Alt+F9), a file commander's keys for them: the programs marked are packed with Brokkr, each
  * into a self-extracting file, or unpacked with Sindri, and what comes of each is written beside it or on the other
@@ -14,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, fileOwnName, filePackedName, fileUnpackedName, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
-import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, samePlace, type FmFav } from '../lib/fmfavs';
+import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, placePath, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
 import { mimirOpenKind, mimirOpenText, type MimirOpenFile } from '../lib/openkind';
 import type { ToastKind } from '../lib/types';
@@ -383,6 +384,12 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     setFavs(r.favs);
     toast(r.added ? `${r.added.label} is a favourite: it is in the Go to… list of both sides` : `${was?.label ?? 'It'} is no longer a favourite`, r.added ? 'ok' : 'info');
   };
+  /** the path of the place side `i` is in (or of a crumb) on the clipboard (Ctrl+Shift+C, the copy button) */
+  const copyPath = (i: 0 | 1, place = live.current[i].listing?.place) => {
+    const path = place ? placePath(place) : '';
+    if (!path) { toast('This PC has no path: go into a drive or a folder first', 'info'); return; }
+    navigator.clipboard.writeText(path).then(() => toast(`Copied ${path}`, 'ok'), err => toast(`Not copied: ${errorText(err)}`, 'err'));
+  };
   const mkdir = () => {
     const a = live.current[active];
     if (a.place.inside) {
@@ -556,6 +563,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       case 'F8': case 'Delete': done(); remove(); return;
       default:
     }
+    if (ctrl && e.shiftKey && e.key.toLowerCase() === 'c') { done(); copyPath(i); return; }
     if (ctrl && e.key.toLowerCase() === 'a') { done(); patch(i, { sel: new Set(rows[i].map(r => r.id)) }); return; }
     if (ctrl && e.key.toLowerCase() === 'r') { done(); void reload(i); return; }
     if (ctrl && e.key.toLowerCase() === 'l') { done(); goTo(i); return; }
@@ -665,9 +673,11 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
         <nav className="fm-crumbs" aria-label="Where this side is">
           {(l?.crumbs ?? []).map((c, k, all) => (
             <span key={k}>{k > 0 && <span className="fm-sep" aria-hidden="true">›</span>}
-              <button className={cx('fm-crumb', k === all.length - 1 && 'last')} onClick={() => void load(i, c.place)} title={c.place.path || c.name}>{c.place.dev === 'ult' && k === 0 ? <><Icon name="ultimate" size={12} /> {c.name}</> : c.name}</button></span>
+              <button className={cx('fm-crumb', k === all.length - 1 && 'last')} onClick={() => void load(i, c.place)}
+                onContextMenu={(e) => { e.preventDefault(); copyPath(i, c.place); }} title={placePath(c.place) ? `${placePath(c.place)} (right-click copies the path)` : c.name}>{c.place.dev === 'ult' && k === 0 ? <><Icon name="ultimate" size={12} /> {c.name}</> : c.name}</button></span>
           ))}
           {!l && <span className="fm-crumb last">{p.place.dev === 'ult' ? 'C64 Ultimate' : p.place.path || 'This PC'}</span>}
+          <button className="icon-btn fm-copy" disabled={!l || !placePath(l.place)} onClick={() => copyPath(i)} title="Copy the path of this place to the clipboard (Ctrl+Shift+C)" aria-label="Copy the path"><Icon name="copy" size={13} /></button>
         </nav>
         <div className="fm-cols" role="presentation">
           {head('name', 'Name', 'name')}{head('size', 'Size', 'size')}{head('kind', 'Kind', 'kind')}{head('date', 'Date', 'date')}
@@ -798,7 +808,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
                   <button className="btn tiny" onClick={() => void ask({ op: 'cancel', job: work.job })} title="Stop after the file that is on its way: what is done stays done">Stop</button>
                 </>
               ) : (
-                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image, a program, a source or a .sid opened in Mimir · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · <kbd>Ctrl+D</kbd> a favourite · drag to the other side copies, with Shift moves</span>
+                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image, a program, a source or a .sid opened in Mimir · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · <kbd>Ctrl+Shift+C</kbd> copies it · <kbd>Ctrl+D</kbd> a favourite · drag to the other side copies, with Shift moves</span>
               )}
             </div>
           </>

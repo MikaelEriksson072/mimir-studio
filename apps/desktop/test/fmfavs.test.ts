@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FAVS_MAX, FAV_LABEL_MAX, cleanPlace, favAt, favLabel, favMove, favsOf, favToggle, favWhere, type FmFav } from '../src/lib/fmfavs';
+import { FAVS_MAX, FAV_LABEL_MAX, cleanPlace, favAt, favLabel, favMove, favsOf, favToggle, favWhere, placePath, type FmFav } from '../src/lib/fmfavs';
 import type { FmPlace } from '../shared/ipc';
 
 const desk: FmPlace = { dev: 'pc', path: 'C:\\Users\\me\\Desktop' };
@@ -71,5 +71,14 @@ describe('the file manager\'s favourites', () => {
     expect(favWhere({ label: 'PC', place: { dev: 'pc', path: '' } })).toBe('This PC');
     expect(favWhere({ label: 'games', place: games })).toBe('C64 Ultimate: /Usb0/games');
     expect(favWhere({ label: 'GAMES', place: sub })).toBe('C64 Ultimate: /Usb0/disks/big.d81 › GAMES');
+  });
+
+  it('gives the path Copy path puts on the clipboard: a folder\'s, the C64 Ultimate\'s, a disk image\'s own file; none for This PC', () => {
+    expect(placePath(desk)).toBe('C:\\Users\\me\\Desktop');
+    expect(placePath({ dev: 'pc', path: 'C:\\' })).toBe('C:\\');
+    expect(placePath(games)).toBe('/Usb0/games');
+    expect(placePath(sub)).toBe('/Usb0/disks/big.d81');
+    expect(placePath({ dev: 'pc', path: 'D:\\disks\\tools.d64', inside: true })).toBe('D:\\disks\\tools.d64');
+    expect(placePath({ dev: 'pc', path: '' })).toBe('');
   });
 });

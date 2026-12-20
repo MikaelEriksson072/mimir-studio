@@ -13451,7 +13451,11 @@ varandra, kommandon över dem, en statusrad under. En sida visar en **plats**:
 **Tangenterna** är en filkommanderares: Tab till andra sidan, Enter in i en mapp eller avbild (på ett program, en
 källa eller en `.sid`: öppnas i Mimir, nedan), Backspace upp,
 Insert eller mellanslag markerar, Ctrl+A alla, **F5** kopierar och **F6** flyttar till andra sidan, **F7** ny mapp,
-**F8**/Delete tar bort, **F2** byter namn, Ctrl+R läser om, Ctrl+L går till en inskriven sökväg. Utan något
+**F8**/Delete tar bort, **F2** byter namn, Ctrl+R läser om, Ctrl+L går till en inskriven sökväg, **Ctrl+Shift+C**
+kopierar sökvägen till platsen sidan står i till urklipp (också kopieringsknappen sist i brödsmulorna; en brödsmula
+högerklickad kopierar sin egen och går ingenstans; notisen *Copied …*). Sökvägen är mappens på datorn, enhetens som
+den skrivs där (`/Usb0/games`, som Go to a path tar), och i en avbild avbildens egen fil; *This PC* har ingen
+(knappen grå; `placePath` i lib/fmfavs.ts). Utan något
 markerat tar ett kommando raden markören står på. Klick flyttar markören, Ctrl+klick markerar, Shift+klick ett
 område; rader dras till andra sidan (kopierar, med Shift flyttar). Kolumnerna (Name, Size, Kind, Date) sorterar;
 i en avbild är ordningen från början katalogens egen (ett tredje klick ger den tillbaka). *Filter* smalnar av
@@ -14010,7 +14014,9 @@ under den **Name** (filen under markören, de markerade inom citattecken; ett na
 mapp går man in i, en fil väljs, `Ctrl+L`), **Kind of file** (dialogens filter, det första valt, och *All files* när
 dialogen inte har det; mappar visas alltid), **Windows' dialog…**, **Open** (*Open 2* med flera markerade) och
 **Cancel**. Tangenterna är filhanterarens: `Enter` in i en mapp eller väljer en fil, `Backspace` upp, `Space`/`Insert`
-markerar där flera får väljas, `Ctrl+A` alla filer som visas, en bokstav till nästa namn som börjar på den, `Esc`
+markerar där flera får väljas, `Ctrl+A` alla filer som visas, en bokstav till nästa namn som börjar på den,
+`Ctrl+Shift+C` kopierar mappens sökväg till urklipp (som kopieringsknappen sist i brödsmulorna; en brödsmula
+högerklickad kopierar sin egen; statusraden säger *Copied …* tills nästa mapp; grå i *This PC*), `Esc`
 avbryter (bara väljaren: tangenterna når inte appen eller dialogen bakom). En fil släppt från Utforskaren: väljaren går
 till dess mapp med markören på den. Frågas efter en mapp listas bara mappar och **Choose this folder** väljer den
 väljaren står i.

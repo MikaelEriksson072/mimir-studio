@@ -324,6 +324,7 @@ the next row, `Backspace` and `Delete` take a character out.
 | `Alt+F9` | unpack with Sindri |
 | `Ctrl+R` | read the place again |
 | `Ctrl+L` | go to a path |
+| `Ctrl+Shift+C` | copy the path of the place |
 | `Ctrl+D` | a favourite, or no longer one |
 | `Esc` | close the dialog, or the window |
 | `Ctrl+click` / `Shift+click` | mark a row / the rows up to it |
