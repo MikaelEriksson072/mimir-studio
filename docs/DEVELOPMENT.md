@@ -1683,6 +1683,14 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     changes the counts in core's `mcp.test.ts`, `mcp-script.test.ts`, `mcp-library.test.ts` and
     `mcp-blocks.test.ts`, the list of write tools in `mcp-live.test.ts`, and e2e `mcp.spec.ts` (the names in
     order), `mcp-script.spec.ts`, `mcp-library.spec.ts` and `mcp-blocks.spec.ts`.
+82. Code colours (spec 13.1, Kodens färger): `lib/codecolors.ts` has the schemes (`CODE_PRESETS`, Mimir's `null` =
+    the theme's; `MIMIR_DARK`/`MIMIR_LIGHT` must equal tokens.css, which `codecolors.test.ts` checks), the three own
+    slots and `codeColorsOf`. The listing takes a scheme as CSS variables on `.listing` from a stylesheet `App.tsx`
+    writes (`#mimir-code-colors`): the `--syn-*` of tokens.css and `--code-fg/-punct/-bg/-gutter/-note`, which the
+    listing's rules read with the theme's colour as fallback (`.listing`, `.adr`, `.hex`, `.off`, `.syn-p`,
+    `.cmt.user`, `.syn-comment.note`). A new coloured part of the listing should read one of them. Monaco has one
+    theme for every editor: `monaco/theme.ts` reads the scheme from `useUi` and draws again on a change of
+    `codeColors`. The page is `CodeColors.tsx` (classes `cc-*`), the `extra` of the Code colours page's section.
 
 ## Roadmap
 

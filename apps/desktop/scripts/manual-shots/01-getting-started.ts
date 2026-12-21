@@ -109,4 +109,23 @@ export const SHOTS: Shot[] = [
       page => settingsDialog(page).locator('.modal-foot'),
     ],
   },
+  {
+    name: 'settings-code-colours',
+    start: 'work',
+    setup: async ({ page }) => {
+      await page.keyboard.press('Control+,');
+      await settingsDialog(page).waitFor();
+      await settingsDialog(page).getByRole('tab', { name: 'Code colours', exact: true }).click();
+      await settingsDialog(page).getByLabel('Colours of the code').selectOption('c64');
+      await page.waitForTimeout(400);
+    },
+    area: page => settingsDialog(page),
+    pad: 14,
+    callouts: [
+      page => settingsDialog(page).getByLabel('Colours of the code'),
+      page => settingsDialog(page).getByLabel('Comments: pick a colour'),
+      { at: page => settingsDialog(page).getByLabel('A sample in these colours'), place: 'tr' },
+      page => settingsDialog(page).locator('.cc-copy'),
+    ],
+  },
 ];

@@ -42,6 +42,7 @@ import { PROJECT_FOLDERS, projectFileName } from '../shared/projects';
 import { asmProjectFile } from './lib/asmopen';
 import { mimirOpenText, type MimirOpenDisk, type MimirOpenFile } from './lib/openkind';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid, wheelSideways } from './lib/util';
+import { codeColorsCss, codeLook } from './lib/codecolors';
 import { mediaKept, mediaWanted } from './lib/media';
 import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
 import { ultimateDo, ultimateDriveSaid, ultimateName, ultimateScreen, ultimateSendFile, useUltimate } from './lib/ultimate';
@@ -247,6 +248,14 @@ type LibDebug = { vsf: Uint8Array; name: string };
 export function App() {
   const theme = useUi(s => s.theme);
   useEffect(() => { const root = document.documentElement; root.dataset.theme = theme; root.dataset.resolved = theme; }, [theme]);
+  // the code colours (Settings → Code colours): a stylesheet of their CSS variables on the listing (the editors take
+  // them in Monaco's theme)
+  const codeColors = useUi(s => s.codeColors);
+  useEffect(() => {
+    let el = document.getElementById('mimir-code-colors');
+    if (!el) { el = document.createElement('style'); el.id = 'mimir-code-colors'; document.head.appendChild(el); }
+    el.textContent = codeColorsCss(codeLook(codeColors));
+  }, [codeColors]);
   // the desktop app starts with the start screen (a project, or work without one); `resume`: a reloaded window goes on
   // with what it worked on
   const [startScreen, setStartScreen] = useState<{ resume: boolean } | null>(kr ? { resume: true } : null);
@@ -7834,7 +7843,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         known={suggested} onNameKnown={() => nameKnown()} crypt={cryptLoops} onCryptScript={addCryptScript} fitting={scriptLibrary.filter(l => scriptFitsHere.has(l.name))} onAddFitting={l => addLibraryScript(l)} links={overviewLinks} onClose={() => setModal(null)}
         debug={!asmMode && project.files.length > 0 ? { on: reasmDbg.on, machine: project.cart ? 'cart' : reasmDbg.kind === 'c64' ? 'c64' : 'memory', start: debugFromOverview, show: showDebugTab } : null}
         onAssembler={!asmMode && !project.cart && project.files.length > 0 ? () => void startContinue() : undefined} />}
-      {modal === 'settings' && <SettingsModal settings={S} prefs={{ theme, startScreen: ui.startScreen, inspector, gfxPictures, autoUnpack: ui.autoUnpack, overview: ui.overview, diskLook: ui.diskLook, autoMerge: ui.autoMerge, learnRoutines: ui.learnRoutines, asmSuggest: ui.asmSuggest, formatAssist: ui.formatAssist, asmFormat: ui.asmFormat }} desktop={!!kr} editors={editors?.found ?? []}
+      {modal === 'settings' && <SettingsModal settings={S} prefs={{ theme, startScreen: ui.startScreen, inspector, gfxPictures, autoUnpack: ui.autoUnpack, overview: ui.overview, diskLook: ui.diskLook, autoMerge: ui.autoMerge, learnRoutines: ui.learnRoutines, asmSuggest: ui.asmSuggest, formatAssist: ui.formatAssist, asmFormat: ui.asmFormat, codeColors: ui.codeColors }} desktop={!!kr} editors={editors?.found ?? []}
         asm={asmMode && home && stored.asm ? { lang: stored.asm.lang, main: stored.asm.main ?? null, args: stored.asm.args ?? '', machine: asmMachineOf(useAssembler.getState().machines, home.dir) } : null}
         asmInfo={{ sources: useAsmLink.getState().sources, found: useAsmLink.getState().found }} page={settingsPage}
         onSave={(s, prefs, asm) => void saveSettings(s, prefs, asm)} onClose={() => { setModal(null); setSettingsPage(undefined); }} />}

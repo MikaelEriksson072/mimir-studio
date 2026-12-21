@@ -15,6 +15,8 @@ import type { AsmMachineKind } from '../store/assembler';
 import type { EditorInfo, LocateKey } from '../../shared/ipc';
 import { Modal } from './Modal';
 import { McpSetup } from './Mcp';
+import { CodeColorsEditor } from './CodeColors';
+import { CODE_COLOR_LABELS, CODE_PRESETS, DEFAULT_CODE_COLORS, OWN_SLOTS, ownId, type CodeColors } from '../lib/codecolors';
 
 type Key = keyof Settings;
 
@@ -46,6 +48,8 @@ export interface AppPrefs {
   formatAssist: boolean;
   /** the rules format assist lays a source out by */
   asmFormat: AsmFormatRules;
+  /** the colours of the code: the scheme used and the own slots (Code colours) */
+  codeColors: CodeColors;
 }
 /** a source typed with everything at the left edge, which Settings → Format assist shows laid out by the rules */
 const FORMAT_SAMPLE: Record<ScriptLang, string> = {
@@ -90,7 +94,7 @@ nop
 .fi
 .endm`,
 };
-const DEFAULT_PREFS: AppPrefs = { theme: 'dark', startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true, formatAssist: false, asmFormat: DEFAULT_ASM_FORMAT };
+const DEFAULT_PREFS: AppPrefs = { theme: 'dark', startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true, formatAssist: false, asmFormat: DEFAULT_ASM_FORMAT, codeColors: DEFAULT_CODE_COLORS };
 type PrefBool = { [K in keyof AppPrefs]: AppPrefs[K] extends boolean ? K : never }[keyof AppPrefs];
 
 /** an Assembler project's own settings (Settings → Assembler project): the language, the main file and the arguments
@@ -106,7 +110,7 @@ export interface AsmSettings {
 /** what the page shows besides: the sources in the folder, the main file Mimir finds */
 export interface AsmSettingsInfo { sources: string[]; found: string | null }
 
-type PageId = 'general' | 'format' | 'analysis' | 'output' | 'asmproject' | 'assemblers' | 'vice' | 'debuggers' | 'ultimate' | 'tools' | 'mcp';
+type PageId = 'general' | 'format' | 'colors' | 'analysis' | 'output' | 'asmproject' | 'assemblers' | 'vice' | 'debuggers' | 'ultimate' | 'tools' | 'mcp';
 export type SettingsPage = PageId;
 type Group = 'App' | 'Project' | 'Toolchain';
 const GROUPS: readonly Group[] = ['App', 'Project', 'Toolchain'];
@@ -114,7 +118,7 @@ const GROUPS: readonly Group[] = ['App', 'Project', 'Toolchain'];
  *  opens Settings at one (an Assembler project has no Analysis or Assembler output page, a re-assembled program no
  *  Assembler project page: `shows`) */
 export const SETTINGS_PAGES: readonly { id: PageId; label: string; group: Group }[] = [
-  { id: 'general', label: 'General', group: 'App' }, { id: 'format', label: 'Format assist', group: 'App' },
+  { id: 'general', label: 'General', group: 'App' }, { id: 'format', label: 'Format assist', group: 'App' }, { id: 'colors', label: 'Code colours', group: 'App' },
   { id: 'asmproject', label: 'Assembler project', group: 'Project' }, { id: 'analysis', label: 'Analysis', group: 'Project' }, { id: 'output', label: 'Assembler output', group: 'Project' },
   { id: 'assemblers', label: 'Assemblers', group: 'Toolchain' }, { id: 'vice', label: 'VICE & music', group: 'Toolchain' }, { id: 'debuggers', label: 'Debuggers', group: 'Toolchain' },
   { id: 'tools', label: 'Packers & editor', group: 'Toolchain' }, { id: 'ultimate', label: 'C64 Ultimate', group: 'Toolchain' }, { id: 'mcp', label: 'MCP', group: 'Toolchain' },
@@ -333,7 +337,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
       ] },
       { title: 'Panels', items: [
         psel('theme', 'Theme', [['dark', 'Dark'], ['light', 'Light']], 'The colours of the whole window: dark, or light.',
-          'The listing, the Assembler\'s editor and the scripts\' editor follow it. It was a button in the title bar; the command palette has Toggle light / dark theme too.'),
+          'The listing, the Assembler\'s editor and the scripts\' editor follow it, unless Code colours has a scheme with a background of its own. It was a button in the title bar; the command palette has Toggle light / dark theme too.'),
         psel('inspector', 'Inspector (the panel on the right)', [['open', 'Always open'], ['auto', 'Folded in: opens when you need it, folds in when you click outside it']],
           'Folded in, it is a strip at the right edge and the listing gets its room.',
           'A click on the strip, or on the start of a block (its header in the listing), opens the inspector over the editor; a click outside it or Esc folds it in again. The button at the top of the inspector switches between the two.'),
@@ -381,6 +385,20 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
       { title: 'A sample by these rules', items: [], extra: <>
         <p className="set-note">{asm?.lang === '64tass' ? '64tass' : 'Kick Assembler'} code typed with everything at the left edge, as the rules lay it out:</p>
         <pre className="set-sample" aria-label="A sample laid out by the rules">{asmFormatText(FORMAT_SAMPLE[asm?.lang === '64tass' ? '64tass' : 'kickass'], prefs.asmFormat, asm?.lang === '64tass' ? '64tass' : 'kickass')}</pre></> },
+    ] },
+    // the colours of the code (lib/codecolors.ts, CodeColors.tsx)
+    { id: 'colors', label: 'Code colours', group: 'App', where: desktop ? 'Kept by the app, for every project.' : 'Running outside the desktop app.', sections: [
+      { items: [
+        { id: 'codeScheme', label: 'Colours of the code', help: 'For the re-assembler\'s listing, the .asm source, the Assembler\'s editor and the other code editors: a ready scheme, or one of your own.',
+          more: 'Mimir (as it comes) has the theme\'s colours, dark or light as the theme in General is. The others have their own background, whatever the theme. The window round the code (the panels, the headers of the blocks, the menus) keeps the theme\'s colours.\n'
+            + `There are ${OWN_SLOTS} slots of your own. Copy a scheme to one with the buttons under the colours, then change any colour: with the picker or as #rrggbb. Its background can be the theme\'s, so it suits both dark and light. The name of a slot is yours to give.\n`
+            + 'Opcodes are the instructions (lda, sta), undocumented ones have a colour of their own; comments are yours and Mimir\'s; other text is the operands, the punctuation and what has no colour of its own; addresses and bytes are the listing\'s left columns and the editors\' line numbers.\n'
+            + 'The editors are Monaco\'s, which has one set of colours for all of them: the scripts\' editors of the Scripts tab take the scheme too.',
+          words: [...CODE_PRESETS.map(p => p.name), ...prefs.codeColors.own.map(o => o.name), ...Object.values(CODE_COLOR_LABELS).map(l => l[0]), 'colour color syntax highlighting theme scheme'].join(' '),
+          control: <select id="set-codeScheme" value={prefs.codeColors.scheme} aria-describedby="set-codeScheme-help" onChange={e => { const v = e.target.value; setPrefs(p => ({ ...p, codeColors: { ...p.codeColors, scheme: v } })); }}>
+            <optgroup label="Ready">{CODE_PRESETS.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+            <optgroup label="Your own">{prefs.codeColors.own.map((o, i) => <option key={i} value={ownId(i)}>{o.name}</option>)}</optgroup></select> },
+      ], extra: <CodeColorsEditor value={prefs.codeColors} dark={prefs.theme !== 'light'} onChange={cc => setPrefs(p => ({ ...p, codeColors: cc }))} /> },
     ] },
     { id: 'analysis', label: 'Analysis', group: 'Project', where: inProject, sections: [
       { title: 'What to look for', items: [
@@ -642,7 +660,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
             </>}
         </div>
       </div>
-      <div className="modal-foot"><button className="btn ghost" title={`Every setting on every page back to its default${asm ? ' (the project\'s language and main file stay)' : ''} (Save settings keeps it)`} onClick={() => { setS({ ...DEFAULT_SETTINGS }); setPrefs(DEFAULT_PREFS); setAsm(a => a && { ...a, args: '', machine: 'memory' }); }}>Restore defaults</button><span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => onSave(s, prefs, asm)}>Save settings</button></div>
+      <div className="modal-foot"><button className="btn ghost" title={`Every setting on every page back to its default${asm ? ' (the project\'s language and main file stay)' : ''}; the code colours of your own slots stay (Save settings keeps it)`} onClick={() => { setS({ ...DEFAULT_SETTINGS }); setPrefs(p => ({ ...DEFAULT_PREFS, codeColors: { ...p.codeColors, scheme: DEFAULT_CODE_COLORS.scheme } })); setAsm(a => a && { ...a, args: '', machine: 'memory' }); }}>Restore defaults</button><span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => onSave(s, prefs, asm)}>Save settings</button></div>
     </Modal>
   );
 }

@@ -9427,7 +9427,7 @@ Verifieringen är produktens kvalitetsgrind:
 
 Dialogen **Settings** (Ctrl+,) har sina sidor i en lista till vänster, i tre grupper efter var inställningarna sparas:
 **App** (*General*: startskärmen, fönstrets plats, översikten efter analysen, uppackning när filen öppnas, grafik som bilder, auto merge,
-inspektorn och disken och bandet i Explorer; *Format assist*: Assemblerns format assist och dess regler, 10.7; sparas av
+inspektorn och disken och bandet i Explorer; *Format assist*: Assemblerns format assist och dess regler, 10.7; *Code colours*: kodens färger, nedan; sparas av
 appen), **Project** (*Analysis* och *Assembler output*; sparas i
 projektet, och en fil som öppnas härnäst behåller dem) och **Toolchain** (sparas av appen, för alla projekt; tabellen
 nedan): *Assemblers* (Java, KickAss.jar, 64tass, utdatamappen), *VICE & music* (VICE, dess quicksave, var musikblock
@@ -9500,6 +9500,34 @@ sparad, nya skärmar utan plats, samma skärmar igen, lyssnarna borta med fönst
 byggda appen startad om med samma profil på laptopens skärm bredvid den stora: mitten första gången, flyttat och stängt
 och öppnat där igen, oförändrat och stängt utan att växa, maximerat och tillbaka, inställningen av i Settings och
 fönstret mitt på huvudskärmen). Inte prövat: att koppla ur eller i en skärm medan appen körs (bara i enhetstesterna).
+
+**Kodens färger** (2026-12-21; användaren: "I settings, gör det möjligt att sätta färgen på re-assembler/assembler
+texten. op-kod texten, kommentar text och all annan text. Skapa ett par färdiga val man kan välja, plus ett par slots för
+egna kulör variationer."). Sidan **Settings → App → Code colours** (`colors`) har listan *Colours of the code*: färdiga
+scheman (*Ready*) och tre egna platser (*Your own*). Färdiga: *Mimir (follows the theme)*, som det kommer, med temats
+färger mörkt eller ljust (tokens.css), *C64: light blue on blue*, *Green screen*, *Amber screen*, *Midnight blue*, *High
+contrast* och *Paper (light)*; de har en egen bakgrund vilket tema som än gäller. Ett schema har tolv färger:
+bakgrunden, *Other text* (operander, skiljetecken och all text utan egen färg), *Opcodes*, *Undocumented opcodes*,
+*Comments* (användarens och Mimirs), *Labels*, *Numbers*, *Strings*, *Directives*, *Hardware registers*, *Macros and
+keywords* och *Addresses and bytes* (listningens vänsterkolumner, editorernas radnummer). Under listan står schemats
+färger, var och en med en färgväljare och sitt `#rrggbb`, bredvid ett prov på kod i dem som listningen ritar den. Ett
+färdigt schema ändras inte: knapparna *Copy these colours to* / *To change them, copy them to* lägger dess färger
+(Mimirs som temat visar dem) i en egen plats, som då väljs; en egen plats har ett namn som går att ändra, och bakgrunden
+kan vara temats (*The theme's*, så att den passar både mörkt och ljust). Provet ändras med en gång; *Save settings* ger
+listningen och editorerna färgerna. Färgerna gäller re-assemblerns listning (CSS-variabler på `.listing`:
+`--syn-*` och `--code-fg`, `--code-punct`, `--code-bg`, `--code-gutter`, `--code-note`, i en stilmall som `App.tsx`
+skriver, `codeColorsCss`), .asm-källan, Assemblerns editor, drivkoden och skriptens editorer (Monaco har ett tema för
+alla, `monaco/theme.ts`, som ritas om när inställningen ändras; med en egen bakgrund följer dess grundtema bakgrundens
+ljushet). Fönstret runt koden (paneler, blockens rubrikrader, menyer) behåller temats färger. Inställningen sparas av
+appen (`kr.codeColors`, `codeColorsOf` gör en sparad inställning hel); *Restore defaults* väljer Mimirs schema och
+låter de egna platserna vara. *Mina val, inte användarens ord:* vilka färdiga scheman och deras färger; tolv färger i
+stället för tre (opkoder, kommentarer och resten var för sig som användaren bad om, och resten uppdelad som listningen
+redan färgar den); tre egna platser; att ett färdigt schema kopieras till en plats för att ändras; temats bakgrund som
+val för en egen plats; att skriptens editorer följer med (Monaco har ett tema). *Prövat:* desktop `codecolors.test.ts`
+(6: de färdiga schemana hela, Mimirs färger som i tokens.css, en sparad inställning gjord hel, variablerna och
+stilmallen, kopiera till en plats och ändra den, mörk eller ljus bakgrund); e2e `code-colours.spec.ts` (sidan med
+schemana och platserna, C64 i listningen och i .asm-källans Monaco, kopierad till Own 2, omdöpt, kommentarer röda och
+temats bakgrund, kvar efter omladdning, Mimirs schema tillbaka och platsen kvar) och `settings.spec.ts` (sidornas lista).
 
 ### 13.2 Bygg och kör (F5)
 

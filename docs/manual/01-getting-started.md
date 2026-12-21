@@ -488,7 +488,7 @@ Settings are on pages in three groups:
 
 | Group | Pages | Kept |
 | --- | --- | --- |
-| **App** | **General**, **Format assist** | By the app, for every project. |
+| **App** | **General**, **Format assist**, **Code colours** | By the app, for every project. |
 | **Project** | **Analysis**, **Assembler output** | In the project. A file you open next keeps them. |
 | **Toolchain** | **Assemblers**, **VICE & music**, **Debuggers**, **Packers & editor**, **C64 Ultimate** | By the app, for every project. |
 
@@ -504,6 +504,7 @@ Some settings you may want early:
 | **Show an overview of the analysis when a file is opened** | **General** |
 | **Unpack packed files when they are opened** | **General** |
 | **Theme** (Dark or Light) | **General** |
+| **Colours of the code** (a ready scheme, or one of your own) | **Code colours** |
 | **The disk and the tape in the Explorer** (Mimir's list, or as on a C64) | **General** |
 | **Assembler** (Kick Assembler 5.x or 64tass 1.57) | **Assembler output** |
 | **VICE emulator (x64sc)**, **Java executable**, **KickAss.jar** | **VICE & music**, **Assemblers** |
@@ -525,6 +526,43 @@ every setting on every page back as Mimir ships it; **Save settings** keeps that
 
 Mimir starts dark. To change it, set **Theme** on the **General** page, or run **Toggle light / dark theme** from the
 command palette.
+
+### Colours of the code
+
+The **Code colours** page sets the colours of the code: the re-assembler's listing, the `.asm` source, the Assembler's
+editor and the other code editors.
+
+<!-- shot: settings-code-colours
+setup: Without a project; Ctrl+, on the Code colours page; C64: light blue on blue picked
+area: the Settings dialog
+-->
+![The Code colours page with the C64 scheme picked](images/settings-code-colours.png)
+
+1. **Colours of the code** — the ready schemes and your own slots.
+2. A colour: its picker and its `#rrggbb`.
+3. A sample of code in the colours.
+4. The buttons that copy the colours to a slot of your own.
+
+Pick a scheme in **Colours of the code**:
+
+- **Mimir (follows the theme)**, as Mimir ships, with the theme's colours, dark or light.
+- A ready one with a background of its own, whatever the theme: **C64: light blue on blue**, **Green screen**,
+  **Amber screen**, **Midnight blue**, **High contrast** and **Paper (light)**.
+- One of three slots of your own (**Own 1**, **Own 2**, **Own 3**).
+
+Under the list are the scheme's colours, beside a sample of code drawn in them: the background, **Other text**
+(operands, punctuation and what has no colour of its own), **Opcodes**, **Undocumented opcodes**, **Comments**,
+**Labels**, **Numbers**, **Strings**, **Directives**, **Hardware registers**, **Macros and keywords**, and **Addresses
+and bytes** (the listing's left columns and the editors' line numbers).
+
+A ready scheme is not changed. To make your own, click one of the slots after **To change them, copy them to**: the
+scheme's colours go into the slot, which is then picked. In a slot, change a colour with its picker or type it as
+`#rrggbb`, give the slot a name, and tick **The theme's** beside the background to keep the theme's background, so
+the slot suits both dark and light. The sample changes as you go; **Save settings** gives the listing and the editors
+the colours. **Restore defaults** picks Mimir's scheme again and leaves your slots as they are.
+
+The window round the code (the panels, the blocks' headers, the menus) keeps the theme's colours. The editors share one
+set of colours, so the scripts' editors take the scheme too.
 
 ## Projects
 

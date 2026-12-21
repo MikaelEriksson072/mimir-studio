@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { asmFormatRules, commentPrefs, DEFAULT_PACK, MONITOR_PER_ROW, type AsmFormatRules, type BlockKind, type CommentPrefs, type MonitorMode, type MonitorPerRow, type PackPrefs } from '@mimir/core';
 import { store } from '../lib/util';
 import { bitmapWindowOf, spriteColsOf } from '../lib/gfxview';
+import { codeColorsOf, type CodeColors } from '../lib/codecolors';
 import { CODE_LIB_PART, SCRIPTS_PART, codeLibPartOf, scriptsPartOf } from '../lib/dockparts';
 export { CODE_LIB_PART, DOCK_ROOM, SCRIPTS_PART, codeLibPartOf, dockParts, scriptsPartOf } from '../lib/dockparts';
 
@@ -123,6 +124,8 @@ interface UiState {
   formatAssist: boolean;
   /** the rules a source is laid out by (Settings → Format assist) */
   asmFormat: AsmFormatRules;
+  /** the colours of the code: the listing's, the .asm source's and the editors' (Settings → Code colours, lib/codecolors.ts) */
+  codeColors: CodeColors;
   /** comment blocks (spec 10.7, Kommentarsblock): the user's own templates, their name for the fields that take it, the
    *  template used last (Insert block → Comment) */
   commentBlocks: CommentPrefs;
@@ -173,7 +176,7 @@ function libFoldedAtStart(): boolean {
   return store.get<unknown>('kr.tab', 'listing') === 'library' && store.get<unknown>('kr.sidePanel', true) === false;
 }
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'codeLibDock', 'codeLibPart', 'scriptsDock', 'scriptsPart', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'codeColors', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'codeLibDock', 'codeLibPart', 'scriptsDock', 'scriptsPart', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -203,6 +206,7 @@ export const useUi = create<UiState>((set) => ({
   asmSuggest: store.get<unknown>('kr.asmSuggest', true) !== false,
   formatAssist: store.get<unknown>('kr.formatAssist', false) === true,
   asmFormat: asmFormatRules(store.get<unknown>('kr.asmFormat', null)),
+  codeColors: codeColorsOf(store.get<unknown>('kr.codeColors', null)),
   commentBlocks: commentPrefs(store.get<unknown>('kr.commentBlocks', null)),
   quickPack: { ...DEFAULT_PACK, ...store.get<Partial<PackPrefs>>('kr.quickPack', {}) },
   newProjectGit: store.get<unknown>('kr.newProjectGit', false) === true,

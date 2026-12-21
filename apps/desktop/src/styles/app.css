@@ -395,7 +395,7 @@ main.main { container: editor / inline-size; }
 .listing-keys-foot { margin-top: 2px; padding: 6px 8px 4px; border-top: 1px solid var(--line); color: var(--fg-3); }
 
 /* ---------- listing ---------- */
-.listing { flex: 1; min-height: 0; overflow: auto; outline: none; font: 13px/20px var(--font-code); background: var(--editor); font-variant-ligatures: none; }
+.listing { flex: 1; min-height: 0; overflow: auto; outline: none; font: 13px/20px var(--font-code); background: var(--code-bg, var(--editor)); color: var(--code-fg, var(--fg)); font-variant-ligatures: none; }
 .row { position: absolute; left: 0; right: 0; height: 20px; display: flex; align-items: center; white-space: pre; cursor: default; }
 .row:hover { background: var(--row-hover); }
 .row.sel { background: var(--sel); }
@@ -494,9 +494,9 @@ main.main { container: editor / inline-size; }
 ::highlight(mimir-find-cur) { background-color: color-mix(in srgb, var(--warn) 70%, transparent); color: var(--bg); }
 .row.hit-cur { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent); }
 @media (prefers-reduced-motion: reduce) { .changed, .changed::before { animation: none; } }
-.adr { width: 57px; flex: none; padding-left: 14px; color: var(--fg-3); }
+.adr { width: 57px; flex: none; padding-left: 14px; color: var(--code-gutter, var(--fg-3)); }
 /* the offset column (as in SourceGen): where the byte is in the file it was opened from */
-.off { width: 66px; flex: none; padding-left: 12px; color: var(--fg-3); opacity: 0.75; font-variant-numeric: tabular-nums; }
+.off { width: 66px; flex: none; padding-left: 12px; color: var(--code-gutter, var(--fg-3)); opacity: 0.75; font-variant-numeric: tabular-nums; }
 .off + .adr { padding-left: 8px; }
 /* a header row spaces its cells: the offset takes no more room there than in the other rows */
 .row.hdr .off { margin-right: -8px; }
@@ -589,7 +589,7 @@ main.main { container: editor / inline-size; }
 .row.preview .gut { background-image: repeating-linear-gradient(180deg, transparent 0 3px, var(--editor) 3px 5px); }
 .hdr-preview { font: 600 10px/16px var(--font-ui); text-transform: uppercase; letter-spacing: 0.05em; padding: 0 6px; border-radius: 4px; color: var(--accent-hi); box-shadow: inset 0 0 0 1px var(--accent); }
 .adr.lno { text-align: right; padding: 0 12px 0 0; font-variant-numeric: tabular-nums; }
-.hex { width: 96px; flex: none; color: var(--fg-3); opacity: 0.75; overflow: hidden; }
+.hex { width: 96px; flex: none; color: var(--code-gutter, var(--fg-3)); opacity: 0.75; overflow: hidden; }
 .src { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-right: 12px; }
 /* cycle counting: the cycles column (`4`, `4+`, a branch's `2/3` button, the running total) and the inspector section */
 .cyc { width: 76px; flex: none; display: flex; align-items: center; gap: 6px; color: var(--fg-2); font-size: 12px; white-space: nowrap; }
@@ -614,13 +614,13 @@ main.main { container: editor / inline-size; }
 .cp { display: inline-block; min-width: 34ch; }
 .ind { display: inline-block; width: 4ch; }
 .cmt { margin-left: 2ch; }
-.cmt.user { color: var(--fg-2); font-style: italic; }
+.cmt.user { color: var(--code-note, var(--fg-2)); font-style: italic; }
 .syn-mn { color: var(--syn-mn); } .syn-ill { color: var(--syn-ill); } .syn-dir { color: var(--syn-dir); }
 /* an undocumented opcode: its tooltip says what it does */
 .ill-tip { cursor: help; }
 .ill-tip:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
 .syn-label { color: var(--syn-label); } .syn-hw { color: var(--syn-hw); } .syn-kw { color: var(--syn-kw); }
-.syn-num { color: var(--syn-num); } .syn-str { color: var(--syn-str); } .syn-comment { color: var(--syn-comment); } .syn-p { color: var(--fg-2); }
+.syn-num { color: var(--syn-num); } .syn-str { color: var(--syn-str); } .syn-comment { color: var(--syn-comment); } .syn-p { color: var(--code-punct, var(--fg-2)); }
 .def { font-weight: 600; }
 /* loaders (Explorer → Loaders) and their marks in the listing */
 .syn-comment.mark { color: var(--accent-hi); }
@@ -808,7 +808,7 @@ main.main { container: editor / inline-size; }
 .edit-pop textarea { padding: 6px 8px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); outline: none; resize: vertical; font: 13px/20px var(--font-code); }
 .edit-pop textarea:focus { border-color: var(--accent); }
 .edit-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.syn-comment.note { color: var(--fg-2); font-style: italic; }
+.syn-comment.note { color: var(--code-note, var(--fg-2)); font-style: italic; }
 .edit-help { font-size: 11px; color: var(--fg-3); }
 .err-text { color: var(--err); }
 .warn-text { color: var(--warn); }
@@ -1448,3 +1448,26 @@ button.tpl-ph:disabled { cursor: default; color: var(--fg-2); }
 .mcp-term-host .xterm { height: 100%; }
 .mcp-term-host .xterm-viewport { background: transparent !important; }
 .scr-out.asm-out-mcp { padding: 0; overflow: hidden; }
+/* Settings → Code colours (CodeColors.tsx): the colours of a scheme beside a sample of code drawn in them */
+.cc-wrap { margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
+.cc-name { max-width: 320px; }
+.cc-body { display: grid; grid-template-columns: minmax(300px, 1fr) max-content; gap: 14px; align-items: start; }
+.cc-list { display: flex; flex-direction: column; gap: 2px; }
+.cc-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.cc-key { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.cc-key b { font-weight: 500; font-size: 12.5px; color: var(--fg); }
+.cc-key small { font-size: 11px; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-theme-bg { margin: 0; font-size: 11.5px; color: var(--fg-2); white-space: nowrap; }
+.cc-field { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.cc-pick { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line-2); border-radius: 4px; background: none; cursor: pointer; }
+.cc-pick:disabled { cursor: default; opacity: 0.85; }
+.cc-hex { width: 76px; height: 22px; padding: 0 5px; font-size: 12px; }
+.cc-hex.bad { border-color: var(--err); }
+.cc-sample { position: sticky; top: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--code-bg, var(--editor)); color: var(--code-fg, var(--fg));
+  font: 11.5px/19px var(--font-code); font-variant-ligatures: none; white-space: pre; overflow-x: auto; }
+.cc-line { display: flex; }
+.cc-adr { width: 6ch; flex: none; color: var(--code-gutter, var(--fg-3)); }
+.cc-bytes { width: 9ch; flex: none; color: var(--code-gutter, var(--fg-3)); opacity: 0.75; }
+.cc-lbl { width: 7ch; flex: none; }
+.cc-code { min-width: 13ch; }
+.cc-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); }
