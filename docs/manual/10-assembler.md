@@ -661,8 +661,8 @@ table, a sorted record table, unrolled code.
 To insert one: **Insert block** → **Script**, or + on **Scripts in the code**. In the dialog:
 
 1. Pick the script: one of the project's, the library's, or a template (*Sine table, for a script block*, *Waveforms,
-   for a script block*, *Records sorted, for a script block*, *Code written out, for a script block*, the nine
-   [sprite animations](#sprite-animations), the nine char and five bitmap
+   for a script block*, *Records sorted, for a script block*, *Code written out, for a script block*, the ten
+   [sprite animations](#sprite-animations), the ten char and six bitmap
    [animations](#char-and-bitmap-animations), and the nine [screen animations](#screen-animations)), which is then
    added to the project.
 2. Give each **Input** a value: a number (with arithmetic, such as `255+23*2-(3+4)`), a name of the program, or for a
@@ -806,7 +806,7 @@ A new block can be made by a script as it goes in, without the inspector first: 
 
 ### Sprite animations
 
-For a sprite block the list also has nine animations ready made, under **Templates to start from · JavaScript** and
+For a sprite block the list also has ten templates ready made (nine animations and one that inverts), under **Templates to start from · JavaScript** and
 **· Python**. Picked, the template is added to the project and makes the block's frames: 16 of them, unless its
 `frames` input says otherwise. A second block given the same animation uses the project's copy.
 
@@ -821,16 +821,22 @@ For a sprite block the list also has nine animations ready made, under **Templat
 | Sprite zoomed | the block's sprite growing and shrinking | `smallest`, `largest` (in percent) |
 | Sprite flipped over | the block's sprite turning as a coin does, or flipping as a sign does | `upright` |
 | Sprite dissolving | the block's sprite going pixel by pixel | `seed`, `appear` |
+| Sprite inverted | the block's sprites inverted: every byte EORed (xor) with a mask | `mask` (`$ff`: every pixel the other way round) |
 
 The first five draw their own pictures. Alone, they need nothing. After another script in a series (**Then**, below)
 they join their sprites with the ones made before them: the input `before` takes those, and `join` says how:
 `"over"` (drawn over them, frame by frame), `"cut"` (cut out of them) or `"after"` (their frames after the
 others', so a star can turn and then explode).
 
-The last four move a sprite. If the block has a sprite drawn in it, that sprite is kept: its lines are copied above
+*Sprite inverted* makes no frames of its own: it gives one sprite for each sprite it takes in, so it has no `frames`
+input. After another script in a series it inverts what that one made: *Spinning star*, then *Sprite inverted*, is
+the star cut out of a filled sprite. With another `mask` only those bits of each byte are turned (`$f0`: the left
+half of each byte). Its setting `emptyToo` says whether an empty sprite becomes a filled one.
+
+The four before it move a sprite, and it starts from one as they do. If the block has a sprite drawn in it, that sprite is kept: its lines are copied above
 the script block under the label with `_base` after it (`ship_base`), and the script's `source` input is set to that
 label. The drawn sprite is then the first frame. Draw in `ship_base` and press **Run** to get new frames. A block
-marked multicolour sets `multicolor` too. With nothing drawn, these four move a ship of their own.
+marked multicolour sets `multicolor` too. With nothing drawn, these five start from a ship of their own.
 
 Each template also has settings at its top: the star's `turn`, the ball's `shine`, how far the eye is from the cube,
 and so on. **Show the script** opens the template in the Scripts tab, where they can be changed. When another script is
@@ -838,7 +844,7 @@ picked for the block, the inputs both scripts have keep their values.
 
 **Then: one animation after another.** Under the script's inputs, **Then** puts another script after it, in
 [series](#script-blocks): it takes the sprites the first one made and goes on with them. The list has the scripts that
-take sprites in (all nine templates, and your own that have an input of sprites). For example *Spinning star*, then
+take sprites in (all ten templates, and your own that have an input of sprites). For example *Spinning star*, then
 *Sprite turned round*, then *Sprite flipped over*: the star's frames are turned, and the turned frames flipped. Or
 *Spinning star*, then *Explosion*: the explosion is drawn over the star, or comes after it with `join` set to
 `"after"`. A copy of one of the five that draw, added to the project before they could do this, does not take
@@ -849,7 +855,8 @@ bitmaps and screens have the same **Then**.
 
 ### Char and bitmap animations
 
-A charset block has nine animations ready made in the same list, a bitmap block five.
+A charset block has ten templates ready made in the same list (nine animations and one that inverts), a bitmap
+block six (five animations and one that inverts).
 
 A char animation's frame is a tile of `cols` × `rows` chars, its chars row by row, and the frames come one after
 another under the block's label. `count` is how many frames there are and `tile` how many chars a frame has, both as
@@ -867,8 +874,9 @@ codes. A charset holds 256 chars, so a run that makes more stops and says so.
 | Chars scrolled | the block's chars moving a pixel a frame, round: water, lava, a conveyor | `dx`, `dy` |
 | Chars turned | the block's chars turning a quarter turn a frame (4 frames) | `clockwise` |
 | Chars dissolving | the block's chars going pixel by pixel | `seed`, `appear` |
+| Chars inverted | the block's chars inverted: every byte EORed (xor) with a mask | `mask` (`$ff`: reverse chars) |
 
-Each has `frames`, `cols` and `rows` as inputs too. The last three move chars. As with the sprites, the chars drawn
+Each animation has `frames`, `cols` and `rows` as inputs too. *Chars scrolled*, *turned* and *dissolving* move chars. As with the sprites, the chars drawn
 in the block are kept as the label with `_base` after it (`font_base`) and given as `source`. `first` says which of
 its chars the tile starts at. With nothing drawn, they move an arrow. A quarter turn needs a square tile of hires chars;
 its `quarter` setting set to `false` turns a tile half a turn a frame instead.
@@ -891,6 +899,15 @@ The three that move chars take the colours of the source's tile as their `colorr
 colour RAM has them: 8 and more for a multicolour char). Chars scrolled and turned move their colours with them, a
 tile of colours for each frame; chars dissolving keep theirs where they are. Without colours they give none.
 
+*Chars inverted* makes no frames of its own: it gives one char for each char it takes in, every byte EORed with
+`mask`. With `$ff` every pixel is the other way round, as the C64's reverse chars are; another mask turns only the
+bits it has, and inverting twice with the same mask gives the chars back. Alone it inverts the chars drawn in the
+block (kept as `font_base`), or an arrow when nothing is drawn. After another script in a series (**Then**, see
+[Sprite animations](#sprite-animations)) it inverts what that one made: *Water waves*, then *Chars inverted*, is the
+waves with every pixel the other way round. `cols` and `rows` follow from the script before, so the frames play as
+they did, and the colours it is given in `colorram` go on as they are. Its `emptyToo` setting says whether an
+empty char becomes a full one (`true`) or stays empty.
+
 A bitmap is 8000 bytes, too many for a frame each, so the bitmap animations work by colour cycling. Each makes one
 multicolour bitmap whose pixels are in bands of the four pixel values. After it, under the label with `_cycle` after
 it (`pic_cycle`), is a table of four steps of 3 bytes: the background colour for `$d021`, the byte for the screen
@@ -905,9 +922,20 @@ the top of each template has the code for one step. The block's mark becomes `bi
 | Ripples | rings spreading from drops in water, from a seed | `drops`, `width`, `seed` |
 | Plasma | a few waves added up, flowing | `scale`, `bands` |
 | Waves | bands bent into waves, flowing down | `height`, `length`, `width` |
+| Bitmap inverted | the block's bitmap inverted: every byte EORed (xor) with a mask | `mask` (`$ff`: every pixel the other way round) |
 
-Each has `colors`, the four colours from 0 to 15 that the bands cycle through, such as `[6, 14, 3, 1]`. It must be
-four.
+Each animation has `colors`, the four colours from 0 to 15 that the bands cycle through, such as `[6, 14, 3, 1]`.
+It must be four.
+
+*Bitmap inverted* takes a bitmap in and gives its 8000 bytes back, each EORed with `mask`. Alone it inverts the
+bitmap drawn in the block (kept as `pic_base`), or rings round the middle when nothing is drawn. After another
+script in a series it inverts what that one made: *Tunnel*, then *Bitmap inverted*, is the tunnel with pixel 3 where
+0 was and 2 where 1 was, so the colours change places. The colour cycle it is given in `cycle` goes on as it is,
+under `pic_cycle`, so the program that cycles the colours runs as before. Its `multicolor` input says that the
+bitmap is a multicolour one; after a bitmap animation it is set to `true` by itself.
+
+A block whose script takes graphics in (sprites, chars or a bitmap) is marked `multicolor` when the script's
+`multicolor` input is true, so the pictures in the editor and the Inspector draw it as the graphics it started from.
 
 ### Screen animations
 

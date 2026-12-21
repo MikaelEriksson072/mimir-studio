@@ -192,11 +192,11 @@ test('scripts in series in the Assembler\'s Inspector: Then under a sprite block
 
   await test.step('Then: the animations that take sprites in; the one chosen takes the star\'s sprites and its frames', async () => {
     await expect(more.locator('option').first()).toHaveText('Another script goes on with them…');
-    // (the nine animations: the four that move a sprite, and the five that draw, which join theirs with the ones before)
+    // (the ten animations: the four that move a sprite, the five that draw, which join theirs with the ones before, and the one that inverts)
     const offered = await more.locator('optgroup[label="Templates to start from · JavaScript"] option').allTextContents();
     expect(offered).toContain('Sprite animation: sprite turned round · JavaScript');
     expect(offered).toContain('Sprite animation: explosion · JavaScript');
-    expect(offered).toHaveLength(9);
+    expect(offered).toHaveLength(10);
     await more.selectOption({ label: 'Sprite animation: sprite turned round · JavaScript' });
     await expect.poll(flat).toContain('\n// @script anim_star\n// @then anim_rotate\n// @in source <- sprites\n// @in frames <- frames\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
     await expect(toast(page, /Updated the script block anim_star → anim_rotate/)).toBeVisible();
@@ -269,7 +269,7 @@ const DOTS = [
   '',
 ].join('\n');
 
-test('two animations that draw, in series: a star, then an explosion joined with it (over it, or after it); the lists of a series leave out the scripts that cannot go on, and one the source has all the same is told why, with what to do', async ({ workDir: work, userData, app, page }) => {
+test('two animations that draw, in series: a star, then an explosion joined with it (over it, or after it); the lists of a series leave out the scripts that cannot go on, and one the source has all the same is told why, with what to do; then the sprites inverted (EOR)', async ({ workDir: work, userData, app, page }) => {
   const dir = join(work, 'idraw');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
@@ -308,7 +308,7 @@ test('two animations that draw, in series: a star, then an explosion joined with
     expect(offered).toContain('Sprite animation: sprite turned round · Python');
     // (and no template that makes a table or chars: nothing of theirs takes sprites in)
     expect(offered.filter(o => !o.startsWith('Sprite animation: '))).toEqual([]);
-    expect(offered).toHaveLength(18);
+    expect(offered).toHaveLength(20);
     // the first script's own list is as it was: every script that gives something
     await expect(own.getByLabel('Script', { exact: true }).locator('option', { hasText: 'dots · JavaScript' })).toHaveCount(1);
     await own.getByRole('button', { name: 'Cancel' }).click();
@@ -369,5 +369,33 @@ test('two animations that draw, in series: a star, then an explosion joined with
     await expect(state).toContainText('up to date');
     await block.locator('.insp-asm-script').evaluate(e => e.scrollIntoView({ block: 'center' }));
     await shot(page, 'script-series-after');
+  });
+
+  await test.step('then inverted: the template that EORs every byte goes on with the 32 sprites, a sprite for each; its mask is its own', async () => {
+    // the first sprite's first row as it is now
+    const row = () => disk().split('\n').find(l => /^\s+\.byte %/.test(l))!.trim();
+    const was = row(), other = (bits: string, mask: number) => bits.replace(/%([01]{8})/g, (_, b: string) => '%' + (parseInt(b, 2) ^ mask).toString(2).padStart(8, '0'));
+    await block.getByRole('combobox', { name: 'Then another', exact: true }).selectOption({ label: 'Sprite animation: sprite inverted · JavaScript' });
+    await expect.poll(flat).toContain('\n// @then anim_explosion\n// @in frames <- frames\n// @in before <- sprites\n// @in join = "after"\n// @then anim_invert\n// @in source <- sprites\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
+    await expect(toast(page, /Updated the script block anim_star → anim_explosion → anim_invert/)).toBeVisible();
+    // as many sprites as before, every bit of them the other way round
+    await expect.poll(disk).toMatch(/\n\.const ship_count = \$20 /);
+    expect(disk()).toContain('        // sprite 31 of 32: 24×21\n');
+    expect(row()).toBe(other(was, 0xff));
+    await openInspector();
+    const step = block.getByRole('group', { name: 'Step 3 of the series' });
+    await expect(step.getByRole('combobox', { name: 'Then 3', exact: true })).toHaveValue('anim_invert');
+    await expect(step.getByLabel('Input source of anim_invert takes')).toHaveText('← sprites of anim_explosion');
+    // another mask: only the left half of each byte
+    const mask = step.getByRole('textbox', { name: 'Input mask of anim_invert' });
+    await expect(mask).toHaveAttribute('placeholder', '$ff');
+    await mask.fill('$f0');
+    await mask.press('Enter');
+    await expect.poll(flat).toContain('\n// @then anim_invert\n// @in source <- sprites\n// @in mask = $f0\n// @out sprites = ship\n');
+    await expect.poll(row).toBe(other(was, 0xf0));
+    await openInspector();
+    await expect(state).toContainText('up to date');
+    await block.locator('.insp-asm-script').evaluate(e => e.scrollIntoView({ block: 'end' }));
+    await shot(page, 'script-series-inverted');
   });
 });

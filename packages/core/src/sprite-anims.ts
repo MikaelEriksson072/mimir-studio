@@ -32,6 +32,23 @@ const MOVED = [
   'Several sprites take turns, a frame each. multicolor: they are',
   'multicolour sprites, 12 pixels a row, two bits each.',
 ];
+/** the same for one that gives a sprite for each sprite of the source (it has no frames) */
+const MADE_EACH = [
+  'A script for a sprite block of an Assembler project: the Inspector\'s',
+  'Script (under the block\'s Type) gives the block this script, and the',
+  'block\'s lines are then the sprites it makes, one for each sprite of the',
+  'source, under the block\'s label; count is a constant of how many there',
+  'are. An input changed in the Inspector makes the block again.',
+];
+const MOVED_EACH = [
+  'source is the sprites it starts from: the ones a script before this one',
+  'made, when the block runs its scripts in series (Then, under the script\'s',
+  'inputs), or a label of a sprite block of the source. Given a block with a',
+  'sprite drawn in it, the Inspector keeps that sprite as the block\'s label',
+  'with _base after it (ship_base) and gives it here: draw in it and Run.',
+  'With none it starts from the ship drawn below. multicolor: they are',
+  'multicolour sprites, 12 pixels a row, two bits each.',
+];
 /** what the ones that draw their own pictures say of the sprites a script before them made */
 const JOINED = [
   'before is sprites to join its own with: the ones a script before this one',
@@ -248,6 +265,8 @@ interface Anim {
   text: string[];
   /** it moves the sprites of the source */
   moves?: boolean;
+  /** (one that moves) it gives a sprite for each sprite of the source, not as many as frames says */
+  each?: boolean;
   /** its @about and @in lines (written with //: Python's get #) */
   decl: string[];
   /** its settings, in JavaScript and in Python */
@@ -845,6 +864,53 @@ block.output("count", frames)
 print(f"{frames} sprites of {whose}" + (" coming" if appear else " going") + " pixel by pixel" + ("" if block.run else "${NOTE}"))`)],
     },
   },
+  {
+    name: 'anim_invert', title: 'Sprite animation: sprite inverted', boxTitle: 'A sprite inverted (EOR), for a sprite block', moves: true, each: true,
+    about: 'The sprites of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round, for a sprite block of the Assembler. After another script in a series it inverts what that one made.',
+    text: ['Every sprite of the source inverted: each of its bytes EORed (xor) with', 'mask. With $ff every pixel is the other way round: set where it was not,', 'not set where it was (multicolour: colour 3 for 0, 2 for 1). Another mask', 'turns only the bits it has: $f0 the left half of each byte, $aa every', 'other column. Done twice with the same mask, the sprites are as they were.'],
+    decl: [
+      '// @about The sprites of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round',
+      ...SOURCE_INS,
+      '// @in  mask:       byte = $ff     // what every byte is EORed with: $ff turns every pixel round, $f0 only the left half of each byte',
+    ],
+    settings: {
+      js: ['const emptyToo = true;      // a sprite of the source with no pixel set is inverted too: all of it set (false: it stays empty)'],
+      py: ['EMPTY_TOO = True            # a sprite of the source with no pixel set is inverted too: all of it set (false: it stays empty)'],
+    },
+    body: {
+      js: code(`
+const { mask } = block.inputs;
+// a picture's rows of pixels as a sprite's 63 bytes
+const bytesOf = p => {
+  const b = new Array(63).fill(0);
+  p.forEach((r, y) => r.forEach((v, x) => { b[3 * y + ((x * wide) >> 3)] |= v << (multicolor ? 6 - 2 * (x & 3) : 7 - (x & 7)); }));
+  return b;
+};
+// the sprites to invert: the source's as they are, every one of them (the ship when it gives none)
+const from = own ? source.map(b => Array.from(b).slice(0, 63)) : [bytesOf(pictures[0])];
+const sprites = from.map(b => (emptyToo || b.some(v => v) ? b.map(v => v ^ mask) : b));
+block.output("sprites", sprites);
+block.output("count", sprites.length);
+print(sprites.length + " sprite" + (sprites.length === 1 ? "" : "s") + " of " + whose + " inverted (EOR $" + mask.toString(16).padStart(2, "0") + ")" + (block.run ? "" : "${NOTE}"));`),
+      py: code(`
+mask = block.inputs.mask
+
+# a picture's rows of pixels as a sprite's 63 bytes
+def bytes_of(p):
+    b = [0] * 63
+    for y in range(H):
+        for x in range(W):
+            b[3 * y + ((x * wide) >> 3)] |= p[y][x] << ((6 - 2 * (x & 3)) if multicolor else (7 - (x & 7)))
+    return b
+
+# the sprites to invert: the source's as they are, every one of them (the ship when it gives none)
+start = [b[:63] for b in source] if own else [bytes_of(pictures[0])]
+sprites = [[v ^ mask for v in b] if EMPTY_TOO or any(b) else b for b in start]
+block.output("sprites", sprites)
+block.output("count", len(sprites))
+print(str(len(sprites)) + " sprite" + ("" if len(sprites) == 1 else "s") + " of " + whose + " inverted (EOR $" + format(mask, "02x") + ")" + ("" if block.run else "${NOTE}"))`),
+    },
+  },
 ];
 
 /** the end of one that draws its own pictures: its sprites joined with those of a script before it (the kit's
@@ -862,8 +928,8 @@ function drawnBody(a: Anim, lang: Code): string[] {
 function template(a: Anim, lang: Code): ScriptTemplate {
   return animTemplate({
     ...a,
-    text: [...MADE, '', ...a.text, '', ...(a.moves ? MOVED : JOINED)],
-    decl: a.moves ? [...a.decl, ...OUTS] : [...a.decl, ...JOIN_INS, ...DRAWN_OUTS],
+    text: [...(a.each ? MADE_EACH : MADE), '', ...a.text, '', ...(a.each ? MOVED_EACH : a.moves ? MOVED : JOINED)],
+    decl: a.each ? [...a.decl, ...DRAWN_OUTS] : a.moves ? [...a.decl, ...OUTS] : [...a.decl, ...JOIN_INS, ...DRAWN_OUTS],
     body: a.moves ? a.body : { ...a.body, [lang]: drawnBody(a, lang) },
     kitTitle: a.moves ? 'the sprites to start from: the source\'s, or the ship drawn here' : 'drawing: a sprite is 21 rows of 24 pixels, 1 where one is set',
     kit: a.moves ? MOVE : DRAW,

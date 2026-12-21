@@ -1222,16 +1222,24 @@ A row as wide as the graphics is hires and one half as wide multicolour, and the
 cell a column). An input can be graphics too; its value is read from a table of the source by its label (`ship`),
 and the script gets its bytes (a series: a list of them, a list of bytes each).
 
-The nine *Sprite animation* templates, in JavaScript and in Python, are scripts of this kind to read and start from.
+The ten *Sprite animation* templates, in JavaScript and in Python, are scripts of this kind to read and start from.
+The last of them, *sprite inverted* (`anim_invert`), is the shortest: it takes sprites in and gives each one back
+with every byte EORed with its `mask`.
 Five draw their frames: a star, a ball, an explosion, a cube and a walking figure. Four move a sprite given in their
 `source: sprite[] = []` input: turned round, zoomed, flipped over and dissolving. Each pixel of a frame is taken from
 where it was in that sprite. The Inspector gives such a script the sprite drawn in the block, kept as `ship_base`.
 The nine *Char animation* templates make frames for a charset block in the same way, each frame a tile of `cols` ×
-`rows` chars, and three of them move the chars of their `source: char[] = []`. Their `colorram: byte[] cols a line`
+`rows` chars, and three of them move the chars of their `source: char[] = []`. A tenth, *chars inverted*
+(`chars_invert`), gives each char of its source back with every byte EORed with its `mask`, and passes the
+colours of its `colorram` input on as they are. Their `colorram: byte[] cols a line`
 is a colour for each char of a frame's tile (one tile for all with `perframe` false); the three that move chars move
 the colours of their `colorram` input with them. The five *Bitmap animation* templates
 make one multicolour bitmap and a `cycle: byte[]` table of the colours it cycles through: a bitmap is too large for a
-frame each. The nine *Screen animation* templates make whole screens of screen codes, as rows of 40 numbers. Six give a
+frame each. A sixth, *bitmap inverted* (`bitmap_invert`), takes a bitmap in its `source: bitmap[] = []` and gives
+it back with every byte EORed with its `mask`; the `cycle` it is given goes on as it is. Its output is
+`picture: bitmap`, with neither `multicolor` nor `hires`: such an output is marked `multicolor` in the source when
+the script ran with an input `multicolor` that is true, so a script that takes graphics in can give them back drawn
+as they were. The nine *Screen animation* templates make whole screens of screen codes, as rows of 40 numbers. Six give a
 `colorram: byte[] 40 a line` as well, 1000 colours for each frame (one for all with their `perframe` setting false).
 Three move the screen of their `source: screen[] = []`, and its colours when their `colorram` input has them.
 

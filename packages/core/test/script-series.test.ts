@@ -4,7 +4,7 @@
  * back, and in a block of graphics (the Inspector's Then). */
 import { describe, expect, it } from 'vitest';
 import {
-  ANIM_JS, CHAR_ANIM_JS, asmApplyLineEdits, asmGfxSeries, asmGfxWrap, asmScriptBlocks, blockChainSources, blockChainTakes, blockTypeTakes, blockWorld, checkAsm, gfxScriptMoves, gfxSeriesInput, gfxSourceInput, parseBlockType, runJs,
+  ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, asmApplyLineEdits, asmGfxSeries, asmGfxWrap, asmScriptBlocks, blockChainMulticolor, blockChainSources, blockChainTakes, blockTypeTakes, blockWorld, checkAsm, gfxScriptMoves, gfxSeriesInput, gfxSourceInput, parseBlockType, runJs,
   scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockJob, scriptBlockOutSpec, scriptBlockPrepare, scriptBlockRun, scriptBlockScripts, scriptBlockSpec, scriptBlockStates,
   type BlockRunner, type BlockRunStep, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
@@ -145,6 +145,15 @@ describe('a script block\'s scripts in series: what one can take', () => {
     expect(blockChainTakes([tpl('anim_star'), tpl('anim_rotate')], tpl('anim_flip'))).toEqual({ source: 'sprites', multicolor: 'multicolor', frames: 'frames' });
     const scroll = blockChainTakes([tpl('chars_water', CHAR_ANIM_JS)], tpl('chars_scroll', CHAR_ANIM_JS));
     expect(scroll).toMatchObject({ source: 'chars', colorram: 'colorram', cols: 'cols', rows: 'rows', frames: 'frames' });
+    // the ones that invert: the chars and their colours, the tile's size; the bitmap and its cycle
+    expect(blockChainTakes([tpl('chars_water', CHAR_ANIM_JS)], tpl('chars_invert', CHAR_ANIM_JS))).toEqual({ source: 'chars', cols: 'cols', rows: 'rows', colorram: 'colorram' });
+    const tunnel = tpl('bitmap_tunnel', BITMAP_ANIM_JS), invert = tpl('bitmap_invert', BITMAP_ANIM_JS), takes = blockChainTakes([tunnel], invert);
+    expect(takes).toEqual({ source: 'picture', cycle: 'cycle' });
+    // a bitmap that is multicolour by its type goes on as one: the input multicolor is to be true (when nothing says)
+    expect(blockChainMulticolor([tunnel], invert, takes)).toBe(true);
+    expect(blockChainMulticolor([tunnel], invert, takes, { multicolor: 'false' })).toBe(false);
+    expect(blockChainMulticolor([tunnel], invert, {})).toBe(false);
+    expect(blockChainMulticolor([tpl('anim_star')], tpl('anim_invert'), { source: 'sprites' })).toBe(false);
   });
 });
 
@@ -296,8 +305,8 @@ describe('a block of graphics whose scripts run in series', () => {
     expect(gfxScriptMoves(MIRROR, 'sprite')).toBe(true);
     expect(gfxScriptMoves(BARS, 'sprite')).toBe(false);
     expect(gfxScriptMoves(MIRROR, 'char')).toBe(false);
-    // the animations: the four that move a sprite, and the five that draw, which join theirs with the ones before
-    expect(ANIM_JS.filter(a => gfxScriptMoves({ source: a.source, code: 'js' }, 'sprite')).map(a => a.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve']);
+    // the animations: the four that move a sprite, the five that draw, which join theirs with the ones before, and the one that inverts
+    expect(ANIM_JS.filter(a => gfxScriptMoves({ source: a.source, code: 'js' }, 'sprite')).map(a => a.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve', 'anim_invert']);
     // (the input before is a series' only: the sprite drawn in a block is not given to it)
     const star = scriptBlockSpec(ANIM_JS[0].source, 'js'), rotate = scriptBlockSpec(ANIM_JS.find(a => a.name === 'anim_rotate')!.source, 'js');
     expect([gfxSourceInput(star, 'sprite'), gfxSeriesInput(star, 'sprite')?.name]).toEqual([null, 'before']);
@@ -402,5 +411,68 @@ describe('a block of graphics whose scripts run in series', () => {
     const after = await run('after');
     expect(after.problems).toEqual([]);
     expect(after.outputs.map(o => `${o.label}: ${o.what}`)).toEqual(['ship: 8 sprites, 512 bytes', 'ship_count: the constant ship_count = $08']);
+  });
+
+  it('inverts what the script before made: a star, then the sprites inverted (EOR), a sprite for each of the star\'s', async () => {
+    const tpl = (name: string): BlockScript => ({ name, code: 'js', source: ANIM_JS.find(a => a.name === name)!.source });
+    const star = tpl('anim_star'), invert = tpl('anim_invert'), list = [star, invert];
+    const files = [{ path: 'main.asm', text: GSRC.replace('        ldx #ship_count\n', '') }], w = asmGfxWrap(files[0].text, 'main.asm', 5, star, blockWorld(checkAsm({ 'main.asm': files[0].text }, 'main.asm', 'kickass'), files, 'kickass'), { frames: '4' });
+    if ('problem' in w) throw new Error(w.problem);
+    const world = blockWorld(checkAsm({ 'main.asm': w.text }, 'main.asm', 'kickass'), [{ path: 'main.asm', text: w.text }], 'kickass');
+    const s = asmGfxSeries(w.block, world, 'sprite', [{ script: star, ins: w.ins }, { script: invert, ins: {} }], star);
+    if ('problem' in s) throw new Error(s.problem);
+    // the star's sprites into its source; its mask is its own
+    expect(s.then).toEqual([{ script: invert, ins: {}, takes: { source: 'sprites' } }]);
+    const seen: { step: BlockRunStep; inputs: Record<string, unknown> }[] = [];
+    const run = async (ins: Record<string, string>) => (await scriptBlockRun({ ...scriptBlockJob(world, w.block, star, find(list)), ins: s.ins, then: [{ ...s.then[0], ins }], outs: s.outs }, sources(w.text), runner(seen))).plan;
+    const plan = await run({});
+    expect(plan.problems).toEqual([]);
+    expect(seen.map(x => x.step.script.name)).toEqual(['anim_star', 'anim_invert']);
+    expect(plan.outputs.map(o => `${o.label}: ${o.what}`)).toEqual(['ship: 4 sprites, 256 bytes', 'ship_count: the constant ship_count = $04']);
+    // each byte of the star's sprites the other way round
+    const made = seen[1].inputs.source as number[][], bytes = (text: string) => [...text.matchAll(/%([01]{8})\b/g)].map(m => parseInt(m[1], 2));
+    const lines = plan.text.split('\n').filter(l => /\.byte/.test(l)).join('\n');
+    expect(bytes(lines).slice(0, 63)).toEqual(made[0].slice(0, 63).map(v => v ^ 0xff));
+    // a mask of its own: only those bits
+    const half = await run({ mask: '$0f' });
+    expect(half.problems).toEqual([]);
+    expect(bytes(half.text.split('\n').filter(l => /\.byte/.test(l)).join('\n')).slice(0, 63)).toEqual(made[0].slice(0, 63).map(v => v ^ 0x0f));
+  });
+
+  it('inverts chars and a bitmap a script before made: the colours and the colour cycle go on, and a multicolour bitmap stays marked multicolor', async () => {
+    const tpl = (name: string, of: readonly { name: string; source: string }[]): BlockScript => ({ name, code: 'js', source: of.find(a => a.name === name)!.source });
+    const series = async (src: string, mark: number, gfx: 'char' | 'bitmap', first: BlockScript, last: BlockScript, given: Record<string, string>) => {
+      const files = [{ path: 'main.asm', text: src }], w = asmGfxWrap(src, 'main.asm', mark, first, blockWorld(checkAsm({ 'main.asm': src }, 'main.asm', 'kickass'), files, 'kickass'), given);
+      if ('problem' in w) throw new Error(w.problem);
+      const world = blockWorld(checkAsm({ 'main.asm': w.text }, 'main.asm', 'kickass'), [{ path: 'main.asm', text: w.text }], 'kickass');
+      const s = asmGfxSeries(w.block, world, gfx, [{ script: first, ins: w.ins }, { script: last, ins: {} }], first);
+      if ('problem' in s) throw new Error(s.problem);
+      const seen: { step: BlockRunStep; inputs: Record<string, unknown> }[] = [];
+      const { plan } = await scriptBlockRun({ ...scriptBlockJob(world, w.block, first, find([first, last])), ins: s.ins, then: s.then, outs: s.outs }, sources(w.text), runner(seen));
+      return { s, seen, plan };
+    };
+    // chars: the waves, 2 frames of 2 × 1 chars, then inverted: 4 chars, the waves' colours with them
+    const font = lines('* = $1000 "code"', 'start:  rts', '        .align $800', '// @block charset', 'font:   .fill 16, 0', '// @end', '');
+    const c = await series(font, 4, 'char', tpl('chars_water', CHAR_ANIM_JS), tpl('chars_invert', CHAR_ANIM_JS), { frames: '2' });
+    expect(c.s.then[0]).toMatchObject({ ins: {}, takes: { source: 'chars', cols: 'cols', rows: 'rows', colorram: 'colorram' } });
+    expect(c.plan.problems).toEqual([]);
+    expect(c.plan.outputs.map(o => `${o.label}: ${o.what}`)).toEqual(['font: 4 chars, 32 bytes', 'font_count: the constant font_count = $02', 'font_tile: the constant font_tile = $02', expect.stringMatching(/^font_colorram: /)]);
+    // (a char a line of 8 bytes: each the waves' byte the other way round; the colours a tile a frame, as the waves gave them)
+    const water = c.seen[1].inputs.source as number[][], tints = c.seen[1].inputs.colorram as number[];
+    const hex = (label: string) => { const l = c.plan.text.split('\n'), at = l.indexOf(`${label}:`); return [...l.slice(at, l.indexOf('// @end', at)).map(x => x.replace(/\/\/.*$/, '')).join('\n').matchAll(/\$([0-9a-f]{2})\b/g)].map(m => parseInt(m[1], 16)); };
+    expect(hex('font')).toEqual(water.flat().map(v => v ^ 0xff));
+    expect(tints).toHaveLength(4);
+    expect(hex('font_colorram')).toEqual(tints);
+    // a bitmap: a tunnel, multicolour by its type, then inverted: the block is marked multicolor still, its cycle its own
+    const pic = lines('* = $1000 "code"', 'start:  rts', '* = $2000 "pic"', '// @block bitmap', 'pic:    .fill 8000, 0', '// @end', '');
+    const b = await series(pic, 4, 'bitmap', tpl('bitmap_tunnel', BITMAP_ANIM_JS), tpl('bitmap_invert', BITMAP_ANIM_JS), {});
+    expect(b.s.then[0]).toMatchObject({ ins: { multicolor: 'true' }, takes: { source: 'picture', cycle: 'cycle' } });
+    expect(b.plan.problems).toEqual([]);
+    expect(b.plan.outputs.map(o => `${o.label}: ${o.what}`)).toEqual(['pic: a bitmap, multicolour, 8000 bytes', expect.stringMatching(/^pic_cycle: /)]);
+    expect(b.plan.text).toContain('// @block bitmap multicolor');
+    expect(b.seen[1].inputs.multicolor).toBe(true);
+    const tunnel = (b.seen[1].inputs.source as number[][])[0];
+    expect(tunnel.length).toBe(8000);
+    expect(b.seen[1].inputs.cycle).toHaveLength(12);
   });
 });

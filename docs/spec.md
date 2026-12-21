@@ -5765,6 +5765,57 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       Prövat: core `sprite-anims.test.ts` (de fem, tre sätt, Python lika), `script-series.test.ts` (stjärna →
       explosion över och efter), e2e `script-series.spec.ts` (dialogen: ett skript utan grafik-input, varningen,
       mallen i dess ställe, etiketterna kvar; Inspektorn: `join = "after"`, 32 sprites).
+    - **Invertera (EOR)** (2026-12-21, samma dag). Användaren: "skapa en invert skript(xor) som tar en input och xor
+      resultatet." En tionde sprite-mall, *Sprite animation: sprite inverted* (`anim_invert`, JavaScript och Python,
+      `each` i `sprite-anims.ts`): den tar in sprites i `source` (i en serie det som skriptet före gjorde, annars
+      en etikett till ett sprite-block eller den sprite som är ritad i blocket, `ship_base`) och ger en sprite för
+      varje sprite i källan, där varje byte är EOR:ad med `mask` (`byte = $ff`: varje pixel åt andra hållet;
+      multicolour färg 3 för 0 och 2 för 1; en annan mask vänder bara sina bitar, och två gånger med samma mask ger
+      tillbaka det som var). Output `sprites: sprite[]` och `count`; ingen `frames`. Ger källan ingen sprite med
+      en pixel satt inverteras mallens skepp. Inställningen `emptyToo` (`true`): en tom sprite i källan inverteras
+      också (helt fylld); `false` lämnar den tom. Den står i listorna som de andra sprite-mallarna: som första
+      skript i Inspektorn och i *Insert block*, och i *Then* efter ett skript som ger sprites. Mallarna är 73 per
+      språk. **Mina val:** en sprite-mall (användarens exempel var sprites; tecken, bitmap, skärmar och tabeller
+      har ingen ännu); `mask` som input med `$ff` som förval; byte för byte (inte pixel för pixel);
+      `emptyToo`; namnet `anim_invert` bland animationerna, eftersom mallen `xor_js` redan finns för
+      re-assemblerns minne. Prövat: core `sprite-anims.test.ts` (ensam, en källa med tre sprites, en annan mask
+      och två gånger, multicolour, Python lika, `emptyToo`), `script-series.test.ts` (stjärna → inverterad, egen
+      mask); e2e `script-series.spec.ts` (stjärnan inverterad i dialogen, `mask` ändrad i Inspektorn).
+    - **Invertera tecken och bitmappar** (2026-12-21, samma dag). Användaren: "inför invertering på char och bitmap
+      ocksp". Två mallar till, i JavaScript och Python: *Char animation: chars inverted* (`chars_invert`, `each` i
+      `char-anims.ts`) och *Bitmap animation: bitmap inverted* (`bitmap_invert`, `moves` i `bitmap-anims.ts`).
+      - `chars_invert` tar in tecken i `source: char[]` (i en serie de som skriptet före gjorde, annars en etikett
+        till ett teckenblock eller de tecken som är ritade i blocket, `font_base`) och ger ett tecken för varje
+        tecken i källan, varje byte EOR:ad med `mask` (`$ff`: som C64:ans reverserade tecken). `cols` och `rows`
+        säger hur stor en ram är (i en serie följer de med från skriptet före), `tile` är tecknen i en ram och
+        `count` antalet ramar (tecknen delat med `tile`, uppåt). Färgerna i `colorram` går vidare som de gavs
+        (deras låga fyra bitar), så vågornas färger följer med genom inverteringen. Ger källan inget tecken med en
+        pixel satt inverteras en pil i en ruta av `cols` × `rows` tecken. `emptyToo` som för sprites. Högst 256
+        tecken.
+      - `bitmap_invert` tar in en bitmapp i `source: bitmap[]` (den första: i en serie den som skriptet före
+        gjorde, annars en etikett till ett bitmapblock eller den som är ritad i blocket, `pic_base`) och ger dess
+        8000 byte EOR:ade med `mask` i `picture: bitmap`. `cycle` (färgcykeln från en bitmapanimation före)
+        går vidare som den gavs, under `pic_cycle`. Utan källa: ringar runt mitten (inställningen `ring`, 8
+        pixlar breda; multicolour i de fyra pixelvärdena).
+      - **Multicolor följer med.** En grafik-output vars typ varken säger `multicolor` eller `hires` märks
+        `multicolor` när skriptet kördes med sin input `multicolor` sann (`outputText` i
+        `asm-script-blocks.ts`). Förut föll ordet bort ur blockets märke för varje skript som tar in grafik (även
+        sprite- och teckenmallarna som flyttar), och blocket ritades då som hires. I en serie ges
+        `multicolor = true` av sig själv när grafiken som tas in är multicolour enligt sin typ (`bitmap
+        multicolor`, alla fem bitmapanimationerna): i Inspektorn (`asmGfxSeries`, som förut) och nu även i
+        blockets dialog (`blockChainMulticolor`, `putStep` i `AsmScriptBlock.tsx`).
+      - Mallarna är 75 per språk: tio för tecken, sex för bitmappar.
+      - **Mina val:** färgerna och färgcykeln går vidare oförändrade (inverteringen rör bara pixlarna; i
+        multicolour byter färgerna därmed plats); `cols` och `rows` på teckenmallen, så att ramarna spelas som
+        förut; att märket följer `multicolor`-inputen (det gäller alla skript, inte bara de nya); ringar som bild
+        när ingen bitmapp ges; ingen invertering för skärmar (en skärm är teckenkoder, där "invers" är bit 7: en
+        annan sak) eller för tabeller.
+      - Prövat: core `char-bitmap-anims.test.ts` (tecken: ensam, tre tecken, mask och två gånger, ramar av en ruta
+        med färger, multicolour pil, `emptyToo`, 257 tecken; bitmap: ringar, tunneln inverterad med sin cykel, mask
+        och två gånger, multicolour, `ring`; Python lika), `script-series.test.ts` (vad mallarna tar,
+        `blockChainMulticolor`, vågor → inverterade med färgerna, tunnel → inverterad med märket `bitmap
+        multicolor` och cykeln); e2e `assembler.spec.ts` (Inspektorn: tecken scrollade → inverterade, tunneln i
+        Python → inverterad).
 
     **Mina val, inte användarens ord:** `@then` och pilen `<-` som skrivsätt; att blocket bara skriver det sista
     skriptets outputs; att en pil först söker en output och sedan en input med namnet; att ett skript som inte tar
@@ -5972,8 +6023,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       over* (`anim_flip`: `upright` som ett mynt eller som en skylt; `mirror`) och *dissolving* (`anim_dissolve`:
       pixel för pixel i en ordning ur ett `seed`, `appear` åt andra hållet; `pingpong`). Ger källan ingen sprite som har
       en pixel flyttas mallens eget skepp (`ANIM_SHIP`). `frames` är 16 (gången 8, explosionen 12); 48 mallar per språk.
+      (En tionde, `anim_invert`, kom 2026-12-21: se *Invertera (EOR)* under *Skript i serie*.)
     - **I inspektorn** listar *Script* mallarna som gör blockets slag under *Templates to start from · JavaScript* och
-      *· Python* (`GFX_STARTERS`, `gfxScriptFits` på mallarna: nio för sprites; för tecken och bitmappar se nästa punkt). Vald
+      *· Python* (`GFX_STARTERS`, `gfxScriptFits` på mallarna: nio för sprites, tio med `anim_invert`; för tecken och bitmappar se nästa punkt). Vald
       läggs mallen i projektet (finns den redan där, oändrad, används den igen) och blocket får den som ett eget skript.
     - **Spriten som är ritad behålls:** har skriptet en input av blockets slag (`gfxSourceInput`) och har blocket en
       ritad pixel (en byte som inte är 0 bland dess bytes i senaste kontrollen), kopieras blockets rader (markeringen
@@ -5998,6 +6050,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - **Tecken- och bitmapanimationer** (`char-anims.ts`, `bitmap-anims.ts`, 2026-12-17). Användaren: "Skapa
     animationsskripten för char och bitmap också". Mallarna delar sin form med sprite-animationernas (`anim-kit.ts`:
     rutan, delarna, `CHANCE` och `animTemplate`, som sprite-mallarna nu också byggs av, oförändrade byte för byte).
+    - (En tionde teckenmall, `chars_invert`, och en sjätte bitmapmall, `bitmap_invert`, kom 2026-12-21: se
+      *Invertera tecken och bitmappar* under *Skript i serie*.)
     - **Nio teckenanimationer** för ett teckenblock (`@block charset`), i JavaScript (`CHAR_ANIM_JS`) och Python
       (`CHAR_ANIM_PY`, byte för byte samma). En ram är en ruta av `cols` × `rows` tecken, dess tecken rad för rad,
       och ramarna kommer efter varandra: `@out chars: char[]`, `@out count: number` (ramarna) och `@out tile: number`

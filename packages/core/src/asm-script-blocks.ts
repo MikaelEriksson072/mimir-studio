@@ -418,6 +418,19 @@ export function blockChainTakes(before: readonly ScriptBlockSpec[], spec: Script
   return Object.fromEntries(spec.inputs.filter(p => p.name in takes).map(p => [p.name, takes[p.name]]));
 }
 
+/** A script put after others has an input multicolor (a bool) that nothing gives, and what it takes (`takes`: its
+ *  input's name → the name it takes) is graphics that are multicolour by their type (bitmap multicolor): the input is
+ *  to be true, so that what it makes of them is drawn as they were. */
+export function blockChainMulticolor(before: readonly ScriptBlockSpec[], spec: ScriptBlockSpec, takes: Readonly<Record<string, string>>, given: Readonly<Record<string, string>> = {}): boolean {
+  const mc = spec.inputs.find(p => p.name === 'multicolor' && p.type.kind === 'num' && p.type.of === 'bool');
+  if (!mc || mc.name in takes || (given[mc.name] ?? '').trim()) return false;
+  return spec.inputs.some(p => {
+    const t = takes[p.name] == null ? null : blockChainSources(before, p).find(c => c.from === takes[p.name])?.port.type;
+    const g = t?.kind === 'gfx' ? t : t?.kind === 'list' && t.of.kind === 'gfx' ? t.of : null;
+    return g?.mc === true;
+  });
+}
+
 /** a table of the source named where a series, a record or a text is wanted: `label`, `label+4`, `label[16]` */
 function tableRef(raw: string, names: ReadonlyMap<string, number>, lohi = false): { label: string; at: number; count: number | null } {
   let rest = raw.trim(), count: number | null = null;
@@ -617,10 +630,13 @@ function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLan
   // graphics: a block of their kind, as Insert block writes one (a sprite's rows in binary, a char a line …)
   const gfx = t.kind === 'gfx' ? { g: t, n: 1 } : t.kind === 'list' && t.of.kind === 'gfx' ? { g: t.of, n: (value as unknown[]).length } : null;
   if (gfx) {
-    const kind = GFX_BLOCK[gfx.g.of], info = BLOCK_GFX[gfx.g.of], mcWord = gfx.g.mc == null ? '' : gfx.g.mc ? ' multicolor' : ' hires';
-    const what = `${gfx.n === 1 && t.kind === 'gfx' ? `a ${info.one}` : plural(gfx.n, info.one)}${gfx.g.mc ? ', multicolour' : ''}, ${plural(bytes.length, 'byte')}`;
+    // (graphics whose type says neither multicolor nor hires are multicolour when the script ran with its input
+    // multicolor true: the ones it was given are, and what it makes of them is drawn as they were)
+    const mc = gfx.g.mc ?? (BLOCK_GFX[gfx.g.of].pixels && counts.multicolor === true ? true : null);
+    const kind = GFX_BLOCK[gfx.g.of], info = BLOCK_GFX[gfx.g.of], mcWord = mc == null ? '' : mc ? ' multicolor' : ' hires';
+    const what = `${gfx.n === 1 && t.kind === 'gfx' ? `a ${info.one}` : plural(gfx.n, info.one)}${mc ? ', multicolour' : ''}, ${plural(bytes.length, 'byte')}`;
     if (!bytes.length) return { lines: [`${cm} @block ${kind}${mcWord}`, tass ? label : `${label}:`, `${IN8}${cm} ${said}: none`, `${cm} @end`], what: `no ${info.many}`, expect: [{ label, bytes }], bytes: 0 };
-    const b = asmBlockText({ kind, lang, name: label, bytes, at: null, mc: gfx.g.mc ?? null });
+    const b = asmBlockText({ kind, lang, name: label, bytes, at: null, mc });
     const lines = strip(b.text);
     lines.splice(b.labelLine + 1, 0, `${IN8}${cm} ${said}`);
     return { lines, what, expect: [{ label, bytes }], bytes: bytes.length };

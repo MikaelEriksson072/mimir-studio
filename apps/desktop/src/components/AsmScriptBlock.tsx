@@ -11,7 +11,7 @@
  * one, as it was given), or is given a value of its own. The outputs are the last script's. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BLOCK_NUMBER_FUNCS, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, blockChainSources, blockChainTakes, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
+  BLOCK_NUMBER_FUNCS, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, blockChainMulticolor, blockChainSources, blockChainTakes, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
   type AsmScriptBlock, type BlockInputInfo, type BlockPort, type BlockScript, type BlockStep, type BlockWorld, type ScriptBlockJob, type ScriptBlockPlan, type ScriptBlockPrepared, type ScriptBlockRan, type ScriptBlockSpec, type ScriptLang, type ScriptTemplate, type Vfs,
 } from '@mimir/core';
 import type { ReactNode } from 'react';
@@ -174,8 +174,10 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
   /** a script put in the series: after the last, or (`at`) in place of that one. It takes from the ones before it what
    *  blockChainTakes gives it (the series or the graphics the one before it gives, the numbers of the same name) */
   const putStep = (name: string, s: Pick<BlockScript, 'source' | 'code'>, at?: number) => {
-    const takes = blockChainTakes(before(at ?? steps.length).specs, scriptBlockSpec(s.source, s.code));
-    setThen(list => (at == null ? [...list, { key: ++stepKey.current, name, ins: {}, takes }] : list.map((x, k) => (k === at ? { ...x, name, ins: {}, takes } : x))));
+    const specs = before(at ?? steps.length).specs, sp = scriptBlockSpec(s.source, s.code), takes = blockChainTakes(specs, sp);
+    // (graphics that are multicolour by their type, a bitmap animation's, go on as multicolour ones)
+    const ins: Record<string, string> = blockChainMulticolor(specs, sp, takes) ? { multicolor: 'true' } : {};
+    setThen(list => (at == null ? [...list, { key: ++stepKey.current, name, ins, takes }] : list.map((x, k) => (k === at ? { ...x, name, ins, takes } : x))));
   };
   const pickStep = (v: string, at?: number) => {
     if (v.startsWith('+')) { const t = TEMPLATES[Number(v.slice(1))]; if (t) putStep(host.addTemplate(t), t, at); }

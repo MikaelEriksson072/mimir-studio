@@ -1652,7 +1652,14 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     it. The five sprite templates that draw get it, `join` and the kit's `joined` in `template()` of
     `sprite-anims.ts`, which rewrites the two lines that give their sprites (it throws when a body lacks them).
     The dialog's lists of a series (`seriesOptions` in `AsmScriptBlock.tsx`) have only the scripts that `carries`
-    says can go on; the one a step stands at is kept in its list when it cannot.
+    says can go on; the one a step stands at is kept in its list when it cannot. `anim_invert` (an `Anim` with
+    `each`) gives a sprite for each sprite of its source and has no `frames`: tests that go through every
+    animation's frames leave it out. `chars_invert` (a `CharAnim` with `each`, its own kit `EACH`) and
+    `bitmap_invert` (a `BitmapAnim` with `moves`, kit `MOVE`) are the same for chars and a bitmap; they pass
+    `colorram` and `cycle` on. An output of graphics whose type says neither multicolor nor hires is marked
+    multicolor when the script ran with its input `multicolor` true (`outputText`); `blockChainMulticolor` gives
+    that input `true` in the dialog when the graphics taken are multicolour by their type. A new template changes the counts in `script-templates-js/py.test.ts`,
+    `app-build.spec.ts`, `app-scripts.spec.ts`, `assembler.spec.ts` and `script-series.spec.ts`.
 
 ## Roadmap
 

@@ -4604,12 +4604,12 @@ test('the sprite animations in the Assembler\'s Inspector: one that moves a spri
   const disk = () => readFileSync(file, 'utf8');
   const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
 
-  // the list has the nine animations to start from, in JavaScript and in Python
+  // the list has the ten animations (the tenth inverts a sprite) to start from, in JavaScript and in Python
   await line(/ship:\s+\.fill/).click();
   await openInspector();
-  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (9 animations, in JavaScript and Python, added to the project)');
-  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(9);
-  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(9);
+  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (10 animations, in JavaScript and Python, added to the project)');
+  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(10);
+  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(10);
   // turned round: the sprite drawn in the block is kept before it as ship_base, the script's source; its 16 frames are ship
   await script.selectOption({ label: 'Sprite animation: sprite turned round · JavaScript' });
   await expect.poll(disk).toContain('* = $2000 "sprites"\n// @block sprite\nship_base:   .fill 64, $55\n// @end\n\n// @script anim_rotate\n// @in  source  = ship_base\n// @out sprites = ship\n// @out count   = ship_count\n// @generated ');
@@ -4659,7 +4659,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
 
-  // sprites: the button lists the nine animations in JavaScript and in Python, the project's scripts and a new one
+  // sprites: the button lists the ten animations in JavaScript and in Python, the project's scripts and a new one
   await code.click();
   await page.keyboard.press('Control+End');
   await page.getByRole('button', { name: 'Insert block' }).click();
@@ -4668,10 +4668,10 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
   const list = dialog.getByRole('listbox', { name: 'Scripts that make sprites' });
   const animations = list.getByRole('group', { name: 'Animations to start from' }).getByRole('option');
-  await expect(animations).toHaveCount(9);
+  await expect(animations).toHaveCount(10);
   await expect(animations.first()).toContainText('Spinning star');
   await dialog.getByRole('radio', { name: 'Python' }).click();
-  await expect(animations).toHaveCount(9);
+  await expect(animations).toHaveCount(10);
   await expect(list.getByRole('group', { name: 'A new script to start from' }).getByRole('option')).toHaveText(/A new script · Python/);
   await dialog.getByRole('radio', { name: 'JavaScript' }).click();
   await expect(list.getByRole('option', { name: /Sprite turned round/ })).toContainText('moves the block\'s sprites');
@@ -4815,7 +4815,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect.poll(disk).toMatch(/\n\.const dice\w*_count = \$03 /);
 });
 
-test('the char and bitmap animations in the Assembler\'s Inspector: chars scrolled keep the char drawn in the charset block as font_base; the tunnel makes a multicolour bitmap and its colour cycle', async ({ workDir: work, app, page }) => {
+test('the char and bitmap animations in the Assembler\'s Inspector: chars scrolled keep the char drawn in the charset block as font_base; the tunnel makes a multicolour bitmap and its colour cycle; each then inverted (EOR) in a series', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'icanim');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
@@ -4831,12 +4831,12 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   const disk = () => readFileSync(file, 'utf8');
   const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
 
-  // a charset block: the nine char animations to start from, in JavaScript and in Python
+  // a charset block: the ten char animations to start from, in JavaScript and in Python
   await line(/@block\scharset/).click();   // (its .byte lines are drawn as a picture in place of their text)
   await openInspector();
-  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (9 animations, in JavaScript and Python, added to the project)');
-  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(9);
-  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(9);
+  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (10 animations, in JavaScript and Python, added to the project)');
+  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(10);
+  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(10);
   // scrolled: the char drawn in the block is kept before it as font_base, the script's source; its 8 frames are font
   await script.selectOption({ label: 'Char animation: chars scrolled · JavaScript' });
   await expect.poll(disk).toContain('* = $3000 "chars"\n// @block charset\nfont_base:   .byte $18, $3c, $7e, $ff, $18, $18, $18, $00\n// @end\n\n// @script chars_scroll\n// @in  source   = font_base\n// @out chars    = font\n// @out count    = font_count\n// @out tile     = font_tile\n// @out colorram = font_colorram\n// @generated ');
@@ -4850,16 +4850,30 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   await expect(state).toContainText('up to date');
   await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('font_base');
   await expect(block.getByRole('textbox', { name: 'Input dx' })).toHaveAttribute('placeholder', '1');
+  // then inverted: the series goes on with the 8 chars scrolled, each of their bytes the other way round; the tile's
+  // size, multicolor and the colours follow from the script before
+  const then = block.getByRole('combobox', { name: 'Then another', exact: true });
+  await then.selectOption({ label: 'Char animation: chars inverted · JavaScript' });
+  await expect.poll(disk).toMatch(/\n\/\/ @then chars_invert\n\/\/ @in\s+source\s+<- chars\n\/\/ @in\s+multicolor\s+<- multicolor\n\/\/ @in\s+cols\s+<- cols\n\/\/ @in\s+rows\s+<- rows\n\/\/ @in\s+colorram\s+<- colorram\n\/\/ @out chars\s+= font\n/);
+  await expect(toast(page, /Updated the script block chars_scroll → chars_invert/)).toBeVisible();
+  await expect.poll(disk).toContain('        .byte $f3, $e1, $c0, $00, $f3, $f3, $f3, $ff  // char $01\n');
+  expect(disk()).toMatch(/\n\.const font_count = \$08 /);
+  await openInspector();
+  await expect(state).toContainText('up to date');
+  const charStep = block.getByRole('group', { name: 'Step 2 of the series' });
+  await expect(charStep.getByRole('combobox', { name: 'Then 2', exact: true })).toHaveValue('chars_invert');
+  await expect(charStep.getByLabel('Input source of chars_invert takes')).toHaveText('← chars of chars_scroll');
+  await expect(charStep.getByRole('textbox', { name: 'Input mask of chars_invert' })).toHaveAttribute('placeholder', '$ff');
 
-  // the bitmap block, the file's last: the five bitmap animations; the tunnel, a multicolour bitmap and its cycle after it
+  // the bitmap block, the file's last: the six bitmap animations; the tunnel, a multicolour bitmap and its cycle after it
   await line(/start:/).click();
   await expect(page.locator('.scr-editor .inputarea')).toBeFocused();
   await page.keyboard.press('Control+End');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await openInspector();
-  await expect(block.locator('.insp-asm-script')).toContainText('(5 animations, in JavaScript and Python, added to the project)');
-  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(5);
+  await expect(block.locator('.insp-asm-script')).toContainText('(6 animations, in JavaScript and Python, added to the project)');
+  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(6);
   await script.selectOption({ label: 'Bitmap animation: tunnel · Python' });
   await expect.poll(disk).toContain('* = $6000 "picture"\n// @script bitmap_tunnel\n// @out picture = pic\n// @out cycle   = pic_cycle\n// @generated ');
   expect(disk()).toContain('// @block bitmap multicolor\npic:\n');
@@ -4868,6 +4882,35 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   await openInspector();
   await expect(script).toHaveValue('bitmap_tunnel');
   await expect(state).toContainText('up to date');
+  // then inverted: every byte of the tunnel the other way round; it is multicolour by its type, so the block stays
+  // marked multicolor (the input multicolor is given true), and its colour cycle goes on as it was
+  const firstBytes = () => /\npic:\n[^\n]*\n(\s+\.byte [^\n]*)\n/.exec(disk())?.[1] ?? '';
+  const was = firstBytes(), cycle = /\npic_cycle:\n.*\n(\s+\.byte [^\n]*\n\s+\.byte [^\n]*\n)/.exec(disk())![1];
+  const other = (t: string) => t.replace(/\$([0-9a-f]{2})\b/g, (_, h: string) => '$' + (parseInt(h, 16) ^ 0xff).toString(16).padStart(2, '0')).replace(/%([01]{8})\b/g, (_, b: string) => '%' + (parseInt(b, 2) ^ 0xff).toString(2).padStart(8, '0'));
+  expect(was).toMatch(/\.byte/);
+  // (in the block's dialog too: put after the tunnel there, its input multicolor is given true and nothing is written yet)
+  const own = page.getByRole('dialog', { name: 'Script block' });
+  await block.getByRole('button', { name: 'Edit…' }).click();
+  await own.getByLabel('Then another', { exact: true }).selectOption({ label: 'Bitmap animation: bitmap inverted · JavaScript' });
+  const dstep = own.getByRole('group', { name: 'Step 2 of the series' });
+  await expect(dstep.getByLabel('Input source of bitmap_invert takes')).toHaveValue('picture');
+  await expect(dstep.getByLabel('Input cycle of bitmap_invert takes')).toHaveValue('cycle');
+  await expect(dstep.getByLabel('Input multicolor of bitmap_invert', { exact: true })).toHaveValue('true');
+  await own.getByRole('button', { name: 'Cancel' }).click();
+  await expect(own).toBeHidden();
+  expect(firstBytes()).toBe(was);
+  await openInspector();
+  // (the dialog added the JavaScript template to the project as bitmap_invert: the Python one is bitmap_invert2)
+  await then.selectOption({ label: 'Bitmap animation: bitmap inverted · Python' });
+  await expect.poll(disk).toMatch(/\n\/\/ @then bitmap_invert2\n\/\/ @in\s+source\s+<- picture\n\/\/ @in\s+multicolor\s+= true\n\/\/ @in\s+cycle\s+<- cycle\n\/\/ @out picture\s+= pic\n\/\/ @out cycle\s+= pic_cycle\n/);
+  await expect(toast(page, /Updated the script block bitmap_tunnel → bitmap_invert2/)).toBeVisible();
+  await expect.poll(firstBytes).toBe(other(was));
+  expect(disk()).toContain('// @block bitmap multicolor\npic:\n');
+  expect(disk()).toContain(cycle);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await openInspector();
+  await expect(state).toContainText('up to date');
+  await expect(block.getByRole('group', { name: 'Step 2 of the series' }).getByLabel('Input source of bitmap_invert2 takes')).toHaveText('← picture of bitmap_tunnel');
 });
 
 test('the screen animations in the Assembler\'s Inspector: a screen scrolled keeps the screen drawn in the block as scr_base; fire draws its own and gives a colour RAM for each screen', async ({ workDir: work, app, page }) => {

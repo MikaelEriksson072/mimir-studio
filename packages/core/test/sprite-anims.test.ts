@@ -1,9 +1,9 @@
-/* Sprite animations (spec 10.7, Sprite-animationer): the nine templates that make the frames of an animation for a
- * sprite block, in JavaScript and in Python. Each runs by itself and with a block's inputs, gives as many sprites as
+/* Sprite animations (spec 10.7, Sprite-animationer): the ten templates for a sprite block, nine that make the frames
+ * of an animation and one that inverts the sprites of its source (EOR), in JavaScript and in Python. Each runs by itself and with a block's inputs, gives as many sprites as
  * frames says and their count, and Python's are byte for byte JavaScript's. The ones that move a sprite of the source
  * start from it (hires or multicolour), else from their ship. The ones that draw go on with the sprites a script
  * before them made (their input before, in a block whose scripts run in series): drawn over them, cut out of them or
- * after them. */
+ * after them. The one that inverts gives a sprite for each sprite of its source, each byte EORed with its mask. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import { ANIM_JS, ANIM_PY, ANIM_SHIP, blockValue, parseBlockType, runJs, runPy, type ScriptEnv, type ScriptTemplate } from '../src';
@@ -33,11 +33,12 @@ const SHIP = bytesOf(ANIM_SHIP);
 const ARROW = bytesOf(Array.from({ length: 21 }, (_, y) => (y < 4 ? '#'.repeat(6 + y * 4) : y < 8 ? '####' : '').padEnd(24, '.')));
 
 describe('the sprite animations', () => {
-  it('are nine, in JavaScript and in Python, for a sprite block', () => {
-    expect(ANIM_JS.map(t => t.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve']);
+  it('are ten, in JavaScript and in Python, for a sprite block', () => {
+    expect(ANIM_JS.map(t => t.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve', 'anim_invert']);
     expect(ANIM_PY.map(t => [t.name, t.title])).toEqual(ANIM_JS.map(t => [t.name, t.title]));
     for (const t of [...ANIM_JS, ...ANIM_PY]) {
-      // (the ones that draw can give more than frames says: joined after the sprites made before them)
+      // (the ones that draw can give more than frames says: joined after the sprites made before them; the one that
+      // inverts gives as many as its source has)
       expect(t.source, t.name).toContain(/^anim_(rotate|zoom|flip|dissolve)$/.test(t.name) ? '@out sprites:    sprite[frames]' : '@out sprites:    sprite[] ');
       expect(t.title).toMatch(/^Sprite animation: /);
     }
@@ -45,8 +46,8 @@ describe('the sprite animations', () => {
     for (const r of ANIM_SHIP) expect(r).toMatch(/^[.#]{24}$/);
   });
 
-  it('each makes as many sprites as frames says, its own and a block\'s, and Python\'s are JavaScript\'s byte for byte', () => {
-    for (const t of ANIM_JS) {
+  it('each that makes frames makes as many sprites as frames says, its own and a block\'s, and Python\'s are JavaScript\'s byte for byte', () => {
+    for (const t of ANIM_JS.filter(x => x.name !== 'anim_invert')) {
       const own = run(t), p = run(py(t.name));
       expect(own.sprites.length, t.name).toBe(own.count);
       expect(own.sprites.length, t.name).toBeGreaterThanOrEqual(8);
@@ -154,5 +155,37 @@ describe('the sprite animations', () => {
     expect(turned[0]).toEqual(mc);
     expect(turned[1][62]).toBe(0b00000010);
     expect(run(py('anim_rotate'), { source: [mc], multicolor: true, frames: 2 }).sprites).toEqual(turned);
+  });
+
+  it('inverts the sprites of the source: a sprite for each, every byte EORed with the mask ($ff: every pixel the other way round)', () => {
+    const inv = (b: number[], mask = 0xff) => [...b.slice(0, 63).map(v => v ^ mask), 0];
+    const empty = new Array(64).fill(0);
+    // by itself: the ship, inverted (504 pixels a sprite)
+    const own = run(js('anim_invert'));
+    expect([own.sprites, own.count]).toEqual([[inv(SHIP)], 1]);
+    expect(pixels(own.sprites[0])).toBe(504 - pixels(SHIP));
+    expect(own.prints).toEqual(['1 sprite of the ship (the source gives none) inverted (EOR $ff): a sprite block given this script in the Inspector writes them into the source']);
+    expect(run(py('anim_invert'))).toEqual(own);
+    // a source: every sprite of it, in its order, an empty one too (all of it set)
+    const three = run(js('anim_invert'), { source: [ARROW, empty, SHIP], mask: 0xff });
+    expect([three.sprites, three.count]).toEqual([[inv(ARROW), inv(empty), inv(SHIP)], 3]);
+    expect(three.prints).toEqual(['3 sprites of the source\'s sprites inverted (EOR $ff)']);
+    expect(run(py('anim_invert'), { source: [ARROW, empty, SHIP], mask: 0xff })).toEqual(three);
+    // another mask turns only its bits; done twice, the sprites are as they were
+    const half = run(js('anim_invert'), { source: [ARROW], mask: 0xf0 });
+    expect(half.sprites).toEqual([inv(ARROW, 0xf0)]);
+    expect(half.prints).toEqual(['1 sprite of the source\'s sprite inverted (EOR $f0)']);
+    expect(run(py('anim_invert'), { source: [ARROW], mask: 0xf0 })).toEqual(half);
+    expect(run(js('anim_invert'), { source: half.sprites, mask: 0xf0 }).sprites).toEqual([ARROW]);
+    // multicolour sprites: the same bytes (colour 3 for 0, 2 for 1); the ship by two bits a pixel when the source gives none
+    const mc = new Array(64).fill(0);
+    mc[0] = 0b10010000;
+    expect(run(js('anim_invert'), { source: [mc], multicolor: true, mask: 0xff }).sprites[0][0]).toBe(0b01101111);
+    expect(run(js('anim_invert'), { source: [], multicolor: true, mask: 0xff }).sprites).toEqual([inv(SHIP)]);
+    expect(run(py('anim_invert'), { source: [], multicolor: true, mask: 0xff }).sprites).toEqual([inv(SHIP)]);
+    // its setting: an empty sprite of the source stays empty
+    const kept = { ...js('anim_invert'), source: js('anim_invert').source.replace('const emptyToo = true;', 'const emptyToo = false;') };
+    expect(kept.source).not.toBe(js('anim_invert').source);
+    expect(run(kept, { source: [ARROW, empty], mask: 0xff }).sprites).toEqual([inv(ARROW), empty]);
   });
 });

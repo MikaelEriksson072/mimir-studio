@@ -4,7 +4,8 @@
  * each, so the animation is one multicolour bitmap in bands of its four pixel values (0 to 3), and a table of the four
  * steps of its colours: a program that gives the four the next step's colours every few frames moves the bands a band
  * on. The Inspector's Script gives a bitmap block one of them, and the block's lines are the picture and the table. Five
- * pictures: a tunnel, a spiral, ripples, a plasma and waves. The Python ones are the JavaScript ones written in Python,
+ * pictures: a tunnel, a spiral, ripples, a plasma and waves. One more takes a bitmap in and gives it inverted (EOR):
+ * the one drawn in the block, or what a script before it in a series made, with its colour cycle. The Python ones are the JavaScript ones written in Python,
  * one for one, the same picture from the same inputs.
  * ===================================================================== */
 import type { ScriptTemplate } from './script-templates';
@@ -29,6 +30,27 @@ const MADE = [
   '',
   'An input changed in the Inspector makes the block again.',
 ];
+/** what the one that takes a bitmap in says first, and of its source */
+const MADE_MOVED = [
+  'A script for a bitmap block of an Assembler project: the Inspector\'s',
+  'Script (under the block\'s Type) gives the block this script, and the',
+  'block\'s lines are then the bitmap it makes, under the block\'s label. An',
+  'input changed in the Inspector makes the block again.',
+];
+const MOVED = [
+  'source is the bitmap it starts from: the one a script before this one',
+  'made, when the block runs its scripts in series (Then, under the script\'s',
+  'inputs), or a label of a bitmap block of the source. Given a block with a',
+  'bitmap drawn in it, the Inspector keeps that bitmap as the block\'s label',
+  'with _base after it (pic_base) and gives it here: draw in it and Run.',
+  'With none it starts from rings round the middle. multicolor: it is a',
+  'multicolour bitmap, 160 pixels a row, two bits each; the block is then',
+  'marked multicolor, so that it is drawn so.',
+  '',
+  'cycle is the colour cycle of the source, when a script before this one',
+  'gives one (the bitmap animations do): it goes on as it is, under the',
+  'block\'s label with _cycle after it. With none there is none.',
+];
 /** the end of what a run prints when no block ran it */
 const NOTE = ': a bitmap block given this script in the Inspector writes them into the source';
 
@@ -36,6 +58,16 @@ const NOTE = ': a bitmap block given this script in the Inspector writes them in
 const OUTS = [
   '// @out picture:    bitmap multicolor // the picture, under the block\'s label: its pixels 0 to 3 in bands',
   '// @out cycle:      byte[]         // the colour cycle: 4 steps of 3 bytes ($d021, the screen\'s byte, colour RAM\'s)',
+];
+/** the inputs and the outputs of the one that takes a bitmap in */
+const SOURCE_INS = [
+  '// @in  source:     bitmap[] = []  // the bitmap to start from: a label of a bitmap block (the Inspector gives the one drawn in the block, kept as label_base); none: rings',
+  '// @in  multicolor: bool = false   // it is a multicolour bitmap (160 pixels a row, two bits each)',
+];
+const CYCLE_IN = '// @in  cycle:      byte[] = []    // the colour cycle of the source, when a script before this one gives one: it goes on as it is; none: no cycle';
+const MOVED_OUTS = [
+  '// @out picture:    bitmap         // the bitmap, under the block\'s label',
+  '// @out cycle:      byte[]         // the colour cycle as it was given (none without one)',
 ];
 /** the colours an animation cycles through, first those it starts with */
 const COLORS = (c: readonly number[], names: string) =>
@@ -103,8 +135,72 @@ def give(rows, what):
     print(f"a multicolour bitmap of {what} and its colour cycle of 4 steps" + ("" if block.run else "${NOTE}"))`),
 };
 
+/* ---- the bitmap the one that takes one in starts from ---- */
+
+const MOVE: Record<Code, string[]> = {
+  js: code(`
+const { source, multicolor } = block.inputs;
+// the source's first bitmap (own), its 8000 bytes, when it has a pixel set
+const given = source.length > 0 ? Array.from(source[0]) : [];
+const own = given.some(v => v);
+// else rings round the middle, as wide as ring says (multicolour: in its four pixel values). A bitmap's bytes go a
+// cell of 8 × 8 pixels at a time, 40 cells a row of them: a pixel's byte is (y >> 3) * 320 + (x >> 3) * 8 + (y & 7)
+const rings = () => {
+  const b = new Array(8000).fill(0), wide = multicolor ? 2 : 1;
+  for (let y = 0; y < 200; y++) for (let x = 0; x < 320 / wide; x++) {
+    const dx = (x + 0.5) * wide - 160, dy = y + 0.5 - 100;
+    const p = Math.floor(Math.sqrt(dx * dx + dy * dy) / ring) % (multicolor ? 4 : 2);
+    b[(y >> 3) * 320 + ((x * wide) >> 3) * 8 + (y & 7)] |= p << (multicolor ? 6 - 2 * (x & 3) : 7 - (x & 7));
+  }
+  return b;
+};
+const from = own ? given : rings();
+// the colour cycle of the source (none: no cycle): it goes on as it is
+const cycle = Array.from(block.inputs.cycle);
+// the bitmap given, its 8000 bytes, and the cycle as it was given
+const give = (picture, what) => {
+  block.output("picture", picture);
+  block.output("cycle", cycle);
+  print(what + (cycle.length ? ", and its colour cycle" : "") + (block.run ? "" : "${NOTE}"));
+};
+const whose = own ? "the source's bitmap" : "a bitmap of rings (the source gives none)";`),
+  py: code(`
+import math
+
+source, multicolor = block.inputs.source, block.inputs.multicolor
+# the source's first bitmap (own), its 8000 bytes, when it has a pixel set
+given = list(source[0]) if len(source) > 0 else []
+own = any(given)
+
+# else rings round the middle, as wide as RING says (multicolour: in its four pixel values). A bitmap's bytes go a
+# cell of 8 × 8 pixels at a time, 40 cells a row of them: a pixel's byte is (y >> 3) * 320 + (x >> 3) * 8 + (y & 7)
+def rings():
+    b = [0] * 8000
+    wide = 2 if multicolor else 1
+    for y in range(200):
+        for x in range(320 // wide):
+            dx, dy = (x + 0.5) * wide - 160, y + 0.5 - 100
+            p = math.floor(math.sqrt(dx * dx + dy * dy) / RING) % (4 if multicolor else 2)
+            b[(y >> 3) * 320 + ((x * wide) >> 3) * 8 + (y & 7)] |= p << ((6 - 2 * (x & 3)) if multicolor else (7 - (x & 7)))
+    return b
+
+start = given if own else rings()
+# the colour cycle of the source (none: no cycle): it goes on as it is
+cycle = list(block.inputs.cycle)
+
+# the bitmap given, its 8000 bytes, and the cycle as it was given
+def give(picture, what):
+    block.output("picture", picture)
+    block.output("cycle", cycle)
+    print(what + (", and its colour cycle" if cycle else "") + ("" if block.run else "${NOTE}"))
+
+whose = "the source's bitmap" if own else "a bitmap of rings (the source gives none)"`),
+};
+
 interface BitmapAnim {
   name: string; title: string; about: string; boxTitle: string;
+  /** it takes a bitmap in and gives one (no picture of bands and its cycle) */
+  moves?: boolean;
   text: string[];
   decl: string[];
   settings: Record<Code, string[]>;
@@ -322,15 +418,40 @@ def band(x, y):
 give(picture(band), "waves")`),
     },
   },
+  {
+    name: 'bitmap_invert', title: 'Bitmap animation: bitmap inverted', boxTitle: 'A bitmap inverted (EOR), for a bitmap block', moves: true,
+    about: 'The bitmap of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round, for a bitmap block of the Assembler. After another script in a series it inverts what that one made, and its colour cycle goes on.',
+    text: ['The bitmap of the source inverted: each of its 8000 bytes EORed (xor)', 'with mask. With $ff every pixel is the other way round: set where it was', 'not, not set where it was (multicolour: pixel 3 for 0, 2 for 1, so the', 'colours change places). Another mask turns only the bits it has: $f0 the', 'left half of every cell of 8 pixels, $aa every other column. Done twice', 'with the same mask, the bitmap is as it was.'],
+    decl: [
+      '// @about The bitmap of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round',
+      ...SOURCE_INS,
+      '// @in  mask:       byte = $ff     // what every byte is EORed with: $ff turns every pixel round, $f0 only the left half of every 8 pixels',
+    ],
+    settings: {
+      js: ['const ring = 8;             // how wide the rings are of the bitmap it starts from when it is given none, in pixels'],
+      py: ['RING = 8                    # how wide the rings are of the bitmap it starts from when it is given none, in pixels'],
+    },
+    body: {
+      js: code(`
+const { mask } = block.inputs;
+// every byte of the bitmap EORed with the mask
+give(from.map(v => v ^ mask), whose + " inverted (EOR $" + mask.toString(16).padStart(2, "0") + ")");`),
+      py: code(`
+mask = block.inputs.mask
+
+# every byte of the bitmap EORed with the mask
+give([v ^ mask for v in start], whose + " inverted (EOR $" + format(mask, "02x") + ")")`),
+    },
+  },
 ];
 
 function template(a: BitmapAnim, lang: Code): ScriptTemplate {
   return animTemplate({
     ...a,
-    text: [...MADE, '', ...a.text],
-    decl: [...a.decl, ...OUTS],
-    kitTitle: 'the picture: 200 rows of 160 pixels, each 0 to 3, by its bands',
-    kit: KIT,
+    text: a.moves ? [...MADE_MOVED, '', ...a.text, '', ...MOVED] : [...MADE, '', ...a.text],
+    decl: a.moves ? [...a.decl, CYCLE_IN, ...MOVED_OUTS] : [...a.decl, ...OUTS],
+    kitTitle: a.moves ? 'the bitmap to start from: the source\'s, or rings' : 'the picture: 200 rows of 160 pixels, each 0 to 3, by its bands',
+    kit: a.moves ? MOVE : KIT,
   }, lang);
 }
 

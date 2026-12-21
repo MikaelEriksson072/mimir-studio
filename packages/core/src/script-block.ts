@@ -53,7 +53,8 @@
  *                                             (`@block sprite`, `charset`, `bitmap`, `screen`); sprite[] is as many
  *                                             sprites as the script makes (an animation), char[] a charset.
  *                                             `multicolor` or `hires` after one says how it is drawn (the mark says
- *                                             it). The script gives one as its bytes, or as its rows of pixels: a
+ *                                             it; with neither, an output is marked multicolor when the script ran
+ *                                             with an input multicolor that is true). The script gives one as its bytes, or as its rows of pixels: a
  *                                             text a row ("..##..", . or space 0, 1 2 3 a multicolour pixel's
  *                                             colour, any other character a hires pixel set), a list of numbers a
  *                                             row ([0, 1, 1, 0]), or one text with a row a line. A row as wide as

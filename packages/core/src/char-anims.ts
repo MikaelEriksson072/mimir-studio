@@ -7,7 +7,8 @@
  * stripes) and give their colours, a tile of them for each frame (perframe false: one for all the frames); three move
  * the chars of the source they are given (scrolled, turned, dissolving): the chars drawn in the block, which the
  * Inspector keeps as the block's label with _base after it (asmGfxWrap), else an arrow of their own, and the colours
- * of the source's tile with them when they are given (colorram).
+ * of the source's tile with them when they are given (colorram). One more gives a char for each char of the source:
+ * every one of them inverted (EOR), the colours as they were given.
  * The Python ones are the JavaScript ones written in Python, one for one, the same chars from the same inputs.
  * ===================================================================== */
 import type { ScriptTemplate } from './script-templates';
@@ -51,6 +52,29 @@ const MOVED_COLORS = [
   'where they are), under the block\'s label with _colorram after it. With',
   'none there are none.',
 ];
+/** what the one that gives a char for each char of the source says first */
+const MADE_EACH = [
+  'A script for a charset block of an Assembler project: the Inspector\'s',
+  'Script (under the block\'s Type) gives the block this script, and the',
+  'block\'s lines are then the chars it makes, one for each char of the',
+  'source, under the block\'s label. tile is a constant of how many chars a',
+  'frame has (cols × rows), count of how many frames they are. An input',
+  'changed in the Inspector makes the block again.',
+];
+/** and what it says of its source and the colours */
+const MOVED_EACH = [
+  'source is the chars it starts from: the ones a script before this one',
+  'made, when the block runs its scripts in series (Then, under the script\'s',
+  'inputs), or a label of a charset block of the source. Given a block with',
+  'chars drawn in it, the Inspector keeps them as the block\'s label with',
+  '_base after it (font_base) and gives them here: draw in them and Run.',
+  'With none it starts from an arrow, a tile of cols × rows chars.',
+  'multicolor: they are multicolour chars, 4 pixels a row, two bits each.',
+  '',
+  'colorram is the colours of the chars, as colour RAM has them. Given (a',
+  'script before this one gives its own), they go on as they are, under the',
+  'block\'s label with _colorram after it. With none there are none.',
+];
 /** the end of what a run prints when no block ran it */
 const NOTE = ': a charset block given this script in the Inspector writes them into the source';
 
@@ -65,6 +89,18 @@ const COLORRAM = '// @out colorram:   byte[] cols a line  // the colours of a fr
 /** the colours of the source's tile that the ones that move chars take, and give a frame at a time */
 const COLORRAM_IN = '// @in  colorram:   byte[] = []    // the colours of the tile\'s chars, cols × rows, as colour RAM has them (multicolour: 8 and more); none: no colours';
 const COLORRAM_MOVED = '// @out colorram:   byte[] cols a line  // the source\'s colours, cols × rows a frame as they move (one tile for all when they stay put; none without them)';
+/** and of the one that gives a char for each char of the source */
+const SOURCE_EACH = [
+  '// @in  source:     char[] = []    // the chars to start from: a label of a charset block (the Inspector gives the ones drawn in the block, kept as label_base); none: an arrow',
+  '// @in  multicolor: bool = false   // they are multicolour chars (4 pixels a row, two bits each)',
+];
+const COLORRAM_EACH_IN = '// @in  colorram:   byte[] = []    // the colours of the chars, as colour RAM has them: they go on as they are; none: no colours';
+const OUTS_EACH = [
+  '// @out chars:      char[]         // the chars, one for each char of the source, under the block\'s label',
+  '// @out count:      number         // how many frames they are (a frame a tile of cols × rows chars), as a constant',
+  '// @out tile:       number         // how many chars a frame has (cols × rows), as a constant',
+  '// @out colorram:   byte[] cols a line  // the colours as they were given (none without them)',
+];
 /** a tile of colours for each frame, or one for all */
 const PERFRAME: Record<Code, string> = {
   js: 'const perframe = true;      // colours for each frame, one after another (false: one tile of colours for all the frames)',
@@ -332,10 +368,89 @@ def give(frames, what, rams=()):
 whose = "the source's chars" if own else "an arrow (the source gives none)"`),
 };
 
+/* ---- the chars the one that gives a char for each char of the source starts from ---- */
+
+const EACH: Record<Code, string[]> = {
+  js: code(`
+const { source, multicolor, cols, rows } = block.inputs;
+if (cols < 1 || rows < 1) throw new Error("cols and rows: 1 at least");
+const per = multicolor ? 4 : 8;   // a multicolour pixel is two wide: 4 a char's row
+const n = cols * rows;   // how many chars a frame has
+// the colours of the chars, as colour RAM has them (none: no colours): they go on as they are
+const tints = Array.from(block.inputs.colorram).map(v => v & 15);
+// an arrow pointing right in a tile of cols × rows chars, each char its 8 bytes (multicolour: its shaft 1, its head 3)
+const arrow = () => {
+  const W = per * cols, H = 8 * rows, chars = Array.from({ length: n }, () => new Array(8).fill(0));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = (x + 0.5) / W, v = Math.abs((y + 0.5) / H - 0.5);
+    const p = u > 0.5 && u < 0.92 && v < 0.45 * (0.92 - u) / 0.42 ? (multicolor ? 3 : 1) : u > 0.08 && u <= 0.5 && v < 0.13 ? 1 : 0;
+    chars[(y >> 3) * cols + Math.floor(x / per)][y & 7] |= p << (multicolor ? 6 - 2 * (x % per) : 7 - (x % per));
+  }
+  return chars;
+};
+// the source's chars (own), each its 8 bytes, when one of them has a pixel set, else the arrow
+const own = source.some(b => b.some(v => v));
+const from = own ? source.map(b => Array.from(b)) : arrow();
+// the chars given, each its 8 bytes; how many frames they are, and how many chars a frame has; and the colours as
+// they were given
+const give = (chars, what) => {
+  if (chars.length > 256) throw new Error(chars.length + " chars: a charset holds 256");
+  block.output("chars", chars);
+  block.output("count", Math.ceil(chars.length / n));
+  block.output("tile", n);
+  block.output("colorram", tints);
+  print(chars.length + " char" + (chars.length === 1 ? "" : "s") + " of " + what + (tints.length ? ", and their colours" : "") + (block.run ? "" : "${NOTE}"));
+};
+const whose = own ? "the source's chars" : "an arrow (the source gives none)";`),
+  py: code(`
+source, multicolor = [list(b) for b in block.inputs.source], block.inputs.multicolor
+cols, rows = block.inputs.cols, block.inputs.rows
+if cols < 1 or rows < 1:
+    raise ValueError("cols and rows: 1 at least")
+per = 4 if multicolor else 8   # a multicolour pixel is two wide: 4 a char's row
+n = cols * rows   # how many chars a frame has
+# the colours of the chars, as colour RAM has them (none: no colours): they go on as they are
+tints = [v & 15 for v in block.inputs.colorram]
+
+# an arrow pointing right in a tile of cols × rows chars, each char its 8 bytes (multicolour: its shaft 1, its head 3)
+def arrow():
+    W, H = per * cols, 8 * rows
+    chars = [[0] * 8 for _ in range(n)]
+    for y in range(H):
+        for x in range(W):
+            u, v = (x + 0.5) / W, abs((y + 0.5) / H - 0.5)
+            p = 0
+            if 0.5 < u < 0.92 and v < 0.45 * (0.92 - u) / 0.42:
+                p = 3 if multicolor else 1
+            elif 0.08 < u <= 0.5 and v < 0.13:
+                p = 1
+            chars[(y >> 3) * cols + x // per][y & 7] |= p << ((6 - 2 * (x % per)) if multicolor else (7 - x % per))
+    return chars
+
+# the source's chars (own), each its 8 bytes, when one of them has a pixel set, else the arrow
+own = any(any(b) for b in source)
+start = source if own else arrow()
+
+# the chars given, each its 8 bytes; how many frames they are, and how many chars a frame has; and the colours as
+# they were given
+def give(chars, what):
+    if len(chars) > 256:
+        raise ValueError(f"{len(chars)} chars: a charset holds 256")
+    block.output("chars", chars)
+    block.output("count", -(-len(chars) // n))
+    block.output("tile", n)
+    block.output("colorram", tints)
+    print(str(len(chars)) + " char" + ("" if len(chars) == 1 else "s") + " of " + what + (", and their colours" if tints else "") + ("" if block.run else "${NOTE}"))
+
+whose = "the source's chars" if own else "an arrow (the source gives none)"`),
+};
+
 interface CharAnim {
   name: string; title: string; about: string; boxTitle: string;
   text: string[];
   moves?: boolean;
+  /** it gives a char for each char of the source (no frames of a tile it moves) */
+  each?: boolean;
   /** the four colours one that draws its own paints with, and what they are */
   colors?: { of: number[]; names: string };
   decl: string[];
@@ -890,16 +1005,45 @@ for f in range(frames):
 give(frames_made, whose + (" coming" if appear else " going") + " pixel by pixel", [[v & 15 for v in tints]] if tints else [])`)],
     },
   },
+  {
+    name: 'chars_invert', title: 'Char animation: chars inverted', boxTitle: 'Chars inverted (EOR), for a charset block', moves: true, each: true,
+    about: 'The chars of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round (reverse chars), for a charset block of the Assembler. After another script in a series it inverts what that one made.',
+    text: ['Every char of the source inverted: each of its bytes EORed (xor) with', 'mask. With $ff every pixel is the other way round, as the reverse chars', 'of the C64 are (multicolour: colour 3 for 0, 2 for 1). Another mask turns', 'only the bits it has: $f0 the left half of a char, $aa every other', 'column. Done twice with the same mask, the chars are as they were.'],
+    decl: [
+      '// @about The chars of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round',
+      ...SOURCE_EACH,
+      '// @in  mask:       byte = $ff     // what every byte is EORed with: $ff turns every pixel round, $f0 only the left half of a char',
+      ...TILE(1, 1),
+    ],
+    settings: {
+      js: ['const emptyToo = true;      // a char of the source with no pixel set is inverted too: all of it set (false: it stays empty)'],
+      py: ['EMPTY_TOO = True            # a char of the source with no pixel set is inverted too: all of it set (false: it stays empty)'],
+    },
+    body: {
+      js: code(`
+const { mask } = block.inputs;
+// every char of the source, each of its 8 bytes EORed with the mask
+const chars = from.map(b => (emptyToo || b.some(v => v) ? b.map(v => v ^ mask) : b));
+give(chars, whose + " inverted (EOR $" + mask.toString(16).padStart(2, "0") + ")");`),
+      py: code(`
+mask = block.inputs.mask
+
+# every char of the source, each of its 8 bytes EORed with the mask
+chars = [[v ^ mask for v in b] if EMPTY_TOO or any(b) else b for b in start]
+give(chars, whose + " inverted (EOR $" + format(mask, "02x") + ")")`),
+    },
+  },
 ];
 
 function template(a: CharAnim, lang: Code): ScriptTemplate {
   return animTemplate({
     ...a,
-    text: [...MADE, '', ...a.text, '', ...(a.moves ? [...MOVED, '', ...MOVED_COLORS] : PAINTED)],
-    decl: [...a.decl, ...(a.colors ? [COLORS(a.colors.of, a.colors.names)] : []), ...(a.moves ? [COLORRAM_IN] : []), ...OUTS, a.moves ? COLORRAM_MOVED : COLORRAM],
+    text: a.each ? [...MADE_EACH, '', ...a.text, '', ...MOVED_EACH] : [...MADE, '', ...a.text, '', ...(a.moves ? [...MOVED, '', ...MOVED_COLORS] : PAINTED)],
+    decl: a.each ? [...a.decl, COLORRAM_EACH_IN, ...OUTS_EACH]
+      : [...a.decl, ...(a.colors ? [COLORS(a.colors.of, a.colors.names)] : []), ...(a.moves ? [COLORRAM_IN] : []), ...OUTS, a.moves ? COLORRAM_MOVED : COLORRAM],
     settings: a.moves ? a.settings : { js: [...a.settings.js, PERFRAME.js], py: [...a.settings.py, PERFRAME.py] },
-    kitTitle: a.moves ? 'the chars to start from: the source\'s tile, or an arrow' : 'drawing: a frame is a tile of 8 × 8 pixels a char, 1 where one is set',
-    kit: a.moves ? MOVE : DRAW,
+    kitTitle: a.each ? 'the chars to start from: the source\'s, or an arrow' : a.moves ? 'the chars to start from: the source\'s tile, or an arrow' : 'drawing: a frame is a tile of 8 × 8 pixels a char, 1 where one is set',
+    kit: a.each ? EACH : a.moves ? MOVE : DRAW,
   }, lang);
 }
 
