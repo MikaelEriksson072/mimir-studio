@@ -12,7 +12,7 @@
  * its mark's word `colours`, or by the type of the output of the script that writes it (AssemblerView's
  * setBlockColours); a block of colours has its frames played as raster bars, a colour wash and a row each frame
  * (AsmColourPlayer). */
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ASM_TYPE_CHOICES, BLOCK_GFX, asmLineSpans, asmTypeChoiceOf, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
 import { useAsmLink, type AsmBlockScript, type AsmScriptDo, type AsmScriptIn } from '../store/asmlink';
 import { Icon } from '../lib/icons';
@@ -128,6 +128,8 @@ const OUT_TYPE: Record<string, string> = { sprite: 'sprite[]', char: 'char[]', b
 function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: ScriptLang; span: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors } }) {
   const b = useAsmLink(s => s.blockScript);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // (the script of the series a script is being put before: the list of scripts shown above it)
+  const [between, setBetween] = useState<number | null>(null);
   const mine = !!b && b.file === t.file && b.markLine === t.markLine;
   const sb = mine ? b!.sb : null;
   // (what is typed goes when the block's inputs or its scripts change)
@@ -181,9 +183,10 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
       {(['js', 'py'] as const).map(code => { const ts = b.moverStarters.filter(x => x.code === code); return ts.length > 0 && <optgroup key={code} label={`Templates to start from · ${word(code)}`}>{ts.map(x => <option key={x.name} value={`+tpl:${code}:${x.name}`}>{x.title} · {word(code)}</option>)}</optgroup>; })}
     </>;
   };
-  /** a choice of such a list asked for: after the last script, or (`step`) in place of that one */
-  const then = (v: string, step?: number) => {
-    const at = step == null ? {} : { step };
+  /** a choice of such a list asked for: after the last script, (`step`) in place of that one, or (`insert`) before
+   *  that one, between it and the script before it */
+  const then = (v: string, step?: number, insert = false) => {
+    const at = step == null ? {} : { step, ...(insert ? { insert } : {}) };
     if (v.startsWith('+tpl:')) { const [code, name] = v.slice(5).split(':'); ask({ do: 'thenTemplate', name, code: code as 'js' | 'py', ...at }); }
     else if (v) ask({ do: 'then', script: v, ...at });
   };
@@ -225,9 +228,16 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
         {inputs(sb.ins, 0, sb.script)}
         {/* the scripts after it, in series: each goes on with what the ones before it made */}
         {sb.then.map((st, k) => {
-          const known = b.movers.some(c => c.name === st.script);
-          return (
-            <div key={k} className="insp-asm-then" role="group" aria-label={`Step ${k + 2} of the series`}>
+          const known = b.movers.some(c => c.name === st.script), prev = k ? sb.then[k - 1].script : sb.script;
+          return (<Fragment key={k}>
+            {between === k && <label className="field insp-asm-then-add insp-asm-between"><span>Between</span>
+              <select autoFocus aria-label={`A script between ${prev} and ${st.script}`} value="" disabled={b.busy} title={`A script put into the series here: it takes the ${g.many} ${prev} made and goes on with them, and ${st.script} then goes on with what it gives`}
+                onChange={e => { const v = e.target.value; setBetween(null); then(v, k + 1, true); }} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setBetween(null); } }}>
+                <option value="">{b.movers.length || b.moverStarters.length ? `A script between ${prev} and ${st.script}…` : `No script takes ${g.many} in yet`}</option>
+                {moverGroups(b)}
+              </select>
+            </label>}
+            <div className="insp-asm-then" role="group" aria-label={`Step ${k + 2} of the series`}>
               <label className="field"><span>Then</span>
                 <select aria-label={`Then ${k + 2}`} value={st.script} disabled={b.busy} title={`The script that goes on with what ${k ? sb.then[k - 1].script : sb.script} made: it takes that in and gives the block's ${g.many}${k === sb.then.length - 1 ? '' : ' to the next'}`} onChange={e => {
                   const v = e.target.value;
@@ -238,10 +248,13 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
                   {moverGroups(b)}
                 </select>
               </label>
-              {st.from === 'project' && <div className="insp-asm-script-btns"><button type="button" className="btn small" onClick={() => ask({ do: 'show', step: k + 1 })} title="Show the script in the Scripts tab">Show {st.script}</button></div>}
+              <div className="insp-asm-script-btns">
+                {st.from === 'project' && <button type="button" className="btn small" onClick={() => ask({ do: 'show', step: k + 1 })} title="Show the script in the Scripts tab">Show {st.script}</button>}
+                <button type="button" className="btn small" disabled={b.busy || sb.state === 'broken'} aria-label={`Put a script before step ${k + 2}`} aria-pressed={between === k} title={`Put a script into the series between ${prev} and ${st.script}: it goes on with the ${g.many} ${prev} made, and ${st.script} with what it gives`} onClick={() => setBetween(v => (v === k ? null : k))}><Icon name="plus" size={12} />Before</button>
+              </div>
               {inputs(st.ins, k + 1, st.script)}
             </div>
-          );
+          </Fragment>);
         })}
         <label className="field insp-asm-then-add"><span>Then</span>
           <select aria-label="Then another" value="" disabled={b.busy || sb.state === 'broken'} title={`Another script after ${sb.then.length ? sb.then[sb.then.length - 1].script : sb.script}, in series: it takes the ${g.many} that one made and goes on with them (turns them round, flips them, dissolves them). The block's lines are then what the last script gives`} onChange={e => then(e.target.value)}>

@@ -54,9 +54,10 @@ export interface AsmAsk {
  *  away and the graphics it made kept (`remove`), an input given another value (`input`: empty, the script's own), the
  *  script shown in the Scripts tab (`show`). With scripts in series (Skript i serie): `step` is the script meant (0
  *  or missing: the first); a script put after the last, `then` one of the project or the library and `thenTemplate`
- *  a template's copy (with `step`: in place of that one), and `thenRemove` one taken out of the series */
+ *  a template's copy (with `step`: in place of that one, or with `insert` before that one, between it and the script
+ *  before it), and `thenRemove` one taken out of the series */
 export type AsmScriptDo = { do: 'add' | 'switch'; script: string } | { do: 'new'; code: 'js' | 'py' } | { do: 'template'; name: string; code: 'js' | 'py' } | { do: 'run' | 'edit' | 'remove' } | { do: 'show'; step?: number }
-  | { do: 'input'; name: string; value: string; step?: number } | { do: 'then'; script: string; step?: number } | { do: 'thenTemplate'; name: string; code: 'js' | 'py'; step?: number } | { do: 'thenRemove'; step: number };
+  | { do: 'input'; name: string; value: string; step?: number } | { do: 'then'; script: string; step?: number; insert?: boolean } | { do: 'thenTemplate'; name: string; code: 'js' | 'py'; step?: number; insert?: boolean } | { do: 'thenRemove'; step: number };
 /** an input of a script of the Inspector's Script, as the block gives it and as it reads; `takes`: it takes its value
  *  from a script before it in the series (the name it takes, and that script) */
 export interface AsmScriptIn { name: string; type: string; comment: string; text: string; given: boolean; shown?: string; calc?: string; problem?: string; takes?: { from: string; script: string; input?: boolean };

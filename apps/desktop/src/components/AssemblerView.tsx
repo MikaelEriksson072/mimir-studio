@@ -14,7 +14,7 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
-import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
+import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockChainRetake, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_GFX_OF, BLOCK_GFX, asmGfxSeries, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, gfxScriptFits, gfxScriptMoves, gfxScriptStarter, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockPrepare, scriptBlockScripts, type AsmGfxStep, type BlockGfx, type BlockInputInfo, type ScriptBlockJob } from '@mimir/core';
 import type { AsmBlockColours, AsmBlockScript, AsmScriptDo, AsmScriptIn } from '../store/asmlink';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
@@ -4013,16 +4013,23 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       const g = gfxScriptOf(gfx, d.do === 'then' ? { kind: 'script', name: d.script } : { kind: 'template', name: d.name, code: d.code });
       if (!g) return;
       const at = d.step;
+      const names = sb ? [sb.script, ...sb.then.map(x => x.script)] : [];
       await gfxSeriesDo(file, markLine, gfx, steps => {
         if (at == null) return [...steps, { script: g.script, ins: {} }];
         const old = steps[at];
         if (!old || at < 1) return null;
+        if (d.insert) {
+          // (put between two: it is wired as one put last there, and the script after it goes on with what it gives)
+          const specOf = (x: AsmGfxStep) => scriptBlockSpec(x.script.source, x.script.code);
+          const retake = blockChainRetake([...steps.slice(0, at).map(specOf), scriptBlockSpec(g.script.source, g.script.code)], specOf(old), old.takes ?? {});
+          return [...steps.slice(0, at), { script: g.script, ins: {} }, { ...old, takes: retake }, ...steps.slice(at + 1)];
+        }
         // (the inputs of the same name and type keep what the block gave them, and what they took)
         const was = scriptBlockSpec(old.script.source, old.script.code), now = scriptBlockSpec(g.script.source, g.script.code);
         const same = (k: string) => { const p = now.inputs.find(x => x.name === k), q = was.inputs.find(x => x.name === k); return !!p && !!q && blockTypeBase(q.type) === blockTypeBase(p.type); };
         const keep = (r: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(r).filter(([k]) => same(k)));
         return steps.map((x, k) => (k === at ? { script: g.script, ins: keep(x.ins), takes: keep(x.takes ?? {}) } : x));
-      }, at == null ? `${g.what} after ${sb ? blockName({ script: sb.script, then: sb.then.map(x => ({ script: x.script })) as AsmScriptBlock['then'] }) : 'it'}` : `${g.what} in place of ${sb?.then[at - 1]?.script ?? 'it'}`);
+      }, at == null ? `${g.what} after ${sb ? blockName({ script: sb.script, then: sb.then.map(x => ({ script: x.script })) as AsmScriptBlock['then'] }) : 'it'}` : d.insert ? `${g.what} between ${names[at - 1] ?? 'the script before it'} and ${names[at] ?? 'the next'}` : `${g.what} in place of ${sb?.then[at - 1]?.script ?? 'it'}`);
       return;
     }
     if (d.do === 'thenRemove') {

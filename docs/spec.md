@@ -5869,6 +5869,46 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     mallarna star → rotate → flip), e2e `script-series.spec.ts` (dialogen: sinus → ett biblioteksskript, *Try it*,
     *Run and insert*, *Run again* efter ändrad konstant, fillistans rad, *Edit…* med eget värde, fel när inget tas,
     skriptet borttaget; Inspektorn: stjärnan → vriden → vänd, inputs i båda leden, ett led borttaget).
+    - **Ett skript mellan två** (2026-12-21, samma dag). Användaren: "gör det möjligt lägga till ett skript mellan 2
+      skripts i blocken." Förut kunde ett skript bara läggas sist i serien (*Then another*), bytas mot ett annat
+      eller tas bort; för att få ett skript mellan två fick man ta bort de senare och lägga till dem igen. Nu har
+      varje skript efter det första knappen **Before**, på båda ställena där en serie byggs.
+      - **Blockets dialog** (`AsmScriptBlock.tsx`). **Before** i ett skripts rad (`Put a script before step N`,
+        `aria-pressed`) visar raden **Between** ovanför skriptets ram, med listan *A script between A and B…*
+        (fokus; Esc eller knappen igen tar bort den). Listan har skripten som kan gå vidare med det skripten före
+        ger (`carries`, som seriens andra listor) och som dessutom ger skriptet efter något det kan ta in
+        (`blockChainFeeds`: en utgång som en av dess ingångar som är mer än ett tal kan ges); går inget:
+        *No script can go between A and B*. Det valda skriptet (`putStep` med `insert`) kopplas som ett som läggs
+        sist där (`blockChainTakes`, `multicolor` av `blockChainMulticolor`), och skriptet efter kopplas om
+        (`blockChainRetake`). Inget körs förrän *Run and update*, som vanligt i dialogen.
+      - **Inspektorn** (`AsmBlockType.tsx`, block av sprites, tecken, bitmap och skärm). **Before** under ett
+        skripts lista visar **Between** ovanför det, med samma skript som *Then another* (de som tar blockets slag
+        av grafik in och ger sådan). Ett val körs direkt (`AsmScriptDo` `then` och `thenTemplate` med `insert`;
+        `gfxSeriesDo` i `AssemblerView.tsx` sätter in steget och ger nästa det `blockChainRetake` säger).
+      - **Omkopplingen** (`blockChainRetake` i `asm-script-blocks.ts`). Skriptet efter det nya behåller sina
+        värden. Av det som det tog: en ingång som är mer än ett tal och tog en utgång går vidare med det nya
+        skriptets. Tog den ett namn som det nya också ger (`sprites`) följer den av sig själv, eftersom en pil
+        hittar närmaste skript som ger namnet; annars tar den det nya skriptets första utgång som passar, varje
+        utgång en gång; ger det nya inget som passar behåller den det den tog, längre bakifrån. Tal och ingångar
+        som tog en ingång som den gavs (`frames`) rörs inte. Blockets etiketter rörs inte: sista skriptet är
+        detsamma.
+      - **Ta bort ur mitten.** *Remove* i dialogen (`dropStep`) kopplar nu om skriptet efter: det som det tog av
+        det borttagna, och som inget skript före ger längre, tar det av skriptet som nu står närmast före. Förut
+        blev en sådan pil hängande (*not given by a script before it*). Inspektorn gjorde redan så
+        (`asmGfxSeries`).
+      - **Mina val, inte användarens ord:** knappen **Before** vid skriptet (inte en egen rad mellan varje par);
+        att listan bara har skript som också ger nästa skript något; att nästa skript kopplas om av sig självt; att
+        ett val i Inspektorn körs direkt, som dess andra val; att borttagning ur mitten kopplar om; att ett skript
+        före det första inte finns (det är att byta första skriptet, som ändrar vad blocket är); ingen flyttning
+        av skript upp och ned; MCP-verktyget `script_block` är oförändrat (det ger serien på nytt med `then`, och
+        kan redan sätta ett skript var som helst).
+      - **Tester.** core `script-series.test.ts` (omkopplingen: ett annat namn, samma namn, inget som passar,
+        ett eget värde, två ingångar som får var sin utgång; `blockChainFeeds`; en körning ramp → scale → turn
+        där scale sattes emellan); e2e `script-series.spec.ts` (dialogen: listan med bara bibliotekets skript,
+        knappen igen stänger, det valda blir skript 2 med sinustabellen och `high`, det gamla blir skript 3 med
+        sitt `times` och det nyas tabell, etiketterna kvar, *Run and update*, 12 byte; borttaget igen tar det
+        gamla sinustabellen; Inspektorn: `anim_rotate` mellan stjärnan och `anim_flip`, som tar dess sprites,
+        och ut igen).
   - **Skriptblocken i fillistan** (`components/AsmScriptsDock.tsx`, 2026-12-16). Användaren: "I assembler/file ovanför
     macro/code, gör en liknande folder till aktiva scripts i asm koden. Gör att man aktivera ett skript, och hoppa till
     skriptet i asm filen." Längst ner i Assembler-flikens fillista, ovanför *Macros and code* (10.8), står **Scripts in

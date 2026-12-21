@@ -9,9 +9,9 @@
  * Scripts in series (spec 10.7, Skript i serie): under the script's inputs, Then puts another script after it, which
  * goes on with what the one before it gave: each of its inputs takes an output of a script before it (or an input of
  * one, as it was given), or is given a value of its own. The outputs are the last script's. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BLOCK_NUMBER_FUNCS, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, blockChainMulticolor, blockChainSources, blockChainTakes, blockChoiceOf, blockChoices, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
+  BLOCK_NUMBER_FUNCS, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, blockChainMulticolor, blockChainSources, blockChainFeeds, blockChainRetake, blockChainTakes, blockChoiceOf, blockChoices, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
   type AsmScriptBlock, type BlockInputInfo, type BlockPort, type BlockScript, type BlockStep, type BlockWorld, type ScriptBlockJob, type ScriptBlockPlan, type ScriptBlockPrepared, type ScriptBlockRan, type ScriptBlockSpec, type ScriptLang, type ScriptTemplate, type Vfs,
 } from '@mimir/core';
 import type { ReactNode } from 'react';
@@ -113,6 +113,8 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
   // the scripts after it, in series (spec 10.7, Skript i serie): each goes on with what the ones before it gave
   const stepKey = useRef(block?.then.length ?? 0);
   const [then, setThen] = useState<StepState[]>(() => (block?.then ?? []).map((x, k) => ({ key: k, name: x.script, ins: Object.fromEntries(x.ins.map(i => [i.name, i.value])), takes: Object.fromEntries(x.takes.map(i => [i.name, i.from])) })));
+  // (the script of the series a script is being put before: its key, the list of scripts shown above it)
+  const [between, setBetween] = useState<number | null>(null);
   const steps = useMemo(() => then.map(st => { const s = scripts.find(x => x.name === st.name) ?? null; return { st, script: s, spec: s ? scriptBlockSpec(s.source, s.code) : null }; }), [then, scripts]);
   // (the last script's outputs are the block's)
   const lastScript = steps.length ? steps[steps.length - 1].script : script, lastSpec = steps.length ? steps[steps.length - 1].spec : spec;
@@ -172,17 +174,32 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     const list = [{ spec, name: script?.name ?? '' }, ...steps.slice(0, k).map(x => ({ spec: x.spec, name: x.st.name }))].filter((x): x is { spec: ScriptBlockSpec; name: string } => !!x.spec);
     return { specs: list.map(x => x.spec), names: list.map(x => x.name) };
   };
-  /** a script put in the series: after the last, or (`at`) in place of that one. It takes from the ones before it what
-   *  blockChainTakes gives it (the series or the graphics the one before it gives, the numbers of the same name) */
-  const putStep = (name: string, s: Pick<BlockScript, 'source' | 'code'>, at?: number) => {
+  /** a script put in the series: after the last, (`at`) in place of that one, or (`insert`) before that one, between
+   *  it and the script before it. It takes from the ones before it what blockChainTakes gives it (the series or the
+   *  graphics the one before it gives, the numbers of the same name); the script after one put between goes on with
+   *  what the new one gives (blockChainRetake) */
+  const putStep = (name: string, s: Pick<BlockScript, 'source' | 'code'>, at?: number, insert = false) => {
     const specs = before(at ?? steps.length).specs, sp = scriptBlockSpec(s.source, s.code), takes = blockChainTakes(specs, sp);
     // (graphics that are multicolour by their type, a bitmap animation's, go on as multicolour ones)
     const ins: Record<string, string> = blockChainMulticolor(specs, sp, takes) ? { multicolor: 'true' } : {};
+    if (insert && at != null) {
+      const next = steps[at], retake = next?.spec ? blockChainRetake([...specs, sp], next.spec, next.st.takes) : null;
+      setThen(list => [...list.slice(0, at), { key: ++stepKey.current, name, ins, takes }, ...list.slice(at).map((x, j) => (j === 0 && retake ? { ...x, takes: retake } : x))]);
+      return;
+    }
     setThen(list => (at == null ? [...list, { key: ++stepKey.current, name, ins, takes }] : list.map((x, k) => (k === at ? { ...x, name, ins, takes } : x))));
   };
-  const pickStep = (v: string, at?: number) => {
-    if (v.startsWith('+')) { const t = TEMPLATES[Number(v.slice(1))]; if (t) putStep(host.addTemplate(t), t, at); }
-    else { const s = scripts.find(x => x.name === v); if (s) putStep(s.name, s, at); }
+  /** a script taken out of the series: what the one after it took of it and no script before gives now, it takes
+   *  from the script that is just before it now (blockChainRetake), where that one gives something it can take */
+  const dropStep = (k: number) => {
+    const next = steps[k + 1], specs = before(k).specs;
+    const lost = next?.spec ? Object.fromEntries(Object.entries(next.st.takes).filter(([n, f]) => { const p = next.spec!.inputs.find(q => q.name === n); return !!p && !blockChainSources(specs, p).some(c => c.from === f); })) : {};
+    const takes = next?.spec && specs.length && Object.keys(lost).length ? { ...next.st.takes, ...blockChainRetake(specs, next.spec, lost) } : null;
+    setThen(list => list.filter((_, j) => j !== k).map((x, j) => (j === k && takes ? { ...x, takes } : x)));
+  };
+  const pickStep = (v: string, at?: number, insert = false) => {
+    if (v.startsWith('+')) { const t = TEMPLATES[Number(v.slice(1))]; if (t) putStep(host.addTemplate(t), t, at, insert); }
+    else { const s = scripts.find(x => x.name === v); if (s) putStep(s.name, s, at, insert); }
   };
   const prep = useMemo((): ScriptBlockPrepared | { problems: string[]; info: never[] } | null => {
     if (!job) return null;
@@ -260,9 +277,12 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
   const anyGoesOn = (b: { specs: ScriptBlockSpec[] }) => scripts.some(x => carries(b.specs, specOf(x))) || TEMPLATES.some(t => carries(b.specs, specOf(t)));
   /** the scripts a list of the series offers: only those that can go on with what the scripts before give (the
    *  project's, the library's, a template's copy). The ones that take none of it in are left out: they could not be
-   *  used there. `now`: the script the list stands at, kept in it when it is one of those (the source has it). */
-  const seriesOptions = (b: { specs: ScriptBlockSpec[]; names: string[] }, now?: BlockScriptChoice | null) => {
-    const can = (x: Pick<BlockScript, 'source' | 'code'>) => carries(b.specs, specOf(x));
+   *  used there. `now`: the script the list stands at, kept in it when it is one of those (the source has it).
+   *  `next`: the list is for a script put before that one, between two: only those that also give that one something
+   *  to go on with (what one that does not makes would be left out of the block). */
+  const goesBetween = (b: { specs: ScriptBlockSpec[] }, next: ScriptBlockSpec | null | undefined) => (x: Pick<BlockScript, 'source' | 'code'>) => carries(b.specs, specOf(x)) && (!next || blockChainFeeds(specOf(x), next));
+  const seriesOptions = (b: { specs: ScriptBlockSpec[]; names: string[] }, now?: BlockScriptChoice | null, next?: ScriptBlockSpec | null) => {
+    const can = goesBetween(b, next);
     const mine = scripts.filter(x => x.from === 'project' && can(x)), lib = scripts.filter(x => x.from === 'library' && can(x));
     const tpl = TEMPLATES.map((t, k) => ({ t, k })).filter(x => can(x.t)), last = b.names[b.names.length - 1] ?? 'the script before it';
     return <>
@@ -363,8 +383,17 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
         {steps.map((x, k) => {
           const st = x.st, b = before(k), nth = k + 2;
           const change = (c: Partial<StepState>) => setThen(list => list.map((y, j) => (j === k ? { ...y, ...c } : y)));
-          return (
-            <div key={st.key} className="scb-step" role="group" aria-label={`Step ${nth} of the series`}>
+          const prev = b.names[b.names.length - 1] ?? 'the script before it', fits = goesBetween(b, x.spec);
+          return (<Fragment key={st.key}>
+            {between === st.key && <div className="ab-row scb-then-add scb-between">
+              <span className="ab-head">Between</span>
+              <select autoFocus aria-label={`A script between ${prev} and ${st.name}`} className="scb-script" value="" title={`A script put into the series here: it takes what ${prev} gave and goes on with it, and ${st.name} then goes on with what it gives. The list has the scripts that can take the one in and give the other something it takes`}
+                onChange={e => { pickStep(e.target.value, k, true); setBetween(null); }} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setBetween(null); } }}>
+                <option value="">{scripts.some(fits) || TEMPLATES.some(fits) ? <>A script between {prev} and {st.name}…</> : <>No script can go between {prev} and {st.name}</>}</option>
+                {seriesOptions(b, null, x.spec)}
+              </select>
+            </div>}
+            <div className="scb-step" role="group" aria-label={`Step ${nth} of the series`}>
               <div className="ab-row">
                 <span className="ab-head">Then</span>
                 <select aria-label={`Then ${nth}`} className="scb-script" value={x.script ? st.name : ''} title={`The script that runs after ${b.names[b.names.length - 1] ?? 'the one before it'} and goes on with what it gave`} onChange={e => pickStep(e.target.value, k)}>
@@ -372,7 +401,8 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
                   {seriesOptions(b, x.script)}
                 </select>
                 {x.script?.from === 'project' && <button className="btn small" onClick={() => host.openScript(st.name)} title="Close this and show the script in the Scripts tab">Show {st.name}</button>}
-                <button className="btn small" aria-label={`Take step ${nth} out of the series`} title={`Take ${st.name} out of the series: the scripts after it take what the ones before it give, where they can`} onClick={() => setThen(list => list.filter((_, j) => j !== k))}><Icon name="x" size={12} />Remove</button>
+                <button className="btn small" aria-label={`Put a script before step ${nth}`} aria-pressed={between === st.key} title={`Put a script into the series between ${prev} and ${st.name}: it goes on with what ${prev} gives, and ${st.name} with what it gives`} onClick={() => setBetween(v => (v === st.key ? null : st.key))}><Icon name="plus" size={12} />Before</button>
+                <button className="btn small" aria-label={`Take step ${nth} out of the series`} title={`Take ${st.name} out of the series: the scripts after it take what the ones before it give, where they can`} onClick={() => dropStep(k)}><Icon name="x" size={12} />Remove</button>
               </div>
               {x.spec?.about && <p className="small scb-about">{x.spec.about}</p>}
               {(() => { const w = stepWarn(x, b); return w ? <p className="small warn-text scb-step-warn" role="alert" aria-label={`What is wrong with step ${nth}`}>{w}</p> : null; })()}
@@ -392,7 +422,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
                 })}
               </div>}
             </div>
-          );
+          </Fragment>);
         })}
         {spec.outputs.length > 0 && <div className="ab-row scb-then-add">
           <span className="ab-head">Then</span>

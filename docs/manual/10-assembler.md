@@ -716,6 +716,10 @@ what the ones before it gave and goes on with it, and the block writes what the 
    the script is added; change them as you like. A script must take at least one output of the scripts before it.
 3. **Outputs** are now the last script's. **Try it** runs the scripts in order and shows what each printed.
 4. **Remove** takes a script out of the series; the list in its frame changes it for another.
+5. **Before** puts a script between two: it shows the list **Between** above the script's frame (*A script between
+   … and …*). The script you pick takes what the one before it gave, and the script after it goes on with what the
+   new one gives; its own values stay. The list has the scripts that fit there: they take the one in and give the
+   other something it takes. **Before** again, or `Esc`, puts the list away.
 
 The lists of a series have only the scripts that can go on with what the ones before give: a script needs an input
 that takes their table, graphics or text in. Scripts that cannot are not listed. If the source has such a script in a
@@ -872,7 +876,8 @@ take sprites in (all ten templates, and your own that have an input of sprites).
 `"after"`. A copy of one of the five that draw, added to the project before they could do this, does not take
 sprites in: pick the template again to get one that does. Each script of the series has its own list and inputs under a line; an input that takes something
 shows what (`← sprites of anim_star`), and the others are fields as before. In a script's list, **Take it out of the
-series** removes it, and another choice changes the script. The block's sprites are always the last script's. Charsets,
+series** removes it, and another choice changes the script. **Before** under a script's list puts another between
+it and the one before it: pick it in the list **Between** that comes up, and the block runs with it at once. The block's sprites are always the last script's. Charsets,
 bitmaps and screens have the same **Then**.
 
 ### Char and bitmap animations

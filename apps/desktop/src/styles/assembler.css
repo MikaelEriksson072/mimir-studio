@@ -192,6 +192,7 @@
 .asm-script-block .scb-step { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; border-left: 2px solid var(--accent); }
 .asm-script-block .scb-take { height: 26px; flex: 0 1 250px; min-width: 150px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; padding: 0 4px; }
 .asm-script-block .scb-then-add .scb-script { color: var(--fg-2); }
+.asm-script-block .scb-between { padding-left: 10px; border-left: 2px dashed var(--accent); }
 .asm-script-block .scb-step-warn { margin: 0; line-height: 1.45; }
 .asm-script-block .scb-where { margin: 0; overflow-wrap: anywhere; }
 .asm-script-block .scb-made { color: var(--ok); }
@@ -652,6 +653,7 @@
 .insp-asm-then { display: flex; flex-direction: column; gap: 6px; padding-left: 8px; border-left: 2px solid var(--accent); }
 .insp-asm-takes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg); padding: 3px 0; }
 .insp-asm-then-add select { color: var(--fg-2); }
+.insp-asm-between { padding-left: 8px; border-left: 2px dashed var(--accent); }
 /* the Inspector's frames of a block of graphics (AsmFramePlayer) */
 .insp-asm-frames { display: flex; flex-direction: column; gap: 6px; }
 .insp-asm-frames .sec-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-3); margin-top: 2px; }

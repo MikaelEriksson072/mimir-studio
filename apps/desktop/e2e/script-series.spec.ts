@@ -122,6 +122,59 @@ test('scripts in series in a script block: Then puts a script after another in t
     await expect(row.getByRole('button', { name: /^table_sine → stretch, main\.asm line \d+: up to date/ })).toHaveAttribute('title', /@then stretch\n@in  source <- sine\n@in  high <- high\n@in  times = 3/);
   });
 
+  await test.step('a script put between two: Before over the second script lists the scripts that can go there; the one chosen takes the first one\'s table, and the second goes on with what it gives; taken out again, the second takes the first one\'s', async () => {
+    await lens('Edit…').click();
+    const before = own.getByRole('button', { name: 'Put a script before step 2' });
+    await expect(own.getByRole('combobox', { name: 'A script between table_sine and stretch' })).toHaveCount(0);
+    await before.click();
+    await expect(before).toHaveAttribute('aria-pressed', 'true');
+    const list = own.getByRole('combobox', { name: 'A script between table_sine and stretch' });
+    await expect(list).toBeFocused();
+    await expect(list.locator('option').first()).toHaveText('A script between table_sine and stretch…');
+    // (the scripts that take a table in and give one: the library's stretch, the project's sine table does neither)
+    await expect(list.locator('optgroup[label="The library\'s scripts"] option')).toHaveText(['stretch · JavaScript']);
+    await expect(list.locator('optgroup[label="The project\'s scripts"]')).toHaveCount(0);
+    await shot(page, 'script-series-between');
+    // the button again puts the list away, and nothing is put in
+    await before.click();
+    await expect(before).toHaveAttribute('aria-pressed', 'false');
+    await expect(list).toHaveCount(0);
+    await expect(own.getByRole('group', { name: 'Step 3 of the series' })).toHaveCount(0);
+    await before.click();
+    await list.selectOption('stretch');
+    await expect(list).toHaveCount(0);
+    // the new one is the second script: it takes the sine table and the first one's high, its times is its own (2)
+    const second = step2(own), third = own.getByRole('group', { name: 'Step 3 of the series' });
+    await expect(second.getByLabel('Then 2', { exact: true })).toHaveValue('stretch');
+    await expect(second.getByLabel('Input source of stretch takes')).toHaveValue('sine');
+    await expect(second.getByLabel('Input high of stretch takes')).toHaveValue('high');
+    await expect(second.getByLabel('Input times of stretch', { exact: true })).toHaveValue('');
+    // the one that was second is the third: its times is still 3, and it goes on with the table the new one gives
+    await expect(third.getByLabel('Then 3', { exact: true })).toHaveValue('stretch');
+    await expect(third.getByLabel('Input source of stretch takes')).toHaveValue('table');
+    await expect(third.getByLabel('Input times of stretch', { exact: true })).toHaveValue('3');
+    await expect(third.getByLabel('Input high of stretch takes')).toHaveValue('high');
+    // (the block's labels are the last script's still)
+    await expect(own.getByLabel('Label of table')).toHaveValue('table');
+    await own.getByRole('button', { name: 'Run and update' }).click();
+    await expect(own).toBeHidden();
+    await expect(toast(page, /Updated the script block table_sine → stretch → stretch: table \(12 bytes\)/)).toBeVisible();
+    await expect.poll(flat).toContain('\n// @then stretch\n// @in source <- sine\n// @in high <- high\n// @then stretch\n// @in source <- table\n// @in times = 3\n// @in high <- high\n// @out table = table\n// @out length = length\n');
+    // 2 values, each twice, then each three times
+    expect(disk()).toContain('        .byte $32, $32, $32, $32, $32, $32, $32, $32\n        .byte $32, $32, $32, $32\n');
+    // taken out again: the second script takes the first one's table, as it did
+    await lens('Edit…').click();
+    await own.getByRole('button', { name: 'Take step 2 out of the series' }).click();
+    await expect(own.getByRole('group', { name: 'Step 3 of the series' })).toHaveCount(0);
+    await expect(step2(own).getByLabel('Input source of stretch takes')).toHaveValue('sine');
+    await expect(step2(own).getByLabel('Input times of stretch', { exact: true })).toHaveValue('3');
+    await own.getByRole('button', { name: 'Run and update' }).click();
+    await expect(own).toBeHidden();
+    await expect.poll(flat).toContain('\n// @in high = 100\n// @then stretch\n// @in source <- sine\n// @in times = 3\n// @in high <- high\n// @out table = table\n');
+    expect(disk()).toContain('        .byte $32, $32, $32, $32, $32, $32\n');
+    expect(disk().match(/@then/g)).toHaveLength(1);
+  });
+
   await test.step('Edit… has the series as the source has it; an input given a value of its own, and one that takes what does not fit is refused', async () => {
     await lens('Edit…').click();
     const step = step2(own);
@@ -249,6 +302,27 @@ test('scripts in series in the Assembler\'s Inspector: Then under a sprite block
     await expect(block.getByRole('group', { name: 'Step 2 of the series' }).getByLabel('Input source of anim_flip takes')).toHaveText('← sprites of anim_star');
     await expect(block.getByRole('group', { name: 'Step 3 of the series' })).toHaveCount(0);
     await expect(state).toContainText('up to date');
+    // a script put between the two: Before over the flip, the project's turning script; the flip goes on with its sprites
+    const flip = block.getByRole('group', { name: 'Step 2 of the series' });
+    await flip.getByRole('button', { name: 'Put a script before step 2' }).click();
+    const between = block.getByRole('combobox', { name: 'A script between anim_star and anim_flip' });
+    await expect(between.locator('option').first()).toHaveText('A script between anim_star and anim_flip…');
+    await shot(page, 'script-series-inspector-between');
+    await between.selectOption({ label: 'anim_rotate · JavaScript' });
+    await expect.poll(flat).toContain('\n// @script anim_star\n// @in frames = 4\n// @then anim_rotate\n// @in source <- sprites\n// @in frames <- frames\n// @then anim_flip\n// @in source <- sprites\n');
+    await expect.poll(disk).toMatch(/\n\/\/ @out sprites += ship\n/);
+    await openInspector();
+    await expect(block.getByRole('combobox', { name: 'A script between anim_star and anim_rotate' })).toHaveCount(0);
+    await expect(block.getByRole('group', { name: 'Step 2 of the series' }).getByRole('combobox', { name: 'Then 2', exact: true })).toHaveValue('anim_rotate');
+    await expect(block.getByRole('group', { name: 'Step 2 of the series' }).getByLabel('Input source of anim_rotate takes')).toHaveText('← sprites of anim_star');
+    await expect(block.getByRole('group', { name: 'Step 3 of the series' }).getByRole('combobox', { name: 'Then 3', exact: true })).toHaveValue('anim_flip');
+    await expect(block.getByRole('group', { name: 'Step 3 of the series' }).getByLabel('Input source of anim_flip takes')).toHaveText('← sprites of anim_rotate');
+    await expect(state).toContainText('up to date');
+    await expect(block.locator('.insp-asm-script')).toContainText('(anim_star → anim_rotate → anim_flip');
+    // and out again
+    await block.getByRole('group', { name: 'Step 2 of the series' }).getByRole('combobox', { name: 'Then 2', exact: true }).selectOption({ label: 'Take it out of the series' });
+    await expect.poll(flat).toContain('\n// @script anim_star\n// @in frames = 4\n// @then anim_flip\n// @in source <- sprites\n');
+    await openInspector();
     // and the last one out: the star alone again
     await block.getByRole('group', { name: 'Step 2 of the series' }).getByRole('combobox', { name: 'Then 2', exact: true }).selectOption({ label: 'Take it out of the series' });
     await expect.poll(disk).toContain('\n// @script anim_star\n// @in  frames  = 4\n// @out sprites = ship\n// @out count   = ship_count\n// @generated ');

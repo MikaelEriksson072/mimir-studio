@@ -421,6 +421,35 @@ export function blockChainTakes(before: readonly ScriptBlockSpec[], spec: Script
   return Object.fromEntries(spec.inputs.filter(p => p.name in takes).map(p => [p.name, takes[p.name]]));
 }
 
+/**
+ * A script was put into a series between two others (spec 10.7, Ett skript mellan två): what the one after it takes
+ * now. `before`: what the scripts before that one declare, the new script last; `takes`: what it took. Its inputs
+ * that are more than a number and took an output go on with what the new script gives: one that took a name the new
+ * script gives too follows by itself (an arrow finds the nearest script that gives the name); another takes the new
+ * script's first output it can be given, each output once; and one the new script gives nothing for keeps what it
+ * took, from the scripts further back. Numbers, and inputs that took an input as it was given, stay as they were.
+ */
+export function blockChainRetake(before: readonly ScriptBlockSpec[], spec: ScriptBlockSpec, takes: Readonly<Record<string, string>>): Record<string, string> {
+  const out: Record<string, string> = { ...takes }, used = new Set<string>(), last = before.length - 1;
+  const data = spec.inputs.filter(p => takes[p.name] != null && p.type.kind !== 'num');
+  const rest: BlockPort[] = [];
+  for (const p of data) {
+    const now = blockChainSources(before, p).find(c => c.from === takes[p.name]);
+    if (now?.input) continue;
+    if (now && now.step === last) used.add(now.from); else rest.push(p);
+  }
+  for (const p of rest) {
+    const c = blockChainSources(before, p).find(x => !x.input && x.step === last && !used.has(x.from));
+    if (c) { out[p.name] = c.from; used.add(c.from); }
+  }
+  return out;
+}
+
+/** Whether a script put between two others gives the one after it something to go on with: an output that one of
+ *  that script's inputs that are more than a number can be given (what it makes would be left out otherwise). */
+export const blockChainFeeds = (spec: ScriptBlockSpec, next: ScriptBlockSpec): boolean =>
+  next.inputs.some(p => p.type.kind !== 'num' && blockChainSources([spec], p).some(c => !c.input));
+
 /** A script put after others has an input multicolor (a bool) that nothing gives, and what it takes (`takes`: its
  *  input's name → the name it takes) is graphics that are multicolour by their type (bitmap multicolor): the input is
  *  to be true, so that what it makes of them is drawn as they were. */

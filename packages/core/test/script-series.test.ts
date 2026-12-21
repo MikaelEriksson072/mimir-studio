@@ -4,7 +4,7 @@
  * back, and in a block of graphics (the Inspector's Then). */
 import { describe, expect, it } from 'vitest';
 import {
-  ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, asmApplyLineEdits, asmGfxSeries, asmGfxWrap, asmScriptBlocks, blockChainMulticolor, blockChainSources, blockChainTakes, blockTypeTakes, blockWorld, checkAsm, gfxScriptMoves, gfxSeriesInput, gfxSourceInput, parseBlockType, runJs,
+  ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, asmApplyLineEdits, asmGfxSeries, asmGfxWrap, asmScriptBlocks, blockChainFeeds, blockChainMulticolor, blockChainRetake, blockChainSources, blockChainTakes, blockTypeTakes, blockWorld, checkAsm, gfxScriptMoves, gfxSeriesInput, gfxSourceInput, parseBlockType, runJs,
   scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockJob, scriptBlockOutSpec, scriptBlockPrepare, scriptBlockRun, scriptBlockScripts, scriptBlockSpec, scriptBlockStates,
   type BlockRunner, type BlockRunStep, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
@@ -155,6 +155,31 @@ describe('a script block\'s scripts in series: what one can take', () => {
     expect(blockChainMulticolor([tunnel], invert, {})).toBe(false);
     expect(blockChainMulticolor([tpl('anim_star')], tpl('anim_invert'), { source: 'sprites' })).toBe(false);
   });
+
+  it('gives the script after one put between two what the new one gives, and says which scripts can go there', () => {
+    const spec = (s: BlockScript) => scriptBlockSpec(s.source, s.code), ramp = spec(RAMP), scale = spec(SCALE), turn = spec(TURN);
+    const tpl = (name: string) => { const x = ANIM_JS.find(a => a.name === name)!; return scriptBlockSpec(x.source, 'js'); };
+    /** one that gives numbers only: nothing a script after it could go on with */
+    const sum = scriptBlockSpec(lines('// @in  source: byte[] = []', '// @out total: number', 'block.output("total", 0);'), 'js');
+    // ramp → turn, and scale put between them: turn took the ramp's values and goes on with the scaled ones; the
+    // number it took as the ramp was given it stays
+    expect(blockChainRetake([ramp, scale], turn, { source: 'values', count: 'count' })).toEqual({ source: 'scaled', count: 'count' });
+    // an output of the same name follows by itself (an arrow finds the nearest script that gives the name)
+    expect(blockChainRetake([tpl('anim_star'), tpl('anim_rotate')], tpl('anim_flip'), { source: 'sprites', frames: 'frames' })).toEqual({ source: 'sprites', frames: 'frames' });
+    // a new script that gives nothing it can take: it keeps what it took, from further back
+    expect(blockChainRetake([ramp, sum], turn, { source: 'values' })).toEqual({ source: 'values' });
+    // an input with a value of its own is not made to take
+    expect(blockChainRetake([ramp, scale], turn, { count: 'count' })).toEqual({ count: 'count' });
+    // two inputs of a series: each of the new script's outputs once
+    const both = scriptBlockSpec(lines('// @in  a: byte[] = []', '// @in  b: byte[] = []', '// @out c: byte[]', 'block.output("c", []);'), 'js');
+    const two = scriptBlockSpec(lines('// @in  source: byte[] = []', '// @out lo: byte[]', '// @out hi: byte[]', 'block.output("lo", []); block.output("hi", []);'), 'js');
+    expect(blockChainRetake([ramp, two], both, { a: 'values', b: 'values' })).toEqual({ a: 'lo', b: 'hi' });
+    // which scripts can go between: those that give the one after them something more than a number to take
+    expect(blockChainFeeds(scale, turn)).toBe(true);
+    expect(blockChainFeeds(sum, turn)).toBe(false);
+    expect(blockChainFeeds(tpl('anim_rotate'), tpl('anim_flip'))).toBe(true);
+    expect(blockChainFeeds(tpl('anim_rotate'), turn)).toBe(false);
+  });
 });
 
 describe('a script block\'s scripts in series: run', () => {
@@ -183,6 +208,20 @@ describe('a script block\'s scripts in series: run', () => {
     expect(c.names.has('values')).toBe(false);
     expect(plan.verified).toMatch(/the sources assemble/);
     expect(plan.outputs.map(o => `${o.name} ${o.label}`)).toEqual(['table tab', 'n TAB_N']);
+  });
+
+  it('runs with a script put between two: the one after it goes on with what the new one gave', async () => {
+    const src = SRC(['// @script ramp', '// @in count = 3', '// @then turn', '// @in source <- values', '// @out table = tab']);
+    const job = jobOf(src), spec = (s: BlockScript) => scriptBlockSpec(s.source, s.code), before = [spec(RAMP), spec(SCALE)], next = job.then![0];
+    expect((await scriptBlockRun(job, sources(src), runner())).plan.newText).toMatch(/\.byte \$02, \$01, \$00\n/);
+    const then = [{ script: SCALE, ins: { times: '3' }, takes: blockChainTakes(before.slice(0, 1), before[1]) }, { ...next, takes: blockChainRetake(before, spec(TURN), next.takes) }];
+    const seen: { step: BlockRunStep; inputs: Record<string, unknown> }[] = [];
+    const { plan } = await scriptBlockRun({ ...job, then }, sources(src), runner(seen));
+    expect(plan.problems).toEqual([]);
+    expect(seen.map(x => x.step.script.name)).toEqual(['ramp', 'scale', 'turn']);
+    expect(seen[2].inputs.source).toEqual([0, 3, 6]);
+    expect(plan.newText).toContain('// @then scale\n// @in  source <- values\n// @in  times  = 3\n// @then turn\n// @in  source <- scaled\n// @out table  = tab\n// @generated ');
+    expect(plan.newText).toMatch(/\ntab:\n\s+\/\/ table: byte\[\] table\n\s+\.byte \$06, \$03, \$00\n/);
   });
 
   it('stands as its scripts and inputs make it, until one of them changes', async () => {
