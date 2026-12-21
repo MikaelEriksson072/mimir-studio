@@ -147,10 +147,12 @@ test('scripts in series in a script block: Then puts a script after another in t
   await test.step('a script taken out of the series: the block is the first script\'s again, with its own outputs', async () => {
     await own.getByRole('button', { name: 'Take step 2 out of the series' }).click();
     await expect(own.getByRole('group', { name: 'Step 2 of the series' })).toHaveCount(0);
-    await expect(own.getByLabel('Label of sine')).toHaveValue('sine');
+    // (the labels stay with the block: the table is still table, the number still length, whatever the script calls them)
+    await expect(own.getByLabel('Label of sine')).toHaveValue('table');
+    await expect(own.getByLabel('Label of size')).toHaveValue('length');
     await own.getByRole('button', { name: 'Run and update' }).click();
     await expect(own).toBeHidden();
-    await expect.poll(disk).toContain(['// @script table_sine', '// @in  count = STEPS', '// @in  high  = 100', '// @out sine  = sine', '// @out size  = size'].join('\n'));
+    await expect.poll(disk).toContain(['// @script table_sine', '// @in  count = STEPS', '// @in  high  = 100', '// @out sine  = table', '// @out size  = length'].join('\n'));
     expect(disk()).not.toContain('@then');
     expect(disk()).toContain('        .byte $32, $32\n');
     await expect(lens('as its script and inputs make it')).toBeVisible();
@@ -190,10 +192,11 @@ test('scripts in series in the Assembler\'s Inspector: Then under a sprite block
 
   await test.step('Then: the animations that take sprites in; the one chosen takes the star\'s sprites and its frames', async () => {
     await expect(more.locator('option').first()).toHaveText('Another script goes on with them…');
-    // (the star draws its own and takes none in: it is not among them)
+    // (the nine animations: the four that move a sprite, and the five that draw, which join theirs with the ones before)
     const offered = await more.locator('optgroup[label="Templates to start from · JavaScript"] option').allTextContents();
     expect(offered).toContain('Sprite animation: sprite turned round · JavaScript');
-    expect(offered).not.toContain('Sprite animation: spinning star · JavaScript');
+    expect(offered).toContain('Sprite animation: explosion · JavaScript');
+    expect(offered).toHaveLength(9);
     await more.selectOption({ label: 'Sprite animation: sprite turned round · JavaScript' });
     await expect.poll(flat).toContain('\n// @script anim_star\n// @then anim_rotate\n// @in source <- sprites\n// @in frames <- frames\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
     await expect(toast(page, /Updated the script block anim_star → anim_rotate/)).toBeVisible();
@@ -250,5 +253,97 @@ test('scripts in series in the Assembler\'s Inspector: Then under a sprite block
     await block.getByRole('group', { name: 'Step 2 of the series' }).getByRole('combobox', { name: 'Then 2', exact: true }).selectOption({ label: 'Take it out of the series' });
     await expect.poll(disk).toContain('\n// @script anim_star\n// @in  frames  = 4\n// @out sprites = ship\n// @out count   = ship_count\n// @generated ');
     expect(disk()).not.toContain('@then');
+  });
+});
+
+/** a script of the library that draws its own sprites and takes none in: as the animations that draw were before they
+ *  could go on with the sprites made before them */
+const DOTS = [
+  '// @about A dot going down a sprite',
+  '// @in  frames:  byte = 4      // how many sprites',
+  '// @out sprites: sprite[frames]',
+  '// @out count:   number',
+  'const { frames } = block.inputs;',
+  'block.output("sprites", Array.from({ length: frames }, (_, f) => Array.from({ length: 64 }, (_, i) => (i === 3 * f ? 0x80 : 0))));',
+  'block.output("count", frames);',
+  '',
+].join('\n');
+
+test('two animations that draw, in series: a star, then an explosion joined with it (over it, or after it); a script that takes no sprites in is told from the ones that do, with what to do', async ({ workDir: work, userData, app, page }) => {
+  const dir = join(work, 'idraw');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  lda #(ship & $3fff) / 64', '        sta $07f8', '        rts', '', '* = $2000 "sprites"', '// @block sprite', 'ship:   .fill 64, 0', '// @end', 'after:  .byte $aa', ''].join('\n'));
+  mkdirSync(join(userData, 'library', 'Scripts'), { recursive: true });
+  writeFileSync(join(userData, 'library', 'Scripts', 'dots.js'), DOTS);
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const block = page.locator('.inspector .insp-asm'), own = page.getByRole('dialog', { name: 'Script block' });
+  const line = (text: RegExp) => page.locator('.scr-editor .view-line', { hasText: text });
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8');
+  const flat = () => disk().replace(/ +/g, ' ');
+  const script = block.getByRole('combobox', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
+
+  await line(/ship:\s+\.fill/).click();
+  await openInspector();
+  await script.selectOption({ label: 'Sprite animation: spinning star · JavaScript' });
+  // (the star alone: its before is a series' only, nothing of the block is given to it)
+  await expect.poll(flat).toContain('\n// @script anim_star\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
+  await expect.poll(disk).toMatch(/\n\.const ship_count = \$10 /);
+
+  await test.step('the dialog: a script that takes no sprites in cannot go on with them, and its frame says so and what does', async () => {
+    await openInspector();
+    await block.getByRole('button', { name: 'Edit…' }).click();
+    const more = own.getByLabel('Then another', { exact: true });
+    // the list: the ones that take the star's sprites in; dots, which takes only a number, apart under them
+    await expect(more.locator('optgroup[label="Cannot go on with what anim_star gives"] option')).toHaveText(['dots · JavaScript']);
+    expect(await more.locator('optgroup[label="A new script from a template"] option').allTextContents()).toContain('Sprite animation: explosion · JavaScript');
+    await more.selectOption({ label: 'dots · JavaScript' });
+    const step = step2(own), wrong = step.getByLabel('What is wrong with step 2');
+    await expect(wrong).toContainText('dots cannot go on with what anim_star gives (sprites: sprite[], count: number): it has no input that takes sprites in, only a number of it.');
+    await expect(wrong).toContainText('A script goes on with it when it declares an input of that type, such as // @in source: sprite[]');
+    await expect(own.getByRole('button', { name: 'Run and update' })).toBeDisabled();
+    await shot(page, 'script-series-cannot');
+    // the explosion in its place: its before takes the star's sprites, its frames the star's; how it joins is its own
+    await step.getByLabel('Then 2', { exact: true }).selectOption({ label: 'Sprite animation: explosion · JavaScript' });
+    await expect(step.getByLabel('Then 2', { exact: true })).toHaveValue('anim_explosion');
+    await expect(wrong).toHaveCount(0);
+    await expect(step.getByLabel('Input before of anim_explosion takes')).toHaveValue('sprites');
+    await expect(step.getByLabel('Input frames of anim_explosion takes')).toHaveValue('frames');
+    await expect(step.getByLabel('Input join of anim_explosion takes')).toHaveValue('');
+    await expect(step.getByLabel('Input join of anim_explosion', { exact: true })).toHaveAttribute('placeholder', '"over"');
+    // the block's labels stay: the sprites are still ship (the program points a sprite at it), their number ship_count
+    await expect(own.getByLabel('Label of sprites')).toHaveValue('ship');
+    await expect(own.getByLabel('Label of count')).toHaveValue('ship_count');
+    await shot(page, 'script-series-explosion');
+    await own.getByRole('button', { name: 'Run and update' }).click();
+    await expect(own).toBeHidden();
+    await expect.poll(flat).toContain('\n// @script anim_star\n// @then anim_explosion\n// @in frames <- frames\n// @in before <- sprites\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
+    // over the star: as many sprites as before
+    expect(disk()).toMatch(/\n\.const ship_count = \$10 /);
+    await expect(toast(page, /Updated the script block anim_star → anim_explosion: ship \(16 sprites, 1024 bytes\)/)).toBeVisible();
+  });
+
+  await test.step('the Inspector: joined after the star in place of over it, the explosion\'s frames come after the star\'s', async () => {
+    // (the caret back on the block's sprites: the dialog left it on the block's first line)
+    await line(/^ship:/).click();
+    await openInspector();
+    const step = block.getByRole('group', { name: 'Step 2 of the series' });
+    await expect(step.getByRole('combobox', { name: 'Then 2', exact: true })).toHaveValue('anim_explosion');
+    await expect(step.getByLabel('Input before of anim_explosion takes')).toHaveText('← sprites of anim_star');
+    const how = step.getByRole('textbox', { name: 'Input join of anim_explosion' });
+    await how.fill('"after"');
+    await how.press('Enter');
+    await expect.poll(flat).toContain('\n// @in before <- sprites\n// @in join = "after"\n// @out sprites = ship\n');
+    await expect.poll(disk).toMatch(/\n\.const ship_count = \$20 /);
+    expect(disk()).toContain('        // sprite 31 of 32: 24×21\n');
+    await openInspector();
+    await expect(state).toContainText('up to date');
+    await block.locator('.insp-asm-script').evaluate(e => e.scrollIntoView({ block: 'center' }));
+    await shot(page, 'script-series-after');
   });
 });

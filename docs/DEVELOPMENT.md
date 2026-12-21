@@ -1647,7 +1647,10 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     series' scripts up; without it they count as missing. A block of one script must keep its head lines and its
     `@generated` sums byte for byte (the series' part is added to the sum only when there is one). In the desktop the
     lists of a series are called *Then 2*, *Then another* and so on, without the word Script: the e2e tests find the
-    first script's list by `{ name: 'Script' }`.
+    first script's list by `{ name: 'Script' }`. A graphics input named `before` (`GFX_BEFORE`) is a series' only:
+    `gfxSourceInput` (what the Inspector gives the block's drawn graphics to) leaves it out, `gfxSeriesInput` takes
+    it. The five sprite templates that draw get it, `join` and the kit's `joined` in `template()` of
+    `sprite-anims.ts`, which rewrites the two lines that give their sprites (it throws when a body lacks them).
 
 ## Roadmap
 

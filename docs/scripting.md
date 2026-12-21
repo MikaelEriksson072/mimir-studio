@@ -1281,6 +1281,18 @@ const { source, times } = block.inputs;
 block.output("table", source.flatMap(v => Array(times).fill(v)));
 ```
 
+A script that makes its own graphics can still go on with the ones made before it: give it an input of them named
+`before`, and join them as you like. The five sprite templates that draw (star, ball, explosion, cube, figure) do,
+with an input `join`: `"over"`, `"cut"` or `"after"`.
+
+```js
+// @in  before: sprite[] = []   // the sprites a script before this one made (a series), or a label of a sprite block
+// @out sprites: sprite[]
+```
+
+The name matters: the Inspector gives the sprite drawn in a block to a script's first input of sprites, as its
+`source`, but never to one named `before`. So such a script alone draws its own.
+
 A script in the middle of a series is asked only for the outputs the scripts after it take (`block.writes(name)`
 says whether one is wanted), and `block.room` is the same for all of them. The templates that move graphics
 (*Sprite turned round*, *Sprite zoomed*, *Sprite flipped over*, *Sprite dissolving*, and those for chars and screens)

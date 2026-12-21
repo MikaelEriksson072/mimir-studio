@@ -5,6 +5,9 @@
  * draw their own pictures (a spinning star, a bouncing ball, an explosion, a turning cube, a walking figure); four move
  * the sprites of the source they are given (turned round, zoomed, flipped over, dissolving): the sprite drawn in the
  * block, which the Inspector keeps as the block's label with _base after it (asmGfxWrap), else a ship of their own.
+ * The five that draw can go on with the sprites a script before them made, in a block whose scripts run in series
+ * (spec 10.7, Skript i serie): their input before takes them, and join says how their own are joined with them
+ * (drawn over them, cut out of them, or after them).
  * They are in the template lists too (script-templates-js.ts, -py.ts), last, the Python ones the JavaScript ones
  * written in Python, one for one, with the same chance (Lehmer's, as the ZX81 had it) so that a seed makes the same
  * sprites in both.
@@ -29,6 +32,15 @@ const MOVED = [
   'Several sprites take turns, a frame each. multicolor: they are',
   'multicolour sprites, 12 pixels a row, two bits each.',
 ];
+/** what the ones that draw their own pictures say of the sprites a script before them made */
+const JOINED = [
+  'before is sprites to join its own with: the ones a script before this one',
+  'made, when the block runs its scripts in series (Then, under the script\'s',
+  'inputs), or a label of a sprite block of the source. join says how: over',
+  '(its own drawn over them, a frame each; theirs take turns when they are',
+  'fewer), cut (its own cut out of them) or after (its frames after theirs).',
+  'With none given, its own alone.',
+];
 /** the end of what a run prints when no block ran it */
 const NOTE = ': a sprite block given this script in the Inspector writes them into the source';
 
@@ -45,6 +57,17 @@ const SHIP = SHIP_HALF.map(h => h + [...h].reverse().join(''));
 const OUTS = [
   '// @out sprites:    sprite[frames] // the sprites, under the block\'s label',
   '// @out count:      number         // how many there are, as a constant',
+];
+/** the outputs of the ones that draw their own pictures: as many sprites as frames says, and those of a script before
+ *  it when they are joined after them */
+const DRAWN_OUTS = [
+  '// @out sprites:    sprite[]       // the sprites, under the block\'s label',
+  '// @out count:      number         // how many there are, as a constant',
+];
+/** and their inputs for the sprites a script before them made (a series) */
+const JOIN_INS = [
+  '// @in  before:     sprite[] = []  // sprites to join its own with: the ones a script before this one made, in a series (Then), or a label of a sprite block; none: its own alone',
+  '// @in  join:       text = "over"  // how its own are joined with them: over (drawn over them, a frame each), cut (cut out of them) or after (its frames after theirs)',
 ];
 /** and of the inputs of the ones that move a sprite of the source */
 const SOURCE_INS = [
@@ -72,7 +95,22 @@ const fill = (s, inside, c = 1) => {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (inside(x + 0.5, y + 0.5)) s[y][x] = c;
 };
 // a sprite as its rows of pixels, as the block takes them: . not set, # set
-const rows = s => s.map(r => r.map(v => (v ? "#" : ".")).join(""));`),
+const rows = s => s.map(r => r.map(v => (v ? "#" : ".")).join(""));
+// the sprites joined with the ones a script before this one made (the input before: a block whose scripts run in
+// series), as the input join says; with none before it they are as they are
+const joined = sprites => {
+  const { before, join } = block.inputs;
+  if (!before.length) return sprites;
+  if (join !== "over" && join !== "cut" && join !== "after") throw new Error('join: "over", "cut" or "after"');
+  // theirs as rows of pixels (a sprite's bytes: 3 a row, the first pixel the highest bit)
+  const theirs = before.map(b => Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => ((b[3 * y + (x >> 3)] >> (7 - (x & 7))) & 1 ? "#" : ".")).join("")));
+  if (join === "after") return [...theirs, ...sprites];
+  // a frame each: theirs take turns when they are fewer
+  return sprites.map((mine, f) => mine.map((row, y) => [...row].map((p, x) => {
+    const q = theirs[f % theirs.length][y][x];
+    return (join === "over" ? p === "#" || q === "#" : q === "#" && p !== "#") ? "#" : ".";
+  }).join("")));
+};`),
   py: code(`
 import math
 
@@ -100,7 +138,29 @@ def fill(s, inside, c=1):
 
 # a sprite as its rows of pixels, as the block takes them: . not set, # set
 def rows(s):
-    return ["".join("#" if v else "." for v in r) for r in s]`),
+    return ["".join("#" if v else "." for v in r) for r in s]
+
+# the sprites joined with the ones a script before this one made (the input before: a block whose scripts run in
+# series), as the input join says; with none before it they are as they are
+def joined(sprites):
+    before, join = [list(b) for b in block.inputs.before], block.inputs.join
+    if not before:
+        return sprites
+    if join not in ("over", "cut", "after"):
+        raise ValueError('join: "over", "cut" or "after"')
+    # theirs as rows of pixels (a sprite's bytes: 3 a row, the first pixel the highest bit)
+    theirs = [["".join("#" if (b[3 * y + (x >> 3)] >> (7 - (x & 7))) & 1 else "." for x in range(W)) for y in range(H)] for b in before]
+    if join == "after":
+        return theirs + sprites
+    # a frame each: theirs take turns when they are fewer
+    out = []
+    for f, mine in enumerate(sprites):
+        other = theirs[f % len(theirs)]
+        if join == "over":
+            out.append(["".join("#" if p == "#" or q == "#" else "." for p, q in zip(row, other[y])) for y, row in enumerate(mine)])
+        else:
+            out.append(["".join("#" if q == "#" and p != "#" else "." for p, q in zip(row, other[y])) for y, row in enumerate(mine)])
+    return out`),
 };
 
 /* ---- the pictures the ones that move a sprite start from ---- */
@@ -787,11 +847,24 @@ print(f"{frames} sprites of {whose}" + (" coming" if appear else " going") + " p
   },
 ];
 
+/** the end of one that draws its own pictures: its sprites joined with those of a script before it (the kit's
+ *  joined), and how many there are then */
+const GIVEN: Record<Code, [string[], string[]]> = {
+  js: [['block.output("sprites", sprites);', 'block.output("count", frames);'], ['const all = joined(sprites);', 'block.output("sprites", all);', 'block.output("count", all.length);']],
+  py: [['block.output("sprites", sprites)', 'block.output("count", frames)'], ['made = joined(sprites)', 'block.output("sprites", made)', 'block.output("count", len(made))']],
+};
+function drawnBody(a: Anim, lang: Code): string[] {
+  const [was, now] = GIVEN[lang], body = a.body[lang], at = body.indexOf(was[0]);
+  if (at < 0 || body[at + 1] !== was[1]) throw new Error(`${a.name} (${lang}): the lines that give its sprites are not found`);
+  return [...body.slice(0, at), ...now, ...body.slice(at + 2)];
+}
+
 function template(a: Anim, lang: Code): ScriptTemplate {
   return animTemplate({
     ...a,
-    text: [...MADE, '', ...a.text, ...(a.moves ? ['', ...MOVED] : [])],
-    decl: [...a.decl, ...OUTS],
+    text: [...MADE, '', ...a.text, '', ...(a.moves ? MOVED : JOINED)],
+    decl: a.moves ? [...a.decl, ...OUTS] : [...a.decl, ...JOIN_INS, ...DRAWN_OUTS],
+    body: a.moves ? a.body : { ...a.body, [lang]: drawnBody(a, lang) },
     kitTitle: a.moves ? 'the sprites to start from: the source\'s, or the ship drawn here' : 'drawing: a sprite is 21 rows of 24 pixels, 1 where one is set',
     kit: a.moves ? MOVE : DRAW,
   }, lang);

@@ -48,6 +48,32 @@ export interface AsmScriptBlockHost {
 
 /** the templates that are scripts for a block: those that declare an output */
 const TEMPLATES: readonly ScriptTemplate[] = [...JS_TEMPLATES, ...PY_TEMPLATES].filter(t => t.code && scriptBlockSpec(t.source, t.code).outputs.length > 0);
+/** what a script declares, read once for each text (the series' lists ask it of every script and template) */
+const SPECS = new Map<string, ScriptBlockSpec>();
+const specOf = (s: Pick<BlockScript, 'source' | 'code'>): ScriptBlockSpec => {
+  const k = `${s.code ?? 'js'}:${s.source}`;
+  let x = SPECS.get(k);
+  if (!x) { if (SPECS.size > 400) SPECS.clear(); x = scriptBlockSpec(s.source, s.code); SPECS.set(k, x); }
+  return x;
+};
+/** a script can take something of what the scripts before it give: an input of it can take an output of theirs */
+const goesOn = (before: readonly ScriptBlockSpec[], spec: ScriptBlockSpec) => spec.inputs.some(p => blockChainSources(before, p).some(c => !c.input));
+/** the scripts before give more than numbers: a table, graphics, a text, records */
+const givesData = (before: readonly ScriptBlockSpec[]) => before.some(x => x.outputs.some(p => p.type.kind !== 'num'));
+/** a script can go on with what the scripts before it give: it can take their table, graphics or text in, not only a
+ *  number of theirs (one that takes a number alone makes its own in place of theirs); numbers when they give no more */
+const carries = (before: readonly ScriptBlockSpec[], spec: ScriptBlockSpec) => (givesData(before)
+  ? spec.inputs.some(p => p.type.kind !== 'num' && blockChainSources(before, p).some(c => !c.input)) : goesOn(before, spec));
+/** the kind of thing an output is, for a label to go from one script's output to another's: graphics of a kind (one
+ *  or a series), a table, a number, a text, records, code */
+const outClass = (p: BlockPort): string => {
+  const t = p.type;
+  if (t.kind === 'gfx') return `gfx:${t.of}`;
+  if (t.kind === 'list') return t.of.kind === 'gfx' ? `gfx:${t.of.of}` : t.lohi ? 'lohi' : `list:${t.of.kind}`;
+  return t.kind;
+};
+/** what a script gives, as it is said: sprites: sprite[], count: number */
+const givesText = (spec: ScriptBlockSpec | undefined) => spec?.outputs.map(p => `${p.name}: ${p.typeText}`).join(', ') || 'no output';
 const codeWord = (c: BlockScript['code']) => (c === 'py' ? 'Python' : 'JavaScript');
 /** what a number in a value's field can be, as the field's tip says it */
 const CALC_TIP = `A number ($7f, %1010, 127, 1.5), a name of the program, or arithmetic with them: + - * / % (the remainder) ** (to the power of) and brackets, & | ^ ~ << >> for the bits, < or > first for the low or the high byte, and ${BLOCK_NUMBER_FUNCS.join(', ')}. A division keeps its fraction: floor, round and int make a whole number.`;
@@ -97,21 +123,38 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     firstWas.current = script.name;
   }, [script]);
   // a script chosen (the last of them): its outputs get labels the sources do not have (the block's own are kept)
-  const labelled = useRef<string | null>(null);
+  // Another script chosen in its place (or one put after it, or taken out of the series): the labels stay with the
+  // outputs they can stay with, so that what the source says of them (lda sine,x, the sprite pointer of ship) still
+  // holds: an output of the same name keeps its label; and in a block that is in the source already, an output that
+  // is the only one of its kind (the sprites, the table, the number) takes the label the only one of that kind had.
+  const labelled = useRef<string | null>(null), labelledSpec = useRef<ScriptBlockSpec | null>(null);
   useEffect(() => {
     if (!lastSpec || !lastScript || labelled.current === lastScript.name) return;
-    const first = labelled.current == null;
+    const first = labelled.current == null, was = first ? null : labelledSpec.current;
     labelled.current = lastScript.name;
+    labelledSpec.current = lastSpec;
     const mine = first && block && (block.then.length ? block.then[block.then.length - 1].script : block.script) === lastScript.name;
-    const taken = new Set<string>(), next: Record<string, string> = {};
+    const taken = new Set<string>(), next: Record<string, string> = {}, gone = new Set<string>();
+    const isLohi = (p: BlockPort) => p.type.kind === 'list' && !!p.type.lohi;
+    // (the outputs the last script had that this one has none of by name: their labels are free to go to another)
+    const left = was ? was.outputs.filter(q => !off.has(q.name) && (outs[q.name] ?? '').trim() && !lastSpec.outputs.some(p => p.name === q.name)) : [];
     for (const p of lastSpec.outputs) {
-      const lohi = p.type.kind === 'list' && !!p.type.lohi;
-      const l = mine && block!.outs.find(o => o.name === p.name)?.label || scriptBlockLabel(world, p.name, lohi, taken);
+      const lohi = isLohi(p);
+      let l = (mine && block!.outs.find(o => o.name === p.name)?.label) || '';
+      if (!l && was) {
+        const same = was.outputs.find(q => q.name === p.name);
+        if (same && isLohi(same) === lohi && !off.has(p.name)) l = (outs[p.name] ?? '').trim();
+        else if (!same && block) {
+          const like = left.filter(q => outClass(q) === outClass(p) && isLohi(q) === lohi && !gone.has(q.name));
+          if (like.length === 1 && lastSpec.outputs.filter(q => outClass(q) === outClass(p) && !was.outputs.some(o => o.name === q.name)).length === 1) { l = outs[like[0].name].trim(); gone.add(like[0].name); }
+        }
+      }
+      if (!l || taken.has(l)) l = scriptBlockLabel(world, p.name, lohi, taken);
       next[p.name] = l;
       for (const x of lohi ? [`${l}_lo`, `${l}_hi`] : [l]) taken.add(x);
     }
     setOuts(next);
-    setOff(mine ? new Set(lastSpec.outputs.filter(p => !block!.outs.some(o => o.name === p.name)).map(p => p.name)) : new Set());
+    setOff(mine ? new Set(lastSpec.outputs.filter(p => !block!.outs.some(o => o.name === p.name)).map(p => p.name)) : new Set([...off].filter(n => lastSpec.outputs.some(p => p.name === n))));
   }, [lastSpec, lastScript]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const job = useMemo((): ScriptBlockJob | null => (script && spec && lastSpec ? {
@@ -210,6 +253,39 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     });
   };
   const ownTemplate = !!script && (script.source === COLORTABLE_JS.source || script.source === COLORTABLE_PY.source);
+  /** the scripts a list of the series offers: those that can go on with what the scripts before give (the
+   *  project's, the library's, a template's copy), and under them, not to be chosen, the project's and the library's
+   *  that take none of it in */
+  const seriesOptions = (b: { specs: ScriptBlockSpec[]; names: string[] }) => {
+    const can = (x: Pick<BlockScript, 'source' | 'code'>) => carries(b.specs, specOf(x));
+    const mine = scripts.filter(x => x.from === 'project' && can(x)), lib = scripts.filter(x => x.from === 'library' && can(x)), not = scripts.filter(x => !can(x));
+    const tpl = TEMPLATES.map((t, k) => ({ t, k })).filter(x => can(x.t)), last = b.names[b.names.length - 1] ?? 'the script before it';
+    return <>
+      {mine.length > 0 && <optgroup label="The project's scripts">{mine.map(x => <option key={x.name} value={x.name}>{x.name} · {codeWord(x.code)}</option>)}</optgroup>}
+      {lib.length > 0 && <optgroup label="The library's scripts">{lib.map(x => <option key={x.name} value={x.name}>{x.name} · {codeWord(x.code)}</option>)}</optgroup>}
+      {tpl.length > 0 && <optgroup label="A new script from a template">{tpl.map(({ t, k }) => <option key={`${t.name}-${t.code}`} value={`+${k}`}>{t.title} · {codeWord(t.code)}</option>)}</optgroup>}
+      {/* (one that can take a number of it may still be chosen: a size worked out by one script, a table made by the next) */}
+      {not.length > 0 && <optgroup label={`Cannot go on with what ${last} gives`}>{not.map(x => <option key={x.name} value={x.name} disabled={!goesOn(b.specs, specOf(x))}>{x.name} · {codeWord(x.code)}</option>)}</optgroup>}
+    </>;
+  };
+  /** what is wrong with a script of the series as it stands, said in its own frame (null: nothing): it takes no
+   *  output of the scripts before it, so the block cannot run; or it takes only a number of theirs, so what it makes
+   *  takes the place of what they made. A copy of a template from before the template could take theirs in is told
+   *  that the template can now. */
+  const stepWarn = (x: (typeof steps)[number], b: { specs: ScriptBlockSpec[]; names: string[] }): ReactNode => {
+    if (!x.script || !x.spec || !b.specs.length) return null;
+    const taken = x.spec.inputs.flatMap(p => { const t = x.st.takes[p.name], c = t == null ? undefined : blockChainSources(b.specs, p).find(y => y.from === t && !y.input); return c ? [c] : []; });
+    const data = givesData(b.specs), able = carries(b.specs, x.spec);
+    if (taken.length && (!data || able || taken.some(c => c.port.type.kind !== 'num'))) return null;
+    if (able) return taken.length ? null : <>{x.st.name} takes none of what the scripts before it give yet, so it would not go on with it: choose <span className="mono">← …</span> for one of its inputs below.</>;
+    const last = b.names[b.names.length - 1], lastSpec = b.specs[b.specs.length - 1], gives = givesText(lastSpec), what = lastSpec?.outputs.find(p => p.type.kind !== 'num');
+    const base = x.st.name.replace(/\d+$/, ''), code = x.script.code === 'py' ? 'py' : 'js';
+    const newer = TEMPLATES.find(t => t.name === base && t.code === code && t.source !== x.script!.source && carries(b.specs, specOf(t)));
+    return <>{x.st.name} cannot go on with what {last} gives ({gives}): it has no input that takes {what ? <span className="mono">{what.name}</span> : 'it'} in
+      {taken.length ? <>, only a number of it, so what it makes takes the place of what {last} made</> : goesOn(b.specs, x.spec) ? <>, only a number of it</> : null}.{' '}
+      {newer ? <>The template <b>{newer.title}</b> as it is now takes it in: choose it in the list above, and a new copy is added to the project.</>
+        : <>A script goes on with it when it declares an input of that type, such as <span className="mono">{code === 'py' ? '#' : '//'} @in source: {(what?.typeText ?? 'byte[]').replace(/\[[^\]]*\]/, '[]').split(' ')[0]}</span>.</>}</>;
+  };
   /** the scripts a list offers: the project's, the library's, and a template's copy */
   const scriptOptions = () => <>
     {scripts.some(s => s.from === 'project') && <optgroup label="The project's scripts">{scripts.filter(s => s.from === 'project').map(s => <option key={s.name} value={s.name}>{s.name} · {codeWord(s.code)}</option>)}</optgroup>}
@@ -284,12 +360,13 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
                 <span className="ab-head">Then</span>
                 <select aria-label={`Then ${nth}`} className="scb-script" value={x.script ? st.name : ''} title={`The script that runs after ${b.names[b.names.length - 1] ?? 'the one before it'} and goes on with what it gave`} onChange={e => pickStep(e.target.value, k)}>
                   {!x.script && <option value="">{st.name} (no such script)</option>}
-                  {scriptOptions()}
+                  {seriesOptions(b)}
                 </select>
                 {x.script?.from === 'project' && <button className="btn small" onClick={() => host.openScript(st.name)} title="Close this and show the script in the Scripts tab">Show {st.name}</button>}
                 <button className="btn small" aria-label={`Take step ${nth} out of the series`} title={`Take ${st.name} out of the series: the scripts after it take what the ones before it give, where they can`} onClick={() => setThen(list => list.filter((_, j) => j !== k))}><Icon name="x" size={12} />Remove</button>
               </div>
               {x.spec?.about && <p className="small scb-about">{x.spec.about}</p>}
+              {(() => { const w = stepWarn(x, b); return w ? <p className="small warn-text scb-step-warn" role="alert" aria-label={`What is wrong with step ${nth}`}>{w}</p> : null; })()}
               {x.spec && x.spec.inputs.length > 0 && <div className="scb-ports" role="table" aria-label={`Inputs of ${st.name}`}>
                 <div className="scb-ports-head muted small">Inputs of {st.name} <span>· each takes what a script before it gave (an output of it, or an input of it as it was given), or a value of its own</span></div>
                 {x.spec.inputs.map(p => {
@@ -312,7 +389,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
           <span className="ab-head">Then</span>
           <select aria-label="Then another" className="scb-script" value="" title={`Another script after ${lastScript?.name ?? 'it'}, in series: it takes what that one gave (a table, graphics, a text) and goes on with it. The block then writes what the last script gives`} onChange={e => pickStep(e.target.value)}>
             <option value="">Another script goes on with what {lastScript?.name ?? 'it'} gives…</option>
-            {scriptOptions()}
+            {seriesOptions(before(steps.length))}
           </select>
         </div>}
         <div className="scb-ports" role="table" aria-label="Outputs">

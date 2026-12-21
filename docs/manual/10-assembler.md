@@ -696,6 +696,11 @@ what the ones before it gave and goes on with it, and the block writes what the 
 3. **Outputs** are now the last script's. **Try it** runs the scripts in order and shows what each printed.
 4. **Remove** takes a script out of the series; the list in its frame changes it for another.
 
+The lists of a series offer the scripts that can go on with what the ones before give. The project's and the library's
+other scripts are last, under **Cannot go on with what … gives**. If a script in the series cannot take in what came
+before it, its frame says so in the warning colour, and what to do. The block's labels stay as they are when the last
+script changes, so the program still finds its table or its sprites.
+
 In the source, a series is a `// @then name` line for each script after the first, and `// @in input <- output`
 for what an input takes:
 
@@ -817,6 +822,11 @@ For a sprite block the list also has nine animations ready made, under **Templat
 | Sprite flipped over | the block's sprite turning as a coin does, or flipping as a sign does | `upright` |
 | Sprite dissolving | the block's sprite going pixel by pixel | `seed`, `appear` |
 
+The first five draw their own pictures. Alone, they need nothing. After another script in a series (**Then**, below)
+they join their sprites with the ones made before them: the input `before` takes those, and `join` says how:
+`"over"` (drawn over them, frame by frame), `"cut"` (cut out of them) or `"after"` (their frames after the
+others', so a star can turn and then explode).
+
 The last four move a sprite. If the block has a sprite drawn in it, that sprite is kept: its lines are copied above
 the script block under the label with `_base` after it (`ship_base`), and the script's `source` input is set to that
 label. The drawn sprite is then the first frame. Draw in `ship_base` and press **Run** to get new frames. A block
@@ -828,9 +838,11 @@ picked for the block, the inputs both scripts have keep their values.
 
 **Then: one animation after another.** Under the script's inputs, **Then** puts another script after it, in
 [series](#script-blocks): it takes the sprites the first one made and goes on with them. The list has the scripts that
-take sprites in (the four that move a sprite, and your own that have a `source` input of sprites). For example
-*Spinning star*, then *Sprite turned round*, then *Sprite flipped over*: the star's frames are turned, and the turned
-frames flipped. Each script of the series has its own list and inputs under a line; an input that takes something
+take sprites in (all nine templates, and your own that have an input of sprites). For example *Spinning star*, then
+*Sprite turned round*, then *Sprite flipped over*: the star's frames are turned, and the turned frames flipped. Or
+*Spinning star*, then *Explosion*: the explosion is drawn over the star, or comes after it with `join` set to
+`"after"`. A copy of one of the five that draw, added to the project before they could do this, does not take
+sprites in: pick the template again to get one that does. Each script of the series has its own list and inputs under a line; an input that takes something
 shows what (`← sprites of anim_star`), and the others are fields as before. In a script's list, **Take it out of the
 series** removes it, and another choice changes the script. The block's sprites are always the last script's. Charsets,
 bitmaps and screens have the same **Then**.

@@ -1,7 +1,9 @@
 /* Sprite animations (spec 10.7, Sprite-animationer): the nine templates that make the frames of an animation for a
  * sprite block, in JavaScript and in Python. Each runs by itself and with a block's inputs, gives as many sprites as
  * frames says and their count, and Python's are byte for byte JavaScript's. The ones that move a sprite of the source
- * start from it (hires or multicolour), else from their ship. */
+ * start from it (hires or multicolour), else from their ship. The ones that draw go on with the sprites a script
+ * before them made (their input before, in a block whose scripts run in series): drawn over them, cut out of them or
+ * after them. */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import { ANIM_JS, ANIM_PY, ANIM_SHIP, blockValue, parseBlockType, runJs, runPy, type ScriptEnv, type ScriptTemplate } from '../src';
@@ -35,7 +37,8 @@ describe('the sprite animations', () => {
     expect(ANIM_JS.map(t => t.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve']);
     expect(ANIM_PY.map(t => [t.name, t.title])).toEqual(ANIM_JS.map(t => [t.name, t.title]));
     for (const t of [...ANIM_JS, ...ANIM_PY]) {
-      expect(t.source, t.name).toContain('@out sprites:    sprite[frames]');
+      // (the ones that draw can give more than frames says: joined after the sprites made before them)
+      expect(t.source, t.name).toContain(/^anim_(rotate|zoom|flip|dissolve)$/.test(t.name) ? '@out sprites:    sprite[frames]' : '@out sprites:    sprite[] ');
       expect(t.title).toMatch(/^Sprite animation: /);
     }
     expect(ANIM_SHIP).toHaveLength(21);
@@ -98,6 +101,37 @@ describe('the sprite animations', () => {
     for (let f = 1; f < 16; f++) expect(pixels(gone[f])).toBeLessThanOrEqual(pixels(gone[f - 1]));
     const come = run(js('anim_dissolve'), { appear: true }).sprites;
     expect([pixels(come[0]), come[15]]).toEqual([0, SHIP]);
+  });
+
+  it('the ones that draw go on with the sprites a script before them made: drawn over them, cut out of them, or after them', () => {
+    const star = run(js('anim_star'), { frames: 4 }).sprites, boom = run(js('anim_explosion'), { frames: 4 }).sprites;
+    const each = (a: number[], b: number[], f: (x: number, y: number) => number) => a.map((v, i) => (i < 63 ? f(v, b[i]) : 0));
+    // over (as it is when nothing says): a frame each, a pixel set where either has one
+    const over = run(js('anim_explosion'), { frames: 4, before: star });
+    expect(over.sprites).toEqual(boom.map((b, f) => each(b, star[f], (x, y) => x | y)));
+    expect(over.count).toBe(4);
+    expect(over.sprites).not.toEqual(boom);
+    // fewer before it than frames: they take turns
+    expect(run(js('anim_explosion'), { frames: 4, before: [star[0], star[1]] }).sprites).toEqual(boom.map((b, f) => each(b, star[f % 2], (x, y) => x | y)));
+    // cut: the explosion cut out of the star
+    expect(run(js('anim_explosion'), { frames: 4, before: star, join: 'cut' }).sprites).toEqual(boom.map((b, f) => each(b, star[f], (x, y) => y & ~x)));
+    // after: the star's frames, then the explosion's, and count says how many there are
+    const after = run(js('anim_explosion'), { frames: 4, before: star, join: 'after' });
+    expect(after.sprites).toEqual([...star, ...boom]);
+    expect(after.count).toBe(8);
+    expect(() => run(js('anim_explosion'), { before: star, join: 'beside' })).toThrow(/join: "over", "cut" or "after"/);
+    // all five, and Python's are JavaScript's
+    for (const name of ['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk']) {
+      const own = run(js(name), { frames: 3 }).sprites;
+      for (const join of ['over', 'cut', 'after']) {
+        const r = run(js(name), { frames: 3, before: [ARROW], join });
+        expect(r.sprites, `${name} ${join}`).toEqual(join === 'after' ? [ARROW, ...own] : own.map(b => each(b, ARROW, join === 'over' ? (x, y) => x | y : (x, y) => y & ~x)));
+        expect(r.count, `${name} ${join}`).toBe(r.sprites.length);
+        expect(run(py(name), { frames: 3, before: [ARROW], join }).sprites, `${name} ${join} in Python`).toEqual(r.sprites);
+      }
+      // none before it: its own, as before
+      expect(run(js(name), { frames: 3, before: [], join: 'after' }).sprites, name).toEqual(own);
+    }
   });
 
   it('move the sprites of the source: its first frame is the sprite, several take turns, multicolour ones by two bits a pixel', () => {

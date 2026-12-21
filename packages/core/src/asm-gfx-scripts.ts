@@ -136,7 +136,17 @@ export function asmGfxWrap(text: string, file: string, markLine: number, script:
 /** The input a script takes graphics of a kind in, to move them (a sprite turned round): its first input of that
  *  kind, or of a series of them. */
 export function gfxSourceInput(spec: ScriptBlockSpec, gfx: BlockGfx): BlockPort | null {
-  return spec.inputs.find(p => (p.type.kind === 'gfx' && p.type.of === gfx) || (p.type.kind === 'list' && p.type.of.kind === 'gfx' && p.type.of.of === gfx)) ?? null;
+  return spec.inputs.find(p => p.name !== GFX_BEFORE && gfxPort(p, gfx)) ?? null;
+}
+/** the name of an input of graphics that only a script before it in a series gives (spec 10.7, Skript i serie): a
+ *  script that draws its own pictures joins them with the ones made before it. It is never given the graphics drawn
+ *  in the block (gfxSourceInput leaves it out), so such a script alone draws its own as it did. */
+export const GFX_BEFORE = 'before';
+const gfxPort = (p: BlockPort, gfx: BlockGfx) => (p.type.kind === 'gfx' && p.type.of === gfx) || (p.type.kind === 'list' && p.type.of.kind === 'gfx' && p.type.of.of === gfx);
+/** the input of a script that takes the graphics a script before it in a series made: the one it moves (its source),
+ *  else the one named before */
+export function gfxSeriesInput(spec: ScriptBlockSpec, gfx: BlockGfx): BlockPort | null {
+  return gfxSourceInput(spec, gfx) ?? spec.inputs.find(p => p.name === GFX_BEFORE && gfxPort(p, gfx)) ?? null;
 }
 
 /** whether the block of graphics on lines `from`-`to` of a file has a pixel drawn: a byte that is not 0 among the
@@ -206,7 +216,7 @@ export function asmGfxSwitch(block: AsmScriptBlock, world: BlockWorld, script: B
  *  a series of them) and makes them (an output of them). */
 export function gfxScriptMoves(s: Pick<BlockScript, 'source' | 'code'>, gfx: BlockGfx): boolean {
   const spec = scriptBlockSpec(s.source, s.code);
-  return gfxOutputs(spec, gfx).length > 0 && gfxSourceInput(spec, gfx) != null;
+  return gfxOutputs(spec, gfx).length > 0 && gfxSeriesInput(spec, gfx) != null;
 }
 
 /** a script of a block of graphics whose scripts run in series: the values the block gives its inputs, and what it
@@ -237,7 +247,7 @@ export function asmGfxSeries(block: AsmScriptBlock, world: BlockWorld, gfx: Bloc
     const fed = () => Object.entries(takes).some(([name, from]) => source(name, from)?.input === false);
     if (!x.takes || !fed()) Object.assign(takes, blockChainTakes(before, sp, { ...ins, ...takes }));
     // (its input of graphics has a value written: what the script before it makes takes its place)
-    const src = gfxSourceInput(sp, gfx);
+    const src = gfxSeriesInput(sp, gfx);
     if (!fed() && src) { const c = blockChainSources(before, src).find(y => !y.input && y.step === k - 1); if (c) takes[src.name] = c.from; }
     if (!fed()) return { problem: `the script "${x.script.name}" can take nothing of what the script "${steps[k - 1].script.name}" gives (${specs[k - 1].outputs.map(p => `${p.name}: ${p.typeText}`).join(', ') || 'no output'}): ${sp.inputs.length ? `its inputs are ${sp.inputs.map(p => `${p.name}: ${p.typeText}`).join(', ')}` : 'it declares no input'}` };
     for (const name of Object.keys(takes)) delete ins[name];

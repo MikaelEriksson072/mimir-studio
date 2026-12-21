@@ -4686,7 +4686,8 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(dialog.getByLabel('The lines')).toContainText('as a block of the script anim_star, which writes its lines when it goes in: as many sprites as it makes, under the label star');
   // its inputs: a field each, the script's own value in grey, read as the block reads them
   const ins = dialog.getByRole('group', { name: 'The script\'s inputs' });
-  await expect(ins.getByRole('textbox')).toHaveCount(5);
+  // (frames, points, inner, radius, filled; and before and join, for the sprites made before it in a series)
+  await expect(ins.getByRole('textbox')).toHaveCount(7);
   await expect(ins.getByRole('textbox', { name: 'Input frames' })).toHaveAttribute('placeholder', '16');
   await expect(ins.getByLabel('Input frames reads')).toContainText('the script\'s own');
   // what it makes, before it goes in: the script run, its frames played as the Inspector plays them

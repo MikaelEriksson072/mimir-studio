@@ -192,6 +192,7 @@
 .asm-script-block .scb-step { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; border-left: 2px solid var(--accent); }
 .asm-script-block .scb-take { height: 26px; flex: 0 1 250px; min-width: 150px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; padding: 0 4px; }
 .asm-script-block .scb-then-add .scb-script { color: var(--fg-2); }
+.asm-script-block .scb-step-warn { margin: 0; line-height: 1.45; }
 .asm-script-block .scb-where { margin: 0; overflow-wrap: anywhere; }
 .asm-script-block .scb-made { color: var(--ok); }
 .asm-script-block .scb-prints { margin: 0; padding: 6px 10px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; max-height: 110px; overflow: auto; white-space: pre-wrap; }

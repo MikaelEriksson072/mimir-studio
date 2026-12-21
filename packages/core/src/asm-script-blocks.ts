@@ -412,7 +412,9 @@ export function blockChainTakes(before: readonly ScriptBlockSpec[], spec: Script
   const take = (p: BlockPort, c: BlockTake | undefined) => { if (c) { takes[p.name] = c.from; if (!c.input) used.add(c.from); } };
   for (const p of spec.inputs) if (free(p)) take(p, blockChainSources(before, p).find(c => !c.input && c.from === p.name));
   for (const p of spec.inputs) if (free(p) && p.type.kind !== 'num') take(p, blockChainSources(before, p).find(c => !c.input && c.step === before.length - 1 && !used.has(c.from)));
-  for (const p of spec.inputs) if (free(p)) take(p, blockChainSources(before, p).find(c => c.input && c.from === p.name && c.port.typeText === p.typeText));
+  // (a number of the same name follows through the series: frames, cols, rows, multicolor. A text or a series does
+  // not: what one script is told, such as how it joins, is not what the next is)
+  for (const p of spec.inputs) if (free(p) && p.type.kind === 'num') take(p, blockChainSources(before, p).find(c => c.input && c.from === p.name && c.port.typeText === p.typeText));
   return Object.fromEntries(spec.inputs.filter(p => p.name in takes).map(p => [p.name, takes[p.name]]));
 }
 

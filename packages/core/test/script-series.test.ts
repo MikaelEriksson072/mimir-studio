@@ -4,7 +4,7 @@
  * back, and in a block of graphics (the Inspector's Then). */
 import { describe, expect, it } from 'vitest';
 import {
-  ANIM_JS, CHAR_ANIM_JS, asmApplyLineEdits, asmGfxSeries, asmGfxWrap, asmScriptBlocks, blockChainSources, blockChainTakes, blockTypeTakes, blockWorld, checkAsm, gfxScriptMoves, parseBlockType, runJs,
+  ANIM_JS, CHAR_ANIM_JS, asmApplyLineEdits, asmGfxSeries, asmGfxWrap, asmScriptBlocks, blockChainSources, blockChainTakes, blockTypeTakes, blockWorld, checkAsm, gfxScriptMoves, gfxSeriesInput, gfxSourceInput, parseBlockType, runJs,
   scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockJob, scriptBlockOutSpec, scriptBlockPrepare, scriptBlockRun, scriptBlockScripts, scriptBlockSpec, scriptBlockStates,
   type BlockRunner, type BlockRunStep, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
@@ -296,7 +296,12 @@ describe('a block of graphics whose scripts run in series', () => {
     expect(gfxScriptMoves(MIRROR, 'sprite')).toBe(true);
     expect(gfxScriptMoves(BARS, 'sprite')).toBe(false);
     expect(gfxScriptMoves(MIRROR, 'char')).toBe(false);
-    expect(ANIM_JS.filter(a => gfxScriptMoves({ source: a.source, code: 'js' }, 'sprite')).map(a => a.name)).toEqual(['anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve']);
+    // the animations: the four that move a sprite, and the five that draw, which join theirs with the ones before
+    expect(ANIM_JS.filter(a => gfxScriptMoves({ source: a.source, code: 'js' }, 'sprite')).map(a => a.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve']);
+    // (the input before is a series' only: the sprite drawn in a block is not given to it)
+    const star = scriptBlockSpec(ANIM_JS[0].source, 'js'), rotate = scriptBlockSpec(ANIM_JS.find(a => a.name === 'anim_rotate')!.source, 'js');
+    expect([gfxSourceInput(star, 'sprite'), gfxSeriesInput(star, 'sprite')?.name]).toEqual([null, 'before']);
+    expect([gfxSourceInput(rotate, 'sprite')?.name, gfxSeriesInput(rotate, 'sprite')?.name]).toEqual(['source', 'source']);
   });
 
   it('puts a script after the block\'s own: it takes the sprites, the block keeps its label, and the other outputs get theirs', async () => {
@@ -372,5 +377,30 @@ describe('a block of graphics whose scripts run in series', () => {
     const alone = runJs(env, { source: star.source, pads: [] }, { block: { inputs: { frames: 4, points: 5, inner: 45, radius: 10, filled: true } } });
     expect(JSON.stringify(seen[1].inputs.source)).toBe(JSON.stringify(alone.block!.outputs.sprites));
     expect(JSON.stringify(seen[2].inputs.source)).not.toBe(JSON.stringify(alone.block!.outputs.sprites));
+  });
+
+  it('runs two that draw in series: a star, then an explosion over it; the star alone is not given the block\'s drawn sprite', async () => {
+    const tpl = (name: string): BlockScript => ({ name, code: 'js', source: ANIM_JS.find(a => a.name === name)!.source });
+    const star = tpl('anim_star'), boom = tpl('anim_explosion'), list = [star, boom];
+    const files = [{ path: 'main.asm', text: GSRC.replace('        ldx #ship_count\n', '') }], w = asmGfxWrap(files[0].text, 'main.asm', 5, star, blockWorld(checkAsm({ 'main.asm': files[0].text }, 'main.asm', 'kickass'), files, 'kickass'), { frames: '4' });
+    if ('problem' in w) throw new Error(w.problem);
+    // (the star draws its own: nothing of the block is kept for it, and its before is not given)
+    expect([w.kept, w.ins]).toEqual([null, { frames: '4' }]);
+    const world = blockWorld(checkAsm({ 'main.asm': w.text }, 'main.asm', 'kickass'), [{ path: 'main.asm', text: w.text }], 'kickass');
+    const s = asmGfxSeries(w.block, world, 'sprite', [{ script: star, ins: w.ins }, { script: boom, ins: {} }], star);
+    if ('problem' in s) throw new Error(s.problem);
+    // its sprites into the explosion's before, and as many frames; how it joins is its own (not the star's)
+    expect(s.then).toEqual([{ script: boom, ins: {}, takes: { frames: 'frames', before: 'sprites' } }]);
+    const seen: { step: BlockRunStep; inputs: Record<string, unknown> }[] = [];
+    const run = async (join: string | null) => (await scriptBlockRun({ ...scriptBlockJob(world, w.block, star, find(list)), ins: s.ins, then: join ? [{ ...s.then[0], ins: { join: `"${join}"` } }] : s.then, outs: s.outs }, sources(w.text), runner(seen))).plan;
+    const over = await run(null);
+    expect(over.problems).toEqual([]);
+    expect(seen.map(x => x.step.script.name)).toEqual(['anim_star', 'anim_explosion']);
+    expect((seen[1].inputs.before as number[][]).length).toBe(4);
+    expect(over.outputs.map(o => `${o.label}: ${o.what}`)).toEqual(['ship: 4 sprites, 256 bytes', 'ship_count: the constant ship_count = $04']);
+    // after: the star's four, then the explosion's four
+    const after = await run('after');
+    expect(after.problems).toEqual([]);
+    expect(after.outputs.map(o => `${o.label}: ${o.what}`)).toEqual(['ship: 8 sprites, 512 bytes', 'ship_count: the constant ship_count = $08']);
   });
 });

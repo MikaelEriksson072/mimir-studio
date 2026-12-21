@@ -5727,6 +5727,39 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       skript i ordning (`anim_star → anim_rotate`); radens meny har *Show the script …* för vart och ett av
       projektets skript.
 
+    - **Ritande mallar i serie** (2026-12-21, samma dag). Användaren, med en bild av dialogen där `anim_star` följdes
+      av `anim_explosion3`: "får inte det att fungera, provade animerad star och explosion." De fem sprite-mallar
+      som ritar egna bilder (stjärna, boll, explosion, kub, figur) tog inte in någon grafik, så de kunde inte stå
+      efter ett annat skript: serien stoppades, och skälet stod längst ner i dialogen, utanför bild. Nu:
+      - De fem mallarna (`sprite-anims.ts`) har två inputs till: `before: sprite[] = []` (sprites att sätta ihop
+        sina egna med: de som skriptet före gjorde, eller en etikett till ett sprite-block) och `join: text = "over"`:
+        `over` (de egna ritas över dem, en bild i taget; de andra går runt om de är färre), `cut` (de egna skärs
+        ut ur dem) eller `after` (de egna bilderna efter de andras). Deras output är `sprite[]` (förut
+        `sprite[frames]`), eftersom `after` ger fler än `frames`; `count` säger hur många det blev.
+      - En grafik-input som heter `before` (`GFX_BEFORE`) ges bara av ett skript före i en serie
+        (`gfxSeriesInput`): den sprite som är ritad i blocket ges aldrig till den (`gfxSourceInput` hoppar över
+        den), så en ritande mall ensam ritar sitt eget som förut. Inspektorns *Then* erbjuder därmed alla nio.
+      - Den automatiska kopplingens tredje regel (en input med samma namn och typ hos ett tidigare skript) gäller
+        bara tal (`frames`, `cols`, `rows`, `multicolor`): hur ett skript sätter ihop (`join`) följer inte med.
+      - Dialogens listor i en serie visar bara de skript som kan gå vidare med det som skripten före ger (ta in
+        deras tabell, grafik eller text, inte bara ett tal); projektets och bibliotekets övriga står sist under
+        *Cannot go on with what … gives* (de som inte kan ta något alls går inte att välja). I skriptets ram står i
+        varningsfärg varför det inte går (*… cannot go on with what anim_star gives (sprites: sprite[], count:
+        number): it has no input that takes sprites in, only a number of it*) och vad som hjälper: en mall som nu
+        kan (en äldre kopia i projektet pekas till mallen, som läggs till som en ny kopia), eller vilken input ett
+        eget skript behöver.
+      - När seriens sista skript byts, läggs till eller tas bort behåller blocket sina etiketter: en output med
+        samma namn behåller sin, och i ett block som redan finns i källan tar den enda outputen av ett slag
+        (spritarna, tabellen, talet) den etikett som den enda av det slaget hade. Annars pekade programmets
+        `ship` ut i luften och inget gick att köra.
+      - Äldre kopior av mallarna i ett projekt ändras inte; mallen väljs på nytt för att få en som kan.
+      **Mina val:** `before` och `join` som inputs i mallarna (inte en sammanfogning i blocket självt); de tre
+      sätten; att namnet `before` är det som håller den ritade spriten borta; bara sprite-mallarna (tecken,
+      bitmap och skärmar som ritar egna fyller hela bilden); att tal-bara-skript får väljas men varnas för.
+      Prövat: core `sprite-anims.test.ts` (de fem, tre sätt, Python lika), `script-series.test.ts` (stjärna →
+      explosion över och efter), e2e `script-series.spec.ts` (dialogen: ett skript utan grafik-input, varningen,
+      mallen i dess ställe, etiketterna kvar; Inspektorn: `join = "after"`, 32 sprites).
+
     **Mina val, inte användarens ord:** `@then` och pilen `<-` som skrivsätt; att blocket bara skriver det sista
     skriptets outputs; att en pil först söker en output och sedan en input med namnet; att ett skript som inte tar
     något av de föregående är ett fel; den automatiska kopplingen; att Inspektorns *Then* bara erbjuder skript som
