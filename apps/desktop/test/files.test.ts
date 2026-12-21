@@ -90,6 +90,19 @@ describe('the file manager on this computer', () => {
     expect(l.inside!.free).toBe(659);
   });
 
+  it('reads a program of a disk image with the disk, for it to be mounted with it (Open in Mimir)', async () => {
+    const disk: FmPlace = { ...here('work', 'game.d64'), inside: true };
+    const l = await list(disk), image = await readFile(join(root, 'work', 'game.d64'));
+    const d = new DiskEdit(new Uint8Array(image));
+    const r = await ask({ op: 'read', at: disk, id: l.entries[0].id, disk: true });
+    expect(r).toMatchObject({ name: 'FIRST.prg', bytes: prg(0x0801, 600) });
+    expect(r.disk).toEqual({ name: 'game.d64', bytes: new Uint8Array(image), track: d.files[0].track, sector: d.files[0].sector });
+    // (asked without it, or a file of a folder: no disk)
+    expect((await ask({ op: 'read', at: disk, id: l.entries[0].id })).disk).toBeUndefined();
+    expect((await ask({ op: 'read', at: here('work'), id: 'first.prg', disk: true })).disk).toBeUndefined();
+    expect(filesSchema.safeParse({ op: 'read', at: disk, id: l.entries[0].id, disk: 'yes' }).success).toBe(false);
+  });
+
   it('asks before a file that is there is written over, then does as told', async () => {
     const disk: FmPlace = { ...here('work', 'game.d64'), inside: true };
     await writeFile(join(root, 'work', 'first.prg'), prg(0x0801, 100, 0x60));

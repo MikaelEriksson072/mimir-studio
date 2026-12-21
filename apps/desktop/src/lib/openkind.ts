@@ -55,8 +55,11 @@ export function mimirOpenKind(e: { name: string; kind: 'dir' | 'file' | 'c64'; t
 }
 
 /** a file opened in Mimir from the file manager: its name and bytes (none read when Mimir does not open it), what Mimir
- *  opens it as, and its path on this computer (null: on the C64 Ultimate, or in a disk image, a tape or an archive) */
-export interface MimirOpenFile { name: string; bytes: Uint8Array; kind: MimirOpenKind; path: string | null }
+ *  opens it as, and its path on this computer (null: on the C64 Ultimate, or in a disk image, a tape or an archive).
+ *  `disk`: a program of a .d64 or a .g64, the disk it is on (its file name, its path on this computer, null on the C64
+ *  Ultimate, its bytes) and the sector it starts at: the disk is mounted, and the program opened as a file of it */
+export interface MimirOpenFile { name: string; bytes: Uint8Array; kind: MimirOpenKind; path: string | null; disk?: MimirOpenDisk }
+export interface MimirOpenDisk { name: string; path: string | null; bytes: Uint8Array; track: number; sector: number }
 
 /** what Open in Mimir does with the file, in a sentence (the button's tip) */
 export function mimirOpenText(name: string, k: MimirOpenKind): string {

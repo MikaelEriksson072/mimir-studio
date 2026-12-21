@@ -40,7 +40,7 @@ import { RunOnFilesModal, RunValuesModal, type FilesRunBusy, type FilesRunThen, 
 import { exportWorker, useAnalysis, verifyInWorker } from './lib/analysis';
 import { PROJECT_FOLDERS, projectFileName } from '../shared/projects';
 import { asmProjectFile } from './lib/asmopen';
-import { mimirOpenText, type MimirOpenFile } from './lib/openkind';
+import { mimirOpenText, type MimirOpenDisk, type MimirOpenFile } from './lib/openkind';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid, wheelSideways } from './lib/util';
 import { mediaKept, mediaWanted } from './lib/media';
 import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
@@ -265,8 +265,9 @@ function asmView(p: Project, prog: AsmProgram | null): Project {
 }
 
 /** what Open in Mimir read of programs, disks and tapes (Workspace's openProgramsFrom), put in together; `note`: the
- *  toast of a .sid's music opened alone */
-interface ReadOpened { prgs: OpenedPrg[]; disks: DiskSide[]; tapes: DiskSide[]; note?: string }
+ *  toast of a .sid's music opened alone; `onDisk`: programs of a .d64 or a .g64, the disk mounted and they opened as
+ *  its files (the first one's disk: one place of the file manager is one disk) */
+interface ReadOpened { prgs: OpenedPrg[]; disks: DiskSide[]; tapes: DiskSide[]; note?: string; onDisk?: { disk: MimirOpenDisk; files: MimirOpenFile[] } }
 
 function Studio({ note, onStartScreen }: { note: Note | null; onStartScreen: () => void }) {
   const stored = useProject(s => s.present), home = useProject(s => s.home);
@@ -1294,26 +1295,32 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const diskBootOf = useRef(new Map<string, { disk: Uint8Array; sides: Uint8Array[]; boot: UnpackDiskBoot }>());
   /** (`on`: the disk the file is on, the one in drive 8 unless it was mounted just now; `run`: Auto Run of that disk) */
   const openFromDisk = (f: D64File, add: boolean, on: MountedDisk | null = disk, run?: string) => {
-    const disk = on;
-    if (!disk) return;
+    if (!on) return;
     lastFrom.current = { kind: 'disk', f };
+    const file = fileOfDisk(f, on);
+    if (file) addFiles([file], add, run ? { run } : {});
+  };
+  /** file `f` of disk `disk` read as a file opened from it, tied to the disk (Sindri and Debug have it in the drive,
+   *  the project keeps where it came from); null: it is no program to open (an IFFL file, one past the image's end,
+   *  one that cannot be read: said) */
+  const fileOfDisk = (f: D64File, disk: MountedDisk): LoadedFile | null => {
     // an IFFL file is no program: its first bytes are a table, not a load address, so it opens as its parts
     const iffl = disk.iffl?.files.find(x => x.track === f.track && x.sector === f.sector);
     if (iffl) {
       setUi({ bottom: 'iffl', panelOpen: true });
       toast(`"${f.name}" is an IFFL file, not a program: ${iffl.parts.length} parts the game loads by number${iffl.packer ? `, packed with ${IFFL_PACKER[iffl.packer].name}` : ''}. Open them in the IFFL parts tab`, 'info');
-      return;
+      return null;
     }
     // a 40-track disk kept as a 35-track image: the rest of the file is not in it
-    if (f.pastEnd) { toast(pastEndText(f, f.pastEnd, disk.img.tracks), 'err'); return; }
+    if (f.pastEnd) { toast(pastEndText(f, f.pastEnd, disk.img.tracks), 'err'); return null; }
     try {
       // (the project keeps which disk it came from: opened again it has the disk back, spec 13.5t)
       const file: LoadedFile = { ...withId(parsePrg(d64FileName(f), readD64File(disk.bytes, f))), ...(disk.path ? { from: { disk: disk.path, track: f.track, sector: f.sector } } : {}) };
       diskOf.current.set(file.id, disk.bytes);
       diskFileOf.current.set(file.id, f);
       sidesOf.current.set(file.id, disk.sides.map(s => s.bytes));
-      addFiles([file], add, run ? { run } : {});
-    } catch (e) { toast(`"${f.name}": ${errorText(e)}`, 'err'); }
+      return file;
+    } catch (e) { toast(`"${f.name}": ${errorText(e)}`, 'err'); return null; }
   };
   /* ---- the images mounted are the project's (spec 13.5t): it keeps their paths, and has them back as it opens ---- */
   /** false while a project's images are being read again: what is mounted is not written into the project meanwhile */
@@ -2302,11 +2309,13 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  each kind is read) opened without a project with the overview of the analysis; an Assembler project is closed for
    *  them first (saved as it is), after asking about the work without a project the window keeps when it has changes */
   const openProgramsFrom = (list: MimirOpenFile[]) => {
-    const prgs: OpenedPrg[] = [], disks: DiskSide[] = [], tapes: DiskSide[] = [];
+    const prgs: OpenedPrg[] = [], disks: DiskSide[] = [], tapes: DiskSide[] = [], onDisk: MimirOpenFile[] = [];
     let note: string | undefined;
     for (const f of list) {
       const k = f.kind;
       try {
+        // (a program of a .d64 or a .g64: opened as a file of its disk, which is mounted)
+        if (f.disk && k.mode === 'analyse') { onDisk.push(f); continue; }
         if (k.mode === 'disk') { disks.push({ name: f.name, bytes: f.bytes }); continue; }
         if (k.mode === 'tape') { tapes.push({ name: f.name, bytes: f.bytes }); continue; }
         if (k.mode !== 'analyse') continue;
@@ -2328,15 +2337,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         prgs.push({ ...withId(o), ...(o.entries ? { entries: o.entries } : {}), ...(o.snapshot ? { snapshot: o.snapshot } : {}), ...(o.start != null ? { start: o.start } : {}) });
       } catch (e) { toast(`${f.name}: ${errorText(e)}`, 'err'); }
     }
-    const read: ReadOpened = { prgs, disks, tapes, ...(note && prgs.length === 1 ? { note } : {}) };
-    if (!(asmMode && home && prgs.length)) { putInOpened(read, null); return; }
+    const read: ReadOpened = { prgs, disks, tapes, ...(note && prgs.length === 1 ? { note } : {}), ...(onDisk.length ? { onDisk: { disk: onDisk[0].disk!, files: onDisk } } : {}) };
+    if (!(asmMode && home && prgs.length + onDisk.length)) { putInOpened(read, null); return; }
     const go = () => void (async () => {
       await useAsmLink.getState().flush().catch(() => null);
       const was = leaveProject();
       // (after the render without the Assembler project: the programs open in the re-assembler)
       setAfterSave({ go: () => later.current.putInOpened(read, was) });
     })();
-    if (!askFirst(prgs.map(f => f.name).join(', '), true, go)) go();
+    if (!askFirst([...prgs, ...onDisk].map(f => f.name).join(', '), true, go)) go();
   };
   /** what Open in Mimir read put in: the disks and tapes, then the programs, with the overview of the analysis; `left`:
    *  the Assembler project closed for them */
@@ -2345,8 +2354,33 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const inOrder = (l: DiskSide[]) => releaseOrder(l.map(d => d.name)).map(n => l.find(d => d.name === n)!);
     if (o.tapes.length) { const [t, ...more] = inOrder(o.tapes); try { insertTapeBytes(t.name, null, t.bytes, both, false, more); } catch (e) { toast(`${t.name}: ${errorText(e)}`, 'err'); } }
     if (o.disks.length) { const [d, ...sides] = inOrder(o.disks); try { mountBytes(d.name, null, d.bytes, sides, both, false); } catch (e) { toast(`${d.name}: ${errorText(e)}`, 'err'); } }
-    if (left) toast(`The Assembler project ${left.name} is closed, saved as it was: ${o.prgs.length === 1 ? 'the program opens' : 'the programs open'} in the re-assembler without a project (Save makes a project of ${o.prgs.length === 1 ? 'it' : 'them'})`, 'info');
-    addFiles(o.prgs, false, { overview: true, ...(left ? { asked: true } : {}), ...(o.note ? { note: o.note } : {}) });
+    const prgs = [...(o.onDisk ? diskPrograms(o.onDisk.disk, o.onDisk.files, o.tapes.length > 0) : []), ...o.prgs];
+    if (left) toast(`The Assembler project ${left.name} is closed, saved as it was: ${prgs.length === 1 ? 'the program opens' : 'the programs open'} in the re-assembler without a project (Save makes a project of ${prgs.length === 1 ? 'it' : 'them'})`, 'info');
+    addFiles(prgs, false, { overview: true, ...(left ? { asked: true } : {}), ...(o.note ? { note: o.note } : {}) });
+  };
+  /** programs of a .d64 or a .g64 the file manager opened (spec 13.5u): their disk in drive 8, mounted (one mounted
+   *  already stays with the disks mounted beside it, and goes into drive 8), and they read as files of it, as the
+   *  Explorer's Open has them: Sindri, Debug and Build & Run have the disk in the drive, the project keeps the disk.
+   *  `keepTape`: a tape put in with them stays */
+  const diskPrograms = (od: MimirOpenDisk, files: MimirOpenFile[], keepTape: boolean): OpenedPrg[] => {
+    const img: MediaImage = { name: od.name, path: od.path, bytes: od.bytes }, now = mediaNow.current;
+    let d: MountedDisk | null = null;
+    try {
+      if (now.disk && sameImage(now.disk, img)) d = now.disk;
+      else {
+        const i = now.disks.findIndex(x => sameImage(x, img));
+        if (i >= 0) { d = readDisk(now.disks[i], now.disks.slice(i + 1)); setDisk(d); showSection('disk'); toast(`Drive 8: disk ${i + 1} of ${now.disks.length}, ${d.name}: ${diskWords(d)}`, 'info'); }
+        else d = mountBytes(od.name, od.path, od.bytes, [], keepTape, false);
+      }
+    } catch (e) { toast(`${od.name}: ${errorText(e)}`, 'err'); }
+    const out: OpenedPrg[] = [];
+    for (const f of files) {
+      const at = d?.img.files.find(x => x.track === f.disk?.track && x.sector === f.disk?.sector);
+      if (d && at) { const file = fileOfDisk(at, d); if (file) out.push(file); continue; }
+      // (the disk not mounted, or the file not in its directory as read here: the program alone, as before)
+      try { out.push(withId(openC64File(f.name, f.bytes, { zeroPage: !!project.settings.snapshotZeroPage }))); } catch (e) { toast(`${f.name}: ${errorText(e)}`, 'err'); }
+    }
+    return out;
   };
   useEffect(() => {
     const over = (e: DragEvent) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); setDropping(true); } };

@@ -13999,6 +13999,24 @@ folder or an image, a program, a source or a .sid opened in Mimir*). Mitt val, i
 efternamn, inte bara `.asm`. Testat: e2e `files.spec.ts`, testet ovan öppnar `.sid`:en och källan i undermappen med
 Enter.
 
+**Ett program i en `.d64` eller `.g64` sätter i disken** (användaren 2026-12-21: "I mimir's file, när du väljer .d64
+eller .g64 se till att disken blir mounted när man väljer en fil i den. Gjorde ett prov, och disken blev ej
+mounted."). Förut lästes programmet ur avbilden och öppnades ensamt, som en släppt `.prg`: disken kom inte i station
+8, så Sindri, Debug och Build & Run hade ingen disk, och projektet visste inte var filen kom ifrån. Nu ber fönstret
+(`openInMimir` i `FileManager.tsx`) om disken med programmet: `files:call` `read` med `disk: true` svarar för en fil
+i en D64 eller G64 (inte i en 1581:s underkatalog) också med avbildens namn och bytes och sektorn filen börjar på
+(`disk`; `ContainerItem.start` i core:s `container.ts` är katalogpostens spår och sektor). `MimirOpenFile.disk` för
+det vidare (med avbildens sökväg på datorn, `null` på C64 Ultimate), och i `App.tsx` sätter `diskPrograms` i disken
+och öppnar programmen som filer på den, som Explorerns Open gör (`fileOfDisk`, utbruten ur `openFromDisk`): filen är
+knuten till disken (`diskOf`, `sidesOf`, `from` i projektet, Explorern markerar den), översikten öppnas som förut. Är
+samma disk redan i station 8 ligger den kvar som den är; är den monterad bredvid (13.5r) går den in i station 8 och
+de andra stannar; annars monteras den (`mountBytes`, ett band tas ut som när en disk monteras). Finns inte filen i
+katalogen som den läses här öppnas programmet ensamt som förut. Mina val, inte användarens ord: att programmet blir
+diskens fil (inte bara att disken monteras), att en disk redan i station 8 eller bland de monterade inte monteras om,
+G64 likadant, att en D71/D81 eller ett band inte görs så. Testat: desktop `files.test.ts` (`read` med `disk`: avbilden
+och sektorn, inget utan den eller för en fil i en mapp, schemat); e2e `files.spec.ts` (Enter på RASTER DEMO i
+`mimir-demo.d64`: disken monterad, filen diskens i Explorern, översikten; igen med *Open in Mimir* med disken kvar).
+
 Mina val, inte användarens ord: tabellen utom `.prg` och `.asm` (bilders filer och filer utan efternamn som
 program, `.sid` som musik vid sin adress, `.d71`/`.d81` vägrade med hänvisning till Enter), att översikten öppnas
 också när den är avslagen, att ett Assembler-projekt stängs för ett program, uppletningen tre mappar upp, att en

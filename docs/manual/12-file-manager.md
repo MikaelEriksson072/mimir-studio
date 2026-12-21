@@ -274,6 +274,10 @@ under the cursor will be opened as.
 - **A program** is analysed without a project, and the [analysis overview](02-opening-files.md) opens when the
   analysis is done, even if the overview is turned off in Settings. If an Assembler project is open, it is closed
   first (saved as it is), and a message says so.
+- **A program in a `.d64` or a `.g64`** comes with its disk: the disk is mounted in drive 8 and the program opened
+  as a file of it, as the Explorer's Open does, so a run in Mimir's C64, Debug and Build & Run have the disk in the
+  drive and the project remembers it. A disk that is in drive 8 already stays as it is; one mounted beside it goes
+  into drive 8.
 - **A source** opens the Assembler project it belongs to: Mimir looks for a project file in the file's folder and up
   to three folders above it. When there is none, the file's folder becomes an Assembler project. A re-assembler's
   project folder is not taken for one: you are told why. A source on the C64 Ultimate or in a disk image is copied

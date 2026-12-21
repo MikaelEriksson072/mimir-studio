@@ -4,7 +4,7 @@
  * firmware's own (packages/core/test/helpers/fake-ftp.ts) beside the made device of the REST calls. Pack and Unpack:
  * a program packed with Brokkr beside it, unpacked with Sindri on the other side, and packed into a disk image; and
  * several programs packed into one file. */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
@@ -307,6 +307,40 @@ test('Open in Mimir opens each file as what it is: a program or a .sid analysed 
     await open(join(workDir, 'asmdemo'), 'main.asm', 'asmdemo.mimir.json');
     await command(page, 'Open in Mimir').click();
     await expect(toast(page, /^Open one kind at a time: sources \(main\.asm\) open in the Assembler, a project file \(asmdemo\.mimir\.json\) as its project\. Mark only one kind$/)).toBeVisible();
+  });
+});
+
+test('a program opened from a .d64 in Files has its disk mounted: the file is the disk\'s, as the Explorer\'s Open has it', async ({ page, workDir }) => {
+  copyFileSync(join(repoDir, 'fixtures/d64/mimir-demo.d64'), join(workDir, 'mimir-demo.d64'));
+  const overview = page.getByRole('dialog', { name: 'Analysis overview' });
+  const fromDisk = page.getByRole('list', { name: 'Files on mimir-demo.d64' }).locator('[role="listitem"][aria-current="true"]');
+  await waitForListing(page);
+
+  await test.step('Enter on a program in the disk image: the disk is mounted in drive 8, and the program opened from it', async () => {
+    await titleButton(page).click();
+    await goTo(page, 'Left', workDir);
+    await row(files(page, 'Left'), 'mimir-demo.d64').click();
+    await page.keyboard.press('Enter');
+    await row(files(page, 'Left'), 'RASTER DEMO').click();
+    await page.keyboard.press('Enter');
+    await expect(win(page)).toBeHidden();
+    await expect(toast(page, 'Mounted mimir-demo.d64: "MIMIR DEMO", 3 files')).toBeVisible();
+    await expect(toast(page, 'Loaded RASTER DEMO.prg at $0801')).toBeVisible();
+    await expect(overview).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.disk-head')).toContainText('"MIMIR DEMO"');
+    await expect(fromDisk).toHaveText(/RASTER DEMO/);
+  });
+
+  await test.step('again with the disk in drive 8 (Open in Mimir): it stays mounted as it is, and the program is the disk\'s again', async () => {
+    await titleButton(page).click();
+    await row(files(page, 'Left'), 'RASTER DEMO').click();
+    await command(page, 'Open in Mimir').click();
+    await expect(win(page)).toBeHidden();
+    await expect(overview).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.disk-head')).toContainText('"MIMIR DEMO"');
+    await expect(fromDisk).toHaveText(/RASTER DEMO/);
   });
 });
 

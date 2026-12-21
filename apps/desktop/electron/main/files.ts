@@ -792,8 +792,10 @@ export function createFiles(deps: FilesDeps): Files {
           const p = at(req.at), dev = devOf(p);
           if (p.inside) {
             const h = await hold(p), [n] = placesOf(h.list, [req.id], h.name);
-            const f = containerRead(h.bytes, h.kind, n, h.dir);
-            return { ok: true, bytes: f.data, name: hostFileName(f.item) };
+            const f = containerRead(h.bytes, h.kind, n, h.dir), start = f.item.start;
+            // (a file of a disk drive 8 takes comes with the disk, which is mounted with it: spec 13.5u)
+            const disk = req.disk && (h.kind === 'd64' || h.kind === 'g64') && !h.dir && start ? { name: h.name, bytes: h.bytes, track: start.track, sector: start.sector } : null;
+            return { ok: true, bytes: f.data, name: hostFileName(f.item), ...(disk ? { disk } : {}) };
           }
           const path = pathOf(p, req.id), s = await dev.stat(path);
           if (!s || s.dir) return { ok: false, error: `${req.id} is not a file that is there` };

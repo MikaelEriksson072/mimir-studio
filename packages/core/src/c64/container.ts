@@ -80,6 +80,8 @@ export interface ContainerItem {
   readable: boolean;
   /** a 1581's sub-directory, gone into as a folder: its first track (what it is known by) and how many it has */
   dir?: { track: number; tracks: number };
+  /** a disk's file: the sector it starts at, as its directory entry says (what a drive finds it by) */
+  start?: { track: number; sector: number };
 }
 
 export interface ContainerList {
@@ -168,7 +170,7 @@ function diskItem(d: DiskEdit, f: DiskEntry, id: number): ContainerItem {
     } catch (e) { note = e instanceof Error ? e.message : String(e); }
   }
   if (f.type === 'REL' && !note) note = 'a relative file: its records are read as one run of bytes';
-  return { id, name: f.name, raw: f.raw, type: f.type, closed: f.closed, locked: f.locked, blocks: f.blocks, size, load, ...(note ? { note } : {}), readable: size != null && f.type !== 'CBM', ...(dir ? { dir } : {}) };
+  return { id, name: f.name, raw: f.raw, type: f.type, closed: f.closed, locked: f.locked, blocks: f.blocks, size, load, ...(note ? { note } : {}), readable: size != null && f.type !== 'CBM', ...(dir ? { dir } : { start: { track: f.track, sector: f.sector } }) };
 }
 
 /* ---- tapes ---- */

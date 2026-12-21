@@ -510,8 +510,10 @@ export type FmRequest =
   | { op: 'rename'; at: FmPlace; id: string; to: string; /** a C64 name's 16 bytes, in place of `to` */ raw?: Uint8Array }
   /** a new, empty disk image, tape or archive in a folder: `file` its file name, `name` and `id` a disk's own */
   | { op: 'new'; at: FmPlace; kind: FmNewKind; file: string; name: string; id: string }
-  /** an entry's bytes (a C64 file: a PRG's with its load address first), 16 MB at most */
-  | { op: 'read'; at: FmPlace; id: string }
+  /** an entry's bytes (a C64 file: a PRG's with its load address first), 16 MB at most. `disk`: a file of a .d64 or a
+   *  .g64 (not in a sub-directory) comes with the disk image and the sector the file starts at (the answer's `disk`),
+   *  for the disk to be mounted with it */
+  | { op: 'read'; at: FmPlace; id: string; disk?: boolean }
   /** a disk's directory as it is written (`at`: inside a disk image): read, or written with these parts */
   | { op: 'dir'; at: FmPlace }
   | { op: 'setdir'; at: FmPlace; name?: Uint8Array; id?: Uint8Array; rows?: Uint8Array[] }
@@ -534,6 +536,8 @@ export type FmRequest =
 export type FmResult =
   | {
     ok: true; places?: FmStart[]; listing?: FmListing; did?: string[]; not?: string[]; exists?: string[]; name?: string; bytes?: Uint8Array;
+    /** `read` with `disk`: the .d64 or .g64 the file is on (its file name and bytes), and the sector the file starts at */
+    disk?: { name: string; bytes: Uint8Array; track: number; sector: number };
     /** the directory of a disk: its name (16 bytes), its ID with the DOS type (5), its entries (30 bytes each), the
      *  blocks free, how many entries there is room for, and what kind of disk it is */
     dir?: { name: Uint8Array; id: Uint8Array; rows: Uint8Array[]; free: number; room: number; kind: ContainerKind };

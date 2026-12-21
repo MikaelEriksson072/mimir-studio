@@ -452,10 +452,10 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   };
 
   /** an entry's bytes, read */
-  const read = async (i: 0 | 1, e: FmEntry): Promise<{ name: string; bytes: Uint8Array } | null> => {
-    const r = await ask({ op: 'read', at: live.current[i].place, id: e.id });
+  const read = async (i: 0 | 1, e: FmEntry, disk = false): Promise<{ name: string; bytes: Uint8Array; disk?: NonNullable<Extract<FmResult, { ok: true }>['disk']> } | null> => {
+    const r = await ask({ op: 'read', at: live.current[i].place, id: e.id, ...(disk ? { disk: true } : {}) });
     if (!r.ok) { toast(r.error, 'err'); return null; }
-    return r.bytes ? { name: r.name ?? e.name, bytes: r.bytes } : null;
+    return r.bytes ? { name: r.name ?? e.name, bytes: r.bytes, ...(r.disk ? { disk: r.disk } : {}) } : null;
   };
   /** the files opened in Mimir as what they are (lib/openkind.ts): read, with their path on this computer; what Mimir
    *  does not open is not read, and when that is all of them it is said here and the window stays */
@@ -467,9 +467,12 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     for (const e of files) {
       const kind = mimirOpenKind(e);
       if (kind.mode === 'none') { out.push({ name: e.name, bytes: new Uint8Array(0), kind, path: null }); continue; }
-      const f = await read(i, e);
+      // (a program of a .d64 or a .g64 comes with its disk, which is mounted with it as the Explorer's Open has it)
+      const f = await read(i, e, e.kind === 'c64' && kind.mode === 'analyse');
       if (!f) return;
-      out.push({ ...f, kind, path: p.dev === 'pc' && !p.inside ? join(p, e.id) : null });
+      const { disk, ...file } = f;
+      out.push({ ...file, kind, path: p.dev === 'pc' && !p.inside ? join(p, e.id) : null,
+        ...(disk ? { disk: { name: disk.name, path: p.dev === 'pc' ? p.path : null, bytes: disk.bytes, track: disk.track, sector: disk.sector } } : {}) });
     }
     if (out.every(f => f.kind.mode === 'none')) { toast(mimirOpenText(out[0].name, out[0].kind), 'warn'); return; }
     onOpen(out);

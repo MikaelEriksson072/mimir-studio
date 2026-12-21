@@ -1635,6 +1635,11 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     that count graphs are not changed by the colour tables of the demo program. The `.byte` lines stay under the box:
     tests that pick cells of `colors_0939` keep working. The Assembler's Type leaves the choice out
     (`ASM_TYPE_CHOICES`): its Colours box does it there.
+79. A program of a .d64 or .g64 opened from Files (spec 13.5u) mounts its disk: `read` with `disk: true` gives the
+    image and the file's first sector (`ContainerItem.start`), and `diskPrograms` in `App.tsx` mounts it (or keeps
+    the one in drive 8) and opens the programs through `fileOfDisk`, the part of `openFromDisk` that ties a file to
+    its disk. The file is matched in the mounted disk by track and sector, not by its place in the list: core's
+    `DiskEdit.files` and `readD64`'s files are two readings of the directory.
 
 ## Roadmap
 

@@ -491,7 +491,7 @@ export const filesSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('mimir'), path: fmText(4096).min(1) }).strict(),
   z.object({ op: z.literal('rename'), at: fmPlace, id: fmText(1024).min(1), to: fmText(200), raw: fmBytes(16).optional() }).strict(),
   z.object({ op: z.literal('new'), at: fmPlace, kind: z.enum(['d64', 'd71', 'd81', 't64', 'tap', 'lnx']), file: fmText(200).min(1), name: fmText(24), id: fmText(5) }).strict(),
-  z.object({ op: z.literal('read'), at: fmPlace, id: fmText(1024).min(1) }).strict(),
+  z.object({ op: z.literal('read'), at: fmPlace, id: fmText(1024).min(1), disk: z.boolean().optional() }).strict(),
   z.object({ op: z.literal('dir'), at: fmPlace }).strict(),
   z.object({ op: z.literal('setdir'), at: fmPlace, name: fmBytes(16).optional(), id: fmBytes(5).optional(), rows: z.array(fmBytes(30)).max(296).optional() }).strict(),
   z.object({ op: z.literal('validate'), at: fmPlace }).strict(),
