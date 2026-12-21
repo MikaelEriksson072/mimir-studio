@@ -847,7 +847,7 @@ For a sprite block the list also has ten templates ready made (nine animations a
 | Sprite zoomed | the block's sprite growing and shrinking | `smallest`, `largest` (in percent) |
 | Sprite flipped over | the block's sprite turning as a coin does, or flipping as a sign does | `upright` |
 | Sprite dissolving | the block's sprite going pixel by pixel | `seed`, `appear` |
-| Sprite inverted | the block's sprites inverted: every byte EORed (xor) with a mask | `mask` (`$ff`: every pixel the other way round) |
+| Sprite inverted | the block's sprites inverted: every byte EORed (xor) with a mask | `mask` (`$ffff`: every pixel the other way round; `$aa55`: a checkerboard) |
 
 The first five draw their own pictures. Alone, they need nothing. After another script in a series (**Then**, below)
 they join their sprites with the ones made before them: the input `before` takes those, and `join` says how:
@@ -856,8 +856,23 @@ others', so a star can turn and then explode).
 
 *Sprite inverted* makes no frames of its own: it gives one sprite for each sprite it takes in, so it has no `frames`
 input. After another script in a series it inverts what that one made: *Spinning star*, then *Sprite inverted*, is
-the star cut out of a filled sprite. With another `mask` only those bits of each byte are turned (`$f0`: the left
-half of each byte). Its setting `emptyToo` says whether an empty sprite becomes a filled one.
+the star cut out of a filled sprite. Its setting `emptyToo` says whether an empty sprite becomes a filled one.
+
+The `mask` is a word, two bytes, and each byte is for every other row of pixels: the first byte (the high one) is
+EORed into the rows 0, 2, 4 and so on, the second (the low one) into the rows 1, 3, 5 and so on. Only the bits a
+byte has are turned:
+
+| `mask` | What it turns |
+|---|---|
+| `$ffff` | every pixel (the mask when nothing else is given) |
+| `$aa55` | a checkerboard: every other pixel, the other ones in the next row |
+| `$ff00` | every other row (`$00ff`, or `$ff`: the rows between them) |
+| `$aaaa` | every other column |
+| `$f0f0` | the left half of each byte |
+
+A value of one byte is the low byte, so `$ff` turns only the rows 1, 3, 5 and so on; write `$ffff` for every row.
+The masks of *Chars inverted* and *Bitmap inverted* work the same way. A multicolour pixel is two bits, so there
+`$cc33` gives a checkerboard of whole pixels.
 
 The four before it move a sprite, and it starts from one as they do. If the block has a sprite drawn in it, that sprite is kept: its lines are copied above
 the script block under the label with `_base` after it (`ship_base`), and the script's `source` input is set to that
@@ -901,7 +916,7 @@ codes. A charset holds 256 chars, so a run that makes more stops and says so.
 | Chars scrolled | the block's chars moving a pixel a frame, round: water, lava, a conveyor | `dx`, `dy` |
 | Chars turned | the block's chars turning a quarter turn a frame (4 frames) | `clockwise` |
 | Chars dissolving | the block's chars going pixel by pixel | `seed`, `appear` |
-| Chars inverted | the block's chars inverted: every byte EORed (xor) with a mask | `mask` (`$ff`: reverse chars) |
+| Chars inverted | the block's chars inverted: every byte EORed (xor) with a mask | `mask` (`$ffff`: reverse chars; `$aa55`: a checkerboard) |
 
 Each animation has `frames`, `cols` and `rows` as inputs too. *Chars scrolled*, *turned* and *dissolving* move chars. As with the sprites, the chars drawn
 in the block are kept as the label with `_base` after it (`font_base`) and given as `source`. `first` says which of
@@ -927,8 +942,10 @@ colour RAM has them: 8 and more for a multicolour char). Chars scrolled and turn
 tile of colours for each frame; chars dissolving keep theirs where they are. Without colours they give none.
 
 *Chars inverted* makes no frames of its own: it gives one char for each char it takes in, every byte EORed with
-`mask`. With `$ff` every pixel is the other way round, as the C64's reverse chars are; another mask turns only the
-bits it has, and inverting twice with the same mask gives the chars back. Alone it inverts the chars drawn in the
+a byte of `mask`: its first byte for a char's rows 0, 2, 4 and 6, its second for the rows 1, 3, 5 and 7 (see
+[Sprite animations](#sprite-animations)). With `$ffff` every pixel is the other way round, as the C64's reverse
+chars are; another mask turns only the bits it has (`$aa55`: a checkerboard), and inverting twice with the same
+mask gives the chars back. Alone it inverts the chars drawn in the
 block (kept as `font_base`), or an arrow when nothing is drawn. After another script in a series (**Then**, see
 [Sprite animations](#sprite-animations)) it inverts what that one made: *Water waves*, then *Chars inverted*, is the
 waves with every pixel the other way round. `cols` and `rows` follow from the script before, so the frames play as
@@ -949,12 +966,14 @@ the top of each template has the code for one step. The block's mark becomes `bi
 | Ripples | rings spreading from drops in water, from a seed | `drops`, `width`, `seed` |
 | Plasma | a few waves added up, flowing | `scale`, `bands` |
 | Waves | bands bent into waves, flowing down | `height`, `length`, `width` |
-| Bitmap inverted | the block's bitmap inverted: every byte EORed (xor) with a mask | `mask` (`$ff`: every pixel the other way round) |
+| Bitmap inverted | the block's bitmap inverted: every byte EORed (xor) with a mask | `mask` (`$ffff`: every pixel the other way round; `$aa55`: a checkerboard) |
 
 Each animation has `colors`, the four colours from 0 to 15 that the bands cycle through, such as `[6, 14, 3, 1]`.
 It must be four.
 
-*Bitmap inverted* takes a bitmap in and gives its 8000 bytes back, each EORed with `mask`. Alone it inverts the
+*Bitmap inverted* takes a bitmap in and gives its 8000 bytes back, each EORed with a byte of `mask`: its first
+byte for the rows 0, 2, 4 and so on, its second for the rows between them, so `$aa55` lays a checkerboard over the
+whole picture. Alone it inverts the
 bitmap drawn in the block (kept as `pic_base`), or rings round the middle when nothing is drawn. After another
 script in a series it inverts what that one made: *Tunnel*, then *Bitmap inverted*, is the tunnel with pixel 3 where
 0 was and 2 where 1 was, so the colours change places. The colour cycle it is given in `cycle` goes on as it is,

@@ -200,25 +200,35 @@ describe('the char animations', () => {
     expect(arrow.prints[0]).toContain('an arrow (the source gives none)');
   });
 
-  it('inverts the chars of the source: a char for each, every byte EORed with the mask, the colours as they were given; an arrow when it gives none', () => {
+  it('inverts the chars of the source: a char for each, every byte EORed with the mask (a word: a byte for every other row), the colours as they were given; an arrow when it gives none', () => {
     const inv = (v: number) => v ^ 0xff, EMPTY = new Array<number>(8).fill(0);
     // alone: the arrow the ones that move chars start from, inverted
     const own = chars(cjs('chars_invert')), arrow = chars(cjs('chars_scroll'), { source: [EMPTY], frames: 1 }).chars[0];
     expect(own.chars).toEqual([arrow.map(inv)]);
     expect([own.count, own.tile, own.colorram]).toEqual([1, 1, []]);
-    expect(own.prints).toEqual(['1 char of an arrow (the source gives none) inverted (EOR $ff): a charset block given this script in the Inspector writes them into the source']);
+    expect(own.prints).toEqual(['1 char of an arrow (the source gives none) inverted (EOR $ffff): a charset block given this script in the Inspector writes them into the source']);
     expect(chars(cpy('chars_invert'))).toEqual(own);
     // every char of the source, the empty one too: all of it set
     const three = chars(cjs('chars_invert'), { source: [UP, EMPTY, UP.map(ror)] });
     expect(three.chars).toEqual([UP.map(inv), new Array(8).fill(0xff), UP.map(ror).map(inv)]);
-    expect([three.count, three.tile, three.prints[0]]).toEqual([3, 1, expect.stringContaining('3 chars of the source\'s chars inverted (EOR $ff)')]);
+    expect([three.count, three.tile, three.prints[0]]).toEqual([3, 1, expect.stringContaining('3 chars of the source\'s chars inverted (EOR $ffff)')]);
     expect(chars(cpy('chars_invert'), { source: [UP, EMPTY, UP.map(ror)] })).toEqual(three);
     // another mask turns only its bits, and twice is as it was
-    const half = chars(cjs('chars_invert'), { source: [UP], mask: 0xf0 });
+    const half = chars(cjs('chars_invert'), { source: [UP], mask: 0xf0f0 });
     expect(half.chars).toEqual([UP.map(v => v ^ 0xf0)]);
-    expect(half.prints[0]).toContain('(EOR $f0)');
-    expect(chars(cjs('chars_invert'), { source: half.chars, mask: 0xf0 }).chars).toEqual([UP]);
-    expect(chars(cpy('chars_invert'), { source: [UP], mask: 0xf0 })).toEqual(half);
+    expect(half.prints[0]).toContain('(EOR $f0f0)');
+    expect(chars(cjs('chars_invert'), { source: half.chars, mask: 0xf0f0 }).chars).toEqual([UP]);
+    expect(chars(cpy('chars_invert'), { source: [UP], mask: 0xf0f0 })).toEqual(half);
+    // a byte for every other row: $aa55 is a checkerboard (a char's rows 0, 2, 4 and 6 get $aa, the others $55)
+    const checker = chars(cjs('chars_invert'), { source: [UP, EMPTY], mask: 0xaa55 });
+    expect(checker.chars).toEqual([UP.map((v, i) => v ^ (i & 1 ? 0x55 : 0xaa)), [0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55]]);
+    expect(checker.prints[0]).toContain('(EOR $aa55)');
+    expect(chars(cpy('chars_invert'), { source: [UP, EMPTY], mask: 0xaa55 })).toEqual(checker);
+    expect(chars(cjs('chars_invert'), { source: checker.chars, mask: 0xaa55 }).chars).toEqual([UP, EMPTY]);
+    // $ff00 turns every other row, and a value of one byte ($ff is $00ff) the rows between them
+    expect(chars(cjs('chars_invert'), { source: [UP, EMPTY], mask: 0xff00 }).chars[1]).toEqual([0xff, 0, 0xff, 0, 0xff, 0, 0xff, 0]);
+    expect(chars(cjs('chars_invert'), { source: [UP, EMPTY], mask: 0xff }).chars[1]).toEqual([0, 0xff, 0, 0xff, 0, 0xff, 0, 0xff]);
+    expect(chars(cpy('chars_invert'), { source: [UP, EMPTY], mask: 0xff })).toEqual(chars(cjs('chars_invert'), { source: [UP, EMPTY], mask: 0xff }));
     // frames of a tile: 8 chars in tiles of 2 × 2 are 2 frames, and the colours given go on (their low four bits)
     const eight = { source: new Array(8).fill(UP), cols: 2, rows: 2, colorram: [1, 2, 3, 20] };
     const tiles = chars(cjs('chars_invert'), eight);
@@ -282,7 +292,7 @@ describe('the bitmap animations', () => {
     for (const y of [0, 7, 8, 100, 199]) for (const x of [0, 80, 159]) expect(mcPixel(flat, x, y), `${x}, ${y}`).toBe(Math.floor((y + 0.5 - 100) / 8 + 400) % 4);
   });
 
-  it('inverts the bitmap of the source: every byte EORed with the mask, the colour cycle as it was given; rings when it gives none', () => {
+  it('inverts the bitmap of the source: every byte EORed with the mask (a word: a byte for every other row), the colour cycle as it was given; rings when it gives none', () => {
     /** the bitmap it gives (drawn as the block says: its type says neither), its cycle and what it printed */
     const inverted = (t: ScriptTemplate, inputs?: Record<string, unknown>) => { const r = run(t, inputs); return { bytes: blockValue(parseBlockType('bitmap'), r.out.picture, 'picture') as number[], cycle: r.out.cycle as number[], prints: r.prints }; };
     const hires = (b: number[], x: number, y: number) => (b[(y >> 3) * 320 + (x >> 3) * 8 + (y & 7)] >> (7 - (x & 7))) & 1;
@@ -291,7 +301,7 @@ describe('the bitmap animations', () => {
     expect(own.bytes.length).toBe(8000);
     expect([hires(own.bytes, 160, 100), hires(own.bytes, 169, 100), hires(own.bytes, 177, 100), hires(own.bytes, 160, 109)]).toEqual([1, 0, 1, 0]);
     expect(own.cycle).toEqual([]);
-    expect(own.prints).toEqual(['a bitmap of rings (the source gives none) inverted (EOR $ff): a bitmap block given this script in the Inspector writes them into the source']);
+    expect(own.prints).toEqual(['a bitmap of rings (the source gives none) inverted (EOR $ffff): a bitmap block given this script in the Inspector writes them into the source']);
     expect(inverted(bpy('bitmap_invert'))).toEqual(own);
     // a tunnel inverted: every byte, so pixel 3 for 0 and 2 for 1, and its cycle goes on as it is
     const tunnel = bitmap(bjs('bitmap_tunnel')), given = { source: [tunnel.bytes], multicolor: true, cycle: tunnel.cycle };
@@ -299,12 +309,23 @@ describe('the bitmap animations', () => {
     expect(inv.bytes).toEqual(tunnel.bytes.map(v => v ^ 0xff));
     for (let y = 0; y < 200; y += 7) for (let x = 0; x < 160; x += 7) expect(mcPixel(inv.bytes, x, y), `${x}, ${y}`).toBe(3 - mcPixel(tunnel.bytes, x, y));
     expect(inv.cycle).toEqual(tunnel.cycle);
-    expect(inv.prints).toEqual(['the source\'s bitmap inverted (EOR $ff), and its colour cycle']);
+    expect(inv.prints).toEqual(['the source\'s bitmap inverted (EOR $ffff), and its colour cycle']);
     expect(inverted(bpy('bitmap_invert'), given)).toEqual(inv);
     // another mask turns only its bits, and twice is as it was
-    const half = inverted(bjs('bitmap_invert'), { source: [tunnel.bytes], mask: 0x0f });
+    const half = inverted(bjs('bitmap_invert'), { source: [tunnel.bytes], mask: 0x0f0f });
     expect(half.bytes).toEqual(tunnel.bytes.map(v => v ^ 0x0f));
-    expect(inverted(bjs('bitmap_invert'), { source: [half.bytes], mask: 0x0f }).bytes).toEqual(tunnel.bytes);
+    expect(inverted(bjs('bitmap_invert'), { source: [half.bytes], mask: 0x0f0f }).bytes).toEqual(tunnel.bytes);
+    // a byte for every other row: $aa55 is a checkerboard, over the cells' edges too (a pixel is turned where x + y is even)
+    const checker = inverted(bjs('bitmap_invert'), { source: [own.bytes], mask: 0xaa55 });
+    expect(checker.bytes).toEqual(own.bytes.map((v, i) => v ^ (i & 1 ? 0x55 : 0xaa)));
+    for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1], [7, 7], [8, 7], [7, 8], [8, 8], [160, 100], [319, 199], [318, 199]]) expect(hires(checker.bytes, x, y) ^ hires(own.bytes, x, y), `${x}, ${y}`).toBe((x + y) & 1 ? 0 : 1);
+    expect(checker.prints).toEqual(['the source\'s bitmap inverted (EOR $aa55)']);
+    expect(inverted(bpy('bitmap_invert'), { source: [own.bytes], mask: 0xaa55 })).toEqual(checker);
+    expect(inverted(bjs('bitmap_invert'), { source: [checker.bytes], mask: 0xaa55 }).bytes).toEqual(own.bytes);
+    // $ff00 turns every other row, and a value of one byte ($ff is $00ff) the rows between them
+    expect(inverted(bjs('bitmap_invert'), { source: [own.bytes], mask: 0xff00 }).bytes).toEqual(own.bytes.map((v, i) => (i & 1 ? v : v ^ 0xff)));
+    expect(inverted(bjs('bitmap_invert'), { source: [own.bytes], mask: 0xff }).bytes).toEqual(own.bytes.map((v, i) => (i & 1 ? v ^ 0xff : v)));
+    expect(inverted(bpy('bitmap_invert'), { source: [own.bytes], mask: 0xff })).toEqual(inverted(bjs('bitmap_invert'), { source: [own.bytes], mask: 0xff }));
     // none given, multicolour: the rings in the four pixel values (mask 0: as they are), wider with the setting
     const mc = inverted(bjs('bitmap_invert'), { multicolor: true, mask: 0 });
     expect([0, 4, 8, 12].map(d => mcPixel(mc.bytes, 80 + d, 100))).toEqual([0, 1, 2, 3]);

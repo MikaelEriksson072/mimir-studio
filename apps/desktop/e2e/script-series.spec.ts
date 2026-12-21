@@ -449,10 +449,10 @@ test('two animations that draw, in series: a star, then an explosion joined with
     await shot(page, 'script-series-after');
   });
 
-  await test.step('then inverted: the template that EORs every byte goes on with the 32 sprites, a sprite for each; its mask is its own', async () => {
-    // the first sprite's first row as it is now
-    const row = () => disk().split('\n').find(l => /^\s+\.byte %/.test(l))!.trim();
-    const was = row(), other = (bits: string, mask: number) => bits.replace(/%([01]{8})/g, (_, b: string) => '%' + (parseInt(b, 2) ^ mask).toString(2).padStart(8, '0'));
+  await test.step('then inverted: the template that EORs every byte goes on with the 32 sprites, a sprite for each; its mask is its own, a word with a byte for every other row', async () => {
+    // the first sprite's first row as it is now, and its second
+    const rowAt = (n: number) => disk().split('\n').filter(l => /^\s+\.byte %/.test(l))[n].trim(), row = () => rowAt(0);
+    const was = row(), was2 = rowAt(1), other = (bits: string, mask: number) => bits.replace(/%([01]{8})/g, (_, b: string) => '%' + (parseInt(b, 2) ^ mask).toString(2).padStart(8, '0'));
     await block.getByRole('combobox', { name: 'Then another', exact: true }).selectOption({ label: 'Sprite animation: sprite inverted · JavaScript' });
     await expect.poll(flat).toContain('\n// @then anim_explosion\n// @in frames <- frames\n// @in before <- sprites\n// @in join = "after"\n// @then anim_invert\n// @in source <- sprites\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
     await expect(toast(page, /Updated the script block anim_star → anim_explosion → anim_invert/)).toBeVisible();
@@ -464,13 +464,15 @@ test('two animations that draw, in series: a star, then an explosion joined with
     const step = block.getByRole('group', { name: 'Step 3 of the series' });
     await expect(step.getByRole('combobox', { name: 'Then 3', exact: true })).toHaveValue('anim_invert');
     await expect(step.getByLabel('Input source of anim_invert takes')).toHaveText('← sprites of anim_explosion');
-    // another mask: only the left half of each byte
+    expect(rowAt(1)).toBe(other(was2, 0xff));
+    // another mask, a checkerboard: $aa for the rows 0, 2, 4 …, $55 for the rows 1, 3, 5 …
     const mask = step.getByRole('textbox', { name: 'Input mask of anim_invert' });
-    await expect(mask).toHaveAttribute('placeholder', '$ff');
-    await mask.fill('$f0');
+    await expect(mask).toHaveAttribute('placeholder', '$ffff');
+    await mask.fill('$aa55');
     await mask.press('Enter');
-    await expect.poll(flat).toContain('\n// @then anim_invert\n// @in source <- sprites\n// @in mask = $f0\n// @out sprites = ship\n');
-    await expect.poll(row).toBe(other(was, 0xf0));
+    await expect.poll(flat).toContain('\n// @then anim_invert\n// @in source <- sprites\n// @in mask = $aa55\n// @out sprites = ship\n');
+    await expect.poll(row).toBe(other(was, 0xaa));
+    expect(rowAt(1)).toBe(other(was2, 0x55));
     await openInspector();
     await expect(state).toContainText('up to date');
     await block.locator('.insp-asm-script').evaluate(e => e.scrollIntoView({ block: 'end' }));

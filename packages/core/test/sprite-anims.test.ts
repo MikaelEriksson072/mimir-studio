@@ -3,7 +3,7 @@
  * frames says and their count, and Python's are byte for byte JavaScript's. The ones that move a sprite of the source
  * start from it (hires or multicolour), else from their ship. The ones that draw go on with the sprites a script
  * before them made (their input before, in a block whose scripts run in series): drawn over them, cut out of them or
- * after them. The one that inverts gives a sprite for each sprite of its source, each byte EORed with its mask. */
+ * after them. The one that inverts gives a sprite for each sprite of its source, each byte EORed with its mask (a word: a byte for every other row). */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import { ANIM_JS, ANIM_PY, ANIM_SHIP, blockValue, parseBlockType, runJs, runPy, type ScriptEnv, type ScriptTemplate } from '../src';
@@ -157,35 +157,48 @@ describe('the sprite animations', () => {
     expect(run(py('anim_rotate'), { source: [mc], multicolor: true, frames: 2 }).sprites).toEqual(turned);
   });
 
-  it('inverts the sprites of the source: a sprite for each, every byte EORed with the mask ($ff: every pixel the other way round)', () => {
-    const inv = (b: number[], mask = 0xff) => [...b.slice(0, 63).map(v => v ^ mask), 0];
+  it('inverts the sprites of the source: a sprite for each, every byte EORed with the mask, a word with a byte for every other row ($ffff: every pixel the other way round, $aa55: a checkerboard)', () => {
+    // the mask's high byte for the rows 0, 2, 4 …, its low byte for the rows 1, 3, 5 … (three bytes a row)
+    const inv = (b: number[], mask = 0xffff) => [...b.slice(0, 63).map((v, i) => v ^ (Math.floor(i / 3) & 1 ? mask & 255 : mask >> 8)), 0];
     const empty = new Array(64).fill(0);
     // by itself: the ship, inverted (504 pixels a sprite)
     const own = run(js('anim_invert'));
     expect([own.sprites, own.count]).toEqual([[inv(SHIP)], 1]);
     expect(pixels(own.sprites[0])).toBe(504 - pixels(SHIP));
-    expect(own.prints).toEqual(['1 sprite of the ship (the source gives none) inverted (EOR $ff): a sprite block given this script in the Inspector writes them into the source']);
+    expect(own.prints).toEqual(['1 sprite of the ship (the source gives none) inverted (EOR $ffff): a sprite block given this script in the Inspector writes them into the source']);
     expect(run(py('anim_invert'))).toEqual(own);
     // a source: every sprite of it, in its order, an empty one too (all of it set)
-    const three = run(js('anim_invert'), { source: [ARROW, empty, SHIP], mask: 0xff });
+    const three = run(js('anim_invert'), { source: [ARROW, empty, SHIP], mask: 0xffff });
     expect([three.sprites, three.count]).toEqual([[inv(ARROW), inv(empty), inv(SHIP)], 3]);
-    expect(three.prints).toEqual(['3 sprites of the source\'s sprites inverted (EOR $ff)']);
-    expect(run(py('anim_invert'), { source: [ARROW, empty, SHIP], mask: 0xff })).toEqual(three);
+    expect(three.prints).toEqual(['3 sprites of the source\'s sprites inverted (EOR $ffff)']);
+    expect(run(py('anim_invert'), { source: [ARROW, empty, SHIP], mask: 0xffff })).toEqual(three);
     // another mask turns only its bits; done twice, the sprites are as they were
-    const half = run(js('anim_invert'), { source: [ARROW], mask: 0xf0 });
-    expect(half.sprites).toEqual([inv(ARROW, 0xf0)]);
-    expect(half.prints).toEqual(['1 sprite of the source\'s sprite inverted (EOR $f0)']);
-    expect(run(py('anim_invert'), { source: [ARROW], mask: 0xf0 })).toEqual(half);
-    expect(run(js('anim_invert'), { source: half.sprites, mask: 0xf0 }).sprites).toEqual([ARROW]);
+    const half = run(js('anim_invert'), { source: [ARROW], mask: 0xf0f0 });
+    expect(half.sprites).toEqual([ARROW.slice(0, 63).map(v => v ^ 0xf0).concat(0)]);
+    expect(half.prints).toEqual(['1 sprite of the source\'s sprite inverted (EOR $f0f0)']);
+    expect(run(py('anim_invert'), { source: [ARROW], mask: 0xf0f0 })).toEqual(half);
+    expect(run(js('anim_invert'), { source: half.sprites, mask: 0xf0f0 }).sprites).toEqual([ARROW]);
+    // a byte for every other row: $aa55 is a checkerboard (the rows 0, 2 … 20 get $aa, the rows 1, 3 … 19 $55)
+    const checker = run(js('anim_invert'), { source: [ARROW, empty], mask: 0xaa55 });
+    expect(checker.sprites[1].slice(0, 9)).toEqual([0xaa, 0xaa, 0xaa, 0x55, 0x55, 0x55, 0xaa, 0xaa, 0xaa]);
+    expect(checker.sprites[1].slice(57)).toEqual([0x55, 0x55, 0x55, 0xaa, 0xaa, 0xaa, 0]);
+    expect(checker.sprites).toEqual([inv(ARROW, 0xaa55), inv(empty, 0xaa55)]);
+    expect(checker.prints).toEqual(['2 sprites of the source\'s sprite inverted (EOR $aa55)']);
+    expect(run(py('anim_invert'), { source: [ARROW, empty], mask: 0xaa55 })).toEqual(checker);
+    expect(run(js('anim_invert'), { source: checker.sprites, mask: 0xaa55 }).sprites).toEqual([ARROW, empty]);
+    // $ff00 turns every other row, and a value of one byte ($ff is $00ff) the rows between them
+    expect(run(js('anim_invert'), { source: [ARROW, empty], mask: 0xff00 }).sprites[1].slice(0, 6)).toEqual([0xff, 0xff, 0xff, 0, 0, 0]);
+    expect(run(js('anim_invert'), { source: [ARROW, empty], mask: 0xff }).sprites[1].slice(0, 6)).toEqual([0, 0, 0, 0xff, 0xff, 0xff]);
+    expect(run(py('anim_invert'), { source: [ARROW, empty], mask: 0xff })).toEqual(run(js('anim_invert'), { source: [ARROW, empty], mask: 0xff }));
     // multicolour sprites: the same bytes (colour 3 for 0, 2 for 1); the ship by two bits a pixel when the source gives none
     const mc = new Array(64).fill(0);
     mc[0] = 0b10010000;
-    expect(run(js('anim_invert'), { source: [mc], multicolor: true, mask: 0xff }).sprites[0][0]).toBe(0b01101111);
-    expect(run(js('anim_invert'), { source: [], multicolor: true, mask: 0xff }).sprites).toEqual([inv(SHIP)]);
-    expect(run(py('anim_invert'), { source: [], multicolor: true, mask: 0xff }).sprites).toEqual([inv(SHIP)]);
+    expect(run(js('anim_invert'), { source: [mc], multicolor: true, mask: 0xffff }).sprites[0][0]).toBe(0b01101111);
+    expect(run(js('anim_invert'), { source: [], multicolor: true, mask: 0xffff }).sprites).toEqual([inv(SHIP)]);
+    expect(run(py('anim_invert'), { source: [], multicolor: true, mask: 0xffff }).sprites).toEqual([inv(SHIP)]);
     // its setting: an empty sprite of the source stays empty
     const kept = { ...js('anim_invert'), source: js('anim_invert').source.replace('const emptyToo = true;', 'const emptyToo = false;') };
     expect(kept.source).not.toBe(js('anim_invert').source);
-    expect(run(kept, { source: [ARROW, empty], mask: 0xff }).sprites).toEqual([inv(ARROW), empty]);
+    expect(run(kept, { source: [ARROW, empty], mask: 0xffff }).sprites).toEqual([inv(ARROW), empty]);
   });
 });

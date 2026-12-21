@@ -1656,7 +1656,9 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `each`) gives a sprite for each sprite of its source and has no `frames`: tests that go through every
     animation's frames leave it out. `chars_invert` (a `CharAnim` with `each`, its own kit `EACH`) and
     `bitmap_invert` (a `BitmapAnim` with `moves`, kit `MOVE`) are the same for chars and a bitmap; they pass
-    `colorram` and `cycle` on. An output of graphics whose type says neither multicolor nor hires is marked
+    `colorram` and `cycle` on. Their `mask` is a word (spec 10.7, Masken är ett word): `rowMask(row)` in each
+    body gives the high byte for the even rows and the low byte for the odd ones, a row being three bytes of a
+    sprite and one byte of a char or of a bitmap's cell (`i & 7`), so `$aa55` is a checkerboard. An output of graphics whose type says neither multicolor nor hires is marked
     multicolor when the script ran with its input `multicolor` true (`outputText`); `blockChainMulticolor` gives
     that input `true` in the dialog when the graphics taken are multicolour by their type. A script put between two
     (spec 10.7, Ett skript mellan två; Before → the Between list, in the dialog and the Inspector) is wired as one

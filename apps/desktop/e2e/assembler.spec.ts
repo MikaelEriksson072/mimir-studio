@@ -4870,7 +4870,7 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   const charStep = block.getByRole('group', { name: 'Step 2 of the series' });
   await expect(charStep.getByRole('combobox', { name: 'Then 2', exact: true })).toHaveValue('chars_invert');
   await expect(charStep.getByLabel('Input source of chars_invert takes')).toHaveText('← chars of chars_scroll');
-  await expect(charStep.getByRole('textbox', { name: 'Input mask of chars_invert' })).toHaveAttribute('placeholder', '$ff');
+  await expect(charStep.getByRole('textbox', { name: 'Input mask of chars_invert' })).toHaveAttribute('placeholder', '$ffff');
 
   // the bitmap block, the file's last: the six bitmap animations; the tunnel, a multicolour bitmap and its cycle after it
   await line(/start:/).click();

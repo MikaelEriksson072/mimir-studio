@@ -866,12 +866,12 @@ print(f"{frames} sprites of {whose}" + (" coming" if appear else " going") + " p
   },
   {
     name: 'anim_invert', title: 'Sprite animation: sprite inverted', boxTitle: 'A sprite inverted (EOR), for a sprite block', moves: true, each: true,
-    about: 'The sprites of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round, for a sprite block of the Assembler. After another script in a series it inverts what that one made.',
-    text: ['Every sprite of the source inverted: each of its bytes EORed (xor) with', 'mask. With $ff every pixel is the other way round: set where it was not,', 'not set where it was (multicolour: colour 3 for 0, 2 for 1). Another mask', 'turns only the bits it has: $f0 the left half of each byte, $aa every', 'other column. Done twice with the same mask, the sprites are as they were.'],
+    about: 'The sprites of the source inverted: every byte EORed (xor) with a mask of two bytes, one for every other row ($ffff for every pixel the other way round, $aa55 for a checkerboard), for a sprite block of the Assembler. After another script in a series it inverts what that one made.',
+    text: ['Every sprite of the source inverted: each of its bytes EORed (xor) with', 'a byte of mask, which is a word: its first byte (the high one) for the', 'rows 0, 2, 4 …, its second (the low one) for the rows 1, 3, 5 …. With', '$ffff every pixel is the other way round: set where it was not, not set', 'where it was (multicolour: colour 3 for 0, 2 for 1). Another mask turns', 'only the bits it has: $aa55 a checkerboard, $ff00 every other row, $f0f0', 'the left half of each byte, $aaaa every other column. Done twice with the', 'same mask, the sprites are as they were.'],
     decl: [
-      '// @about The sprites of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round',
+      '// @about The sprites of the source inverted: every byte EORed (xor) with a mask of two bytes, one for every other row ($ffff: every pixel the other way round, $aa55: a checkerboard)',
       ...SOURCE_INS,
-      '// @in  mask:       byte = $ff     // what every byte is EORed with: $ff turns every pixel round, $f0 only the left half of each byte',
+      '// @in  mask:       word = $ffff   // what the bytes are EORed with, a byte for every other row: $ffff turns every pixel round, $aa55 gives a checkerboard, $ff00 turns every other row',
     ],
     settings: {
       js: ['const emptyToo = true;      // a sprite of the source with no pixel set is inverted too: all of it set (false: it stays empty)'],
@@ -880,6 +880,8 @@ print(f"{frames} sprites of {whose}" + (" coming" if appear else " going") + " p
     body: {
       js: code(`
 const { mask } = block.inputs;
+// the mask's two bytes: the first (the high one) for a sprite's rows 0, 2, 4 …, the second for its rows 1, 3, 5 …
+const rowMask = row => (row & 1 ? mask & 255 : mask >> 8);
 // a picture's rows of pixels as a sprite's 63 bytes
 const bytesOf = p => {
   const b = new Array(63).fill(0);
@@ -888,12 +890,17 @@ const bytesOf = p => {
 };
 // the sprites to invert: the source's as they are, every one of them (the ship when it gives none)
 const from = own ? source.map(b => Array.from(b).slice(0, 63)) : [bytesOf(pictures[0])];
-const sprites = from.map(b => (emptyToo || b.some(v => v) ? b.map(v => v ^ mask) : b));
+// three bytes a row
+const sprites = from.map(b => (emptyToo || b.some(v => v) ? b.map((v, i) => v ^ rowMask((i / 3) | 0)) : b));
 block.output("sprites", sprites);
 block.output("count", sprites.length);
-print(sprites.length + " sprite" + (sprites.length === 1 ? "" : "s") + " of " + whose + " inverted (EOR $" + mask.toString(16).padStart(2, "0") + ")" + (block.run ? "" : "${NOTE}"));`),
+print(sprites.length + " sprite" + (sprites.length === 1 ? "" : "s") + " of " + whose + " inverted (EOR $" + mask.toString(16).padStart(4, "0") + ")" + (block.run ? "" : "${NOTE}"));`),
       py: code(`
 mask = block.inputs.mask
+
+# the mask's two bytes: the first (the high one) for a sprite's rows 0, 2, 4 …, the second for its rows 1, 3, 5 …
+def row_mask(row):
+    return mask & 255 if row & 1 else mask >> 8
 
 # a picture's rows of pixels as a sprite's 63 bytes
 def bytes_of(p):
@@ -905,10 +912,11 @@ def bytes_of(p):
 
 # the sprites to invert: the source's as they are, every one of them (the ship when it gives none)
 start = [b[:63] for b in source] if own else [bytes_of(pictures[0])]
-sprites = [[v ^ mask for v in b] if EMPTY_TOO or any(b) else b for b in start]
+# three bytes a row
+sprites = [[v ^ row_mask(i // 3) for i, v in enumerate(b)] if EMPTY_TOO or any(b) else b for b in start]
 block.output("sprites", sprites)
 block.output("count", len(sprites))
-print(str(len(sprites)) + " sprite" + ("" if len(sprites) == 1 else "s") + " of " + whose + " inverted (EOR $" + format(mask, "02x") + ")" + ("" if block.run else "${NOTE}"))`),
+print(str(len(sprites)) + " sprite" + ("" if len(sprites) == 1 else "s") + " of " + whose + " inverted (EOR $" + format(mask, "04x") + ")" + ("" if block.run else "${NOTE}"))`),
     },
   },
 ];

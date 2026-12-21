@@ -420,12 +420,12 @@ give(picture(band), "waves")`),
   },
   {
     name: 'bitmap_invert', title: 'Bitmap animation: bitmap inverted', boxTitle: 'A bitmap inverted (EOR), for a bitmap block', moves: true,
-    about: 'The bitmap of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round, for a bitmap block of the Assembler. After another script in a series it inverts what that one made, and its colour cycle goes on.',
-    text: ['The bitmap of the source inverted: each of its 8000 bytes EORed (xor)', 'with mask. With $ff every pixel is the other way round: set where it was', 'not, not set where it was (multicolour: pixel 3 for 0, 2 for 1, so the', 'colours change places). Another mask turns only the bits it has: $f0 the', 'left half of every cell of 8 pixels, $aa every other column. Done twice', 'with the same mask, the bitmap is as it was.'],
+    about: 'The bitmap of the source inverted: every byte EORed (xor) with a mask of two bytes, one for every other row ($ffff for every pixel the other way round, $aa55 for a checkerboard), for a bitmap block of the Assembler. After another script in a series it inverts what that one made, and its colour cycle goes on.',
+    text: ['The bitmap of the source inverted: each of its 8000 bytes EORed (xor)', 'with a byte of mask, which is a word: its first byte (the high one) for', 'the rows 0, 2, 4 …, its second (the low one) for the rows 1, 3, 5 ….', 'With $ffff every pixel is the other way round: set where it was not, not', 'set where it was (multicolour: pixel 3 for 0, 2 for 1, so the colours', 'change places). Another mask turns only the bits it has: $aa55 a', 'checkerboard, $ff00 every other row, $f0f0 the left half of every cell of', '8 pixels, $aaaa every other column. Done twice with the same mask, the', 'bitmap is as it was.'],
     decl: [
-      '// @about The bitmap of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round',
+      '// @about The bitmap of the source inverted: every byte EORed (xor) with a mask of two bytes, one for every other row ($ffff: every pixel the other way round, $aa55: a checkerboard)',
       ...SOURCE_INS,
-      '// @in  mask:       byte = $ff     // what every byte is EORed with: $ff turns every pixel round, $f0 only the left half of every 8 pixels',
+      '// @in  mask:       word = $ffff   // what the bytes are EORed with, a byte for every other row: $ffff turns every pixel round, $aa55 gives a checkerboard, $ff00 turns every other row',
     ],
     settings: {
       js: ['const ring = 8;             // how wide the rings are of the bitmap it starts from when it is given none, in pixels'],
@@ -434,13 +434,19 @@ give(picture(band), "waves")`),
     body: {
       js: code(`
 const { mask } = block.inputs;
-// every byte of the bitmap EORed with the mask
-give(from.map(v => v ^ mask), whose + " inverted (EOR $" + mask.toString(16).padStart(2, "0") + ")");`),
+// the mask's two bytes: the first (the high one) for the rows 0, 2, 4 …, the second for the rows 1, 3, 5 …
+const rowMask = row => (row & 1 ? mask & 255 : mask >> 8);
+// every byte of the bitmap EORed with its row's byte of the mask: a cell's 8 bytes are its 8 rows
+give(from.map((v, i) => v ^ rowMask(i & 7)), whose + " inverted (EOR $" + mask.toString(16).padStart(4, "0") + ")");`),
       py: code(`
 mask = block.inputs.mask
 
-# every byte of the bitmap EORed with the mask
-give([v ^ mask for v in start], whose + " inverted (EOR $" + format(mask, "02x") + ")")`),
+# the mask's two bytes: the first (the high one) for the rows 0, 2, 4 …, the second for the rows 1, 3, 5 …
+def row_mask(row):
+    return mask & 255 if row & 1 else mask >> 8
+
+# every byte of the bitmap EORed with its row's byte of the mask: a cell's 8 bytes are its 8 rows
+give([v ^ row_mask(i & 7) for i, v in enumerate(start)], whose + " inverted (EOR $" + format(mask, "04x") + ")")`),
     },
   },
 ];

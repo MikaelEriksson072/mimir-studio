@@ -1007,12 +1007,12 @@ give(frames_made, whose + (" coming" if appear else " going") + " pixel by pixel
   },
   {
     name: 'chars_invert', title: 'Char animation: chars inverted', boxTitle: 'Chars inverted (EOR), for a charset block', moves: true, each: true,
-    about: 'The chars of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round (reverse chars), for a charset block of the Assembler. After another script in a series it inverts what that one made.',
-    text: ['Every char of the source inverted: each of its bytes EORed (xor) with', 'mask. With $ff every pixel is the other way round, as the reverse chars', 'of the C64 are (multicolour: colour 3 for 0, 2 for 1). Another mask turns', 'only the bits it has: $f0 the left half of a char, $aa every other', 'column. Done twice with the same mask, the chars are as they were.'],
+    about: 'The chars of the source inverted: every byte EORed (xor) with a mask of two bytes, one for every other row ($ffff for every pixel the other way round, reverse chars; $aa55 for a checkerboard), for a charset block of the Assembler. After another script in a series it inverts what that one made.',
+    text: ['Every char of the source inverted: each of its bytes EORed (xor) with', 'a byte of mask, which is a word: its first byte (the high one) for the', 'rows 0, 2, 4 and 6 of a char, its second (the low one) for the rows 1, 3,', '5 and 7. With $ffff every pixel is the other way round, as the reverse', 'chars of the C64 are (multicolour: colour 3 for 0, 2 for 1). Another mask', 'turns only the bits it has: $aa55 a checkerboard, $ff00 every other row,', '$f0f0 the left half of a char, $aaaa every other column. Done twice with', 'the same mask, the chars are as they were.'],
     decl: [
-      '// @about The chars of the source inverted: every byte EORed (xor) with a mask, $ff for every pixel the other way round',
+      '// @about The chars of the source inverted: every byte EORed (xor) with a mask of two bytes, one for every other row ($ffff: every pixel the other way round, $aa55: a checkerboard)',
       ...SOURCE_EACH,
-      '// @in  mask:       byte = $ff     // what every byte is EORed with: $ff turns every pixel round, $f0 only the left half of a char',
+      '// @in  mask:       word = $ffff   // what the bytes are EORed with, a byte for every other row: $ffff turns every pixel round, $aa55 gives a checkerboard, $ff00 turns every other row',
       ...TILE(1, 1),
     ],
     settings: {
@@ -1022,15 +1022,21 @@ give(frames_made, whose + (" coming" if appear else " going") + " pixel by pixel
     body: {
       js: code(`
 const { mask } = block.inputs;
-// every char of the source, each of its 8 bytes EORed with the mask
-const chars = from.map(b => (emptyToo || b.some(v => v) ? b.map(v => v ^ mask) : b));
-give(chars, whose + " inverted (EOR $" + mask.toString(16).padStart(2, "0") + ")");`),
+// the mask's two bytes: the first (the high one) for a char's rows 0, 2, 4 and 6, the second for its rows 1, 3, 5 and 7
+const rowMask = row => (row & 1 ? mask & 255 : mask >> 8);
+// every char of the source, each of its 8 bytes (a byte a row) EORed with its row's byte of the mask
+const chars = from.map(b => (emptyToo || b.some(v => v) ? b.map((v, i) => v ^ rowMask(i)) : b));
+give(chars, whose + " inverted (EOR $" + mask.toString(16).padStart(4, "0") + ")");`),
       py: code(`
 mask = block.inputs.mask
 
-# every char of the source, each of its 8 bytes EORed with the mask
-chars = [[v ^ mask for v in b] if EMPTY_TOO or any(b) else b for b in start]
-give(chars, whose + " inverted (EOR $" + format(mask, "02x") + ")")`),
+# the mask's two bytes: the first (the high one) for a char's rows 0, 2, 4 and 6, the second for its rows 1, 3, 5 and 7
+def row_mask(row):
+    return mask & 255 if row & 1 else mask >> 8
+
+# every char of the source, each of its 8 bytes (a byte a row) EORed with its row's byte of the mask
+chars = [[v ^ row_mask(i) for i, v in enumerate(b)] if EMPTY_TOO or any(b) else b for b in start]
+give(chars, whose + " inverted (EOR $" + format(mask, "04x") + ")")`),
     },
   },
 ];

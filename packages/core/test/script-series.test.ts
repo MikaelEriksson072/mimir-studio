@@ -473,9 +473,13 @@ describe('a block of graphics whose scripts run in series', () => {
     const lines = plan.text.split('\n').filter(l => /\.byte/.test(l)).join('\n');
     expect(bytes(lines).slice(0, 63)).toEqual(made[0].slice(0, 63).map(v => v ^ 0xff));
     // a mask of its own: only those bits
-    const half = await run({ mask: '$0f' });
+    const half = await run({ mask: '$0f0f' });
     expect(half.problems).toEqual([]);
     expect(bytes(half.text.split('\n').filter(l => /\.byte/.test(l)).join('\n')).slice(0, 63)).toEqual(made[0].slice(0, 63).map(v => v ^ 0x0f));
+    // the mask is a word, a byte for every other row: a checkerboard over the star (three bytes a row)
+    const checker = await run({ mask: '$aa55' });
+    expect(checker.problems).toEqual([]);
+    expect(bytes(checker.text.split('\n').filter(l => /\.byte/.test(l)).join('\n')).slice(0, 63)).toEqual(made[0].slice(0, 63).map((v, i) => v ^ (Math.floor(i / 3) & 1 ? 0x55 : 0xaa)));
   });
 
   it('inverts chars and a bitmap a script before made: the colours and the colour cycle go on, and a multicolour bitmap stays marked multicolor', async () => {

@@ -5769,7 +5769,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       resultatet." En tionde sprite-mall, *Sprite animation: sprite inverted* (`anim_invert`, JavaScript och Python,
       `each` i `sprite-anims.ts`): den tar in sprites i `source` (i en serie det som skriptet före gjorde, annars
       en etikett till ett sprite-block eller den sprite som är ritad i blocket, `ship_base`) och ger en sprite för
-      varje sprite i källan, där varje byte är EOR:ad med `mask` (`byte = $ff`: varje pixel åt andra hållet;
+      varje sprite i källan, där varje byte är EOR:ad med `mask` (`byte = $ff`, sedan ett word, se *Masken är ett
+      word* nedan: varje pixel åt andra hållet;
       multicolour färg 3 för 0 och 2 för 1; en annan mask vänder bara sina bitar, och två gånger med samma mask ger
       tillbaka det som var). Output `sprites: sprite[]` och `count`; ingen `frames`. Ger källan ingen sprite med
       en pixel satt inverteras mallens skepp. Inställningen `emptyToo` (`true`): en tom sprite i källan inverteras
@@ -5816,6 +5817,29 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
         `blockChainMulticolor`, vågor → inverterade med färgerna, tunnel → inverterad med märket `bitmap
         multicolor` och cykeln); e2e `assembler.spec.ts` (Inspektorn: tecken scrollade → inverterade, tunneln i
         Python → inverterad).
+    - **Masken är ett word** (2026-12-21, samma dag). Användaren, med en bild av Inspektorns fält `mask` (`byte`,
+      *A value of its own*, `$01`): "Gör om masken till en word, bra om man vill göra ett shack mönster". De tre
+      inverteringsmallarna (`anim_invert`, `chars_invert`, `bitmap_invert`, JavaScript och Python) har nu
+      `// @in mask: word = $ffff` i stället för `byte = $ff`. Ordets två byte gäller varannan pixelrad: den
+      första (höga) byten EOR:as in i raderna 0, 2, 4 …, den andra (låga) i raderna 1, 3, 5 …. En rad är tre byte
+      i en sprite (21 rader), en byte i ett tecken (8 rader) och en byte i en bitmappscell (cellens 8 byte är
+      dess 8 rader, så mönstret går obrutet över cellgränserna, och i en ruta av flera tecken över
+      teckengränserna). `$ffff` vänder varje pixel (som `$ff` förut), `$aa55` ger ett schackmönster, `$ff00`
+      vänder varannan rad, `$f0f0` vänstra halvan av varje byte, `$aaaa` varannan kolumn. Två gånger med samma
+      mask ger tillbaka det som var, som förut. Utskriften säger masken med fyra siffror (`EOR $aa55`).
+      - Ett värde på en byte är ordets låga byte: `$ff` är `$00ff` och vänder bara raderna 1, 3, 5 …. Ett block
+        som har `// @in mask = $f0` och får den nya mallen ändrar sig alltså; `$f0f0` ger det gamla.
+      - Äldre kopior av mallarna i ett projekt ändras inte (de har `mask: byte` kvar och gör som förut): mallen
+        väljs på nytt för ordet.
+      - **Mina val:** den höga byten för de jämna raderna (0, 2, 4 …) och den låga för de udda, så att `$aa55`
+        läses som det skrivs, uppifrån: `$aa` först; ett rent word utan undantag för värden under `$100` (så
+        `$00ff` går att skriva, mot att `$ff` inte längre vänder allt); `$ffff` som förval; alla tre mallarna
+        (bilden visade spritemallens fält); raderna räknas inom varje sprite, tecken och cell; inget mönster med
+        större rutor än en pixel (det är två byte, alltså två rader).
+      - Prövat: core `sprite-anims.test.ts`, `char-bitmap-anims.test.ts` (`$aa55` som schackmönster, även över
+        bitmappens cellgränser; `$ff00` och `$ff`; två gånger; Python lika), `script-series.test.ts` (stjärna →
+        inverterad med `$aa55`); e2e `script-series.spec.ts` (Inspektorn: fältets förval `$ffff`, `$aa55` ger
+        första raden EOR `$aa` och andra EOR `$55`), `assembler.spec.ts` (teckenmallens förval).
     - **Alternativ i en lista** (2026-12-21, samma dag). Användaren: "när man matar in i fälten i block skripten,
       måste man skriva true och false, cut och så vidare. Skulle du kolla möjligheten att ha en pull down meny för
       alternativen?" En input som har alternativ visas som en lista (rullgardinsmeny) i stället för ett fält att
