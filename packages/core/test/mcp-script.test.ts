@@ -23,7 +23,7 @@ const planOf = (code: string, more: Record<string, unknown> = {}, c = ctx) => { 
 describe('run_script', () => {
   it('is the last of the tools, one that changes and acts, and takes a script', () => {
     expect(MCP_SCRIPT_TOOLS.map(t => t.name)).toEqual(['run_script']);
-    expect(MCP_TOOLS).toHaveLength(18);
+    expect(MCP_TOOLS).toHaveLength(20);
     expect(MCP_TOOLS[16]).toBe(MCP_SCRIPT_TOOLS[0]);
     const t = MCP_SCRIPT_TOOLS[0];
     expect(t).toMatchObject({ write: true, act: true });

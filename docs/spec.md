@@ -15179,7 +15179,8 @@ skärmen, Assemblerns filer och bygget (*Steg 2* nedan; användaren skrev "Bygg 
 om steg 3: "`run_script`, och eventuellt `mimir mcp` på kommandoraden för analys utan att appen är öppen", och om
 verktyget: "ett JavaScript- eller Python-skript med hela skript-API:t", "Det körs i safe mode som standard och svarar
 med utskriften och listan över vad det skulle göra". Efter de tre stegen kom `library_add`, som lägger programmets
-musik och grafik i biblioteket (*Biblioteket* nedan, 2026-12-20).
+musik och grafik i biblioteket (*Biblioteket* nedan, 2026-12-20), och `script_blocks` och `script_block`, som läser
+och skriver Assemblerns skriptblock (*Skriptblock* nedan, 2026-12-21).
 
 **Servern** (`electron/main/mcp.ts`, `McpService`). HTTP på `127.0.0.1`, port 6464 om inget annat ställs in,
 sökvägen `/mcp` ("streamable HTTP"). Protokollet är det officiella SDK:t `@modelcontextprotocol/server` 2.6
@@ -15496,6 +15497,75 @@ samma filer som **Add to library** i fönstret gör.
   `e2e/mcp-live.spec.ts` har ett steg till i Assembler-projektet (byte ur programmet källorna bygger läggs till som
   ett tecken, ett kodblock gör det inte, och källorna är orörda). `e2e/mcp.spec.ts` och `e2e/mcp-script.spec.ts` har
   arton verktyg. Inte provat: ett anrop från den riktiga Claude Code.
+
+**Skriptblock: `script_blocks` och `script_block`** (tillagt 2026-12-21; användarens ord, efter skript i serie,
+de ritande mallarna, invertering och listorna för alternativ i 10.7: "finns stödet för vi gjort i mcp? om inte, skapa
+detta"). Stödet fanns inte: en klient kunde läsa och skriva källorna (`asm_read`, `asm_write`) och alltså skriva ett
+blocks huvudrader för hand, men inte köra blocket, inte se vilka skript och mallar som finns, och inte vad ett skript
+tar in. Nu finns två verktyg till (`packages/core/src/mcp-blocks.ts`: `MCP_BLOCK_TOOLS`, sist i `MCP_TOOLS`, som är
+tjugo), bara i ett Assembler-projekt.
+- **`script_blocks` läser.** Utan argument: blocken i källorna (fil och rader, skripten i ordning med `→`, hur
+  blocket står enligt `scriptBlockStates`: som skripten gör det, ska köras igen, ändrat för hand, trasigt eller
+  okänt när källorna inte assemblerar, ingångarnas värden och utgångarnas etiketter) och skripten ett block kan
+  anropa, de som deklarerar en utgång: projektets, skriptbibliotekets och mallarna (en rad per mall, med båda
+  språken). `gives` (`sprite`, `char`, `bitmap`, `screen`, `table`, `text`, `code`) tar bara med skripten som ger
+  sådant. Med `script` (och `language` för en mall): vad skriptet är, varje ingång med typ, eget värde,
+  alternativen när ingången har sådana (`one of "over", "cut", "after"`; en bool alltid `true, false`) och
+  kommentaren, utgångarna, och vilka block som anropar det.
+- **`script_block` skriver och kör.** `file` och `line` krävs. En rad inne i ett block: det blocket ändras (det
+  som inte anges står kvar; `inputs` läggs över blockets egna när första skriptet är detsamma, ett värde `null`
+  tar bort raden så att skriptets eget värde gäller; `then` byter hela serien, annars är den kvar) och körs igen;
+  med bara `file` och `line` körs det bara om. En annan rad: ett nytt block läggs in före den, och `script` krävs.
+  Värden skrivs som i källan (`"cut"`, `$f0`, `WIDTH*2`); tal och booleaner tas också. `then` (högst 8) är skripten
+  efter det första, vart och ett med `inputs` och `takes` (vilken utgång eller ingång av de tidigare en ingång
+  tar); utan `takes` kopplas de som dialogen gör (`blockChainTakes`: grafiken eller tabellen från skriptet
+  närmast före, talen med samma namn), och `multicolor` sätts sant när grafiken som tas är flerfärgad till sin typ
+  (`blockChainMulticolor`). `outputs` ger sista skriptets utgångar deras etiketter (`null`: utgången skrivs
+  inte). Ett nytt block får varje utgång under dess eget namn där det är ledigt (`scriptBlockLabel`). Ett block
+  som finns behåller sina etiketter också när sista skriptet byts: en utgång med samma namn, eller den enda av sitt
+  slag, tar etiketten som fanns, som i dialogen, så att kodens `ship` fortfarande finns.
+- **Hur det görs.** Verktygen är rena funktioner som de andra. Det bara Assemblerns vy vet går över `useAsmLink`
+  (`store/asmlink.ts`): `blockInfo()` ger blocken med tillstånd och skripten, `blockRun(ask)` gör jobbet
+  (`mcpBlockJob`) och kör skripten med samma körning som dialogen (`scriptBlockRun`, `runBlockScript`) utan att
+  skriva något. `App.tsx` (`mcpBlocks`) gör av körningen en ändring av en fil (`mcpBlockPlan`: en
+  `McpAsmWritePlan` av filens hela nya text, så att raderna visas och skrivs precis som `asm_write` gör), lägger
+  till mallarna blocket anropar som projektets skript (`addBlockScript`) och skriver genom `scriptDo`, alltså i
+  filens editor, där Ctrl+Z tar tillbaka.
+- **Rättigheten.** `script_block` är ett verktyg som ändrar (`write`): med *Read only* vägras det och inget körs,
+  med *Ask before each change* körs skripten först och dialogen visar sedan resultatet, med *Change without asking*
+  skrivs blocket direkt. Dialogen är `asm_write`s (`McpApproveWrite` med `block`, `McpAsk.block`), med en ruta
+  över skälet: blocket och om det är nytt, vad det skriver under vilka etiketter, mallen som läggs till, första
+  varningen och det skripten skrev ut; frågan är *Put the block in?* eller *Update the block?*. Ändrades källan
+  medan dialogen var uppe, eller startade debuggern, skrivs inget och klienten får veta varför.
+- **Svaret** (`mcpBlockAnswer`): att blocket lades in eller uppdaterades, filens rader, vad det skriver, mallarna
+  som lades till, varningarna, utskriften och om källorna assemblerar med ändringen. Ett värde som inte passar sin
+  typ, ett skript som stannar, eller ett block vars rader skulle bryta källor som assemblerade: inget skrivs, och
+  svaret säger varför. Källor som inte assemblerade innan skrivs, med en varning. Ett block som redan är som dess
+  skript och värden gör det ändrar ingenting, och det är inget fel.
+- **Mina val, inte användarens ord:** att bygga det (frågan var om stödet fanns); två verktyg, ett som läser och ett
+  som skriver, med de namnen; att skripten körs innan användaren tillfrågas, så att dialogen visar de riktiga
+  raderna; att `asm_write`s dialog används igen; att en mall läggs till i projektet först när blocket skrivs, och
+  inte tas bort av Ctrl+Z; att en rad i ett block betyder det blocket och en annan rad ett nytt block före den; att
+  det som inte anges står kvar; att etiketterna följer med när sista skriptet byts; att listan med alternativ är ett
+  erbjudande här också (ett annat värde vägras inte); att en klient inte kan ta bort ett block med verktyget (det
+  går med `asm_write`, som visar raderna), inte ge ett block ett eget skript och inte ändra projektets skript; att
+  Inspektorns ritade grafik inte ges till skriptet (ett block som en klient gör tar bara värden och etiketter);
+  gränserna (8 skript efter det första, 64 ingångar, 4000 tecken i ett värde); att `mimir mcp` inte har verktygen.
+- **Tester.** `packages/core/test/mcp-blocks.test.ts` (15: verktygen sist bland de tjugo; listan med block, skript
+  och mallar, `gives`, ett skripts ingångar med alternativ; argumenten lästa och allt som anges fel; ett nytt
+  block, skälen till att det inte blir något, en serie kopplad som dialogen och med mallar i två språk, ett block
+  som finns: kört om, en ingång ändrad och borttagen, serien borttagen med etiketten kvar, etiketten till den enda
+  av sitt slag; körningen som en ändring av filen och svaret, en serie och en mall, ett värde som inte passar, ett
+  block som inte ändras, nekat, ändrat, debuggning och skrivskyddat). `e2e/mcp-blocks.spec.ts` (1, den byggda appen
+  och den officiella klienten: verktygen i listan; `script_blocks` utan block, med bibliotekets skript och
+  mallarna, `gives` och ett skripts alternativ; `script_block` med stjärnans mall: dialogen med blockets ruta,
+  skälet, raderna och kontrollen, Esc nekar och inget skrivs eller läggs till; **Apply** skriver blocket och mallen
+  blir projektets skript; *Change without asking*: en ingång ändrad och `anim_invert` efter i serie, etiketterna
+  `ship` och `ship_count` kvar, 8 sprites, kört om utan ändring; en tabell från bibliotekets skript med
+  alternativen angivna, ett värde som inte passar och en ingång som inte finns; *Read only* vägrar; fönstret över
+  anropen). Räkningen av verktyg är ändrad i `mcp.test.ts`, `mcp-script.test.ts`, `mcp-library.test.ts`,
+  `mcp-live.test.ts` (verktygen som ändrar) och e2e `mcp.spec.ts`, `mcp-script.spec.ts`, `mcp-library.spec.ts`.
+  Inte provat: ett anrop från den riktiga Claude Code.
 
 **MCP-fliken: en AI-klient i en terminal** (tillagd 2026-12-19; användarens ord: "lägg till en mcp tab på både
 re-assembler och assembler. Det skall vara ett terminal fönster, I settings skall användaren kunna sätta vilken llm

@@ -2,7 +2,7 @@
  * window with the calls AI clients made, the dialog that asks before a client's changes are made, and the box of
  * Settings → MCP with how a client is set up. The calls themselves are answered in lib/mcp-host.ts. */
 import { useEffect, useState } from 'react';
-import { mcpLibraryNot, mcpNotDone, mcpScriptChanges, mcpScriptNot, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpLibraryPlan, type McpScriptPlan } from '@mimir/core';
+import { mcpLibraryNot, mcpNotDone, mcpScriptChanges, mcpScriptNot, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpBlockPlan, type McpLibraryPlan, type McpScriptPlan } from '@mimir/core';
 import { CLAUDE_INSTALL, claudeCommand, mcpJson } from '../../shared/mcp';
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
@@ -88,6 +88,7 @@ export function McpApprove() {
   }, [id]);
   if (!ask) return null;
   if (ask.write) return <McpApproveWrite ask={ask} plan={ask.write} more={more} />;
+  if (ask.block) return <McpApproveWrite ask={ask} plan={ask.block.write} more={more} block={ask.block} />;
   if (ask.script) return <McpApproveScript ask={ask} plan={ask.script} more={more} />;
   if (ask.library) return <McpApproveLibrary ask={ask} plan={ask.library} more={more} />;
   const plan = ask.plan;
@@ -200,7 +201,8 @@ function McpApproveLibrary({ ask, plan, more }: { ask: McpAsk; plan: McpLibraryP
 const DIFF_SHOWN = 30;
 /** the same dialog for asm_write: the files of an Assembler project a client asks to write, each with the lines taken
  *  away and put in, and whether the sources assemble with them */
-function McpApproveWrite({ ask, plan, more }: { ask: McpAsk; plan: McpAsmWritePlan; more: number }) {
+/** (`block`: script_block's: the lines are what a script block's run gave, said over them) */
+function McpApproveWrite({ ask, plan, more, block }: { ask: McpAsk; plan: McpAsmWritePlan; more: number; block?: McpBlockPlan }) {
   const n = plan.writes.length, check = mcpWriteCheck(plan);
   const rows = (lines: string[], at: number, sign: '-' | '+') => [
     ...lines.slice(0, DIFF_SHOWN).map((l, i) => <div key={`${sign}${i}`} className={sign === '-' ? 'mcp-del' : 'mcp-add'}><span className="mcp-ln">{sign} {at + i}</span>{l || ' '}</div>),
@@ -211,7 +213,16 @@ function McpApproveWrite({ ask, plan, more }: { ask: McpAsk; plan: McpAsmWritePl
       <div className="modal wide mcp-approve" role="alertdialog" aria-modal="true" aria-label="An AI client asks to change the project">
         <div className="modal-head"><span><Icon name="warn" size={14} /> {ask.client} asks to change the project's files</span></div>
         <div className="modal-body">
-          <p>An AI client connected to Mimir's MCP server asks to write {plural(n, 'file')} of the Assembler project. Nothing is written until you apply {n === 1 ? 'it' : 'them'}, and Ctrl+Z in a file's editor undoes its change.</p>
+          {block
+            ? <p>An AI client connected to Mimir's MCP server asks to {block.isNew ? 'put a script block in' : 'update a script block of'} <span className="mono">{block.file}</span>. Mimir has run its {block.name.includes(' → ') ? 'scripts' : 'script'}, and the lines below are what {block.name.includes(' → ') ? 'they' : 'it'} gave. Nothing is written until you apply it, and Ctrl+Z in the file's editor undoes the change.</p>
+            : <p>An AI client connected to Mimir's MCP server asks to write {plural(n, 'file')} of the Assembler project. Nothing is written until you apply {n === 1 ? 'it' : 'them'}, and Ctrl+Z in a file's editor undoes its change.</p>}
+          {block && <div className="mcp-block" aria-label="The script block">
+            <div><span className="muted">Script block:</span> <span className="mono">{block.name}</span>{block.isNew ? ' (a new block)' : ` (the block on line ${block.line})`}</div>
+            <div><span className="muted">It writes:</span> {block.outputs.map(o => `${o.label} (${o.what})`).join(', ')}</div>
+            {block.adds.length > 0 && <div><span className="muted">Added to the project's scripts with it:</span> <span className="mono">{block.adds.join(', ')}</span> ({block.adds.length > 1 ? 'copies of templates' : 'a copy of the template'})</div>}
+            {block.warnings.length > 0 && <div className="warn-text">{block.warnings[0]}</div>}
+            {block.prints.length > 0 && <div className="muted small">The {block.name.includes(' → ') ? 'scripts' : 'script'} printed: {block.prints.slice(-3).join(' · ').slice(0, 400)}</div>}
+          </div>}
           {plan.reason && <p className="mcp-reason"><span className="muted">Its reason, in its own words:</span> <q>{plan.reason}</q></p>}
           {plan.shown.map(f => (
             <div key={f.path} className="mcp-file">
@@ -225,7 +236,7 @@ function McpApproveWrite({ ask, plan, more }: { ask: McpAsk; plan: McpAsmWritePl
           {more > 0 && <p className="muted small" role="status">{plural(more, 'more request')} {more === 1 ? 'is' : 'are'} waiting after this one.</p>}
         </div>
         <div className="modal-foot">
-          <span className="grow">Write {n === 1 ? 'this file' : `these ${n} files`}?</span>
+          <span className="grow">{block ? (block.isNew ? 'Put the block in?' : 'Update the block?') : `Write ${n === 1 ? 'this file' : `these ${n} files`}?`}</span>
           <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
           <button className="btn primary" onClick={() => ask.answer(true)}>Apply</button>
         </div>

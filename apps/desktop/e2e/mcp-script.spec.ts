@@ -50,7 +50,7 @@ test('MCP: an AI client runs scripts with the script API; a run changes nothing 
 
   await test.step('the tool is listed, as one that is not read-only', async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(18);
+    expect(tools).toHaveLength(20);
     const t = tools.find(x => x.name === 'run_script')!;
     expect(t.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(Object.keys((t.inputSchema as { properties: object }).properties)).toEqual(['code', 'language', 'apply', 'reason', 'name', 'seconds']);

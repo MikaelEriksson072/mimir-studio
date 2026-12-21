@@ -19,6 +19,7 @@ import { ASM_GFX_OF, BLOCK_GFX, asmGfxSeries, asmGfxSwitch, asmGfxWrap, asmScrip
 import type { AsmBlockColours, AsmBlockScript, AsmScriptDo, AsmScriptIn } from '../store/asmlink';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
+import { mcpBlockFind, mcpBlockJob, type McpBlockAsk, type McpBlockScript } from '@mimir/core';
 import { AsmDeleteBlock } from './AsmDeleteBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { asmSnapshotStart, buildHash, type AsmSnapshotStart } from '@mimir/core';
@@ -39,7 +40,7 @@ import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir'
 import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, takeDebugSnap, type DebugSnap } from './DebugSnapshots';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmBreakInfo, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
 import { runDebugCommands } from '../lib/scriptdebug';
-import { useAsmLink, type AsmBuildDone, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
+import { useAsmLink, type AsmBlockRan, type AsmBuildDone, type AsmBuilt, type AsmDropped, type AsmInsert, type AsmSidChoice } from '../store/asmlink';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { CODE_LIB_PART, DOCK_ROOM, SCRIPTS_PART, codeLibPartOf, dockParts, scriptsPartOf, useUi, type RunIn } from '../store/ui';
 import { AsmScriptsDock, SCRIPTS_DOCK } from './AsmScriptsDock';
@@ -98,6 +99,9 @@ const GFX_STARTERS = Object.fromEntries((['sprite', 'char', 'bitmap', 'screen'] 
 /** and those that go on with graphics a script before them made (they take them in): the Inspector's Then's */
 const GFX_MOVERS = Object.fromEntries((['sprite', 'char', 'bitmap', 'screen'] as const).map(g => [g, [...JS_TEMPLATES, ...PY_TEMPLATES]
   .filter(t => (t.code === 'js' || t.code === 'py') && gfxScriptMoves({ source: t.source, code: t.code }, g)).map(t => ({ name: t.name, title: t.title, code: t.code as 'js' | 'py' }))])) as Record<BlockGfx, { name: string; title: string; code: 'js' | 'py' }[]>;
+/** the templates a script block can call: those that declare an output (an AI client is told them, and a copy of one
+ *  is added to the project when a block it asked for calls it) */
+const BLOCK_TEMPLATES = [...JS_TEMPLATES, ...PY_TEMPLATES].filter(t => (t.code === 'js' || t.code === 'py') && scriptBlockSpec(t.source, t.code).outputs.length > 0);
 /** a script block as it is called in what is said: its script, or its scripts in the order they run */
 const blockName = (b: Pick<AsmScriptBlock, 'script' | 'then'>): string => scriptBlockScripts(b).join(' → ');
 /** an input of a block's script as the Inspector's Script shows it */
@@ -3747,6 +3751,48 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     } catch (e) { toast(`The script block ${name} could not be run: ${errorText(e)}`, 'err'); }
     finally { blockRunning.current = false; setBlockBusy(null); }
   };
+  /* ---- script blocks for an AI client (MCP, spec 13.11: script_blocks, script_block) ---- */
+  /** the scripts a block can call as a client is told them: the project's and the library's, and the templates that
+   *  declare an output (a copy is added to the project when a block that calls one is written) */
+  const clientScripts = (): McpBlockScript[] => [
+    ...blockScripts.filter((s): s is BlockScriptChoice & { code: 'js' | 'py' } => s.code === 'js' || s.code === 'py').map(s => ({ name: s.name, source: s.source, code: s.code, from: s.from })),
+    ...BLOCK_TEMPLATES.map(t => ({ name: t.name, source: t.source, code: t.code as 'js' | 'py', from: 'template' as const, title: t.title })),
+  ];
+  /** the blocks of the sources as the editors have them now, each with how it stands, and those scripts */
+  const clientBlockInfo = () => {
+    const n = blockNow(), scripts = clientScripts();
+    let blocks: ScriptBlockStatus[] = [];
+    try { blocks = scriptBlockStates(n.world, asmScriptBlocks(n.files).blocks, name => mcpBlockFind(scripts, name)); } catch { /* the scripts are listed without them */ }
+    return { blocks, scripts };
+  };
+  /** A block a client asked for, run as Run and insert and Run and update run one: its job made of what was asked
+   *  (core mcpBlockJob), its scripts run in turn in the scripts' worker, and what they gave made the block's lines and
+   *  checked in the sources. Nothing is written here: the app shows the user the lines first. */
+  const clientBlockRun = async (ask: McpBlockAsk): Promise<AsmBlockRan> => {
+    if (dbgRef.current) return { error: 'The Assembler is debugging the program, and its sources cannot change meanwhile. Stop it first (debug with the action stop), then ask again. Nothing was run.' };
+    if (blockRunning.current) return { error: 'A script block is running in Mimir now: ask again in a moment. Nothing was run.' };
+    if (!main) return { error: 'The project has no main file yet, so a block\'s lines cannot be checked in the program: asm_write makes a source first. Nothing was run.' };
+    const n = blockNow(), made = mcpBlockJob(n.world, ask, clientScripts());
+    if ('error' in made) return made;
+    blockRunning.current = true;
+    setBlockBusy(`${made.job.file}:${made.line}`);
+    try {
+      const prints: string[] = [];
+      const { plan } = await scriptBlockRun(made.job, { vfs: n.vfs, main, args }, async (inputs, prep, step) => {
+        const x = await runBlockScript(step.script, inputs, n.check, step.outputs, prep.room?.bytes ?? null);
+        for (const p of x.prints ?? []) prints.push(made.job.then?.length ? `${step.script.name}: ${p}` : p);
+        return x;
+      });
+      return { made, plan, prints };
+    } catch (e) { return { error: `The script block ${made.name} could not be run: ${errorText(e)}. Nothing was written.` }; }
+    finally { blockRunning.current = false; setBlockBusy(null); }
+  };
+  const clientBlockInfoRef = useRef(clientBlockInfo); clientBlockInfoRef.current = clientBlockInfo;
+  const clientBlockRunRef = useRef(clientBlockRun); clientBlockRunRef.current = clientBlockRun;
+  useEffect(() => {
+    useAsmLink.getState().set({ blockInfo: () => clientBlockInfoRef.current(), blockRun: ask => clientBlockRunRef.current(ask) });
+    return () => useAsmLink.getState().set({ blockInfo: () => null, blockRun: () => Promise.resolve({ error: 'The Assembler tab has no folder open: there is no source to put a script block in. Nothing was run.' }) });
+  }, []);
   /* ---- a script block deleted (spec 10.7, Skriptblock → Ta bort): from its lens (✕ Delete…) or its row in Scripts in
    * the code; what refers to the names its lines define is shown first (AsmDeleteBlock, core scriptBlockRemoval), and
    * Delete takes its lines out of the editor, one step to undo ---- */

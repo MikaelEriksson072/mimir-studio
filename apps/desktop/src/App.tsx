@@ -108,7 +108,7 @@ import { refreshMcp, useMcp } from './store/mcp';
 import type { McpCallEvent } from '../shared/mcp';
 import { mcpLibraryAnswer, mcpLibraryAsk, type LibraryDigi } from '@mimir/core';
 import { applyActionsPlan, applyScriptPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, mcpScriptAnswer, mcpScriptAsk, mcpScriptCount, mcpScriptNotRun, mcpScriptOf, mcpScriptPlan, type McpAnswer, type McpContext } from '@mimir/core';
-import { MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
+import { MCP_BLOCK_TOOLS, mcpBlockAnswer, mcpBlockAsk, mcpBlockPlan, mcpScriptBlocks, MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmOutTab } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
 import { debugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
@@ -4177,11 +4177,56 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     }
     return { text: `Mimir has no tool "${e.tool.slice(0, 64)}"`, isError: true };
   };
+  /** The tools for an Assembler project's script blocks (core mcp-blocks.ts). script_blocks reads: the blocks as they
+   *  stand and the scripts a block can call. script_block is made as asm_write is: refused with Read only; else the
+   *  Assembler tab runs the block's scripts as Run and insert does (nothing is written by a run), and the lines they
+   *  gave are written at once, or when the user has said yes in the dialog (the file as it was when they were shown).
+   *  A template the block calls is added to the project's scripts as the block is written. */
+  const mcpBlocks = async (e: McpCallEvent): Promise<McpAnswer> => {
+    const asm = asmModeRef.current, access = latest.current.S.mcpAccess, link = () => useAsmLink.getState();
+    if (e.tool === 'script_blocks') {
+      const info = asm ? link().blockInfo() : null;
+      return mcpScriptBlocks({ asm, folder: !!info, blocks: info?.blocks ?? [], scripts: info?.scripts ?? [] }, e.args);
+    }
+    if (!asm) return { text: 'Script blocks are blocks of an Assembler project\'s sources, and the project open is a re-assembled program: it has none. Nothing was run.', isError: true };
+    const ask = mcpBlockAsk(e.args);
+    if ('error' in ask) return { text: ask.error, isError: true };
+    if (access === 'read') return { text: MCP_READ_ONLY.replace('nothing was done', 'nothing was run or written'), isError: true };
+    setUi({ tab: 'asm' });
+    const ran = await link().blockRun(ask);
+    if ('error' in ran) return { text: ran.error, isError: true };
+    const plan = mcpBlockPlan(link().scriptData(), ran.made, ran.plan, ran.prints, ask.reason);
+    if ('error' in plan) return { text: plan.error, isError: true };
+    if ('same' in plan) return { text: plan.same };
+    if (link().debugLive()) return mcpBlockAnswer(plan, 'debugging');
+    if (access === 'ask') {
+      const log = useMcp.getState();
+      log.moved(e.id, 'asking');
+      const yes = await new Promise<boolean>(answer => { log.ask({ id: e.id, client: e.client, block: plan, answer }); });
+      useMcp.getState().asked(e.id);
+      if (!yes) {
+        if (useMcp.getState().calls.find(c => c.id === e.id)?.state === 'asking') useMcp.getState().moved(e.id, 'declined');
+        return mcpBlockAnswer(plan, 'declined');
+      }
+      const now = link().scriptData();
+      if (!now || Object.entries(plan.write.before).some(([path, t]) => (typeof now.files[path] === 'string' ? now.files[path] : null) !== t)) return mcpBlockAnswer(plan, 'changed');
+      if (link().debugLive()) return mcpBlockAnswer(plan, 'debugging');
+    }
+    const heard = mcpHear();
+    let said: McpHeard[] = [];
+    try {
+      // (the templates the block calls, as the project's own scripts: the block finds them by their names)
+      for (const s of ran.made.adds) if (!(latest.current.project.userScripts ?? []).some(x => x.name === s.name)) addBlockScript({ name: s.name, title: s.title ?? s.name, about: '', source: s.source, code: s.code, pads: [] });
+      await link().scriptDo({ writes: plan.write.writes.map(w => ({ path: w.path, text: w.text, isNew: w.isNew })), removes: [], show: { file: plan.file, line: plan.line } }, e.client);
+    } finally { said = heard(); }
+    return mcpBlockAnswer(plan, 'done', said);
+  };
   /** a tool an AI client called over MCP (spec 13.11), answered from the project as it is now: the read tools from the
    *  analysis and the source (core mcpRead), annotate as the setting What clients may do says: refused, made at once,
    *  or made when the user has said yes in the dialog (McpApprove). The changes are one step to undo */
   const mcpCall = async (e: McpCallEvent): Promise<McpAnswer> => {
     if (MCP_LIVE_TOOLS.some(t => t.name === e.tool)) return mcpLive(e);
+    if (MCP_BLOCK_TOOLS.some(t => t.name === e.tool)) return mcpBlocks(e);
     if (e.tool === 'run_script') return mcpScript(e);
     if (e.tool === 'library_add') return mcpLibrary(e);
     await analysisSettled();

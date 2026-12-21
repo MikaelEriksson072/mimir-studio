@@ -61,7 +61,7 @@ test('MCP: an AI client adds the program\'s music and graphics to the library; t
 
   await test.step('the tool is listed, as one that is not read-only', async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(18);
+    expect(tools).toHaveLength(20);
     const t = tools.find(x => x.name === 'library_add')!;
     expect(t.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     expect(Object.keys((t.inputSchema as { properties: object }).properties)).toEqual(['items', 'reason']);

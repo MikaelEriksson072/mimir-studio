@@ -18,7 +18,7 @@ ask it why the program does not do what you meant: it can run it, see the screen
 
 ## What a client can do
 
-Mimir gives a client eighteen tools, in five groups.
+Mimir gives a client twenty tools, in six groups.
 
 **Reading the program.** These nine work on the program as it is analysed. All but the last only read.
 
@@ -52,6 +52,14 @@ alike. See [Running and debugging](#running-and-debugging) below.
 | `asm_read` | The files of the project's folder, or the lines of one file with their numbers, as the editor has them now. |
 | `asm_check` | Whether the sources assemble with Mimir's own assembler: the errors by file and line, warnings and likely mistakes, and where the program starts. |
 | `asm_write` | Changes to the project's text files: lines replaced, lines put in, lines taken away, or a whole file written (a new file is made). |
+
+**An Assembler project's script blocks.** These work in an Assembler project only. See
+[Script blocks of an Assembler project](#script-blocks-of-an-assembler-project) below.
+
+| Tool | What it gives or does |
+|---|---|
+| `script_blocks` | The [script blocks](10-assembler.md#script-blocks) in the sources and how each stands, and the scripts a block can call: the project's, the script library's and the templates. For one script: its inputs with their types, own values and alternatives, and its outputs. |
+| `script_block` | Puts a script block in a source, or changes the one on a line, and runs it: the lines its scripts gave are written into the source. |
 
 **Running a script.** See [Scripts a client runs](#scripts-a-client-runs) below.
 
@@ -216,13 +224,13 @@ the entry for it.
 
 ## Changes a client asks for
 
-Two tools change your project: `annotate` (names, comments and types in a re-assembled program) and `asm_write`
-(the files of an Assembler project). A third does when the client asks it to: `run_script`, with what its script's
+Three tools change your project: `annotate` (names, comments and types in a re-assembled program), `asm_write`
+(the files of an Assembler project) and `script_block` (a script block in one of its sources). A fourth does when the client asks it to: `run_script`, with what its script's
 run changed. One more changes nothing in the project but writes files of yours: `library_add`, which adds to the
 library. Two tools run the program without changing the project: `debug` and `build_run`. What happens when a
 client calls them is set by **What clients may do**:
 
-| Setting | `annotate`, `asm_write`, `library_add`, and the changes of `run_script` | `debug`, `build_run`, and a script's run |
+| Setting | `annotate`, `asm_write`, `script_block`, `library_add`, and the changes of `run_script` | `debug`, `build_run`, and a script's run |
 |---|---|---|
 | **Read only** | Refused. The client is told that Mimir is set to read only. | Refused, with the same message. |
 | **Ask before each change** | Mimir shows you the changes and makes them when you choose **Apply**. This is how Mimir comes. | Done without asking. |
@@ -314,6 +322,51 @@ not in the file, a data file, a batch file, a path outside the folder), the clie
 
 > **Note:** While the Assembler is debugging, the sources cannot change, and `asm_write` is refused. The client is
 > told to stop the debugger first.
+
+## Script blocks of an Assembler project
+
+A [script block](10-assembler.md#script-blocks) is a part of a source that a script wrote: a table, sprites, chars,
+a bitmap, a screen or code, under labels the program uses. A client can put one in and run it, as you do with
+**Insert block → Script**. That way it gets a sine table or the frames of an animation from a script, in place of
+writing hundreds of `.byte` lines itself, and the block can be run again with other values later, by you or by it.
+
+**What it reads.** `script_blocks` lists the blocks the sources have, each with its scripts, the values of its
+inputs, its labels and how it stands: as its scripts make it, to be run again, or changed by hand. It also lists
+the scripts a block can call: the project's own, those of the script library, and the templates of **Insert block**
+(the sprite, char, bitmap and screen animations, the tables). Asked about one script, it says what the script takes
+and gives: each input with its type, its own value and, when it is one of a few (`true` or `false`, `over`,
+`cut` or `after`), the alternatives.
+
+**What it asks for.** With `script_block` the client names a source and a line. On a line of a block that is
+there, that block is changed and run again: the client gives only the inputs that change, and the rest stay. On any
+other line a new block goes in before it, and the client names the script. It can put more scripts after the first,
+in series: each takes what the ones before it gave, by itself where the names
+and types fit. A block keeps its labels, so the code that uses them goes on working.
+
+Mimir runs the scripts before anything is written. With **Ask before each change**, this dialog then comes up over
+the window:
+
+<!-- shot: the dialog that asks before a client's script block is written: who asks, the block and what it writes, the client's reason, the lines its script gave, whether the sources assemble, Decline and Apply -->
+![The dialog that asks before a client's script block is written](images/mcp-approve-block.png)
+
+1. Who asks: the client, as it names itself.
+2. The block: its scripts, what it writes under which labels, a template that is added to your project's scripts with it, and what the scripts printed.
+3. Its reason, in its own words.
+4. The file, and the lines the scripts gave, green with `+`. A block that is changed also has red lines with `-`: the ones it had.
+5. Whether the sources assemble with the block in them, and the first errors when they do not.
+6. **Decline** writes nothing and tells the client so. It has the focus, and `Esc` does the same.
+7. **Apply** writes the block.
+
+The block is written in the file's editor, where `Ctrl+Z` takes it back. A template the block calls is added to
+your project as a script of its own, under **Scripts**, so the block can be run again; it stays when you undo.
+After that the block is yours as any other: its row is in **Scripts in the code**, and the Inspector has its inputs.
+
+Nothing is written when a value does not fit its input's type, when a script stops with an error, or when the
+block's lines would break sources that assembled. The client is told why. A client cannot delete a block with this
+tool; it can take its lines away with `asm_write`, which shows you the lines first.
+
+> **Note:** While the Assembler is debugging, the sources cannot change, and `script_block` is refused. The client
+> is told to stop the debugger first.
 
 ## Scripts a client runs
 
@@ -475,6 +528,8 @@ The list is kept while Mimir runs, the newest 200 calls.
   or write outside the project's folder.
 - A client cannot open another project or file, mount a disk, export, run a script of your project, or start VICE or
   a real C64. A script it writes itself can ask for some of this, and it is not done.
+- A client's script block calls a script of your project, of the script library or a template. It cannot give a
+  block a script it wrote itself, and it cannot change or remove a script of your project.
 - A client adds to the library only what is in the open program: not a file of your computer, and not bytes it
   made itself. It cannot remove, rename or change a file of the library, or its playlists and snapshots.
 - A client cannot change watchpoints or a breakpoint's condition, only put breakpoints in and take them away.

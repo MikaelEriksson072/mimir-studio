@@ -4,7 +4,7 @@
  * sources, to run or build, and to write what is not written yet before the window closes or the project does. */
 import { create } from 'zustand';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmBlockCount, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockGfx, BlockKind, CodeLibBuilt, CodeLibKind, ScriptBlockState, ScriptLang, Settings, TextEncoding } from '@mimir/core';
-import type { BlockChoice } from '@mimir/core';
+import type { BlockChoice, McpBlockAsk, McpBlockJob, McpBlockScript, ScriptBlockPlan, ScriptBlockStatus } from '@mimir/core';
 import type { LibraryRef } from './library';
 
 /** what the window asks the Assembler tab for; `block`: Insert block, of a kind or with a library item; `log`: `text`
@@ -104,6 +104,9 @@ export interface AsmLive { mem: Uint8Array; pc: Addr; where: string | null; whol
  *  the main file (a path in the project's folder) */
 export interface AsmBuilt { prg: Uint8Array; prgPath: string; vsPath: string | null; main: string }
 
+/** a script block an AI client asked for (script_block), run and not written: its job, what the run gave and what
+ *  the scripts printed; or why it was not run */
+export type AsmBlockRan = { error: string } | { made: McpBlockJob; plan: ScriptBlockPlan; prints: string[] };
 /** a build asked for by an AI client, as it went: the assembler, whether it built (null: it did not run), what it
  *  logged, its problems, and whether the program was started in Mimir's C64 */
 export interface AsmBuildDone { tool: string; ok: boolean | null; log: string; problems: { file: string; line: number; msg: string }[]; started: boolean }
@@ -184,6 +187,11 @@ interface AsmLinkState {
   debugDo: (r: ScriptDebugRequest, by: string) => Promise<void>;
   scriptDo: (r: ScriptAssemblerRequest, by: string) => Promise<void>;
   buildDo: (run: boolean) => Promise<AsmBuildDone | null>;
+  /** the script blocks of the sources as they stand now and the scripts a block can call (the project's, the
+   *  library's, the templates), for an AI client's script_blocks (the tab sets it; null: no folder open); and a
+   *  block a client asked for, run as Run and insert runs it, nothing written (script_block) */
+  blockInfo: () => { blocks: ScriptBlockStatus[]; scripts: McpBlockScript[] } | null;
+  blockRun: (ask: McpBlockAsk) => Promise<AsmBlockRan>;
   /** what is not written yet, written (the tab sets it) */
   flush: () => Promise<unknown>;
   /** the main file built (what is not written yet is written first); null: it was not (the tab said why) */
@@ -199,13 +207,14 @@ const none = () => Promise.resolve();
 const noBuild = () => Promise.resolve(null);
 const noData = () => null;
 const noBuilt = () => Promise.resolve(null);
+const noBlock = () => Promise.resolve({ error: 'The Assembler tab has no folder open: there is no source to put a script block in. Nothing was run.' });
 /** no folder open: no text files, no caret */
 const NO_PLACE = { cursor: null, sel: null };
 const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplTaken: [], tplHw: 'import' as Settings['hwInclude'], caret: null, selection: null, blockTarget: null, blockCount: null, blockCountWant: null, blockScript: null, blockColours: null };
 export const useAsmLink = create<AsmLinkState>(set => ({
-  program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, checkNow: noData, scriptData: noData, debugLive: noData, debugDo: none, scriptDo: none, buildDo: noBuilt, flush: none, buildPrg: noBuild,
+  program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, checkNow: noData, scriptData: noData, debugLive: noData, debugDo: none, scriptDo: none, buildDo: noBuilt, blockInfo: noData, blockRun: noBlock, flush: none, buildPrg: noBuild,
   set: p => set(p),
   request: (what, o) => set(s => ({ ask: { what, n: (s.ask?.n ?? 0) + 1, ...o } })),
   showAddr: addr => set(s => ({ show: { addr, n: (s.show?.n ?? 0) + 1 } })),
-  reset: () => set({ program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, checkNow: noData, scriptData: noData, debugLive: noData, debugDo: none, scriptDo: none, buildDo: noBuilt, flush: none, buildPrg: noBuild }),
+  reset: () => set({ program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, notes: [], analysis: null, place: NO_PLACE, live: null, checkNow: noData, scriptData: noData, debugLive: noData, debugDo: none, scriptDo: none, buildDo: noBuilt, blockInfo: noData, blockRun: noBlock, flush: none, buildPrg: noBuild }),
 }));

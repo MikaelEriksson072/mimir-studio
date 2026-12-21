@@ -69,6 +69,15 @@ const EDITS = {
     { file: 'main.asm', from: 10, text: '        lda #$01\n        sta $d800,x' },
   ],
 };
+/** script_block's picture: a program that shows sprite 0 and has no sprite yet, and the block a client asks for */
+const SHIP = [
+  'BasicUpstart2(start)', '', 'start:  lda #(ship & $3fff) / 64', '        sta $07f8', '        lda #1', '        sta $d015', '        lda #120', '        sta $d000', '        sta $d001',
+  '        rts', '', '* = $2000 "sprites"', '',
+].join('\n');
+const BLOCK = {
+  file: 'main.asm', line: 13, script: 'anim_star', inputs: { frames: 8, filled: false }, outputs: { sprites: 'ship', count: 'ship_frames' },
+  reason: 'The program shows sprite 0 and has no sprite yet: a star that turns, in eight frames',
+};
 
 export const SHOTS: Shot[] = [
   {
@@ -152,6 +161,33 @@ export const SHOTS: Shot[] = [
     area: page => approve(page),
     callouts: [
       { at: page => approve(page).locator('.modal-head span').first(), place: 'left' },
+      { at: page => approve(page).locator('.mcp-reason'), place: 'left' },
+      { at: page => approve(page).getByLabel('Changes to main.asm'), place: 'left' },
+      { at: page => approve(page).locator('#mcp-write-check'), place: 'left' },
+      page => approve(page).getByRole('button', { name: 'Decline' }),
+      page => approve(page).getByRole('button', { name: 'Apply' }),
+    ],
+  },
+  {
+    name: 'mcp-approve-block',
+    start: 'start',
+    settings: { mcpOn: true },
+    prepare: ({ work }) => { mkdirSync(join(work, 'ship')); writeFileSync(join(work, 'ship', 'main.asm'), SHIP); },
+    setup: async ctx => {
+      const { page } = ctx;
+      await button(page, 'Assembler…').click();
+      await stubDialogs(ctx.app, { open: [join(ctx.work, 'ship')] });
+      await button(page, 'Open folder…').click();
+      await page.locator('.scr-editor .view-lines').first().waitFor();
+      const client = await connect(page);
+      // (not waited for: the call is answered when the dialog is, and the app closes with it open)
+      void client.callTool({ name: 'script_block', arguments: BLOCK }).catch(() => undefined);
+      await approve(page).waitFor();
+    },
+    area: page => approve(page),
+    callouts: [
+      { at: page => approve(page).locator('.modal-head span').first(), place: 'left' },
+      { at: page => approve(page).getByLabel('The script block'), place: 'left' },
       { at: page => approve(page).locator('.mcp-reason'), place: 'left' },
       { at: page => approve(page).getByLabel('Changes to main.asm'), place: 'left' },
       { at: page => approve(page).locator('#mcp-write-check'), place: 'left' },

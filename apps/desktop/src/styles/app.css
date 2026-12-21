@@ -1395,6 +1395,8 @@ button.tpl-ph:disabled { cursor: default; color: var(--fg-2); }
 .mcp-approve .modal-head svg { color: var(--warn); }
 .mcp-sub { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fg-3); margin: 10px 0 4px; }
 .mcp-reason q { font-style: italic; }
+/* a script block a client asks for (script_block): what it is and writes, over its lines */
+.mcp-block { display: flex; flex-direction: column; gap: 3px; margin: 8px 0 2px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel-2); font-size: 12px; overflow-wrap: anywhere; }
 .mcp-changes { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 .mcp-changes li { padding: 4px 10px; font-size: 12px; overflow-wrap: anywhere; }
 .mcp-changes li + li { border-top: 1px solid var(--line); }

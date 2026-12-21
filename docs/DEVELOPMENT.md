@@ -1669,6 +1669,20 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     template whose input gets `of …` changes the declaration tests (`asm-script-blocks.test.ts`,
     `color-tables.test.ts`). A new template changes the counts in `script-templates-js/py.test.ts`,
     `app-build.spec.ts`, `app-scripts.spec.ts`, `assembler.spec.ts` and `script-series.spec.ts`.
+81. Script blocks over MCP (spec 13.11, Skriptblock): `script_blocks` (read) and `script_block` (write) in core's
+    `mcp-blocks.ts`, the last two of `MCP_TOOLS` (twenty). The tools are pure functions as the others; what only the
+    Assembler's view knows goes over `useAsmLink`: `blockInfo()` (the blocks with their states and the scripts a
+    block can call: the project's, the library's, the templates as `McpBlockScript`) and `blockRun(ask)`, which
+    makes the job (`mcpBlockJob`) and runs the scripts with `runBlockScript` and writes nothing. `App.tsx`
+    (`mcpBlocks`) turns the run into the change of one file (`mcpBlockPlan`, an `McpAsmWritePlan` of the whole
+    new text, so the dialog and the write are `asm_write`'s: `McpApproveWrite` with `block`, `scriptDo`), adds the
+    templates the block calls (`addBlockScript`) and answers (`mcpBlockAnswer`). `mcpBlockJob` mirrors the block's
+    dialog (`AsmScriptBlock.tsx`): a series wired with `blockChainTakes`, `multicolor` from
+    `blockChainMulticolor`, the labels kept when the last script changes (same name, or the only one of its kind:
+    `outKind` is the dialog's `outClass`). A rule changed in one of the two is changed in the other. A new MCP tool
+    changes the counts in core's `mcp.test.ts`, `mcp-script.test.ts`, `mcp-library.test.ts` and
+    `mcp-blocks.test.ts`, the list of write tools in `mcp-live.test.ts`, and e2e `mcp.spec.ts` (the names in
+    order), `mcp-script.spec.ts`, `mcp-library.spec.ts` and `mcp-blocks.spec.ts`.
 
 ## Roadmap
 
