@@ -5742,8 +5742,14 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       - Den automatiska kopplingens tredje regel (en input med samma namn och typ hos ett tidigare skript) gäller
         bara tal (`frames`, `cols`, `rows`, `multicolor`): hur ett skript sätter ihop (`join`) följer inte med.
       - Dialogens listor i en serie visar bara de skript som kan gå vidare med det som skripten före ger (ta in
-        deras tabell, grafik eller text, inte bara ett tal); projektets och bibliotekets övriga står sist under
-        *Cannot go on with what … gives* (de som inte kan ta något alls går inte att välja). I skriptets ram står i
+        deras tabell, grafik eller text, inte bara ett tal). Användaren, senare samma dag: "filtrera bort tilläggs
+        skripts(i listan av skripts) som ej går att använda från bas skriptet." De övriga står alltså inte i listan
+        alls (först stod de sist under *Cannot go on with what … gives*); finns inget som kan säger listan *No
+        script can go on with what … gives*. Ett sådant skript som källan ändå har i serien (skrivet för hand, eller
+        en äldre kopia av en mall) står kvar i sin egen lista med *(cannot go on with what … gives)* tills ett annat
+        väljs. Det första skriptets lista är som förut, och Inspektorns *Then* hade redan bara de skript som tar in
+        blockets slag av grafik. **Mitt val:** ett skript som bara kan ta ett tal räknas som oanvändbart när
+        skripten före ger mer än tal (det går att skriva för hand i källan). I skriptets ram står i
         varningsfärg varför det inte går (*… cannot go on with what anim_star gives (sprites: sprite[], count:
         number): it has no input that takes sprites in, only a number of it*) och vad som hjälper: en mall som nu
         kan (en äldre kopia i projektet pekas till mallen, som läggs till som en ny kopia), eller vilken input ett

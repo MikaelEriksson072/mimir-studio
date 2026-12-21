@@ -1651,6 +1651,8 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `gfxSourceInput` (what the Inspector gives the block's drawn graphics to) leaves it out, `gfxSeriesInput` takes
     it. The five sprite templates that draw get it, `join` and the kit's `joined` in `template()` of
     `sprite-anims.ts`, which rewrites the two lines that give their sprites (it throws when a body lacks them).
+    The dialog's lists of a series (`seriesOptions` in `AsmScriptBlock.tsx`) have only the scripts that `carries`
+    says can go on; the one a step stands at is kept in its list when it cannot.
 
 ## Roadmap
 

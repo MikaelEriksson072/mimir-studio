@@ -253,19 +253,20 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     });
   };
   const ownTemplate = !!script && (script.source === COLORTABLE_JS.source || script.source === COLORTABLE_PY.source);
-  /** the scripts a list of the series offers: those that can go on with what the scripts before give (the
-   *  project's, the library's, a template's copy), and under them, not to be chosen, the project's and the library's
-   *  that take none of it in */
-  const seriesOptions = (b: { specs: ScriptBlockSpec[]; names: string[] }) => {
+  /** whether any script or template can go on with what the scripts before give */
+  const anyGoesOn = (b: { specs: ScriptBlockSpec[] }) => scripts.some(x => carries(b.specs, specOf(x))) || TEMPLATES.some(t => carries(b.specs, specOf(t)));
+  /** the scripts a list of the series offers: only those that can go on with what the scripts before give (the
+   *  project's, the library's, a template's copy). The ones that take none of it in are left out: they could not be
+   *  used there. `now`: the script the list stands at, kept in it when it is one of those (the source has it). */
+  const seriesOptions = (b: { specs: ScriptBlockSpec[]; names: string[] }, now?: BlockScriptChoice | null) => {
     const can = (x: Pick<BlockScript, 'source' | 'code'>) => carries(b.specs, specOf(x));
-    const mine = scripts.filter(x => x.from === 'project' && can(x)), lib = scripts.filter(x => x.from === 'library' && can(x)), not = scripts.filter(x => !can(x));
+    const mine = scripts.filter(x => x.from === 'project' && can(x)), lib = scripts.filter(x => x.from === 'library' && can(x));
     const tpl = TEMPLATES.map((t, k) => ({ t, k })).filter(x => can(x.t)), last = b.names[b.names.length - 1] ?? 'the script before it';
     return <>
+      {now && !can(now) && <option value={now.name}>{now.name} · {codeWord(now.code)} (cannot go on with what {last} gives)</option>}
       {mine.length > 0 && <optgroup label="The project's scripts">{mine.map(x => <option key={x.name} value={x.name}>{x.name} · {codeWord(x.code)}</option>)}</optgroup>}
       {lib.length > 0 && <optgroup label="The library's scripts">{lib.map(x => <option key={x.name} value={x.name}>{x.name} · {codeWord(x.code)}</option>)}</optgroup>}
       {tpl.length > 0 && <optgroup label="A new script from a template">{tpl.map(({ t, k }) => <option key={`${t.name}-${t.code}`} value={`+${k}`}>{t.title} · {codeWord(t.code)}</option>)}</optgroup>}
-      {/* (one that can take a number of it may still be chosen: a size worked out by one script, a table made by the next) */}
-      {not.length > 0 && <optgroup label={`Cannot go on with what ${last} gives`}>{not.map(x => <option key={x.name} value={x.name} disabled={!goesOn(b.specs, specOf(x))}>{x.name} · {codeWord(x.code)}</option>)}</optgroup>}
     </>;
   };
   /** what is wrong with a script of the series as it stands, said in its own frame (null: nothing): it takes no
@@ -360,7 +361,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
                 <span className="ab-head">Then</span>
                 <select aria-label={`Then ${nth}`} className="scb-script" value={x.script ? st.name : ''} title={`The script that runs after ${b.names[b.names.length - 1] ?? 'the one before it'} and goes on with what it gave`} onChange={e => pickStep(e.target.value, k)}>
                   {!x.script && <option value="">{st.name} (no such script)</option>}
-                  {seriesOptions(b)}
+                  {seriesOptions(b, x.script)}
                 </select>
                 {x.script?.from === 'project' && <button className="btn small" onClick={() => host.openScript(st.name)} title="Close this and show the script in the Scripts tab">Show {st.name}</button>}
                 <button className="btn small" aria-label={`Take step ${nth} out of the series`} title={`Take ${st.name} out of the series: the scripts after it take what the ones before it give, where they can`} onClick={() => setThen(list => list.filter((_, j) => j !== k))}><Icon name="x" size={12} />Remove</button>
@@ -387,8 +388,8 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
         })}
         {spec.outputs.length > 0 && <div className="ab-row scb-then-add">
           <span className="ab-head">Then</span>
-          <select aria-label="Then another" className="scb-script" value="" title={`Another script after ${lastScript?.name ?? 'it'}, in series: it takes what that one gave (a table, graphics, a text) and goes on with it. The block then writes what the last script gives`} onChange={e => pickStep(e.target.value)}>
-            <option value="">Another script goes on with what {lastScript?.name ?? 'it'} gives…</option>
+          <select aria-label="Then another" className="scb-script" value="" title={`Another script after ${lastScript?.name ?? 'it'}, in series: it takes what that one gave (a table, graphics, a text) and goes on with it. The block then writes what the last script gives. The list has the scripts that can take it in: one needs an input of its type`} onChange={e => pickStep(e.target.value)}>
+            <option value="">{anyGoesOn(before(steps.length)) ? <>Another script goes on with what {lastScript?.name ?? 'it'} gives…</> : <>No script can go on with what {lastScript?.name ?? 'it'} gives</>}</option>
             {seriesOptions(before(steps.length))}
           </select>
         </div>}

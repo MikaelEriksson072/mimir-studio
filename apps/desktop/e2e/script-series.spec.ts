@@ -269,7 +269,7 @@ const DOTS = [
   '',
 ].join('\n');
 
-test('two animations that draw, in series: a star, then an explosion joined with it (over it, or after it); a script that takes no sprites in is told from the ones that do, with what to do', async ({ workDir: work, userData, app, page }) => {
+test('two animations that draw, in series: a star, then an explosion joined with it (over it, or after it); the lists of a series leave out the scripts that cannot go on, and one the source has all the same is told why, with what to do', async ({ workDir: work, userData, app, page }) => {
   const dir = join(work, 'idraw');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
@@ -295,15 +295,37 @@ test('two animations that draw, in series: a star, then an explosion joined with
   await expect.poll(flat).toContain('\n// @script anim_star\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
   await expect.poll(disk).toMatch(/\n\.const ship_count = \$10 /);
 
-  await test.step('the dialog: a script that takes no sprites in cannot go on with them, and its frame says so and what does', async () => {
+  await test.step('the dialog\'s list has only the scripts that can go on with the star\'s sprites: dots, which takes none in, is not in it', async () => {
     await openInspector();
     await block.getByRole('button', { name: 'Edit…' }).click();
     const more = own.getByLabel('Then another', { exact: true });
-    // the list: the ones that take the star's sprites in; dots, which takes only a number, apart under them
-    await expect(more.locator('optgroup[label="Cannot go on with what anim_star gives"] option')).toHaveText(['dots · JavaScript']);
-    expect(await more.locator('optgroup[label="A new script from a template"] option').allTextContents()).toContain('Sprite animation: explosion · JavaScript');
-    await more.selectOption({ label: 'dots · JavaScript' });
+    await expect(more.locator('option', { hasText: 'dots' })).toHaveCount(0);
+    // (the star itself is one of them: its before takes sprites in)
+    await expect(more.locator('optgroup[label="The project\'s scripts"] option')).toHaveText(['anim_star · JavaScript']);
+    await expect(more.locator('optgroup[label="The library\'s scripts"]')).toHaveCount(0);
+    const offered = await more.locator('optgroup[label="A new script from a template"] option').allTextContents();
+    expect(offered).toContain('Sprite animation: explosion · JavaScript');
+    expect(offered).toContain('Sprite animation: sprite turned round · Python');
+    // (and no template that makes a table or chars: nothing of theirs takes sprites in)
+    expect(offered.filter(o => !o.startsWith('Sprite animation: '))).toEqual([]);
+    expect(offered).toHaveLength(18);
+    // the first script's own list is as it was: every script that gives something
+    await expect(own.getByLabel('Script', { exact: true }).locator('option', { hasText: 'dots · JavaScript' })).toHaveCount(1);
+    await own.getByRole('button', { name: 'Cancel' }).click();
+    await expect(own).toBeHidden();
+  });
+
+  await test.step('a block whose source has such a script after the star: its frame says why it cannot go on and what does, and the list keeps it until another is chosen', async () => {
+    // written by hand in the source, under the star's line
+    await line(/@script\s+anim_star/).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('// @then dots');
+    await expect.poll(disk).toContain('// @script anim_star\n// @then dots\n');
+    await page.locator('.scr-editor .codelens-decoration a', { hasText: 'Edit…' }).click();
     const step = step2(own), wrong = step.getByLabel('What is wrong with step 2');
+    await expect(step.getByLabel('Then 2', { exact: true })).toHaveValue('dots');
+    await expect(step.getByLabel('Then 2', { exact: true }).locator('option', { hasText: 'dots' })).toHaveText(['dots · JavaScript (cannot go on with what anim_star gives)']);
     await expect(wrong).toContainText('dots cannot go on with what anim_star gives (sprites: sprite[], count: number): it has no input that takes sprites in, only a number of it.');
     await expect(wrong).toContainText('A script goes on with it when it declares an input of that type, such as // @in source: sprite[]');
     await expect(own.getByRole('button', { name: 'Run and update' })).toBeDisabled();
@@ -312,6 +334,8 @@ test('two animations that draw, in series: a star, then an explosion joined with
     await step.getByLabel('Then 2', { exact: true }).selectOption({ label: 'Sprite animation: explosion · JavaScript' });
     await expect(step.getByLabel('Then 2', { exact: true })).toHaveValue('anim_explosion');
     await expect(wrong).toHaveCount(0);
+    // (dots is gone from the list now that the series does not have it)
+    await expect(step.getByLabel('Then 2', { exact: true }).locator('option', { hasText: 'dots' })).toHaveCount(0);
     await expect(step.getByLabel('Input before of anim_explosion takes')).toHaveValue('sprites');
     await expect(step.getByLabel('Input frames of anim_explosion takes')).toHaveValue('frames');
     await expect(step.getByLabel('Input join of anim_explosion takes')).toHaveValue('');

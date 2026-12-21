@@ -696,9 +696,9 @@ what the ones before it gave and goes on with it, and the block writes what the 
 3. **Outputs** are now the last script's. **Try it** runs the scripts in order and shows what each printed.
 4. **Remove** takes a script out of the series; the list in its frame changes it for another.
 
-The lists of a series offer the scripts that can go on with what the ones before give. The project's and the library's
-other scripts are last, under **Cannot go on with what … gives**. If a script in the series cannot take in what came
-before it, its frame says so in the warning colour, and what to do. The block's labels stay as they are when the last
+The lists of a series have only the scripts that can go on with what the ones before give: a script needs an input
+that takes their table, graphics or text in. Scripts that cannot are not listed. If the source has such a script in a
+series all the same, its frame says so in the warning colour, and what to do. The block's labels stay as they are when the last
 script changes, so the program still finds its table or its sprites.
 
 In the source, a series is a `// @then name` line for each script after the first, and `// @in input <- output`
