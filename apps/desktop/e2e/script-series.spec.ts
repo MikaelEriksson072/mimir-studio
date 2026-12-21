@@ -339,7 +339,9 @@ test('two animations that draw, in series: a star, then an explosion joined with
     await expect(step.getByLabel('Input before of anim_explosion takes')).toHaveValue('sprites');
     await expect(step.getByLabel('Input frames of anim_explosion takes')).toHaveValue('frames');
     await expect(step.getByLabel('Input join of anim_explosion takes')).toHaveValue('');
-    await expect(step.getByLabel('Input join of anim_explosion', { exact: true })).toHaveAttribute('placeholder', '"over"');
+    // (how it is joined is one of three: a list, the script's own first)
+    await expect(step.getByRole('combobox', { name: 'Input join of anim_explosion', exact: true })).toHaveValue('');
+    await expect(step.getByRole('combobox', { name: 'Input join of anim_explosion', exact: true }).locator('option')).toHaveText(["over (the script's own)", 'over', 'cut', 'after', 'Another value…']);
     // the block's labels stay: the sprites are still ship (the program points a sprite at it), their number ship_count
     await expect(own.getByLabel('Label of sprites')).toHaveValue('ship');
     await expect(own.getByLabel('Label of count')).toHaveValue('ship_count');
@@ -359,14 +361,16 @@ test('two animations that draw, in series: a star, then an explosion joined with
     const step = block.getByRole('group', { name: 'Step 2 of the series' });
     await expect(step.getByRole('combobox', { name: 'Then 2', exact: true })).toHaveValue('anim_explosion');
     await expect(step.getByLabel('Input before of anim_explosion takes')).toHaveText('← sprites of anim_star');
-    const how = step.getByRole('textbox', { name: 'Input join of anim_explosion' });
-    await how.fill('"after"');
-    await how.press('Enter');
+    // (chosen in its list: the script runs with it at once)
+    const how = step.getByRole('combobox', { name: 'Input join of anim_explosion', exact: true });
+    await expect(how).toHaveValue('');
+    await how.selectOption({ label: 'after' });
     await expect.poll(flat).toContain('\n// @in before <- sprites\n// @in join = "after"\n// @out sprites = ship\n');
     await expect.poll(disk).toMatch(/\n\.const ship_count = \$20 /);
     expect(disk()).toContain('        // sprite 31 of 32: 24×21\n');
     await openInspector();
     await expect(state).toContainText('up to date');
+    await expect(how).toHaveValue('"after"');
     await block.locator('.insp-asm-script').evaluate(e => e.scrollIntoView({ block: 'center' }));
     await shot(page, 'script-series-after');
   });

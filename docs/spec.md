@@ -5816,6 +5816,49 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
         `blockChainMulticolor`, vågor → inverterade med färgerna, tunnel → inverterad med märket `bitmap
         multicolor` och cykeln); e2e `assembler.spec.ts` (Inspektorn: tecken scrollade → inverterade, tunneln i
         Python → inverterad).
+    - **Alternativ i en lista** (2026-12-21, samma dag). Användaren: "när man matar in i fälten i block skripten,
+      måste man skriva true och false, cut och så vidare. Skulle du kolla möjligheten att ha en pull down meny för
+      alternativen?" En input som har alternativ visas som en lista (rullgardinsmeny) i stället för ett fält att
+      skriva i, på alla tre ställen där ett skriptblocks inputs ges: blockets dialog (*Insert block → Script*,
+      *Edit…*), Inspektorns *Script* och *Insert block* för grafik (*Animations and scripts…*).
+      - **Vilka inputs.** En `bool` har alltid listan `true` och `false`, utan att skriptet säger något. En text
+        eller ett tal får en lista när skriptet räknar upp värdena i typen, med ordet `of`:
+        `// @in join: text of over|cut|after = "over"`, `// @in step: byte of 1|2|4|8 = 2`. Orden är bokstäver,
+        siffror och `_`; talen är hela decimala tal (med `-` för de typer som har tecken) inom typens gränser.
+        `of` går bara på en hel input eller output, inte inne i en serie eller en post, och inte på `bool`
+        (`parseBlockType` i `script-block.ts`; `choices` på typen; `blockTypeText` skriver tillbaka den).
+      - **Listan** (`InputChoice.tsx`, delad av de tre ställena). Första raden är skriptets eget värde, som
+        "over (the script's own)": den väljs för att ta bort värdet ur blocket. Sedan alternativen. Ett värde som
+        står i källan men inte är något av dem (ett namn i programmet som `WIDE`, aritmetik som `2+1`, ett ord
+        skrivet för hand) står som en egen rad och behålls tills ett annat väljs. Sist *Another value…*, som ger
+        fältet tillbaka för att skriva ett värde; knappen ▾ bredvid fältet går tillbaka till listan. Ett skrivet
+        värde som blir ett av alternativen visas som det (`$04` och `2*2` är 4, `1` är `true`, `'cut'` är
+        `"cut"`: `blockChoiceOf`). Det som väljs skrivs som källan har det: `true`, `"after"`, `8`.
+      - **Var det händer.** I Inspektorn körs skriptet direkt när ett alternativ väljs (som Enter i ett fält), och
+        efter ett värde skrivet under *Another value…* och Enter visas listan igen, med det värdet. I
+        dialogen och i *Insert block* ändras värdet, och raden under säger vad det läses som, som förut.
+        `BlockInputInfo` (och Inspektorns `AsmScriptIn`) har `choices`, `choice` (vilket alternativ värdet är)
+        och `own` (skriptets eget värde som listan säger det).
+      - **En lista är ett erbjudande, ingen regel.** Typen kontrollerar inte att värdet är ett av de uppräknade
+        (`blockValue` är som förut): skriptet säger själv vad det tar. Vågformsmallen tar t.ex. också `sin` och
+        `ramp` för `sine` och `saw`, och block som redan står i källan fortsätter fungera som de gjorde.
+      - **Mallarna** som har en input som är ett av några ord räknar upp dem: `join` (over, cut, after) i de
+        fem ritande spritemallarna, `shape` (24 former), `envelope` och `rounding` i `waveform`, `effect`
+        (11) och `nibble` i `colortable`; i JavaScript och Python. Äldre kopior av mallarna i ett projekt ändras
+        inte (deras `bool`-inputs får listan ändå); mallen väljs på nytt för en som har listorna. När ett skript
+        byts mot ett annat behåller en input sitt värde om namn och typ är desamma, och typen jämförs då utan de
+        uppräknade värdena (`blockTypeBase`), så en äldre kopias `join: text` är samma input som mallens.
+      - **Mina val, inte användarens ord:** att bygga det (frågan var om möjligheten fanns); ordet `of` och
+        `|` som skrivsätt; att `bool` får listan utan deklaration; raden med skriptets eget värde först;
+        *Another value…* och vägen tillbaka; att värdet inte kontrolleras mot listan; att tal också kan räknas
+        upp; vilka mallars inputs som fick listor; att ett val i Inspektorn kör skriptet direkt.
+      - Prövat: core `script-input-choices.test.ts` (typen läst och skriven, felen, erbjudande och ingen regel,
+        listan för bool, text och tal, vilket alternativ ett skrivet värde är, ett blocks inputs, mallarnas
+        listor i båda språken); e2e `script-input-choices.spec.ts` (dialogen: listorna, ett val, *Another
+        value…* med ett namn och tillbaka, *Edit…*, första raden tar bort värdet, ett värde skrivet i källan;
+        Inspektorn: `filled` vald, skriptet kört, fältet och tillbaka; *Insert block*: listorna och ett val som
+        går in i blocket), `script-series.spec.ts` (`join` vald i Inspektorn), `assembler.spec.ts`
+        (vågformens `shape` vald i dialogen, stjärnans listor i *Insert block*).
 
     **Mina val, inte användarens ord:** `@then` och pilen `<-` som skrivsätt; att blocket bara skriver det sista
     skriptets outputs; att en pil först söker en output och sedan en input med namnet; att ett skript som inte tar

@@ -2587,8 +2587,12 @@ test('Insert block in the Assembler: a table of a curve (drawn as it is chosen, 
   const own = page.getByRole('dialog', { name: 'Script block' });
   await expect(own.getByLabel('Script', { exact: true })).toHaveValue('waveform');
   await expect(own.getByLabel('Input shape', { exact: true })).toHaveValue('"sine"');
-  await expect(own.getByLabel('Input envelope', { exact: true })).toHaveAttribute('placeholder', '"none"');
-  await own.getByLabel('Input shape', { exact: true }).fill('"square"');
+  // (the inputs that are one of a few words are lists: the shapes, and the script's own value first)
+  const shape = own.getByRole('combobox', { name: 'Input shape', exact: true }), envelope = own.getByRole('combobox', { name: 'Input envelope', exact: true });
+  await expect(shape.locator('option')).toHaveText(["sine (the script's own)", 'sine', 'cosine', 'triangle', 'saw', 'sawdown', 'square', 'trapezoid', 'harmonics', 'noise', 'bounce', 'halfwave', 'bump', 'parabola', 'circle', 'bell', 'sinc', 'exp', 'log', 'smooth', 'easein', 'easeout', 'easeinout', 'ball', 'elastic', 'Another value…']);
+  await expect(envelope).toHaveValue('');
+  await expect(envelope.locator('option')).toHaveText(["none (the script's own)", 'none', 'attack', 'decay', 'swell', 'damp', 'Another value…']);
+  await shape.selectOption({ label: 'square' });
   await own.getByLabel('Input count', { exact: true }).fill('8');
   await own.getByLabel('Input duty', { exact: true }).fill('25');
   await shot(page, '60-curve-script-block');
@@ -4687,7 +4691,10 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   // its inputs: a field each, the script's own value in grey, read as the block reads them
   const ins = dialog.getByRole('group', { name: 'The script\'s inputs' });
   // (frames, points, inner, radius, filled; and before and join, for the sprites made before it in a series)
-  await expect(ins.getByRole('textbox')).toHaveCount(7);
+  await expect(ins.getByRole('textbox')).toHaveCount(5);
+  // (filled and join are one of a few: lists, the script's own value first)
+  await expect(ins.getByRole('combobox', { name: 'Input filled', exact: true }).locator('option')).toHaveText(["true (the script's own)", 'true', 'false', 'Another value…']);
+  await expect(ins.getByRole('combobox', { name: 'Input join', exact: true })).toHaveValue('');
   await expect(ins.getByRole('textbox', { name: 'Input frames' })).toHaveAttribute('placeholder', '16');
   await expect(ins.getByLabel('Input frames reads')).toContainText('the script\'s own');
   // what it makes, before it goes in: the script run, its frames played as the Inspector plays them
@@ -4756,7 +4763,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(dialog.getByRole('radiogroup', { name: 'Written as' })).toHaveCount(0);
   // its inputs: not the sprite it moves or its multicolour, which are the block's
   await expect(ins.getByRole('textbox', { name: 'Input source' })).toHaveCount(0);
-  await expect(ins.getByRole('textbox', { name: 'Input multicolor' })).toHaveCount(0);
+  await expect(ins.getByLabel('Input multicolor', { exact: true })).toHaveCount(0);
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('4');
   await ins.getByRole('textbox', { name: 'Input turn' }).fill('180');
   // its frames are the library's arrow turned round

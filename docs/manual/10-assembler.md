@@ -524,7 +524,8 @@ played from, with `<name>_init` and `<name>_play`. A picture gives up to four bl
 
 **Made by a script:** for Sprites, Charset, Bitmap and Screen, the **Script** row at the top has **Animations and
 scripts…**. It lists the animations to start from (in JavaScript or Python), the project's and the library's scripts
-that make that kind of graphics, and a new script to start from. Pick one, and its inputs are fields under it: an
+that make that kind of graphics, and a new script to start from. Pick one, and its inputs are fields under it (an
+input with alternatives, such as `true` or `false`, is [a list](#inputs-with-alternatives)): an
 empty field is the script's own value, shown in grey, and the line under a field says what the value comes to (`2*3`
 is `= 6 ($06)`), as the inspector does. A value it cannot read is said there, and **Insert** waits until it is put
 right. Under the fields, the script runs a moment after you stop typing and its **Frames** play as the inspector
@@ -667,10 +668,30 @@ To insert one: **Insert block** → **Script**, or + on **Scripts in the code**.
    added to the project.
 2. Give each **Input** a value: a number (with arithmetic, such as `255+23*2-(3+4)`), a name of the program, or for a
    series **From a table…** of your source. The line under the field says what the value is read as, or what is wrong.
+   An input that has alternatives is [a list](#inputs-with-alternatives) in place of a field: `true` and `false`,
+   or the values the script names.
 3. Tick the **Outputs** to write and give each its label.
 4. **Where the block goes** says the file and line, and what that line is inside.
 5. **Try it** runs the script and shows the lines it would write without changing the source; **Run and insert** writes
    them.
+
+#### Inputs with alternatives
+
+An input that is one of a few values is a list (a pull-down menu), so there is nothing to type or misspell:
+
+- a `bool` input lists **true** and **false**;
+- a text or a number whose script names its values lists them: how the drawing sprite animations join their sprites
+  (**over**, **cut**, **after**), the waveform's shape, envelope and rounding, the colour table's effect and nibble.
+
+The list's first line is the script's own value, such as *over (the script's own)*: choose it to take the value out
+of the block again. **Another value…**, last in the list, gives the field back, for a name of your program
+(`WIDE`) or arithmetic; the small ▾ beside the field returns to the list. A value the source already has that is
+none of the alternatives is a line of the list too, and stays until you choose another.
+
+The same lists are in the inspector's **Script** (a value chosen there runs the script at once) and among the
+inputs in **Insert block** when a script makes the graphics. In a script of your own, a `bool` input is a list as it
+is; for a text or a number, name the values in its type: `// @in join: text of over|cut|after = "over"` (see [the
+scripting guide](../scripting.md#g-script-block-choices)).
 
 In the source the block is comment lines (`// @script`, `// @in name = value`, `// @out name = label`,
 `// @generated …`, `// @endscript`) around the lines Mimir writes. A line over the block in the editor says how it
@@ -790,7 +811,8 @@ animation, a font, a pattern. The inspector's **Script**, under the block's Type
   likes, and the block grows or shrinks to fit each time it runs. Its other outputs get the label with their name
   after it (`ship_count`). It is one step to undo.
 - Under the list: how the block stands, **Run**, **Edit…**, **Show the script**, and a field for each input. An empty
-  field shows the script's own value in grey; type another and press Enter, and the script runs with it.
+  field shows the script's own value in grey; type another and press Enter, and the script runs with it. An input
+  with alternatives is [a list](#inputs-with-alternatives): choose one, and the script runs with it.
 - While a script makes the block, its Type and its Sprites or Chars are the script's: change them in the script or its
   inputs.
 - **No script (keep its lines as they are)** takes the script's lines away. The graphics it made stay in the source,

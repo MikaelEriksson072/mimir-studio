@@ -11,12 +11,13 @@
  * one, as it was given), or is given a value of its own. The outputs are the last script's. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BLOCK_NUMBER_FUNCS, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, blockChainMulticolor, blockChainSources, blockChainTakes, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
+  BLOCK_NUMBER_FUNCS, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, blockChainMulticolor, blockChainSources, blockChainTakes, blockChoiceOf, blockChoices, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
   type AsmScriptBlock, type BlockInputInfo, type BlockPort, type BlockScript, type BlockStep, type BlockWorld, type ScriptBlockJob, type ScriptBlockPlan, type ScriptBlockPrepared, type ScriptBlockRan, type ScriptBlockSpec, type ScriptLang, type ScriptTemplate, type Vfs,
 } from '@mimir/core';
 import type { ReactNode } from 'react';
 import { Icon } from '../lib/icons';
 import { ColorFramesPreview, ColorTableEditor } from './AsmColorTable';
+import { InputChoice } from './InputChoice';
 import { cx, errorText } from '../lib/util';
 
 /** a script a block can call: the project's own, or the library's */
@@ -300,15 +301,20 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
    *  can take from the scripts before it, in front of the field; one that takes has no field (`from` says whose) */
   const inputRow = (p: BlockPort, i: BlockInputInfo | undefined, value: string, onValue: (v: string) => void, label: string, pickLabel: string, take?: { select: ReactNode; taken: boolean; from: string | null }) => {
     const isNum = p.type.kind === 'num', lohi = p.type.kind === 'list' && !!p.type.lohi, list = lohi ? tables.pairs : tables.all;
+    // (an input with alternatives: a list of them in place of the field)
+    const choices = blockChoices(p.type);
     return (
       <div key={p.name} className="scb-port" role="row">
         <div className="scb-port-name"><span className="mono">{p.name}</span><span className="muted small mono scb-type" title={p.typeText}>{p.typeText}</span></div>
         <div className="scb-port-value">
           <div className="scb-port-field">
             {take?.select}
-            {!take?.taken && <input className={cx('mono', i?.problem && 'bad')} aria-label={label} value={value} spellCheck={false} placeholder={p.default ?? (isNum ? 'a number, a name or arithmetic' : 'a table\'s label')} title={isNum ? CALC_TIP : `${TABLE_TIP} ${CALC_TIP}`}
-              onChange={e => onValue(e.target.value)} />}
-            {!take?.taken && !isNum && <select aria-label={pickLabel} className="scb-pick" value="" title="The tables of the source: a label with bytes after it, to the next label or the end of its block" onChange={e => { if (e.target.value) onValue(e.target.value); }}>
+            {!take?.taken && <InputChoice choices={choices} value={value} chosen={blockChoiceOf(p.type, value)?.value} own={blockChoiceOf(p.type, p.default ?? '')?.label ?? p.default ?? ''} label={label} bad={!!i?.problem}
+              title={`${p.typeText}${p.comment ? `: ${p.comment}` : ''}. The first line is the script's own value; Another value… gives a field to type one in`} onPick={onValue}>
+              <input className={cx('mono', i?.problem && 'bad')} aria-label={label} value={value} spellCheck={false} placeholder={p.default ?? (isNum ? 'a number, a name or arithmetic' : 'a table\'s label')} title={isNum ? CALC_TIP : `${TABLE_TIP} ${CALC_TIP}`}
+                onChange={e => onValue(e.target.value)} />
+            </InputChoice>}
+            {!take?.taken && !isNum && !choices && <select aria-label={pickLabel} className="scb-pick" value="" title="The tables of the source: a label with bytes after it, to the next label or the end of its block" onChange={e => { if (e.target.value) onValue(e.target.value); }}>
               <option value="">{list.length ? 'From a table…' : 'The source has no table'}</option>
               {list.map(t => <option key={t.name} value={t.name}>{t.name} · ${h4(t.at)} · {plural(t.bytes, 'byte')}{lohi ? ' each' : ''}</option>)}
             </select>}

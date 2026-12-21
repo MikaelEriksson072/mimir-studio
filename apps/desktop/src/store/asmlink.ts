@@ -4,6 +4,7 @@
  * sources, to run or build, and to write what is not written yet before the window closes or the project does. */
 import { create } from 'zustand';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmBlockCount, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockGfx, BlockKind, CodeLibBuilt, CodeLibKind, ScriptBlockState, ScriptLang, Settings, TextEncoding } from '@mimir/core';
+import type { BlockChoice } from '@mimir/core';
 import type { LibraryRef } from './library';
 
 /** what the window asks the Assembler tab for; `block`: Insert block, of a kind or with a library item; `log`: `text`
@@ -58,7 +59,9 @@ export type AsmScriptDo = { do: 'add' | 'switch'; script: string } | { do: 'new'
   | { do: 'input'; name: string; value: string; step?: number } | { do: 'then'; script: string; step?: number } | { do: 'thenTemplate'; name: string; code: 'js' | 'py'; step?: number } | { do: 'thenRemove'; step: number };
 /** an input of a script of the Inspector's Script, as the block gives it and as it reads; `takes`: it takes its value
  *  from a script before it in the series (the name it takes, and that script) */
-export interface AsmScriptIn { name: string; type: string; comment: string; text: string; given: boolean; shown?: string; calc?: string; problem?: string; takes?: { from: string; script: string; input?: boolean } }
+export interface AsmScriptIn { name: string; type: string; comment: string; text: string; given: boolean; shown?: string; calc?: string; problem?: string; takes?: { from: string; script: string; input?: boolean };
+  /** the values its field offers as a list, the one of them `text` is, and the script's own value as the list says it */
+  choices?: BlockChoice[]; choice?: string; own?: string }
 /** the Inspector's Script of the block of graphics at the caret: the block (its mark), the scripts that can make its
  *  graphics, the script block it is in (how it stands, its inputs as the block gives them and as they read, the labels
  *  its outputs get), and whether a script block runs now */

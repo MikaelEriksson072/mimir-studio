@@ -178,7 +178,7 @@ export const COLORTABLE_SCRIPT = 'colortable';
 const DECL = [
   '// @about A table of C64 colours for raster bars, a colour wash or colour RAM: turned, mirrored, stretched, repeated, and animated (cycle, ping-pong, fades, a flash, a pulse, grow, sparkle, shine) as frames',
   '// @in  colors:  byte[] = [6, 14, 3, 1, 3, 14, 6] // the colours, 0 to 15: black, white, red, cyan, purple, green, blue, yellow, orange, brown, light red, dark grey, grey, light green, light blue, light grey',
-  '// @in  effect:  text = "none"   // none, cycle, pingpong, fadeout, fadein, fadewhite, flash, pulse, grow, sparkle, shine',
+  '// @in  effect:  text of none|cycle|pingpong|fadeout|fadein|fadewhite|flash|pulse|grow|sparkle|shine = "none"   // none, cycle, pingpong, fadeout, fadein, fadewhite, flash, pulse, grow, sparkle, shine',
   '// @in  frames:  word = 0        // how many frames (0: as many as the effect needs to come round)',
   '// @in  step:    sbyte = 1       // cycle, pingpong, shine: how many places the colours move a frame (below 0: the other way)',
   '// @in  stretch: byte = 1        // each colour so many times: a raster bar\'s lines',
@@ -189,7 +189,7 @@ const DECL = [
   '// @in  back:    byte = 0        // grow: the colour where no colour is yet',
   '// @in  spark:   byte = 1        // sparkle: the colour that flashes',
   '// @in  seed:    word = 1        // sparkle: where its chance starts (the same seed, the same sparkles)',
-  '// @in  nibble:  text = "low"    // low: the colour as it is ($d020, colour RAM); high: in the high nibble (a bitmap\'s screen byte); both',
+  '// @in  nibble:  text of low|high|both = "low"    // low: the colour as it is ($d020, colour RAM); high: in the high nibble (a bitmap\'s screen byte); both',
   '// @out colors:  byte[] colours size a line // the table: the first frame (colours: the editor draws them as colours)',
   '// @out frames:  byte[] colours size a line // every frame, one after the other, a frame a line',
   '// @out size:    number                     // how many colours a frame has',

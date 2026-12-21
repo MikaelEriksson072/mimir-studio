@@ -101,8 +101,8 @@ describe('the script colortable', () => {
       expect(spec.problems).toEqual([]);
       expect(t.title).toBe('Colour tables, for a script block');
       expect((code === 'js' ? JS_TEMPLATES : PY_TEMPLATES).filter(x => x.name === 'colortable')).toEqual([t]);
-      expect(spec.inputs.map(p => `${p.name}: ${p.typeText} = ${p.default}`)).toEqual(['colors: byte[] = [6, 14, 3, 1, 3, 14, 6]', 'effect: text = "none"', 'frames: word = 0', 'step: sbyte = 1', 'stretch: byte = 1', 'mirror: bool = false', 'reverse: bool = false',
-        'repeat: byte = 1', 'length: word = 0', 'back: byte = 0', 'spark: byte = 1', 'seed: word = 1', 'nibble: text = "low"']);
+      expect(spec.inputs.map(p => `${p.name}: ${p.typeText} = ${p.default}`)).toEqual(['colors: byte[] = [6, 14, 3, 1, 3, 14, 6]', 'effect: text of none|cycle|pingpong|fadeout|fadein|fadewhite|flash|pulse|grow|sparkle|shine = "none"', 'frames: word = 0', 'step: sbyte = 1', 'stretch: byte = 1', 'mirror: bool = false', 'reverse: bool = false',
+        'repeat: byte = 1', 'length: word = 0', 'back: byte = 0', 'spark: byte = 1', 'seed: word = 1', 'nibble: text of low|high|both = "low"']);
       expect(spec.outputs.map(p => `${p.name}: ${p.typeText}`)).toEqual(['colors: byte[] colours size a line', 'frames: byte[] colours size a line', 'size: number', 'count: number']);
       expect(colortableFits({ source: t.source, code })).toBe(true);
       const wave = (code === 'js' ? JS_TEMPLATES : PY_TEMPLATES).find(x => x.name === 'waveform')!;

@@ -1031,6 +1031,7 @@ one colour RAM for all the frames then). Run by itself, or where nothing is asse
 | `byte`, `sbyte`, `word`, `sword`, `bool` | one number: 0 to 255, -128 to 127, 0 to 65535, -32768 to 32767, true or false. `dec` or `bin` after it writes it so in the source (`byte bin`); hex is the usual |
 | `number` | a number that is no bytes: an output of it is written as a constant (`.const size = $08`) |
 | `text`, `textsc`, `textmix`, `textscmix` | a text in PETSCII or in screen codes (`sc`), with capitals only or with both cases (`mix`). `text[8]` is 8 characters, filled out with spaces; `text zero` ends with a 0, `text length` starts with its length, `text bit7` has bit 7 set in its last character |
+| `text of over|cut|after`, `byte of 1|2|4` | a text or a number that is one of a few values: an input of it is shown as [a list of them](#g-script-block-choices), as a `bool` is of true and false |
 | `byte[]`, `word[16]`, `byte[count]` | a series: as many as there are, 16, or as many as the input `count` says |
 | `word[] lohi` | a series of words as two tables: the low bytes at `name_lo`, the high bytes at `name_hi` |
 | `byte[] table` | a series of numbers that is a table: its block is marked `@block table` (the re-assembler's *Table (curve/values)*), not data |
@@ -1039,6 +1040,23 @@ one colour RAM for all the frames then). Run by itself, or where nothing is asse
 | `code` | assembler code, an output only: lines of source, bytes, or both. See [Code from a script](#g-script-block-code) below |
 | `sprite`, `char`, `bitmap`, `screen` | graphics: a sprite (64 bytes), a char (8), a bitmap (8000), a screen (1000, a byte a cell). `multicolor` or `hires` after one says how it is drawn (`sprite multicolor`); a series of them is `sprite[]`, `sprite[frames]`. Given as bytes or as rows of pixels, written as a block of their kind. See [Graphics from a script](#g-script-block-gfx) below |
 | `{ x: byte, at: word, name: textsc[8] }` | a record: fields of different types after each other. `{ … }[]` is a series of records, which is how a table with mixed types is read and written; a field can itself be a record or a series |
+
+<a id="g-script-block-choices"></a>**An input that is one of a few values** is shown as a list, not a field to type
+in, wherever the block's inputs are given (the block's dialog, the inspector's Script, Insert block). A `bool` is a
+list of `true` and `false` as it is. For a text or a number, name the values after the type with `of`:
+
+```js
+// @in  join:  text of over|cut|after = "over"   // how the sprites are joined
+// @in  step:  byte of 1|2|4|8 = 2               // how far apart the values are
+// @in  wide:  bool = false                      // a list of true and false, with nothing more said
+```
+
+The words are letters, digits and `_`; the numbers are whole and decimal, inside what the type can hold (`sbyte of
+-1|0|1`). `of` goes on a whole input (or output), not inside a series or a record. The list's first line is the
+input's own value (the one after `=`), and **Another value…** gives a field, for a name of the program or
+arithmetic. The list is an offer: the type does not refuse another value, so a script that must have one of them
+says so itself (`if (!["over", "cut", "after"].includes(join)) error("join is over, cut or after")`). In
+`block.inputs` the value is what it always was: a string, a number, true or false.
 
 In the source the block is comments around the lines Mimir writes (`;` starts them in 64tass):
 

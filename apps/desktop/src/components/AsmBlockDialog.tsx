@@ -34,6 +34,7 @@ import { Modal } from './Modal';
 import { AsmScriptBlockPane, type AsmScriptBlockHost, type BlockRan } from './AsmScriptBlock';
 import { AsmCommentPane, type AsmCommentHost } from './AsmCommentBlock';
 import { FramesPlayer } from './AsmFramePlayer';
+import { InputChoice } from './InputChoice';
 import { ColorFramesPreview, ColorTableEditor, EFFECT_INFO } from './AsmColorTable';
 import type { ScriptBlockPlan } from '@mimir/core';
 
@@ -615,9 +616,13 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
             {gfxPrep.rows.map(i => (
               <div key={i.name} className="ab-gfx-in">
                 <label className="field"><span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name} <span className="muted">{i.type}</span></span>
-                  <input className={cx('mono', i.problem && 'bad')} aria-label={`Input ${i.name}`} spellCheck={false} value={gfxIns[i.name] ?? ''} placeholder={i.given ? '' : i.text}
-                    title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. A number, a name of the program or arithmetic; a table of the source by its label. Empty: the script's own value`}
-                    onChange={e => { const v = e.target.value; setGfxIns(x => ({ ...x, [i.name]: v })); }} onKeyDown={e => { if (e.key === 'Enter') insert(); }} /></label>
+                  <InputChoice choices={i.choices} value={gfxIns[i.name] ?? ''} chosen={(gfxIns[i.name] ?? '').trim() ? i.choice : null} own={i.own ?? ''} label={`Input ${i.name}`} bad={!!i.problem}
+                    title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. The first line is the script's own value; Another value… gives a field to type one in`}
+                    onPick={v => setGfxIns(x => ({ ...x, [i.name]: v }))}>
+                    <input className={cx('mono', i.problem && 'bad')} aria-label={`Input ${i.name}`} spellCheck={false} value={gfxIns[i.name] ?? ''} placeholder={i.given ? '' : i.text}
+                      title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. A number, a name of the program or arithmetic; a table of the source by its label. Empty: the script's own value`}
+                      onChange={e => { const v = e.target.value; setGfxIns(x => ({ ...x, [i.name]: v })); }} onKeyDown={e => { if (e.key === 'Enter') insert(); }} />
+                  </InputChoice></label>
                 <p className={cx('small', i.problem ? 'warn-text' : 'muted')} aria-label={`Input ${i.name} reads`}>{i.problem ?? <>{i.shown != null ? <span className="mono">{i.calc != null && i.calc !== i.shown ? `= ${i.calc} (${i.shown})` : i.shown}</span> : null}{!i.given ? ' · the script\'s own' : ''}{i.comment ? ` · ${i.comment}` : ''}</>}</p>
               </div>
             ))}

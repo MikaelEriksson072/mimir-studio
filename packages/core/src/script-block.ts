@@ -31,6 +31,11 @@
  *                                             text[16] is 16 characters (filled out with spaces), `text zero` ends
  *                                             with a 0, `text length` has its length in a byte first, `text bit7` has
  *                                             bit 7 set in its last character; alone: the characters and nothing more
+ *     text of over|cut|after                  the values a text or a number is meant to be (words; numbers in
+ *     byte of 1|2|4|8                         decimal): an input's field is then a list of them. Another value can
+ *                                             still be written (a name of the program, arithmetic, a word the
+ *                                             script knows besides): the script says what it takes. A bool's field
+ *                                             is a list of true and false as it is
  *     T[]  T[8]  T[count]                     a series: of any length, of 8, of as many as the input `count` says
  *     word[] lohi                             a series of words as two tables: their low bytes, then their high bytes
  *     byte[] table                            a series of numbers that is a table (an output's block is marked
@@ -70,10 +75,11 @@ import { h2, h4 } from './util/hex';
 export type BlockNumber = 'byte' | 'sbyte' | 'word' | 'sword' | 'bool' | 'number';
 /** a type of an input or an output */
 export type BlockType =
-  | { kind: 'num'; of: BlockNumber; fmt?: NumberFormat }
+  /** `choices`: the values it is meant to be, which an input's field offers as a list (byte of 1|2|4|8) */
+  | { kind: 'num'; of: BlockNumber; fmt?: NumberFormat; choices?: number[] }
   /** `length`: so many characters (a number, or the name of a number input); `end`: how it ends; neither: its
    *  characters and nothing more */
-  | { kind: 'text'; enc: TextEncoding; length?: number | string; end?: Exclude<AsmTextEnd, 'none'> }
+  | { kind: 'text'; enc: TextEncoding; length?: number | string; end?: Exclude<AsmTextEnd, 'none'>; choices?: string[] }
   | { kind: 'record'; fields: { name: string; type: BlockType }[] }
   /** `count`: how many (a number, or the name of a number input; missing: any number); `lohi`: words as two tables;
    *  `table`: numbers that are a table (an output is written as a block marked table); `colours`: bytes that are the
@@ -220,6 +226,31 @@ export function parseBlockType(text: string): BlockType {
         g.mc = MCS[w];
         continue;
       }
+      // (the values it is meant to be, a list in an input's field: text of over|cut|after, byte of 1|2|4|8)
+      if (w === 'of') {
+        take();
+        if (t.kind !== 'text' && !(t.kind === 'num' && t.of !== 'bool')) fail(`"of" names the values a text or a number can be (text of over|cut|after, byte of 1|2|4): this is ${t.kind === 'num' ? 'a bool, which is true or false' : t.kind === 'list' ? 'a series' : t.kind === 'record' ? 'a record' : t.kind === 'gfx' ? `a ${t.of}` : 'code'}`);
+        const c = t as { choices?: (string | number)[] };
+        if (c.choices) fail('the values it can be are named twice');
+        const list: (string | number)[] = [];
+        for (;;) {
+          let v = take(), neg = false;
+          if (t.kind === 'num' && v === '-') { neg = true; v = take(); }
+          if (v === undefined) fail(`a value is wanted after ${list.length ? '|' : 'of'}: ${t.kind === 'text' ? 'text of over|cut|after' : 'byte of 1|2|4'}`);
+          if (t.kind === 'text') { if (!/^\w+$/.test(v!)) fail(`"${v}" is no word a text can be: letters, digits and _ (text of over|cut|after)`); list.push(v!); }
+          else {
+            if (!/^\d+$/.test(v!)) fail(`"${neg ? '-' : ''}${v}" is no number it can be: whole numbers in decimal (byte of 1|2|4)`);
+            const n = neg ? -+v! : +v!, r = t.kind === 'num' && t.of !== 'number' && t.of !== 'bool' ? RANGE[t.of] : null;
+            if (r && (n < r[0] || n > r[1])) fail(`${n} is not a ${(t as { of: string }).of} (${r[0]} to ${r[1]})`);
+            list.push(n);
+          }
+          if (list.indexOf(list[list.length - 1]) !== list.length - 1) fail(`${list[list.length - 1]} is named twice`);
+          if (peek() !== '|') break;
+          take();
+        }
+        c.choices = list;
+        continue;
+      }
       if (w === 'lohi') {
         take();
         if (t.kind !== 'list' || t.of.kind !== 'num' || (t.of.of !== 'word' && t.of.of !== 'sword')) fail('lohi is for a series of words: word[] lohi');
@@ -268,6 +299,7 @@ const typeName = (t: Extract<BlockType, { kind: 'text' }>): string => Object.key
 function check(t: BlockType, top: boolean, series = false): void {
   if (t.kind === 'code' && !top) fail('code is a whole output, not a part of a series or a record');
   if (t.kind === 'gfx' && !top && !series) fail(`a ${t.of} is a whole input or output, or a series of them (${t.of}[]): not a part of a record or of a series of series`);
+  if ((t.kind === 'num' || t.kind === 'text') && t.choices && !top) fail('the values named after "of" are for a whole input or output, not inside a series or a record');
   if (t.kind === 'num' && t.of === 'number' && !top) fail('a number is a value of the script\'s, not bytes: in a series or a record write byte, sbyte, word or sword');
   if (t.kind === 'list') { if (t.lohi && !top) fail('lohi is for a whole input or output, not inside a series or a record'); if (t.table && !top) fail('table is for a whole input or output, not inside a series or a record'); if (t.colours && !top) fail('colours is for a whole input or output, not inside a series or a record'); if (t.line && !top) fail('a line\'s numbers are said for a whole input or output, not inside a series or a record'); check(t.of, false, top); }
   if (t.kind === 'record') for (const f of t.fields) check(f.type, false);
@@ -279,8 +311,8 @@ const gfxName = (t: Extract<BlockType, { kind: 'gfx' }>): string => `a ${t.mc ==
 /** a type as it is written */
 export function blockTypeText(t: BlockType): string {
   switch (t.kind) {
-    case 'num': return `${t.of}${t.fmt && t.fmt !== 'hex' ? ` ${t.fmt}` : ''}`;
-    case 'text': return `${typeName(t)}${t.length != null ? `[${t.length}]` : ''}${t.end ? ` ${t.end}` : ''}`;
+    case 'num': return `${t.of}${t.fmt && t.fmt !== 'hex' ? ` ${t.fmt}` : ''}${t.choices ? ` of ${t.choices.join('|')}` : ''}`;
+    case 'text': return `${typeName(t)}${t.length != null ? `[${t.length}]` : ''}${t.end ? ` ${t.end}` : ''}${t.choices ? ` of ${t.choices.join('|')}` : ''}`;
     case 'record': return `{ ${t.fields.map(f => `${f.name}: ${blockTypeText(f.type)}`).join(', ')} }`;
     case 'list': {
       // (the words of what it is a series of go after its brackets: byte[8] dec, textsc zero[4])
@@ -960,6 +992,40 @@ export interface ScriptBlockData {
 }
 /** what a run gave a block: its outputs by name (checked against their types, plain values) */
 export interface ScriptBlockResult { outputs: Record<string, unknown> }
+
+/** A type without the values it names: what is compared when an input is to keep its value under another script (an
+ *  older copy of a template says text where the template now says text of over|cut|after: the same input) */
+export function blockTypeBase(t: BlockType): string {
+  return blockTypeText((t.kind === 'num' || t.kind === 'text') && t.choices ? { ...t, choices: undefined } : t);
+}
+
+/** a value an input's field offers in place of typing: as it is written for the input (true, "over", 2) and as the
+ *  list shows it (true, over, 2) */
+export interface BlockChoice { value: string; label: string }
+
+/** The values the field of an input of a type offers as a list: a bool's two, or the ones the type names (text of
+ *  over|cut|after, byte of 1|2|4). null: any value, typed. */
+export function blockChoices(t: BlockType): BlockChoice[] | null {
+  if (t.kind === 'num' && t.of === 'bool') return [{ value: 'true', label: 'true' }, { value: 'false', label: 'false' }];
+  if (t.kind === 'text' && t.choices) return t.choices.map(c => ({ value: JSON.stringify(c), label: c }));
+  if (t.kind === 'num' && t.choices) return t.choices.map(c => ({ value: String(c), label: String(c) }));
+  return null;
+}
+
+/** Which of an input's choices a value as it is written is: "over" or 'over' the word over, $02 or 1+1 the number 2,
+ *  1 a bool's true. null: none of them (nothing, a name of the program, another value). */
+export function blockChoiceOf(t: BlockType, written: string): BlockChoice | null {
+  const choices = blockChoices(t), text = written.trim();
+  if (!choices || !text) return null;
+  try {
+    const w = parseBlockWritten(text);
+    if (t.kind === 'text') return 'text' in w ? choices.find(c => c.label === w.text) ?? null : null;
+    if (!('raw' in w)) return null;
+    const n = blockNumber(w.raw, null);
+    if (t.kind === 'num' && t.of === 'bool') return n === 1 ? choices[0] : n === 0 ? choices[1] : null;
+    return choices.find(c => +c.value === n) ?? null;
+  } catch { return null; }
+}
 
 /** An input's value when a run is given none: what its declaration says (a number, a text, a series written out; a
  *  name of the program cannot be read here), else nothing of its type: 0, "", an empty series. */

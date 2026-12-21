@@ -55,8 +55,8 @@ import { langIs } from './code-lang';
 import { textBytes } from './c64/text';
 import { h2, h4 } from './util/hex';
 import {
-  BLOCK_BYTES, BLOCK_GFX, BlockError, blockBytes, blockFromWritten, blockNumber, blockRead, blockTypeSize, blockTypeTakes, blockValue, blockValueText, parseBlockWritten, scriptBlockSpec,
-  type BlockCode, type BlockGfx, type BlockPort, type BlockType, type ScriptBlockResult, type ScriptBlockSpec,
+  BLOCK_BYTES, BLOCK_GFX, BlockError, blockBytes, blockChoiceOf, blockChoices, blockFromWritten, blockTypeBase, blockNumber, blockRead, blockTypeSize, blockTypeTakes, blockValue, blockValueText, parseBlockWritten, scriptBlockSpec,
+  type BlockChoice, type BlockCode, type BlockGfx, type BlockPort, type BlockType, type ScriptBlockResult, type ScriptBlockSpec,
 } from './script-block';
 
 /** the block each kind of graphics is written as */
@@ -362,6 +362,9 @@ export interface ScriptBlockJob {
 /** an input as a block has it: what was written for it, its value (and that in a few words), the table it was read
  *  from, or what is wrong with it */
 export interface BlockInputInfo { name: string; type: string; comment: string; text: string; given: boolean; value?: unknown; shown?: string;
+  /** the values its field offers as a list (a bool's two, the ones its type names), the one of them `text` is, and
+   *  the script's own value as the list says it (over, for a declaration's "over") */
+  choices?: BlockChoice[]; choice?: string; own?: string;
   /** a number that was worked out (255+23*2, STEPS*2) or is a name's: what it comes to, in decimal */
   calc?: string; from?: { label: string; at: number; bytes: number }; problem?: string;
   /** an input of a script in a series that takes its value from a script before it (`text` is the name it takes):
@@ -414,7 +417,7 @@ export function blockChainTakes(before: readonly ScriptBlockSpec[], spec: Script
   for (const p of spec.inputs) if (free(p) && p.type.kind !== 'num') take(p, blockChainSources(before, p).find(c => !c.input && c.step === before.length - 1 && !used.has(c.from)));
   // (a number of the same name follows through the series: frames, cols, rows, multicolor. A text or a series does
   // not: what one script is told, such as how it joins, is not what the next is)
-  for (const p of spec.inputs) if (free(p) && p.type.kind === 'num') take(p, blockChainSources(before, p).find(c => c.input && c.from === p.name && c.port.typeText === p.typeText));
+  for (const p of spec.inputs) if (free(p) && p.type.kind === 'num') take(p, blockChainSources(before, p).find(c => c.input && c.from === p.name && blockTypeBase(c.port.type) === blockTypeBase(p.type)));
   return Object.fromEntries(spec.inputs.filter(p => p.name in takes).map(p => [p.name, takes[p.name]]));
 }
 
@@ -482,6 +485,9 @@ export function scriptBlockPrepare(job: ScriptBlockJob): ScriptBlockPrepared {
     const given = Object.prototype.hasOwnProperty.call(ins, p.name) && ins[p.name].trim() !== '';
     const text = given ? ins[p.name].trim() : p.default ?? '';
     const row: BlockInputInfo = { name: p.name, type: p.typeText, comment: p.comment, text, given };
+    const choices = blockChoices(p.type), choice = blockChoiceOf(p.type, text);
+    if (choices) { row.choices = choices; row.own = blockChoiceOf(p.type, p.default ?? '')?.label ?? p.default ?? ''; }
+    if (choice) row.choice = choice.value;
     info.push(row);
     try {
       if (!text) throw new BlockError('it has no value (the script gives it none either)');

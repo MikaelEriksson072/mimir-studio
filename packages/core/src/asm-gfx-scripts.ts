@@ -24,7 +24,7 @@ import type { BlockKind, ScriptCode } from './types';
 import { langIs } from './code-lang';
 import { ASM_BLOCK_INFO, asmBlockMarks, type AsmLineEdit } from './asm-blocks';
 import { asmScriptBlocks, blockChainSources, blockChainTakes, scriptBlockHeadLines, scriptBlockLabel, type AsmScriptBlock, type BlockScript, type BlockStep, type BlockWorld, type ScriptBlockJob } from './asm-script-blocks';
-import { BLOCK_GFX, blockBytes, blockValue, scriptBlockSpec, type BlockGfx, type BlockPort, type ScriptBlockSpec } from './script-block';
+import { BLOCK_GFX, blockBytes, blockTypeBase, blockValue, scriptBlockSpec, type BlockGfx, type BlockPort, type ScriptBlockSpec } from './script-block';
 import type { ScriptTemplate } from './script-templates';
 import { OPC } from './cpu/opcodes';
 
@@ -198,7 +198,7 @@ export function asmGfxSwitch(block: AsmScriptBlock, world: BlockWorld, script: B
   const ins: Record<string, string> = {};
   for (const p of spec.inputs) {
     const given = block.ins.find(i => i.name === p.name), before = oldSpec?.inputs.find(q => q.name === p.name);
-    if (given && given.value.trim() && (!oldSpec || before?.typeText === p.typeText)) ins[p.name] = given.value.trim();
+    if (given && given.value.trim() && (!oldSpec || (before && blockTypeBase(before.type) === blockTypeBase(p.type)))) ins[p.name] = given.value.trim();
   }
   const src = gfxSourceInput(spec, gfx), kept = `${label}_base`, where = world.defs.get(kept)?.[0];
   if (src && !(src.name in ins) && where) {

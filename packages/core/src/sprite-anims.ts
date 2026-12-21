@@ -84,7 +84,7 @@ const DRAWN_OUTS = [
 /** and their inputs for the sprites a script before them made (a series) */
 const JOIN_INS = [
   '// @in  before:     sprite[] = []  // sprites to join its own with: the ones a script before this one made, in a series (Then), or a label of a sprite block; none: its own alone',
-  '// @in  join:       text = "over"  // how its own are joined with them: over (drawn over them, a frame each), cut (cut out of them) or after (its frames after theirs)',
+  '// @in  join:       text of over|cut|after = "over"  // how its own are joined with them: over (drawn over them, a frame each), cut (cut out of them) or after (its frames after theirs)',
 ];
 /** and of the inputs of the ones that move a sprite of the source */
 const SOURCE_INS = [

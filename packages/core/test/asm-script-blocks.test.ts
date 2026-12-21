@@ -1056,8 +1056,8 @@ describe('a table of a curve as a block of the waveform script', () => {
       const t = tpl(code), spec = scriptBlockSpec(t.source, code);
       expect(t.title).toBe('Waveforms, for a script block');
       expect(spec.problems).toEqual([]);
-      expect(spec.inputs.map(p => `${p.name}: ${p.typeText} = ${p.default}`)).toEqual(['shape: text = "sine"', 'count: word = 256', 'low: number = 0', 'high: number = 255', 'waves: number = 1', 'phase: number = 0', 'duty: number = 50', 'slope: number = 25',
-        'harmonics: sbyte[] = [100, 0, 33, 0, 20]', 'envelope: text = "none"', 'steps: word = 0', 'noise: number = 0', 'seed: word = 1', 'rounding: text = "round"', 'invert: bool = false', 'reverse: bool = false', 'mirror: bool = false', 'overshoot: bool = false']);
+      expect(spec.inputs.map(p => `${p.name}: ${p.typeText} = ${p.default}`)).toEqual(['shape: text of sine|cosine|triangle|saw|sawdown|square|trapezoid|harmonics|noise|bounce|halfwave|bump|parabola|circle|bell|sinc|exp|log|smooth|easein|easeout|easeinout|ball|elastic = "sine"', 'count: word = 256', 'low: number = 0', 'high: number = 255', 'waves: number = 1', 'phase: number = 0', 'duty: number = 50', 'slope: number = 25',
+        'harmonics: sbyte[] = [100, 0, 33, 0, 20]', 'envelope: text of none|attack|decay|swell|damp = "none"', 'steps: word = 0', 'noise: number = 0', 'seed: word = 1', 'rounding: text of round|floor|ceil = "round"', 'invert: bool = false', 'reverse: bool = false', 'mirror: bool = false', 'overshoot: bool = false']);
       expect(spec.outputs.map(p => `${p.name}: ${p.typeText}`)).toEqual(['wave: byte[count] table', 'words: word[count]', 'lohi: word[count] lohi', 'size: number']);
       expect(waveformFits({ name: 'waveform', source: t.source, code })).toBe(true);
       const sine = (code === 'js' ? JS_TEMPLATES : PY_TEMPLATES).find(x => x.name === 'table_sine')!;

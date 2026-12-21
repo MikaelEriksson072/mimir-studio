@@ -640,6 +640,14 @@
 .insp-asm-script-ins { display: flex; flex-direction: column; gap: 6px; }
 .insp-asm-in { display: flex; flex-direction: column; gap: 2px; }
 .insp-asm-in input.bad { border-color: var(--err, #e5534b); }
+/* a script input's list of alternatives, and the field in its place for a value typed, with the way back (InputChoice) */
+.input-choice { min-width: 0; color: var(--fg); }
+.input-choice.bad { border-color: var(--err, #e5534b); }
+.input-choice-typed { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.input-choice-typed input { flex: 1; min-width: 0; }
+.input-choice-back { flex: none; height: 26px; padding: 0 7px; }
+.asm-script-block .scb-port-field .input-choice { flex: 1; height: 26px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); font-size: 12px; padding: 0 4px; }
+.asm-script-block .scb-port-field .input-choice-typed { flex: 1; }
 /* its scripts in series (Then): each script after the first under a line, what an input takes in place of its field */
 .insp-asm-then { display: flex; flex-direction: column; gap: 6px; padding-left: 8px; border-left: 2px solid var(--accent); }
 .insp-asm-takes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg); padding: 3px 0; }

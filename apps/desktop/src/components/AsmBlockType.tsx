@@ -19,6 +19,7 @@ import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { STATE_ICON, STATE_WORD } from './AsmScriptsDock';
 import { AsmFramePlayer } from './AsmFramePlayer';
+import { InputChoice } from './InputChoice';
 import { ColorFramesPreview } from './AsmColorTable';
 import type { GfxColors } from '../lib/gfxview';
 import { asmColourFrames } from '../lib/asmgfx';
@@ -153,10 +154,15 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
             {i.takes ? <div className="field"><span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}</span>
               <span className="insp-asm-takes mono" aria-label={`${label} takes`} title={`It takes what the script ${i.takes.script || 'before it'} ${i.takes.input ? `was given as its input ${i.takes.from}` : `gives as its output ${i.takes.from}`}. Edit… gives it something else, or a value of its own`}>← {i.takes.from}{i.takes.script ? <span className="muted"> of {i.takes.script}</span> : null}</span>
             </div> : <label className="field"><span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}</span>
-              <input className={cx('mono', i.problem && 'bad')} aria-label={label} spellCheck={false} disabled={b!.busy} value={drafts[k] ?? (i.given ? i.text : '')} placeholder={i.given ? '' : i.text}
-                title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. A number, a name of the program or arithmetic; a table of the source by its label. Enter runs the script with it; empty: the script's own value`}
-                onChange={e => { const v = e.target.value; setDrafts(d => ({ ...d, [k]: v })); }} onBlur={() => commit(step, i.name, i.given, i.text)}
-                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(step, i.name, i.given, i.text); } else if (e.key === 'Escape') setDrafts(d => { const n = { ...d }; delete n[k]; return n; }); }} />
+              {/* (keyed by what the block has: a value typed after Another value… and run is shown in the list again) */}
+              <InputChoice key={i.given ? i.text : ''} choices={i.choices} value={i.given ? i.text : ''} chosen={i.given ? i.choice : null} own={i.own ?? ''} label={label} disabled={b!.busy} bad={!!i.problem}
+                title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. A value chosen runs the script with it; the first line is the script's own value, Another value… gives a field to type one in`}
+                onPick={v => { if (v.trim() !== (i.given ? i.text : '').trim()) ask({ do: 'input', name: i.name, value: v, ...(step ? { step } : {}) }); }}>
+                <input className={cx('mono', i.problem && 'bad')} aria-label={label} spellCheck={false} disabled={b!.busy} value={drafts[k] ?? (i.given ? i.text : '')} placeholder={i.given ? '' : i.text}
+                  title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. A number, a name of the program or arithmetic; a table of the source by its label. Enter runs the script with it; empty: the script's own value`}
+                  onChange={e => { const v = e.target.value; setDrafts(d => ({ ...d, [k]: v })); }} onBlur={() => commit(step, i.name, i.given, i.text)}
+                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(step, i.name, i.given, i.text); } else if (e.key === 'Escape') setDrafts(d => { const n = { ...d }; delete n[k]; return n; }); }} />
+              </InputChoice>
             </label>}
             <p className={cx('small', i.problem ? 'warn-text' : 'muted')} aria-label={`${label} reads`}>{i.problem ?? (i.takes ? <>{i.takes.input ? 'as that script was given it' : 'what that script gives'}{i.comment ? ` · ${i.comment}` : ''}</>
               : <>{i.shown != null ? <span className="mono">{i.calc != null && i.calc !== i.shown ? `= ${i.calc} (${i.shown})` : i.shown}</span> : null}{!i.given ? ' · the script\'s own value' : ''}{i.comment ? ` · ${i.comment}` : ''}</>)}</p>

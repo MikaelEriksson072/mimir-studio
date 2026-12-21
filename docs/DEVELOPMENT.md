@@ -1658,7 +1658,16 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `bitmap_invert` (a `BitmapAnim` with `moves`, kit `MOVE`) are the same for chars and a bitmap; they pass
     `colorram` and `cycle` on. An output of graphics whose type says neither multicolor nor hires is marked
     multicolor when the script ran with its input `multicolor` true (`outputText`); `blockChainMulticolor` gives
-    that input `true` in the dialog when the graphics taken are multicolour by their type. A new template changes the counts in `script-templates-js/py.test.ts`,
+    that input `true` in the dialog when the graphics taken are multicolour by their type. An input with alternatives
+    is a list in the three places a block's inputs are given (spec 10.7, Alternativ i en lista): `InputChoice.tsx`
+    wraps the old field (its child, shown after Another value…), `blockChoices` gives a bool's two or the type's
+    `choices` (`text of a|b`, `byte of 1|2`), `blockChoiceOf` which of them a written value is, and
+    `BlockInputInfo.choices/choice/own` carry them to the Inspector (`AsmScriptIn`). The list keeps the field's
+    aria-label, so an e2e test that typed in such an input (`getByRole('textbox', { name: 'Input join' })`) must
+    use the combobox and `selectOption`; the type does not check a value against the list (`blockValue`), and
+    types are compared without their choices where a value is kept under another script (`blockTypeBase`). A
+    template whose input gets `of …` changes the declaration tests (`asm-script-blocks.test.ts`,
+    `color-tables.test.ts`). A new template changes the counts in `script-templates-js/py.test.ts`,
     `app-build.spec.ts`, `app-scripts.spec.ts`, `assembler.spec.ts` and `script-series.spec.ts`.
 
 ## Roadmap
