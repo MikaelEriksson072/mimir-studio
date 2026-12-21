@@ -311,6 +311,21 @@ export function blockTypeSize(t: BlockType, counts: Readonly<Record<string, unkn
   }
 }
 
+/** Whether an input of the type `to` can be given a value of the type `from` (what another script gave, in a block
+ *  whose scripts run in series): a number a number, a text a text, graphics graphics of its kind, a series a series
+ *  of what its values can be given (a series of graphics also one of them alone), a record a record of its fields.
+ *  The value itself is checked against `to` when it is there (blockValue): a byte must still be 0 to 255. */
+export function blockTypeTakes(to: BlockType, from: BlockType): boolean {
+  switch (to.kind) {
+    case 'num': return from.kind === 'num';
+    case 'text': return from.kind === 'text';
+    case 'gfx': return from.kind === 'gfx' && from.of === to.of;
+    case 'list': return (from.kind === 'list' && blockTypeTakes(to.of, from.of)) || (to.of.kind === 'gfx' && from.kind === 'gfx' && from.of === to.of.of);
+    case 'record': return from.kind === 'record' && from.fields.length === to.fields.length && to.fields.every(f => { const x = from.fields.find(y => y.name === f.name); return !!x && blockTypeTakes(f.type, x.type); });
+    case 'code': return false;
+  }
+}
+
 /* ---- what a script declares ---- */
 
 /** a declaration's line: what starts the comment, the word, the rest */

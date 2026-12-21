@@ -5669,6 +5669,73 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     `asm-script-blocks.test.ts` (vilka tabeller, i båda assemblerna, med CRLF), e2e `script-block.spec.ts` *the
     tables a script block writes are folded in the editor …* (Insert block, pilen, en annan flik och tillbaka, *Run
     and update*, en fil ändrad utanför appen).
+  - **Skript i serie** (`asm-script-blocks.ts`, `asm-gfx-scripts.ts`, 2026-12-21). Användaren: "I assemblern/block med
+    kopplade skript, gör det möjligt att serie koppla flera skript. exempel: sprite skript första skriptets resultat
+    tas in i nästa skript som kan fortsätta manipulera data." Ett skriptblock kan anropa flera skript efter varandra:
+    varje skript efter det första tar in det som skripten före det gav och arbetar vidare med det, och blocket
+    skriver det som det **sista** skriptet ger. I blockets huvud:
+
+    ```
+    // @script anim_star
+    // @in  frames  = 8
+    // @then anim_rotate
+    // @in  source  <- sprites
+    // @in  frames  <- frames
+    // @in  turn    = 180
+    // @out sprites = ship
+    // @out count   = ship_count
+    ```
+
+    - `// @then namn` (i 64tass `;`) namnger nästa skript i serien; `@in`-raderna efter en `@then` är det skriptets.
+    - `// @in input <- namn` (pil i stället för `=`) ger inputen det som skripten före gav: outputen `namn` hos
+      det närmast föregående skript som har en sådan, annars inputen `namn` hos det närmast föregående skript som
+      har en sådan, med det värde det skriptet kördes med (så följer t.ex. `frames` med genom serien). En input
+      utan pil får ett värde som vanligt (`=`), eller skriptets eget.
+    - `@out`-raderna är det sista skriptets; mellanresultaten skrivs inte i källan och finns inte i programmet.
+    - Före körningen kontrolleras varje pil: att skriptet har inputen, att något skript före ger namnet, och att
+      typerna går ihop (`blockTypeTakes` i `script-block.ts`: tal till tal, text till text, grafik till samma
+      grafik, en serie till en serie av samma slag, en bild till en serie bilder, en post till en post med samma
+      fält; kod kan inte tas in). Ett skript efter det första som inte tar någon output av skripten före är ett fel
+      (då är det ingen serie), liksom ett `@then` vars skript inte finns. Inget körs förrän det stämmer.
+    - Vid körningen (`runSeries`) körs skripten i tur och ordning. Varje skript ombeds ge de outputs som senare
+      skript tar (det sista: blockets); värdet prövas mot mottagarens typ (`blockValue`) innan det går vidare, och
+      felet säger vilket skript som gav vad till vilket (*the input source[2]: 300 is not a byte … (the script
+      "scale" (2 of 2) takes it from w of the script "words", and it is byte[])*). Stannar ett skript skrivs inget.
+      `block.room` är detsamma för alla skript i serien.
+    - `@generated`-summan täcker alla skript och deras inputs och pilar: ändras något av dem står blocket som
+      *a script or an input has changed: run it again*. Ett block med ett enda skript har samma summa och samma
+      huvudrader som förut, byte för byte.
+    - **Dialogen** (*Insert block → Script*, *Edit…*): under skriptets inputs står **Then** med en lista (projektets
+      och bibliotekets skript, och mallarna) som lägger ett skript efter det sista. Varje skript i serien har sin
+      egen ram med listan (byt skript), **Remove**, och sina inputs: framför varje input en lista med *A value of
+      its own* och det som skripten före ger och som passar inputens typ (`blockChainSources`: outputs först, sedan
+      inputs, närmaste skript först). En input som tar något har inget eget fält. Ett nytt skript i serien kopplas av
+      sig självt (`blockChainTakes`): en output med inputens namn; annars får en input som inte är ett tal den första
+      lediga passande outputen hos skriptet närmast före; annars en input med samma namn och typ hos ett tidigare
+      skript. *Outputs* är det sista skriptets, och *Try it* visar vad varje skript skrev ut med skriptets namn
+      framför.
+    - **Inspektorn** (grafikblock: sprites, tecken, bitmap, skärm): under skriptets inputs står **Then** med de
+      skript som både tar in och ger grafik av blockets slag (`gfxScriptMoves`: mallarna som vrider, zoomar, vänder,
+      löser upp, rullar m.fl.) samt mallar att börja från. Varje skript i serien står under en linje med sin lista
+      (*Take it out of the series* tar bort det, ett annat val byter skript och behåller inputs med samma namn och
+      typ), **Show …** och sina inputs; en input som tar något visas som `← sprites of anim_star`. `asmGfxSeries`
+      i core sätter ihop serien: skriptets grafikinput tar alltid grafiken från skriptet närmast före, `multicolor`
+      sätts när den grafiken är flerfärgad, och blockets etikett följer med det sista skriptets grafikoutput. Går
+      serien inte att köra (t.ex. en input som saknar värde) skrivs bara huvudet, med en varning, så att det kan
+      rättas i Inspektorn. Bildspelaren (*Frames*) läser `cols`/`rows` från det sista skript som har dem som värde.
+    - *Scripts in the code*, raden över blocket, raderingsdialogen och meddelandena kallar blocket vid alla sina
+      skript i ordning (`anim_star → anim_rotate`); radens meny har *Show the script …* för vart och ett av
+      projektets skript.
+
+    **Mina val, inte användarens ord:** `@then` och pilen `<-` som skrivsätt; att blocket bara skriver det sista
+    skriptets outputs; att en pil först söker en output och sedan en input med namnet; att ett skript som inte tar
+    något av de föregående är ett fel; den automatiska kopplingen; att Inspektorns *Then* bara erbjuder skript som
+    tar in grafik av blockets slag; inga nya mallar (de som flyttar grafik fungerar redan i serie, eftersom de läser
+    bild `f % antal` ur källan). Prövat: core `script-series.test.ts` (16: tolkning och varningar i båda
+    assemblerna, typer, koppling, körning i tre led, lägen, fel före och under körning, grafikserier, de riktiga
+    mallarna star → rotate → flip), e2e `script-series.spec.ts` (dialogen: sinus → ett biblioteksskript, *Try it*,
+    *Run and insert*, *Run again* efter ändrad konstant, fillistans rad, *Edit…* med eget värde, fel när inget tas,
+    skriptet borttaget; Inspektorn: stjärnan → vriden → vänd, inputs i båda leden, ett led borttaget).
   - **Skriptblocken i fillistan** (`components/AsmScriptsDock.tsx`, 2026-12-16). Användaren: "I assembler/file ovanför
     macro/code, gör en liknande folder till aktiva scripts i asm koden. Gör att man aktivera ett skript, och hoppa till
     skriptet i asm filen." Längst ner i Assembler-flikens fillista, ovanför *Macros and code* (10.8), står **Scripts in

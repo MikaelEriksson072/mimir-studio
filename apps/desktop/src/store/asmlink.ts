@@ -51,8 +51,14 @@ export interface AsmAsk {
  *  given it (`add`; another in place of its own: `switch`), a new script to start from given it (`new`, in JavaScript or
  *  Python), its script run (`run`: lines changed by hand written over), its block's dialog (`edit`), its script taken
  *  away and the graphics it made kept (`remove`), an input given another value (`input`: empty, the script's own), the
- *  script shown in the Scripts tab (`show`) */
-export type AsmScriptDo = { do: 'add' | 'switch'; script: string } | { do: 'new'; code: 'js' | 'py' } | { do: 'template'; name: string; code: 'js' | 'py' } | { do: 'run' | 'edit' | 'remove' | 'show' } | { do: 'input'; name: string; value: string };
+ *  script shown in the Scripts tab (`show`). With scripts in series (Skript i serie): `step` is the script meant (0
+ *  or missing: the first); a script put after the last, `then` one of the project or the library and `thenTemplate`
+ *  a template's copy (with `step`: in place of that one), and `thenRemove` one taken out of the series */
+export type AsmScriptDo = { do: 'add' | 'switch'; script: string } | { do: 'new'; code: 'js' | 'py' } | { do: 'template'; name: string; code: 'js' | 'py' } | { do: 'run' | 'edit' | 'remove' } | { do: 'show'; step?: number }
+  | { do: 'input'; name: string; value: string; step?: number } | { do: 'then'; script: string; step?: number } | { do: 'thenTemplate'; name: string; code: 'js' | 'py'; step?: number } | { do: 'thenRemove'; step: number };
+/** an input of a script of the Inspector's Script, as the block gives it and as it reads; `takes`: it takes its value
+ *  from a script before it in the series (the name it takes, and that script) */
+export interface AsmScriptIn { name: string; type: string; comment: string; text: string; given: boolean; shown?: string; calc?: string; problem?: string; takes?: { from: string; script: string; input?: boolean } }
 /** the Inspector's Script of the block of graphics at the caret: the block (its mark), the scripts that can make its
  *  graphics, the script block it is in (how it stands, its inputs as the block gives them and as they read, the labels
  *  its outputs get), and whether a script block runs now */
@@ -61,10 +67,16 @@ export interface AsmBlockScript {
   choices: { name: string; from: 'project' | 'library'; code: 'js' | 'py' }[];
   /** the templates that make graphics of the block's kind (the sprite animations), to start from: added to the project */
   starters: { name: string; title: string; code: 'js' | 'py' }[];
+  /** the scripts, and the templates, that can go on with graphics of the block's kind a script before them made (they
+   *  take them in and make them): the Inspector's Then */
+  movers: { name: string; from: 'project' | 'library'; code: 'js' | 'py' }[];
+  moverStarters: { name: string; title: string; code: 'js' | 'py' }[];
   sb: {
     /** its @script line, the last line of its head and its last line (the lines between are what it wrote) */
     line: number; head: number; last: number; script: string; from: 'project' | 'library' | null; state: ScriptBlockState; msg: string; edited: boolean;
-    ins: { name: string; type: string; comment: string; text: string; given: boolean; shown?: string; calc?: string; problem?: string }[];
+    ins: AsmScriptIn[];
+    /** the scripts that run after it, in series, each with its inputs (none: the block calls one script) */
+    then: { script: string; from: 'project' | 'library' | null; ins: AsmScriptIn[] }[];
     outs: { name: string; label: string }[];
   } | null;
   busy: boolean;

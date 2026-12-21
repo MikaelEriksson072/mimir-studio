@@ -1241,6 +1241,51 @@ screen's colours from `colorram` (1000 a frame, or 1000 for all), a charset's th
 multicolour 8 and more is a multicolour char) and a bitmap's colour steps from `cycle` (3 bytes a step: `$d021`, the
 screen's byte, colour RAM's). A script of your own that uses the same names plays as theirs do.
 
+### <a id="g-script-block-series"></a>Scripts in series
+
+A script block can call several scripts one after the other (in the block's dialog and in the Inspector: **Then**).
+Each script after the first takes in what the ones before it gave, and the block writes what the last one gives. A
+script needs nothing special to be part of a series: its `@in` lines say what it can take and its `@out` lines
+what it gives, and the block connects them:
+
+```
+// @script table_sine
+// @in  count  = 16
+// @then stretch
+// @in  source <- sine
+// @in  high   <- high
+// @in  times  = 3
+// @out table  = wave
+```
+
+- `// @then name` names the next script. The `@in` lines after it are that script's.
+- `// @in input <- name` gives the input what a script before it gave: its output `name` (the nearest script before
+  that gives one), or, when no script gives an output of that name, its input `name` as it ran with. An input with
+  `=` is given a value as always.
+- The `@out` lines are the last script's. What the others give goes only to the scripts after them.
+
+The types must fit: a number goes to a number, a text to a text, a series to a series of the same kind
+(`byte[count]` to `byte[]`), graphics to the same graphics, one picture to a series of them. The value is checked
+against the input's own type as it goes in, so a `word[]` given to a `byte[]` stops the run at the first value
+over 255, and the message says which script gave it to which. `code` cannot be taken in. A script after the first
+must take at least one output of the scripts before it.
+
+A script that goes on with a table is as short as this:
+
+```js
+// @about Each value of a table so many times
+// @in  source: byte[]        // the table to go on with
+// @in  times:  byte = 2      // each value so many times
+// @out table:  byte[]        // the table, stretched
+const { source, times } = block.inputs;
+block.output("table", source.flatMap(v => Array(times).fill(v)));
+```
+
+A script in the middle of a series is asked only for the outputs the scripts after it take (`block.writes(name)`
+says whether one is wanted), and `block.room` is the same for all of them. The templates that move graphics
+(*Sprite turned round*, *Sprite zoomed*, *Sprite flipped over*, *Sprite dissolving*, and those for chars and screens)
+take any number of pictures in their `source` and use them in turn, so they go on with a whole animation.
+
 ## <a id="g-run-on-files"></a>Running on files
 
 A script can work on the files of the mounted disk or tape, so that the game's own unpacker or a decryption is run on

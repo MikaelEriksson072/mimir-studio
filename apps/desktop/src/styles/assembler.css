@@ -187,6 +187,11 @@
 .asm-script-block .scb-port-field input { flex: 1; min-width: 0; height: 26px; }
 .asm-script-block .scb-pick { height: 26px; width: 150px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; padding: 0 4px; }
 .asm-script-block .scb-port-said { min-height: 16px; overflow-wrap: anywhere; }
+/* scripts in series (Then): each script after the first in a frame of its own, an arrow's line down its left edge;
+   an input of it has a list of what it takes from the scripts before it, in front of its field */
+.asm-script-block .scb-step { display: flex; flex-direction: column; gap: 6px; padding-left: 10px; border-left: 2px solid var(--accent); }
+.asm-script-block .scb-take { height: 26px; flex: 0 1 250px; min-width: 150px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; padding: 0 4px; }
+.asm-script-block .scb-then-add .scb-script { color: var(--fg-2); }
 .asm-script-block .scb-where { margin: 0; overflow-wrap: anywhere; }
 .asm-script-block .scb-made { color: var(--ok); }
 .asm-script-block .scb-prints { margin: 0; padding: 6px 10px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; max-height: 110px; overflow: auto; white-space: pre-wrap; }
@@ -634,6 +639,10 @@
 .insp-asm-script-ins { display: flex; flex-direction: column; gap: 6px; }
 .insp-asm-in { display: flex; flex-direction: column; gap: 2px; }
 .insp-asm-in input.bad { border-color: var(--err, #e5534b); }
+/* its scripts in series (Then): each script after the first under a line, what an input takes in place of its field */
+.insp-asm-then { display: flex; flex-direction: column; gap: 6px; padding-left: 8px; border-left: 2px solid var(--accent); }
+.insp-asm-takes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg); padding: 3px 0; }
+.insp-asm-then-add select { color: var(--fg-2); }
 /* the Inspector's frames of a block of graphics (AsmFramePlayer) */
 .insp-asm-frames { display: flex; flex-direction: column; gap: 6px; }
 .insp-asm-frames .sec-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-3); margin-top: 2px; }

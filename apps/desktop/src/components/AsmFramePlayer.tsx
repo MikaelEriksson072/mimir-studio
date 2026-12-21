@@ -29,7 +29,9 @@ const blankFrame = (gfx: BlockGfx, tile: { cols: number; rows: number }) => {
 export function AsmFramePlayer({ b, span, look }: { b: AsmBlockScript; span: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors } }) {
   const check = useAsmLink(s => s.check);
   // a charset's tile: its script's cols and rows
-  const ins = b.sb?.ins ?? [], val = (name: string) => { const i = ins.find(x => x.name === name); return i ? inputNumber(i.calc ?? i.shown ?? i.text) : null; };
+  // (scripts in series: the last one that is given them as a value; one that takes them has the one before it's)
+  const insOf = b.sb ? [...b.sb.then.map(x => x.ins).reverse(), b.sb.ins] : [];
+  const val = (name: string) => { for (const ins of insOf) { const i = ins.find(x => x.name === name && !x.takes); if (i) return inputNumber(i.calc ?? i.shown ?? i.text); } return null; };
   const scriptTile = b.gfx === 'char' && val('cols') != null && val('rows') != null ? { cols: val('cols')!, rows: val('rows')! } : null;
   // what the block's script gives with it: a bitmap's colour cycle, the screens' colour RAM, the chars' colours
   // (as many bytes as the block's lines write there, at most `n`)

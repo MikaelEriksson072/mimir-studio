@@ -684,9 +684,38 @@ and insert, Run again, Run and update), when its file is first opened, and when 
 Each tab remembers what you opened. A table with one line of values, texts, code and graphics (shown as pictures)
 are not folded.
 
+**Scripts in series.** A block can call several scripts one after the other. Each script after the first takes in
+what the ones before it gave and goes on with it, and the block writes what the **last** one gives:
+
+1. Under the script's inputs, pick a script in **Then** (*Another script goes on with what … gives…*). It gets a frame
+   of its own, with its inputs.
+2. In front of each of its inputs is a list of what it can take: **A value of its own** (the field beside it), or
+   `← name of script`: an output of a script before it, or an input of one as it was given (so a number such as
+   `frames` can follow through the series). Only what fits the input's type is listed. Mimir fills these in when
+   the script is added; change them as you like. A script must take at least one output of the scripts before it.
+3. **Outputs** are now the last script's. **Try it** runs the scripts in order and shows what each printed.
+4. **Remove** takes a script out of the series; the list in its frame changes it for another.
+
+In the source, a series is a `// @then name` line for each script after the first, and `// @in input <- output`
+for what an input takes:
+
+```
+// @script table_sine
+// @in  count  = 16
+// @then stretch
+// @in  source <- sine
+// @in  times  = 3
+// @out table  = wave
+```
+
+(`stretch` stands for a script of your own that takes a table in.) What the scripts in between gave is not written in
+the source. If any script of the series or any of their inputs
+changes, the line over the block says so, and **▶ Run again** runs them all.
+
 **Show the script** opens the script in the Scripts tab. How to write a script for a script block is in
 [the scripting guide](../scripting.md#g-script-blocks), with
-[code from a script](../scripting.md#g-script-block-code).
+[code from a script](../scripting.md#g-script-block-code) and
+[scripts in series](../scripting.md#g-script-block-series).
 
 **Scripts in the code**, at the foot of the file list, lists the script blocks of all your sources. Folded, it is one
 line with the number of blocks and a badge for those that need a run. A click opens it upward over the files; drag its
@@ -796,6 +825,15 @@ marked multicolour sets `multicolor` too. With nothing drawn, these four move a 
 Each template also has settings at its top: the star's `turn`, the ball's `shine`, how far the eye is from the cube,
 and so on. **Show the script** opens the template in the Scripts tab, where they can be changed. When another script is
 picked for the block, the inputs both scripts have keep their values.
+
+**Then: one animation after another.** Under the script's inputs, **Then** puts another script after it, in
+[series](#script-blocks): it takes the sprites the first one made and goes on with them. The list has the scripts that
+take sprites in (the four that move a sprite, and your own that have a `source` input of sprites). For example
+*Spinning star*, then *Sprite turned round*, then *Sprite flipped over*: the star's frames are turned, and the turned
+frames flipped. Each script of the series has its own list and inputs under a line; an input that takes something
+shows what (`← sprites of anim_star`), and the others are fields as before. In a script's list, **Take it out of the
+series** removes it, and another choice changes the script. The block's sprites are always the last script's. Charsets,
+bitmaps and screens have the same **Then**.
 
 ### Char and bitmap animations
 

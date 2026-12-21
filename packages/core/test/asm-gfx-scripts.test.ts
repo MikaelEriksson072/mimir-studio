@@ -294,7 +294,7 @@ describe('a block of graphics given a script', () => {
     const r = await attach(SRC(), BARS, 7);
     const files = [{ path: 'main.asm', text: r.text! }], world = blockWorld(checkAsm({ 'main.asm': r.text! }, 'main.asm', 'kickass'), files, 'kickass');
     const b = asmScriptBlocks(files).blocks[0];
-    const out = asmApplyLineEdits(r.text!, scriptBlockHeadEdits(b, world, BARS, { frames: '5' }));
+    const out = asmApplyLineEdits(r.text!, scriptBlockHeadEdits(b, { world, script: BARS, ins: { frames: "5" }, outs: Object.fromEntries(b.outs.map(o => [o.name, o.label])) }));
     expect(out.split('\n').slice(5, 9)).toEqual(['// @script bars', '// @in  frames  = 5', '// @out sprites = ship', '// @out count   = ship_count']);
     expect(out.split('\n').length).toBe(r.text!.split('\n').length + 1);
     const b2 = asmScriptBlocks([{ path: 'main.asm', text: out }]).blocks[0];

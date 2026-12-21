@@ -23,7 +23,7 @@
 import type { BlockKind, ScriptCode } from './types';
 import { langIs } from './code-lang';
 import { ASM_BLOCK_INFO, asmBlockMarks, type AsmLineEdit } from './asm-blocks';
-import { asmScriptBlocks, scriptBlockHeadLines, scriptBlockLabel, type AsmScriptBlock, type BlockScript, type BlockWorld } from './asm-script-blocks';
+import { asmScriptBlocks, blockChainSources, blockChainTakes, scriptBlockHeadLines, scriptBlockLabel, type AsmScriptBlock, type BlockScript, type BlockStep, type BlockWorld, type ScriptBlockJob } from './asm-script-blocks';
 import { BLOCK_GFX, blockBytes, blockValue, scriptBlockSpec, type BlockGfx, type BlockPort, type ScriptBlockSpec } from './script-block';
 import type { ScriptTemplate } from './script-templates';
 import { OPC } from './cpu/opcodes';
@@ -200,6 +200,58 @@ export function asmGfxSwitch(block: AsmScriptBlock, world: BlockWorld, script: B
   return { outs: gfxBlockOuts(spec, made[0], label, world, own), label, ins };
 }
 
+/* ---- scripts in series in a block of graphics (the Inspector's Then, spec 10.7 Skript i serie) ---- */
+
+/** A script can go on with graphics of a kind that a script before it made: it takes them in (an input of them, or of
+ *  a series of them) and makes them (an output of them). */
+export function gfxScriptMoves(s: Pick<BlockScript, 'source' | 'code'>, gfx: BlockGfx): boolean {
+  const spec = scriptBlockSpec(s.source, s.code);
+  return gfxOutputs(spec, gfx).length > 0 && gfxSourceInput(spec, gfx) != null;
+}
+
+/** a script of a block of graphics whose scripts run in series: the values the block gives its inputs, and what it
+ *  takes from the scripts before it (null or missing: not said yet, a script just put there) */
+export interface AsmGfxStep { script: BlockScript; ins: Readonly<Record<string, string>>; takes?: Readonly<Record<string, string>> | null }
+
+/**
+ * A script block of graphics with its scripts in series as `steps` has them (the first first; one of them: no series):
+ * a script added after the last, one taken out, one given another script. Each script after the first keeps what it
+ * took from the ones before it where that can still be taken, and one that takes none of their outputs (a new one, or
+ * one whose script before it changed) takes them as blockChainTakes gives them: the graphics of the script before it
+ * in its input of them, and frames, cols and rows as the ones before were given; its input multicolor is true when the
+ * graphics it takes are multicolour by their type. The block's outputs are the last script's: the one that makes the
+ * graphics keeps the label the block's graphics have now (`oldLast`: the script that made them, when it is known),
+ * the others as gfxBlockOuts gives them. `problem`: the last script makes no graphics of the kind, or a script takes
+ * nothing of what the one before it gives.
+ */
+export function asmGfxSeries(block: AsmScriptBlock, world: BlockWorld, gfx: BlockGfx, steps: readonly AsmGfxStep[], oldLast: BlockScript | null): { ins: Record<string, string>; then: BlockStep[]; outs: Record<string, string>; label: string } | { problem: string } {
+  const specs = steps.map(x => scriptBlockSpec(x.script.source, x.script.code)), n = steps.length, many = BLOCK_GFX[gfx].many;
+  const lastSpec = specs[n - 1], made = gfxOutputs(lastSpec, gfx), last = steps[n - 1].script;
+  if (!made.length) return { problem: `the script "${last.name}" makes no ${many}: it declares no output of ${gfx} or ${gfx}[] (${last.code === 'py' ? '#' : '//'} @out frames: ${gfx}[])` };
+  const written = (sp: ScriptBlockSpec, given: Readonly<Record<string, string>>) => Object.fromEntries(sp.inputs.filter(p => (given[p.name] ?? '').trim()).map(p => [p.name, given[p.name].trim()]));
+  const then: BlockStep[] = [];
+  for (let k = 1; k < n; k++) {
+    const x = steps[k], sp = specs[k], before = specs.slice(0, k), ins = written(sp, x.ins), takes: Record<string, string> = {};
+    const source = (name: string, from: string) => { const p = sp.inputs.find(q => q.name === name); return p ? blockChainSources(before, p).find(c => c.from === from) ?? null : null; };
+    for (const [name, from] of Object.entries(x.takes ?? {})) if (source(name, from)) takes[name] = from;
+    const fed = () => Object.entries(takes).some(([name, from]) => source(name, from)?.input === false);
+    if (!x.takes || !fed()) Object.assign(takes, blockChainTakes(before, sp, { ...ins, ...takes }));
+    // (its input of graphics has a value written: what the script before it makes takes its place)
+    const src = gfxSourceInput(sp, gfx);
+    if (!fed() && src) { const c = blockChainSources(before, src).find(y => !y.input && y.step === k - 1); if (c) takes[src.name] = c.from; }
+    if (!fed()) return { problem: `the script "${x.script.name}" can take nothing of what the script "${steps[k - 1].script.name}" gives (${specs[k - 1].outputs.map(p => `${p.name}: ${p.typeText}`).join(', ') || 'no output'}): ${sp.inputs.length ? `its inputs are ${sp.inputs.map(p => `${p.name}: ${p.typeText}`).join(', ')}` : 'it declares no input'}` };
+    for (const name of Object.keys(takes)) delete ins[name];
+    const mc = sp.inputs.find(p => p.name === 'multicolor' && p.type.kind === 'num' && p.type.of === 'bool'), from = src && takes[src.name] ? source(src.name, takes[src.name]) : null;
+    const g = from?.port.type.kind === 'gfx' ? from.port.type : from?.port.type.kind === 'list' && from.port.type.of.kind === 'gfx' ? from.port.type.of : null;
+    if (mc && !(mc.name in ins) && !(mc.name in takes) && g?.mc === true) ins[mc.name] = 'true';
+    then.push({ script: x.script, ins, takes: Object.fromEntries(sp.inputs.filter(p => p.name in takes).map(p => [p.name, takes[p.name]])) });
+  }
+  const oldSpec = oldLast ? scriptBlockSpec(oldLast.source, oldLast.code) : null, was = oldSpec ? gfxOutputs(oldSpec, gfx).map(p => p.name) : [];
+  const label = (block.outs.find(o => was.includes(o.name)) ?? block.outs[0])?.label ?? scriptBlockLabel(world, made[0].name, false);
+  const own = new Set(block.outs.flatMap(o => [o.label, `${o.label}_lo`, `${o.label}_hi`]));
+  return { ins: written(specs[0], steps[0].ins), then, outs: gfxBlockOuts(lastSpec, made[0], label, world, own), label };
+}
+
 /** The edits that take a script block's own lines away and keep what it wrote: its head, its @generated and its
  *  @endscript lines go, its tables and graphics stay as lines of the source (the graphics a block of their own). */
 export function asmScriptBlockUnwrap(block: AsmScriptBlock): AsmLineEdit[] {
@@ -210,11 +262,10 @@ export function asmScriptBlockUnwrap(block: AsmScriptBlock): AsmLineEdit[] {
   return edits;
 }
 
-/** The edits that write a script block's head anew (its @script, @in and @out lines) with the inputs `ins`, its lines
- *  left as they are. */
-export function scriptBlockHeadEdits(block: AsmScriptBlock, world: BlockWorld, script: BlockScript, ins: Readonly<Record<string, string>>): AsmLineEdit[] {
-  const outs = Object.fromEntries(block.outs.map(o => [o.name, o.label]));
-  const head = scriptBlockHeadLines({ world, script, ins, outs });
+/** The edits that write a script block's head anew (its @script, @then, @in and @out lines) as a job has it (its
+ *  scripts, their inputs, the outputs' labels), its lines left as they are. */
+export function scriptBlockHeadEdits(block: AsmScriptBlock, job: Pick<ScriptBlockJob, 'script' | 'ins' | 'outs' | 'world' | 'then'>): AsmLineEdit[] {
+  const head = scriptBlockHeadLines(job);
   const edits: AsmLineEdit[] = [{ at: block.line, text: head.join('\n') }];
   for (let l = block.line; l <= block.head; l++) edits.push({ line: l, remove: true });
   return edits;

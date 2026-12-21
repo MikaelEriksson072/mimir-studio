@@ -6,7 +6,7 @@
  * script and writes its lines anew (Run again, as the lens over the block does); its menu has Edit… and the script.
  * ===================================================================== */
 import { useMemo, type MouseEvent } from 'react';
-import type { ScriptBlockState, ScriptBlockStatus } from '@mimir/core';
+import { scriptBlockScripts, type ScriptBlockState, type ScriptBlockStatus } from '@mimir/core';
 import { Icon, type IconName } from '../lib/icons';
 import { cx } from '../lib/util';
 import { useUi } from '../store/ui';
@@ -78,9 +78,10 @@ export function AsmScriptsDock({ rows, main, running, onGo, onRun, onDelete, onM
           <div key={g.file} role="group" aria-label={g.file}>
             {many && <div className="asd-file" aria-hidden title={g.file}><Icon name="doc" size={12} /><span>{g.file}</span></div>}
             {g.list.map(r => {
-              const b = r.block, k = keyOf(r), busy = running === k, script = b.script || '(no script)';
+              // (scripts in series: all of them, in the order they run)
+              const b = r.block, k = keyOf(r), busy = running === k, script = scriptBlockScripts(b).map(n => n || '(no script)').join(' → ');
               const outs = b.outs.map(o => o.label).join(', ');
-              const tip = [`${script} · ${b.file} line ${b.line}: ${r.msg}`, ...b.ins.map(i => `@in  ${i.name} = ${i.value}`), ...b.outs.map(o => `@out ${o.name} = ${o.label}`), 'A click goes to the block in its source; ▶ runs its script; the bin deletes it (what refers to it is shown first); right-click: Edit…, the script'].join('\n');
+              const tip = [`${script} · ${b.file} line ${b.line}: ${r.msg}`, ...b.ins.map(i => `@in  ${i.name} = ${i.value}`), ...b.then.flatMap(x => [`@then ${x.script}`, ...x.takes.map(i => `@in  ${i.name} <- ${i.from}`), ...x.ins.map(i => `@in  ${i.name} = ${i.value}`)]), ...b.outs.map(o => `@out ${o.name} = ${o.label}`), 'A click goes to the block in its source; ▶ runs its script; the bin deletes it (what refers to it is shown first); right-click: Edit…, the script'].join('\n');
               return (
                 <div key={k} role="listitem" className={cx('asm-row asd-row', busy && 'busy')} onContextMenu={e => menu(e, r)}>
                   <button type="button" className="asd-go" onClick={() => onGo(b.file, b.line)} aria-label={`${script}, ${b.file} line ${b.line}: ${STATE_WORD[r.state]}`} title={tip}>

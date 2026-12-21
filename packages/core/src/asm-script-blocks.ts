@@ -19,6 +19,20 @@
  * (`;` starts the comments in 64tass.) What the script takes and gives it declares itself (script-block.ts), with
  * types: the values are checked against them on the way in and on the way out.
  *
+ * Scripts in series (spec 10.7, Skript i serie): a `@then` line in the block's head names a script that runs after the
+ * one before it and takes what that one gave, to go on working with it. The `@in` lines after a `@then` are that
+ * script's; one written with an arrow takes its value from the scripts before it, by the name of an output of theirs
+ * (the nearest one before it that gives it; when none gives it, an input of that name of theirs, as it was given).
+ * The block writes what the last script gives: the `@out` lines are its outputs.
+ *
+ *     // @script anim_star                     the first script: it draws the star
+ *     // @in  frames = 8
+ *     // @then anim_rotate                     the next: it takes the star's sprites and turns them round
+ *     // @in  source <- sprites                its input source is the output sprites of the script before
+ *     // @in  frames <- frames                 and as many frames as the star was given
+ *     // @out sprites = star                   what the last script gives, under the block's labels
+ *     // @generated …
+ *
  * What keeps a block from doing harm:
  *   - a run changes nothing but the block's own lines (what else the script asks for is left undone and said);
  *   - an input is checked against its type before the script runs, an output when the script gives it, and nothing is
@@ -41,7 +55,7 @@ import { langIs } from './code-lang';
 import { textBytes } from './c64/text';
 import { h2, h4 } from './util/hex';
 import {
-  BLOCK_BYTES, BLOCK_GFX, BlockError, blockBytes, blockFromWritten, blockNumber, blockRead, blockTypeSize, blockValue, blockValueText, parseBlockWritten, scriptBlockSpec,
+  BLOCK_BYTES, BLOCK_GFX, BlockError, blockBytes, blockFromWritten, blockNumber, blockRead, blockTypeSize, blockTypeTakes, blockValue, blockValueText, parseBlockWritten, scriptBlockSpec,
   type BlockCode, type BlockGfx, type BlockPort, type BlockType, type ScriptBlockResult, type ScriptBlockSpec,
 } from './script-block';
 
@@ -57,7 +71,11 @@ export interface AsmScriptBlock {
   /** the line of its `@script` */
   line: number;
   script: string;
+  /** (with scripts in series: the first script's) */
   ins: { name: string; value: string; line: number }[];
+  /** the scripts that run after the first, in the order they run (its `@then` lines; none: the block calls one script) */
+  then: AsmScriptStep[];
+  /** (with scripts in series: the last script's) */
   outs: { name: string; label: string; line: number }[];
   /** its `@generated` line and the sums it keeps (of the lines written, of the script and inputs); null: not run yet */
   made: { line: number; body: string | null; inputs: string | null } | null;
@@ -71,12 +89,22 @@ export interface AsmScriptBlock {
   loose: boolean;
 }
 
+/** a script that runs after another in a block (its `@then` line): the values the block gives its inputs, as written,
+ *  and the inputs that take theirs from the scripts before it (`from`: the name of an output of theirs, or of an input) */
+export interface AsmScriptStep {
+  script: string;
+  line: number;
+  ins: { name: string; value: string; line: number }[];
+  takes: { name: string; from: string; line: number }[];
+}
+
 const C = String.raw`^\s*(?:\/\/|;)\s*`;
 const SCRIPT = new RegExp(`${C}@script\\b[ \\t]*(.*)$`), ENDS = new RegExp(`${C}@endscript\\b`);
+const THEN = new RegExp(`${C}@then\\b[ \\t]*(.*)$`);
 const IN = new RegExp(`${C}@in\\b[ \\t]*(.*)$`), OUT = new RegExp(`${C}@out\\b[ \\t]*(.*)$`), GEN = new RegExp(`${C}@generated\\b[ \\t]*([0-9a-f]{8})?[ \\t]*([0-9a-f]{8})?`);
 const NOTE = /^\s*(?:(?:\/\/|;).*)?$/;
 /** the marks of the blocks' lines (asm-blocks.ts has `@block` and `@end`): a table ends before one */
-const ANY_MARK = new RegExp(`${C}@(?:block|end|script|endscript|generated)\\b`);
+const ANY_MARK = new RegExp(`${C}@(?:block|end|script|then|endscript|generated)\\b`);
 
 /** The script blocks in the sources, and what in their lines is not understood (said on its line). */
 export function asmScriptBlocks(files: readonly { path: string; text: string }[]): { blocks: AsmScriptBlock[]; warnings: AsmProblem[] } {
@@ -93,7 +121,18 @@ export function asmScriptBlocks(files: readonly { path: string; text: string }[]
         if (open) { warn(n, `a @script before the @endscript of the one on line ${(open as AsmScriptBlock).line}: that one has no end`); close(null); }
         const name = s[1].trim().replace(/^"(.*)"$/, '$1').trim();
         if (!name) warn(n, '@script: the name of the script is wanted (// @script sine_table)');
-        open = { file: f.path, line: n, script: name, ins: [], outs: [], made: null, head: n, end: null, last: n, loose: false };
+        open = { file: f.path, line: n, script: name, ins: [], then: [], outs: [], made: null, head: n, end: null, last: n, loose: false };
+        return;
+      }
+      const th = THEN.exec(t);
+      if (th) {
+        if (!open) { warn(n, '@then outside a script block (a // @script line starts one)'); return; }
+        const b = open as AsmScriptBlock;
+        if (b.made) { warn(n, '@then after the block\'s @generated line: it is not read (the block\'s scripts are above that line)'); return; }
+        const name = th[1].trim().replace(/^"(.*)"$/, '$1').trim();
+        if (!name) warn(n, '@then: the name of the script that runs next is wanted (// @then anim_rotate)');
+        b.then.push({ script: name, line: n, ins: [], takes: [] });
+        b.head = n;
         return;
       }
       if (ENDS.test(t)) { if (open) close(n); else warn(n, '@endscript without a @script before it'); return; }
@@ -102,10 +141,18 @@ export function asmScriptBlocks(files: readonly { path: string; text: string }[]
       const b = open as AsmScriptBlock;
       if (b.made) { if (i || o) warn(n, `@${i ? 'in' : 'out'} after the block's @generated line: it is not read (the block's values are above that line)`); return; }
       if (i) {
-        const m = /^([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/.exec(i[1]);
-        if (!m || !m[2]) warn(n, '@in: write @in name = value');
-        else if (b.ins.some(x => x.name === m[1])) warn(n, `@in: ${m[1]} is given twice: the first one counts`);
-        else b.ins.push({ name: m[1], value: m[2], line: n });
+        // (after a @then the inputs are that script's; one with an arrow takes what a script before it gave)
+        const step = b.then.length ? b.then[b.then.length - 1] : null, ins = step ? step.ins : b.ins;
+        const twice = (name: string) => ins.some(x => x.name === name) || !!step?.takes.some(x => x.name === name);
+        const m = /^([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/.exec(i[1]), a = m ? null : /^([A-Za-z_]\w*)\s*<-\s*(.*?)\s*$/.exec(i[1]);
+        if (a) {
+          if (!step) warn(n, `@in ${a[1]} <- …: the first script has no script before it to take a value from (an arrow is for the inputs after a @then line)`);
+          else if (!/^[A-Za-z_]\w*$/.test(a[2])) warn(n, '@in: write @in name <- output, the name of an output of a script before it');
+          else if (twice(a[1])) warn(n, `@in: ${a[1]} is given twice: the first one counts`);
+          else step.takes.push({ name: a[1], from: a[2], line: n });
+        } else if (!m || !m[2]) warn(n, step ? '@in: write @in name = value, or @in name <- output to take what a script before it gave' : '@in: write @in name = value');
+        else if (twice(m[1])) warn(n, `@in: ${m[1]} is given twice: the first one counts`);
+        else ins.push({ name: m[1], value: m[2], line: n });
         b.head = n;
       } else if (o) {
         const m = /^([A-Za-z_]\w*)\s*(?:=\s*([A-Za-z_]\w*))?\s*$/.exec(o[1]);
@@ -280,6 +327,20 @@ export function blockWorld(check: AsmCheck | null, files: readonly { path: strin
 /** a script as a block calls it */
 export interface BlockScript { name: string; source: string; code?: ScriptCode | null }
 
+/** a script that runs after another in a block's job (spec 10.7, Skript i serie): the values the block gives its
+ *  inputs, as written, and the inputs that take theirs from the scripts before it (`takes`: an input's name and the
+ *  name of an output of theirs, or of an input of theirs). `missing`: no script of its name was found */
+export interface BlockStep { script: BlockScript; ins: Readonly<Record<string, string>>; takes: Readonly<Record<string, string>>; missing?: boolean }
+/** what an input of a script in a series takes from the scripts before it: `from` the name of an output of the script
+ *  `step` (0: the first), or, `input`, of an input of it (the value it was given) */
+export interface BlockTake { name: string; from: string; step: number; input: boolean }
+/** a script after the first of a block's job, read: what it declares, the inputs the block gives a value (what it takes
+ *  from the scripts before it is known when they have run), and what it takes */
+export interface BlockStepPrepared { script: BlockScript; spec: ScriptBlockSpec; inputs: Record<string, unknown>; info: BlockInputInfo[]; takes: BlockTake[] }
+/** the script a run is of, when a block's scripts run: which it is (`index` of `of`, from 0) and the outputs it is to
+ *  make (block.writes): those the block writes, of the last; those a script after it takes, of the others */
+export interface BlockRunStep { script: BlockScript; index: number; of: number; outputs: readonly string[] }
+
 export interface ScriptBlockJob {
   world: BlockWorld;
   /** the source the block is in, and its text */
@@ -293,13 +354,19 @@ export interface ScriptBlockJob {
    *  left out is not written) */
   ins: Readonly<Record<string, string>>;
   outs: Readonly<Record<string, string>>;
+  /** the scripts that run after `script`, in order (none: the block calls one script). `ins` are then the first
+   *  script's inputs, `outs` the last one's outputs */
+  then?: readonly BlockStep[];
 }
 
 /** an input as a block has it: what was written for it, its value (and that in a few words), the table it was read
  *  from, or what is wrong with it */
 export interface BlockInputInfo { name: string; type: string; comment: string; text: string; given: boolean; value?: unknown; shown?: string;
   /** a number that was worked out (255+23*2, STEPS*2) or is a name's: what it comes to, in decimal */
-  calc?: string; from?: { label: string; at: number; bytes: number }; problem?: string }
+  calc?: string; from?: { label: string; at: number; bytes: number }; problem?: string;
+  /** an input of a script in a series that takes its value from a script before it (`text` is the name it takes):
+   *  that script, and whether the name is an input of it (as it was given), not an output */
+  takes?: { from: string; script: string; step: number; input?: boolean } }
 export interface ScriptBlockPrepared {
   spec: ScriptBlockSpec;
   /** the inputs' values, as the script is given them */
@@ -311,6 +378,42 @@ export interface ScriptBlockPrepared {
   sum: string;
   /** where the block is and how many bytes it can be there (scriptBlockRun: for a script that reads block.room) */
   room?: BlockRoom | null;
+  /** the scripts after the first, read (none: the block calls one script): `spec`, `inputs` and `info` are then the
+   *  first script's, and the outputs the block writes the last one's */
+  then?: BlockStepPrepared[];
+}
+
+/** what the last script of a block's job declares: its outputs are the ones the block writes */
+export const scriptBlockOutSpec = (prep: Pick<ScriptBlockPrepared, 'spec' | 'then'>): ScriptBlockSpec => (prep.then?.length ? prep.then[prep.then.length - 1].spec : prep.spec);
+
+/** What an input of a script can take from the scripts before it in a block (`before`: what each declares, the first
+ *  first): each name once, as `@in name <- from` reads it: an output of the nearest script before that gives one of
+ *  that name, else an input of the nearest that has one, when the input's type can be given a value of its type. */
+export function blockChainSources(before: readonly ScriptBlockSpec[], port: BlockPort): (BlockTake & { port: BlockPort })[] {
+  const out: (BlockTake & { port: BlockPort })[] = [], seen = new Set<string>();
+  for (const input of [false, true]) for (let j = before.length - 1; j >= 0; j--) for (const p of input ? before[j].inputs : before[j].outputs) {
+    if (seen.has(p.name)) continue;
+    seen.add(p.name);
+    if (blockTypeTakes(port.type, p.type)) out.push({ name: port.name, from: p.name, step: j, input, port: p });
+  }
+  return out;
+}
+
+/**
+ * What a script put after others in a block takes from them, when nothing says (the script is added to the series):
+ * an input gets the output of the same name; an input that is more than a number (graphics, a series, a text, a record)
+ * the first output of the script just before it that it can be given, each output once; and an input the output of none
+ * the input of the same name and type of a script before, as that one was given (frames, cols and rows go on). An
+ * input the block gives a value (`given`) keeps it. The input's name → the name it takes.
+ */
+export function blockChainTakes(before: readonly ScriptBlockSpec[], spec: ScriptBlockSpec, given: Readonly<Record<string, string>> = {}): Record<string, string> {
+  const takes: Record<string, string> = {}, used = new Set<string>();
+  const free = (p: BlockPort) => !(p.name in takes) && !(given[p.name] ?? '').trim();
+  const take = (p: BlockPort, c: BlockTake | undefined) => { if (c) { takes[p.name] = c.from; if (!c.input) used.add(c.from); } };
+  for (const p of spec.inputs) if (free(p)) take(p, blockChainSources(before, p).find(c => !c.input && c.from === p.name));
+  for (const p of spec.inputs) if (free(p) && p.type.kind !== 'num') take(p, blockChainSources(before, p).find(c => !c.input && c.step === before.length - 1 && !used.has(c.from)));
+  for (const p of spec.inputs) if (free(p)) take(p, blockChainSources(before, p).find(c => c.input && c.from === p.name && c.port.typeText === p.typeText));
+  return Object.fromEntries(spec.inputs.filter(p => p.name in takes).map(p => [p.name, takes[p.name]]));
 }
 
 /** a table of the source named where a series, a record or a text is wanted: `label`, `label+4`, `label[16]` */
@@ -340,11 +443,10 @@ function tableRef(raw: string, names: ReadonlyMap<string, number>, lohi = false)
 /** Read a block's inputs: each one's value from what the block writes for it (a number, a name, a table of the source,
  *  values written out), checked against its type. Nothing is run. */
 export function scriptBlockPrepare(job: ScriptBlockJob): ScriptBlockPrepared {
-  const { world: W, script, block } = job, spec = scriptBlockSpec(script.source, script.code);
-  const problems: string[] = [], inputs: Record<string, unknown> = {}, info: BlockInputInfo[] = [];
-  for (const p of spec.problems) problems.push(`the script "${script.name}", line ${p.line}: ${p.msg}`);
-  if (!spec.outputs.length) problems.push(`the script "${script.name}" declares no output: a line // @out name: type in its code says what it gives`);
-  for (const k of Object.keys(job.ins)) if (!spec.inputs.some(p => p.name === k)) problems.push(`the script has no input "${k}"${spec.inputs.length ? ` (it has ${spec.inputs.map(p => p.name).join(', ')})` : ''}`);
+  const { world: W, script, block } = job, spec = scriptBlockSpec(script.source, script.code), steps = job.then ?? [];
+  const problems: string[] = [];
+  const declared = (sc: BlockScript, sp: ScriptBlockSpec) => { for (const p of sp.problems) problems.push(`the script "${sc.name}", line ${p.line}: ${p.msg}`); };
+  declared(script, spec);
   // the block's own lines: no input reads what they write
   const own = block ? { file: block.file, from: block.line, to: block.last } : null;
   const byte = (a: number): number => {
@@ -353,9 +455,17 @@ export function scriptBlockPrepare(job: ScriptBlockJob): ScriptBlockPrepared {
     if (own) { const l = W.where(a); if (l && l.file === own.file && l.line >= own.from && l.line <= own.to) throw new BlockError(`the byte at $${h4(a)} is written by the block itself (line ${l.line}): an input cannot be what the block makes`); }
     return c.asm.mem[a];
   };
+  /** a script's inputs read: `ins` what the block writes for them, `taken` those that take what a script before it
+   *  gave (not read here: they are known when that one has run); `who`: the script, said with what is wrong when the
+   *  block has more than one */
+  const read = (spec: ScriptBlockSpec, ins: Readonly<Record<string, string>>, taken: ReadonlyMap<string, NonNullable<BlockInputInfo['takes']>>, who: string): { inputs: Record<string, unknown>; info: BlockInputInfo[] } => {
+  const inputs: Record<string, unknown> = {}, info: BlockInputInfo[] = [];
+  for (const k of Object.keys(ins)) if (!spec.inputs.some(p => p.name === k)) problems.push(`the script${who && ` ${who}`} has no input "${k}"${spec.inputs.length ? ` (it has ${spec.inputs.map(p => p.name).join(', ')})` : ''}`);
   const one = (p: BlockPort): void => {
-    const given = Object.prototype.hasOwnProperty.call(job.ins, p.name) && job.ins[p.name].trim() !== '';
-    const text = given ? job.ins[p.name].trim() : p.default ?? '';
+    const from = taken.get(p.name);
+    if (from) { info.push({ name: p.name, type: p.typeText, comment: p.comment, text: from.from, given: true, takes: from }); return; }
+    const given = Object.prototype.hasOwnProperty.call(ins, p.name) && ins[p.name].trim() !== '';
+    const text = given ? ins[p.name].trim() : p.default ?? '';
     const row: BlockInputInfo = { name: p.name, type: p.typeText, comment: p.comment, text, given };
     info.push(row);
     try {
@@ -396,18 +506,52 @@ export function scriptBlockPrepare(job: ScriptBlockJob): ScriptBlockPrepared {
     } catch (e) {
       if (!(e instanceof BlockError)) throw e;
       row.problem = e.message.startsWith(`${p.name}:`) || e.message.startsWith(`${p.name}[`) || e.message.startsWith(`${p.name}.`) ? e.message : `${p.name}: ${e.message}`;
-      problems.push(`the input ${row.problem}`);
+      problems.push(`the input ${row.problem}${who && ` (the script ${who})`}`);
     }
   };
   // (the numbers first: a series' count may be one of them; shown in the order they are declared)
   for (const p of spec.inputs) if (p.type.kind === 'num') one(p);
   for (const p of spec.inputs) if (p.type.kind !== 'num') one(p);
   info.sort((a, b) => spec.inputs.findIndex(p => p.name === a.name) - spec.inputs.findIndex(p => p.name === b.name));
+  return { inputs, info };
+  };
+  const quoted = (sc: BlockScript) => `"${sc.name}"`;
+  const { inputs, info } = read(spec, job.ins, new Map(), steps.length ? quoted(script) : '');
+
+  // the scripts after it, in series: what each takes from the ones before it, and the inputs the block gives a value
+  const then: BlockStepPrepared[] = [], before: { script: BlockScript; spec: ScriptBlockSpec }[] = [{ script, spec }];
+  const cm = langIs(W.lang) === '64tass' ? ';' : '//';
+  for (const st of steps) {
+    const sp: ScriptBlockSpec = st.missing ? { about: '', inputs: [], outputs: [], problems: [] } : scriptBlockSpec(st.script.source, st.script.code), who = `the script ${quoted(st.script)}`;
+    const takes: BlockTake[] = [], taken = new Map<string, NonNullable<BlockInputInfo['takes']>>();
+    if (st.missing) problems.push(`no script is called "${st.script.name}" (JavaScript or Python, in the project or the library): the block's ${cm} @then line names it`);
+    else {
+      declared(st.script, sp);
+      const prev = before[before.length - 1], specs = before.map(x => x.spec);
+      for (const [name, from] of Object.entries(st.takes)) {
+        const port = sp.inputs.find(p => p.name === name);
+        if (!port) { problems.push(`${who} has no input "${name}"${sp.inputs.length ? ` (it has ${sp.inputs.map(p => p.name).join(', ')})` : ''}`); continue; }
+        // (the nearest script before it that gives an output of the name; none: the nearest with an input of it)
+        const c = blockChainSources(specs, port).find(x => x.from === from);
+        const any = [false, true].flatMap(input => [...before].reverse().flatMap((x, j) => (input ? x.spec.inputs : x.spec.outputs).filter(p => p.name === from).map(p => ({ p, at: before.length - 1 - j }))))[0];
+        if (!any) { problems.push(`the input ${name} of ${who} takes "${from}" from the scripts before it, and none of them gives an output of that name (${before.map(x => `${quoted(x.script)} gives ${x.spec.outputs.map(p => p.name).join(', ') || 'nothing'}`).join('; ')})`); continue; }
+        if (!c) { problems.push(`the input ${name} of ${who} is ${port.typeText}, and "${from}" of the script ${quoted(before[any.at].script)} is ${any.p.typeText}: it cannot be given that`); continue; }
+        takes.push({ name, from, step: c.step, input: c.input });
+        taken.set(name, { from, script: before[c.step].script.name, step: c.step, ...(c.input ? { input: true } : {}) });
+      }
+      if (!takes.some(t => !t.input)) problems.push(`${who} takes nothing of what the scripts before it give: an arrow gives an input of it an output of theirs (${cm} @in ${sp.inputs.find(p => p.type.kind !== 'num')?.name ?? sp.inputs[0]?.name ?? 'source'} <- ${prev.spec.outputs[0]?.name ?? 'output'})`);
+    }
+    const r = st.missing ? { inputs: {}, info: [] } : read(sp, st.ins, taken, quoted(st.script));
+    then.push({ script: st.script, spec: sp, inputs: r.inputs, info: r.info, takes });
+    before.push({ script: st.script, spec: sp });
+  }
+  const last = before[before.length - 1], outSpec = last.spec;
+  if (!outSpec.outputs.length && !(steps.length && steps[steps.length - 1].missing)) problems.push(`the script "${last.script.name}" declares no output: a line // @out name: type in its code says what it gives`);
 
   // the outputs' labels: ones the assemblers take, each once, free in the sources
-  const outs = spec.outputs.filter(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
-  for (const k of Object.keys(job.outs)) if (!spec.outputs.some(p => p.name === k)) problems.push(`the script has no output "${k}"${spec.outputs.length ? ` (it has ${spec.outputs.map(p => p.name).join(', ')})` : ''}`);
-  if (spec.outputs.length && !outs.length) problems.push('no output is written: give one a label');
+  const outs = outSpec.outputs.filter(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
+  for (const k of Object.keys(job.outs)) if (!outSpec.outputs.some(p => p.name === k)) problems.push(`the script${steps.length ? ` ${quoted(last.script)}` : ''} has no output "${k}"${outSpec.outputs.length ? ` (it has ${outSpec.outputs.map(p => p.name).join(', ')})` : ''}`);
+  if (outSpec.outputs.length && !outs.length) problems.push('no output is written: give one a label');
   const taken = new Set<string>();
   for (const p of outs) {
     const label = job.outs[p.name].trim();
@@ -419,8 +563,10 @@ export function scriptBlockPrepare(job: ScriptBlockJob): ScriptBlockPrepared {
       if (d) problems.push(`the output ${p.name}: the sources have the name ${n} already (${d.file} line ${d.line}). The block writes that ${p.type.kind === 'num' && p.type.of === 'number' ? 'constant' : 'label'} itself${p.type.kind === 'num' ? '' : p.type.kind === 'code' ? ', with its code under it' : ', with its table under it'}: give the output a name the sources do not have, or take that line away`);
     }
   }
-  const sumOf = sum(JSON.stringify([script.source, script.code ?? '', langIs(W.lang), spec.inputs.map(p => [p.name, inputs[p.name] ?? null]), outs.map(p => [p.name, job.outs[p.name].trim()])]));
-  return { spec, inputs, info, problems, sum: sumOf };
+  // (a block of one script sums as it always did: the scripts after it are added only when there are any)
+  const key: unknown[] = [script.source, script.code ?? '', langIs(W.lang), spec.inputs.map(p => [p.name, inputs[p.name] ?? null]), outs.map(p => [p.name, job.outs[p.name].trim()])];
+  if (then.length) key.push(then.map(x => [x.script.name, x.script.source, x.script.code ?? '', x.spec.inputs.map(p => { const t = x.takes.find(y => y.name === p.name); return [p.name, t ? { from: t.from, step: t.step, input: t.input } : x.inputs[p.name] ?? null]; })]));
+  return { spec, inputs, info, problems, sum: sum(JSON.stringify(key)), ...(then.length ? { then } : {}) };
 }
 
 /** the names an output defines with its label: the label, or of a series that is lohi its two tables' */
@@ -557,7 +703,7 @@ function plainCode(line: string, tass: boolean): string {
 }
 
 /** the marks of the blocks, in a comment of a line of code */
-const CODE_MARK = /(?:\/\/|;)\s*@(?:block|end|script|endscript|generated|in|out)\b/;
+const CODE_MARK = /(?:\/\/|;)\s*@(?:block|end|script|then|endscript|generated|in|out)\b/;
 /** what a block's code cannot have: what moves, or reads another way, the lines after the block, and what brings in
  *  or writes files */
 const KICK_NO = /(?:^|[^\w.])(\.(?:pc|segment|segmentout|encoding|cpu|filenamespace|file|disk|plugin|importonce)\b|\.import\s+source\b)/i;
@@ -776,15 +922,22 @@ export interface ScriptBlockPlan {
 }
 
 /** A script block's head as a job writes it (its @script, @in and @out lines), in the comments of the job's assembler. */
-export const scriptBlockHeadLines = (job: Pick<ScriptBlockJob, 'script' | 'ins' | 'outs' | 'world'>): string[] =>
+export const scriptBlockHeadLines = (job: Pick<ScriptBlockJob, 'script' | 'ins' | 'outs' | 'world' | 'then'>): string[] =>
   headLines(job, scriptBlockSpec(job.script.source, job.script.code), langIs(job.world.lang) === '64tass' ? ';' : '//');
 
-/** how a script block's head is written: the script's name, the inputs given, the outputs' labels */
-function headLines(job: Pick<ScriptBlockJob, 'script' | 'ins' | 'outs'>, spec: ScriptBlockSpec, cm: string): string[] {
-  const ins = spec.inputs.filter(p => (job.ins[p.name] ?? '').trim() !== ''), outs = spec.outputs.filter(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
-  const w = Math.max(0, ...ins.map(p => p.name.length), ...outs.map(p => p.name.length));
-  const name = /^[\w.-]+$/.test(job.script.name) ? job.script.name : `"${job.script.name}"`;
-  return [`${cm} @script ${name}`, ...ins.map(p => `${cm} @in  ${p.name.padEnd(w)} = ${oneLine(job.ins[p.name])}`), ...outs.map(p => `${cm} @out ${p.name.padEnd(w)} = ${job.outs[p.name].trim()}`)];
+/** how a script block's head is written: the script's name and the inputs given; each script after it (`@then`), the
+ *  inputs given and those it takes from the scripts before it (`<-`); the labels of the last script's outputs.
+ *  `then`: what the scripts after the first declare, when it has been read already */
+function headLines(job: Pick<ScriptBlockJob, 'script' | 'ins' | 'outs' | 'then'>, spec: ScriptBlockSpec, cm: string, then?: readonly ScriptBlockSpec[]): string[] {
+  const steps = [{ script: job.script, spec, ins: job.ins, takes: {} as Readonly<Record<string, string>> }, ...(job.then ?? []).map((x, k) => ({ script: x.script, spec: then?.[k] ?? scriptBlockSpec(x.script.source, x.script.code), ins: x.ins, takes: x.takes }))];
+  const rows = steps.map(x => x.spec.inputs.filter(p => p.name in x.takes || (x.ins[p.name] ?? '').trim() !== ''));
+  const outs = steps[steps.length - 1].spec.outputs.filter(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
+  const w = Math.max(0, ...rows.flat().map(p => p.name.length), ...outs.map(p => p.name.length));
+  const name = (n: string) => (/^[\w.-]+$/.test(n) ? n : `"${n}"`);
+  return [
+    ...steps.flatMap((x, k) => [`${cm} @${k ? 'then' : 'script'} ${name(x.script.name)}`, ...rows[k].map(p => (p.name in x.takes ? `${cm} @in  ${p.name.padEnd(w)} <- ${x.takes[p.name]}` : `${cm} @in  ${p.name.padEnd(w)} = ${oneLine(x.ins[p.name])}`))]),
+    ...outs.map(p => `${cm} @out ${p.name.padEnd(w)} = ${job.outs[p.name].trim()}`),
+  ];
 }
 
 /**
@@ -793,8 +946,11 @@ function headLines(job: Pick<ScriptBlockJob, 'script' | 'ins' | 'outs'>, spec: S
  * now, the data they load, what they import from outside), `main` the main file, `args` the assembler's arguments.
  * `draft`: the lines only, the sources not assembled with them (what a block would be, shown before it is run).
  */
-export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared, run: ScriptBlockResult | null, sources: { vfs: Vfs; main: string; args?: readonly string[] }, runProblem?: string | null, draft = false): ScriptBlockPlan {
+export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared, run: ScriptBlockResult | null, sources: { vfs: Vfs; main: string; args?: readonly string[] }, runProblem?: string | null, draft = false, ran?: Readonly<Record<string, unknown>> | null): ScriptBlockPlan {
   const { world: W, block } = job, lang = W.lang, cm = langIs(lang) === '64tass' ? ';' : '//';
+  // (scripts in series: the outputs are the last script's, and its inputs, `ran`, those it ran with: what it took from
+  // the scripts before it is among them)
+  const outSpec = scriptBlockOutSpec(prep), outInputs: Readonly<Record<string, unknown>> = ran ?? (prep.then?.length ? prep.then[prep.then.length - 1].inputs : prep.inputs);
   const problems = [...prep.problems], warnings: string[] = [];
   const srcLines = job.text.split(/\r?\n/), nl = /\r\n/.test(job.text) ? '\r\n' : '\n';
   const at = block ? block.line : Math.max(1, Math.min(job.at ?? srcLines.length + 1, srcLines.length + 1));
@@ -804,19 +960,19 @@ export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared
   if (problems.length || !run) { if (!problems.length) problems.push('the script gave nothing'); return plan; }
 
   // each output's lines (`body`), and for code also as the script gave it, not laid out (`rawBody`)
-  const outs = prep.spec.outputs.filter(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
+  const outs = outSpec.outputs.filter(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
   const encBefore = asmEncodingAt(job.text, at, lang), body: string[] = [], rawBody: string[] = [], written: (OutputText & { from: number; rawFrom: number })[] = [];
   const own = block ? { file: block.file, from: block.line, to: block.last } : null;
   const inSources = (n: string) => (W.defs.get(n) ?? []).find(x => !(own && x.file === own.file && x.line >= own.from && x.line <= own.to)) ?? null;
   const labels = new Set(outs.flatMap(p => outputLabels(p.type, job.outs[p.name].trim())));
   // (how many numbers a line an output writes can be an output that is a number: the script gives it, written or not)
-  const counts: Record<string, unknown> = { ...prep.inputs };
-  for (const p of prep.spec.outputs) if (p.type.kind === 'num' && !(p.name in counts) && typeof run.outputs[p.name] === 'number') counts[p.name] = run.outputs[p.name];
+  const counts: Record<string, unknown> = { ...outInputs };
+  for (const p of outSpec.outputs) if (p.type.kind === 'num' && !(p.name in counts) && typeof run.outputs[p.name] === 'number') counts[p.name] = run.outputs[p.name];
   const lineNames = new Set(outs.flatMap(p => (p.type.kind === 'list' && typeof p.type.line === 'string' ? [p.type.line] : [])));
   for (const p of outs) {
     if (!(p.name in run.outputs)) { problems.push(`the script gave no output ${p.name}: block.output("${p.name}", …) gives it`); continue; }
     try {
-      const value = blockValue(p.type, run.outputs[p.name], p.name, prep.inputs);
+      const value = blockValue(p.type, run.outputs[p.name], p.name, outInputs);
       const o = outputText(p, value, job.outs[p.name].trim(), lang, counts, encBefore, W.format ?? DEFAULT_ASM_FORMAT, n => labels.has(n) || !!inSources(n));
       // the names a code's own lines define are new ones
       for (const n of o.code?.names ?? []) {
@@ -831,12 +987,12 @@ export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared
       if (!o.code) plan.bytes += o.bytes;
     } catch (e) { if (!(e instanceof BlockError)) throw e; problems.push(`the output ${e.message.startsWith(p.name) ? e.message : `${p.name}: ${e.message}`}`); }
   }
-  for (const k of Object.keys(run.outputs)) if (!outs.some(p => p.name === k) && !lineNames.has(k) && prep.spec.outputs.some(p => p.name === k)) warnings.push(`the script's output ${k} is not written: the block gives it no label`);
+  for (const k of Object.keys(run.outputs)) if (!outs.some(p => p.name === k) && !lineNames.has(k) && outSpec.outputs.some(p => p.name === k)) warnings.push(`the script's output ${k} is not written: the block gives it no label`);
   if (plan.bytes > BLOCK_BYTES) problems.push(`the outputs are ${plan.bytes} bytes together: ${BLOCK_BYTES} at most`);
   if (Math.max(body.length, rawBody.length) > BLOCK_LINES) problems.push(`the outputs are ${Math.max(body.length, rawBody.length)} lines: ${BLOCK_LINES} at most`);
   if (problems.length) return plan;
 
-  const head = headLines(job, prep.spec, cm);
+  const head = headLines(job, prep.spec, cm, prep.then?.map(x => x.spec));
   const make = (b: readonly string[]) => {
     const gen = `${cm} @generated ${bodySum(b)} ${prep.sum} - Mimir wrote the lines down to @endscript from the script: run the block again in place of changing them`;
     const all = [...head, gen, ...b, `${cm} @endscript`], next = [...srcLines];
@@ -980,9 +1136,18 @@ export type ScriptBlockState = 'new' | 'ok' | 'stale' | 'edited' | 'broken' | 'u
 export interface ScriptBlockStatus { block: AsmScriptBlock; state: ScriptBlockState; msg: string; script: BlockScript | null }
 
 /** the job of a block as the source has it */
-export function scriptBlockJob(world: BlockWorld, block: AsmScriptBlock, script: BlockScript): ScriptBlockJob {
-  return { world, file: block.file, text: world.files.find(f => f.path === block.file)?.text ?? '', block, script, ins: Object.fromEntries(block.ins.map(i => [i.name, i.value])), outs: Object.fromEntries(block.outs.map(o => [o.name, o.label])) };
+/** (`find`: the script of a name, for the scripts after the first of a block that has them in series; one it does
+ *  not find is `missing`, which the job's inputs read say) */
+export function scriptBlockJob(world: BlockWorld, block: AsmScriptBlock, script: BlockScript, find?: (name: string) => BlockScript | null): ScriptBlockJob {
+  const then = block.then.map((x): BlockStep => {
+    const sc = find?.(x.script) ?? null;
+    return { script: sc ?? { name: x.script, source: '' }, ins: Object.fromEntries(x.ins.map(i => [i.name, i.value])), takes: Object.fromEntries(x.takes.map(t => [t.name, t.from])), ...(sc ? {} : { missing: true }) };
+  });
+  return { world, file: block.file, text: world.files.find(f => f.path === block.file)?.text ?? '', block, script, ins: Object.fromEntries(block.ins.map(i => [i.name, i.value])), outs: Object.fromEntries(block.outs.map(o => [o.name, o.label])), ...(then.length ? { then } : {}) };
 }
+
+/** the names of the scripts a block calls, in the order they run */
+export const scriptBlockScripts = (b: Pick<AsmScriptBlock, 'script' | 'then'>): string[] => [b.script, ...b.then.map(x => x.script)];
 
 /** How each script block of the sources stands (`script`: the script of a name, null when there is none). */
 export function scriptBlockStates(world: BlockWorld, blocks: readonly AsmScriptBlock[], script: (name: string) => BlockScript | null): ScriptBlockStatus[] {
@@ -993,7 +1158,7 @@ export function scriptBlockStates(world: BlockWorld, blocks: readonly AsmScriptB
     const edited = scriptBlockEdited(text, block);
     if (block.end == null) return { block, state: 'broken', msg: 'the block has no @endscript', script: s };
     let prep: ScriptBlockPrepared;
-    try { prep = scriptBlockPrepare(scriptBlockJob(world, block, s)); } catch (e) { return { block, state: 'broken', msg: e instanceof Error ? e.message : String(e), script: s }; }
+    try { prep = scriptBlockPrepare(scriptBlockJob(world, block, s, script)); } catch (e) { return { block, state: 'broken', msg: e instanceof Error ? e.message : String(e), script: s }; }
     if (prep.problems.length) {
       // (a program that does not assemble has no tables to read: nothing is said of the block until it does)
       if (world.check && !world.check.ok && prep.spec.problems.length === 0) return { block, state: 'unknown', msg: 'the program does not assemble: the block\'s inputs cannot be read', script: s };
@@ -1002,8 +1167,8 @@ export function scriptBlockStates(world: BlockWorld, blocks: readonly AsmScriptB
     if (edited) return { block, state: 'edited', msg: block.made ? 'its lines were changed by hand since the script wrote them: running it writes them again' : 'it has lines the script did not write: running it writes over them', script: s };
     if (!block.made) return { block, state: 'new', msg: 'it has not been run yet', script: s };
     if (world.check && !world.check.ok) return { block, state: 'unknown', msg: 'the program does not assemble: whether the block is as its inputs make it cannot be told', script: s };
-    if (block.made.inputs !== prep.sum) return { block, state: 'stale', msg: `the script "${s.name}" or an input of the block has changed since it was run: run it again`, script: s };
-    return { block, state: 'ok', msg: 'as its script and its inputs make it', script: s };
+    if (block.made.inputs !== prep.sum) return { block, state: 'stale', msg: `${block.then.length ? 'a script of the block' : `the script "${s.name}"`} or an input of the block has changed since it was run: run it again`, script: s };
+    return { block, state: 'ok', msg: block.then.length ? 'as its scripts and their inputs make it' : 'as its script and its inputs make it', script: s };
   });
 }
 
@@ -1019,16 +1184,16 @@ export interface ScriptBlockRan { block?: ScriptBlockResult | null; problem?: st
  * assemble before the block's tables were there, or a table an input reads moved), the script is run once more with
  * those; a block that does not settle then is not written. `runs`: how many times the script ran.
  */
-export async function scriptBlockRun(job: ScriptBlockJob, sources: { vfs: Vfs; main: string; args?: readonly string[] }, run: (inputs: Record<string, unknown>, prep: ScriptBlockPrepared) => Promise<ScriptBlockRan> | ScriptBlockRan): Promise<{ plan: ScriptBlockPlan; prep: ScriptBlockPrepared; runs: number }> {
+export async function scriptBlockRun(job: ScriptBlockJob, sources: { vfs: Vfs; main: string; args?: readonly string[] }, run: BlockRunner): Promise<{ plan: ScriptBlockPlan; prep: ScriptBlockPrepared; runs: number }> {
   // (the room only for a script that reads it: it takes the sources assembled once more)
-  const room = scriptReadsRoom(job.script) ? scriptBlockRoom(job, sources) : null;
+  const room = [job.script, ...(job.then ?? []).map(x => x.script)].some(scriptReadsRoom) ? scriptBlockRoom(job, sources) : null;
   let prep: ScriptBlockPrepared = { ...scriptBlockPrepare(job), room }, runs = 0;
   for (;;) {
     prep = { ...prep, room };
     if (prep.problems.length) return { plan: scriptBlockFinish(job, prep, null, sources), prep, runs };
-    const r = await run(prep.inputs, prep);
+    const r = await runSeries(job, prep, run);
     runs++;
-    const plan = scriptBlockFinish(job, prep, r.block ?? null, sources, r.problem ?? null);
+    const plan = scriptBlockFinish(job, prep, r.block ?? null, sources, r.problem ?? null, false, r.inputs);
     if (!plan.again) return { plan, prep, runs };
     if (runs >= 3) {
       plan.problems.push('the block does not settle: with its tables in the source its inputs read other values each time (an input reads what the block\'s own tables move or make)');
@@ -1036,6 +1201,40 @@ export async function scriptBlockRun(job: ScriptBlockJob, sources: { vfs: Vfs; m
     }
     prep = plan.again;
   }
+}
+
+/** how a script of a block is run: with its inputs, the block's job as read, and which script of the block it is
+ *  (a block of one script: that one). `runs` of scriptBlockRun counts each time all of them ran */
+export type BlockRunner = (inputs: Record<string, unknown>, prep: ScriptBlockPrepared, step: BlockRunStep) => Promise<ScriptBlockRan> | ScriptBlockRan;
+
+/**
+ * A block's scripts run one after the other (a block of one script: that one): each is given the inputs the block
+ * writes for it and, where an input takes it, what a script before it gave, checked against the input's type as a value
+ * the block writes is; a script that stops, or gives nothing a later one takes, ends the run (`problem` says which).
+ * What the last one gave is the block's, with the inputs it ran with (`inputs`).
+ */
+async function runSeries(job: ScriptBlockJob, prep: ScriptBlockPrepared, run: BlockRunner): Promise<ScriptBlockRan & { inputs?: Record<string, unknown> }> {
+  const steps = [{ script: job.script, spec: prep.spec, inputs: prep.inputs, takes: [] as BlockTake[] }, ...(prep.then ?? [])], n = steps.length;
+  const ran: { inputs: Record<string, unknown>; outputs: Record<string, unknown> }[] = [];
+  let last: ScriptBlockRan = {};
+  for (let k = 0; k < n; k++) {
+    const x = steps[k], inputs: Record<string, unknown> = { ...x.inputs }, who = `the script "${x.script.name}" (${k + 1} of ${n})`;
+    // (the numbers first: a series' count may be one of them)
+    const num = (t: BlockTake) => x.spec.inputs.find(p => p.name === t.name)?.type.kind === 'num';
+    for (const t of [...x.takes].sort((a, b) => +num(b) - +num(a))) {
+      const port = x.spec.inputs.find(p => p.name === t.name), src = steps[t.step].script.name, v = (t.input ? ran[t.step].inputs : ran[t.step].outputs)[t.from];
+      if (!port) continue;
+      if (v === undefined) return { problem: `the script "${src}" gave no output ${t.from}, which the input ${t.name} of the script "${x.script.name}" takes: block.output("${t.from}", …) gives it` };
+      try { inputs[t.name] = blockValue(port.type, v, t.name, inputs); }
+      catch (e) { if (!(e instanceof BlockError)) throw e; return { problem: `the input ${e.message.startsWith(t.name) ? e.message : `${t.name}: ${e.message}`} (${who} takes it from ${t.from} of the script "${src}", and it is ${port.typeText})` }; }
+    }
+    const outputs = k === n - 1 ? Object.keys(job.outs) : [...new Set(steps.slice(k + 1).flatMap(y => y.takes.filter(t => t.step === k && !t.input).map(t => t.from)))];
+    const r = await run(inputs, prep, { script: x.script, index: k, of: n, outputs });
+    if (r.problem || !r.block) return n === 1 ? r : { ...r, block: null, problem: `${who}: ${r.problem ?? 'it gave nothing'}` };
+    ran.push({ inputs, outputs: r.block.outputs });
+    last = r;
+  }
+  return { ...last, inputs: ran[n - 1].inputs };
 }
 
 /** where a block is in the program and how many bytes its lines can be there */
@@ -1119,7 +1318,9 @@ export function scriptBlockRoom(job: ScriptBlockJob, sources: { vfs: Vfs; main: 
   while (end < 0x10000 && !written[end]) end++;
   const bytes = end - at - (a - at - own);
   // (graphics first: the block's lines start with an .align, as Insert block writes them)
-  const first = scriptBlockSpec(job.script.source, job.script.code).outputs.find(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
+  // (scripts in series: the outputs are the last one's)
+  const writer = job.then?.length ? job.then[job.then.length - 1].script : job.script;
+  const first = scriptBlockSpec(writer.source, writer.code).outputs.find(p => Object.prototype.hasOwnProperty.call(job.outs, p.name));
   const g = first?.type.kind === 'gfx' ? first.type : first?.type.kind === 'list' && first.type.of.kind === 'gfx' ? first.type.of : null;
   const align = g ? ASM_BLOCK_INFO[GFX_BLOCK[g.of]].align : 1, from0 = Math.ceil(at / align) * align;
   return { at: from0, bytes: Math.max(0, bytes - (from0 - at)) };

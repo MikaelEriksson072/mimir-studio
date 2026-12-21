@@ -277,7 +277,7 @@ describe('a script block in the source', () => {
     const { blocks, warnings } = asmScriptBlocks([{ path: 'main.asm', text: SOURCE }]);
     expect(warnings).toEqual([]);
     expect(blocks).toEqual([{
-      file: 'main.asm', line: 11, script: 'double', ins: [{ name: 'scale', value: 'SCALE', line: 12 }, { name: 'source', value: 'ramp', line: 13 }],
+      file: 'main.asm', line: 11, script: 'double', then: [], ins: [{ name: 'scale', value: 'SCALE', line: 12 }, { name: 'source', value: 'ramp', line: 13 }],
       outs: [{ name: 'doubled', label: 'doubled', line: 14 }, { name: 'count', label: 'RAMP_LEN', line: 15 }], made: null, head: 15, end: 16, last: 16, loose: false,
     }]);
     const odd = asmScriptBlocks([{ path: 'a.asm', text: lines('; @script "Sine table"', '; @in a', '; @in a = 1', '; @in a = 2', '; @out t', '; @script two', '; @endscript', '; @endscript', '; @out x = y') }]);

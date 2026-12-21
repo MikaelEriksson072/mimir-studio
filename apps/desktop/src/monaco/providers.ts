@@ -49,7 +49,7 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
   /** the script blocks of a file (spec 10.7): the line of each one's @script and how it stands; a lens over that line
    *  runs the block again, shows its dialog, or asks to delete it, its references shown first (the Assembler sets
    *  these, and says when the blocks have changed) */
-  scriptBlocks: (file: string) => readonly { line: number; state: string; msg: string }[];
+  scriptBlocks: (file: string) => readonly { line: number; state: string; msg: string; series?: boolean }[];
   runScriptBlock: (file: string, line: number) => void;
   editScriptBlock: (file: string, line: number) => void;
   deleteScriptBlock: (file: string, line: number) => void;
@@ -58,6 +58,8 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
 const BLOCK_RUN_CMD = 'mimir.asm.scriptBlockRun', BLOCK_EDIT_CMD = 'mimir.asm.scriptBlockEdit', BLOCK_DELETE_CMD = 'mimir.asm.scriptBlockDelete';
 /** how a script block stands, in the few words its lens has room for */
 const BLOCK_SAID: Record<string, string> = { ok: 'as its script and inputs make it', new: 'not run yet', stale: 'its script or an input has changed: run it again', edited: 'its lines were changed by hand', unknown: 'the program does not assemble' };
+/** and of a block whose scripts run in series */
+const SERIES_SAID: Record<string, string> = { ok: 'as its scripts and their inputs make it', stale: 'a script or an input has changed: run it again' };
 
 /** A name given an address on the line before the caret (Kick Assembler's `.label ptr = `, `.const`, `.var`; 64tass's
  *  `ptr = `, `ptr := `): where the value typed so far starts (a column, 1-based); null: none. */
@@ -352,10 +354,10 @@ export function registerProviders(monaco: typeof Monaco): void {
       const file = model.uri.path.replace(/^\//, ''), n = model.getLineCount();
       return {
         lenses: asmContext.scriptBlocks(file).filter(b => b.line >= 1 && b.line <= n).flatMap(b => {
-          const range = new monaco.Range(b.line, 1, b.line, 1), said = BLOCK_SAID[b.state] ?? b.msg;
+          const range = new monaco.Range(b.line, 1, b.line, 1), said = (b.series ? SERIES_SAID[b.state] : undefined) ?? BLOCK_SAID[b.state] ?? b.msg;
           return [
-            { range, command: { id: BLOCK_RUN_CMD, title: b.state === 'new' ? '▶ Run' : '▶ Run again', tooltip: 'Run the block\'s script with the inputs as the source has them now, and write its tables anew', arguments: [file, b.line] } },
-            { range, command: { id: BLOCK_EDIT_CMD, title: 'Edit…', tooltip: 'The block\'s script, its inputs and its outputs', arguments: [file, b.line] } },
+            { range, command: { id: BLOCK_RUN_CMD, title: b.state === 'new' ? '▶ Run' : '▶ Run again', tooltip: b.series ? 'Run the block\'s scripts one after the other with the inputs as the source has them now, and write its tables anew' : 'Run the block\'s script with the inputs as the source has them now, and write its tables anew', arguments: [file, b.line] } },
+            { range, command: { id: BLOCK_EDIT_CMD, title: 'Edit…', tooltip: b.series ? 'The block\'s scripts, what each takes from the ones before it, and its outputs' : 'The block\'s script, its inputs and its outputs', arguments: [file, b.line] } },
             { range, command: { id: BLOCK_DELETE_CMD, title: '✕ Delete…', tooltip: 'Take the block and the tables it wrote out of the source: what refers to them is shown first, and it asks', arguments: [file, b.line] } },
             { range, command: { id: BLOCK_EDIT_CMD, title: said.length > 90 ? `${said.slice(0, 88)}…` : said, tooltip: b.msg, arguments: [file, b.line] } },
           ];

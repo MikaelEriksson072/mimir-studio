@@ -1640,6 +1640,14 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     the one in drive 8) and opens the programs through `fileOfDisk`, the part of `openFromDisk` that ties a file to
     its disk. The file is matched in the mounted disk by track and sector, not by its place in the list: core's
     `DiskEdit.files` and `readD64`'s files are two readings of the directory.
+80. Scripts in series in a script block (spec 10.7, Skript i serie): `AsmScriptBlock.then` holds the scripts after
+    the first (`// @then name`, `// @in input <- output`), `ScriptBlockJob.then` the same for a run, and
+    `scriptBlockRun`'s callback is given a third argument, `step` (`BlockRunStep`): run `step.script` and ask it
+    for `step.outputs`, never the job's own script and outputs. `scriptBlockJob` takes a `find` to look the
+    series' scripts up; without it they count as missing. A block of one script must keep its head lines and its
+    `@generated` sums byte for byte (the series' part is added to the sum only when there is one). In the desktop the
+    lists of a series are called *Then 2*, *Then another* and so on, without the word Script: the e2e tests find the
+    first script's list by `{ name: 'Script' }`.
 
 ## Roadmap
 

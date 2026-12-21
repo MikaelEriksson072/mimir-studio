@@ -526,7 +526,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     const h = p.script, job = wave.job;
     setBusy(true); setRunProblem(null);
     try {
-      const { plan } = await scriptBlockRun(job, h.sources, (inputs, prep) => h.run(job.script, inputs, Object.keys(job.outs), prep.room?.bytes ?? null));
+      const { plan } = await scriptBlockRun(job, h.sources, (inputs, prep, step) => h.run(step.script, inputs, step.outputs, prep.room?.bytes ?? null));
       if (!alive.current) return;
       if (!plan.ok) { setRunProblem(plan.problems[0] ?? 'the block could not be written'); return; }
       let done = plan, name = job.script.name;

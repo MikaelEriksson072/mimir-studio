@@ -22,7 +22,7 @@ export function AsmDeleteBlock({ block: b, removal: r, onGo, onDelete, onClose }
   onGo: (file: string, line: number) => void;
   onDelete: () => void; onClose: () => void;
 }) {
-  const script = b.script || '(no script)', n = r.refs.length, names = r.names.join(', ');
+  const script = [b.script, ...b.then.map(x => x.script)].map(x => x || '(no script)').join(' → '), n = r.refs.length, names = r.names.join(', ');
   const them = r.names.length === 1 ? 'it' : 'them';
   return (
     <Modal title={`Delete the script block ${script}?`} onClose={onClose} className="asm-delete-block">

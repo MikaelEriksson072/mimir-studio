@@ -6,14 +6,15 @@
  * or charset block's count is under it (AsmBlockCountRow): − takes its last sprite or char away, + puts an empty one
  * after its last, or a number typed (AssemblerView's setBlockCount, core asmBlockCountEdits). A block of graphics
  * (sprites, a charset, a bitmap, a screen) has its Script under them (AsmBlockScriptRow): a script that makes its
- * graphics, its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts); and its frames played
+ * graphics, its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts), with the scripts that go on with
+ * what it made under it, in series (Then: spec 10.7, Skript i serie); and its frames played
  * (AsmFramePlayer), scripted or not. Data or a table has Colours (AsmColoursRow): its bytes made the C64's colours by
  * its mark's word `colours`, or by the type of the output of the script that writes it (AssemblerView's
  * setBlockColours); a block of colours has its frames played as raster bars, a colour wash and a row each frame
  * (AsmColourPlayer). */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ASM_TYPE_CHOICES, BLOCK_GFX, asmLineSpans, asmTypeChoiceOf, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
-import { useAsmLink, type AsmScriptDo } from '../store/asmlink';
+import { useAsmLink, type AsmBlockScript, type AsmScriptDo, type AsmScriptIn } from '../store/asmlink';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { STATE_ICON, STATE_WORD } from './AsmScriptsDock';
@@ -39,20 +40,22 @@ export function AsmBlockType({ blk, look, lang }: { blk: { start: Addr; end: Add
   const lines = t.from === t.to ? `line ${t.from}` : `lines ${t.from}–${t.to}`;
   // (a block a script makes: its lines are the script's, its mark with them)
   const made = !!bs?.sb && bs.file === t.file && bs.markLine === t.markLine;
+  // (as it is called: its script, or its scripts in the order they run)
+  const by = made ? [bs!.sb!.script, ...bs!.sb!.then.map(x => x.script)] : [], byWord = `the script${by.length > 1 ? 's' : ''} ${by.join(' → ')}`;
   return (
     <div className="insp-asm-type">
       <label className="field"><span>Type</span>
-        <select aria-label="Type" value={now.id} disabled={made} title={made ? `The script ${bs!.sb!.script} writes the block's lines, its mark too: take the script away (Script → No script) to give it another type` : undefined} onChange={e => { const c = ASM_TYPE_CHOICES.find(x => x.id === e.target.value); if (c) useAsmLink.getState().request('blockType', { markKind: c.kind, ...(c.enc ? { markEnc: c.enc } : {}) }); }}>
+        <select aria-label="Type" value={now.id} disabled={made} title={made ? `${byWord[0].toUpperCase()}${byWord.slice(1)} ${by.length > 1 ? 'write' : 'writes'} the block's lines, its mark too: take the script away (Script → No script) to give it another type` : undefined} onChange={e => { const c = ASM_TYPE_CHOICES.find(x => x.id === e.target.value); if (c) useAsmLink.getState().request('blockType', { markKind: c.kind, ...(c.enc ? { markEnc: c.enc } : {}) }); }}>
           {/* (a mark Mark as has no choice for: a lo/hi table the analysis found) */}
           {!ASM_TYPE_CHOICES.some(c => c.id === now.id) && <option value={now.id}>{now.label}</option>}
           {ASM_TYPE_CHOICES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
       </label>
-      <p className="muted small">{made ? <>{t.file} {lines}, marked on line {t.markLine}: the script {bs!.sb!.script} writes them.</> : t.markLine != null
+      <p className="muted small">{made ? <>{t.file} {lines}, marked on line {t.markLine}: {byWord} {by.length > 1 ? 'write' : 'writes'} them.</> : t.markLine != null
         ? <>{t.file} {lines}, marked on line {t.markLine}: another type changes the mark's word, Code takes the mark away.</>
         : <>{t.file} {lines}: a type puts <span className="mono">{cm} @block …</span> and <span className="mono">{cm} @end</span> around them.</>}</p>
       {(t.kind === 'table' || t.kind === 'data') && t.markLine != null && <AsmColoursRow t={t} />}
-      <AsmBlockCountRow t={t} made={made ? bs!.sb!.script : null} />
+      <AsmBlockCountRow t={t} made={made ? by.join(' → ') : null} />
       <AsmBlockScriptRow t={t} lang={lang} span={span} look={look} />
       {t.colours && (t.kind === 'table' || t.kind === 'data') && <AsmColourPlayer t={t} />}
     </div>
@@ -126,18 +129,57 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const mine = !!b && b.file === t.file && b.markLine === t.markLine;
   const sb = mine ? b!.sb : null;
-  // (what is typed goes when the block's inputs or its script change)
-  const insKey = sb ? JSON.stringify([sb.script, sb.ins.map(i => [i.name, i.text, i.given])]) : '';
+  // (what is typed goes when the block's inputs or its scripts change)
+  const insKey = sb ? JSON.stringify([sb.script, sb.ins.map(i => [i.name, i.text, i.given]), sb.then.map(x => [x.script, x.ins.map(i => [i.name, i.text, i.given])])]) : '';
   useEffect(() => setDrafts({}), [insKey]);
   if (!mine || !b) return null;
   const g = BLOCK_GFX[b.gfx], cm = lang === '64tass' ? ';' : '//', ask = (d: AsmScriptDo) => useAsmLink.getState().request('blockScript', { scriptDo: d });
   const listed = new Set(b.choices.map(c => c.name)), project = b.choices.filter(c => c.from === 'project'), library = b.choices.filter(c => c.from === 'library');
   const word = (c: 'js' | 'py') => (c === 'py' ? 'Python' : 'JavaScript');
-  const commit = (name: string, given: boolean, text: string) => {
-    const v = drafts[name];
+  // (`step`: which of the block's scripts the input is of, 0 the first; what is typed is kept by both)
+  const commit = (step: number, name: string, given: boolean, text: string) => {
+    const k = `${step}:${name}`, v = drafts[k];
     if (v == null) return;
-    setDrafts(d => { const n = { ...d }; delete n[name]; return n; });
-    if (v.trim() !== (given ? text : '').trim()) ask({ do: 'input', name, value: v });
+    setDrafts(d => { const n = { ...d }; delete n[k]; return n; });
+    if (v.trim() !== (given ? text : '').trim()) ask({ do: 'input', name, value: v, ...(step ? { step } : {}) });
+  };
+  /** a script's inputs, each a field; one that takes what a script before it gave says so in place of its field */
+  const inputs = (list: readonly AsmScriptIn[], step: number, whose: string) => list.length > 0 && (
+    <div className="insp-asm-script-ins" role="group" aria-label={step ? `The inputs of ${whose}` : 'The script\'s inputs'}>
+      {list.map(i => {
+        const k = `${step}:${i.name}`, label = step ? `Input ${i.name} of ${whose}` : `Input ${i.name}`;
+        return (
+          <div key={i.name} className="insp-asm-in">
+            {i.takes ? <div className="field"><span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}</span>
+              <span className="insp-asm-takes mono" aria-label={`${label} takes`} title={`It takes what the script ${i.takes.script || 'before it'} ${i.takes.input ? `was given as its input ${i.takes.from}` : `gives as its output ${i.takes.from}`}. Edit… gives it something else, or a value of its own`}>← {i.takes.from}{i.takes.script ? <span className="muted"> of {i.takes.script}</span> : null}</span>
+            </div> : <label className="field"><span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}</span>
+              <input className={cx('mono', i.problem && 'bad')} aria-label={label} spellCheck={false} disabled={b!.busy} value={drafts[k] ?? (i.given ? i.text : '')} placeholder={i.given ? '' : i.text}
+                title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. A number, a name of the program or arithmetic; a table of the source by its label. Enter runs the script with it; empty: the script's own value`}
+                onChange={e => { const v = e.target.value; setDrafts(d => ({ ...d, [k]: v })); }} onBlur={() => commit(step, i.name, i.given, i.text)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(step, i.name, i.given, i.text); } else if (e.key === 'Escape') setDrafts(d => { const n = { ...d }; delete n[k]; return n; }); }} />
+            </label>}
+            <p className={cx('small', i.problem ? 'warn-text' : 'muted')} aria-label={`${label} reads`}>{i.problem ?? (i.takes ? <>{i.takes.input ? 'as that script was given it' : 'what that script gives'}{i.comment ? ` · ${i.comment}` : ''}</>
+              : <>{i.shown != null ? <span className="mono">{i.calc != null && i.calc !== i.shown ? `= ${i.calc} (${i.shown})` : i.shown}</span> : null}{!i.given ? ' · the script\'s own value' : ''}{i.comment ? ` · ${i.comment}` : ''}</>)}</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+  /** the scripts that can go on with what the ones before made, as a list's choices: those of the project and the
+   *  library, and the templates (a copy is added to the project) */
+  const moverGroups = (b: AsmBlockScript) => {
+    const mp = b.movers.filter(c => c.from === 'project'), ml = b.movers.filter(c => c.from === 'library');
+    return <>
+      {mp.length > 0 && <optgroup label="The project's scripts">{mp.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
+      {ml.length > 0 && <optgroup label="The library's scripts">{ml.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
+      {(['js', 'py'] as const).map(code => { const ts = b.moverStarters.filter(x => x.code === code); return ts.length > 0 && <optgroup key={code} label={`Templates to start from · ${word(code)}`}>{ts.map(x => <option key={x.name} value={`+tpl:${code}:${x.name}`}>{x.title} · {word(code)}</option>)}</optgroup>; })}
+    </>;
+  };
+  /** a choice of such a list asked for: after the last script, or (`step`) in place of that one */
+  const then = (v: string, step?: number) => {
+    const at = step == null ? {} : { step };
+    if (v.startsWith('+tpl:')) { const [code, name] = v.slice(5).split(':'); ask({ do: 'thenTemplate', name, code: code as 'js' | 'py', ...at }); }
+    else if (v) ask({ do: 'then', script: v, ...at });
   };
   return (
     <div className="insp-asm-script">
@@ -168,27 +210,41 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
         </div>
         <div className="insp-asm-script-btns">
           <button type="button" className="btn small" disabled={b.busy || sb.state === 'broken' || !listed.has(sb.script)} onClick={() => ask({ do: 'run' })}
-            title={sb.edited ? 'Run the script and write its lines in place of the block\'s lines, which are not the script\'s now' : 'Run the script with these inputs and write the block\'s lines anew'}>
+            title={sb.edited ? 'Run the script and write its lines in place of the block\'s lines, which are not the script\'s now' : sb.then.length ? 'Run the scripts one after the other with these inputs and write the block\'s lines anew' : 'Run the script with these inputs and write the block\'s lines anew'}>
             {b.busy ? <span className="spinner" aria-hidden /> : <Icon name="play" size={12} />}{sb.edited ? 'Run (writes over the lines)' : 'Run'}
           </button>
           <button type="button" className="btn small" onClick={() => ask({ do: 'edit' })} title="The script block's dialog: every input and output, Try it, the lines it makes">Edit…</button>
           {sb.from === 'project' && <button type="button" className="btn small" onClick={() => ask({ do: 'show' })} title="Show the script in the Scripts tab">Show the script</button>}
         </div>
-        {sb.ins.length > 0 && <div className="insp-asm-script-ins" role="group" aria-label="The script's inputs">
-          {sb.ins.map(i => (
-            <div key={i.name} className="insp-asm-in">
-              <label className="field"><span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}</span>
-                <input className={cx('mono', i.problem && 'bad')} aria-label={`Input ${i.name}`} spellCheck={false} disabled={b.busy} value={drafts[i.name] ?? (i.given ? i.text : '')} placeholder={i.given ? '' : i.text}
-                  title={`${i.type}${i.comment ? `: ${i.comment}` : ''}. A number, a name of the program or arithmetic; a table of the source by its label. Enter runs the script with it; empty: the script's own value`}
-                  onChange={e => { const v = e.target.value; setDrafts(d => ({ ...d, [i.name]: v })); }} onBlur={() => commit(i.name, i.given, i.text)}
-                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit(i.name, i.given, i.text); } else if (e.key === 'Escape') setDrafts(d => { const n = { ...d }; delete n[i.name]; return n; }); }} />
+        {inputs(sb.ins, 0, sb.script)}
+        {/* the scripts after it, in series: each goes on with what the ones before it made */}
+        {sb.then.map((st, k) => {
+          const known = b.movers.some(c => c.name === st.script);
+          return (
+            <div key={k} className="insp-asm-then" role="group" aria-label={`Step ${k + 2} of the series`}>
+              <label className="field"><span>Then</span>
+                <select aria-label={`Then ${k + 2}`} value={st.script} disabled={b.busy} title={`The script that goes on with what ${k ? sb.then[k - 1].script : sb.script} made: it takes that in and gives the block's ${g.many}${k === sb.then.length - 1 ? '' : ' to the next'}`} onChange={e => {
+                  const v = e.target.value;
+                  if (v === '') ask({ do: 'thenRemove', step: k + 1 }); else if (v !== st.script) then(v, k + 1);
+                }}>
+                  <option value="">Take it out of the series</option>
+                  {!known && <option value={st.script}>{st.script || '(no name)'}{st.from ? '' : ' (no such script)'}</option>}
+                  {moverGroups(b)}
+                </select>
               </label>
-              <p className={cx('small', i.problem ? 'warn-text' : 'muted')} aria-label={`Input ${i.name} reads`}>{i.problem ?? <>{i.shown != null ? <span className="mono">{i.calc != null && i.calc !== i.shown ? `= ${i.calc} (${i.shown})` : i.shown}</span> : null}{!i.given ? ' · the script\'s own value' : ''}{i.comment ? ` · ${i.comment}` : ''}</>}</p>
+              {st.from === 'project' && <div className="insp-asm-script-btns"><button type="button" className="btn small" onClick={() => ask({ do: 'show', step: k + 1 })} title="Show the script in the Scripts tab">Show {st.script}</button></div>}
+              {inputs(st.ins, k + 1, st.script)}
             </div>
-          ))}
-        </div>}
+          );
+        })}
+        <label className="field insp-asm-then-add"><span>Then</span>
+          <select aria-label="Then another" value="" disabled={b.busy || sb.state === 'broken'} title={`Another script after ${sb.then.length ? sb.then[sb.then.length - 1].script : sb.script}, in series: it takes the ${g.many} that one made and goes on with them (turns them round, flips them, dissolves them). The block's lines are then what the last script gives`} onChange={e => then(e.target.value)}>
+            <option value="">{b.movers.length || b.moverStarters.length ? 'Another script goes on with them…' : `No script takes ${g.many} in yet`}</option>
+            {moverGroups(b)}
+          </select>
+        </label>
         <AsmFramePlayer b={b} span={span} look={look} />
-        <p className="muted small">The script writes {sb.outs.map(o => o.label).join(', ') || 'nothing'} ({sb.script} line {sb.line}). Its lines grow and shrink with what it makes: change them in the script or its inputs, not by hand.</p>
+        <p className="muted small">{sb.then.length ? <>The scripts run in series, each with what the one before it made, and the last one writes {sb.outs.map(o => o.label).join(', ') || 'nothing'} ({[sb.script, ...sb.then.map(x => x.script)].join(' → ')}, line {sb.line}).</> : <>The script writes {sb.outs.map(o => o.label).join(', ') || 'nothing'} ({sb.script} line {sb.line}).</>} Its lines grow and shrink with what {sb.then.length ? 'they make' : 'it makes'}: change them in the script or its inputs, not by hand.</p>
       </>}
     </div>
   );
