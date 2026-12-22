@@ -1654,7 +1654,8 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     The dialog's lists of a series (`seriesOptions` in `AsmScriptBlock.tsx`) have only the scripts that `carries`
     says can go on; the one a step stands at is kept in its list when it cannot. `anim_invert` (an `Anim` with
     `each`) gives a sprite for each sprite of its source and has no `frames`: tests that go through every
-    animation's frames leave it out. `chars_invert` (a `CharAnim` with `each`, its own kit `EACH`) and
+    animation's frames leave it out. `anim_mask` is another with `each`: two inputs of sprites, where `source`
+    must stand before `mask` (the first gets the block's drawn sprite and the series' sprites). `chars_invert` (a `CharAnim` with `each`, its own kit `EACH`) and
     `bitmap_invert` (a `BitmapAnim` with `moves`, kit `MOVE`) are the same for chars and a bitmap; they pass
     `colorram` and `cycle` on. Their `mask` is a word (spec 10.7, Masken är ett word): `rowMask(row)` in each
     body gives the high byte for the even rows and the low byte for the odd ones, a row being three bytes of a

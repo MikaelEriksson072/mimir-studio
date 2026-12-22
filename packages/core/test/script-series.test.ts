@@ -344,8 +344,8 @@ describe('a block of graphics whose scripts run in series', () => {
     expect(gfxScriptMoves(MIRROR, 'sprite')).toBe(true);
     expect(gfxScriptMoves(BARS, 'sprite')).toBe(false);
     expect(gfxScriptMoves(MIRROR, 'char')).toBe(false);
-    // the animations: the four that move a sprite, the five that draw, which join theirs with the ones before, and the one that inverts
-    expect(ANIM_JS.filter(a => gfxScriptMoves({ source: a.source, code: 'js' }, 'sprite')).map(a => a.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve', 'anim_invert']);
+    // the animations: the four that move a sprite, the five that draw, which join theirs with the ones before, the one that inverts and the one that masks
+    expect(ANIM_JS.filter(a => gfxScriptMoves({ source: a.source, code: 'js' }, 'sprite')).map(a => a.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve', 'anim_invert', 'anim_mask']);
     // (the input before is a series' only: the sprite drawn in a block is not given to it)
     const star = scriptBlockSpec(ANIM_JS[0].source, 'js'), rotate = scriptBlockSpec(ANIM_JS.find(a => a.name === 'anim_rotate')!.source, 'js');
     expect([gfxSourceInput(star, 'sprite'), gfxSeriesInput(star, 'sprite')?.name]).toEqual([null, 'before']);

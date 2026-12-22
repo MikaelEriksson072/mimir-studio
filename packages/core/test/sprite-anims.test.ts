@@ -1,5 +1,5 @@
-/* Sprite animations (spec 10.7, Sprite-animationer): the ten templates for a sprite block, nine that make the frames
- * of an animation and one that inverts the sprites of its source (EOR), in JavaScript and in Python. Each runs by itself and with a block's inputs, gives as many sprites as
+/* Sprite animations (spec 10.7, Sprite-animationer): the eleven templates for a sprite block, nine that make the frames
+ * of an animation, one that inverts the sprites of its source (EOR) and one that masks them with other sprites (AND, OR, XOR), in JavaScript and in Python. Each runs by itself and with a block's inputs, gives as many sprites as
  * frames says and their count, and Python's are byte for byte JavaScript's. The ones that move a sprite of the source
  * start from it (hires or multicolour), else from their ship. The ones that draw go on with the sprites a script
  * before them made (their input before, in a block whose scripts run in series): drawn over them, cut out of them or
@@ -33,12 +33,12 @@ const SHIP = bytesOf(ANIM_SHIP);
 const ARROW = bytesOf(Array.from({ length: 21 }, (_, y) => (y < 4 ? '#'.repeat(6 + y * 4) : y < 8 ? '####' : '').padEnd(24, '.')));
 
 describe('the sprite animations', () => {
-  it('are ten, in JavaScript and in Python, for a sprite block', () => {
-    expect(ANIM_JS.map(t => t.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve', 'anim_invert']);
+  it('are eleven, in JavaScript and in Python, for a sprite block', () => {
+    expect(ANIM_JS.map(t => t.name)).toEqual(['anim_star', 'anim_ball', 'anim_explosion', 'anim_cube', 'anim_walk', 'anim_rotate', 'anim_zoom', 'anim_flip', 'anim_dissolve', 'anim_invert', 'anim_mask']);
     expect(ANIM_PY.map(t => [t.name, t.title])).toEqual(ANIM_JS.map(t => [t.name, t.title]));
     for (const t of [...ANIM_JS, ...ANIM_PY]) {
       // (the ones that draw can give more than frames says: joined after the sprites made before them; the one that
-      // inverts gives as many as its source has)
+      // inverts gives as many as its source has, the one that masks as many as its source or its mask has)
       expect(t.source, t.name).toContain(/^anim_(rotate|zoom|flip|dissolve)$/.test(t.name) ? '@out sprites:    sprite[frames]' : '@out sprites:    sprite[] ');
       expect(t.title).toMatch(/^Sprite animation: /);
     }
@@ -47,7 +47,7 @@ describe('the sprite animations', () => {
   });
 
   it('each that makes frames makes as many sprites as frames says, its own and a block\'s, and Python\'s are JavaScript\'s byte for byte', () => {
-    for (const t of ANIM_JS.filter(x => x.name !== 'anim_invert')) {
+    for (const t of ANIM_JS.filter(x => !/^anim_(invert|mask)$/.test(x.name))) {
       const own = run(t), p = run(py(t.name));
       expect(own.sprites.length, t.name).toBe(own.count);
       expect(own.sprites.length, t.name).toBeGreaterThanOrEqual(8);
@@ -200,5 +200,40 @@ describe('the sprite animations', () => {
     const kept = { ...js('anim_invert'), source: js('anim_invert').source.replace('const emptyToo = true;', 'const emptyToo = false;') };
     expect(kept.source).not.toBe(js('anim_invert').source);
     expect(run(kept, { source: [ARROW, empty], mask: 0xffff }).sprites).toEqual([inv(ARROW), empty]);
+  });
+
+  it('masks the sprites of the source with other sprites: and, or, xor, a byte with the byte at its place; the fewer take turns', () => {
+    const ops: Record<string, (a: number, b: number) => number> = { and: (a, b) => a & b, or: (a, b) => a | b, xor: (a, b) => a ^ b };
+    const put = (a: number[], b: number[], op: string) => a.map((v, i) => (i < 63 ? ops[op](v, b[i]) : 0));
+    const both = (inputs?: Record<string, unknown>) => { const r = run(js('anim_mask'), inputs); expect(run(py('anim_mask'), inputs)).toEqual(r); return r; };
+    // by itself: the ship seen through the disc
+    const own = both();
+    expect(own.count).toBe(1);
+    expect(pixels(own.sprites[0])).toBeGreaterThan(0);
+    expect(pixels(own.sprites[0])).toBeLessThan(pixels(SHIP));
+    expect(own.sprites[0].every((v, i) => (v & ~SHIP[i]) === 0)).toBe(true);
+    expect(own.prints).toEqual(['1 sprite of the ship (the source gives none) AND a disc (no mask is given): a sprite block given this script in the Inspector writes them into the source']);
+    // each op, a sprite of the source with a mask of the source (and when nothing says)
+    for (const op of ['and', 'or', 'xor']) {
+      const r = both({ source: [ARROW], mask: [SHIP], op });
+      expect([r.sprites, r.count], op).toEqual([[put(ARROW, SHIP, op)], 1]);
+      expect(r.prints).toEqual([`1 sprite of the source's sprite ${op.toUpperCase()} the mask's 1`]);
+    }
+    expect(both({ source: [ARROW], mask: [SHIP] }).sprites).toEqual([put(ARROW, SHIP, 'and')]);
+    // xor twice with the same mask: the sprite as it was
+    expect(both({ source: [put(ARROW, SHIP, 'xor')], mask: [SHIP], op: 'xor' }).sprites).toEqual([ARROW]);
+    // the fewer take turns: one sprite under a mask of two frames, three sprites under one of two; an empty mask is a mask
+    const empty = new Array(64).fill(0);
+    expect(both({ source: [ARROW], mask: [SHIP, empty] }).sprites).toEqual([put(ARROW, SHIP, 'and'), empty]);
+    const three = both({ source: [ARROW, empty, SHIP], mask: [SHIP, ARROW], op: 'or' });
+    expect([three.sprites, three.count]).toEqual([[put(ARROW, SHIP, 'or'), ARROW, SHIP], 3]);
+    // multicolour: the same bytes; the disc in whole pixels (colour 3 or 0), as wide as the hires one
+    expect(both({ source: [ARROW], mask: [SHIP], op: 'xor', multicolor: true }).sprites).toEqual([put(ARROW, SHIP, 'xor')]);
+    const disc = both({ source: [empty], mask: [], op: 'or', multicolor: true }).sprites[0];
+    expect(disc).not.toEqual(both({ source: [], mask: [], op: 'or' }).sprites[0]);
+    // (an empty source is none, so the ship is under it)
+    const bits = disc.slice(0, 63).map((v, i) => v & ~SHIP[i]);
+    expect(bits.some(v => v)).toBe(true);
+    for (const t of [js('anim_mask'), py('anim_mask')]) expect(() => run(t, { source: [ARROW], op: 'nand' })).toThrow(/op: "and", "or" or "xor", not "nand"/);
   });
 });

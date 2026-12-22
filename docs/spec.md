@@ -5873,6 +5873,21 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
         bitmappens cellgränser; `$ff00` och `$ff`; två gånger; Python lika), `script-series.test.ts` (stjärna →
         inverterad med `$aa55`); e2e `script-series.spec.ts` (Inspektorn: fältets förval `$ffff`, `$aa55` ger
         första raden EOR `$aa` och andra EOR `$55`), `assembler.spec.ts` (teckenmallens förval).
+    - **En sprite som mask** (2026-12-22). Användaren: "göt ett blockskript till assemblern, som använder en sprite
+      som en mask. Skall kunna and/or/xor på en annan sprite." En elfte sprite-mall, *Sprite animation: sprite
+      masked* (`anim_mask`, JavaScript och Python, `each` i `sprite-anims.ts`): `source: sprite[]` (spriten ritad i
+      blocket, `ship_base`, eller i en serie det som skriptet före gjorde), `mask: sprite[]` (etiketten till ett
+      annat sprite-block) och `op: text of and|or|xor = "and"`. Varje byte i källan sätts ihop med byten på samma
+      plats i masken: `and` behåller bara det masken täcker, `or` lägger till masken, `xor` vänder det masken
+      täcker (två gånger ger tillbaka det som var). Output `sprites: sprite[]` och `count`. Mallarna är 76 per språk.
+      - **Mina val:** `and` som förval; är antalet sprites olika turas de färre om (en sprite under en mask på 8
+        ramar ger 8 sprites); utan mask en rund skiva (inställningen `radius`, 8), utan källa mallens skepp; en tom
+        mask är en mask; multicolour maskas bit för bit (en mask i färg 3 täcker hela pixlar); ingen egen
+        inställning för en omvänd mask (maskblocket kan ges `anim_invert`); bara sprites, inte tecken, bitmappar
+        eller skärmar.
+      - Prövat: core `sprite-anims.test.ts` (de tre sätten, utan mask, olika antal, multicolour, fel `op`, Python
+        lika), `script-series.test.ts`; e2e `script-series.spec.ts` (Inspektorn: den ritade spriten maskad med ett
+        annat block, `op` vald i listan; efter stjärnan i en serie).
     - **Alternativ i en lista** (2026-12-21, samma dag). Användaren: "när man matar in i fälten i block skripten,
       måste man skriva true och false, cut och så vidare. Skulle du kolla möjligheten att ha en pull down meny för
       alternativen?" En input som har alternativ visas som en lista (rullgardinsmeny) i stället för ett fält att

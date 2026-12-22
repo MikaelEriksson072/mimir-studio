@@ -921,8 +921,8 @@ same **Script**, with the same window, inputs and series.
 
 ### Sprite animations
 
-For a sprite block the window also has ten templates ready made (nine animations and one that inverts), under
-**Templates**, in JavaScript and Python. Picked, the template is added to the project and makes the block's frames: 16 of them, unless its
+For a sprite block the window also has eleven templates ready made (nine animations, one that inverts and one
+that masks), under **Templates**, in JavaScript and Python. Picked, the template is added to the project and makes the block's frames: 16 of them, unless its
 `frames` input says otherwise. A second block given the same animation uses the project's copy.
 
 | Animation | What it draws | Its inputs |
@@ -937,6 +937,7 @@ For a sprite block the window also has ten templates ready made (nine animations
 | Sprite flipped over | the block's sprite turning as a coin does, or flipping as a sign does | `upright` |
 | Sprite dissolving | the block's sprite going pixel by pixel | `seed`, `appear` |
 | Sprite inverted | the block's sprites inverted: every byte EORed (xor) with a mask | `mask` (`$ffff`: every pixel the other way round; `$aa55`: a checkerboard) |
+| Sprite masked | the block's sprites put together with another sprite, the mask | `mask` (the label of a sprite block), `op` (`and`, `or`, `xor`) |
 
 The first five draw their own pictures. Alone, they need nothing. After another script in a series (**Then**, below)
 they join their sprites with the ones made before them: the input `before` takes those, and `join` says how:
@@ -963,10 +964,24 @@ A value of one byte is the low byte, so `$ff` turns only the rows 1, 3, 5 and so
 The masks of *Chars inverted* and *Bitmap inverted* work the same way. A multicolour pixel is two bits, so there
 `$cc33` gives a checkerboard of whole pixels.
 
-The four before it move a sprite, and it starts from one as they do. If the block has a sprite drawn in it, that sprite is kept: its lines are copied above
+*Sprite masked* uses one sprite as a mask on another. Its `source` is the block's own sprite, or what a script before it
+in a series made; its `mask` is the label of another sprite block. `op` is chosen in a list:
+
+| `op` | What it gives |
+|---|---|
+| `and` | only the pixels the mask has too: the sprite seen through the mask (when nothing else is chosen) |
+| `or` | the pixels of both: the mask drawn on the sprite |
+| `xor` | the pixels under the mask turned the other way round; done twice with the same mask, the sprite is as it was |
+
+With different numbers of sprites in the two, the fewer take turns: one sprite under a mask of 8 frames gives 8
+sprites. With no `mask` it uses a disc of its own (the setting `radius`). To cut the mask's shape out of a sprite
+instead of keeping it, invert the mask first: give the mask's block *Sprite inverted*. Multicolour sprites are
+masked bit by bit, so draw the mask in colour 3 for whole pixels.
+
+The four that move a sprite and the two that invert and mask start from one. If the block has a sprite drawn in it, that sprite is kept: its lines are copied above
 the script block under the label with `_base` after it (`ship_base`), and the script's `source` input is set to that
 label. The drawn sprite is then the first frame. Draw in `ship_base` and press **Run** to get new frames. A block
-marked multicolour sets `multicolor` too. With nothing drawn, these five start from a ship of their own.
+marked multicolour sets `multicolor` too. With nothing drawn, these six start from a ship of their own.
 
 Each template also has settings at its top: the star's `turn`, the ball's `shine`, how far the eye is from the cube,
 and so on. **Show the script** opens the template in the Scripts tab, where they can be changed. When another script is
@@ -974,7 +989,7 @@ picked for the block, the inputs both scripts have keep their values.
 
 **Then: one animation after another.** Under the script's inputs, **Then** puts another script after it, in
 [series](#script-blocks): it takes the sprites the first one made and goes on with them. Its window has the scripts that
-take sprites in (all ten templates, and your own that have an input of sprites). For example *Spinning star*, then
+take sprites in (all eleven templates, and your own that have an input of sprites). For example *Spinning star*, then
 *Sprite turned round*, then *Sprite flipped over*: the star's frames are turned, and the turned frames flipped. Or
 *Spinning star*, then *Explosion*: the explosion is drawn over the star, or comes after it with `join` set to
 `"after"`. A copy of one of the five that draw, added to the project before they could do this, does not take

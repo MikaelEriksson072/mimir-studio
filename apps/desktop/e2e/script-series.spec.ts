@@ -248,11 +248,11 @@ test('scripts in series in the Assembler\'s Inspector: Then under a sprite block
 
   await test.step('Then: the animations that take sprites in; the one chosen takes the star\'s sprites and its frames', async () => {
     await expect(more).toHaveText(/Another script goes on with them…/);
-    // (the ten animations: the four that move a sprite, the five that draw, which join theirs with the ones before, and the one that inverts)
+    // (the eleven templates: the four that move a sprite, the five that draw, which join theirs with the ones before, the one that inverts and the one that masks)
     const offered = await labels(await openScriptPicker(more, 'Templates', 'JavaScript'));
     expect(offered).toContain('Sprite animation: sprite turned round');
     expect(offered).toContain('Sprite animation: explosion');
-    expect(offered).toHaveLength(10);
+    expect(offered).toHaveLength(11);
     await pickScript(more, 'Sprite animation: sprite turned round · JavaScript');
     await expect.poll(flat).toContain('\n// @script anim_star\n// @then anim_rotate\n// @in source <- sprites\n// @in frames <- frames\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
     await expect(toast(page, /Updated the script block anim_star → anim_rotate/)).toBeVisible();
@@ -495,5 +495,61 @@ test('two animations that draw, in series: a star, then an explosion joined with
     await expect(state).toContainText('up to date');
     await block.locator('.insp-asm-script').evaluate(e => e.scrollIntoView({ block: 'end' }));
     await shot(page, 'script-series-inverted');
+  });
+});
+
+test('a sprite as a mask in the Assembler\'s Inspector: the sprite drawn in a block ANDed, ORed or XORed with the sprite of another block, and the frames of a star through the same mask', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'imask');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  lda #(ship & $3fff) / 64', '        sta $07f8', '        rts', '', '* = $2000 "hole"', '// @block sprite', 'hole:   .fill 64, $0f', '// @end', '', '* = $2400 "sprites"', '// @block sprite', 'ship:   .fill 64, $55', '// @end', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const block = page.locator('.inspector .insp-asm');
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8'), flat = () => disk().replace(/ +/g, ' ');
+  /** the first row of the first sprite the script made (the drawn ones are .fill lines) */
+  const row = () => (/^\s+\.byte (%.*)$/m.exec(disk())?.[1] ?? '').trim();
+  const bits = (v: number) => Array(3).fill('%' + v.toString(2).padStart(8, '0')).join(', ');
+  const state = block.getByRole('status', { name: 'How the block stands' });
+
+  await page.locator('.scr-editor .view-line', { hasText: /ship:\s+\.fill/ }).click();
+  await openInspector();
+  await pickScript(block.getByRole('button', { name: 'Script', exact: true }), 'Sprite animation: sprite masked · JavaScript');
+  await expect.poll(flat).toContain('\nship_base: .fill 64, $55\n// @end\n\n// @script anim_mask\n// @in source = ship_base\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
+  await openInspector();
+  await expect(state).toContainText('up to date');
+
+  await test.step('the mask is the other block\'s sprite; and when nothing says, or and xor from the list', async () => {
+    const mask = block.getByRole('textbox', { name: 'Input mask' });
+    await mask.fill('hole');
+    await mask.press('Enter');
+    await expect.poll(flat).toContain('\n// @in source = ship_base\n// @in mask = hole\n');
+    await expect.poll(row).toBe(bits(0x55 & 0x0f));
+    const op = block.getByRole('combobox', { name: 'Input op', exact: true });
+    for (const [how, v] of [['or', 0x55 | 0x0f], ['xor', 0x55 ^ 0x0f]] as const) {
+      await openInspector();
+      await expect(state).toContainText('up to date');
+      await op.selectOption({ label: how });
+      await expect.poll(flat).toContain(`\n// @in op = "${how}"\n`);
+      await expect.poll(row).toBe(bits(v));
+    }
+    expect(disk()).toMatch(/\n\.const ship_count = \$01 /);
+    await openInspector();
+    await block.locator('.insp-asm-script').evaluate(e => e.scrollIntoView({ block: 'center' }));
+    await shot(page, 'sprite-masked');
+  });
+
+  await test.step('in a series: the star through the mask, which takes the star\'s sprites as its source and not as its mask', async () => {
+    await pickScript(block.getByRole('button', { name: 'Script', exact: true }), 'Sprite animation: spinning star · JavaScript');
+    await expect.poll(flat).toContain('\n// @script anim_star\n// @out sprites = ship\n');
+    await openInspector();
+    await expect(state).toContainText('up to date');
+    await pickScript(block.getByRole('button', { name: 'Then another', exact: true }), 'anim_mask · JavaScript');
+    await expect.poll(flat).toContain('\n// @then anim_mask\n// @in source <- sprites\n// @out sprites = ship\n');
+    await expect.poll(disk).toMatch(/\n\.const ship_count = \$10 /);
   });
 });

@@ -63,7 +63,7 @@ describe('the rows a view leaves', () => {
     expect(py.rows.every(p => p.code === 'py')).toBe(true);
     expect(js.rows.length).toBe(py.rows.length);
     expect(js.groups.map(g => g.category)).toEqual(['sprite', 'char', 'bitmap', 'screen', 'other']);
-    expect(js.counts.sprite).toBe(10);
+    expect(js.counts.sprite).toBe(11);
     expect(js.counts.all).toBe(js.counts.sprite + js.counts.char + js.counts.bitmap + js.counts.screen + js.counts.other);
     expect(js.groups.find(g => g.category === 'other')!.rows.map(p => p.name)).toEqual(expect.arrayContaining(['table_sine', 'waveform', 'colortable', 'table_records', 'code_unrolled']));
     // (in a category: the ones that draw first, each kind by name)

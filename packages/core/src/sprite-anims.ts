@@ -7,7 +7,9 @@
  * block, which the Inspector keeps as the block's label with _base after it (asmGfxWrap), else a ship of their own.
  * The five that draw can go on with the sprites a script before them made, in a block whose scripts run in series
  * (spec 10.7, Skript i serie): their input before takes them, and join says how their own are joined with them
- * (drawn over them, cut out of them, or after them).
+ * (drawn over them, cut out of them, or after them). Two make no frames of their own: anim_invert EORs each sprite of
+ * the source with a mask of two bytes, and anim_mask puts a sprite of the source together with a mask that is a sprite
+ * itself (and, or, xor).
  * They are in the template lists too (script-templates-js.ts, -py.ts), last, the Python ones the JavaScript ones
  * written in Python, one for one, with the same chance (Lehmer's, as the ZX81 had it) so that a seed makes the same
  * sprites in both.
@@ -917,6 +919,74 @@ sprites = [[v ^ row_mask(i // 3) for i, v in enumerate(b)] if EMPTY_TOO or any(b
 block.output("sprites", sprites)
 block.output("count", len(sprites))
 print(str(len(sprites)) + " sprite" + ("" if len(sprites) == 1 else "s") + " of " + whose + " inverted (EOR $" + format(mask, "04x") + ")" + ("" if block.run else "${NOTE}"))`),
+    },
+  },
+  {
+    name: 'anim_mask', title: 'Sprite animation: sprite masked', boxTitle: 'A sprite masked by a sprite (AND, OR, XOR)', moves: true, each: true,
+    about: 'The sprites of the source with another sprite as a mask over them, byte by byte: and (only what the mask covers stays), or (the mask is added) or xor (the pixels the mask covers are turned the other way round), for a sprite block of the Assembler. After another script in a series it masks what that one made.',
+    text: ['Every sprite of the source put together with a sprite of mask, a byte', 'with the byte at the same place. op says how:', '  and  a pixel stays only where the mask has one too: the sprite is seen', '       through the mask', '  or   a pixel is set where either has one: the mask is drawn on it', '  xor  a pixel is turned the other way round where the mask has one', '       (EOR): done twice with the same mask, the sprite is as it was', 'mask is a label of a sprite block of the source. When source and mask', 'have not the same number of sprites the fewer take turns, so one sprite', 'under a mask of 8 frames gives 8 sprites. With no mask it is the disc', 'drawn below. Multicolour sprites are masked bit by bit: draw the mask in', 'colour 3 for whole pixels.'],
+    decl: [
+      '// @about The sprites of the source with another sprite as a mask over them: and (only what the mask covers stays), or (the mask is added) or xor (what the mask covers is turned the other way round)',
+      ...SOURCE_INS,
+      '// @in  mask:       sprite[] = []  // the sprites that are the mask: a label of a sprite block; fewer than the source\'s take turns; none: a disc',
+      '// @in  op:         text of and|or|xor = "and"  // how the mask is used: and (only what it covers stays), or (it is added) or xor (what it covers is turned the other way round)',
+    ],
+    settings: {
+      js: ['const radius = 8;           // the disc that is the mask when none is given: its radius in pixels'],
+      py: ['RADIUS = 8                  # the disc that is the mask when none is given: its radius in pixels'],
+    },
+    body: {
+      js: code(`
+const { mask, op } = block.inputs;
+const how = { and: (a, b) => a & b, or: (a, b) => a | b, xor: (a, b) => a ^ b }[op];
+if (!how) throw new Error('op: "and", "or" or "xor", not "' + op + '"');
+// a picture's rows of pixels as a sprite's 63 bytes
+const bytesOf = p => {
+  const b = new Array(63).fill(0);
+  p.forEach((r, y) => r.forEach((v, x) => { b[3 * y + ((x * wide) >> 3)] |= v << (multicolor ? 6 - 2 * (x & 3) : 7 - (x & 7)); }));
+  return b;
+};
+// the disc, every bit of its pixels set, its middle at 12, 10.5
+const disc = () => sprite().map((r, y) => r.map((_, x) => (((x + 0.5) * wide - 12) ** 2 + (y - 10) ** 2 <= radius * radius ? (multicolor ? 3 : 1) : 0)));
+// the sprites and their masks, every one as it is (the ship and the disc when none are given)
+const from = own ? source.map(b => Array.from(b).slice(0, 63)) : [bytesOf(pictures[0])];
+const masks = mask.length ? mask.map(b => Array.from(b).slice(0, 63)) : [bytesOf(disc())];
+// as many as there are of the more, the others in turn
+const sprites = Array.from({ length: Math.max(from.length, masks.length) }, (_, n) => {
+  const m = masks[n % masks.length];
+  return from[n % from.length].map((v, i) => how(v, m[i]));
+});
+block.output("sprites", sprites);
+block.output("count", sprites.length);
+print(sprites.length + " sprite" + (sprites.length === 1 ? "" : "s") + " of " + whose + " " + op.toUpperCase() + " " + (mask.length ? "the mask's " + mask.length : "a disc (no mask is given)") + (block.run ? "" : "${NOTE}"));`),
+      py: code(`
+mask, op = [list(b) for b in block.inputs.mask], block.inputs.op
+if op not in ("and", "or", "xor"):
+    raise ValueError(f'op: "and", "or" or "xor", not "{op}"')
+
+def how(a, b):
+    return a & b if op == "and" else a | b if op == "or" else a ^ b
+
+# a picture's rows of pixels as a sprite's 63 bytes
+def bytes_of(p):
+    b = [0] * 63
+    for y in range(H):
+        for x in range(W):
+            b[3 * y + ((x * wide) >> 3)] |= p[y][x] << ((6 - 2 * (x & 3)) if multicolor else (7 - (x & 7)))
+    return b
+
+# the disc, every bit of its pixels set, its middle at 12, 10.5
+def disc():
+    return [[(3 if multicolor else 1) if ((x + 0.5) * wide - 12) ** 2 + (y - 10) ** 2 <= RADIUS * RADIUS else 0 for x in range(W)] for y in range(H)]
+
+# the sprites and their masks, every one as it is (the ship and the disc when none are given)
+start = [b[:63] for b in source] if own else [bytes_of(pictures[0])]
+masks = [b[:63] for b in mask] if mask else [bytes_of(disc())]
+# as many as there are of the more, the others in turn
+sprites = [[how(v, m) for v, m in zip(start[n % len(start)], masks[n % len(masks)])] for n in range(max(len(start), len(masks)))]
+block.output("sprites", sprites)
+block.output("count", len(sprites))
+print(str(len(sprites)) + " sprite" + ("" if len(sprites) == 1 else "s") + " of " + whose + " " + op.upper() + " " + ("the mask's " + str(len(mask)) if mask else "a disc (no mask is given)") + ("" if block.run else "${NOTE}"))`),
     },
   },
 ];

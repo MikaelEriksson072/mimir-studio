@@ -1263,10 +1263,12 @@ A row as wide as the graphics is hires and one half as wide multicolour, and the
 cell a column). An input can be graphics too; its value is read from a table of the source by its label (`ship`),
 and the script gets its bytes (a series: a list of them, a list of bytes each).
 
-The ten *Sprite animation* templates, in JavaScript and in Python, are scripts of this kind to read and start from.
-The last of them, *sprite inverted* (`anim_invert`), is the shortest: it takes sprites in and gives each one back
+The eleven *Sprite animation* templates, in JavaScript and in Python, are scripts of this kind to read and start from.
+One of them, *sprite inverted* (`anim_invert`), is the shortest: it takes sprites in and gives each one back
 with every byte EORed with a byte of its `mask`, a `word` whose first (high) byte is for the rows 0, 2, 4 … and
-whose second is for the rows 1, 3, 5 … (`$ffff` turns every pixel, `$aa55` gives a checkerboard).
+whose second is for the rows 1, 3, 5 … (`$ffff` turns every pixel, `$aa55` gives a checkerboard). *Sprite masked* (`anim_mask`) takes two inputs of
+sprites, `source` and `mask`, and puts them together byte by byte as its `op: text of and|or|xor` says. The first
+input of sprites is the one that gets the block's own sprite, or what the script before made.
 Five draw their frames: a star, a ball, an explosion, a cube and a walking figure. Four move a sprite given in their
 `source: sprite[] = []` input: turned round, zoomed, flipped over and dissolving. Each pixel of a frame is taken from
 where it was in that sprite. The Inspector gives such a script the sprite drawn in the block, kept as `ship_base`.
