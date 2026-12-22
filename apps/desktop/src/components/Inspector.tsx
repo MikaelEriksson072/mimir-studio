@@ -1,7 +1,7 @@
 /* Inspector (right column): memory map, block evidence/type/label/comment (or the zero-page variable whose .label line
  * was clicked: its name and comments), graphics/music/text preview. */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { structSize, structText, textEncoding, zpPairable, ALL_BANKS, bankRange, banksOf, describePorts, findBlock, h2, h4, kindInfo, loadAddress, MARK_AS, mergeOverride, OPC, portName, portsOf, portText, refsShown, relocAt, relocLoadedAt, shiftText, viewOffsetAt, RAN_READ, RAN_START, type Addr, type AnalysisResult, type Block, type CyclePath, type Project, type RenderResult, FORMATTABLE, type NumberFormat, type CartMode, type SpriteColors } from '@mimir/core';
+import { structSize, structText, textEncoding, zpPairable, ALL_BANKS, bankRange, banksOf, describePorts, findBlock, h2, h4, kindInfo, loadAddress, MARK_AS, markIdOf, mergeOverride, OPC, portName, portsOf, portText, refsShown, relocAt, relocLoadedAt, shiftText, viewOffsetAt, RAN_READ, RAN_START, type Addr, type AnalysisResult, type Block, type CyclePath, type Project, type RenderResult, FORMATTABLE, type NumberFormat, type CartMode, type SpriteColors } from '@mimir/core';
 import { musicPlayerName, type MusicPlayer, type TypeGroup } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx, GROUP_LABEL, GROUP_ORDER, groupOfType } from '../lib/util';
@@ -29,7 +29,7 @@ interface InspectorProps {
     onMc?: (blk: { start: Addr; end: Addr }, mc: boolean | null) => void } | null;
   heatMode: HeatMode; setHeatMode: (m: HeatMode) => void;
   onNavigate: (a: Addr) => void; onSelect: (s: Addr, e: Addr) => void;
-  onMark: (id: string, range: { start: Addr; end: Addr }) => void; onRename: (a: Addr, name: string) => void;
+  onMark: (id: string, range?: { start: Addr; end: Addr }) => void; onRename: (a: Addr, name: string) => void;
   onBlockComment: (a: Addr, text: string) => void; onClearOverride: (b: Block) => void;
   /** play the music block that starts at `start`, in Mimir, VICE or DeepSID as `musicPlayer` says (Settings → Toolchain) */
   onPlayMusic?: (start: Addr) => void;
@@ -156,6 +156,8 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
   useEffect(() => { setNameV(lb ? lb.name : ''); setCmtV(blk ? (project.blockComments[blk.start] || '') : ''); }, [blk?.start, lb?.name, project.blockComments]); // eslint-disable-line react-hooks/exhaustive-deps
   const TEXT_ID: Record<string, string> = { petscii: 'text', screen: 'textsc', 'petscii-mixed': 'textmix', 'screen-mixed': 'textscmix' };
   const markId = blk ? (isColourBlock(blk) ? 'colours' : blk.type === 'text' ? TEXT_ID[blk.props.enc ?? 'petscii'] ?? 'text' : MARK_ID[blk.type] || '') : '';
+  const selFirst = sel && sel.multi ? findBlock(A.blocks, sel.start) : null;
+  const selMark = sel && selFirst && selFirst.end < sel.end ? MARK_AS.find(m => m.id === markIdOf(selFirst)) : undefined;
   const music = blk && blk.type === 'music' ? A.music.find(m => m.start === blk.start) : null;
   // the characters the export writes in .text (textEncoding); RETURN and the PETSCII terminator get their own marks
   const te = blk && blk.type === 'text' ? textEncoding(blk.props.enc) : null;
@@ -214,6 +216,10 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
               {blk.type === 'basic' && <option value="">BASIC (detected)</option>}
               {blk.user && <option value="auto">Automatic (clear override)</option>}
             </select></label>}
+          {/* the list is for the cursor's block alone: a selection that goes on past the block it starts in (over the label
+              where that ends) is marked as that block's type here */}
+          {!loadedRl && selMark && sel &&
+            <button className="btn small" onClick={() => onMark(selMark.id)} title={`Mark $${h4(sel.start)}–$${h4(sel.end - 1)} as ${selMark.label}, over the blocks and labels in it`}>Mark the selection as {selMark.label}</button>}
           {FORMATTABLE.includes(blk.type) && <FormatFields blk={blk} defaultRow={blk.type === 'words' ? 1 : A.S.bytesPerRow} onFormat={onFormat} />}
           {blk.type === 'sprite' && <SpriteFields key={`${blk.start}-${blk.end}`} blk={blk} onSprites={onSprites} />}
           {isColourBlock(blk) && <ColourTablePlayer A={A} R={R} blk={blk} />}

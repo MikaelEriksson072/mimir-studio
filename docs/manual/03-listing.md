@@ -431,6 +431,10 @@ When you mark a range as a type, it joins the blocks of the same type right befo
 file, into one block. Text joins only text of the same encoding. Three stretches of `.byte` rows split by the analysis
 become one block with one mark.
 
+A table or a colour table goes on past a label the same way. If it ends at a label, put the cursor on the first row
+after it and mark that as **Colour table**: the two become one table, and the label stays inside it. You can also
+select from any row of the table over the label and mark the selection.
+
 Turn this off in Settings → General → **Auto merge when marking blocks**.
 
 ### Back to what the analysis says

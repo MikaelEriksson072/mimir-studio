@@ -307,12 +307,15 @@ const ofMark = (b: Block, id: string) => b.type === MARK_TYPE[id] && markIdOf(b)
  * ends where the range starts and the block that starts where it ends are taken in when they are of that type (text of
  * that encoding) and in the same file, outside or inside the same relocated block; settings such as the number format,
  * row length, table kind and music init/play come from the block taken in. Code merged so is one block, not split per
- * routine (`one`), and code marked inside a block merged so stays one block.
+ * routine (`one`), and code marked inside a block merged so stays one block. A table (a colour table too) the range
+ * starts or ends inside, and goes on past, is taken in whole: marked from a row of it over the label where it ended, it
+ * goes on there as one table (graphics and words are not: marked from inside, they may start at another byte on purpose).
  */
 export function markOverride(A: AnalysisResult, start: Addr, end: Addr, id: string, merge = true): MarkMerge {
   const m = MARK_AS.find(x => x.id === id), type = MARK_TYPE[id] ?? 'data';
   const file = A.owner[start], run = relocAt(A, start);
-  const take = (b: Block | null, edge: Addr) => (b && (b.end === edge || b.start === edge) && ofMark(b, id) && b.file === file && relocAt(A, b.start) === run ? b : null);
+  const over = (b: Block) => type === 'table' && ((b.start < start && b.end > start && b.end < end) || (b.end > end && b.start < end && b.start > start));
+  const take = (b: Block | null, edge: Addr) => (b && (b.end === edge || b.start === edge || over(b)) && ofMark(b, id) && b.file === file && relocAt(A, b.start) === run ? b : null);
   const prev = merge && start > 0 ? take(findBlock(A.blocks, start - 1), start) : null;
   const next = merge && end < 0x10000 ? take(findBlock(A.blocks, end), end) : null;
   // the block it takes in gives its settings (a table's kind, a music's init and play)

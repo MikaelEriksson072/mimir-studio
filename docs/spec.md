@@ -2996,6 +2996,16 @@ användarens ord: samma sort som analysens färgtabeller (inte en ny egenskap); 
 kvar, inte i deras ställe; bilderna på/av styr den; spelaren i inspektorn. Prövat: `apps/desktop/test/colourlines.test.ts`
 och e2e *colour tables in the listing: …* (`e2e/listing-colours.spec.ts`).
 
+*Färgtabellen förbi en label* (2026-12-22, användaren: "Jag lyckades sätta övre delen till kulör tabell men det slutar
+vid en label och jag kan inte fortsätta kulör tabellen efter den."). Analysen delar data där koden pekar, så tabellen
+slutade vid labeln. En markering som började på en rad inne i tabellen och gick förbi labeln gav två tabeller, och
+inspektorns *Type* gäller bara markörens block och visade redan *Colour table*, så att välja det igen gjorde inget. Nu
+tar Auto merge (`markOverride`) in hela den tabell (typen `table`, samma `markIdOf`) som området börjar eller slutar
+inne i och går förbi; ett område helt inne i en tabell är bara det området, som förut. Inspektorn har under *Type*
+knappen **Mark the selection as …** (typen hos blocket där markeringen börjar) när en markering går förbi det blockets slut. Labeln står kvar inne i tabellen, och
+bilden får en kort rad där. Mina val: bara tabeller tas in så (grafik och ord kan markeras inifrån för att börja på en
+annan byte). Prövat: `packages/core/test/blocks.test.ts` och samma e2e.
+
 **Listningens tangenter** (2026-12-10, användarens önskan: "kan du se hur du kan göra Gui mer slimmad, och mer lätt
 arbetad?"). Raden över listningen när ett program är analyserat var ett stycke med alla listningens tangenter, 208 px
 av ett fönster på 885, och listningen fick 343 px. Nu är den en rad: filens namn och vad analysen hittade (block,

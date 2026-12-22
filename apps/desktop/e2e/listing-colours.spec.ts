@@ -81,6 +81,26 @@ test('colour tables in the listing: drawn as their colours under the header, a c
     await expect(found).toBeVisible();
   });
 
+  await test.step('a selection from a row inside the table over the label where it ends: the Inspector marks it as the same type, and the table goes on there', async () => {
+    const button = insp.getByRole('button', { name: 'Mark the selection as Colour table' });
+    const canvas = found.locator('canvas'), c = (await canvas.boundingBox())!;
+    await page.mouse.click(c.x + c.width / 16, c.y + c.height * 0.75);
+    await expect(statusBar(page)).toContainText('sel $0941–$0941 (1 B)');
+    await expect(button).toHaveCount(0);
+    await listing(page).focus();
+    await headerRow(page, '0949').click({ modifiers: ['Shift'] });
+    await expect(statusBar(page)).toContainText(/sel \$09(39|41)–\$095f/);
+    await button.click();
+    await expect(toast(page, /\$0941–\$095f marked as Colour table and merged/)).toBeVisible();
+    await expect(headerRow(page, '0949')).toHaveCount(0);
+    await expect(headerRow(page, '0941')).toHaveCount(0);
+    await expect(headerRow(page, '0939')).toContainText('$0939-$095f (39 bytes)');
+    await expect(made).toBeVisible();
+    await listing(page).focus();
+    await page.keyboard.press('Control+z');
+    await expect(headerRow(page, '0949')).toContainText('Text (PETSCII)');
+  });
+
   await test.step('with pictures off the boxes are gone; the table is .byte lines', async () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'General' }).click();

@@ -349,7 +349,9 @@ The **Block** section shows:
 
 Under the rows:
 
-- **Type** — every choice of **Mark as**, plus **Automatic (clear override)** for a block whose type you set.
+- **Type** — every choice of **Mark as**, plus **Automatic (clear override)** for a block whose type you set. It is
+  the type of the block at the cursor only. When a selection goes on past the block it starts in, a button under
+  the list, **Mark the selection as** and that block's type, makes all of the selection that type.
   A table of low and high bytes or a BASIC program found by the analysis shows as **Lo/Hi table (detected)** or
   **BASIC (detected)**.
 - **Format** — for bytes, tables and words: **Hex**, **Dec** or **Bin**, and for words **Addr** (labels where a word

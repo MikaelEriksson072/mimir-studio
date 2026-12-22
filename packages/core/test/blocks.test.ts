@@ -325,3 +325,44 @@ describe('Unmark in the Graphics tab: the graphics in a range become data', () =
     expect(off.overrides).toEqual([{ start: SPR, end: FILL, type: 'data' }, { start: CHARS, end: CHARS_END, type: 'data' }]);
   });
 });
+
+describe('a colour table marked on past the label where it ends', () => {
+  const SRC2 = `
+.pc = $1000 "Code"
+start:  ldx #$00
+loop:   lda tab,x
+        sta $0400,x
+        lda tab2,x
+        sta $0500,x
+        inx
+        bne loop
+        rts
+tab:    .byte 6, 6, 11, 11, 4, 4, 10, 10, 3, 3, 7, 7
+tab2:   .byte 1, 1, 7, 7, 3, 3, 10, 10, 4, 4, 11, 6
+`;
+  const p: ProjectInput = { name: 'colours', files: [fromSource('colours.prg', SRC2)], overrides: [], labels: {}, comments: {}, settings: {} };
+  const A0 = analyze(p), T1 = 0x1012, T2 = T1 + 12, END = T2 + 12;
+  const first = markOverride(A0, T1, T2, 'colours').override, A1 = analyze({ ...p, overrides: [first] });
+  const all = { start: T1, end: END, type: 'table', props: { sub: 'colors' } };
+
+  it('has the table end at the label', () => {
+    expect(A1.blocks.filter(b => b.start >= T1).map(b => [b.start, b.end])).toEqual([[T1, T2], [T2, END]]);
+  });
+
+  it('is one table from the label, from its start and from a row inside it, the label kept', () => {
+    for (const from of [T2, T1, T1 + 8]) {
+      const { override } = markOverride(A1, from, END, 'colours');
+      expect(override).toEqual(all);
+      const { A, R } = withOverrides(p, [first, override]);
+      expect(spans(A, T1, END)).toEqual([[T1, END, 'table']]);
+      expect(R.labels.has(T2)).toBe(true);
+    }
+  });
+
+  it('goes on backwards the same, stays apart without Auto merge, and a range inside it is only that range', () => {
+    const second = markOverride(A0, T2, END, 'colours').override, B = analyze({ ...p, overrides: [second] });
+    expect(markOverride(B, T1, T2 + 4, 'colours').override).toEqual(all);
+    expect(markOverride(A1, T1 + 8, END, 'colours', false).override).toEqual({ ...all, start: T1 + 8 });
+    expect(markOverride(A1, T1 + 4, T1 + 8, 'colours').override).toEqual({ ...all, start: T1 + 4, end: T1 + 8 });
+  });
+});
