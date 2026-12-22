@@ -6155,6 +6155,19 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     pekaren. Mina val, inte användarens ord: att "aktivera" är att köra blocket (som NPM Scripts i VS Code kör ett
     skript), namnet *Scripts in the code* (inte bara *Scripts*, som är en flik), att listan alltid finns i ett
     Assembler-projekt (också utan block), märket med antalet att köra, 30 % som början, + i huvudet och menyn.
+  - **Kopiera** (`components/AsmCopyBlock.tsx`, 2026-12-22). Användaren, med bilder av *Scripts in the code* och linsen:
+    "gör det möjligt att kopiera skript, fråga användaren om nytt namn på kopian." Linsen har **⧉ Copy…** före *Delete…*,
+    raden i listan en kopieringsknapp mellan ▶ och papperskorgen, och radens meny *Copy…*. Dialogen **Copy the script
+    block …** frågar efter namnet (*Name of the copy*), med nästa lediga förvalt och markerat (`sine` → `sine_2`,
+    `sine_2` → `sine_3`); Enter kopierar. Namnet är etiketten; har blocket fler outputs får de namn efter det (`bar`,
+    `bar_count` → `glow`, `glow_count`; en etikett som inte börjar med blockets namn sätts efter: `size` → `glow_size`) och
+    dialogen visar dem. Ett namn som källorna redan har, eller som ett block som inte körts ska skriva, vägras med raden.
+    *Copy* kör skripten med samma inputs och skriver ett nytt block direkt efter originalet, med samma skydd som andra
+    skriptblock och ett ångra-steg; går det fel sägs det i dialogen och inget skrivs (core `scriptBlockCopy`,
+    `scriptBlockCopyName`, `scriptBlockCopyLabels`). Mina val, inte användarens ord: att det är blocket i koden som kopieras
+    (skriptet i projektet är detsamma för båda), att skriptet körs i stället för att raderna kopieras (handändrade rader
+    följer inte med, vilket dialogen säger), platsen efter originalet och namnen på de andra outputs. Test: core
+    `script-block-copy.test.ts`, e2e `script-block-copy.spec.ts`.
   - **Ta bort** (`components/AsmDeleteBlock.tsx`, 2026-12-19). Användaren: "lägg till en snabb knapp för att ta bort en
     tabell i asm koden, se bilden vart jag vill ha knappar för att ta bort. Innan bort tagning, visa alla referenser till
     tabellen. fråga om man är säker att man vill ta bort den." Bilderna visade linsen över blocket och raderna i

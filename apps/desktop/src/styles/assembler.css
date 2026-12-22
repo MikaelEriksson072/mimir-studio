@@ -285,6 +285,10 @@
 .asd-del { flex: none; width: 22px; height: 22px; color: var(--fg-3); opacity: 0.55; }
 .asd-row:hover .asd-del:not(:disabled), .asd-del:focus-visible { color: var(--err, #e5534b); opacity: 1; }
 .asd-del:disabled { opacity: 0.25; }
+.asd-copy { flex: none; width: 22px; height: 22px; color: var(--fg-3); opacity: 0.55; }
+.asd-row:hover .asd-copy:not(:disabled), .asd-copy:focus-visible { color: var(--fg); opacity: 1; }
+.asd-copy:disabled { opacity: 0.25; }
+.acb-labels { list-style: none; margin: 8px 0 0; padding: 0; }
 /* a script block's Delete…: the references to its names, each a click away */
 .asm-delete-block .modal-body { display: flex; flex-direction: column; gap: 8px; max-width: 640px; }
 .asm-delete-block .modal-body > p { margin: 0; }

@@ -833,8 +833,16 @@ labels and its line:
 
 - A click on a row goes to the block in its source.
 - ▶ runs the block, as **Run again** does.
-- The bin deletes the block (see below).
-- Right-click: **Run**, **Go to the block**, **Edit…**, **Delete…** and **Show the script …** (for a project script).
+- The two sheets copy the block, and the bin deletes it (see below).
+- Right-click: **Run**, **Go to the block**, **Edit…**, **Copy…**, **Delete…** and **Show the script …** (for a project script).
+
+**Copying a script block:** **⧉ Copy…** on the line over the block, or the two sheets on its row in Scripts in the
+code. Mimir asks for the name of the copy, which is its label in the source, and offers the next free one (`sine`:
+`sine_2`). When the block has more outputs, they are named after it: a copy of `bar` and `bar_count` named `glow` has
+`glow` and `glow_count`. A name the sources have already is refused. **Copy** runs the script with the same inputs and
+puts the new block right after the one you copied; change its inputs with **Edit…**. The new block calls the same script:
+a change in the script's code counts for both. Lines you changed by hand are not copied, and a script that uses random
+numbers can give other values. Ctrl+Z takes the copy out.
 
 **Deleting a script block:** **✕ Delete…** on the line over the block, or the bin on its row in Scripts in the code.
 Before anything goes, a dialog shows which lines go (from `@script` to `@endscript`) and the names they define, and

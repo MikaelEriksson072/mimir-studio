@@ -1426,3 +1426,54 @@ export function scriptBlockLabel(world: BlockWorld, name: string, lohi: boolean,
   while (used(n)) n = `${base}_${i++}`;
   return n;
 }
+
+/* ---- a block copied (the Assembler's Copy…, spec 10.7): the same scripts and inputs, under labels of its own ---- */
+
+/** the label a block goes by among its outputs' labels: the one the most others start with (bar, of bar_count and
+ *  bar_lo), the first of them when none does */
+function blockStem(labels: readonly string[]): string {
+  const under = (l: string) => labels.filter(x => x.startsWith(`${l}_`)).length;
+  return labels.reduce((best, l) => (under(l) > under(best) ? l : best), labels[0] ?? '');
+}
+
+/** the labels a copy named `name` gives the block's outputs: the block's own name changed to it (bar and bar_count to
+ *  glow and glow_count), and one that does not start with that name put after the new one (size: glow_size) */
+export function scriptBlockCopyLabels(block: Pick<AsmScriptBlock, 'outs'>, name: string): Record<string, string> {
+  const stem = blockStem(block.outs.map(o => o.label));
+  return Object.fromEntries(block.outs.map(o => [o.name, o.label === stem ? name : o.label.startsWith(`${stem}_`) ? name + o.label.slice(stem.length) : `${name}_${o.label}`]));
+}
+
+/** why a label cannot be a copy's: a name the sources have, or one a block not run yet is to write (null: it can) */
+function copyTaken(world: BlockWorld): (label: string) => string | null {
+  const outs = new Map<string, AsmScriptBlock>();
+  for (const b of asmScriptBlocks(world.files).blocks) for (const o of b.outs) if (!outs.has(o.label)) outs.set(o.label, b);
+  return label => {
+    const d = world.defs.get(label)?.[0] ?? outs.get(label);
+    return d ? `the sources have the name ${label} already (${d.file} line ${d.line})` : null;
+  };
+}
+
+/** the name offered for a copy of a block: its own with the next free number after it (sine: sine_2, sine_2: sine_3) */
+export function scriptBlockCopyName(world: BlockWorld, block: Pick<AsmScriptBlock, 'outs'>): string {
+  const stem = blockStem(block.outs.map(o => o.label)), m = /^(.*[^_\d])_(\d{1,6})$/.exec(stem), base = m ? m[1] : stem, taken = copyTaken(world);
+  for (let i = m ? Number(m[2]) + 1 : 2; ; i++) {
+    const name = `${base}_${i}`;
+    if (!Object.values(scriptBlockCopyLabels(block, name)).some(l => [l, `${l}_lo`, `${l}_hi`].some(n => taken(n) || world.names.has(n)))) return name;
+  }
+}
+
+/** What a copy of a block is to do: `job`, the block's own, made one for a new block right after it, its outputs under
+ *  the labels `name` gives them. `problem`: why it cannot be copied under that name (known before its script runs). */
+export function scriptBlockCopy(job: ScriptBlockJob, name: string): { job: ScriptBlockJob; problem: string | null } {
+  const b = job.block;
+  if (!b) return { job, problem: 'there is no block to copy' };
+  const copy: ScriptBlockJob = { ...job, block: null, at: b.last + 1, outs: scriptBlockCopyLabels(b, name) };
+  const say = (problem: string | null) => ({ job: copy, problem });
+  if (b.end == null) return say('the block has no @endscript line, so where it ends is not known: write one first');
+  if (!b.outs.length) return say('the block has no @out line, so the copy has no label to give the new name');
+  if (!name) return say('give the copy a name');
+  if (asmLabel(name) !== name) return say(`"${name}" is no label (letters, digits and _, not a digit first or a mnemonic)`);
+  const taken = copyTaken(job.world);
+  for (const l of Object.values(copy.outs)) { const t = taken(l); if (t) return say(t); }
+  return say(scriptBlockPrepare(copy).problems[0] ?? null);
+}

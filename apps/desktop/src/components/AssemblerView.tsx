@@ -14,12 +14,13 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
 import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
-import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockChainRetake, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
+import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockCopy, scriptBlockCopyName, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockChainRetake, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_GFX_OF, BLOCK_GFX, asmGfxSeries, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, gfxScriptFits, gfxScriptMoves, gfxScriptStarter, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockPrepare, scriptBlockScripts, type AsmGfxStep, type BlockGfx, type BlockInputInfo, type ScriptBlockJob } from '@mimir/core';
 import type { AsmBlockColours, AsmBlockScript, AsmScriptDo, AsmScriptIn } from '../store/asmlink';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { mcpBlockFind, mcpBlockJob, type McpBlockAsk, type McpBlockScript } from '@mimir/core';
+import { AsmCopyBlock } from './AsmCopyBlock';
 import { AsmDeleteBlock } from './AsmDeleteBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { asmSnapshotStart, buildHash, type AsmSnapshotStart } from '@mimir/core';
@@ -3696,10 +3697,13 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (swap) { range = new monaco.Range(swap.from, 1, swap.to, m.getLineMaxColumn(swap.to)); text = swap.before?.length ? [...swap.before, body].join('\n') : body; at = swap.from; }
     else if (plan.edit) { range = new monaco.Range(plan.edit.from, 1, plan.edit.to, m.getLineMaxColumn(plan.edit.to)); text = body; at = plan.edit.from; }
     else {
-      const line = Math.max(1, Math.min(plan.at, m.getLineCount()));
+      const n = m.getLineCount();
+      // (after the last line, when that has text: a new line first)
+      const past = plan.at > n && !!m.getLineContent(n).trim(), line = Math.max(1, Math.min(plan.at, n));
       // an empty line before it and after it, where the lines next to it have text
       const before = line > 1 && m.getLineContent(line - 1).trim() ? '\n' : '', after = m.getLineContent(line).trim() ? '\n' : '';
-      range = new monaco.Range(line, 1, line, 1); text = `${before}${body}\n${after}`; at = line + (before ? 1 : 0);
+      if (past) { const c = m.getLineMaxColumn(n); range = new monaco.Range(n, c, n, c); text = `\n\n${body}\n`; at = n + 2; }
+      else { range = new monaco.Range(line, 1, line, 1); text = `${before}${body}\n${after}`; at = line + (before ? 1 : 0); }
     }
     // (`stay`: the caret on the block's first mark of graphics, so that the Inspector still shows the block; the editor
     //  not focused, which would fold the Inspector's drawer in a narrow window)
@@ -3837,6 +3841,49 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     toast(`The script block ${blockName(b)} is deleted (${ask.file} lines ${r.from}–${r.to})${k ? `: ${places.slice(0, 3).join(', ')}${places.length > 3 ? ` and ${places.length - 3} more` : ''} still name${places.length === 1 ? 's' : ''} ${[...new Set(r.refs.map(x => x.name))].join(', ')}` : ''}. Ctrl+Z puts it back`, k ? 'warn' : 'ok');
   };
 
+  /* ---- a script block copied (spec 10.7, Skriptblock → Kopiera): from its lens (⧉ Copy…) or its row in Scripts in the
+   * code; the name of the copy is asked (AsmCopyBlock, core scriptBlockCopy), and the block's scripts are run with the
+   * same inputs for a new block right after it, one step to undo ---- */
+  const [copyAsk, setCopyAsk] = useState<{ job: ScriptBlockJob; block: AsmScriptBlock; name: string; edited: boolean } | null>(null);
+  /** the job of the block on a line, as the sources are now (or why it cannot be copied) */
+  const copyJob = (file: string, line: number) => {
+    const n = blockNow(), b = asmScriptBlockAt(asmScriptBlocks(n.files).blocks, file, line);
+    if (!b) return 'There is no script block on that line any more';
+    const s = findScript(b.script);
+    if (!s) return `No script is called "${b.script}" (JavaScript or Python, in the project or the library): Edit… over the block chooses another`;
+    return { n, b, job: scriptBlockJob(n.world, b, s, findScript) };
+  };
+  const askCopyBlock = (file: string, line: number) => {
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
+    if (!main) { toast('There is no main file yet: the block\'s tables cannot be checked in the program', 'warn'); return; }
+    const c = copyJob(file, line);
+    if (typeof c === 'string') { toast(c, 'warn'); return; }
+    // (the block shown, the focus left for the dialog: its name)
+    openFile(file, { line: c.b.line, soft: true });
+    setCopyAsk({ job: c.job, block: c.b, name: c.b.outs.length ? scriptBlockCopyName(c.n.world, c.b) : '', edited: scriptBlockEdited(c.job.text, c.b) });
+  };
+  const copyBlock = async (name: string): Promise<string | null> => {
+    const ask = copyAsk;
+    if (!ask || !main) return 'There is no script block to copy any more';
+    if (dbgRef.current) return 'Stop debugging first: the code cannot change while it is debugged';
+    if (blockRunning.current) return 'A script block is running: wait for it';
+    const c = copyJob(ask.block.file, ask.block.line);
+    if (typeof c === 'string') return c;
+    const made = scriptBlockCopy(c.job, name);
+    if (made.problem) return made.problem;
+    blockRunning.current = true;
+    setBlockBusy(`${c.b.file}:${c.b.line}`);
+    try {
+      const { plan } = await scriptBlockRun(made.job, { vfs: c.n.vfs, main, args }, (inputs, prep, step) => runBlockScript(step.script, inputs, c.n.check, step.outputs, prep.room?.bytes ?? null));
+      if (!plan.ok) return `The copy was not written: ${plan.problems[0] ?? 'the script could not be run'}${plan.problems.length > 1 ? ` (and ${plan.problems.length - 1} more)` : ''}`;
+      if (!applyScriptBlock(plan, c.b.file, c.job.text, `copy of the script block ${blockName(c.b)}`)) return 'The copy was not written: the source changed while the script ran, or is not open any more';
+      setCopyAsk(null);
+      return null;
+    } catch (e) { return `The copy could not be made: ${errorText(e)}`; }
+    finally { blockRunning.current = false; setBlockBusy(null); }
+  };
+
   /* ---- Scripts in the code (spec 10.7, Skriptblocken i fillistan): the blocks at the foot of the file list ---- */
   /** a block's row clicked: its source opened at its first line, the caret there */
   const goScriptBlock = (file: string, line: number) => openFile(file, { line });
@@ -3849,6 +3896,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       { label: 'Run', icon: 'play', run: () => runListedBlock(b.file, b.line) },
       { label: 'Go to the block', icon: 'doc', run: () => goScriptBlock(b.file, b.line) },
       { label: 'Edit…', icon: 'pencil', run: () => { goScriptBlock(b.file, b.line); editScriptBlock(b.file, b.line); } },
+      { label: 'Copy…', icon: 'copy', run: () => askCopyBlock(b.file, b.line) },
       { label: 'Delete…', icon: 'trash', run: () => askDeleteBlock(b.file, b.line) },
       ...(mine.length ? [{ sep: true } as MenuItem, ...mine.map(n => ({ label: `Show the script ${n}`, icon: 'script' as const, run: () => onOpenScript(n) }))] : []),
     ]);
@@ -3861,11 +3909,11 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (runIt) void rerunScriptBlock(a.path, b.line); else editScriptBlock(a.path, b.line);
   };
   // (the lenses over a block's first line: providers.ts calls these)
-  const blockCmds = useRef({ run: (_f: string, _l: number) => { }, edit: (_f: string, _l: number) => { }, del: (_f: string, _l: number) => { } });
-  blockCmds.current = { run: (f, l) => void rerunScriptBlock(f, l), edit: editScriptBlock, del: askDeleteBlock };
+  const blockCmds = useRef({ run: (_f: string, _l: number) => { }, edit: (_f: string, _l: number) => { }, copy: (_f: string, _l: number) => { }, del: (_f: string, _l: number) => { } });
+  blockCmds.current = { run: (f, l) => void rerunScriptBlock(f, l), edit: editScriptBlock, copy: askCopyBlock, del: askDeleteBlock };
   useEffect(() => {
-    void import('../monaco/providers').then(({ asmContext }) => { asmContext.runScriptBlock = (f, l) => blockCmds.current.run(f, l); asmContext.editScriptBlock = (f, l) => blockCmds.current.edit(f, l); asmContext.deleteScriptBlock = (f, l) => blockCmds.current.del(f, l); });
-    return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.scriptBlocks = () => []; asmContext.runScriptBlock = () => { }; asmContext.editScriptBlock = () => { }; asmContext.deleteScriptBlock = () => { }; asmContext.scriptBlocksChanged(); }); };
+    void import('../monaco/providers').then(({ asmContext }) => { asmContext.runScriptBlock = (f, l) => blockCmds.current.run(f, l); asmContext.editScriptBlock = (f, l) => blockCmds.current.edit(f, l); asmContext.copyScriptBlock = (f, l) => blockCmds.current.copy(f, l); asmContext.deleteScriptBlock = (f, l) => blockCmds.current.del(f, l); });
+    return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.scriptBlocks = () => []; asmContext.runScriptBlock = () => { }; asmContext.editScriptBlock = () => { }; asmContext.copyScriptBlock = () => { }; asmContext.deleteScriptBlock = () => { }; asmContext.scriptBlocksChanged(); }); };
   }, []);
 
   /* ---- the Inspector's Script (spec 10.7, Grafik ur ett skript): a block of graphics (sprites, a charset, a bitmap, a
@@ -4926,7 +4974,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
           {/* the script blocks of the sources, over the libraries: open, their edge dragged as the libraries' is */}
           {sdockOpen && <Splitter dir="h" className="dock-split" label={`The height of ${SCRIPTS_DOCK}`} title={`Drag: how much of the file list ${SCRIPTS_DOCK} takes. A double-click: back to ${Math.round(SCRIPTS_PART * 100)}%`}
             onDrag={d => dragDock(d, 'scripts')} onReset={() => useUi.getState().set({ scriptsPart: SCRIPTS_PART })} />}
-          <AsmScriptsDock rows={scriptRows} main={main} running={blockBusy} onGo={goScriptBlock} onRun={runListedBlock} onDelete={askDeleteBlock} onMenu={scriptRowMenu} onNew={() => askBlock(undefined, undefined, false, true)} />
+          <AsmScriptsDock rows={scriptRows} main={main} running={blockBusy} onGo={goScriptBlock} onRun={runListedBlock} onCopy={askCopyBlock} onDelete={askDeleteBlock} onMenu={scriptRowMenu} onNew={() => askBlock(undefined, undefined, false, true)} />
           {/* the libraries at the foot: open, their edge dragged for more or less of the list's height */}
           {libDock != null && libOpen && <Splitter dir="h" className="dock-split" label="The height of Macros and code" title={`Drag: how much of the file list Macros and code takes. A double-click: back to ${Math.round(CODE_LIB_PART * 100)}%`}
             onDrag={d => dragDock(d, 'lib')} onReset={() => useUi.getState().set({ codeLibPart: CODE_LIB_PART })} />}
@@ -5173,6 +5221,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
         onMake={c => void makeDisk(c)} onClose={() => setDiskAsk(null)} />}
       {importAsk && <AsmImport lang={lang} hw={hw} dir={dir} paths={new Set(folder.entries.map(e => e.path))} folders={folder.entries.filter(e => e.dir).map(e => e.path)} main={main} names={new Set(check?.names.keys() ?? [])}
         folder={importAsk.folder} onImport={r => void importFiles(r)} onClose={() => setImportAsk(null)} />}
+      {copyAsk && <AsmCopyBlock block={copyAsk.block} script={blockName(copyAsk.block)} name={copyAsk.name} edited={copyAsk.edited} check={name => { const c = scriptBlockCopy(copyAsk.job, name); return { labels: { ...c.job.outs }, problem: c.problem }; }} onCopy={copyBlock} onClose={() => setCopyAsk(null)} />}
       {delInfo && <AsmDeleteBlock block={delInfo.b} removal={delInfo.r} onClose={() => setDelAsk(null)} onDelete={deleteBlock} onGo={(f, l) => { setDelAsk(null); openFile(f, { line: l }); }} />}
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib} encBefore={blockAsk.enc}
         script={blockAsk.sb && main ? { lang, file: blockAsk.path, text: blockAsk.sb.text, at: blockAsk.sb.at, block: blockAsk.sb.block, world: blockAsk.sb.world, scripts: blockScripts, sources: { vfs: blockAsk.sb.vfs, main, args },

@@ -52,10 +52,11 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
   scriptBlocks: (file: string) => readonly { line: number; state: string; msg: string; series?: boolean }[];
   runScriptBlock: (file: string, line: number) => void;
   editScriptBlock: (file: string, line: number) => void;
+  copyScriptBlock: (file: string, line: number) => void;
   deleteScriptBlock: (file: string, line: number) => void;
-  scriptBlocksChanged: () => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true, scriptBlocks: () => [], runScriptBlock: () => { }, editScriptBlock: () => { }, deleteScriptBlock: () => { }, scriptBlocksChanged: () => { } };
+  scriptBlocksChanged: () => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true, scriptBlocks: () => [], runScriptBlock: () => { }, editScriptBlock: () => { }, copyScriptBlock: () => { }, deleteScriptBlock: () => { }, scriptBlocksChanged: () => { } };
 /** the commands of a script block's lens */
-const BLOCK_RUN_CMD = 'mimir.asm.scriptBlockRun', BLOCK_EDIT_CMD = 'mimir.asm.scriptBlockEdit', BLOCK_DELETE_CMD = 'mimir.asm.scriptBlockDelete';
+const BLOCK_RUN_CMD = 'mimir.asm.scriptBlockRun', BLOCK_EDIT_CMD = 'mimir.asm.scriptBlockEdit', BLOCK_COPY_CMD = 'mimir.asm.scriptBlockCopy', BLOCK_DELETE_CMD = 'mimir.asm.scriptBlockDelete';
 /** how a script block stands, in the few words its lens has room for */
 const BLOCK_SAID: Record<string, string> = { ok: 'as its script and inputs make it', new: 'not run yet', stale: 'its script or an input has changed: run it again', edited: 'its lines were changed by hand', unknown: 'the program does not assemble' };
 /** and of a block whose scripts run in series */
@@ -341,10 +342,11 @@ export function registerProviders(monaco: typeof Monaco): void {
   // (a library macro chosen: the project gets it)
   monaco.editor.registerCommand(USE_MACRO_CMD, (_: unknown, name: string) => asmContext.useMacro(name));
   monaco.editor.registerCommand(HIDE_HEAT_CMD, () => asmContext.hideHeat());
-  // a script block of an Assembler project's source (spec 10.7): over its first line, Run again, Edit…, Delete… and how
+  // a script block of an Assembler project's source (spec 10.7): over its first line, Run again, Edit…, Copy…, Delete… and how
   // it stands
   monaco.editor.registerCommand(BLOCK_RUN_CMD, (_: unknown, file: string, line: number) => asmContext.runScriptBlock(file, line));
   monaco.editor.registerCommand(BLOCK_EDIT_CMD, (_: unknown, file: string, line: number) => asmContext.editScriptBlock(file, line));
+  monaco.editor.registerCommand(BLOCK_COPY_CMD, (_: unknown, file: string, line: number) => asmContext.copyScriptBlock(file, line));
   monaco.editor.registerCommand(BLOCK_DELETE_CMD, (_: unknown, file: string, line: number) => asmContext.deleteScriptBlock(file, line));
   const lenses = new monaco.Emitter<Monaco.languages.CodeLensProvider>();
   const lensProvider: Monaco.languages.CodeLensProvider = {
@@ -358,6 +360,7 @@ export function registerProviders(monaco: typeof Monaco): void {
           return [
             { range, command: { id: BLOCK_RUN_CMD, title: b.state === 'new' ? '▶ Run' : '▶ Run again', tooltip: b.series ? 'Run the block\'s scripts one after the other with the inputs as the source has them now, and write its tables anew' : 'Run the block\'s script with the inputs as the source has them now, and write its tables anew', arguments: [file, b.line] } },
             { range, command: { id: BLOCK_EDIT_CMD, title: 'Edit…', tooltip: b.series ? 'The block\'s scripts, what each takes from the ones before it, and its outputs' : 'The block\'s script, its inputs and its outputs', arguments: [file, b.line] } },
+            { range, command: { id: BLOCK_COPY_CMD, title: '⧉ Copy…', tooltip: 'A new block right after this one with the same script and inputs: it asks for the copy\'s name', arguments: [file, b.line] } },
             { range, command: { id: BLOCK_DELETE_CMD, title: '✕ Delete…', tooltip: 'Take the block and the tables it wrote out of the source: what refers to them is shown first, and it asks', arguments: [file, b.line] } },
             { range, command: { id: BLOCK_EDIT_CMD, title: said.length > 90 ? `${said.slice(0, 88)}…` : said, tooltip: b.msg, arguments: [file, b.line] } },
           ];
