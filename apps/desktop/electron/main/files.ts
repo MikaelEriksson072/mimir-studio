@@ -31,7 +31,7 @@ import type { WebContents } from 'electron';
 import { FtpClient, FtpError } from '@mimir/core/node';
 import {
   ASM_SOURCE, ASM_TEXT, PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
-  containerRename, containerSame, fileOwnName, filePackedName, filePackPrefs, filePackText, filesPackLook, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
+  containerRename, containerSame, directoryScreen, fileOwnName, filePackedName, filePackPrefs, filePackText, filesPackLook, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
   type BrokkrPack, type C64File, type ContainerKind, type ContainerList, type ToolchainSettings, type UnpackRun,
 } from '@mimir/core';
 import { CHANNELS, type FmEntry, type FmListing, type FmPlace, type FmProgress, type FmReport, type FmRequest, type FmResult, type FmStart, type PackRequest } from '../../shared/ipc';
@@ -325,9 +325,14 @@ export function createFiles(deps: FilesDeps): Files {
       load: i.load, raw: i.raw, readable: i.readable, ...(i.note ? { note: i.note } : {}), ...(i.dir ? { sub: subId(i) } : {}),
     }));
   }
-  const insideOf = (h: { kind: ContainerKind; list: ContainerList }): NonNullable<FmListing['inside']> => ({
+  /** the directory's listing switches to the lower case characters (a $0e in it): its art is drawn with those */
+  const lowerOf = (h: { kind: ContainerKind; bytes: Uint8Array }): boolean => {
+    if (h.kind !== 'd64' && h.kind !== 'g64') return false;
+    try { return directoryScreen(h.bytes).lower; } catch { return false; }
+  };
+  const insideOf = (h: { kind: ContainerKind; list: ContainerList; bytes: Uint8Array }): NonNullable<FmListing['inside']> => ({
     kind: h.kind, what: h.list.what, title: h.list.title, id: h.list.id, free: h.list.free, blocks: h.list.blocks, writable: h.list.writable, why: h.list.why, directory: h.list.directory,
-    ...(h.list.dirs ? { dirs: h.list.dirs } : {}), ...(h.list.sub ? { sub: h.list.sub } : {}),
+    ...(h.list.dirs ? { dirs: h.list.dirs } : {}), ...(h.list.sub ? { sub: h.list.sub } : {}), ...(lowerOf(h) ? { lower: true } : {}),
   });
   /** the place above one inside a file: the directory the sub-directory is in, else the folder the file is in */
   const above = (p: FmPlace): FmPlace | null => {
@@ -338,7 +343,7 @@ export function createFiles(deps: FilesDeps): Files {
   /** what a held file's directory lists as: `bytes`, the file as it is after a change */
   const heldListing = (p: FmPlace, h: Held, bytes?: Uint8Array): FmListing => {
     const list = bytes ? containerList(bytes, h.kind, h.dir) : h.list;
-    return { place: p, crumbs: crumbsOf(p, h.trail), parent: above(p), entries: entriesOf(list), inside: insideOf({ kind: h.kind, list }) };
+    return { place: p, crumbs: crumbsOf(p, h.trail), parent: above(p), entries: entriesOf(list), inside: insideOf({ kind: h.kind, list, bytes: bytes ?? h.bytes }) };
   };
 
   async function listing(place: FmPlace): Promise<FmListing> {

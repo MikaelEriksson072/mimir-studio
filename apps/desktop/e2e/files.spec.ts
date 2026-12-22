@@ -10,6 +10,8 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
 import { toast, waitForListing } from './helpers';
 import { containerList, containerNew } from '../../../packages/core/src/c64/container';
+import { DIR_ART_LINES, dirArtBytes, dirArtLine } from '../../../packages/core/src/c64/dirart';
+import { DiskEdit } from '../../../packages/core/src/c64/diskedit';
 import { makePsid } from '../../../packages/core/src/c64/psid';
 import { fakeFtp, type FakeFtp } from '../../../packages/core/test/helpers/fake-ftp';
 import { fakeUltimate } from '../../../packages/core/test/helpers/fake-ultimate';
@@ -1131,4 +1133,43 @@ test('the path of a side\'s place copied to the clipboard: Ctrl+Shift+C, the cop
     await files(page, 'Right').press('Control+Shift+C');
     await expect.poll(clip).toBe(join(workDir, 'paths', 'disk.d64'));
   });
+});
+
+test('a disk with directory art has its names drawn with the C64\'s characters, in rows that join; another disk has its names as text', async ({ page, workDir }) => {
+  const disk = (name: string, lines: readonly string[]) => {
+    const d = new DiskEdit(containerNew('d64', name, '64'));
+    d.add('GAME', Uint8Array.from(SPIN), 'PRG');
+    const file = d.dirRows, art = lines.map(id => dirArtBytes(dirArtLine(DIR_ART_LINES.find(l => l.id === id)!.raw)));
+    d.setDirRows([...art.slice(0, 2), ...file, ...art.slice(2)]);
+    writeFileSync(join(workDir, `${name}.d64`), d.bytes);
+  };
+  disk('art', ['round-top', 'sides', 'round-bottom']);
+  disk('plain', ['stars']);
+  await waitForListing(page);
+  await titleButton(page).click();
+  for (const which of ['Left', 'Right'] as const) await goTo(page, which, workDir);
+  await row(files(page, 'Left'), 'art.d64').dblclick();
+  await row(files(page, 'Right'), 'plain.d64').dblclick();
+  await expect(names(page, 'Right')).toHaveText(['..', '****************', 'GAME']);
+  await expect(files(page, 'Right').locator('.fm-petscii')).toHaveCount(0);
+  await expect(files(page, 'Left').getByRole('option')).toHaveCount(5);
+  const rom = await page.evaluate(async () => (await (window as unknown as { kr: { charRom(): Promise<{ found: boolean }> } }).kr.charRom()).found);
+  test.skip(!rom, 'VICE\'s character ROM is not on this computer: the names are text then');
+
+  const drawn = files(page, 'Left').locator('.fm-petscii');
+  await expect(drawn).toHaveCount(4);
+  // each row begins where the one above ends, and its characters fill it from edge to edge
+  const at = await drawn.evaluateAll(l => l.map((e) => { const s = e.getBoundingClientRect(), r = e.closest('.fm-row')!.getBoundingClientRect(); return [s.top - r.top, s.height - r.height, r.bottom]; }));
+  for (const [k, [top, more, bottom]] of at.entries()) {
+    expect(Math.abs(top) + Math.abs(more)).toBeLessThan(0.1);
+    if (k) expect(bottom - at[k - 1][2]).toBeCloseTo(16, 1);
+  }
+  const paths = await drawn.locator('path').evaluateAll(l => l.map(e => e.getAttribute('d')!));
+  expect(new Set(paths).size).toBe(4);
+  // a row is still found, marked and opened by its name
+  await row(files(page, 'Left'), 'GAME').click();
+  await expect(row(files(page, 'Left'), 'GAME')).toHaveClass(/cur/);
+  await page.keyboard.press('Insert');
+  await expect(foot(page, 'Left')).toContainText('1 marked');
+  await shot(page, 'files-art');
 });

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   c64FileOfHost, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove, containerRename,
-  containerSame, DIR_ART_LINES, dirArtBytes, dirArtCode, dirArtEnd, dirArtIsLine, dirArtKept, dirArtLine, dirArtLines, dirArtLost, dirArtRow, dirArtScreen, dirArtSpaced, dirArtText, dirArtTwin, DiskEdit,
+  containerSame, DIR_ART_LINES, dirArtBytes, dirArtCode, dirArtDrawn, dirArtEnd, dirArtIsLine, dirArtKept, dirArtLine, dirArtLines, dirArtLost, dirArtNameCodes, dirArtRow, dirArtScreen, dirArtSpaced, dirArtText, dirArtTwin, DiskEdit,
   hostFileBytes, hostFileName, isLnx, isPc64, lnxFileBytes, makeLnx, makePc64, makeTap, openDisk, parseD64, pc64Name, pc64TypeOf, readLnx, readPc64,
   readT64, readTape, screenRowText, type C64File, type ContainerKind,
 } from '../src';
@@ -353,5 +353,20 @@ describe('the directory as a picture', () => {
     expect(header(id)).toContain('1ATN 2A');
     expect([[...dirArtKept(id, true)], dirArtLost(dirArtKept(id, true), true)]).toEqual([[0x31, 0x61, 0xa0, 0x32, 0x41], []]);
     expect(header(dirArtKept(id, true))).not.toContain('ATN');
+  });
+
+  it('a name as a line of the picture: the characters the listing shows in its 16 places', () => {
+    const hex = (t: string) => Uint8Array.from(t.match(/../g)!, h => Number.parseInt(h, 16));
+    // two lines of a demo's directory (the second with a control code in the quotes), a name with characters after its end
+    const names = [hex('bfbea4a4a4d720bea42ea4a4a4bfbfbf'), hex('bfaa2099cad2b4b0c9aab45b2927cdac'), hex('47414d45a020c2a6c0a0a0a0a0a0a0a0'), dirArtText('game')];
+    for (const raw of names) {
+      const row = dirArtScreen({ name: dirArtText('x'), id: dirArtText('1').subarray(0, 5), rows: [dirArtLine(raw)], free: 0 }).rows[1];
+      const from = row.codes.indexOf(0x22) + 1, shown = [...row.codes.subarray(from, from + 16)], end = dirArtEnd(raw);
+      if (end < 16) { expect(shown[end]).toBe(0x22); shown[end] = 0x20; } // (the quote that closes the name is not drawn)
+      expect([...dirArtNameCodes(raw)]).toEqual(shown);
+    }
+    // art: a graphics character of both character sets; names in upper and lower case, or with a control code, are none
+    expect([...names, Uint8Array.of(0xc7, 0x41, 0x4d, 0x45, 0xa0), Uint8Array.of(0x12, 0x41), Uint8Array.of(0xc0), Uint8Array.of(0xff)].map(dirArtDrawn))
+      .toEqual([true, true, true, false, false, false, true, true]);
   });
 });

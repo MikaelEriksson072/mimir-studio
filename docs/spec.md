@@ -13849,6 +13849,16 @@ post inte längre finns där vägras (*… has changed since it was listed*). En
 radbrytning vore ett eget kommando till servern; schemat). Utan adress säger enhetens sida det och har *C64
 Ultimate window…* och *Find on the network* (sökningen i 13.2i; en hittad adress sparas).
 
+**En disk med directory art i listan.** Användaren, med en bild av *The Lab* (`side1.d64`) där varje grafiktecken var
+en prick: "när man öppnar en d64/g64 ser det inte så snyggt ut med petscii art. Kan du göra det lite snyggare när man
+öppnar dem. I andra fall ser det ok ut." Har ett namn på en disk ett grafiktecken som är ett i båda teckenuppsättningarna
+(`dirArtDrawn`; enbart skiftade bokstäver räknas inte, de är versaler i ett namn med små och stora bokstäver) ritas alla
+diskens namn med VICE:s teckenrom (`PetsciiName.tsx`, `lib/glyphpath.ts`): namnets 16 tecken som listningen visar dem
+men utan citattecknen (`dirArtNameCodes`: bit 7 nollad efter namnets slut), i radens egen textfärg, 16 pixlar höga i
+rader som är lika höga, så att bilden hänger ihop. Växlar listningen till små bokstäver (`inside.lower`, D64 och G64)
+ritas de med den uppsättningen. Andra diskar, band och arkiv, och allt när teckenromen inte finns, visas som text som
+förut; en rads namn för filter och skärmläsare är detsamma.
+
 **Directory art** (*Edit directory…*, på disken sidan står i eller diskavbilden under markören): det `LOAD"$",8`
 och `LIST` visar är katalogens poster i sin ordning, var och en med sina block, sitt namns 16 byte och sin typ. Så
 ritas linjer med poster utan fil bakom (en DEL om 0 block, spår 0), de riktiga filerna läggs där bilden vill ha

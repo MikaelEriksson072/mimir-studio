@@ -4,6 +4,7 @@
  * the picture wants them, and a name's bytes can be any at all. Here: an entry taken apart and put together, a new
  * line, ready-made lines, a typed text as a name's bytes, and the screen a C64 shows of it all (dirlist.ts). */
 import { directoryProgramOf, listScreen, type DirScreen } from './dirlist';
+import { petsciiToScreen } from './monitor';
 
 /** the types a directory entry can have, by the number in its type byte: 5 is a partition on a 1581 only */
 export const DIR_TYPES = ['DEL', 'SEQ', 'PRG', 'USR', 'REL', 'CBM'] as const;
@@ -136,6 +137,24 @@ export function dirArtSpaced(raw: Uint8Array): Uint8Array {
   for (let i = 0; i < last; i++) if (out[i] === 0xa0) out[i] = 0x20;
   return out;
 }
+
+/** An entry's name as a picture's line: the screen codes of its 16 places as the listing shows them, without the quotes
+ *  round it. Up to the name's end a control code is the reversed character quote mode shows; after it bit 7 is cleared
+ *  and a control code, which prints nothing there, is a space. */
+export function dirArtNameCodes(raw: ArrayLike<number>): Uint8Array {
+  const end = dirArtEnd(raw), out = new Uint8Array(16).fill(0x20);
+  for (let i = 0; i < Math.min(16, raw.length); i++) {
+    if (i === end && raw[i] === 0xa0) continue;
+    const b = i > end ? raw[i] & 0x7f : raw[i];
+    out[i] = petsciiToScreen(b) ?? (i > end ? 0x20 : b < 0x20 ? b | 0x80 : (b - 0x40) | 0x80);
+  }
+  return out;
+}
+
+/** A name with a graphics character in it that is one in both character sets, so the directory has art in it. The
+ *  shifted letters alone ($c1-$da) do not count: they are the capitals of a name in upper and lower case. */
+export const dirArtDrawn = (raw: ArrayLike<number>): boolean =>
+  Array.from(raw).some(b => b === 0x60 || (b >= 0x7b && b < 0x80) || (b > 0xa0 && b <= 0xc0) || b >= 0xdb);
 
 /** a text's lines as lines of the picture (empty ones too), 16 characters of each */
 export const dirArtLines = (text: string, centre = false): DirArtRow[] =>

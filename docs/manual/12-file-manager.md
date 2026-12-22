@@ -63,6 +63,11 @@ path** (`Ctrl+L`). The side you are in has a lit frame; `Tab` moves to the other
 Folders always come first. In a disk image the rows start in the directory's own order; a third click on a heading
 gives that order back. Point at a C64 file to see its size in bytes and its load address.
 
+A disk with directory art (a name with PETSCII graphics in it) has its names drawn with the C64's own characters, in rows
+that join, so the picture looks as it does on a C64. It needs VICE's character ROM (Settings → Toolchain → VICE);
+without it the names are text, with a dot for each graphics character. Sorted or filtered, the picture falls apart:
+the directory's own order puts it together again.
+
 A side draws at most 3000 rows: in a bigger folder, narrow it with the filter. In the filter, `Esc` empties it and
 `Enter` or `↓` takes you back to the list.
 

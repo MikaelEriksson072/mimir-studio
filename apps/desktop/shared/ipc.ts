@@ -480,6 +480,8 @@ export interface FmListing {
     dirs?: { most: number };
     /** the entries are a sub-directory's: its first track and its tracks */
     sub?: { track: number; tracks: number };
+    /** its listing leaves the C64 in the lower case character set */
+    lower?: boolean;
   };
   /** the drive's bytes free and in all (this computer's folders) */
   free?: number | null; total?: number | null;

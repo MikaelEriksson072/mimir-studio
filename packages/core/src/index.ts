@@ -253,7 +253,7 @@ export {
   containerRename, containerSame, hostFileBytes, hostFileName, openDisk,
   type C64File, type C64FileType, type ContainerChange, type ContainerItem, type ContainerKind, type ContainerList, type NewContainerKind,
 } from './c64/container';
-export { DIR_ART_LINES, DIR_TYPES, dirArtBytes, dirArtCode, dirArtEnd, dirArtIsLine, dirArtKept, dirArtLine, dirArtLines, dirArtLost, dirArtRow, dirArtScreen, dirArtSpaced, dirArtText, dirArtTwin, type DirArtRow } from './c64/dirart';
+export { DIR_ART_LINES, DIR_TYPES, dirArtBytes, dirArtCode, dirArtDrawn, dirArtEnd, dirArtIsLine, dirArtKept, dirArtLine, dirArtLines, dirArtLost, dirArtNameCodes, dirArtRow, dirArtScreen, dirArtSpaced, dirArtText, dirArtTwin, type DirArtRow } from './c64/dirart';
 export {
   ULTIMATE_AUDIO_PORT, ULTIMATE_AUDIO_RATE, ULTIMATE_AUDIO_SAMPLES, ULTIMATE_VIDEO_LINES, ULTIMATE_VIDEO_PORT, ULTIMATE_VIDEO_WIDTH, UltimateFrames, UltimateSound,
   ultimateAudioOf, ultimateAudioPacket, ultimateAudioRate, ultimateFrameRgba, ultimatePalette, ultimateVideoPacket,

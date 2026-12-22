@@ -13,7 +13,7 @@
  * into a self-extracting file, or unpacked with Sindri, and what comes of each is written beside it or on the other
  * side (the main process' `pack` and `unpack`); a report says what each file came to. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, fileOwnName, filePackedName, fileUnpackedName, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
+import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, dirArtDrawn, fileOwnName, filePackedName, fileUnpackedName, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
 import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, placePath, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
@@ -22,6 +22,7 @@ import type { ToastKind } from '../lib/types';
 import { ultimateAsk, ultimateDo, ultimateDriveSaid, ultimateMountDisk, ultimateName, useUltimate } from '../lib/ultimate';
 import { cx, errorText } from '../lib/util';
 import { DirArt } from './DirArt';
+import { PetsciiName, useCharRom } from './PetsciiName';
 
 type Toast = (msg: string, kind?: ToastKind) => void;
 
@@ -141,6 +142,9 @@ async function ask(req: FmRequest): Promise<FmResult> {
   if (!kr) return { ok: false, error: 'The file manager works in the desktop app only' };
   try { return await kr.files(req); } catch (e) { return { ok: false, error: errorText(e) }; }
 }
+
+/** a disk's directory with art in it: a name of PETSCII graphics */
+const hasArt = (l: FmListing | null): boolean => !!l?.inside?.directory && l.entries.some(e => !!e.raw && dirArtDrawn(e.raw));
 
 /** the rows a side shows: the filter's, in the order asked for (folders first) */
 function shownOf(p: Pane): FmEntry[] {
@@ -632,8 +636,12 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     return () => window.removeEventListener('keydown', k, true);
   }, [prompt, art, work, found, onClose]);
 
+  // (a disk with directory art: its names are drawn with the C64's characters, when VICE's ROM is there)
+  const arts = [hasArt(panes[0].listing), hasArt(panes[1].listing)], rom = useCharRom(arts[0] || arts[1]);
+  const sets = useMemo(() => (rom ? { upper: rom.subarray(0, 0x800), lower: rom.subarray(0x800, 0x1000) } : null), [rom]);
+
   const side = (i: 0 | 1) => {
-    const p = panes[i], l = p.listing, list = rows[i], up = upRow(p), on = active === i;
+    const p = panes[i], l = p.listing, drawn = arts[i] && sets ? (l?.inside?.lower ? sets.lower : sets.upper) : null, list = rows[i], up = upRow(p), on = active === i;
     const marked = list.filter(e => p.sel.has(e.id)), bytes = marked.reduce((n, e) => n + (e.size ?? 0), 0);
     const head = (by: SortBy, label: string, cls: string) => (
       <button className={cx('fm-col', cls, p.by === by && 'on')} onClick={() => sortBy(i, by)} title={`Sort by ${label.toLowerCase()}${l?.inside ? ' (a third click: the order of the directory)' : ''}`}>
@@ -685,7 +693,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
         <div className="fm-cols" role="presentation">
           {head('name', 'Name', 'name')}{head('size', 'Size', 'size')}{head('kind', 'Kind', 'kind')}{head('date', 'Date', 'date')}
         </div>
-        <div className="fm-list" role="listbox" aria-multiselectable="true" aria-label={i === 0 ? 'Left side files' : 'Right side files'} tabIndex={0} ref={(el) => { lists.current[i] = el; }}
+        <div className={cx('fm-list', drawn && 'art')} role="listbox" aria-multiselectable="true" aria-label={i === 0 ? 'Left side files' : 'Right side files'} tabIndex={0} ref={(el) => { lists.current[i] = el; }}
           onKeyDown={onKey(i)} onFocus={() => setActive(i)} aria-busy={p.busy}>
           {p.error != null && !l ? (
             <div className="fm-error" role="alert">
@@ -715,7 +723,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
                   <div key={e.id} className={cx('fm-row', e.kind, sel && 'sel', p.at === at && (on ? 'cur' : 'was'), e.holds && 'holds', e.sub && 'sub')} role="option" aria-selected={sel} aria-label={e.name} data-cur={p.at === at}
                     title={e.note ?? (e.kind === 'c64' && e.size != null ? `${e.size} bytes${e.load != null ? `, loads at $${h4(e.load)}` : ''}` : undefined)}
                     draggable onDragStart={onDragStart(i, at)} onMouseDown={ev => onRow(i, at, ev)} onDoubleClick={() => enter(i, e)}>
-                    <span className="fm-name"><Icon name={e.kind === 'dir' || e.sub ? 'folder' : e.holds ? 'disk' : e.kind === 'c64' ? (e.type === 'PRG' ? 'play' : 'doc') : 'doc'} size={13} /><span className={cx(e.kind === 'c64' && 'mono')}>{e.name}</span></span>
+                    <span className="fm-name"><Icon name={e.kind === 'dir' || e.sub ? 'folder' : e.holds ? 'disk' : e.kind === 'c64' ? (e.type === 'PRG' ? 'play' : 'doc') : 'doc'} size={13} />{drawn && e.raw ? <PetsciiName raw={e.raw} glyphs={drawn} /> : <span className={cx(e.kind === 'c64' && 'mono')}>{e.name}</span>}</span>
                     <span className="fm-size">{e.kind === 'c64' ? `${e.blocks ?? 0} bl.` : e.size != null ? fmSize(e.size) : ''}</span>
                     <span className="fm-kind">{p.place.dev === 'pc' && p.place.path === '' ? 'Drive' : fmKind(e)}</span>
                     <span className="fm-date">{e.modified != null ? fmDate(e.modified) : e.kind === 'c64' && e.load != null ? `$${h4(e.load)}` : ''}</span>
