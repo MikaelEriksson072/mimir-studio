@@ -1,7 +1,7 @@
-/* The library (spec 10.6): the SID music, sprites, charsets and bitmaps the user found, and the snapshots taken in the
- * debugger, kept by the app in a folder of
+/* The library (spec 10.6): the SID music, sprites, charsets, bitmaps, colour tables and tables of values (a sine, a curve)
+ * the user found, and the snapshots taken in the debugger, kept by the app in a folder of
  * their own (a folder for each kind) for every project. Each is a file other tools read too (.sid, .spr, .64c, a paint
- * program's picture: .kla, .ocp, .art, .dd; a snapshot in VICE's format, .vsf: c64/vsf-mimir.ts) with a name that
+ * program's picture: .kla, .ocp, .art, .dd; a table's plain bytes, .bin: library-tables.ts; a snapshot in VICE's format, .vsf: c64/vsf-mimir.ts) with a name that
  * says where it was found ("Comaland side 1 - file25 - music_1000 ($1000-$1fff).sid"); the folder's library.json
  * keeps what the file cannot say: where it was taken from, when, how it is drawn. Files put in the folders by hand are
  * in the library too. Pure: the main process reads and writes the files, the app shows them. */
@@ -11,16 +11,17 @@ import { h4 } from './util/hex';
 import { makePrg } from './c64/prg';
 import { PICTURE_INFO, PICTURE_READS, pictureData, pictureFormatOf, readPicture, type PictureFormat } from './c64/pictures';
 import { isVsf, parseVsf } from './c64/vsf';
+import type { AsmDataAs } from './asm-blocks';
 
-export type LibraryKind = 'sid' | 'sprites' | 'chars' | 'bitmaps' | 'snapshots';
-export const LIBRARY_KINDS: readonly LibraryKind[] = ['sid', 'sprites', 'chars', 'bitmaps', 'snapshots'];
+export type LibraryKind = 'sid' | 'sprites' | 'chars' | 'bitmaps' | 'colours' | 'tables' | 'snapshots';
+export const LIBRARY_KINDS: readonly LibraryKind[] = ['sid', 'sprites', 'chars', 'bitmaps', 'colours', 'tables', 'snapshots'];
 /** each kind's folder in the library */
-export const LIBRARY_FOLDERS: Record<LibraryKind, string> = { sid: 'SIDs', sprites: 'Sprites', chars: 'Chars', bitmaps: 'Bitmaps', snapshots: 'Snapshots' };
+export const LIBRARY_FOLDERS: Record<LibraryKind, string> = { sid: 'SIDs', sprites: 'Sprites', chars: 'Chars', bitmaps: 'Bitmaps', colours: 'Colour tables', tables: 'Tables', snapshots: 'Snapshots' };
 /** the extension a file is written with: a PSID/RSID, raw sprites (64 bytes each), a charset with its load address, a
- *  picture in the format chosen (Settings → General → Library; Koala Painter's here) */
-export const LIBRARY_EXT: Record<LibraryKind, string> = { sid: 'sid', sprites: 'spr', chars: '64c', bitmaps: 'kla', snapshots: 'vsf' };
+ *  picture in the format chosen (Settings → General → Library; Koala Painter's here), a table's bytes as they are */
+export const LIBRARY_EXT: Record<LibraryKind, string> = { sid: 'sid', sprites: 'spr', chars: '64c', bitmaps: 'kla', colours: 'bin', tables: 'bin', snapshots: 'vsf' };
 /** the extensions read in each folder (also files put there by hand) */
-export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', 'bin', 'raw'], chars: ['64c', 'chr', 'bin', 'raw'], bitmaps: PICTURE_READS, snapshots: ['vsf'] };
+export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', 'bin', 'raw'], chars: ['64c', 'chr', 'bin', 'raw'], bitmaps: PICTURE_READS, colours: ['bin', 'raw', 'prg'], tables: ['bin', 'raw', 'prg'], snapshots: ['vsf'] };
 /** the extension a file of the kind is written with: a bitmap's is its format's */
 export const libraryExt = (kind: LibraryKind, format?: PictureFormat): string => (kind === 'bitmaps' && format ? PICTURE_INFO[format].ext : LIBRARY_EXT[kind]);
 /** the index in the library's folder */
@@ -32,6 +33,8 @@ export const LIBRARY_MAX_BYTES = 0x10000 + 0x7c + 2;
 export const LIBRARY_SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024;
 /** the largest file of a kind */
 export const libraryMaxBytes = (kind: LibraryKind): number => (kind === 'snapshots' ? LIBRARY_SNAPSHOT_MAX_BYTES : LIBRARY_MAX_BYTES);
+/** the most colours a row (a frame) of a colour table has */
+export const LIBRARY_ROW_MAX = 4096;
 /** the longest name a file gets (without its extension and a " (2)"): the folder's path comes in front of it */
 export const LIBRARY_STEM_MAX = 140;
 
@@ -75,6 +78,11 @@ export interface LibraryEntry {
   /** SIDs: a sample player's interrupt (VICE's player starts its timers again) and what its init writes */
   digi?: LibraryDigi;
   busy?: [Addr, Addr][];
+  /** a colour table: how many colours a row has, a frame of an animation each (missing: it is one row) */
+  row?: number;
+  /** a table: its bytes are words (the low byte first), or are to be written as a table of low bytes and one of high
+   *  bytes (its data words too); missing: bytes */
+  as?: AsmDataAs;
   /** a snapshot: the disks and tapes mounted when it was taken (paths of this computer: not in the .vsf itself) */
   media?: LibraryMedia;
 }
@@ -219,6 +227,11 @@ export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Arr
     const p = readPicture(f, bytes);
     return 'problem' in p ? p : { data: pictureData(p), mc: p.mc };
   }
+  if (kind === 'colours' || kind === 'tables') {
+    // (plain bytes: only a .prg says that it has a load address)
+    if (!/\.prg$/i.test(file)) return { data: bytes };
+    return bytes.length < 3 ? { problem: 'no bytes after the load address' } : { data: bytes.slice(2), load: bytes[0] | (bytes[1] << 8) };
+  }
   const unit = kind === 'chars' ? 8 : 64;
   const withLoad = (kind === 'chars' && /\.64c$/i.test(file)) || (bytes.length > 2 && bytes.length % unit === 2);
   if (withLoad) {
@@ -257,6 +270,14 @@ export function tidyLibraryMedia(v: unknown): LibraryMedia | undefined {
   return m && { ...m, ...(m.tapes && Number.isInteger(pos) && pos! >= 0 ? { tapePos: pos } : {}) };
 }
 
+/** a colour table's row and how a table's values are written, those of an entry that are (its kind's only) */
+export function tidyLibraryTable(kind: LibraryKind, v: { row?: unknown; as?: unknown }): Pick<LibraryEntry, 'row' | 'as'> {
+  return {
+    ...(kind === 'colours' && isByte(v.row, LIBRARY_ROW_MAX) && v.row > 0 ? { row: v.row } : {}),
+    ...(kind === 'tables' && (v.as === 'words' || v.as === 'lohi') ? { as: v.as } : {}),
+  };
+}
+
 /** library.json's entries, those that are entries (anything else in it left out) */
 export function readLibraryIndex(v: unknown): LibraryEntry[] {
   const items = v && typeof v === 'object' && Array.isArray((v as { items?: unknown }).items) ? (v as { items: unknown[] }).items : [];
@@ -270,7 +291,7 @@ export function readLibraryIndex(v: unknown): LibraryEntry[] {
     const from = readSource(o.from), colors = readColors(o.colors), digi = readDigi(o.digi), media = kind === 'snapshots' ? tidyLibraryMedia(o.media) : undefined;
     const busy = Array.isArray(o.busy) ? o.busy.filter((r): r is [Addr, Addr] => Array.isArray(r) && r.length === 2 && isByte(r[0], 0xffff) && isByte(r[1], 0x10000) && r[1] > r[0]) : [];
     out.push({ kind, file, name, added: Number.isFinite(o.added) ? Number(o.added) : 0, hash,
-      ...(from ? { from } : {}), ...(typeof o.mc === 'boolean' ? { mc: o.mc } : {}), ...(colors ? { colors } : {}), ...(digi ? { digi } : {}), ...(busy.length ? { busy } : {}), ...(media ? { media } : {}) });
+      ...(from ? { from } : {}), ...(typeof o.mc === 'boolean' ? { mc: o.mc } : {}), ...(colors ? { colors } : {}), ...(digi ? { digi } : {}), ...(busy.length ? { busy } : {}), ...tidyLibraryTable(kind, o), ...(media ? { media } : {}) });
   }
   return out;
 }

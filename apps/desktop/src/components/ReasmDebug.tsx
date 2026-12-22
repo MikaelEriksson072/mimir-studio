@@ -1715,8 +1715,9 @@ function MediaBar({ media }: { media: ReasmMedia }) {
 const LIVE_ROW_PX = 20;
 
 /** Where the lines selected in the live code go (spec 13.2c, Spara markerad levande kod): the re-assembler's code
- *  library, a file as source (.asm) or as the debugger shows them (.txt), the clipboard as either */
-export type LiveSaveTo = 'library' | 'asm' | 'txt' | 'copy' | 'copy-shown';
+ *  library, a file as source (.asm) or as the debugger shows them (.txt), the clipboard as either; `table`: their bytes
+ *  to the library (Library tab) as a colour table or a table */
+export type LiveSaveTo = 'library' | 'table' | 'asm' | 'txt' | 'copy' | 'copy-shown';
 
 /**
  * The live code (spec 13.2c): what the listing's place shows while the program is debugged, the machine's memory
@@ -1819,6 +1820,7 @@ export function ReasmLiveCode({ g, names: plain, cursor, onMemory, onSave }: { g
     return [
       { header: `${n === 1 ? '1 line' : `${n} lines`} selected · ${liveRangeText(ls)} · ${bytes} byte${bytes === 1 ? '' : 's'}` },
       { label: `Add ${what} to the re-assembler code library…`, icon: 'codelib', run: () => onSave(ls, 'library') },
+      { label: `Add the ${bytes} byte${bytes === 1 ? '' : 's'} to the library as a table…`, icon: 'library', run: () => onSave(ls, 'table') },
       { label: `Save ${what} as source (.asm)…`, icon: 'download', run: () => onSave(ls, 'asm') },
       { label: `Save ${what} as shown, with addresses and bytes (.txt)…`, run: () => onSave(ls, 'txt') },
       { label: `Copy ${what} as source`, key: 'Ctrl+C', icon: 'copy', run: () => onSave(ls, 'copy') },

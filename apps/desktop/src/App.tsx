@@ -108,7 +108,7 @@ import { McpTerminal } from './components/McpTerminal';
 import { MCP_RUN_ID, mcpHear, mcpSaid, mcpWhenGone, setMcpHost, startMcp } from './lib/mcp-host';
 import { refreshMcp, useMcp } from './store/mcp';
 import type { McpCallEvent } from '../shared/mcp';
-import { mcpLibraryAnswer, mcpLibraryAsk, type LibraryDigi } from '@mimir/core';
+import { isLibraryTable, libraryTableText, mcpLibraryAnswer, mcpLibraryAsk, type LibraryDigi } from '@mimir/core';
 import { applyActionsPlan, applyScriptPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, mcpScriptAnswer, mcpScriptAsk, mcpScriptCount, mcpScriptNotRun, mcpScriptOf, mcpScriptPlan, type McpAnswer, type McpContext } from '@mimir/core';
 import { MCP_BLOCK_TOOLS, mcpBlockAnswer, mcpBlockAsk, mcpBlockPlan, mcpScriptBlocks, MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmOutTab } from './store/assembler';
@@ -127,14 +127,14 @@ import { MemoryGfx } from './components/MemoryGfx';
 import { MemoryDump } from './components/MemoryDump';
 import { LibraryTab } from './components/LibraryTab';
 import { LibraryAddModal, type LibraryAnswer } from './components/LibraryAdd';
-import { libraryDraft, type DraftEnv, type DraftGfx, type LibraryDraft } from './lib/library-draft';
+import { asmTableDraft, libraryDraft, tableDraft, type DraftEnv, type DraftGfx, type LibraryDraft } from './lib/library-draft';
 import { mcpLibraryPlan } from './lib/mcp-library';
 import { addToPlaylist, useLibrary, type LibraryRef } from './store/library';
 import { useCodeLib } from './store/codelib';
 import { CODE_LIB_TITLE, CodeLibView, focusCodeLibSearch, itemMacro, type CodeLibInsert, type CodeLibViewProps } from './components/CodeLibView';
 import { CodeLibExportDialog } from './components/CodeLibExportDialog';
 import { CodeLibDialog } from './components/CodeLibDialog';
-import { deepSidName, LIB_COLORS, LIB_KIND, libraryKindOf, libraryOrder, sameInLibrary } from './lib/library';
+import { deepSidName, LIB_COLORS, LIB_KIND, libraryKindOf, libraryTableKindOf, libraryOrder, sameInLibrary } from './lib/library';
 import type { BankChoice } from './components/ViewModes';
 import { bookmarkList, bookmarkSpan } from './components/Bookmarks';
 import { BreakpointsPanel, breakWhat, type BreakAddKind } from './components/Breakpoints';
@@ -5074,27 +5074,68 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const startLibraryAdd = (at: Addr | null | undefined, gfx?: DraftGfx) => {
     if (!kr) return needDesktop();
     const draft = libraryDraft(draftEnv(), at, gfx);
-    if (!draft) { toast('Put the cursor on a music, sprite, charset or bitmap block to add it to the library', 'warn'); return; }
+    if (draft) { openLibraryAdd(draft); return; }
+    // (a table, words, a low/high table, or data: as a table)
+    const b = !gfx && at != null ? findBlock(latest.current.A.blocks, at) : null;
+    if (asmMode && !gfx) { addAsmTable(); return; }
+    if (b && (libraryTableKindOf(b) || b.type === 'data')) { addTable({ start: b.start, end: b.end }); return; }
+    toast('Put the cursor on a music, sprite, charset, bitmap, table or data block to add it to the library', 'warn');
+  };
+  const openLibraryAdd = (draft: LibraryDraft) => {
     setLibDraft(draft);
     if (!libState().listing) void libState().load();
     setModal('library');
+  };
+  /** the memory of the machine being debugged at the analysis' addresses (null: another bank's, or nothing is debugged) */
+  const liveBytesAt = (a: Addr, n: number): Uint8Array | null => {
+    const mem = asmLive?.mem ?? dbgLive?.mem;
+    if (!mem || (A.spaces && Math.floor(a / SPACE) !== dbgLive?.space)) return null;
+    return mem.slice(spaceAddr(a), spaceAddr(a) + n);
+  };
+  /** Bytes as a colour table or a table in the Add to library dialog (spec 10.6, Färgtabeller och tabeller); `show`: those
+   *  of the machine being debugged first (the Memory tab, the live code), else the program's */
+  const addTable = (r: Range, show?: 'live') => {
+    if (!kr) return needDesktop();
+    const draft = tableDraft(draftEnv(), r, { live: liveBytesAt, show });
+    if (!draft) { toast('There are no bytes there to add to the library', 'warn'); return; }
+    openLibraryAdd(draft);
+  };
+  /** the table at the Assembler's caret: the lines selected, else those of the block or the data the caret is in */
+  const addAsmTable = () => {
+    if (!kr) return needDesktop();
+    const l = useAsmLink.getState(), c = l.checkNow() ?? l.check, t0 = l.blockTarget, s = l.selection;
+    const text = t0 ? l.scriptData()?.files[t0.file] : undefined;
+    if (!t0 || typeof text !== 'string') { toast('Put the caret in a table\'s lines in the Assembler (or select them) to add it to the library', 'warn'); return; }
+    if (!c) { toast('The sources do not assemble as they are now: the table has no bytes to add to the library', 'warn'); return; }
+    const t = s && s.file === t0.file && s.from >= t0.from && s.to <= t0.to ? { ...t0, from: s.from, to: s.to } : t0;
+    const draft = asmTableDraft(c, t, { text, lang: stored.asm?.lang ?? 'kickass', project: home?.name ?? project.name, live: asmLive?.mem ?? null });
+    if (!draft) { toast('Those lines write no bytes in one piece: select the lines of one table to add it to the library', 'warn'); return; }
+    openLibraryAdd(draft);
+  };
+  /** an item as a block of the source the Assembler shows, where its caret is (Insert block, with the item picked) */
+  const insertLibrary = (item: LibraryItem) => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { lib: { kind: item.kind, file: item.file } }); };
+  /** a colour table's or a table's lines, for the project's assembler, on the clipboard: to paste in a source */
+  const copyLibrarySource = (item: LibraryItem) => {
+    if (!isLibraryTable(item.kind)) return;
+    void copyText(libraryTableText(item, asmMode ? stored.asm?.lang ?? 'kickass' : codeLang), `Copied ${item.name} as source: paste it in the Assembler with Ctrl+V`);
   };
   const addToLibrary = async (a: LibraryAnswer) => {
     const dr = libDraft;
     if (!dr) return;
     setModal(null); setLibDraft(null);
     const from: LibrarySource = { ...dr.from, ...(a.fromText ? { text: a.fromText } : {}) };
-    const bytes = a.picture ? a.picture.bytes : dr.kind === 'sid' ? sidWithTexts(dr.bytes, { name: a.name, author: a.author || '<?>', released: a.fromText }) : dr.bytes;
+    const kind = a.table?.kind ?? dr.kind;
+    const bytes = a.table ? a.table.bytes : a.picture ? a.picture.bytes : dr.kind === 'sid' ? sidWithTexts(dr.bytes, { name: a.name, author: a.author || '<?>', released: a.fromText }) : dr.bytes;
     // (a picture has its colours in its file, and is multicolour as its format is)
-    const look = a.picture ? { mc: a.picture.mc } : { ...(dr.mc != null ? { mc: dr.mc } : {}), ...(dr.colors ? { colors: dr.colors } : {}) };
+    const look = a.table ? { ...(a.table.kind === 'colours' && a.table.row ? { row: a.table.row } : {}), ...(a.table.kind === 'tables' ? { as: a.table.as } : {}) } : a.picture ? { mc: a.picture.mc } : { ...(dr.mc != null ? { mc: dr.mc } : {}), ...(dr.colors ? { colors: dr.colors } : {}) };
     try {
-      const r = await libState().add({ kind: dr.kind, stem: libraryStem(a.name, { ...from, text: a.fromText }), bytes, ...(a.picture ? { format: a.picture.format } : {}),
+      const r = await libState().add({ kind, stem: libraryStem(a.name, { ...from, text: a.fromText }), bytes, ...(a.picture ? { format: a.picture.format } : {}),
         entry: { name: a.name, from, ...look, ...(dr.digi ? { digi: dr.digi } : {}), ...(dr.busy ? { busy: dr.busy } : {}) } });
-      toast(`Added to the library: ${LIB_KIND[dr.kind].folder}\\${r.item.file}`, 'ok');
+      toast(`Added to the library: ${LIB_KIND[kind].folder}\\${r.item.file}`, 'ok');
     } catch (e) { toast(`Could not add it to the library: ${errorText(e)}`, 'err'); }
   };
   /** the item of the library with the bytes the dialog would add (its kind's) */
-  const libSame = useCallback((data: Uint8Array) => (libDraft ? sameInLibrary(libListing?.items ?? [], libDraft.kind, data) : null), [libDraft, libListing]);
+  const libSame = useCallback((kind: LibraryKind, data: Uint8Array) => sameInLibrary(libListing?.items ?? [], kind, data), [libListing]);
   /** the Library tab, with `ref` shown (the library is in the tab row alone: the user, of the activity bar's Library
    *  button, "flytta library från vänster panelen upp till tab menyn") */
   const showLibrary = (ref?: LibraryRef) => {
@@ -5304,7 +5345,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: 'Open as a project', icon: 'folder', run: () => openLibrarySnapshot(item) },
         { sep: true },
       ] satisfies MenuItem[] : []),
-      ...(asmMode && item.kind !== 'snapshots' ? [{ label: 'Insert in the source as a block…', icon: 'blocks', run: () => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { lib: { kind: item.kind, file: item.file } }); } }] satisfies MenuItem[] : []),
+      ...(asmMode && item.kind !== 'snapshots' ? [{ label: 'Insert in the source as a block…', icon: 'blocks', run: () => insertLibrary(item) }] satisfies MenuItem[] : []),
+      ...(isLibraryTable(item.kind) ? [{ label: 'Copy as source (to paste in the Assembler)', icon: 'copy', run: () => copyLibrarySource(item) }] satisfies MenuItem[] : []),
       { label: 'Show it beside the cards', icon: 'library', run: () => showLibrary({ kind: item.kind, file: item.file }) },
       { label: 'Show its file', icon: 'folder', run: () => revealLibrary({ kind: item.kind, file: item.file }) },
       { sep: true },
@@ -6237,6 +6279,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const shown = (h?: string) => liveListing(lines, { names, ...(h ? { head: h } : {}) }).join('\n');
     if (to === 'copy') return void copyText(source({ origin: true }), `Copied ${what} of the live code (${span}) as source`);
     if (to === 'copy-shown') return void copyText(shown(), `Copied ${what} of the live code (${span}) with addresses and bytes`);
+    if (to === 'table') { const last = lines[n - 1], sp = (A.spaces ? dbgLive?.space ?? 0 : 0) * SPACE; addTable({ start: sp + lines[0].a, end: sp + last.a + Math.max(1, last.n) }, 'live'); return; }
     if (to === 'library') { useCodeLib.getState().set({ editing: { kind: 'reasm', lang: codeLang, code: source({}), from: `${proj} · live code ${span.replace('-', '–')}` } }); return; }
     if (!kr) return needDesktop();
     const asm = to === 'asm', name = `live_code_${h4(lines[0].a)}.${asm ? 'asm' : 'txt'}`;
@@ -6578,8 +6621,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...ultimateCommands,
     { id: 'pack', label: `Pack with ${project.pack?.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'} (build, verify, pack as the Pack view says)`, run: () => void runPack() },
     { id: 'pack-view', label: 'Show the Pack view (Exomizer)', run: () => setUi({ activity: 'pack', sidePanel: true }) },
-    { id: 'library-show', label: 'Show the library: the SIDs, sprites, charsets, bitmaps and debugger snapshots kept for every project', run: () => showLibrary() },
-    { id: 'library-add', label: 'Add the block at the cursor to the library (a music, sprite, charset or bitmap block)…', run: () => startLibraryAdd(cursor) },
+    { id: 'library-show', label: 'Show the library: the SIDs, sprites, charsets, bitmaps, colour tables, tables and debugger snapshots kept for every project', run: () => showLibrary() },
+    { id: 'library-add', label: 'Add the block at the cursor to the library (a music, sprite, charset, bitmap, table or data block)…', run: () => startLibraryAdd(cursor) },
     ...(packRes?.ok && packRes.path ? [
       ...(packRes.argv[1] === 'sfx' ? [{ id: 'pack-run', label: `Run the packed ${packRes.name} in VICE`, run: () => void runPacked() }] : []),
       { id: 'pack-save', label: `Save the packed ${packRes.name} as…`, run: () => void savePacked() },
@@ -6955,6 +6998,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const item: Range | null = cell ? { start: cell.a, end: cell.a + cell.n } : 'n' in l && l.n > 0 ? lineRange(l) : null;
     const span = (s: Addr, e: Addr) => `$${h4(s)}${e - s > 1 ? `-$${h4(e - 1)}` : ''}`;
     const oneByte = !!(cs?.bytes && inSel && cs.anchor === cs.start && cs.anchorEnd === cs.end);
+    /** what the item Add to library takes as a table: the bytes selected in the block, else the block */
+    const tableRange = ((): (Range & { label: string }) | null => {
+      if (!b || !(libraryTableKindOf(b) || b.type === 'data')) return null;
+      const some = !picked && !oneByte && inSel && cs && cs.end - cs.start > 1 && cs.start >= b.start && cs.end <= b.end && cs.end - cs.start < b.end - b.start;
+      if (some) return { start: cs.start, end: cs.end, label: `Add the ${cs.end - cs.start} bytes selected to library as a table…` };
+      const k = libraryTableKindOf(b);
+      return { start: b.start, end: b.end, label: k ? `Add to library (${LIB_KIND[k].folder})…` : 'Add to library as a table…' };
+    })();
     const def = labelDefAt(l) ?? (zl ? { addr: zl.addr, zp: true } : null);
     // the label N renames (the line's own: a `.label` line's, else the one at the line's address, or none yet there) and
     // the label or zero-page variable the operand names, which Shift+N renames (a data line's: the byte's clicked)
@@ -7117,6 +7168,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       x: e.clientX, y: e.clientY, items: [
         ...(b?.type === 'music' ? [{ label: `Play music in ${musicPlayerName} (${R.labels.get(b.start)?.name ?? `$${h4(spaceAddr(b.start))}`})`, icon: 'play', run: () => void playMusic(b.start) }] satisfies MenuItem[] : []),
         ...(b && libraryKindOf(b.type) ? [{ label: `Add to library (${LIB_KIND[libraryKindOf(b.type)!].folder})…`, icon: 'library', run: () => startLibraryAdd(b.start) }] satisfies MenuItem[] : []),
+        // (bytes selected in data or a table, else the block: a colour table, a sine, a curve)
+        ...(tableRange ? [{ label: tableRange.label, icon: 'library', run: () => addTable(tableRange) }] satisfies MenuItem[] : []),
         ...(p ? [{ label: `Patch "${p.name}"`, icon: 'code', children: [
           { label: 'Edit patch…', key: 'P', run: () => editPatch(p) },
           { label: p.off ? 'Switch on' : 'Switch off (the original bytes come back)', run: () => switchOnePatch(p, !!p.off) },
@@ -7666,7 +7719,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               onPick={(c, extend) => { if (A.owner[c.a] >= 0) pickCell(c, extend && cursor != null); }}
               onBookmark={openAsmBookmark} onBookmarkSelect={id => { setAsmBmSel(id); showBookmarks(); }} onBookmarkLines={moveAsmBookmarks} onBreakLines={list => keepAsmBreaks(home.dir, list)} onBookmarksRenamed={renameAsmBookmarks}
               libDock={asmCodeLib && <CodeLibView {...asmCodeLib} dock={{ title: 'Macros and code', count: codeLibCount }} />}
-              scripts={userScripts} onAddBlockScript={addBlockScript} onOpenScript={n => { const s = userScripts.find(x => x.name === n); if (s) openUserScript(s.id); }}
+              scripts={userScripts} onLibraryTable={addAsmTable} onAddBlockScript={addBlockScript} onOpenScript={n => { const s = userScripts.find(x => x.name === n); if (s) openUserScript(s.id); }}
               onScriptSource={(n, source, what) => { const s = userScripts.find(x => x.name === n); if (!s) return false; update(what, d => { const x = d.userScripts?.find(y => y.id === s.id); if (x) x.source = source; }); return true; }}
               // (the disks mounted: the one in drive 8 is the one the Assembler's whole C64 has in its drive, spec 10.7)
               media={{ disks: disks.map(d => d.name), diskAt: disk ? disks.findIndex(d => d.bytes === disk.bytes) : -1, disk: disk?.bytes ?? null, onDisk: i => putDisk(i), onNextDisk: () => nextDisk(1),
@@ -7758,7 +7811,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'manual' && <Manual onClose={closeManual} onSavePdf={kr ? saveManualPdf : null} ask={manualAsk} onGuide={(doc, anchor) => openGuideTab(anchor ? { anchor, doc } : null)} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
-              {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
+              {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onInsert={asmMode ? insertLibrary : null} onCopySource={copyLibrarySource} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
               {tab === 'scripts' && <ScriptsView scripts={userScripts} checks={scriptChecks} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
                 onEdit={editUserScript} onRemove={removeUserScript} onRun={runUserScript} onWrite={(id, text) => runUserScript(id, text, true)} onSafe={setScriptSafe} onFav={setScriptFav} onFinish={finishScriptRun} onTakeOut={takeOutScript} onSwitchPatch={switchOnePatch}
                 onShow={(s, e) => { if (asmMode) { navigate(s, { listing: true }); return; } setUi({ tab: 'listing' }); selectRange(s, e); }} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
@@ -7779,7 +7832,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 spaces={allBanks ? A.spaces : null} fmt={allBanks ? bankText : undefined} resolve={allBanks ? resolveAddr : undefined}
                 onCursor={a => { const b = g(a); navigate(b, { noHistory: true }); setSel({ start: b, end: b + 1, multi: false, anchor: b, anchorEnd: b + 1 }); }}
                 onSelect={(s, e) => { setSel({ start: g(s), end: g(e), multi: true, anchor: g(s), anchorEnd: g(e) }); setCursor(g(s)); }} onClear={() => setSel(null)}
-                onMark={(id, r) => { if (dbgMarkable(r ? { start: g(r.start), end: g(r.end) } : sel)) mark(id, r && { start: g(r.start), end: g(r.end) }, { name: true }); }} onShow={a => navigate(g(a), { center: true, listing: true })} onCopy={t => void copyText(t)} />)(allBanks ? (a: Addr) => a : inBank)}
+                onMark={(id, r) => { if (dbgMarkable(r ? { start: g(r.start), end: g(r.end) } : sel)) mark(id, r && { start: g(r.start), end: g(r.end) }, { name: true }); }} onShow={a => navigate(g(a), { center: true, listing: true })} onCopy={t => void copyText(t)} onLibrary={r => addTable({ start: g(r.start), end: g(r.end) }, 'live')} />)(allBanks ? (a: Addr) => a : inBank)}
             </Suspense>
           </ErrorBoundary>
         </div>
@@ -7852,7 +7905,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             : <button className="icon-btn insp-mode" onClick={() => setInspector('auto')} aria-label="Fold in the inspector" title="Fold the inspector into a strip at the right edge: the listing gets its room, and a click on the strip opens it when you need it (Settings → General)"><Icon name="insp-hide" size={16} /></button>}
         </div>
         <ErrorBoundary>
-        <Inspector source={asmMode ? { lineOf: a => { const c = useAsmLink.getState().check, l = c ? asmLineAt(c, a) : null; return l ? `${l.file} line ${l.line}` : null; }, onShow: a => navigate(a, { listing: true }), onDraw: changes => useAsmLink.getState().request('write', { changes }), typeRow: (b, look) => <AsmBlockType blk={b} look={look} lang={stored.asm?.lang ?? 'kickass'} />, onMc: (b, mc) => useAsmLink.getState().request('blockMc', { mcs: [{ at: b.start, mc }] }) } : null} A={A} R={R} project={project} cursor={cursor} sel={sel} colors={colors} heatMode={heatMode} setHeatMode={setHeatMode}
+        <Inspector source={asmMode ? { lineOf: a => { const c = useAsmLink.getState().check, l = c ? asmLineAt(c, a) : null; return l ? `${l.file} line ${l.line}` : null; }, onShow: a => navigate(a, { listing: true }), onDraw: changes => useAsmLink.getState().request('write', { changes }), typeRow: (b, look) => <AsmBlockType blk={b} look={look} lang={stored.asm?.lang ?? 'kickass'} onLibrary={addAsmTable} />, onMc: (b, mc) => useAsmLink.getState().request('blockMc', { mcs: [{ at: b.start, mc }] }) } : null} A={A} R={R} project={project} cursor={cursor} sel={sel} colors={colors} heatMode={heatMode} setHeatMode={setHeatMode}
           bank={{ A: As, base, cursor: vCursor, sel: vSel, number: bankAt(cursor) }}
           onNavigate={nav} onSelect={(s, e) => { setSel({ start: s, end: e, multi: true, anchor: s }); setCursor(s); }}
           onMark={mark} onMerge={mergeBlock} onMergeRange={() => setModal('merge')} onBlockSize={openBlockSize} onRelocate={r => startRelocate(r)} onUnrelocate={unrelocate} onViewOffset={r => startViewOffset(r)} onRemoveOffset={removeOffset} onToggleExcluded={toggleExcluded} onToggleBinary={toggleBinary} onJunk={openJunkRange} onFormat={setFormat} onSprites={setSprites} onSpriteColors={setSpriteColors} onBankZone={setBankZone} onRename={(a, n) => rename(a, n)} onBlockComment={setBlockComment} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer} onAddToLibrary={a => startLibraryAdd(a)}

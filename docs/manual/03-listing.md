@@ -708,7 +708,8 @@ The menu's items, top to bottom:
 | Item | What it does |
 |---|---|
 | **Play music in Mimir** (or in VICE or DeepSID) | On a music block: plays the tune. |
-| **Add to library (…)…** | On sprites, a charset, a bitmap or music: keeps it in your library. See [Graphics, memory, music and the library](05-graphics-memory-library.md). |
+| **Add to library (…)…** | On sprites, a charset, a bitmap, a colour table, another table or music: keeps it in your library. See [Graphics, memory, music and the library](05-graphics-memory-library.md). |
+| **Add to library as a table…** / **Add the n bytes selected to library as a table…** | On a data block, or on the bytes selected in data or a table: keeps them as a table, to put in a program of your own. See [Colour tables and sine tables](05-graphics-memory-library.md#colour-tables-and-sine-tables). |
 | **Patch "name"** | On a patched line: **Edit patch…**, **Switch on** / **Switch off**, **Save as PRG…**, **Remove patch**. |
 | **Rename …** / **Add label at $xxxx…** | Renames the line's label (`N`). |
 | **Rename …** (a second one) | Renames the label the operand names (`Shift+N`), when that is another label. |

@@ -278,8 +278,8 @@ A name is a word in the code: not in a comment or a string, not the digits of a 
 `!labels`. A Kick Assembler `.var` counts as a name too, with the value it has as the assembly ends.
 
 The right-click menu of the editor has, besides the editor's own items: **Insert block…**, **Insert comment block…**,
-**Format by the rules**, **Bookmark this line…**, **Add to the macro library…**, **Add to the code library…** and
-**Open in the split** (in the split: **Close the split**). `F1` in the editor also has **Script block: run again** and
+**Format by the rules**, **Bookmark this line…**, **Add to the macro library…**, **Add to the code library…**, **Add
+table to the library…** and **Open in the split** (in the split: **Close the split**). `F1` in the editor also has **Script block: run again** and
 **Script block: edit…**.
 
 ### Mimir's check
@@ -507,7 +507,7 @@ callouts:
 
 **Where the bytes come from:**
 
-- **From the library** — its sprites, charsets, pictures and SIDs, with previews (see
+- **From the library** — its sprites, charsets, pictures, SIDs, tables and colour tables, with previews (see
   [the library](05-graphics-memory-library.md)).
 - **From a file…** — a sprite or charset file with or without a load address, a picture in Koala, Advanced Art Studio,
   Art Studio or Doodle format, 8000 raw bytes, a `.sid`, anything as data.
@@ -612,6 +612,20 @@ A curve is **Written as**:
   assembler works the values out as it builds.
 
 All three give the same bytes. A **Fill** is **Bytes** (1–65536) of one **Value** (`$00`–`$ff`), written as `.fill`.
+
+### Tables from the library
+
+A **Table**'s values can be **From the library**: the colour tables and the tables (a sine, a curve) you have kept, from a
+program you took apart, from a debugger or from another project of your own. Click one: a colour table plays, a table of
+values is drawn as its curve. **As** starts as the table was kept (bytes, words or low/high byte tables) and can be
+changed. A colour table kept with frames gets the mark `colours=n`, so the editor and the inspector play it.
+
+- **Change or animate them…** (**Change or animate the first frame…** when it has frames) takes the colours to
+  [Colours](#colour-tables), to edit them or give them an effect.
+- **Copy as source** in the **Library** tab copies a table's lines, to paste with `Ctrl+V`.
+- To keep a table of your own: put the caret in it, right-click and choose **Add table to the library…**, or click
+  **Add to library** in the inspector. While you debug you choose between the bytes the program has and those the debugged
+  machine has now. See [Colour tables and sine tables](05-graphics-memory-library.md#colour-tables-and-sine-tables).
 
 ### Colour tables
 

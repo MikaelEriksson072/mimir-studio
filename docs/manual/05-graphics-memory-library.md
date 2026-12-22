@@ -4,7 +4,8 @@ A C64 program is more than code: it carries fonts, sprites, bitmap pictures, scr
 the views that let you see those bytes as what they are. The **Graphics** tab draws all of memory as characters,
 sprites, bitmaps or screens, so you can find graphics by eye and mark them. The **Memory** tab shows memory as the VICE
 monitor prints it, to find and mark text. Data graphs draw tables as curves in the listing. Music blocks can be played,
-and the **Library** keeps the tunes, sprites, charsets, bitmaps and snapshots you collect, for every project.
+and the **Library** keeps the tunes, sprites, charsets, bitmaps, colour tables, sine tables and snapshots you collect,
+for every project.
 
 All of these views share the listing's cursor and selection. What you select in one is selected in the others, and
 what you mark in one changes the blocks of the listing (see [the listing](03-listing.md)).
@@ -445,8 +446,8 @@ player can play. **Add to library** in the inspector keeps the tune in your libr
 
 ## The library
 
-The library is a folder of things you want to keep across projects: SID tunes, sprites, charsets, bitmaps and
-snapshots. Everything you add is named after where it was found, so you can always tell where it came from. Open it
+The library is a folder of things you want to keep across projects: SID tunes, sprites, charsets, bitmaps, colour
+tables, tables of values (a sine, a curve) and snapshots. Everything you add is named after where it was found, so you can always tell where it came from. Open it
 with the **Library** tab in the row of editor tabs (or the palette's "Show the library…"). While it is shown, the side
 panel folds away to give it room.
 
@@ -476,6 +477,8 @@ You can add the block at the cursor from several places:
 - **Add to library** in the Graphics tab's selection bar;
 - the palette's "Add the block at the cursor to the library…".
 
+Colour tables and sine tables have [more places to add them from](#colour-tables-and-sine-tables).
+
 The **Add to library** dialog shows what will be kept and asks for:
 
 | Field | What it is |
@@ -491,6 +494,42 @@ the dialog says so; **Add again** adds them anyway. A message confirms where it 
 
 Debugger snapshots are added from the debugger's **Snapshots** box (see [the debugger](08-debugger.md)).
 
+### Colour tables and sine tables
+
+A colour table (raster bars, a colour wash) or a table of values (a sine, a curve, the screen rows' addresses) you find
+in a program can be kept, and put in a program of your own in the Assembler.
+
+| Where | How to add one |
+|---|---|
+| **The listing** | Right-click a colour table: **Add to library (Colour tables)…**; another table: **Add to library (Tables)…**; a data block: **Add to library as a table…**; with bytes selected: **Add the n bytes selected to library as a table…** |
+| **The inspector** | **Add to library** under a table's or a colour table's **Type** |
+| **The Memory tab** | Select bytes, then **Add to library…** in the selection bar |
+| **The live code** | Select lines, right-click: **Add the n bytes to the library as a table…** |
+| **The Assembler** | Put the caret in a table, or select its lines, right-click: **Add table to the library…**; or **Add to library** in the inspector |
+
+The **Add to library** dialog then shows the table as it will be used, and asks:
+
+- **As the program has them** or **As the debugged machine has them now** — while you debug. The second takes the bytes
+  out of the running machine's memory: a sine the program works out as it starts, or colours it has changed. From the
+  Memory tab and the live code it is chosen already.
+- **A colour table** or **A table of values (a sine, a curve)** — which of the two it is. Mimir fills in what the block
+  says or what the bytes look like.
+- **Colours a frame** — for a colour table that is an animation: how many colours each frame has. Leave it empty for one
+  table. The colours play as you change it.
+- **Bytes**, **Words** or **Low/high byte tables** — for a table of values. The curve is drawn as you choose. **Low/high
+  byte tables** are values of 16 bits too: they are written in your source as a table of low bytes and one of high bytes.
+  A pair of such tables Mimir found in the program is joined into its values.
+
+**To use one in the Assembler:**
+
+1. Put the caret where the table should go.
+2. Click **Insert block**, choose **Table** and then **From the library**, and click the table. Or start in the
+   **Library** tab: double-click the table's card, or click **Insert in the source…** beside it.
+3. Choose its name and how it is written, and press **Insert**.
+
+**Copy as source** (beside the card, or in its right-click menu) puts the table's lines on the clipboard instead, for the
+project's assembler: paste them with `Ctrl+V`, in Mimir or anywhere else. It works in every project.
+
 ### Browsing
 
 The cards are newest first. Click a card to show it in detail beside the cards. Right-click a card for its menu:
@@ -502,6 +541,7 @@ The cards are newest first. Click a card to show it in detail beside the cards. 
 | **Add to playlist** | (SIDs) puts the tune last in one of your playlists, or in **A new playlist** |
 | **Debug from it**, **Open as a project** | (snapshots) see below |
 | **Insert in the source as a block…** | (Assembler projects) puts the item into your source as a block |
+| **Copy as source (to paste in the Assembler)** | (colour tables and tables) copies its lines |
 | **Show it beside the cards** | shows its details |
 | **Show its file** | opens its folder with the file selected |
 | **Move to the Recycle Bin** | removes it from the library |
@@ -518,6 +558,8 @@ The detail view's head has the pencil, which renames the item, **Show its file**
 | **Sprites** | the sprites with **Multicolor**, the **BG** and **FG** colours (and **MC1** and **MC2** with **Multicolor** on), how many **A row**, and **Zoom**; an animation of them with **Play**, the frames from and to, and frames a second |
 | **Chars** | the characters with the same colour options, 8 to 40 a row, and **Zoom** |
 | **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×) |
+| **Colour tables** | the colours played as raster bars and a colour wash, with **Colours a frame**, and the bytes |
+| **Tables** | the values as a curve, read as **Bytes**, **Words** or **Low/high byte tables**, and the bytes |
 | **Snapshots** | the C64 screen, **Debug from it** and **Open as a project**, and the CPU, `$01`, raster line, C64 time, the disks and tapes it has mounted again, and what wrote it |
 
 Click a sprite or a character to see its bytes. Every kind also lists where it was taken from, when it was added, and
@@ -543,11 +585,11 @@ its file.
 - **Nothing unsaved is lost without a question**: work without a project that has changes, and snapshots the
   debugger took that are not in the library, are asked about first (**Save as a project…** or **Save to the library**,
   **Do not save**, **Cancel**).
-- **In an Assembler project**, **Insert in the source as a block…** puts sprites, a charset, a bitmap or a tune into
-  your program (see [the Assembler](10-assembler.md)).
+- **In an Assembler project**, **Insert in the source as a block…** puts sprites, a charset, a bitmap, a tune, a
+  colour table or a table into your program (see [the Assembler](10-assembler.md)).
 - **The files themselves** are ordinary C64 files that other tools open too: `.sid` tunes, `.spr` sprites (64 bytes
-  each), `.64c` charsets, Koala, Advanced Art Studio, Art Studio or Doodle! pictures, and `.vsf` snapshots, each kind
-  in a folder of its own. **Folder** opens the library's folder.
+  each), `.64c` charsets, Koala, Advanced Art Studio, Art Studio or Doodle! pictures, `.bin` tables (the bytes alone) and `.vsf`
+  snapshots, each kind in a folder of its own. **Folder** opens the library's folder.
 
 > **Note:** A snapshot in the library holds the C64 alone: its memory, CPU and chips. Its disks and tapes are
 > mounted again, but the drive is one just switched on, so a snapshot taken in the middle of a fast loader's work may not

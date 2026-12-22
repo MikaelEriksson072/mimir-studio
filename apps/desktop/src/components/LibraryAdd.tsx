@@ -1,26 +1,29 @@
-/* Add to library (spec 10.6): a music block, sprites, a charset or a bitmap as a file of the library, under a name that
+/* Add to library (spec 10.6): a music block, sprites, a charset, a bitmap or a table as a file of the library, under a name that
  * says where it was found. The dialog fills in the block's name and where it was taken from (the disk, the file, the
  * project) and shows the file's name as it changes; a SID gets its author too (its name, author and source go in the
  * .sid). A bitmap becomes a picture of a paint program (the format Settings → General → Library picks, or another): its
- * screen matrix and colour RAM are taken from where they were found in memory, or are one set of colours. */
+ * screen matrix and colour RAM are taken from where they were found in memory, or are one set of colours. A table is said to be colours or
+ * values (LibraryTable.tsx), and while the program is debugged its bytes are the program's or the machine's, whichever is
+ * picked. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   libraryExt, libraryRange, librarySourceText, libraryStem, pictureData, pictureFormatName, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, PICTURE_INFO, writePicture,
-  type Addr, type LibraryColors, type LibraryItem, type PictureColorsAt, type PictureFormat,
+  type Addr, type LibraryColors, type LibraryItem, type LibraryKind, type PictureColorsAt, type PictureFormat,
 } from '@mimir/core';
 import { LIB_KIND, LIB_COLORS, sidInfo, itemWhat } from '../lib/library';
 import { C64, C64_NAMES } from '../lib/palette';
 import { cx } from '../lib/util';
 import { Modal } from './Modal';
 import { LibraryThumb } from './LibraryThumb';
+import { LibraryTable, type TableLook } from './LibraryTable';
 import { draftPicture, type LibraryDraft, type PictureDraft } from '../lib/library-draft';
 
 // (what goes in the dialog is made in lib/library-draft.ts, which the MCP tool library_add shares)
 export type { LibraryDraft, PictureDraft } from '../lib/library-draft';
 
 /** what the user gave: the name, where it was taken from (the file's name says it), a SID's author, and a bitmap's
- *  picture as its file has it */
-export interface LibraryAnswer { name: string; fromText: string; author: string; picture?: { bytes: Uint8Array; format: PictureFormat; mc: boolean } }
+ *  picture as its file has it; a table: what it is, and its bytes */
+export interface LibraryAnswer { name: string; fromText: string; author: string; table?: TableLook & { bytes: Uint8Array }; picture?: { bytes: Uint8Array; format: PictureFormat; mc: boolean } }
 
 const hex4 = (a: Addr) => `$${a.toString(16).padStart(4, '0')}`;
 /** "$7f40", "7f40", "0x7f40": the address; nothing: null (one colour); anything else: undefined */
@@ -60,7 +63,7 @@ function ColorPick({ k, title, value, onChange }: { k: string; title: string; va
 export function LibraryAddModal({ draft, findSame, onAdd, onShow, onClose }: {
   draft: LibraryDraft;
   /** the item of the library with the same bytes (as LibraryItem.data has them), when there is one */
-  findSame: (data: Uint8Array) => LibraryItem | null;
+  findSame: (kind: LibraryKind, data: Uint8Array) => LibraryItem | null;
   onAdd: (a: LibraryAnswer) => void;
   /** the library's item shown in the Library tab */
   onShow: (item: LibraryItem) => void;
@@ -71,7 +74,14 @@ export function LibraryAddModal({ draft, findSame, onAdd, onShow, onClose }: {
   const [author, setAuthor] = useState('');
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.select(); }, []);
-  const k = LIB_KIND[draft.kind];
+  // a table: what it is, and which of its bytes (the program's, or the debugged machine's now)
+  const t = draft.table ?? null;
+  const [look, setLook] = useState<TableLook>({ kind: draft.kind === 'colours' ? 'colours' : 'tables', row: draft.row ?? null, as: draft.as ?? 'bytes' });
+  const [bytesOf, setBytesOf] = useState<'file' | 'live'>(t?.show ?? 'file');
+  const tableBytes = t ? (bytesOf === 'live' ? t.live ?? t.file : t.file ?? t.live)! : null;
+  const differ = useMemo(() => !!t?.file && !!t.live && t.file.some((v, i) => v !== t.live![i]), [t]);
+  const kind: LibraryKind = t ? look.kind : draft.kind;
+  const k = LIB_KIND[kind];
   const p = draft.pic;
   const [st, setSt] = useState<PicState | null>(() => (p ? startPic(p, !!draft.mc, draft.colors ?? LIB_COLORS) : null));
   const put = (s: Partial<PicState>) => setSt(o => (o ? { ...o, ...s } : o));
@@ -82,26 +92,33 @@ export function LibraryAddModal({ draft, findSame, onAdd, onShow, onClose }: {
     if (!p || !st) return null;
     return draftPicture(p, { ...st, screen: scr ?? null, color: col ?? null });
   }, [p, st, scr, col]);
-  const preview = useMemo(() => (pic && st ? { kind: draft.kind, data: pictureData(pic), mc: st.mc, file: `x.${PICTURE_INFO[st.format].ext}` } : { kind: draft.kind, data: draft.data, mc: draft.mc }), [draft, pic, st]);
-  const same = useMemo(() => findSame(preview.data), [findSame, preview.data]);
-  const file = `${libraryStem(name, { ...draft.from, text: fromText })}.${libraryExt(draft.kind, st?.format)}`;
+  const preview = useMemo(() => (pic && st ? { kind: draft.kind, data: pictureData(pic), mc: st.mc, file: `x.${PICTURE_INFO[st.format].ext}` } : tableBytes ? { kind, data: tableBytes, mc: false } : { kind: draft.kind, data: draft.data, mc: draft.mc }), [draft, pic, st, kind, tableBytes]);
+  const same = useMemo(() => findSame(kind, preview.data), [findSame, kind, preview.data]);
+  const file = `${libraryStem(name, { ...draft.from, text: fromText })}.${libraryExt(kind, st?.format)}`;
   const sid = sidInfo(preview);
   const range = libraryRange(draft.from.start, draft.from.end);
   const ok = name.trim().length > 0 && scr !== undefined && col !== undefined;
   const add = () => {
     if (!ok) return;
-    onAdd({ name: name.trim(), fromText: fromText.trim(), author: author.trim(), ...(pic && st ? { picture: { bytes: writePicture(st.format, pic), format: st.format, mc: st.mc } } : {}) });
+    onAdd({ name: name.trim(), fromText: fromText.trim(), author: author.trim(), ...(pic && st ? { picture: { bytes: writePicture(st.format, pic), format: st.format, mc: st.mc } } : {}), ...(tableBytes ? { table: { ...look, bytes: tableBytes } } : {}) });
   };
   const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
   return (
     <Modal title="Add to library" onClose={onClose} className="lib-add">
       <div className="modal-body">
-        <div className="lib-add-what">
+        {tableBytes ? <div className="lib-add-what lib-add-table">
+          {t!.file && t!.live && <div className="lib-table-row" role="radiogroup" aria-label="Its bytes">
+            <label className="check"><input type="radio" name="lib-table-bytes" checked={bytesOf === 'file'} onChange={() => setBytesOf('file')} /><span>As the program has them</span></label>
+            <label className="check" title="The bytes in the memory of the machine being debugged, as it is now"><input type="radio" name="lib-table-bytes" checked={bytesOf === 'live'} onChange={() => setBytesOf('live')} /><span>As the debugged machine has them now{differ ? '' : ' (the same)'}</span></label>
+          </div>}
+          <LibraryTable data={tableBytes} look={look} onLook={setLook} label="The table" pickKind />
+          <span className="muted small">{tableBytes.length} byte{tableBytes.length === 1 ? '' : 's'}{range ? ` from ${range}` : ''}{!t!.file ? ', from the memory of the machine being debugged' : ''}, to the library's {k.folder}</span>
+        </div> : <div className="lib-add-what">
           {draft.kind === 'sid' ? <div className="lib-add-sid mono small">{sid ? <>${sid.location.toString(16).padStart(4, '0')}–${(sid.location + sid.size - 1).toString(16).padStart(4, '0')} · init ${sid.init.toString(16).padStart(4, '0')} · play {sid.play ? `$${sid.play.toString(16).padStart(4, '0')}` : 'none'}</> : null}</div>
             : draft.kind === 'bitmaps' ? <LibraryThumb item={preview} mc={!!preview.mc} colors={LIB_COLORS} per={1} scale={1} max={320} label="The picture as it goes in the library" />
               : <LibraryThumb item={preview} mc={!!draft.mc} colors={draft.colors ?? LIB_COLORS} per={draft.kind === 'chars' ? 32 : 8} count={draft.kind === 'chars' ? 128 : 16} scale={2} max={300} />}
           <span className="muted small">{itemWhat(preview)}{range ? ` from ${range}` : ''}, to the library's {k.folder}</span>
-        </div>
+        </div>}
         {p && st && <div className="lib-add-pic">
           <div className="lib-add-pic-row">
             <label className="check"><input type="checkbox" checked={st.mc} onChange={e => setSt(startPic(p, e.target.checked, st))} /><span>Multicolor</span></label>

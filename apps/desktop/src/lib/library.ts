@@ -1,15 +1,19 @@
 /* The library (spec 10.6) in the app: which blocks can go in it, what a file of it is called and holds, the search, and
  * its pictures. Pure, so the views and the tests share it. */
-import { libraryHash, parsePsid, parseVsf, PICTURE_INFO, pictureFormatOf, pictureFromData, readMimirSnapshot, snapshotVicState, vicScreen, type BlockKind, type LibraryColors, type LibraryItem, type LibraryKind, type PsidInfo, type Snapshot, type SnapshotNote } from '@mimir/core';
+import { libraryColourRows, libraryHash, libraryTableValues, parsePsid, parseVsf, PICTURE_INFO, pictureFormatOf, pictureFromData, readMimirSnapshot, snapshotVicState, vicScreen, type AsmDataAs, type Block, type BlockKind, type LibraryColors, type LibraryItem, type LibraryKind, type PsidInfo, type Snapshot, type SnapshotNote } from '@mimir/core';
 import { builtinFont, gfxImage, pictureImage } from './gfxview';
 import { C64, hexRgb } from './palette';
+import { isColourBlock } from './colourlines';
+import { graphY, seriesOf, type Series } from './datagraph';
 
 /** each kind as the library names it: a folder, one of it, and many */
-export const LIB_KIND: Record<LibraryKind, { folder: string; one: string; many: string; icon: 'music' | 'sprite' | 'grid' | 'image' | 'flag' }> = {
+export const LIB_KIND: Record<LibraryKind, { folder: string; one: string; many: string; icon: 'music' | 'sprite' | 'grid' | 'image' | 'palette' | 'graph' | 'flag' }> = {
   sid: { folder: 'SIDs', one: 'SID tune', many: 'SID tunes', icon: 'music' },
   sprites: { folder: 'Sprites', one: 'sprite set', many: 'sprite sets', icon: 'sprite' },
   chars: { folder: 'Chars', one: 'charset', many: 'charsets', icon: 'grid' },
   bitmaps: { folder: 'Bitmaps', one: 'bitmap', many: 'bitmaps', icon: 'image' },
+  colours: { folder: 'Colour tables', one: 'colour table', many: 'colour tables', icon: 'palette' },
+  tables: { folder: 'Tables', one: 'table', many: 'tables', icon: 'graph' },
   snapshots: { folder: 'Snapshots', one: 'snapshot', many: 'snapshots', icon: 'flag' },
 };
 
@@ -49,8 +53,15 @@ export function snapInfo(item: Pick<LibraryItem, 'kind' | 'data'>): SnapInfo | n
 /** the library a block of this type goes in: music, sprite data, a charset and a bitmap (null: none) */
 export const libraryKindOf = (type: BlockKind): LibraryKind | null => (type === 'music' ? 'sid' : type === 'sprite' ? 'sprites' : type === 'charset' ? 'chars' : type === 'bitmap' ? 'bitmaps' : null);
 
-/** what is drawn of an item: its kind and bytes, and (a picture) whether it is multicolour and its file (the format) */
-export type LibraryShown = Pick<LibraryItem, 'kind' | 'data'> & { mc?: boolean; file?: string };
+/** the library a block of values goes in (Add to library's table: spec 10.6, Färgtabeller och tabeller): a colour table
+ *  among the colour tables, a table, words and a low/high table among the tables (null: it is no table; data can be
+ *  added as one too, when it is asked for) */
+export const libraryTableKindOf = (b: Pick<Block, 'type' | 'props'> | null | undefined): 'colours' | 'tables' | null =>
+  (!b ? null : isColourBlock(b) ? 'colours' : b.type === 'table' || b.type === 'words' || b.type === 'lohi' ? 'tables' : null);
+
+/** what is drawn of an item: its kind and bytes, (a picture) whether it is multicolour and its file (the format), and a
+ *  table's row or how its values are written */
+export type LibraryShown = Pick<LibraryItem, 'kind' | 'data'> & { mc?: boolean; file?: string; row?: number; as?: AsmDataAs };
 
 /** the colours the library draws in when an item has none of its own: those of the Graphics tab */
 export const LIB_COLORS: LibraryColors = { bg: 0, fg: 1, mc1: 15, mc2: 12 };
@@ -79,8 +90,24 @@ export function itemWhat(item: LibraryShown): string {
     const time = s.note.seconds != null ? `${s.note.seconds.toFixed(2)} s` : '';
     return [s.mimir ? 'snapshot' : `VICE${s.vice ? ` ${s.vice}` : ''} snapshot`, at, time].filter(Boolean).join(', ');
   }
+  if (item.kind === 'colours') {
+    const rows = libraryColourRows(item), c = rows[0]?.length ?? 0, word = `${c} colour${c === 1 ? '' : 's'}`;
+    return rows.length > 1 ? `${rows.length} frames of ${word}` : word;
+  }
+  if (item.kind === 'tables') {
+    const v = libraryTableValues(item), one = (item.as ?? 'bytes') === 'bytes', word = one ? 'byte' : item.as === 'lohi' ? 'value' : 'word';
+    const s = tableSeries(item), hex = (x: number) => `$${x.toString(16).padStart(one ? 2 : 4, '0')}`;
+    const span = !v.length ? '' : s?.signed ? `, ${s.min} to ${s.max}` : (([lo, hi]) => (lo === hi ? `, all ${hex(lo)}` : `, ${hex(lo)} to ${hex(hi)}`))([v.reduce((a, b) => Math.min(a, b)), v.reduce((a, b) => Math.max(a, b))]);
+    return `${v.length} ${word}${v.length === 1 ? '' : 's'}${item.as === 'lohi' ? ' in low/high tables' : ''}${span}`;
+  }
   return item.kind === 'sprites' ? `${n} sprite${n === 1 ? '' : 's'}` : `${n} character${n === 1 ? '' : 's'}`;
 }
+
+/** a table's values as a graph draws them (null: fewer than a graph has, or one value only) */
+export const tableSeries = (item: { data: Uint8Array; as?: AsmDataAs }): Series | null => {
+  const one = (item.as ?? 'bytes') === 'bytes';
+  return seriesOf(libraryTableValues(item), 0, 1, one ? 8 : 16, one ? 'bytes' : 'words');
+};
 
 /** where an item was taken from, as a line: its source's text and its addresses */
 export function itemFrom(item: Pick<LibraryItem, 'from' | 'own'>): string {
@@ -131,9 +158,12 @@ export function deepSidName(name: string, sid: Uint8Array): string {
 
 /** An item's sprites or characters as an image at 1x, `per` a row (all of them at most, one row when there are fewer),
  *  in its colours; `count` draws only the first so many (a thumbnail). A bitmap is its picture, 320 x 200, in the colours
- *  its file has (`mc` multicolour, `per`, `count` and `colors` are not used). */
-export function itemImage(item: Pick<LibraryItem, 'kind' | 'data'>, per: number, mc: boolean, colors: LibraryColors, count?: number): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
+ *  its file has (`mc` multicolour, `per`, `count` and `colors` are not used). A colour table is its colours, a row of
+ *  cells each row, and a table its curve, TABLE_PIC wide at most (to be shown at 1x). */
+export function itemImage(item: LibraryShown, per: number, mc: boolean, colors: LibraryColors, count?: number): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
   if (item.kind === 'bitmaps') return pictureImage(pictureFromData(item.data, mc));
+  if (item.kind === 'colours') return coloursImage(item);
+  if (item.kind === 'tables') return tableImage(item);
   if (item.kind === 'snapshots') {
     const p = snapInfo(item)?.picture ?? { width: 8, height: 6, pixels: new Uint8Array(48) };
     const rgba = new Uint8ClampedArray(p.width * p.height * 4), rgb = C64.map(hexRgb);
@@ -143,4 +173,45 @@ export function itemImage(item: Pick<LibraryItem, 'kind' | 'data'>, per: number,
   const unit = item.kind === 'sprites' ? 64 : 8;
   const end = count != null ? Math.min(item.data.length, count * unit) : item.data.length;
   return gfxImage(item.kind === 'sprites' ? 'sprites' : 'chars', item.data, 0, Math.max(end, 1), mc, colors, { per });
+}
+
+/** how large a colour table's and a table's picture is at most, in pixels */
+export const TABLE_PIC = { width: 192, height: 64 } as const;
+/** a colour table drawn: a cell each colour, a row each frame (one row wrapped at 32 colours) */
+function coloursImage(item: LibraryShown): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
+  let rows = libraryColourRows(item);
+  if (rows.length === 1 && rows[0].length > 32) rows = Array.from({ length: Math.ceil(rows[0].length / 32) }, (_, i) => rows[0].slice(i * 32, i * 32 + 32));
+  const cols = Math.max(1, ...rows.map(r => r.length)), n = Math.max(1, Math.min(rows.length, TABLE_PIC.height));
+  // (more colours a row than there are pixels: every so many of them)
+  const cw = Math.max(1, Math.min(16, Math.floor(TABLE_PIC.width / cols))), ch = Math.max(1, Math.min(16, Math.floor(TABLE_PIC.height / n)));
+  const width = Math.min(TABLE_PIC.width, cols * cw), height = n * ch, rgba = new Uint8ClampedArray(width * height * 4), rgb = C64.map(hexRgb);
+  for (let y = 0; y < height; y++) {
+    const row = rows[Math.floor(Math.floor(y / ch) * rows.length / n)] ?? [];
+    for (let x = 0; x < width; x++) {
+      const v = row[cols * cw > width ? Math.floor(x * cols / width) : Math.floor(x / cw)];
+      if (v == null) continue;
+      const c = rgb[v], o = (y * width + x) * 4;
+      rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = 255;
+    }
+  }
+  return { width, height, rgba };
+}
+/** a table drawn: its values as a curve from left to right, the lowest at the foot (signed when it reads so) */
+function tableImage(item: LibraryShown): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
+  const { width, height } = TABLE_PIC, rgba = new Uint8ClampedArray(width * height * 4), s = tableSeries(item);
+  const v = s ? Array.from(s.values) : libraryTableValues(item), n = v.length;
+  if (!n) return { width, height, rgba };
+  const lo = v.reduce((a, b) => Math.min(a, b)), hi = v.reduce((a, b) => Math.max(a, b));
+  const y = (x: number) => Math.round(s ? graphY(s, x, height) : hi === lo ? height / 2 : 3 + ((hi - x) / (hi - lo)) * (height - 6));
+  let was: number | null = null;
+  for (let x = 0; x < width; x++) {
+    // (the values under the pixel: one, or the lowest and the highest of several; joined to the pixel before)
+    const a = Math.min(n - 1, Math.floor(x * n / width)), b = Math.max(a + 1, Math.min(n, Math.floor((x + 1) * n / width)));
+    let top = Infinity, foot = -Infinity;
+    for (let k = a; k < b; k++) { const p = y(v[k]); top = Math.min(top, p); foot = Math.max(foot, p); }
+    if (was != null) { top = Math.min(top, was); foot = Math.max(foot, was); }
+    was = y(v[b - 1]);
+    for (let p = Math.max(0, top - 1); p <= Math.min(height - 1, foot); p++) { const o = (p * width + x) * 4; rgba[o] = 0x8f; rgba[o + 1] = 0xd6; rgba[o + 2] = 0xb4; rgba[o + 3] = 255; }
+  }
+  return { width, height, rgba };
 }

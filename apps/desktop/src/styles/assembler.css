@@ -62,7 +62,8 @@
 .asm-block .ab-fields > .ab-row > .ab-head { flex-basis: 100%; color: var(--fg-2); }
 .asm-block .ab-fields > .ab-row > .ab-head::before, .asm-block .ab-fields .ab-grid > .field > span:first-child::before, .insp-asm-type > .field > span:first-child::before, .insp-asm-count .field > span:first-child::before {
   content: ''; display: inline-block; width: 3px; height: 10px; margin-right: 6px; border-radius: 2px; background: var(--kind, var(--accent)); vertical-align: -1px; }
-.asm-block .ab-lib { max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 2px; }
+/* (flex: none: the dialog's column would press the list flat over a high preview, a colour table's player) */
+.asm-block .ab-lib { flex: none; max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 2px; }
 .asm-block .ab-lib .lib-row { cursor: pointer; }
 .asm-block .ab-none { padding: 10px; margin: 0; }
 /* the script that makes the block's graphics: the one chosen, and the animations and scripts to choose from */

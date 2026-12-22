@@ -321,6 +321,7 @@ can be kept:
 | **Save the n lines as shown, with addresses and bytes (.txt)…** | A text file as the lines look on screen. |
 | **Copy the n lines as source** | The source to the clipboard (`Ctrl+C`). |
 | **Copy the n lines as shown, with addresses and bytes** | The text to the clipboard. |
+| **Add the n bytes to the library as a table…** | Keeps the bytes as they are in the machine now, as a colour table or a table of values: a sine the program worked out, for example. The **Memory** tab's **Add to library…** does the same for the bytes selected there. See [Colour tables and sine tables](05-graphics-memory-library.md#colour-tables-and-sine-tables). |
 
 The source assembles back to the same bytes. What the assembler cannot give back as an instruction is written as
 `.byte`. The file name suggested is like `live_code_0813.asm`.

@@ -62,7 +62,8 @@ export const ASM_BLOCK_INFO: Record<AsmBlockKind, AsmBlockInfo> = {
   screen: { label: 'Screen', align: 0x400, unit: 1000, folder: 'screens', ext: 'bin', library: null, mc: false },
   music: { label: 'Music', align: 1, unit: 1, folder: 'music', ext: 'sid', library: 'sid', mc: false },
   data: { label: 'Data', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
-  table: { label: 'Table', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
+  // (the library's colour tables too: Insert block lists both)
+  table: { label: 'Table', align: 1, unit: 1, folder: 'data', ext: 'bin', library: 'tables', mc: false },
   text: { label: 'Text', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
   fill: { label: 'Fill', align: 1, unit: 1, folder: 'data', ext: 'bin', library: null, mc: false },
 };

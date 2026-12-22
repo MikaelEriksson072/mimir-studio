@@ -223,6 +223,7 @@ mimir-studio/
 │  ├─ src/asm-names.ts             Assemblern: var ett namn står och definieras (referenser, namnbyte, översikt) (10.7)
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
 │  ├─ src/screen-doc.ts            skärmeditorn: en textskärm som dokument, verktygen, stegen, källkoden, en skärm i källan och i en debuggad maskin (10.9)
+│  ├─ src/library-tables.ts        bibliotekets färgtabeller och tabeller: ramarna, värdena, som block och som rader i en källa (10.6)
 │  ├─ src/code-library.ts          makro- och kodbiblioteken: filformatet, makrona i en kod, kod gjord till makro, anropen, bokstavsgrupperna, sökningen (10.8)
 │  ├─ src/script-templates.ts      skriptmallarna: dekryptering och kryptering som spelen gör (10.3)
 │  ├─ src/script-debug.ts          en debugger för ett JavaScript-skript: `debug` (en session som stegar kod i skriptets minne, brytpunkter med villkor, bevakningar, stopp vid åtkomst, spår, profil; appens egna debuggers brytpunkter och Debug) (10.3)
@@ -4990,7 +4991,7 @@ igenkänning i ett som är länkat någon annanstans, en annan omaskad byte, fö
 `apps/desktop/e2e/overview.spec.ts` (namnge, nästa projekt får förslaget i översikten, paletten och menyn, glömma,
 inställningen).
 
-### 10.6 Biblioteket (SID-musik, sprites, teckenset, bitmappar och snapshots)
+### 10.6 Biblioteket (SID-musik, sprites, teckenset, bitmappar, färgtabeller, tabeller och snapshots)
 
 Det man hittar i ett program, en låt, en sprite-animation, ett teckenset, en bild, ska man kunna spara undan och titta på och
 lyssna på igen, oavsett vilket projekt som är öppet. Biblioteket är därför en mapp på datorn, inte en del av projektet:
@@ -5000,8 +5001,8 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
 `components/Library*.tsx`).
 
 - **Mappen.** Settings → General → *Library folder* (`libraryDir` bland verktygsinställningarna; tom: `Mimir\Library` i
-  dokumentmappen, bredvid projekten). I den finns `SIDs`, `Sprites`, `Chars`, `Bitmaps` och `Snapshots`, och `library.json`. Mappen skapas först
-  när något läggs till. Testerna har biblioteket i sin egen profil (`e2e/fixtures.ts`), aldrig i dokumentmappen.
+  dokumentmappen, bredvid projekten). I den finns `SIDs`, `Sprites`, `Chars`, `Bitmaps`, `Colour tables`, `Tables` och `Snapshots`,
+  och `library.json`. Mappen skapas först när något läggs till. Testerna har biblioteket i sin egen profil (`e2e/fixtures.ts`), aldrig i dokumentmappen.
 - **Filerna.** En låt är en PSID (en samplingsspelare utan play en RSID), samma `.sid` som DeepSID får (`musicSidFile`,
   8.6): blockets byte med init och play, och för en snapshots spelare rutinen som lägger tillbaka det den läser utanför
   blocket. Dess tre texter är namnet, kompositören (*Author*, `<?>` när den inte anges) och varifrån den togs
@@ -5076,6 +5077,44 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   text också); *Move to the Recycle Bin* frågar först och flyttar filen dit (`shell.trashItem`), så den kan tas
   tillbaka. Den som döper om eller tar bort filer i Utforskaren ser det när biblioteket läses igen (fliken läser det
   när den visas, och dess knapp *Read the library again*).
+- **Färgtabeller och tabeller** (2026-12-22, användarens önskan: "I library, lägg till så man kan spara färg tabeller och
+  sinus tabeller från re-assembler,debuggers och assembler. Dessa skall man kunna klistra in/ladda i assemblern."). Två
+  sorter till: `colours` (mappen `Colour tables`) och `tables` (mappen `Tables`: en sinus, en kurva, farter,
+  skärmradernas adresser). Det rena står i `packages/core/src/library-tables.ts`.
+  - **Filen** är tabellens byte som de är (`.bin`), utan laddadress, så andra verktyg läser den och en källa kan
+    importera den; en `.raw` eller `.prg` som läggs i mappen för hand läses också (bara `.prg` har en laddadress
+    först). Vad byten är står i `library.json` (`tidyLibraryTable`): en färgtabells `row`, så många färger en ram
+    (1–4096, utan: en enda tabell), och en tabells `as`: `bytes`, `words` eller `lohi`. Ord och låg/hög-tabeller
+    sparas som ord med den låga byten först; `lohi` säger att de skrivs som en tabell av låga byte och en av höga, och
+    ett sådant par som analysen hittat fogas ihop (`lohiWords`).
+  - **Från re-assemblern** (`tableDraft`, `lib/library-draft.ts`): högerklick i listningen på en färgtabell (*Add to
+    library (Colour tables)…*), en tabell, ord eller en låg/hög-tabell (*Add to library (Tables)…*), ett datablock (*Add
+    to library as a table…*) eller med byte markerade i ett av dem (*Add the N bytes selected to library as a table…*);
+    inspektorns *Add to library*; paletten. I fliken *Memory*: *Add to library…* i raden för det markerade.
+  - **Från debuggrarna**: medan något debuggas har dialogen valet *As the program has them* / *As the debugged machine
+    has them now*: filens byte, eller maskinens minne som det står. Från *Memory* och den levande koden (radernas
+    högerklick och *Save N lines*: *Add the N bytes to the library as a table…*) är maskinens valda från början, och de
+    enda där programmet inte har några byte (nollsidan, en sinus som räknas ut vid starten). Samma val finns i
+    Assemblerns debugger.
+  - **Från Assemblern** (`asmTableDraft`): editorns högerklick *Add table to the library…* (`mimir.libTable`) tar de
+    markerade raderna, annars blockets eller datats rader kring markören; inspektorns *Add to library* gör detsamma.
+    Raderna ska skriva byte i ett stycke, annars säger ett meddelande det. Namnet är etiketten; ett märke med
+    `colours=n` ger en färgtabell med n färger en ram, rader som alla är `.word` ger ord.
+  - **Dialogen** (`LibraryAdd`, `LibraryTable`) visar tabellen som den blir: färgerna spelade (samma spelare som
+    inspektorns), en tabell som sin kurva. Vad den är väljs där och är ifyllt: en färgtabell om blocket är det, eller om
+    byten ser ut som färger (alla 0–15, fler än en: `looksLikeColours`) och blocket inte är en tabell; *Colours a
+    frame*; bytes, ord eller låg/hög-tabeller.
+  - **I fliken** är korten färgerna i rader och kurvan. Det valda visas som i dialogen och kan ändras där (sparas en halv
+    sekund efter), med sina byte under.
+  - **In i Assemblern** på två sätt. *Insert block* → *Table* → *From the library* har båda sorterna; ett klick spelar
+    eller ritar tabellen, *As* börjar som den sparades, en färgtabell med ramar får märket `colours=n`, och *Change or
+    animate them…* tar färgerna (den första ramens) till *Colours* (10.7, *Färgtabeller*). Från fliken gör *Insert in the
+    source…*, dubbelklick på kortet eller högerklick detsamma med tabellen vald. Eller *Copy as source*: tabellens rader
+    med sina märken (`libraryTableText`), för projektets assembler, på urklipp att klistra in; det går i alla projekt.
+    Mitt val: utan ett Assembler-projekt öppet finns bara *Copy as source*.
+  - Skriptens `library` och MCP:s `library_add` har inte de två sorterna (de tar grafik och musik).
+  - Rättat på vägen: listan *From the library* i *Insert block* trycktes ihop till ett streck när förhandsvisningen under
+    den var hög (`.ab-lib` krympte i dialogens kolumn; nu `flex: none`).
 - **Snapshots** (2026-12-11, användarens önskan: "skapa en sektion i librarys för snapshots, låt användaren spara
   snapshots tagna där"). En snapshot tagen i debuggern (10.7, *Snapshots*) finns bara medan projektet är öppet; sparad
   i biblioteket är den en fil i mappen `Snapshots`, för alla projekt och efter en omstart, att börja debugga från igen.

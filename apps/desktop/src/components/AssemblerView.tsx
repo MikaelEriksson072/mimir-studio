@@ -409,6 +409,8 @@ export interface AssemblerTabProps {
   scripts: readonly UserScript[];
   onAddBlockScript: (t: ScriptTemplate) => string;
   onOpenScript: (name: string) => void;
+  /** the table at the caret (the lines selected, or the block or data the caret is in) added to the library */
+  onLibraryTable: () => void;
   /** a project's script given a new source (`what`: the step to undo, as it is named); false: there is no such script */
   onScriptSource: (name: string, source: string, what: string) => boolean;
   /** the macro and code libraries (spec 10.8), App's view in its form for the foot of the file list: a line there that
@@ -492,7 +494,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onLibraryTable, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -825,7 +827,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const reveal = useRef<{ path: string; line: number; col?: number; soft?: boolean } | null>(null);
   /** what the editor's keys and the gutter do (the editor is made once; these change every render) */
   const keys = useRef({ ultimate: () => { }, blockRun: () => { }, blockEdit: () => { }, debugger: () => { }, block: () => { }, comment: () => { }, run: () => { }, build: () => { }, step: () => { }, over: () => { }, out: () => { }, back: () => { }, backOver: () => { }, backOut: () => { }, runBack: () => { }, snap: () => { }, lastSnap: () => { }, cont: () => { }, driveStep: () => { }, toggleBp: (_p: string, _line: number) => { }, write: () => { }, open: (_p: string, _o?: OpenAt) => { }, tab: (_step: number) => { }, closeTab: () => { },
-    bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, bpSync: () => { }, bpFlush: () => { }, codeLib: (_kind: CodeLibKind) => { },
+    bookmark: () => { }, bmJump: (_dir: 1 | -1) => { }, bmClick: (_p: string, _line: number) => { }, bmSync: () => { }, bmFlush: () => { }, bpSync: () => { }, bpFlush: () => { }, codeLib: (_kind: CodeLibKind) => { }, libTable: () => { },
     split: () => { }, side: (_p: string, _o?: OpenAt) => { } });
 
   /* ---- the split: a second editor beside the first (or under it), on the same file or another, to write in two places
@@ -1000,6 +1002,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // the macro and code libraries (10.8): the lines selected (none: the macro the caret is in) made an item of one
     editor.addAction({ id: 'mimir.codeLibMacro', label: 'Add to the macro library…', contextMenuGroupId: '1_modification', contextMenuOrder: 0.6, run: here(() => keys.current.codeLib('macro')) });
     editor.addAction({ id: 'mimir.codeLibCode', label: 'Add to the code library…', contextMenuGroupId: '1_modification', contextMenuOrder: 0.7, run: here(() => keys.current.codeLib('code')) });
+    // the library (10.6): the bytes the lines selected write (none: the block's or the data's around the caret) as a table
+    editor.addAction({ id: 'mimir.libTable', label: 'Add table to the library…', contextMenuGroupId: '1_modification', contextMenuOrder: 0.8, run: here(() => keys.current.libTable()) });
     // the split: this file in it (beside the first editor), or the split closed
     editor.addAction(which === 'main'
       ? { id: 'mimir.split', label: 'Open in the split', contextMenuGroupId: 'navigation', contextMenuOrder: 100, run: () => { const m = editor.getModel(), p = m ? pathOfUri(m.uri) : null; if (p) keys.current.side(p); } }
@@ -2812,7 +2816,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   keys.current = { ...keys.current, ultimate: () => void runOnUltimate(), snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), driveStep: driveStepDbg, toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
-    closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into),
+    closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into), libTable: onLibraryTable,
     split: toggleSplit, side: (p: string, o?: OpenAt) => showSide(p, o ?? {}) };
   // what the rest of the window asks for: an address's line in the sources shown (Graphics, Memory, the inspector, the
   // Explorer), Run, Build or Debug (the title bar, F5 on another tab)

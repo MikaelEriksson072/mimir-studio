@@ -25,10 +25,10 @@ import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, COLORTABL
 import type { AsmPickDataResult } from '../../shared/ipc';
 import { graphPaths, graphValueText, graphWidth, seriesOf } from '../lib/datagraph';
 import { Icon } from '../lib/icons';
-import { LIB_COLORS, libraryOrder } from '../lib/library';
+import { itemWhat, LIB_COLORS, libraryOrder } from '../lib/library';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { relPath } from '../../shared/projects';
-import { useLibrary, type LibraryRef } from '../store/library';
+import { sameRef, useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
 import { Modal } from './Modal';
 import { AsmScriptBlockPane, type AsmScriptBlockHost, type BlockRan } from './AsmScriptBlock';
@@ -37,8 +37,8 @@ import { FramesPlayer } from './AsmFramePlayer';
 import { kindStyle } from '../lib/kindcolor';
 import { CountStepper, GfxScriptFields, scriptInRow, type GfxScriptStep } from './AsmGfxScript';
 import { codeWord, ownPick, scriptPickInfo, shortAbout, shortTitle, templatePick, type ScriptPick } from '../lib/scriptpick';
-import { ColorFramesPreview, ColorTableEditor, EFFECT_INFO } from './AsmColorTable';
-import type { ScriptBlockPlan } from '@mimir/core';
+import { ColorFramesPreview, ColorTableEditor, EFFECT_INFO, STRIP_MAX } from './AsmColorTable';
+import { isLibraryTable, libraryColourRows, libraryTableBlock, libraryTableValues, type ScriptBlockPlan } from '@mimir/core';
 
 const kr = typeof window !== 'undefined' ? window.kr : undefined;
 
@@ -159,12 +159,12 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const [isScript, setIsScriptState] = useState(!!p.script && (!!p.script.block || !!p.startScript));
   const [isComment, setIsComment] = useState(!!p.comment && !!p.startComment && !p.script?.block);
   const setIsScript = (on: boolean) => { setIsScriptState(on); if (on) setIsComment(false); };
-  const [kind, setKindState] = useState<AsmBlockKind>(p.kind ?? (p.lib ? (ASM_BLOCK_KINDS.find(k => ASM_BLOCK_INFO[k].library === p.lib!.kind) ?? 'sprite') : 'sprite'));
+  const [kind, setKindState] = useState<AsmBlockKind>(p.kind ?? (p.lib ? (p.lib.kind === 'colours' ? 'table' : ASM_BLOCK_KINDS.find(k => ASM_BLOCK_INFO[k].library === p.lib!.kind) ?? 'sprite') : 'sprite'));
   const info = ASM_BLOCK_INFO[kind];
-  const ofKind = useMemo(() => libItems.filter(i => i.kind === info.library), [libItems, info.library]);
+  // (a table: the library's tables and its colour tables)
+  const ofKind = useMemo(() => libItems.filter(i => i.kind === info.library || (kind === 'table' && i.kind === 'colours')), [libItems, info.library, kind]);
   const [from, setFrom] = useState<From>(p.lib ? 'library' : p.kind === 'text' ? 'typed' : p.kind === 'table' ? 'curve' : 'empty');
   const [libSel, setLibSel] = useState<LibraryItem | null>(startItem);
-  useEffect(() => { if (!libSel && startItem) setLibSel(startItem); }, [startItem]); // eslint-disable-line react-hooks/exhaustive-deps
   const [picked, setPicked] = useState<AsmPickDataResult | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   const [count, setCount] = useState(String(EMPTY_COUNT[kind]));
@@ -272,6 +272,27 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const setShape = (s: AsmDataAs) => { setShapeState(s); if (s === 'lohi') setFrom(f => (f === 'file' ? 'empty' : f)); };
   useEffect(() => { if (p.lib) setAs(kind === 'bitmap' || kind === 'music' ? 'file' : 'bytes'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** an item of the library chosen: a table is written as the library says it is (bytes, words, low/high tables), a
+   *  colour table marked as colours, in lines of its rows */
+  const chooseLib = (i: LibraryItem) => {
+    setLibSel(i);
+    if (!isLibraryTable(i.kind)) return;
+    const b = libraryTableBlock(i);
+    setShapeState(b.as ?? 'bytes'); setColours(!!b.colours);
+    if (b.as === 'lohi') setAs('bytes');
+  };
+  // (the item the dialog was opened with, as soon as the library is read)
+  const begun = useRef(false);
+  useEffect(() => { if (startItem && !begun.current) { begun.current = true; chooseLib(startItem); } }, [startItem]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** a colour table of the library chosen: its rows, a frame each */
+  const libRows = useMemo(() => (kind === 'table' && from === 'library' && libSel?.kind === 'colours' ? libraryColourRows(libSel) : null), [kind, from, libSel]);
+  /** those colours in the dialog's editor (Colours), to change or animate */
+  const editLibColours = () => {
+    if (!libRows || !libSel) return;
+    setColorTab({ ...COLOR_TABLE_DEFAULTS, colors: libRows[0].slice(0, STRIP_MAX), nibble: libSel.data.some(v => v >> 4) && libSel.data.every(v => !(v & 15)) ? 'high' : COLOR_TABLE_DEFAULTS.nibble });
+    setFrom('colors'); setAs(p.script ? lastColors.written : 'bytes');
+  };
+
   /** the curve the fields say (a number not typed yet: NaN, which asmCurve says) */
   const curveNow = useMemo((): AsmCurve => {
     const int = (s: string) => { const v = asmNumber(s); return v == null ? NaN : v; };
@@ -363,7 +384,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const labelProblem = !label ? 'a block needs a name' : asmLabel(label) !== label ? 'letters, digits and _ only, not a digit first or a mnemonic' : taken(label) ? (lohi || taken(label) !== label ? `the program has the name ${taken(label)} already` : 'the program has that name already') : null;
   const at = where === 'address' ? parseAddr(addr) : null;
   const addrProblem = where === 'address' && kind !== 'music' ? (at == null ? 'an address, $0000-$ffff' : ok && at + ok.bytes.length > 0x10000 ? `${fmtBytes(ok.bytes.length)} from $${h4(at)} go past $ffff` : null) : null;
-  const fileOnly = fromNow === 'library' || fromNow === 'file';
+  const fileOnly = (fromNow === 'library' && !lohi) || fromNow === 'file';
   // (a block a script makes is .byte lines: the script writes them, and the graphics it moves are kept as lines too)
   const asFile = as === 'file' && fileOnly && !gfxNow, asFormula = as === 'formula' && isCurve, asScript = as === 'script' && (isCurve || isColors) && !!p.script;
 
@@ -507,11 +528,12 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
       file: filePlan ? { path: relPath(dirOf(p.source), filePlan.path), offset: filePlan.offset } : null,
       ...(isTabular(kind) ? { as: shapeNow, values: ok.values ?? null, note: ok.note ?? null } : {}),
       // (a colour table's frames a line each, 64 colours a line at most)
-      ...(isColors && ok.colorFrames ? { per: Math.min(64, ok.colorFrames[0].length), colours: ok.colorFrames[0].length } : coloursOn ? { colours: true as const } : {}),
+      ...(isColors && ok.colorFrames ? { per: Math.min(64, ok.colorFrames[0].length), colours: ok.colorFrames[0].length }
+        : coloursOn ? (libRows ? { per: Math.min(64, libRows[0].length), colours: libRows[0].length } : { colours: true as const }) : {}),
       ...(asFormula ? { formula: curveNow } : {}),
       ...(kind === 'text' ? { enc: textEnc, end: textEnd, texts: ok.texts ?? null, encBefore: p.encBefore ?? null } : {}),
     };
-  }, [ok, label, kind, p.lang, info.mc, drawMc, at, filePlan, p.source, shapeNow, textEnc, textEnd, p.encBefore, asFormula, curveNow, isColors, coloursOn]);
+  }, [ok, label, kind, p.lang, info.mc, drawMc, at, filePlan, p.source, shapeNow, textEnc, textEnd, p.encBefore, asFormula, curveNow, isColors, coloursOn, libRows]);
   const text = useMemo(() => { if (!req) return null; try { return asmBlockText(req); } catch (e) { return { problem: errorText(e) }; } }, [req]);
   // (a block of the waveform script: its lines)
   const waveText = wave && 'plan' in wave && wave.plan.ok ? wave.plan.text : null;
@@ -524,7 +546,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     ?? (gfxPrep ? gfxPrep.problem ?? (gfxInProblem ? `the input ${gfxInProblem}` : null) : null);
   const ready = (asScript ? !!waveText && !busy : !!text && 'text' in text) && !problem;
   /** what the block is, in what is said when it goes in */
-  const whatWord = () => (isColors ? 'colour table' : isData && shape === 'words' ? (kind === 'table' ? 'table of words' : 'words') : lohi ? 'low/high byte tables' : kind === 'table' ? (isCurve ? `${curveWord(curve.shape)} table` : 'table') : info.label.toLowerCase());
+  const whatWord = () => (isColors || (coloursOn && libRows) ? 'colour table' : isData && shape === 'words' ? (kind === 'table' ? 'table of words' : 'words') : lohi ? 'low/high byte tables' : kind === 'table' ? (isCurve ? `${curveWord(curve.shape)} table` : 'table') : info.label.toLowerCase());
 
   const pick = async () => {
     setPickError(null);
@@ -696,13 +718,17 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
         {fromNow === 'library' && <div className="ab-lib" role="listbox" aria-label="The library's">
           {!ofKind.length ? <p className="muted small ab-none">{listing ? `The library has no ${LIB_WORD[kind]} yet: add some from a project's blocks (Add to library), or put files in its folder.` : 'Reading the library…'}</p>
             : ofKind.map(i => (
-              <div key={i.file} role="option" aria-selected={libSel?.file === i.file} className={cx('lib-row', libSel?.file === i.file && 'on')} onClick={() => setLibSel(i)} onDoubleClick={() => { setLibSel(i); }} title={i.file}>
+              <div key={`${i.kind}/${i.file}`} role="option" aria-selected={!!libSel && sameRef(libSel, i)} className={cx('lib-row', libSel && sameRef(libSel, i) && 'on')} onClick={() => chooseLib(i)} title={i.file}>
                 <div className="lib-row-pic">{i.kind === 'sid' ? <Icon name="music" size={18} />
                   : <LibraryThumb item={i} mc={!!i.mc} colors={i.colors ?? LIB_COLORS} per={i.kind === 'chars' ? 8 : i.kind === 'bitmaps' ? 1 : 2} count={i.kind === 'chars' ? 16 : 2} scale={1} max={48} />}</div>
-                <div className="lib-row-meta"><div className="lib-row-name">{i.name}</div><div className="muted small">{fmtBytes(i.data.length)}{i.mc ? ' · multicolour' : ''}</div></div>
+                <div className="lib-row-meta"><div className="lib-row-name">{i.name}</div><div className="muted small">{isLibraryTable(i.kind) ? itemWhat(i) : `${fmtBytes(i.data.length)}${i.mc ? ' · multicolour' : ''}`}</div></div>
               </div>
             ))}
         </div>}
+        {libRows && <>
+          <ColorFramesPreview frames={libRows} />
+          <div className="ab-row"><button type="button" className="btn small" onClick={editLibColours} title="The colours in the editor of a colour table, to change them or to give them an effect (a wash, a fade, a shine …)"><Icon name="pencil" size={13} />{libRows.length > 1 ? 'Change or animate the first frame…' : 'Change or animate them…'}</button></div>
+        </>}
         {fromNow === 'file' && <div className="ab-row">
           <button className="btn small" onClick={() => void pick()}><Icon name="folder" size={13} />{picked ? 'Another file…' : 'Choose a file…'}</button>
           {picked && <span className="small"><span className="mono">{picked.inside ?? picked.name}</span> <span className="muted">· {fmtBytes(picked.bytes.length)}{picked.inside ? ' · in the project' : ''}</span></span>}
@@ -719,6 +745,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
           {(kind === 'sprite' || kind === 'charset' || (kind === 'bitmap' && ok.picture)) && ok.bytes.some(v => v) && <LibraryThumb item={{ kind: kind === 'sprite' ? 'sprites' : kind === 'charset' ? 'chars' : 'bitmaps', data: ok.bytes }} mc={drawMc} colors={libSel?.colors ?? LIB_COLORS}
             per={kind === 'charset' ? 32 : kind === 'bitmap' ? 1 : 8} count={kind === 'charset' ? 128 : 16} scale={kind === 'bitmap' ? 1 : 2} max={kind === 'bitmap' ? 240 : 300} />}
           {isCurve && ok.raw && <CurveGraph raw={ok.raw} bits={shape === 'bytes' ? 8 : 16} />}
+          {kind === 'table' && fromNow === 'library' && !libRows && <CurveGraph raw={libraryTableValues({ data: ok.bytes, as: shape })} bits={shape === 'bytes' ? 8 : 16} />}
           <span className="muted small" aria-label="What the block is">{isColors && ok.colorFrames ? colorWhat(ok.colorFrames, colorTab.effect, ok.bytes.length) : isCurve ? `${asmCurveText(curveNow)}${shape !== 'bytes' ? `; ${dataWhat(shape, curveNow.count, ok.bytes.length)}` : ''}` : isFill ? `${ok.bytes.length} byte${ok.bytes.length === 1 ? '' : 's'} of $${ok.bytes[0].toString(16).padStart(2, '0')}` : isText && ok.texts ? textWhat(ok.texts, ok.bytes.length) : isData && shape !== 'bytes' ? dataWhat(shape, ok.values?.length ?? Math.ceil(ok.bytes.length / 2), ok.bytes.length) : blockWhat(kind, ok.bytes.length, !!ok.picture)}</span>
         </div>}
         {sid && <p className="small ab-sid mono">{sid.name || '(no name)'}{sid.author && sid.author !== '<?>' ? ` · ${sid.author}` : ''} · ${h4(sid.location)}-${h4(sid.location + sid.size - 1)} · init ${h4(sid.init)}{sid.play ? ` · play $${h4(sid.play)}` : ' · no play (it plays from its interrupt)'}</p>}
@@ -792,7 +819,7 @@ const KIND_TITLE: Record<AsmBlockKind, string> = {
   text: 'Text typed here, in screen codes or PETSCII; each text can end with a 0, start with its length, or have bit 7 set in its last character',
   fill: 'A fill: one value repeated, as many bytes as asked (.fill)',
 };
-const LIB_WORD: Record<AsmBlockKind, string> = { sprite: 'sprites', charset: 'charsets', bitmap: 'bitmaps', screen: 'a screen', music: 'music', data: 'data', table: 'a table', text: 'text', fill: 'a fill' };
+const LIB_WORD: Record<AsmBlockKind, string> = { sprite: 'sprites', charset: 'charsets', bitmap: 'bitmaps', screen: 'a screen', music: 'music', data: 'data', table: 'tables or colour tables', text: 'text', fill: 'a fill' };
 
 /** A curve drawn as the editor's graphs of data draw a table (lib/datagraph): its values, the highest and lowest at
  *  its left (signed when that is how they read) */

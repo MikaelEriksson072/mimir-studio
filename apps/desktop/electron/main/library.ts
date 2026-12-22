@@ -1,4 +1,4 @@
-/* The library's folder (spec 10.6): a folder for each kind (SIDs, Sprites, Chars, Bitmaps, Snapshots) with the files the user added and
+/* The library's folder (spec 10.6): a folder for each kind (SIDs, Sprites, Chars, Bitmaps, Colour tables, Tables, Snapshots) with the files the user added and
  * library.json, which keeps where each was taken from; playlists.json has the playlists of its SIDs. Only this store touches the folder; the renderer names a file
  * by its kind and its plain name in that kind's folder. One change at a time (a queue), as the quicksaves' history. */
 import { existsSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import {
   isLibraryFileName, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, libraryMaxBytes, libraryHash, libraryIndexJson, libraryItems, readLibraryFile, readLibraryIndex,
-  safeFileName, sidWithTexts, tidyLibraryMedia, uniqueLibraryName, withSnapshotNote, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind,
+  safeFileName, sidWithTexts, tidyLibraryMedia, tidyLibraryTable, uniqueLibraryName, withSnapshotNote, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind,
   LIBRARY_PLAYLISTS, playlistsFileChanged, playlistsFileRemoved, playlistsJson, playlistsNow, readPlaylists, type LibraryPlaylist,
 } from '@mimir/core';
 import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
@@ -100,7 +100,7 @@ export class LibraryStore {
       const mc = r.mc ?? req.entry.mc, media = req.kind === 'snapshots' ? tidyLibraryMedia(req.entry.media) : undefined;
       const entry: LibraryEntry = { kind: req.kind, file, name: req.entry.name.trim() || file.replace(/\.[^.]+$/, ''), added: Date.now(), hash: libraryHash(r.data),
         ...(req.entry.from ? { from: req.entry.from } : {}), ...(mc != null ? { mc } : {}), ...(req.entry.colors ? { colors: req.entry.colors } : {}),
-        ...(req.entry.digi ? { digi: req.entry.digi } : {}), ...(req.entry.busy?.length ? { busy: req.entry.busy } : {}), ...(media ? { media } : {}) };
+        ...(req.entry.digi ? { digi: req.entry.digi } : {}), ...(req.entry.busy?.length ? { busy: req.entry.busy } : {}), ...tidyLibraryTable(req.kind, req.entry), ...(media ? { media } : {}) };
       await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === entry.kind && e.file.toLowerCase() === file.toLowerCase())), entry]);
       return this.changed(req.kind, file);
     });
@@ -130,9 +130,10 @@ export class LibraryStore {
         const to = uniqueLibraryName(safeFileName(req.stem), extOf(req.file), others);
         if (to !== req.file) { await rename(p, join(this.folder(req.kind), to)); file = to; }
       }
-      const { data: _d, load: _l, own: _o, ...was } = item;
+      const { data: _d, load: _l, own: _o, row: _r, as: _a, ...was } = item;
       const entry: LibraryEntry = { ...was, file, hash: req.kind === 'sid' || req.kind === 'snapshots' ? libraryHash(data) : was.hash,
-        ...(req.name != null && req.name.trim() ? { name: req.name.trim() } : {}), ...(req.mc != null ? { mc: req.mc } : {}), ...(req.colors ? { colors: req.colors } : {}) };
+        ...(req.name != null && req.name.trim() ? { name: req.name.trim() } : {}), ...(req.mc != null ? { mc: req.mc } : {}), ...(req.colors ? { colors: req.colors } : {}),
+        ...tidyLibraryTable(req.kind, { row: req.row === undefined ? item.row : req.row, as: req.as ?? item.as }) };
       await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === req.kind && e.file.toLowerCase() === req.file.toLowerCase())), entry]);
       // (a .sid renamed, or with another name in it: the playlists' tunes are still that file)
       if (req.kind === 'sid' && (file !== req.file || entry.hash !== item.hash)) {

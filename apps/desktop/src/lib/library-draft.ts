@@ -2,11 +2,11 @@
  * charset, a bitmap with the memory its colours are looked for in. Add to library's dialog starts from it, and so does
  * the MCP tool library_add (lib/mcp-library.ts), so both add the same files. Pure, so the tests share it. */
 import {
-  charsetFile, findBlock, findPictureColors, flatColors, h4, musicSidFile, picture, spaceAddr, spriteFile,
-  type Addr, type AnalysisResult, type Block, type C64Picture, type LibraryColors, type LibraryDigi, type LibraryKind, type LibrarySource, type MusicPlayData, type PictureColorsAt, type PictureFormat, type RenderResult,
+  charsetFile, lohiWords, looksLikeColours, asmLineSpans, asmLabel, commentLabelAt, findBlock, findPictureColors, flatColors, h4, musicSidFile, picture, spaceAddr, spriteFile,
+  type Addr, type AsmCheck, type AsmDataAs, type AsmTypeTarget, type ScriptLang, type AnalysisResult, type Block, type C64Picture, type LibraryColors, type LibraryDigi, type LibraryKind, type LibrarySource, type MusicPlayData, type PictureColorsAt, type PictureFormat, type RenderResult,
 } from '@mimir/core';
 import { blockMc, spritePairColors } from './gfxlines';
-import { libraryKindOf } from './library';
+import { libraryKindOf, libraryTableKindOf } from './library';
 
 /** a bitmap for the library: its bytes, the 64 KB they are in (to take its screen and colour RAM from), where its
  *  colours are found there (multicolour or hires), and the formats Settings picks */
@@ -33,7 +33,15 @@ export interface LibraryDraft {
   digi?: LibraryDigi;
   busy?: [number, number][];
   pic?: PictureDraft;
+  /** a colour table's colours a row, how a table's values are written (what the dialog starts at), and its bytes */
+  row?: number;
+  as?: AsmDataAs;
+  table?: TableDraft;
 }
+
+/** a table's bytes, for the dialog to choose from: as the program has them (null: nothing is loaded there), and as the
+ *  machine being debugged has them now (null: nothing is debugged) */
+export interface TableDraft { file: Uint8Array | null; live: Uint8Array | null; show: 'file' | 'live' }
 
 /** what a draft is made with: the analysis and the source, where bytes were taken from, a music block as it plays
  *  (`dg`: it is a sample player's), the colours the Graphics tab draws in, and the picture formats of the settings */
@@ -101,4 +109,62 @@ export interface PictureSet extends LibraryColors { mc: boolean; screen: Addr | 
 export function draftPicture(p: PictureDraft, s: PictureSet): C64Picture {
   const flat = flatColors(s.mc, s), col = s.mc ? s.color : null;
   return picture({ mc: s.mc, bitmap: p.bitmap, screen: s.screen != null ? p.mem.subarray(s.screen, s.screen + 1000) : flat.screen, color: col != null ? p.mem.subarray(col, col + 1000) : flat.color, bg: s.bg });
+}
+
+/** the draft of a table: its bytes from the program or the machine (`show`), what it is taken as when nothing says it
+ *  (colours when every byte is one, else values) */
+function tableOf(t: TableDraft, kind: 'colours' | 'tables' | null, o: { name: string; from: LibrarySource; row?: number; as?: AsmDataAs }): LibraryDraft | null {
+  const data = (t.show === 'live' ? t.live ?? t.file : t.file ?? t.live);
+  if (!data?.length) return null;
+  const k = kind ?? (looksLikeColours(data) ? 'colours' : 'tables');
+  return { kind: k, bytes: data, data, name: o.name, from: o.from, ...(o.row && o.row < data.length ? { row: o.row } : {}), ...(o.as && o.as !== 'bytes' ? { as: o.as } : {}), table: t };
+}
+
+/** Bytes as a table for the library (spec 10.6, Färgtabeller och tabeller), from the re-assembler's listing or the Memory
+ *  tab: a block of values whole (a low/high table with its other half, as words), or the bytes `start`-`end`. `live`: reads
+ *  the memory of the machine being debugged at the addresses the analysis has (null: not that memory); `show`: the bytes the dialog starts at.
+ *  Null: there are no bytes. */
+export function tableDraft(env: Pick<DraftEnv, 'A' | 'R' | 'source'>, r: { start: Addr; end: Addr }, o: { live?: ((a: Addr, n: number) => Uint8Array | null) | null; show?: 'file' | 'live' } = {}): LibraryDraft | null {
+  const { A, R } = env, { start, end } = r;
+  if (end <= start) return null;
+  const b = findBlock(A.blocks, start), inside = !!b && start >= b.start && end <= b.end, kind = inside ? libraryTableKindOf(b) : null;
+  const lt = inside && b!.type === 'lohi' ? A.lohiTabs.get(b!.start) : undefined;
+  let loaded = false;
+  for (let a = start; a < end && !loaded; a++) loaded = A.owner[a] >= 0;
+  const take = (read: (a: Addr, n: number) => Uint8Array | null): Uint8Array | null => {
+    const n = end - start;
+    if (!lt) return read(start, n);
+    const lo = read(lt.lo + (start - b!.start), n), hi = read(lt.hi + (start - b!.start), n);
+    return lo && hi ? lohiWords(lo, hi) : null;
+  };
+  const live = o.live ? take(o.live) : null;
+  const t: TableDraft = { file: loaded ? take((a, n) => A.mem.slice(a, a + n)) : null, live, show: live && (o.show === 'live' || !loaded) ? 'live' : 'file' };
+  const as: AsmDataAs = lt ? 'lohi' : inside && b!.type === 'words' ? 'words' : 'bytes';
+  const name = R.labels.get(lt ? lt.lo + (start - b!.start) : start)?.name ?? `${kind === 'colours' ? 'colours' : 'table'}_${h4(spaceAddr(start))}`;
+  // (the name of a pair of tables: without the half it was read from)
+  return tableOf(t, kind, { name: lt ? name.replace(/_(?:lo|hi|low|high)$/i, '') || name : name, from: env.source(start, end), as, ...(inside && b!.props.row ? { row: b!.props.row } : {}) });
+}
+
+/** The lines `t` of an Assembler source as a table for the library: the bytes they write as the check has them, and as
+ *  the debugged machine has them (`live`); `text`: the source, for the name the lines have and to see words. Null: the
+ *  lines write nothing, or write in more than one place. */
+export function asmTableDraft(check: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, t: Pick<AsmTypeTarget, 'file' | 'from' | 'to' | 'kind' | 'colours'>, o: { text: string; lang: ScriptLang; project?: string | null; live?: Uint8Array | null }): LibraryDraft | null {
+  const spans = asmLineSpans(check).get(t.file), lines = o.text.replace(/\r\n?/g, '\n').split('\n');
+  let start = Infinity, end = -1, bytes = 0, words = true, first = 0;
+  for (let l = t.from; l <= t.to; l++) {
+    const s = spans?.get(l);
+    if (!s || s.end <= s.start) continue;
+    first ||= l;
+    start = Math.min(start, s.start); end = Math.max(end, s.end); bytes += s.end - s.start;
+    if (!/(?:^|\s)\.(?:word|wo|fillword|sint|addr)\b/i.test(lines[l - 1] ?? '')) words = false;
+  }
+  if (end <= start || bytes !== end - start) return null;
+  const take = (mem: Uint8Array) => mem.slice(start, end);
+  // (the label over the lines, or on their first one)
+  const label = commentLabelAt(o.text, t.from, o.lang);
+  const name = label && lines.slice(t.from - 1, first).some(x => x.includes(label)) ? label : `table_${h4(start)}`;
+  const kind = t.colours ? 'colours' : t.kind === 'table' || words ? 'tables' : null;
+  return tableOf({ file: take(check.asm.mem), live: o.live ? take(o.live) : null, show: 'file' }, kind, {
+    name: asmLabel(name), from: { ...(o.project ? { project: o.project } : {}), file: t.file, start, end }, as: words ? 'words' : 'bytes', ...(t.colours?.row ? { row: t.colours.row } : {}),
+  });
 }

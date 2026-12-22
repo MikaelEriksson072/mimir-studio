@@ -480,13 +480,13 @@ test('the re-assembler\'s debugger: the program stepped in Mimir\'s 6510 beside 
     await expect(menu).toContainText('Live code at $0818');
     await expect(menu.getByRole('menuitem')).toHaveText([/^Breakpoint here \(\$0818\)/, /^Breakpoint with a condition…/, /^Run to here \(\$0818\)/, /^Set the PC here \(\$0818\)/, /^Show in the listing/, /^Show in Memory/,
       // (the line is the one selected: what it is saved as, spec 13.2c Spara markerad levande kod)
-      /^Add the line to the re-assembler code library…/, /^Save the line as source \(\.asm\)…/, /^Save the line as shown, with addresses and bytes \(\.txt\)…/, /^Copy the line as source/, /^Copy the line as shown, with addresses and bytes/]);
+      /^Add the line to the re-assembler code library…/, /^Add the \d bytes? to the library as a table…/, /^Save the line as source \(\.asm\)…/, /^Save the line as shown, with addresses and bytes \(\.txt\)…/, /^Copy the line as source/, /^Copy the line as shown, with addresses and bytes/]);
     await menu.getByRole('menuitem', { name: /^Set the PC here \(\$0818\)/ }).click();
     await expect(liveCode.locator('tr.at-pc .live-adr')).toHaveText('0818');
     await expect(pcAdr(page)).toHaveText('0818');
     // (a line of data has no breakpoint and is not run to; Show in the listing shows the listing, the cursor there)
     await liveRow('0821').locator('.live-text').click({ button: 'right' });
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Show in the listing/, /^Show in Memory/, /^Add the line to the re-assembler code library…/, /^Save the line as source/, /^Save the line as shown/, /^Copy the line as source/, /^Copy the line as shown/]);
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Show in the listing/, /^Show in Memory/, /^Add the line to the re-assembler code library…/, /^Add the \d bytes? to the library as a table…/, /^Save the line as source/, /^Save the line as shown/, /^Copy the line as source/, /^Copy the line as shown/]);
     await menu.getByRole('menuitem', { name: /^Show in the listing/ }).click();
     await expect(liveCode.getByRole('radio', { name: 'LISTING' })).toBeChecked();
     await expect(listing(page).locator('.row.cur .adr')).toHaveText('0821');

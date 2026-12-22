@@ -13,7 +13,7 @@ import { GfxPreview, GfxZoom, PREVIEW_COLORS, type GfxMode } from './GfxPreview'
 import { charCount, charIndex, spriteCount, spriteIndex } from '../lib/charzoom';
 import { blockMc, sameSpriteColors, spriteColorsOf, spritePairColors } from '../lib/gfxlines';
 import type { GfxColors } from '../lib/gfxview';
-import { libraryKindOf } from '../lib/library';
+import { libraryKindOf, libraryTableKindOf } from '../lib/library';
 import { CyclesSection } from './Cycles';
 import { ColourTablePlayer } from './ColourStrip';
 import { isColourBlock } from '../lib/colourlines';
@@ -224,6 +224,8 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
           {FORMATTABLE.includes(blk.type) && <FormatFields blk={blk} defaultRow={blk.type === 'words' ? 1 : A.S.bytesPerRow} onFormat={onFormat} />}
           {blk.type === 'sprite' && <SpriteFields key={`${blk.start}-${blk.end}`} blk={blk} onSprites={onSprites} />}
           {isColourBlock(blk) && <ColourTablePlayer A={A} R={R} blk={blk} />}
+          {onAddToLibrary && libraryTableKindOf(blk) && <div className="merge-row"><button className="btn small" onClick={() => onAddToLibrary(blk.start)}
+            title={`Keep the ${isColourBlock(blk) ? 'colour table' : 'table'} in the library (the Library tab), for every project: it can be put in an Assembler project's source from there`}><Icon name="library" size={13} />Add to library</button></div>}
           {/* (what each does in its tip, not in a line under it: spec 14.1, Hjälptexterna) */}
           <label className="check" title={runRl ? `Written inside the ${words.pseudopc} of the relocated block: leave out the whole relocated block instead` : 'When off, the block stays in the source under #if and its bytes are left out'}><input type="checkbox" aria-label="Include in the build" disabled={!!runRl} checked={!project.excluded.includes(blk.start)} onChange={() => onToggleExcluded(blk.start)} /><span>Include in the build</span></label>
           <label className="check" title={`The export writes data/${lb ? lb.name : `block_${h4(blk.start)}`}.bin and the source loads it with .import binary`}><input type="checkbox" aria-label="Save as a binary file" checked={project.binary.includes(blk.start)} onChange={() => onToggleBinary(blk.start)} /><span>Save as a binary file</span></label>

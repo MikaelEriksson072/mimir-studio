@@ -26,7 +26,7 @@ import { ColorFramesPreview } from './AsmColorTable';
 import type { GfxColors } from '../lib/gfxview';
 import { asmColourFrames } from '../lib/asmgfx';
 
-export function AsmBlockType({ blk, look, lang }: { blk: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors }; lang: ScriptLang }) {
+export function AsmBlockType({ blk, look, lang, onLibrary }: { blk: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors }; lang: ScriptLang; /** the data or table block kept in the library, as a colour table or a table */ onLibrary?: () => void }) {
   const t = useAsmLink(s => s.blockTarget), check = useAsmLink(s => s.check), bs = useAsmLink(s => s.blockScript);
   // the bytes the lines write: the block's (else the caret is elsewhere)
   const span = useMemo(() => {
@@ -61,6 +61,8 @@ export function AsmBlockType({ blk, look, lang }: { blk: { start: Addr; end: Add
       <AsmBlockCountRow t={t} made={made ? by.join(' → ') : null} />
       <AsmBlockScriptRow t={t} lang={lang} span={span} look={look} />
       {t.colours && (t.kind === 'table' || t.kind === 'data') && <AsmColourPlayer t={t} />}
+      {onLibrary && (t.kind === 'table' || t.kind === 'data' || t.kind === 'words') && <div className="merge-row"><button type="button" className="btn small" onClick={onLibrary}
+        title={`Keep the ${t.colours ? 'colour table' : 'table'} in the library (the Library tab), for every project: Insert block puts it in a source from there`}><Icon name="library" size={13} />Add to library</button></div>}
     </div>
   );
 }

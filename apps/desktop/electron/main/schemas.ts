@@ -1,6 +1,6 @@
 /* zod schemas for everything that crosses the IPC boundary or is read from disk (spec 4.2). */
 import { z } from 'zod';
-import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, PLAYLIST_NAME_MAX, PLAYLIST_TUNES_MAX, PLAYLISTS_MAX, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
+import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, PLAYLIST_NAME_MAX, PLAYLIST_TUNES_MAX, PLAYLISTS_MAX, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, LIBRARY_ROW_MAX, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
 import { ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
 import { TERM_WRITE_MAX } from '../../shared/terminal';
 
@@ -538,7 +538,10 @@ export const gitStatusSchema = z.undefined().or(z.object({ log: z.number().int()
 export const gitDiffSchema = z.object({ path: gitPath, from: gitPath.optional(), staged: z.boolean().optional(), range: gitRangeSchema.optional() }).strict();
 
 /* ---- the library (spec 10.6): a file by its kind and its plain name in that kind's folder, never a path ---- */
-const libraryKind = z.enum(['sid', 'sprites', 'chars', 'bitmaps', 'snapshots']);
+const libraryKind = z.enum(['sid', 'sprites', 'chars', 'bitmaps', 'colours', 'tables', 'snapshots']);
+/** a colour table's colours a row, and how a table's values are written */
+const libraryRow = z.number().int().min(1).max(LIBRARY_ROW_MAX);
+const libraryAs = z.enum(['bytes', 'words', 'lohi']);
 const colorNo = z.number().int().min(0).max(15);
 const libraryColors = z.object({ bg: colorNo, fg: colorNo, mc1: colorNo, mc2: colorNo }).strict();
 /** a file's name in the library without its extension: no folder in it (main makes it safe and unique) */
@@ -556,12 +559,14 @@ export const libraryAddSchema = z.object({
     colors: libraryColors.optional(),
     digi: z.object({ nmi: z.boolean(), hz: z.number().min(0).max(1e6), irq: z.object({ handler: z.number().int().min(0).max(0xffff), kernal: z.boolean() }).strict().optional() }).strict().optional(),
     busy: z.array(z.tuple([z.number().int().min(0).max(0xffff), addr])).max(256).optional(),
+    row: libraryRow.optional(),
+    as: libraryAs.optional(),
     /** a snapshot's: the disks and tapes mounted when it was taken, and the pulse the tape stood at */
     media: z.object({ disks: z.array(mediaPath).max(MEDIA_MAX).optional(), disk: z.number().int().min(0).optional(), tapes: z.array(mediaPath).max(MEDIA_MAX).optional(), tape: z.number().int().min(0).optional(), tapePos: z.number().int().min(0).optional() }).strict().optional(),
   }).strict(),
 }).strict().refine(r => r.bytes.length <= libraryMaxBytes(r.kind), 'more than a file of its kind holds');
 export const libraryFileSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255) }).strict().refine(r => isLibraryFileName(r.kind, r.file), 'not a plain file name of the kind');
-export const libraryUpdateSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255), name: z.string().max(200).optional(), stem: libraryStem.optional(), mc: z.boolean().optional(), colors: libraryColors.optional() }).strict()
+export const libraryUpdateSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255), name: z.string().max(200).optional(), stem: libraryStem.optional(), mc: z.boolean().optional(), colors: libraryColors.optional(), row: libraryRow.nullable().optional(), as: libraryAs.optional() }).strict()
   .refine(r => isLibraryFileName(r.kind, r.file), 'not a plain file name of the kind');
 /** the playlists of the library's SIDs: a name and its tunes, each a plain file name of the SIDs with its bytes' hash */
 export const libraryPlaylistsSchema = z.object({ playlists: z.array(z.object({

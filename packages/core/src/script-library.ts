@@ -69,9 +69,9 @@ export interface ScriptLibraryRequest {
 /** the most a script asks to be added in one run */
 export const LIBRARY_REQUESTS = 32;
 
-const KIND_TEXT: Record<LibraryKind, string> = { sid: 'SID', sprites: 'sprites', chars: 'charset', bitmaps: 'bitmap', snapshots: 'snapshot' };
-/** the kinds a script has (the snapshots of the debugger are not given to scripts) */
-const SCRIPT_KINDS = LIBRARY_KINDS.filter(k => k !== 'snapshots');
+const KIND_TEXT: Record<LibraryKind, string> = { sid: 'SID', sprites: 'sprites', chars: 'charset', bitmaps: 'bitmap', colours: 'colour table', tables: 'table', snapshots: 'snapshot' };
+/** the kinds a script has (the snapshots of the debugger, the colour tables and the tables are not given to scripts) */
+const SCRIPT_KINDS = LIBRARY_KINDS.filter(k => k !== 'snapshots' && k !== 'colours' && k !== 'tables');
 
 /** What a request does, in words: for Last run and the messages. */
 export function libraryRequestText(r: ScriptLibraryRequest): string {
@@ -112,7 +112,7 @@ export function libraryApi(data: ScriptLibraryData | null, ctx: { mem: Uint8Arra
     return { start: at, end: at + b.length };
   };
 
-  const items = (data?.items ?? []).filter(i => i.kind !== 'snapshots').map(i => {
+  const items = (data?.items ?? []).filter(i => (SCRIPT_KINDS as readonly LibraryKind[]).includes(i.kind)).map(i => {
     const bytes = i.data.slice();
     const pic = i.kind === 'bitmaps' ? pictureFromData(i.data, !!i.mc) : null;
     const unit = i.kind === 'sprites' ? 64 : i.kind === 'chars' ? 8 : 0;

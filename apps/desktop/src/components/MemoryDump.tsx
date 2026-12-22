@@ -49,6 +49,8 @@ interface MemoryDumpProps {
   onMark: (id: string, range: { start: Addr; end: Addr }) => void;
   onShow: (a: Addr) => void;
   onCopy: (text: string) => void;
+  /** the bytes selected added to the library as a colour table or a table, as they are shown */
+  onLibrary?: (range: { start: Addr; end: Addr }) => void;
   /** an Assembler project (spec 10.7): nothing is marked here, and Show goes to the line in the sources that writes the
    *  bytes */
   source?: boolean;
@@ -76,7 +78,7 @@ const plainAddr = (a: Addr) => `$${h4(a)}`;
 /** the line over a bank's rows: `bank 1 · $8000–$9fff` */
 const bankLine = (bank: number, start: Addr, end: Addr) => `bank ${bank} · $${h4(start & 0xffff)}–$${h4((end - 1) & 0xffff)}`;
 
-export function MemoryDump({ source = false, live = null, A, R, cursor, sel, onCursor, onSelect, onClear, onMark, onShow, onCopy, bank, start, goTo, onView, spaces, fmt = plainAddr, resolve }: MemoryDumpProps) {
+export function MemoryDump({ source = false, live = null, A, R, cursor, sel, onCursor, onSelect, onClear, onMark, onShow, onCopy, onLibrary, bank, start, goTo, onView, spaces, fmt = plainAddr, resolve }: MemoryDumpProps) {
   const prefs = useUi(s => s.mon), setUi = useUi(s => s.set);
   const set = (p: Partial<MonPrefs>) => setUi({ mon: { ...useUi.getState().mon, ...p } });
   const { mode, lower, colors } = prefs;
@@ -411,6 +413,7 @@ export function MemoryDump({ source = false, live = null, A, R, cursor, sel, onC
           <span className="grow" />
           {!source && MARK.map(([id, label], i) => <button key={id} className={cx('btn small', i === enter && 'primary')} onClick={() => onMark(id, range)}
             title={i < 2 ? `Mark the selection as ${label.toLowerCase()}, named by its first word${i === enter ? ' (Enter)' : ''}` : undefined}>Mark as {label}{i === enter && <kbd>Enter</kbd>}</button>)}
+          {onLibrary && <button className="btn small" onClick={() => onLibrary(range)} title={`Keep the selected bytes in the library as a colour table or a table (a sine, a curve), for every project${live ? ': as the machine being debugged has them now' : ''}`}><Icon name="library" size={13} />Add to library…</button>}
           <button className="btn small ghost" onClick={() => onShow(range.start)}><Icon name={source ? 'code' : 'list'} size={13} />{source ? 'Show in the source' : 'Show in listing'}{source && <kbd>Enter</kbd>}</button>
         </> : <>
           {/* (one line, the rest under the ?: spec 14.1, Hjälptexterna) */}

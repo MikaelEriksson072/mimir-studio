@@ -411,7 +411,9 @@ draws it so too; **as the VIC registers say** goes back to what the program writ
 (a charset or a bitmap).
 
 **Add to library** keeps a copy of the sprites, the charset or the bitmap in your library for every project. See
-[Graphics, memory, music and the library](05-graphics-memory-library.md).
+[Graphics, memory, music and the library](05-graphics-memory-library.md). A table, a pointer table and a colour table have
+the button too: a sine or raster colours are kept to
+[put in a program of your own](05-graphics-memory-library.md#colour-tables-and-sine-tables).
 
 #### A character or a sprite enlarged
 
