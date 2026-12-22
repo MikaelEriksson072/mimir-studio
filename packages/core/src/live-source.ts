@@ -8,6 +8,7 @@ import { OPC } from './cpu/opcodes';
 import { asmOfLang, lineComment } from './code-lang';
 import { asmMnemonic, forcedMnemonic, labelFor, writesOpcode } from './render/dialect';
 import { validLabel } from './render/kick';
+import { usedName } from './c64/symbols';
 import { h2, h4 } from './util/hex';
 
 export interface LiveSourceOptions {
@@ -71,9 +72,15 @@ export function liveSource(lines: readonly LiveLine[], o: LiveSourceOptions = {}
   };
   /** an address an instruction uses: a line's label, a name defined above the code, else the number. `wide`: a
    *  16-bit operand (a zero page one is not a line's label: the assembler would not know its size in time) */
-  const operand = (t: Addr, wide: boolean): string => {
+  const operand = (t: Addr, wide: boolean, goes = false): string => {
     if (wide && starts.has(t)) return label(t);
     if (!starts.has(t)) { const n = nameAt(t); if (n) { outside.set(t, n); return n; } }
+    // (a byte after the first of what has several, as the debugger shows it: `IRQ_VECTOR+1`, by the first one's name)
+    const more = starts.has(t) || goes ? null : /\+([1-9])$/.exec(usedName(names, t) ?? '');
+    if (more) {
+      const at = t - +more[1], n = starts.has(at) || names?.get(at) !== usedName(names, t)!.slice(0, more.index) ? null : nameAt(at);
+      if (n) { outside.set(at, n); return `${n}+${more[1]}`; }
+    }
     return `$${wide ? h4(t) : h2(t)}`;
   };
   const byteText = (bytes: readonly number[]) => `.byte ${bytes.map(b => `$${h2(b)}`).join(', ')}`;
@@ -91,10 +98,10 @@ export function liveSource(lines: readonly LiveLine[], o: LiveSourceOptions = {}
       continue;
     }
     let mn = asmMnemonic(op.mn, asm), arg = '';
-    const abs = (t: Addr): string => {
+    const goes = op.flow === 'jsr' || op.flow === 'jmp', abs = (t: Addr): string => {
       // (an absolute operand in the zero page: kept absolute, as the bytes have it)
-      if (t < 0x100 && op.mode !== 'ind') { const f = forcedMnemonic(op.mn, '.abs', asm); mn = f.mn; return f.pre + (starts.has(t) ? `$${h4(t)}` : operand(t, true)); }
-      return operand(t, true);
+      if (t < 0x100 && op.mode !== 'ind') { const f = forcedMnemonic(op.mn, '.abs', asm); mn = f.mn; return f.pre + (starts.has(t) ? `$${h4(t)}` : operand(t, true, goes)); }
+      return operand(t, true, goes);
     };
     switch (op.mode) {
       case 'imm': arg = `#$${h2(lo)}`; break;
@@ -102,7 +109,7 @@ export function liveSource(lines: readonly LiveLine[], o: LiveSourceOptions = {}
       case 'izx': arg = `(${operand(lo, false)},x)`; break; case 'izy': arg = `(${operand(lo, false)}),y`; break;
       case 'abs': arg = abs(w); break; case 'abx': arg = `${abs(w)},x`; break; case 'aby': arg = `${abs(w)},y`; break;
       case 'ind': arg = `(${operand(w, true)})`; break;
-      case 'rel': arg = operand(raw, true); break;
+      case 'rel': arg = operand(raw, true, true); break;
       default: break;
     }
     body.push({ a: l.a, n: l.n, text: arg ? `${mn} ${arg}` : mn });

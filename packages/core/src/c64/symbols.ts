@@ -2,6 +2,7 @@
  * C64 symbol database — VIC-II, SID, CIA 1/2, KERNAL, vectors, ZP
  * ===================================================================== */
 import type { Addr, HwMatch, HwSymbol, SymbolRegion } from '../types';
+import { h4 } from '../util/hex';
 
 export interface SymbolDb {
   exact: Map<Addr, HwSymbol>;
@@ -135,5 +136,66 @@ export function hwSymbol(addr: Addr): HwMatch | null {
   }
   return null;
 }
+
+/**
+ * The names a debugger shows, by address: the C64's own (the hardware's registers, the vectors, the KERNAL's routines)
+ * and the program's (`own`, which win). As a map it has the names of places: what is at the PC, on a line of its own.
+ * What an instruction uses (`used`) has more, as the listing names it (hwSymbol): the bytes after the first of what has
+ * several (`$ffff` IRQ_VECTOR+1, `$fffb` NMI_VECTOR+1, `$07f9` SPRITE_PTRS+1), the screen, the colour RAM and the
+ * registers' mirrors. `mine`: the program has bytes of its own at an address (the screen's RAM is then no screen).
+ */
+export class DebugNames extends Map<Addr, string> {
+  /** the sprite pointers of the screens elsewhere than $0400 (onScreens): the first's address */
+  private pointers: readonly Addr[] = [];
+  private readonly views = new Map<string, DebugNames>();
+
+  constructor(own: Iterable<readonly [Addr, string]>, private readonly mine: (a: Addr) => boolean = () => false) {
+    super();
+    for (const s of SYM.exact.values()) this.set(s.addr, s.name);
+    for (const [a, n] of own) this.set(a, n);
+  }
+
+  /** the name of the address an instruction uses; `goes`: it goes there (a jsr, a jmp, a branch), so only a place's name does */
+  used(a: Addr, goes = false): string | undefined {
+    const n = this.get(a);
+    if (n != null || goes) return n;
+    const h = hwSymbol(a);
+    if (h && !(h.sym.name === 'SCREEN_RAM' && this.mine(a))) return h.text;
+    const p = this.pointers.find(x => a > x && a < x + 8 && this.has(x));
+    return p == null ? undefined : `${this.get(p)}+${a - p}`;
+  }
+
+  /** these names with `more` over them */
+  with(more: ReadonlyMap<Addr, string>): DebugNames {
+    const v = new DebugNames([...this, ...more], this.mine);
+    v.pointers = this.pointers;
+    return v;
+  }
+
+  /** These names with the sprite pointers of the screens at `screens` (AsmC64.screensShown), the last 8 bytes of each
+   *  one's 1 KB: `SPRITE_PTRS_0ff8` to `SPRITE_PTRS_0ff8+7` for the screen at $0c00. $0400's have theirs already. */
+  onScreens(screens: readonly Addr[]): DebugNames {
+    const at = screens.filter(s => s !== 0x0400).map(s => s + 0x3f8);
+    if (!at.length) return this;
+    const key = at.join();
+    let v = this.views.get(key);
+    if (!v) {
+      v = new DebugNames(this, this.mine);
+      v.pointers = at;
+      for (const p of at) if (!v.has(p) && !hwSymbol(p)) v.set(p, `SPRITE_PTRS_${h4(p)}`);
+      this.views.set(key, v);
+    }
+    return v;
+  }
+}
+
+/** `names` with `more` over them; a debugger's (DebugNames) stay one: a plain copy would not name all an instruction uses. */
+export function namesWith(names: ReadonlyMap<Addr, string>, more: ReadonlyMap<Addr, string>): ReadonlyMap<Addr, string> {
+  return names instanceof DebugNames ? names.with(more) : new Map([...names, ...more]);
+}
+
+/** The name in `names` of an address an instruction uses (DebugNames.used; a plain map's own name for it). */
+export const usedName = (names: ReadonlyMap<Addr, string> | undefined, a: Addr, goes = false): string | undefined =>
+  (names instanceof DebugNames ? names.used(a, goes) : names?.get(a));
 
 export const isIO = (a: Addr): boolean => a >= 0xd000 && a < 0xe000;

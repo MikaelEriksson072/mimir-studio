@@ -2,7 +2,7 @@
  * 6510's registers and flags (those the last step changed are marked), the instructions from the program counter on,
  * the watch list as the run has it now (what the last step changed marked), and the stack from its top down to the
  * stack pointer, with the return addresses said. */
-import { disassembleBytes, h2, h4, type Addr, type ScriptCheck, type ScriptMachine, type StackEntry } from '@mimir/core';
+import { disassembleBytes, h2, h4, namesWith, type Addr, type ScriptCheck, type ScriptMachine, type StackEntry } from '@mimir/core';
 import { createContext, useContext, useState } from 'react';
 import { cx } from '../lib/util';
 
@@ -103,7 +103,7 @@ export function DebugPanel({ m, prev, names: program, busy, running = 'Runningâ€
   const [whole, setWhole] = useState(false);
   const r = regsOf(m);
   // the script's code names its own addresses by its own labels, the program's code by the program's names
-  const names = m.inScript && m.check.labels.size ? new Map([...program, ...m.check.labels]) : program;
+  const names = m.inScript && m.check.labels.size ? namesWith(program, m.check.labels) : program;
   const chg = (k: keyof DebugRegs) => !!prev && prev[k] !== r[k];
   const set = !busy ? onReg : undefined;
   /** a register's value: a field to change it when the registers can be */

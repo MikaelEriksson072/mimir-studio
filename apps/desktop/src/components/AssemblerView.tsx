@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProp
 import { create } from 'zustand';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
-import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, SYM, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
 import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockCopy, scriptBlockCopyName, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockChainRetake, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_GFX_OF, BLOCK_GFX, asmGfxSeries, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, gfxScriptFits, gfxScriptMoves, gfxScriptStarter, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockPrepare, scriptBlockScripts, type AsmGfxStep, type BlockGfx, type BlockInputInfo, type ScriptBlockJob } from '@mimir/core';
@@ -50,7 +50,7 @@ import { ultimateDo, ultimateName, ultimateWindow, useUltimate } from '../lib/ul
 import { Splitter } from './Splitter';
 import { DebugPanel, regsOf, type DebugRegs } from './ScriptDebug';
 import { BreakpointsPanel, type BreakAddKind } from './Breakpoints';
-import { BreakCondModal, LoadStopList } from './ReasmDebug';
+import { BreakCondModal, LoadStopList, namesOnScreens } from './ReasmDebug';
 import { MediaSwitch } from './MediaSwitch';
 import { DriveBuiltCode, DriveCode, type DriveSourceLine } from './ReasmDrive';
 import { asmBreakKey, asmBreakPlace, asmBreakRows, asmWatchSpan, parseAsmBreakPlace, type AsmLineBreak } from '../lib/asmbreaks';
@@ -484,7 +484,7 @@ function AsmScreenPanel({ of, ...p }: Omit<ScreenPanelProps, keyof KeptPicture |
 }
 /** the debugger's panel and the drive's code, drawn again as a run goes on (useAsmRun's `live`) with what the view
  *  last gave them: both read the machine as it is */
-function LiveDebugPanel(p: ComponentProps<typeof DebugPanel>) { useAsmRun(x => x.panel); return <DebugPanel {...p} />; }
+function LiveDebugPanel(p: ComponentProps<typeof DebugPanel>) { useAsmRun(x => x.panel); return <DebugPanel {...p} names={namesOnScreens(p.names, p.m)} />; }
 function LiveDriveCode(p: ComponentProps<typeof DriveCode>) { useAsmRun(x => x.live); return <DriveCode {...p} />; }
 
 interface WorkspaceProps extends AssemblerTabProps {
@@ -4907,8 +4907,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     ? `Ready · ${plural(check.bytes, 'byte')}${check.entry != null ? `, starts at $${h4(check.entry)}` : ''}`
     : `${errors.length > 1 ? `${plural(errors.length, 'problem')} · ` : ''}${first.file !== shown ? `${first.file} ` : ''}${first.line ? `line ${first.line}: ` : ''}${first.msg}`;
   const names = useMemo(() => {
-    const own = (dbg ? dbg.c.check.labels : check?.check.labels) ?? new Map<Addr, string>();
-    return dbg?.m instanceof AsmC64 ? new Map<Addr, string>([...[...SYM.exact.values()].map(x => [x.addr, x.name] as [Addr, string]), ...own]) : own;
+    const c = dbg ? dbg.c.check : check?.check, own = c?.labels ?? new Map<Addr, string>();
+    return dbg?.m instanceof AsmC64 ? new DebugNames(own, a => !!c?.written[a]) : own;
   }, [dbg, check]);
   // the files the split can show: the files of the tabs (and the one it shows), then the folder's other sources
   const sideChoices = useMemo(() => {

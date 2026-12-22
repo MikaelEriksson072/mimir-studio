@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEv
 import { create } from 'zustand';
 import { CART_KEYS_TRIED, cheatRevert, cheatsApply, type Cheat } from '@mimir/core';
 import { cheatWrites } from '../lib/cheatrun';
-import { accessKey, compileCond, condStops, condText, type BreakInfo, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
+import { accessKey, compileCond, condStops, DebugNames, condText, type BreakInfo, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
 import { Modal } from './Modal';
 import { profileAddrOf, profileLineOf, type Profile, type ProfileSummary, type RasterSummary } from '@mimir/core';
 import { RasterPane } from './AsmRaster';
@@ -195,7 +195,13 @@ export interface ReasmSeen {
   profile: Profile | null; seconds: number | null; raster: RasterSummary | null;
   /** the run is going on (what is here is as of a moment ago) */
   running: boolean;
+  /** where the program has had its screen (AsmC64.screensShown; none: memory only), for the sprite pointers' names */
+  screens: readonly Addr[];
 }
+
+/** the debugger's names with the sprite pointers of the screens the machine has shown (memory only: as they are) */
+export const namesOnScreens = (names: ReadonlyMap<Addr, string>, m: unknown): ReadonlyMap<Addr, string> =>
+  (names instanceof DebugNames && m instanceof AsmC64 ? names.onScreens(m.screensShown()) : names);
 
 /** the machine's memory for Memory and Graphics, as it is now (a cartridge's ROM where it is mapped: `cart`, and
  *  `space` the listing's space of the bank it shows) */
@@ -563,7 +569,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const see = (d: Debugging, mem = memOf(d), running = false) => {
     const cover = d.m.cover; if (!cover) return;
     const whole = d.m instanceof AsmC64 ? d.m : null, names = h.current.labels;
-    setSeen(s => ({ p: d.p, cover, mem, trace: d.m.trace, n: (s?.n ?? 0) + 1, profile: d.m.profile, seconds: whole ? whole.seconds : null, raster: whole ? whole.rasterTime(a => names.get(a) ?? null) : null, running }));
+    setSeen(s => ({ p: d.p, cover, mem, trace: d.m.trace, n: (s?.n ?? 0) + 1, profile: d.m.profile, seconds: whole ? whole.seconds : null, raster: whole ? whole.rasterTime(a => names.get(a) ?? null) : null, running, screens: whole ? whole.screensShown() : [] }));
   };
   const liveAt = useRef(0);
   const publishLive = (d: Debugging, running: boolean) => {
@@ -1618,7 +1624,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
   const place = g.place, m = d.m, cpc = m.cpu.pc, pc = place ? place.addr : placeOf(m, g.host.has), own = !!place && (place.kind === 'listing' || place.kind === 'copy');
   const cart = m instanceof AsmC64 ? m.cart : null;
   // a cartridge: the names of the bank it shows (the banks share addresses)
-  const names = cart && m instanceof AsmC64 ? g.host.namesIn(m.space) : plain;
+  const names = cart && m instanceof AsmC64 ? g.host.namesIn(m.space) : plain, shownNames = namesOnScreens(names, m);
   const named = (a: Addr) => { const n = nameOf(a); return n.startsWith('$') ? n : `${n} (${addrText(a)})`; };
   const out = cart && pc >= SPACE && !own && m instanceof AsmC64 && m.attached ? `the cartridge attached (${m.attached})` : cart && cpc >= 0x8000 && pc >= SPACE && !own ? 'a bank of the cartridge the project does not have' : outside(cpc);
   const at = own ? (place!.kind === 'copy' ? `At $${h4(cpc)}, in a copy the program made of ${named(pc)}: the listing marks the instruction it was copied from` : named(pc))
@@ -1650,7 +1656,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
           title="The C64's screen: what the program shows. Continue in the whole C64 shows it while the program runs">C64 screen</button>
       </div>}
       <DebugFoldsCtx.Provider value={folds}>
-      <DebugPanel dense m={m} prev={d.prev} names={names} busy={g.busy} atBp={g.atBp && condHolds ? `${bpName ? `“${bpName}”, ` : ''}the instruction at ${addrText(pc)}${cond ? ` (${condText(cond)})` : ''}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
+      <DebugPanel dense m={m} prev={d.prev} names={shownNames} busy={g.busy} atBp={g.atBp && condHolds ? `${bpName ? `“${bpName}”, ` : ''}the instruction at ${addrText(pc)}${cond ? ` (${condText(cond)})` : ''}` : null} where={where} note={note} more={<>{ent && wrote && <div className="reasm-dbg-entered" role="group" aria-label="Code the program wrote">
           <p className="small">The run wrote <b className="mono">{spanText(wrote)}</b> ({(wrote.end - wrote.start).toLocaleString('en-US')} bytes) around it. As a file it is re-assembled like any program, its start where the run jumped to. Debugging ends.</p>
           <div className="reasm-dbg-entered-btns">
             <button className="btn small" onClick={() => g.takeMemory(true)} title="The memory as a file of this project, beside the files it has: the analysis reads the code where the run jumped to">Add to this project</button>
@@ -1732,13 +1738,13 @@ export type LiveSaveTo = 'library' | 'asm' | 'txt' | 'copy' | 'copy-shown';
  * Save button put it in the re-assembler's code library, in a file as source (.asm) or as shown with its addresses and
  * bytes (.txt), or on the clipboard as either (Ctrl+C: as source). The host makes the text (`onSave`).
  */
-export function ReasmLiveCode({ g, names, cursor, onMemory, onSave }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; cursor: Addr | null; onMemory: (a: Addr) => void; onSave: (lines: LiveLine[], to: LiveSaveTo) => void }) {
+export function ReasmLiveCode({ g, names: plain, cursor, onMemory, onSave }: { g: ReasmDebugger; names: ReadonlyMap<Addr, string>; cursor: Addr | null; onMemory: (a: Addr) => void; onSave: (lines: LiveLine[], to: LiveSaveTo) => void }) {
   // (drawn again as the program runs on, some ten times a second: a stop draws it through the debugger's own state)
   useRun(s => s.slow);
   const view = useRun(s => s.code), setView = showCode;
   const d = g.d, c64 = d?.m instanceof AsmC64 ? d.m : null;
   // where the run is: running on (`run`: read again as it goes), else the kind of place it stands at (whereOf)
-  const run = !!d && g.busy, place = g.place;
+  const run = !!d && g.busy, place = g.place, names = namesOnScreens(plain, c64);
   const at = d ? d.m.cpu.pc : null;
   const kind: RunPlace['kind'] | 'run' = run || !place ? 'run' : place.kind;
   const row = useRef<HTMLTableRowElement | null>(null), box = useRef<HTMLDivElement | null>(null);
@@ -2103,7 +2109,7 @@ export type ReasmDebugTab = 'run' | 'trace' | 'raster' | 'profile';
  * instruction (the Assembler's too). They are as of the run's last stop, a few times a second while it goes on, and
  * stay until the next Debug.
  */
-export function ReasmDebugTabs({ tab, onTab, seen, findings, profile, on, names, namesIn, fmt, nameOf, inProgram, onNavigate, onMarkCode, onRelocate, onMemory, onResetProfile, onUseRun }: {
+export function ReasmDebugTabs({ tab, onTab, seen, findings, profile, on, names: plain, namesIn: plainIn, fmt, nameOf, inProgram, onNavigate, onMarkCode, onRelocate, onMemory, onResetProfile, onUseRun }: {
   tab: ReasmDebugTab; onTab: (t: ReasmDebugTab) => void; seen: ReasmSeen; findings: readonly RunFinding[]; profile: ProfileSummary | null; on: boolean;
   /** `names`: the names by the listing's address (a bank's by its bank address); `namesIn`: those for a space's code,
    *  by the CPU's address; `fmt`: an address of the listing as a row shows it */
@@ -2115,6 +2121,8 @@ export function ReasmDebugTabs({ tab, onTab, seen, findings, profile, on, names,
   const tabs: [ReasmDebugTab, string, number | null][] = [['run', 'Debug run', findings.length], ['trace', 'Trace', seen.trace?.length ?? 0], ['raster', 'Raster time', seen.raster ? seen.raster.routines.length : null], ['profile', 'Profile', null]];
   const shown = tabs.some(([k]) => k === tab) ? tab : 'run';
   const mem = seen.p.check.mem;
+  const onScreens = (n: ReadonlyMap<Addr, string>) => (n instanceof DebugNames ? n.onScreens(seen.screens) : n);
+  const names = onScreens(plain), namesIn = (space: number) => onScreens(plainIn(space));
   const goLine = (_file: string, line: number) => onNavigate(profileAddrOf(line));
   const showText = (_file: string, line: number) => `Show ${nameOf(profileAddrOf(line))} in the listing`;
   return (

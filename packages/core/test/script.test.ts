@@ -394,6 +394,8 @@ describe('user scripts', () => {
     // a byte inside the block: the label before it and how far on
     expect(linkName(R, A, 0x0835)).toEqual({ at: 0x0835, name: `${data}+5`, what: 'label' });
     expect(linkName(R, A, 0xd020)).toMatchObject({ what: 'hardware' });
+    expect(linkName(R, A, 0xffff)).toEqual({ at: 0xffff, name: 'IRQ_VECTOR+1', what: 'hardware' });
+    expect(linkName(R, A, 0x07ff)).toEqual({ at: 0x07ff, name: 'SPRITE_PTRS+7', what: 'hardware' });
     expect(linkName(R, A, 0xe123)).toEqual({ at: 0xe123, name: '$e123', what: 'address' });
     const zp = { ...R, zp: new Map([[0xfb, { name: 'ptr' }], [0xfc, { name: 'ptr', off: 1 }]]) };
     expect(linkName(zp, A, 0xfb)).toMatchObject({ name: 'ptr', what: 'variable' });

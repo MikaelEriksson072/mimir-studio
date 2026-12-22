@@ -4335,3 +4335,36 @@ test('a snapshot of the library takes the place of another program and of its De
     await expect(snaps).toContainText('1');
   });
 });
+
+test('the sprite pointers of a screen elsewhere than $0400 are named in the live code and the trace once the program has its screen there', async ({ app, page, workDir }) => {
+  const vice = 'C:/C64/VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const file = join(workDir, 'pointers.prg');
+  // $080d: lda #$34 / sta $d018 / sta $0ff9 / sta $ffff / jmp *
+  writeFileSync(file, Uint8Array.from([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x31, 0, 0, 0,
+    0xa9, 0x34, 0x8d, 0x18, 0xd0, 0x8d, 0xf9, 0x0f, 0x8d, 0xff, 0xff, 0x4c, 0x18, 0x08]));
+  await waitForListing(page);
+  await stubDialogs(app, { open: [file] });
+  await page.keyboard.press('Control+o');
+  await expect(toast(page, 'Loaded pointers.prg at $0801')).toBeVisible();
+  await waitForListing(page);
+  await runsIn(page, /whole C64/);
+  await page.keyboard.press('Control+F5');
+  await expect(pcAdr(page)).toHaveText('080d', { timeout: 30_000 });
+  const live = page.getByRole('region', { name: 'Live code' }), next = page.getByRole('list', { name: 'Next instructions' });
+  await live.getByRole('radio', { name: 'LIVE' }).click();
+  const row = (a: string) => live.locator('tr.live-row', { has: page.locator('.live-adr', { hasText: a }) });
+  // (the screen is READY's at $0400 yet: $0ff9 is a number)
+  await expect(row('0812')).toContainText('sta $0ff9');
+  await expect(row('0815')).toContainText('sta IRQ_VECTOR+1');
+  await page.keyboard.press('F8');
+  await page.keyboard.press('F8');
+  await expect(pcAdr(page)).toHaveText('0812');
+  await expect(row('0812')).toContainText('sta SPRITE_PTRS_0ff8+1');
+  await expect(next).toContainText('sta SPRITE_PTRS_0ff8+1');
+  await page.keyboard.press('F8');
+  await page.getByRole('tab', { name: /^Debugger/ }).click();
+  await page.getByRole('tablist', { name: 'The debugger\'s run' }).getByRole('tab', { name: /^Trace/ }).click();
+  await expect(page.getByRole('table', { name: 'Trace of the run' })).toContainText('sta SPRITE_PTRS_0ff8+1');
+});

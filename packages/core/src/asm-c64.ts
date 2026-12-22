@@ -27,7 +27,7 @@ import { ScreenWatch } from './screen-watch';
 import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { linesOf, VicLineLog, type VicLineUse, type VicLinesKept } from './c64/vic-lines';
-import { lineGfxOf, type VicLineGfx } from './c64/vic-line-gfx';
+import { GFX_BORDER, GFX_DISPLAY, GFX_SEEN, GFX_WORDS, lineGfxOf, type VicLineGfx } from './c64/vic-line-gfx';
 import { putWrite, regsPlayed, regsRead, VIC_REG_COUNT, type VicRegsAt } from './c64/vic-regs';
 import { Profile, type ProfileWhere } from './asm-profile';
 import { MediaLog, type MediaTimeline } from './c64/media-log';
@@ -1415,6 +1415,26 @@ export class AsmC64 {
   }
 
 
+  /** the screens the frames drawn whole have shown rows of, a byte each: 64 of 1 KB (screensShown) */
+  private readonly screensSeen = new Uint8Array(64);
+
+  /** Where the program has had its screen: the 1 KB the VIC reads it from now ($D018 and the bank), and those the frames
+   *  drawn so far have shown rows of (a screen split, two screens shown in turn). In order. */
+  screensShown(): Addr[] {
+    const v = this.m, now = (v.vicBank << 4) | (v.vic.regs[0x18] >> 4), out: Addr[] = [];
+    this.screensSeen.forEach((on, i) => { if (on || i === now) out.push(i * 0x400); });
+    return out;
+  }
+
+  /** the screens the last frame's lines showed (each line's record: $D018 and the bank its graphics were fetched with) */
+  private seeScreens(): void {
+    const g = this.drawer.gfx(true);
+    for (let o = 0; o < g.length; o += GFX_WORDS) {
+      const a = g[o];
+      if ((a & (GFX_SEEN | GFX_DISPLAY | GFX_BORDER)) === (GFX_SEEN | GFX_DISPLAY)) this.screensSeen[((a >> 20) & 15) | (((a >> 24) & 3) << 4)] = 1;
+    }
+  }
+
   /** after an instruction: the VIC's cycles up to now drawn; a new frame: the writes of the one before kept for
    *  their marks */
   private tick(): void {
@@ -1430,7 +1450,7 @@ export class AsmC64 {
     // (a write of the instruction draws the VIC up to its cycle first: a frame can have ended there, before this; when
     // that was not counted, a program that writes as each frame ends, as Incoherent Nightmare's zoom does, kept the
     // picture of the frame before it began)
-    if (d.frames !== this.drawn) { this.frame = { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: d.frame! }; this.drawn = d.frames; this.media?.frameDone(d.frame!, m.cycles); }
+    if (d.frames !== this.drawn) { this.frame = { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: d.frame! }; this.drawn = d.frames; this.seeScreens(); this.media?.frameDone(d.frame!, m.cycles); }
     const line = m.vic.line;
     if (line === this.lastLine) return;
     if (this.tapeDue) this.tapeIntoDatasette();

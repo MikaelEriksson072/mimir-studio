@@ -14,7 +14,7 @@ import {
   addReloc, loadAddress, loadRange, moveReloc, relocAt, relocLoadedAt, removeReloc, type Reloc,
   addJunk, junkPlan, removeJunk, type JunkArea,
   removeViewOffset, setViewOffset, shiftText, shownAddress, shownTarget, viewOffsetAt, type ViewOffset,
-  assemblerRequestText, debugRequestText, checkScript, codeTitle, loadScripts, runChangeText, withRunChanges, scriptFits, runResults, setScriptParams, planScriptActions, DiskEdit, diskKindOf, planScriptsRequests, SCRIPTS_RUN_CHAIN, type ScriptsPlan, scriptBlocksData, endedWell, scriptStopAt, type Roms, type ScriptCheck, type ScriptEnv, callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CryptLoop, lineComment, filePad, fileRunPlan, fileRunResults, type ScriptFileResult, asmOfLang, langOf, templateSource, LANG_TITLE, patchLang, OPC, type ScriptTemplate, linkName, SYM, accessKey, breakKey, breakRows, breakSpan, driveKey, liveBreaks, tidyBreakInfo, tidyBreakName, withBreakInfo, type BreakRow, type BreakInfo, toggleAccessStop, reasmRunFindings, reasmProfile, condText, tidyCond, type AccessStop, type BreakCond, type MusicField, musicNames, newId, newScript, padName, scriptPlace, scriptEndText, scriptEnv, scriptName, scriptPatches, withoutScriptPatches, writeScriptRun, type ScriptRun, type ScriptLoaderData, type ScriptExportData, type ScriptExportRequest, applyExportRequest, type ScriptBuildData, type ScriptBuildRequest, buildRequestText, type ScriptSidData, type ScriptSidRequest, sidRequestText, type ScriptLibraryData, type ScriptLibraryRequest, type UserScript,
+  assemblerRequestText, debugRequestText, checkScript, codeTitle, loadScripts, runChangeText, withRunChanges, scriptFits, runResults, setScriptParams, planScriptActions, DiskEdit, diskKindOf, planScriptsRequests, SCRIPTS_RUN_CHAIN, type ScriptsPlan, scriptBlocksData, endedWell, scriptStopAt, type Roms, type ScriptCheck, type ScriptEnv, callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CryptLoop, lineComment, filePad, fileRunPlan, fileRunResults, type ScriptFileResult, asmOfLang, langOf, templateSource, LANG_TITLE, patchLang, OPC, type ScriptTemplate, linkName, DebugNames, accessKey, breakKey, breakRows, breakSpan, driveKey, liveBreaks, tidyBreakInfo, tidyBreakName, withBreakInfo, type BreakRow, type BreakInfo, toggleAccessStop, reasmRunFindings, reasmProfile, condText, tidyCond, type AccessStop, type BreakCond, type MusicField, musicNames, newId, newScript, padName, scriptPlace, scriptEndText, scriptEnv, scriptName, scriptPatches, withoutScriptPatches, writeScriptRun, type ScriptRun, type ScriptLoaderData, type ScriptExportData, type ScriptExportRequest, applyExportRequest, type ScriptBuildData, type ScriptBuildRequest, buildRequestText, type ScriptSidData, type ScriptSidRequest, sidRequestText, type ScriptLibraryData, type ScriptLibraryRequest, type UserScript,
   BLOCK_PAD_FORM, blockPad, padText, scriptNames, type BlockPad, type ScriptPad,
   bankFiles, bootBank, builtCartridge, cartBuild, cartridgeFiles, chipAddress, crtBanks, loadedRanges, compareCrt, describeCrt, expectedCartridge, fileOffsetBases, isCrt, openCartridge, parseCrt, SPACE, spaceAddr, spaceOf, spaceRender, spaceView, type Crt,
   type Addr, type AnalysisResult, type Block, type SpriteColors, type DriveCode, type Bookmark, type AsmBookmark, type AsmLineBreakpoint, type BuildScript, type ByteMove, type D64File, type PirateSlayerDisk, type PirateSlayerFile, type ParaProtectDisk, type ParaProtectFile, type DiskSpeedDisk, type DiskSpeedFile, type NumberFormat, type Override, type PackingInfo, type PackPrefs, type KickProblem, type ListingLine, type LoadedFile, type FileInput, type Patch, type PatchPlan, type Project, type RenderResult,
@@ -94,7 +94,7 @@ import { ListingView } from './components/ListingView';
 import { ListingKeysBox, useListingKeys } from './components/ListingKeys';
 import { sourceLineOf, type SourceDebugKey } from './lib/sourcedebug';
 import { CheatsView } from './components/CheatsView';
-import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, debugCodeLive, showDebugListing, useReasmDebug, type LiveSaveTo, type ReasmDebugTab } from './components/ReasmDebug';
+import { BreakCondModal, ReasmDebugBar, ReasmDebugSide, ReasmDebugTabs, ReasmLiveCode, debugCodeLive, namesOnScreens, showDebugListing, useReasmDebug, type LiveSaveTo, type ReasmDebugTab } from './components/ReasmDebug';
 import { liveBytes, liveListing, liveRangeText, liveSource, type LiveLine } from '@mimir/core';
 import { ReasmDriveCode } from './components/ReasmDrive';
 import { initValue } from './lib/scriptinit';
@@ -2922,16 +2922,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // (by the listing's address: a cartridge's bank's names at its bank addresses)
   const dbgLabels = useMemo(() => { const m = new Map<Addr, string>(); for (const [a, l] of R.labels) if (a >= 0) m.set(a, l.name); return m; }, [R]);
   // (the debugger's panel names the C64's own addresses too: the KERNAL's routines, the hardware's registers)
-  const dbgNames = useMemo(() => new Map<Addr, string>([...[...SYM.exact.values()].map(x => [x.addr, x.name] as [Addr, string]), ...dbgLabels]), [dbgLabels]);
+  const dbgNames = useMemo(() => new DebugNames(dbgLabels, a => A.owner[a] >= 0), [dbgLabels, A]);
   /** the names for code in a space of the listing, by the CPU's address: a cartridge's banks share addresses, so a
    *  bank's code is read with its own names, and those of the addresses every bank shares (RAM, the hardware) */
   const dbgNamesIn = useMemo(() => {
-    const sym = [...SYM.exact.values()].map(x => [x.addr, x.name] as [Addr, string]);
     const made = new Map<number, ReadonlyMap<Addr, string>>();
     return (space: number): ReadonlyMap<Addr, string> => {
       let m = made.get(space);
       if (!m) {
-        const off = space * SPACE, n = new Map<Addr, string>(sym);
+        const off = space * SPACE, n = new DebugNames([], a => A.owner[a] >= 0 || A.owner[off + a] >= 0);
         for (const [a, name] of dbgLabels) if (a < SPACE && (!space || !(A.owner[off + a] >= 0))) n.set(a, name);
         if (space) for (const [a, name] of dbgLabels) if (a >= off && a < off + SPACE) n.set(a - off, name);
         made.set(space, m = n);
@@ -6232,10 +6231,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    */
   const saveLiveCode = async (lines: LiveLine[], to: LiveSaveTo) => {
     if (!lines.length) return;
-    const n = lines.length, what = n === 1 ? '1 line' : `${n} lines`, span = liveRangeText(lines), proj = home?.name ?? project.name;
+    const n = lines.length, what = n === 1 ? '1 line' : `${n} lines`, span = liveRangeText(lines), proj = home?.name ?? project.name, names = namesOnScreens(dbgNames, reasmDbg.d?.m);
     const head = `Live code ${span} (${liveBytes(lines)} byte${liveBytes(lines) === 1 ? '' : 's'}) of ${proj}: the machine's memory as Mimir's debugger had it`;
-    const source = (o: { origin?: boolean; head?: string }) => liveSource(lines, { lang: codeLang, names: dbgNames, ...o }).join('\n');
-    const shown = (h?: string) => liveListing(lines, { names: dbgNames, ...(h ? { head: h } : {}) }).join('\n');
+    const source = (o: { origin?: boolean; head?: string }) => liveSource(lines, { lang: codeLang, names, ...o }).join('\n');
+    const shown = (h?: string) => liveListing(lines, { names, ...(h ? { head: h } : {}) }).join('\n');
     if (to === 'copy') return void copyText(source({ origin: true }), `Copied ${what} of the live code (${span}) as source`);
     if (to === 'copy-shown') return void copyText(shown(), `Copied ${what} of the live code (${span}) with addresses and bytes`);
     if (to === 'library') { useCodeLib.getState().set({ editing: { kind: 'reasm', lang: codeLang, code: source({}), from: `${proj} · live code ${span.replace('-', '–')}` } }); return; }

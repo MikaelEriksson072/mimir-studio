@@ -24,7 +24,7 @@ import { fileSpaces } from './spaces';
 import { OPC } from './cpu/opcodes';
 import { lineText, type LineTextSettings } from './render/lines';
 import { PETSCII_CONTROLS } from './c64/text';
-import { SYM } from './c64/symbols';
+import { SYM, hwSymbol, usedName } from './c64/symbols';
 import { findBlock } from './analyze/classify';
 import { h2, h4 } from './util/hex';
 import { profileWhereOf, type Profile } from './asm-profile';
@@ -488,6 +488,9 @@ export function linkName(R: Pick<RenderResult, 'labels' | 'zp'>, A: Pick<Analysi
   if (z) return { at, name: z.off ? `${z.name}+${z.off}` : z.name, what: 'variable' };
   const hw = SYM.exact.get(at);
   if (hw && !hw.name.includes('+')) return { at, name: hw.name, what: 'hardware' };
+  // a byte after the first of what has several (`IRQ_VECTOR+1`, `SPRITE_PTRS+3`)
+  const more = hw ? null : hwSymbol(at);
+  if (more && !more.mirror && SYM.exact.has(at - more.off)) return { at, name: more.text, what: 'hardware' };
   // inside a block: the label before it there (a byte of a table)
   const b = findBlock(A.blocks, at);
   if (b) for (let p = at - 1; p >= b.start && at - p < 0x1000; p--) { const q = R.labels.get(p); if (q) return { at, name: `${q.name}+${at - p}`, what: 'label' }; }
@@ -1246,7 +1249,7 @@ export interface PadInstruction { a: Addr; n: number; text: string; ill: boolean
 /** `bytes` disassembled as if at `at`, an instruction a line; a target with a name in `names` gets the name. */
 export function disassembleBytes(bytes: ArrayLike<number>, at: Addr, names?: ReadonlyMap<Addr, string>): PadInstruction[] {
   const out: PadInstruction[] = [];
-  const name = (v: number, w: 2 | 4) => names?.get(v) ?? `$${w === 2 ? h2(v) : h4(v)}`;
+  const name = (v: number, w: 2 | 4, goes = false) => usedName(names, v, goes) ?? `$${w === 2 ? h2(v) : h4(v)}`;
   for (let i = 0; i < bytes.length;) {
     const o = OPC[bytes[i]], a = (at + i) & 0xffff;
     if (i + o.len > bytes.length) { out.push({ a, n: 1, text: `.byte $${h2(bytes[i])}`, ill: false }); i++; continue; }
@@ -1256,9 +1259,9 @@ export function disassembleBytes(bytes: ArrayLike<number>, at: Addr, names?: Rea
       case 'imm': arg = ` #$${h2(lo)}`; break;
       case 'zp': arg = ` ${name(lo, 2)}`; break; case 'zpx': arg = ` ${name(lo, 2)},x`; break; case 'zpy': arg = ` ${name(lo, 2)},y`; break;
       case 'izx': arg = ` (${name(lo, 2)},x)`; break; case 'izy': arg = ` (${name(lo, 2)}),y`; break;
-      case 'abs': arg = ` ${name(w, 4)}`; break; case 'abx': arg = ` ${name(w, 4)},x`; break; case 'aby': arg = ` ${name(w, 4)},y`; break;
+      case 'abs': arg = ` ${name(w, 4, o.flow === 'jsr' || o.flow === 'jmp')}`; break; case 'abx': arg = ` ${name(w, 4)},x`; break; case 'aby': arg = ` ${name(w, 4)},y`; break;
       case 'ind': arg = ` (${name(w, 4)})`; break;
-      case 'rel': arg = ` ${name((a + 2 + ((lo ^ 0x80) - 0x80)) & 0xffff, 4)}`; break;
+      case 'rel': arg = ` ${name((a + 2 + ((lo ^ 0x80) - 0x80)) & 0xffff, 4, true)}`; break;
     }
     out.push({ a, n: o.len, text: mn + arg, ill: o.ill });
     i += o.len;
