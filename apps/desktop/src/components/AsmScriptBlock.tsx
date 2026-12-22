@@ -18,6 +18,8 @@ import type { ReactNode } from 'react';
 import { Icon } from '../lib/icons';
 import { ColorFramesPreview, ColorTableEditor } from './AsmColorTable';
 import { InputChoice } from './InputChoice';
+import { ScriptPickButton, ScriptPicker } from './ScriptPicker';
+import { codeWord, ownPick, scriptPickInfo, templatePick, type ScriptPick } from '../lib/scriptpick';
 import { cx, errorText } from '../lib/util';
 
 /** a script a block can call: the project's own, or the library's */
@@ -49,6 +51,12 @@ export interface AsmScriptBlockHost {
 
 /** the templates that are scripts for a block: those that declare an output */
 const TEMPLATES: readonly ScriptTemplate[] = [...JS_TEMPLATES, ...PY_TEMPLATES].filter(t => t.code && scriptBlockSpec(t.source, t.code).outputs.length > 0);
+/** those templates as rows of the window a script is chosen in (`+k`: the template at k, as a list's value was) */
+let templateRows: ScriptPick[] | null = null;
+const templatePicks = (): ScriptPick[] => (templateRows ??= TEMPLATES.map((t, k) => templatePick(t, `+${k}`, scriptPickInfo(t))));
+/** what the window a script is chosen in is open for: the block's first script, another after the last (`more`), the
+ *  one at `k` of the series in place of it (`step`), or one put before that one (`between`) */
+type Picking = { what: 'first' | 'more' } | { what: 'step' | 'between'; k: number };
 /** what a script declares, read once for each text (the series' lists ask it of every script and template) */
 const SPECS = new Map<string, ScriptBlockSpec>();
 const specOf = (s: Pick<BlockScript, 'source' | 'code'>): ScriptBlockSpec => {
@@ -75,7 +83,6 @@ const outClass = (p: BlockPort): string => {
 };
 /** what a script gives, as it is said: sprites: sprite[], count: number */
 const givesText = (spec: ScriptBlockSpec | undefined) => spec?.outputs.map(p => `${p.name}: ${p.typeText}`).join(', ') || 'no output';
-const codeWord = (c: BlockScript['code']) => (c === 'py' ? 'Python' : 'JavaScript');
 /** what a number in a value's field can be, as the field's tip says it */
 const CALC_TIP = `A number ($7f, %1010, 127, 1.5), a name of the program, or arithmetic with them: + - * / % (the remainder) ** (to the power of) and brackets, & | ^ ~ << >> for the bits, < or > first for the low or the high byte, and ${BLOCK_NUMBER_FUNCS.join(', ')}. A division keeps its fraction: floor, round and int make a whole number.`;
 const TABLE_TIP = 'A table of the source by its label (ramp, ramp[16] for 16 values, ramp+4 from its fifth byte), or the values written out: [1, 2*8, $ff], { x: 1, y: 2 }, "HELLO".';
@@ -113,8 +120,8 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
   // the scripts after it, in series (spec 10.7, Skript i serie): each goes on with what the ones before it gave
   const stepKey = useRef(block?.then.length ?? 0);
   const [then, setThen] = useState<StepState[]>(() => (block?.then ?? []).map((x, k) => ({ key: k, name: x.script, ins: Object.fromEntries(x.ins.map(i => [i.name, i.value])), takes: Object.fromEntries(x.takes.map(i => [i.name, i.from])) })));
-  // (the script of the series a script is being put before: its key, the list of scripts shown above it)
-  const [between, setBetween] = useState<number | null>(null);
+  // (the window a script is chosen in, and what it is open for)
+  const [picking, setPicking] = useState<Picking | null>(null);
   const steps = useMemo(() => then.map(st => { const s = scripts.find(x => x.name === st.name) ?? null; return { st, script: s, spec: s ? scriptBlockSpec(s.source, s.code) : null }; }), [then, scripts]);
   // (the last script's outputs are the block's)
   const lastScript = steps.length ? steps[steps.length - 1].script : script, lastSpec = steps.length ? steps[steps.length - 1].spec : spec;
@@ -281,16 +288,13 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
    *  `next`: the list is for a script put before that one, between two: only those that also give that one something
    *  to go on with (what one that does not makes would be left out of the block). */
   const goesBetween = (b: { specs: ScriptBlockSpec[] }, next: ScriptBlockSpec | null | undefined) => (x: Pick<BlockScript, 'source' | 'code'>) => carries(b.specs, specOf(x)) && (!next || blockChainFeeds(specOf(x), next));
-  const seriesOptions = (b: { specs: ScriptBlockSpec[]; names: string[] }, now?: BlockScriptChoice | null, next?: ScriptBlockSpec | null) => {
-    const can = goesBetween(b, next);
-    const mine = scripts.filter(x => x.from === 'project' && can(x)), lib = scripts.filter(x => x.from === 'library' && can(x));
-    const tpl = TEMPLATES.map((t, k) => ({ t, k })).filter(x => can(x.t)), last = b.names[b.names.length - 1] ?? 'the script before it';
-    return <>
-      {now && !can(now) && <option value={now.name}>{now.name} · {codeWord(now.code)} (cannot go on with what {last} gives)</option>}
-      {mine.length > 0 && <optgroup label="The project's scripts">{mine.map(x => <option key={x.name} value={x.name}>{x.name} · {codeWord(x.code)}</option>)}</optgroup>}
-      {lib.length > 0 && <optgroup label="The library's scripts">{lib.map(x => <option key={x.name} value={x.name}>{x.name} · {codeWord(x.code)}</option>)}</optgroup>}
-      {tpl.length > 0 && <optgroup label="A new script from a template">{tpl.map(({ t, k }) => <option key={`${t.name}-${t.code}`} value={`+${k}`}>{t.title} · {codeWord(t.code)}</option>)}</optgroup>}
-    </>;
+  const seriesRows = (b: { specs: ScriptBlockSpec[]; names: string[] }, now?: BlockScriptChoice | null, next?: ScriptBlockSpec | null): ScriptPick[] => {
+    const can = goesBetween(b, next), last = b.names[b.names.length - 1] ?? 'the script before it';
+    return [
+      ...(now && !can(now) ? [ownPick(now, scriptPickInfo(now), `It cannot go on with what ${last} gives.`)] : []),
+      ...scripts.filter(can).map(x => ownPick(x, scriptPickInfo(x))),
+      ...templatePicks().filter((_, k) => can(TEMPLATES[k])),
+    ];
   };
   /** what is wrong with a script of the series as it stands, said in its own frame (null: nothing): it takes no
    *  output of the scripts before it, so the block cannot run; or it takes only a number of theirs, so what it makes
@@ -307,15 +311,32 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     const newer = TEMPLATES.find(t => t.name === base && t.code === code && t.source !== x.script!.source && carries(b.specs, specOf(t)));
     return <>{x.st.name} cannot go on with what {last} gives ({gives}): it has no input that takes {what ? <span className="mono">{what.name}</span> : 'it'} in
       {taken.length ? <>, only a number of it, so what it makes takes the place of what {last} made</> : goesOn(b.specs, x.spec) ? <>, only a number of it</> : null}.{' '}
-      {newer ? <>The template <b>{newer.title}</b> as it is now takes it in: choose it in the list above, and a new copy is added to the project.</>
+      {newer ? <>The template <b>{newer.title}</b> as it is now takes it in: choose it with the button above (its window's tab Templates), and a new copy is added to the project.</>
         : <>A script goes on with it when it declares an input of that type, such as <span className="mono">{code === 'py' ? '#' : '//'} @in source: {(what?.typeText ?? 'byte[]').replace(/\[[^\]]*\]/, '[]').split(' ')[0]}</span>.</>}</>;
   };
-  /** the scripts a list offers: the project's, the library's, and a template's copy */
-  const scriptOptions = () => <>
-    {scripts.some(s => s.from === 'project') && <optgroup label="The project's scripts">{scripts.filter(s => s.from === 'project').map(s => <option key={s.name} value={s.name}>{s.name} · {codeWord(s.code)}</option>)}</optgroup>}
-    {scripts.some(s => s.from === 'library') && <optgroup label="The library's scripts">{scripts.filter(s => s.from === 'library').map(s => <option key={s.name} value={s.name}>{s.name} · {codeWord(s.code)}</option>)}</optgroup>}
-    <optgroup label="A new script from a template">{TEMPLATES.map((t, k) => <option key={`${t.name}-${t.code}`} value={`+${k}`}>{t.title} · {codeWord(t.code)}</option>)}</optgroup>
-  </>;
+  /** the window a script is chosen in, as it is open now: its name, what the script chosen is for, its rows (the
+   *  project's and the library's scripts, and the templates: a template's copy goes in the project), the row chosen
+   *  now, and what a row chosen does */
+  const pickerNow = (): { title: string; hint: ReactNode; items: ScriptPick[]; current: string | null; pick: (key: string) => void } | null => {
+    if (!picking) return null;
+    if (picking.what === 'first') return {
+      title: 'Script', hint: 'The script the block calls: it runs with the inputs given it, and the block holds what it gives.', current: script?.name ?? null,
+      items: [...scripts.map(s => ownPick(s, scriptPickInfo(s))), ...templatePicks()],
+      pick: v => { if (v.startsWith('+')) { const t = TEMPLATES[Number(v.slice(1))]; if (t) setName(host.addTemplate(t)); } else setName(v); },
+    };
+    if (picking.what === 'more') {
+      const b = before(steps.length), last = lastScript?.name ?? 'it';
+      return { title: 'Then another', hint: <>Another script after {last}, in series: it takes what that one gave (a table, graphics, a text) and goes on with it, and the block then writes what the last script gives. Here are the scripts that can take it in: one needs an input of its type.</>, current: null, items: seriesRows(b), pick: v => pickStep(v) };
+    }
+    if (!('k' in picking)) return null;
+    const k = picking.k, x = steps[k];
+    if (!x) return null;
+    const b = before(k), prev = b.names[b.names.length - 1] ?? 'the script before it';
+    if (picking.what === 'step') return { title: `Then ${k + 2}`, hint: <>The script that runs after {prev} and goes on with what it gave. Here are the scripts that can take that in.</>, current: x.script?.name ?? null, items: seriesRows(b, x.script), pick: v => pickStep(v, k) };
+    return { title: `A script between ${prev} and ${x.st.name}`, hint: <>A script put into the series here: it takes what {prev} gave and goes on with it, and {x.st.name} then goes on with what it gives. Here are the scripts that can take the one in and give the other something it takes.</>,
+      current: null, items: seriesRows(b, null, x.spec), pick: v => pickStep(v, k, true) };
+  };
+  const picker = pickerNow();
   /** an input's row: its name and type, its field (a number, a name, a table's label, values written out) with the
    *  tables of the source to pick from, and what it reads. `take`: of a script after the first, the list of what it
    *  can take from the scripts before it, in front of the field; one that takes has no field (`from` says whose) */
@@ -357,17 +378,12 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
       {kinds}
       <div className="ab-row">
         <span className="ab-head">Script</span>
-        <select aria-label="Script" className="scb-script" value={script ? name : ''} onChange={e => {
-          const v = e.target.value;
-          if (v.startsWith('+')) { const t = TEMPLATES[Number(v.slice(1))]; if (t) setName(host.addTemplate(t)); } else setName(v);
-        }}>
-          {!script && <option value="">{block?.script ? `${block.script} (no such script)` : 'Choose a script'}</option>}
-          {scriptOptions()}
-        </select>
+        <ScriptPickButton label="Script" value={script ? name : ''} text={script ? script.name : block?.script ? `${block.script} (no such script)` : 'Choose a script…'} sub={script ? codeWord(script.code) : null} bad={!script && !!block?.script}
+          title="The script the block calls. The window it opens has your scripts and the templates, each in its category (sprites, chars, bitmaps, screens, other)" onOpen={() => setPicking({ what: 'first' })} />
         {script?.from === 'project' && <button className="btn small" onClick={() => host.openScript(script.name)} title="Close this and show the script in the Scripts tab">Show the script</button>}
         {script?.from === 'library' && <span className="muted small">from the script library</span>}
       </div>
-      {!scripts.length && <p className="muted small scb-none">No script of the project or the library declares an output yet. A script for a block says what it takes and gives in comments (<span className="mono">@in count: word = 256</span>, <span className="mono">@out sine: byte[count]</span>) and gives its outputs with <span className="mono">block.output("sine", values)</span>: choose a template above to start from one.</p>}
+      {!scripts.length && <p className="muted small scb-none">No script of the project or the library declares an output yet. A script for a block says what it takes and gives in comments (<span className="mono">@in count: word = 256</span>, <span className="mono">@out sine: byte[count]</span>) and gives its outputs with <span className="mono">block.output("sine", values)</span>: the button above has templates to start from.</p>}
       {spec?.about && <p className="small scb-about">{spec.about}</p>}
       {colorNow && <div className="scb-colors" role="group" aria-label="The colours">
         <ColorTableEditor table={colorNow} onChange={changeColors} auto={colorFrames?.auto ?? null} />
@@ -383,25 +399,15 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
         {steps.map((x, k) => {
           const st = x.st, b = before(k), nth = k + 2;
           const change = (c: Partial<StepState>) => setThen(list => list.map((y, j) => (j === k ? { ...y, ...c } : y)));
-          const prev = b.names[b.names.length - 1] ?? 'the script before it', fits = goesBetween(b, x.spec);
+          const prev = b.names[b.names.length - 1] ?? 'the script before it', fits = goesBetween(b, x.spec), canBetween = scripts.some(fits) || TEMPLATES.some(fits);
           return (<Fragment key={st.key}>
-            {between === st.key && <div className="ab-row scb-then-add scb-between">
-              <span className="ab-head">Between</span>
-              <select autoFocus aria-label={`A script between ${prev} and ${st.name}`} className="scb-script" value="" title={`A script put into the series here: it takes what ${prev} gave and goes on with it, and ${st.name} then goes on with what it gives. The list has the scripts that can take the one in and give the other something it takes`}
-                onChange={e => { pickStep(e.target.value, k, true); setBetween(null); }} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setBetween(null); } }}>
-                <option value="">{scripts.some(fits) || TEMPLATES.some(fits) ? <>A script between {prev} and {st.name}…</> : <>No script can go between {prev} and {st.name}</>}</option>
-                {seriesOptions(b, null, x.spec)}
-              </select>
-            </div>}
             <div className="scb-step" role="group" aria-label={`Step ${nth} of the series`}>
               <div className="ab-row">
                 <span className="ab-head">Then</span>
-                <select aria-label={`Then ${nth}`} className="scb-script" value={x.script ? st.name : ''} title={`The script that runs after ${b.names[b.names.length - 1] ?? 'the one before it'} and goes on with what it gave`} onChange={e => pickStep(e.target.value, k)}>
-                  {!x.script && <option value="">{st.name} (no such script)</option>}
-                  {seriesOptions(b, x.script)}
-                </select>
+                <ScriptPickButton label={`Then ${nth}`} value={x.script ? st.name : ''} text={x.script ? st.name : `${st.name} (no such script)`} sub={x.script ? codeWord(x.script.code) : null} bad={!x.script}
+                  title={`The script that runs after ${b.names[b.names.length - 1] ?? 'the one before it'} and goes on with what it gave`} onOpen={() => setPicking({ what: 'step', k })} />
                 {x.script?.from === 'project' && <button className="btn small" onClick={() => host.openScript(st.name)} title="Close this and show the script in the Scripts tab">Show {st.name}</button>}
-                <button className="btn small" aria-label={`Put a script before step ${nth}`} aria-pressed={between === st.key} title={`Put a script into the series between ${prev} and ${st.name}: it goes on with what ${prev} gives, and ${st.name} with what it gives`} onClick={() => setBetween(v => (v === st.key ? null : st.key))}><Icon name="plus" size={12} />Before</button>
+                <button className="btn small" aria-label={`Put a script before step ${nth}`} aria-haspopup="dialog" disabled={!canBetween} title={canBetween ? `Put a script into the series between ${prev} and ${st.name}: it goes on with what ${prev} gives, and ${st.name} with what it gives` : `No script can go between ${prev} and ${st.name}: one must take what ${prev} gives and give ${st.name} something it takes`} onClick={() => setPicking({ what: 'between', k })}><Icon name="plus" size={12} />Before</button>
                 <button className="btn small" aria-label={`Take step ${nth} out of the series`} title={`Take ${st.name} out of the series: the scripts after it take what the ones before it give, where they can`} onClick={() => dropStep(k)}><Icon name="x" size={12} />Remove</button>
               </div>
               {x.spec?.about && <p className="small scb-about">{x.spec.about}</p>}
@@ -426,10 +432,9 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
         })}
         {spec.outputs.length > 0 && <div className="ab-row scb-then-add">
           <span className="ab-head">Then</span>
-          <select aria-label="Then another" className="scb-script" value="" title={`Another script after ${lastScript?.name ?? 'it'}, in series: it takes what that one gave (a table, graphics, a text) and goes on with it. The block then writes what the last script gives. The list has the scripts that can take it in: one needs an input of its type`} onChange={e => pickStep(e.target.value)}>
-            <option value="">{anyGoesOn(before(steps.length)) ? <>Another script goes on with what {lastScript?.name ?? 'it'} gives…</> : <>No script can go on with what {lastScript?.name ?? 'it'} gives</>}</option>
-            {seriesOptions(before(steps.length))}
-          </select>
+          {(() => { const can = anyGoesOn(before(steps.length)), last = lastScript?.name ?? 'it'; return (
+            <ScriptPickButton label="Then another" value="" disabled={!can} text={can ? `Another script goes on with what ${last} gives…` : `No script can go on with what ${last} gives`}
+              title={`Another script after ${last}, in series: it takes what that one gave (a table, graphics, a text) and goes on with it. The block then writes what the last script gives. The window has the scripts that can take it in: one needs an input of its type`} onOpen={() => setPicking({ what: 'more' })} />); })()}
         </div>}
         <div className="scb-ports" role="table" aria-label="Outputs">
           <div className="scb-ports-head muted small">Outputs{steps.length ? ` of ${lastScript?.name ?? steps[steps.length - 1].st.name}` : ''} <span>· the block writes each ticked one into the source itself, under the label given here, which must be a new name (not one the sources have): a table with <span className="mono">.byte</span>, <span className="mono">.word</span> or <span className="mono">.text</span> lines, a number a constant, code its instructions</span></div>
@@ -468,6 +473,8 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
       {[...(fresh?.plan.warnings ?? []), ...(fresh?.notes ?? [])].map((w, k) => <p key={k} className="small muted scb-note">{w}</p>)}
       {problems.length > 0 && <div className="small warn-text scb-problems" role="alert">{problems.slice(0, 6).map((x, k) => <p key={k}>{x}</p>)}{problems.length > 6 ? <p>… and {problems.length - 6} more</p> : null}</div>}
     </div>
+    {picker && <ScriptPicker title={picker.title} hint={picker.hint} items={picker.items} current={picker.current} onClose={() => setPicking(null)} onPick={p => { setPicking(null); picker.pick(p.key); }}
+      noOwn={<>No script of the project or the library {picking?.what === 'first' ? 'declares an output yet' : 'can go on with it'}. A script for a block says what it takes and gives in comments (<span className="mono">@in count: word = 256</span>, <span className="mono">@out sine: byte[count]</span>): the tab Templates has ready ones.</>} />}
     <div className="modal-foot">
       <span className="muted small grow">{busy ? 'The script is running…' : 'Nothing goes in the source until the script\'s values fit their types and the sources assemble with the block in them.'}</span>
       {busy && <button className="btn" onClick={host.stop}><Icon name="x" size={13} />Stop</button>}

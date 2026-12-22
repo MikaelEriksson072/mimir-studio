@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { stubDialogs } from './helpers';
+import { pickScript, stubDialogs } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -54,7 +54,7 @@ test('the inputs of a script block that have alternatives are lists: true and fa
     await page.keyboard.press('Control+End');
     await page.getByRole('button', { name: 'Insert block' }).click();
     await insert.getByRole('radio', { name: 'Script' }).click();
-    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'pick · JavaScript' });
+    await pickScript(insert.getByLabel('Script', { exact: true }), 'pick · JavaScript');
     const inputs = insert.getByRole('table', { name: 'Inputs' });
     await expect(inputs.getByRole('row')).toHaveCount(4);
     // (the type is said as the script wrote it)
@@ -143,7 +143,7 @@ test('the Inspector\'s Script and Insert block show a script\'s bool and its nam
   await test.step('the Inspector: the star\'s filled is a list of true and false; false chosen draws its edge only, at once', async () => {
     await line(/ship:\s+\.fill/).click();
     await openInspector();
-    await block.getByRole('combobox', { name: 'Script', exact: true }).selectOption({ label: 'Sprite animation: spinning star · JavaScript' });
+    await pickScript(block.getByRole('button', { name: 'Script', exact: true }), 'Sprite animation: spinning star · JavaScript');
     await expect.poll(flat).toContain('\n// @script anim_star\n// @out sprites = ship\n// @out count = ship_count\n// @generated ');
     await openInspector();
     await expect(state).toContainText('up to date');

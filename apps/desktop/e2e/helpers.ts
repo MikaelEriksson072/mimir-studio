@@ -282,3 +282,37 @@ export async function fromSubmenu(page: Page, ...path: string[]): Promise<void> 
 /** the title and start folder of every stubbed dialog so far */
 export const dialogOptions = (app: ElectronApplication): Promise<{ title?: string; defaultPath?: string }[]> =>
   app.evaluate(() => ((globalThis as unknown as { dialogOptions?: { title?: string; defaultPath?: string }[] }).dialogOptions ?? []).map(o => ({ title: o.title, defaultPath: o.defaultPath })));
+
+/** The window a script is chosen in (ScriptPicker.tsx), which a script's button opens in place of the pull-down list
+ *  that was there: `scriptPicker(page)` is the window. */
+export const scriptPicker = (page: Page): Locator => page.locator('.modal.script-picker');
+/** The script picker opened from a script's button and shown in a tab (and, the templates, in a language), with every
+ *  category and nothing typed: the window, whose rows are `getByRole('option')`. */
+export async function openScriptPicker(control: Locator, tab?: 'Your scripts' | 'Templates', lang?: 'JavaScript' | 'Python'): Promise<Locator> {
+  const page = control.page(), picker = scriptPicker(page);
+  if (!(await picker.isVisible())) await control.click();
+  await expect(picker).toBeVisible();
+  if (tab) await picker.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
+  if (lang) await picker.getByRole('radiogroup', { name: 'Templates in' }).getByRole('radio', { name: lang, exact: true }).click();
+  await picker.getByRole('radiogroup', { name: 'Category' }).getByRole('radio', { name: /^All/ }).click();
+  return picker;
+}
+/** A script chosen with a script's button, by what the pull-down list called it: `stretch · JavaScript` a script of
+ *  the project or the library, `Sprite animation: spinning star · JavaScript` a template (its whole title), and
+ *  `New script · Python` the button at the window's foot. */
+export async function pickScript(control: Locator, label: string): Promise<void> {
+  const page = control.page(), m = /^(.*) · (JavaScript|Python)$/.exec(label);
+  if (!m) throw new Error(`pickScript: "${label}" is not "name · JavaScript" or "name · Python"`);
+  const [, name, lang] = m, code = lang === 'Python' ? 'py' : 'js';
+  const picker = scriptPicker(page);
+  // (the window may be open already: looked at first, or opened by another button than the script's own)
+  if (!(await picker.isVisible())) await control.click();
+  await expect(picker).toBeVisible();
+  if (name === 'New script') { await picker.getByRole('button', { name: label, exact: true }).click(); await expect(picker).toHaveCount(0); return; }
+  for (const tab of ['Your scripts', 'Templates'] as const) {
+    await openScriptPicker(control, tab, tab === 'Templates' ? lang as 'JavaScript' | 'Python' : undefined);
+    const row = picker.locator(`[role="option"][data-code="${code}"]`).and(picker.locator(`[data-label=${JSON.stringify(name)}]`));
+    if (await row.count()) { await row.first().dblclick(); await expect(picker).toHaveCount(0); return; }
+  }
+  throw new Error(`pickScript: the window has no "${label}"`);
+}

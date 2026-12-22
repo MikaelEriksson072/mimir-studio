@@ -36,6 +36,7 @@ import { HelpTip } from './HelpTip';
 import { LINT_SOURCE, MAKE_SOURCE } from '../lib/assembler';
 import { buildSeen, problemsNow, withChanged } from '../lib/asmbuild';
 import { cx, errorText, fmtBytes, store } from '../lib/util';
+import { ownPick, scriptPickInfo, templatePick } from '../lib/scriptpick';
 import { DirSwitch, backKey, unseen, useAltHeld, useDebugDir } from './DebugDir';
 import { SNAPS_MOST, SnapshotsButton, debugSnaps, dropDebugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, takeDebugSnap, type DebugSnap } from './DebugSnapshots';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmBreakInfo, type AsmMachineKind, type AsmSplit, type AsmTabs } from '../store/assembler';
@@ -93,12 +94,15 @@ type OnMenu = (x: number, y: number, items: MenuItem[], owner?: string) => void;
  *  a tab that stays (else in the preview tab, when it is not open yet) */
 type OpenAt = { line?: number; col?: number; soft?: boolean; keep?: boolean };
 
+/** a template as the Inspector's Script offers it: its row in the window a script is chosen in has the key the
+ *  Inspector asks for it by (+tpl:js:anim_star) */
+const starterRow = (t: ScriptTemplate): AsmBlockScript['starters'][number] => ({ name: t.name, title: t.title, code: t.code as 'js' | 'py', row: templatePick(t, `+tpl:${t.code}:${t.name}`, scriptPickInfo(t)) });
 /** the templates that make graphics of each kind (the sprite animations), the Inspector's Script's to start from */
 const GFX_STARTERS = Object.fromEntries((['sprite', 'char', 'bitmap', 'screen'] as const).map(g => [g, [...JS_TEMPLATES, ...PY_TEMPLATES]
-  .filter(t => (t.code === 'js' || t.code === 'py') && gfxScriptFits({ source: t.source, code: t.code }, g)).map(t => ({ name: t.name, title: t.title, code: t.code as 'js' | 'py' }))])) as Record<BlockGfx, { name: string; title: string; code: 'js' | 'py' }[]>;
+  .filter(t => (t.code === 'js' || t.code === 'py') && gfxScriptFits({ source: t.source, code: t.code }, g)).map(starterRow)])) as Record<BlockGfx, AsmBlockScript['starters']>;
 /** and those that go on with graphics a script before them made (they take them in): the Inspector's Then's */
 const GFX_MOVERS = Object.fromEntries((['sprite', 'char', 'bitmap', 'screen'] as const).map(g => [g, [...JS_TEMPLATES, ...PY_TEMPLATES]
-  .filter(t => (t.code === 'js' || t.code === 'py') && gfxScriptMoves({ source: t.source, code: t.code }, g)).map(t => ({ name: t.name, title: t.title, code: t.code as 'js' | 'py' }))])) as Record<BlockGfx, { name: string; title: string; code: 'js' | 'py' }[]>;
+  .filter(t => (t.code === 'js' || t.code === 'py') && gfxScriptMoves({ source: t.source, code: t.code }, g)).map(starterRow)])) as Record<BlockGfx, AsmBlockScript['starters']>;
 /** the templates a script block can call: those that declare an output (an AI client is told them, and a copy of one
  *  is added to the project when a block it asked for calls it) */
 const BLOCK_TEMPLATES = [...JS_TEMPLATES, ...PY_TEMPLATES].filter(t => (t.code === 'js' || t.code === 'py') && scriptBlockSpec(t.source, t.code).outputs.length > 0);
@@ -3873,12 +3877,12 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
    * own label (asmGfxWrap): its lines are what the script makes, as many as it makes, each time it runs ---- */
   /** the scripts of the project and the library that can make each kind of graphics */
   const gfxChoices = useMemo(() => {
-    const of = (g: BlockGfx): AsmBlockScript['choices'] => blockScripts.filter(s => gfxScriptFits(s, g)).map(s => ({ name: s.name, from: s.from, code: s.code === 'py' ? 'py' : 'js' }));
+    const of = (g: BlockGfx): AsmBlockScript['choices'] => blockScripts.filter(s => gfxScriptFits(s, g)).map(s => ({ name: s.name, from: s.from, code: s.code === 'py' ? 'py' : 'js', row: ownPick(s, scriptPickInfo(s)) }));
     return { sprite: of('sprite'), char: of('char'), bitmap: of('bitmap'), screen: of('screen') } as Record<BlockGfx, AsmBlockScript['choices']>;
   }, [blockScripts]);
   /** and those that can go on with what a script before them made (the Inspector's Then) */
   const gfxMovers = useMemo(() => {
-    const of = (g: BlockGfx): AsmBlockScript['movers'] => blockScripts.filter(s => gfxScriptMoves(s, g)).map(s => ({ name: s.name, from: s.from, code: s.code === 'py' ? 'py' : 'js' }));
+    const of = (g: BlockGfx): AsmBlockScript['movers'] => blockScripts.filter(s => gfxScriptMoves(s, g)).map(s => ({ name: s.name, from: s.from, code: s.code === 'py' ? 'py' : 'js', row: ownPick(s, scriptPickInfo(s)) }));
     return { sprite: of('sprite'), char: of('char'), bitmap: of('bitmap'), screen: of('screen') } as Record<BlockGfx, AsmBlockScript['movers']>;
   }, [blockScripts]);
   /** the program the blocks read as the last check has it (made once for each check) */

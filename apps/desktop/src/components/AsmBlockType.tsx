@@ -20,6 +20,8 @@ import { cx } from '../lib/util';
 import { STATE_ICON, STATE_WORD } from './AsmScriptsDock';
 import { AsmFramePlayer } from './AsmFramePlayer';
 import { InputChoice } from './InputChoice';
+import { ScriptPickButton, ScriptPicker } from './ScriptPicker';
+import { codeWord, type ScriptPick } from '../lib/scriptpick';
 import { ColorFramesPreview } from './AsmColorTable';
 import type { GfxColors } from '../lib/gfxview';
 import { asmColourFrames } from '../lib/asmgfx';
@@ -128,8 +130,9 @@ const OUT_TYPE: Record<string, string> = { sprite: 'sprite[]', char: 'char[]', b
 function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: ScriptLang; span: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors } }) {
   const b = useAsmLink(s => s.blockScript);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  // (the script of the series a script is being put before: the list of scripts shown above it)
-  const [between, setBetween] = useState<number | null>(null);
+  // (the window a script is chosen in, and what it is open for: the block's script, another after the last (`more`),
+  // the one at `k` of the series in place of it (`step`), or one put before that one (`between`))
+  const [picking, setPicking] = useState<{ what: 'first' | 'more' } | { what: 'step' | 'between'; k: number } | null>(null);
   const mine = !!b && b.file === t.file && b.markLine === t.markLine;
   const sb = mine ? b!.sb : null;
   // (what is typed goes when the block's inputs or its scripts change)
@@ -137,8 +140,9 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
   useEffect(() => setDrafts({}), [insKey]);
   if (!mine || !b) return null;
   const g = BLOCK_GFX[b.gfx], cm = lang === '64tass' ? ';' : '//', ask = (d: AsmScriptDo) => useAsmLink.getState().request('blockScript', { scriptDo: d });
-  const listed = new Set(b.choices.map(c => c.name)), project = b.choices.filter(c => c.from === 'project'), library = b.choices.filter(c => c.from === 'library');
-  const word = (c: 'js' | 'py') => (c === 'py' ? 'Python' : 'JavaScript');
+  const listed = new Set(b.choices.map(c => c.name));
+  /** a script's language, as a button says it after its name (a script that is not there: nothing) */
+  const langOf = (name: string) => { const c = b.choices.find(x => x.name === name) ?? b.movers.find(x => x.name === name); return c ? codeWord(c.code) : null; };
   // (`step`: which of the block's scripts the input is of, 0 the first; what is typed is kept by both)
   const commit = (step: number, name: string, given: boolean, text: string) => {
     const k = `${step}:${name}`, v = drafts[k];
@@ -173,16 +177,10 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
       })}
     </div>
   );
-  /** the scripts that can go on with what the ones before made, as a list's choices: those of the project and the
+  /** the scripts that can go on with what the ones before made, as the window's rows: those of the project and the
    *  library, and the templates (a copy is added to the project) */
-  const moverGroups = (b: AsmBlockScript) => {
-    const mp = b.movers.filter(c => c.from === 'project'), ml = b.movers.filter(c => c.from === 'library');
-    return <>
-      {mp.length > 0 && <optgroup label="The project's scripts">{mp.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
-      {ml.length > 0 && <optgroup label="The library's scripts">{ml.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
-      {(['js', 'py'] as const).map(code => { const ts = b.moverStarters.filter(x => x.code === code); return ts.length > 0 && <optgroup key={code} label={`Templates to start from · ${word(code)}`}>{ts.map(x => <option key={x.name} value={`+tpl:${code}:${x.name}`}>{x.title} · {word(code)}</option>)}</optgroup>; })}
-    </>;
-  };
+  const moverRows = (): ScriptPick[] => [...b.movers.map(c => c.row), ...b.moverStarters.map(x => x.row)];
+  const anyMover = b.movers.length > 0 || b.moverStarters.length > 0;
   /** a choice of such a list asked for: after the last script, (`step`) in place of that one, or (`insert`) before
    *  that one, between it and the script before it */
   const then = (v: string, step?: number, insert = false) => {
@@ -190,24 +188,43 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
     if (v.startsWith('+tpl:')) { const [code, name] = v.slice(5).split(':'); ask({ do: 'thenTemplate', name, code: code as 'js' | 'py', ...at }); }
     else if (v) ask({ do: 'then', script: v, ...at });
   };
+  /** the window a script is chosen in, as it is open now: its name, what the script chosen is for, its rows, the row
+   *  chosen now and what a row chosen asks for */
+  const pickerNow = (): { title: string; hint: ReactNode; items: ScriptPick[]; current: string | null; pick: (key: string) => void; fresh?: boolean } | null => {
+    if (!picking) return null;
+    if (picking.what === 'first') return {
+      title: 'Script', hint: <>A script that makes the block's {g.many}: its lines in the source are then what the script gives, as many as it gives.</>, current: sb?.script ?? null, fresh: true,
+      items: [...b.choices.map(c => c.row), ...b.starters.map(x => x.row)],
+      pick: v => {
+        if (v.startsWith('+tpl:')) { const [code, name] = v.slice(5).split(':'); ask({ do: 'template', name, code: code as 'js' | 'py' }); }
+        else if (v !== sb?.script) ask({ do: sb ? 'switch' : 'add', script: v });
+      },
+    };
+    if (!sb) return null;
+    if (picking.what === 'more') {
+      const last = sb.then.length ? sb.then[sb.then.length - 1].script : sb.script;
+      return { title: 'Then another', hint: <>Another script after {last}, in series: it takes the {g.many} that one made and goes on with them (turns them round, flips them, dissolves them). The block's lines are then what the last script gives.</>, current: null, items: moverRows(), pick: v => then(v) };
+    }
+    if (!('k' in picking)) return null;
+    const k = picking.k, st = sb.then[k];
+    if (!st) return null;
+    const prev = k ? sb.then[k - 1].script : sb.script;
+    if (picking.what === 'step') return { title: `Then ${k + 2}`, hint: <>The script that goes on with what {prev} made: it takes that in and gives the block's {g.many}{k === sb.then.length - 1 ? '' : ' to the next'}.</>, current: st.script, items: moverRows(), pick: v => { if (v !== st.script) then(v, k + 1); } };
+    return { title: `A script between ${prev} and ${st.script}`, hint: <>A script put into the series here: it takes the {g.many} {prev} made and goes on with them, and {st.script} then goes on with what it gives.</>, current: null, items: moverRows(), pick: v => then(v, k + 1, true) };
+  };
+  const picker = pickerNow();
   return (
     <div className="insp-asm-script">
-      <label className="field"><span>Script</span>
-        <select aria-label="Script" value={sb?.script ?? ''} disabled={b.busy} title={`A script that makes the block's ${g.many}: its lines in the source are then what the script gives, as many as it gives`} onChange={e => {
-          const v = e.target.value;
-          if (v === '') { if (sb) ask({ do: 'remove' }); }
-          else if (v === '+js' || v === '+py') ask({ do: 'new', code: v.slice(1) as 'js' | 'py' });
-          else if (v.startsWith('+tpl:')) { const [code, name] = v.slice(5).split(':'); ask({ do: 'template', name, code: code as 'js' | 'py' }); }
-          else ask({ do: sb ? 'switch' : 'add', script: v });
-        }}>
-          <option value="">{sb ? 'No script (keep its lines as they are)' : 'No script'}</option>
-          {sb && !listed.has(sb.script) && <option value={sb.script}>{sb.script || '(no name)'} (no such script)</option>}
-          {project.length > 0 && <optgroup label="The project's scripts">{project.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
-          {library.length > 0 && <optgroup label="The library's scripts">{library.map(c => <option key={c.name} value={c.name}>{c.name} · {word(c.code)}</option>)}</optgroup>}
-          <optgroup label="A new script to start from"><option value="+js">New script · JavaScript</option><option value="+py">New script · Python</option></optgroup>
-          {(['js', 'py'] as const).map(code => { const ts = b.starters.filter(x => x.code === code); return ts.length > 0 && <optgroup key={code} label={`Templates to start from · ${word(code)}`}>{ts.map(x => <option key={x.name} value={`+tpl:${code}:${x.name}`}>{x.title} · {word(code)}</option>)}</optgroup>; })}
-        </select>
-      </label>
+      <div className="field"><span>Script</span>
+        <div className="spk-line">
+          <ScriptPickButton label="Script" value={sb?.script ?? ''} disabled={b.busy} text={!sb ? 'No script' : listed.has(sb.script) ? sb.script : `${sb.script || '(no name)'} (no such script)`} sub={sb ? langOf(sb.script) : null} bad={!!sb && !listed.has(sb.script)}
+            title={`A script that makes the block's ${g.many}: its lines in the source are then what the script gives, as many as it gives. The window it opens has your scripts and the templates`} onOpen={() => setPicking({ what: 'first' })} />
+          {sb && <button type="button" className="btn small" aria-label="No script" disabled={b.busy} title="No script: the script is taken away and the block keeps its lines as they are" onClick={() => ask({ do: 'remove' })}><Icon name="x" size={12} /></button>}
+        </div>
+      </div>
+      {picker && <ScriptPicker title={picker.title} hint={picker.hint} items={picker.items} current={picker.current} onClose={() => setPicking(null)} onPick={p => { setPicking(null); picker.pick(p.key); }}
+        noOwn={<>No script of the project or the library {picker.fresh ? `makes ${g.many} yet: one says so with ` : `takes ${g.many} in and makes them yet: one says so with an input of them and `}<span className="mono">{cm} @out frames: {OUT_TYPE[b.gfx]}</span>. The tab Templates has ready ones{picker.fresh ? ', and New script below starts an empty one' : ''}.</>}
+        actions={picker.fresh ? (['js', 'py'] as const).map(code => ({ label: `New script · ${codeWord(code)}`, title: `A new script to start from, in ${codeWord(code)}: it goes in the project's scripts, to write as you like`, onClick: () => { setPicking(null); ask({ do: 'new', code }); } })) : undefined} />}
       {!sb && <p className="muted small">{b.choices.length
         ? <>A script can make the block's {g.many}: its lines are then what the script makes, as many as it makes (the label stays). What the block has now is replaced, one step to undo.</>
         : <>No script of the project or the library makes {g.many} yet: one says so with <span className="mono">{cm} @out frames: {OUT_TYPE[b.gfx]}</span> and gives them with <span className="mono">block.output("frames", …)</span>. New script starts from one{b.starters.length > 0 ? <>, and a template to start from is one ready made ({new Set(b.starters.map(x => x.name)).size} animations, in JavaScript and Python, added to the project)</> : null}.</>}</p>}
@@ -230,38 +247,24 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
         {sb.then.map((st, k) => {
           const known = b.movers.some(c => c.name === st.script), prev = k ? sb.then[k - 1].script : sb.script;
           return (<Fragment key={k}>
-            {between === k && <label className="field insp-asm-then-add insp-asm-between"><span>Between</span>
-              <select autoFocus aria-label={`A script between ${prev} and ${st.script}`} value="" disabled={b.busy} title={`A script put into the series here: it takes the ${g.many} ${prev} made and goes on with them, and ${st.script} then goes on with what it gives`}
-                onChange={e => { const v = e.target.value; setBetween(null); then(v, k + 1, true); }} onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setBetween(null); } }}>
-                <option value="">{b.movers.length || b.moverStarters.length ? `A script between ${prev} and ${st.script}…` : `No script takes ${g.many} in yet`}</option>
-                {moverGroups(b)}
-              </select>
-            </label>}
             <div className="insp-asm-then" role="group" aria-label={`Step ${k + 2} of the series`}>
-              <label className="field"><span>Then</span>
-                <select aria-label={`Then ${k + 2}`} value={st.script} disabled={b.busy} title={`The script that goes on with what ${k ? sb.then[k - 1].script : sb.script} made: it takes that in and gives the block's ${g.many}${k === sb.then.length - 1 ? '' : ' to the next'}`} onChange={e => {
-                  const v = e.target.value;
-                  if (v === '') ask({ do: 'thenRemove', step: k + 1 }); else if (v !== st.script) then(v, k + 1);
-                }}>
-                  <option value="">Take it out of the series</option>
-                  {!known && <option value={st.script}>{st.script || '(no name)'}{st.from ? '' : ' (no such script)'}</option>}
-                  {moverGroups(b)}
-                </select>
-              </label>
+              <div className="field"><span>Then</span>
+                <ScriptPickButton label={`Then ${k + 2}`} value={st.script} disabled={b.busy} text={known ? st.script : `${st.script || '(no name)'}${st.from ? '' : ' (no such script)'}`} sub={known ? langOf(st.script) : null} bad={!known}
+                  title={`The script that goes on with what ${prev} made: it takes that in and gives the block's ${g.many}${k === sb.then.length - 1 ? '' : ' to the next'}`} onOpen={() => setPicking({ what: 'step', k })} />
+              </div>
               <div className="insp-asm-script-btns">
                 {st.from === 'project' && <button type="button" className="btn small" onClick={() => ask({ do: 'show', step: k + 1 })} title="Show the script in the Scripts tab">Show {st.script}</button>}
-                <button type="button" className="btn small" disabled={b.busy || sb.state === 'broken'} aria-label={`Put a script before step ${k + 2}`} aria-pressed={between === k} title={`Put a script into the series between ${prev} and ${st.script}: it goes on with the ${g.many} ${prev} made, and ${st.script} with what it gives`} onClick={() => setBetween(v => (v === k ? null : k))}><Icon name="plus" size={12} />Before</button>
+                <button type="button" className="btn small" disabled={b.busy || sb.state === 'broken' || !anyMover} aria-label={`Put a script before step ${k + 2}`} aria-haspopup="dialog" title={`Put a script into the series between ${prev} and ${st.script}: it goes on with the ${g.many} ${prev} made, and ${st.script} with what it gives`} onClick={() => setPicking({ what: 'between', k })}><Icon name="plus" size={12} />Before</button>
+                <button type="button" className="btn small" disabled={b.busy} aria-label={`Take step ${k + 2} out of the series`} title={`Take ${st.script} out of the series: the scripts after it go on with what the ones before it made`} onClick={() => ask({ do: 'thenRemove', step: k + 1 })}><Icon name="x" size={12} />Remove</button>
               </div>
               {inputs(st.ins, k + 1, st.script)}
             </div>
           </Fragment>);
         })}
-        <label className="field insp-asm-then-add"><span>Then</span>
-          <select aria-label="Then another" value="" disabled={b.busy || sb.state === 'broken'} title={`Another script after ${sb.then.length ? sb.then[sb.then.length - 1].script : sb.script}, in series: it takes the ${g.many} that one made and goes on with them (turns them round, flips them, dissolves them). The block's lines are then what the last script gives`} onChange={e => then(e.target.value)}>
-            <option value="">{b.movers.length || b.moverStarters.length ? 'Another script goes on with them…' : `No script takes ${g.many} in yet`}</option>
-            {moverGroups(b)}
-          </select>
-        </label>
+        <div className="field insp-asm-then-add"><span>Then</span>
+          <ScriptPickButton label="Then another" value="" disabled={b.busy || sb.state === 'broken' || !anyMover} text={anyMover ? 'Another script goes on with them…' : `No script takes ${g.many} in yet`}
+            title={`Another script after ${sb.then.length ? sb.then[sb.then.length - 1].script : sb.script}, in series: it takes the ${g.many} that one made and goes on with them (turns them round, flips them, dissolves them). The block's lines are then what the last script gives`} onOpen={() => setPicking({ what: 'more' })} />
+        </div>
         <AsmFramePlayer b={b} span={span} look={look} />
         <p className="muted small">{sb.then.length ? <>The scripts run in series, each with what the one before it made, and the last one writes {sb.outs.map(o => o.label).join(', ') || 'nothing'} ({[sb.script, ...sb.then.map(x => x.script)].join(' → ')}, line {sb.line}).</> : <>The script writes {sb.outs.map(o => o.label).join(', ') || 'nothing'} ({sb.script} line {sb.line}).</>} Its lines grow and shrink with what {sb.then.length ? 'they make' : 'it makes'}: change them in the script or its inputs, not by hand.</p>
       </>}

@@ -661,11 +661,11 @@ table, a sorted record table, unrolled code.
 
 To insert one: **Insert block** → **Script**, or + on **Scripts in the code**. In the dialog:
 
-1. Pick the script: one of the project's, the library's, or a template (*Sine table, for a script block*, *Waveforms,
-   for a script block*, *Records sorted, for a script block*, *Code written out, for a script block*, the ten
-   [sprite animations](#sprite-animations), the ten char and six bitmap
-   [animations](#char-and-bitmap-animations), and the nine [screen animations](#screen-animations)), which is then
-   added to the project.
+1. Pick the script: the **Script** button opens [the window a script is chosen in](#choosing-a-script), with the
+   project's and the library's scripts and the templates (*Sine table*, *Waveforms*, *Records sorted*, *Code
+   written out*, the ten [sprite animations](#sprite-animations), the ten char and six bitmap
+   [animations](#char-and-bitmap-animations), and the nine [screen animations](#screen-animations)). A template is
+   added to the project when you choose it.
 2. Give each **Input** a value: a number (with arithmetic, such as `255+23*2-(3+4)`), a name of the program, or for a
    series **From a table…** of your source. The line under the field says what the value is read as, or what is wrong.
    An input that has alternatives is [a list](#inputs-with-alternatives) in place of a field: `true` and `false`,
@@ -674,6 +674,46 @@ To insert one: **Insert block** → **Script**, or + on **Scripts in the code**.
 4. **Where the block goes** says the file and line, and what that line is inside.
 5. **Try it** runs the script and shows the lines it would write without changing the source; **Run and insert** writes
    them.
+
+#### Choosing a script
+
+Wherever a script is picked for a block (the **Script** and **Then** buttons of the script block's dialog and of the
+inspector's **Script**), the button shows the script chosen and opens a window of its own:
+
+![The window a script is chosen in, opened from the script block's dialog: the tabs Your scripts and Templates, the templates' language, the search, the categories with their counts, the list in groups, and the script picked described on the right](images/asm-script-picker.png)
+
+1. **Your scripts** has the scripts of the project and of the script library, **Templates** the ready ones. The
+   number on each tab is how many it has for what you typed in the search.
+2. The templates come in **JavaScript** and **Python**: the same ones, in the language you choose.
+3. The search: type part of a name, or what the script does (`sprites`, `table`, `python`, `library`). The window
+   opens with the caret here.
+4. The **categories**: **All**, **Sprites**, **Chars**, **Bitmaps**, **Screens** and **Other** (tables, colours,
+   records, texts, code), each with how many scripts it has. A category with none is grey.
+5. The list, in groups by category. In a group, the scripts that draw their own graphics come first, then those that
+   change the graphics they are given, each kind by name. The small tag on a row says which (*draws sprites*,
+   *changes sprites*, *table*, *colours*, *code*), and the line under the name what the script is for.
+6. The script picked: what it does, where it is sorted and why, and its inputs and outputs as it declares them.
+7. **Choose** takes it, as a double-click on its row or `Enter` does. ↑ and ↓ move through the list, also while you
+   type in the search. `Esc` closes the window and leaves the dialog under it as it was.
+
+The window opens at the script that is chosen now (marked *chosen now*), or where you left it last. Choosing a
+template adds a copy of it to the project's scripts.
+
+**Your own scripts are sorted for you.** Mimir reads a script each time it lists it and puts it in a category by
+what it does:
+
+- a script that **gives** graphics goes under them: an output `sprite[]` under Sprites, `char[]` under Chars,
+  `bitmap` under Bitmaps, `screen[]` under Screens. If it also takes graphics of that kind in, it *changes* them;
+  if not, it *draws* its own;
+- a script that only **takes graphics in** (a table of a font's widths from `char[]`) goes under what it takes, as
+  one that *reads* them;
+- otherwise its **name** decides, when it has such a word (`sprite_path`, `font_widths`, `screen_colours`);
+- everything else is under **Other**, tagged by what it gives: a table, colours, records, a text, code, numbers.
+
+To put a script somewhere else, say so in the script with a line `// @category sprite` (`#` in Python; `sprite`,
+`char`, `bitmap`, `screen` or `other`). The window shows the reason for each script's place under the list's
+right side, so you can see why a script landed where it did. More in [the scripting
+guide](../scripting.md#g-script-block-category).
 
 #### Inputs with alternatives
 
@@ -708,20 +748,20 @@ are not folded.
 **Scripts in series.** A block can call several scripts one after the other. Each script after the first takes in
 what the ones before it gave and goes on with it, and the block writes what the **last** one gives:
 
-1. Under the script's inputs, pick a script in **Then** (*Another script goes on with what … gives…*). It gets a frame
-   of its own, with its inputs.
+1. Under the script's inputs, the button **Then** (*Another script goes on with what … gives…*) opens [the
+   window](#choosing-a-script) to pick a script in. It gets a frame of its own, with its inputs.
 2. In front of each of its inputs is a list of what it can take: **A value of its own** (the field beside it), or
    `← name of script`: an output of a script before it, or an input of one as it was given (so a number such as
    `frames` can follow through the series). Only what fits the input's type is listed. Mimir fills these in when
    the script is added; change them as you like. A script must take at least one output of the scripts before it.
 3. **Outputs** are now the last script's. **Try it** runs the scripts in order and shows what each printed.
-4. **Remove** takes a script out of the series; the list in its frame changes it for another.
-5. **Before** puts a script between two: it shows the list **Between** above the script's frame (*A script between
-   … and …*). The script you pick takes what the one before it gave, and the script after it goes on with what the
-   new one gives; its own values stay. The list has the scripts that fit there: they take the one in and give the
-   other something it takes. **Before** again, or `Esc`, puts the list away.
+4. **Remove** takes a script out of the series; the button with its name in its frame changes it for another.
+5. **Before** puts a script between two: it opens the window (*A script between … and …*). The script you pick
+   takes what the one before it gave, and the script after it goes on with what the new one gives; its own values
+   stay. The window has the scripts that fit there: they take the one in and give the other something it takes.
+   `Esc` closes it with nothing put in.
 
-The lists of a series have only the scripts that can go on with what the ones before give: a script needs an input
+In a series the window has only the scripts that can go on with what the ones before give: a script needs an input
 that takes their table, graphics or text in. Scripts that cannot are not listed. If the source has such a script in a
 series all the same, its frame says so in the warning colour, and what to do. The block's labels stay as they are when the last
 script changes, so the program still finds its table or its sprites.
@@ -803,10 +843,12 @@ moves with it, unless a `* =` puts it at its own address.
 ### Graphics from a script
 
 A block marked as sprites, a charset, a bitmap or a screen can have its graphics made by a script: the frames of an
-animation, a font, a pattern. The inspector's **Script**, under the block's Type, picks it:
+animation, a font, a pattern. The inspector's **Script**, under the block's Type, picks it. Its button opens [the
+window a script is chosen in](#choosing-a-script), which has here:
 
-- One of the project's or the library's scripts that makes graphics of the block's kind, or **New script ·
-  JavaScript** / **New script · Python**: a script to start from, added to the project (a ball that grows for sprites,
+- The project's and the library's scripts that make graphics of the block's kind (under **Your scripts**), the
+  templates that do (under **Templates**), and at its foot **New script · JavaScript** and **New script · Python**:
+  a script to start from, added to the project (a ball that grows for sprites,
   chars that fill from the bottom, rings for a bitmap, a pattern of screen codes). A sprite block also has the
   [sprite animations](#sprite-animations), a charset or bitmap block the [char and bitmap
   animations](#char-and-bitmap-animations), a screen block the [screen animations](#screen-animations).
@@ -814,12 +856,12 @@ animation, a font, a pattern. The inspector's **Script**, under the block's Type
   lines are what the script makes, under the block's own label. The script makes as many sprites or chars as it
   likes, and the block grows or shrinks to fit each time it runs. Its other outputs get the label with their name
   after it (`ship_count`). It is one step to undo.
-- Under the list: how the block stands, **Run**, **Edit…**, **Show the script**, and a field for each input. An empty
+- Under the button: how the block stands, **Run**, **Edit…**, **Show the script**, and a field for each input. An empty
   field shows the script's own value in grey; type another and press Enter, and the script runs with it. An input
   with alternatives is [a list](#inputs-with-alternatives): choose one, and the script runs with it.
 - While a script makes the block, its Type and its Sprites or Chars are the script's: change them in the script or its
   inputs.
-- **No script (keep its lines as they are)** takes the script's lines away. The graphics it made stay in the source,
+- **No script**, the ✕ beside the button, takes the script's lines away. The graphics it made stay in the source,
   to draw in by hand.
 
 If the script fails, only its lines over and under the block are written, and the toast says why: the block keeps its
@@ -832,8 +874,8 @@ A new block can be made by a script as it goes in, without the inspector first: 
 
 ### Sprite animations
 
-For a sprite block the list also has ten templates ready made (nine animations and one that inverts), under **Templates to start from · JavaScript** and
-**· Python**. Picked, the template is added to the project and makes the block's frames: 16 of them, unless its
+For a sprite block the window also has ten templates ready made (nine animations and one that inverts), under
+**Templates**, in JavaScript and Python. Picked, the template is added to the project and makes the block's frames: 16 of them, unless its
 `frames` input says otherwise. A second block given the same animation uses the project's copy.
 
 | Animation | What it draws | Its inputs |
@@ -884,15 +926,15 @@ and so on. **Show the script** opens the template in the Scripts tab, where they
 picked for the block, the inputs both scripts have keep their values.
 
 **Then: one animation after another.** Under the script's inputs, **Then** puts another script after it, in
-[series](#script-blocks): it takes the sprites the first one made and goes on with them. The list has the scripts that
+[series](#script-blocks): it takes the sprites the first one made and goes on with them. Its window has the scripts that
 take sprites in (all ten templates, and your own that have an input of sprites). For example *Spinning star*, then
 *Sprite turned round*, then *Sprite flipped over*: the star's frames are turned, and the turned frames flipped. Or
 *Spinning star*, then *Explosion*: the explosion is drawn over the star, or comes after it with `join` set to
 `"after"`. A copy of one of the five that draw, added to the project before they could do this, does not take
-sprites in: pick the template again to get one that does. Each script of the series has its own list and inputs under a line; an input that takes something
-shows what (`← sprites of anim_star`), and the others are fields as before. In a script's list, **Take it out of the
-series** removes it, and another choice changes the script. **Before** under a script's list puts another between
-it and the one before it: pick it in the list **Between** that comes up, and the block runs with it at once. The block's sprites are always the last script's. Charsets,
+sprites in: pick the template again to get one that does. Each script of the series has its own button and inputs under a line; an input that takes something
+shows what (`← sprites of anim_star`), and the others are fields as before. Under a script's button, **Remove**
+takes it out of the series, and the button itself changes the script for another. **Before** puts another between
+it and the one before it: pick it in the window that opens, and the block runs with it at once. The block's sprites are always the last script's. Charsets,
 bitmaps and screens have the same **Then**.
 
 ### Char and bitmap animations

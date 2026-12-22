@@ -1697,6 +1697,24 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `.cmt.user`, `.syn-comment.note`). A new coloured part of the listing should read one of them. Monaco has one
     theme for every editor: `monaco/theme.ts` reads the scheme from `useUi` and draws again on a change of
     `codeColors`. The page is `CodeColors.tsx` (classes `cc-*`), the `extra` of the Code colours page's section.
+83. The window a script is chosen in (spec 10.7, Skriptväljaren): where the script block's dialog
+    (`AsmScriptBlock.tsx`) and the Inspector's Script (`AsmBlockType.tsx`) had pull-down lists of every script and
+    template, they have a `ScriptPickButton` that opens `ScriptPicker` (`components/ScriptPicker.tsx`, classes
+    `spk-*`). The category of a script is not stored: core's `scriptCategory` (`script-category.ts`) reads it from
+    the source each time (a line `@category`, else the first graphics output, the first graphics input, a word of
+    the name, else other), with what the script does (`does`, `tag`) and why (`why`); `scriptSortCompare` is the
+    order. `lib/scriptpick.ts` makes the rows (`ownPick`, `templatePick`, `scriptPickInfo` cached by the source)
+    and the lists (`pickList`: tab, the templates' language, category, search; `pickStart`: where the window
+    opens). A new place that offers scripts gives the window rows and takes a row back: it does not filter by
+    category itself. The Inspector gets its rows over `useAsmLink` (`blockScript.choices/starters/movers/
+    moverStarters`, each with `row`), since only the Assembler's view knows the scripts. The window is a portal of
+    its own over the dialog that opened it: `Modal.tsx` closes on Escape at the window, so the picker takes Escape
+    in the capture phase and stops it, and reads what had the focus at its first drawing (in an effect the search
+    field already has it). In e2e a script is chosen with `pickScript(button, 'Title · JavaScript')` and the window
+    opened with `openScriptPicker(button, tab?, language?)` (helpers.ts); the button says the script in
+    `data-value`, a row in `data-name`, `data-label`, `data-code` and `data-key`. Taking the script away is the
+    ✕ button `No script`, a step of a series `Take step N out of the series`; a script put between two is the
+    step's `Before`, which opens the window.
 
 ## Roadmap
 

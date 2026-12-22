@@ -6,6 +6,7 @@ import { create } from 'zustand';
 import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmBlockCount, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockGfx, BlockKind, CodeLibBuilt, CodeLibKind, ScriptBlockState, ScriptLang, Settings, TextEncoding } from '@mimir/core';
 import type { BlockChoice, McpBlockAsk, McpBlockJob, McpBlockScript, ScriptBlockPlan, ScriptBlockStatus } from '@mimir/core';
 import type { LibraryRef } from './library';
+import type { ScriptPick } from '../lib/scriptpick';
 
 /** what the window asks the Assembler tab for; `block`: Insert block, of a kind or with a library item; `log`: `text`
  *  (a pack's) after the last build's, under Build; `write`: bytes drawn (the enlarged sprite or character) written into
@@ -68,13 +69,14 @@ export interface AsmScriptIn { name: string; type: string; comment: string; text
  *  its outputs get), and whether a script block runs now */
 export interface AsmBlockScript {
   file: string; markLine: number; gfx: BlockGfx;
-  choices: { name: string; from: 'project' | 'library'; code: 'js' | 'py' }[];
+  /** (`row`: as the window a script is chosen in lists it, with what it does and how it is sorted) */
+  choices: { name: string; from: 'project' | 'library'; code: 'js' | 'py'; row: ScriptPick }[];
   /** the templates that make graphics of the block's kind (the sprite animations), to start from: added to the project */
-  starters: { name: string; title: string; code: 'js' | 'py' }[];
+  starters: { name: string; title: string; code: 'js' | 'py'; row: ScriptPick }[];
   /** the scripts, and the templates, that can go on with graphics of the block's kind a script before them made (they
    *  take them in and make them): the Inspector's Then */
-  movers: { name: string; from: 'project' | 'library'; code: 'js' | 'py' }[];
-  moverStarters: { name: string; title: string; code: 'js' | 'py' }[];
+  movers: { name: string; from: 'project' | 'library'; code: 'js' | 'py'; row: ScriptPick }[];
+  moverStarters: { name: string; title: string; code: 'js' | 'py'; row: ScriptPick }[];
   sb: {
     /** its @script line, the last line of its head and its last line (the lines between are what it wrote) */
     line: number; head: number; last: number; script: string; from: 'project' | 'library' | null; state: ScriptBlockState; msg: string; edited: boolean;

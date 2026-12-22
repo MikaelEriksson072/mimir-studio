@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test';
 import { DiskEdit } from '../../../packages/core/src/c64/diskedit';
 import { makePrg } from '../../../packages/core/src/c64/prg';
 import { expect, repoDir, test } from './fixtures';
-import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openCodeLib, openSection, screenView, statusBar, stubDialogs, templateFolder, toast } from './helpers';
+import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openCodeLib, openScriptPicker, openSection, pickScript, screenView, scriptPicker, statusBar, stubDialogs, templateFolder, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -2585,7 +2585,7 @@ test('Insert block in the Assembler: a table of a curve (drawn as it is chosen, 
   await expect(lens('as its script and inputs make it')).toBeVisible();
   await lens('Edit…').click();
   const own = page.getByRole('dialog', { name: 'Script block' });
-  await expect(own.getByLabel('Script', { exact: true })).toHaveValue('waveform');
+  await expect(own.getByLabel('Script', { exact: true })).toHaveAttribute('data-value', 'waveform');
   await expect(own.getByLabel('Input shape', { exact: true })).toHaveValue('"sine"');
   // (the inputs that are one of a few words are lists: the shapes, and the script's own value first)
   const shape = own.getByRole('combobox', { name: 'Input shape', exact: true }), envelope = own.getByRole('combobox', { name: 'Input envelope', exact: true });
@@ -4535,15 +4535,15 @@ test('the Inspector\'s Script in the Assembler: a sprite block given a new scrip
   // (the rail opens and folds the drawer: a click only when it is folded)
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const disk = () => readFileSync(file, 'utf8');
-  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+  const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
 
   // a sprite block with no script: the list has a new script to start from
   await line(/ship:\s+\.fill/).click();
   await openInspector();
-  await expect(script).toHaveValue('');
+  await expect(script).toHaveAttribute('data-value', '');
   await expect(block.locator('.insp-asm-script')).toContainText('No script of the project or the library makes sprites yet');
   // a new script in JavaScript: the block calls it, and its lines are the 8 sprites it makes, under the block's label
-  await script.selectOption({ label: 'New script · JavaScript' });
+  await pickScript(script, 'New script · JavaScript');
   await expect.poll(disk).toContain('* = $2000 "sprites"\n// @script sprites_script\n// @out sprites = ship\n// @out count   = ship_count\n// @generated ');
   expect(disk()).toContain('// @block sprite\nship:\n        // sprites: sprite[frames] · the sprites, under the block\'s label\n        // sprite 0 of 8: 24×21\n');
   expect(disk()).toContain('        // sprite 7 of 8: 24×21\n');
@@ -4551,7 +4551,7 @@ test('the Inspector\'s Script in the Assembler: a sprite block given a new scrip
   await expect(toast(page, 'Updated the block ship, made by the new script sprites_script: ship (8 sprites, 512 bytes)')).toBeVisible();
   // the Inspector: the script, how the block stands, its input with the script's own value; the count is the script's
   await openInspector();
-  await expect(script).toHaveValue('sprites_script');
+  await expect(script).toHaveAttribute('data-value', 'sprites_script');
   await expect(state).toContainText('up to date');
   const frames = block.getByRole('textbox', { name: 'Input frames' });
   await expect(frames).toHaveValue('');
@@ -4579,16 +4579,16 @@ test('the Inspector\'s Script in the Assembler: a sprite block given a new scrip
   // No script: the sprites it made stay as lines of the source, the script block's own lines go
   await line(/@block\ssprite/).click();
   await openInspector();
-  await expect(script).toHaveValue('sprites_script');
-  await script.selectOption({ label: 'No script (keep its lines as they are)' });
+  await expect(script).toHaveAttribute('data-value', 'sprites_script');
+  await block.getByRole('button', { name: 'No script', exact: true }).click();
   await expect.poll(disk).not.toContain('@script');
   expect(disk()).toContain('* = $2000 "sprites"\n        .align $40\n// @block sprite\nship:\n');
   expect(disk()).toContain('        // sprite 7 of 8: 24×21\n');
   expect(disk()).not.toMatch(/@out|@generated|@endscript/);
   await openInspector();
-  await expect(script).toHaveValue('');
+  await expect(script).toHaveAttribute('data-value', '');
   // the project's script is in the list now: given again, the block is its again
-  await script.selectOption({ label: 'sprites_script · JavaScript' });
+  await pickScript(script, 'sprites_script · JavaScript');
   await expect.poll(disk).toContain('// @script sprites_script\n');
 });
 
@@ -4606,35 +4606,40 @@ test('the sprite animations in the Assembler\'s Inspector: one that moves a spri
   const rail = page.getByRole('button', { name: 'Inspector', exact: true });
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const disk = () => readFileSync(file, 'utf8');
-  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+  const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
 
   // the list has the ten animations (the tenth inverts a sprite) to start from, in JavaScript and in Python
   await line(/ship:\s+\.fill/).click();
   await openInspector();
   await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (10 animations, in JavaScript and Python, added to the project)');
-  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(10);
-  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(10);
+  await expect((await openScriptPicker(script, 'Templates', 'JavaScript')).getByRole('option')).toHaveCount(10);
+  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(10);
+  await page.keyboard.press('Escape');
+  await expect(scriptPicker(page)).toHaveCount(0);
   // turned round: the sprite drawn in the block is kept before it as ship_base, the script's source; its 16 frames are ship
-  await script.selectOption({ label: 'Sprite animation: sprite turned round · JavaScript' });
+  await pickScript(script, 'Sprite animation: sprite turned round · JavaScript');
   await expect.poll(disk).toContain('* = $2000 "sprites"\n// @block sprite\nship_base:   .fill 64, $55\n// @end\n\n// @script anim_rotate\n// @in  source  = ship_base\n// @out sprites = ship\n// @out count   = ship_count\n// @generated ');
   expect(disk()).toContain('        // sprite 15 of 16: 24×21\n');
   expect(disk()).toMatch(/\n\.const ship_count = \$10 /);
   await expect(toast(page, 'Updated the block ship, made by the script anim_rotate (Sprite animation: sprite turned round) from the sprites drawn in it, kept as ship_base (draw in them and Run)')).toBeVisible();
   await openInspector();
-  await expect(script).toHaveValue('anim_rotate');
+  await expect(script).toHaveAttribute('data-value', 'anim_rotate');
   await expect(state).toContainText('up to date');
   await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('ship_base');
   await expect(block.getByRole('textbox', { name: 'Input turn' })).toHaveAttribute('placeholder', '360');
   // the star draws its own: no source, ship_base stays where it is
-  await script.selectOption({ label: 'Sprite animation: spinning star · JavaScript' });
+  await pickScript(script, 'Sprite animation: spinning star · JavaScript');
   await expect.poll(disk).toContain('\n// @script anim_star\n// @out sprites = ship\n// @out count   = ship_count\n// @generated ');
   expect(disk()).toContain('ship_base:   .fill 64, $55\n');
   // back to turning, from its template: the project's anim_rotate again (not a copy), given ship_base again
   await openInspector();
-  await script.selectOption({ label: 'Sprite animation: sprite turned round · JavaScript' });
+  await pickScript(script, 'Sprite animation: sprite turned round · JavaScript');
   await expect.poll(disk).toContain('\n// @script anim_rotate\n// @in  source  = ship_base\n');
   await openInspector();
-  await expect(script.locator('optgroup[label="The project\'s scripts"] option')).toHaveText(['anim_rotate · JavaScript', 'anim_star · JavaScript']);
+  // (in the window: the one that draws its own before the one that changes what it is given)
+  await expect((await openScriptPicker(script, 'Your scripts')).getByRole('option')).toHaveText([/^anim_star.*draws sprites/, /^anim_rotate.*changes sprites/]);
+  await page.keyboard.press('Escape');
+  await expect(scriptPicker(page)).toHaveCount(0);
   await expect(state).toContainText('up to date');
 });
 
@@ -4661,7 +4666,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   const block = page.locator('.inspector .insp-asm');
   const rail = page.getByRole('button', { name: 'Inspector', exact: true });
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
-  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+  const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
 
   // sprites: the button lists the ten animations in JavaScript and in Python, the project's scripts and a new one
   await code.click();
@@ -4742,7 +4747,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(page.locator('.scr-check')).toContainText('Ready');
   // the caret is on its sprites: the Inspector has the block's script, up to date
   await openInspector();
-  await expect(script).toHaveValue('anim_star');
+  await expect(script).toHaveAttribute('data-value', 'anim_star');
   await expect(state).toContainText('up to date');
   await expect(block.getByRole('textbox', { name: 'Input frames' })).toHaveValue('2*3');
   // one step to undo: the block goes with the script's lines
@@ -4778,7 +4783,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   expect(disk()).toMatch(/\n\.const arrow_count = \$04 /);
   await expect(toast(page, 'Inserted the block arrow, made by the script anim_rotate (Sprite animation: sprite turned round) from the sprites drawn in it, kept as arrow_base')).toBeVisible();
   await openInspector();
-  await expect(script).toHaveValue('anim_rotate');
+  await expect(script).toHaveAttribute('data-value', 'anim_rotate');
   await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('arrow_base');
   await expect(state).toContainText('up to date');
 
@@ -4806,7 +4811,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(toast(page, `The script printed: roll ${roll}`)).toBeVisible({ timeout: 15_000 });
   await expect.poll(disk).toContain('\n// @script dice\n');
   await openInspector();
-  await expect(script).toHaveValue('dice');
+  await expect(script).toHaveAttribute('data-value', 'dice');
   await expect(state).toContainText('up to date');
   // a run with other inputs is not used: changed and Insert at once, the script runs with what is there now
   await page.getByRole('button', { name: 'Insert block' }).click();
@@ -4836,16 +4841,18 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   const rail = page.getByRole('button', { name: 'Inspector', exact: true });
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const disk = () => readFileSync(file, 'utf8');
-  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+  const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
 
   // a charset block: the ten char animations to start from, in JavaScript and in Python
   await line(/@block\scharset/).click();   // (its .byte lines are drawn as a picture in place of their text)
   await openInspector();
   await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (10 animations, in JavaScript and Python, added to the project)');
-  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(10);
-  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(10);
+  await expect((await openScriptPicker(script, 'Templates', 'JavaScript')).getByRole('option')).toHaveCount(10);
+  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(10);
+  await page.keyboard.press('Escape');
+  await expect(scriptPicker(page)).toHaveCount(0);
   // scrolled: the char drawn in the block is kept before it as font_base, the script's source; its 8 frames are font
-  await script.selectOption({ label: 'Char animation: chars scrolled · JavaScript' });
+  await pickScript(script, 'Char animation: chars scrolled · JavaScript');
   await expect.poll(disk).toContain('* = $3000 "chars"\n// @block charset\nfont_base:   .byte $18, $3c, $7e, $ff, $18, $18, $18, $00\n// @end\n\n// @script chars_scroll\n// @in  source   = font_base\n// @out chars    = font\n// @out count    = font_count\n// @out tile     = font_tile\n// @out colorram = font_colorram\n// @generated ');
   expect(disk()).toContain('        .byte $0c, $1e, $3f, $ff, $0c, $0c, $0c, $00  // char $01\n');
   expect(disk()).toMatch(/\n\.const font_count = \$08 /);
@@ -4853,14 +4860,14 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   expect(disk()).toMatch(/\nfont_colorram:\n.*\n\s+\/\/ nothing\n/);
   await expect(toast(page, 'Updated the block font, made by the script chars_scroll (Char animation: chars scrolled) from the chars drawn in it, kept as font_base (draw in them and Run)')).toBeVisible();
   await openInspector();
-  await expect(script).toHaveValue('chars_scroll');
+  await expect(script).toHaveAttribute('data-value', 'chars_scroll');
   await expect(state).toContainText('up to date');
   await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('font_base');
   await expect(block.getByRole('textbox', { name: 'Input dx' })).toHaveAttribute('placeholder', '1');
   // then inverted: the series goes on with the 8 chars scrolled, each of their bytes the other way round; the tile's
   // size, multicolor and the colours follow from the script before
-  const then = block.getByRole('combobox', { name: 'Then another', exact: true });
-  await then.selectOption({ label: 'Char animation: chars inverted · JavaScript' });
+  const then = block.getByRole('button', { name: 'Then another', exact: true });
+  await pickScript(then, 'Char animation: chars inverted · JavaScript');
   await expect.poll(disk).toMatch(/\n\/\/ @then chars_invert\n\/\/ @in\s+source\s+<- chars\n\/\/ @in\s+multicolor\s+<- multicolor\n\/\/ @in\s+cols\s+<- cols\n\/\/ @in\s+rows\s+<- rows\n\/\/ @in\s+colorram\s+<- colorram\n\/\/ @out chars\s+= font\n/);
   await expect(toast(page, /Updated the script block chars_scroll → chars_invert/)).toBeVisible();
   await expect.poll(disk).toContain('        .byte $f3, $e1, $c0, $00, $f3, $f3, $f3, $ff  // char $01\n');
@@ -4868,7 +4875,7 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   await openInspector();
   await expect(state).toContainText('up to date');
   const charStep = block.getByRole('group', { name: 'Step 2 of the series' });
-  await expect(charStep.getByRole('combobox', { name: 'Then 2', exact: true })).toHaveValue('chars_invert');
+  await expect(charStep.getByRole('button', { name: 'Then 2', exact: true })).toHaveAttribute('data-value', 'chars_invert');
   await expect(charStep.getByLabel('Input source of chars_invert takes')).toHaveText('← chars of chars_scroll');
   await expect(charStep.getByRole('textbox', { name: 'Input mask of chars_invert' })).toHaveAttribute('placeholder', '$ffff');
 
@@ -4880,14 +4887,16 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   await page.keyboard.press('ArrowUp');
   await openInspector();
   await expect(block.locator('.insp-asm-script')).toContainText('(6 animations, in JavaScript and Python, added to the project)');
-  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(6);
-  await script.selectOption({ label: 'Bitmap animation: tunnel · Python' });
+  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(6);
+  await page.keyboard.press('Escape');
+  await expect(scriptPicker(page)).toHaveCount(0);
+  await pickScript(script, 'Bitmap animation: tunnel · Python');
   await expect.poll(disk).toContain('* = $6000 "picture"\n// @script bitmap_tunnel\n// @out picture = pic\n// @out cycle   = pic_cycle\n// @generated ');
   expect(disk()).toContain('// @block bitmap multicolor\npic:\n');
   expect(disk()).toMatch(/\npic_cycle:\n.*\n\s+\.byte \$00, \$6e, \$03, \$03, \$06, \$0e, \$0e, \$30\n\s+\.byte \$06, \$06, \$e3, \$00\n/);
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await openInspector();
-  await expect(script).toHaveValue('bitmap_tunnel');
+  await expect(script).toHaveAttribute('data-value', 'bitmap_tunnel');
   await expect(state).toContainText('up to date');
   // then inverted: every byte of the tunnel the other way round; it is multicolour by its type, so the block stays
   // marked multicolor (the input multicolor is given true), and its colour cycle goes on as it was
@@ -4898,7 +4907,7 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   // (in the block's dialog too: put after the tunnel there, its input multicolor is given true and nothing is written yet)
   const own = page.getByRole('dialog', { name: 'Script block' });
   await block.getByRole('button', { name: 'Edit…' }).click();
-  await own.getByLabel('Then another', { exact: true }).selectOption({ label: 'Bitmap animation: bitmap inverted · JavaScript' });
+  await pickScript(own.getByLabel('Then another', { exact: true }), 'Bitmap animation: bitmap inverted · JavaScript');
   const dstep = own.getByRole('group', { name: 'Step 2 of the series' });
   await expect(dstep.getByLabel('Input source of bitmap_invert takes')).toHaveValue('picture');
   await expect(dstep.getByLabel('Input cycle of bitmap_invert takes')).toHaveValue('cycle');
@@ -4908,7 +4917,7 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   expect(firstBytes()).toBe(was);
   await openInspector();
   // (the dialog added the JavaScript template to the project as bitmap_invert: the Python one is bitmap_invert2)
-  await then.selectOption({ label: 'Bitmap animation: bitmap inverted · Python' });
+  await pickScript(then, 'Bitmap animation: bitmap inverted · Python');
   await expect.poll(disk).toMatch(/\n\/\/ @then bitmap_invert2\n\/\/ @in\s+source\s+<- picture\n\/\/ @in\s+multicolor\s+= true\n\/\/ @in\s+cycle\s+<- cycle\n\/\/ @out picture\s+= pic\n\/\/ @out cycle\s+= pic_cycle\n/);
   await expect(toast(page, /Updated the script block bitmap_tunnel → bitmap_invert2/)).toBeVisible();
   await expect.poll(firstBytes).toBe(other(was));
@@ -4934,35 +4943,37 @@ test('the screen animations in the Assembler\'s Inspector: a screen scrolled kee
   const rail = page.getByRole('button', { name: 'Inspector', exact: true });
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const disk = () => readFileSync(file, 'utf8');
-  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+  const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
 
   // the nine screen animations to start from, in JavaScript and in Python
   await line(/@block\sscreen/).click();
   await openInspector();
   await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (9 animations, in JavaScript and Python, added to the project)');
-  await expect(script.locator('optgroup[label="Templates to start from · JavaScript"] option')).toHaveCount(9);
-  await expect(script.locator('optgroup[label="Templates to start from · Python"] option')).toHaveCount(9);
+  await expect((await openScriptPicker(script, 'Templates', 'JavaScript')).getByRole('option')).toHaveCount(9);
+  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(9);
+  await page.keyboard.press('Escape');
+  await expect(scriptPicker(page)).toHaveCount(0);
   // scrolled: the screen drawn in the block is kept before it as scr_base, the script's source; its 8 screens are scr
-  await script.selectOption({ label: 'Screen animation: screen scrolled · JavaScript' });
+  await pickScript(script, 'Screen animation: screen scrolled · JavaScript');
   await expect.poll(disk).toContain('* = $4000 "screen"\n// @block screen\nscr_base:    .byte $08, $09\n        .fill 998, $20\n// @end\n\n// @script screen_scroll\n// @in  source   = scr_base\n// @out screens  = scr\n// @out count    = scr_count\n// @out colorram = scr_colorram\n// @generated ');
   // (no colours given with the screen: its colour RAM is none)
   expect(disk()).toMatch(/\nscr_colorram:\n\s+\/\/ colorram: byte\[\] 40 a line · .*\n\s+\/\/ nothing\n\/\/ @end\n/);
   expect(disk()).toMatch(/\n\.const scr_count = \$08 /);
   await expect(toast(page, 'Updated the block scr, made by the script screen_scroll (Screen animation: screen scrolled) from the screens drawn in it, kept as scr_base (draw in them and Run)')).toBeVisible();
   await openInspector();
-  await expect(script).toHaveValue('screen_scroll');
+  await expect(script).toHaveAttribute('data-value', 'screen_scroll');
   await expect(state).toContainText('up to date');
   await expect(block.getByRole('textbox', { name: 'Input source' })).toHaveValue('scr_base');
   await expect(block.getByRole('textbox', { name: 'Input dx' })).toHaveAttribute('placeholder', '5');
   // fire, in Python: its own screens, and its colour RAM after them; scr_base stays where it is
-  await script.selectOption({ label: 'Screen animation: fire · Python' });
+  await pickScript(script, 'Screen animation: fire · Python');
   await expect.poll(disk).toContain('\n// @script screen_fire\n// @out screens  = scr\n// @out count    = scr_count\n// @out colorram = scr_colorram\n// @generated ');
   expect(disk()).toContain('scr_base:    .byte $08, $09\n');
   // its 8 colour RAMs, 40 colours a line
   expect(disk()).toMatch(/\nscr_colorram:\n\s+\/\/ colorram: byte\[\] 40 a line · .*\n(\s+\.byte (\$0[0-9a-f], ){39}\$0[0-9a-f]\n){200}\/\/ @end\n/);
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await openInspector();
-  await expect(script).toHaveValue('screen_fire');
+  await expect(script).toHaveAttribute('data-value', 'screen_fire');
   await expect(state).toContainText('up to date');
 });
 
@@ -4981,12 +4992,12 @@ test('a screen animation in the Assembler\'s Inspector where the block has no ro
   const rail = page.getByRole('button', { name: 'Inspector', exact: true });
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const disk = () => readFileSync(file, 'utf8');
-  const script = block.getByRole('combobox', { name: 'Script' }), state = block.getByRole('status', { name: 'How the block stands' });
+  const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
   const ram = (lines: number) => new RegExp(`\\nscr_colorram:\\n\\s+// colorram: byte\\[\\] 40 a line · .*\\n(\\s+\\.byte (\\$0[0-9a-f], ){39}\\$0[0-9a-f]\\n){${lines}}// @end\\n`);
 
   await page.locator('.scr-editor .view-line', { hasText: /@block\sscreen/ }).click();
   await openInspector();
-  await script.selectOption({ label: 'Screen animation: plasma · JavaScript' });
+  await pickScript(script, 'Screen animation: plasma · JavaScript');
   await expect.poll(disk).toContain('\n// @script screen_plasma\n');
   await expect(toast(page, /The script printed: 8 screens of a plasma of \d waves and their colours \(with a colour RAM each they are 16000 bytes, and where the block is there is room for 15360: one colour RAM for all the frames\)/)).toBeVisible();
   // one colour RAM: 25 lines of 40 colours
@@ -5020,7 +5031,7 @@ test('the frames of a block of graphics in the Assembler\'s Inspector: played on
   const rail = page.getByRole('button', { name: 'Inspector', exact: true });
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const disk = () => readFileSync(file, 'utf8');
-  const script = block.getByRole('combobox', { name: 'Script' });
+  const script = block.getByRole('button', { name: 'Script', exact: true });
   const frames = block.getByRole('group', { name: 'The block\'s frames' }), shown = frames.getByRole('status', { name: 'The frame shown' });
   const pic = frames.locator('canvas.insp-asm-frames-pic'), image = () => pic.evaluate(c => (c as HTMLCanvasElement).toDataURL());
   // a line of the editor, scrolled to from the top (the lines a script writes push the blocks after them out of view)
@@ -5062,7 +5073,7 @@ test('the frames of a block of graphics in the Assembler\'s Inspector: played on
   await frames.getByRole('combobox', { name: 'Speed' }).selectOption('1');
   await expect(frames.getByRole('combobox', { name: 'Speed' })).toHaveValue('1');
   // the star the script draws: its 16 frames, played
-  await script.selectOption({ label: 'Sprite animation: spinning star · JavaScript' });
+  await pickScript(script, 'Sprite animation: spinning star · JavaScript');
   await expect.poll(disk).toContain('\n// @script anim_star\n');
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await openInspector();
@@ -5082,7 +5093,7 @@ test('the frames of a block of graphics in the Assembler\'s Inspector: played on
   await expect(shown).toHaveText(/^Frame [12] of 2$/);
   await expect(pic).toHaveAttribute('height', '16');
   // chars scrolled: the script's tile (its cols and rows), its 8 frames of the first char
-  await script.selectOption({ label: 'Char animation: chars scrolled · JavaScript' });
+  await pickScript(script, 'Char animation: chars scrolled · JavaScript');
   await expect.poll(disk).toContain('\n// @script chars_scroll\n');
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await openInspector();
@@ -5102,9 +5113,9 @@ test('the frames of a block of graphics in the Assembler\'s Inspector: played on
   // a screen, no script: one, nothing to play; scrolled by its script: 8 screens of 320 × 200 pixels
   await goLine(/@block\sscreen/);
   await openInspector();
-  await expect(script).toHaveValue('');
+  await expect(script).toHaveAttribute('data-value', '');
   await expect(frames).toHaveCount(0);
-  await script.selectOption({ label: 'Screen animation: screen scrolled · JavaScript' });
+  await pickScript(script, 'Screen animation: screen scrolled · JavaScript');
   await expect.poll(disk).toContain('\n// @script screen_scroll\n');
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await openInspector();
@@ -5120,7 +5131,7 @@ test('the frames of a block of graphics in the Assembler\'s Inspector: played on
   await page.keyboard.press('ArrowUp');
   await openInspector();
   await expect(frames).toHaveCount(0);
-  await script.selectOption({ label: 'Bitmap animation: tunnel · JavaScript' });
+  await pickScript(script, 'Bitmap animation: tunnel · JavaScript');
   await expect.poll(disk).toContain('\n// @script bitmap_tunnel\n');
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await openInspector();

@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { stubDialogs, toast } from './helpers';
+import { openScriptPicker, pickScript, scriptPicker, stubDialogs, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -55,7 +55,7 @@ test('a script block in the Assembler: Insert block → Script calls a script wi
     await insert.getByRole('radio', { name: 'Script' }).click();
     await expect(insert.getByRole('radio', { name: 'Script' })).toHaveAttribute('aria-checked', 'true');
     await expect(insert.getByText('No script of the project or the library declares an output yet')).toBeVisible();
-    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · JavaScript' });
+    await pickScript(insert.getByLabel('Script', { exact: true }), 'Sine table, for a script block · JavaScript');
     await expect(insert.getByText('One period of a sine wave as a table of bytes')).toBeVisible();
     const inputs = insert.getByRole('table', { name: 'Inputs' }), outputs = insert.getByRole('table', { name: 'Outputs' });
     await expect(inputs.getByRole('row')).toHaveCount(3);
@@ -117,7 +117,7 @@ test('a script block in the Assembler: Insert block → Script calls a script wi
 
   await test.step('Edit… shows the block as the source has it; a changed input and Run and update write its lines anew', async () => {
     await lens('Edit…').click();
-    await expect(own.getByLabel('Script', { exact: true })).toHaveValue('table_sine');
+    await expect(own.getByLabel('Script', { exact: true })).toHaveAttribute('data-value', 'table_sine');
     await expect(own.getByLabel('Input count', { exact: true })).toHaveValue('4 * 2');
     await expect(own.getByLabel('Label of size')).toHaveValue('SINE_LEN');
     await own.getByLabel('Input count', { exact: true }).fill('4');
@@ -137,7 +137,7 @@ test('a script block in the Assembler: Insert block → Script calls a script wi
     await toEnd();
     await page.getByRole('button', { name: 'Insert block' }).click();
     await insert.getByRole('radio', { name: 'Script' }).click();
-    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Records sorted, for a script block · JavaScript' });
+    await pickScript(insert.getByLabel('Script', { exact: true }), 'Records sorted, for a script block · JavaScript');
     await expect(insert.getByRole('table', { name: 'Inputs' }).getByRole('row').nth(0)).toContainText('{ x: byte, y: byte, speed: sbyte, name: textsc[8] }[]');
     // the tables of the source are offered: the one with the records, by its label
     await expect(insert.getByLabel('A table for records').locator('option')).toHaveText(['From a table…', /^start · \$08[0-9a-f]{2} · /, /^enemies · \$08[0-9a-f]{2} · 22 bytes$/, /^sine · \$08[0-9a-f]{2} · 4 bytes$/].slice(0, 1).concat([/^enemies · \$08[0-9a-f]{2} · 22 bytes$/, /^sine · \$08[0-9a-f]{2} · 4 bytes$/]));
@@ -236,7 +236,7 @@ test('a script block with a script in Python: the same block, the script run in 
   await page.keyboard.press('Control+End');
   await page.getByRole('button', { name: 'Insert block' }).click();
   await insert.getByRole('radio', { name: 'Script' }).click();
-  await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · Python' });
+  await pickScript(insert.getByLabel('Script', { exact: true }), 'Sine table, for a script block · Python');
   // an input by a constant of the program's
   await insert.getByLabel('Input count', { exact: true }).fill('STEPS');
   await expect(insert.getByLabel('Input count reads')).toContainText('$0008');
@@ -277,7 +277,7 @@ test('a script block whose script gives code: its lines and bytes are written as
   await page.keyboard.press('Control+End');
   await page.getByRole('button', { name: 'Insert block' }).click();
   await insert.getByRole('radio', { name: 'Script' }).click();
-  await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Code written out, for a script block · JavaScript' });
+  await pickScript(insert.getByLabel('Script', { exact: true }), 'Code written out, for a script block · JavaScript');
   await expect(insert.getByText('A copy of some bytes written out: a lda and a sta for each, and no loop')).toBeVisible();
   const outputs = insert.getByRole('table', { name: 'Outputs' });
   await expect(outputs.getByRole('row').nth(0)).toContainText('code');
@@ -356,7 +356,7 @@ test('a script block where the caret is inside a { }: the dialog says where the 
 
   await test.step('inside a macro: said before the run, and the run says why nothing is written and where to put the caret', async () => {
     await open(4);
-    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · JavaScript' });
+    await pickScript(insert.getByLabel('Script', { exact: true }), 'Sine table, for a script block · JavaScript');
     await expect(where).toHaveText('The block goes in main.asm above line 4, the caret\'s line, inside the { } that line 3 starts (.macro wait() {) and line 5 ends: its names are known there, and outside it only where that part has a name (name.label).');
     await insert.getByRole('button', { name: 'Try it' }).click();
     await expect(insert.getByRole('alert')).toHaveText('the block would be inside the { } that main.asm line 3 starts (".macro wait() {"), and its lines are not assembled there (a macro\'s lines are assembled where the macro is used, an .if\'s when it is true): the label sine, the constant size would not be names of the program. Put the caret on a line outside it (below line 5, which ends it) and insert the block there. Nothing is written');
@@ -444,7 +444,7 @@ test('Scripts in the code at the foot of the Assembler\'s file list, over Macros
     await page.keyboard.press('Control+End');
     await dock.getByRole('button', { name: 'New script block' }).click();
     await expect(insert.getByRole('radio', { name: 'Script' })).toHaveAttribute('aria-checked', 'true');
-    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · JavaScript' });
+    await pickScript(insert.getByLabel('Script', { exact: true }), 'Sine table, for a script block · JavaScript');
     await insert.getByLabel('Input count', { exact: true }).fill('4');
     await insert.getByLabel('Input high', { exact: true }).fill('100');
     await insert.getByRole('button', { name: 'Run and insert' }).click();
@@ -478,7 +478,7 @@ test('Scripts in the code at the foot of the Assembler\'s file list, over Macros
     await rows.nth(0).click({ button: 'right' });
     for (const n of ['Run', 'Go to the block', 'Edit…', 'Show the script table_sine']) await expect(page.getByRole('menuitem', { name: n, exact: true })).toBeVisible();
     await page.getByRole('menuitem', { name: 'Edit…', exact: true }).click();
-    await expect(own.getByLabel('Script', { exact: true })).toHaveValue('table_sine');
+    await expect(own.getByLabel('Script', { exact: true })).toHaveAttribute('data-value', 'table_sine');
     await expect(own.getByLabel('Input count', { exact: true })).toHaveValue('4');
     await expect(page.getByRole('tab', { name: 'main.asm' })).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Escape');
@@ -539,7 +539,7 @@ test('the tables a script block writes are folded in the editor: as the block is
     await page.keyboard.press('Control+End');
     await page.getByRole('button', { name: 'Insert block' }).click();
     await insert.getByRole('radio', { name: 'Script' }).click();
-    await insert.getByLabel('Script', { exact: true }).selectOption({ label: 'Sine table, for a script block · JavaScript' });
+    await pickScript(insert.getByLabel('Script', { exact: true }), 'Sine table, for a script block · JavaScript');
     await insert.getByLabel('Input count', { exact: true }).fill('32');
     await insert.getByRole('button', { name: 'Run and insert' }).click();
     await expect(insert).toBeHidden();

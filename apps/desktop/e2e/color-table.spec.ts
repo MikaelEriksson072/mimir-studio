@@ -144,7 +144,7 @@ test('Insert block in the Assembler: a colour table made by sight (a ramp, the p
     await expect(lens('as its script and inputs make it')).toBeVisible();
     await lens('Edit…').click();
     const own = page.getByRole('dialog', { name: 'Script block' });
-    await expect(own.getByLabel('Script', { exact: true })).toHaveValue('colortable');
+    await expect(own.getByLabel('Script', { exact: true })).toHaveAttribute('data-value', 'colortable');
     const ownCells = own.getByRole('listbox', { name: 'Its colours' }).getByRole('option');
     await expect(ownCells).toHaveCount(7);
     await expect(own.getByRole('radio', { name: 'Cycle' })).toBeChecked();

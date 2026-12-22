@@ -46,6 +46,8 @@ export async function caretAtEnd(page: Page): Promise<void> {
 const toolbar = (page: Page) => page.locator('.asm-toolbar');
 const insertDialog = (page: Page) => page.getByRole('dialog', { name: 'Insert block' });
 const templates = (page: Page) => page.getByRole('list', { name: 'The templates' });
+/** the window a script is chosen in */
+const picker = (page: Page) => page.locator('.modal.script-picker');
 
 export const SHOTS: Shot[] = [
   {
@@ -201,6 +203,40 @@ export const SHOTS: Shot[] = [
       { at: page => page.locator('.inspector canvas.ct-bars'), place: 'center' },
       { at: page => page.locator('.inspector .ct-grid-wrap'), place: 'center' },
       { at: page => page.locator('.inspector .insp-asm-colours').getByRole('status', { name: 'The frame shown' }), place: 'right' },
+    ],
+  },
+  {
+    name: 'asm-script-picker',
+    start: 'start',
+    size: [1240, 900],
+    setup: async ctx => {
+      const { page } = ctx;
+      await newAsmProject(ctx, 'hello');
+      await caretAtEnd(page);
+      await page.keyboard.press('Enter');
+      await toolbar(page).getByRole('button', { name: 'Insert block' }).click();
+      const d = insertDialog(page);
+      await d.getByRole('radio', { name: 'Script', exact: true }).click();
+      await d.getByRole('button', { name: 'Script', exact: true }).click();
+      const w = picker(page);
+      await w.waitFor();
+      await w.getByRole('tab', { name: /^Templates/ }).click();
+      await w.getByRole('radiogroup', { name: 'Templates in' }).getByRole('radio', { name: 'JavaScript', exact: true }).click();
+      await w.getByRole('radiogroup', { name: 'Category' }).getByRole('radio', { name: /^All/ }).click();
+      await w.locator('[role="option"][data-name="anim_rotate"]').click();
+      await w.getByRole('listbox').evaluate(el => { el.scrollTop = 0; });
+      await page.waitForTimeout(300);
+    },
+    area: page => picker(page),
+    pad: 16,
+    callouts: [
+      { at: page => picker(page).getByRole('tablist', { name: 'Scripts to choose from' }), place: 'bottom' },
+      { at: page => picker(page).getByRole('radiogroup', { name: 'Templates in' }), place: 'bottom' },
+      { at: page => picker(page).getByRole('searchbox', { name: 'Search the scripts' }), place: 'bottom' },
+      { at: page => picker(page).getByRole('radiogroup', { name: 'Category' }), place: 'bottom' },
+      { at: page => picker(page).getByRole('listbox'), place: 'left' },
+      { at: page => picker(page).getByRole('region', { name: 'The script picked' }), place: 'tr' },
+      { at: page => picker(page).getByRole('button', { name: 'Choose' }), place: 'top' },
     ],
   },
   {

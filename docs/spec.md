@@ -190,6 +190,7 @@ mimir-studio/
 │     ├─ components/{AssemblerView, AsmTree, AsmOutput}.tsx   Assemblern: filerna bredvid koden, Run, Debug (10.7)
 │     ├─ components/AsmBlockDialog.tsx   Insert block: sprites, charset, bitmap, skärm (gjorda av en animation eller ett skript), musik, data (bytes, ord, lo/hi-tabeller), tabell (kurva), text, fill i källan (10.7)
 │     ├─ components/AsmScriptBlock.tsx   Skriptblock: Insert blocks slag Script, ett skripts inputs och outputs, tabellerna det ger (10.7)
+│     ├─ components/ScriptPicker.tsx     Skriptväljaren: fönstret där ett skript väljs (egna/mallar, kategorier), i stället för rullgardinslistorna (10.7)
 │     ├─ components/AsmScriptsDock.tsx   Scripts in the code: källornas skriptblock längst ner i Assemblerns fillista, hoppa dit, kör (10.7)
 │     ├─ components/AsmRelease.tsx       Release: bygget som D64, TAP, CRT eller PRG, packat eller inte (10.7)
 │     ├─ components/AsmExport.tsx        Export: programmet, ett adressområde eller en fil som .bin, .prg, .asm, VICE-etiketter, C, BASIC … (10.7)
@@ -215,6 +216,7 @@ mimir-studio/
 │  ├─ src/asm-snapshot.ts          Assemblern: en snapshot i biblioteket av bygget (buildHash), Debug vidare från den (10.6, 10.7)
 │  ├─ src/asm-blocks.ts            Assemblerns block: markeringarna i källan, ett nytt blocks rader (Insert block) (10.7)
 │  ├─ src/asm-script-blocks.ts     Assemblerns skriptblock: @script … @endscript i källan, inputs lästa, raderna skrivna och kontrollerade (10.7)
+│  ├─ src/script-category.ts       Ett skripts kategori (sprite, char, bitmap, screen, övrigt) och vad det gör, läst ur skriptet (10.7)
 │  ├─ src/script-block.ts          Skriptblockens typer och skriptets `block`: @in/@out, värden mot typ, bytes (10.3, 10.7)
 │  ├─ src/asm-write.ts             Assemblern: ändrade bytes tillbaka i raderna som skriver dem (det man ritar) (10.7)
 │  ├─ src/asm-cycles.ts            Assemblern: varje rads cykler, koden i valda rader (cyclePath) (10.7)
@@ -5964,6 +5966,74 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
         sitt `times` och det nyas tabell, etiketterna kvar, *Run and update*, 12 byte; borttaget igen tar det
         gamla sinustabellen; Inspektorn: `anim_rotate` mellan stjärnan och `anim_flip`, som tar dess sprites,
         och ut igen).
+  - **Skriptväljaren** (`components/ScriptPicker.tsx`, `lib/scriptpick.ts`, core `script-category.ts`, 2026-12-22).
+    Användaren: "I assembler och skriptblocks, pulldown meny med alla skript blir väldigt lång. Gör ett separat val
+    fönster med tab'ar delad på egna skripts och templets. Ska även vara kategorier delat. Sprite/char/bitmap/screen
+    och övrigt ska vara separerade. När du skapar egna skripts skall analys göras som sätter en kategori vad den gör
+    och hur den skall sorteras." Rullgardinslistorna med skript hade varje skript och varje mall i en enda lista (74
+    mallar i skriptblockets dialog, förutom projektets och bibliotekets egna). De är nu en **knapp** som säger vilket
+    skript som är valt (`ScriptPickButton`: namnet, språket, ▾) och öppnar ett **eget fönster** över det som
+    öppnade det.
+    - **Var.** Skriptblockets dialog (*Insert block → Script*, *Edit…*): *Script*, *Then 2…* och *Then another*, och
+      knappen *Before* öppnar fönstret direkt (raden *Between* med sin lista finns inte längre). Inspektorns *Script*
+      för ett grafikblock: *Script*, *Then 2…*, *Then another*, *Before*. *Insert blocks* *Animations and
+      scripts…* är som förut (den var en lista i dialogen, ingen rullgardinsmeny, och har bara blockets eget slag).
+    - **Fönstret.** Två flikar: **Your scripts** (projektets och skriptbibliotekets) och **Templates** (de färdiga;
+      en kopia av den valda läggs i projektets skript, som förut), var och en med antal. Under *Templates* väljs
+      språket (JavaScript eller Python), så att varje mall står en gång. Till vänster **kategorierna**: *All*,
+      *Sprites*, *Chars*, *Bitmaps*, *Screens*, *Other*, med antal; en kategori utan skript är grå. Listan i mitten
+      är delad i grupper med kategorins namn som rubrik (under *All* alla grupper under varandra, annars den valda).
+      Varje rad: namnet, vad skriptet gör som en liten etikett (`draws sprites`, `changes sprites`, `table`,
+      `colours`, `code` …), mallens namn eller språk och var skriptet finns (project, library), och raden under vad
+      det är till för. En mall heter där sin titel utan slaget ("Sprite animation: spinning star" är *Spinning
+      star*, "Sine table, for a script block" *Sine table*): kategorin säger slaget. Till höger beskrivs den
+      markerade raden: vad den gör, **hur den är sorterad och varför** (`Sprites · draws sprites: its output sprites
+      is sprite[frames]`), dess inputs och outputs som skriptet deklarerar dem. Ett sökfält (har fokus när fönstret
+      öppnas) söker i namn, beskrivning, etikett, kategori, språk och plats; antalen på flikarna och kategorierna
+      följer sökningen, så man ser i vilken flik det finns något.
+    - **Välja.** Ett klick markerar, dubbelklick, Enter eller *Choose* väljer; ↑ ↓ (PgUp/PgDn) flyttar markeringen
+      också medan man skriver i sökfältet. Esc eller ett klick utanför stänger bara väljaren (dialogen under den
+      står kvar: väljaren fångar Esc före dialogen). Fönstret öppnas på det valda skriptets flik och språk med det
+      markerat (*chosen now*), annars där det lämnades (flik, språk och kategori sparas i `kr.scriptPick`), i en
+      flik och en kategori som har något. I Inspektorn har fönstret också *New script · JavaScript* och *New script
+      · Python* i foten (de var rader i listan), och *No script* är en egen knapp (✕) bredvid skriptets knapp; i en
+      serie har varje steg *Remove* (förut listans rad *Take it out of the series*).
+    - **Vad som erbjuds** är som förut: i dialogen alla skript som deklarerar en output, i en serie bara de som kan
+      gå vidare med det som skripten före ger (ett skript som står i källan men inte kan det visas i fönstret med
+      varför), i Inspektorn de som gör grafik av blockets slag. Där hamnar alltså allt under en kategori, och de
+      andra är grå.
+    - **Analysen** (`scriptCategory` i core). Ingen har sagt vilken kategori ett eget skript hör till, så den
+      räknas ut ur skriptet, varje gång det läses (alltså direkt när ett skript skapas, och rätt igen så fort det
+      ändras; mallarna läses på samma sätt och har ingen kategori inskriven). I tur och ordning:
+      1. en rad i skriptet säger det: `// @category sprite` (`sprite`, `char`, `bitmap`, `screen`, `other`; också
+         i flertal, och `charset`/`font`). Ett annat ord sägs som fel i fönstret, och skriptet sorteras som om
+         raden inte fanns;
+      2. skriptet **ger** grafik: dess första output som är en sprite, ett tecken, en bitmap eller en skärm (eller
+         en serie av dem);
+      3. det **tar in** grafik och ger något annat (en tabell över ett teckensnitts bredder): den grafik det tar;
+      4. dess **namn** talar om det, ord för ord (`sprite_path`, `FontWidths`, `screen2colours`; inte `sprightly`
+         eller `screenshot_sizes`);
+      5. annars *Other*.
+
+      Och inom kategorin **vad det gör**, som också är ordningen där: `draws` (ritar egen grafik), `changes` (har
+      en input av samma grafik, alltså ändrar den det får; en input som heter `before` räknas inte, den är bara vad
+      ett skript före i en serie gjorde), `reads` (tar grafik men ger ingen); och för övriga vad det ger: `table`,
+      `colours` (`byte[] colours`), `records`, `text`, `code`, `numbers`, eller ingen output alls. Sist efter namn,
+      med siffror räknade som tal (`frame2` före `frame10`), och projektets skript före bibliotekets med samma
+      namn (`scriptSortCompare`). `ScriptSort.why` är meningen som fönstret visar.
+    - **Mina val, inte användarens ord:** att kategorin räknas ut varje gång i stället för att sparas i skriptet när
+      det skapas (då stämmer den också efter att skriptet ändrats); raden `@category` för att säga den själv;
+      namnet som sista ledtråd; etiketterna för vad ett skript gör och ordningen ritar → ändrar → läser; språkvalet
+      för mallarna; sökfältet och rutan till höger; att ett klick markerar och dubbelklick väljer; att *Insert
+      blocks* lista och Scripts-flikens listor inte ändrades; att fönstret minns var det lämnades.
+    - Prövat: core `script-category.test.ts` (alla mallar i sin kategori i båda språken, egna skript efter output,
+      input och namn, vad övriga ger, `@category` och fel ord, ordningen), desktop `scriptpick.test.ts` (raderna,
+      flikar, språk, kategorier, antal, sökning, var fönstret börjar); e2e `script-picker.spec.ts` (fönstret ur
+      dialogen: flikar, kategorier med antal, egna skript sorterade med varför, `@category` och fel ord, sökning,
+      pilar och Enter, mallarna per språk, Esc och klick utanför stänger bara väljaren, fokus tillbaka),
+      `script-block.spec.ts` (mallar valda i fönstret),
+      `script-series.spec.ts` (serien: bara de som kan gå vidare, *Before*, ett skript som inte kan),
+      `assembler.spec.ts` (Inspektorn: mallarna per språk, *New script*, *No script*, ordningen ritar före ändrar).
   - **Skriptblocken i fillistan** (`components/AsmScriptsDock.tsx`, 2026-12-16). Användaren: "I assembler/file ovanför
     macro/code, gör en liknande folder till aktiva scripts i asm koden. Gör att man aktivera ett skript, och hoppa till
     skriptet i asm filen." Längst ner i Assembler-flikens fillista, ovanför *Macros and code* (10.8), står **Scripts in

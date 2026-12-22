@@ -674,3 +674,68 @@
 /* a block of the script colortable's colours in its dialog (Edit…), above its inputs */
 .asm-script-block .scb-colors { display: flex; flex-direction: column; gap: 8px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
 .asm-script-block .scb-colors > p { margin: 0; }
+/* the window a script is chosen in (ScriptPicker.tsx, spec 10.7 Skriptväljaren): over the dialog that opened it. Tabs
+   (Your scripts, Templates), the categories down its left side, the list in groups by category, and the row picked
+   described on the right. It keeps its size whatever the lists hold */
+.modal-back.spk-back { z-index: 62; }
+.modal.script-picker { width: min(980px, 96vw); height: min(640px, calc(100vh - 32px)); }
+.script-picker .spk-hint { margin: 0; padding: 0 16px 6px; line-height: 1.45; }
+.script-picker .spk-top { display: flex; align-items: center; gap: 12px; padding: 2px 16px 8px; border-bottom: 1px solid var(--line); }
+.script-picker .spk-top .seg { margin-left: 0; }
+.script-picker .spk-tabs { display: flex; gap: 4px; }
+.script-picker .spk-tabs button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid transparent; background: none; color: var(--fg-3); cursor: pointer; font-size: 13px; }
+.script-picker .spk-tabs button:hover { color: var(--fg); background: var(--row-hover); }
+.script-picker .spk-tabs button.on { color: var(--fg); background: var(--panel-2); border-color: var(--line-2); box-shadow: inset 0 -2px 0 var(--accent); }
+.script-picker .spk-n { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--row-hover); color: var(--fg-3); font-size: 10.5px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.script-picker .spk-search { flex: 1; min-width: 120px; height: 28px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 8px; font-size: 12.5px; outline: none; }
+.script-picker .spk-search:focus { border-color: var(--accent); }
+.script-picker .spk-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 148px minmax(0, 1fr) 270px; }
+.script-picker .spk-cats { display: flex; flex-direction: column; gap: 2px; padding: 8px 6px 8px 10px; border-right: 1px solid var(--line); }
+.script-picker .spk-cats button { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fg-2); cursor: pointer; font-size: 12.5px; text-align: left; }
+.script-picker .spk-cats button > span:first-of-type { flex: 1; }
+.script-picker .spk-cats button:hover:not(:disabled) { background: var(--row-hover); color: var(--fg); }
+.script-picker .spk-cats button.on { background: var(--sel); color: var(--fg); }
+.script-picker .spk-cats button:disabled { opacity: 0.4; cursor: default; }
+.script-picker .spk-cats button:first-child { margin-bottom: 4px; }
+.script-picker .spk-list { overflow: auto; padding: 4px 8px 10px; outline: none; }
+.script-picker .spk-head { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 6px; padding: 8px 6px 4px; background: var(--panel); color: var(--fg-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+.script-picker .spk-head .spk-n { margin-left: 2px; }
+.script-picker .spk-row { padding: 5px 8px; border-radius: 6px; cursor: pointer; color: var(--fg-2); }
+.script-picker .spk-row:hover { background: var(--row-hover); }
+.script-picker .spk-row.on { background: var(--sel); color: var(--fg); }
+.script-picker .spk-row-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.script-picker .spk-row-name { color: var(--fg); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.script-picker .spk-row-from { margin-left: auto; flex: none; }
+.script-picker .spk-row-about { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+.script-picker .spk-tag { flex: none; padding: 0 6px; border-radius: 3px; font-size: 10.5px; line-height: 16px; background: var(--row-hover); color: var(--fg-3); white-space: nowrap; }
+.script-picker .spk-row.on .spk-tag { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--fg-2); }
+.script-picker .spk-tag.now { background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--ok); }
+.script-picker .spk-none { margin: 0; padding: 18px 10px; line-height: 1.5; }
+.script-picker .spk-detail { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-left: 1px solid var(--line); overflow: auto; min-width: 0; }
+.script-picker .spk-detail p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.script-picker .spk-d-name { font-size: 14px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.script-picker .spk-d-sort { display: flex; align-items: flex-start; gap: 6px; padding: 6px 8px; border-radius: 6px; background: var(--panel-2); line-height: 1.45; }
+.script-picker .spk-d-sort .icon { flex: none; margin-top: 2px; color: var(--g-gfx); }
+.script-picker .spk-d-ports { display: flex; flex-direction: column; gap: 2px; }
+.script-picker .spk-d-ports .mono { overflow-wrap: anywhere; color: var(--fg-2); }
+.script-picker .modal-foot { margin-top: 0; }
+/* the button that stands where a pull-down list of scripts stood (ScriptPickButton): the script chosen, ▾ */
+.spk-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; min-width: 0; max-width: 100%; padding: 0 8px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); cursor: pointer; font-size: 13px; text-align: left; }
+.spk-btn:hover:not(:disabled) { border-color: var(--fg-3); }
+.spk-btn:focus-visible { border-color: var(--accent); outline: none; }
+.spk-btn:disabled { opacity: 0.55; cursor: default; }
+.spk-btn > .icon { flex: none; color: var(--fg-3); }
+.spk-btn.none { color: var(--fg-2); }
+.spk-btn.bad { border-color: var(--warn); }
+.spk-btn-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spk-btn-sub { flex: none; white-space: nowrap; }
+.spk-btn-caret { flex: none; color: var(--fg-3); font-size: 11px; }
+.asm-script-block .spk-btn { min-width: 260px; max-width: 420px; }
+.insp-asm-script .spk-btn { width: 100%; height: 28px; font-size: 12px; }
+.insp-asm-script .spk-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.insp-asm-script .spk-line .spk-btn { flex: 1; width: auto; }
+.insp-asm-script .spk-line .btn { flex: none; padding: 0 6px; }
+@media (max-width: 760px) {
+  .script-picker .spk-main { grid-template-columns: 120px minmax(0, 1fr); }
+  .script-picker .spk-detail { display: none; }
+}

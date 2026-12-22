@@ -1058,6 +1058,29 @@ arithmetic. The list is an offer: the type does not refuse another value, so a s
 says so itself (`if (!["over", "cut", "after"].includes(join)) error("join is over, cut or after")`). In
 `block.inputs` the value is what it always was: a string, a number, true or false.
 
+<a id="g-script-block-category"></a>**Where the script is listed.** The window a script is chosen in (the **Script**
+and **Then** buttons of a block's dialog and of the inspector) sorts the scripts into **Sprites**, **Chars**,
+**Bitmaps**, **Screens** and **Other**. Nothing has to be said for that: Mimir reads the category from what the
+script declares, each time it lists it.
+
+| The script | Its category | What its row says it does |
+|---|---|---|
+| gives graphics (`@out frames: sprite[]`, `char[]`, `bitmap`, `screen[]`) | those graphics: the first such output | *draws* them, or *changes* them when it also takes graphics of that kind in (an input named `before` does not count) |
+| only takes graphics in (`@in font: char[]`, `@out widths: byte[]`) | the graphics it takes | *reads* them |
+| has a name with such a word (`sprite_path`, `font_widths`, `screen_colours`) | that word's | what it gives |
+| anything else | Other | what it gives: *table*, *colours*, *records*, *text*, *code*, *numbers* |
+
+In a category the scripts that draw come first, then those that change, then those that read, each by name. To put
+a script somewhere else, say so in it:
+
+```js
+// @category sprite     // sprite, char, bitmap, screen or other
+// @out xs: byte[]      // a table, listed under Sprites all the same
+```
+
+The window says, for the script picked, where it is sorted and why (*Sprites · table: its line @category sprite says
+so*), and a word after `@category` that is no category is said there too.
+
 In the source the block is comments around the lines Mimir writes (`;` starts them in 64tass):
 
 ```text
