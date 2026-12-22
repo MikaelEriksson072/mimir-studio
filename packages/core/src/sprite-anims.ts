@@ -15,7 +15,7 @@
  * sprites in both.
  * ===================================================================== */
 import type { ScriptTemplate } from './script-templates';
-import { animTemplate, CHANCE, code, type Code } from './anim-kit';
+import { animTemplate, CHANCE, code, MASK_OP, MASK_OP_IN, type Code } from './anim-kit';
 
 /** what every animation's comment says first */
 const MADE = [
@@ -929,7 +929,7 @@ print(str(len(sprites)) + " sprite" + ("" if len(sprites) == 1 else "s") + " of 
       '// @about The sprites of the source with another sprite as a mask over them: and (only what the mask covers stays), or (the mask is added) or xor (what the mask covers is turned the other way round)',
       ...SOURCE_INS,
       '// @in  mask:       sprite[] = []  // the sprites that are the mask: a label of a sprite block; fewer than the source\'s take turns; none: a disc',
-      '// @in  op:         text of and|or|xor = "and"  // how the mask is used: and (only what it covers stays), or (it is added) or xor (what it covers is turned the other way round)',
+      MASK_OP_IN,
     ],
     settings: {
       js: ['const radius = 8;           // the disc that is the mask when none is given: its radius in pixels'],
@@ -938,8 +938,7 @@ print(str(len(sprites)) + " sprite" + ("" if len(sprites) == 1 else "s") + " of 
     body: {
       js: code(`
 const { mask, op } = block.inputs;
-const how = { and: (a, b) => a & b, or: (a, b) => a | b, xor: (a, b) => a ^ b }[op];
-if (!how) throw new Error('op: "and", "or" or "xor", not "' + op + '"');
+${MASK_OP.js}
 // a picture's rows of pixels as a sprite's 63 bytes
 const bytesOf = p => {
   const b = new Array(63).fill(0);
@@ -961,11 +960,7 @@ block.output("count", sprites.length);
 print(sprites.length + " sprite" + (sprites.length === 1 ? "" : "s") + " of " + whose + " " + op.toUpperCase() + " " + (mask.length ? "the mask's " + mask.length : "a disc (no mask is given)") + (block.run ? "" : "${NOTE}"));`),
       py: code(`
 mask, op = [list(b) for b in block.inputs.mask], block.inputs.op
-if op not in ("and", "or", "xor"):
-    raise ValueError(f'op: "and", "or" or "xor", not "{op}"')
-
-def how(a, b):
-    return a & b if op == "and" else a | b if op == "or" else a ^ b
+${MASK_OP.py}
 
 # a picture's rows of pixels as a sprite's 63 bytes
 def bytes_of(p):

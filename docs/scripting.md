@@ -1283,7 +1283,8 @@ frame each. A sixth, *bitmap inverted* (`bitmap_invert`), takes a bitmap in its 
 it back with every byte EORed with its row's byte of its `mask`; the `cycle` it is given goes on as it is. Its output is
 `picture: bitmap`, with neither `multicolor` nor `hires`: such an output is marked `multicolor` in the source when
 the script ran with an input `multicolor` that is true, so a script that takes graphics in can give them back drawn
-as they were. The nine *Screen animation* templates make whole screens of screen codes, as rows of 40 numbers. Six give a
+as they were. *Chars masked* (`chars_mask`) and *bitmap masked* (`bitmap_mask`) do for chars and a bitmap what `anim_mask`
+does for sprites: a second input of the same graphics, `mask`, and `op`. The nine *Screen animation* templates make whole screens of screen codes, as rows of 40 numbers. Six give a
 `colorram: byte[] 40 a line` as well, 1000 colours for each frame (one for all with their `perframe` setting false).
 Three move the screen of their `source: screen[] = []`, and its colours when their `colorram` input has them.
 

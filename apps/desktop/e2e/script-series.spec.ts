@@ -385,8 +385,8 @@ test('two animations that draw, in series: a star, then an explosion joined with
     expect(py).toContain('Sprite animation: sprite turned round');
     // (and no template that makes a table or chars: nothing of theirs takes sprites in)
     expect([...js, ...py].filter(o => !o.startsWith('Sprite animation: '))).toEqual([]);
-    expect(js).toHaveLength(10);
-    expect(py).toHaveLength(10);
+    expect(js).toHaveLength(11);
+    expect(py).toHaveLength(11);
     // (so every one of them is under Sprites, and the other categories have none to choose)
     const cats = mine.getByRole('radiogroup', { name: 'Category' });
     await expect(cats.getByRole('radio', { name: /^Sprites/ })).toBeEnabled();
@@ -552,4 +552,65 @@ test('a sprite as a mask in the Assembler\'s Inspector: the sprite drawn in a bl
     await expect.poll(flat).toContain('\n// @then anim_mask\n// @in source <- sprites\n// @out sprites = ship\n');
     await expect.poll(disk).toMatch(/\n\.const ship_count = \$10 /);
   });
+});
+
+test('chars and a bitmap as masks in the Assembler\'s Inspector: the chars drawn in a block with those of another block, a bitmap with another bitmap, op chosen in the list', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'cbmask');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, ['BasicUpstart2(start)', 'start:  rts', '', '* = $2000 "holes"', '// @block charset', 'hole:   .fill 8, $0f', '// @end', '', '* = $2800 "chars"', '// @block charset', 'font:   .fill 16, $55', '// @end', '', '* = $4000 "over"', '// @block bitmap', 'over:   .fill 8000, $3c', '// @end', '', '* = $6000 "picture"', '// @block bitmap', 'pic:    .fill 8000, $55', '// @end', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const block = page.locator('.inspector .insp-asm');
+  const rail = page.getByRole('button', { name: 'Inspector', exact: true });
+  const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+  const disk = () => readFileSync(file, 'utf8'), flat = () => disk().replace(/ +/g, ' ');
+  const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
+  /** the first line of bytes under a label a script made, each byte's value */
+  const first = (label: string) => [...(new RegExp(`\\n${label}:\\n[^]*?\\.byte ([^\\n/]*)`).exec(disk())?.[1] ?? '').matchAll(/\$([0-9a-f]{2})|%([01]{8})/g)].map(m => (m[1] ? parseInt(m[1], 16) : parseInt(m[2], 2)));
+  const all = (v: number) => expect.poll(() => { const b = first(label); return [b.length >= 8, [...new Set(b)]]; }).toEqual([true, [v]]);
+  let label = 'pic';
+  const masked = async (mask: string, by: number) => {
+    await openInspector();
+    await expect(state).toContainText('up to date');
+    const field = block.getByRole('textbox', { name: 'Input mask' });
+    await field.fill(mask);
+    await field.press('Enter');
+    await expect.poll(flat).toContain(`\n// @in source = ${label}_base\n// @in mask = ${mask}\n`);
+    await all(0x55 & by);
+    for (const [how, v] of [['or', 0x55 | by], ['xor', 0x55 ^ by]] as const) {
+      await openInspector();
+      await expect(state).toContainText('up to date');
+      await block.getByRole('combobox', { name: 'Input op', exact: true }).selectOption({ label: how });
+      await expect.poll(flat).toContain(`\n// @in mask = ${mask}\n// @in op = "${how}"\n`);
+      await all(v);
+    }
+    await openInspector();
+    await expect(state).toContainText('up to date');
+  };
+
+  // the chars: one char of a mask over both of them
+  label = 'font';
+  await page.locator('.scr-editor .view-line', { hasText: /font:\s+\.fill/ }).click();
+  await openInspector();
+  await pickScript(script, 'Char animation: chars masked · JavaScript');
+  await expect.poll(flat).toContain('\n// @script chars_mask\n// @in source = font_base\n// @out chars = font\n');
+  await masked('hole', 0x0f);
+  expect(disk()).toMatch(/\n\.const font_count = \$02 /);
+  await shot(page, 'chars-masked');
+
+  // the bitmap, the file's last block (its copy pic_base is 8000 bytes more, up to $9fff)
+  label = 'pic';
+  await page.locator('.scr-editor .inputarea').focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await openInspector();
+  await pickScript(script, 'Bitmap animation: bitmap masked · Python');
+  await expect.poll(flat).toContain('\n// @script bitmap_mask\n// @in source = pic_base\n// @out picture = pic\n');
+  await masked('over', 0x3c);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await shot(page, 'bitmap-masked');
 });

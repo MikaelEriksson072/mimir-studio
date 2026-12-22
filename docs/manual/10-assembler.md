@@ -1001,8 +1001,8 @@ bitmaps and screens have the same **Then**.
 
 ### Char and bitmap animations
 
-A charset block has ten templates ready made in the same list (nine animations and one that inverts), a bitmap
-block six (five animations and one that inverts).
+A charset block has eleven templates ready made in the same list (nine animations, one that inverts and one that
+masks), a bitmap block seven (five animations, one that inverts and one that masks).
 
 A char animation's frame is a tile of `cols` × `rows` chars, its chars row by row, and the frames come one after
 another under the block's label. `count` is how many frames there are and `tile` how many chars a frame has, both as
@@ -1021,6 +1021,7 @@ codes. A charset holds 256 chars, so a run that makes more stops and says so.
 | Chars turned | the block's chars turning a quarter turn a frame (4 frames) | `clockwise` |
 | Chars dissolving | the block's chars going pixel by pixel | `seed`, `appear` |
 | Chars inverted | the block's chars inverted: every byte EORed (xor) with a mask | `mask` (`$ffff`: reverse chars; `$aa55`: a checkerboard) |
+| Chars masked | the block's chars put together with other chars, the mask | `mask` (the label of a charset block), `op` (`and`, `or`, `xor`) |
 
 Each animation has `frames`, `cols` and `rows` as inputs too. *Chars scrolled*, *turned* and *dissolving* move chars. As with the sprites, the chars drawn
 in the block are kept as the label with `_base` after it (`font_base`) and given as `source`. `first` says which of
@@ -1056,6 +1057,13 @@ waves with every pixel the other way round. `cols` and `rows` follow from the sc
 they did, and the colours it is given in `colorram` go on as they are. Its `emptyToo` setting says whether an
 empty char becomes a full one (`true`) or stays empty.
 
+*Chars masked* uses the chars of another charset block as a mask, with `op` as for *Sprite masked*: `and` keeps only
+the pixels the mask has too, `or` draws the mask on the chars and `xor` turns the pixels under it the other way round.
+The first char is put together with the mask's first, the second with its second and so on. When the two have
+different numbers of chars the fewer start again: a mask of one char lies over every char, and a mask of one tile
+over every frame. With no `mask` it is a disc as large as a tile. Its colours, `cols` and `rows` work as in *Chars
+inverted*.
+
 A bitmap is 8000 bytes, too many for a frame each, so the bitmap animations work by colour cycling. Each makes one
 multicolour bitmap whose pixels are in bands of the four pixel values. After it, under the label with `_cycle` after
 it (`pic_cycle`), is a table of four steps of 3 bytes: the background colour for `$d021`, the byte for the screen
@@ -1071,6 +1079,7 @@ the top of each template has the code for one step. The block's mark becomes `bi
 | Plasma | a few waves added up, flowing | `scale`, `bands` |
 | Waves | bands bent into waves, flowing down | `height`, `length`, `width` |
 | Bitmap inverted | the block's bitmap inverted: every byte EORed (xor) with a mask | `mask` (`$ffff`: every pixel the other way round; `$aa55`: a checkerboard) |
+| Bitmap masked | the block's bitmap put together with another bitmap, the mask | `mask` (the label of a bitmap block), `op` (`and`, `or`, `xor`) |
 
 Each animation has `colors`, the four colours from 0 to 15 that the bands cycle through, such as `[6, 14, 3, 1]`.
 It must be four.
@@ -1083,6 +1092,11 @@ script in a series it inverts what that one made: *Tunnel*, then *Bitmap inverte
 0 was and 2 where 1 was, so the colours change places. The colour cycle it is given in `cycle` goes on as it is,
 under `pic_cycle`, so the program that cycles the colours runs as before. Its `multicolor` input says that the
 bitmap is a multicolour one; after a bitmap animation it is set to `true` by itself.
+
+*Bitmap masked* does the same with two bitmaps: *Tunnel*, then *Bitmap masked* with a mask of your own, is the tunnel
+seen through it, and its colours cycle as before. With no `mask` it is a disc in the middle. A mask is a bitmap block
+of the program, 8000 bytes, and so are the drawn bitmap kept as `pic_base` and the one the script makes: put them
+where there is room.
 
 A block whose script takes graphics in (sprites, chars or a bitmap) is marked `multicolor` when the script's
 `multicolor` input is true, so the pictures in the editor and the Inspector draw it as the graphics it started from.

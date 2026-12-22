@@ -149,6 +149,10 @@ describe('a script block\'s scripts in series: what one can take', () => {
     expect(blockChainTakes([tpl('chars_water', CHAR_ANIM_JS)], tpl('chars_invert', CHAR_ANIM_JS))).toEqual({ source: 'chars', cols: 'cols', rows: 'rows', colorram: 'colorram' });
     const tunnel = tpl('bitmap_tunnel', BITMAP_ANIM_JS), invert = tpl('bitmap_invert', BITMAP_ANIM_JS), takes = blockChainTakes([tunnel], invert);
     expect(takes).toEqual({ source: 'picture', cycle: 'cycle' });
+    // the ones that mask take them as their source, never as their mask
+    expect(blockChainTakes([tpl('chars_water', CHAR_ANIM_JS)], tpl('chars_mask', CHAR_ANIM_JS))).toEqual({ source: 'chars', cols: 'cols', rows: 'rows', colorram: 'colorram' });
+    expect(blockChainTakes([invert], tpl('bitmap_mask', BITMAP_ANIM_JS))).toEqual({ source: 'picture', multicolor: 'multicolor', cycle: 'cycle' });
+    expect(blockChainTakes([tpl('anim_star')], tpl('anim_mask'))).toEqual({ source: 'sprites' });
     // a bitmap that is multicolour by its type goes on as one: the input multicolor is to be true (when nothing says)
     expect(blockChainMulticolor([tunnel], invert, takes)).toBe(true);
     expect(blockChainMulticolor([tunnel], invert, takes, { multicolor: 'false' })).toBe(false);

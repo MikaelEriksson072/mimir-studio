@@ -8,11 +8,12 @@
  * the chars of the source they are given (scrolled, turned, dissolving): the chars drawn in the block, which the
  * Inspector keeps as the block's label with _base after it (asmGfxWrap), else an arrow of their own, and the colours
  * of the source's tile with them when they are given (colorram). One more gives a char for each char of the source:
- * every one of them inverted (EOR), the colours as they were given.
+ * every one of them inverted (EOR), the colours as they were given; and one puts the chars of the source together with
+ * other chars, the mask (and, or, xor).
  * The Python ones are the JavaScript ones written in Python, one for one, the same chars from the same inputs.
  * ===================================================================== */
 import type { ScriptTemplate } from './script-templates';
-import { animTemplate, CHANCE, code, type Code } from './anim-kit';
+import { animTemplate, CHANCE, code, MASK_OP, MASK_OP_IN, type Code } from './anim-kit';
 
 /** what every char animation's comment says first */
 const MADE = [
@@ -1037,6 +1038,62 @@ def row_mask(row):
 # every char of the source, each of its 8 bytes (a byte a row) EORed with its row's byte of the mask
 chars = [[v ^ row_mask(i) for i, v in enumerate(b)] if EMPTY_TOO or any(b) else b for b in start]
 give(chars, whose + " inverted (EOR $" + format(mask, "04x") + ")")`),
+    },
+  },
+  {
+    name: 'chars_mask', title: 'Char animation: chars masked', boxTitle: 'Chars masked by chars (AND, OR, XOR)', moves: true, each: true,
+    about: 'The chars of the source with other chars as a mask over them, byte by byte: and (only what the mask covers stays), or (the mask is added) or xor (the pixels the mask covers are turned the other way round), for a charset block of the Assembler. After another script in a series it masks what that one made.',
+    text: ['Every char of the source put together with a char of mask, a byte with', 'the byte at the same place. op says how:', '  and  a pixel stays only where the mask has one too: the chars are seen', '       through the mask', '  or   a pixel is set where either has one: the mask is drawn on it', '  xor  a pixel is turned the other way round where the mask has one', '       (EOR): done twice with the same mask, they are as', '       they were', 'mask is a label of a charset block of the source. The first char gets', 'the first of the mask, the second the second and so on; when source and', 'mask have not the same number of chars the fewer start again, so a mask', 'of one char lies over every char, and a mask of one tile (cols × rows', 'chars) over every frame. A mask of more chars than the source gives as', 'many as the mask has. With no mask it is a disc as large as a tile.', 'Multicolour chars are masked bit by bit: draw the mask in colour 3 for', 'whole pixels.'],
+    decl: [
+      '// @about The chars of the source with other chars as a mask over them: and (only what the mask covers stays), or (the mask is added) or xor (what the mask covers is turned the other way round)',
+      ...SOURCE_EACH,
+      '// @in  mask:       char[] = []    // the chars that are the mask: a label of a charset block; fewer than the source\'s start again; none: a disc as large as a tile',
+      MASK_OP_IN,
+      ...TILE(1, 1),
+    ],
+    settings: {
+      js: ['const size = 100;           // the disc that is the mask when none is given: how much of a tile\'s width and height it is, in percent'],
+      py: ['SIZE = 100                  # the disc that is the mask when none is given: how much of a tile\'s width and height it is, in percent'],
+    },
+    body: {
+      js: code(`
+const { mask, op } = block.inputs;
+${MASK_OP.js}
+// the disc in a tile of cols × rows chars, each char its 8 bytes, every bit of its pixels set
+const disc = () => {
+  const W = per * cols, H = 8 * rows, r = size / 200, chars = Array.from({ length: n }, () => new Array(8).fill(0));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = (x + 0.5) / W - 0.5, v = (y + 0.5) / H - 0.5;
+    if (u * u + v * v <= r * r) chars[(y >> 3) * cols + Math.floor(x / per)][y & 7] |= multicolor ? 3 << (6 - 2 * (x % per)) : 1 << (7 - (x % per));
+  }
+  return chars;
+};
+const masks = mask.length ? mask.map(b => Array.from(b)) : disc();
+// as many as there are of the more, the others from their first again
+const chars = Array.from({ length: Math.max(from.length, masks.length) }, (_, k) => {
+  const m = masks[k % masks.length];
+  return from[k % from.length].map((v, i) => how(v, m[i]));
+});
+give(chars, whose + " " + op.toUpperCase() + " " + (mask.length ? "the mask's " + mask.length : "a disc (no mask is given)"));`),
+      py: code(`
+mask, op = [list(b) for b in block.inputs.mask], block.inputs.op
+${MASK_OP.py}
+
+# the disc in a tile of cols × rows chars, each char its 8 bytes, every bit of its pixels set
+def disc():
+    W, H, r = per * cols, 8 * rows, SIZE / 200
+    chars = [[0] * 8 for _ in range(n)]
+    for y in range(H):
+        for x in range(W):
+            u, v = (x + 0.5) / W - 0.5, (y + 0.5) / H - 0.5
+            if u * u + v * v <= r * r:
+                chars[(y >> 3) * cols + x // per][y & 7] |= 3 << (6 - 2 * (x % per)) if multicolor else 1 << (7 - x % per)
+    return chars
+
+masks = mask if mask else disc()
+# as many as there are of the more, the others from their first again
+chars = [[how(v, m) for v, m in zip(start[k % len(start)], masks[k % len(masks)])] for k in range(max(len(start), len(masks)))]
+give(chars, whose + " " + op.upper() + " " + ("the mask's " + str(len(mask)) if mask else "a disc (no mask is given)"))`),
     },
   },
 ];

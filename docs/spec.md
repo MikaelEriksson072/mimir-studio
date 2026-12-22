@@ -5888,6 +5888,22 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       - Prövat: core `sprite-anims.test.ts` (de tre sätten, utan mask, olika antal, multicolour, fel `op`, Python
         lika), `script-series.test.ts`; e2e `script-series.spec.ts` (Inspektorn: den ritade spriten maskad med ett
         annat block, `op` vald i listan; efter stjärnan i en serie).
+    - **Tecken och bitmappar som mask** (2026-12-22, samma dag). Användaren: "inför mask på char och bitmap också". Två
+      mallar till, i JavaScript och Python: *Char animation: chars masked* (`chars_mask`, `each` i `char-anims.ts`)
+      och *Bitmap animation: bitmap masked* (`bitmap_mask`, `moves` i `bitmap-anims.ts`), med `op` som
+      `anim_mask` (gemensam kod: `MASK_OP` i `anim-kit.ts`).
+      - `chars_mask`: `source: char[]` och `mask: char[]`, tecken för tecken; de färre börjar om från sitt första,
+        så en mask på ett tecken täcker varje tecken och en mask på en ruta (`cols` × `rows`) varje ram. Färgerna,
+        `count` och `tile` som i `chars_invert`. Högst 256 tecken. Utan mask en skiva lika stor som rutan
+        (inställningen `size`, 100 procent).
+      - `bitmap_mask`: `source: bitmap[]` och `mask: bitmap[]` (den första av varje), 8000 byte mot 8000 byte;
+        `cycle` går vidare som den gavs. Utan mask en skiva i mitten (inställningen `radius`, 80).
+      - Mallarna är 78 per språk: elva för tecken, sju för bitmappar.
+      - **Mina val:** samma namn och förval (`and`) som för sprites; att masken är grafik av samma slag (inte tecken
+        som mönster över en bitmap); ingen mask för skärmar (en skärm är teckenkoder).
+      - Prövat: core `char-bitmap-anims.test.ts` (de tre sätten, utan mask, färre och fler tecken i masken, färger och
+        cykel, multicolour, fel `op`, Python lika), `script-series.test.ts` (källan tas från skriptet före, aldrig
+        masken); e2e `script-series.spec.ts` (Inspektorn: tecken och bitmap maskade med ett annat block).
     - **Alternativ i en lista** (2026-12-21, samma dag). Användaren: "när man matar in i fälten i block skripten,
       måste man skriva true och false, cut och så vidare. Skulle du kolla möjligheten att ha en pull down meny för
       alternativen?" En input som har alternativ visas som en lista (rullgardinsmeny) i stället för ett fält att

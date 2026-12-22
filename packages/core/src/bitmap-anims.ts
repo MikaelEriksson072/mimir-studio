@@ -5,11 +5,12 @@
  * steps of its colours: a program that gives the four the next step's colours every few frames moves the bands a band
  * on. The Inspector's Script gives a bitmap block one of them, and the block's lines are the picture and the table. Five
  * pictures: a tunnel, a spiral, ripples, a plasma and waves. One more takes a bitmap in and gives it inverted (EOR):
- * the one drawn in the block, or what a script before it in a series made, with its colour cycle. The Python ones are the JavaScript ones written in Python,
+ * the one drawn in the block, or what a script before it in a series made, with its colour cycle; and one puts such a
+ * bitmap together with another, the mask (and, or, xor). The Python ones are the JavaScript ones written in Python,
  * one for one, the same picture from the same inputs.
  * ===================================================================== */
 import type { ScriptTemplate } from './script-templates';
-import { animTemplate, CHANCE, code, type Code } from './anim-kit';
+import { animTemplate, CHANCE, code, MASK_OP, MASK_OP_IN, type Code } from './anim-kit';
 
 /** what every bitmap animation's comment says first */
 const MADE = [
@@ -447,6 +448,54 @@ def row_mask(row):
 
 # every byte of the bitmap EORed with its row's byte of the mask: a cell's 8 bytes are its 8 rows
 give([v ^ row_mask(i & 7) for i, v in enumerate(start)], whose + " inverted (EOR $" + format(mask, "04x") + ")")`),
+    },
+  },
+  {
+    name: 'bitmap_mask', title: 'Bitmap animation: bitmap masked', boxTitle: 'A bitmap masked by a bitmap (AND, OR, XOR)', moves: true,
+    about: 'The bitmap of the source with another bitmap as a mask over it, byte by byte: and (only what the mask covers stays), or (the mask is added) or xor (the pixels the mask covers are turned the other way round), for a bitmap block of the Assembler. After another script in a series it masks what that one made, and its colour cycle goes on.',
+    text: ['The bitmap of the source put together with the bitmap mask, each of its', '8000 bytes with the byte at the same place. op says how:', '  and  a pixel stays only where the mask has one too: the bitmap is seen', '       through the mask', '  or   a pixel is set where either has one: the mask is drawn on it', '  xor  a pixel is turned the other way round where the mask has one', '       (EOR): done twice with the same mask, it is as it', '       was', 'mask is a label of a bitmap block of the source (its first bitmap). It', 'is 8000 bytes of the program too, as the source is: put it where there', 'is room. With no mask it is a disc in the middle. A multicolour bitmap', 'is masked bit by bit: draw the mask in colour 3 for whole pixels.'],
+    decl: [
+      '// @about The bitmap of the source with another bitmap as a mask over it: and (only what the mask covers stays), or (the mask is added) or xor (what the mask covers is turned the other way round)',
+      ...SOURCE_INS,
+      '// @in  mask:       bitmap[] = []  // the bitmap that is the mask: a label of a bitmap block; none: a disc in the middle',
+      MASK_OP_IN,
+    ],
+    settings: {
+      js: ['const ring = 8;             // how wide the rings are of the bitmap it starts from when it is given none, in pixels', 'const radius = 80;          // the disc that is the mask when none is given: its radius in pixels'],
+      py: ['RING = 8                    # how wide the rings are of the bitmap it starts from when it is given none, in pixels', 'RADIUS = 80                 # the disc that is the mask when none is given: its radius in pixels'],
+    },
+    body: {
+      js: code(`
+const { mask, op } = block.inputs;
+${MASK_OP.js}
+// the disc round the middle, every bit of its pixels set (the bytes as the rings' are)
+const disc = () => {
+  const b = new Array(8000).fill(0), wide = multicolor ? 2 : 1;
+  for (let y = 0; y < 200; y++) for (let x = 0; x < 320 / wide; x++) {
+    const dx = (x + 0.5) * wide - 160, dy = y + 0.5 - 100;
+    if (dx * dx + dy * dy <= radius * radius) b[(y >> 3) * 320 + ((x * wide) >> 3) * 8 + (y & 7)] |= multicolor ? 3 << (6 - 2 * (x & 3)) : 1 << (7 - (x & 7));
+  }
+  return b;
+};
+const over = mask.length ? Array.from(mask[0]) : disc();
+give(from.map((v, i) => how(v, over[i])), whose + " " + op.toUpperCase() + " " + (mask.length ? "the mask" : "a disc (no mask is given)"));`),
+      py: code(`
+mask, op = block.inputs.mask, block.inputs.op
+${MASK_OP.py}
+
+# the disc round the middle, every bit of its pixels set (the bytes as the rings' are)
+def disc():
+    b = [0] * 8000
+    wide = 2 if multicolor else 1
+    for y in range(200):
+        for x in range(320 // wide):
+            dx, dy = (x + 0.5) * wide - 160, y + 0.5 - 100
+            if dx * dx + dy * dy <= RADIUS * RADIUS:
+                b[(y >> 3) * 320 + ((x * wide) >> 3) * 8 + (y & 7)] |= 3 << (6 - 2 * (x & 3)) if multicolor else 1 << (7 - (x & 7))
+    return b
+
+over = list(mask[0]) if len(mask) > 0 else disc()
+give([how(v, m) for v, m in zip(start, over)], whose + " " + op.upper() + " " + ("the mask" if len(mask) > 0 else "a disc (no mask is given)"))`),
     },
   },
 ];

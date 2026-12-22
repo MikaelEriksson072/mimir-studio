@@ -38,6 +38,21 @@ def random():
     return chance[0] / 65537`),
 };
 
+/** the input op of the ones that mask graphics with other graphics (anim_mask, chars_mask, bitmap_mask), and how(a, b),
+ *  a byte of the source put together with the mask's byte as op says */
+export const MASK_OP_IN = '// @in  op:         text of and|or|xor = "and"  // how the mask is used: and (only what it covers stays), or (it is added) or xor (what it covers is turned the other way round)';
+export const MASK_OP: Record<Code, string> = {
+  js: code(`
+const how = { and: (a, b) => a & b, or: (a, b) => a | b, xor: (a, b) => a ^ b }[op];
+if (!how) throw new Error('op: "and", "or" or "xor", not "' + op + '"');`).join('\n'),
+  py: code(`
+if op not in ("and", "or", "xor"):
+    raise ValueError(f'op: "and", "or" or "xor", not "{op}"')
+
+def how(a, b):
+    return a & b if op == "and" else a | b if op == "or" else a ^ b`).join('\n'),
+};
+
 /** an animation template's parts: the box's title and text, its @about/@in/@out lines (written with //: Python's
  *  get #), its settings, the kit it draws with (under its part's title) and the frames it makes */
 export interface AnimParts {

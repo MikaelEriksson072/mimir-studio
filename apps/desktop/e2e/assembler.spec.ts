@@ -4608,12 +4608,12 @@ test('the sprite animations in the Assembler\'s Inspector: one that moves a spri
   const disk = () => readFileSync(file, 'utf8');
   const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
 
-  // the list has the ten animations (the tenth inverts a sprite) to start from, in JavaScript and in Python
+  // the list has the eleven templates (the tenth inverts a sprite, the eleventh masks it) to start from, in JavaScript and in Python
   await line(/ship:\s+\.fill/).click();
   await openInspector();
-  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (10 animations, in JavaScript and Python, added to the project)');
-  await expect((await openScriptPicker(script, 'Templates', 'JavaScript')).getByRole('option')).toHaveCount(10);
-  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(10);
+  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (11 animations, in JavaScript and Python, added to the project)');
+  await expect((await openScriptPicker(script, 'Templates', 'JavaScript')).getByRole('option')).toHaveCount(11);
+  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(11);
   await page.keyboard.press('Escape');
   await expect(scriptPicker(page)).toHaveCount(0);
   // turned round: the sprite drawn in the block is kept before it as ship_base, the script's source; its 16 frames are ship
@@ -4668,7 +4668,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
 
-  // sprites: Script opens the window a script is chosen in, as the Inspector's does: the ten animations in JavaScript
+  // sprites: Script opens the window a script is chosen in, as the Inspector's does: the eleven templates in JavaScript
   // and in Python among its templates, the library's script among Your scripts, and a new one at its foot
   const pick = dialog.getByRole('button', { name: 'Script', exact: true });
   await code.click();
@@ -4678,10 +4678,10 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(dialog.getByRole('group', { name: 'Made by a script' })).toContainText('None: the block is the sprites chosen below');
   await expect(pick).toHaveAttribute('data-value', '');
   const picker = await openScriptPicker(pick, 'Templates', 'Python');
-  await expect(picker.getByRole('option')).toHaveCount(10);
+  await expect(picker.getByRole('option')).toHaveCount(11);
   await expect(picker.getByRole('button', { name: 'New script · Python', exact: true })).toBeVisible();
   await openScriptPicker(pick, 'Templates', 'JavaScript');
-  await expect(picker.getByRole('option')).toHaveCount(10);
+  await expect(picker.getByRole('option')).toHaveCount(11);
   await expect(picker.locator('[role="option"][data-name="anim_rotate"]')).toContainText('changes sprites');
   await openScriptPicker(pick, 'Your scripts');
   await expect(picker.locator('[role="option"][data-name="dice"]')).toHaveCount(1);
@@ -4840,12 +4840,12 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   const disk = () => readFileSync(file, 'utf8');
   const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
 
-  // a charset block: the ten char animations to start from, in JavaScript and in Python
+  // a charset block: the eleven char templates to start from, in JavaScript and in Python
   await line(/@block\scharset/).click();   // (its .byte lines are drawn as a picture in place of their text)
   await openInspector();
-  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (10 animations, in JavaScript and Python, added to the project)');
-  await expect((await openScriptPicker(script, 'Templates', 'JavaScript')).getByRole('option')).toHaveCount(10);
-  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(10);
+  await expect(block.locator('.insp-asm-script')).toContainText('a template to start from is one ready made (11 animations, in JavaScript and Python, added to the project)');
+  await expect((await openScriptPicker(script, 'Templates', 'JavaScript')).getByRole('option')).toHaveCount(11);
+  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(11);
   await page.keyboard.press('Escape');
   await expect(scriptPicker(page)).toHaveCount(0);
   // scrolled: the char drawn in the block is kept before it as font_base, the script's source; its 8 frames are font
@@ -4876,15 +4876,15 @@ test('the char and bitmap animations in the Assembler\'s Inspector: chars scroll
   await expect(charStep.getByLabel('Input source of chars_invert takes')).toHaveText('← chars of chars_scroll');
   await expect(charStep.getByRole('textbox', { name: 'Input mask of chars_invert' })).toHaveAttribute('placeholder', '$ffff');
 
-  // the bitmap block, the file's last: the six bitmap animations; the tunnel, a multicolour bitmap and its cycle after it
+  // the bitmap block, the file's last: the seven bitmap templates; the tunnel, a multicolour bitmap and its cycle after it
   await line(/start:/).click();
   await expect(page.locator('.scr-editor .inputarea')).toBeFocused();
   await page.keyboard.press('Control+End');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await openInspector();
-  await expect(block.locator('.insp-asm-script')).toContainText('(6 animations, in JavaScript and Python, added to the project)');
-  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(6);
+  await expect(block.locator('.insp-asm-script')).toContainText('(7 animations, in JavaScript and Python, added to the project)');
+  await expect((await openScriptPicker(script, 'Templates', 'Python')).getByRole('option')).toHaveCount(7);
   await page.keyboard.press('Escape');
   await expect(scriptPicker(page)).toHaveCount(0);
   await pickScript(script, 'Bitmap animation: tunnel · Python');

@@ -1,7 +1,7 @@
 /* Char and bitmap animations (spec 10.7, Tecken- och bitmapanimationer): nine templates that make the frames of an
  * animation for a charset block (a frame a tile of cols × rows chars) and five that make a multicolour bitmap and its
  * colour cycle for a bitmap block, in JavaScript and in Python; and one of each that inverts (EOR) the chars or the
- * bitmap it is given. Each runs by itself and with a block's inputs, and
+ * bitmap it is given and one that masks them with others (and, or, xor). Each runs by itself and with a block's inputs, and
  * Python's bytes are JavaScript's. The ones that move chars start from those of the source (hires or multicolour),
  * else from an arrow. */
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -49,20 +49,20 @@ const ror = (v: number) => (v >> 1) | ((v & 1) << 7);
 const mcPixel = (b: number[], x: number, y: number) => (b[(y >> 3) * 320 + (x >> 2) * 8 + (y & 7)] >> (6 - 2 * (x & 3))) & 3;
 
 describe('the char animations', () => {
-  it('are ten, in JavaScript and in Python, for a charset block; three move chars of the source and one inverts them', () => {
-    expect(CHAR_ANIM_JS.map(t => t.name)).toEqual(['chars_water', 'chars_flames', 'chars_coin', 'chars_twinkle', 'chars_fade', 'chars_stripes', 'chars_scroll', 'chars_turn', 'chars_dissolve', 'chars_invert']);
+  it('are eleven, in JavaScript and in Python, for a charset block; three move chars of the source, one inverts them and one masks them', () => {
+    expect(CHAR_ANIM_JS.map(t => t.name)).toEqual(['chars_water', 'chars_flames', 'chars_coin', 'chars_twinkle', 'chars_fade', 'chars_stripes', 'chars_scroll', 'chars_turn', 'chars_dissolve', 'chars_invert', 'chars_mask']);
     expect(CHAR_ANIM_PY.map(t => [t.name, t.title])).toEqual(CHAR_ANIM_JS.map(t => [t.name, t.title]));
     for (const t of [...CHAR_ANIM_JS, ...CHAR_ANIM_PY]) {
       expect(t.title, t.name).toMatch(/^Char animation: /);
       expect(gfxScriptFits(t as { source: string; code: 'js' | 'py' }, 'char'), t.name).toBe(true);
       expect(gfxScriptFits(t as { source: string; code: 'js' | 'py' }, 'sprite'), t.name).toBe(false);
-      expect(gfxSourceInput(scriptBlockSpec(t.source, t.code!), 'char')?.name ?? null, t.name).toBe(['chars_scroll', 'chars_turn', 'chars_dissolve', 'chars_invert'].includes(t.name) ? 'source' : null);
+      expect(gfxSourceInput(scriptBlockSpec(t.source, t.code!), 'char')?.name ?? null, t.name).toBe(['chars_scroll', 'chars_turn', 'chars_dissolve', 'chars_invert', 'chars_mask'].includes(t.name) ? 'source' : null);
     }
   });
 
   it('each makes its frames, its own and a block\'s, a tile of cols × rows chars a frame, and Python\'s are JavaScript\'s byte for byte', () => {
-    // (the one that inverts has no frames of its own: a char for each char of the source)
-    for (const t of CHAR_ANIM_JS.filter(x => x.name !== 'chars_invert')) {
+    // (the one that inverts and the one that masks have no frames of their own: a char for each char of the source)
+    for (const t of CHAR_ANIM_JS.filter(x => !/^chars_(invert|mask)$/.test(x.name))) {
       const own = chars(t), p = chars(cpy(t.name));
       expect(own.chars.length, t.name).toBe(own.count * own.tile);
       expect(p, t.name).toEqual(own);
@@ -251,18 +251,18 @@ describe('the char animations', () => {
 });
 
 describe('the bitmap animations', () => {
-  it('are six, in JavaScript and in Python, for a bitmap block; one takes a bitmap in', () => {
-    expect(BITMAP_ANIM_JS.map(t => t.name)).toEqual(['bitmap_tunnel', 'bitmap_spiral', 'bitmap_ripples', 'bitmap_plasma', 'bitmap_waves', 'bitmap_invert']);
+  it('are seven, in JavaScript and in Python, for a bitmap block; two take a bitmap in', () => {
+    expect(BITMAP_ANIM_JS.map(t => t.name)).toEqual(['bitmap_tunnel', 'bitmap_spiral', 'bitmap_ripples', 'bitmap_plasma', 'bitmap_waves', 'bitmap_invert', 'bitmap_mask']);
     expect(BITMAP_ANIM_PY.map(t => [t.name, t.title])).toEqual(BITMAP_ANIM_JS.map(t => [t.name, t.title]));
     for (const t of [...BITMAP_ANIM_JS, ...BITMAP_ANIM_PY]) {
       expect(t.title, t.name).toMatch(/^Bitmap animation: /);
       expect(gfxScriptFits(t as { source: string; code: 'js' | 'py' }, 'bitmap'), t.name).toBe(true);
-      expect(gfxSourceInput(scriptBlockSpec(t.source, t.code!), 'bitmap')?.name ?? null, t.name).toBe(t.name === 'bitmap_invert' ? 'source' : null);
+      expect(gfxSourceInput(scriptBlockSpec(t.source, t.code!), 'bitmap')?.name ?? null, t.name).toBe(/^bitmap_(invert|mask)$/.test(t.name) ? 'source' : null);
     }
   });
 
   it('each makes a multicolour bitmap in bands of its four pixels and a cycle of four steps, and Python\'s are JavaScript\'s', () => {
-    for (const t of BITMAP_ANIM_JS.filter(x => x.name !== 'bitmap_invert')) {
+    for (const t of BITMAP_ANIM_JS.filter(x => !/^bitmap_(invert|mask)$/.test(x.name))) {
       const own = bitmap(t), p = bitmap(bpy(t.name));
       expect(own.bytes.length, t.name).toBe(8000);
       expect(p, t.name).toEqual(own);
@@ -333,5 +333,65 @@ describe('the bitmap animations', () => {
     const wide = inverted(set(bjs('bitmap_invert'), 'const ring = 8;', 'const ring = 16;'), { mask: 0 });
     expect([hires(wide.bytes, 169, 100), hires(wide.bytes, 177, 100)]).toEqual([0, 1]);
     expect(inverted(set(bpy('bitmap_invert'), 'RING = 8', 'RING = 16'), { mask: 0 })).toEqual(wide);
+  });
+});
+
+describe('the ones that mask', () => {
+  const ops: Record<string, (a: number, b: number) => number> = { and: (a, b) => a & b, or: (a, b) => a | b, xor: (a, b) => a ^ b };
+  const put = (a: number[], b: number[], op: string) => a.map((v, i) => ops[op](v, b[i]));
+
+  it('chars with other chars: and, or, xor; the fewer start again, the colours go on; a disc when no mask is given', () => {
+    const both = (inputs?: Record<string, unknown>) => { const r = chars(cjs('chars_mask'), inputs); expect(chars(cpy('chars_mask'), inputs)).toEqual(r); return r; };
+    const LEFT = new Array(8).fill(0xf0), EMPTY8 = new Array(8).fill(0);
+    // alone: the arrow through the disc
+    const own = both({ cols: 2, rows: 2 }), arrow = chars(cjs('chars_scroll'), { source: [EMPTY8, EMPTY8, EMPTY8, EMPTY8], frames: 1, cols: 2, rows: 2 }).chars;
+    expect([own.chars.length, own.count, own.tile]).toEqual([4, 1, 4]);
+    expect(own.chars.every((c, k) => c.every((v, i) => (v & ~arrow[k][i]) === 0))).toBe(true);
+    expect(own.chars.flat().some(v => v)).toBe(true);
+    expect(both().prints).toEqual(['1 char of an arrow (the source gives none) AND a disc (no mask is given): a charset block given this script in the Inspector writes them into the source']);
+    // the disc itself: ORed on a char, round in its tile, whole pixels in multicolour
+    const disc = both({ source: [[0, 0, 0, 1, 0, 0, 0, 0]], op: 'or' }).chars[0];
+    expect([disc[0], disc[3]]).toEqual([0x3c, 0xff]);
+    const mc = both({ source: [[0, 0, 0, 1, 0, 0, 0, 0]], op: 'or', multicolor: true }).chars[0];
+    expect(mc.every((v, i) => i === 3 || [0, 2, 4, 6].every(s => [0, 3].includes((v >> s) & 3)))).toBe(true);
+    for (const op of ['and', 'or', 'xor']) {
+      const r = both({ source: [UP], mask: [LEFT], op });
+      expect(r.chars, op).toEqual([put(UP, LEFT, op)]);
+      expect(r.prints).toEqual([`1 char of the source's chars ${op.toUpperCase()} the mask's 1`]);
+    }
+    expect(both({ source: [put(UP, LEFT, 'xor')], mask: [LEFT], op: 'xor' }).chars).toEqual([UP]);
+    // one mask over every char, a tile's mask over each frame, a mask of more chars than the source; the colours go on
+    const tiles = both({ source: [UP, LEFT, UP.map(ror), UP], mask: [LEFT, UP], op: 'xor', cols: 2, rows: 1, colorram: [1, 2, 3, 4] });
+    expect(tiles.chars).toEqual([put(UP, LEFT, 'xor'), put(LEFT, UP, 'xor'), put(UP.map(ror), LEFT, 'xor'), put(UP, UP, 'xor')]);
+    expect([tiles.count, tiles.tile, tiles.colorram]).toEqual([2, 2, [1, 2, 3, 4]]);
+    expect(both({ source: [UP, LEFT], mask: [LEFT] }).chars).toEqual([put(UP, LEFT, 'and'), LEFT]);
+    expect(both({ source: [UP], mask: [LEFT, EMPTY8, UP] }).chars).toEqual([put(UP, LEFT, 'and'), EMPTY8, UP]);
+    for (const t of [cjs('chars_mask'), cpy('chars_mask')]) {
+      expect(fails(t, { source: [UP], op: 'nand' })).toContain('op: "and", "or" or "xor", not "nand"');
+      expect(fails(t, { source: [UP], mask: new Array(257).fill(LEFT) })).toContain('257 chars: a charset holds 256');
+    }
+  });
+
+  it('a bitmap with another bitmap: and, or, xor, its colour cycle as it was given; a disc when no mask is given', () => {
+    const masked = (t: ScriptTemplate, inputs?: Record<string, unknown>) => { const r = run(t, inputs); return { bytes: blockValue(parseBlockType('bitmap'), r.out.picture, 'picture') as number[], cycle: r.out.cycle as number[], prints: r.prints }; };
+    const both = (inputs?: Record<string, unknown>) => { const r = masked(bjs('bitmap_mask'), inputs); expect(masked(bpy('bitmap_mask'), inputs)).toEqual(r); return r; };
+    const hires = (b: number[], x: number, y: number) => (b[(y >> 3) * 320 + (x >> 3) * 8 + (y & 7)] >> (7 - (x & 7))) & 1;
+    const tunnel = bitmap(bjs('bitmap_tunnel')), waves = bitmap(bjs('bitmap_waves')).bytes;
+    // alone: the rings through a disc of radius 80
+    const own = both();
+    expect([hires(own.bytes, 169, 100), hires(own.bytes, 160 + 90, 100)]).toEqual([1, 0]);
+    expect(own.prints).toEqual(['a bitmap of rings (the source gives none) AND a disc (no mask is given): a bitmap block given this script in the Inspector writes them into the source']);
+    for (const op of ['and', 'or', 'xor']) {
+      const r = both({ source: [tunnel.bytes], mask: [waves], op, multicolor: true, cycle: tunnel.cycle });
+      expect(r.bytes, op).toEqual(put(tunnel.bytes, waves, op));
+      expect(r.cycle).toEqual(tunnel.cycle);
+      expect(r.prints).toEqual([`the source's bitmap ${op.toUpperCase()} the mask, and its colour cycle`]);
+    }
+    expect(both({ source: [put(tunnel.bytes, waves, 'xor')], mask: [waves], op: 'xor' }).bytes).toEqual(tunnel.bytes);
+    // the disc in whole pixels when it is multicolour: the tunnel inside it, nothing outside
+    const seen = both({ source: [tunnel.bytes], multicolor: true }).bytes;
+    expect([70, 80, 90].map(x => mcPixel(seen, x, 100))).toEqual([70, 80, 90].map(x => mcPixel(tunnel.bytes, x, 100)));
+    expect(Array.from({ length: 30 }, (_, x) => mcPixel(seen, x, 100)).every(v => v === 0)).toBe(true);
+    for (const t of [bjs('bitmap_mask'), bpy('bitmap_mask')]) expect(fails(t, { op: 'nand' })).toContain('op: "and", "or" or "xor", not "nand"');
   });
 });
