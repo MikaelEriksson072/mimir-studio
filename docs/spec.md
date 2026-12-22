@@ -5877,7 +5877,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       måste man skriva true och false, cut och så vidare. Skulle du kolla möjligheten att ha en pull down meny för
       alternativen?" En input som har alternativ visas som en lista (rullgardinsmeny) i stället för ett fält att
       skriva i, på alla tre ställen där ett skriptblocks inputs ges: blockets dialog (*Insert block → Script*,
-      *Edit…*), Inspektorns *Script* och *Insert block* för grafik (*Animations and scripts…*).
+      *Edit…*), Inspektorns *Script* och *Insert block* för grafik (dess *Script*, då *Animations and scripts…*).
       - **Vilka inputs.** En `bool` har alltid listan `true` och `false`, utan att skriptet säger något. En text
         eller ett tal får en lista när skriptet räknar upp värdena i typen, med ordet `of`:
         `// @in join: text of over|cut|after = "over"`, `// @in step: byte of 1|2|4|8 = 2`. Orden är bokstäver,
@@ -5977,7 +5977,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - **Var.** Skriptblockets dialog (*Insert block → Script*, *Edit…*): *Script*, *Then 2…* och *Then another*, och
       knappen *Before* öppnar fönstret direkt (raden *Between* med sin lista finns inte längre). Inspektorns *Script*
       för ett grafikblock: *Script*, *Then 2…*, *Then another*, *Before*. *Insert blocks* *Animations and
-      scripts…* är som förut (den var en lista i dialogen, ingen rullgardinsmeny, och har bara blockets eget slag).
+      scripts…* var då som förut (en lista i dialogen); sedan *Samma val i Insert block och i inspektorn* nedan är
+      den samma knapp och fönster som Inspektorns.
     - **Fönstret.** Två flikar: **Your scripts** (projektets och skriptbibliotekets) och **Templates** (de färdiga;
       en kopia av den valda läggs i projektets skript, som förut), var och en med antal. Under *Templates* väljs
       språket (JavaScript eller Python), så att varje mall står en gång. Till vänster **kategorierna**: *All*,
@@ -6034,6 +6035,69 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       `script-block.spec.ts` (mallar valda i fönstret),
       `script-series.spec.ts` (serien: bara de som kan gå vidare, *Before*, ett skript som inte kan),
       `assembler.spec.ts` (Inspektorn: mallarna per språk, *New script*, *No script*, ordningen ritar före ändrar).
+  - **Samma val i Insert block och i inspektorn** (`components/AsmGfxScript.tsx`, `AsmBlockDialog.tsx`,
+    `AsmBlockType.tsx`, 2026-12-22). Användaren: "skapa ett nytt block och ändra ett block i inspector ser olika ut,
+    gör dom mer lika varandra. I inspector har jag mer val att göra. Gå igenom blocken och se till att både nytt
+    block och inspector view har samma val möjligheter och samma design."
+    - **Genomgången, slag för slag.** Grafik (sprites, charset, bitmap, screen): Inspektorn hade skriptväljarens
+      fönster, *New script*, skript i serie (*Then*, *Before*, *Remove*, *Then another*) och stegaren − n + för antal
+      sprites och tecken; *Insert block* hade en egen utfälld lista (*Animations and scripts…*) med ett enda skript
+      och ett vanligt fält för antalet. Data och tabell: Inspektorn hade kryssrutan *Colours* (markeringens ord
+      `colours`); *Insert block* hade färger bara som färgtabellens editor. Text, fill och musik: Inspektorn har
+      *Type* (och textens teckenuppsättning i den), och det dialogen frågar därutöver är varifrån byten kommer.
+      Åt andra hållet hade Inspektorn redan dialogens val för ett block som finns: *Type* (byte, ord, lo/hi, textens
+      kodning), *Multicolor* under *Preview*, *Colours*, antal och skript.
+    - **Ett gemensamt stycke kod.** `GfxScriptFields` (AsmGfxScript.tsx) är blockets *Script* i båda: knappen som
+      säger skriptet och öppnar skriptväljaren, ✕ (*No script*), skriptets inputs som fält (`InputChoice` för
+      dem med alternativ) med raden under som säger vad värdet läses som, och skripten efter det i serie med
+      *Then N*, *Before*, *Remove* och *Then another*. Den ritar och frågar; vad ett val gör är den som använder
+      den: Inspektorn ändrar källan och kör (`request('blockScript', …)`, värdet går med Enter eller när fältet
+      lämnas), *Insert block* håller valen för blocket som ska skrivas och kör för förhandsvisningen (`typing`:
+      värdet går medan det skrivs). `CountStepper` är antalet sprites eller tecken i båda (`live` i dialogen: ett
+      skrivet tal gäller medan det skrivs). `scriptInRow` gör en inputs rad ur `scriptBlockPrepare` för båda.
+    - **Insert block: Script.** Raden *Script* med *Animations and scripts…* och dess lista finns inte längre.
+      Överst för de fyra slagen står *Script* med Inspektorns knapp: *No script* (då är blocket de byte som väljs
+      nedan), annars skriptet (en mall med sin titel, *Spinning star*, och namn och språk efter). Fönstret har
+      skripten och mallarna som gör slagets grafik, och *New script · JavaScript/Python* i foten. Under knappen
+      vad skriptet gör, sedan dess inputs, i kolumner i dialogens bredd.
+    - **Insert block: skript i serie.** *Then another* lägger ett skript efter det sista (fönstret har bara dem som
+      tar slagets grafik in: `gfxScriptMoves`), *Then N* byter ett, *Before* sätter ett före, *Remove* tar bort.
+      Serien kopplas som Inspektorn kopplar den (`asmGfxSeries` med ett block utan utgångar, eftersom blocket inte
+      finns än): varje skript efter det första tar föregåendes grafik och `frames`, `cols`, `rows` som de
+      gavs; det som tas visas med ←, resten är fält. Ett skript som inte kan ta något av det föregående ger säger
+      det i dialogens felrad, och *Insert* väntar. Byts första skriptet står de efterföljande kvar; *No script* tar
+      bort serien.
+    - **Förhandsvisningen av en serie** kör skripten efter varandra som blockets körning gör (core
+      `scriptBlockSeries`, tidigare den interna `runSeries`, nu exporterad): det sista skriptets alla utgångar
+      spelas (antal, färg-RAM, färgcykel), och ett första skript som flyttar grafik får blockets byte.
+    - **In i källan.** `AsmBlockInsert.script.then` bär seriens val och inputs; `insertBlock` gör skripten (en
+      mall vald två gånger blir en kopia i projektet) och `attachGfxScript` (`more`) kopplar serien på det
+      nyss inslagna blocket med `asmGfxSeries` och kör den i samma ångra-steg. Förhandsvisningens körning
+      återanvänds bara för ett ensamt skript; en serie körs när blocket går in. Ger körningen inget skrivs
+      blockets huvud med hela serien (`scriptBlockHeadLines`), så den finns kvar att köra från Inspektorn.
+    - **Insert block: antal och Colours.** *Sprites* och *Chars* (tomma rader) har Inspektorns stegare i stället för
+      fältet *How many* (fältet finns kvar för byte och värden). Data och tabell av byte som inte är en kurva
+      eller en färgtabell har kryssrutan **Colours** bredvid namnet: markeringen får ordet `colours`
+      (`AsmBlockRequest.colours: true`), som Inspektorns *Colours* ger.
+    - **Samma utseende.** Dialogens egna rader (*As*, *Its bytes*, *Curve*, *Written as*, *Where*) har sin rubrik
+      ovanför valen, som Inspektorns fält (*Type*, *Script*, *Sprites*), i stället för till vänster om dem
+      (`.ab-fields > .ab-row > .ab-head`). Skriptdelen och stegaren är samma komponenter med samma klasser
+      (`insp-asm-script`, `insp-asm-count-row`, `spk-btn`); i dialogen står inputs i kolumner och knapparna
+      är inte bredare än i Inspektorn (`.ab-script`).
+    - **Mina val, inte användarens ord:** att det Inspektorn hade mer är det som fördes till *Insert block*, och att
+      Inspektorn inte fick dialogens frågor om varifrån byten kommer (bibliotek, fil, kurva, sekvens, text att
+      skriva), namn, *Written as* och *Where*: de gäller ett block som skapas, och ett block som finns ändras i
+      källan; att kryssrutan *Colours* bara finns för byte (inte ord, kurvor eller färgtabellen som säger det
+      själv); att rubrikerna flyttades ovanför valen i dialogen snarare än att Inspektorn gjordes om; att en mall
+      heter sin titel på knappen i dialogen (i Inspektorn skriptets namn, som då finns i projektet); att en
+      series förhandskörning inte återanvänds när blocket går in; att *Multicolour* (dialogen) och *Multicolor*
+      (Inspektorns *Preview*, som är re-assemblerns också) fick heta som de hette.
+    - Prövat: core `script-series.test.ts` (en serie kopplad och körd för ett block som inte finns i källan:
+      sista skriptets utgångar, de inputs den kördes med, en input som körningen ändrat tas som den kördes, ett
+      skript som stannar); e2e `block-parity.spec.ts` (serie i *Insert block* med *Then another*, *Before*,
+      *Remove*, förhandsvisning, blocket anropar båda och Inspektorn har samma knappar och fält, ett ångra-steg;
+      stegaren i dialogen och på blocket; *Colours* kryssad i dialogen och i Inspektorn), `assembler.spec.ts` och
+      `script-input-choices.spec.ts` (skripten väljs i fönstret i stället för i listan).
   - **Skriptblocken i fillistan** (`components/AsmScriptsDock.tsx`, 2026-12-16). Användaren: "I assembler/file ovanför
     macro/code, gör en liknande folder till aktiva scripts i asm koden. Gör att man aktivera ett skript, och hoppa till
     skriptet i asm filen." Längst ner i Assembler-flikens fillista, ovanför *Macros and code* (10.8), står **Scripts in
@@ -6471,7 +6535,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     anmation/generate graphics scripten. Så man inte måste först skapa ett block och sen koppla på script i inspector."
     - **Raden *Script*** överst i dialogen för slagen Sprites, Charset, Bitmap och Screen (när projektet har en
       huvudfil: det skriptet gör kontrolleras i programmet): skriptet som är valt, annars *None: the block is the
-      sprites chosen below*, och knappen **Animations and scripts…**. Den fäller ut en lista i dialogen: mallarna att
+      sprites chosen below*, och knappen **Animations and scripts…** (ersatt 2026-12-22 av Inspektorns *Script*-knapp
+      och skriptväljaren, se *Samma val i Insert block och i inspektorn*). Den fällde ut en lista i dialogen: mallarna att
       börja från (*Animations to start from*: slagets nio, fem eller nio, i JavaScript eller Python efter en växel som
       minns under sessionen), projektets och bibliotekets skript som gör slagets grafik (`gfxScriptFits`) och ett nytt
       att börja från i det valda språket (`gfxScriptStarter`). En rad har animationens namn (*Spinning star*), vad den

@@ -5,8 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   ANIM_JS, BITMAP_ANIM_JS, CHAR_ANIM_JS, asmApplyLineEdits, asmGfxSeries, asmGfxWrap, asmScriptBlocks, blockChainFeeds, blockChainMulticolor, blockChainRetake, blockChainSources, blockChainTakes, blockTypeTakes, blockWorld, checkAsm, gfxScriptMoves, gfxSeriesInput, gfxSourceInput, parseBlockType, runJs,
-  scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockJob, scriptBlockOutSpec, scriptBlockPrepare, scriptBlockRun, scriptBlockScripts, scriptBlockSpec, scriptBlockStates,
-  type BlockRunner, type BlockRunStep, type BlockScript, type ScriptEnv, type ScriptLang, type Vfs,
+  scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockJob, scriptBlockOutSpec, scriptBlockPrepare, scriptBlockRun, scriptBlockScripts, scriptBlockSeries, scriptBlockSpec, scriptBlockStates,
+  type AsmScriptBlock, type BlockRunner, type BlockRunStep, type BlockScript, type ScriptBlockJob, type ScriptEnv, type ScriptLang, type Vfs,
 } from '../src';
 
 const lines = (...l: string[]) => l.join('\n');
@@ -425,6 +425,37 @@ describe('a block of graphics whose scripts run in series', () => {
     const alone = runJs(env, { source: star.source, pads: [] }, { block: { inputs: { frames: 4, points: 5, inner: 45, radius: 10, filled: true } } });
     expect(JSON.stringify(seen[1].inputs.source)).toBe(JSON.stringify(alone.block!.outputs.sprites));
     expect(JSON.stringify(seen[2].inputs.source)).not.toBe(JSON.stringify(alone.block!.outputs.sprites));
+  });
+
+  it('wires and runs a series for a block that is not in the source yet (Insert block): the last script\'s outputs, the inputs it ran with, and an input the run changed taken as it was run with', async () => {
+    const tpl = (name: string): BlockScript => ({ name, code: 'js', source: ANIM_JS.find(a => a.name === name)!.source });
+    const star = tpl('anim_star'), rotate = tpl('anim_rotate');
+    const text = lines('* = $1000', 'start:  rts', ''), files = [{ path: 'main.asm', text }], world = blockWorld(checkAsm({ 'main.asm': text }, 'main.asm', 'kickass'), files, 'kickass');
+    // (no block: only the labels its outputs have are read of it, and it has none)
+    const s = asmGfxSeries({ outs: [] } as unknown as AsmScriptBlock, world, 'sprite', [{ script: star, ins: { frames: '4' } }, { script: rotate, ins: { turn: '90' } }], null);
+    if ('problem' in s) throw new Error(s.problem);
+    expect(s.ins).toEqual({ frames: '4' });
+    expect(s.then.map(x => [x.script.name, x.ins, x.takes])).toEqual([['anim_rotate', { turn: '90' }, { source: 'sprites', frames: 'frames' }]]);
+    const job: ScriptBlockJob = { world, file: 'main.asm', text, block: null, at: 3, script: star, ins: s.ins, outs: { sprites: 'pv_sprites', count: 'pv_count' }, then: s.then };
+    const prep = scriptBlockPrepare(job);
+    expect(prep.problems).toEqual([]);
+    // its rows: the second script's inputs, those it takes said so
+    expect(prep.then![0].info.filter(i => i.takes).map(i => `${i.name} <- ${i.takes!.from}`)).toEqual(['source <- sprites', 'frames <- frames']);
+    const seen: { step: BlockRunStep; inputs: Record<string, unknown> }[] = [];
+    const r = await scriptBlockSeries(job, prep, runner(seen));
+    expect(r.problem ?? null).toBeNull();
+    expect(seen.map(x => [x.step.script.name, x.step.outputs])).toEqual([['anim_star', ['sprites']], ['anim_rotate', ['sprites', 'count']]]);
+    expect((r.block!.outputs.sprites as number[][]).length).toBe(4);
+    expect(r.block!.outputs.count).toBe(4);
+    expect([r.inputs!.frames, r.inputs!.turn]).toEqual([4, 90]);
+    // the run of the first changes an input (a preview gives it what the block will): the next takes it as it was run with
+    const again = await scriptBlockSeries(job, prep, (inputs, pr, step) => { if (step.index === 0) inputs.frames = 2; return runner()(inputs, pr, step); });
+    expect((again.block!.outputs.sprites as number[][]).length).toBe(2);
+    expect(again.inputs!.frames).toBe(2);
+    // a script that stops ends it, and says which
+    const stopped = await scriptBlockSeries(job, prep, (_i, _p, step) => (step.index === 1 ? { problem: 'it stopped' } : runner()(_i, _p, step)));
+    expect(stopped.block ?? null).toBeNull();
+    expect(stopped.problem).toContain('the script "anim_rotate" (2 of 2): it stopped');
   });
 
   it('runs two that draw in series: a star, then an explosion over it; the star alone is not given the block\'s drawn sprite', async () => {

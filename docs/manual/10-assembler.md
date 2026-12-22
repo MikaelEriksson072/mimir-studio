@@ -512,6 +512,7 @@ callouts:
 - **From a file…** — a sprite or charset file with or without a load address, a picture in Koala, Advanced Art Studio,
   Art Studio or Doodle format, 8000 raw bytes, a `.sid`, anything as data.
 - **Empty .byte lines to fill in** — the number of sprites, characters or bytes you ask for (a screen is 1000 spaces).
+  **Sprites** and **Chars** have the inspector's stepper for it: **−**, the number (you can type one) and **+**.
 
 **Written as** `.byte` lines laid out as the kind is drawn, or as **a file of the project** that the source loads
 (`.import binary` / `.binary` with its offset and length; music in Kick Assembler with `LoadSid`). A file from outside
@@ -522,23 +523,48 @@ or from the library is copied into a folder for its kind beside the source (`spr
 played from, with `<name>_init` and `<name>_play`. A picture gives up to four blocks: the bitmap, its screen
 (`<name>_screen`) and, in multicolour, its colours (`<name>_colors`) and background (`<name>_bg`).
 
-**Made by a script:** for Sprites, Charset, Bitmap and Screen, the **Script** row at the top has **Animations and
-scripts…**. It lists the animations to start from (in JavaScript or Python), the project's and the library's scripts
-that make that kind of graphics, and a new script to start from. Pick one, and its inputs are fields under it (an
-input with alternatives, such as `true` or `false`, is [a list](#inputs-with-alternatives)): an
-empty field is the script's own value, shown in grey, and the line under a field says what the value comes to (`2*3`
-is `= 6 ($06)`), as the inspector does. A value it cannot read is said there, and **Insert** waits until it is put
-right. Under the fields, the script runs a moment after you stop typing and its **Frames** play as the inspector
-plays a block's: ▶/⏸, ‹ and › to step, and how many frames and bytes it makes (and its colours), so you see the
-animation before it goes in. **Insert** puts the block in and gives it the script with the inputs you typed, as the
-inspector's [Script](#graphics-from-a-script) does: what the preview made is what goes in, without running the script
-again (a script that reads the program itself, its memory or its labels, runs again with the block in it). The block
-and the script's lines are one step to undo, and the inspector then shows the script's inputs and plays its frames.
+**Made by a script:** for Sprites, Charset, Bitmap and Screen, the dialog starts with **Script**, the same as the
+inspector's [Script](#graphics-from-a-script) of a block that is in the source already. What you can choose for a
+block is the same in both places, and it looks the same.
+
+<!-- shot: asm-insert-script
+setup: a new Assembler project (Kick Assembler); the caret on a new line at the end of main.asm; Insert block in the
+toolbar, the kind Sprites; Script → Templates → Walking figure, its input frames 8; Then another → Sprite flipped
+over; the dialog scrolled down to Script
+area: the Insert block dialog
+callouts:
+1. the Script button with the script chosen, and ✕ (No script)
+2. the script's inputs
+3. the script after it in the series, with Before and Remove and its own inputs
+4. Then another
+-->
+![Insert block on Sprites: the script Walking figure with its inputs, then Sprite flipped over in a series, and Then another](images/asm-insert-script.png)
+
+1. **Script** — the button says the script and opens [the window a script is chosen in](#choosing-a-script): your
+   scripts and the templates (the animations) that make this kind of graphics, and **New script** at its foot. **✕**
+   is no script: the block is the bytes chosen under **Its bytes**.
+2. **The script's inputs** — a field each (an input with alternatives, such as `true` or `false`, is
+   [a list](#inputs-with-alternatives)). An empty field is the script's own value, shown in grey, and the line under
+   a field says what the value comes to (`2*3` is `= 6 ($06)`). A value it cannot read is said there, and
+   **Insert** waits until it is put right.
+3. **Then** — a script that goes on with what the one before it made, in a series (see [Script blocks](#script-blocks)): **←** says
+   what it takes from that one, its other inputs are fields. **Before** puts a script in before this one, **Remove**
+   takes this one out.
+4. **Then another** — one more script after the last. Its window lists only scripts that take this kind of graphics
+   in.
+
+Under the scripts, they run a moment after you stop typing and their **Frames** play as the inspector plays a
+block's: ▶/⏸, ‹ and › to step, and how many frames and bytes they make (and their colours), so you see the animation
+before it goes in. **Insert** puts the block in calling the scripts you chose, with the inputs you typed. For one
+script, what the preview made is what goes in, without running the script again (a script that reads the program
+itself, its memory or its labels, runs again with the block in it); a series runs as the block goes in. The block and
+the scripts' lines are one step to undo, and the inspector then has the same buttons and fields, **Run** and the
+frames.
 
 - An animation that draws its own graphics (a star, an explosion, a plasma) needs no bytes: the block is named after
   it, and its lines are what it makes.
-- One that moves graphics (turned round, zoomed, scrolled, dissolving; the list says *moves the block's sprites*)
-  moves the ones you give the block under **Its bytes**, from the library or a file. They are kept above it as
+- One that moves graphics (turned round, zoomed, scrolled, dissolving; the window says *changes sprites*) chosen as
+  the block's first script moves the ones you give the block under **Its bytes**, from the library or a file. They are kept above it as
   `<name>_base`. Left empty, it moves one of its own.
 
 ### Data, words and low/high tables
@@ -553,6 +579,10 @@ and the script's lines are one step to undo, and the inspector then shows the sc
 The values are **empty**, **from a file** (not for low/high tables), **Values typed here** (numbers such as `$1000`,
 `%1010`, `4096`, labels or expressions, with commas or spaces between them) or **A sequence** (**First**, **Step** and
 **Count**: the screen rows' addresses are `$0400`, `40`, `25`). A value that does not fit is said, with its number.
+
+Bytes that are the C64's colours: tick **Colours** beside the name. The block's mark then says `colours`, as the
+inspector's **Colours** does for a block in the source (see [Colours in the editor](#colours-in-the-editor)): the editor draws the bytes as colours and
+the inspector plays them.
 
 ### Tables of a curve, and fills
 
@@ -869,8 +899,8 @@ own graphics until **Run** makes them. The block's frames play under its inputs 
 inspector](#the-frames-in-the-inspector)). How to write a script that makes graphics is in [the scripting
 guide](../scripting.md#g-script-block-gfx).
 
-A new block can be made by a script as it goes in, without the inspector first: **Animations and scripts…** in
-[Insert block](#insert-block).
+A new block can be made by a script as it goes in, without the inspector first: [Insert block](#insert-block) has the
+same **Script**, with the same window, inputs and series.
 
 ### Sprite animations
 

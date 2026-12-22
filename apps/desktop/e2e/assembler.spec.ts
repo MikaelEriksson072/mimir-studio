@@ -4643,7 +4643,7 @@ test('the sprite animations in the Assembler\'s Inspector: one that moves a spri
   await expect(state).toContainText('up to date');
 });
 
-test('Insert block in the Assembler: sprites made by an animation as they go in (Animations and scripts…) with its inputs typed there and its frames played before it goes in (that run used by Insert), the block and the script\'s lines one step to undo; a sprite of the library turned round by another, kept as its _base; the Inspector has the script', async ({ workDir: work, userData, app, page }) => {
+test('Insert block in the Assembler: sprites made by an animation as they go in (Script, the window a script is chosen in) with its inputs typed there and its frames played before it goes in (that run used by Insert), the block and the script\'s lines one step to undo; a sprite of the library turned round by another, kept as its _base; the Inspector has the script', async ({ workDir: work, userData, app, page }) => {
   const dir = join(work, 'ibanim');
   mkdirSync(dir);
   const file = join(dir, 'main.asm');
@@ -4668,27 +4668,28 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const script = block.getByRole('button', { name: 'Script', exact: true }), state = block.getByRole('status', { name: 'How the block stands' });
 
-  // sprites: the button lists the ten animations in JavaScript and in Python, the project's scripts and a new one
+  // sprites: Script opens the window a script is chosen in, as the Inspector's does: the ten animations in JavaScript
+  // and in Python among its templates, the library's script among Your scripts, and a new one at its foot
+  const pick = dialog.getByRole('button', { name: 'Script', exact: true });
   await code.click();
   await page.keyboard.press('Control+End');
   await page.getByRole('button', { name: 'Insert block' }).click();
   await expect(dialog.getByRole('radio', { name: 'Sprites', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(dialog.getByRole('group', { name: 'Made by a script' })).toContainText('None: the block is the sprites chosen below');
-  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
-  const list = dialog.getByRole('listbox', { name: 'Scripts that make sprites' });
-  const animations = list.getByRole('group', { name: 'Animations to start from' }).getByRole('option');
-  await expect(animations).toHaveCount(10);
-  await expect(animations.first()).toContainText('Spinning star');
-  await dialog.getByRole('radio', { name: 'Python' }).click();
-  await expect(animations).toHaveCount(10);
-  await expect(list.getByRole('group', { name: 'A new script to start from' }).getByRole('option')).toHaveText(/A new script · Python/);
-  await dialog.getByRole('radio', { name: 'JavaScript' }).click();
-  await expect(list.getByRole('option', { name: /Sprite turned round/ })).toContainText('moves the block\'s sprites');
+  await expect(pick).toHaveAttribute('data-value', '');
+  const picker = await openScriptPicker(pick, 'Templates', 'Python');
+  await expect(picker.getByRole('option')).toHaveCount(10);
+  await expect(picker.getByRole('button', { name: 'New script · Python', exact: true })).toBeVisible();
+  await openScriptPicker(pick, 'Templates', 'JavaScript');
+  await expect(picker.getByRole('option')).toHaveCount(10);
+  await expect(picker.locator('[role="option"][data-name="anim_rotate"]')).toContainText('changes sprites');
+  await openScriptPicker(pick, 'Your scripts');
+  await expect(picker.locator('[role="option"][data-name="dice"]')).toHaveCount(1);
   await shot(page, '13a-insert-animations-list');
   // the star draws its own: nothing to choose of the block's bytes, the block named for it
-  await list.getByRole('option', { name: /Spinning star/ }).click();
-  await expect(list).toHaveCount(0);
-  await expect(dialog.getByLabel('The script chosen')).toContainText('Spinning star');
+  await pickScript(pick, 'Sprite animation: spinning star · JavaScript');
+  await expect(pick).toHaveAttribute('data-value', 'anim_star');
+  await expect(pick).toContainText('Spinning star');
   await expect(dialog.getByLabel('About the script')).toContainText('It makes the block\'s sprites, as many as it makes. Its inputs are below');
   await expect(dialog.getByRole('radiogroup', { name: 'Its bytes' })).toHaveCount(0);
   await expect(dialog.getByLabel('Name')).toHaveValue('star');
@@ -4759,8 +4760,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   // turned round: it moves the sprite the block is given, the library's arrow, kept before it as arrow_base
   await page.keyboard.press('Control+End');
   await page.getByRole('button', { name: 'Insert block' }).click();
-  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
-  await list.getByRole('option', { name: /Sprite turned round/ }).click();
+  await pickScript(pick, 'Sprite animation: sprite turned round · JavaScript');
   await expect(dialog.getByLabel('About the script')).toContainText('It moves the sprites the block is given below');
   await dialog.getByRole('radio', { name: 'From the library' }).check();
   await dialog.getByRole('option', { name: /arrow/ }).click();
@@ -4790,8 +4790,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   // a screen: its frames drawn in the colours it gives them, a colour RAM each
   await page.getByRole('button', { name: 'Insert block' }).click();
   await dialog.getByRole('radio', { name: 'Screen', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
-  await dialog.getByRole('listbox', { name: 'Scripts that make screens' }).getByRole('option', { name: /Plasma/ }).click();
+  await pickScript(pick, 'Screen animation: plasma · JavaScript');
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('2');
   await expect(made.getByRole('status', { name: 'The preview' })).toContainText('It makes 2 frames, ', { timeout: 15_000 });
   await expect(made.getByRole('status', { name: 'The preview' })).toContainText('of colours');
@@ -4803,8 +4802,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   // Insert uses the preview's run: the script is not run again (the roll it printed is the one the preview had)
   await page.getByRole('button', { name: 'Insert block' }).click();
   await dialog.getByRole('radio', { name: 'Sprites', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
-  await list.getByRole('group', { name: 'The library\'s scripts' }).getByRole('option', { name: /dice/ }).click();
+  await pickScript(pick, 'dice · JavaScript');
   await expect(made.getByRole('status', { name: 'The preview' })).toContainText('The script says: roll ', { timeout: 15_000 });
   const roll = (await made.getByRole('status', { name: 'The preview' }).textContent())!.match(/roll (\d+)/)![1];
   await dialog.getByRole('button', { name: 'Insert' }).click();
@@ -4815,8 +4813,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(state).toContainText('up to date');
   // a run with other inputs is not used: changed and Insert at once, the script runs with what is there now
   await page.getByRole('button', { name: 'Insert block' }).click();
-  await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
-  await list.getByRole('group', { name: 'The library\'s scripts' }).getByRole('option', { name: /dice/ }).click();
+  await pickScript(pick, 'dice · JavaScript');
   await expect(made.getByRole('status', { name: 'The preview' })).toContainText('The script says: roll ', { timeout: 15_000 });
   const before = (await made.getByRole('status', { name: 'The preview' }).textContent())!.match(/roll (\d+)/)![1];
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('3');

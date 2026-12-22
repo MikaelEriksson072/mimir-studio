@@ -1244,7 +1244,7 @@ export async function scriptBlockRun(job: ScriptBlockJob, sources: { vfs: Vfs; m
   for (;;) {
     prep = { ...prep, room };
     if (prep.problems.length) return { plan: scriptBlockFinish(job, prep, null, sources), prep, runs };
-    const r = await runSeries(job, prep, run);
+    const r = await scriptBlockSeries(job, prep, run);
     runs++;
     const plan = scriptBlockFinish(job, prep, r.block ?? null, sources, r.problem ?? null, false, r.inputs);
     if (!plan.again) return { plan, prep, runs };
@@ -1264,9 +1264,11 @@ export type BlockRunner = (inputs: Record<string, unknown>, prep: ScriptBlockPre
  * A block's scripts run one after the other (a block of one script: that one): each is given the inputs the block
  * writes for it and, where an input takes it, what a script before it gave, checked against the input's type as a value
  * the block writes is; a script that stops, or gives nothing a later one takes, ends the run (`problem` says which).
- * What the last one gave is the block's, with the inputs it ran with (`inputs`).
+ * What the last one gave is the block's, with the inputs it ran with (`inputs`). scriptBlockRun runs a block so and
+ * writes its lines; Insert block's preview runs a series so alone, for its frames (`run` may change the inputs it is
+ * given: a script after it that takes one takes it as it was run with).
  */
-async function runSeries(job: ScriptBlockJob, prep: ScriptBlockPrepared, run: BlockRunner): Promise<ScriptBlockRan & { inputs?: Record<string, unknown> }> {
+export async function scriptBlockSeries(job: ScriptBlockJob, prep: ScriptBlockPrepared, run: BlockRunner): Promise<ScriptBlockRan & { inputs?: Record<string, unknown> }> {
   const steps = [{ script: job.script, spec: prep.spec, inputs: prep.inputs, takes: [] as BlockTake[] }, ...(prep.then ?? [])], n = steps.length;
   const ran: { inputs: Record<string, unknown>; outputs: Record<string, unknown> }[] = [];
   let last: ScriptBlockRan = {};

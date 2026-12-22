@@ -1715,6 +1715,22 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `data-value`, a row in `data-name`, `data-label`, `data-code` and `data-key`. Taking the script away is the
     ✕ button `No script`, a step of a series `Take step N out of the series`; a script put between two is the
     step's `Before`, which opens the window.
+84. A block is asked about in the same way where it is made and where it is changed (spec 10.7, Samma val i Insert
+    block och i inspektorn): `components/AsmGfxScript.tsx` has what both show of a block of graphics,
+    `GfxScriptFields` (the script's button and window, its inputs, the series) and `CountStepper` (− n +). They
+    only draw and ask: the Inspector (`AsmBlockType.tsx`) answers with requests to the Assembler's view, which
+    changes the source and runs; Insert block (`AsmBlockDialog.tsx`) keeps the choices as state (`gfxKey`,
+    `gfxIns`, `gfxThen`) and passes `typing`, so a value goes as it is typed. A choice added to one of the two
+    belongs in the shared component, not in either file. The dialog wires a series for a block that is not in the
+    source yet with `asmGfxSeries({ outs: [] }, …)` (only the block's output labels are read of it) and plays it
+    with core's `scriptBlockSeries` (the series run without the block's lines being made); its runner may change
+    the first script's inputs in place (the block's own graphics), and a later script that takes one takes it as
+    it was run with. The block goes in with `AsmBlockInsert.script.then`, which `attachGfxScript`'s `more`
+    wires on the block just wrapped. The dialog's own rows have their heads above their choices only inside
+    `.ab-fields` (the main pane): the script block's and the comment's panes and the colour table's editor keep
+    theirs. In e2e the dialog's script is chosen as the Inspector's is (`pickScript(dialog.getByRole('button',
+    { name: 'Script', exact: true }), …)`), and how many sprites is the textbox `Sprites` in the group `Sprites
+    in the block`, not `How many`.
 
 ## Roadmap
 

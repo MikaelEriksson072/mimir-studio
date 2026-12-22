@@ -193,8 +193,7 @@ test('the Inspector\'s Script and Insert block show a script\'s bool and its nam
     await page.getByRole('button', { name: 'Insert block' }).click();
     const dialog = page.getByRole('dialog', { name: 'Insert block' });
     await dialog.getByRole('radio', { name: 'Sprites', exact: true }).click();
-    await dialog.getByRole('button', { name: 'Animations and scripts…' }).click();
-    await dialog.getByRole('listbox', { name: 'Scripts that make sprites' }).getByRole('option', { name: /Spinning star/ }).first().click();
+    await pickScript(dialog.getByRole('button', { name: 'Script', exact: true }), 'Sprite animation: spinning star · JavaScript');
     const ins = dialog.getByRole('group', { name: 'The script\'s inputs' });
     await expect(ins.getByRole('combobox', { name: 'Input filled', exact: true }).locator('option')).toHaveText(["true (the script's own)", 'true', 'false', 'Another value…']);
     await expect(ins.getByRole('combobox', { name: 'Input join', exact: true }).locator('option')).toHaveText(["over (the script's own)", 'over', 'cut', 'after', 'Another value…']);

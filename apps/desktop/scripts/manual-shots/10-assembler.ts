@@ -97,6 +97,47 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'asm-insert-script',
+    start: 'start',
+    size: [1240, 1040],
+    setup: async ctx => {
+      const { page } = ctx;
+      await newAsmProject(ctx, 'hello');
+      await caretAtEnd(page);
+      await page.keyboard.press('Enter');
+      await toolbar(page).getByRole('button', { name: 'Insert block' }).click();
+      const d = insertDialog(page);
+      await d.getByRole('radio', { name: 'Sprites', exact: true }).click();
+      /** a template chosen in the window a script is chosen in */
+      const choose = async (open: string, name: string) => {
+        await d.getByRole('button', { name: open, exact: true }).click();
+        const w = picker(page);
+        await w.waitFor();
+        await w.getByRole('tab', { name: /^Templates/ }).click();
+        await w.getByRole('radiogroup', { name: 'Templates in' }).getByRole('radio', { name: 'JavaScript', exact: true }).click();
+        await w.getByRole('radiogroup', { name: 'Category' }).getByRole('radio', { name: /^All/ }).click();
+        await w.locator(`[role="option"][data-name="${name}"]`).dblclick();
+        await w.waitFor({ state: 'detached' });
+      };
+      await choose('Script', 'anim_walk');
+      await d.getByRole('textbox', { name: 'Input frames', exact: true }).fill('8');
+      await choose('Then another', 'anim_flip');
+      await until(async () => /It makes 8 frames/.test(await d.getByRole('status', { name: 'The preview' }).textContent() ?? ''), 30_000);
+      // (the kinds scrolled out, so that Then another is in the picture)
+      await d.locator('.modal-body').evaluate(el => { const s = el.querySelector('.ab-script') as HTMLElement; el.scrollTop += s.getBoundingClientRect().top - el.getBoundingClientRect().top - 8; });
+      await page.waitForTimeout(300);
+      await maskPaths(ctx);
+    },
+    area: page => insertDialog(page),
+    pad: 14,
+    callouts: [
+      { at: page => insertDialog(page).locator('.ab-script .spk-line').first(), place: 'right' },
+      { at: page => insertDialog(page).getByRole('group', { name: 'The script\'s inputs' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('group', { name: 'Step 2 of the series' }), place: 'tr' },
+      { at: page => insertDialog(page).getByRole('button', { name: 'Then another' }), place: 'right' },
+    ],
+  },
+  {
     name: 'asm-colour-table',
     start: 'start',
     size: [1480, 1100],
