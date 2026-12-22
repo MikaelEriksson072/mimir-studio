@@ -36,6 +36,8 @@ describe('code colours', () => {
     expect(cc.own[1].colors.comment).toBe('#abcdef');
     expect(cc.own[1].colors.label).toBe(MIMIR_DARK.label);
     expect(codeColorsOf({ scheme: 'c64' }).scheme).toBe('c64');
+    // the slots' first names, saved before they were called Custom
+    expect(codeColorsOf({ scheme: 'own1', own: [{ name: 'Own 1' }, { name: 'Own 1' }, { name: 'Own 3' }] }).own.map(o => o.name)).toEqual(['Custom 1', 'Own 1', 'Custom 3']);
   });
 
   it('gives no variables for Mimir\'s scheme, and a ready one\'s with its background', () => {
@@ -50,7 +52,7 @@ describe('code colours', () => {
     let cc = copyToOwn(DEFAULT_CODE_COLORS, 'amber', 2, true);
     expect(cc.scheme).toBe('own3');
     expect(cc.own[2].colors).toEqual(CODE_PRESETS.find(p => p.id === 'amber')!.colors);
-    expect(cc.own[2]).toMatchObject({ name: 'Own 3', themeBg: false });
+    expect(cc.own[2]).toMatchObject({ name: 'Custom 3', themeBg: false });
     cc = setOwn(cc, 2, { colors: { ...cc.own[2].colors, comment: '#123456' }, name: 'Late night' });
     expect(codeSchemeName(cc, 'own3')).toBe('Late night');
     expect(codeLook(cc).colors!.comment).toBe('#123456');

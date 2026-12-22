@@ -548,7 +548,7 @@ Pick a scheme in **Colours of the code**:
 - **Mimir (follows the theme)**, as Mimir ships, with the theme's colours, dark or light.
 - A ready one with a background of its own, whatever the theme: **C64: light blue on blue**, **Green screen**,
   **Amber screen**, **Midnight blue**, **High contrast** and **Paper (light)**.
-- One of three slots of your own (**Own 1**, **Own 2**, **Own 3**).
+- One of three slots of your own (**Custom 1**, **Custom 2**, **Custom 3**).
 
 Under the list are the scheme's colours, beside a sample of code drawn in them: the background, **Other text**
 (operands, punctuation and what has no colour of its own), **Opcodes**, **Undocumented opcodes**, **Comments**,

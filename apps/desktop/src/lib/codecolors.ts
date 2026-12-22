@@ -49,7 +49,9 @@ export const OWN_SLOTS = 3;
 export const ownId = (i: number): string => `own${i + 1}`;
 const ownIndex = (id: string): number => { const m = /^own([1-9])$/.exec(id); return m && +m[1] <= OWN_SLOTS ? +m[1] - 1 : -1; };
 
-const freshOwn = (i: number): OwnScheme => ({ name: `Own ${i + 1}`, colors: { ...MIMIR_DARK }, themeBg: true });
+/** the name a slot has until it is given one */
+export const slotName = (i: number): string => `Custom ${i + 1}`;
+const freshOwn = (i: number): OwnScheme => ({ name: slotName(i), colors: { ...MIMIR_DARK }, themeBg: true });
 export const DEFAULT_CODE_COLORS: CodeColors = { scheme: 'mimir', own: Array.from({ length: OWN_SLOTS }, (_, i) => freshOwn(i)) };
 
 export const isHexColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
@@ -64,7 +66,9 @@ export function codeColorsOf(saved: unknown): CodeColors {
     if (!x || typeof x !== 'object') return freshOwn(i);
     const c = (x.colors && typeof x.colors === 'object' ? x.colors : {}) as Record<string, unknown>;
     const colors = Object.fromEntries(CODE_COLOR_KEYS.map(k => [k, isHexColor(c[k]) ? c[k].toLowerCase() : MIMIR_DARK[k]])) as CodePalette;
-    const name = typeof x.name === 'string' && x.name.trim() ? x.name.trim().slice(0, 40) : `Own ${i + 1}`;
+    // (the slots were called Own 1 … at first: a saved name that is still that one is the slot's name now)
+    const given = typeof x.name === 'string' ? x.name.trim().slice(0, 40) : '';
+    const name = given && given !== `Own ${i + 1}` ? given : slotName(i);
     return { name, colors, themeBg: x.themeBg !== false };
   });
   const scheme = typeof o.scheme === 'string' && (CODE_PRESETS.some(p => p.id === o.scheme) || ownIndex(o.scheme) >= 0) ? o.scheme : 'mimir';
@@ -81,7 +85,7 @@ export function codeLook(cc: CodeColors, id = cc.scheme): CodeLook {
 /** the scheme's name, as Settings lists it */
 export function codeSchemeName(cc: CodeColors, id: string): string {
   const i = ownIndex(id);
-  return i >= 0 ? (cc.own[i]?.name ?? `Own ${i + 1}`) : CODE_PRESETS.find(p => p.id === id)?.name ?? id;
+  return i >= 0 ? (cc.own[i]?.name ?? slotName(i)) : CODE_PRESETS.find(p => p.id === id)?.name ?? id;
 }
 export const isOwnScheme = (id: string): boolean => ownIndex(id) >= 0;
 /** the colours a scheme shows, Mimir's those of the theme */

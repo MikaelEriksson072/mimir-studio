@@ -2,7 +2,7 @@
  * name and a field for each colour (a picker and its #rrggbb). A ready scheme cannot be changed: its colours are copied
  * into an own slot, which can. lib/codecolors.ts has the schemes. */
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { CODE_COLOR_KEYS, CODE_COLOR_LABELS, codeColorVars, codeLook, codePaletteShown, codeSchemeName, copyToOwn, isHexColor, isOwnScheme, OWN_SLOTS, setOwn,
+import { CODE_COLOR_KEYS, CODE_COLOR_LABELS, codeColorVars, codeLook, codePaletteShown, codeSchemeName, copyToOwn, isHexColor, isOwnScheme, OWN_SLOTS, setOwn, slotName,
   type CodeColorKey, type CodeColors } from '../lib/codecolors';
 
 /** a colour as #rrggbb, typed or picked; what is typed is kept until it is a colour */
@@ -52,7 +52,7 @@ export function CodeColorsEditor({ value: cc, dark, onChange }: { value: CodeCol
   return <div className="cc-wrap">
     {own && <div className="cc-name field"><label htmlFor="cc-name">Name of this slot</label>
       <input id="cc-name" value={cc.own[slot].name} maxLength={40} spellCheck={false} onChange={e => onChange(setOwn(cc, slot, { name: e.target.value }))}
-        onBlur={e => { if (!e.target.value.trim()) onChange(setOwn(cc, slot, { name: `Own ${slot + 1}` })); }} /></div>}
+        onBlur={e => { if (!e.target.value.trim()) onChange(setOwn(cc, slot, { name: slotName(slot) })); }} /></div>}
     <div className="cc-body">
       <div className="cc-list" role="group" aria-label={`The colours of ${codeSchemeName(cc, id)}`}>
         {CODE_COLOR_KEYS.map(k => {

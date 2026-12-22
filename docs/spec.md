@@ -9590,8 +9590,11 @@ redan färgar den); tre egna platser; att ett färdigt schema kopieras till en p
 val för en egen plats; att skriptens editorer följer med (Monaco har ett tema). *Prövat:* desktop `codecolors.test.ts`
 (6: de färdiga schemana hela, Mimirs färger som i tokens.css, en sparad inställning gjord hel, variablerna och
 stilmallen, kopiera till en plats och ändra den, mörk eller ljus bakgrund); e2e `code-colours.spec.ts` (sidan med
-schemana och platserna, C64 i listningen och i .asm-källans Monaco, kopierad till Own 2, omdöpt, kommentarer röda och
+schemana och platserna, C64 i listningen och i .asm-källans Monaco, kopierad till Custom 2, omdöpt, kommentarer röda och
 temats bakgrund, kvar efter omladdning, Mimirs schema tillbaka och platsen kvar) och `settings.spec.ts` (sidornas lista).
+Platserna heter *Custom 1*, *Custom 2* och *Custom 3* tills de får ett namn (2026-12-22; användaren: "döp om own 1, own 2
+och own 3 till att börja med namnet Custom i stället för own"; `slotName`). De hette *Own 1–3* först: ett sparat namn som
+ännu är det blir platsens nya. I inställningen är id:na `own1` … `own3` som förut.
 
 ### 13.2 Bygg och kör (F5)
 

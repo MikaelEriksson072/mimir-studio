@@ -20,7 +20,7 @@ test('Code colours: a ready scheme, an own slot changed, and Mimir\'s back', asy
     await open();
     await expect(scheme).toHaveValue('mimir');
     await expect(scheme.locator('optgroup[label="Ready"] option')).toHaveText(['Mimir (follows the theme)', 'C64: light blue on blue', 'Green screen', 'Amber screen', 'Midnight blue', 'High contrast', 'Paper (light)']);
-    await expect(scheme.locator('optgroup[label="Your own"] option')).toHaveText(['Own 1', 'Own 2', 'Own 3']);
+    await expect(scheme.locator('optgroup[label="Your own"] option')).toHaveText(['Custom 1', 'Custom 2', 'Custom 3']);
     // a ready scheme's colours are shown, not changed
     await expect(dialog.getByLabel('Opcodes as #rrggbb', { exact: true })).toBeDisabled();
     await expect(dialog.getByLabel('A sample in these colours')).toContainText('VIC_BORDER_COLOR');
@@ -40,10 +40,10 @@ test('Code colours: a ready scheme, an own slot changed, and Mimir\'s back', asy
     await page.getByRole('tab', { name: 'Listing' }).click();
   });
 
-  await test.step('copied to Own 2: renamed, comments red, the background the theme\'s; kept after a reload', async () => {
+  await test.step('copied to Custom 2: renamed, comments red, the background the theme\'s; kept after a reload', async () => {
     await open();
     await expect(scheme).toHaveValue('c64');
-    await dialog.getByRole('button', { name: 'Own 2', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Custom 2', exact: true }).click();
     await expect(scheme).toHaveValue('own2');
     await expect(dialog.getByLabel('Opcodes as #rrggbb', { exact: true })).toBeEnabled();
     await dialog.getByLabel('Name of this slot').fill('Mine');
@@ -70,7 +70,7 @@ test('Code colours: a ready scheme, an own slot changed, and Mimir\'s back', asy
     await expect(listing(page)).toHaveCSS('background-color', mimirBg);
     expect(await css('.syn-mn', 'color')).toBe(mimirMn);
     await open();
-    await expect(scheme.locator('optgroup[label="Your own"] option')).toHaveText(['Own 1', 'Mine', 'Own 3']);
+    await expect(scheme.locator('optgroup[label="Your own"] option')).toHaveText(['Custom 1', 'Mine', 'Custom 3']);
     await page.keyboard.press('Escape');
   });
 });
