@@ -127,6 +127,7 @@ import { MemoryGfx } from './components/MemoryGfx';
 import { MemoryDump } from './components/MemoryDump';
 import { LibraryTab } from './components/LibraryTab';
 import { LibraryAddModal, type LibraryAnswer } from './components/LibraryAdd';
+import { scriptInLibrary, scriptLibrarySaid, scriptNeeds } from './lib/scriptdash';
 import { asmScriptDrafts, asmTableDraft, libraryDraft, tableDraft, type DraftEnv, type DraftGfx, type LibraryDraft } from './lib/library-draft';
 import { mcpLibraryPlan } from './lib/mcp-library';
 import { addToPlaylist, useLibrary, type LibraryRef } from './store/library';
@@ -3957,6 +3958,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   }, [scriptLibrary, R, suggested, userScripts]);
   /** the names the user gave in this program: a script saved to the library keeps those its code uses (what it needs) */
   const userNames = useMemo(() => new Set([...R.labels.values()].filter(l => l.user).map(l => l.name)), [R]);
+  /** a script a script block calls kept in the script library (its row's menu in Scripts in the code, the Inspector), as
+   *  the Scripts tab's Save to library keeps one; and how it stands with the library now */
+  const scriptLibraryState = (name: string) => scriptInLibrary(name, userScripts, scriptLibrary);
+  const keepBlockScript = (name: string) => {
+    const s = userScripts.find(x => x.name === name && x.code);
+    if (scriptLibraryState(name) === 'same') { toast(`"${name}" is in the library already, as it is`, 'info'); return; }
+    if (!s) { toast(`The project has no script called "${name}"`, 'warn'); return; }
+    toast(scriptLibrarySaid(name, useScripts.getState().saveToLibrary({ ...s, needs: scriptNeeds(s.source, userNames) })), 'ok');
+  };
   /** the scripting guide beside the code in the Scripts tab (spec 10.3), going to an anchor of it when one is given;
    *  with the guide's own tab shown, the guide goes there in it */
   const openScriptGuide = (to?: GuideTo) => {
@@ -7736,7 +7746,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               onPick={(c, extend) => { if (A.owner[c.a] >= 0) pickCell(c, extend && cursor != null); }}
               onBookmark={openAsmBookmark} onBookmarkSelect={id => { setAsmBmSel(id); showBookmarks(); }} onBookmarkLines={moveAsmBookmarks} onBreakLines={list => keepAsmBreaks(home.dir, list)} onBookmarksRenamed={renameAsmBookmarks}
               libDock={asmCodeLib && <CodeLibView {...asmCodeLib} dock={{ title: 'Macros and code', count: codeLibCount }} />}
-              scripts={userScripts} onLibraryTable={addAsmTable} onLibraryBlock={addAsmScriptBlock} onAddBlockScript={addBlockScript} onOpenScript={n => { const s = userScripts.find(x => x.name === n); if (s) openUserScript(s.id); }}
+              scripts={userScripts} onLibraryTable={addAsmTable} onLibraryBlock={addAsmScriptBlock} scriptLibraryState={scriptLibraryState} onLibraryScript={keepBlockScript} onAddBlockScript={addBlockScript} onOpenScript={n => { const s = userScripts.find(x => x.name === n); if (s) openUserScript(s.id); }}
               onScriptSource={(n, source, what) => { const s = userScripts.find(x => x.name === n); if (!s) return false; update(what, d => { const x = d.userScripts?.find(y => y.id === s.id); if (x) x.source = source; }); return true; }}
               // (the disks mounted: the one in drive 8 is the one the Assembler's whole C64 has in its drive, spec 10.7)
               media={{ disks: disks.map(d => d.name), diskAt: disk ? disks.findIndex(d => d.bytes === disk.bytes) : -1, disk: disk?.bytes ?? null, onDisk: i => putDisk(i), onNextDisk: () => nextDisk(1),
@@ -7922,7 +7932,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             : <button className="icon-btn insp-mode" onClick={() => setInspector('auto')} aria-label="Fold in the inspector" title="Fold the inspector into a strip at the right edge: the listing gets its room, and a click on the strip opens it when you need it (Settings → General)"><Icon name="insp-hide" size={16} /></button>}
         </div>
         <ErrorBoundary>
-        <Inspector source={asmMode ? { lineOf: a => { const c = useAsmLink.getState().check, l = c ? asmLineAt(c, a) : null; return l ? `${l.file} line ${l.line}` : null; }, onShow: a => navigate(a, { listing: true }), onDraw: changes => useAsmLink.getState().request('write', { changes }), typeRow: (b, look) => <AsmBlockType blk={b} look={look} lang={stored.asm?.lang ?? 'kickass'} onLibrary={addAsmTable} />, onMc: (b, mc) => useAsmLink.getState().request('blockMc', { mcs: [{ at: b.start, mc }] }) } : null} A={A} R={R} project={project} cursor={cursor} sel={sel} colors={colors} heatMode={heatMode} setHeatMode={setHeatMode}
+        <Inspector source={asmMode ? { lineOf: a => { const c = useAsmLink.getState().check, l = c ? asmLineAt(c, a) : null; return l ? `${l.file} line ${l.line}` : null; }, onShow: a => navigate(a, { listing: true }), onDraw: changes => useAsmLink.getState().request('write', { changes }), typeRow: (b, look) => <AsmBlockType blk={b} look={look} lang={stored.asm?.lang ?? 'kickass'} onLibrary={addAsmTable} scriptLibraryState={scriptLibraryState} onLibraryScript={keepBlockScript} />, onMc: (b, mc) => useAsmLink.getState().request('blockMc', { mcs: [{ at: b.start, mc }] }) } : null} A={A} R={R} project={project} cursor={cursor} sel={sel} colors={colors} heatMode={heatMode} setHeatMode={setHeatMode}
           bank={{ A: As, base, cursor: vCursor, sel: vSel, number: bankAt(cursor) }}
           onNavigate={nav} onSelect={(s, e) => { setSel({ start: s, end: e, multi: true, anchor: s }); setCursor(s); }}
           onMark={mark} onMerge={mergeBlock} onMergeRange={() => setModal('merge')} onBlockSize={openBlockSize} onRelocate={r => startRelocate(r)} onUnrelocate={unrelocate} onViewOffset={r => startViewOffset(r)} onRemoveOffset={removeOffset} onToggleExcluded={toggleExcluded} onToggleBinary={toggleBinary} onJunk={openJunkRange} onFormat={setFormat} onSprites={setSprites} onSpriteColors={setSpriteColors} onBankZone={setBankZone} onRename={(a, n) => rename(a, n)} onBlockComment={setBlockComment} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer} onAddToLibrary={a => startLibraryAdd(a)}

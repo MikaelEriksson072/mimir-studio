@@ -11,9 +11,10 @@
  * (AsmFramePlayer), scripted or not. Data or a table has Colours (AsmColoursRow): its bytes made the C64's colours by
  * its mark's word `colours`, or by the type of the output of the script that writes it (AssemblerView's
  * setBlockColours); a block of colours has its frames played as raster bars, a colour wash and a row each frame
- * (AsmColourPlayer). */
+ * (AsmColourPlayer). Add to library keeps the bytes of data or a table (graphics have theirs under the preview), and for a
+ * block a script writes there is one more for each of its scripts: the script in the script library. */
 import { useMemo, type ReactNode } from 'react';
-import { ASM_TYPE_CHOICES, BLOCK_GFX, asmLineSpans, asmTypeChoiceOf, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
+import { ASM_TYPE_CHOICES, BLOCK_GFX, asmLineSpans, asmScriptBlockAt, asmScriptBlocks, asmTypeChoiceOf, scriptBlockScripts, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
 import { useAsmLink, type AsmScriptDo } from '../store/asmlink';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
@@ -25,8 +26,10 @@ import { codeWord, type ScriptPick } from '../lib/scriptpick';
 import { ColorFramesPreview } from './AsmColorTable';
 import type { GfxColors } from '../lib/gfxview';
 import { asmColourFrames } from '../lib/asmgfx';
+import { scriptLibraryLabel, type ScriptInLibrary } from '../lib/scriptdash';
 
-export function AsmBlockType({ blk, look, lang, onLibrary }: { blk: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors }; lang: ScriptLang; /** the data or table block kept in the library, as a colour table or a table */ onLibrary?: () => void }) {
+export function AsmBlockType({ blk, look, lang, onLibrary, onLibraryScript, scriptLibraryState }: { blk: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors }; lang: ScriptLang; /** the data or table block kept in the library, as a colour table or a table */ onLibrary?: () => void;
+  /** a script that writes the block kept in the script library, and how it stands with it */ onLibraryScript?: (name: string) => void; scriptLibraryState?: (name: string) => ScriptInLibrary }) {
   const t = useAsmLink(s => s.blockTarget), check = useAsmLink(s => s.check), bs = useAsmLink(s => s.blockScript);
   // the bytes the lines write: the block's (else the caret is elsewhere)
   const span = useMemo(() => {
@@ -36,10 +39,18 @@ export function AsmBlockType({ blk, look, lang, onLibrary }: { blk: { start: Add
     for (let l = t.from; l <= t.to; l++) { const s = m?.get(l); if (s) { if (s.start < start) start = s.start; if (s.end > end) end = s.end; } }
     return end > start ? { start, end } : null;
   }, [t, check]);
+  // the scripts of the script block the lines are in (none: they are the source's own)
+  const scripts = useMemo(() => {
+    const text = t ? useAsmLink.getState().scriptData()?.files[t.file] : null;
+    const b = t && typeof text === 'string' ? asmScriptBlockAt(asmScriptBlocks([{ path: t.file, text }]).blocks, t.file, t.markLine ?? t.from) : null;
+    return b ? [...new Set(scriptBlockScripts(b))] : [];
+  }, [t, check]);
   if (!t || !span || span.start >= blk.end || span.end <= blk.start) {
     return <p className="muted small insp-asm-hint">Put the caret on the block's lines in the Assembler (or select them) to give them a type.</p>;
   }
   const cm = lang === '64tass' ? ';' : '//', now = asmTypeChoiceOf(t.kind, t.enc);
+  const table = !!onLibrary && (t.kind === 'table' || t.kind === 'data' || t.kind === 'words');
+  const keep = onLibraryScript && scriptLibraryState ? scripts.flatMap(n => { const is = scriptLibraryState(n); return is ? [{ n, is }] : []; }) : [];
   const lines = t.from === t.to ? `line ${t.from}` : `lines ${t.from}–${t.to}`;
   // (a block a script makes: its lines are the script's, its mark with them)
   const made = !!bs?.sb && bs.file === t.file && bs.markLine === t.markLine;
@@ -61,8 +72,10 @@ export function AsmBlockType({ blk, look, lang, onLibrary }: { blk: { start: Add
       <AsmBlockCountRow t={t} made={made ? by.join(' → ') : null} />
       <AsmBlockScriptRow t={t} lang={lang} span={span} look={look} />
       {t.colours && (t.kind === 'table' || t.kind === 'data') && <AsmColourPlayer t={t} />}
-      {onLibrary && (t.kind === 'table' || t.kind === 'data' || t.kind === 'words') && <div className="merge-row"><button type="button" className="btn small" onClick={onLibrary}
-        title={`Keep the ${t.colours ? 'colour table' : 'table'} in the library (the Library tab), for every project: Insert block puts it in a source from there`}><Icon name="library" size={13} />Add to library</button></div>}
+      {(table || keep.length > 0) && <div className="merge-row">{table && <button type="button" className="btn small" onClick={onLibrary}
+        title={`Keep the ${t.colours ? 'colour table' : 'table'} in the library (the Library tab), for every project: Insert block puts it in a source from there`}><Icon name="library" size={13} />Add to library</button>}
+        {keep.map(({ n, is }) => <button key={n} type="button" className="btn small" disabled={is === 'same'} onClick={() => onLibraryScript?.(n)}
+          title={is === 'new' ? `Keep a copy of the script ${n} in the script library, for every project: a script block of another project can call it` : is === 'other' ? `The script library has another ${n}: put this one in its place` : `The script library has ${n} as it is`}><Icon name="script" size={13} />{scriptLibraryLabel(n, is)}</button>)}</div>}
     </div>
   );
 }
