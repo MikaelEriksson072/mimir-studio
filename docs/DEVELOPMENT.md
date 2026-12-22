@@ -1709,7 +1709,8 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     order. `lib/scriptpick.ts` makes the rows (`ownPick`, `templatePick`, `scriptPickInfo` cached by the source)
     and the lists (`pickList`: tab, the templates' language, category, search; `pickStart`: where the window
     opens). A new place that offers scripts gives the window rows and takes a row back: it does not filter by
-    category itself. The Inspector gets its rows over `useAsmLink` (`blockScript.choices/starters/movers/
+    category itself. When all the rows given are in one category (`pickOneKind`: a block of sprites) the window has
+    no categories and no group headings; `openScriptPicker` in e2e allows for that. The Inspector gets its rows over `useAsmLink` (`blockScript.choices/starters/movers/
     moverStarters`, each with `row`), since only the Assembler's view knows the scripts. The window is a portal of
     its own over the dialog that opened it: `Modal.tsx` closes on Escape at the window, so the picker takes Escape
     in the capture phase and stops it, and reads what had the focus at its first drawing (in an effect the search

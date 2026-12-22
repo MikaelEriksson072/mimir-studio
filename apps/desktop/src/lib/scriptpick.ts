@@ -86,6 +86,11 @@ export function pickList(items: readonly ScriptPick[], view: PickView): {
   return { rows: groups.flatMap(g => g.rows), groups, counts, tabs };
 }
 
+/** every script the window offers is in one category (what a block of sprites offers is sprites), or there is none:
+ *  there is nothing to choose between then, and the window leaves the categories out. Of all of them, both tabs and
+ *  languages and whatever is typed, so that the categories do not come and go while the window is open. */
+export const pickOneKind = (items: readonly ScriptPick[]): boolean => items.every(p => p.sort.category === items[0].sort.category);
+
 /** Where the window starts: at the script chosen now (its tab, its language, every category), else where it was left
  *  (`last`), in a tab that has something (the templates' language too) and a category that has. */
 export function pickStart(items: readonly ScriptPick[], current: string | null | undefined, last: Pick<PickView, 'tab' | 'code' | 'category'>): PickView {
@@ -96,5 +101,5 @@ export function pickStart(items: readonly ScriptPick[], current: string | null |
   const tpl = items.filter(p => p.tab === 'template');
   const code = !tpl.length || tpl.some(p => p.code === last.code) ? last.code : tpl[0].code;
   const view: PickView = { tab, code, category: last.category, query: '' };
-  return view.category !== 'all' && !pickList(items, view).rows.length ? { ...view, category: 'all' } : view;
+  return view.category !== 'all' && (pickOneKind(items) || !pickList(items, view).rows.length) ? { ...view, category: 'all' } : view;
 }

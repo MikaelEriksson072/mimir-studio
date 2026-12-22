@@ -2,7 +2,7 @@
  * rows, the rows a tab, a language, a category and a search leave, the counts beside them, and where it starts. */
 import { describe, expect, it } from 'vitest';
 import { JS_TEMPLATES, PY_TEMPLATES, scriptBlockSpec } from '@mimir/core';
-import { ownPick, pickList, pickStart, scriptPickInfo, shortTitle, templatePick, type PickView, type ScriptPick } from '../src/lib/scriptpick';
+import { ownPick, pickList, pickOneKind, pickStart, scriptPickInfo, shortTitle, templatePick, type PickView, type ScriptPick } from '../src/lib/scriptpick';
 
 const own = (name: string, from: 'project' | 'library', code: 'js' | 'py', ...lines: string[]): ScriptPick => { const s = { name, source: lines.join('\n'), code, from }; return ownPick(s, scriptPickInfo(s)); };
 const TEMPLATES = [...JS_TEMPLATES, ...PY_TEMPLATES].filter(t => t.code && scriptBlockSpec(t.source, t.code).outputs.length > 0);
@@ -92,6 +92,21 @@ describe('the rows a view leaves', () => {
   it('a script of the project before the library\'s of the same name and kind', () => {
     const two = [own('wave', 'library', 'js', '// @out t: byte[]'), own('wave', 'project', 'js', '// @out t: byte[]')];
     expect(pickList(two, view({})).rows.map(p => p.from)).toEqual(['project', 'library']);
+  });
+});
+
+describe('a window with scripts of one kind', () => {
+  const sprites = items.filter(p => p.sort.category === 'sprite');
+  it('is known by all it offers, both tabs: one of another kind is enough for the categories', () => {
+    expect(new Set(sprites.map(p => p.tab)).size).toBe(2);
+    expect(pickOneKind(sprites)).toBe(true);
+    expect(pickOneKind([])).toBe(true);
+    expect(pickOneKind(items)).toBe(false);
+    // (one's own are all sprites, a template is not)
+    expect(pickOneKind([mine[0], mine[1], templates.find(p => p.sort.category === 'char')!])).toBe(false);
+  });
+  it('starts with every category: there is none to choose', () => {
+    expect(pickStart(sprites, null, { tab: 'own', code: 'js', category: 'sprite' }).category).toBe('all');
   });
 });
 

@@ -294,7 +294,9 @@ export async function openScriptPicker(control: Locator, tab?: 'Your scripts' | 
   await expect(picker).toBeVisible();
   if (tab) await picker.getByRole('tab', { name: new RegExp(`^${tab}`) }).click();
   if (lang) await picker.getByRole('radiogroup', { name: 'Templates in' }).getByRole('radio', { name: lang, exact: true }).click();
-  await picker.getByRole('radiogroup', { name: 'Category' }).getByRole('radio', { name: /^All/ }).click();
+  // (no categories where every script is of one kind, as for a block of sprites)
+  const all = picker.getByRole('radiogroup', { name: 'Category' }).getByRole('radio', { name: /^All/ });
+  if (await all.count()) await all.click();
   return picker;
 }
 /** A script chosen with a script's button, by what the pull-down list called it: `stretch · JavaScript` a script of

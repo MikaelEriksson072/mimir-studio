@@ -741,7 +741,8 @@ inspector's **Script**), the button shows the script chosen and opens a window o
 3. The search: type part of a name, or what the script does (`sprites`, `table`, `python`, `library`). The window
    opens with the caret here.
 4. The **categories**: **All**, **Sprites**, **Chars**, **Bitmaps**, **Screens** and **Other** (tables, colours,
-   records, texts, code), each with how many scripts it has. A category with none is grey.
+   records, texts, code), each with how many scripts it has. A category with none is grey. Where every script is of
+   one kind, as for a block of sprites, there are no categories and the list has their place.
 5. The list, in groups by category. In a group, the scripts that draw their own graphics come first, then those that
    change the graphics they are given, each kind by name. The small tag on a row says which (*draws sprites*,
    *changes sprites*, *table*, *colours*, *code*), and the line under the name what the script is for.

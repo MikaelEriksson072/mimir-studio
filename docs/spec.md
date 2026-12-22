@@ -6071,8 +6071,12 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       serie har varje steg *Remove* (förut listans rad *Take it out of the series*).
     - **Vad som erbjuds** är som förut: i dialogen alla skript som deklarerar en output, i en serie bara de som kan
       gå vidare med det som skripten före ger (ett skript som står i källan men inte kan det visas i fönstret med
-      varför), i Inspektorn de som gör grafik av blockets slag. Där hamnar alltså allt under en kategori, och de
-      andra är grå.
+      varför), i Inspektorn de som gör grafik av blockets slag. Där hamnar alltså allt under en kategori.
+    - **Inga kategorier när allt är av ett slag** (2026-12-22, användaren om fönstret för ett spriteblock: "vänster
+      panelen känns onödig, du ser ändå bara sprites skripts"). När alla skript som fönstret erbjuder är i samma
+      kategori (`pickOneKind`) visas varken kategorierna till vänster eller gruppens rubrik, och listan får deras
+      plats. Det räknas på allt som erbjuds, båda flikarna och språken och oberoende av sökningen, så att panelen
+      inte kommer och går medan fönstret är öppet. I skriptblockets dialog, som erbjuder alla slag, är de kvar.
     - **Analysen** (`scriptCategory` i core). Ingen har sagt vilken kategori ett eget skript hör till, så den
       räknas ut ur skriptet, varje gång det läses (alltså direkt när ett skript skapas, och rätt igen så fort det
       ändras; mallarna läses på samma sätt och har ingen kategori inskriven). I tur och ordning:

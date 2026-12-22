@@ -4679,12 +4679,26 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(pick).toHaveAttribute('data-value', '');
   const picker = await openScriptPicker(pick, 'Templates', 'Python');
   await expect(picker.getByRole('option')).toHaveCount(11);
+  // (every one makes sprites: no categories beside the list and no heading over it, whatever the tab and the search)
+  const noCategories = async () => {
+    await expect(picker.getByRole('radiogroup', { name: 'Category' })).toHaveCount(0);
+    await expect(picker.locator('.spk-head')).toHaveCount(0);
+  };
+  await noCategories();
+  await picker.getByRole('searchbox').fill('star');
+  await expect(picker.getByRole('option')).not.toHaveCount(11);
+  await noCategories();
+  await picker.getByRole('searchbox').fill('');
   await expect(picker.getByRole('button', { name: 'New script · Python', exact: true })).toBeVisible();
   await openScriptPicker(pick, 'Templates', 'JavaScript');
   await expect(picker.getByRole('option')).toHaveCount(11);
   await expect(picker.locator('[role="option"][data-name="anim_rotate"]')).toContainText('changes sprites');
   await openScriptPicker(pick, 'Your scripts');
   await expect(picker.locator('[role="option"][data-name="dice"]')).toHaveCount(1);
+  await noCategories();
+  // (the list has the width the categories had: from the window's left edge to the script described)
+  const edges = await picker.locator('.spk-main').evaluate(m => { const r = (s: string) => m.querySelector(s)!.getBoundingClientRect(), b = m.getBoundingClientRect(); return [r('.spk-list').left - b.left, r('.spk-detail').left - r('.spk-list').right, b.right - r('.spk-detail').right]; });
+  for (const e of edges) expect(Math.abs(e)).toBeLessThan(2);
   await shot(page, '13a-insert-animations-list');
   // the star draws its own: nothing to choose of the block's bytes, the block named for it
   await pickScript(pick, 'Sprite animation: spinning star · JavaScript');

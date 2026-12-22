@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { SCRIPT_CATEGORIES, SCRIPT_CATEGORY_LABEL, type ScriptCategory } from '@mimir/core';
 import { Icon, type IconName } from '../lib/icons';
-import { PICK_TAB_LABEL, codeWord, pickCategoryLabel, pickList, pickStart, type PickCategory, type PickTab, type PickView, type ScriptPick } from '../lib/scriptpick';
+import { PICK_TAB_LABEL, codeWord, pickCategoryLabel, pickList, pickOneKind, pickStart, type PickCategory, type PickTab, type PickView, type ScriptPick } from '../lib/scriptpick';
 import { cx } from '../lib/util';
 
 const CATEGORY_ICON: Readonly<Record<ScriptCategory, IconName>> = { sprite: 'sprite', char: 'grid', bitmap: 'image', screen: 'screen', other: 'script' };
@@ -47,6 +47,8 @@ export function ScriptPicker({ title, hint, items, current, noOwn, actions, onPi
   const [view, setViewState] = useState<PickView>(() => pickStart(items, current, lastView()));
   const setView = (c: Partial<PickView>) => setViewState(v => { const n = { ...v, ...c }; keepView(n); return n; });
   const list = useMemo(() => pickList(items, view), [items, view]);
+  // (all of one kind, as for a block of sprites: no categories to choose from, and no heading that says the same)
+  const oneKind = useMemo(() => pickOneKind(items), [items]);
   const [sel, setSel] = useState<string | null>(current ?? null);
   // (the row picked is one of those shown: else the first)
   const picked = list.rows.find(p => p.key === sel) ?? list.rows[0] ?? null;
@@ -93,16 +95,16 @@ export function ScriptPicker({ title, hint, items, current, noOwn, actions, onPi
           <input ref={search} autoFocus type="search" className="spk-search" aria-label="Search the scripts" placeholder="Search: a name, what it does" spellCheck={false} value={view.query}
             onChange={e => setViewState(v => ({ ...v, query: e.target.value }))} />
         </div>
-        <div className="spk-main">
-          <div className="spk-cats" role="radiogroup" aria-label="Category">
+        <div className={cx('spk-main', oneKind && 'one-kind')}>
+          {!oneKind && <div className="spk-cats" role="radiogroup" aria-label="Category">
             {CATEGORIES.map(c => <button key={c} type="button" role="radio" aria-checked={view.category === c} disabled={c !== 'all' && !list.counts[c]} className={cx(view.category === c && 'on')} onClick={() => setView({ category: c })}
               title={c === 'all' ? 'Every category, one under the other' : c === 'other' ? 'Scripts that make no graphics: tables, colours, records, texts, code' : `Scripts that make, change or read ${SCRIPT_CATEGORY_LABEL[c].toLowerCase()}`}>
               <Icon name={c === 'all' ? 'blocks' : CATEGORY_ICON[c]} size={13} /><span>{pickCategoryLabel(c)}</span>{n(list.counts[c])}</button>)}
-          </div>
+          </div>}
           <div className="spk-list" role="listbox" tabIndex={0} aria-label={`${PICK_TAB_LABEL[view.tab]}${lang}`} ref={body}>
             {list.groups.map(g => (
               <div key={g.category} role="group" aria-label={SCRIPT_CATEGORY_LABEL[g.category]}>
-                <div className="spk-head"><Icon name={CATEGORY_ICON[g.category]} size={12} />{SCRIPT_CATEGORY_LABEL[g.category]}<span className="spk-n">{g.rows.length}</span></div>
+                {!oneKind && <div className="spk-head"><Icon name={CATEGORY_ICON[g.category]} size={12} />{SCRIPT_CATEGORY_LABEL[g.category]}<span className="spk-n">{g.rows.length}</span></div>}
                 {g.rows.map(p => (
                   <div key={p.key} role="option" aria-selected={picked?.key === p.key} className={cx('spk-row', picked?.key === p.key && 'on', current === p.key && 'now')} data-key={p.key} data-name={p.name} data-label={p.label} data-code={p.code}
                     onClick={() => setSel(p.key)} onDoubleClick={() => onPick(p)}>

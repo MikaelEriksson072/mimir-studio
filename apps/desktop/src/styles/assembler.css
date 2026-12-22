@@ -746,6 +746,9 @@
 .script-picker .spk-search { flex: 1; min-width: 120px; height: 28px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 8px; font-size: 12.5px; outline: none; }
 .script-picker .spk-search:focus { border-color: var(--accent); }
 .script-picker .spk-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 148px minmax(0, 1fr) 270px; }
+/* (every script of one kind: no categories, the list has their place) */
+.script-picker .spk-main.one-kind { grid-template-columns: minmax(0, 1fr) 270px; }
+.script-picker .spk-main.one-kind .spk-list { padding: 8px 10px 10px; }
 .script-picker .spk-cats { display: flex; flex-direction: column; gap: 2px; padding: 8px 6px 8px 10px; border-right: 1px solid var(--line); }
 .script-picker .spk-cats button { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fg-2); cursor: pointer; font-size: 12.5px; text-align: left; }
 .script-picker .spk-cats button > span:first-of-type { flex: 1; }
@@ -793,5 +796,6 @@
 .insp-asm-script .spk-line .btn { flex: none; padding: 0 6px; }
 @media (max-width: 760px) {
   .script-picker .spk-main { grid-template-columns: 120px minmax(0, 1fr); }
+  .script-picker .spk-main.one-kind { grid-template-columns: minmax(0, 1fr); }
   .script-picker .spk-detail { display: none; }
 }

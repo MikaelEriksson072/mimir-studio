@@ -387,10 +387,8 @@ test('two animations that draw, in series: a star, then an explosion joined with
     expect([...js, ...py].filter(o => !o.startsWith('Sprite animation: '))).toEqual([]);
     expect(js).toHaveLength(11);
     expect(py).toHaveLength(11);
-    // (so every one of them is under Sprites, and the other categories have none to choose)
-    const cats = mine.getByRole('radiogroup', { name: 'Category' });
-    await expect(cats.getByRole('radio', { name: /^Sprites/ })).toBeEnabled();
-    for (const c of ['Chars', 'Bitmaps', 'Screens', 'Other']) await expect(cats.getByRole('radio', { name: new RegExp(`^${c}`) })).toBeDisabled();
+    // (so every one of them is a sprite's, and there are no categories to choose from)
+    await expect(mine.getByRole('radiogroup', { name: 'Category' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     // the first script's own list is as it was: every script that gives something
     const first = await openScriptPicker(own.getByLabel('Script', { exact: true }), 'Your scripts');
