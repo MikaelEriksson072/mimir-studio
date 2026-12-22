@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import {
   isLibraryFileName, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, libraryMaxBytes, libraryHash, libraryIndexJson, libraryItems, readLibraryFile, readLibraryIndex,
-  safeFileName, sidWithTexts, uniqueLibraryName, withSnapshotNote, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind,
+  safeFileName, sidWithTexts, tidyLibraryMedia, uniqueLibraryName, withSnapshotNote, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind,
   LIBRARY_PLAYLISTS, playlistsFileChanged, playlistsFileRemoved, playlistsJson, playlistsNow, readPlaylists, type LibraryPlaylist,
 } from '@mimir/core';
 import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
@@ -97,10 +97,10 @@ export class LibraryStore {
       const file = uniqueLibraryName(safeFileName(req.stem), ext, await readdir(folder));
       await writeFile(join(folder, file), req.bytes, { flag: 'wx' });
       // (a picture is multicolour as its format is)
-      const mc = r.mc ?? req.entry.mc;
+      const mc = r.mc ?? req.entry.mc, media = req.kind === 'snapshots' ? tidyLibraryMedia(req.entry.media) : undefined;
       const entry: LibraryEntry = { kind: req.kind, file, name: req.entry.name.trim() || file.replace(/\.[^.]+$/, ''), added: Date.now(), hash: libraryHash(r.data),
         ...(req.entry.from ? { from: req.entry.from } : {}), ...(mc != null ? { mc } : {}), ...(req.entry.colors ? { colors: req.entry.colors } : {}),
-        ...(req.entry.digi ? { digi: req.entry.digi } : {}), ...(req.entry.busy?.length ? { busy: req.entry.busy } : {}) };
+        ...(req.entry.digi ? { digi: req.entry.digi } : {}), ...(req.entry.busy?.length ? { busy: req.entry.busy } : {}), ...(media ? { media } : {}) };
       await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === entry.kind && e.file.toLowerCase() === file.toLowerCase())), entry]);
       return this.changed(req.kind, file);
     });

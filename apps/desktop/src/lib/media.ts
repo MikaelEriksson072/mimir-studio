@@ -29,6 +29,13 @@ export function mediaWanted(p: Pick<Project, 'files' | 'media'>): MediaWanted | 
   return { disks: d.list, disk: d.now, tapes: t.list, tape: t.now };
 }
 
+/** the images `want` asks for are the ones mounted, in that order, with the same ones in drive 8 and in the datasette */
+export function mediaIsIn(want: MediaWanted, disks: readonly { path: string | null }[], disk: { path: string | null } | null, tapes: readonly { path: string | null }[], tape: { path: string | null } | null): boolean {
+  const same = (paths: string[], now: string | null, set: readonly { path: string | null }[], cur: { path: string | null } | null) =>
+    set.length === paths.length && set.every((e, i) => e.path === paths[i]) && (cur?.path ?? null) === now;
+  return same(want.disks, want.disk, disks, disk) && same(want.tapes, want.tape, tapes, tape);
+}
+
 /** The images mounted as a project keeps them (Project.media): the ones with a file of their own (one dropped on the
  *  window has none), and which is in drive 8 and in the datasette. undefined: none */
 export function mediaKept(disks: readonly { path: string | null }[], disk: { path: string | null } | null, tapes: readonly { path: string | null }[], tape: { path: string | null } | null): ProjectMedia | undefined {

@@ -1415,10 +1415,15 @@ describe('the library (spec 10.6)', () => {
     expect(libraryAddSchema.safeParse({ kind: 'snapshots', stem: 'demo - Border', bytes, entry: { name: 'Border', from: { project: 'demo' } } }).success).toBe(true);
     // (a file of another kind is still no larger than a C64 holds)
     expect(libraryAddSchema.safeParse({ kind: 'sprites', stem: 'x', bytes, entry: { name: 'x' } }).success).toBe(false);
-    const { item } = await lib.add({ kind: 'snapshots', stem: 'demo - Border', bytes, entry: { name: 'Border', from: { project: 'demo' } } });
+    // (with the disks and tapes mounted as it was taken: in library.json, kept when it is renamed, not in the .vsf)
+    const media = { disks: ['C:\\d\\a.d64', 'C:\\d\\b.d64'], disk: 1, tapes: ['C:\\d\\g.tap'], tape: 0, tapePos: 99 };
+    expect(libraryAddSchema.safeParse({ kind: 'snapshots', stem: 'demo - Border', bytes, entry: { name: 'Border', media } }).success).toBe(true);
+    const { item } = await lib.add({ kind: 'snapshots', stem: 'demo - Border', bytes, entry: { name: 'Border', from: { project: 'demo' }, media } });
+    expect(item.media).toEqual(media);
     expect(item).toMatchObject({ kind: 'snapshots', file: 'demo - Border.vsf', name: 'Border', from: { project: 'demo' } });
     expect(new Uint8Array(readFileSync(join(dir, 'Snapshots', 'demo - Border.vsf')))).toEqual(bytes);
     const r = await lib.update({ kind: 'snapshots', file: item.file, name: 'Red border', stem: 'demo - Red border' });
+    expect(r.item.media).toEqual(media);
     expect(r.item).toMatchObject({ file: 'demo - Red border.vsf', name: 'Red border', from: { project: 'demo' } });
     const file = new Uint8Array(readFileSync(join(dir, 'Snapshots', 'demo - Red border.vsf')));
     expect(snapshotNoteOf(file)).toMatchObject({ name: 'Red border', project: 'demo' });

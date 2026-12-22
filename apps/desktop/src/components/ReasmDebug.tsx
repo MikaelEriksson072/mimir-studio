@@ -268,8 +268,9 @@ export interface ReasmDebugHost {
    *  C64 is debugged goes into its datasette */
   tapeNow: Uint8Array | null;
   /** the tape a run of the whole C64 starts with in the datasette, PLAY down, wound to pulse `at` (null: none); asked
-   *  for as Debug starts (it may put another in: the one the program's file came from) */
-  tapeForRun: () => { tap: Uint8Array; at: number } | null;
+   *  for as Debug starts (it may put another in: the one the program's file came from). `asIs`: a snapshot of the
+   *  library had its own mounted again: the one in, where it stood then */
+  tapeForRun: (asIs?: boolean) => { tap: Uint8Array; at: number } | null;
   /** The tape the program's file is on and where its file starts, when it is a KERNAL file that starts itself as it
    *  loads (it loads over the system's vectors: a boot file whose loader takes over through one of them while the
    *  KERNAL is still reading it): Debug in the whole C64 has the KERNAL load it, LOAD typed at READY. Null: the
@@ -284,8 +285,9 @@ export interface ReasmDebugHost {
    *  hand changes it */
   disk: Uint8Array | null;
   /** the disk a run of the whole C64 starts with in drive 8; asked for as Debug starts (it may put another in: the one
-   *  the program was loaded from), with its name (the one put in is not in `media` yet) */
-  diskForRun: () => { bytes: Uint8Array; name: string | null } | null;
+   *  the program was loaded from), with its name (the one put in is not in `media` yet). `asIs`: the one in,
+   *  as a snapshot of the library had it */
+  diskForRun: (asIs?: boolean) => { bytes: Uint8Array; name: string | null } | null;
   /** the disks and the tapes mounted, for the buttons beside the C64's screen */
   media: ReasmMedia;
   toast: (msg: string, kind?: ToastKind) => void;
@@ -355,9 +357,9 @@ export interface ReasmDebugger {
   takeMemory: (add: boolean) => void;
   /** start debugging (`from`: at this address instead of the program's start; `go`: and run on to a breakpoint;
    *  `until`: and run on to this address; `as`: in this machine, which Debug is then set to run in) */
-  /** `lib`: a snapshot of the library's (spec 10.6) the Debug goes on from, in the whole C64: the machine as the
+  /** `lib`: a snapshot of the library's (spec 10.6; `media`: its disks and tapes are mounted) the Debug goes on from, in the whole C64: the machine as the
    *  snapshot has it, in the place of the program's own start. `o`: as Build & Run starts it (ReasmStartOptions) */
-  start: (from?: Addr | null, go?: boolean, until?: Addr | null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string }, o?: ReasmStartOptions) => Promise<void>;
+  start: (from?: Addr | null, go?: boolean, until?: Addr | null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string; media?: boolean }, o?: ReasmStartOptions) => Promise<void>;
   /** the debugger as it is this moment, whatever render the caller is from (a script's requests, done one after the
    *  other: App): the run debugged (null: none), and whether it runs on or is being started */
   now: () => { d: Debugging | null; busy: boolean };
@@ -701,7 +703,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const ram = (): Uint8Array | null => { const d = dbgRef.current; return !d ? null : d.m instanceof AsmC64 ? d.m.m.ram : asmMachineMemory(d.m); };
   const pokeRam = (a: Addr, v: number) => { const d = dbgRef.current; if (!d) return; cheatIo(d)[1](a & 0xffff, v & 0xff); if (!busyRef.current) changed(d); };
   const cover = (): Uint16Array | null => dbgRef.current?.m.cover ?? null;
-  const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string }, o?: ReasmStartOptions) => {
+  const start = async (from: Addr | null = null, andGo = false, until: Addr | null = null, as?: ReasmMachineKind, lib?: { vsf: Uint8Array; name: string; media?: boolean }, o?: ReasmStartOptions) => {
     if (dbgRef.current || starting.current) return;
     // (a new run goes forwards: it has no past to go back in yet)
     useDebugDir.getState().setBack(false);
@@ -730,7 +732,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         if (!roms.current) { toast('Debugging in the whole C64 needs the ROMs of VICE: set VICE in Settings → Toolchain, or debug in memory only (the arrow beside Debug)', 'err'); return; }
         // (the disk in drive 8 when the ROMs have the 1541's: a program that loads more finds it there)
         // (and the tape in the datasette, PLAY down, where the program's file ended on it)
-        const forRun = roms.current.drive ? h.current.diskForRun() : null, inDrive = forRun?.bytes ?? null, tape = h.current.tapeForRun();
+        const forRun = roms.current.drive ? h.current.diskForRun(lib?.media) : null, inDrive = forRun?.bytes ?? null, tape = h.current.tapeForRun(lib?.media);
         tapePos.current = new Map();
         m = reasmC64(p, { roms: roms.current, disk: inDrive, tape });
         // (the disk's and the tape's names, for the timeline of loads)
@@ -750,7 +752,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         m.keepPast(prefs.back && prefs.loads);
         if (inDrive) has.push('the disk in drive 8');
         if (tape) has.push('the tape in the datasette with PLAY down');
-        if (lib) toast(`Debugging from ${lib.name}: the C64 as the snapshot has it${inDrive ? ', the disk in a drive just switched on' : ''}`, 'info');
+        if (lib) toast(`Debugging from ${lib.name}: the C64 as the snapshot has it${inDrive ? ', the disk in a drive just switched on' : ''}${tape && lib.media ? ', the tape where it stood' : ''}`, 'info');
         // (taken to READY and started there: the bar's note says so; else what to do)
         if (m.cartStart === 'stuck') toast(`${m.attached} did not get to READY (Mimir tried ${CART_KEYS_TRIED.join(', ')} in its start): the C64 runs from the cartridge's reset with the program in memory, and nothing is typed. The program is started from the cartridge, or from READY with SYS${p.entry}`, 'warn');
         else if (m.cartStart === 'own' && !o?.byCart) toast(`${m.attached} is attached with the start left to it: the C64 ${m.atReady ? 'started with it in its expansion port and stands at READY (the cartridge does not take the reset)' : 'starts from the cartridge\'s reset'}, the program in memory and nothing typed. The program is started from the cartridge, or from READY with SYS${p.entry}; Start the program at READY and Detach are in the cartridge's menu in the C64 screen's head`, 'info');

@@ -43,7 +43,8 @@ import { asmProjectFile } from './lib/asmopen';
 import { mimirOpenText, type MimirOpenDisk, type MimirOpenFile } from './lib/openkind';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid, wheelSideways } from './lib/util';
 import { codeColorsCss, codeLook } from './lib/codecolors';
-import { mediaKept, mediaWanted } from './lib/media';
+import { mediaIsIn, mediaKept, mediaWanted } from './lib/media';
+import { snapMediaText } from './lib/library';
 import { attachC64CartAgain, detachC64Cart, leaveC64CartStart, pickC64Cart, useC64Cart } from './lib/c64cart';
 import { ultimateDo, ultimateDriveSaid, ultimateName, ultimateScreen, ultimateSendFile, useUltimate } from './lib/ultimate';
 import { UltimateModal } from './components/UltimateModal';
@@ -112,6 +113,7 @@ import { applyActionsPlan, applyScriptPlan, mcpAnnotateAnswer, mcpAnnotatePlan, 
 import { MCP_BLOCK_TOOLS, mcpBlockAnswer, mcpBlockAsk, mcpBlockPlan, mcpScriptBlocks, MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
 import { asmMachineOf, NO_TABS, useAssembler, type AsmOutTab } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
+import type { LibraryMedia } from '@mimir/core';
 import { debugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
 import { CommandPalette, GotoModal } from './components/CommandPalette';
 import { MergeRangeModal } from './components/MergeRange';
@@ -243,7 +245,7 @@ const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', '
 /** what the workspace says when it opens (from the start screen); `n` tells two of the same apart */
 type Note = { text: string; n: number };
 /** a snapshot of the library Debug starts from: its file and its name */
-type LibDebug = { vsf: Uint8Array; name: string };
+type LibDebug = { vsf: Uint8Array; name: string; media?: boolean };
 
 export function App() {
   const theme = useUi(s => s.theme);
@@ -812,8 +814,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  `show`: the Explorer shows what was opened (the File menu's choices), the cartridge or the files;
    *  `gfx`: a file from a loader's script or the tape, whose start Graphics shows (14.6b); `overview`: the overview of
    *  the analysis opens once it is in, whatever Settings say (Open in Mimir, 13.5u); `debug`: a snapshot of the library
-   *  the files are of, which Debug starts from once their analysis is in (debugLibrarySnapshot) */
-  const addFiles = (opened: OpenedPrg[], add: boolean, opts: { undoLabel?: string; note?: string; what?: string; asked?: boolean; show?: boolean; gfx?: boolean; overview?: boolean; debug?: LibDebug; run?: string } = {}) => {
+   *  the files are of, which Debug starts from once their analysis is in (debugLibrarySnapshot); `media`: the disks and tapes that
+   *  snapshot was taken with, mounted again */
+  const addFiles = (opened: OpenedPrg[], add: boolean, opts: { undoLabel?: string; note?: string; what?: string; asked?: boolean; show?: boolean; gfx?: boolean; overview?: boolean; debug?: LibDebug; media?: LibraryMedia; run?: string } = {}) => {
     if (!opened.length) return;
     // an Assembler project's program is what its sources make: nothing is loaded into it (spec 10.7)
     if (asmMode) { toast(`${opened.map(f => f.name).slice(0, 3).join(', ')} ${opened.length === 1 ? 'was' : 'were'} not opened: an Assembler project's program is what its sources make. Open ${opened.length === 1 ? 'it' : 'them'} in another project (Close the project, then Without a project or a project of its own)`, 'warn'); return; }
@@ -855,6 +858,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (opts.show) setUi({ activity: 'explorer', sidePanel: true });
     afterLoad(files.map(f => f.id), add, false, opts.overview);
     debugAfter.current = opts.debug ? { ids: files.map(f => f.id), lib: opts.debug, n: Date.now() } : null;
+    if (opts.media) void restoreMedia(useProject.getState().present, { media: opts.media, name: opts.what ?? files[0].name, of: files.map(f => f.id).join('|') });
     // Auto Run (the file picker): run as F5 runs it once the analysis is in; the overview and an unpack do not come between
     runAfter.current = opts.run ? { ids: files.map(f => f.id), what: opts.run, n: Date.now() } : null;
     if (opts.run) { overviewFor.current = null; for (const f of files) toUnpack.current.delete(f.id); }
@@ -1335,16 +1339,24 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** false while a project's images are being read again: what is mounted is not written into the project meanwhile */
   const [mediaReady, setMediaReady] = useState(false);
   const mediaAsk = useRef(0);
+  /** the tape a snapshot of the library was taken with and the pulse it stood at, and the files the snapshot opened as
+   *  ('': the project's own) */
+  const snapTape = useRef<{ tap: Uint8Array; at: number; of: string } | null>(null);
   /** The images project `p` had mounted, mounted again (in place of the ones mounted), and its files tied to the disk
    *  or the tape they were opened from, as they were: the Explorer marks them, Sindri and Debug have the disk in the
    *  drive and the tape where the file ended, Build & Run writes the built file back. A project that had none leaves
-   *  what is mounted as it is */
-  const restoreMedia = async (p: Project) => {
+   *  what is mounted as it is. `snap`: a snapshot of the library is opened (spec 10.6), and the images are the ones it
+   *  was taken with (`of`: the files it opened as; '': the project's own files stay); mounted already, they stay as
+   *  they are */
+  const restoreMedia = async (p: Project, snap?: { media: LibraryMedia; name: string; of: string }) => {
     const n = ++mediaAsk.current;
-    const want = mediaWanted(p);
+    const want = mediaWanted(snap ? { files: [], media: snap.media } : p);
     if (!kr || !want) { setMediaReady(true); return; }
+    const was = mediaNow.current, who = snap ? `the snapshot ${snap.name}` : 'the project';
+    /** where the snapshot's tape stood, for the Debug that goes on from it */
+    const stood = (t: MediaImage | null) => { snapTape.current = snap && t && t.path === want.tape ? { tap: t.bytes, at: snap.media.tapePos ?? 0, of: snap.of } : null; };
+    if (snap && mediaIsIn(want, was.disks, was.disk, was.tapes, was.tape)) { stood(was.tape); setMediaReady(true); return; }
     setMediaReady(false);
-    const was = mediaNow.current;
     try {
       const r = await kr.restoreMedia({ disks: want.disks, tapes: want.tapes });
       // another project was opened meanwhile, or an image was mounted by hand: that is what is wanted now
@@ -1364,6 +1376,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       setScriptD81(null);
       setDisks(ds); setDisk(d ? readDisk(d, ds.slice(ds.indexOf(d) + 1)) : null);
       setTapes(ts); setTape(t ? tread.get(t)! : null);
+      stood(t);
       // the files opened from them are theirs again: the file each one is in its image, when it is still there as it
       // was (where the directory has it, with its load address and its length: not a program unpacked from it)
       for (const f of p.files) {
@@ -1389,9 +1402,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         d ? `${d.name} in drive 8${ds.length > 1 ? ` (${ds.filter(x => x !== d).map(x => x.name).join(', ')} mounted with it)` : ''}` : '',
         t ? `${t.name} in the datasette${ts.length > 1 ? ` (${ts.filter(x => x !== t).map(x => x.name).join(', ')} with it)` : ''}` : '',
       ].filter(Boolean).join(', ');
-      if (said) toast(`Mounted again, as the project had ${ds.length + ts.length === 1 ? 'it' : 'them'}: ${said}`, 'ok');
-      for (const x of lost) toast(`${x.error}: the project had it mounted. ${/\.t(ap|64)$/i.test(x.name) ? 'Insert tape images…' : 'Mount disk images…'} (File) mounts it from where it is now`, 'warn');
-    } catch (e) { toast(`The project's disk and tape images were not mounted again: ${errorText(e)}`, 'warn'); }
+      if (said) toast(`Mounted again, as ${who} had ${ds.length + ts.length === 1 ? 'it' : 'them'}: ${said}`, 'ok');
+      for (const x of lost) toast(`${x.error}: ${who} had it mounted. ${/\.t(ap|64)$/i.test(x.name) ? 'Insert tape images…' : 'Mount disk images…'} (File) mounts it from where it is now`, 'warn');
+    } catch (e) { toast(`The disk and tape images ${who} had were not mounted again: ${errorText(e)}`, 'warn'); }
     finally { if (n === mediaAsk.current) setMediaReady(true); }
   };
   // the workspace opens (from the start screen, or a reloaded window): the work it opens with has its images back
@@ -2950,21 +2963,23 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     tapeNow: tape && !tape.img.t64 ? tape.bytes : null,
     // the disk a run of the whole C64 starts with in drive 8: the one the program was loaded from when it is mounted (a
     // run before it may have left another in, as the program asked), else the one in
-    diskForRun: () => {
+    // (`asIs`: a snapshot of the library had its own mounted again: the one in)
+    diskForRun: asIs => {
       const { disks: set, disk: cur } = mediaNow.current;
-      const own = project.files.map(f => diskOf.current.get(f.id) ?? diskBootOf.current.get(f.id)?.disk).find(b => !!b && set.some(d => d.bytes === b));
+      const own = asIs ? undefined : project.files.map(f => diskOf.current.get(f.id) ?? diskBootOf.current.get(f.id)?.disk).find(b => !!b && set.some(d => d.bytes === b));
       if (own && own !== cur?.bytes) { const i = set.findIndex(d => d.bytes === own); putDisk(i, ', the one the program was loaded from'); return { bytes: own, name: set[i]?.name ?? null }; }
       return cur ? { bytes: cur.bytes, name: cur.name } : null;
     },
     // the tape in the datasette (a .tap, not a T64, which has no pulses): the one the program's file came from when it
-    // is there, wound to where the file ended on it; else the one in, at its start
-    tapeForRun: () => {
-      const { tapes: set, tape: cur } = mediaNow.current;
-      const own = project.files.map(f => tapeOf.current.get(f.id)).find(t => !!t && !t.header && set.some(x => x.bytes === t.tap));
+    // is there, wound to where the file ended on it; else the one in, at its start (a snapshot of the library's: where
+    // it stood then)
+    tapeForRun: asIs => {
+      const { tapes: set, tape: cur } = mediaNow.current, st = snapTape.current;
+      const own = asIs ? undefined : project.files.map(f => tapeOf.current.get(f.id)).find(t => !!t && !t.header && set.some(x => x.bytes === t.tap));
       if (own && own.tap !== cur?.bytes) putTape(set.findIndex(x => x.bytes === own.tap), ', the one the program was loaded from');
       const tap = own?.tap ?? cur?.bytes ?? null;
       if (!tap || isT64(tap)) return null;
-      return { tap, at: own?.tap === tap ? own.file.to : 0 };
+      return { tap, at: own?.tap === tap ? own.file.to : st?.tap === tap && (asIs || st.of === project.files.map(f => f.id).join('|')) ? st.at : 0 };
     },
     // A KERNAL file of a tape there that loads over the system's vectors ($028f-$0333) starts itself as it loads: a
     // boot file whose loader takes over through the STOP vector while the KERNAL is still reading it (Novaload). Debug
@@ -3025,14 +3040,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // then, above. (One that never came in a minute: nothing starts, and the toast says why)
   useEffect(() => {
     const d = debugAfter.current;
-    if (!d || rProject !== project || asmMode) return;
+    // (nor before the disks and tapes the snapshot was taken with are mounted again)
+    if (!d || rProject !== project || asmMode || !mediaReady) return;
     if (!d.ids.every(id => project.files.some(f => f.id === id))) return;
     debugAfter.current = null;
     if (Date.now() - d.n > 60000) { toast(`Debug did not start from ${d.lib.name}: its analysis took longer than a minute. Debug (Ctrl+F5) goes on from the snapshot`, 'warn'); return; }
     if (reasmDbg.on) reasmDbg.stop(true);
     showDebugTab();
     void reasmDbg.start(null, false, null, 'c64', d.lib);
-  }, [rProject, project, asmMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rProject, project, asmMode, mediaReady]); // eslint-disable-line react-hooks/exhaustive-deps
   // Auto Run's program (runAfter): Build & Run, as F5, once the analysis is of its files (none in a minute: said)
   useEffect(() => {
     const r = runAfter.current;
@@ -5167,19 +5183,45 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (!kr) { needDesktop(); return false; }
     try {
       if (!libState().listing) await libState().load();
-      const proj = home?.name ?? latest.current.project.name, media = disk?.name ?? tape?.name;
+      const proj = home?.name ?? latest.current.project.name, media = snap.mounted ? snap.mounted.name : disk?.name ?? tape?.name;
       const from: LibrarySource = { ...(proj ? { project: proj } : {}), ...(media ? { disk: media } : {}) };
       const bytes = writeSnapshot(snap.parts, { name: snap.name, where: snap.where, ...(snap.info.seconds != null ? { seconds: snap.info.seconds } : {}), ...from, ...(snap.build ? { build: snap.build } : {}) });
       const same = sameInLibrary(libState().listing?.items ?? [], 'snapshots', bytes);
       if (same) { savedDebugSnap(snap.id, same.file); toast(`${snap.name} is in the library already: Snapshots\\${same.file}`, 'info'); return true; }
-      const r = await libState().add({ kind: 'snapshots', stem: libraryStem(snap.name, from), bytes, entry: { name: snap.name, from } });
+      const r = await libState().add({ kind: 'snapshots', stem: libraryStem(snap.name, from), bytes, entry: { name: snap.name, from, ...(snap.mounted?.media ? { media: snap.mounted.media } : {}) } });
       savedDebugSnap(snap.id, r.item.file);
-      toast(`${snap.name} is saved to the library: Snapshots\\${r.item.file}. The Library's Snapshots start Debug from it again, another day too`, 'ok');
+      toast(`${snap.name} is saved to the library: Snapshots\\${r.item.file}. The Library's Snapshots start Debug from it again, another day too${r.item.media ? `, with ${snapMediaText(r.item.media)}` : ''}`, 'ok');
+      const loose = snap.mounted?.loose ?? [];
+      if (loose.length) toast(`${loose.join(', ')} ${loose.length === 1 ? 'is' : 'are'} not mounted again with ${snap.name}: dropped on the window, ${loose.length === 1 ? 'it has' : 'they have'} no file Mimir can read again. Mount ${loose.length === 1 ? 'it' : 'them'} with File → Mount disk images… or Insert tape images…, and take the snapshot again`, 'warn');
       return true;
     } catch (e) { toast(`Could not save ${snap.name} to the library: ${errorText(e)}`, 'err'); return false; }
   };
   // (the Snapshots box of both debuggers saves through this: DebugSnapshots.tsx)
   snapSaver.save = kr ? s => void saveSnapshot(s) : null;
+  // (what is mounted as a snapshot is taken: its library file has it mounted again, spec 10.6)
+  snapSaver.mounted = () => {
+    const { disk: d, disks: ds, tape: t, tapes: ts } = mediaNow.current, media = mediaKept(ds, d, ts, t), name = d?.name ?? t?.name;
+    return { ...(media ? { media } : {}), ...(name ? { name } : {}), loose: [...ds, ...ts].filter(e => !e.path).map(e => e.name) };
+  };
+  const libDebugOf = (item: LibraryItem): LibDebug => ({ vsf: item.data, name: item.name, ...(item.media ? { media: true } : {}) });
+  /** Debug from a snapshot of the library while the program in the window stays: its disks and tapes are mounted first,
+   *  and Debug starts in the render that has them (the effect below), if that program is still there */
+  const [snapGo, setSnapGo] = useState<{ lib: LibDebug; asm: boolean; of: string } | null>(null);
+  const goFromSnap = async (item: LibraryItem, asm: boolean) => {
+    const p = useProject.getState().present, of = p.files.map(f => f.id).join('|');
+    if (item.media) await restoreMedia(p, { media: item.media, name: item.name, of: '' });
+    setSnapGo({ lib: libDebugOf(item), asm, of });
+  };
+  useEffect(() => {
+    if (!snapGo) return;
+    setSnapGo(null);
+    // (the files as stored: an Assembler project's `project` has the program its sources make)
+    if (snapGo.asm !== asmMode || snapGo.of !== useProject.getState().present.files.map(f => f.id).join('|')) return;
+    if (asmMode) { setUi({ tab: 'asm' }); useAsmLink.getState().request('debug', { snap: { vsf: snapGo.lib.vsf, name: snapGo.lib.name } }); return; }
+    if (reasmDbg.on) reasmDbg.stop(true);
+    showDebugTab();
+    void reasmDbg.start(null, false, null, 'c64', snapGo.lib);
+  }, [snapGo]); // eslint-disable-line react-hooks/exhaustive-deps
   /** A snapshot of the library opened in the place of the program in the window (spec 10.6), as a snapshot of VICE's
    *  opens (spec 13.7): its memory from $0200 as a file, the code its CPU was in an entry point. The Debug going on goes
    *  with the program it debugs (an Assembler project is closed, saved as it was, as Open in Mimir closes it); work
@@ -5193,7 +5235,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const o = openC64File(item.file, item.data, { zeroPage: !!project.settings.snapshotZeroPage });
       file = { ...withId(o), ...(o.entries ? { entries: o.entries } : {}), ...(o.snapshot ? { snapshot: o.snapshot } : {}), ...(o.start != null ? { start: o.start } : {}) };
     } catch (e) { toast(`${item.file}: ${errorText(e)}`, 'err'); return; }
-    const opts = { what: item.name, ...(debug ? { debug: { vsf: item.data, name: item.name } } : {}) };
+    const opts = { what: item.name, ...(debug ? { debug: libDebugOf(item) } : {}), ...(item.media ? { media: item.media } : {}) };
     if (!asmMode) { addFiles([file], false, opts); return; }
     const go = () => void (async () => {
       await useAsmLink.getState().flush().catch(() => null);
@@ -5222,7 +5264,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const c = useAsmLink.getState().checkNow();
       const fit = c ? asmSnapshotStart(c, item.data) : null;
       if (fit && !('problem' in fit)) {
-        const go = () => { setUi({ tab: 'asm' }); useAsmLink.getState().request('debug', { snap: { vsf: item.data, name: item.name } }); };
+        const go = () => void goFromSnap(item, true);
         if (!askFirst(item.name, false, go, true)) go();
         return;
       }
@@ -5235,8 +5277,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     }
     if (!snapOfThis(item)) { openLibrarySnapshot(item, true); return; }
     if (reasmDbg.on) reasmDbg.stop(true);
-    showDebugTab();
-    void reasmDbg.start(null, false, null, 'c64', { vsf: item.data, name: item.name });
+    void goFromSnap(item, false);
   };
   const revealLibrary = (ref?: { kind?: LibraryKind; file?: string }) => {
     if (!kr) return needDesktop();

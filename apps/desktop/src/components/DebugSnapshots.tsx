@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { create } from 'zustand';
-import { snapshotInfo, type AsmC64, type C64Snapshot, type ScriptDebugSnap, type ScriptSnapInfo, type SnapshotParts, type VicScreen } from '@mimir/core';
+import { snapshotInfo, type AsmC64, type C64Snapshot, type LibraryMedia, type ScriptDebugSnap, type ScriptSnapInfo, type SnapshotParts, type VicScreen } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { C64, hexRgb } from '../lib/palette';
 import { cx } from '../lib/util';
@@ -19,7 +19,8 @@ import { cx } from '../lib/util';
  *  picture then, small (a data URL; null: none could be made); `info`, what a script is given of it (spec 10.3,
  *  debug.live.snapshots: the registers, the memory, the screen as they were); `parts`, the C64 as it stood for a
  *  file of the library (spec 10.6, core's writeSnapshot), and `saved`, the library's file it was saved as; `build`,
- *  the Assembler's: the build of the program it was taken of (core's buildHash), which its file keeps. */
+ *  the Assembler's: the build of the program it was taken of (core's buildHash), which its file keeps; `mounted`, the
+ *  disks and tapes mounted as it was taken, for the library (another may be in when it is saved). */
 export interface DebugSnap<R extends object = object, K = unknown> {
   id: number; name: string;
   by: 'reasm' | 'asm';
@@ -29,7 +30,13 @@ export interface DebugSnap<R extends object = object, K = unknown> {
   parts: SnapshotParts;
   saved?: string;
   build?: string;
+  mounted?: SnapMounted;
 }
+
+/** The images mounted as a snapshot is taken: `media`, those with a file of their own, and where the tape stood;
+ *  `name`, the one in drive 8 (else in the datasette); `loose`, the names of those with no file to read again (dropped
+ *  on the window) */
+export interface SnapMounted { media?: LibraryMedia; name?: string; loose: string[] }
 
 /** the snapshots one debugger keeps at the most: each holds what a whole C64 had that the others do not share */
 export const SNAPS_MOST = 24;
@@ -76,9 +83,10 @@ export function snapPicture(p: VicScreen): string | null {
 export function takeDebugSnap<R extends object, K>(by: DebugSnap['by'], run: R, m: AsmC64, kept: K, time: string, where: string, name?: string, build?: string): DebugSnap<R, K> | null {
   const mine = debugSnaps(by), old = name ? mine.find(x => x.name === name) : undefined;
   if (mine.length - (old ? 1 : 0) >= SNAPS_MOST) return null;
-  const pic = m.picture(true);
+  const pic = m.picture(true), on = snapSaver.mounted?.() ?? null, pos = m.tapeIn ? m.tapeAt?.pos : undefined;
+  const mounted = on && { ...on, ...(on.media?.tapes && pos != null ? { media: { ...on.media, tapePos: pos } } : {}) };
   // (what did not change since the last one of this machine is shared with it)
-  const snap: DebugSnap<R, K> = { id: ++lastId, name: name || `Snapshot ${++numbered[by]}`, by, run, s: m.snapshot(mine.find(x => x.s.of === m)?.s ?? null), kept, time, where, pic: snapPicture(pic), info: snapshotInfo(m, pic), parts: m.fileParts(), ...(build ? { build } : {}) };
+  const snap: DebugSnap<R, K> = { id: ++lastId, name: name || `Snapshot ${++numbered[by]}`, by, run, s: m.snapshot(mine.find(x => x.s.of === m)?.s ?? null), kept, time, where, pic: snapPicture(pic), info: snapshotInfo(m, pic), parts: m.fileParts(), ...(build ? { build } : {}), ...(mounted ? { mounted } : {}) };
   useSnaps.setState(s => ({ list: [snap as DebugSnap, ...s.list.filter(x => x !== old)] }));
   return snap;
 }
@@ -94,8 +102,8 @@ export const scriptDebugSnaps = (by: DebugSnap['by'], run?: object | null): Scri
   debugSnaps(by).map(x => ({ ...x.info, id: x.id, name: x.name, time: x.time, where: x.where, earlier: run !== undefined && x.run !== run })).reverse();
 export const renameDebugSnap = (id: number, name: string): void => useSnaps.setState(s => ({ list: s.list.map(x => (x.id === id ? { ...x, name } : x)) }));
 /** What saves a snapshot to the library's Snapshots (spec 10.6): the app's, which knows the project, the disk in the
- *  drive and the library (App sets it; null: there is no library here, and the button is not shown). */
-export const snapSaver: { save: ((s: DebugSnap) => void) | null } = { save: null };
+ *  drive and the library (App sets it; null: there is no library here, and the button is not shown). `mounted`: what is mounted now, asked as one is taken. */
+export const snapSaver: { save: ((s: DebugSnap) => void) | null; mounted: (() => SnapMounted) | null } = { save: null, mounted: null };
 /** the snapshot is in the library as `file` (of its Snapshots) */
 export const savedDebugSnap = (id: number, file: string): void => useSnaps.setState(s => ({ list: s.list.map(x => (x.id === id ? { ...x, saved: file } : x)) }));
 export const removeDebugSnap = (id: number): void => { const by = useSnaps.getState().list.find(x => x.id === id)?.by; useSnaps.setState(s => ({ list: s.list.filter(x => x.id !== id) })); if (by) none(by); };

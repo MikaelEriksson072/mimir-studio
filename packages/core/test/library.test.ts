@@ -94,6 +94,12 @@ describe('library.json and the folders', () => {
   const entry = (e: Partial<LibraryEntry>): LibraryEntry => ({ kind: 'sid', file: 'tune.sid', name: 'Tune', added: 5, hash: libraryHash(tune), ...e });
 
   it('reads the entries it can, leaves out the rest', () => {
+    // (a snapshot's disks and tapes, and where the tape stood; what is none of it is left out, as for another kind)
+    const media = { disks: ['C:\\d\\a.d64', 'C:\\d\\b.d64'], disk: 1, tapes: ['C:\\d\\g.tap'], tape: 0, tapePos: 1234 };
+    const snap = entry({ kind: 'snapshots', file: 'One.vsf', media });
+    expect(readLibraryIndex(JSON.parse(libraryIndexJson([snap])))).toEqual([snap]);
+    expect(readLibraryIndex({ items: [{ ...snap, media: { disks: [7, 'C:\\d\\a.d64'], disk: 9, tapePos: 5 } }] })[0].media).toEqual({ disks: ['C:\\d\\a.d64'], disk: 0 });
+    expect(readLibraryIndex({ items: [{ ...snap, media: { tapePos: 5 } }, entry({ media })] }).map(e => e.media)).toEqual([undefined, undefined]);
     const json = libraryIndexJson([entry({ from: { text: 'Game', start: 0x1000, end: 0x1003 }, digi: { nmi: true, hz: 8000 }, busy: [[0x2000, 0x2100]] })]);
     expect(readLibraryIndex(JSON.parse(json))).toEqual([entry({ from: { text: 'Game', start: 0x1000, end: 0x1003 }, digi: { nmi: true, hz: 8000 }, busy: [[0x2000, 0x2100]] })]);
     expect(readLibraryIndex({ items: [{ kind: 'sid', file: '../x.sid', name: 'x', hash: '1' }, { kind: 'bitmap', file: 'x.sid', name: 'x', hash: '1' }, null, 7] })).toEqual([]);

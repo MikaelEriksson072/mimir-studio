@@ -673,7 +673,7 @@ export interface LibraryListing { dir: string; exists: boolean; items: LibraryIt
 /** a file for the library: its kind, the name its file gets without the extension (made unique in the folder), its
  *  bytes as the file has them (a .sid, raw sprites, a charset with its load address, a picture in `format`) and what
  *  library.json keeps */
-export interface LibraryAddRequest { kind: LibraryKind; stem: string; format?: PictureFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from' | 'mc' | 'colors' | 'digi' | 'busy'> }
+export interface LibraryAddRequest { kind: LibraryKind; stem: string; format?: PictureFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from' | 'mc' | 'colors' | 'digi' | 'busy' | 'media'> }
 /** a file of the library, by its kind and its name in that kind's folder */
 export interface LibraryFileRequest { kind: LibraryKind; file: string }
 /** a file of the library changed: `name` its name (a .sid's too), `stem` the file renamed to it (made unique in the

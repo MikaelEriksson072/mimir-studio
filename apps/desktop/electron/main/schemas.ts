@@ -556,6 +556,8 @@ export const libraryAddSchema = z.object({
     colors: libraryColors.optional(),
     digi: z.object({ nmi: z.boolean(), hz: z.number().min(0).max(1e6), irq: z.object({ handler: z.number().int().min(0).max(0xffff), kernal: z.boolean() }).strict().optional() }).strict().optional(),
     busy: z.array(z.tuple([z.number().int().min(0).max(0xffff), addr])).max(256).optional(),
+    /** a snapshot's: the disks and tapes mounted when it was taken, and the pulse the tape stood at */
+    media: z.object({ disks: z.array(mediaPath).max(MEDIA_MAX).optional(), disk: z.number().int().min(0).optional(), tapes: z.array(mediaPath).max(MEDIA_MAX).optional(), tape: z.number().int().min(0).optional(), tapePos: z.number().int().min(0).optional() }).strict().optional(),
   }).strict(),
 }).strict().refine(r => r.bytes.length <= libraryMaxBytes(r.kind), 'more than a file of its kind holds');
 export const libraryFileSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255) }).strict().refine(r => isLibraryFileName(r.kind, r.file), 'not a plain file name of the kind');

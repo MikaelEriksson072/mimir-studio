@@ -518,7 +518,7 @@ The detail view's head has the pencil, which renames the item, **Show its file**
 | **Sprites** | the sprites with **Multicolor**, the **BG** and **FG** colours (and **MC1** and **MC2** with **Multicolor** on), how many **A row**, and **Zoom**; an animation of them with **Play**, the frames from and to, and frames a second |
 | **Chars** | the characters with the same colour options, 8 to 40 a row, and **Zoom** |
 | **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×) |
-| **Snapshots** | the C64 screen, **Debug from it** and **Open as a project**, and the CPU, `$01`, raster line, C64 time and what wrote it |
+| **Snapshots** | the C64 screen, **Debug from it** and **Open as a project**, and the CPU, `$01`, raster line, C64 time, the disks and tapes it has mounted again, and what wrote it |
 
 Click a sprite or a character to see its bytes. Every kind also lists where it was taken from, when it was added, and
 its file.
@@ -534,6 +534,12 @@ its file.
   and the program stays. In an Assembler project, a snapshot of the program your sources build now is debugged in the
   Assembler's debugger with your source lines, and the project stays open; one taken before the code changed is not
   (see [the Assembler](10-assembler.md#snapshots-from-the-library)).
+- **A snapshot's disks and tapes** come back with it, whichever way you open it. The library remembers which images were
+  mounted when the snapshot was taken, which one was in drive 8 or in the datasette, and where the tape stood. They
+  take the place of what is mounted, and the buttons that change disk or tape work as usual. The images are read from
+  where they were on this computer: one that has been moved or deleted is named in a message, and the others are
+  mounted anyway. An image you dropped on the window is not remembered: mount it from the **File** menu. Snapshots
+  saved before Mimir remembered this leave what is mounted as it is.
 - **Nothing unsaved is lost without a question**: work without a project that has changes, and snapshots the
   debugger took that are not in the library, are asked about first (**Save as a project…** or **Save to the library**,
   **Do not save**, **Cancel**).
@@ -543,7 +549,9 @@ its file.
   each), `.64c` charsets, Koala, Advanced Art Studio, Art Studio or Doodle! pictures, and `.vsf` snapshots, each kind
   in a folder of its own. **Folder** opens the library's folder.
 
-> **Note:** A snapshot in the library holds the C64 alone: its memory, CPU and chips, not a drive, tape or cartridge.
+> **Note:** A snapshot in the library holds the C64 alone: its memory, CPU and chips. Its disks and tapes are
+> mounted again, but the drive is one just switched on, so a snapshot taken in the middle of a fast loader's work may not
+> go on loading. A cartridge is not in it.
 
 ### Playlists
 

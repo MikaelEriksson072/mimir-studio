@@ -91,12 +91,23 @@ export function itemFrom(item: Pick<LibraryItem, 'from' | 'own'>): string {
   return [f.text, range].filter(Boolean).join(' · ');
 }
 
+/** the disks and tapes a snapshot has mounted again, as a line: "game_b.d64 in drive 8 (game_a.d64 with it)" */
+export function snapMediaText(m: LibraryItem['media']): string {
+  const name = (p: string) => p.replace(/^.*[\\/]/, '');
+  const kind = (set: string[] | undefined, at: number | undefined, where: string) => {
+    if (!set?.length) return '';
+    const now = set[at ?? 0] ?? set[0], rest = set.filter(p => p !== now).map(name);
+    return `${name(now)} in ${where}${rest.length ? ` (${rest.join(', ')} with it)` : ''}`;
+  };
+  return [kind(m?.disks, m?.disk, 'drive 8'), kind(m?.tapes, m?.tape, 'the datasette')].filter(Boolean).join(', ');
+}
+
 /** whether the search's words are all in the item's name, file, source or what it is (any case) */
 export function libraryMatches(item: LibraryItem, q: string): boolean {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const s = sidInfo(item);
-  const all = [item.name, item.file, item.from?.text, item.from?.project, item.from?.file, item.from?.disk, s?.author, s?.released, LIB_KIND[item.kind].folder, snapInfo(item)?.note.where].filter(Boolean).join(' ').toLowerCase();
+  const all = [item.name, item.file, item.from?.text, item.from?.project, item.from?.file, item.from?.disk, s?.author, s?.released, LIB_KIND[item.kind].folder, snapInfo(item)?.note.where, snapMediaText(item.media)].filter(Boolean).join(' ').toLowerCase();
   return words.every(w => all.includes(w));
 }
 

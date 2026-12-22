@@ -3,7 +3,7 @@
  * is typed and written to its file; Debug runs the program in Mimir's 6510; Run builds it with KickAss.jar and starts it
  * in VICE (where.exe stands in for VICE); Graphics, Memory and the Explorer show the program the sources make. The
  * folders are the test's own. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { DiskEdit } from '../../../packages/core/src/c64/diskedit';
@@ -6470,10 +6470,17 @@ test('a snapshot of the library of the program the sources build is debugged in 
   const snaps = tools.getByRole('button', { name: 'Snapshots' }), box = page.getByRole('dialog', { name: 'Snapshots' });
   const taken = box.getByRole('list', { name: 'Snapshots taken' }).getByRole('listitem');
   const lib = join(userData, 'library', 'Snapshots');
-  const card = page.locator('.lib-tab .lib-card[title^="asmsnap - Second pass.vsf"]');
+  const card = page.locator('.lib-tab .lib-card[title^="kernal-load - asmsnap - Second pass.vsf"]');
   const ask = page.getByRole('dialog', { name: 'The debugger\'s snapshot is not saved' });
   const asmTab = page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' });
   const fromIt = /^Debugging from Second pass: the C64 as the snapshot has it, at \$\w{4}, main\.asm line 6/;
+  // (a disk mounted as the snapshot is taken: mounted again with it, spec 10.6)
+  const disk = join(work, 'kernal-load.d64'), other = join(work, 'mimir-demo.d64');
+  copyFileSync(join(repoDir, 'fixtures/d64/kernal-load.d64'), disk);
+  copyFileSync(join(repoDir, 'fixtures/d64/mimir-demo.d64'), other);
+  await stubDialogs(app, { open: [disk] });
+  await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+  await expect(toast(page, 'Mounted kernal-load.d64')).toBeVisible();
 
   await test.step('the whole C64 debugged once round the loop, a snapshot there named and saved to the library, the Debug stopped', async () => {
     await asmRunsIn(page, 'c64');
@@ -6489,15 +6496,19 @@ test('a snapshot of the library of the program the sources build is debugged in 
     await box.getByLabel('Name of Snapshot 1').fill('Second pass');
     await box.getByLabel('Name of Snapshot 1').press('Enter');
     await taken.first().getByRole('button', { name: 'Save Second pass to the library' }).click();
-    await expect(toast(page, /^Second pass is saved to the library: Snapshots\\asmsnap - Second pass\.vsf/)).toBeVisible();
+    await expect(toast(page, /^Second pass is saved to the library: Snapshots\\kernal-load - asmsnap - Second pass\.vsf/)).toBeVisible();
     await page.keyboard.press('Escape');
     await tools.getByRole('button', { name: 'Stop' }).click();
     await expect(tools).toHaveCount(0);
   });
 
   await test.step('Debug from it in the library: nothing asked, the Assembler\'s debugger goes on from it at its line, X as it was, the project open', async () => {
+    await stubDialogs(app, { open: [other] });
+    await fromFileMenu(page, 'Mount disk images (D64, G64)…');
+    await expect(toast(page, 'Mounted mimir-demo.d64')).toBeVisible();
     await page.getByRole('tab', { name: 'Library', exact: true }).click();
     await card.dblclick();
+    await expect(toast(page, 'Mounted again, as the snapshot Second pass had it: kernal-load.d64 in drive 8')).toBeVisible({ timeout: 30_000 });
     await expect(toast(page, fromIt)).toBeVisible({ timeout: 30_000 });
     await expect(ask).toHaveCount(0);
     await expect(asmTab).toHaveAttribute('aria-selected', 'true');
@@ -6508,7 +6519,7 @@ test('a snapshot of the library of the program the sources build is debugged in 
     // (it goes on as the run did: back round the loop)
     await step.click();
     await expect(status).toContainText('main.asm line 4');
-    expect(readdirSync(lib)).toEqual(['asmsnap - Second pass.vsf']);
+    expect(readdirSync(lib)).toEqual(['kernal-load - asmsnap - Second pass.vsf']);
   });
 
   await test.step('a snapshot of this Debug taken and not saved: Debug from the library asks about it first, Do not save, and the Debug goes on from the library\'s', async () => {
@@ -6525,7 +6536,7 @@ test('a snapshot of the library of the program the sources build is debugged in 
     await expect(regs.getByRole('row', { name: /^X/ })).toContainText('$04');
     await expect(asmTab).toHaveAttribute('aria-selected', 'true');
     await shot(page, 'asm-library-snapshot-debug');
-    expect(readdirSync(lib)).toEqual(['asmsnap - Second pass.vsf']);
+    expect(readdirSync(lib)).toEqual(['kernal-load - asmsnap - Second pass.vsf']);
     await tools.getByRole('button', { name: 'Stop' }).click();
   });
 

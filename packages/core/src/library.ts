@@ -5,7 +5,8 @@
  * says where it was found ("Comaland side 1 - file25 - music_1000 ($1000-$1fff).sid"); the folder's library.json
  * keeps what the file cannot say: where it was taken from, when, how it is drawn. Files put in the folders by hand are
  * in the library too. Pure: the main process reads and writes the files, the app shows them. */
-import type { Addr } from './types';
+import type { Addr, ProjectMedia } from './types';
+import { tidyMedia } from './project';
 import { h4 } from './util/hex';
 import { makePrg } from './c64/prg';
 import { PICTURE_INFO, PICTURE_READS, pictureData, pictureFormatOf, readPicture, type PictureFormat } from './c64/pictures';
@@ -53,6 +54,11 @@ export interface LibrarySource {
 /** a sample player with nothing to call each frame (an RSID): what VICE's player needs to play it again */
 export interface LibraryDigi { nmi: boolean; hz: number; irq?: { handler: Addr; kernal: boolean } }
 
+/** The disk and tape images that were mounted when a snapshot was taken (as a project keeps them, spec 13.5t: their
+ *  files' paths, which one was in drive 8 and in the datasette), and the pulse the tape stood at (`tapePos`): a
+ *  snapshot of the library has them mounted again as it is opened */
+export interface LibraryMedia extends ProjectMedia { tapePos?: number }
+
 /** what library.json keeps of a file: its name in the library, when it was added, its bytes' hash (a file renamed by
  *  hand is found again by it), where it was taken from, and how it is drawn or played */
 export interface LibraryEntry {
@@ -69,6 +75,8 @@ export interface LibraryEntry {
   /** SIDs: a sample player's interrupt (VICE's player starts its timers again) and what its init writes */
   digi?: LibraryDigi;
   busy?: [Addr, Addr][];
+  /** a snapshot: the disks and tapes mounted when it was taken (paths of this computer: not in the .vsf itself) */
+  media?: LibraryMedia;
 }
 
 /** a file of the library as the app gets it: its entry (made up from the file for one put there by hand, `own`), its
@@ -243,6 +251,12 @@ function readDigi(v: unknown): LibraryDigi | undefined {
   return { nmi: o.nmi, hz: Number(o.hz), ...(irq ? { irq } : {}) };
 }
 
+/** a snapshot's disks and tapes as they are kept (tidyMedia, and where the tape stood); undefined with none */
+export function tidyLibraryMedia(v: unknown): LibraryMedia | undefined {
+  const m = tidyMedia(v), pos = (v as LibraryMedia | null | undefined)?.tapePos;
+  return m && { ...m, ...(m.tapes && Number.isInteger(pos) && pos! >= 0 ? { tapePos: pos } : {}) };
+}
+
 /** library.json's entries, those that are entries (anything else in it left out) */
 export function readLibraryIndex(v: unknown): LibraryEntry[] {
   const items = v && typeof v === 'object' && Array.isArray((v as { items?: unknown }).items) ? (v as { items: unknown[] }).items : [];
@@ -253,10 +267,10 @@ export function readLibraryIndex(v: unknown): LibraryEntry[] {
     const kind = LIBRARY_KINDS.find(k => k === o.kind);
     const file = str(o.file, 255), name = str(o.name), hash = str(o.hash, 16);
     if (!kind || !file || !isLibraryFileName(kind, file) || name == null || !hash) continue;
-    const from = readSource(o.from), colors = readColors(o.colors), digi = readDigi(o.digi);
+    const from = readSource(o.from), colors = readColors(o.colors), digi = readDigi(o.digi), media = kind === 'snapshots' ? tidyLibraryMedia(o.media) : undefined;
     const busy = Array.isArray(o.busy) ? o.busy.filter((r): r is [Addr, Addr] => Array.isArray(r) && r.length === 2 && isByte(r[0], 0xffff) && isByte(r[1], 0x10000) && r[1] > r[0]) : [];
     out.push({ kind, file, name, added: Number.isFinite(o.added) ? Number(o.added) : 0, hash,
-      ...(from ? { from } : {}), ...(typeof o.mc === 'boolean' ? { mc: o.mc } : {}), ...(colors ? { colors } : {}), ...(digi ? { digi } : {}), ...(busy.length ? { busy } : {}) });
+      ...(from ? { from } : {}), ...(typeof o.mc === 'boolean' ? { mc: o.mc } : {}), ...(colors ? { colors } : {}), ...(digi ? { digi } : {}), ...(busy.length ? { busy } : {}), ...(media ? { media } : {}) });
   }
   return out;
 }

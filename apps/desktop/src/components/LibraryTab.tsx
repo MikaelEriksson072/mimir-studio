@@ -8,7 +8,7 @@ import { h2, h4, MUSIC_PLAYERS, musicPlayerName, type MusicPlayer, LIBRARY_KINDS
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { C64, C64_NAMES } from '../lib/palette';
-import { itemCount, itemFrom, itemWhat, LIB_COLORS, LIB_KIND, libraryMatches, libraryOrder, sidInfo, snapInfo } from '../lib/library';
+import { itemCount, itemFrom, itemWhat, LIB_COLORS, LIB_KIND, libraryMatches, libraryOrder, sidInfo, snapInfo, snapMediaText } from '../lib/library';
 import { addToPlaylist, itemOf, sameRef, useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
 import { LibraryPlaylists } from './LibraryPlaylists';
@@ -217,8 +217,9 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onReveal, onClose
           {snap.line != null && <><dt>Raster</dt><dd>line {snap.line}, cycle {snap.cycle}</dd></>}
           {snap.note.where && <><dt>The run stood</dt><dd>{snap.note.where}</dd></>}
           {snap.note.seconds != null && <><dt>C64 time</dt><dd>{snap.note.seconds.toFixed(2)} s <span className="muted">after the program started</span></dd></>}
+          {item.media && <><dt>Mounted</dt><dd title={[...item.media.disks ?? [], ...item.media.tapes ?? []].join('\n')}>{snapMediaText(item.media)} <span className="muted">mounted again as it is opened</span></dd></>}
           <dt>Written by</dt><dd>{snap.mimir ? 'Mimir\'s debugger' : `VICE${snap.vice ? ` ${snap.vice}` : ''} (${snap.machine})`}</dd>
-          <dt>Holds</dt><dd className="muted">{snap.mimir ? 'the C64: memory, CPU, VIC-II, SID and both CIAs. Not the drive, the datasette or a cartridge: the disk of the project that debugs from it is in a drive just switched on' : 'what VICE saved; Mimir goes on from its C64 (memory, CPU, VIC-II, SID, CIAs)'}</dd>
+          <dt>Holds</dt><dd className="muted">{snap.mimir ? 'the C64: memory, CPU, VIC-II, SID and both CIAs. Not the drive itself or a cartridge: the disk that was mounted is in a drive just switched on, the tape wound to where it stood' : 'what VICE saved; Mimir goes on from its C64 (memory, CPU, VIC-II, SID, CIAs)'}</dd>
         </dl>}
       </> : gfx && <>
         <div className="lib-tools">

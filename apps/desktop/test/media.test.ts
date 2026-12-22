@@ -1,7 +1,7 @@
 /* The images a project has mounted again as it opens, and the ones it keeps (spec 13.5t). */
 import { describe, expect, it } from 'vitest';
 import { demoProject } from '@mimir/core';
-import { mediaKept, mediaWanted } from '../src/lib/media';
+import { mediaIsIn, mediaKept, mediaWanted } from '../src/lib/media';
 
 const A = 'C:\\d\\game_a.d64', B = 'C:\\d\\game_b.d64', X = 'C:\\d\\other.d64', T = 'C:\\d\\game.tap';
 const file = (from?: object) => ({ ...demoProject().files[0], ...(from ? { from } : {}) }) as ReturnType<typeof demoProject>['files'][number];
@@ -22,6 +22,19 @@ describe('the images a project has mounted again', () => {
     // (nothing mounted when it was worked on last: the files' own image still)
     expect(mediaWanted({ files: [file({ tape: T, index: 0 }), file({ tape: T, index: 0, header: true })] })).toEqual({ disks: [], disk: null, tapes: [T], tape: T });
     expect(mediaWanted({ files: [file({ disk: 7 })] })).toBeNull();
+  });
+});
+
+describe('whether the images wanted are the ones mounted', () => {
+  it('the same ones in the same order, with the same one in; one dropped on the window is another', () => {
+    const a = { path: A }, b = { path: B }, t = { path: T }, dropped = { path: null };
+    const want = mediaWanted({ files: [], media: { disks: [A, B], disk: 1 } })!;
+    expect(mediaIsIn(want, [a, b], b, [], null)).toBe(true);
+    expect(mediaIsIn(want, [a, b], a, [], null)).toBe(false);
+    expect(mediaIsIn(want, [b, a], b, [], null)).toBe(false);
+    expect(mediaIsIn(want, [a, b, dropped], b, [], null)).toBe(false);
+    expect(mediaIsIn(want, [a, b], b, [t], t)).toBe(false);
+    expect(mediaIsIn(want, [], null, [], null)).toBe(false);
   });
 });
 

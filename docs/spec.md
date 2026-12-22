@@ -5154,6 +5154,27 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     saved*, och dess knapp *Save to the library* sparar dem (`saveSnapshot`, som rutans knapp) innan snapshoten öppnas.
     Med båda sparar *Save as a project…* snapshotsen i biblioteket och arbetet som projekt. En snapshot som inte kunde
     sparas stoppar det där (meddelandet säger varför). *Do not save* öppnar utan att spara, *Cancel* låter allt vara.
+  - **Diskarna och banden monteras igen** (2026-12-22, användarens önskan: "När en snapshot sparas till library, kom då
+    ihåg vad den är mountad ifrån (även om den laddas från tape), och vilka diskar som till hör programmet. När man
+    laddar en snapshot från library, mountas det rätt och diskar syns som det brukar göra (så man kan byta disk/tape
+    lätt)"). Förut stod bara namnet på en disk i anteckningen.
+    - **Vad som sparas**: `LibraryEntry.media` (`LibraryMedia`: `ProjectMedia` som ett projekt har den, 13.5t, med
+      `tapePos`, pulsen bandet stod vid) i `library.json`, inte i `.vsf`-filen: sökvägarna gäller den här datorn och
+      ska inte följa med en fil man ger bort. Det är det som var monterat **när snapshoten togs** (`snapSaver.mounted`,
+      `DebugSnap.mounted`), också om en annan disk sitter i när den sparas. En avbild släppt på fönstret har ingen
+      sökväg: en varning säger att den inte kommer tillbaka.
+    - **När den öppnas** (*Debug from it*, *Open as a project*, Assemblerns debugger) monteras de med `restoreMedia`
+      (samma läsning och samma skydd som ett projekts, `media:restore`) i stället för det som är monterat: rätt disk i
+      station 8, de andra bredvid med knapparna och Alt+N. *Debug* väntar tills de är inne (`debugAfter` på
+      `mediaReady`; för programmet i fönstret och Assemblern `goFromSnap`). Är de redan monterade så, rörs de inte
+      (`mediaIsIn`). Snapshotens disk går före den programmet laddades från (`diskForRun(asIs)`), och bandet spolas
+      till där det stod (`tapeForRun(asIs)`, `snapTape`). Toasten: *Mounted again, as the snapshot Side B had them: …*;
+      en avbild som är borta får en varning var. Fliken visar dem under *Mounted*, och filtret hittar dem.
+    - **Mitt val**: en snapshot utan `media` (sparad före detta, tagen utan något monterat, från VICE) lämnar det som är
+      monterat. Inte byggt: bandets läge efter att ett projekt gjort av snapshoten öppnats igen; drivens eget läge.
+    - Test: `library.test.ts` (kärnan), `media.test.ts`, `main.test.ts`, e2e `library-snapshot-media.spec.ts` (två
+      diskar med den andra i, ett annat program emellan, omstart, en borttagen disk; ett band där det stod) och
+      Assemblerns snapshottest i `assembler.spec.ts` (en disk monterad igen).
   - **Skripten** får inte snapshots i `library` (`library.items` utelämnar dem, och `library.add` tar inte sorten).
   - Test: `packages/core/test/vsf-mimir.test.ts` (pixlarna packade och lästa; filen läst av `parseVsf` och
     `openC64File`; en maskin startad från den går som originalet; namnet ändrat i filen; bibliotekets fil; ett

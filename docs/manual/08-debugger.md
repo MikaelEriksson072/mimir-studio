@@ -604,7 +604,8 @@ The **Snapshots** box lists them, newest first:
 - A picture of the screen, the name ("Snapshot 1" …; the pencil renames it), the time and the place (`$0815 start+8`).
 - Click the picture or the name to set the C64 back to it. What was recorded after it stays, so you can go on.
 - The library button saves it to the library's Snapshots, for every project (see
-  [Graphics, memory, music and the library](05-graphics-memory-library.md)). A check shows it is saved.
+  [Graphics, memory, music and the library](05-graphics-memory-library.md)). The disks and tapes mounted when it was
+  taken are remembered, and mounted again when you open it from there. A check shows it is saved.
 - **×** removes it.
 
 `Ctrl+Shift+F9` sets the C64 back to the snapshot taken last. Snapshots taken in an earlier run are tagged "Earlier
