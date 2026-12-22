@@ -553,6 +553,15 @@ callouts:
 4. **Then another** — one more script after the last. Its window lists only scripts that take this kind of graphics
    in.
 
+The scripts are a chain of steps, the same in the dialog and in the inspector. Each script is a framed step with its
+number (**1**, **2** …) and a colour of its own; a line with an arrowhead goes from a step to the next and says what
+goes along it (*its sprites go on to*), and the last, dashed step with **+** is the one more you can add. What a step
+takes from an earlier one (**← sprites** *of anim_walk*) is in that step's colour, and an input's type is coloured
+by what it is: a number, a truth value, a text, graphics or a table.
+
+Each kind of block has a colour too, the same in the dialog's row of kinds and in the inspector's **Block**: it marks
+the tab that is on, the headings under it and the block's own choices.
+
 Under the scripts, they run a moment after you stop typing and their **Frames** play as the inspector plays a
 block's: ▶/⏸, ‹ and › to step, and how many frames and bytes they make (and their colours), so you see the animation
 before it goes in. **Insert** puts the block in calling the scripts you chose, with the inputs you typed. For one

@@ -5,7 +5,7 @@
  * made, in series: Then, Before, Remove, Then another), and CountStepper how many sprites or chars it has (−, a number,
  * +). They draw and ask; what a choice does is the caller's: the Inspector changes the source and runs the script, Insert
  * block keeps it for the block it is about to write and runs the script for its preview. */
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { BLOCK_GFX, type BlockGfx, type BlockInputInfo } from '@mimir/core';
 import type { AsmScriptIn } from '../store/asmlink';
 import { Icon } from '../lib/icons';
@@ -13,6 +13,10 @@ import { cx } from '../lib/util';
 import { InputChoice } from './InputChoice';
 import { ScriptPickButton, ScriptPicker } from './ScriptPicker';
 import { codeWord, type ScriptPick } from '../lib/scriptpick';
+import { stepColor, typeTone } from '../lib/kindcolor';
+
+/** a step's colour, for its frame (--gfs) */
+const hue = (k: number): CSSProperties => ({ '--gfs': stepColor(k) }) as CSSProperties;
 
 /** what a script that makes graphics declares, as the Script says it to one who has none yet */
 const OUT_TYPE: Record<BlockGfx, string> = { sprite: 'sprite[]', char: 'char[]', bitmap: 'bitmap', screen: 'screen' };
@@ -86,16 +90,18 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
     if (v.trim() !== (given ? text : '').trim()) p.onInput(step, name, v);
   };
   /** a script's inputs, each a field; one that takes what a script before it gave says so in place of its field */
+  /** the step a script's input takes from: the last one before `step` that is the script it names (the one before it, when none is) */
+  const fromStep = (step: number, script: string) => { const names = [sb?.script ?? '', ...then.map(x => x.script)]; for (let k = step - 1; k >= 0; k--) if (names[k] === script) return k; return Math.max(0, step - 1); };
   const inputs = (list: readonly AsmScriptIn[], step: number, whose: string) => list.length > 0 && (
     <div className="insp-asm-script-ins" role="group" aria-label={step ? `The inputs of ${whose}` : 'The script\'s inputs'}>
       {list.map(i => {
         const k = `${step}:${i.name}`, label = step ? `Input ${i.name} of ${whose}` : `Input ${i.name}`, tip = `${i.type}${i.comment ? `: ${i.comment}` : ''}`;
-        const name = <span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}{i.type ? <span className="muted"> {i.type}</span> : null}</span>;
+        const name = <span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}{i.type ? <span className={cx('gfs-type', typeTone(i.type) && `t-${typeTone(i.type)}`)}> {i.type}</span> : null}</span>;
         const now = i.given ? i.text : '';
         return (
           <div key={i.name} className="insp-asm-in">
             {i.takes ? <div className="field">{name}
-              <span className="insp-asm-takes mono" aria-label={`${label} takes`} title={`It takes what the script ${i.takes.script || 'before it'} ${i.takes.input ? `was given as its input ${i.takes.from}` : `gives as its output ${i.takes.from}`}`}>← {i.takes.from}{i.takes.script ? <span className="muted"> of {i.takes.script}</span> : null}</span>
+              <span className="insp-asm-takes mono" style={{ '--gfs-from': stepColor(fromStep(step, i.takes.script)) } as CSSProperties} aria-label={`${label} takes`} title={`It takes what the script ${i.takes.script || 'before it'} ${i.takes.input ? `was given as its input ${i.takes.from}` : `gives as its output ${i.takes.from}`}`}>← {i.takes.from}{i.takes.script ? <span className="muted"> of {i.takes.script}</span> : null}</span>
             </div> : <label className="field">{name}
               {/* (keyed by what the block has: a value typed after Another value… and run is shown in the list again) */}
               <InputChoice key={p.typing ? 'typed' : now} choices={i.choices} value={now} chosen={i.given ? i.choice : null} own={i.own ?? ''} label={label} disabled={busy} bad={!!i.problem}
@@ -111,7 +117,7 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
               </InputChoice>
             </label>}
             <p className={cx('small', i.problem ? 'warn-text' : 'muted')} aria-label={`${label} reads`}>{i.problem ?? (i.takes ? <>{i.takes.input ? 'as that script was given it' : 'what that script gives'}{i.comment ? ` · ${i.comment}` : ''}</>
-              : <>{i.shown != null ? <span className="mono">{i.calc != null && i.calc !== i.shown ? `= ${i.calc} (${i.shown})` : i.shown}</span> : null}{!i.given ? ' · the script\'s own value' : ''}{i.comment ? ` · ${i.comment}` : ''}</>)}</p>
+              : <>{i.shown != null ? <span className="mono gfs-val">{i.calc != null && i.calc !== i.shown ? `= ${i.calc} (${i.shown})` : i.shown}</span> : null}{!i.given ? ' · the script\'s own value' : ''}{i.comment ? ` · ${i.comment}` : ''}</>)}</p>
           </div>
         );
       })}
@@ -138,43 +144,66 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
     return { title: `A script between ${prev} and ${st.script}`, hint: <>A script put into the series here: it takes the {g.many} {prev} made and goes on with them, and {st.script} then goes on with what it gives.</>, current: null, items: p.movers, pick: row => p.onThen(row, k + 1, true) };
   };
   const picker = pickerNow();
+  const last = then.length ? then[then.length - 1].script : sb?.script ?? '';
+  /** what goes from a step to the next: a line from its colour to the next one's, and what goes along it */
+  const link = (k: number, add = false) => (
+    <div className={cx('gfs-link', add && 'gfs-link-add')} style={{ '--gfs-a': stepColor(k), '--gfs-b': stepColor(k + 1) } as CSSProperties} aria-hidden="true"><i /><span>{add ? 'and then' : `its ${g.many} go on to`}</span></div>
+  );
   return (
-    <div className="insp-asm-script">
-      <div className="field"><span>Script</span>
-        <div className="spk-line">
-          <ScriptPickButton label="Script" value={sb?.script ?? ''} disabled={busy} text={!sb ? 'No script' : sb.known ? sb.text ?? sb.script : `${sb.script || '(no name)'} (no such script)`} sub={sb ? sb.lang : null} bad={!!sb && !sb.known}
-            title={`A script that makes the block's ${g.many}: its lines in the source are then what the script gives, as many as it gives. The window it opens has your scripts and the templates`} onOpen={() => setPicking({ what: 'first' })} />
-          {sb && <button type="button" className="btn small" aria-label="No script" disabled={busy} title="No script: the script is taken away and the block keeps its lines as they are" onClick={p.onNoScript}><Icon name="x" size={12} /></button>}
+    <div className={cx('insp-asm-script gfs', !sb && 'gfs-off')}>
+      <div className="gfs-step" style={hue(0)}>
+        <div className="gfs-head"><span className="gfs-num" aria-hidden="true">1</span><span className="gfs-title">Script</span>
+          <span className="gfs-does" title={sb ? `It makes the block's ${g.many}` : undefined}>{sb ? `makes the ${g.many}` : 'none'}</span></div>
+        <div className="gfs-body">
+          <div className="field">
+            <div className="spk-line">
+              <ScriptPickButton label="Script" value={sb?.script ?? ''} disabled={busy} text={!sb ? 'No script' : sb.known ? sb.text ?? sb.script : `${sb.script || '(no name)'} (no such script)`} sub={sb ? sb.lang : null} bad={!!sb && !sb.known}
+                title={`A script that makes the block's ${g.many}: its lines in the source are then what the script gives, as many as it gives. The window it opens has your scripts and the templates`} onOpen={() => setPicking({ what: 'first' })} />
+              {sb && <button type="button" className="btn small" aria-label="No script" disabled={busy} title="No script: the script is taken away and the block keeps its lines as they are" onClick={p.onNoScript}><Icon name="x" size={12} /></button>}
+            </div>
+          </div>
+          {!sb && p.none}
+          {sb && p.status}
+          {sb && inputs(sb.ins, 0, sb.script)}
         </div>
       </div>
       {picker && <ScriptPicker title={picker.title} hint={picker.hint} items={picker.items} current={picker.current} onClose={() => setPicking(null)} onPick={row => { setPicking(null); picker.pick(row); }}
         noOwn={<>No script of the project or the library {picker.fresh ? `makes ${g.many} yet: one says so with ` : `takes ${g.many} in and makes them yet: one says so with an input of them and `}<span className="mono">{cm} @out frames: {OUT_TYPE[gfx]}</span>. The tab Templates has ready ones{picker.fresh ? ', and New script below starts an empty one' : ''}.</>}
         actions={picker.fresh ? (['js', 'py'] as const).map(code => ({ label: `New script · ${codeWord(code)}`, title: `A new script to start from, in ${codeWord(code)}: it goes in the project's scripts, to write as you like`, onClick: () => { setPicking(null); p.onNew(code); } })) : undefined} />}
-      {!sb && p.none}
       {sb && <>
-        {p.status}
-        {inputs(sb.ins, 0, sb.script)}
         {/* the scripts after it, in series: each goes on with what the ones before it made */}
         {then.map((st, k) => {
           const prev = k ? then[k - 1].script : sb.script;
           return (<Fragment key={k}>
-            <div className="insp-asm-then" role="group" aria-label={`Step ${k + 2} of the series`}>
-              <div className="field"><span>Then</span>
-                <ScriptPickButton label={`Then ${k + 2}`} value={st.script} disabled={busy} text={st.known ? st.text ?? st.script : `${st.script || '(no name)'} (no such script)`} sub={st.known ? st.lang : null} bad={!st.known}
-                  title={`The script that goes on with what ${prev} made: it takes that in and gives the block's ${g.many}${k === then.length - 1 ? '' : ' to the next'}`} onOpen={() => setPicking({ what: 'step', k })} />
+            {link(k)}
+            <div className="gfs-step insp-asm-then" style={hue(k + 1)} role="group" aria-label={`Step ${k + 2} of the series`}>
+              <div className="gfs-head"><span className="gfs-num" aria-hidden="true">{k + 2}</span><span className="gfs-title">Then</span>
+                <span className="gfs-does" title={`It goes on with what ${prev} made`}>goes on with what {prev} made</span></div>
+              <div className="gfs-body">
+                <div className="field">
+                  <ScriptPickButton label={`Then ${k + 2}`} value={st.script} disabled={busy} text={st.known ? st.text ?? st.script : `${st.script || '(no name)'} (no such script)`} sub={st.known ? st.lang : null} bad={!st.known}
+                    title={`The script that goes on with what ${prev} made: it takes that in and gives the block's ${g.many}${k === then.length - 1 ? '' : ' to the next'}`} onOpen={() => setPicking({ what: 'step', k })} />
+                </div>
+                <div className="insp-asm-script-btns">
+                  {p.stepButtons?.(k)}
+                  <button type="button" className="btn small" disabled={busy || !!p.stuck || !anyMover} aria-label={`Put a script before step ${k + 2}`} aria-haspopup="dialog" title={`Put a script into the series between ${prev} and ${st.script}: it goes on with the ${g.many} ${prev} made, and ${st.script} with what it gives`} onClick={() => setPicking({ what: 'between', k })}><Icon name="plus" size={12} />Before</button>
+                  <button type="button" className="btn small" disabled={busy} aria-label={`Take step ${k + 2} out of the series`} title={`Take ${st.script} out of the series: the scripts after it go on with what the ones before it made`} onClick={() => p.onThenRemove(k + 1)}><Icon name="x" size={12} />Remove</button>
+                </div>
+                {inputs(st.ins, k + 1, st.script)}
               </div>
-              <div className="insp-asm-script-btns">
-                {p.stepButtons?.(k)}
-                <button type="button" className="btn small" disabled={busy || !!p.stuck || !anyMover} aria-label={`Put a script before step ${k + 2}`} aria-haspopup="dialog" title={`Put a script into the series between ${prev} and ${st.script}: it goes on with the ${g.many} ${prev} made, and ${st.script} with what it gives`} onClick={() => setPicking({ what: 'between', k })}><Icon name="plus" size={12} />Before</button>
-                <button type="button" className="btn small" disabled={busy} aria-label={`Take step ${k + 2} out of the series`} title={`Take ${st.script} out of the series: the scripts after it go on with what the ones before it made`} onClick={() => p.onThenRemove(k + 1)}><Icon name="x" size={12} />Remove</button>
-              </div>
-              {inputs(st.ins, k + 1, st.script)}
             </div>
           </Fragment>);
         })}
-        <div className="field insp-asm-then-add"><span>Then</span>
-          <ScriptPickButton label="Then another" value="" disabled={busy || !!p.stuck || !anyMover} text={anyMover ? 'Another script goes on with them…' : `No script takes ${g.many} in yet`}
-            title={`Another script after ${then.length ? then[then.length - 1].script : sb.script}, in series: it takes the ${g.many} that one made and goes on with them (turns them round, flips them, dissolves them). The block's lines are then what the last script gives`} onOpen={() => setPicking({ what: 'more' })} />
+        {link(then.length, true)}
+        <div className="gfs-step gfs-add insp-asm-then-add" style={hue(then.length + 1)}>
+          <div className="gfs-head"><span className="gfs-num" aria-hidden="true">+</span><span className="gfs-title">Then</span>
+            <span className="gfs-does">{anyMover ? `another script after ${last}` : `no script takes ${g.many} in yet`}</span></div>
+          <div className="gfs-body">
+            <div className="field">
+              <ScriptPickButton label="Then another" value="" disabled={busy || !!p.stuck || !anyMover} text={anyMover ? 'Another script goes on with them…' : `No script takes ${g.many} in yet`}
+                title={`Another script after ${last}, in series: it takes the ${g.many} that one made and goes on with them (turns them round, flips them, dissolves them). The block's lines are then what the last script gives`} onOpen={() => setPicking({ what: 'more' })} />
+            </div>
+          </div>
         </div>
       </>}
       {p.children}

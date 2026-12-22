@@ -30,14 +30,34 @@ test('Insert block asks as the Inspector does: scripts in series chosen in the s
   const rail = page.getByRole('button', { name: 'Inspector', exact: true });
   const openInspector = async () => { if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   const closeInspector = async () => { if ((await rail.getAttribute('aria-expanded')) === 'true') await rail.click(); };
+  /** the scripts of a block as a chain of steps (spec 10.7, Färg och steg): each a framed step with its number, in a
+   *  colour of its own, a line to the next one that says what goes along it, and a dashed step last for one more */
+  const chain = async (root: ReturnType<typeof page.locator>, steps: number) => {
+    await expect(root.locator('.gfs-step:not(.gfs-add) .gfs-num')).toHaveText(Array.from({ length: steps }, (_, k) => String(k + 1)));
+    await expect(root.locator('.gfs-step.gfs-add .gfs-num')).toHaveText('+');
+    await expect(root.locator('.gfs-step .gfs-title')).toHaveText(['Script', ...Array.from({ length: steps }, () => 'Then')]);
+    await expect(root.locator('.gfs-link:not(.gfs-link-add)')).toHaveText(Array.from({ length: steps - 1 }, () => 'its sprites go on to'));
+    await expect(root.locator('.gfs-link.gfs-link-add')).toHaveText('and then');
+    const colours = await root.locator('.gfs-step').evaluateAll(els => els.map(e => getComputedStyle(e).borderLeftColor));
+    for (let k = 1; k < colours.length; k++) expect(colours[k], `step ${k + 1} has another colour than the one before it`).not.toBe(colours[k - 1]);
+    // a step is set apart from the one before it: a frame of its own with room between them, the line in that room
+    const boxes = await root.locator('.gfs-step').evaluateAll(els => els.map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; }));
+    for (let k = 1; k < boxes.length; k++) expect(boxes[k][0] - boxes[k - 1][1]).toBeGreaterThanOrEqual(16);
+    return colours;
+  };
   const insertAtEnd = async () => { await closeInspector(); await code.click(); await page.keyboard.press('Control+End'); await page.getByRole('button', { name: 'Insert block' }).click(); await expect(dialog).toBeVisible(); };
 
   await test.step('scripts in series: Then another, Before and Remove as in the Inspector, played before the block goes in', async () => {
     await insertAtEnd();
     const made = dialog.getByRole('group', { name: 'Made by a script' });
     const pick = made.getByRole('button', { name: 'Script', exact: true }), more = made.getByRole('button', { name: 'Then another' });
-    // no script: no series to add to
+    // no script: no series to add to; the first step waits
     await expect(more).toHaveCount(0);
+    await expect(made.locator('.gfs-step .gfs-num')).toHaveText(['1']);
+    await expect(made.locator('.gfs-link')).toHaveCount(0);
+    // the kinds have a colour each, and the one that is on says its own
+    const tabs = await dialog.getByRole('radiogroup', { name: 'Kind of block' }).getByRole('radio').evaluateAll(els => els.map(e => getComputedStyle(e.querySelector('svg')!).color));
+    expect(new Set(tabs).size).toBeGreaterThanOrEqual(10);
     await pickScript(pick, 'Sprite animation: spinning star · JavaScript');
     await expect(pick).toHaveAttribute('data-value', 'anim_star');
     const preview = dialog.getByRole('group', { name: 'What the script makes' }).getByRole('status', { name: 'The preview' });
@@ -69,6 +89,10 @@ test('Insert block asks as the Inspector does: scripts in series chosen in the s
     await expect(made.getByRole('button', { name: 'Then 2' })).toHaveAttribute('data-value', 'anim_rotate');
     await expect(dialog.getByLabel('The lines')).toContainText('as a block of the scripts anim_star → anim_rotate, which write its lines when it goes in');
     await expect(preview).toContainText('It makes 4 frames', { timeout: 15_000 });
+    const inDialog = await chain(made, 2);
+    // what the second takes is in the colour of the step it takes it from
+    expect(await step2.getByLabel('Input source of anim_rotate takes').evaluate(e => getComputedStyle(e).getPropertyValue('--gfs-from').trim()))
+      .toBe(await made.locator('.gfs-step').first().evaluate(e => getComputedStyle(e).getPropertyValue('--gfs').trim()));
     await shot(page, 'parity-insert-series');
     await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
     await expect(dialog).toHaveCount(0);
@@ -83,6 +107,8 @@ test('Insert block asks as the Inspector does: scripts in series chosen in the s
     await expect(block.getByRole('button', { name: 'Then 2' })).toHaveAttribute('data-value', 'anim_rotate');
     await expect(block.getByRole('textbox', { name: 'Input turn of anim_rotate' })).toHaveValue('90');
     await expect(block.getByRole('status', { name: 'How the block stands' })).toContainText('up to date');
+    // the same chain, in the same colours
+    expect(await chain(block, 2)).toEqual(inDialog);
     await shot(page, 'parity-inspector-series');
     // one step to undo: the block goes with its scripts' lines
     await page.locator('.scr-editor .inputarea').first().focus();

@@ -49,12 +49,19 @@
 .modal-back:has(> .modal.asm-block) { place-items: start center; padding-top: max(16px, 4vh); }
 .asm-block .ab-kinds { flex-wrap: wrap; max-width: 100%; box-sizing: border-box; }
 .asm-block .ab-kinds button { display: inline-flex; align-items: center; gap: 6px; }
+/* each kind has a colour of its own (lib/kindcolor.ts: --kind), the same one the Inspector's Block has for it: its icon,
+   the tab that is on, and the marks before what the dialog asks under it */
+.asm-block .ab-kinds button > .icon { color: var(--kind, var(--fg-3)); }
+.asm-block .ab-fields input[type=radio], .asm-block .ab-fields input[type=checkbox], .insp-asm-colours-row input[type=checkbox] { accent-color: var(--kind, var(--accent)); }
+.asm-block .ab-kinds button.on { background: color-mix(in srgb, var(--kind, var(--accent)) 16%, var(--panel-2)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--kind, var(--accent)) 55%, var(--line-2)), inset 0 -2px 0 var(--kind, var(--accent)); }
 .asm-block .ab-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .asm-block .ab-head { color: var(--fg-3); font-size: 12px; min-width: 70px; }
 /* Insert block's own rows say what they are above their choices, as the Inspector's fields do (.field: Type, Script,
    Sprites), so that a block is asked about in the same way where it is made and where it is changed */
 .asm-block .ab-fields > .ab-row { row-gap: 4px; }
 .asm-block .ab-fields > .ab-row > .ab-head { flex-basis: 100%; color: var(--fg-2); }
+.asm-block .ab-fields > .ab-row > .ab-head::before, .asm-block .ab-fields .ab-grid > .field > span:first-child::before, .insp-asm-type > .field > span:first-child::before, .insp-asm-count .field > span:first-child::before {
+  content: ''; display: inline-block; width: 3px; height: 10px; margin-right: 6px; border-radius: 2px; background: var(--kind, var(--accent)); vertical-align: -1px; }
 .asm-block .ab-lib { max-height: 210px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 2px; }
 .asm-block .ab-lib .lib-row { cursor: pointer; }
 .asm-block .ab-none { padding: 10px; margin: 0; }
@@ -62,9 +69,9 @@
 /* the Script of a block of graphics is the Inspector's (AsmGfxScript.tsx: the button that opens the window a script is
    chosen in, its inputs, the scripts after it in series): in the dialog's width its inputs are columns, and its
    buttons are no wider than they are in the Inspector */
-.asm-block .ab-script .insp-asm-script { margin: 0; padding: 0; border: 0; gap: 8px; }
-.asm-block .ab-script .spk-line, .asm-block .ab-script .insp-asm-then > .field, .asm-block .ab-script .insp-asm-then-add { max-width: 460px; }
-.asm-block .ab-script .insp-asm-script-ins { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 14px; }
+.asm-block .ab-script .insp-asm-script { margin: 0; padding: 0; border: 0; }
+.asm-block .ab-script .gfs-body > .field { max-width: 460px; }
+.asm-block .ab-script .insp-asm-script-ins { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px 14px; }
 .asm-block .ab-script .insp-asm-in { min-width: 0; }
 .asm-block .ab-script .insp-asm-in p { overflow-wrap: anywhere; }
 .asm-block .ab-count { margin: 0; }
@@ -646,8 +653,56 @@
 .asm-script-block .scb-port-field .input-choice { flex: 1; height: 26px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); font-size: 12px; padding: 0 4px; }
 .asm-script-block .scb-port-field .input-choice-typed { flex: 1; }
 /* its scripts in series (Then): each script after the first under a line, what an input takes in place of its field */
-.insp-asm-then { display: flex; flex-direction: column; gap: 6px; padding-left: 8px; border-left: 2px solid var(--accent); }
-.insp-asm-takes { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg); padding: 3px 0; }
+.insp-asm-takes { align-self: flex-start; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg); padding: 3px 8px; border-radius: 5px;
+  background: color-mix(in srgb, var(--gfs-from, var(--accent)) 16%, transparent); border: 1px solid color-mix(in srgb, var(--gfs-from, var(--accent)) 45%, transparent); }
+/* A block's scripts as a chain of steps (AsmGfxScript.tsx; spec 10.7, Färg och steg): each script a framed step with
+   its number in a colour of its own (--gfs: lib/kindcolor.ts STEP_COLORS), a line between two steps that goes from the
+   one's colour to the other's and says what goes along it, and a dashed step last for one more. The same in the
+   Inspector and in Insert block. */
+.insp-asm-script.gfs { gap: 0; }
+.gfs-step { --gfs: var(--accent); display: flex; flex-direction: column; min-width: 0; border: 1px solid color-mix(in srgb, var(--gfs) 38%, var(--line)); border-left: 3px solid var(--gfs); border-radius: 7px; background: color-mix(in srgb, var(--gfs) 5%, transparent); }
+.gfs-head { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border-radius: 4px 6px 0 0; background: color-mix(in srgb, var(--gfs) 15%, transparent); }
+.gfs-num { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--gfs); color: var(--accent-ink); font: 700 11px/1 var(--font-code); }
+.gfs-title { flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: color-mix(in srgb, var(--gfs) 72%, var(--fg)); }
+.gfs-does { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--fg-2); }
+.gfs-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px; }
+.gfs-body > p { margin: 0; }
+.gfs-step .spk-btn { border-color: color-mix(in srgb, var(--gfs) 45%, var(--line-2)); }
+.gfs-step .spk-btn:hover:not(:disabled), .gfs-step .spk-btn:focus-visible { border-color: var(--gfs); }
+.gfs-step .spk-btn > .icon { color: var(--gfs); }
+.gfs-step .insp-asm-in input:focus, .gfs-step .insp-asm-in select:focus { border-color: var(--gfs); outline: none; }
+.gfs-val { color: color-mix(in srgb, var(--gfs) 62%, var(--fg)); }
+/* (an input's type in the colour of what it is: a number, a truth value, a text, graphics, a table) */
+.gfs-type { color: var(--fg-3); }
+.gfs-type.t-num { color: var(--syn-num); }
+.gfs-type.t-bool { color: var(--syn-kw); }
+.gfs-type.t-text { color: var(--syn-str); }
+.gfs-type.t-gfx { color: var(--g-gfx); }
+.gfs-type.t-table { color: var(--syn-label); }
+/* (the line between two steps: under the numbers, from the one's colour to the other's, with an arrowhead) */
+.gfs-link { --gfs-a: var(--accent); --gfs-b: var(--accent); position: relative; display: flex; align-items: center; height: 24px; padding-left: 32px; font-size: 11px; color: var(--fg-3); }
+.gfs-link > i { position: absolute; left: 20px; top: 0; bottom: 6px; width: 2px; background: linear-gradient(var(--gfs-a), var(--gfs-b)); }
+.gfs-link > i::after { content: ''; position: absolute; left: -4px; bottom: -6px; border: 5px solid transparent; border-bottom-width: 0; border-top: 7px solid var(--gfs-b); }
+.gfs-link > span { padding: 0 7px; border-radius: 8px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: color-mix(in srgb, var(--gfs-b) 14%, transparent); color: color-mix(in srgb, var(--gfs-b) 60%, var(--fg-2)); }
+.gfs-link.gfs-link-add > i { background: repeating-linear-gradient(var(--gfs-a) 0 3px, transparent 3px 6px); }
+.gfs-link.gfs-link-add > i::after { border-top-color: color-mix(in srgb, var(--gfs-b) 60%, transparent); }
+.gfs-link.gfs-link-add > span { background: none; color: var(--fg-3); padding-left: 0; }
+/* (one more: a step that is not there yet) */
+.gfs-step.gfs-add { border-style: dashed; border-left-style: dashed; background: none; }
+.gfs-step.gfs-add .gfs-head { background: none; padding-bottom: 0; }
+.gfs-step.gfs-add .gfs-num { background: none; color: var(--gfs); box-shadow: inset 0 0 0 1.5px var(--gfs); font-size: 13px; }
+.gfs-step.gfs-add .gfs-does { color: var(--fg-3); }
+/* (no script: the first step waits, grey but for its number) */
+.gfs.gfs-off .gfs-step { border-color: var(--line-2); border-left-color: color-mix(in srgb, var(--gfs) 55%, var(--line-2)); background: none; }
+.gfs.gfs-off .gfs-head { background: color-mix(in srgb, var(--gfs) 7%, transparent); }
+.gfs > .insp-asm-frames, .gfs > .ab-gfx-preview, .gfs > p { margin-top: 8px; }
+/* the Inspector's Block in its kind's colour: the pill that says what it is, how many it has and the C64's colours */
+.insp-asm .sec-head .pill { border-color: color-mix(in srgb, var(--kind, var(--line-2)) 60%, var(--line-2)); background: color-mix(in srgb, var(--kind, transparent) 16%, transparent); color: color-mix(in srgb, var(--kind, var(--fg-2)) 70%, var(--fg)); }
+.insp-asm-count-row .btn { border-color: color-mix(in srgb, var(--kind, var(--line-2)) 45%, var(--line-2)); color: color-mix(in srgb, var(--kind, var(--fg)) 75%, var(--fg)); font-weight: 600; }
+.insp-asm-count-row .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--kind, var(--accent)) 14%, transparent); }
+.field .insp-asm-count-row input { font-weight: 600; }
+/* (Colours: a strip of the C64's own colours beside the word, in the dialog and in the Inspector) */
+.c64-strip { flex: none; display: inline-block; width: 30px; height: 10px; border-radius: 2px; background: linear-gradient(90deg, #68372b 0 16.6%, #b8c76f 16.6% 33.3%, #588d43 33.3% 50%, #70a4b2 50% 66.6%, #352879 66.6% 83.3%, #6f3d86 83.3%); box-shadow: 0 0 0 1px var(--line-2); vertical-align: -1px; margin-left: 6px; }
 .insp-asm-then-add select { color: var(--fg-2); }
 .insp-asm-between { padding-left: 8px; border-left: 2px dashed var(--accent); }
 /* the Inspector's frames of a block of graphics (AsmFramePlayer) */

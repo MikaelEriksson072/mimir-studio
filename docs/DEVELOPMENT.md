@@ -1731,6 +1731,15 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     theirs. In e2e the dialog's script is chosen as the Inspector's is (`pickScript(dialog.getByRole('button',
     { name: 'Script', exact: true }), …)`), and how many sprites is the textbox `Sprites` in the group `Sprites
     in the block`, not `How many`.
+85. Colours of kinds and steps (spec 10.7, Färg och steg): `lib/kindcolor.ts` has the colour of each kind of block
+    (`kindColor`, `kindStyle` sets `--kind`), of each step of a block's scripts (`stepColor`, `STEP_COLORS`)
+    and what an input's type is for its colour (`typeTone`). `GfxScriptFields` draws the scripts as a chain:
+    `.gfs-step` (its colour in `--gfs`; `.gfs-head` with `.gfs-num`, `.gfs-title`, `.gfs-does`; `.gfs-body`),
+    `.gfs-link` between two (`--gfs-a`, `--gfs-b`; `.gfs-link-add` before the last), `.gfs-step.gfs-add` for one
+    more, `.gfs-off` with no script. The Then step keeps its class `insp-asm-then` and its group `Step N of the
+    series`. Every colour is one of the theme's variables mixed with `color-mix`, never a hex of its own (the C64's
+    strip beside Colours is the C64's palette), so the light theme follows. A new kind of block gets a line in
+    `KIND`; a kind it does not know is grey.
 
 ## Roadmap
 

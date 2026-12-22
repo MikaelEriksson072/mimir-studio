@@ -19,6 +19,7 @@ import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { STATE_ICON, STATE_WORD } from './AsmScriptsDock';
 import { AsmFramePlayer } from './AsmFramePlayer';
+import { kindStyle } from '../lib/kindcolor';
 import { CountStepper, GfxScriptFields } from './AsmGfxScript';
 import { codeWord, type ScriptPick } from '../lib/scriptpick';
 import { ColorFramesPreview } from './AsmColorTable';
@@ -45,7 +46,7 @@ export function AsmBlockType({ blk, look, lang }: { blk: { start: Addr; end: Add
   // (as it is called: its script, or its scripts in the order they run)
   const by = made ? [bs!.sb!.script, ...bs!.sb!.then.map(x => x.script)] : [], byWord = `the script${by.length > 1 ? 's' : ''} ${by.join(' → ')}`;
   return (
-    <div className="insp-asm-type">
+    <div className="insp-asm-type" style={kindStyle(t.kind)}>
       <label className="field"><span>Type</span>
         <select aria-label="Type" value={now.id} disabled={made} title={made ? `${byWord[0].toUpperCase()}${byWord.slice(1)} ${by.length > 1 ? 'write' : 'writes'} the block's lines, its mark too: take the script away (Script → No script) to give it another type` : undefined} onChange={e => { const c = ASM_TYPE_CHOICES.find(x => x.id === e.target.value); if (c) useAsmLink.getState().request('blockType', { markKind: c.kind, ...(c.enc ? { markEnc: c.enc } : {}) }); }}>
           {/* (a mark Mark as has no choice for: a lo/hi table the analysis found) */}
@@ -85,7 +86,7 @@ function AsmColoursRow({ t }: { t: AsmTypeTarget }) {
     : <>The script {m.script} gives {mono(m.out)} as a table. Tick it to make it {mono('byte[] colours')} in the project's script: its blocks run again with it, drawn as colours in the editor and played here.</>;
   return (
     <div className="insp-asm-colours-row">
-      <label className="check"><input type="checkbox" aria-label="Colours" checked={on} disabled={!can} onChange={e => useAsmLink.getState().request('blockColours', { colours: e.target.checked })} /><span>Colours</span></label>
+      <label className="check"><input type="checkbox" aria-label="Colours" checked={on} disabled={!can} onChange={e => useAsmLink.getState().request('blockColours', { colours: e.target.checked })} /><span>Colours<i className="c64-strip" aria-hidden="true" /></span></label>
       <p className="muted small" aria-label="What Colours does">{say}</p>
     </div>
   );

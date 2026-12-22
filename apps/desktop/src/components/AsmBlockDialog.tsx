@@ -34,6 +34,7 @@ import { Modal } from './Modal';
 import { AsmScriptBlockPane, type AsmScriptBlockHost, type BlockRan } from './AsmScriptBlock';
 import { AsmCommentPane, type AsmCommentHost } from './AsmCommentBlock';
 import { FramesPlayer } from './AsmFramePlayer';
+import { kindStyle } from '../lib/kindcolor';
 import { CountStepper, GfxScriptFields, scriptInRow, type GfxScriptStep } from './AsmGfxScript';
 import { codeWord, ownPick, scriptPickInfo, shortAbout, shortTitle, templatePick, type ScriptPick } from '../lib/scriptpick';
 import { ColorFramesPreview, ColorTableEditor, EFFECT_INFO } from './AsmColorTable';
@@ -580,12 +581,12 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const kinds = (
     <div className="seg wide ab-kinds" role="radiogroup" aria-label="Kind of block">
       {ASM_BLOCK_KINDS.map(k => (
-        <button key={k} role="radio" aria-checked={!isScript && !isComment && kind === k} className={cx(!isScript && !isComment && kind === k && 'on')} onClick={() => setKind(k)} title={KIND_TITLE[k]}>
+        <button key={k} role="radio" aria-checked={!isScript && !isComment && kind === k} className={cx(!isScript && !isComment && kind === k && 'on')} style={kindStyle(k)} onClick={() => setKind(k)} title={KIND_TITLE[k]}>
           <Icon name={KIND_ICON[k]} size={13} />{ASM_BLOCK_INFO[k].label}</button>
       ))}
-      {p.script && <button role="radio" aria-checked={isScript} className={cx(isScript && 'on')} onClick={() => setIsScript(true)} title="A block that calls a script (JavaScript or Python) and holds the tables it gave: the script's inputs are given numbers, names or tables of the source, its outputs get labels">
+      {p.script && <button role="radio" aria-checked={isScript} className={cx(isScript && 'on')} style={kindStyle('script')} onClick={() => setIsScript(true)} title="A block that calls a script (JavaScript or Python) and holds the tables it gave: the script's inputs are given numbers, names or tables of the source, its outputs get labels">
         <Icon name="script" size={13} />Script</button>}
-      {p.comment && <button role="radio" aria-checked={isComment} className={cx(isComment && 'on')} onClick={() => { setIsScriptState(false); setIsComment(true); }} title="A comment in a frame, made from a template: a routine's, a file's header, a section … with the date it is made; or a template of your own design">
+      {p.comment && <button role="radio" aria-checked={isComment} className={cx(isComment && 'on')} style={kindStyle('comment')} onClick={() => { setIsScriptState(false); setIsComment(true); }} title="A comment in a frame, made from a template: a routine's, a file's header, a section … with the date it is made; or a template of your own design">
         <Icon name="comment" size={13} />Comment</button>}
     </div>
   );
@@ -601,7 +602,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   );
   return (
     <Modal title="Insert block" onClose={p.onClose} className="asm-block" wide>
-      <div className="modal-body ab-fields">
+      <div className="modal-body ab-fields" style={kindStyle(kind)}>
         {kinds}
         {gfx && p.script && <div className="ab-script" role="group" aria-label="Made by a script">
           <GfxScriptFields gfx={gfx} cm={p.lang === '64tass' ? ';' : '//'} typing onEnter={insert} first={gfxRows.first} movers={gfxRows.movers}
@@ -724,7 +725,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
         <div className="ab-grid">
           <label className="field"><span>Name (its label)</span><input aria-label="Name" className={cx('mono', labelProblem && label && 'bad')} value={name} spellCheck={false} onChange={e => { setName(e.target.value); setNamed(true); }} onKeyDown={e => { if (e.key === 'Enter') insert(); }} /></label>
           {info.mc && !drawer && <label className="check ab-mc"><input type="checkbox" checked={drawMc} onChange={e => setMc(e.target.checked)} /><span>Multicolour</span></label>}
-          {coloursCan && <label className="check ab-mc" title="The bytes are the C64's colours: the mark gets the word colours, and they are drawn as colours in the editor and played in the Inspector (its Colours)"><input type="checkbox" aria-label="Colours" checked={colours} onChange={e => setColours(e.target.checked)} /><span>Colours</span></label>}
+          {coloursCan && <label className="check ab-mc" title="The bytes are the C64's colours: the mark gets the word colours, and they are drawn as colours in the editor and played in the Inspector (its Colours)"><input type="checkbox" aria-label="Colours" checked={colours} onChange={e => setColours(e.target.checked)} /><span>Colours<i className="c64-strip" aria-hidden="true" /></span></label>}
         </div>
         {!isText && !isFill && !gfxNow && <div className="ab-row" role="radiogroup" aria-label="Written as">
           <span className="ab-head">Written as</span>

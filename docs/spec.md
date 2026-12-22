@@ -6098,6 +6098,42 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       *Remove*, förhandsvisning, blocket anropar båda och Inspektorn har samma knappar och fält, ett ångra-steg;
       stegaren i dialogen och på blocket; *Colours* kryssad i dialogen och i Inspektorn), `assembler.spec.ts` och
       `script-input-choices.spec.ts` (skripten väljs i fönstret i stället för i listan).
+  - **Färg och steg** (`components/AsmGfxScript.tsx`, `lib/kindcolor.ts`, `styles/assembler.css` `gfs-*`,
+    2026-12-22). Användaren, efter föregående: "Nu är dom mer lika, men jag tycker det är lite tråkigt utseende, gör
+    det lite mer färg fyllt. Then sektionen flyter ihop med huvudblocket, gör det mer tydligt att det är nästa del i
+    skript listan." Båda vyerna, eftersom de ritas av samma kod.
+    - **Skripten som en kedja av steg.** Varje skript är ett eget inramat **steg** med en rubrikrad: en rund bricka
+      med stegets **nummer** (1, 2, 3 …), ordet *Script* för det första och *Then* för de följande, och vad steget
+      gör (*makes the sprites*; *goes on with what anim_walk made*). Under rubriken skriptets knapp, dess knappar
+      och inputs. Varje steg har **sin egen färg** (`STEP_COLORS`: accent, turkos, bärnsten, rosa, grön, blå,
+      orange, och sedan om igen): vänsterkanten, ramen, rubrikradens ton, brickan, knappens ikon och kant, fältens
+      fokuskant och de inlästa värdena under fälten. Mellan två steg går en **linje med pilspets** från det enas
+      färg till det andras, under brickorna, med en etikett som säger vad som går vidare (*its sprites go on to*).
+      Sist ett **streckat steg** med brickan **+** och *Then · another script after …*, efter en streckad linje
+      (*and then*): steget som inte finns än. Utan skript är första steget grått utom brickan, och ingen kedja.
+    - **Det som tas från ett tidigare steg** (`← sprites of anim_walk`) är en bricka i **det stegets färg**
+      (`--gfs-from`: det sista steget före som är skriptet den nämner), så att man ser varifrån det kommer.
+    - **Typen i sin färg.** En inputs typ efter namnet har färg efter vad den är (`typeTone`): tal (byte, word,
+      sword …) som källans tal, `bool` som nyckelord, text som strängar, grafik (sprite[], char[], bitmap,
+      screen) som minneskartans grafik, tabeller (`byte[]`) som etiketter.
+    - **Slagens färger.** Varje slag av block har en färg (`kindColor`: sprites rosa, charset bärnsten, bitmap
+      blå, screen turkos, musik grön, data violett, tabell orange, text röd, fill grå, script accent, comment
+      kommentarfärgen), samma i båda vyerna, satt som `--kind`. I *Insert block*: flikarnas ikoner, den valda
+      flikens ton och underkant, ett litet märke före radernas rubriker (*As*, *Its bytes*, *Name*, *Written as*,
+      *Where*) och radioknapparnas och kryssrutornas färg. I Inspektorn: brickan som säger blockets slag (*Sprites*),
+      märket före *Type* och antalet, och stegarens − och +. *Colours* har en liten remsa av C64:ans färger efter
+      ordet, i båda.
+    - Färgerna är temats egna (`tokens.css`: bokmärkenas `--bm-*`, `--accent`, syntaxens `--syn-*`), blandade
+      med bakgrunden med `color-mix`, så att mörkt och ljust tema följer med.
+    - **Mina val, inte användarens ord:** numrerade brickor, linjen med pil och etiketten; att *Then another* är
+      ett streckat steg i kedjan; att varje steg har en egen färg snarare än en gemensam; att slagen fick egna
+      färger (de fyra grafikslagen var sin, inte minneskartans enda orange för grafik); att typerna och värdena
+      fick färg; remsan vid *Colours*; att texterna och knapparna är desamma som förut (bara rubriken *Script* /
+      *Then* flyttade in i stegets rubrikrad).
+    - Prövat: desktop `kindcolor.test.ts` (slagens färger olika, stegens färger olika intill varandra och om
+      igen, typernas ton); e2e `block-parity.spec.ts` (i dialogen och i Inspektorn: brickorna 1, 2 och +,
+      rubrikerna, linjernas etiketter, olika färg på steg intill varandra, mellanrum mellan stegen, samma färger
+      i båda vyerna, det tagna i källstegets färg, flikarnas ikoner i olika färger).
   - **Skriptblocken i fillistan** (`components/AsmScriptsDock.tsx`, 2026-12-16). Användaren: "I assembler/file ovanför
     macro/code, gör en liknande folder till aktiva scripts i asm koden. Gör att man aktivera ett skript, och hoppa till
     skriptet i asm filen." Längst ner i Assembler-flikens fillista, ovanför *Macros and code* (10.8), står **Scripts in

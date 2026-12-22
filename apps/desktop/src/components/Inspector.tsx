@@ -18,6 +18,7 @@ import { CyclesSection } from './Cycles';
 import { ColourTablePlayer } from './ColourStrip';
 import { isColourBlock } from '../lib/colourlines';
 import { asmWords, useAssembler } from '../lib/assembler';
+import { kindStyle } from '../lib/kindcolor';
 
 interface InspectorProps {
   A: AnalysisResult; R: RenderResult; project: Project; cursor: Addr | null; sel: Sel | null; colors: CanvasColors;
@@ -181,7 +182,7 @@ export function Inspector({ source, A, R, project, cursor, sel, colors, heatMode
         <label className="check small" title="Off: the map shows all 64 KB"><input id="heat-fit" type="checkbox" checked={fit} onChange={e => setUi({ heatFit: e.target.checked })} /> Zoom to the loaded pages</label>
       </section>
       {source && blk ? (
-        <section className="insp-sec insp-asm">
+        <section className="insp-sec insp-asm" style={kindStyle(blk.type)}>
           <div className="sec-head"><span>Block</span><span className="pill">{kindInfo(blk.type).label}</span></div>
           <dl className="kv">
             <dt>Range</dt><dd className="mono">${h4(blk.start)}–${h4(blk.end - 1)} <span className="muted">· {blk.end - blk.start} bytes</span></dd>
