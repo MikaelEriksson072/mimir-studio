@@ -411,6 +411,8 @@ export interface AssemblerTabProps {
   onOpenScript: (name: string) => void;
   /** the table at the caret (the lines selected, or the block or data the caret is in) added to the library */
   onLibraryTable: () => void;
+  /** what a script block has written (its graphics, its tables) added to the library; `name`: what the block is called */
+  onLibraryBlock: (block: AsmScriptBlock, name: string) => void;
   /** a project's script given a new source (`what`: the step to undo, as it is named); false: there is no such script */
   onScriptSource: (name: string, source: string, what: string) => boolean;
   /** the macro and code libraries (spec 10.8), App's view in its form for the foot of the file list: a line there that
@@ -494,7 +496,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onLibraryTable, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onLibraryTable, onLibraryBlock, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -3888,6 +3890,17 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     finally { blockRunning.current = false; setBlockBusy(null); }
   };
 
+  /** what a script block has written, to the library (spec 10.7, Skriptblock → Till biblioteket): from its lens (+ Add to
+   *  library…) or its row's menu in Scripts in the code. The source is only read: it can be done while debugging too */
+  const libraryBlock = (file: string, line: number) => {
+    if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
+    const b = asmScriptBlockAt(asmScriptBlocks(filesNow()).blocks, file, line);
+    if (!b) { toast('There is no script block on that line any more', 'info'); return; }
+    if (!b.made) { toast(`The script block ${blockName(b)} has not been run yet: Run writes its lines, and then they can go in the library`, 'warn'); return; }
+    openFile(file, { line: b.line, soft: true });
+    onLibraryBlock(b, blockName(b));
+  };
+
   /* ---- Scripts in the code (spec 10.7, Skriptblocken i fillistan): the blocks at the foot of the file list ---- */
   /** a block's row clicked: its source opened at its first line, the caret there */
   const goScriptBlock = (file: string, line: number) => openFile(file, { line });
@@ -3901,6 +3914,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       { label: 'Go to the block', icon: 'doc', run: () => goScriptBlock(b.file, b.line) },
       { label: 'Edit…', icon: 'pencil', run: () => { goScriptBlock(b.file, b.line); editScriptBlock(b.file, b.line); } },
       { label: 'Copy…', icon: 'copy', run: () => askCopyBlock(b.file, b.line) },
+      { label: 'Add to library…', icon: 'library', run: () => libraryBlock(b.file, b.line) },
       { label: 'Delete…', icon: 'trash', run: () => askDeleteBlock(b.file, b.line) },
       ...(mine.length ? [{ sep: true } as MenuItem, ...mine.map(n => ({ label: `Show the script ${n}`, icon: 'script' as const, run: () => onOpenScript(n) }))] : []),
     ]);
@@ -3913,11 +3927,11 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (runIt) void rerunScriptBlock(a.path, b.line); else editScriptBlock(a.path, b.line);
   };
   // (the lenses over a block's first line: providers.ts calls these)
-  const blockCmds = useRef({ run: (_f: string, _l: number) => { }, edit: (_f: string, _l: number) => { }, copy: (_f: string, _l: number) => { }, del: (_f: string, _l: number) => { } });
-  blockCmds.current = { run: (f, l) => void rerunScriptBlock(f, l), edit: editScriptBlock, copy: askCopyBlock, del: askDeleteBlock };
+  const blockCmds = useRef({ run: (_f: string, _l: number) => { }, edit: (_f: string, _l: number) => { }, copy: (_f: string, _l: number) => { }, lib: (_f: string, _l: number) => { }, del: (_f: string, _l: number) => { } });
+  blockCmds.current = { run: (f, l) => void rerunScriptBlock(f, l), edit: editScriptBlock, copy: askCopyBlock, lib: libraryBlock, del: askDeleteBlock };
   useEffect(() => {
-    void import('../monaco/providers').then(({ asmContext }) => { asmContext.runScriptBlock = (f, l) => blockCmds.current.run(f, l); asmContext.editScriptBlock = (f, l) => blockCmds.current.edit(f, l); asmContext.copyScriptBlock = (f, l) => blockCmds.current.copy(f, l); asmContext.deleteScriptBlock = (f, l) => blockCmds.current.del(f, l); });
-    return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.scriptBlocks = () => []; asmContext.runScriptBlock = () => { }; asmContext.editScriptBlock = () => { }; asmContext.copyScriptBlock = () => { }; asmContext.deleteScriptBlock = () => { }; asmContext.scriptBlocksChanged(); }); };
+    void import('../monaco/providers').then(({ asmContext }) => { asmContext.runScriptBlock = (f, l) => blockCmds.current.run(f, l); asmContext.editScriptBlock = (f, l) => blockCmds.current.edit(f, l); asmContext.copyScriptBlock = (f, l) => blockCmds.current.copy(f, l); asmContext.libraryScriptBlock = (f, l) => blockCmds.current.lib(f, l); asmContext.deleteScriptBlock = (f, l) => blockCmds.current.del(f, l); });
+    return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.scriptBlocks = () => []; asmContext.runScriptBlock = () => { }; asmContext.editScriptBlock = () => { }; asmContext.copyScriptBlock = () => { }; asmContext.libraryScriptBlock = () => { }; asmContext.deleteScriptBlock = () => { }; asmContext.scriptBlocksChanged(); }); };
   }, []);
 
   /* ---- the Inspector's Script (spec 10.7, Grafik ur ett skript): a block of graphics (sprites, a charset, a bitmap, a

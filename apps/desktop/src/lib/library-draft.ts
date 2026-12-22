@@ -2,8 +2,8 @@
  * charset, a bitmap with the memory its colours are looked for in. Add to library's dialog starts from it, and so does
  * the MCP tool library_add (lib/mcp-library.ts), so both add the same files. Pure, so the tests share it. */
 import {
-  charsetFile, lohiWords, looksLikeColours, asmLineSpans, asmLabel, commentLabelAt, findBlock, findPictureColors, flatColors, h4, musicSidFile, picture, spaceAddr, spriteFile,
-  type Addr, type AsmCheck, type AsmDataAs, type AsmTypeTarget, type ScriptLang, type AnalysisResult, type Block, type C64Picture, type LibraryColors, type LibraryDigi, type LibraryKind, type LibrarySource, type MusicPlayData, type PictureColorsAt, type PictureFormat, type RenderResult,
+  charsetFile, lohiWords, looksLikeColours, asmBlockMarks, asmLineSpans, asmLabel, asmTypeTarget, commentLabelAt, findBlock, findPictureColors, flatColors, h4, musicSidFile, picture, spaceAddr, spriteFile,
+  type Addr, type AsmScriptBlock, type AsmCheck, type AsmDataAs, type AsmTypeTarget, type ScriptLang, type AnalysisResult, type Block, type C64Picture, type LibraryColors, type LibraryDigi, type LibraryKind, type LibrarySource, type MusicPlayData, type PictureColorsAt, type PictureFormat, type RenderResult,
 } from '@mimir/core';
 import { blockMc, spritePairColors } from './gfxlines';
 import { libraryKindOf, libraryTableKindOf } from './library';
@@ -167,4 +167,44 @@ export function asmTableDraft(check: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>,
   return tableOf({ file: take(check.asm.mem), live: o.live ? take(o.live) : null, show: 'file' }, kind, {
     name: asmLabel(name), from: { ...(o.project ? { project: o.project } : {}), file: t.file, start, end }, as: words ? 'words' : 'bytes', ...(t.colours?.row ? { row: t.colours.row } : {}),
   });
+}
+
+/** the graphics of a script block as the caller makes a draft of them: their addresses, what they are, and how their mark
+ *  says they are drawn (null: it does not) */
+export interface AsmGfxPart { start: Addr; end: Addr; kind: 'sprites' | 'chars' | 'bitmaps'; mc: boolean | null }
+
+/** What a script block of an Assembler source has written, each output that is something the library keeps (spec 10.7,
+ *  Skriptblock → Till biblioteket): sprites, chars and bitmaps (`gfx` makes those), tables and colours; low and high
+ *  bytes in two tables are one, as words. Screens, texts, code and numbers have no place in the library. `text`: the
+ *  block's source as the check has read it. */
+export function asmScriptDrafts(check: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, b: Pick<AsmScriptBlock, 'file' | 'line' | 'last'>, o: { text: string; lang: ScriptLang; project?: string | null; live?: Uint8Array | null; gfx: (p: AsmGfxPart) => LibraryDraft | null }): LibraryDraft[] {
+  const marks = asmBlockMarks([{ path: b.file, text: o.text }]).marks, spans = asmLineSpans(check).get(b.file), lines = o.text.split(/\r?\n/);
+  const out: LibraryDraft[] = [];
+  for (const m of marks) {
+    if (m.line <= b.line || m.end > b.last) continue;
+    const labels: { name: string; line: number }[] = [];
+    for (let l = m.line + 1; l < m.end; l++) { const x = /^([A-Za-z_][\w.]*):?\s*(?:(?:\/\/|;).*)?$/.exec(lines[l - 1]); if (x) labels.push({ name: x[1], line: l }); }
+    if (m.kind === 'sprite' || m.kind === 'charset' || m.kind === 'bitmap') {
+      let start = Infinity, end = -1;
+      for (let l = m.line; l <= m.end; l++) { const s = spans?.get(l); if (s && s.end > s.start) { start = Math.min(start, s.start); end = Math.max(end, s.end); } }
+      const d = end > start ? o.gfx({ start, end, kind: m.kind === 'sprite' ? 'sprites' : m.kind === 'charset' ? 'chars' : 'bitmaps', mc: m.props.mc ?? null }) : null;
+      if (d) out.push({ ...d, name: labels[0]?.name ?? d.name, from: { ...(o.project ? { project: o.project } : {}), file: b.file, start, end } });
+      continue;
+    }
+    if (m.kind !== 'table' && m.kind !== 'data' && m.kind !== 'words') continue;
+    const t = asmTypeTarget(o.text, b.file, m.line, null, marks);
+    if (!t) continue;
+    const [lo, hi] = labels, stem = labels.length === 2 && lo.name.endsWith('_lo') && hi.name === `${lo.name.slice(0, -2)}hi` ? lo.name.slice(0, -3) : '';
+    if (stem) {
+      const half = (from: number, to: number) => asmTableDraft(check, { ...t, from, to }, o), l = half(lo.line, hi.line - 1), h = half(hi.line, m.end);
+      if (l?.table?.file && h?.table?.file && l.data.length === h.data.length) {
+        const d = tableOf({ file: lohiWords(l.table.file, h.table.file), live: l.table.live && h.table.live ? lohiWords(l.table.live, h.table.live) : null, show: 'file' }, 'tables', { name: stem, from: { ...l.from, end: h.from.end }, as: 'lohi' });
+        if (d) out.push(d);
+        continue;
+      }
+    }
+    const d = asmTableDraft(check, t, o);
+    if (d) out.push({ ...d, name: labels[0]?.name ?? d.name });
+  }
+  return out;
 }

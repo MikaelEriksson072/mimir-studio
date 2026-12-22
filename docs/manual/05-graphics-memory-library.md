@@ -505,7 +505,7 @@ in a program can be kept, and put in a program of your own in the Assembler.
 | **The inspector** | **Add to library** under a table's or a colour table's **Type** |
 | **The Memory tab** | Select bytes, then **Add to library…** in the selection bar |
 | **The live code** | Select lines, right-click: **Add the n bytes to the library as a table…** |
-| **The Assembler** | Put the caret in a table, or select its lines, right-click: **Add table to the library…**; or **Add to library** in the inspector |
+| **The Assembler** | Put the caret in a table, or select its lines, right-click: **Add table to the library…**; or **Add to library** in the inspector. A script block: **+ Add to library…** on the line over it, or a right-click on it in **Scripts in the code** |
 
 The **Add to library** dialog then shows the table as it will be used, and asks:
 

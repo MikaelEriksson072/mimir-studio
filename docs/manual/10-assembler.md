@@ -849,7 +849,7 @@ labels and its line:
 - A click on a row goes to the block in its source.
 - ▶ runs the block, as **Run again** does.
 - The two sheets copy the block, and the bin deletes it (see below).
-- Right-click: **Run**, **Go to the block**, **Edit…**, **Copy…**, **Delete…** and **Show the script …** (for a project script).
+- Right-click: **Run**, **Go to the block**, **Edit…**, **Copy…**, **Add to library…**, **Delete…** and **Show the script …** (for a project script).
 
 **Copying a script block:** **⧉ Copy…** on the line over the block, or the two sheets on its row in Scripts in the
 code. Mimir asks for the name of the copy, which is its label in the source, and offers the next free one (`sine`:
@@ -858,6 +858,12 @@ code. Mimir asks for the name of the copy, which is its label in the source, and
 puts the new block right after the one you copied; change its inputs with **Edit…**. The new block calls the same script:
 a change in the script's code counts for both. Lines you changed by hand are not copied, and a script that uses random
 numbers can give other values. Ctrl+Z takes the copy out.
+
+**Keeping what a script block made:** **+ Add to library…** on the line over the block, or a right-click on its row in
+Scripts in the code and **Add to library…**. The sprites, chars, bitmap, colour table or table the block has written
+goes into the [library](05-graphics-memory-library.md#the-library), for every project. When the block has written more
+than one of them, the dialog lists them at the top: pick which one to add. Screens, texts, code and numbers have no
+place in the library. What is kept is the bytes, not the script.
 
 **Deleting a script block:** **✕ Delete…** on the line over the block, or the bin on its row in Scripts in the code.
 Before anything goes, a dialog shows which lines go (from `@script` to `@endscript`) and the names they define, and

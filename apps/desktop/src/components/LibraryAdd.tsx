@@ -4,7 +4,7 @@
  * .sid). A bitmap becomes a picture of a paint program (the format Settings → General → Library picks, or another): its
  * screen matrix and colour RAM are taken from where they were found in memory, or are one set of colours. A table is said to be colours or
  * values (LibraryTable.tsx), and while the program is debugged its bytes are the program's or the machine's, whichever is
- * picked. */
+ * picked. With more than one thing to add (what a script block of the Assembler has written) it asks which at the top. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   libraryExt, libraryRange, librarySourceText, libraryStem, pictureData, pictureFormatName, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, PICTURE_INFO, writePicture,
@@ -60,7 +60,7 @@ function ColorPick({ k, title, value, onChange }: { k: string; title: string; va
   );
 }
 
-export function LibraryAddModal({ draft, findSame, onAdd, onShow, onClose }: {
+interface LibraryAddProps {
   draft: LibraryDraft;
   /** the item of the library with the same bytes (as LibraryItem.data has them), when there is one */
   findSame: (kind: LibraryKind, data: Uint8Array) => LibraryItem | null;
@@ -68,12 +68,28 @@ export function LibraryAddModal({ draft, findSame, onAdd, onShow, onClose }: {
   /** the library's item shown in the Library tab */
   onShow: (item: LibraryItem) => void;
   onClose: () => void;
-}) {
+}
+
+/** `others`: everything there is to choose from, `draft` one of them (none: `draft` alone); `onDraft`: another chosen */
+export function LibraryAddModal({ others, onDraft, ...p }: LibraryAddProps & { others?: readonly LibraryDraft[] | null; onDraft?: (d: LibraryDraft) => void }) {
+  const at = others?.indexOf(p.draft) ?? -1, [first] = useState(p.draft);
+  return (
+    <Modal title="Add to library" onClose={p.onClose} className="lib-add">
+      {others && others.length > 1 && <div className="lib-add-which" role="radiogroup" aria-label="What to add">
+        {others.map((d, i) => <label key={i} className="check"><input type="radio" name="lib-add-which" checked={i === at} onChange={() => onDraft?.(d)} /><span className="mono">{d.name}</span><span className="muted small">{itemWhat(d)}</span></label>)}
+      </div>}
+      <LibraryAddBody key={at} {...p} select={p.draft === first} />
+    </Modal>
+  );
+}
+
+/** the dialog for one draft; `select`: its name is selected as it is shown (not when another one is picked above it) */
+function LibraryAddBody({ draft, findSame, onAdd, onShow, onClose, select }: LibraryAddProps & { select: boolean }) {
   const [name, setName] = useState(draft.name);
   const [fromText, setFromText] = useState(() => librarySourceText(draft.from));
   const [author, setAuthor] = useState('');
   const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => { ref.current?.select(); }, []);
+  useEffect(() => { if (select) ref.current?.select(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // a table: what it is, and which of its bytes (the program's, or the debugged machine's now)
   const t = draft.table ?? null;
   const [look, setLook] = useState<TableLook>({ kind: draft.kind === 'colours' ? 'colours' : 'tables', row: draft.row ?? null, as: draft.as ?? 'bytes' });
@@ -104,7 +120,7 @@ export function LibraryAddModal({ draft, findSame, onAdd, onShow, onClose }: {
   };
   const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
   return (
-    <Modal title="Add to library" onClose={onClose} className="lib-add">
+    <>
       <div className="modal-body">
         {tableBytes ? <div className="lib-add-what lib-add-table">
           {t!.file && t!.live && <div className="lib-table-row" role="radiogroup" aria-label="Its bytes">
@@ -148,6 +164,6 @@ export function LibraryAddModal({ draft, findSame, onAdd, onShow, onClose }: {
         {same && <div className="notice small warn-text" role="status">These bytes are in the library already, as <button type="button" className="linkish" onClick={() => onShow(same)}>{same.file}</button>. Add them again under another name, or leave it.</div>}
       </div>
       <div className="modal-foot"><span className="grow" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!ok} onClick={add}>{same ? 'Add again' : 'Add to library'}</button></div>
-    </Modal>
+    </>
   );
 }

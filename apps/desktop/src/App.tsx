@@ -17,7 +17,7 @@ import {
   assemblerRequestText, debugRequestText, checkScript, codeTitle, loadScripts, runChangeText, withRunChanges, scriptFits, runResults, setScriptParams, planScriptActions, DiskEdit, diskKindOf, planScriptsRequests, SCRIPTS_RUN_CHAIN, type ScriptsPlan, scriptBlocksData, endedWell, scriptStopAt, type Roms, type ScriptCheck, type ScriptEnv, callScript, cryptScript, cryptStepsText, cryptWhereText, findCryptLoops, type CryptLoop, lineComment, filePad, fileRunPlan, fileRunResults, type ScriptFileResult, asmOfLang, langOf, templateSource, LANG_TITLE, patchLang, OPC, type ScriptTemplate, linkName, DebugNames, accessKey, breakKey, breakRows, breakSpan, driveKey, liveBreaks, tidyBreakInfo, tidyBreakName, withBreakInfo, type BreakRow, type BreakInfo, toggleAccessStop, reasmRunFindings, reasmProfile, condText, tidyCond, type AccessStop, type BreakCond, type MusicField, musicNames, newId, newScript, padName, scriptPlace, scriptEndText, scriptEnv, scriptName, scriptPatches, withoutScriptPatches, writeScriptRun, type ScriptRun, type ScriptLoaderData, type ScriptExportData, type ScriptExportRequest, applyExportRequest, type ScriptBuildData, type ScriptBuildRequest, buildRequestText, type ScriptSidData, type ScriptSidRequest, sidRequestText, type ScriptLibraryData, type ScriptLibraryRequest, type UserScript,
   BLOCK_PAD_FORM, blockPad, padText, scriptNames, type BlockPad, type ScriptPad,
   bankFiles, bootBank, builtCartridge, cartBuild, cartridgeFiles, chipAddress, crtBanks, loadedRanges, compareCrt, describeCrt, expectedCartridge, fileOffsetBases, isCrt, openCartridge, parseCrt, SPACE, spaceAddr, spaceOf, spaceRender, spaceView, type Crt,
-  type Addr, type AnalysisResult, type Block, type SpriteColors, type DriveCode, type Bookmark, type AsmBookmark, type AsmLineBreakpoint, type BuildScript, type ByteMove, type D64File, type PirateSlayerDisk, type PirateSlayerFile, type ParaProtectDisk, type ParaProtectFile, type DiskSpeedDisk, type DiskSpeedFile, type NumberFormat, type Override, type PackingInfo, type PackPrefs, type KickProblem, type ListingLine, type LoadedFile, type FileInput, type Patch, type PatchPlan, type Project, type RenderResult,
+  type Addr, type AnalysisResult, type AsmScriptBlock, type Block, type SpriteColors, type DriveCode, type Bookmark, type AsmBookmark, type AsmLineBreakpoint, type BuildScript, type ByteMove, type D64File, type PirateSlayerDisk, type PirateSlayerFile, type ParaProtectDisk, type ParaProtectFile, type DiskSpeedDisk, type DiskSpeedFile, type NumberFormat, type Override, type PackingInfo, type PackPrefs, type KickProblem, type ListingLine, type LoadedFile, type FileInput, type Patch, type PatchPlan, type Project, type RenderResult,
   type BitfireDisk, type BitfireFile, type ScriptLang, type BoozeDisk, type BoozeFile, type CovertDisk, type CovertFile, type DlocDisk, type DlocFile, type IfflDisk, type IfflFile, type IfflPart, type KrillDisk, type KrillFile, type SparkleBundle, type SparkleChunk, type SparkleDisk, type SerializedProject, type Settings, type SpindleChunk, type SpindleDisk, type SpindleJob, type TapeFile, type Token, type StartIo, type ToolchainSettings, type UnpackDiskBoot, type UnpackRun, type VerifyResult,
   debugSources, asmLineAt, type AsmProgram,
   AsmC64, asmLoopAt, debugCommandText, debugLiveData, profileRows, type ScriptDebugData, type ScriptDebugLive, type ScriptDebugRequest,
@@ -127,7 +127,7 @@ import { MemoryGfx } from './components/MemoryGfx';
 import { MemoryDump } from './components/MemoryDump';
 import { LibraryTab } from './components/LibraryTab';
 import { LibraryAddModal, type LibraryAnswer } from './components/LibraryAdd';
-import { asmTableDraft, libraryDraft, tableDraft, type DraftEnv, type DraftGfx, type LibraryDraft } from './lib/library-draft';
+import { asmScriptDrafts, asmTableDraft, libraryDraft, tableDraft, type DraftEnv, type DraftGfx, type LibraryDraft } from './lib/library-draft';
 import { mcpLibraryPlan } from './lib/mcp-library';
 import { addToPlaylist, useLibrary, type LibraryRef } from './store/library';
 import { useCodeLib } from './store/codelib';
@@ -5051,6 +5051,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   useEffect(() => { void libState().load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   /** what goes in the Add to library dialog */
   const [libDraft, setLibDraft] = useState<LibraryDraft | null>(null);
+  /** all there is to pick from in that dialog (a script block's outputs); null: the draft alone */
+  const [libDrafts, setLibDrafts] = useState<LibraryDraft[] | null>(null);
   /** the scripting guide's own tab, once it was opened (until its X closes it) */
   const [guideTabSeen, setGuideTabSeen] = useState(false);
   /** the user manual's tab, once it was opened (until its X closes it), and a place asked of it */
@@ -5081,8 +5083,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (b && (libraryTableKindOf(b) || b.type === 'data')) { addTable({ start: b.start, end: b.end }); return; }
     toast('Put the cursor on a music, sprite, charset, bitmap, table or data block to add it to the library', 'warn');
   };
-  const openLibraryAdd = (draft: LibraryDraft) => {
-    setLibDraft(draft);
+  const openLibraryAdd = (draft: LibraryDraft, all: LibraryDraft[] | null = null) => {
+    setLibDraft(draft); setLibDrafts(all);
     if (!libState().listing) void libState().load();
     setModal('library');
   };
@@ -5111,6 +5113,21 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const draft = asmTableDraft(c, t, { text, lang: stored.asm?.lang ?? 'kickass', project: home?.name ?? project.name, live: asmLive?.mem ?? null });
     if (!draft) { toast('Those lines write no bytes in one piece: select the lines of one table to add it to the library', 'warn'); return; }
     openLibraryAdd(draft);
+  };
+  /** what a script block of the Assembler has written, in the Add to library dialog (its line in the source, and its menu
+   *  in Scripts in the code); with more than one thing of it to keep the dialog asks which */
+  const addAsmScriptBlock = (b: AsmScriptBlock, name: string) => {
+    if (!kr) return needDesktop();
+    const l = useAsmLink.getState(), c = l.checkNow() ?? l.check, text = l.scriptData()?.files[b.file];
+    if (!c || typeof text !== 'string') { toast('The sources do not assemble as they are now: the script block has no bytes to add to the library', 'warn'); return; }
+    // (its graphics as the analysis has them, for how they are drawn; the bytes are the check's)
+    const env = draftEnv(), A: AnalysisResult = { ...env.A, mem: c.asm.mem };
+    const drafts = asmScriptDrafts(c, b, { text, lang: stored.asm?.lang ?? 'kickass', project: home?.name ?? project.name, live: asmLive?.mem ?? null, gfx: p => {
+      const x = findBlock(A.blocks, p.start), same = !!x && x.start === p.start && x.end === p.end && libraryKindOf(x.type) === p.kind;
+      return same ? libraryDraft({ ...env, A }, p.start) : libraryDraft({ ...env, A }, null, { start: p.start, end: p.end, kind: p.kind === 'bitmaps' ? 'bitmap' : p.kind, mc: !!p.mc, colors: { ...env.colors } });
+    } });
+    if (!drafts.length) { toast(`The script block ${name} has written nothing the library keeps: that is sprites, chars, bitmaps, colour tables and tables, not screens, texts, code or numbers`, 'warn'); return; }
+    openLibraryAdd(drafts[0], drafts);
   };
   /** an item as a block of the source the Assembler shows, where its caret is (Insert block, with the item picked) */
   const insertLibrary = (item: LibraryItem) => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { lib: { kind: item.kind, file: item.file } }); };
@@ -7719,7 +7736,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               onPick={(c, extend) => { if (A.owner[c.a] >= 0) pickCell(c, extend && cursor != null); }}
               onBookmark={openAsmBookmark} onBookmarkSelect={id => { setAsmBmSel(id); showBookmarks(); }} onBookmarkLines={moveAsmBookmarks} onBreakLines={list => keepAsmBreaks(home.dir, list)} onBookmarksRenamed={renameAsmBookmarks}
               libDock={asmCodeLib && <CodeLibView {...asmCodeLib} dock={{ title: 'Macros and code', count: codeLibCount }} />}
-              scripts={userScripts} onLibraryTable={addAsmTable} onAddBlockScript={addBlockScript} onOpenScript={n => { const s = userScripts.find(x => x.name === n); if (s) openUserScript(s.id); }}
+              scripts={userScripts} onLibraryTable={addAsmTable} onLibraryBlock={addAsmScriptBlock} onAddBlockScript={addBlockScript} onOpenScript={n => { const s = userScripts.find(x => x.name === n); if (s) openUserScript(s.id); }}
               onScriptSource={(n, source, what) => { const s = userScripts.find(x => x.name === n); if (!s) return false; update(what, d => { const x = d.userScripts?.find(y => y.id === s.id); if (x) x.source = source; }); return true; }}
               // (the disks mounted: the one in drive 8 is the one the Assembler's whole C64 has in its drive, spec 10.7)
               media={{ disks: disks.map(d => d.name), diskAt: disk ? disks.findIndex(d => d.bytes === disk.bytes) : -1, disk: disk?.bytes ?? null, onDisk: i => putDisk(i), onNextDisk: () => nextDisk(1),
@@ -7954,7 +7971,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         files={asmMode || project.cart ? [] : A.files.map((f, i) => ({ name: R.fileNames[i] ?? f.name, load: f.load, bytes: f.bytes }))}
         onOpen={asmMode ? null : (name, prg, what) => { try { setModal(null); addFiles([withId(parsePrg(name, prg))], false, { note: `${name} (${what}) opened as a new project`, show: true }); } catch (e) { toast(errorText(e), 'err'); } }}
         onShow={asmMode ? null : a => nav(a)} onClose={() => setModal(null)} />}
-      {modal === 'library' && libDraft && <LibraryAddModal draft={libDraft} findSame={libSame} onAdd={a => void addToLibrary(a)}
+      {modal === 'library' && libDraft && <LibraryAddModal draft={libDraft} others={libDrafts} onDraft={setLibDraft} findSame={libSame} onAdd={a => void addToLibrary(a)}
         onShow={i => { setModal(null); setLibDraft(null); showLibrary({ kind: i.kind, file: i.file }); }} onClose={() => { setModal(null); setLibDraft(null); }} />}
       {watchCondAsk != null && (() => {
         const r = breakList.find(x => x.key === watchCondAsk);

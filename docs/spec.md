@@ -6242,6 +6242,17 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     (skriptet i projektet är detsamma för båda), att skriptet körs i stället för att raderna kopieras (handändrade rader
     följer inte med, vilket dialogen säger), platsen efter originalet och namnen på de andra outputs. Test: core
     `script-block-copy.test.ts`, e2e `script-block-copy.spec.ts`.
+  - **Till biblioteket** (2026-12-22). Användaren, med bilder av linsen och *Scripts in the code*: "I bild 1, lägg till
+    add to library mellan copy och delete. Bild 2, om man höger klickar kommer en meny upp, lägg till add to library
+    där." Linsen har **+ Add to library…** mellan *Copy…* och *Delete…*, radens meny *Add to library…* på samma plats
+    (ingen knapp på raden). Den öppnar dialogen *Add to library* (10.6) med det blocket har skrivit
+    (`asmScriptDrafts` i `lib/library-draft.ts`): varje output som biblioteket har en plats för, under sin etikett:
+    sprites, tecken och bitmappar (multicolour som markeringen säger), färgtabeller och tabeller, låga och höga byte som
+    en tabell med ord. Är de flera visar dialogen dem överst (*What to add*) och man väljer en. Skärmar, texter, kod och
+    tal har ingen plats där: ger blocket bara sådana sägs det, liksom när det inte har körts än. Källan läses bara, så
+    det går också medan programmet felsöks (då väljer dialogen mellan programmets och maskinens byte för en tabell).
+    Mina val, inte användarens ord: att det är det blocket har skrivit som sparas, inte skriptet, och valet i dialogen.
+    Test: `script-block-library.test.ts`, e2e `script-block-library.spec.ts`.
   - **Ta bort** (`components/AsmDeleteBlock.tsx`, 2026-12-19). Användaren: "lägg till en snabb knapp för att ta bort en
     tabell i asm koden, se bilden vart jag vill ha knappar för att ta bort. Innan bort tagning, visa alla referenser till
     tabellen. fråga om man är säker att man vill ta bort den." Bilderna visade linsen över blocket och raderna i

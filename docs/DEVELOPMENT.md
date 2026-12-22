@@ -1749,7 +1749,8 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     is the one place that says what is allowed). `library-tables.ts` has everything between a library table and a
     source (`libraryTableBlock` for Insert block, `libraryTableText` for the clipboard), so the two give the same lines.
     A draft of one has `table` (`TableDraft`: the program's bytes, the machine's, which is shown first), made by
-    `tableDraft` (addresses) or `asmTableDraft` (lines of a source); the machine's bytes come from `liveBytesAt` in
+    `tableDraft` (addresses) or `asmTableDraft` (lines of a source; `asmScriptDrafts`: everything a script block wrote, which
+    `LibraryAddModal` gets as `others` to pick one of); the machine's bytes come from `liveBytesAt` in
     App.tsx, whichever debugger runs. A new kind of thing in the library needs a line in `LIB_KIND` and in the scripts'
     `KIND_TEXT`; scripts and MCP list the kinds they take themselves. In e2e, Monaco's context menu takes no click:
     hover the item and press Enter.
