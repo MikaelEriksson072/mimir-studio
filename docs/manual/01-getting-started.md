@@ -624,7 +624,8 @@ it is now. The project goes on in its own folder.
 ### Back to the start screen
 
 Pick **Close the project (start screen)** in the project menu. The project is saved first. Without a project, the item
-is **Start screen**, and the work is kept for its card there.
+is **Start screen**, and the work is kept for its card there. In an Assembler project, the ✕ beside the project's name
+above the file list does the same.
 
 ## Undo and redo
 

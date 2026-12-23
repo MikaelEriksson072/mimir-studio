@@ -374,6 +374,8 @@ export interface AssemblerTabProps {
   onMenu: OnMenu;
   /** Release…: the window's dialog of what the build is made into */
   onRelease: () => void;
+  /** the project closed (what is not written yet is written first): the start screen */
+  onClose: () => void;
   /** the arguments in Settings → Toolchain → Assemblers (Mimir's check takes their defines, as it does the project's) */
   toolArgs: { kick: string; tass: string };
   /** the toolchain (Settings → Toolchain): what a new batch file, shell script or makefile builds and starts the program
@@ -499,7 +501,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onLibraryTable, onLibraryBlock, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, onClose, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onLibraryTable, onLibraryBlock, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -5015,6 +5017,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
           <div className="asm-top">
             <span className="asm-folder" title={dir}><Icon name="folder" size={13} />{folder.name}</span>
             <button className="icon-btn" aria-label="The folder" title="The project's folder: show it in the file manager, read its files again" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); folderMenu(r.left, r.bottom + 2); }}><Icon name="more" size={15} /></button>
+            <button className="icon-btn" aria-label="Close the project" title="Close the project: it is saved, and the start screen comes back" onClick={onClose}><Icon name="x" size={14} /></button>
           </div>
           <div className="scr-list-head"><span>Files</span><span className="grow" />
             <button className="icon-btn" onClick={() => newIn(shown && entryOf.get(shown)?.dir ? shown : shown ? parentOf(shown) : '', 'file')} aria-label="New file" title="New file: a source, a text file, a batch file, a makefile or a shell script (the kinds under the name; a name without an extension is a .asm source)"><Icon name="plus" size={15} /></button>

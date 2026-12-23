@@ -7731,7 +7731,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             {dbgBar && <ReasmDebugBar g={reasmDbg} onMenu={debugMenu} menuOpen={menu?.owner === 'debug'} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
             {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onRelease={() => setAsmRelease(true)} messages={messages} onClearMessages={() => setMessages([])} mcp={mcpTerminal(tab === 'asm')}
               onMenu={(x, y, items, owner) => { if (owner && menu?.owner === owner) { setMenu(null); return; } setMenu({ x, y, items, ...(owner ? { owner } : {}) }); }} menuOwner={menu?.owner ?? null}
-              toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings} onFormatRules={formatSettings} hw={stored.settings.hwInclude}
+              toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings} onClose={() => void toStartScreen()} onFormatRules={formatSettings} hw={stored.settings.hwInclude}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
               onPick={(c, extend) => { if (A.owner[c.a] >= 0) pickCell(c, extend && cursor != null); }}
               onBookmark={openAsmBookmark} onBookmarkSelect={id => { setAsmBmSel(id); showBookmarks(); }} onBookmarkLines={moveAsmBookmarks} onBreakLines={list => keepAsmBreaks(home.dir, list)} onBookmarksRenamed={renameAsmBookmarks}

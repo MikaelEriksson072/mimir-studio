@@ -154,7 +154,8 @@ The buttons in its **Files** header:
 | **Fold the file list** | Folds the list to a strip, so the editor gets the room. **Unfold the file list** brings it back. |
 
 The folder's name above the list has a ⋯ menu (**The folder**): **Import…**, **Export to a disk image…**,
-**Show in folder** and **Read the files again**. Drag the list's right edge to make it wider or narrower.
+**Show in folder** and **Read the files again**. The ✕ beside it (**Close the project**) saves the project and goes
+back to the start screen. Drag the list's right edge to make it wider or narrower.
 
 Right-click a file or folder (or its ⋯) for its menu:
 

@@ -396,6 +396,28 @@ test('the Assembler: open files as tabs over the code, a preview the list replac
   await expect.poll(names).toEqual(['b.asm', 'main.asm<']);
 });
 
+test('the Assembler\'s file list closes the project: ✕ beside its name, what was just typed written first, the start screen back', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'shut');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), '* = $1000\nstart:  rts\n');
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await page.locator('.scr-editor .view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText('// typed last');
+  // (at once: the text is not in its file yet)
+  await page.getByRole('button', { name: 'Close the project', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'New project…' })).toBeVisible();
+  await expect(tree(page)).toHaveCount(0);
+  expect(readFileSync(join(dir, 'main.asm'), 'utf8')).toContain('// typed last');
+  // and in again, as it was
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await page.getByRole('region', { name: 'Folders opened before' }).getByRole('button', { name: /^shut / }).click();
+  await expect.poll(() => editorText(page)).toContain('// typed last');
+  await shot(page, 'close-project');
+});
+
 test('the Assembler in the whole C64: RUN typed at READY, stopped at the program\'s first instruction, run in the C64\'s own time with its screen, a key typed on the screen, a breakpoint', async ({ workDir: work, app, page }) => {
   const vice = 'C:\\C64\\VICE';
   const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };

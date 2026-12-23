@@ -6845,7 +6845,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   *Delete* (till papperskorgen), *Show in folder*, *Copy path*; ett nytt namn skrivs i listan själv, och ett namn utan
   ändelse blir en `.asm`; flikens *Rename…* gör samma sak (filnamnet i verktygsraden gjorde det till 2026-12-10, se
   *Assemblerns verktygsrad*). Listan fälls in till en remsa och bredden
-  dras med kanten.
+  dras med kanten. ✕ bredvid ⋯ vid mappens namn överst (*Close the project*, 2026-12-23, användaren: "Lägg till en knapp
+  för att stänga projektet, hoppa då till start skärmen.") gör som projektmenyns *Close the project (start screen)*:
+  det som inte är skrivet skrivs, projektet sparas och startskärmen visas (`toStartScreen`; `assembler.spec.ts`).
 - **Flikar över koden** för de öppna filerna (`AsmTabs` i `AsmTree.tsx`, 2026-11-24). Ett klick i listan öppnar filen i
   förhandsfliken (kursiv), som nästa klick i listan lägger en annan fil i; en dubbelklickning i listan eller på fliken, eller att
   man skriver i filen, behåller den som en egen flik (också en ny fil, *Open* i menyn och Enter i listan). Debuggern,
