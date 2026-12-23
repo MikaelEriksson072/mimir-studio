@@ -445,7 +445,12 @@
 .at-setting { display: contents; font-size: 12px; color: var(--fg-2); }
 .at-setting input, .at-setting select { min-width: 0; width: 100%; }
 .at-setting input.at-num { width: 80px; justify-self: start; }
-.at-sid { grid-column: 1 / -1; }
+.at-sid, .at-shown { grid-column: 1 / -1; }
+.at-file { display: flex; gap: 5px; min-width: 0; }
+.at-file select { flex: 1; }
+.at-file .btn { flex: none; }
+.at-shown { display: flex; flex-direction: column; gap: 3px; }
+.at-picture { width: 100%; max-width: 320px; image-rendering: pixelated; border: 1px solid var(--line); background: #000; }
 .at-bad { list-style: none; margin: 0; padding: 0; color: var(--warn); }
 .at-bad li { display: flex; align-items: flex-start; gap: 5px; }
 .at-bad li .icon { flex: none; margin-top: 2px; }

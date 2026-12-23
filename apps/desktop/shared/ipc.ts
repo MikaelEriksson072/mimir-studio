@@ -747,9 +747,9 @@ export interface AsmOutsideRequest { dir: string; path: string; libdirs?: string
 export interface AsmOutsideResult { found: string | null; text?: string; bytes?: Uint8Array; mtime?: number }
 /** a file of the folder written: a source's text, or the bytes of a data file (a block's file: Insert block) */
 export interface AsmWriteRequest { dir: string; path: string; text?: string; bytes?: Uint8Array }
-/** a file picked in a dialog for a block of `kind` (Insert block): its name, where it is, its path inside the folder when
+/** a file picked in a dialog for a block of `kind` (Insert block; `picture`: for a template that shows one): its name, where it is, its path inside the folder when
  *  it is in it (null: outside it, the block takes a copy), and its bytes */
-export interface AsmPickDataRequest { dir: string; kind: 'sprite' | 'charset' | 'bitmap' | 'screen' | 'music' | 'data' }
+export interface AsmPickDataRequest { dir: string; kind: 'sprite' | 'charset' | 'bitmap' | 'screen' | 'music' | 'data' | 'picture' }
 export interface AsmPickDataResult { name: string; path: string; inside: string | null; bytes: Uint8Array }
 /** Import in the Assembler: files of any folder picked (`image`: one disk or tape image) and read, each with its path in
  *  the project's folder when it is in it */

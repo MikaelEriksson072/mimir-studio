@@ -27,7 +27,8 @@
  * what the second left. What both frames share (colour RAM; in mci the screen too) is the first frame's.
  *
  * The FLI modes cannot draw the first three columns (the VIC-II has no time to read their colours: the FLI bug):
- * the picture is fitted to the 296 pixels right of them.
+ * the picture is fitted to the 296 pixels right of them. Nor do the last three raster lines get colours of their own
+ * (the VIC-II's bad lines end with raster line $f7, the picture's 197th): they have those of the line above them.
  * ===================================================================== */
 import { picture, writePicture } from './pictures';
 import { makePrg } from './prg';
@@ -160,6 +161,8 @@ export interface ConvPicture {
   /** colour RAM, 1000 nibbles (the multicolour modes) */
   color: Uint8Array;
   bg: number;
+  /** a background for each raster line, 197 of them (a FLI file of another program's; missing: `bg` on every one) */
+  bgs?: Uint8Array;
 }
 export interface ConvResult {
   picture: ConvPicture;
@@ -539,6 +542,9 @@ interface Solved { sets: number[][]; lines: boolean; cost: number }
 
 /** the first column a mode draws */
 const firstCol = (mode: ConvMode): number => (CONV_MODES[mode].bug ? BUG : 0);
+/** how many raster lines share the colours of line `y` of a cell in row `cy` in the FLI modes: one, but the picture's
+ *  197th and the three after it, which are past the VIC-II's last bad line */
+const fliRun = (cy: number, y: number): number => (cy === 24 && y === 4 ? 4 : 1);
 
 /** A frame's colours, for the layer and what its pixels cost. `bg`: the background (the multicolour modes); `given`:
  *  the colours another frame has set (colour RAM in ifli, every cell's set in mci) */
@@ -553,7 +559,11 @@ function solve(c: Ctx, mode: ConvMode, l: Layer, pc: Float32Array, bg: number, g
       const px = cellPx(l.w, cx, cy, cw), r = cheapest(pc, px, wanted(pc, px, c.allowed, 0, 8), 2, [], c.allowed[0]);
       sets.push(r.set); cost += r.cost;
     } else if (mode === 'afli') {
-      for (let y = 0; y < 8; y++) { const px = cellPx(l.w, cx, cy, cw, y, 1), r = cheapest(pc, px, wanted(pc, px, c.allowed, 0, 6), 2, [], c.allowed[0]); sets.push(r.set); cost += r.cost; }
+      for (let y = 0; y < 8;) {
+        const run = fliRun(cy, y), px = cellPx(l.w, cx, cy, cw, y, run), r = cheapest(pc, px, wanted(pc, px, c.allowed, 0, 6), 2, [], c.allowed[0]);
+        for (let k = 0; k < run; k++, y++) sets.push(r.set);
+        cost += r.cost;
+      }
     } else if (!fli) {
       const px = cellPx(l.w, cx, cy, cw), r = cheapest(pc, px, wanted(pc, px, c.allowed, 1 << bg, 8), 3, [bg], bg);
       sets.push([bg, ...r.set]); cost += r.cost;
@@ -565,9 +575,10 @@ function solve(c: Ctx, mode: ConvMode, l: Layer, pc: Float32Array, bg: number, g
       for (const ram of rams) {
         const rows: number[][] = [];
         let total = 0;
-        for (let y = 0; y < 8 && total < bc; y++) {
-          const lp = cellPx(l.w, cx, cy, cw, y, 1), r = cheapest(pc, lp, wanted(pc, lp, c.allowed, (1 << bg) | (1 << ram), 6), 2, [bg, ram], ram);
-          rows.push([bg, r.set[0], r.set[1], ram]); total += r.cost;
+        for (let y = 0; y < 8 && total < bc;) {
+          const run = fliRun(cy, y), lp = cellPx(l.w, cx, cy, cw, y, run), r = cheapest(pc, lp, wanted(pc, lp, c.allowed, (1 << bg) | (1 << ram), 6), 2, [bg, ram], ram);
+          for (let k = 0; k < run; k++, y++) rows.push([bg, r.set[0], r.set[1], ram]);
+          total += r.cost;
         }
         if (total < bc) { bc = total; best = rows; }
       }
@@ -613,14 +624,14 @@ function frameOf(mode: ConvMode, s: Solved, idx: Uint8Array): Frame {
 /** What the C64 shows of a frame: the colour of each of its 320 × 200 pixels. `shift`: the frame is drawn so many
  *  pixels to the right ($d016), the background in the columns it leaves. In the FLI modes' first three columns the
  *  VIC-II reads $ff for the screen: light grey whatever the bitmap has, but the background where a multicolour
- *  bitmap has %00. */
-function shown(mode: ConvMode, f: Frame, bg: number, shift = 0): Uint8Array {
+ *  bitmap has %00; and the last three lines have the colours of the 197th. */
+function shown(mode: ConvMode, f: Frame, one: number, shift = 0, bgs?: Uint8Array): Uint8Array {
   const out = new Uint8Array(N), wide = CONV_MODES[mode].wide, first = firstCol(mode), eight = f.screens.length === 8;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const sx = x - shift;
+    const sx = x - shift, bg = bgs ? bgs[Math.min(y, 196)] & 15 : one;
     if (sx < 0) { out[y * W + x] = bg; continue; }
     const cell = (y >> 3) * COLS + (sx >> 3), byte = f.bitmap[cell * 8 + (y & 7)], bug = (sx >> 3) < first;
-    const scr = bug ? 0xff : f.screens[eight ? y & 7 : 0][cell];
+    const scr = bug ? 0xff : f.screens[eight ? (y > 196 ? 4 : y & 7) : 0][cell];
     if (wide) { const v = (byte >> (~sx & 6)) & 3; out[y * W + x] = v === 0 ? bg : v === 1 ? scr >> 4 : v === 2 ? scr & 15 : bug ? 15 : f.color[cell]; }
     else out[y * W + x] = (byte >> (~sx & 7)) & 1 ? scr >> 4 : scr & 15;
   }
@@ -630,8 +641,8 @@ function shown(mode: ConvMode, f: Frame, bg: number, shift = 0): Uint8Array {
 /** The colours of the picture's 320 × 200 pixels as the C64 shows them: one frame, or the two of a mode that shows
  *  two in turn (the second a pixel to the right). */
 export function convFrames(p: ConvPicture): Uint8Array[] {
-  const a = shown(p.mode, { bitmap: p.bitmap, screens: p.screens, color: p.color }, p.bg);
-  return p.bitmap2 && p.screens2 ? [a, shown(p.mode, { bitmap: p.bitmap2, screens: p.screens2, color: p.color }, p.bg, 1)] : [a];
+  const a = shown(p.mode, { bitmap: p.bitmap, screens: p.screens, color: p.color }, p.bg, 0, p.bgs);
+  return p.bitmap2 && p.screens2 ? [a, shown(p.mode, { bitmap: p.bitmap2, screens: p.screens2, color: p.color }, p.bg, 1, p.bgs)] : [a];
 }
 
 /** The picture as the C64 shows it, 320 × 200: two frames shown in turn are the mean of their light. */

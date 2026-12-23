@@ -1557,11 +1557,39 @@ to call once. All go through the KERNAL's IRQ vector at `$0314`, so the keyboard
 | **Sprite multiplexer** | `sprite_mux.asm` | 9–32 virtual sprites, sorted by Y each frame and reused down the screen. |
 | **Scroller** | `scroller.asm` | A line of text scrolling in from the right, a pixel a frame. |
 | **Music in an IRQ** | `music.asm` | A SID from the library or the project, started and played once a frame. |
+| **Hires picture** | `show_hires.asm` | Shows an Art Studio (`.art`) or Doodle! (`.dd`) picture. |
+| **Multicolour picture** | `show_multicolour.asm` | Shows a Koala Painter (`.kla`) or Advanced Art Studio (`.ocp`) picture. |
+| **FLI picture** | `show_fli.asm` | Shows a FLI Designer or FLI Graph (`.fli`, `.bml`) picture: new colours on every raster line. |
+| **AFLI picture (hires FLI)** | `show_afli.asm` | Shows an AFLI-editor (`.afl`) picture. |
+| **IFLI picture (interlaced FLI)** | `show_ifli.asm` | Shows a Gunpaint (`.gun`) or Funpaint 2 (`.fp2`) picture: two FLI pictures in turn. |
+| **Multicolour interlace picture** | `show_interlace.asm` | Shows a Drazlace (`.drl`) picture: two multicolour pictures in turn. |
 
 Click a template to open it: its description, its settings, **What stops it** (for example that the file exists
 already) and the file it adds; **Copy** copies the file. **Add to the project** (or a double-click) writes the file
-beside the main file, imports it there and puts `jsr` to its init at the caret. A template is written in the project's
+beside the main file, imports it there and puts `jsr` to its init at the caret (first in the program when the caret is
+above all code). A template is written in the project's
 assembler and names the hardware as [the project's settings](#the-projects-settings) say.
+
+#### Showing a picture
+
+The six picture templates show the C64 pictures that [Convert picture](12-file-manager.md#converting-pictures-to-c64-pictures)
+in Files writes, and those of the programs named in the table.
+
+1. Convert a picture in Files. It is then the one chosen in the template of its mode.
+2. Open that template under **Templates**. **Picture** lists the pictures of its mode: those converted since Mimir
+   started, the project's and the library's. **File…** takes one from any folder. The picture is shown under it.
+3. Press **Add to the project**. The picture goes in the folder `bitmaps`, or beside a main file that is in a folder.
+4. Press **Run**. The picture is shown until you press a key; then the text screen is back.
+
+To see another picture, choose it and press **Show this picture instead**: the template's file is written anew for it.
+
+To show a picture from your own code, call the routine ending in `_on` (`mc_on`, `fli_on` …) and the one ending in
+`_off` when it is to go. In the FLI modes the CPU has very little time left while the picture is drawn, and no sprite
+may be on.
+
+What a C64 cannot do is seen in the picture: the first 24 pixels of a FLI picture's lines have no picture, its last
+three lines share their colours, and two pictures in turn flicker. The templates are timed for PAL. Packed Funpaint 2
+and Drazlace files are not shown: save them unpacked first.
 
 ## Running the program
 

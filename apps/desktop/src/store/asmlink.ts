@@ -89,10 +89,12 @@ export interface AsmBlockScript {
   } | null;
   busy: boolean;
 }
-/** a template added (Macros and code → Templates): which, its settings, the SID the music plays (its key) */
-export interface AsmTemplateAdd { id: AsmTemplateId; values: Record<string, number | string>; sid: string | null }
-/** a SID the music template can play: of the library or of the project (its bytes, null while not read) */
-export interface AsmSidChoice { key: string; label: string; file: string; bytes: Uint8Array | null; from: 'library' | 'project' }
+/** a template added (Macros and code → Templates): which, its settings, the file it takes in (its key): the SID the
+ *  music plays, the picture a viewer shows */
+export interface AsmTemplateAdd { id: AsmTemplateId; values: Record<string, number | string>; input: string | null }
+/** a file a template can take in, a SID or a picture: of the library or of the project (its bytes, null while not
+ *  read), or a picture converted in Files or picked from a folder (`other`) */
+export interface AsmInputChoice { key: string; label: string; file: string; bytes: Uint8Array | null; from: 'library' | 'project' | 'other' }
 /** an item of the macro or code library put in the source shown, where the caret is: `call` a macro's call (`text` a
  *  snippet: its parameters places to type in), else its lines at the caret's line (`block`: a macro's definition, an
  *  empty line before and after it where the lines beside it have text); `lang` the assembler it is written for,
@@ -148,10 +150,12 @@ interface AsmLinkState {
   /** the project's macro file as Mimir built it last (what is in it and why; where the macros of its files the project
    *  defines itself are; null: the project has none) */
   macroFile: (CodeLibBuilt & { file: string; defined: AsmMacroDefined[] }) | null;
-  /** the templates (Macros and code → Templates): the SIDs the music can play (the project's read while `tplWanted`),
-   *  the templates' files the project has already (beside its main file), and how the project writes the hardware
+  /** the templates (Macros and code → Templates): the SIDs the music can play and the pictures a viewer can show (the
+   *  project's read while `tplWanted`), a picture picked from a folder (its key; null: none was), the templates' files the project has already (beside its main file), and how the project writes the hardware
    *  registers and KERNAL routines (Settings → Assembler project: the templates' code follows it) */
-  tplSids: AsmSidChoice[];
+  tplSids: AsmInputChoice[];
+  tplPictures: AsmInputChoice[];
+  tplPick: () => Promise<string | null>;
   tplTaken: string[];
   tplWanted: boolean;
   tplHw: Settings['hwInclude'];
@@ -215,7 +219,7 @@ const noBuilt = () => Promise.resolve(null);
 const noBlock = () => Promise.resolve({ error: 'The Assembler tab has no folder open: there is no source to put a script block in. Nothing was run.' });
 /** no folder open: no text files, no caret */
 const NO_PLACE = { cursor: null, sel: null };
-const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplTaken: [], tplHw: 'import' as Settings['hwInclude'], caret: null, selection: null, blockTarget: null, blockCount: null, blockCountWant: null, blockScript: null, blockColours: null };
+const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplPictures: [], tplPick: () => Promise.resolve(null), tplTaken: [], tplHw: 'import' as Settings['hwInclude'], caret: null, selection: null, blockTarget: null, blockCount: null, blockCountWant: null, blockScript: null, blockColours: null };
 export const useAsmLink = create<AsmLinkState>(set => ({
   program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, checkNow: noData, scriptData: noData, debugLive: noData, debugDo: none, scriptDo: none, buildDo: noBuilt, blockInfo: noData, blockRun: noBlock, flush: none, buildPrg: noBuild,
   set: p => set(p),

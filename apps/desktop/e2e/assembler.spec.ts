@@ -2213,9 +2213,9 @@ test('Templates in Macros and code: a raster IRQ with its line set and music wit
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
   await openCodeLib(page);
-  await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates\s*5/ }).click();
+  await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates\s*11/ }).click();
   const list = page.getByRole('list', { name: 'The templates' });
-  await expect(list.locator('.cl-name')).toHaveText(['Raster IRQ', 'Stable raster IRQ', 'Sprite multiplexer', 'Scroller', 'Music in an IRQ']);
+  await expect(list.locator('.cl-name')).toHaveText(['Raster IRQ', 'Stable raster IRQ', 'Sprite multiplexer', 'Scroller', 'Music in an IRQ', 'Hires picture', 'Multicolour picture', 'FLI picture', 'AFLI picture (hires FLI)', 'IFLI picture (interlaced FLI)', 'Multicolour interlace picture']);
   // the search finds them by what they do
   await page.getByRole('textbox', { name: 'Search the libraries' }).fill('sprites');
   await expect(list.locator('.cl-name')).toHaveText(['Sprite multiplexer']);
@@ -5368,7 +5368,7 @@ test('the templates write the registers and KERNAL routines as the project does:
     // (the view stays open from the project before)
     const tabs = page.getByRole('tablist', { name: 'Libraries' });
     if (!(await tabs.isVisible())) await openCodeLib(page);
-    await tabs.getByRole('tab', { name: /^Templates\s*5/ }).click();
+    await tabs.getByRole('tab', { name: /^Templates\s*11/ }).click();
   };
   const settings = page.getByRole('dialog', { name: 'Settings' });
   const choose = async (value: 'import' | 'inline' | 'none') => {

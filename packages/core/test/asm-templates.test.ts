@@ -2,13 +2,15 @@
  * to the same bytes with no likely mistake, takes its settings, and (with VICE's ROMs) does what it says in the C64. */
 import { describe, expect, it } from 'vitest';
 import { AsmC64, FRAME_CYCLES } from '../src/asm-c64';
-import { ASM_TEMPLATES, asmTemplateFile, asmTemplateText, type AsmTemplateId, type AsmTemplateNaming } from '../src/asm-templates';
+import { ASM_TEMPLATES, asmStartCall, asmTemplateFile, asmTemplateText, type AsmTemplateId, type AsmTemplateNaming } from '../src/asm-templates';
 import { checkAsm } from '../src/asm-project';
 import { hardwareInclude, hardwareNames } from '../src/render/include';
 import { SYM } from '../src/c64/symbols';
 import { asmLint } from '../src/asm-lint';
 import { findC64Roms } from '../src/node';
 import { VIC_SCREEN } from '../src/c64/vicscreen';
+import { CONV_FORMATS, convertPicture, convFile, convFormatsOf } from '../src/c64/picture-convert';
+import { colourfulPicture } from './helpers/picture';
 
 const roms = findC64Roms();
 
@@ -28,17 +30,26 @@ function testSid(): Uint8Array {
   return out;
 }
 
+/** what a template takes in: the music's SID, a viewer's picture (of its mode's first format) */
+const pictures = new Map<string, { file: string; bytes: Uint8Array }>();
+function inputOf(id: AsmTemplateId): { file: string; bytes: Uint8Array } | null {
+  const mode = ASM_TEMPLATES.find(x => x.id === id)!.picture;
+  if (!mode) return id === 'music' ? { file: 'tune.sid', bytes: testSid() } : null;
+  if (!pictures.has(id)) { const format = convFormatsOf(mode)[0]; pictures.set(id, { file: `picture.${CONV_FORMATS[format].ext}`, bytes: convFile(convertPicture(colourfulPicture(), { format }).picture, format) }); }
+  return pictures.get(id)!;
+}
+
 /** the program: the template's init called, a loop, the file imported (64tass: included); with `naming`, the template's
  *  names as the project writes them (include/c64-hardware.asm imported after it when it asks for it), and `more`: other
  *  sources the main file imports */
 function program(id: AsmTemplateId, lang: 'kickass' | '64tass', values: Record<string, number | string> = {}, loop = ['loop:', '  jmp loop'], naming?: AsmTemplateNaming, more: Record<string, string> = {}) {
-  const t = ASM_TEMPLATES.find(x => x.id === id)!, sid = id === 'music' ? { file: 'tune.sid', bytes: testSid() } : null;
+  const t = ASM_TEMPLATES.find(x => x.id === id)!, sid = inputOf(id);
   const f = asmTemplateFile(id, lang, values, sid, naming), text = f.text;
   const imp = (p: string) => (lang === 'kickass' ? `#import "${p}"` : `.include "${p}"`);
   const inc: Record<string, string> = f.include ? { 'include/c64-hardware.asm': hardwareInclude({ hexCase: 'lower', assembler: lang === '64tass' ? '64tass' : 'kick' }) } : {};
   const vfs: Record<string, string | Uint8Array> = {
     'main.asm': ['* = $1000', 'start:', `  jsr ${t.init}`, ...loop, imp(t.file), ...Object.keys({ ...inc, ...more }).map(imp), ''].join('\n'),
-    [t.file]: text, ...inc, ...more, ...(sid ? { 'tune.sid': sid.bytes } : {}),
+    [t.file]: text, ...inc, ...more, ...(sid ? { [sid.file]: sid.bytes } : {}),
   };
   const c = checkAsm(vfs, 'main.asm', lang);
   return { t, f, text, vfs, c };
@@ -63,6 +74,19 @@ describe('the Assembler\'s templates', () => {
     }
   });
 
+  it('the call goes first in the program when the caret is above all code, else where the caret is', () => {
+    const kick = ['// demo: a C64 program', '', 'BasicUpstart2(start)', '', 'start:', '        rts', ''];
+    for (const caret of [1, 3, 5]) expect(asmStartCall(kick, caret, 6, 'fli_show'), `caret ${caret}`).toEqual(['        jsr fli_show', '        rts']);
+    expect(asmStartCall(kick, 6, 6, 'fli_show')).toBeNull();
+    // (a label on the instruction's line stays in front of the call)
+    const tass = ['; demo', '        * = $0801', '        .byte $0b, $08', '', 'start   rts'];
+    expect(asmStartCall(tass, 1, 5, 'mc_show')).toEqual(['start   jsr mc_show', '        rts']);
+    expect(asmStartCall(['start: lda #0'], 0, 1, 'x')).toEqual(['start: jsr x', '       lda #0']);
+    // code above the start at the caret: a routine's, left where it is
+    expect(asmStartCall(['wait:', '        inx', '        rts', 'start:', '        jmp wait'], 2, 5, 'x')).toBeNull();
+    expect(asmStartCall(['inc:   nop', 'start: rts'], 1, 2, 'x')).toBeNull();
+  });
+
   it('take their settings: a raster line, the sprites, the row and the text, the song', () => {
     expect(program('raster', 'kickass', { line: 0x123 }).text).toContain('.const IRQ_LINE = $0123');
     expect(program('raster', '64tass', { line: 999 }).text).toContain('IRQ_LINE = $0137'); // (311 at most)
@@ -79,7 +103,7 @@ describe('the Assembler\'s templates', () => {
   it('name the hardware registers and KERNAL routines as the project writes them, to the same bytes: from include/c64-hardware.asm, defined in the file, none again that the program has', () => {
     // (an instruction on an address of the system's, the screen's, the I/O's or the KERNAL's)
     const addressed = /^\s+[a-z]{3}\s+\$(0[3-7]|d[0-9a-f]|e[0-9a-f])[0-9a-f]{2}\b/m;
-    const addrOf = (name: string) => [...SYM.exact.values()].find(s => s.name === name)!.addr;
+    const addrOf = (name: string) => ([...SYM.exact.values()].find(s => s.name === name)?.addr ?? SYM.regions.find(r => r.name === name)!.start);
     const ok = (p: ReturnType<typeof program>, tag: string) => expect(p.c.ok, `${tag}: ${p.c.problems.map(x => `${x.file}:${x.line} ${x.msg}`).join('; ')}`).toBe(true);
     for (const t of ASM_TEMPLATES) for (const lang of ['kickass', '64tass'] as const) {
       const tag = `${t.id} ${lang}`, kick = lang === 'kickass';
@@ -87,7 +111,7 @@ describe('the Assembler\'s templates', () => {
       ok(plain, tag);
       expect(plain.text, tag).toMatch(addressed);
       expect(plain.f).toMatchObject({ names: [], defined: [], include: false, clash: null });
-      expect(asmTemplateFile(t.id, lang, {}, t.id === 'music' ? { file: 'tune.sid', bytes: testSid() } : null, { hw: 'none' }).text, tag).toBe(plain.text);
+      expect(asmTemplateFile(t.id, lang, {}, inputOf(t.id), { hw: 'none' }).text, tag).toBe(plain.text);
 
       // from the include: the main file imports it, the file defines none
       const inc = program(t.id, lang, {}, undefined, { hw: 'import' });
@@ -95,7 +119,7 @@ describe('the Assembler\'s templates', () => {
       expect(inc.f.include, tag).toBe(true);
       expect(inc.f.defined, tag).toEqual([]);
       expect(inc.text, tag).not.toMatch(addressed);
-      expect(inc.text, tag).toMatch(/^\s+jmp IRQ_(HANDLER|EXIT)\b/m);
+      if (/\$ea(31|81)/.test(plain.text)) expect(inc.text, tag).toMatch(/^\s+jmp IRQ_(HANDLER|EXIT)\b/m);
       expect(inc.f.names.every(n => hardwareNames().has(n)), tag).toBe(true);
       expect(image(inc.c), tag).toEqual(bytes);
       const lint = (p: ReturnType<typeof program>) => asmLint(p.c, Object.entries(p.vfs).filter(([, v]) => typeof v === 'string').map(([path, text]) => ({ path, text: text as string })), lang).filter(l => l.level === 'warning');
@@ -119,7 +143,7 @@ describe('the Assembler\'s templates', () => {
       ok(clash, `${tag} clash`);
       expect(clash.f.include, tag).toBe(false);
       expect(mine.has(clash.f.clash ?? ''), tag).toBe(true);
-      expect([...clash.f.defined].sort(), tag).toEqual(inc.f.names.filter(n => n !== first).sort());
+      expect([...clash.f.defined].sort(), tag).toEqual(inc.f.names.filter(n => !mine.has(n)).sort());
       expect(clash.text, tag).toContain(`not from include/c64-hardware.asm: the program defines ${clash.f.clash} itself`);
       expect(image(clash.c), tag).toEqual(bytes);
 

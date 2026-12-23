@@ -52,7 +52,8 @@ async function build(lang: ScriptLang, vfs: Vfs): Promise<{ load: number; bytes:
 
 for (const lang of ['kickass', '64tass'] as const) {
   describe.skipIf(lang === 'kickass' ? !kick : !tass)(`the templates with the real ${lang === 'kickass' ? 'Kick Assembler' : '64tass'}`, () => {
-    for (const t of ASM_TEMPLATES) it(`${t.title}: the bytes Mimir's check gives`, async () => {
+    // (the pictures' viewers: asm-picture-templates.integration.test.ts)
+    for (const t of ASM_TEMPLATES.filter(x => !x.picture)) it(`${t.title}: the bytes Mimir's check gives`, async () => {
       const s = t.id === 'music' ? { file: 'tune.sid', bytes: sid() } : null;
       const vfs: Vfs = {
         'main.asm': ['* = $1000', 'start:', `        jsr ${t.init}`, 'loop:   jmp loop', lang === 'kickass' ? `#import "${t.file}"` : `.include "${t.file}"`, ''].join('\n'),

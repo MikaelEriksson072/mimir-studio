@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { openScriptPicker, pickScript, scriptPicker, stubDialogs, toast } from './helpers';
+import { openScriptPicker, pickScript, scriptPicker, stubDialogs, settledBox, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -26,8 +26,10 @@ async function open(work: string, app: ElectronApplication, page: Page, name: st
   // (the editor has only the lines in view: rolled to the top, then down to the line)
   const at = async (t: RegExp) => {
     const m = page.locator('.scr-editor .monaco-editor').first(), box = (await m.boundingBox())!;
-    for (let k = 0; !(await line(t).isVisible()) && k < 20; k++) { await page.mouse.move(box.x + 200, box.y + 100); await page.mouse.wheel(0, k ? 200 : -5000); await page.waitForTimeout(150); }
-    await line(t).click(); if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
+    // (a line just under the editor's foot is drawn too, and a click there scrolls it as it lands)
+    const inView = async () => { const b = (await line(t).isVisible()) ? await line(t).boundingBox() : null; return !!b && b.y >= box.y && b.y + b.height <= box.y + box.height - 24; };
+    for (let k = 0; !(await inView()) && k < 20; k++) { await page.mouse.move(box.x + 200, box.y + 100); await page.mouse.wheel(0, k ? 120 : -5000); await page.waitForTimeout(150); }
+    await settledBox(line(t)); await line(t).click(); if ((await rail.getAttribute('aria-expanded')) !== 'true') await rail.click(); };
   return { file, block, at, line, disk: () => readFileSync(file, 'utf8').replace(/\r\n/g, '\n'),
     script: block.getByRole('button', { name: 'Script', exact: true }), state: block.getByRole('status', { name: 'How the block stands' }), input: (n: string) => block.getByRole('textbox', { name: `Input ${n}`, exact: true }) };
 }

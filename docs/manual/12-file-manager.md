@@ -628,6 +628,11 @@ With several pictures marked, the arrows at the top step through them (*1 of 3*)
 settings. **Convert all** converts every one of them with the settings as they are and writes each under its own
 name.
 
+### Seeing the picture on a C64
+
+In an Assembler project, **Macros and code → Templates** has code that shows each of these formats, with the picture
+you just converted chosen. See [Showing a picture](10-assembler.md#showing-a-picture).
+
 ## Keys
 
 All the keys of the Files window and the directory art editor are listed in

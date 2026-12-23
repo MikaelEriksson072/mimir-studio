@@ -27,7 +27,7 @@ import { ultimateCall } from './ultimate';
 import type { Files } from './files';
 import { htmlToPdf, pdfPages } from './print-pdf';
 import { findInFolder, startFolder, toolLook } from './locate';
-import { openC64File } from '@mimir/core';
+import { openC64File, PICTURE_FILE_EXT } from '@mimir/core';
 import { findEditors } from '@mimir/core/node';
 import { openedPrg } from './project-fs';
 import {
@@ -115,6 +115,7 @@ const ASM_PICK: Record<AsmPickDataRequest['kind'], { what: string; name: string;
   screen: { what: 'screen', name: 'Screens (1000 bytes)', ext: ['bin', 'scr', 'raw', 'prg'] },
   music: { what: 'music', name: 'SID music (PSID or RSID)', ext: ['sid'] },
   data: { what: 'data', name: 'Data', ext: ['bin', 'raw', 'dat', 'prg'] },
+  picture: { what: 'template', name: 'C64 pictures (Koala, Art Studio, Doodle, FLI, AFLI, Gunpaint, Funpaint, Drazlace …)', ext: [...Object.values(PICTURE_FILE_EXT).flat(), 'prg'] },
 };
 
 /** the folder a dialog of the File menu's choices starts in and is kept for: a cartridge's and a snapshot's their own,

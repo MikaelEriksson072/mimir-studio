@@ -110,7 +110,7 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
   const shown = !dock || dockOpen;
   const { listing, loading, error, kind: picked, q, color, open, unfolded, tpl, set, load, save, remove, importFiles, exportMacros } = useCodeLib();
   // the Templates shown in place of a library (an Assembler project's); while they are, the Assembler reads the
-  // project's SIDs for the music
+  // project's SIDs for the music and its pictures
   const showTpl = !!templates && !!lang && tpl && shown;
   useEffect(() => {
     if (!showTpl) return;
@@ -405,7 +405,7 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
       {!showTpl && error && <p className="side-hint err-text" role="alert">{error}</p>}
       {!showTpl && project && kind === 'macro' && lang && <ProjectMacros project={project} built={built} lang={lang} fileName={fileName} onTakeOut={(names, colls) => fileChange(names, colls, false)} />}
       {showTpl ? <div className="cl-list at-list" role="list" aria-label="The templates">
-        <TemplateList lang={lang!} q={q} onAdd={(id, values, sid) => templates!.onAdd({ id, values, sid })} onCopy={onCopy} />
+        <TemplateList lang={lang!} q={q} onAdd={(id, values, input) => templates!.onAdd({ id, values, input })} onCopy={onCopy} />
       </div>
       : <div className="cl-list" ref={listRef} role="list" aria-label={`The ${T.lib}`}>
         {groups.map(g => (

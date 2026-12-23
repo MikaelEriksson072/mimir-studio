@@ -1,7 +1,7 @@
 /* =====================================================================
  * Ready-made code for the Assembler (spec 10.8, the Templates tab of Macros and code): a raster IRQ, a stable raster
- * IRQ, a sprite multiplexer, a scroller and music played from a raster IRQ. Each is a file of its own that the project gets (the
- * main file imports it), with its settings as constants at the top and an init routine to call once; the code it runs
+ * IRQ, a sprite multiplexer, a scroller, music played from a raster IRQ, and a viewer for the C64 pictures of each
+ * graphics mode (asm-picture-templates.ts). Each is a file of its own that the project gets (the main file imports it), with its settings as constants at the top and an init routine to call once; the code it runs
  * a frame is in a routine of its own (irq_frame, stable_code, mux_frame) for the program's own code. They go through
  * the KERNAL's IRQ vector at $0314, so the KERNAL (the keyboard, the jiffy clock) and BASIC go on working; each sets the
  * raster IRQ for itself, so a program uses one of them at a time (music_play can be called from another's frame code).
@@ -11,15 +11,20 @@
  * ===================================================================== */
 import type { ScriptLang, Settings } from './types';
 import { parsePsid, type PsidInfo } from './c64/psid';
+import { OPC } from './cpu/opcodes';
 import { hwSymbol } from './c64/symbols';
 import { hardwareNames } from './render/include';
+import type { ConvMode } from './c64/picture-convert';
+import { PICTURE_TEMPLATES, pictureFilesOf, pictureTemplate } from './asm-picture-templates';
 
-export type AsmTemplateId = 'raster' | 'stable' | 'mux' | 'scroller' | 'music';
+/** the pictures' viewers are called by their graphics mode */
+export type AsmTemplateId = 'raster' | 'stable' | 'mux' | 'scroller' | 'music' | ConvMode;
 
-/** a setting of a template: a number (a raster line, a count), a text, or the SID (music) */
+/** a setting of a template: a number (a raster line, a count), a text, or the file it takes: the SID (music) or the
+ *  picture (a viewer) */
 export interface AsmTemplateSetting {
   key: string; label: string; help: string;
-  kind: 'number' | 'text' | 'sid';
+  kind: 'number' | 'text' | 'sid' | 'picture';
   value: number | string;
   min?: number; max?: number;
   /** a number written in hex ($80): a raster line */
@@ -31,10 +36,22 @@ export interface AsmTemplate {
   title: string;
   /** what it does, in a few sentences */
   about: string;
-  /** the file it adds (music: and the SID beside it), its init routine to call once, its frame routine */
+  /** the graphics mode of the pictures it shows */
+  picture?: ConvMode;
+  /** the file it adds (music: and the SID beside it; a viewer: and the picture), its init routine to call once, its frame routine */
   file: string; init: string; frame: string | null;
   settings: AsmTemplateSetting[];
 }
+
+/** the viewer of a graphics mode's pictures */
+const viewer = (mode: ConvMode): AsmTemplate => ({
+  id: mode, picture: mode, title: PICTURE_TEMPLATES[mode].title, file: PICTURE_TEMPLATES[mode].file, init: `${mode}_show`, frame: null,
+  about: `${PICTURE_TEMPLATES[mode].about} For a file of ${pictureFilesOf(mode)}, as Convert picture in Files writes them. ${mode}_on shows it while your code goes on, ${mode}_off gives the text screen back.`,
+  settings: [
+    { key: 'picture', label: 'Picture', help: `The picture's file: ${pictureFilesOf(mode)}`, kind: 'picture', value: '' },
+    { key: 'border', label: 'Border', help: 'The border\'s colour, 0-15 (0 is black)', kind: 'number', value: 0, min: 0, max: 15 },
+  ],
+});
 
 export const ASM_TEMPLATES: readonly AsmTemplate[] = [
   {
@@ -68,6 +85,7 @@ export const ASM_TEMPLATES: readonly AsmTemplate[] = [
       { key: 'song', label: 'Song', help: 'The song to play (1 is the first)', kind: 'number', value: 1, min: 1, max: 256 },
     ],
   },
+  ...(['hires', 'mc', 'fli', 'afli', 'ifli', 'mci'] as const).map(viewer),
 ];
 
 const h2 = (n: number) => `$${(n & 0xff).toString(16).padStart(2, '0')}`;
@@ -512,10 +530,10 @@ function scroller(row: number, text: string): string[] {
   ];
 }
 
-/** what the music template knows of the SID: its header, read */
-export interface AsmTemplateSid { file: string; bytes: Uint8Array }
+/** the file a template takes in: the SID the music plays, the picture a viewer shows (its path from the template's file) */
+export interface AsmTemplateInput { file: string; bytes: Uint8Array }
 
-function music(sid: AsmTemplateSid, song: number): { lines: string[]; info: PsidInfo } {
+function music(sid: AsmTemplateInput, song: number): { lines: string[]; info: PsidInfo } {
   const info = parsePsid(sid.bytes);
   const songNo = Math.min(info.songs || 1, Math.max(1, song)) - 1;
   // where its music is in the file: after the header, and after the load address when the header has none
@@ -603,11 +621,11 @@ function namedLines(lines: readonly string[]): { lines: string[]; used: Map<stri
 }
 
 /** A template's file in the language `lang`, with the settings given (missing: the template's own). For the music, the
- *  SID (its file's name and bytes); its header is read, a problem with it thrown. `naming`: the hardware registers and
+ *  SID (its file's name and bytes; its header is read), for a viewer the picture; a problem with it is thrown. `naming`: the hardware registers and
  *  KERNAL routines by name (missing: their addresses, $d020 and $ea31). By name, the names come from
  *  include/c64-hardware.asm (`include`: for the program to import) when the project writes them so and the program has
  *  none of the include's names itself; else those the program lacks are defined at the file's top. */
-export function asmTemplateFile(id: AsmTemplateId, lang: ScriptLang, values: Readonly<Record<string, number | string>> = {}, sid?: AsmTemplateSid | null, naming?: AsmTemplateNaming): AsmTemplateFile {
+export function asmTemplateFile(id: AsmTemplateId, lang: ScriptLang, values: Readonly<Record<string, number | string>> = {}, input?: AsmTemplateInput | null, naming?: AsmTemplateNaming): AsmTemplateFile {
   const t = ASM_TEMPLATES.find(x => x.id === id)!;
   let lines: string[];
   switch (id) {
@@ -616,10 +634,13 @@ export function asmTemplateFile(id: AsmTemplateId, lang: ScriptLang, values: Rea
     case 'mux': lines = spriteMux(setting(t, values, 'sprites') as number); break;
     case 'scroller': lines = scroller(setting(t, values, 'row') as number, setting(t, values, 'text') as string); break;
     case 'music': {
-      if (!sid) throw new Error('Choose the SID whose music it plays');
-      lines = music(sid, setting(t, values, 'song') as number).lines;
+      if (!input) throw new Error('Choose the SID whose music it plays');
+      lines = music(input, setting(t, values, 'song') as number).lines;
       break;
     }
+    default:
+      if (!input) throw new Error('Choose the picture it shows');
+      lines = pictureTemplate(id, input.file, input.bytes, setting(t, values, 'border') as number, irqOn);
   }
   let names: string[] = [], defined: string[] = [], include = false, clash: string | null = null;
   if (naming && naming.hw !== 'none') {
@@ -643,11 +664,11 @@ export function asmTemplateFile(id: AsmTemplateId, lang: ScriptLang, values: Rea
 }
 
 /** A template's file in the language `lang` (asmTemplateFile's text). */
-export function asmTemplateText(id: AsmTemplateId, lang: ScriptLang, values: Readonly<Record<string, number | string>> = {}, sid?: AsmTemplateSid | null, naming?: AsmTemplateNaming): string {
-  return asmTemplateFile(id, lang, values, sid, naming).text;
+export function asmTemplateText(id: AsmTemplateId, lang: ScriptLang, values: Readonly<Record<string, number | string>> = {}, input?: AsmTemplateInput | null, naming?: AsmTemplateNaming): string {
+  return asmTemplateFile(id, lang, values, input, naming).text;
 }
 
-/** what a template is in 64tass: its comments with ;, its constants with =, its text in screen codes, the binary */
+/** what a template is in 64tass: its comments with ;, its constants with =, its text in screen codes, the binary, the loop */
 function toTass(line: string): string[] {
   const cut = line.indexOf('//');
   // (no // in the templates' strings)
@@ -658,7 +679,30 @@ function toTass(line: string): string[] {
   if ((m = /^(\w+:\s*)\.text\s+(".*")\s*$/.exec(code))) return [`${m[1].trimEnd()}`, '        .enc "screen"', `        .text ${m[2]}`, '        .enc "none"'];
   if ((m = /^(\s*)\.import binary\s+(".*")\s*,\s*(.*)$/.exec(code))) return [withCmt(`${m[1]}.binary ${m[2]}, ${m[3].trim()}`)];
   if ((m = /^\*\s*=\s*(\S+)(\s+".*")?\s*$/.exec(code))) return [withCmt(`* = ${m[1]}`)];
+  if ((m = /^(\s*)\.for \(var (\w+) = ([^;]+); ([^;]+); \2\+\+\) \{\s*$/.exec(code))) return [withCmt(`${m[1]}.for ${m[2]} := ${m[3]}, ${m[4]}, ${m[2]} += 1`)];
+  if ((m = /^(\s*)\}\s*$/.exec(code))) return [withCmt(`${m[1]}.endfor`)];
   return [withCmt(code)];
+}
+
+const MNEMONICS = new Set(OPC.map(o => o.mn.toLowerCase()));
+/** the mnemonic of the instruction on a line of a source (after its label, if any), and where it starts; null: none */
+function instructionOn(line: string): { at: number } | null {
+  const m = /^(\s*)(?:([A-Za-z_@!][\w.]*:?)(\s+))?([A-Za-z]{3})(?![\w:.])/.exec(line);
+  if (m && !(m[2] && MNEMONICS.has(m[2].toLowerCase())) && MNEMONICS.has(m[4].toLowerCase())) return { at: m[0].length - 3 };
+  const own = /^\s*([A-Za-z]{3})(?![\w:.])/.exec(line);
+  return own && MNEMONICS.has(own[1].toLowerCase()) ? { at: own[0].length - 3 } : null;
+}
+
+/** Where a template's call goes when the caret is above all code (a program just opened: in its first comment, or on
+ *  BasicUpstart2), where it would never run: first in the program. `entry`: the line (from 1) of the instruction it
+ *  starts with, whose new lines come back; a label before the instruction keeps its place in front of the call. Null:
+ *  there is code at the caret or above it, and the call goes there. */
+export function asmStartCall(lines: readonly string[], caret: number, entry: number, init: string): string[] | null {
+  if (caret >= entry || lines.slice(0, caret).some(l => instructionOn(l))) return null;
+  const line = lines[entry - 1] ?? '', at = instructionOn(line)?.at;
+  if (at == null) return null;
+  const before = line.slice(0, at);
+  return [`${before}jsr ${init}`, `${before.replace(/\S/g, ' ')}${line.slice(at)}`];
 }
 
 /** the SID's header read for the template's settings (its songs, the one it starts with), null when it is no SID */

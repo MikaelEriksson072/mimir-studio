@@ -18,6 +18,9 @@ function img(w: number, h: number, at: (x: number, y: number) => number | readon
   }
   return { width: w, height: h, data };
 }
+/** the raster line of a FLI picture whose colours line `y` has: its own, but the last three have the 197th's (the VIC-II
+ *  makes no bad line below raster line $f7) */
+const fliLine = (y: number) => Math.min(y, 196);
 /** numbers that look random, the same each time */
 function rng(seed: number) { let s = seed >>> 0; return (n: number) => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return Math.floor((s / 4294967296) * n); }; }
 /** `n` different colours of the 16, none of `not` */
@@ -55,7 +58,7 @@ describe('convertPicture: pictures the C64 can show are kept as they are', () =>
   it('FLI: a colour a cell and two more for each raster line of it, right of the first three columns', () => {
     const r = rng(3), bg = 0, ram = Array.from({ length: 1000 }, () => pick(r, 1, [bg])[0]);
     const line = Array.from({ length: 8000 }, (_, k) => [bg, ...pick(r, 2, [bg, ram[k >> 3]]), ram[k >> 3]]), two = Array.from({ length: 160 * H }, () => r(4));
-    const at = (x: number, y: number) => line[((y >> 3) * 40 + (x >> 2)) * 8 + (y & 7)][two[y * 160 + x]];
+    const at = (x: number, y: number) => line[((y >> 3) * 40 + (x >> 2)) * 8 + (fliLine(y) & 7)][two[y * 160 + x]];
     for (const format of ['fli', 'bml'] as const) {
       const res = convertPicture(img(160, H, at), { ...plain, format }), p = res.picture;
       expect(p.screens.length).toBe(8);
@@ -82,12 +85,21 @@ describe('convertPicture: pictures the C64 can show are kept as they are', () =>
 
   it('AFLI: two colours for each raster line of a cell; the first three columns are light grey', () => {
     const r = rng(4), line = Array.from({ length: 8000 }, () => pick(r, 2)), bit = Array.from({ length: W * H }, () => r(2));
-    const at = (x: number, y: number) => line[((y >> 3) * 40 + (x >> 3)) * 8 + (y & 7)][bit[y * W + x]];
+    const at = (x: number, y: number) => line[((y >> 3) * 40 + (x >> 3)) * 8 + (fliLine(y) & 7)][bit[y * W + x]];
     const res = convertPicture(img(W, H, at), { ...plain, format: 'afl' }), f = convFrames(res.picture)[0];
     expect(res.diff).toBe(0);
     expect(differ(f, Array.from({ length: W * H }, (_, i) => at(i % W, Math.floor(i / W))), 24)).toBe(0);
     expect(f[0]).toBe(15);
     expect(f[199 * W + 23]).toBe(15);
+  });
+
+  it('the FLI modes: the last three raster lines have the colours of the 197th, in the file too', () => {
+    const r = rng(5), noise = Array.from({ length: W * H }, () => r(16)), at = (x: number, y: number) => noise[y * W + x];
+    for (const format of CONV_FORMAT_LIST.filter(f => CONV_MODES[CONV_FORMATS[f].mode].bug)) {
+      const p = conv(img(W, H, at), { ...plain, format });
+      for (const s of [p.screens, p.screens2 ?? p.screens]) for (const k of [5, 6, 7]) expect([...s[k].subarray(960)], `${format} ${k}`).toEqual([...s[4].subarray(960)]);
+      expect([...p.screens[5].subarray(920, 960)], format).not.toEqual([...p.screens[4].subarray(920, 960)]);
+    }
   });
 
   it('a screen of one colour is that colour in every mode, with every dither', () => {

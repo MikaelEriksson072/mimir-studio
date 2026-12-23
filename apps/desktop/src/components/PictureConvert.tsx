@@ -13,6 +13,7 @@ import type { FmResult } from '../../shared/ipc';
 import { Icon } from '../lib/icons';
 import { keepConvPrefs, keptConvPrefs, readPcPicture, type ConvPrefs } from '../lib/picconv';
 import type { ToastKind } from '../lib/types';
+import { offerPicture } from '../store/pictures';
 import { cx, errorText } from '../lib/util';
 import type { PictureApi, PictureMade } from '../workers/picture.worker';
 
@@ -183,6 +184,8 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
       if (r.exists?.length) { there.push(f); continue; }
       did.push(r.made ?? f.name);
       done(to, r.made ?? f.name);
+      // (the Assembler's templates show it: Macros and code → Templates)
+      offerPicture(f.name, f.bytes, (to === 'other' ? other : here) ?? '');
       if (r.not?.length) not.push(...r.not);
     }
     setBusy(null);

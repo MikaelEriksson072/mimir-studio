@@ -628,7 +628,7 @@ export const asmWriteSchema = z.object({ dir: asmDir, path: asmPath, text: z.str
 export const ASM_DATA_MAX = 0x10000 + 0x100;
 /** the most a file the Assembler writes of bytes holds: a block's file, a release's disk, tape or cartridge image */
 export const ASM_WRITE_MAX = 16 * 1024 * 1024;
-export const asmPickDataSchema = z.object({ dir: asmDir, kind: z.enum(['sprite', 'charset', 'bitmap', 'screen', 'music', 'data']) }).strict();
+export const asmPickDataSchema = z.object({ dir: asmDir, kind: z.enum(['sprite', 'charset', 'bitmap', 'screen', 'music', 'data', 'picture']) }).strict();
 export const asmPickImportSchema = z.object({ dir: asmDir, image: z.boolean().optional() }).strict();
 /** the most a file Import reads holds (a TAP of a whole tape), and all of them together */
 export const ASM_IMPORT_MAX = 32 * 1024 * 1024;

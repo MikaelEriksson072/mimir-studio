@@ -220,6 +220,7 @@ mimir-studio/
 │  ├─ src/script-block.ts          Skriptblockens typer och skriptets `block`: @in/@out, värden mot typ, bytes (10.3, 10.7)
 │  ├─ src/asm-write.ts             Assemblern: ändrade bytes tillbaka i raderna som skriver dem (det man ritar) (10.7)
 │  ├─ src/asm-cycles.ts            Assemblern: varje rads cykler, koden i valda rader (cyclePath) (10.7)
+│  ├─ src/asm-picture-templates.ts  Assemblerns mallar som visar C64-bilder: varje filformats delar, visaren per läge, en bildfil läst (10.8)
 │  ├─ src/asm-names.ts             Assemblern: var ett namn står och definieras (referenser, namnbyte, översikt) (10.7)
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
 │  ├─ src/screen-doc.ts            skärmeditorn: en textskärm som dokument, verktygen, stegen, källkoden, en skärm i källan och i en debuggad maskin (10.9)
@@ -7955,7 +7956,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     markören, att blocket sätts in ovanför raden, datumformaten, att en egen mall gäller alla projekt.
   - Inte byggt: mallar per projekt, ett block som uppdateras (till exempel ett ändringsdatum), att exportera och
     importera mallar, fält som läses ur koden (parametrar ur ett `.macro`).
-- **Templates**: färdig kod (en raster-IRQ, en stabil raster-IRQ, en sprite-multiplexer, en scroller, musik i en IRQ)
+- **Templates**: färdig kod (en raster-IRQ, en stabil raster-IRQ, en sprite-multiplexer, en scroller, musik i en IRQ,
+  visare för C64-bilder)
   är en flik i *Macros and code*, se 10.8.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
   och editorns markör sätts på den (fokus stannar där det är), så att markörens radmarkering inte ser ut som en andra
@@ -9347,6 +9349,37 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
       `$d016` (38 kolumner), en under sätter tillbaka. Var åttonde pixel flyttas raden ett tecken; texten slutar med 0.
     - *Music in an IRQ* (`music.asm`): en SID ur biblioteket eller projektet läggs bredvid och importeras på sin
       laddadress (`.import binary`, 64tass `.binary`). `music_init` startar vald låt och avbrottet; `music_play`.
+    - *Visare för C64-bilder*, en per grafikläge (se nedan).
+  - **Visarna** (2026-12-23, `asm-picture-templates.ts`; användaren: "skapa code templets för att visa olika c64
+    bildformat(låter användaren se konverterade bilder från file commander)"). En mall per läge i Convert picture
+    (13.5w), och var och en tar lägets alla filformat, så att det som konverterats i Files syns på en C64:
+    | Mall | Fil | Rutiner | Tar |
+    |---|---|---|---|
+    | Hires picture | `show_hires.asm` | `hires_…` | `.art`, `.dd` |
+    | Multicolour picture | `show_multicolour.asm` | `mc_…` | `.kla`, `.ocp` |
+    | FLI picture | `show_fli.asm` | `fli_…` | `.fli`, `.bml` |
+    | AFLI picture | `show_afli.asm` | `afli_…` | `.afl` |
+    | IFLI picture | `show_ifli.asm` | `ifli_…` | `.gun`, `.fp2` |
+    | Multicolour interlace picture | `show_interlace.asm` | `mci_…` | `.drl` |
+    - `<läge>_show` visar bilden tills en tangent trycks och ger sedan textskärmen tillbaka; `<läge>_on` och
+      `<läge>_off` är för egen kod. Inställningar: bilden och ramens färg (0-15).
+    - Bildfilen importeras som den är: varje del (bitmap, skärmar, färger, bakgrund) med sitt läge och sin längd i
+      filen, på adressen där VIC:en läser den (`$4000`-banken; andra bilden i `$8000`-banken, för IFLI kopierad till
+      RAM:et på `$c000-$ffff`). Blocken är märkta (`@block`), så Graphics och Inspectorn visar dem.
+    - *FLI*: en stabil raster-IRQ (som *Stable raster IRQ*), sedan 196 utrullade rader om 23 cykler som skriver
+      `$d018` och `$d011` (i cykel 14) så att varje rad blir en badline. Med `.bml` och `.gun` sätts också radens
+      bakgrund. Två bilder i tur (IFLI, MCI) byter bank och X-scroll en gång per bildruta.
+    - *De tre sista raderna* i en FLI-bild (197-199) har färgerna från rad 196: efter rasterrad `$f7` gör VIC:en inga
+      badlines. Konverteraren räknar med det (13.5w).
+    - Formatet avgörs av filnamnets ändelse, annars av längd och laddadress (`pictureFileFormat`). En packad fil
+      (Funpaint 2, Drazlace) eller en för kort säger vad som är fel.
+    - *Valet av bild* i fliken: de som konverterats i Files sedan appen startade (den senaste är vald i sin mall,
+      `store/pictures.ts`), projektets bildfiler, bibliotekets bitmappar (som `.kla` eller `.art`) och **File…**, en fil
+      ur vilken mapp som helst. Bara bilder i mallens läge visas i listan. Under valet visas bilden som en C64 visar den
+      och formatet.
+    - *Add to the project* lägger bilden i `bitmaps/` (bredvid huvudfilen om den ligger i en mapp; finns en annan bild
+      med namnet får den ett eget). Finns mallens fil redan heter knappen **Show this picture instead**: filen skrivs om
+      för den nya bilden (ett steg att ångra), utan en import eller ett anrop till.
   - **Språken.** Mallarna skrivs i Kick Assemblers syntax och ges till ett 64tass-projekt i dess egen: `;`, `namn =`,
     `.enc "screen"` runt `.text`, och `.binary`.
   - **Namn eller adresser** (2026-12-07, `asmTemplateFile(…, { hw, have })`): mallarnas I/O-register och KERNAL-rutiner
@@ -9371,13 +9404,18 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
     Assemblern projektets `.sid`-filer åt musiken (`tplWanted` i `store/asmlink.ts`).
   - ***Add to the project*** (eller ett dubbelklick på raden, med inställningarna som de står; något som hindrar öppnar
     mallen i stället) skriver filen bredvid huvudfilen (för musiken även SID:en), importerar den där och sätter
-    `jsr <init>` vid markören. Vyn ber Assemblern om det (`asmlink` `template`).
+    `jsr <init>` vid markören. Står markören ovanför all kod, som i ett program man just öppnat, hamnar anropet först i
+    programmet, där det körs (`asmStartCall`, 2026-12-23; förut i filens första kommentar, där det aldrig kördes). Vyn
+    ber Assemblern om det (`asmlink` `template`).
   - **Prövat:**
     - Varje mall assemblerar i båda språken till samma byte, utan troliga misstag, med Mimirs kontroll och med riktiga
       KickAss och 64tass.
     - I hela C64:an: raster-IRQ:n på sin rad; den stabila på cykel 9 på rad 129 i 40 bilder trots upp till 7 cyklers
       jitter; multiplexern med 16 sprites i VIC:ens bild och 8 avbrott per bild; scrollern; musiken med vald låt och
       ett spel per bild.
+    - Visarna: alla tio filformaten punkt för punkt i Mimirs C64 och i VICE (skärmbilder av x64sc), båda bilderna i
+      tur, samma bytes med riktiga KickAss och 64tass, textskärmen tillbaka efter en tangent, en egen bakgrund per
+      rasterrad (`.bml`, `.gun`). e2e/picture-templates.spec.ts: konvertera i Files, välj, lägg till, kör, byt bild.
 
 ### 10.9 Skärmeditorn
 
@@ -14899,6 +14937,7 @@ RECOIL:s källkod):
 | Multicolour interlace | två multicolor-bilder i tur och ordning, den andra en punkt åt höger | Drazlace `.drl` ($5800, 18242, opackad) |
 
 FLI-lägena kan inte rita skärmens tre första kolumner (24 punkter, "FLI-buggen"): bilden passas in bredvid dem.
+De tre sista raderna (197-199) delar färger med rad 196: VIC:en gör inga badlines efter rasterrad `$f7` (`fliRun`).
 FLI Designers och Funpaint 2:s filer har ingen plats för bakgrundsfärgen: den är svart. Filen är programmet som
 respektive editor sparar (PRG med laddadress), `convFile`.
 
@@ -14957,11 +14996,14 @@ först); i en diskavbild, ett band eller ett arkiv läggs den in som PRG med `co
 **Open in Mimir** säger för en PC-bild att Convert… i Files gör den till en C64-bild (lib/openkind.ts, som nu känner
 alla bildändelserna).
 
-**Inte gjort.** Ingen körbar visare (ett program som visar bilden med RUN) skrivs; packade varianter av Funpaint 2
+**Visa bilden på en C64.** Assemblerns mallar *Hires picture* … *Multicolour interlace picture* (10.8) visar alla
+formaten här; en bild som just konverterats är vald i sin mall.
+
+**Inte gjort.** Files skriver ingen körbar visare själv (mallarna ovan gör en); packade varianter av Funpaint 2
 och Drazlace skrivs inte (de opackade läses av samma program); FLI-bildernas bakgrund är en för hela bilden, också i
 formaten som har plats för en per rasterrad.
 
-**Tester.** core test/picture-convert.test.ts (26): bilder en C64 kan visa kommer ut oförändrade i varje läge;
+**Tester.** core test/picture-convert.test.ts (27): bilder en C64 kan visa kommer ut oförändrade i varje läge;
 dither-andelar i linjärt ljus, mönster, tillåtna färger, bakgrund, inpassning, justeringar; varje filformats storlek,
 laddadress och layout läst tillbaka med en egen RECOIL-lik läsare; avkodarna. desktop test/files.test.ts (`put` i
 mapp, diskavbild, C64 Ultimate; schemat). e2e/picture-convert.spec.ts: högerklick → Convert picture…, staplar i
