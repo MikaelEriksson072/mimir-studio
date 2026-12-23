@@ -56,7 +56,8 @@ import { DriveBuiltCode, DriveCode, type DriveSourceLine } from './ReasmDrive';
 import { asmBreakKey, asmBreakPlace, asmBreakRows, asmWatchSpan, parseAsmBreakPlace, type AsmLineBreak } from '../lib/asmbreaks';
 import { initValue } from '../lib/scriptinit';
 import { ASM_WATCH_MAX, SCREEN_STOPS_MAX, compileCond, h2, screenKey, tidyAsmBreakpoints, asmDebugNames, type AsmLineBreakpoint, type AsmWatchRow, asmWatchRows, asmWatchedStops, asmWatchText, condStops, condText, keepWatchSeen, parseAsmWatch, readyConds, screenHitText, screenSquareText, tidyAsmScreenStops, tidyAsmWatchpoints, tidyBreakName, tidyCond, watchAfter, watchBefore, watchNext, watchOnSentence, watchSet, type AsmScreenStop, type AsmWatchpoint, type BreakCond, type BreakRow, type CondContext, type ReadyCond, type ScreenHit, type ScreenOn, type WatchHit, type WatchOn, type WatchSet, type WatchState } from '@mimir/core';
-import { ScriptScreenPanel, useC64Text } from './ScriptScreen';
+import { cyclesFor, ScriptScreenPanel, useC64Text } from './ScriptScreen';
+import type { VicCycles } from '@mimir/core';
 import { ScreenEditWindow } from './ScreenEdit';
 import { asmConstEdit, asmScreenAt, machineScreen, machineScreenWrite, screenDoc, screenDocChanges, screenDocOf, screenDocSource, type AsmScreen, type MachineScreen, type ScreenDoc, type ScreenDocWrite } from '@mimir/core';
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
@@ -457,7 +458,7 @@ export function AssemblerTab(p: AssemblerTabProps) {
 }
 
 /** the whole C64's picture shown, and a count that tells one from the next */
-interface RunPicture { p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null }
+interface RunPicture { p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; cycles: VicCycles | null; media: MediaTimeline | null }
 /** how often what shows the machine as it runs on is drawn again (the debugger's panel, the drive's code), and how
  *  often the Assembler's whole view is, for the rest (ms). The picture is drawn each animation frame. */
 const LIVE_TICK_MS = 100, VIEW_TICK_MS = 500;
@@ -478,7 +479,7 @@ const useAsmRun = create<{ pic: RunPicture | null; rate: number | null; live: nu
 
 type ScreenPanelProps = ComponentProps<typeof ScriptScreenPanel>;
 /** the last run's picture, kept after it ended */
-type KeptPicture = Pick<ScreenPanelProps, 'picture' | 'beam' | 'lines' | 'writes' | 'sprites'>;
+type KeptPicture = Pick<ScreenPanelProps, 'picture' | 'beam' | 'lines' | 'writes' | 'sprites' | 'cycles'>;
 /**
  * The Assembler's C64 screen. `of`: the whole C64 that is debugged (the run's picture from useAsmRun, drawn each
  * frame, and its text screen read as it is now), the picture kept of the last run, or null (a run in memory only: the
@@ -487,8 +488,8 @@ type KeptPicture = Pick<ScreenPanelProps, 'picture' | 'beam' | 'lines' | 'writes
 function AsmScreenPanel({ of, ...p }: Omit<ScreenPanelProps, keyof KeptPicture | 'frame' | 'media' | 'rate'> & { of: AsmC64 | KeptPicture | null }) {
   const pic = useAsmRun(x => x.pic), rate = useAsmRun(x => x.rate), going = useAsmRun(x => x.going);
   const run = of instanceof AsmC64, text = useC64Text(run ? of : null, going);
-  const shown: KeptPicture = run ? { picture: pic?.p ?? null, beam: pic?.beam ?? null, lines: pic?.lines ?? null, writes: pic?.writes ?? null, sprites: pic?.sprites ?? null }
-    : { picture: of?.picture ?? null, beam: of?.beam ?? null, lines: of?.lines ?? null, writes: of?.writes ?? null, sprites: of?.sprites ?? null };
+  const shown: KeptPicture = run ? { picture: pic?.p ?? null, beam: pic?.beam ?? null, lines: pic?.lines ?? null, writes: pic?.writes ?? null, sprites: pic?.sprites ?? null, cycles: pic?.cycles ?? null }
+    : { picture: of?.picture ?? null, beam: of?.beam ?? null, lines: of?.lines ?? null, writes: of?.writes ?? null, sprites: of?.sprites ?? null, cycles: of?.cycles ?? null };
   return <ScriptScreenPanel {...p} {...shown} {...(run ? { screen: text } : {})} frame={pic?.n ?? 0} media={run ? pic?.media ?? null : null} rate={rate} />;
 }
 /** the debugger's panel and the drive's code, drawn again as a run goes on (useAsmRun's `live`) with what the view
@@ -1810,11 +1811,11 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   };
   /** (stopped, `now`: this frame as far as the beam has got; running, the last frame drawn whole, or slower than the
    *  C64, `slow`: the picture as the beam draws it, the frame before after the beam) */
-  const showPic = (m: AsmC64, now: boolean, slow = false, frame = false) => { useAsmRun.setState(({ pic: x }) => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: slow ? m.vicLinesSoFar() : m.vicLines(now), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() }, going: frame })); if (frame) runShown(true); else setTick(t => t + 1); };
+  const showPic = (m: AsmC64, now: boolean, slow = false, frame = false) => { useAsmRun.setState(({ pic: x }) => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (x?.n ?? 0) + 1, beam: m.beam(), lines: slow ? m.vicLinesSoFar() : m.vicLines(now), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), cycles: cyclesFor(m, now || slow), media: m.timeline() }, going: frame })); if (frame) runShown(true); else setTick(t => t + 1); };
   /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, with its raster lines, the
    *  marks of its writes to the VIC and its sprites' boxes, the raster beam at the film's time in it (RunBack.marks), and
    *  the timeline at its time */
-  const showFilm = (m: AsmC64, f: BackFrame, k: FilmMarks | null) => { useAsmRun.setState(({ pic: x }) => { const t = m.timeline(); return { pic: { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (x?.n ?? 0) + 1, beam: k?.beam ?? null, lines: k?.lines ?? [], writes: k?.writes ?? [], sprites: k?.sprites ?? [], media: t ? { ...t, at: f.at } : null }, going: true }; }); runShown(true); };
+  const showFilm = (m: AsmC64, f: BackFrame, k: FilmMarks | null) => { useAsmRun.setState(({ pic: x }) => { const t = m.timeline(); return { pic: { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (x?.n ?? 0) + 1, beam: k?.beam ?? null, lines: k?.lines ?? [], writes: k?.writes ?? [], sprites: k?.sprites ?? [], cycles: null, media: t ? { ...t, at: f.at } : null }, going: true }; }); runShown(true); };
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
   const setRate = (rate: number | null) => { if (useAsmRun.getState().rate !== rate) useAsmRun.setState({ rate }); };
   /** an address's file and line, in words (a macro's code: the line of its body, the macro and the line that calls it) */
@@ -2083,7 +2084,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     const r = d.m.result();
     if (d.m instanceof AsmC64) {
       const text = asmC64Text(d.m, a => lineText(d.c, a));
-      setKept({ run: r, text, ok: !d.m.end, at: Date.now(), picture: d.m.picture(true), beam: d.m.beam(), lines: d.m.vicLines(true), writes: d.m.vicWrites(true), sprites: d.m.vicSprites(true), raster: d.m.rasterTime(a => d.c.check.labels.get(a) ?? null), rasterOf: d.c });
+      setKept({ run: r, text, ok: !d.m.end, at: Date.now(), picture: d.m.picture(true), beam: d.m.beam(), lines: d.m.vicLines(true), writes: d.m.vicWrites(true), sprites: d.m.vicSprites(true), cycles: cyclesFor(d.m, true), raster: d.m.rasterTime(a => d.c.check.labels.get(a) ?? null), rasterOf: d.c });
       return { text, ok: !d.m.end };
     }
     const ok = endedWell(r.end), text = asmEndText(r, a => lineText(d.c, a), a => !!d.c.asm.written[a]);
@@ -2561,6 +2562,12 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     m.keepPast(backOn);
     showPic(m, !busyRef.current);
   }, [backOn, dbg]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The C64 screen's Cycles view turned on or off: the machine keeps each cycle of the run while it is on (showPic
+  // tells it), from the next instruction on, and the picture is shown anew with them or without.
+  useEffect(() => {
+    const m = dbgRef.current?.m;
+    if (m instanceof AsmC64 && m.cyclesOn !== c64.cycles) showPic(m, !busyRef.current);
+  }, [c64.cycles, dbg]); // eslint-disable-line react-hooks/exhaustive-deps
   const goToTime = (cycles: number) => {
     const d = dbgRef.current, m = d?.m;
     // (not while a run backwards looks through the past: Pause first)
@@ -5279,6 +5286,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
                   screen={dbg ? (dbg.m instanceof AsmC64 ? null : dbg.m.screen.state()) : kept?.run.screen ?? null} live={!!dbg} extended={c64.extended} zoom={c64.zoom} mag={c64.mag} size={c64.size}
                   writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={writeWhere} onWrite={writeGo}
                   spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
+                  cyclesOn={c64.cycles} onCyclesOn={v => setC64({ cycles: v })} onCycleCode={a => writeGo(a)}
                   raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
                   squares={dbg?.m instanceof AsmC64 ? screenList.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !dbgBusy && dbg.screenHit?.key === screenKey(s), name: s.name })) : null} onSquare={dbg?.m instanceof AsmC64 ? markSquare : null} regsAt={regsM ? (l, c) => regsM.vicRegsAt(l, c, true) : null}
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined}

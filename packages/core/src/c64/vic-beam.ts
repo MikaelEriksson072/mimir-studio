@@ -4,6 +4,7 @@
  * the VIC has done its own of that cycle, so that a program that changes the screen, a character set, a sprite's
  * pointer or its picture while the beam is on its way down is drawn as the beam found each of them. */
 import { VIC_SCREEN, type VicScreen, type VicSpriteShow } from './vicscreen';
+import { P1_BITMAP, P1_GFX, P1_IDLE, P1_IDLE_GFX, P1_POINTER, P1_REFRESH, P1_SPRITE, P2_NO_BUS, P2_SCREEN, P2_SPRITE, VIC_SEEN, VIC_WORDS, vicFirst, vicSecond, type CycleLog } from './vic-cycles';
 import { GFX_BAD, GFX_BORDER, GFX_CELL, GFX_CHANGED, GFX_DISPLAY, GFX_MASKS, GFX_REG, GFX_SEEN, GFX_SPRITES, GFX_WORDS } from './vic-line-gfx';
 
 /** A write to the VIC during a frame: register `reg` ($00-$3f), or its bank (`reg` VIC_BANK, `value` 0-3), made in
@@ -134,7 +135,11 @@ export class VicBeam {
    *  for parts of the picture (null: nobody) */
   private vmlAt = new Int32Array(40).fill(-1);
   probe: VicProbe | null = null;
+  /** who is told what it does in each cycle (vic-cycles.ts: the cycles of a frame; null: nobody) */
+  cycles: CycleLog | null = null;
   private pcByte = 0xff;
+  /** (for the cycles' numbers) the cycle being done is a bad line's */
+  private cBad = false;
   // the graphics on their way to the pixels: fetched in this cycle (0) and the one before (1), and the shift register
   // with its character's screen byte and colour, the pixel it is at since it was loaded, the pair of bits taken last
   private g0 = 0; private code0 = 0; private col0 = 0;
@@ -243,6 +248,8 @@ export class VicBeam {
     b.showing = this.showing.map(s => ({ ...s }));
     // (what a picture drawn ahead reads is not what the run's VIC read)
     b.probe = null;
+    // (nor are a picture drawn ahead's cycles the run's)
+    b.cycles = null;
     return b as unknown as VicBeam;
   }
 
@@ -358,6 +365,7 @@ export class VicBeam {
     this.line = 0;
     this.frame = this.pixels.slice();
     this.frames++;
+    this.cycles?.vicFrame();
     this.shown = this.showing; this.showing = [];
     this.sShow.fill(-1);
     const g = this.gLast;
@@ -406,6 +414,9 @@ export class VicBeam {
     // a cycle count from the fetch after the next)
     const d011 = r[0x11], gmode = this.d011b;
     this.d011b = d011; this.d016b = r[0x16];
+    // (for the cycles' numbers: what is read in the cycle's first half and where, and in its second)
+    const cy = this.cycles;
+    let k1 = P1_IDLE, a1 = 0x3fff, k2 = 0, a2 = 0, b2 = 0, col2 = 0;
     if (s === 0) { this.baFrom = -1; if (L === 0) this.vcbase = 0; }
     if (L === 0x30 && (s === 0 || !this.den)) this.den = (d011 & 0x10) !== 0;
     const bad = this.den && L >= 0x30 && L <= 0xf7 && (L & 7) === (d011 & 7);
@@ -428,6 +439,7 @@ export class VicBeam {
         this.code0 = code; this.col0 = this.vmlColor[this.vmli];
         const ga = gmode & 0x20 ? ((r[0x18] & 8) << 10) | (this.vc << 3) | this.rc : ((r[0x18] & 0x0e) << 10) | ((ecm ? code & 0x3f : code) << 3) | this.rc;
         this.g0 = this.vr(ga);
+        k1 = gmode & 0x20 ? P1_GFX | P1_BITMAP : P1_GFX; a1 = ga;
         // (the screen watch: the byte's address, and its character's, for the pixels it is drawn in a cycle later)
         const pr = this.probe;
         if (pr && pr.lines[L]) {
@@ -435,9 +447,9 @@ export class VicBeam {
           pr.read(L, 8 * s - 88 + (r[0x16] & 7), !(bank & 1) && (a14 & 0x3000) === 0x1000 ? -1 : (bank << 14) | a14, from >= 0 ? from & 0xffff : -1, from >= 0 ? from >> 16 : -1, (gmode & 0x20) !== 0);
         }
         this.vc = (this.vc + 1) & 0x3ff; this.vmli = (this.vmli + 1) & 0x3f;
-      } else this.g0 = this.vr(ecm ? 0x39ff : 0x3fff);
+      } else { a1 = ecm ? 0x39ff : 0x3fff; k1 = P1_IDLE_GFX; this.g0 = this.vr(a1); }
       this.phi1 = this.g0;
-    } else if (s >= 10 && s <= 14) this.phi1 = this.vr(0x3f00 | ((0xff - 5 * L - (s - 10)) & 0xff));
+    } else if (s >= 10 && s <= 14) { a1 = 0x3f00 | ((0xff - 5 * L - (s - 10)) & 0xff); k1 = P1_REFRESH; this.phi1 = this.vr(a1); }
     else if (s === 55 || s === 56) this.phi1 = this.vr(0x3fff);
     // The vertical border as the graphics have it (VICE's check_hborder, draw_graphics8 and the checks of each cycle,
     // in its order): at the left edge it takes what the bottom line set; the byte fetched is no pixels while it is
@@ -464,7 +476,9 @@ export class VicBeam {
         const ca = ((r[0x18] & 0xf0) << 6) | this.vc;
         this.vmlCode[this.vmli] = this.vr(ca); this.vmlColor[this.vmli] = this.mem.color[this.vc] & 15;
         this.vmlAt[this.vmli] = (this.vc << 16) | (r[VIC_BANK] << 14) | ca;
-      } else { this.vmlCode[this.vmli] = 0xff; this.vmlColor[this.vmli] = this.pcByte & 15; this.vmlAt[this.vmli] = -1; }
+        k2 = P2_SCREEN; a2 = ca;
+      } else { this.vmlCode[this.vmli] = 0xff; this.vmlColor[this.vmli] = this.pcByte & 15; this.vmlAt[this.vmli] = -1; k2 = P2_NO_BUS; }
+      b2 = this.vmlCode[this.vmli]; col2 = this.vmlColor[this.vmli];
     }
     // (where the line buffer the line was drawn from was read, once a bad line in it has read all it reads: its last
     // character's place, which the last bad line read also where its first ones were not read, FLI's)
@@ -503,11 +517,13 @@ export class VicBeam {
     }
     const first = FIRST_OF[s];
     if (first >= 0) {
-      const p = this.phi1 = this.vr(((r[0x18] & 0xf0) << 6) | 0x3f8 | first);
+      a1 = ((r[0x18] & 0xf0) << 6) | 0x3f8 | first; k1 = P1_POINTER;
+      const p = this.phi1 = this.vr(a1);
       this.sPtr[first] = p;
       if (this.sDma >> first & 1) {
         const mc = this.sMc[first];
-        this.sData[first] = (this.sData[first] & 0x00ffff) | (this.vr((p << 6) | mc) << 16);
+        k2 = P2_SPRITE; a2 = (p << 6) | mc; b2 = this.vr(a2);
+        this.sData[first] = (this.sData[first] & 0x00ffff) | (b2 << 16);
         this.sMc[first] = (mc + 1) & 63;
       }
     } else {
@@ -516,7 +532,8 @@ export class VicBeam {
       if (n >= 0 && !(this.sDma >> n & 1)) this.phi1 = this.vr(0x3fff);
       else if (n >= 0) {
         const p = this.sPtr[n], mc = this.sMc[n], mid = this.phi1 = this.vr((p << 6) | mc);
-        this.sData[n] = (this.sData[n] & 0xff0000) | (mid << 8) | this.vr((p << 6) | ((mc + 1) & 63));
+        k1 = P1_SPRITE; a1 = (p << 6) | mc; k2 = P2_SPRITE; a2 = (p << 6) | ((mc + 1) & 63); b2 = this.vr(a2);
+        this.sData[n] = (this.sData[n] & 0xff0000) | (mid << 8) | b2;
         this.sMc[n] = (mc + 2) & 63;
         // The sprite waits for the beam to come to its X again once its three bytes are in: it is started once for
         // each fetch. A sprite far to the right (the beam at its X after cycle 57) that the program moves to the left
@@ -525,6 +542,14 @@ export class VicBeam {
         if (this.sDisplay >> n & 1) this.sPending |= 1 << n;
       }
     }
+    if (cy) {
+      // (a place: the VIC's 14 bits of address under its bank's two)
+      const o = (L * CYCLES + s) * VIC_WORDS, v = cy.vicNow, bank = r[VIC_BANK] << 14;
+      v[o] = vicFirst(k1, bank | (a1 & 0x3fff), this.phi1);
+      v[o + 1] = k2 ? vicSecond(k2, bank | (a2 & 0x3fff), b2, col2) : 0;
+      // (a bad line as the cycle found it, for the cycle's last numbers)
+      this.cBad = bad;
+    }
   }
 
   /** the second part of the cycle: its pixels (paint), then the collision register read in the cycle is cleared, and
@@ -532,6 +557,14 @@ export class VicBeam {
   private draw(): void {
     const ss = this.spriteSprite, sg = this.spriteGraphics;
     this.paint();
+    // (the cycles' numbers: the counters and the flip-flops as the cycle leaves them)
+    const cy = this.cycles;
+    if (cy) {
+      const o = (this.line * CYCLES + this.cycle) * VIC_WORDS, v = cy.vicNow;
+      v[o + 2] = this.vc | (this.rc << 10) | ((this.vmli & 63) << 13) | (this.display ? 1 << 19 : 0) | (this.cBad ? 1 << 20 : 0) | (this.vborder ? 1 << 21 : 0)
+        | (this.mainBorder ? 1 << 22 : 0) | (this.den ? 1 << 23 : 0) | (this.sDma << 24);
+      v[o + 3] = this.sDisplay | (this.sExp << 8) | (this.vcbase << 16) | VIC_SEEN;
+    }
     if (this.clear) { if (this.clear === 0x1e) this.spriteSprite = 0; else this.spriteGraphics = 0; this.clear = 0; }
     if (!ss && this.spriteSprite && !(this.began & 4)) { this.began |= 4; this.beganSprites = this.clock; }
     if (!sg && this.spriteGraphics && !(this.began & 2)) { this.began |= 2; this.beganGraphics = this.clock; }

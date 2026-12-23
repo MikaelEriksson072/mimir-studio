@@ -8284,6 +8284,47 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     med registren som de är nu, en kopia av `VicBeam` som ritar klart); `vicSpritesSoFar()` som `pictureSoFar()`
     (långsammare än C64:an): den här bildrutans rutor så långt de ritats och den förras under strålens rad, bleka.
     Rutorna syns också i den stora skärmen och i den sparade bilden efter Stop.
+  - **Rastertid per cykel** (2026-12-23, användarens önskan, med Linus Åkessons *VIC 6569/8565 Timing Chart* som
+    referens: "I båda debuggarna på c64 screen. Låt användaren slå på ett rastertime overlaye som visar exakt vad som
+    händer på varje cycle"): brytaren *Cycles* i skärmens *Views* (av från början, sparad som `cycles` med skärmens
+    inställningar, gemensam för Assemblern och re-assemblerns debugger; den behöver inte *Raster*) visar hela
+    bildrutan i stället för bara bilden: 504 × 312 C64-pixlar, alltså alla 63 cykler (åtta pixlar var) på alla 312
+    rader, med de släckta delarna runt bilden (96 pixlar till vänster, 24 till höger, 16 rader över och 24 under), där
+    bl.a. spritarnas hämtningar och avbrottens början ligger. Bilden blir så mycket mindre som ramen kräver (*Fit*
+    räknar med ramen), och den stora skärmen och den sparade bilden efter Stop har vyn också.
+    - **Cellerna**: varje cykel är en cell där strålen var, i färgen för vad CPU:n gjorde i den: huvudprogrammet
+      (grön), en IRQ-rutin (gul), en NMI-rutin (lila), stoppad av VIC:en för en bad line (röd) eller för spritarna
+      (cyan), och de sju cyklerna då ett avbrott tas (vit). Varannan instruktion är lite starkare så att varje
+      instruktions cykler syns, och en cykel som skriver starkare än så. Stillastående är den här bildrutans cykler
+      ritade fram till strålen och den förra bildrutans därifrån, blekare. Över ramen står cyklernas nummer (0, 10 …
+      60; Mimir och VICE räknar 0–62, diagrammet 1–63), under den vad färgerna är och hur stor del av bildrutan var
+      och en har (*main 92.6% · IRQ 1.4% · bad line 5.5% · sprites 0.5% · taken 0%*). Innan något körts med vyn på
+      står där *No cycle of the run is kept yet: step, or run on*.
+    - **Cykeln under pekaren** är inramad och har en ruta med en rad för varje sak som hände i den, som diagrammet
+      har dem: *Cycle* (rad och cykel, och diagrammets nummer), *CPU* (instruktionen med adress och källrad, vilken
+      av dess cykler det är och vad den gör: *reads the opcode*, *reads the address's low byte*, *writes* …; i ett
+      avbrotts rutin sägs det; stoppad: *stopped by the VIC (BA is low): it waits to go on with cycle 3 of 3 of jmp
+      $0843 …*; avbrottets sju cykler med sina tre skrivningar till stacken), *VIC ϕ1* (första halvan: g-access med
+      adress och byte, teckenrommet sagt; p-access: spritens pekare; s-access: spritens byte; DRAM refresh; idle),
+      *ϕ2* (andra halvan: CPU:ns, eller VIC:ens c-access med skärmens byte, dess färg och platsen i radbufferten,
+      eller en sprites byte), *VIC* (vad dess logik gör i cykeln: VC ← VCBASE och VMLI ← 0 i cykel 13, RC ← 0 på en
+      bad line, VCBASE ← VC och RC + 1 i cykel 57, ramens vippor, spritarnas DMA av och på, MCBASE ← MC, MC ← MCBASE,
+      Y-expansionens vippa) och *BA* (hög, eller låg för en bad line eller för spritarnas hämtningar: CPU:n stannar
+      vid nästa läsning). Rutan står vid cellen och håller sig inom ramen. Ctrl+klick på cykeln går till dess
+      instruktion: källraden i Assemblern, listningens rad (eller den levande koden) i re-assemblerns debugger.
+    - **Hur**: Sindri kör en instruktion i taget och tar CPU:ns hela väntan på BA före den; `C64.baWait` skriver nu
+      var i instruktionen väntan föll (`baWaitAt`: för var och en av dess cykler de cykler som väntats före den), och
+      `AsmC64.step` lägger ut instruktionens cykler efter det i en `CycleLog` (`c64/vic-cycles.ts`: tre ord per
+      cykel för CPU:n, fyra för VIC:en, en bildruta och den förra). `VicBeam` skriver VIC:ens del medan den ritar:
+      båda halvornas åtkomst (slag, adress med bank, byte, färg) i `fetch` och räknarna, vipporna och spritarnas
+      tillstånd efter cykeln i `draw`; vad logiken *gör* läses ut som skillnaden mellan två cyklers tillstånd
+      (`cycleSay`, `cycleLines`; `cycleKind` är cellens färg). `AsmC64.cyclesOn` slår på loggen (av: ingenting
+      skrivs och körningen kostar inget extra; på: en körning i Turbo går ungefär en tredjedel långsammare, vilket
+      brytarens text säger), `vicCycles(now)` ger en kopia för skärmen (`cyclesFor` i `ScriptScreen.tsx` sätter
+      `cyclesOn` efter inställningen). Loggen hör inte till de sparade tillstånden (den är `foreign`): sätts C64:an
+      tillbaka i tiden töms den och fylls igen när körningen går vidare, och en bild ur filmen har inga cykler.
+    - Tester: `packages/core/test/vic-cycles.test.ts` (en hel bildrutas cykler, en bad line cykel för cykel, ett
+      avbrott som tas, spritarnas hämtningar och DMA) och `apps/desktop/e2e/screen-cycles.spec.ts` (båda debuggarna).
   - **Tidslinjen för laddningar** (2026-12-04, användarens önskan: under C64-fönstret en tidslinje för diskens och
     bandets laddningar): under hela C64:ans bild ritar `LoadTimeline.tsx` vad diskettstationen och datasetten gjort
     sedan körningen började, på en tidsaxel i C64:ans sekunder, när körningen har en station eller ett band

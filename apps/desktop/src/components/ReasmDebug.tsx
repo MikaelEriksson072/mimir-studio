@@ -33,7 +33,8 @@ import { soundRun } from '../lib/c64-sound';
 import { runScreenSize, useScripts } from '../store/scripts';
 import { Splitter } from './Splitter';
 import { DebugFoldsCtx, DebugPanel, DebugSection, DebugValue, regsOf, type DebugFolds, type DebugRegs } from './ScriptDebug';
-import { ScriptScreenPanel, useC64Text } from './ScriptScreen';
+import { cyclesFor, ScriptScreenPanel, useC64Text } from './ScriptScreen';
+import type { VicCycles } from '@mimir/core';
 import { ScreenEditWindow } from './ScreenEdit';
 import { machineScreen, machineScreenWrite, type MachineScreen, type ScreenDocWrite } from '@mimir/core';
 import { secondsText, type LoadPlace } from './LoadTimeline';
@@ -70,7 +71,7 @@ const readKind = (): ReasmMachineKind => (store.get<string | null>(KIND_KEY, nul
 /** What changes as the program runs on: the whole C64's picture (`n` tells one from the next; `beam`: where the raster
  *  beam was as it was drawn) and a count of the parts run. Kept apart from the window's own state, so that a run draws
  *  only the panel and the screen beside the listing each frame, not the window. */
-const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; media: MediaTimeline | null } | null; tick: number; slow: number; side: SideTab; code: CodeShown; rate: number | null; mark: number; look: LiveLook | null }>(() => ({ pic: null, tick: 0, slow: 0, side: 'regs', code: 'live', rate: null, mark: 0, look: null }));
+const useRun = create<{ pic: { p: VicScreen; n: number; beam: RasterBeam | null; lines: (VicLineUse | null)[]; writes: VicWriteMark[]; sprites: VicSpriteShow[]; cycles: VicCycles | null; media: MediaTimeline | null } | null; tick: number; slow: number; side: SideTab; code: CodeShown; rate: number | null; mark: number; look: LiveLook | null }>(() => ({ pic: null, tick: 0, slow: 0, side: 'regs', code: 'live', rate: null, mark: 0, look: null }));
 /** A place of the machine's memory the live code shows in the PC's place: one that was asked for (a click on a write's
  *  dot on the C64 screen) and that the listing does not have, or no longer has as memory does. `why`: what it is, in
  *  words; `stay`: where the run was as it was asked for (stayOf): it is shown until the run moves; `n` tells one
@@ -114,10 +115,10 @@ export const useDebugLiveTick = (busy: boolean): number => useRun(s => (busy ? s
  * on, and what it changes in the page is then not laid out and painted with every picture. `of`: the whole C64
  * (null: a run in memory only, whose text screen is given); its text screen is read as useC64Text has it.
  */
-function RunScreenPanel({ of, busy, ...p }: Omit<ComponentProps<typeof ScriptScreenPanel>, 'picture' | 'frame' | 'beam' | 'lines' | 'media' | 'writes' | 'sprites' | 'rate'> & { of: AsmC64 | null; busy: boolean }) {
+function RunScreenPanel({ of, busy, ...p }: Omit<ComponentProps<typeof ScriptScreenPanel>, 'picture' | 'frame' | 'beam' | 'lines' | 'media' | 'writes' | 'sprites' | 'cycles' | 'rate'> & { of: AsmC64 | null; busy: boolean }) {
   const pic = useRun(s => s.pic), rate = useRun(s => s.rate), text = useC64Text(of, busy);
   return <ScriptScreenPanel {...p} {...(of ? { screen: text } : {})} picture={of ? pic?.p ?? null : null} frame={pic?.n ?? 0} beam={of ? pic?.beam ?? null : null} lines={of ? pic?.lines ?? null : null}
-    media={of ? pic?.media ?? null : null} writes={of ? pic?.writes ?? null : null} sprites={of ? pic?.sprites ?? null : null} rate={rate} />;
+    media={of ? pic?.media ?? null : null} writes={of ? pic?.writes ?? null : null} sprites={of ? pic?.sprites ?? null : null} cycles={of ? pic?.cycles ?? null : null} rate={rate} />;
 }
 /** drawn again as a run goes on, at most some ten times a second: for what is long to draw (the Cheats tab's lists) */
 export const useDebugSlowTick = (): number => useRun(s => s.slow);
@@ -552,11 +553,11 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   const roms = useRef<Roms | null | undefined>(undefined);
   /** the C64's picture shown: stopped (`now`) this frame as far as the beam has got; running, the last frame drawn
    *  whole, or slower than the C64 (`slow`) the picture as the beam draws it, the frame before after the beam */
-  const showPic = (m: AsmC64, now: boolean, slow = false) => useRun.setState(s => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam(), lines: slow ? m.vicLinesSoFar() : m.vicLines(now), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), media: m.timeline() } }));
+  const showPic = (m: AsmC64, now: boolean, slow = false) => useRun.setState(s => ({ pic: { p: slow ? m.pictureSoFar() : m.picture(now), n: (s.pic?.n ?? 0) + 1, beam: m.beam(), lines: slow ? m.vicLinesSoFar() : m.vicLines(now), writes: m.vicWrites(now || slow), sprites: slow ? m.vicSpritesSoFar() : m.vicSprites(now), cycles: cyclesFor(m, now || slow), media: m.timeline() } }));
   /** a frame of a run backwards' film (RunBack.picture): the picture the run had drawn then, with its raster lines, the
    *  marks of its writes to the VIC and its sprites' boxes, the raster beam at the film's time in it (RunBack.marks), and
    *  the timeline at its time */
-  const showFilm = (m: AsmC64, f: BackFrame, k: FilmMarks | null) => useRun.setState(s => { const t = m.timeline(); return { pic: { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (s.pic?.n ?? 0) + 1, beam: k?.beam ?? null, lines: k?.lines ?? [], writes: k?.writes ?? [], sprites: k?.sprites ?? [], media: t ? { ...t, at: f.at } : null } }; });
+  const showFilm = (m: AsmC64, f: BackFrame, k: FilmMarks | null) => useRun.setState(s => { const t = m.timeline(); return { pic: { p: { width: VIC_SCREEN.width, height: VIC_SCREEN.height, pixels: f.pixels }, n: (s.pic?.n ?? 0) + 1, beam: k?.beam ?? null, lines: k?.lines ?? [], writes: k?.writes ?? [], sprites: k?.sprites ?? [], cycles: null, media: t ? { ...t, at: f.at } : null } }; });
   /** the speed a run in the C64's time goes at, measured (null: none goes on) */
   const showRate = (rate: number | null) => { if (useRun.getState().rate !== rate) useRun.setState({ rate }); };
   const [live, setLive] = useState<ReasmLive | null>(null);
@@ -1002,6 +1003,13 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
   // the machine is put right after it (its stops on loads as they are now), and the Explorer's disk and tape follow
   // the machine's.
   const backOn = useScripts(s => s.c64.back && s.c64.loads);
+  // The C64 screen's Cycles view turned on or off: the machine keeps each cycle of the run while it is on (showPic
+  // tells it), from the next instruction on, and the picture is shown anew with them or without.
+  const cyclesOn = useScripts(s => s.c64.cycles);
+  useEffect(() => {
+    const m = dbgRef.current?.m;
+    if (m instanceof AsmC64 && m.cyclesOn !== cyclesOn) showPic(m, !busyRef.current);
+  }, [cyclesOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const going = useRef(false);
   const mediaIs = (m: AsmC64) => {
     const { disk, tapeNow, media } = h.current;
@@ -1673,6 +1681,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={m instanceof AsmC64 && m.past ? g.goToTime : null}
             writesOn={c64.writes} onWritesOn={v => setC64({ writes: v })} writeWhere={a => { const n = g.host.nameOf(a); return n.startsWith('$') ? null : n; }} onWrite={(a, w) => g.showAt(a, `the ${w.ins} that wrote ${w.reg === VIC_BANK ? '$DD00' : `$${h4(0xd000 + w.reg).toUpperCase()}`} on line ${w.line}, cycle ${w.cycle}${w.before ? ' of the frame before' : ''}`)}
             spritesOn={c64.sprites} onSpritesOn={v => setC64({ sprites: v })}
+            cyclesOn={c64.cycles} onCyclesOn={v => setC64({ cycles: v })} onCycleCode={(a, where) => g.showAt(a, `the instruction that ran on ${where}`)}
             squares={m instanceof AsmC64 ? g.host.screenStops.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !g.busy && d.screenHit?.key === screenKey(s), name: g.host.breakInfo[screenKey(s)]?.name })) : null}
             onSquare={m instanceof AsmC64 ? g.host.onScreenMark : null} markReq={markReq}
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null} regsAt={m instanceof AsmC64 && !g.busy ? (l, c) => m.vicRegsAt(l, c, true) : null}

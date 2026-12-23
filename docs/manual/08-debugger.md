@@ -662,7 +662,7 @@ callouts:
 3. **Reset the C64** — the reset button: the program's memory stays.
 4. **Cartridge** — the expansion port.
 5. **Sound** — the SID: on or off, the volume, the model.
-6. **Views** — the raster, register writes, sprites, watched squares, the timeline and Rewind.
+6. **Views** — the raster, register writes, sprites, cycles, watched squares, the timeline and Rewind.
 7. **Take a picture of the screen** — PNG, Koala, Art Studio, raw bitmap or source.
 8. **Beam line** — where the VIC-II is drawing.
 9. **Sprite box** — each sprite drawn, numbered.
@@ -747,6 +747,7 @@ The **Views** icon (sliders) in the screen's head opens a box of switches. `Esc`
 | **Raster** | Over the picture | The beam and the raster IRQ line. See [The raster view](#the-raster-view). |
 | **Writes** | Over the picture | Where in the frame the VIC-II's registers were written. Needs Raster. |
 | **Sprites** | Over the picture | A box around each sprite drawn. |
+| **Cycles** | Over the whole frame | Raster time: what the CPU and the VIC-II did in each cycle of each line. See [The cycle view](#the-cycle-view). |
 | **Watch a square** | Over the picture | Mark squares of the screen to stop on. See [A breakpoint on the picture](#a-breakpoint-on-the-picture). |
 | **Timeline** | Under the picture | The load timeline. Its lanes **Disk drive**, **Disk map**, **Tape**, **Memory** and **Screen history** have switches of their own (Disk drive and Disk map with a disk in drive 8, Tape with a tape, Memory with either). |
 | **Rewind** | Under the picture | Keeps the run's past, for running backwards and going back in time. |
@@ -845,6 +846,61 @@ Drag the box by its head. It stays while you step and hides while the program ru
 With **Sprites** on, each sprite the VIC-II drew in the frame has a box, with its number (0–7) in its own colour. A
 sprite shown several times in one frame (a multiplexer) has a box each time. Point at a box: "Sprite 1 · X 160 ($0A0),
 Y 80 ($50) · pointer $C0: $3000-$303E · 48×21 pixels · colour 2, twice as wide". The boxes are in the large view too.
+
+### The cycle view
+
+With **Cycles** on, the screen shows the whole frame instead of the picture alone: all 63 cycles of all 312 raster
+lines, with the blank parts round the picture, where the sprites' data is fetched and most interrupts begin. A cycle is
+eight pixels wide and one line high, where the beam was in it. The numbers over the frame are the cycles (0–62, as
+VICE counts them; a timing chart that counts 1–63 has each one a number higher).
+
+<!-- shot: debugger-cycles
+setup: window 1920 × 1000; the showcase demo loaded; Debug in the whole C64 (Ctrl+F5); Cycles switched on in the C64 screen's Views; Continue, two seconds, Pause; the pointer on cycle 20 of raster line 91 (a bad line)
+area: the C64 screen with its head and the load timeline
+callouts:
+1. the row of cycle numbers over the frame
+2. the framed cycle under the pointer
+3. the box of what happened in that cycle
+4. the row of colours under the frame
+-->
+![The C64 screen with the cycle view on: the whole frame with a coloured cell for each cycle, and the box of the cycle under the pointer](images/debugger-cycles.png)
+
+1. **Cycle numbers** — the 63 cycles of a line, from 0.
+2. **The cycle under the pointer** — framed; a bad line here, where the CPU is stopped.
+3. **What happened in it** — a row each for the CPU, the two halves of the VIC-II's cycle, its logic and BA.
+4. **The colours** — what each one is, and how much of the frame it has.
+
+Each cycle has the colour of what the CPU did in it:
+
+| Colour | The CPU |
+|---|---|
+| Green (**main**) | Ran the main program. |
+| Amber (**IRQ**) | Ran an IRQ's routine. |
+| Purple (**NMI**) | Ran an NMI's routine. |
+| Red (**bad line**) | Was stopped by the VIC-II, which read the screen's 40 characters (cycles 11–53 of a bad line). |
+| Cyan (**sprites**) | Was stopped by the VIC-II, which read a sprite's data. |
+| White (**taken**) | Took an interrupt: the seven cycles before its routine. |
+
+Every other instruction is a little stronger, so you can count an instruction's cycles, and a cycle that writes is
+stronger still. The row under the frame says how much of the frame each colour has. Stopped, the frame is this frame's
+up to the beam and the frame before's from there on, fainter.
+
+Point at a cycle for what happened in it:
+
+- **Cycle** — the line and the cycle.
+- **CPU** — the instruction, its address and source line, which of its cycles this is and what it does ("sta $d020 at
+  $0810 (main.asm line 4): cycle 4 of 4, writes"), or that the VIC-II holds the CPU and what it waits to go on with.
+- **VIC ϕ1** and **ϕ2** — what is on the bus in each half of the cycle: a character's pixels (g-access), the screen's
+  byte and its colour (c-access), a sprite's pointer (p-access) or data (s-access), the memory refresh, or the CPU's own
+  half.
+- **VIC** — what the chip's logic does in the cycle: its counters (VC, VCBASE, RC, VMLI), the border's flip-flops, a
+  sprite's DMA switched on or off and its counters (MC, MCBASE).
+- **BA** — high (the CPU runs) or low, and for what.
+
+`Ctrl`+click a cycle to see its instruction in the code. The view is in the large screen too.
+
+The C64 keeps the cycles only while **Cycles** is on, so they are there from the next step or run. A run in **Turbo**
+is about a third slower with it on.
 
 ### A breakpoint on the picture
 

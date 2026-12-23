@@ -149,6 +149,31 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'debugger-cycles',
+    size: [1920, 1000],
+    keepPointer: true,
+    setup: async ({ page }) => {
+      await debugWhole(page, 0);
+      await view(page, 'Cycle view', true);
+      await page.getByRole('button', { name: /^Continue/ }).click();
+      await page.waitForTimeout(2000);
+      await page.getByRole('button', { name: 'Pause' }).click();
+      await page.getByRole('button', { name: /^Continue/ }).waitFor();
+      await page.waitForTimeout(400);
+      // the pointer on a cycle of a bad line (line 91, cycle 20): eight pixels a cycle from 96 left of the picture
+      const b = (await screen(page).getByRole('img').boundingBox())!, k = b.width / 384;
+      await page.mouse.move(b.x + (8 * 20 - 96 + 4) * k, b.y + (91 - 16 + 0.5) * k);
+      await screen(page).getByRole('group', { name: /^Cycle\. / }).waitFor();
+    },
+    area: page => screen(page),
+    callouts: [
+      page => screen(page).locator('.c64s-cyc-ruler'),
+      page => screen(page).getByRole('group', { name: /^Cycle\. / }),
+      page => screen(page).locator('.c64s-cyc-box'),
+      page => screen(page).locator('.c64s-cyc-legend'),
+    ],
+  },
+  {
     name: 'debugger-sound',
     size: [1920, 1000],
     setup: async ({ page }) => {

@@ -6,14 +6,16 @@
  * the size of a C64 pixel picked (never fewer than 40×25); a run gets the size the screen has when it starts. While a
  * script is debugged it shows the screen as the run has it now. A whole C64's picture (the Assembler's run, the
  * re-assembler's debugger) can show where the VIC's raster beam is now (Raster, a switch of Views in its head, as are
- * Writes, Sprites, Watch, the timeline with each of its lanes, and Rewind): a line on the line $D012
+ * Writes, Cycles, Sprites, Watch, the timeline with each of its lanes, and Rewind): a line on the line $D012
  * reads, bit 7 of $D011 its ninth bit, the cycle it has got to marked on it; and a second line, the raster
  * interrupt's, on the line written to $D012 and bit 7 of $D011; bars over its left border are the cycles the VIC takes
  * of each line (a bad line's, the sprites'), and the line under the pointer says its numbers; with Writes on, a dot
  * for each write the program made to the VIC where the beam was, the one under the pointer said and a click on it its
  * instruction in the code. Debugging, a click on a line of it runs on to that raster line. With Sprites on (Raster on
  * or off), a box round each sprite the VIC drew in the frame, its number in the box's top left corner (a
- * sprite used again further down, a box each time). Speed in its head is how fast a whole C64 goes when it
+ * sprite used again further down, a box each time). With Cycles on, the whole frame is shown, the blanks round the
+ * picture too (312 lines of 63 cycles), each cycle in the colour of what the CPU did in it, and the cycle under the
+ * pointer says what the CPU and the VIC did in it (CycleCells, CycleBox; core's vic-cycles.ts). Speed in its head is how fast a whole C64 goes when it
  * runs on in its time: slower than a C64, as a C64, or Turbo. Under the picture of a whole C64 with a disk drive or a
  * datasette, the timeline of what they did (LoadTimeline: Timeline in Views, and its lanes each on its own). The camera in its head takes a picture
  * of the screen as it is and saves it on the computer: as an image, or made a bitmap (core's screen-shot.ts) in the
@@ -23,6 +25,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { baCycles, badCycles, baRuns, beamPixel, pixelBeam, c64SpeedText, h4, lineGfxText, VIC_BANK, C64_SPEEDS, C64_TURBO, C64_BACKGROUND, C64_BORDER, C64_TEXT, h2, resetScreen, SCREEN_C64, screenRowText, screenSize, VIC_SCREEN, type RasterBeam, type MediaTimeline, type ScreenSize, type ScriptScreen, type VicLineUse, type VicScreen, type VicRegsAt, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { CYCLE_KINDS, cycleKind, cycleLines, cycleSay, type VicCycles } from '@mimir/core';
 import { SCREEN_SQUARE, screenOnText, screenSquareAt, screenSquareText, type ScreenOn } from '@mimir/core';
 import { makePrg, shotOffText, shotPictures, shotSource, SHOT_LOAD, writePicture, type ScreenShot, type ShotPicture } from '@mimir/core';
 import { charRom } from '../lib/charrom';
@@ -35,7 +38,7 @@ import { C64, hexRgb } from '../lib/palette';
 import type { ScreenCart } from '../lib/c64cart';
 import type { ToastKind } from '../lib/types';
 import { cx, errorText } from '../lib/util';
-import { SCREEN_MAGS, SCREEN_ZOOMS, type TimelineLanes } from '../store/scripts';
+import { SCREEN_MAGS, SCREEN_ZOOMS, useScripts, type TimelineLanes } from '../store/scripts';
 import { c64Sound, soundNow } from '../lib/c64-sound';
 import { SID_MODELS, type SidModel } from '@mimir/core';
 import { builtinLower } from './C64Screen';
@@ -107,6 +110,15 @@ export interface ScriptScreenProps {
   sprites?: VicSpriteShow[] | null;
   spritesOn?: boolean;
   onSpritesOn?: (on: boolean) => void;
+  /** what the CPU and the VIC did in each cycle of the frame shown (AsmC64.vicCycles; null: none kept): given with
+   *  `picture` and `onCyclesOn`, Views has the Cycles switch, and with it on (`cyclesOn`) the whole frame is shown, the
+   *  blanks round the picture too, each cycle coloured by what the CPU did in it; the cycle under the pointer says
+   *  what happened in it, and Ctrl+click on it goes to its instruction in the code (`onCycleCode`: the instruction's
+   *  address, and the place in words) */
+  cycles?: VicCycles | null;
+  cyclesOn?: boolean;
+  onCyclesOn?: (on: boolean) => void;
+  onCycleCode?: ((at: number, where: string) => void) | null;
   /** debugging in the whole C64, stopped: with Raster on, a click on a line of the picture runs on to that raster line
    *  (the line under the pointer shown as it moves), Shift+click where `regsAt` is given. Null while it runs: a click
    *  is then the keyboard's focus only */
@@ -530,23 +542,130 @@ const tagParts = (parts: string[]) => parts.join(' · ').split(' · ').map((t, i
  *  known), and debugging (`click`: 'Click' or 'Shift+click') that a click runs to it; under them, on a line of their own, what the VIC showed on
  *  it (use.gfx: the border, or the mode and where in memory the line's graphics are) */
 type RasterAim = { line: number; x: number };
-function AimLine({ aim, scale, pw, click, use }: { aim: RasterAim; scale: number; pw: number; click: string; use: VicLineUse | null | undefined | false }) {
+function AimLine({ aim, scale, pw, click, use, bare = false }: { aim: RasterAim; scale: number; pw: number; click: string; use: VicLineUse | null | undefined | false; /** the line only, its words left out (the cycle under the pointer has a box of its own) */ bare?: boolean }) {
   const y = aim.line - VIC_SCREEN.firstLine;
   const parts = [`${click ? `${click}: run to raster line` : 'Raster line'} ${aim.line} · $D012 $${h2(aim.line & 0xff).toUpperCase()}, $D011 bit 7 ${aim.line >> 8}`];
   if (use !== false) parts.push(lineUseText(use));
   const gfx = use && use.gfx ? lineGfxText(use.gfx, aim.line) : [];
   return (
     <div className="c64s-raster aim" role="group" aria-label={[...parts, ...gfx].join(' · ')} style={{ top: y * scale, height: Math.max(1, scale) }}>
-      <div className={cx('c64s-raster-tag', y < 24 && 'below', aim.x > pw / 2 ? 'left' : 'right')} aria-hidden="true">
+      {!bare && <div className={cx('c64s-raster-tag', y < 24 && 'below', aim.x > pw / 2 ? 'left' : 'right')} aria-hidden="true">
         {tagParts(parts)}
         {gfx.length > 0 && <div className="c64s-raster-gfx">{tagParts(gfx)}</div>}
+      </div>}
+    </div>
+  );
+}
+
+/** The whole frame round the picture, in C64 pixels: a line's 63 cycles are 504 pixels, of which the picture shows
+ *  384 from the 13th cycle on, and the frame's 312 lines, of which it shows 272 from line 16 on; the blanks at the
+ *  left, top, right and bottom of the picture. FRAME_RULER and FRAME_LEGEND: the room over the frame for the cycles'
+ *  numbers and under it for what the colours are, in CSS pixels. */
+const FRAME_W = 504, FRAME_H = 312, FRAME_L = 96, FRAME_T = VIC_SCREEN.firstLine;
+const FRAME_R = FRAME_W - FRAME_L - VIC_SCREEN.width, FRAME_B = FRAME_H - FRAME_T - VIC_SCREEN.height;
+const FRAME_RULER = 14, FRAME_LEGEND = 18;
+
+/** the colour of each kind of cycle (CYCLE_KINDS: none, the main program, an IRQ's routine, an NMI's, the CPU stopped
+ *  for a bad line, for the sprites, an interrupt taken), and how much of the picture it covers */
+const CYCLE_RGB: Record<typeof CYCLE_KINDS[number], [number, number, number, number]> = {
+  none: [0, 0, 0, 0], main: [72, 208, 124, 0.3], irq: [255, 176, 32, 0.46], nmi: [214, 112, 255, 0.46], bad: [255, 90, 110, 0.78], sprites: [63, 211, 234, 0.78], taken: [255, 255, 255, 0.85],
+};
+const CYCLE_WORD: Record<typeof CYCLE_KINDS[number], string> = { none: '', main: 'main program', irq: 'IRQ routine', nmi: 'NMI routine', bad: 'stopped: bad line', sprites: 'stopped: sprites', taken: 'interrupt taken' };
+/** (the same in the row of colours under the frame, which is as wide as the frame and no wider) */
+const CYCLE_SHORT: Record<typeof CYCLE_KINDS[number], string> = { none: '', main: 'main', irq: 'IRQ', nmi: 'NMI', bad: 'bad line', sprites: 'sprites', taken: 'taken' };
+const rgbOf = (k: typeof CYCLE_KINDS[number]) => `rgb(${CYCLE_RGB[k].slice(0, 3).join(' ')})`;
+
+/**
+ * The cycles of the frame over the whole frame (Cycles on): a cell for each cycle of each line, eight pixels wide and
+ * a line high where the beam was in it, in the colour of what the CPU did there (the main program, an IRQ's or an
+ * NMI's routine, stopped for a bad line or for the sprites, an interrupt taken), every other instruction a little
+ * stronger so that each one's cycles are seen, a write stronger still; the frame before's (stopped, from the beam on)
+ * faint. Over it the cycles' numbers, under it what the colours are and how many cycles of the frame each has.
+ */
+function CycleCells({ cycles, scale }: { cycles: VicCycles | null; scale: number }) {
+  const cv = useRef<HTMLCanvasElement>(null);
+  const counts = useMemo(() => {
+    const n = new Array<number>(CYCLE_KINDS.length).fill(0);
+    if (cycles) for (let i = 0; i < FRAME_H * 63; i++) n[cycleKind(cycles, i) & 7]++;
+    return n;
+  }, [cycles]);
+  useLayoutEffect(() => {
+    const ctx = cv.current?.getContext('2d');
+    if (!ctx) return;
+    const img = ctx.createImageData(63, FRAME_H), px = img.data;
+    if (cycles) {
+      const beam = cycles.beam ?? Infinity;
+      let odd = false;
+      for (let i = 0; i < FRAME_H * 63; i++) {
+        const k = cycleKind(cycles, i), kind = CYCLE_KINDS[k & 7];
+        if (kind === 'none') continue;
+        if (k & 16) odd = !odd;
+        const [r, g, b, a] = CYCLE_RGB[kind], run = kind === 'main' || kind === 'irq' || kind === 'nmi';
+        // (an instruction's cycles: every other one stronger, a write stronger still)
+        const alpha = Math.min(1, (run ? a * (odd ? 1 : 0.62) + (k & 8 ? 0.22 : 0) : a) * (i >= beam ? 0.45 : 1));
+        const o = i * 4;
+        px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = Math.round(alpha * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }, [cycles]);
+  const known = FRAME_H * 63 - counts[0], pct = (n: number) => `${Math.round(n / (FRAME_H * 63) * 1000) / 10}%`;
+  const said = CYCLE_KINDS.flatMap((k, i) => (i && counts[i] ? [`${CYCLE_WORD[k]} ${counts[i].toLocaleString('en-US')} (${pct(counts[i])})`] : []));
+  const label = `Cycles of the frame, 312 lines of 63 (each cycle in the colour of what the CPU did in it): ${known ? said.join(', ') : 'none kept yet'}`;
+  // (a line between the cycles where they are wide enough for it)
+  const grid = 8 * scale >= 14 ? `repeating-linear-gradient(to right, rgb(0 0 0 / 0.28) 0 1px, transparent 1px ${8 * scale}px)` : undefined;
+  return (
+    <div className="c64s-cyc" role="group" aria-label={label} style={{ left: -FRAME_L * scale, top: -FRAME_T * scale, width: FRAME_W * scale, height: FRAME_H * scale }}>
+      <canvas ref={cv} width={63} height={FRAME_H} aria-hidden="true" />
+      {grid && <div className="c64s-cyc-grid" aria-hidden="true" style={{ backgroundImage: grid }} />}
+      <div className="c64s-cyc-ruler" aria-hidden="true" style={{ height: FRAME_RULER }}>
+        {[0, 10, 20, 30, 40, 50, 60].map(c => <span key={c} style={{ left: 8 * c * scale }}>{c}</span>)}
+      </div>
+      <div className="c64s-cyc-legend" aria-hidden="true" style={{ height: FRAME_LEGEND }}>
+        {known ? CYCLE_KINDS.flatMap((k, i) => (i && counts[i] ? [<span key={k} title={`${counts[i].toLocaleString('en-US')} cycles of the frame's 19 656`}><i style={{ background: rgbOf(k) }} />{CYCLE_SHORT[k]} {pct(counts[i])}</span>] : []))
+          : <span>No cycle of the run is kept yet: step, or run on</span>}
+      </div>
+    </div>
+  );
+}
+
+/** The cycles of the frame a whole C64 shows, for its screen's Cycles view (the C64 screen's setting): the machine
+ *  keeps them while the view is on, which it is told here (a machine set back in time has it as it was then), and
+ *  with the view off there are none. `now`: stopped, or the picture as the beam draws it (AsmC64.vicCycles). */
+export function cyclesFor(m: { cyclesOn: boolean; vicCycles(now?: boolean): VicCycles | null }, now: boolean): VicCycles | null {
+  const on = useScripts.getState().c64.cycles;
+  if (m.cyclesOn !== on) m.cyclesOn = on;
+  return on ? m.vicCycles(now) : null;
+}
+
+/** the cycle under the pointer: its line and cycle */
+type CycleAt = { line: number; cycle: number };
+
+/** The cycle under the pointer (Cycles on): a frame round its cell, and a box that says what happened in it, a line
+ *  each: its place, the CPU, the VIC's read in the cycle's first half, the second half, what the VIC's counters and
+ *  flip-flops did, and BA. `click`: Ctrl+click shows the instruction in the code. */
+function CycleBox({ at, cycles, use, scale, where, click }: { at: CycleAt; cycles: VicCycles; use: VicLineUse | null; scale: number; where: ((at: number) => string | null) | null; click: boolean }) {
+  const say = cycleSay(cycles, at.line, at.cycle, use, where), rows = cycleLines(say);
+  const kind = CYCLE_KINDS[cycleKind(cycles, at.line * 63 + at.cycle) & 7];
+  const x = 8 * at.cycle - FRAME_L, y = at.line - FRAME_T, h = Math.max(3, scale);
+  if (click && say.here != null) rows.push(['', 'Ctrl+click: show the instruction in the code']);
+  return (
+    <div className="c64s-cyc-at" role="group" aria-label={`Cycle. ${rows.map(([k, v]) => (k ? `${k}: ${v}` : v)).join(' · ')}`}
+      style={{ left: x * scale, top: y * scale + (scale - h) / 2, width: 8 * scale, height: h, ['--cyc' as string]: kind === 'none' ? '#8a8a96' : rgbOf(kind) }}>
+      {/* the box starts at its cycle where there is room for it, and further left where the frame ends before it does:
+          a row as wide as the frame, whose first part (up to the cycle) gives way */}
+      <div className={cx('c64s-cyc-line', at.line < FRAME_H / 2 ? 'below' : 'above')} aria-hidden="true" style={{ left: -(x + FRAME_L) * scale, width: FRAME_W * scale }}>
+        <i style={{ flexBasis: Math.max(0, (x + FRAME_L) * scale - 3) }} />
+        <div className="c64s-cyc-box">
+          {rows.map(([k, v], i) => <div key={i} className={cx('c64s-cyc-row', !k && 'hint')}>{k && <b>{k}</b>}<span>{v}</span></div>)}
+        </div>
       </div>
     </div>
   );
 }
 
 /** The screen's picture (a C64 pixel a canvas pixel in `base`) at a scale, with the blinking cursor. */
-function Picture({ base, n, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = '', writes = null, hot = null, hotWhere = null, hotClick = false, sprites = null, squares = null, mark = null, pin = null }: { squares?: ScreenSquare[] | null; mark?: { x: number; y: number } | null; pin?: { x: number; y: number } | null; base: HTMLCanvasElement; /** the paintings of `base`: it is drawn again at each */ n: number; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: string; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean; sprites?: VicSpriteShow[] | null }) {
+function Picture({ base, n, cursor, scale, dpr, label, beam = null, lines = null, aim = null, click = '', writes = null, hot = null, hotWhere = null, hotClick = false, sprites = null, squares = null, mark = null, pin = null, frameOn = false, cycles = null, cyc = null, cycLines = null, cycWhere = null, cycClick = false }: { /** the whole frame is shown (Cycles on): the blanks round the picture, the frame's cycles (`cycles`) over it, the cycle under the pointer (`cyc`) said, with its line's BA (`cycLines`) */ frameOn?: boolean; cycles?: VicCycles | null; cyc?: CycleAt | null; cycLines?: (VicLineUse | null)[] | null; cycWhere?: ((at: number) => string | null) | null; cycClick?: boolean; squares?: ScreenSquare[] | null; mark?: { x: number; y: number } | null; pin?: { x: number; y: number } | null; base: HTMLCanvasElement; /** the paintings of `base`: it is drawn again at each */ n: number; cursor: CursorPic | null; scale: number; dpr: number; label: string; beam?: RasterBeam | null; lines?: (VicLineUse | null)[] | null; aim?: RasterAim | null; click?: string; writes?: VicWriteMark[] | null; hot?: VicWriteMark | null; hotWhere?: string | null; hotClick?: boolean; sprites?: VicSpriteShow[] | null }) {
   const pw = base.width, ph = base.height, { k, pixelated } = drawing(scale, dpr, pw, ph);
   const cv = useRef<HTMLCanvasElement>(null), cc = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -563,24 +682,31 @@ function Picture({ base, n, cursor, scale, dpr, label, beam = null, lines = null
     ctx.drawImage(glyph, 0, 0, 8 * k, 8 * k);
   }, [glyph, k]);
   const rendering = pixelated ? 'pixelated' : 'auto';
-  return (
+  // (the cycle's box gives way to a write's words and to a square being marked)
+  const cycShown = frameOn && cycles && cyc && !hot && !mark ? cyc : null;
+  const pic = (
     <div className="c64s-pic" style={{ width: pw * scale, height: ph * scale }}>
       <canvas ref={cv} width={pw * k} height={ph * k} role="img" aria-label={label} style={{ width: pw * scale, height: ph * scale, imageRendering: rendering }} />
       {cursor && <canvas ref={cc} className="c64-cursor" width={8 * k} height={8 * k} aria-hidden="true"
         style={{ left: (BX + cursor.col * 8) * scale, top: (BY + cursor.row * 8) * scale, width: 8 * scale, height: 8 * scale, imageRendering: rendering }} />}
+      {frameOn && <CycleCells cycles={cycles} scale={scale} />}
       {sprites && <SpriteBoxes shows={sprites} scale={scale} pw={pw} ph={ph} />}
       {beam && lines && <CycleStrip lines={lines} scale={scale} ph={ph} />}
       {beam && <RasterLines beam={beam} scale={scale} pw={pw} ph={ph} />}
       {writes && <WriteDots writes={writes} scale={scale} dpr={dpr} pw={pw} ph={ph} />}
       {hot && <WriteTag w={hot} scale={scale} pw={pw} ph={ph} where={hotWhere} click={hotClick} />}
-      {aim && <AimLine aim={aim} scale={scale} pw={pw} click={click} use={lines ? lines[aim.line] : false} />}
+      {aim && <AimLine aim={aim} scale={scale} pw={pw} click={click} use={lines ? lines[aim.line] : false} bare={!!cycShown} />}
       {squares && (squares.length > 0 || mark) && <Squares squares={squares} mark={mark} scale={scale} pw={pw} />}
       {pin && <span className="c64s-pin" aria-hidden="true" style={{ left: (pin.x + 0.5) * scale, top: (pin.y + 0.5) * scale }} />}
+      {cycShown && <CycleBox at={cycShown} cycles={cycles!} use={cycLines?.[cycShown.line] ?? null} scale={scale} where={cycWhere} click={cycClick} />}
     </div>
   );
+  // (the whole frame: the picture in its place in it, the blanks round it, the cycles' numbers over it and the
+  // colours' words under it)
+  return frameOn ? <div className="c64s-frame" style={{ padding: `${FRAME_T * scale + FRAME_RULER}px ${FRAME_R * scale}px ${FRAME_B * scale + FRAME_LEGEND}px ${FRAME_L * scale}px` }}>{pic}</div> : pic;
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, onRasterLine = null, regsAt = null, speed = 1, onSpeed, rate = null, sound = null, onSound, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast, edit = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, cycles = null, cyclesOn = false, onCyclesOn, onCycleCode = null, onRasterLine = null, regsAt = null, speed = 1, onSpeed, rate = null, sound = null, onSound, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast, edit = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -602,6 +728,13 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   const shownWrites = shownBeam && writesOn ? writes : null;
   // a box round each sprite the VIC drew (Sprites on, with Raster on or off)
   const canSprites = !!picture && !!onSpritesOn, shownSprites = canSprites && spritesOn ? sprites : null;
+  // each cycle of the frame (Cycles on): the whole frame is then shown, the blanks round the picture too, and the
+  // cycle under the pointer said
+  const canCycles = !!picture && !!onCyclesOn, frameOn = canCycles && cyclesOn, shownCycles = frameOn ? cycles : null;
+  const [cyc, setCyc] = useState<CycleAt | null>(null);
+  const cycRef = useRef<CycleAt | null>(null);
+  const cycTo = (c: CycleAt | null) => { cycRef.current = c; setCyc(o => (o?.line === c?.line && o?.cycle === c?.cycle ? o : c)); };
+  useEffect(() => { if (!frameOn) cycTo(null); }, [frameOn]);
   // the timeline of loads under the picture: with a drive or a tape in the run, or its past kept (the time to go back
   // to is clicked in it), and the Loads switch on
   const canLoads = !!picture && !!media && (media.drive || media.tape || media.back != null), shownMedia = canLoads && loadsOn ? media : null;
@@ -660,6 +793,13 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     const r = pic.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / scale), y = Math.floor((e.clientY - r.top) / scale), a = aimRef.current;
     return x < 0 || x >= picture.width || y < 0 || y >= picture.height ? null : { x, y: a ? a.line - VIC_SCREEN.firstLine : y };
   };
+  /** the cycle of the frame under the pointer, in the blanks round the picture too; null off the frame */
+  const cycleAt = (e: React.MouseEvent): CycleAt | null => {
+    const pic = body?.querySelector<HTMLElement>('.c64s-pic');
+    if (!pic || !picture) return null;
+    const r = pic.getBoundingClientRect(), at = pixelBeam(Math.floor((e.clientX - r.left) / scale), Math.floor((e.clientY - r.top) / scale));
+    return at.cycle < 0 || at.cycle > 62 || at.line < 0 || at.line >= FRAME_H ? null : at;
+  };
   const aimAt = (e: React.MouseEvent): RasterAim | null => {
     const pic = body?.querySelector<HTMLElement>('.c64s-pic');
     if (!pic || !picture) return null;
@@ -689,7 +829,9 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   const pw = picture ? picture.width : grid.cols * 8 + 2 * BX, ph = picture ? picture.height : grid.rows * 8 + 2 * BY;
   // CSS pixels to a C64 pixel: in extended mode the size picked (smaller only when 40×25 does not fit); else the zoom
   // picked, or (Fit) as big as the panel has room for
-  const fit = room.w ? fitScale(room.w, room.h, pw, ph, room.dpr) : 1;
+  // (with Cycles on, what is fitted is the whole frame, with its row of numbers and its row of colours)
+  const fw = frameOn ? FRAME_W : pw, fh = frameOn ? FRAME_H : ph, fx = frameOn ? FRAME_RULER + FRAME_LEGEND : 0;
+  const fit = room.w ? fitScale(room.w, Math.max(1, room.h - fx), fw, fh, room.dpr) : 1;
   const zoomed = !extended && mag > 0;
   const scale = !room.w ? 1 : extended ? Math.min(devicePixels(zoom, room.dpr) / room.dpr, Math.min(room.w / pw, room.h / ph))
     : zoomed ? devicePixels(mag, room.dpr) / room.dpr : fit;
@@ -805,7 +947,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     return () => body.removeEventListener('wheel', f);
   }, [body]);
   // a zoomed screen bigger than the panel moves with a drag
-  const scrolls = zoomed && room.w > 0 && (pw * scale > room.w + 0.5 || ph * scale > room.h + 0.5);
+  const scrolls = zoomed && room.w > 0 && (fw * scale > room.w + 0.5 || fh * scale + fx > room.h + 0.5);
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
   // shown large, over the window: as big as the window has room for, until a click or Esc
@@ -903,7 +1045,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
   // the head's Views: the switches of what is shown over the picture and under it, in a box under its icon (fixed there:
   // the head clips what goes past it); a click outside or Esc closes it
   const canLanes = canLoads && !!onLanes, canBack = !!picture && !!media && !!onBackOn;
-  const hasViews = canRaster || canSprites || canMark || (canLoads && !!onLoadsOn) || canBack;
+  const hasViews = canRaster || canSprites || canCycles || canMark || (canLoads && !!onLoadsOn) || canBack;
   const [views, setViews] = useState<{ top: number; right: number } | null>(null);
   const viewsBtn = useRef<HTMLButtonElement>(null), viewsBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -952,7 +1094,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
     if (r) setViews({ top: Math.max(r.bottom, head?.bottom ?? 0) + 4, right: Math.max(4, window.innerWidth - r.right) });
   };
   // (the icon in the accent's colour while something is drawn over the picture)
-  const overOn = (canRaster && raster) || (canSprites && spritesOn) || marking;
+  const overOn = (canRaster && raster) || (canSprites && spritesOn) || frameOn || marking;
   const lane = (k: keyof TimelineLanes) => (on: boolean) => onLanes?.({ ...lanes, [k]: on });
   // the CPU speed the C64 goes at now (CPU speed now): in Turbo, and while the computer does not keep up with the speed
   // picked. It is said from 3% off and until it is back within 1.5%, so that a speed about the line does not blink
@@ -1013,7 +1155,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           title={`Sound: the C64's SID heard as the whole C64 runs on in its time (Continue) at 100% CPU speed. It is ${sound!.sound ? `on, at volume ${sound!.volume}, as a ${sound!.sid} sounds` : 'off'}. The box has the switch, the volume, the SID's model and what is played now`}
           onClick={openSound}><Icon name={sound!.sound ? 'speaker' : 'speaker-off'} size={14} /></button>}
         {hasViews && <button ref={viewsBtn} className={cx('icon-btn c64s-views-btn', overOn && 'on')} aria-label="Views" aria-haspopup="dialog" aria-expanded={!!views}
-          title="Views: what is shown over the picture (Raster, Writes, Sprites), a square to watch, and the timeline under it, its lanes each on its own (Disk drive, Disk map, Tape, Memory, Screen history), and Rewind"
+          title="Views: what is shown over the picture (Raster, Writes, Cycles, Sprites), a square to watch, and the timeline under it, its lanes each on its own (Disk drive, Disk map, Tape, Memory, Screen history), and Rewind"
           onClick={openViews}><Icon name="sliders" size={14} /></button>}
         <button ref={takeBtn} className={cx('icon-btn c64s-take', taken && 'on')} aria-label="Take a picture of the screen" aria-haspopup="menu" aria-expanded={!!taken}
           title="Take a picture of the screen and save it on the computer: as an image (PNG, the border with it), as a Koala Painter or Art Studio picture, or as a bitmap's bytes or source (the 40 × 25 characters, each 8 × 8 cell in the colours a bitmap cell can have). It is taken as the screen is at the click, while the C64 runs on"
@@ -1037,9 +1179,10 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           const p = pan.current;
           if (p && body) { body.scrollLeft = p.left - (e.clientX - p.x); body.scrollTop = p.top - (e.clientY - p.y); }
           if (marking) { markTo(squareAt(e)); return; }
+          if (frameOn) cycTo(cycleAt(e));
           if (hoverOn) { const w = writeAt(e); hotTo(w); aimTo(w ? null : aimAt(e)); }
         }}
-        onPointerLeave={() => { aimTo(null); hotTo(null); markTo(null); }}
+        onPointerLeave={() => { aimTo(null); hotTo(null); markTo(null); cycTo(null); }}
         onPointerUp={() => { pan.current = null; }} onPointerCancel={() => { pan.current = null; }}
         onClick={e => {
           // (one click, not a drag that panned: the second of a double click does nothing more)
@@ -1050,6 +1193,12 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           // (on a write's dot: its instruction in the code)
           const w = hotRef.current;
           if (w && onWrite) { onWrite(w.at, w); return; }
+          // (Ctrl+click on a cycle: the instruction that ran in it, in the code)
+          if (frameOn && (e.ctrlKey || e.metaKey)) {
+            const c = cycRef.current ?? cycleAt(e), say = c && shownCycles ? cycleSay(shownCycles, c.line, c.cycle) : null;
+            if (say?.here != null && onCycleCode) onCycleCode(say.here, `line ${say.line}, cycle ${say.cycle}${say.before ? ' of the frame before' : ''}`);
+            return;
+          }
           // (on to the line: a click, or Shift+click where a click shows the VIC's registers)
           if (aimOn && (e.shiftKey || !regsOn)) { const a = aimRef.current ?? aimAt(e); if (a) onRasterLine!(a.line); return; }
           // (the VIC's registers there)
@@ -1057,7 +1206,8 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         }}
         onDoubleClick={() => { if (!aimOn && !regsOn && !marking) setLarge(true); }}>
         <Picture base={base} n={baseN} cursor={cursor} scale={scale} dpr={room.dpr} label={label} beam={shownBeam} lines={shownLines} aim={hoverOn ? aim : null} click={aimOn ? (regsOn ? 'Shift+click' : 'Click') : ''} pin={regs ? pin : null}
-          writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} sprites={shownSprites} squares={canMark ? squares ?? [] : null} mark={marking ? mark : null} />
+          writes={shownWrites} hot={shownWrites ? hot : null} hotWhere={hot && writeWhere ? writeWhere(hot.at) : null} hotClick={!!onWrite} sprites={shownSprites} squares={canMark ? squares ?? [] : null} mark={marking ? mark : null}
+          frameOn={frameOn} cycles={shownCycles} cyc={cyc} cycLines={frameOn ? vicLines : null} cycWhere={writeWhere} cycClick={!!onCycleCode} />
       </div>
       {regs && pin && <VicRegsBox regs={regs} anchor={{ x: pin.cx, y: pin.cy, left: pin.left, right: pin.right }} where={writeWhere} onWrite={onWrite} onRunTo={onRasterLine} onClose={() => setPin(null)} />}
       {shownMedia && <LoadTimeline t={shownMedia} lanes={lanes} onAddr={onLoadAddr} onMenu={onLoadMenu} onGo={onLoadGo} />}
@@ -1066,7 +1216,8 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
         regsOn ? 'A click on the picture shows the VIC\'s registers as they were there, as the beam drew that place.' : '',
         aimOn ? `With Raster on, ${regsOn ? 'Shift+click' : 'a click'} on a line of the picture runs on to that raster line, fast (a breakpoint stops it first).` : '',
         shownLines ? 'The bars at its left edge are the cycles the VIC takes of each line (red: a bad line, cyan: sprites); point at a line for its numbers and what the VIC shows on it.' : '',
-        shownWrites ? 'The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : ''].filter(Boolean).join(' '))}
+        shownWrites ? 'The dots are the program\'s writes to the VIC, where the beam was: point at one for the write, click it for its instruction.' : '',
+        frameOn ? `With Cycles on, the whole frame is shown, each cycle in the colour of what the CPU did in it (green the main program, amber an IRQ's routine, purple an NMI's, red stopped for a bad line, cyan stopped for the sprites, white an interrupt taken): point at a cycle for what the CPU and the VIC did in it${onCycleCode ? ', Ctrl+click it for its instruction in the code' : ''}.` : ''].filter(Boolean).join(' '))}
       {/* (the Assembler's, its screen after a reset: no line of how to print on it, only the letters' note) */}
       {!screen && resetIdle ? (font.state === 'none' ? <p className="c64s-note">The letters are Mimir's own: VICE's character ROM was not found (Settings → Toolchain → VICE).</p> : null)
         : !screen ? <p className="c64s-note">Nothing printed yet. In JavaScript or Python: <code>screen.print("HELLO")</code>; in assembler: <code>lda #'H'</code> <code>jsr $ffd2</code>, or a screen code into <code>$0400</code> and its colour into <code>$d800</code>, as on a C64.{font.state === 'none' ? ' The letters are Mimir\'s own: VICE\'s character ROM was not found (Settings → Toolchain → VICE).' : ''}</p>
@@ -1085,7 +1236,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             <span className="c64s-large-hint">A click or Esc puts it back</span>
           </div>
           <div className="c64s-large-body" ref={setBigBody} onClick={closeLarge}>
-            {bigRoom.w > 0 && <Picture base={base} n={baseN} cursor={cursor} scale={fitScale(bigRoom.w, bigRoom.h, pw, ph, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} sprites={shownSprites} squares={canMark ? squares ?? [] : null} />}
+            {bigRoom.w > 0 && <Picture base={base} n={baseN} cursor={cursor} scale={fitScale(bigRoom.w, Math.max(1, bigRoom.h - fx), fw, fh, bigRoom.dpr)} dpr={bigRoom.dpr} label={`${label}, large`} beam={shownBeam} lines={shownLines} writes={shownWrites} sprites={shownSprites} squares={canMark ? squares ?? [] : null} frameOn={frameOn} cycles={shownCycles} />}
           </div>
         </div>,
         document.body,
@@ -1140,6 +1291,8 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
             title="Raster view: a line over the picture where the VIC's raster beam is now, on the line $D012 reads (its ninth bit is bit 7 of $D011), the cycle it has got to marked on it; and an amber line where the raster interrupt comes, on the line written to $D012 (and bit 7 of $D011), faint while $D01A does not enable it. The bars at the picture's left edge are the cycles the VIC takes of each line (red: a bad line's character fetches, cyan: sprites; 63 cycles across), and the line under the pointer says its numbers. Stopped, the picture above the beam's line and left of its mark is this frame's; running, it is the last frame drawn whole and the line is where the beam was as it was shown" />}
           {canRaster && onWritesOn && <ViewSwitch cls="c64s-wrt" sub dim={!raster} label="Register writes" word="Writes" note="A dot for each write to the VIC, where the beam was (with Raster)" on={writesOn} set={onWritesOn}
             title="Writes (with Raster on): a dot over the picture for each write the program made to the VIC's registers in the frame, where the raster beam was as it was made (the picture shows it from that line and cycle on): yellow $D011 and $D016, green $D018 and the VIC's bank ($DD00), pink the colours, cyan the sprites, amber the raster interrupt's ($D012, $D019, $D01A). Point at a dot for the write and the instruction that made it; a click on it shows that instruction in the code" />}
+          {canCycles && <ViewSwitch cls="c64s-cycv" label="Cycle view" word="Cycles" note="Raster time: what the CPU and the VIC do in each cycle of each line" on={cyclesOn} set={onCyclesOn!}
+            title="Cycles (raster time): the whole frame is shown, the blanks round the picture too, 312 raster lines of 63 cycles, and each cycle (eight pixels wide where the beam was in it) has the colour of what the CPU did in it: green the main program, amber an IRQ's routine, purple an NMI's, red the CPU stopped for a bad line's fetches, cyan stopped for the sprites', white an interrupt being taken. Every other instruction is a little stronger, so that each one's cycles are seen, and a write stronger still. Point at a cycle for what happened in it, as the VIC's timing chart has it: the instruction and which of its cycles it is, what the VIC read in the cycle's first half (a character's or the bitmap's byte, a sprite's pointer or bytes, the refresh) and in its second (the screen's byte on a bad line, a sprite's bytes, or the CPU's), what its counters and flip-flops did (VC, VCBASE, RC, the borders, the sprites' DMA), and BA. Ctrl+click goes to the instruction in the code. Stopped, the cycles before the raster beam are this frame's and the faint ones from it on the frame before's. The cycles are kept while this is on, from the next instruction on; a run in Turbo is some slower with it" />}
           {canSprites && <ViewSwitch cls="c64s-spr" label="Sprite view" word="Sprites" note="A box round each sprite drawn, its number in a corner" on={spritesOn} set={onSpritesOn!}
             title="Sprites: a box round each sprite the VIC drew in the frame, where its rows were drawn, in a colour of its own number's and the number (0-7) in its top left corner. A sprite used again further down the screen (a multiplexer) has a box each time; one moved sideways on its way down a box as wide as all of its rows; one in a border the VIC does not open is hidden there, its box shown. Stopped, the picture above the raster beam is this frame's and below it as the VIC's registers are now" />}
           {canMark && <ViewSwitch cls="c64s-mark" label="Mark a square to watch" word="Watch a square" note="Click a square of the picture: the run stops when it changes" on={marking} set={on => { setMarking(on); if (on) setViews(null); }}

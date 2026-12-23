@@ -592,6 +592,29 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 /* the cycles the VIC takes of each line, as bars over the picture's left border (63 cycles across) */
 .c64s-cycles { position: absolute; left: 0; top: 0; pointer-events: none; }
 .c64s-pic .c64s-cycles canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+/* Cycles (raster time): the whole frame round the picture, its blanks dark; over it a cell for each cycle of each line
+   in the colour of what the CPU did in it, the cycles' numbers over the frame and the colours' words under it; the
+   cycle under the pointer framed, with a box that says what happened in it, a line each */
+.c64s-frame { flex: none; margin: auto; box-sizing: content-box; background: #0a0a0e; }
+.c64s-frame > .c64s-pic { margin: 0; }
+.c64s-cyc { position: absolute; pointer-events: none; }
+.c64s-pic .c64s-cyc canvas { width: 100%; height: 100%; image-rendering: pixelated; }
+.c64s-cyc-grid { position: absolute; inset: 0; }
+.c64s-cyc-ruler { position: absolute; left: 0; right: 0; bottom: 100%; color: #9a9aa8; font: 9.5px/14px var(--font-code); }
+.c64s-cyc-ruler > span { position: absolute; top: 0; padding-left: 2px; border-left: 1px solid #5a5a68; }
+.c64s-cyc-legend { position: absolute; left: 0; right: 0; top: 100%; display: flex; align-items: center; gap: 10px; overflow: hidden; padding: 0 2px; color: #c8c8d4; font: 10.5px/1 var(--font-ui, inherit); white-space: nowrap; }
+.c64s-cyc-legend > span { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.c64s-cyc-legend i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.c64s-cyc-at { position: absolute; z-index: 4; box-sizing: border-box; pointer-events: none; outline: 1px solid #fff; box-shadow: 0 0 0 2px #000; }
+.c64s-cyc-line { position: absolute; display: flex; }
+.c64s-cyc-line > i { flex: 0 1 auto; min-width: 0; }
+.c64s-cyc-line.below { top: calc(100% + 7px); }
+.c64s-cyc-line.above { bottom: calc(100% + 7px); }
+.c64s-cyc-box { flex: none; box-sizing: border-box; width: max-content; max-width: min(460px, 100%); padding: 3px 7px 4px; border-radius: 5px; border-left: 3px solid var(--cyc, #fff); background: rgb(14 14 18 / 0.97); box-shadow: 0 1px 6px rgb(0 0 0 / 0.55); color: #fff; font: 10.5px/1.4 var(--font-code); }
+.c64s-cyc-row { display: grid; grid-template-columns: 46px minmax(0, 1fr); column-gap: 6px; overflow-wrap: anywhere; }
+.c64s-cyc-row > b { color: #9fb6d6; font-weight: 600; }
+.c64s-cyc-row.hint { display: block; margin-top: 2px; color: #9a9aa8; }
+.c64s-body.zoomed .c64s-frame { margin: auto; }
 /* the program's writes to the VIC, a dot each where the beam was; the one under the pointer ringed, its words beside it */
 .c64s-writes { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
 .c64s-pic .c64s-writes canvas { width: 100%; height: 100%; }

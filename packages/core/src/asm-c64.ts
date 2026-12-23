@@ -14,7 +14,7 @@
  * pointers, pictures and positions they had as the beam passed (a multiplexer's, sprites in an opened border); the
  * keys pressed go into the keyboard matrix (c64Key says where a key of the PC's keyboard is on the C64's).
  * ===================================================================== */
-import { applyIo, C64, Cart, Datasette, disassemble, driveDisk, driveWith, POWER_ON, readyC64, ROMH, ROML, tapPulses, TYPED_BACK, VIC_BANK_REG, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
+import { applyIo, C64, Cart, Datasette, disassemble, driveDisk, driveWith, LEN, POWER_ON, readyC64, ROMH, ROML, tapPulses, TYPED_BACK, VIC_BANK_REG, WRITE_CYCLES, type CartImage, type Cpu, type MachineState, type Roms, type StartIo } from '@mimir/sindri';
 import type { Addr, ScreenStop } from './types';
 import { asmStartLine, type AsmCheck } from './asm-project';
 import type { AssembleResult } from './types';
@@ -27,6 +27,7 @@ import { ScreenWatch } from './screen-watch';
 import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
 import { linesOf, VicLineLog, type VicLineUse, type VicLinesKept } from './c64/vic-lines';
+import { CycleLog, type VicCycles } from './c64/vic-cycles';
 import { GFX_BORDER, GFX_DISPLAY, GFX_SEEN, GFX_WORDS, lineGfxOf, type VicLineGfx } from './c64/vic-line-gfx';
 import { putWrite, regsPlayed, regsRead, VIC_REG_COUNT, type VicRegsAt } from './c64/vic-regs';
 import { Profile, type ProfileWhere } from './asm-profile';
@@ -382,6 +383,21 @@ export class AsmC64 {
   readonly raster: RasterLog;
   /** what the VIC took of each raster line of this frame and the one before (vicLines) */
   private readonly lines = new VicLineLog();
+  /** what the CPU and the VIC did in each cycle of this frame and the one before (vicCycles), kept while `cyclesOn`.
+   *  Not of the machine's state: going back in time leaves it (`foreign`), and it lets go of what it has when the
+   *  clock goes another way */
+  private readonly cyc = new CycleLog();
+  private cycOn = false;
+  /** Each cycle of the run is kept for vicCycles (the C64 screen's Cycles view). Off (as a C64 starts): nothing is
+   *  kept (keeping them takes a third more of the time a run takes). Turned on, the cycles are kept from the next instruction on. A C64 set back
+   *  in time has it as it was then: set it again. */
+  get cyclesOn(): boolean { return this.cycOn; }
+  set cyclesOn(on: boolean) {
+    if (on === this.cycOn && (this.drawer.cycles != null) === on) return;
+    this.cycOn = on;
+    this.drawer.cycles = on ? this.cyc : null;
+    this.cyc.reset();
+  }
   /** where the time goes since the program started (or Reset): the cycles at each address (Profile, asm-profile.ts) */
   readonly profile: Profile;
   /** what ran in RAM (the re-assembler's debugger, reasm-debug.ts): at each address an instruction started at, its
@@ -515,6 +531,7 @@ export class AsmC64 {
       sprites: { dma: z.sprites.dma, display: z.sprites.display, exp: z.sprites.flop, mc: Uint8Array.from(z.sprites.mc), mcBase: Uint8Array.from(z.sprites.base), ptr: Uint8Array.from(z.sprites.pointer), data: Int32Array.from(z.sprites.data) },
     } : null;
     const drawer = this.drawer = new VicBeam({ ram: m.ram, color: m.color, chars: m.chargen }, regs, { clock: m.cycles, line: m.vic.line, cycle: m.vic.lineCycle }, carry);
+    this.foreign.add(this.cyc);
     // (a snapshot's picture above the beam, which was drawn before it was taken)
     if (o.resume && o.picture?.length === drawer.pixels.length) drawer.pixels.set(o.picture);
     this.screens = new ScreenWatch({ ram: m.ram, color: m.color });
@@ -1255,13 +1272,23 @@ export class AsmC64 {
     // (code in a CIA's registers, a timer as the JMP of an NMI routine, is traced as the CPU fetches it)
     if (this.trace) this.trace.add(at, m.peekCode(pc), m.peekCode((pc + 1) & 0xffff, 1), m.peekCode((pc + 2) & 0xffff, 2), cpu);
     // (BA as the VIC has it for the rest of the line, and the cycles the CPU waits for it: vicLines)
-    const v = m.vic, wl = v.line, wc = v.lineCycle, w0 = m.cycles;
+    const v = m.vic, wl = v.line, wc = v.lineCycle, w0 = m.cycles, cyc = this.cycOn ? this.cyc : null;
     this.lines.at(v);
     m.dmaWait();
-    if (m.cycles !== w0) this.lines.waited(wl, wc, m.cycles - w0);
+    const held = m.cycles !== w0;
+    if (held) this.lines.waited(wl, wc, m.cycles - w0);
+    // (the cycles' log: the instruction's bytes as they are before it runs, which it may write over)
+    let code = 0;
+    if (cyc) {
+      cyc.at(w0, wl, wc);
+      const op0 = m.peekCode(pc), len = LEN[op0];
+      code = len === 1 ? op0 : op0 | (m.peekCode((pc + 1) & 0xffff, 1) << 8) | (len === 3 ? m.peekCode((pc + 2) & 0xffff, 2) << 16 : 0);
+    }
     const n = cpu.step();
     m.icount++;
     if (cpu.jammed) { this.end = 'jam'; return false; }
+    // (each of its cycles, and those it stood still in for the VIC, where they fell: vicCycles)
+    if (cyc) cyc.ran(pc, at, code, n, WRITE_CYCLES[code & 0xff], this.raster.inside, held ? m.baWaitAt : null);
     m.advance(n);
     // (sprites that touched in the instruction's cycles: their flags, and the IRQ they ask for, before it is looked for)
     this.drawer.run(m.cycles); this.drawer.collided(this.touched);
@@ -1282,9 +1309,11 @@ export class AsmC64 {
     if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
       const source = this.irqSource(), asked = m.irqSince, s = cpu.s, t = m.cycles;
       if (fl?.active) fl.interrupted(s);
+      cyc?.at(t, v.line, v.lineCycle);
       this.pushed(s, 3); this.ints.set(s, m.icount - 1); m.advance(this.waitForVic(() => m.takeIrq()));
       // (an NMI that came in the sequence's first cycles took it over: it went to the NMI's routine)
       const nmi = m.hijacked;
+      cyc?.interrupt(nmi, cpu.pc, this.here(), m.baWaited ? m.baWaitAt : null);
       this.trace?.mark(nmi ? 2 : 1);
       // (its 7 cycles to the routine it goes to)
       this.profile.add(this.here(), m.cycles - t, this.whereAt(cpu.pc), false);
@@ -1294,7 +1323,9 @@ export class AsmC64 {
     if (m.nmiDue()) {
       const asked = m.nmiSince, s = cpu.s, t = m.cycles;
       if (fl?.active) fl.interrupted(s);
+      cyc?.at(t, v.line, v.lineCycle);
       this.pushed(s, 3); this.ints.set(s, m.icount - 1); m.advance(this.waitForVic(() => m.takeNmi()));
+      cyc?.interrupt(true, cpu.pc, this.here(), m.baWaited ? m.baWaitAt : null);
       this.trace?.mark(2);
       this.profile.add(this.here(), m.cycles - t, this.whereAt(cpu.pc), false);
       r.taken('nmi', 'cia2', this.here(), s, m.cycles, asked, null);
@@ -1357,6 +1388,16 @@ export class AsmC64 {
   vicLinesSoFar(): (VicLineUse | null)[] {
     const d = this.drawer, now = d.gfx(false), last = d.gfx(true), line = d.line, cycle = d.cycle;
     return withGfx(this.lines.lines(this.m.vic.line), L => (L < line || (L === line && cycle > 15) ? lineGfxOf(now, L) : lineGfxOf(last, L, 'before')));
+  }
+
+  /** What the CPU and the VIC did in each cycle of each raster line of a frame (vic-cycles.ts, cycleSay puts a cycle
+   *  in words), kept while `cyclesOn` (null: it is off): running, of the last frame done whole (as picture()); stopped
+   *  (`now`), of this frame before the raster beam and of the frame before from the beam on (VicCycles.beam). A cycle
+   *  that passed before it was turned on has nothing. */
+  vicCycles(now = false): VicCycles | null {
+    if (!this.cycOn) return null;
+    const v = this.m.vic;
+    return this.cyc.frame(now ? v.line * LINE_CYCLES + v.lineCycle : null);
   }
 
   /** The writes to the VIC's registers (and its bank) of a frame, each where the raster beam was and with the

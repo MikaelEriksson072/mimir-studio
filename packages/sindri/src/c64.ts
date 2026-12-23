@@ -72,7 +72,7 @@ const WRITES_LAST = new Set([
 export const CYCLES_PER_FRAME = CYCLES_PER_LINE * LINES;
 /** for each opcode, its cycles that write (bit k: cycle k): a store's last, a read-modify-write's last two, JSR's and
  *  BRK's pushes */
-const WRITE_CYCLES: Uint8Array = Uint8Array.from({ length: 256 }, (_, op) =>
+export const WRITE_CYCLES: Uint8Array = Uint8Array.from({ length: 256 }, (_, op) =>
   op === 0x20 ? 0b011000 : op === 0x00 ? 0b0011100 : RMW.has(op) ? 3 << (CYCLES[op] - 2) : WRITES_LAST.has(op) ? 1 << (CYCLES[op] - 1) : 0);
 /** the cycles of an interrupt sequence that write (the three pushes) */
 const INTERRUPT_WRITES = 0b0011100;
@@ -1424,6 +1424,7 @@ export class C64 implements Bus {
   baWait(n: number, writes: number, poll = n): number {
     const v = this.vic;
     let c = v.lineCycle, ahead = 0, bits = v.baBits(0), wait = 0, late = 0;
+    const at = this.baWaitAt;
     for (let k = 0; k < n; k++) {
       if (!(writes >> k & 1)) {
         while ((c < 32 ? bits[0] >>> c : bits[1] >>> (c - 32)) & 1) {
@@ -1432,6 +1433,7 @@ export class C64 implements Bus {
           if (++c === CYCLES_PER_LINE) { c = 0; bits = v.baBits(++ahead); }
         }
       }
+      at[k] = wait;
       if (++c === CYCLES_PER_LINE) { c = 0; bits = v.baBits(++ahead); }
     }
     this.lateWait = late;
@@ -1494,6 +1496,10 @@ export class C64 implements Bus {
     if (this.hijacked) this.nmiTaken();
     return this.cpu.irq(this.hijacked ? 0xfffa : 0xfffe) - 5;
   }
+
+  /** where the cycles walked last (baWait) waited for BA: for each of them, the cycles waited before it and the ones
+   *  before it (the last one's: all of the wait). Valid until the next walk; a wait of none is not walked at all. */
+  readonly baWaitAt = new Uint8Array(16);
 
   /** the IRQ taken last went to the NMI's routine: an NMI came in its first cycles (takeIrq) */
   hijacked = false;

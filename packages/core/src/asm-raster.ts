@@ -103,6 +103,9 @@ export class RasterLog {
     }
   }
 
+  /** the interrupt running, the innermost: 0 none, 1 an IRQ's routine, 2 an NMI's */
+  get inside(): 0 | 1 | 2 { const o = this.open; return o.length ? (o[o.length - 1].span.kind === 'nmi' ? 2 : 1) : 0; }
+
   /** whether an interrupt is running (an instruction then counts for it) */
   get busy(): boolean { return this.open.length > 0; }
 }
