@@ -6242,6 +6242,25 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     (skriptet i projektet är detsamma för båda), att skriptet körs i stället för att raderna kopieras (handändrade rader
     följer inte med, vilket dialogen säger), platsen efter originalet och namnen på de andra outputs. Test: core
     `script-block-copy.test.ts`, e2e `script-block-copy.spec.ts`.
+  - **Kopiera och ta bort block utan skript** (2026-12-23). Användaren: "alla block skall ha en copy och delete rad, även
+    utan skript." Varje markerat block (`@block` … `@end`) som inte står i ett skriptblock har en lins över sin
+    `@block`-rad med **⧉ Copy…** och **✕ Delete…**, och de två dialogerna är skriptblockens (`AsmCopyBlock`,
+    `AsmDeleteBlock`). Ett block i ett skriptblock har ingen egen rad: skriptblockets rad gäller det. Blockets rader är
+    markeringen till `@end` och det Insert block skriver ovanför för det: etiketten, sortens `.align`, `* =`, musikens
+    `LoadSid`-variabel eller init- och play-etiketter, bildens kommentar; och återassemblerns rubrik
+    (`// ---- Sprites · … ----`), vars `.pc =` står inuti blocket (core `asm-block-edit.ts`: `asmBlockLines`).
+    Saknas `@end` sägs det, och inget görs.
+    - **Copy…** skriver samma rader direkt efter blocket, ett ångra-steg. Namnen blocket definierar och dess egna bruk av
+      dem görs om efter det nya namnet (`wave_lo`, `wave_hi` → `arc_lo`, `arc_hi`); ett block utan etikett får en.
+      `* =` kopieras inte (två block på en adress): grafik får sortens `.align` i stället, och dialogen säger det, för
+      musik också att en låt bara spelar på sin adress (`asmBlockCopy`, `asmBlockCopyName`).
+    - **Delete…** visar referenserna som för ett skriptblock. `* =` följer med när inget efter blocket placeras av den
+      (en ny `* =` eller källans slut), annars står den kvar (en inuti blocket lämnas på dess plats), vilket dialogen säger. Ett block med flera
+      `* =` kopieras inte, och rubriken följer inte med en kopia. Får kopian inte plats före nästa fasta adress (vanligt i en
+      källa från återassemblern) säger toasten det. Skriptblock som tar blockets värden
+      som input nämns med en rad (`speeds_base` är det skriptet utgår från), inte som referenser (`asmBlockRemoval`).
+    Mina val, inte användarens ord: bara de två knapparna på raden, namnet som i skriptblockens kopia, `* =`-reglerna och
+    raden om skriptblock som läser blocket. Test: core `asm-block-edit.test.ts`, e2e `marked-block-lens.spec.ts`.
   - **Till biblioteket** (2026-12-22). Användaren, med bilder av linsen och *Scripts in the code*: "I bild 1, lägg till
     add to library mellan copy och delete. Bild 2, om man höger klickar kommer en meny upp, lägg till add to library
     där." Och när båda sparade resultatet: "vi kan göra så att höger klicka i vänstra panelen, där sparar man skriptet i

@@ -903,6 +903,17 @@ callouts:
    there. With references left, the program does not assemble until you change them; the dialog says so.
 3. **Delete** — Mimir asks first; **Cancel** (or Esc) keeps the block.
 
+**Copying and deleting a block without a script:** every marked block (`// @block sprite` … `// @end`) has **⧉ Copy…**
+and **✕ Delete…** on a line over it, with the same two dialogs. A block inside a script block is copied and deleted with
+its script block.
+
+- **Copy…** puts the same lines right after the block, under the name you give. A block with no label gets one. A
+  `* = $2000` line above the block is not copied, since two blocks cannot be at one address: graphics are aligned
+  instead. A copy of a tune does not play where it stands, since a tune plays only at the address it was made for.
+  When the copy has no room before the next fixed address, Mimir says so: move it, or take it out with Ctrl+Z.
+- **Delete…** takes the block with its label and its `.align` or `* =` line. The `* =` line stays when what follows the
+  block is placed by it. When a script block takes its values from the block, the dialog says which.
+
 ### The inspector's Type and Multicolor
 
 With the caret in the code, the inspector's **Type** gives the lines there a type in the source, as the re-assembler's

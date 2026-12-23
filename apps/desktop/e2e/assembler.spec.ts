@@ -5069,7 +5069,7 @@ test('the frames of a block of graphics in the Assembler\'s Inspector: played on
   const pic = frames.locator('canvas.insp-asm-frames-pic'), image = () => pic.evaluate(c => (c as HTMLCanvasElement).toDataURL());
   // a line of the editor, scrolled to from the top (the lines a script writes push the blocks after them out of view)
   const goLine = async (text: RegExp) => {
-    await page.locator('.scr-editor .view-line').first().click();
+    await page.locator('.scr-editor .inputarea').first().focus();
     await page.keyboard.press('Control+Home');
     const view = page.locator('.scr-editor .monaco-editor .monaco-scrollable-element').first();
     const box = (await view.boundingBox())!;

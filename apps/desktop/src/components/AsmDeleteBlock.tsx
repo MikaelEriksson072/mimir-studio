@@ -2,9 +2,10 @@
  * (✕ Delete…), from its row in Scripts in the code (the bin, or right-click → Delete…). Before anything goes, every
  * place in the sources that names what the block's lines define is shown (core scriptBlockRemoval: code, and the inputs
  * of the other script blocks), each a click away, and it asks whether to delete it. Delete takes its lines out of the
- * editor, one step to undo (AssemblerView's deleteBlock). */
+ * editor, one step to undo (AssemblerView's deleteBlock). A marked block with no script has the same (the line over it:
+ * core asmBlockRemoval). */
 import type { ReactNode } from 'react';
-import type { AsmScriptBlock, ScriptBlockRef, ScriptBlockRemoval } from '@mimir/core';
+import type { ScriptBlockRef, ScriptBlockRemoval } from '@mimir/core';
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
 
@@ -16,20 +17,25 @@ function RefText({ r }: { r: ScriptBlockRef }): ReactNode {
   return <>{r.text.slice(0, at)}<mark>{r.name}</mark>{r.text.slice(at + r.name.length)}</>;
 }
 
-export function AsmDeleteBlock({ block: b, removal: r, onGo, onDelete, onClose }: {
-  block: AsmScriptBlock; removal: ScriptBlockRemoval;
+export function AsmDeleteBlock({ title, file, what, nameless, notes = [], removal: r, onGo, onDelete, onClose }: {
+  title: string; file: string; removal: ScriptBlockRemoval;
+  /** what its lines are */
+  what: ReactNode;
+  /** said when they define no name */
+  nameless: string;
+  /** what else is worth knowing first */
+  notes?: string[];
   /** a reference clicked: shown in its source (the block stays) */
   onGo: (file: string, line: number) => void;
   onDelete: () => void; onClose: () => void;
 }) {
-  const script = [b.script, ...b.then.map(x => x.script)].map(x => x || '(no script)').join(' → '), n = r.refs.length, names = r.names.join(', ');
+  const n = r.refs.length, names = r.names.join(', ');
   const them = r.names.length === 1 ? 'it' : 'them';
   return (
-    <Modal title={`Delete the script block ${script}?`} onClose={onClose} className="asm-delete-block">
+    <Modal title={title} onClose={onClose} className="asm-delete-block">
       <div className="modal-body">
         <p>
-          {b.file} lines {r.from}–{r.to}: the block's head (<span className="mono">@script</span>, its inputs and outputs)
-          {b.made ? ' and the lines its script wrote' : ''}{names ? <>, which define <span className="mono">{names}</span></> : null}.
+          {file} lines {r.from}–{r.to}: {what}{names ? <>, which define <span className="mono">{names}</span></> : null}.
           Ctrl+Z in the editor puts it back.
         </p>
         <div className="sec-sub">{n ? `${n} reference${n === 1 ? '' : 's'}` : 'References'}</div>
@@ -44,8 +50,9 @@ export function AsmDeleteBlock({ block: b, removal: r, onGo, onDelete, onClose }
               </li>
             ))}
           </ul>
-          : <p className="muted small" role="status">{names ? <>Nothing else in the sources names <span className="mono">{names}</span>: the program does not miss {them}.</> : 'The block defines no names yet: it has not been run.'}</p>}
+          : <p className="muted small" role="status">{names ? <>Nothing else in the sources names <span className="mono">{names}</span>: the program does not miss {them}.</> : nameless}</p>}
         {n > 0 && <p className="warn-text small" role="status">With the block gone, {n === 1 ? 'this place names' : `these ${n} places name`} what is no more: the program does not assemble until {n === 1 ? 'it is' : 'they are'} changed.</p>}
+        {notes.map(t => <p key={t} className="warn-text small" role="note">{t}</p>)}
       </div>
       <div className="modal-foot">
         <span className="grow">Are you sure you want to delete it?</span>

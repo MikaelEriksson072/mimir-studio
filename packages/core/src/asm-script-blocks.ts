@@ -193,12 +193,17 @@ export interface ScriptBlockRemoval {
  * sources that names what its lines define: code (asmNames: an instruction, a directive, an expression). Comments are
  * not counted, other script blocks' `@in` lines neither (the user: "Känns onödigt"), nor the block's own lines.
  */
-export function scriptBlockRemoval(files: readonly { path: string; text: string }[], lang: ScriptLang, b: AsmScriptBlock): ScriptBlockRemoval {
+export const scriptBlockRemoval = (files: readonly { path: string; text: string }[], lang: ScriptLang, b: AsmScriptBlock): ScriptBlockRemoval =>
+  linesRemoval(files, lang, b.file, b.line, b.last, b.outs.map(o => o.label).filter(Boolean));
+
+/** what taking lines `from` to `last` of a file away takes with it (a script block's, a marked block's: asm-block-edit);
+ *  `labels`: the names that count when the lines define none */
+export function linesRemoval(files: readonly { path: string; text: string }[], lang: ScriptLang, file: string, from: number, last: number, labels: readonly string[]): ScriptBlockRemoval {
   const linesOf = (text: string) => text.split('\n').map(l => l.replace(/\r$/, ''));
-  const own = linesOf(files.find(f => f.path === b.file)?.text ?? '');
-  const defs = asmNames(own.slice(b.line - 1, b.last).join('\n'), lang).filter(n => n.def).map(n => n.name);
-  const names = [...new Set(defs.length ? defs : b.outs.map(o => o.label).filter(Boolean))];
-  const want = new Set(names), mine = (file: string, line: number) => file === b.file && line >= b.line && line <= b.last;
+  const own = linesOf(files.find(f => f.path === file)?.text ?? '');
+  const defs = asmNames(own.slice(from - 1, last).join('\n'), lang).filter(n => n.def).map(n => n.name);
+  const names = [...new Set(defs.length ? defs : labels)];
+  const want = new Set(names), mine = (f: string, line: number) => f === file && line >= from && line <= last;
   const refs: ScriptBlockRef[] = [];
   for (const f of files) {
     if (!ASM_SOURCE.test(f.path)) continue;
@@ -207,9 +212,9 @@ export function scriptBlockRemoval(files: readonly { path: string; text: string 
   }
   refs.sort((x, y) => (x.file === y.file ? x.line - y.line || x.col - y.col : x.file < y.file ? -1 : 1));
   // (an empty line after it goes with it when it stands between two: the code round it closes up as it was)
-  let to = b.last;
-  if (own[to] != null && !own[to].trim() && (b.line === 1 || !own[b.line - 2]?.trim())) to++;
-  return { names, refs, from: b.line, to };
+  let to = last;
+  if (own[to] != null && !own[to].trim() && (from === 1 || !own[from - 2]?.trim())) to++;
+  return { names, refs, from, to };
 }
 
 /** FNV-1a of a text, as eight hex digits */
@@ -1488,7 +1493,7 @@ export function scriptBlockCopyLabels(block: Pick<AsmScriptBlock, 'outs'>, name:
 }
 
 /** why a label cannot be a copy's: a name the sources have, or one a block not run yet is to write (null: it can) */
-function copyTaken(world: BlockWorld): (label: string) => string | null {
+export function blockNameTaken(world: BlockWorld): (label: string) => string | null {
   const outs = new Map<string, AsmScriptBlock>();
   for (const b of asmScriptBlocks(world.files).blocks) for (const o of b.outs) if (!outs.has(o.label)) outs.set(o.label, b);
   return label => {
@@ -1499,7 +1504,7 @@ function copyTaken(world: BlockWorld): (label: string) => string | null {
 
 /** the name offered for a copy of a block: its own with the next free number after it (sine: sine_2, sine_2: sine_3) */
 export function scriptBlockCopyName(world: BlockWorld, block: Pick<AsmScriptBlock, 'outs'>): string {
-  const stem = blockStem(block.outs.map(o => o.label)), m = /^(.*[^_\d])_(\d{1,6})$/.exec(stem), base = m ? m[1] : stem, taken = copyTaken(world);
+  const stem = blockStem(block.outs.map(o => o.label)), m = /^(.*[^_\d])_(\d{1,6})$/.exec(stem), base = m ? m[1] : stem, taken = blockNameTaken(world);
   for (let i = m ? Number(m[2]) + 1 : 2; ; i++) {
     const name = `${base}_${i}`;
     if (!Object.values(scriptBlockCopyLabels(block, name)).some(l => [l, `${l}_lo`, `${l}_hi`].some(n => taken(n) || world.names.has(n)))) return name;
@@ -1517,7 +1522,7 @@ export function scriptBlockCopy(job: ScriptBlockJob, name: string): { job: Scrip
   if (!b.outs.length) return say('the block has no @out line, so the copy has no label to give the new name');
   if (!name) return say('give the copy a name');
   if (asmLabel(name) !== name) return say(`"${name}" is no label (letters, digits and _, not a digit first or a mnemonic)`);
-  const taken = copyTaken(job.world);
+  const taken = blockNameTaken(job.world);
   for (const l of Object.values(copy.outs)) { const t = taken(l); if (t) return say(t); }
   return say(scriptBlockPrepare(copy).problems[0] ?? null);
 }

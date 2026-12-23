@@ -55,9 +55,16 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
   copyScriptBlock: (file: string, line: number) => void;
   libraryScriptBlock: (file: string, line: number) => void;
   deleteScriptBlock: (file: string, line: number) => void;
-  scriptBlocksChanged: () => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true, scriptBlocks: () => [], runScriptBlock: () => { }, editScriptBlock: () => { }, copyScriptBlock: () => { }, libraryScriptBlock: () => { }, deleteScriptBlock: () => { }, scriptBlocksChanged: () => { } };
+  /** the marked blocks of a file that are in no script block, the lines of their @block: a lens over each copies it or
+   *  asks to delete it */
+  markedBlocks: (file: string) => readonly number[];
+  copyMarkedBlock: (file: string, line: number) => void;
+  deleteMarkedBlock: (file: string, line: number) => void;
+  scriptBlocksChanged: () => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true, scriptBlocks: () => [], runScriptBlock: () => { }, editScriptBlock: () => { }, copyScriptBlock: () => { }, libraryScriptBlock: () => { }, deleteScriptBlock: () => { }, markedBlocks: () => [], copyMarkedBlock: () => { }, deleteMarkedBlock: () => { }, scriptBlocksChanged: () => { } };
 /** the commands of a script block's lens */
 const BLOCK_RUN_CMD = 'mimir.asm.scriptBlockRun', BLOCK_EDIT_CMD = 'mimir.asm.scriptBlockEdit', BLOCK_COPY_CMD = 'mimir.asm.scriptBlockCopy', BLOCK_LIBRARY_CMD = 'mimir.asm.scriptBlockLibrary', BLOCK_DELETE_CMD = 'mimir.asm.scriptBlockDelete';
+/** and of a marked block's with no script */
+const MARK_COPY_CMD = 'mimir.asm.markedBlockCopy', MARK_DELETE_CMD = 'mimir.asm.markedBlockDelete';
 /** how a script block stands, in the few words its lens has room for */
 const BLOCK_SAID: Record<string, string> = { ok: 'as its script and inputs make it', new: 'not run yet', stale: 'its script or an input has changed: run it again', edited: 'its lines were changed by hand', unknown: 'the program does not assemble' };
 /** and of a block whose scripts run in series */
@@ -350,6 +357,9 @@ export function registerProviders(monaco: typeof Monaco): void {
   monaco.editor.registerCommand(BLOCK_COPY_CMD, (_: unknown, file: string, line: number) => asmContext.copyScriptBlock(file, line));
   monaco.editor.registerCommand(BLOCK_LIBRARY_CMD, (_: unknown, file: string, line: number) => asmContext.libraryScriptBlock(file, line));
   monaco.editor.registerCommand(BLOCK_DELETE_CMD, (_: unknown, file: string, line: number) => asmContext.deleteScriptBlock(file, line));
+  // (a marked block with no script: Copy… and Delete…)
+  monaco.editor.registerCommand(MARK_COPY_CMD, (_: unknown, file: string, line: number) => asmContext.copyMarkedBlock(file, line));
+  monaco.editor.registerCommand(MARK_DELETE_CMD, (_: unknown, file: string, line: number) => asmContext.deleteMarkedBlock(file, line));
   const lenses = new monaco.Emitter<Monaco.languages.CodeLensProvider>();
   const lensProvider: Monaco.languages.CodeLensProvider = {
     onDidChange: lenses.event,
@@ -357,7 +367,13 @@ export function registerProviders(monaco: typeof Monaco): void {
       if (model.uri.scheme !== 'asm') return { lenses: [], dispose() { } };
       const file = model.uri.path.replace(/^\//, ''), n = model.getLineCount();
       return {
-        lenses: asmContext.scriptBlocks(file).filter(b => b.line >= 1 && b.line <= n).flatMap(b => {
+        lenses: [...asmContext.markedBlocks(file).filter(l => l >= 1 && l <= n).flatMap(l => {
+          const range = new monaco.Range(l, 1, l, 1);
+          return [
+            { range, command: { id: MARK_COPY_CMD, title: '⧉ Copy…', tooltip: 'The same block once more right after this one: it asks for the copy\'s name', arguments: [file, l] } },
+            { range, command: { id: MARK_DELETE_CMD, title: '✕ Delete…', tooltip: 'Take the block out of the source: what refers to it is shown first, and it asks', arguments: [file, l] } },
+          ];
+        }), ...asmContext.scriptBlocks(file).filter(b => b.line >= 1 && b.line <= n).flatMap(b => {
           const range = new monaco.Range(b.line, 1, b.line, 1), said = (b.series ? SERIES_SAID[b.state] : undefined) ?? BLOCK_SAID[b.state] ?? b.msg;
           return [
             { range, command: { id: BLOCK_RUN_CMD, title: b.state === 'new' ? '▶ Run' : '▶ Run again', tooltip: b.series ? 'Run the block\'s scripts one after the other with the inputs as the source has them now, and write its tables anew' : 'Run the block\'s script with the inputs as the source has them now, and write its tables anew', arguments: [file, b.line] } },
@@ -367,7 +383,7 @@ export function registerProviders(monaco: typeof Monaco): void {
             { range, command: { id: BLOCK_DELETE_CMD, title: '✕ Delete…', tooltip: 'Take the block and the tables it wrote out of the source: what refers to them is shown first, and it asks', arguments: [file, b.line] } },
             { range, command: { id: BLOCK_EDIT_CMD, title: said.length > 90 ? `${said.slice(0, 88)}…` : said, tooltip: b.msg, arguments: [file, b.line] } },
           ];
-        }),
+        })],
         dispose() { },
       };
     },
