@@ -576,6 +576,20 @@ frames.
   the block's first script moves the ones you give the block under **Its bytes**, from the library or a file. They are kept above it as
   `<name>_base`. Left empty, it moves one of its own.
 
+**Music, Data, Table, Text and Fill** have **Script** at the top too. The script is given what you choose for the block
+under it (a file, typed values, a curve, the text …) and makes the block's lines from it:
+
+1. Choose the script, or **New script**, and give its inputs their values. The input that takes the block's data has no
+   field: it is always the block's.
+2. Choose the block's values as you would without a script.
+3. Look at what it makes, under the scripts: a curve for a table of numbers, and the first lines the block will have.
+4. **Insert**. The values you chose are kept after the block as `<name>_base`. See [A script for music, data, tables and
+   text](#a-script-for-music-data-tables-and-text).
+
+A script that makes its own values, such as a sine, asks for none. Music lists only scripts that take the music in: its
+address, init and play come from the `.sid`. **Low/high byte tables** are two tables, so they cannot have a script here.
+A curve or colours given to a script go in as values, not as a block of *waveform* or *colortable*.
+
 ### Data, words and low/high tables
 
 **Data** (and **Table**) have the row **As**:
@@ -960,6 +974,8 @@ in the block's `@in` line. A larger block then gets no script, and the toast say
 
 The block keeps its address, its label and its type; music keeps its init and play. **Then** lists the scripts that
 can go on with what the first one gives. **No script** leaves the lines as the script made them; `speeds_base` stays until you delete it.
+
+[Insert block](#insert-block) can give a new block its script as it goes in.
 
 The program must assemble, and the block must end with `// @end`, for it to be given a script. How to write one is in [the
 scripting guide](../scripting.md#g-script-block-data).

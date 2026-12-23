@@ -87,6 +87,10 @@
 .asm-block .ab-gfx-preview[data-gfx=screen] .insp-asm-frames, .asm-block .ab-gfx-preview[data-gfx=bitmap] .insp-asm-frames { grid-template-rows: auto minmax(302px, auto); }
 .asm-block .ab-gfx-preview[data-gfx=sprite] .insp-asm-frames { grid-template-rows: auto minmax(170px, auto); }
 .asm-block .ab-gfx-preview .ab-gfx-pv-say { min-height: calc(2 * 1.45em); line-height: 1.45; }
+/* (what a script makes of a block that is no graphics: its curve and its first lines) */
+.asm-block .ab-data-preview { min-height: 130px; }
+.asm-block .ab-data-preview .ab-graph { align-self: flex-start; }
+.asm-block .ab-data-preview pre { margin: 0; padding: 8px 10px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; overflow: auto; white-space: pre; }
 .asm-block .ab-what { display: flex; align-items: center; gap: 12px; }
 .asm-block .ab-what canvas { border-radius: 3px; }
 /* a table's curve, drawn as the graphs of data draw it */

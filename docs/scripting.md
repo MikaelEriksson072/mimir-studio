@@ -1319,8 +1319,10 @@ block.output("data", data.map((b) => (b + add) & 255));
   text for a text. The block keeps its mark, so music still has its `init` and `play`. Constants
   (`// @out size: number`) get the block's label with their name after it.
 
-**New script** in the Inspector's window writes such a script for the block at the caret, with the type its data reads
-as. It gives the data back unchanged until you change it or one of its inputs.
+**Insert block** has the same **Script** for these kinds: the script gets the values chosen in the dialog, and what it
+makes is shown before the block goes in.
+
+**New script** in that window writes such a script for the block, with the type its data reads as. It gives the data back unchanged until you change it or one of its inputs.
 
 ### <a id="g-script-block-series"></a>Scripts in series
 

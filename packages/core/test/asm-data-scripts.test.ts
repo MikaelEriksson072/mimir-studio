@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadPython } from './helpers/python';
 import {
-  JS_TEMPLATES, asmBlockMarks, asmDataShape, asmDataSwitch, asmDataWrap, asmGfxSeries, asmGfxSwitch, asmScriptBlocks, blockWorld, checkAsm, dataScriptStarter, isBlockGfx, madeScriptFits, gfxScriptMoves, gfxSourceInput, gfxOutputs,
+  JS_TEMPLATES, asmBlockMarks, asmBlockText, asmDataGives, asmDataPut, asmDataShape, asmDataSwitch, asmDataWrap, asmGfxSeries, asmGfxSwitch, asmScriptBlocks, blockWorld, checkAsm, dataScriptStarter, isBlockGfx, madeScriptFits, gfxScriptMoves, gfxSourceInput, gfxOutputs,
   runJs, runPy, scriptBlockCopy, scriptBlockJob, scriptBlockRun, scriptBlockSpec, scriptBlockStates, type AsmDataKind, type AsmDataWrap, type BlockScript, type ScriptBlockJob, type ScriptEnv, type ScriptLang, type TextEncoding,
 } from '../src';
 
@@ -188,6 +188,63 @@ describe('another script, and scripts in series', () => {
     const plan = await runner({ ...scriptBlockJob(W, b, XOR), ins: c.ins, outs: c.outs, then: c.then }, text);
     expect(plan.problems).toEqual([]);
     expect(bytesAt(plan.newText, 'tab', 8)).toEqual([0xfe, 0xfe, 0xfd, 0xfd, 0xfc, 0xfc, 0xfb, 0xfb]);
+  });
+});
+
+describe('a block that goes in with a script (Insert block)', () => {
+  const run = (inputs: Record<string, unknown>, _p: unknown, step: { script: BlockScript; outputs: readonly string[] }) => {
+    const r = runJs(env, { source: step.script.source, lang: 'kickass', code: 'js', pads: [] }, { block: { inputs, outputs: [...step.outputs] } });
+    return { block: r.block ?? null, problem: r.error?.msg ?? null };
+  };
+  const put = (lines: string, s: BlockScript, o: { at?: number; text?: string; given?: Record<string, string>; more?: { script: BlockScript; ins: Record<string, string> }[]; bins?: Record<string, Uint8Array>; lang?: ScriptLang } = {}) => {
+    const text = o.text ?? HEAD, lang = o.lang ?? 'kickass';
+    return asmDataPut({ text, file: 'main.asm', at: o.at ?? 5, lines }, s, world(text, lang), { vfs: { 'main.asm': text, ...o.bins }, main: 'main.asm' }, o.given, o.more);
+  };
+  const done = async (p: ReturnType<typeof put>) => { if ('problem' in p) throw new Error(p.problem); const g = await asmDataGives(p, run); if ('problem' in g) throw new Error(g.problem); return { p, g }; };
+  const ZERO = js('sum', '// @in  data: byte[]', '// @out data: byte[]', 'block.output("data", block.inputs.data.map(b => b & 15));');
+
+  it('says the lines and the bytes the source will have, the block not in it', async () => {
+    // (the block written by its name, the program using it does not assemble before it is there)
+    const lines = asmBlockText({ kind: 'table', lang: 'kickass', name: 'tab', bytes: Uint8Array.of(1, 2, 3), at: null }).text;
+    const { p, g } = await done(put(lines, XOR, { given: { mask: '$f0' } }));
+    expect([...g.bytes]).toEqual([0xf1, 0xf2, 0xf3]);
+    expect(g.lines[0]).toBe('// @block table');
+    expect(g.lines[1]).toBe('tab:');
+    expect(g.lines.at(-1)).toBe('// @end');
+    expect(p.data).toMatchObject({ label: 'tab_base', bytes: 3 });
+    expect(p.job.ins).toEqual({ data: 'tab_base', mask: '$f0' });
+    // the same as the block in the source given the script
+    const now = await give(p.job.text.replace(/\/\/ @script[^]*?(?=\/\/ @block)/, '').replace(/\/\/ @endscript\n\n\/\/ @block table\ntab_base:[^]*$/, ''), XOR, 'kickass', { mask: '$f0' });
+    expect(now.plan.text).toBe((await scriptBlockRun(p.job, p.sources, run)).plan.text);
+  });
+  it('runs scripts in series, the last one\'s output the block', async () => {
+    const lines = asmBlockText({ kind: 'data', lang: 'kickass', name: 'tab', bytes: Uint8Array.of(0x12, 0x34), at: null }).text;
+    const { p, g } = await done(put(lines, XOR, { more: [{ script: ZERO, ins: {} }] }));
+    expect([...g.bytes]).toEqual([0x0d, 0x0b]);
+    expect(p.job.then).toMatchObject([{ takes: { data: 'data' } }]);
+  });
+  it('reads a file the block imports that is not in the project yet, a text as a text, and music at its address', async () => {
+    const data = asmBlockText({ kind: 'data', lang: 'kickass', name: 'tab', bytes: Uint8Array.of(1, 2), at: null, file: { path: 'data/tab.bin', offset: 0 } }).text;
+    expect(data).toContain('.import binary "data/tab.bin"');
+    expect('problem' in put(data, XOR)).toBe(true);
+    expect([...(await done(put(data, XOR, { bins: { 'data/tab.bin': Uint8Array.of(1, 2) } }))).g.bytes]).toEqual([0xfe, 0xfd]);
+    const text = asmBlockText({ kind: 'text', lang: 'kickass', name: 'tab', bytes: Uint8Array.of(1, 2), at: null, enc: 'screen', end: 'none', texts: [Uint8Array.of(1, 2)], encBefore: 'petscii_upper' }).text;
+    const rev = js('rev', '// @in data: textsc', '// @out data: textsc', 'block.output("data", [...block.inputs.data].reverse().join(""));');
+    const g = (await done(put(text, rev))).g;
+    expect([...g.bytes]).toEqual([2, 1]);
+    expect(g.lines.join('\n')).toContain('.text "');
+  });
+  it('fills a block a script makes without its data, and says what cannot be', async () => {
+    const lines = asmBlockText({ kind: 'table', lang: 'kickass', name: 'tab', bytes: new Uint8Array(4), at: null }).text;
+    const five = js('five', '// @out t: byte[] table', 'block.output("t", [5, 6, 7]);');
+    const { p, g } = await done(put(lines, five));
+    expect(p.data).toBe(null);
+    expect([...g.bytes]).toEqual([5, 6, 7]);
+    const stop = put(lines, js('stop', '// @in data: byte[]', '// @out data: byte[]', 'throw new Error("no such table");'));
+    if ('problem' in stop) throw new Error(stop.problem);
+    expect((await asmDataGives(stop, run) as { problem: string }).problem).toContain('no such table');
+    expect((put(lines, XOR, { text: '* = $0810\n        lda (\n\n' }) as { problem: string }).problem).toContain('does not assemble');
+    expect((put(lines, js('gfx', '// @out f: sprite[]')) as { problem: string }).problem).toContain('makes no values');
   });
 });
 

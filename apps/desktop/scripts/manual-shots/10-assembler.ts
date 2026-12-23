@@ -45,6 +45,8 @@ export async function caretAtEnd(page: Page): Promise<void> {
 
 const toolbar = (page: Page) => page.locator('.asm-toolbar');
 const insertDialog = (page: Page) => page.getByRole('dialog', { name: 'Insert block' });
+/** the dialog as high as what is in it, so that all of it is in the picture (it scrolls inside otherwise) */
+const insertWhole = (page: Page) => page.addStyleTag({ content: '.asm-block .modal-body { max-height: none !important; }' });
 const templates = (page: Page) => page.getByRole('list', { name: 'The templates' });
 /** the window a script is chosen in */
 const picker = (page: Page) => page.locator('.modal.script-picker');
@@ -73,12 +75,14 @@ export const SHOTS: Shot[] = [
   {
     name: 'asm-insert-block',
     start: 'start',
+    size: [1480, 1300],
     setup: async ctx => {
       await newAsmProject(ctx, 'hello');
       await caretAtEnd(ctx.page);
       await ctx.page.keyboard.press('Enter');
       await toolbar(ctx.page).getByRole('button', { name: 'Insert block' }).click();
       await insertDialog(ctx.page).getByRole('radio', { name: 'Table', exact: true }).click();
+      await insertWhole(ctx.page);
       await ctx.page.waitForTimeout(600);
       await maskPaths(ctx);
     },
@@ -140,7 +144,7 @@ export const SHOTS: Shot[] = [
   {
     name: 'asm-colour-table',
     start: 'start',
-    size: [1480, 1100],
+    size: [1480, 1300],
     setup: async ctx => {
       await newAsmProject(ctx, 'hello');
       await caretAtEnd(ctx.page);
@@ -153,6 +157,7 @@ export const SHOTS: Shot[] = [
       await d.getByLabel('Each colour so many times').fill('2');
       await d.getByRole('radiogroup', { name: 'Effect' }).getByRole('radio', { name: 'Cycle' }).check();
       await d.getByRole('button', { name: 'Pause' }).click();
+      await insertWhole(ctx.page);
       // (paused on frame 3 of 14, wherever the player was)
       for (let i = 0; i < 14 && (await d.getByRole('status', { name: 'The frame shown' }).textContent()) !== 'Frame 3 of 14'; i++) await d.getByRole('button', { name: 'Next frame' }).click();
       await ctx.page.waitForTimeout(600);

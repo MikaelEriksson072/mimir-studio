@@ -404,6 +404,8 @@ export function blockChainSources(before: readonly ScriptBlockSpec[], port: Bloc
   }
   return out;
 }
+/** whether a script takes in something the scripts of a series give (a table of words is no text) */
+export const blockTakesFrom = (before: readonly ScriptBlockSpec[], spec: ScriptBlockSpec): boolean => spec.inputs.some(p => blockChainSources(before, p).some(c => !c.input));
 
 /**
  * What a script put after others in a block takes from them, when nothing says (the script is added to the series):

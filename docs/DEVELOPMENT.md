@@ -1761,7 +1761,11 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     (`asm-data-scripts.ts`: the copy after it, tried by assembling the program with it); both end in the same
     `scriptBlockRun`. The copy's lines are `data.lines`, put before line `data.at` of the source as it was:
     `applyScriptBlock` writes them in the same undo step (`extra`). A run writes a block's mark as it was
-    (`scriptBlockMarks`), unless its output's type says another.
+    (`scriptBlockMarks`), unless its output's type says another. Insert block has the same choice for them: `made` in
+    `AsmBlockDialog.tsx` is what the block is to a script (null: low/high tables), `drawer` a script that takes nothing in
+    (the values' rows go), and the preview puts the block in a copy of the source (`asmDataPut`, `asmDataGives`), which
+    assembles it a few times for each run. A file the block imports is passed on (`AsmBlockInsert.script.reads`): the
+    Assembler has not read it when the script runs.
 
 ## Roadmap
 

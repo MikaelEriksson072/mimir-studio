@@ -6446,11 +6446,25 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - *Never used* bland de troliga misstagen räknar en tabell i en `@in`-rad som använd (`asm-lint.ts`).
     - **Mina val, inte användarens ord:** kopian i källan i stället för en dold, namnet `_base` (som spritarnas), platsen
       efter blocket, gränsen 1024 byte, vad *New script* gör, och att markeringen behålls.
-    - **Inte byggt:** samma val i *Insert block* för de här blocken. Ett block vars rader definierar konstanter eller inte
+    - **I *Insert block*** (samma dag; användaren på frågan om samma val där: "Ja, bygg det"). Musik, data, tabell, text
+      och utfyllnad har överst samma *Script* som grafiken: fönstret, *New script*, inputs och *Then*. Ord är data eller en
+      tabell med *As* på *Words*. Skriptet får det som väljs under det (biblioteket, en fil, tomma rader, skrivna värden, en
+      följd, en kurva, färger, texten), och i källan blir det som när Inspektorn ger skriptet: blocket med skriptets rader
+      och `<namn>_base` efter det, ett steg att ångra. Skriptets input för datan är inget fält.
+      - *Förhandsvisningen*: blocket sätts in i en kopia av källan med sina skript och körs där (`asmDataPut`,
+        `asmDataGives`), så raderna som visas är de blocket får; ett tal per byte eller ord ritas också som kurva.
+        Förhandsvisningens körning används när blocket går in, om inget ändrats. Går det inte står det varför.
+      - Ett skript som gör egna värden (en sinus) får inga: då försvinner valen av värden. För musik erbjuds bara skript
+        som tar in musiken, eftersom adress, `init` och `play` kommer ur `.sid`-filen.
+      - En kurva eller färger som ges till ett skript skrivs som värden (kurvan också som formel), inte som ett block av
+        *waveform* eller *colortable*. *Low/high byte tables* är två tabeller och kan inte väljas med ett skript.
+      - En fil i projektet läses in från `.import binary` eller `LoadSid`. Musik som `LoadSid` läser har ingen etikett:
+        skriptets får namnet `<namn>_data` (också från Inspektorn).
+    - **Inte byggt:** ett block vars rader definierar konstanter eller inte
       ger sina byte i en följd (`* =`, ett makro) kan inte kopieras som rader, och ett block utan `@end` får inget skript.
-    - Testat: `asm-data-scripts.test.ts` (17: varje slag, Kick Assembler och 64tass, musiken på sin plats, kopian efter,
-      sist, utskriven och vägrad, byte av skript, serier, skripten att börja från i JavaScript och Python),
-      `asm-lint.test.ts` och e2e `script-data-blocks.spec.ts`.
+    - Testat: `asm-data-scripts.test.ts` (21: varje slag, Kick Assembler och 64tass, musiken på sin plats, kopian efter,
+      sist, utskriven och vägrad, byte av skript, serier, skripten att börja från i JavaScript och Python, ett block som
+      går in med skript), `asm-lint.test.ts` och e2e `script-data-blocks.spec.ts` och `insert-data-script.spec.ts`.
   - **Sprite-animationer** (`sprite-anims.ts`, 2026-12-17). Användaren: "Skapa sprite-animationsskripten nu", skripten
     som *Grafik ur ett skript* väntade på ("Vi skapar dessa skript senare").
     - **Nio mallar** i JavaScript (`ANIM_JS`, sist i `JS_TEMPLATES`) och Python (`ANIM_PY`, en för en och byte för

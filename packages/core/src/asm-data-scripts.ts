@@ -29,9 +29,9 @@ import { langIs } from './code-lang';
 import { asmBlockMarks, type AsmBlockMark } from './asm-blocks';
 import { asmLineSpans, checkAsm, type AsmCheck } from './asm-project';
 import { asmNames } from './asm-names';
-import { asmGfxSwitch, gfxBlockOuts, labelAt, labelOf, type AsmGfxWrap } from './asm-gfx-scripts';
+import { asmGfxSeries, asmGfxSwitch, gfxBlockOuts, labelAt, labelOf, type AsmGfxStep, type AsmGfxWrap } from './asm-gfx-scripts';
 import { ASM_MADE_OF, dataSource, isBlockGfx, madeOutputs, noneMade, type AsmDataKind } from './asm-made-kinds';
-import { asmScriptBlocks, blockWorld, scriptBlockHeadLines, scriptBlockLabel, type AsmScriptBlock, type BlockScript, type BlockWorld } from './asm-script-blocks';
+import { asmScriptBlocks, blockWorld, scriptBlockHeadLines, scriptBlockJob, scriptBlockLabel, scriptBlockRun, type AsmScriptBlock, type BlockRunner, type BlockScript, type BlockWorld, type ScriptBlockJob } from './asm-script-blocks';
 import { blockBytes, blockRead, blockTypeSize, parseBlockType, scriptBlockSpec, type BlockPort, type BlockType } from './script-block';
 import type { ScriptTemplate } from './script-templates';
 import { h2, h4 } from './util/hex';
@@ -142,6 +142,12 @@ function ownLines(lines: readonly string[], mark: AsmBlockMark): { from: number;
   return { from: mark.line, label: null };
 }
 
+/** a name for music with no label, of a .sid Kick Assembler reads (`.fill tune.size, tune.getData(i)`): tune_data */
+function sidName(lines: readonly string[], mark: AsmBlockMark): string | null {
+  const m = /([A-Za-z_]\w*)\.getData\s*\(/.exec(lines.slice(mark.line, mark.end).join('\n'));
+  return m ? `${m[1]}_data` : null;
+}
+
 /**
  * The block that is no graphics marked on line `markLine` of a source put in a script block that calls `script`, as
  * asmGfxWrap does it for graphics: the output that makes the block's data gets its label (a new one when it has none),
@@ -158,7 +164,7 @@ export function asmDataWrap(text: string, file: string, markLine: number, script
   if (inside) return { problem: `the block is in the script block of ${inside.script || 'no script'} (line ${inside.line}) already` };
   const spec = scriptBlockSpec(script.source, script.code), output = madeOutputs(spec, kind)[0];
   if (!output) return { problem: noneMade(script, kind) };
-  const own = ownLines(lines, mark), label = own.label ?? scriptBlockLabel(world, output.name, false);
+  const own = ownLines(lines, mark), label = own.label ?? scriptBlockLabel(world, sidName(lines, mark) ?? output.name, false);
   const outs = gfxBlockOuts(spec, output, label, world, new Set(), { had: [] });
   const ins: Record<string, string> = {}, src = dataSource(spec);
   for (const p of spec.inputs) { const v = given[p.name]?.trim(); if (v) ins[p.name] = v; }
@@ -193,6 +199,70 @@ export function asmDataSwitch(text: string, block: AsmScriptBlock, markLine: num
   if ('problem' in k) return k;
   const next = [...lines.slice(0, k.at - 1), ...k.lines, ...lines.slice(k.at - 1)];
   return { ...r, ins: { ...r.ins, [src.name]: k.value }, text: next.join(/\r\n/.test(text) ? '\r\n' : '\n'), data: k };
+}
+
+/* ---- a block that goes in with a script (Insert block's Script): what it will be, before it is in the source ---- */
+
+/** a new block with its scripts in a copy of the source: the job that makes its lines, what it is run in, how its own
+ *  data is kept, and the name of the output that is the block (the last script's) */
+export interface AsmDataPut { job: ScriptBlockJob; sources: AsmDataSources; data: AsmDataKept | null; output: string; label: string }
+
+/**
+ * A block that is no graphics and is not in the source yet, put in a copy of it with its scripts, as Insert block puts
+ * it in and the Inspector's Script then gives it the script (asmDataWrap, asmGfxSeries): `lines` (its mark among them)
+ * before line `at` of `text`, an empty line between it and lines with text; `given` the first script's inputs,
+ * `more` the scripts after it in series. `sources`: with the file the block imports, when it is one that is not there
+ * yet. `problem`: the block cannot have them.
+ */
+export function asmDataPut(into: { text: string; file: string; at: number; lines: string }, script: BlockScript, world: BlockWorld, sources: AsmDataSources, given: Readonly<Record<string, string>> = {}, more: readonly AsmGfxStep[] = []): AsmDataPut | { problem: string } {
+  const { file } = into, all = into.text.split(/\r?\n/), nl = /\r\n/.test(into.text) ? '\r\n' : '\n', own = into.lines.replace(/\r?\n$/, '').split(/\r?\n/);
+  const at = Math.max(1, Math.min(into.at, all.length)), before = at > 1 && all[at - 2].trim() ? [''] : [], after = all[at - 1].trim() ? [''] : [];
+  const k = own.findIndex(l => /^\s*(?:\/\/|;)\s*@block\b/.test(l));
+  if (k < 0) return { problem: 'the block has no mark' };
+  const text = [...all.slice(0, at - 1), ...before, ...own, ...after, ...all.slice(at - 1)].join(nl);
+  /** the program with the source as it is with the block, and with the script block's lines round it */
+  const make = (text: string) => {
+    const vfs = { ...sources.vfs, [file]: text }, files = world.files.map(f => (f.path === file ? { path: file, text } : f));
+    let check: AsmCheck | null = null;
+    try { check = checkAsm(vfs, sources.main, world.lang, { args: sources.args }); } catch { /* (said as one that does not assemble) */ }
+    return { vfs, world: blockWorld(check, files, world.lang, world.format) };
+  };
+  const plain = make(text), w = asmDataWrap(text, file, at + before.length + k, script, plain.world, { ...sources, vfs: plain.vfs }, given);
+  if ('problem' in w) return w;
+  const put = make(w.text);
+  let job = scriptBlockJob(put.world, w.block, script), label = w.label, output = w.output;
+  if (more.length) {
+    const c = asmGfxSeries(w.block, put.world, ASM_MADE_OF[asmBlockMarks([{ path: file, text }]).marks.find(m => m.line === at + before.length + k)!.kind]!, [{ script, ins: job.ins }, ...more], script);
+    if ('problem' in c) return c;
+    job = { ...job, ins: c.ins, outs: c.outs, then: c.then };
+    label = c.label;
+    output = Object.keys(c.outs).find(n => c.outs[n] === c.label) ?? output;
+  }
+  return { job, sources: { ...sources, vfs: put.vfs }, data: w.data, output, label };
+}
+
+/** what a block's scripts make of it: its lines (the mark to its @end), and their bytes */
+export interface AsmDataGives { lines: string[]; bytes: Uint8Array; type: BlockType }
+/** The scripts of a block put in so (asmDataPut) run, and what they make of it; nothing is written. `problem`: why the
+ *  block would keep its own lines. */
+export async function asmDataGives(put: AsmDataPut, run: BlockRunner): Promise<AsmDataGives | { problem: string }> {
+  let got: { value: unknown; inputs: Record<string, unknown> } | null = null;
+  const { plan } = await scriptBlockRun(put.job, put.sources, async (inputs, prep, step) => {
+    const r = await run(inputs, prep, step);
+    if (step.index === step.of - 1) got = r.block ? { value: r.block.outputs[put.output], inputs } : null;
+    return r;
+  });
+  if (!plan.ok) return { problem: plan.problems[0] ?? 'it could not be run' };
+  const last = put.job.then?.length ? put.job.then[put.job.then.length - 1].script : put.job.script, port = scriptBlockSpec(last.source, last.code).outputs.find(p => p.name === put.output);
+  const all = plan.text.split(/\r?\n/), label = all.findIndex(l => labelAt(l) === put.label || labelOf(l) === put.label);
+  const g = got as { value: unknown; inputs: Record<string, unknown> } | null;
+  if (!g || !port || label < 0) return { problem: 'the script gave nothing' };
+  // (the mark just above the label or, in a block with its label above its mark, just under it)
+  const isMark = (l: string | undefined) => /^\s*(?:\/\/|;)\s*@block\b/.test(l ?? ''), isEnd = (l: string) => /^\s*(?:\/\/|;)\s*@end\b/.test(l);
+  let from = label, to = label;
+  if (isMark(all[label - 1])) from--;
+  while (to < all.length - 1 && !isEnd(all[to])) to++;
+  return { lines: all.slice(from, to + 1), bytes: blockBytes(port.type, g.value, g.inputs), type: port.type };
 }
 
 /* ---- a new script for such a block (the Inspector's Script → New script) ---- */
