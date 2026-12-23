@@ -6254,14 +6254,12 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       väljer en. Skärmar, texter, kod och tal har ingen plats där: ger blocket bara sådana sägs det, liksom när det inte
       har körts än. Källan läses bara, så det går också medan programmet felsöks (då väljer dialogen mellan programmets
       och maskinens byte för en tabell).
-    - **Radens meny i *Scripts in the code*: skriptet.** På samma plats, *Add the script … to the library*, en rad för
-      varje skript i en serie: skriptet sparas i skriptbiblioteket som Scripts-flikens *Save to library* gör det. Har
-      biblioteket ett annat med samma namn står det *Update the script … in the library*, och är det samma *The script …
-      is in the library* (`scriptInLibrary`, `scriptLibraryLabel` i `lib/scriptdash.ts`).
-    - **Inspektorn: båda.** Samma knapp för varje skript under *Type* när markören är i ett skriptblock (grå när
-      biblioteket har det), bredvid tabellens *Add to library*; grafikens är som förut under förhandsvisningen.
-    Mina val, inte användarens ord: valet av output i dialogen, att ett skript med samma namn ersätts (menyn säger det
-    först) och orden. Test: `script-block-library.test.ts`, `script-in-library.test.ts`, e2e
+    - **Inspektorn: resultatet**, med *Add to library* som för andra block.
+    - **Skriptet självt** sparas bara i Scripts-fliken (*Save to library*). Radens meny i *Scripts in the code* och
+      Inspektorn hade en kort tid *Add the script … to the library*, en för varje skript i serien. Användaren, med bilder
+      av tre sådana rader i båda (2026-12-23): "Vi ändrar om lite, ta bort add the script to librar både höger klick i
+      vänstra panelen och i inspectorn."
+    Mina val, inte användarens ord: valet av output i dialogen och orden. Test: `script-block-library.test.ts`, e2e
     `script-block-library.spec.ts`.
   - **Ta bort** (`components/AsmDeleteBlock.tsx`, 2026-12-19). Användaren: "lägg till en snabb knapp för att ta bort en
     tabell i asm koden, se bilden vart jag vill ha knappar för att ta bort. Innan bort tagning, visa alla referenser till

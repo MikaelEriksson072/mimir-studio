@@ -1,8 +1,8 @@
-/* A script block and the library (spec 10.7, Skriptblock → Till biblioteket): + Add to library… on the line over the block,
- * between Copy… and Delete…, keeps what it has written (with more than one thing to keep the dialog asks which; screens
- * and texts are not kept, which is said); the menu of its row in Scripts in the code keeps its script in the script
- * library; the Inspector has both. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+/* What a script block has written, kept in the library (spec 10.7, Skriptblock → Till biblioteket): + Add to library… on
+ * the line over the block, between Copy… and Delete… (with more than one thing to keep the dialog asks which; screens and
+ * texts are not kept, which is said), and Add to library in the Inspector. The script itself is kept from the Scripts tab
+ * only: neither the Inspector nor the menu of the block's row in Scripts in the code has it. */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -18,7 +18,7 @@ const SCRIPTS: Record<string, string> = {
   'words.js': ['// @about A text', '// @out msg: text', 'block.output("msg", "HI");', ''].join('\n'),
 };
 
-test('a script block and the library: the line over it keeps what it wrote (which of them is asked, a text only says why not), its row\'s menu its script, the Inspector both', async ({ workDir: work, userData, app, page }) => {
+test('what a script block wrote goes into the library from the line over it (which of them is asked, a text only says why not) and from the Inspector; its row\'s menu and the Inspector do not offer its script', async ({ workDir: work, userData, app, page }) => {
   const dir = join(work, 'blocklib'), main = join(dir, 'main.asm');
   mkdirSync(dir);
   writeFileSync(main, 'BasicUpstart2(start)\nstart:  rts\n');
@@ -45,7 +45,6 @@ test('a script block and the library: the line over it keeps what it wrote (whic
       await lens.nth(over.i).locator('a', { hasText: 'Add to library…' }).click({ timeout: 1500 });
     }).toPass({ timeout: 15_000 });
   };
-  const scriptFile = (name: string) => join(userData, 'library', 'Scripts', `${name}.js`);
   const kept = () => (JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')) as { items: { kind: string; file: string; name: string; mc?: boolean; as?: string; from: { file?: string } }[] }).items;
   const folder: Record<string, string> = { sprites: 'Sprites', tables: 'Tables', bitmaps: 'Bitmaps' };
   const bytes = (name: string) => { const i = kept().find(x => x.name === name)!; return [...readFileSync(join(userData, 'library', folder[i.kind], i.file))]; };
@@ -123,54 +122,39 @@ test('a script block and the library: the line over it keeps what it wrote (whic
     expect(bytes('pic').slice(2, 8002)).toEqual(Array.from({ length: 8000 }, (_, i) => i & 255));
   });
 
-  await test.step('the row\'s menu keeps the script, between Copy… and Delete…; one that is there says so', async () => {
-    const menu = page.getByRole('menuitem');
-    // (a script of the library, that the project has no copy of)
-    await rows.first().click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'The script ships is in the library', exact: true }).click();
-    await expect(toast(page, '"ships" is in the library already')).toBeVisible();
+  await test.step('the row\'s menu has nothing of the library', async () => {
     await insertScript('Sine table, for a script block · JavaScript');
     await expect(rows).toHaveCount(4);
-    expect(existsSync(scriptFile('table_sine'))).toBe(false);
     await rows.nth(3).click({ button: 'right' });
-    const names = await menu.allTextContents(), at = names.findIndex(n => n.includes('Add the script table_sine to the library'));
-    expect(names[at - 1]).toContain('Copy…');
-    expect(names[at + 1]).toContain('Delete…');
+    const menu = page.getByRole('menuitem');
+    await expect(menu.filter({ hasText: 'Show the script table_sine' })).toBeVisible();
+    await expect(menu.filter({ hasText: 'Copy…' })).toBeVisible();
+    await expect(menu.filter({ hasText: /library/i })).toHaveCount(0);
     await shot(page, 'blocklib-menu');
-    await menu.nth(at).click();
-    await expect(toast(page, '"table_sine" saved in the library')).toBeVisible();
-    await expect(dialog).toHaveCount(0);
-    await expect.poll(() => existsSync(scriptFile('table_sine'))).toBe(true);
-    await rows.nth(3).click({ button: 'right' });
-    await expect(page.getByRole('menuitem', { name: 'The script table_sine is in the library', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
   });
 
-  await test.step('the Inspector has both: a table\'s bytes and its script beside each other, sprites\' under their preview', async () => {
-    const insp = page.locator('.inspector'), rail = page.getByRole('button', { name: 'Inspector', exact: true });
-    const at = async (text: string, seen: string) => expect(async () => {
+  await test.step('the Inspector keeps the bytes, a table\'s and sprites\'; it has no button for the script', async () => {
+    const insp = page.locator('.inspector'), rail = page.getByRole('button', { name: 'Inspector', exact: true }), add = insp.getByRole('button', { name: 'Add to library', exact: true });
+    const at = async (text: string, label: string) => expect(async () => {
       await editor.locator('.view-line', { hasText: text }).last().click();
       if ((await rail.getAttribute('aria-expanded')) === 'false') await rail.click();
-      await expect(insp.getByRole('button', { name: seen, exact: true })).toBeVisible({ timeout: 1500 });
+      await expect(insp.getByText(label, { exact: true }).first()).toBeVisible({ timeout: 1500 });
+      await expect(add).toBeVisible({ timeout: 1500 });
     }).toPass({ timeout: 15_000 });
-    await rows.nth(3).locator('.asd-go').click();
-    await at('@block data', 'The script table_sine is in the library');
-    await expect(insp.getByRole('button', { name: 'The script table_sine is in the library' })).toBeDisabled();
-    await expect(insp.getByRole('button', { name: 'Add to library', exact: true })).toHaveCount(1);
     // (a picture is taken with the messages gone: they lie over the buttons)
-    if (process.env.MIMIR_E2E_SHOTS) { await insp.getByRole('button', { name: 'The script table_sine is in the library' }).scrollIntoViewIfNeeded(); await expect(page.locator('.toast')).toHaveCount(0, { timeout: 15_000 }); }
-    await shot(page, 'blocklib-inspector-table');
+    const picture = async (name: string) => { if (process.env.MIMIR_E2E_SHOTS) { await add.scrollIntoViewIfNeeded(); await expect(page.locator('.toast')).toHaveCount(0, { timeout: 15_000 }); } await shot(page, name); };
+    await rows.nth(3).locator('.asd-go').click();
+    await at('@block data', 'sine');
+    await expect(insp.getByRole('button', { name: /script .* library/i })).toHaveCount(0);
+    await picture('blocklib-inspector-table');
     await insertScript('Sprite animation: spinning star · JavaScript');
     await expect(rows).toHaveCount(5);
     await rows.nth(4).locator('.asd-go').click();
-    await at('@block sprite', 'Add the script anim_star to the library');
-    // (a picture is taken with the messages gone: they lie over the buttons)
-    if (process.env.MIMIR_E2E_SHOTS) { await insp.getByRole('button', { name: 'Add the script anim_star to the library' }).scrollIntoViewIfNeeded(); await expect(page.locator('.toast')).toHaveCount(0, { timeout: 15_000 }); }
-    await shot(page, 'blocklib-inspector-sprites');
-    await insp.getByRole('button', { name: 'Add the script anim_star to the library' }).click();
-    await expect(insp.getByRole('button', { name: 'The script anim_star is in the library' })).toBeDisabled();
-    await expect.poll(() => existsSync(scriptFile('anim_star'))).toBe(true);
-    await insp.getByRole('button', { name: 'Add to library', exact: true }).click();
+    await at('@block sprite', 'sprites');
+    await expect(insp.getByRole('button', { name: /script .* library/i })).toHaveCount(0);
+    await picture('blocklib-inspector-sprites');
+    await add.click();
     await expect(dialog).toContainText('sprites from');
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);

@@ -113,23 +113,3 @@ export function dashList<T>(items: readonly T[], q: string, name: (t: T) => stri
 /** a favourite of the dashboard that is not a script of the project (those have UserScript.fav): a script of the
  *  library, by its name. (A template is no favourite: it is in its folder of templates alone.) */
 export const libFavKey = (name: string): string => `l:${name.toLowerCase()}`;
-
-/** the names of the program a JavaScript or Python script uses that the user gave: what it needs of another program (kept
- *  with it in the library) */
-export const scriptNeeds = (source: string, given: ReadonlySet<string>): string[] => [...new Set([...source.matchAll(/["']([A-Za-z_][\w.]*)["']/g)].map(m => m[1]).filter(n => given.has(n)))];
-
-/** how a script stands with the script library: not in it (`new`), in it with other code under the same name (`other`),
- *  in it as it is (`same`; also a script of the library itself, that the project has no copy of). Null: there is no such
- *  script */
-export type ScriptInLibrary = 'new' | 'other' | 'same' | null;
-export function scriptInLibrary(name: string, mine: readonly { name: string; source: string; code?: string }[], library: readonly { name: string; source: string; code?: string }[]): ScriptInLibrary {
-  const s = mine.find(x => x.name === name && x.code), l = library.find(x => x.name.toLowerCase() === name.toLowerCase());
-  if (!s) return l ? 'same' : null;
-  const plain = (t: string) => t.replace(/\r\n?/g, '\n').trimEnd();
-  return !l ? 'new' : l.code === s.code && plain(l.source) === plain(s.source) ? 'same' : 'other';
-}
-/** what a menu's item or a button that keeps a script in the library says */
-export const scriptLibraryLabel = (name: string, is: Exclude<ScriptInLibrary, null>): string =>
-  (is === 'new' ? `Add the script ${name} to the library` : is === 'other' ? `Update the script ${name} in the library` : `The script ${name} is in the library`);
-/** and what it says once it is kept (`had`: one of the same name was there) */
-export const scriptLibrarySaid = (name: string, had: boolean): string => (had ? `"${name}" in the library is replaced by this one` : `"${name}" saved in the library: every project can add it`);

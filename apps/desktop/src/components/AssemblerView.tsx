@@ -19,7 +19,6 @@ import { ASM_GFX_OF, BLOCK_GFX, asmGfxSeries, asmGfxSwitch, asmGfxWrap, asmScrip
 import type { AsmBlockColours, AsmBlockScript, AsmScriptDo, AsmScriptIn } from '../store/asmlink';
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
-import { scriptLibraryLabel, type ScriptInLibrary } from '../lib/scriptdash';
 import { mcpBlockFind, mcpBlockJob, type McpBlockAsk, type McpBlockScript } from '@mimir/core';
 import { AsmCopyBlock } from './AsmCopyBlock';
 import { AsmDeleteBlock } from './AsmDeleteBlock';
@@ -414,9 +413,6 @@ export interface AssemblerTabProps {
   onLibraryTable: () => void;
   /** what a script block has written (its graphics, its tables) added to the library; `name`: what the block is called */
   onLibraryBlock: (block: AsmScriptBlock, name: string) => void;
-  /** a project's script a script block calls kept in the script library, and how one stands with it (null: no such script) */
-  onLibraryScript: (name: string) => void;
-  scriptLibraryState: (name: string) => ScriptInLibrary;
   /** a project's script given a new source (`what`: the step to undo, as it is named); false: there is no such script */
   onScriptSource: (name: string, source: string, what: string) => boolean;
   /** the macro and code libraries (spec 10.8), App's view in its form for the foot of the file list: a line there that
@@ -500,7 +496,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onLibraryTable, onLibraryBlock, onLibraryScript, scriptLibraryState, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onLibraryTable, onLibraryBlock, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -3895,8 +3891,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   };
 
   /** what a script block has written, to the library (spec 10.7, Skriptblock → Till biblioteket): from its lens (+ Add to
-   *  library…). The source is only read: it can be done while debugging too. (Its row's menu in Scripts in the code keeps
-   *  its script, and the Inspector has both) */
+   *  library…). The source is only read: it can be done while debugging too */
   const libraryBlock = (file: string, line: number) => {
     if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
     const b = asmScriptBlockAt(asmScriptBlocks(filesNow()).blocks, file, line);
@@ -3919,8 +3914,6 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       { label: 'Go to the block', icon: 'doc', run: () => goScriptBlock(b.file, b.line) },
       { label: 'Edit…', icon: 'pencil', run: () => { goScriptBlock(b.file, b.line); editScriptBlock(b.file, b.line); } },
       { label: 'Copy…', icon: 'copy', run: () => askCopyBlock(b.file, b.line) },
-      // (the script the row is named by; what it wrote is kept from the line over the block)
-      ...[...new Set(scriptBlockScripts(b))].flatMap((n): MenuItem[] => { const is = scriptLibraryState(n); return is ? [{ label: scriptLibraryLabel(n, is), icon: 'library', run: () => onLibraryScript(n) }] : []; }),
       { label: 'Delete…', icon: 'trash', run: () => askDeleteBlock(b.file, b.line) },
       ...(mine.length ? [{ sep: true } as MenuItem, ...mine.map(n => ({ label: `Show the script ${n}`, icon: 'script' as const, run: () => onOpenScript(n) }))] : []),
     ]);

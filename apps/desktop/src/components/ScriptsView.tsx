@@ -28,7 +28,7 @@ import { ScriptScreenPanel } from './ScriptScreen';
 import { ScriptPadsWindow, type PadShown } from './ScriptPadsWindow';
 import { ScriptsDash, TEMPLATE_FOLDERS, templateTip, templatesOf } from './ScriptsDash';
 import { ScriptLibList } from './ScriptLibList';
-import { byName, scriptLibrarySaid, scriptNeeds } from '../lib/scriptdash';
+import { byName } from '../lib/scriptdash';
 import { usePcFlash } from '../lib/pcflash';
 
 /** a script being debugged: its machine, the code it was assembled from, the registers and its scratchpads' bytes
@@ -666,8 +666,9 @@ export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme
     const s = scriptsRef.current.find(x => x.id === id); if (!s) return;
     const text = models.current[id]?.getValue() ?? s.source;
     const c = id === curRef.current?.id && !dash ? check : checks.get(id);
-    const needs = s.code ? scriptNeeds(text, userNames) : [...new Set((c?.uses ?? []).map(u => u.name).filter(n => userNames.has(n)))];
-    toast(scriptLibrarySaid(s.name, saveToLibrary({ ...s, source: text, needs })), 'ok');
+    const used = s.code ? [...text.matchAll(/["']([A-Za-z_][\w.]*)["']/g)].map(m => m[1]) : (c?.uses ?? []).map(u => u.name);
+    const had = saveToLibrary({ ...s, source: text, needs: [...new Set(used.filter(n => userNames.has(n)))] });
+    toast(had ? `"${s.name}" in the library is replaced by this one` : `"${s.name}" saved in the library: every project can add it`, 'ok');
   };
   /** the dashboard in the editor's place (the list's button): the debugging stops, as when the tab is left */
   const showDash = () => { stopDbg(true); flush(); set({ dash: true, full: false }); };
