@@ -23,6 +23,9 @@
  * written beside it (or in the other side's place) under a name of its own. Brokkr and Sindri each run in a worker
  * thread (FilesDeps.pack, unpack).
  *
+ * A file made in the window itself (a picture converted to a C64 picture, spec 13.5w) is written where the window
+ * says (`put`): the picture it was made of is read as any file is, and converted in the window.
+ *
  * Nothing is thrown: a request that did not go through answers with why, in words. */
 import { promises as fs } from 'node:fs';
 import * as np from 'node:path';
@@ -749,6 +752,29 @@ export function createFiles(deps: FilesDeps): Files {
         if (await dev.stat(path)) return { ok: false, error: `${file} is there already` };
         await dev.write(path, containerNew(req.kind, req.name, req.id || '01'));
         return { ok: true, made: file };
+      }
+      case 'put': {
+        const p = at(req.at), dev = devOf(p), over = req.over ?? 'ask';
+        if (p.dev === 'pc' && p.path === '' && !p.inside) return { ok: false, error: 'Go into a drive first: files cannot be put among the drives' };
+        const name = nameOk(req.name, 'The file\'s name');
+        if (p.inside) {
+          const h = await hold(p);
+          if (!h.list.writable) return { ok: false, error: `${h.name}: ${h.list.why ?? 'it cannot be changed'}` };
+          const f = c64FileOfHost(name, req.bytes), same = containerSame(h.list, f);
+          if (same.length && over === 'ask') return { ok: true, exists: [same[0].name] };
+          const ch = containerAdd(h.bytes, h.kind, [f], true, h.dir);
+          if (!ch.did.length) return { ok: false, error: `${name} was not written: ${ch.not.join('; ') || `${h.name} did not take it`}` };
+          await dev.write(p.path, ch.bytes);
+          const made = containerSame(containerList(ch.bytes, h.kind, h.dir), f)[0]?.name ?? f.name;
+          return { ok: true, made, did: ch.did, not: f.cut ? [`${name}: its name is longer than a C64 file's 16 characters and was cut to "${made}"`] : [], listing: heldListing(p, h, ch.bytes) };
+        }
+        const path = dev.join(p.path, name), old = await dev.stat(path);
+        if (old?.dir) return { ok: false, error: `${name}: a folder of that name is in the way` };
+        if (old && over === 'ask') return { ok: true, exists: [old.name] };
+        // (whether the device writes over a file that is there is not known: it is taken away first)
+        if (old && dev.id === 'ult') await dev.remove(path, false).catch(() => undefined);
+        await dev.write(path, req.bytes);
+        return { ok: true, made: name };
       }
       case 'setdir': {
         const p = at(req.at), dev = devOf(p);

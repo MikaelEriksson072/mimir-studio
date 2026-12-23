@@ -311,7 +311,7 @@ the next row, `Backspace` and `Delete` take a character out.
 | `↑` `↓` | move (with `Shift`: mark the rows on the way) |
 | `PageUp` `PageDown` | 15 rows |
 | `Home` `End` | the first, the last row |
-| `Enter` | into a folder, an image or a sub-directory; a program, a source or a `.sid` opened in Mimir |
+| `Enter` | into a folder, an image or a sub-directory; a program, a source or a `.sid` opened in Mimir; a picture converted |
 | `Backspace` | up one level |
 | `Insert` or `Space` | mark the row, and move down |
 | `Ctrl+A` | mark every row |
@@ -322,6 +322,7 @@ the next row, `Backspace` and `Delete` take a character out.
 | `F8` or `Delete` | delete |
 | `Alt+F5` | pack with Brokkr |
 | `Alt+F9` | unpack with Sindri |
+| `Alt+F6` | convert pictures to C64 pictures |
 | `Ctrl+R` | read the place again |
 | `Ctrl+L` | go to a path |
 | `Ctrl+Shift+C` | copy the path of the place |

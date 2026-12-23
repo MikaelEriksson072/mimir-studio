@@ -11817,7 +11817,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
 | `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
-| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla, i `ids` ordning; `name` är ett eget namn på den enda filen som skrivs), `packlook` (programmen lästa före en sådan packning: svaret har `look`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
+| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla, i `ids` ordning; `name` är ett eget namn på den enda filen som skrivs), `packlook` (programmen lästa före en sådan packning: svaret har `look`), `put` (en fil som fönstret självt har gjort, en konverterad bild (13.5w), skriven i `at` under `name`: en fil i en mapp eller ett PRG i en avbild; `over: 'ask'` skriver inte över utan svarar med `exists`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
 | `picker:ask` | main → renderer | `{ id, title, folder, many, filters, start, name, save?, run? }`: filer (eller en mapp) att välja i Mimirs egna filväljare (13.5v) |
 | `picker:answer` | renderer → main | `{ id, paths: string[] \| null, windows?, run? }`: väljarens svar, kontrollerat mot frågan (picker.ts); `windows`: Windows dialog i dess ställe; `run`: Auto Run (13.5v) |
 | `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
@@ -14860,6 +14860,113 @@ kontrollerat, frågan till rätt fönster och ett fönster som försvinner, mapp
 mapp i Settings med Esc som bara stänger väljaren, inställningen Windows dialog; flera markerade med Ctrl+A och Open 2,
 F7, programmens mapp igen). Testernas profil har Windows dialog (fixtures.ts, manual-shots.ts), som de svarar på i
 main-processen. Manualen del 2 (The file picker, bilden file-picker), del 1 (inställningen), del 12.
+
+### 13.5w Convert picture (PC-bilder till C64-bilder: hires, multicolor, FLI, interlace)
+
+Användaren: "skapa ett verktyg som konvertera alla typer av bildformat(exempel png) till c64 format. Inför lite olika
+Ditherer metoder, filter och metoder för att förbättra en konvertering. Verktyget nås genom minmir's file
+commander(klicka på en bild, och välja konverten från en meny i file commander). Det skall vara möjligt att konvertera
+till olika c64 format(olike FLI format, multicolor, hires)"
+
+**Var.** I Files (13.5u). En bild i en mapp, på datorn eller på C64 Ultimate, öppnar verktyget på fyra sätt: höger
+musknapp på raden → **Convert picture…** i radens meny, knappen **Convert…** i kommandoraden, `Alt+F6`, och `Enter`
+eller dubbelklick på bilden (som förut visade Info). Flera markerade bilder tas alla. Verktyget visas i Files-fönstret
+i stället för de två sidorna, som Edit directory gör (components/PictureConvert.tsx); **Files**, **Close** eller `Esc`
+går tillbaka, med markören på filen som skrevs.
+
+En bild är en fil vars namn slutar på något av (core `isPcPicture`): png, jpg, jpeg, jfif, gif, bmp, webp, avif, ico,
+svg (avkodas av Chromium: `createImageBitmap`, en SVG genom ett `Image`, lib/picconv.ts `readPcPicture`), och tga, pcx,
+iff, ilbm, lbm, ham, ppm, pgm, pbm, pnm, tif, tiff, som kärnan avkodar själv (c64/picture-decode.ts `decodePicture`:
+Targa, PCX, Amigans IFF ILBM/PBM med EHB och HAM6/HAM8, PNM P1–P6, TIFF okomprimerad, PackBits och LZW). En bild med
+mer än 4096 punkter på en sida görs mindre först; en SVG ritas minst 1280 punkter på sin längsta sida. En fil som inte
+går att läsa sägs i verktyget, med varför.
+
+**Radens meny** (höger musknapp, ny med detta): kommandona för raden – Go into it, Open in Mimir, Convert picture…,
+Copy/Move to the other side, Rename…, Delete…, Pack…/Unpack… (program), Edit directory… (en diskavbild), Copy its path,
+Info – med sina tangenter. På en markerad rad gäller menyn alla markerade rader (markeringen står kvar), på en annan
+rad bara den. Menyn är appens vanliga (ContextMenu), ritad i Files-fönstret.
+
+**Lägen och filformat** (core c64/picture-convert.ts, `CONV_MODES`, `CONV_FORMATS`; formatens layout är kontrollerad mot
+RECOIL:s källkod):
+
+| Läge | Ritar | Filer (laddadress, storlek) |
+|---|---|---|
+| Hires | 320 × 200, två färger per 8×8-cell | Art Studio `.art` ($2000, 9009), Doodle! `.dd` ($5c00, 9218) |
+| Multicolour | 160 × 200, bakgrund + tre färger per 4×8-cell | Koala Painter `.kla` ($6000, 10003), Advanced Art Studio `.ocp` ($2000, 10018) |
+| FLI | 160 × 200, bakgrund, en färg per cell (färg-RAM) och två till per rasterrad i cellen | FLI Designer/FLI Graph `.fli` ($3c00, 17409), FLI Graph 2.2 `.bml` ($3b00, 17474, en bakgrund per rasterrad) |
+| AFLI | 320 × 200, två färger per rasterrad i en cell | AFLI-editor `.afl` ($4000, 16385) |
+| IFLI | två FLI-bilder i tur och ordning, den andra en hires-punkt åt höger | Gunpaint `.gun` ($4000, 33603), Funpaint 2 `.fp2` ($3ff0, 33694, opackad) |
+| Multicolour interlace | två multicolor-bilder i tur och ordning, den andra en punkt åt höger | Drazlace `.drl` ($5800, 18242, opackad) |
+
+FLI-lägena kan inte rita skärmens tre första kolumner (24 punkter, "FLI-buggen"): bilden passas in bredvid dem.
+FLI Designers och Funpaint 2:s filer har ingen plats för bakgrundsfärgen: den är svart. Filen är programmet som
+respektive editor sparar (PRG med laddadress), `convFile`.
+
+**Konverteringen** (`convertPicture(img, opts) → { picture, diff }`), i den ordningen:
+
+1. *Inpassning* (`fit`): Fit (hela bilden, formen behållen, svart runt om), Fill (hela skärmen, det som inte får
+   plats skärs bort), Stretch, Pixel for pixel (en punkt är en C64-punkt, två för bilder högst 160 breda: en bild som
+   redan är ritad för C64 kommer ut oförändrad). Omsamplingen är ett ytmedelvärde i linjärt ljus.
+2. *Justeringar*: Stretch its levels (mörkast → svart, ljusast → vitt), Brightness, Contrast, Gamma, Saturation,
+   Smooth (brus bort), Sharpen (kanter tydligare).
+3. *Cellernas färger*: bilden ditheras först med alla tillåtna färger ("idealbilden"); för varje cell (eller
+   rasterrad i FLI) prövas alla kombinationer av de färger idealbilden frågar efter, och den billigaste tas. För
+   multicolor-lägena prövas de fyra vanligaste färgerna som bakgrund (om ingen är vald) och den som ritar bilden bäst
+   tas; i FLI-lägena prövas svart också, och det bakgrunden är fel med i de tre första kolumnerna räknas med, så att en
+   färgad stapel bredvid bilden måste löna sig (inte för Pixel for pixel: en C64-bild behåller sin bakgrund).
+4. *Dither* med cellernas färger: felet sprids och färger blandas i linjärt ljus, färgvalet görs i det valda
+   färgrummet. Ljushetsfel och färgfel begränsas var för sig, så att en färg paletten saknar (klarblå himmel ritad med
+   gråtoner) ändå ditheras efter sin ljushet.
+5. *Två bilder* (IFLI, multicolour interlace): bild A görs, bild B siktar på bilden plus `mix` av det A är fel med
+   (i linjärt ljus), sedan görs A om mot B. De delar färg-RAM.
+
+`diff` ("Off by") är medelavståndet mellan det C64:an visar och bilden den siktar på, båda suddade två gånger (som
+ögat ser dem på lite håll), i färgrummet, 0 (samma) till 100 (svart mot vitt), mätt där läget ritar.
+
+**Dither-metoder** (`CONV_DITHERS`): None; felspridning Floyd–Steinberg, Atkinson, Jarvis-Judice-Ninke, Stucki, Sierra
+Lite (serpentin, radvis); ordnade mönster 2×2, 4×4, 8×8 (Bayer), Checkerboard (halvt eller inte alls, som handritat),
+Raster lines (varannan rasterrad, som PAL blandar), Noise. De ordnade blandar, per punkt, de två färger i cellen vars
+blandning kommer närmast, med ett straff för korn (färger långt isär syns som mönster, och mest när få punkter av den
+ena ligger bland många av den andra – som i Yliluomas algoritm). **Strength** 0–100 %. **Compare** prövar alla metoder
+med inställningarna som de är och skriver avståndet för var och en i listan; **Take the nearest** väljer den närmaste.
+
+**Färger**: palett Pepto (som Mimir och VICE visar) eller Colodore; färgrum Oklab (med Ottossons ljushetskorrektion
+Lr, så att mörka toner inte tas för ljusare än de är), CIELAB, YUV, RGB; **Brightness first** (hur mycket ljushet
+räknas mot färg, ×0,25–4); **Background** (automatisk eller en av de 16); de 16 färgerna som rutor – klick tar bort
+en färg ur bilden eller släpper in den igen (minst två), en prick visar vilka bilden använder, **All** och **Greys**.
+**Interlace** (två bilder): hur mycket den andra bilden kompenserar (mer: fler blandfärger, mer flimmer).
+
+**Fönstret.** Till vänster bilden som en C64 visar den (×1, ×2, ×3; två bilder blandade, eller **Shown in turn**:
+växlade var 20:e ms som på en PAL-C64; håll musknappen nere på den för att se bilden den siktar på) och under den
+bilden den siktar på samt fakta: fil (format, storlek, laddadress), läge, antal färger, bakgrund och Off by. Till
+höger inställningarna i grupper: C64 picture, The picture, Dither, Colours. Under bilderna: filens namn (följer bilden
+och formatet tills man skriver ett eget), var den skrivs (Beside the picture / On the other side), **Convert**,
+**Convert all n** (flera bilder: var och en med samma inställningar, under sitt eget namn), **Reset** och **Close**.
+Med flera bilder stegar pilarna överst mellan dem (1 of 3). Inställningarna sparas i localStorage (`kr.files.convert`,
+lib/picconv.ts `convPrefsOf` rensar det som inte är giltigt).
+
+Konverteringen körs i en egen worker (workers/picture.worker.ts): bilden skickas dit en gång, och fönstret ber om en
+konvertering åt gången, den senaste (0,05–0,2 s).
+
+**Skrivningen.** Ny operation i `files:call`: `put { at, name, bytes, over?: 'ask' | 'yes' }` (shared/ipc.ts,
+schemas.ts: 1 byte–1 MB; main/files.ts). I en mapp skrivs filen (på C64 Ultimate tas en fil med samma namn bort
+först); i en diskavbild, ett band eller ett arkiv läggs den in som PRG med `containerAdd`, namnet som en C64-fil
+(16 tecken, kortas och det sägs). Finns namnet redan skrivs inget med `ask`: svaret har `exists`, och fönstret frågar
+(Write over / Leave it) för alla sådana filer på en gång.
+
+**Open in Mimir** säger för en PC-bild att Convert… i Files gör den till en C64-bild (lib/openkind.ts, som nu känner
+alla bildändelserna).
+
+**Inte gjort.** Ingen körbar visare (ett program som visar bilden med RUN) skrivs; packade varianter av Funpaint 2
+och Drazlace skrivs inte (de opackade läses av samma program); FLI-bildernas bakgrund är en för hela bilden, också i
+formaten som har plats för en per rasterrad.
+
+**Tester.** core test/picture-convert.test.ts (26): bilder en C64 kan visa kommer ut oförändrade i varje läge;
+dither-andelar i linjärt ljus, mönster, tillåtna färger, bakgrund, inpassning, justeringar; varje filformats storlek,
+laddadress och layout läst tillbaka med en egen RECOIL-lik läsare; avkodarna. desktop test/files.test.ts (`put` i
+mapp, diskavbild, C64 Ultimate; schemat). e2e/picture-convert.spec.ts: högerklick → Convert picture…, staplar i
+C64:ans färger kommer ut punkt för punkt och Koala-filen innehåller dem, läge/format/dither/Compare/färger/Reset,
+skrivning bredvid, på andra sidan och i en D64, Convert all, en PPM, menyn och tangenten för filer som inte är bilder.
 
 ### 13.6 Terminal
 

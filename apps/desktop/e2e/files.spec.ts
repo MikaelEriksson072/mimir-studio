@@ -298,12 +298,15 @@ test('Open in Mimir opens each file as what it is: a program or a .sid analysed 
     await command(page, 'Open in Mimir').click();
     await expect(toast(page, /^shot\.png is not opened in Mimir: a picture of this computer's: Mimir opens C64 pictures/)).toBeVisible();
     await expect(win(page)).toBeVisible();
-    // (Enter on it is Info, as before)
+    // (Enter on it is Convert picture, spec 13.5w: this file has a picture's name and is none, which is said there)
     await files(page, 'Left').focus();
     await page.keyboard.press('Enter');
-    await expect(prompt(page, 'shot.png')).toBeVisible();
+    const conv = win(page).getByRole('group', { name: 'Convert picture', exact: true });
+    await expect(conv.getByRole('alert')).toContainText('shot.png: it is not a picture Mimir reads');
+    await expect(conv.getByRole('button', { name: 'Convert', exact: true })).toBeDisabled();
     await page.keyboard.press('Escape');
-    await expect(prompt(page, 'shot.png')).toBeHidden();
+    await expect(conv).toBeHidden();
+    await expect(win(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(win(page)).toBeHidden();
     await open(join(workDir, 'asmdemo'), 'main.asm', 'asmdemo.mimir.json');

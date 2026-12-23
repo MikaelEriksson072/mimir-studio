@@ -499,6 +499,8 @@ export const filesSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('packlook'), at: fmPlace, ids: fmIds }).strict(),
   z.object({ op: z.literal('pack'), at: fmPlace, ids: fmIds, to: fmPlace, format: z.enum(['exomizer', 'brokkr', 'fast', 'auto']), effort: z.enum(['fast', 'normal', 'max']), start: z.number().int().min(0).max(0xffff).optional(), one: z.boolean().optional(), name: fmText(200).optional(), over: z.enum(['ask', 'yes', 'skip']).optional(), job: fmJob.optional() }).strict(),
   z.object({ op: z.literal('unpack'), at: fmPlace, ids: fmIds, to: fmPlace, name: fmText(200).optional(), over: z.enum(['ask', 'yes', 'skip']).optional(), job: fmJob.optional() }).strict(),
+  // (a C64 picture is 34 KB at most; a megabyte leaves room for what else the window may make)
+  z.object({ op: z.literal('put'), at: fmPlace, name: fmText(200).min(1), bytes: z.instanceof(Uint8Array).refine(b => b.length > 0 && b.length <= 1024 * 1024, 'empty or larger than 1 MB'), over: z.enum(['ask', 'yes']).optional() }).strict(),
 ]);
 
 /** the guide's or the manual's page to print (the manual's has its pictures in it: some tens of MB at most), the name

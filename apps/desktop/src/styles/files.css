@@ -177,3 +177,58 @@
 /* to save: a file there already, asked about before it is written over */
 .fp-replace { display: flex; align-items: center; gap: 8px; margin: 8px 12px 0; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); border-radius: 7px; background: color-mix(in srgb, var(--warn) 8%, var(--panel)); font-size: 12.5px; color: var(--fg); }
 .fp-replace .grow { flex: 1 1 auto; }
+
+/* ---- Convert picture (spec 13.5w): the C64's picture and what it aims at, the settings beside them ---- */
+.pcv { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.pcv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 2px 14px 8px; font-size: 12.5px; }
+.pcv-sub { color: var(--fg-3); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.pcv-nav, .pcv-zoom { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--fg-2); }
+.pcv-next { transform: scaleX(-1); }
+.pcv-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 12px; padding: 0 14px 12px; }
+.pcv-left { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.pcv-view { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: auto; border: 1px solid var(--line-2); border-radius: 8px; background: var(--editor); padding: 10px 12px; }
+.pcv-big-wrap { flex: none; max-width: 100%; overflow: auto; }
+.pcv-fig { margin: 0; display: inline-flex; flex-direction: column; gap: 4px; }
+.pcv-fig figcaption { font-size: 11.5px; color: var(--fg-3); }
+.pcv-working { color: var(--accent-hi); }
+.pcv-big, .pcv-small { display: block; image-rendering: pixelated; background: #000; border: 1px solid var(--line-2); }
+.pcv-big { cursor: crosshair; }
+.pcv-small { width: 320px; height: 200px; }
+.pcv-under { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; }
+.pcv-facts { flex: 1 1 260px; min-width: 0; margin: 16px 0 0; font-size: 12px; }
+.pcv-facts > div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.pcv-facts dt { color: var(--fg-3); }
+.pcv-facts dd { margin: 0; color: var(--fg-2); overflow-wrap: anywhere; }
+.pcv-facts dd b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.pcv-problem { margin: 16px 6px; font-size: 12.5px; line-height: 1.5; color: var(--err); }
+.pcv-set { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+.pcv-set fieldset { margin: 0; padding: 6px 10px 8px; border: 1px solid var(--line-2); border-radius: 8px; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.pcv-set legend { padding: 0 5px; font-size: 11.5px; font-weight: 600; color: var(--fg-2); }
+.pcv-pick, .pcv-slide { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12px; color: var(--fg-2); }
+.pcv-pick:has(> .btn) { grid-template-columns: 96px minmax(0, 1fr) auto; }
+.pcv-slide { grid-template-columns: 96px minmax(0, 1fr) 42px; }
+.pcv-slide.set > span { color: var(--fg); }
+.pcv-slide input[type="range"] { min-width: 0; width: 100%; accent-color: var(--accent); }
+.pcv-slide output { text-align: right; font-size: 11.5px; font-variant-numeric: tabular-nums; color: var(--fg-3); }
+.pcv-slide.set output { color: var(--fg); }
+.pcv-pick select, .pcv-pick input { min-width: 0; width: 100%; height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; padding: 0 5px; outline: none; }
+.pcv-pick input { background: var(--editor); padding: 0 7px; }
+.pcv-pick select:focus, .pcv-pick input:focus { border-color: var(--accent); }
+.pcv-pick input[aria-invalid="true"] { border-color: var(--err); }
+.pcv-check { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-2); }
+.pcv-what { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--fg-3); }
+.pcv-what.warn { color: var(--warn); }
+.pcv-link { border: 0; background: none; padding: 0; color: var(--accent-hi); cursor: pointer; font-size: 11.5px; text-decoration: underline; }
+/* the 16 colours: one left out is small and dim, one the picture uses has a dot */
+.pcv-cols { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px; margin-top: 2px; }
+.pcv-col { position: relative; height: 22px; padding: 0; border-radius: 4px; border: 1px solid var(--line-2); cursor: pointer; }
+.pcv-col:hover { border-color: var(--fg); }
+.pcv-col.out { opacity: 0.28; transform: scale(0.72); }
+.pcv-col.used::after { content: ''; position: absolute; left: 50%; bottom: 2px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #000; }
+.pcv-col-btns { display: flex; align-items: center; gap: 6px; }
+.pcv-col-btns .pcv-what { flex: 1 1 auto; }
+/* under the pictures, at the left: the toasts come up at the right */
+.pcv-write { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.pcv-write .pcv-pick { grid-template-columns: auto minmax(0, 1fr); flex: 0 1 300px; }
+.pcv-write .pcv-what { flex: 0 1 auto; }
+.pcv-btns { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; }

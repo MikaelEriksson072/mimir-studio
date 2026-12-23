@@ -3,6 +3,7 @@
  * counts them: one marker a line, each line starting with `page =>`, `{ at:` or a helper's call). */
 import { copyFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 import type { Locator, Page } from '@playwright/test';
 import { fixture, maskPaths, type Ctx, type Shot } from '../manual-shots';
 
@@ -12,6 +13,7 @@ const files = (page: Page, which: 'Left' | 'Right'): Locator => win(page).getByR
 const row = (page: Page, which: 'Left' | 'Right', name: string): Locator => files(page, which).getByRole('option', { name, exact: true });
 const art = (page: Page): Locator => win(page).getByLabel('The directory of mimir-demo.d64', { exact: true });
 const pack = (page: Page): Locator => win(page).getByRole('dialog', { name: 'Pack with Brokkr' });
+const conv = (page: Page): Locator => win(page).getByRole('group', { name: 'Convert picture', exact: true });
 const command = (page: Page, name: string | RegExp): Locator => win(page).getByRole('toolbar', { name: 'File commands' }).getByRole('button', { name });
 
 /** the work folder holds a few of the fixtures' programs and the demo disk (put there before the app starts) */
@@ -20,6 +22,38 @@ const prepare = ({ work }: { work: string }): void => {
   for (const f of PROGRAMS) copyFileSync(fixture('prg', f), join(work, f));
   copyFileSync(fixture('d64', 'mimir-demo.d64'), join(work, 'mimir-demo.d64'));
 };
+
+/** a PNG of w × h pixels, 8 bits of red, green and blue each */
+function png(w: number, h: number, px: (x: number, y: number) => readonly [number, number, number]): Buffer {
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = px(x, y), o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = c[0]; raw[o + 1] = c[1]; raw[o + 2] = c[2]; }
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const head = Buffer.alloc(8), tail = Buffer.alloc(4);
+    head.writeUInt32BE(data.length, 0); head.write(type, 4, 'latin1');
+    tail.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])) >>> 0, 0);
+    return Buffer.concat([head, data, tail]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+/** a sunset over the sea, 640 × 400: the sky from deep blue down to orange, the sun half down, its light on the water
+ *  and two dark headlands */
+function sunset(): Buffer {
+  const mix = (a: readonly number[], b: readonly number[], t: number): [number, number, number] => [0, 1, 2].map(k => Math.round(a[k] + (b[k] - a[k]) * Math.min(1, Math.max(0, t)))) as [number, number, number];
+  return png(640, 400, (x, y) => {
+    const horizon = 250, land = y > 262 - 46 * Math.exp(-(((x - 70) / 120) ** 2)) - 64 * Math.exp(-(((x - 600) / 100) ** 2)) && y < 300 + (x < 320 ? x / 9 : (640 - x) / 7);
+    if (land && (x < 230 || x > 470)) return [18, 12, 26];
+    const d = Math.hypot(x - 330, y - 232);
+    if (y < horizon) {
+      if (d < 46) return mix([255, 250, 200], [255, 205, 90], d / 46);
+      const sky = y < 120 ? mix([24, 30, 96], [120, 50, 130], y / 120) : mix([120, 50, 130], [250, 140, 50], (y - 120) / 130);
+      return mix([255, 190, 90], sky, (d - 46) / 150);
+    }
+    const sea = mix([150, 80, 70], [14, 20, 60], (y - horizon) / 110), glint = Math.abs(x - 330) < 26 + (y - horizon) * 0.5 && ((y >> 2) + (x >> 4)) % 3 === 0;
+    return glint ? mix([255, 210, 120], sea, (y - horizon) / 190) : sea;
+  });
+}
 
 /** Files in the title bar */
 async function openFiles(page: Page): Promise<void> {
@@ -162,6 +196,39 @@ export const SHOTS: Shot[] = [
       page => pack(page).getByLabel('What it starts with'),
       page => pack(page).getByLabel('Where it is written'),
       page => pack(page).getByLabel('Name of the file written'),
+    ],
+  },
+  {
+    name: 'files-convert',
+    start: 'empty',
+    prepare: dirs => {
+      prepare(dirs);
+      writeFileSync(join(dirs.work, 'sunset.png'), sunset());
+    },
+    setup: async ctx => {
+      const { page } = ctx;
+      await openFiles(page);
+      await goTo(page, 'Left', ctx.work);
+      await intoDisk(page, 'Right', ctx.work);
+      await row(page, 'Left', 'sunset.png').click();
+      await page.keyboard.press('Enter');
+      await conv(page).locator('canvas[data-fresh="true"]').waitFor();
+      await page.waitForTimeout(400);
+      // (the temporary work folder's name, in the list of where it is written, shown as a user's own folder)
+      await conv(page).getByLabel('Where it is written').locator('option[value="here"]').evaluate((o) => { o.textContent = 'Beside the picture: Mimir'; });
+    },
+    area: page => win(page),
+    callouts: [
+      page => conv(page).getByRole('img', { name: 'The picture as a C64 shows it' }),
+      page => conv(page).getByRole('img', { name: 'The picture it aims at' }),
+      page => conv(page).getByLabel('The C64 picture', { exact: true }),
+      page => conv(page).getByLabel('Graphics mode'),
+      page => conv(page).getByLabel('File format'),
+      page => conv(page).getByRole('group', { name: 'The picture', exact: true }),
+      page => conv(page).getByRole('group', { name: 'Dither', exact: true }),
+      page => conv(page).getByRole('group', { name: 'Colours', exact: true }),
+      page => conv(page).getByLabel('The file\'s name'),
+      page => conv(page).getByRole('button', { name: 'Convert', exact: true }),
     ],
   },
 ];

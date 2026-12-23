@@ -145,6 +145,11 @@ export {
 export { ASM_DISK_INFO, asmDiskBlocks, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, asmOnProjectDisk, asmProjectDisk, type AsmDiskFile, type AsmDiskHow, type AsmDiskType, type AsmProjectDisk } from './asm-disk';
 export { asmCallLines, asmKernalHeader, asmKernalLabel, inJumpTable, kernalCalls } from './asm-calls';
 export { C64_RGB, rgbCharset, rgbPicture, rgbSprites, type Rgba, type RgbCells } from './c64/rgb-picture';
+export {
+  CONV_DEFAULTS, CONV_DITHERS, CONV_FITS, CONV_FORMATS, CONV_FORMAT_LIST, CONV_METRICS, CONV_MODES, CONV_MODE_LIST, CONV_PALETTES, convAim, convertPicture, convFile, convFileName, convFormatName, convFormatsOf, convFrames, convRgba,
+  type ConvDither, type ConvFit, type ConvFormat, type ConvFormatInfo, type ConvMetric, type ConvMode, type ConvModeInfo, type ConvOptions, type ConvPalette, type ConvPicture, type ConvResult,
+} from './c64/picture-convert';
+export { decodePicture, isPcPicture, PC_PICTURE_BROWSER, PC_PICTURE_EXT, PC_PICTURE_OWN, PC_PICTURE_SIDE } from './c64/picture-decode';
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';
 export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_COLOURS_ROW_MAX, ASM_CURVE_SHAPES, ASM_DATA_AS, ASM_MARK_CHOICES, ASM_MARK_WORDS, ASM_TEXT_ENDS, ASM_TYPE_CHOICES, asmApplyLineEdits, asmBlockBytes, asmBlockCount, asmBlockCountEdits, type AsmBlockCount, asmBlockMarks, asmBlockText, asmColoursEdits, asmCurve, asmCurveText, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeChoiceOf, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, assemblerSources, libraryLabel, type AsmDataAs, type AsmLineEdit, type AsmTextEnd, type AsmTypeTarget, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText, type AsmCurve, type AsmCurveShape, type AsmTypeChoice } from './asm-blocks';
 export { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';

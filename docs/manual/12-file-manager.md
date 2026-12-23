@@ -80,7 +80,7 @@ Click a row to put the cursor on it, double-click it to go into it (or open it).
 | `↑` `↓` | move the cursor (with `Shift`: mark the rows on the way) |
 | `PageUp` `PageDown` | move 15 rows |
 | `Home` `End` | the first row, the last row |
-| `Enter` | go into a folder, a disk image, a tape, an archive or a sub-directory; on a program, a source or a `.sid`: open it in Mimir |
+| `Enter` | go into a folder, a disk image, a tape, an archive or a sub-directory; on a program, a source or a `.sid`: open it in Mimir; on a picture of this computer's: convert it |
 | `Backspace` | up one level, with the cursor on the place you came from |
 | `Insert` or `Space` | mark or unmark the row, and move down |
 | `Ctrl+A` | mark every row |
@@ -93,6 +93,9 @@ Click a row to put the cursor on it, double-click it to go into it (or open it).
 | `Ctrl+D` | make the place a favourite, or no longer one |
 
 With nothing marked, a command takes the row the cursor is on. With rows marked, it takes the marked rows.
+
+Right-click a row for a menu of its commands. On a marked row the menu is for all the marked rows; on any other
+row it is for that row alone.
 
 **Go to a path** (`Ctrl+L`) asks for a folder. On this computer type `C:\…`; a path that starts with `/` is the C64
 Ultimate's (`/Usb0/games`).
@@ -189,6 +192,7 @@ The command row, from left to right:
 | **Info** | | what the row under the cursor is; in a disk image with nothing under the cursor, what the image is |
 | **Pack…** | `Alt+F5` | packs programs with Brokkr ([Packing and unpacking](#packing-and-unpacking)) |
 | **Unpack…** | `Alt+F9` | unpacks programs with Sindri |
+| **Convert…** | `Alt+F6` | converts pictures of this computer's to C64 pictures ([Converting pictures to C64 pictures](#converting-pictures-to-c64-pictures)) |
 | **Open in Mimir** | | opens the files in Mimir, each as what it is ([Opening files in Mimir](#opening-files-in-mimir)) |
 | the C64 Ultimate's button | | runs, starts, plays or mounts the file on the C64 Ultimate ([The C64 Ultimate](#the-c64-ultimate)) |
 | **Out of an image as** | | how C64 files are written into a folder: *name.prg* or *PC64 (.p00)* |
@@ -499,6 +503,130 @@ why nothing was written (not a program, not packed, no room for the decruncher, 
 
 **Stop** takes effect between two files: what is done is written, and the rest is reported as not done. For the Pack
 view's other settings and Exomizer itself, use [the Pack view](06-unpack-pack.md).
+
+## Converting pictures to C64 pictures
+
+**Convert…** (`Alt+F6`) makes a C64 picture of a picture of this computer's: a PNG, a JPEG, a GIF, a BMP, a WebP, an
+AVIF, an ICO or an SVG, and also a TIFF, an Amiga IFF (ILBM, with HAM and extra half-brite), a Targa, a PCX and the
+portable maps (`.ppm`, `.pgm`, `.pbm`). The picture is shown as a C64 would show it, and drawn again each time you
+move a setting, until you write it as a file.
+
+To convert a picture:
+
+1. Put the cursor on it and press `Enter` (or double-click it), right-click it and choose **Convert picture…**, or
+   press **Convert…** (`Alt+F6`). With several pictures marked, all of them are taken.
+2. Pick the **Mode** and the **File**.
+3. Move the settings until the picture looks right.
+4. Press **Convert**. The file is written beside the picture, or on the other side.
+
+<!-- shot: files-convert
+setup: Files; the left side in a folder with sunset.png, the right side inside mimir-demo.d64; Enter on sunset.png
+area: the Files window, showing Convert picture
+callouts:
+1. the picture as a C64 shows it
+2. the picture it aims at
+3. the facts list (file, mode, colours, off by)
+4. Graphics mode
+5. File format
+6. the group The picture (fit and adjustments)
+7. Dither, with Compare
+8. the group Colours
+9. The file's name, and where it is written
+10. Convert
+-->
+![Convert picture: a photograph as a multicolour picture, with the settings beside it](images/files-convert.png)
+
+1. **As a C64 shows it** — the converted picture, two or three times its size (**×1**, **×2**, **×3** at the top).
+   Hold the mouse button down on it to see the picture it aims at in its place.
+2. **The picture it aims at** — your picture fitted to the C64's screen and adjusted, before any of the C64's limits.
+3. **The facts** — the file that is written (its format, size and load address), what the mode can draw, how many of
+   the 16 colours are used, the background, and **Off by**: how far the C64's picture is from the one aimed at, as
+   seen from a little away. 0 is the same picture; lower is nearer.
+4. **Mode** — the C64's graphics mode (see below).
+5. **File** — the file format, of those that keep pictures of the mode.
+6. **The picture** — how it is fitted, and its adjustments.
+7. **Dither** — how colours the C64 does not have are mixed from those it has.
+8. **Colours** — the palette, how colours are compared, the background, and the colours the picture may use.
+9. **Name** and **Written** — the file's name, and *Beside the picture* or *On the other side*. Into a disk image the
+   picture goes as a program (PRG), its name cut to 16 characters.
+10. **Convert** — writes the file. If one of that name is there, Mimir asks before it writes over it.
+
+**Close** (or `Esc`, or **Files** at the top left) goes back to the two sides, with the cursor on the file that was
+written. The settings are kept until next time.
+
+### Modes and files
+
+| Mode | What it draws | Files |
+|---|---|---|
+| **Hires** | 320 × 200, two colours in each 8×8 cell | Art Studio (`.art`), Doodle! (`.dd`) |
+| **Multicolour** | 160 × 200, the background and three colours in each 4×8 cell | Koala Painter (`.kla`), Advanced Art Studio (`.ocp`) |
+| **FLI** | 160 × 200, the background, a colour for each cell and two more for each raster line of it | FLI Designer / FLI Graph (`.fli`), FLI Graph 2.2 with backgrounds (`.bml`) |
+| **AFLI (hires FLI)** | 320 × 200, two colours for each raster line of a cell | AFLI-editor (`.afl`) |
+| **IFLI (interlaced FLI)** | two FLI pictures shown in turn, one a pixel to the right of the other | Gunpaint (`.gun`), Funpaint 2 (`.fp2`) |
+| **Multicolour interlace** | two multicolour pictures shown in turn, one a pixel to the right of the other | Drazlace (`.drl`) |
+
+The FLI modes cannot draw the first three columns of the screen (24 pixels): the picture is fitted beside them. The
+two interlaced modes show mixed colours the C64 does not have, and they flicker on a real C64; **Shown in turn, as a
+C64 does** under the picture shows the flicker, else the two frames are shown blended.
+
+Each file is the program its editor saves, with its load address first, so it loads in that editor and in the
+viewers that know the format. Koala Painter, Advanced Art Studio, Art Studio and Doodle! files Mimir opens as
+pictures itself ([Opening files in Mimir](#opening-files-in-mimir)).
+
+### Fitting and adjusting the picture
+
+**Fit** is how the picture is put on the screen: *Fit: all of it* (its shape kept, black where it does not reach),
+*Fill: cut to the screen* (its shape kept, what does not fit cut off at both ends), *Stretch* (all of it over the
+whole screen), or *Pixel for pixel* (a pixel of the picture is a pixel of the C64: for a picture that is drawn for the
+C64 already).
+
+The sliders change the picture before it is converted. Double-click a slider to put it back.
+
+| Setting | What it does |
+|---|---|
+| **Brightness** | brighter or darker |
+| **Contrast** | more or less between dark and bright |
+| **Saturation** | more or less colour; all the way down is a grey picture |
+| **Gamma** | the middle tones brighter (above 1) or darker; black and white stay |
+| **Sharpen** | clearer edges, so that fine detail survives the C64's large pixels |
+| **Smooth** | less noise and grain: fewer stray pixels and colour clashes |
+| **Stretch its levels** | the darkest of the picture made black and the brightest white |
+
+### Dither
+
+The dither mixes two colours to draw one the C64 does not have.
+
+| Method | What it does |
+|---|---|
+| **None** | each pixel the nearest colour its cell has |
+| **Floyd–Steinberg**, **Atkinson**, **Jarvis, Judice and Ninke**, **Stucki**, **Sierra Lite** | error diffusion: what a pixel is off by goes to its neighbours. Floyd–Steinberg is the usual one; Atkinson is cleaner with more contrast; Jarvis and Stucki are smoother |
+| **Ordered 2×2**, **4×4**, **8×8** | a fixed pattern: calm and regular, as hand-drawn pictures often are |
+| **Checkerboard** | two colours mixed as a checkerboard, or not at all |
+| **Raster lines** | two colours mixed as every other raster line, which a PAL screen blends |
+| **Noise** | a pattern with no order to see |
+
+**Strength** is how much of the dither is used. **Compare** tries every method with the settings as they are and
+writes how far off each is in the list; **Take the nearest** picks the one that is least off. That number is a guide,
+not a verdict: a calm pattern can look better than a nearer one.
+
+With two frames, **Interlace** is how much the second frame makes up for what the first is off by: more gives more
+mixed colours, and more flicker.
+
+### Colours
+
+- **Palette** — the colours a C64 is taken to show (*Pepto*, as Mimir and VICE show them, or *Colodore*).
+- **Compare as** — how two colours are compared: *Oklab* or *CIELAB* (as the eye sees them), *YUV* or *RGB*.
+- **Brightness first** — how much brightness counts beside colour. More keeps the picture's shapes, less its colours.
+- **Background** — the background colour of the modes that have one. *The one it is drawn best with* lets Mimir
+  choose. FLI Designer's and Funpaint 2's files have no place for it: their background is black.
+- **The 16 colours** — click a colour to leave it out of the picture, click it again to let it back in. A dot marks
+  the colours the picture uses. **All** lets them all in; **Greys** leaves black, white and the three greys.
+
+### Several pictures at once
+
+With several pictures marked, the arrows at the top step through them (*1 of 3*), each shown with the same
+settings. **Convert all** converts every one of them with the settings as they are and writes each under its own
+name.
 
 ## Keys
 

@@ -11,17 +11,26 @@
  *
  * Pack (Alt+F5) and Unpack (Alt+F9), a file commander's keys for them: the programs marked are packed with Brokkr, each
  * into a self-extracting file, or unpacked with Sindri, and what comes of each is written beside it or on the other
- * side (the main process' `pack` and `unpack`); a report says what each file came to. */
+ * side (the main process' `pack` and `unpack`); a report says what each file came to.
+ *
+ * Convert picture (Alt+F6, Enter on a picture, spec 13.5w): the pictures of this computer's marked (a PNG, a JPEG, an
+ * IFF …) are made C64 pictures in PictureConvert, shown in place of the two sides as Edit directory is, and written
+ * beside the picture or on the other side (the main process' `put`).
+ *
+ * The right button on a row has its commands as a menu: those for the marked rows when the row is one of them, else
+ * for the row alone. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, dirArtDrawn, fileOwnName, filePackedName, fileUnpackedName, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
+import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, dirArtDrawn, fileOwnName, filePackedName, fileUnpackedName, isPcPicture, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
 import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, placePath, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
 import { mimirOpenKind, mimirOpenText, type MimirOpenFile } from '../lib/openkind';
-import type { ToastKind } from '../lib/types';
+import type { ContextMenuState, MenuItem, ToastKind } from '../lib/types';
 import { ultimateAsk, ultimateDo, ultimateDriveSaid, ultimateMountDisk, ultimateName, useUltimate } from '../lib/ultimate';
 import { cx, errorText } from '../lib/util';
+import { ContextMenu } from './ContextMenu';
 import { DirArt } from './DirArt';
+import { PictureConvert } from './PictureConvert';
 import { PetsciiName, useCharRom } from './PetsciiName';
 
 type Toast = (msg: string, kind?: ToastKind) => void;
@@ -76,6 +85,8 @@ const EFFORTS: { value: PackEffort; label: string }[] = [
   { value: 'fast', label: 'Fast' }, { value: 'normal', label: 'Normal' }, { value: 'max', label: 'Max: much slower to pack, a little smaller' },
 ];
 /** a program a Pack or an Unpack takes: a PRG in a disk image or a tape, a .prg or a PC64 .p00 file in a folder */
+/** a picture of this computer's that Convert picture takes (spec 13.5w): a file of a folder, by its name */
+const isPicture = (e: FmEntry): boolean => e.kind === 'file' && !e.holds && isPcPicture(e.name);
 const isProgram = (e: FmEntry): boolean => (e.kind === 'c64' ? e.type === 'PRG' && !e.sub && e.readable !== false : e.kind === 'file' && /\.(prg|p\d\d)$/i.test(e.name));
 /** an address as typed: $080d or 0x080d in hex, 2061 as a SYS has it; null: none; NaN: not one */
 export function fmAddress(text: string): number | null {
@@ -176,6 +187,9 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   const [prompt, setPrompt] = useState<Ask | null>(null);
   const [work, setWork] = useState<{ what: string; job: number; name: string; done: number; total: number } | null>(null);
   const [art, setArt] = useState<{ at: FmPlace; name: string } | null>(null);
+  /** Convert picture: the pictures it takes, on side `from`, and where what it makes can go (as each place is said) */
+  const [conv, setConv] = useState<{ from: 0 | 1; list: { id: string; name: string }[]; here: string | null; other: string | null; otherInside: boolean } | null>(null);
+  const [menu, setMenu] = useState<ContextMenuState | null>(null);
   const [found, setFound] = useState<UltimateFound[] | 'asking' | null>(null);
   const jobs = useRef(1), lists = useRef<[HTMLDivElement | null, HTMLDivElement | null]>([null, null]);
   const live = useRef(panes);
@@ -234,7 +248,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   }, [host, password, load]);
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify({ places: panes.map(p => p.place), as, favs, make: makePrefs })); } catch { /* not kept */ } }, [panes, as, favs, makePrefs]);
   useEffect(() => window.kr?.onFilesProgress((e: FmProgress) => setWork(w => (w && w.job === e.job ? { ...w, name: e.name, done: e.done, total: e.total } : w))), []);
-  useEffect(() => { if (!prompt && !art) lists.current[active]?.focus(); }, [active, prompt, art]);
+  useEffect(() => { if (!prompt && !art && !conv) lists.current[active]?.focus(); }, [active, prompt, art, conv]);
 
   const pane = panes[active];
   const rows = useMemo(() => [shownOf(panes[0]), shownOf(panes[1])] as const, [panes]);
@@ -257,6 +271,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (e.kind === 'dir') { void load(i, { dev: p.dev, path: p.dev === 'pc' && p.path === '' ? e.id : join(p, e.id) }); return; }
     if (e.kind === 'file' && e.holds) { void load(i, { dev: p.dev, path: join(p, e.id), inside: true }); return; }
     if (e.sub) { void load(i, { dev: p.dev, path: p.path, inside: true, sub: [...(p.sub ?? []), e.sub] }); return; }
+    // (a picture of this computer's: converted to a C64 picture)
+    if (isPicture(e)) { askConvert([e], i); return; }
     // (a program, a source or a .sid: opened in Mimir as Open in Mimir opens it; anything else is said by Info)
     const k = mimirOpenKind(e);
     if ((e.kind === 'c64' && e.type === 'PRG' && e.readable !== false) || (e.kind === 'file' && (/\.(prg|p00|crt|vsf)$/i.test(e.name) || k.mode === 'source' || (k.mode === 'analyse' && k.as === 'sid')))) { void openInMimir([e], i); return; }
@@ -315,6 +331,19 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     const other = !b.listing || samePlace(a.place, b.place) || (b.listing.inside && !b.listing.inside.writable) || (b.place.dev === 'pc' && b.place.path === '' && !b.place.inside) ? null : baseOf(b.place) || b.place.path;
     if (here == null && other == null) { toast(`${baseOf(a.place) || 'This place'} cannot be written in${a.listing.inside?.why ? ` (${a.listing.inside.why})` : ''}: show a folder or a disk image on the other side for what is made to go to`, 'warn'); return; }
     setPrompt({ kind: 'make', op, from, list, here, other });
+  };
+  /** Convert picture opened: the pictures among what is marked (else the row under the cursor) */
+  const askConvert = (of: FmEntry[] = mine, from: 0 | 1 = active) => {
+    const to: 0 | 1 = from === 0 ? 1 : 0, a = live.current[from], b = live.current[to];
+    const list = of.filter(isPicture);
+    if (!list.length || !a.listing) {
+      toast('Convert picture takes pictures of this computer\'s: a PNG, a JPEG, a GIF, a BMP, a WebP, a TIFF, an IFF, a Targa, a PCX. Put the cursor on one, or mark some', 'info');
+      return;
+    }
+    const said = (p: FmPlace) => `${baseOf(p) || p.path}${p.dev === 'ult' ? ' on the C64 Ultimate' : ''}`;
+    // (the C64 picture is written beside the picture, or on the other side: a folder, or a disk image or a tape)
+    const other = !b.listing || samePlace(a.place, b.place) || (b.listing.inside && !b.listing.inside.writable) || (b.place.dev === 'pc' && b.place.path === '' && !b.place.inside) ? null : said(b.place);
+    setConv({ from, list: list.map(e => ({ id: e.id, name: e.name })), here: said(a.place), other, otherInside: !!b.place.inside });
   };
   /** the programs packed or unpacked, and what each came to shown */
   const make = async (op: 'pack' | 'unpack', from: 0 | 1, ids: string[], where: 'here' | 'other', choice: { format: PackFormat; effort: PackEffort; start: number | null; one?: boolean; name?: string }, over: 'ask' | 'yes' | 'skip' = 'ask') => {
@@ -544,8 +573,9 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     const p = panes[i], n = rows[i].length + upRow(p), ctrl = e.ctrlKey || e.metaKey;
     const done = () => { e.preventDefault(); e.stopPropagation(); };
     if (busy) { if (e.key !== 'Tab') done(); return; }
-    // (a file commander's keys: Alt+F5 packs, Alt+F9 unpacks)
+    // (a file commander's keys: Alt+F5 packs, Alt+F9 unpacks; Alt+F6 converts a picture)
     if (e.altKey && !ctrl && (e.key === 'F5' || e.key === 'F9')) { done(); askMake(e.key === 'F5' ? 'pack' : 'unpack'); return; }
+    if (e.altKey && !ctrl && e.key === 'F6') { done(); askConvert(); return; }
     switch (e.key) {
       case 'Tab': done(); setActive(i === 0 ? 1 : 0); return;
       case 'ArrowDown': done(); move(i, p.at + 1, e.shiftKey); return;
@@ -580,10 +610,34 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     setActive(i);
     patch(i, (p) => {
       const up = upRow(p), row = rows[i][at - up];
+      // (the right button on a marked row: the marks stay, for the menu's commands to take)
+      if (e.button === 2 && row && p.sel.has(row.id)) return { at };
       if (e.ctrlKey || e.metaKey) { const sel = new Set(p.sel); if (row) { if (sel.has(row.id)) sel.delete(row.id); else sel.add(row.id); } return { at, sel }; }
       if (e.shiftKey) { const [a, b] = [Math.min(p.at, at), Math.max(p.at, at)]; return { at, sel: new Set(rows[i].slice(Math.max(0, a - up), b - up + 1).map(r => r.id)) }; }
       return { at, sel: new Set() };
     });
+  };
+  /** the commands for a row, as a menu at the pointer: for the marked rows when the row is one of them, else for it */
+  const rowMenu = (i: 0 | 1, e: FmEntry, ev: MouseEvent) => {
+    ev.preventDefault();
+    if (busy) return;
+    const p = panes[i], of = p.sel.has(e.id) ? rows[i].filter(r => p.sel.has(r.id)) : [e], ids = of.map(r => r.id), n = of.length;
+    const many = n > 1 ? ` (${n})` : '', files = of.filter(r => r.kind !== 'dir');
+    const items: MenuItem[] = [{ header: n > 1 ? `${n} marked` : e.name }];
+    if (e.kind === 'dir' || e.holds || e.sub) items.push({ label: 'Go into it', key: 'Enter', icon: 'folder', run: () => enter(i, e) });
+    if (files.length) items.push({ label: `Open in Mimir${many}`, icon: 'doc', run: () => void openInMimir(files, i) });
+    if (of.some(isPicture)) items.push({ label: `Convert picture${many}…`, key: 'Alt+F6', icon: 'image', run: () => askConvert(of, i) });
+    items.push({ sep: true },
+      { label: `Copy to the other side${many}`, key: 'F5', run: () => void copy(false, i, ids) },
+      { label: `Move to the other side${many}`, key: 'F6', run: () => void copy(true, i, ids) });
+    if (n === 1) items.push({ label: 'Rename…', key: 'F2', run: rename });
+    items.push({ label: `Delete${many}…`, key: 'F8', run: remove });
+    if (of.some(isProgram)) items.push({ sep: true }, { label: `Pack${many}…`, key: 'Alt+F5', icon: 'pack', run: () => askMake('pack') }, { label: `Unpack${many}…`, key: 'Alt+F9', icon: 'expand', run: () => askMake('unpack') });
+    if (n === 1 && e.holds && ['d64', 'd71', 'd81', 'g64'].includes(e.holds)) items.push({ sep: true }, { label: 'Edit directory…', icon: 'grid', run: () => setArt({ at: { dev: p.place.dev, path: join(p.place, e.id) }, name: e.name }) });
+    items.push({ sep: true });
+    if (n === 1 && e.kind !== 'c64') items.push({ label: 'Copy its path', run: () => copyPath(i, { dev: p.place.dev, path: p.place.dev === 'pc' && p.place.path === '' ? e.id : join(p.place, e.id) }) });
+    if (n === 1) items.push({ label: 'Info', icon: 'hint', run: () => info(e, i) });
+    setMenu({ x: ev.clientX, y: ev.clientY, items });
   };
   const sortBy = (i: 0 | 1, by: SortBy) => patch(i, p => (p.by === by ? (p.desc && p.listing?.inside ? { by: 'none', desc: false } : { desc: !p.desc }) : { by, desc: false }));
   const DND = 'application/x-mimir-files';
@@ -619,7 +673,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   };
   const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files');
   const onDrop = (i: 0 | 1) => (e: DragEvent) => {
-    if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); if (!art && !prompt) void dropped(i, e.dataTransfer.files); return; }
+    if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); if (!art && !prompt && !conv) void dropped(i, e.dataTransfer.files); return; }
     const data = e.dataTransfer.getData(DND);
     if (!data) return;
     e.preventDefault(); e.stopPropagation();
@@ -628,13 +682,13 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
 
   useEffect(() => {
     const k = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' || art) return;
+      if (e.key !== 'Escape' || art || conv || menu) return;
       e.stopPropagation();
       if (prompt) setPrompt(null); else if (found) setFound(null); else if (!work) onClose();
     };
     window.addEventListener('keydown', k, true);
     return () => window.removeEventListener('keydown', k, true);
-  }, [prompt, art, work, found, onClose]);
+  }, [prompt, art, conv, menu, work, found, onClose]);
 
   // (a disk with directory art: its names are drawn with the C64's characters, when VICE's ROM is there)
   const arts = [hasArt(panes[0].listing), hasArt(panes[1].listing)], rom = useCharRom(arts[0] || arts[1]);
@@ -722,7 +776,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
                 return (
                   <div key={e.id} className={cx('fm-row', e.kind, sel && 'sel', p.at === at && (on ? 'cur' : 'was'), e.holds && 'holds', e.sub && 'sub')} role="option" aria-selected={sel} aria-label={e.name} data-cur={p.at === at}
                     title={e.note ?? (e.kind === 'c64' && e.size != null ? `${e.size} bytes${e.load != null ? `, loads at $${h4(e.load)}` : ''}` : undefined)}
-                    draggable onDragStart={onDragStart(i, at)} onMouseDown={ev => onRow(i, at, ev)} onDoubleClick={() => enter(i, e)}>
+                    draggable onDragStart={onDragStart(i, at)} onMouseDown={ev => onRow(i, at, ev)} onDoubleClick={() => enter(i, e)} onContextMenu={ev => rowMenu(i, e, ev)}>
                     <span className="fm-name"><Icon name={e.kind === 'dir' || e.sub ? 'folder' : e.holds ? 'disk' : e.kind === 'c64' ? (e.type === 'PRG' ? 'play' : 'doc') : 'doc'} size={13} />{drawn && e.raw ? <PetsciiName raw={e.raw} glyphs={drawn} /> : <span className={cx(e.kind === 'c64' && 'mono')}>{e.name}</span>}</span>
                     <span className="fm-size">{e.kind === 'c64' ? `${e.blocks ?? 0} bl.` : e.size != null ? fmSize(e.size) : ''}</span>
                     <span className="fm-kind">{p.place.dev === 'pc' && p.place.path === '' ? 'Drive' : fmKind(e)}</span>
@@ -777,15 +831,25 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     ? `Put the disk image in drive A of the C64 Ultimate on the network${driveA?.bus ? `, device ${driveA.bus} on its serial bus` : ''}${driveA && !driveA.enabled ? ' (switched off on the device: switch it on in the C64 Ultimate window)' : ''}, not in a drive of this computer. A file of the device's own goes in as the file itself, so what the C64 saves is written to it; a file of this computer's is sent as a copy`
     : 'To the C64 Ultimate: a program is run, a cartridge started, a .sid or .mod played, a disk image put in drive A (a file of the device\'s own as the file itself, another as a copy)';
   return (
-    <div className="modal-back" onMouseDown={() => { if (!work && !prompt && !art) onClose(); }}
+    <div className="modal-back" onMouseDown={() => { if (menu) setMenu(null); else if (!work && !prompt && !art && !conv) onClose(); }}
       // (a file dropped outside the two sides, on the window or beside it, goes to the side in use: never through to
       // Mimir behind, which would open it)
       onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'link'; } }} onDrop={onDrop(active)}>
-      <div className="modal fm-modal" role="dialog" aria-modal="true" aria-label="Files" onMouseDown={e => e.stopPropagation()}>
+      <div className="modal fm-modal" role="dialog" aria-modal="true" aria-label="Files" onMouseDown={(e) => { e.stopPropagation(); if (menu) setMenu(null); }}>
         <div className="modal-head"><span><Icon name="files" size={15} /> Files: this computer, the C64 Ultimate, and what disks and tapes hold</span>
           <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="Close"><Icon name="x" /></button></div>
         {art ? (
           <DirArt at={art.at} name={art.name} toast={toast} onClose={(changed) => { setArt(null); if (changed) { void reload(0); void reload(1); } }} />
+        ) : conv ? (
+          <PictureConvert list={conv.list} here={conv.here} other={conv.other} otherInside={conv.otherInside} toast={toast}
+            read={async (id) => { const r = await ask({ op: 'read', at: live.current[conv.from].place, id }); if (!r.ok) { toast(r.error, 'err'); return null; } return r.bytes ?? null; }}
+            put={(to, name, bytes, over) => ask({ op: 'put', at: live.current[to === 'here' ? conv.from : conv.from === 0 ? 1 : 0].place, name, bytes, over })}
+            onClose={(made) => {
+              const from = conv.from, to: 0 | 1 = from === 0 ? 1 : 0;
+              setConv(null);
+              // (the cursor on what was written; the picture's side is read again when the file went there)
+              if (made) { const side = made.to === 'here' ? from : to; setActive(side); patch(from, { sel: new Set() }); void reload(side, made.name); }
+            }} />
         ) : (
           <>
             <div className="fm-bar" role="toolbar" aria-label="File commands">
@@ -801,6 +865,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
               <span className="fm-gap" />
               <button className="btn small" disabled={busy || !mine.some(isProgram)} onClick={() => askMake('pack')} title="Pack the programs marked (else the one under the cursor) with Brokkr (Alt+F5): each into a self-extracting file of its own, or all of them into one, which decrunches itself when it is run, written beside it or on the other side"><Icon name="pack" size={13} /> Pack…</button>
               <button className="btn small" disabled={busy || !mine.some(isProgram)} onClick={() => askMake('unpack')} title="Unpack the packed programs marked (else the one under the cursor) with Sindri (Alt+F9): each is run in an emulated C64 until the program it holds is unpacked, and that program is written beside it or on the other side. Sindri knows Brokkr's files, Exomizer's and the older packers'"><Icon name="expand" size={13} /> Unpack…</button>
+              <button className="btn small" disabled={busy || !mine.some(isPicture)} onClick={() => askConvert()} title="Convert the pictures marked (else the one under the cursor) to a C64 picture (Alt+F6): a PNG, a JPEG, a GIF, a BMP, a WebP, a TIFF, an IFF, a Targa or a PCX made a hires, a multicolour, a FLI or an interlaced picture (Koala, Art Studio, Doodle!, FLI, AFLI, Gunpaint, Funpaint, Drazlace), with the dither, the colours and the adjustments chosen while it is shown"><Icon name="image" size={13} /> Convert…</button>
               <span className="fm-gap" />
               <button className="btn small" disabled={busy || !mine.some(e => e.kind !== 'dir')} onClick={() => void openInMimir(mine)} title={openTip}><Icon name="doc" size={13} /> Open in Mimir</button>
               <button className="btn small" disabled={busy || !canSend || !!ult.busy} onClick={() => void toUltimate()} title={sendTip}><Icon name="ultimate" size={13} /> {sendWhat}</button>
@@ -819,11 +884,12 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
                   <button className="btn tiny" onClick={() => void ask({ op: 'cancel', job: work.job })} title="Stop after the file that is on its way: what is done stays done">Stop</button>
                 </>
               ) : (
-                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image, a program, a source or a .sid opened in Mimir · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · <kbd>Ctrl+Shift+C</kbd> copies it · <kbd>Ctrl+D</kbd> a favourite · drag to the other side copies, with Shift moves</span>
+                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image, a program, a source or a .sid opened in Mimir · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · <kbd>Ctrl+Shift+C</kbd> copies it · <kbd>Ctrl+D</kbd> a favourite · drag to the other side copies, with Shift moves · the right button: a row's commands</span>
               )}
             </div>
           </>
         )}
+        {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
         {prompt?.kind === 'favs' && <FavsEdit favs={favs} onClose={() => setPrompt(null)} onSave={(f) => { setFavs(f); setPrompt(null); toast(f.length ? 'The favourites are kept as they are now' : 'No favourites now', 'ok'); }} />}
         {prompt?.kind === 'make' && <MakeAsk ask={prompt} prefs={makePrefs} inside={!!live.current[prompt.from].place.inside} otherInside={!!live.current[prompt.from === 0 ? 1 : 0].place.inside} onClose={() => setPrompt(null)}
           onLook={async (ids) => { const r = await ask({ op: 'packlook', at: live.current[prompt.from].place, ids }); return r.ok ? r.look ?? null : null; }}

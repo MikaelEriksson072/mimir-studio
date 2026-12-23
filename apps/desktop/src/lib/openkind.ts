@@ -22,7 +22,7 @@ const extOf = (name: string): string => { const m = /\.([^.\\/]+)$/.exec(name); 
 
 /** files of this computer's own: what each is, for the reason Mimir does not open it */
 const PC_ONLY: [RegExp, string][] = [
-  [/^(png|jpe?g|gif|bmp|webp|ico|svg|tiff?)$/, 'a picture of this computer\'s: Mimir opens C64 pictures (Koala, Art Studio, Doodle …)'],
+  [/^(png|jpe?g|jfif|gif|bmp|webp|avif|ico|svg|tiff?|tga|pcx|iff|ilbm|lbm|ppm|pgm|pbm|pnm)$/, 'a picture of this computer\'s: Mimir opens C64 pictures (Koala, Art Studio, Doodle …), and Convert… in Files makes it one'],
   [/^(zip|7z|rar|gz|tgz|bz2|xz|lha|lzh|cab)$/, 'an archive: unpack it first, then open its files'],
   [/^(exe|dll|msi)$/, 'a program of this computer\'s, not of a C64'],
   [/^(pdf|docx?|xlsx?|pptx?|odt|ods|rtf|html?)$/, 'a document'],

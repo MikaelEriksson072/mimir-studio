@@ -534,7 +534,12 @@ export type FmRequest =
   | { op: 'packlook'; at: FmPlace; ids: string[] }
   /** packed programs unpacked with Sindri, each run in its emulated C64 (a file of a D64 or G64 with the disk in the
    *  drive) and the program it leaves written in `to` */
-  | { op: 'unpack'; at: FmPlace; ids: string[]; to: FmPlace; /** as for `pack` */ name?: string; over?: 'ask' | 'yes' | 'skip'; job?: number };
+  | { op: 'unpack'; at: FmPlace; ids: string[]; to: FmPlace; /** as for `pack` */ name?: string; over?: 'ask' | 'yes' | 'skip'; job?: number }
+  /** a file made in the window (a picture converted, spec 13.5w) written in a place under `name`: a file of a folder,
+   *  or a program in a file that holds C64 files (its name cut to a C64 file's 16 characters). `over`: `ask` (the
+   *  default) writes nothing over a file of that name and answers with it in `exists`. The answer's `made` is the name
+   *  it got */
+  | { op: 'put'; at: FmPlace; name: string; bytes: Uint8Array; over?: 'ask' | 'yes' };
 export type FmResult =
   | {
     ok: true; places?: FmStart[]; listing?: FmListing; did?: string[]; not?: string[]; exists?: string[]; name?: string; bytes?: Uint8Array;

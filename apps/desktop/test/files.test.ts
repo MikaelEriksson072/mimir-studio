@@ -644,3 +644,50 @@ describe('Pack and Unpack in the file manager', () => {
     bare.close();
   });
 });
+
+describe('a file made in the window (a picture converted) written in a place', () => {
+  const pic = () => { const b = new Uint8Array(10003).fill(7); b[0] = 0x00; b[1] = 0x60; return b; };
+  const at = (...parts: string[]) => here('put', ...parts);
+  beforeAll(async () => { await mkdir(join(root, 'put', 'sub'), { recursive: true }); });
+
+  it('writes a file in a folder, and asks before it writes over one', async () => {
+    expect(await ask({ op: 'put', at: at(), name: 'photo.kla', bytes: pic() })).toEqual({ ok: true, made: 'photo.kla' });
+    expect(new Uint8Array(await readFile(join(root, 'put', 'photo.kla')))).toEqual(pic());
+    // there already: nothing is written until it is said to
+    const other = pic().fill(9, 2);
+    expect(await ask({ op: 'put', at: at(), name: 'PHOTO.kla', bytes: other })).toEqual({ ok: true, exists: ['PHOTO.kla'] });
+    expect(new Uint8Array(await readFile(join(root, 'put', 'photo.kla')))).toEqual(pic());
+    expect((await ask({ op: 'put', at: at(), name: 'photo.kla', bytes: other, over: 'yes' })).made).toBe('photo.kla');
+    expect(new Uint8Array(await readFile(join(root, 'put', 'photo.kla')))).toEqual(other);
+    // a folder in the way, a name that is none, the list of the drives
+    expect(await files.call({ op: 'put', at: at(), name: 'sub', bytes: pic() })).toEqual({ ok: false, error: 'sub: a folder of that name is in the way' });
+    expect((await files.call({ op: 'put', at: at(), name: 'a/b.kla', bytes: pic() })).ok).toBe(false);
+    expect((await files.call({ op: 'put', at: { dev: 'pc', path: '' }, name: 'x.kla', bytes: pic() })).ok).toBe(false);
+    expect(filesSchema.safeParse({ op: 'put', at: at(), name: 'x.kla', bytes: new Uint8Array(0) }).success).toBe(false);
+    expect(filesSchema.safeParse({ op: 'put', at: at(), name: 'x.kla', bytes: new Uint8Array(1024 * 1024 + 1) }).success).toBe(false);
+  });
+
+  it('writes a program in a disk image, its name a C64 file\'s', async () => {
+    await ask({ op: 'new', at: at(), kind: 'd64', file: 'pics', name: 'PICS', id: '01' });
+    const disk: FmPlace = { ...at('pics.d64'), inside: true };
+    const r = await ask({ op: 'put', at: disk, name: 'photo.kla', bytes: pic() });
+    expect(r.made).toBe('PHOTO.KLA');
+    expect(names(r.listing!)).toEqual(['PHOTO.KLA']);
+    const bytes = new Uint8Array(await readFile(join(root, 'put', 'pics.d64')));
+    expect(containerRead(bytes, 'd64', 0).data).toEqual(pic());
+    expect(containerList(bytes, 'd64').items[0]).toMatchObject({ type: 'PRG', load: 0x6000 });
+    // the same name again: asked about, then written over
+    expect(await ask({ op: 'put', at: disk, name: 'photo.kla', bytes: pic() })).toEqual({ ok: true, exists: ['PHOTO.KLA'] });
+    expect(names((await ask({ op: 'put', at: disk, name: 'photo.kla', bytes: pic(), over: 'yes' })).listing!)).toEqual(['PHOTO.KLA']);
+    // a name longer than a C64 file's is cut, and that is said
+    const long = await ask({ op: 'put', at: disk, name: 'a holiday by the sea.gun', bytes: pic() });
+    expect(long.made).toBe('A HOLIDAY BY THE');
+    expect(long.not).toEqual(['a holiday by the sea.gun: its name is longer than a C64 file\'s 16 characters and was cut to "A HOLIDAY BY THE"']);
+  });
+
+  it('writes a file on the C64 Ultimate', async () => {
+    expect((await ask({ op: 'put', at: dev('/'), name: 'photo.fli', bytes: pic() })).made).toBe('photo.fli');
+    expect((await ask({ op: 'read', at: dev('/'), id: 'photo.fli' })).bytes).toEqual(pic());
+    expect(await ask({ op: 'put', at: dev('/'), name: 'photo.fli', bytes: pic() })).toEqual({ ok: true, exists: ['photo.fli'] });
+  });
+});
