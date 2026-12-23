@@ -3,17 +3,20 @@
  * every setting that is moved, and the picture it aims at (fitted to the screen and adjusted); on the right the
  * settings: the C64's graphics mode and the file it is written as, how the picture is fitted and adjusted, the colours
  * it may use, and the dither. Convert writes the file beside the picture or on the other side; with several pictures
- * marked, Convert all writes each of them with the same settings.
+ * marked, Convert all writes each of them with the same settings. Add to library puts the picture, or all of them, in
+ * the library's Bitmaps (spec 10.6) with nothing written beside it.
  *
  * The conversion itself is the core's (c64/picture-convert.ts), run in a worker of its own. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Comlink from 'comlink';
-import { C64_COLOR_NAMES, CONV_DEFAULTS, CONV_DITHERS, CONV_FITS, CONV_FORMATS, CONV_METRICS, CONV_MODES, CONV_MODE_LIST, CONV_PALETTES, convFileName, convFormatsOf, type ConvDither, type ConvFormat, type ConvMode, type ConvOptions } from '@mimir/core';
+import { C64_COLOR_NAMES, CONV_DEFAULTS, CONV_DITHERS, CONV_FITS, CONV_FORMATS, CONV_METRICS, CONV_MODES, CONV_MODE_LIST, CONV_PALETTES, convFileName, convFormatsOf, fileStem, libraryStem, readLibraryFile, type ConvDither, type ConvFormat, type ConvMode, type ConvOptions } from '@mimir/core';
 import type { FmResult } from '../../shared/ipc';
 import { Icon } from '../lib/icons';
 import { keepConvPrefs, keptConvPrefs, readPcPicture, type ConvPrefs } from '../lib/picconv';
 import type { ToastKind } from '../lib/types';
-import { offerPicture } from '../store/pictures';
+import { sameInLibrary } from '../lib/library';
+import { useLibrary } from '../store/library';
+import { choosePicture, offerPicture } from '../store/pictures';
 import { cx, errorText } from '../lib/util';
 import type { PictureApi, PictureMade } from '../workers/picture.worker';
 
@@ -199,26 +202,66 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
     if (!made || !fresh || busy || !target || !nameOk(name)) return;
     void write([{ name: name.trim(), bytes: made.file }], where, 'ask');
   };
-  /** every picture of the list converted with the settings as they are, each under its own name */
-  const convertAll = async () => {
+  /** every picture of the list converted with the settings as they are, each under its own name (null: the view was
+   *  closed meanwhile); what was not converted is said */
+  const eachConverted = async (): Promise<{ name: string; source: string; bytes: Uint8Array }[] | null> => {
     const api = remote.current;
-    if (!api || busy || !target) return;
-    const files: { name: string; bytes: Uint8Array }[] = [], not: string[] = [];
+    if (!api) return null;
+    const files: { name: string; source: string; bytes: Uint8Array }[] = [], not: string[] = [];
     for (const [k, e] of list.entries()) {
       setBusy(`Converting ${e.name} (${k + 1} of ${list.length})`);
       try {
-        if (k === at && made && fresh) { files.push({ name: nameOk(name) ? name.trim() : convFileName(e.name, o.format), bytes: made.file }); continue; }
+        if (k === at && made && fresh) { files.push({ name: nameOk(name) ? name.trim() : convFileName(e.name, o.format), source: e.name, bytes: made.file }); continue; }
         const bytes = await reader.current(e.id);
-        if (!alive.current) return;
+        if (!alive.current) return null;
         if (!bytes) { not.push(`${e.name}: not read`); continue; }
         const img = await readPcPicture(bytes, e.name);
         if ('problem' in img) { not.push(`${e.name}: ${img.problem}`); continue; }
-        files.push({ name: convFileName(e.name, o.format), bytes: await api.once(Comlink.transfer(img, [img.data.buffer as ArrayBuffer]), o) });
+        files.push({ name: convFileName(e.name, o.format), source: e.name, bytes: await api.once(Comlink.transfer(img, [img.data.buffer as ArrayBuffer]), o) });
       } catch (err) { not.push(`${e.name}: ${errorText(err)}`); }
-      if (!alive.current) return;
+      if (!alive.current) return null;
     }
     if (not.length) toast(`Not converted: ${not.slice(0, 3).join('; ')}${not.length > 3 ? `; and ${not.length - 3} more` : ''}`, 'warn');
-    if (files.length) await write(files, where, 'ask'); else setBusy(null);
+    return files;
+  };
+  const convertAll = async () => {
+    if (busy || !target) return;
+    const files = await eachConverted();
+    if (files?.length) await write(files, where, 'ask'); else if (files) setBusy(null);
+  };
+  /** pictures put in the library's Bitmaps, each in its format and under its name; one it has already is left as it is */
+  const toLibrary = async (files: { name: string; source: string; bytes: Uint8Array }[]) => {
+    const lib = useLibrary.getState(), did: string[] = [], had: string[] = [], not: string[] = [];
+    try {
+      if (!lib.listing) await lib.load();
+      for (const [k, f] of files.entries()) {
+        setBusy(`Adding ${f.name} to the library${files.length > 1 ? ` (${k + 1} of ${files.length})` : ''}`);
+        try {
+          const r = readLibraryFile('bitmaps', `x.${info.ext}`, f.bytes);
+          if ('problem' in r) throw new Error(r.problem);
+          let item = sameInLibrary(useLibrary.getState().listing?.items ?? [], 'bitmaps', r.data);
+          if (item) had.push(item.file);
+          else {
+            // (the extension typed or not: the name is what comes before it)
+            const own = f.name.toLowerCase().endsWith(`.${info.ext}`) ? f.name.slice(0, -info.ext.length - 1).trim() || 'picture' : f.name;
+            const from = { text: fileStem(f.source), file: f.source };
+            item = (await lib.add({ kind: 'bitmaps', stem: libraryStem(own, from), format: o.format, bytes: f.bytes, entry: { name: own, from } })).item;
+            did.push(item.file);
+          }
+          // (the Assembler's template of its mode has it chosen, as one that is written)
+          choosePicture(item.file, f.bytes, `l:${item.file}`);
+        } catch (e) { not.push(`${f.name}: ${errorText(e)}`); }
+      }
+    } finally { if (alive.current) setBusy(null); }
+    if (did.length) toast(did.length === 1 ? `Added to the library: Bitmaps\\${did[0]}` : `${did.length} pictures are added to the library's Bitmaps as ${info.label}`, 'ok');
+    if (had.length) toast(had.length === 1 ? `The library has this picture already: Bitmaps\\${had[0]}` : `The library has ${had.length} of them already`, 'info');
+    if (not.length) toast(`Not added to the library: ${not.slice(0, 3).join('; ')}${not.length > 3 ? `; and ${not.length - 3} more` : ''}`, 'err');
+  };
+  const addToLibrary = () => { if (made && fresh && !busy && nameOk(name) && entry) void toLibrary([{ name: name.trim(), source: entry.name, bytes: made.file }]); };
+  const addAllToLibrary = async () => {
+    if (busy) return;
+    const files = await eachConverted();
+    if (files?.length) await toLibrary(files); else if (files) setBusy(null);
   };
 
   const close = useCallback(() => onClose(wrote.current), [onClose]);
@@ -300,6 +343,8 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
             <div className="pcv-btns">
               <button className="btn primary" disabled={!fresh || !!busy || !target || !nameOk(name)} onClick={convert} title={`Write the C64 picture as ${name.trim() || 'a file'} in ${target ?? 'no place'}`}>Convert</button>
               {list.length > 1 && <button className="btn" disabled={!!busy || !target || !src} onClick={() => void convertAll()} title="Every picture marked converted with these settings, each written under its own name">Convert all {list.length}</button>}
+              <button className="btn" disabled={!fresh || !!busy || !nameOk(name)} onClick={addToLibrary} title={`Put the C64 picture in the library's Bitmaps as ${info.label} (.${info.ext}): the Library tab shows it, in every project`}><Icon name="library" size={13} /> Add to library</button>
+              {list.length > 1 && <button className="btn" disabled={!!busy || !src} onClick={() => void addAllToLibrary()} title="Every picture marked converted with these settings and put in the library, each under its own name">Add all {list.length} to library</button>}
               <button className="btn" disabled={!changed} onClick={() => setPrefs(s => ({ ...s, opts: { ...CONV_DEFAULTS, format: s.opts.format } }))} title="Every setting as it was at first; the mode and the file stay"><Icon name="reset" size={13} /> Reset</button>
               <span className="grow" />
               <button className="btn" onClick={close} disabled={!!busy}>Close</button>

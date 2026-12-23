@@ -130,7 +130,7 @@ export class LibraryStore {
         const to = uniqueLibraryName(safeFileName(req.stem), extOf(req.file), others);
         if (to !== req.file) { await rename(p, join(this.folder(req.kind), to)); file = to; }
       }
-      const { data: _d, load: _l, own: _o, row: _r, as: _a, ...was } = item;
+      const { data: _d, load: _l, own: _o, row: _r, as: _a, conv: _c, ...was } = item;
       const entry: LibraryEntry = { ...was, file, hash: req.kind === 'sid' || req.kind === 'snapshots' ? libraryHash(data) : was.hash,
         ...(req.name != null && req.name.trim() ? { name: req.name.trim() } : {}), ...(req.mc != null ? { mc: req.mc } : {}), ...(req.colors ? { colors: req.colors } : {}),
         ...tidyLibraryTable(req.kind, { row: req.row === undefined ? item.row : req.row, as: req.as ?? item.as }) };

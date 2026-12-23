@@ -1,6 +1,6 @@
 /* The library in the app (spec 10.6): which blocks go in it, how an item is described, found and drawn. */
 import { describe, expect, it } from 'vitest';
-import { AsmC64, checkAsm, libraryHash, makePsid, picture, pictureData, sidWithTexts, writeSnapshot, type LibraryItem } from '@mimir/core';
+import { AsmC64, checkAsm, CONV_DEFAULTS, convertPicture, convFile, convRgba, libraryHash, makePsid, picture, pictureData, sidWithTexts, writeSnapshot, type LibraryItem } from '@mimir/core';
 import { findC64Roms } from '@mimir/core/node';
 import { AUTO_NEXT, AUTO_NEXT_DEFAULT, AUTO_OFF, AUTO_QUIET, autoNext, autoNextName, nextDue, playerPlace, playlistTunes, quietNow, QUIET_SECONDS, stepOf, tuneOfLibrary } from '../src/lib/player-tune';
 import { deepSidName, itemCount, itemFrom, itemImage, itemWhat, LIB_COLORS, LIB_KIND, libraryKindOf, libraryMatches, libraryOrder, sameInLibrary, sidInfo, snapInfo } from '../src/lib/library';
@@ -71,6 +71,18 @@ describe('the library in the app', () => {
     const img = itemImage({ kind: 'chars', data: new Uint8Array([0x80, 0, 0, 0, 0, 0, 0, 0]) }, 16, false, LIB_COLORS);
     expect([...img.rgba.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
     expect([...img.rgba.subarray(4, 8)]).toEqual([0, 0, 0, 255]);
+  });
+
+  it('draws a FLI and an interlaced picture as Convert picture shows them, and says what they are', () => {
+    const data = new Uint8ClampedArray(320 * 200 * 4);
+    for (let i = 0; i < 320 * 200; i++) data.set([i % 320 * 0.8, (i / 320 | 0) * 1.2, 90, 255], i * 4);
+    for (const [f, what] of [['fli', 'FLI picture, FLI Designer / FLI Graph'], ['gun', 'IFLI (interlaced FLI) picture, Gunpaint']] as const) {
+      const p = convertPicture({ width: 320, height: 200, data }, { ...CONV_DEFAULTS, format: f }).picture, it = { kind: 'bitmaps' as const, data: convFile(p, f), conv: f, mc: true };
+      expect(itemWhat(it)).toBe(what);
+      const img = itemImage(it, 1, true, LIB_COLORS);
+      expect([img.width, img.height]).toEqual([320, 200]);
+      expect(Buffer.from(img.rgba).equals(Buffer.from(convRgba(p).data))).toBe(true);
+    }
   });
 
   it('draws a bitmap as its picture, each cell in its own colours', () => {

@@ -3337,6 +3337,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       ...recentPics.filter(r => !own.some(o => o.file.split('/').pop() === r.file && same(r.bytes, o.bytes))).map(r => ({ key: `r:${r.id}`, label: `${r.file} (${r.from === 'converted' ? 'converted in Files' : 'picked'}${r.where ? `: ${r.where}` : ''})`, file: r.file, bytes: r.bytes, from: 'other' as const })),
       ...own,
       ...(libListing?.items ?? []).filter(i => i.kind === 'bitmaps').map(i => {
+        if (i.conv) return { key: `l:${i.file}`, label: `${i.name} (the library's)`, file: i.file, bytes: i.data, from: 'library' as const };
         const f = i.mc ? 'koala' as const : 'art' as const;
         return { key: `l:${i.file}`, label: `${i.name} (the library's)`, file: `${i.file.replace(/\.[^.]*$/, '')}.${PICTURE_INFO[f].ext}`, bytes: writePicture(f, pictureFromData(i.data, !!i.mc)), from: 'library' as const };
       }),

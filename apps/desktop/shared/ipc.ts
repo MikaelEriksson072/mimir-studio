@@ -4,7 +4,7 @@
  * exactly these functions as `window.kr`.
  * ===================================================================== */
 import type { ContainerKind, UltimateDiskType, UltimateDrive, UltimateFail, UltimateFound, UltimateInfo, UltimateInputEvent, UltimateInputState, UltimateMachine, UltimateMountMode, UltimateStart } from '@mimir/core';
-import type { AsmDataAs, AssemblerId, Cartridge, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, FilesLook, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LibraryPlaylist, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
+import type { AsmDataAs, AssemblerId, Cartridge, ConvFormat, CodeLibItem, CodeLibKind, DebugInfo, ExomizerReport, FilesLook, KickProblem, LibraryColors, LibraryEntry, LibraryItem, LibraryKind, LibraryPlaylist, LoadedFile, PackCheck, PackEffort, PackFormat, PackPrefs, PackTried, PictureFormat, Project, Roms, StartIo, ToolchainSettings } from '@mimir/core';
 import type { McpCallEvent, McpCancelEvent, McpResultRequest, McpStatus } from './mcp';
 import type { PickerAnswerRequest, PickerAskEvent } from './picker';
 import type { TermDataEvent, TermExitEvent, TermResizeRequest, TermStartRequest, TermStartResult, TermStopRequest, TermWriteRequest } from './terminal';
@@ -678,7 +678,7 @@ export interface LibraryListing { dir: string; exists: boolean; items: LibraryIt
 /** a file for the library: its kind, the name its file gets without the extension (made unique in the folder), its
  *  bytes as the file has them (a .sid, raw sprites, a charset with its load address, a picture in `format`) and what
  *  library.json keeps */
-export interface LibraryAddRequest { kind: LibraryKind; stem: string; format?: PictureFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from' | 'mc' | 'colors' | 'digi' | 'busy' | 'row' | 'as' | 'media'> }
+export interface LibraryAddRequest { kind: LibraryKind; stem: string; format?: ConvFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from' | 'mc' | 'colors' | 'digi' | 'busy' | 'row' | 'as' | 'media'> }
 /** a file of the library, by its kind and its name in that kind's folder */
 export interface LibraryFileRequest { kind: LibraryKind; file: string }
 /** a file of the library changed: `name` its name (a .sid's too), `stem` the file renamed to it (made unique in the

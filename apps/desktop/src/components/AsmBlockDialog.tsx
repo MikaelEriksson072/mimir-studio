@@ -163,8 +163,9 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const setIsScript = (on: boolean) => { setIsScriptState(on); if (on) setIsComment(false); };
   const [kind, setKindState] = useState<AsmBlockKind>(p.kind ?? (p.lib ? (p.lib.kind === 'colours' ? 'table' : ASM_BLOCK_KINDS.find(k => ASM_BLOCK_INFO[k].library === p.lib!.kind) ?? 'sprite') : 'sprite'));
   const info = ASM_BLOCK_INFO[kind];
-  // (a table: the library's tables and its colour tables)
-  const ofKind = useMemo(() => libItems.filter(i => i.kind === info.library || (kind === 'table' && i.kind === 'colours')), [libItems, info.library, kind]);
+  // (a table: the library's tables and its colour tables; a bitmap: not a picture in a FLI or interlace mode, which
+  // the Templates show)
+  const ofKind = useMemo(() => libItems.filter(i => (i.kind === info.library && !i.conv) || (kind === 'table' && i.kind === 'colours')), [libItems, info.library, kind]);
   const [from, setFrom] = useState<From>(p.lib ? 'library' : p.kind === 'text' ? 'typed' : p.kind === 'table' ? 'curve' : 'empty');
   const [libSel, setLibSel] = useState<LibraryItem | null>(startItem);
   const [picked, setPicked] = useState<AsmPickDataResult | null>(null);

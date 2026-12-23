@@ -1,7 +1,7 @@
 /* The library (spec 10.6): the SID music, sprites, charsets, bitmaps, colour tables and tables of values (a sine, a curve)
  * the user found, and the snapshots taken in the debugger, kept by the app in a folder of
  * their own (a folder for each kind) for every project. Each is a file other tools read too (.sid, .spr, .64c, a paint
- * program's picture: .kla, .ocp, .art, .dd; a table's plain bytes, .bin: library-tables.ts; a snapshot in VICE's format, .vsf: c64/vsf-mimir.ts) with a name that
+ * program's picture: .kla, .ocp, .art, .dd, or one of the modes only a picture's viewer shows, FLI and interlace; a table's plain bytes, .bin: library-tables.ts; a snapshot in VICE's format, .vsf: c64/vsf-mimir.ts) with a name that
  * says where it was found ("Comaland side 1 - file25 - music_1000 ($1000-$1fff).sid"); the folder's library.json
  * keeps what the file cannot say: where it was taken from, when, how it is drawn. Files put in the folders by hand are
  * in the library too. Pure: the main process reads and writes the files, the app shows them. */
@@ -9,7 +9,9 @@ import type { Addr, ProjectMedia } from './types';
 import { tidyMedia } from './project';
 import { h4 } from './util/hex';
 import { makePrg } from './c64/prg';
-import { PICTURE_INFO, PICTURE_READS, pictureData, pictureFormatOf, readPicture, type PictureFormat } from './c64/pictures';
+import { pictureData, pictureFormatOf, readPicture } from './c64/pictures';
+import { CONV_FORMATS, type ConvFormat } from './c64/picture-convert';
+import { PICTURE_FILE_EXT, readPictureFile } from './asm-picture-templates';
 import { isVsf, parseVsf } from './c64/vsf';
 import type { AsmDataAs } from './asm-blocks';
 
@@ -21,9 +23,9 @@ export const LIBRARY_FOLDERS: Record<LibraryKind, string> = { sid: 'SIDs', sprit
  *  picture in the format chosen (Settings → General → Library; Koala Painter's here), a table's bytes as they are */
 export const LIBRARY_EXT: Record<LibraryKind, string> = { sid: 'sid', sprites: 'spr', chars: '64c', bitmaps: 'kla', colours: 'bin', tables: 'bin', snapshots: 'vsf' };
 /** the extensions read in each folder (also files put there by hand) */
-export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', 'bin', 'raw'], chars: ['64c', 'chr', 'bin', 'raw'], bitmaps: PICTURE_READS, colours: ['bin', 'raw', 'prg'], tables: ['bin', 'raw', 'prg'], snapshots: ['vsf'] };
+export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', 'bin', 'raw'], chars: ['64c', 'chr', 'bin', 'raw'], bitmaps: Object.values(PICTURE_FILE_EXT).flat(), colours: ['bin', 'raw', 'prg'], tables: ['bin', 'raw', 'prg'], snapshots: ['vsf'] };
 /** the extension a file of the kind is written with: a bitmap's is its format's */
-export const libraryExt = (kind: LibraryKind, format?: PictureFormat): string => (kind === 'bitmaps' && format ? PICTURE_INFO[format].ext : LIBRARY_EXT[kind]);
+export const libraryExt = (kind: LibraryKind, format?: ConvFormat): string => (kind === 'bitmaps' && format ? CONV_FORMATS[format].ext : LIBRARY_EXT[kind]);
 /** the index in the library's folder */
 export const LIBRARY_INDEX = 'library.json';
 /** the largest file read: a .sid of all 64 KB with its header */
@@ -89,10 +91,12 @@ export interface LibraryEntry {
 
 /** a file of the library as the app gets it: its entry (made up from the file for one put there by hand, `own`), its
  *  bytes (a .sid whole, sprites and a charset without a load address, a picture as pictureData has it whatever its
- *  format) and the load address a file had */
+ *  format, and one in a FLI or interlace mode whole, `conv` its format) and the load address a file had */
 export interface LibraryItem extends LibraryEntry {
   data: Uint8Array;
   load?: Addr;
+  /** a picture that is more than a bitmap, a screen and colour RAM (FLI, AFLI, two frames in turn): `data` is its file */
+  conv?: ConvFormat;
   own?: boolean;
 }
 
@@ -209,9 +213,10 @@ const isSid = (u8: Uint8Array) => u8.length >= 0x7e && ((u8[0] === 0x50 || u8[0]
 
 /** What a file of the library holds: a .sid whole (a PSID or RSID), sprites and a charset without the load address a
  *  file has (a .64c always; another when its length is 2 more than whole sprites or characters), a picture as
- *  pictureData has it (`mc` as its format is, by its extension), a snapshot whole (a C64's, in VICE's format); or why
+ *  pictureData has it (`mc` as its format is, by its extension) or, in a FLI or interlace mode, whole with its format
+ *  (`conv`), a snapshot whole (a C64's, in VICE's format); or why
  *  it is not one. */
-export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Array): { data: Uint8Array; load?: Addr; mc?: boolean } | { problem: string } {
+export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Array): { data: Uint8Array; load?: Addr; mc?: boolean; conv?: ConvFormat } | { problem: string } {
   if (!bytes.length) return { problem: 'empty' };
   if (kind === 'snapshots') {
     if (bytes.length > LIBRARY_SNAPSHOT_MAX_BYTES) return { problem: `${bytes.length} bytes, more than a snapshot of a C64 is` };
@@ -223,7 +228,10 @@ export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Arr
   if (kind === 'sid') return isSid(bytes) ? { data: bytes } : { problem: 'not a PSID or RSID file' };
   if (kind === 'bitmaps') {
     const f = pictureFormatOf(file);
-    if (!f) return { problem: 'not a picture format Mimir reads' };
+    if (!f) {
+      const w = readPictureFile(file, bytes);
+      return 'problem' in w ? w : { data: bytes, mc: CONV_FORMATS[w.format].mode !== 'afli', conv: w.format };
+    }
     const p = readPicture(f, bytes);
     return 'problem' in p ? p : { data: pictureData(p), mc: p.mc };
   }
@@ -325,7 +333,7 @@ export function libraryItems(index: readonly LibraryEntry[], files: readonly Lib
     }
     if (e && e.hash !== hash) { e = { ...e, hash }; changed = true; }
     // (a picture is multicolour as its format is)
-    const mc = r.mc != null ? { mc: r.mc } : {};
+    const mc = { ...(r.mc != null ? { mc: r.mc } : {}), ...(r.conv ? { conv: r.conv } : {}) };
     if (e) {
       next.push(e);
       items.push({ ...e, data: r.data, ...(r.load != null ? { load: r.load } : {}), ...mc });

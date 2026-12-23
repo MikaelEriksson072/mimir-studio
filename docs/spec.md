@@ -5020,6 +5020,12 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   (`.kla`, `.koa`, `.ocp`, `.mpic`, `.art`, `.dd`, `.ddl`), också filer som lagts där för hand; en bild är multicolor
   som dess format är. Posten har bildens byte i Koalas ordning utan laddadress (`pictureData`), så samma bild i två
   format är samma byte och hittas som redan tillagd.
+- **Bilder i FLI- och interlace-lägena** (2026-12-23, från Convert picture i Files, 13.5w, eller lagda i mappen för hand):
+  `.fli`, `.bml`, `.afl`, `.gun`, `.ifl`, `.fp2`, `.fun` och `.drl` är också bitmappar. De är mer än bitmapp, skärm och
+  färg-RAM, så postens `data` är hela filen och `conv` dess format (läst ur filen, inte sparat i `library.json`). Kortet
+  och detaljen ritar dem med konverterarens `convRgba` (två bilder blandade). Assemblerns bildmallar erbjuder dem, i
+  mallen för deras läge. *Insert block* och skriptens `library` tar bara vanliga hires- och multicolorbilder och visar
+  dem inte.
 - **En bitmapps färger.** Dialogen letar var skärmen och färg-RAM finns i minnet (`findPictureColors`): som ett
   ritprograms fil som laddats hel lägger dem bredvid bitmappen (Koala: skärmen direkt efter, färg-RAM efter den och sist
   bakgrunden; Advanced Art Studio: bara när dess 14 oanvända byte är nollor, annars läses den som Koalas, som är mycket
@@ -14980,12 +14986,20 @@ växlade var 20:e ms som på en PAL-C64; håll musknappen nere på den för att 
 bilden den siktar på samt fakta: fil (format, storlek, laddadress), läge, antal färger, bakgrund och Off by. Till
 höger inställningarna i grupper: C64 picture, The picture, Dither, Colours. Under bilderna: filens namn (följer bilden
 och formatet tills man skriver ett eget), var den skrivs (Beside the picture / On the other side), **Convert**,
-**Convert all n** (flera bilder: var och en med samma inställningar, under sitt eget namn), **Reset** och **Close**.
+**Convert all n** (flera bilder: var och en med samma inställningar, under sitt eget namn), **Add to library**,
+**Add all n to library**, **Reset** och **Close**.
 Med flera bilder stegar pilarna överst mellan dem (1 of 3). Inställningarna sparas i localStorage (`kr.files.convert`,
 lib/picconv.ts `convPrefsOf` rensar det som inte är giltigt).
 
 Konverteringen körs i en egen worker (workers/picture.worker.ts): bilden skickas dit en gång, och fönstret ber om en
 konvertering åt gången, den senaste (0,05–0,2 s).
+
+**Add to library** (2026-12-23; användaren: "Gör det möjligt att lägga till bilden från convertern direkt till library").
+Bilden som den visas läggs i bibliotekets *Bitmaps* (10.6) i det valda filformatet, utan att något skrivs bredvid
+originalet. Namnet är det i **Name** utan ändelse, källan är originalbildens namn. En bild som redan finns i biblioteket
+läggs inte till igen; ett meddelande säger vilken det är. **Add all n to library** (flera markerade) konverterar alla med
+inställningarna som de är. Knapparna fungerar också när varken mappen eller den andra sidan går att skriva i. Bilden
+blir vald i Assemblerns mall för sitt läge (10.8), som en som skrivits med Convert.
 
 **Skrivningen.** Ny operation i `files:call`: `put { at, name, bytes, over?: 'ask' | 'yes' }` (shared/ipc.ts,
 schemas.ts: 1 byte–1 MB; main/files.ts). I en mapp skrivs filen (på C64 Ultimate tas en fil med samma namn bort

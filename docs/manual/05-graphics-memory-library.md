@@ -477,6 +477,9 @@ You can add the block at the cursor from several places:
 - **Add to library** in the Graphics tab's selection bar;
 - the palette's "Add the block at the cursor to the library…".
 
+A picture of your computer's goes in as a C64 picture from the Files window, with **Add to library** in
+[Convert picture](12-file-manager.md#keeping-a-picture-in-the-library).
+
 Colour tables and sine tables have [more places to add them from](#colour-tables-and-sine-tables).
 
 The **Add to library** dialog shows what will be kept and asks for:
@@ -557,7 +560,7 @@ The detail view's head has the pencil, which renames the item, **Show its file**
 | **SIDs** | **Play in Mimir**, **Play in VICE**, **Play in DeepSID** and a song to start with; **Add to playlist**; name, author, release, kind, memory, init and play addresses, samples |
 | **Sprites** | the sprites with **Multicolor**, the **BG** and **FG** colours (and **MC1** and **MC2** with **Multicolor** on), how many **A row**, and **Zoom**; an animation of them with **Play**, the frames from and to, and frames a second |
 | **Chars** | the characters with the same colour options, 8 to 40 a row, and **Zoom** |
-| **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×) |
+| **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×). A FLI, AFLI or interlaced picture is drawn too, the two frames of an interlaced one blended |
 | **Colour tables** | the colours played as raster bars and a colour wash, with **Colours a frame**, and the bytes |
 | **Tables** | the values as a curve, read as **Bytes**, **Words** or **Low/high byte tables**, and the bytes |
 | **Snapshots** | the C64 screen, **Debug from it** and **Open as a project**, and the CPU, `$01`, raster line, C64 time, the disks and tapes it has mounted again, and what wrote it |
@@ -586,9 +589,11 @@ its file.
   debugger took that are not in the library, are asked about first (**Save as a project…** or **Save to the library**,
   **Do not save**, **Cancel**).
 - **In an Assembler project**, **Insert in the source as a block…** puts sprites, a charset, a bitmap, a tune, a
-  colour table or a table into your program (see [the Assembler](10-assembler.md)).
+  colour table or a table into your program (see [the Assembler](10-assembler.md)). A FLI, AFLI or interlaced picture
+  needs code that shows it: choose it in [the template of its mode](10-assembler.md#showing-a-picture).
 - **The files themselves** are ordinary C64 files that other tools open too: `.sid` tunes, `.spr` sprites (64 bytes
-  each), `.64c` charsets, Koala, Advanced Art Studio, Art Studio or Doodle! pictures, `.bin` tables (the bytes alone) and `.vsf`
+  each), `.64c` charsets, Koala, Advanced Art Studio, Art Studio or Doodle! pictures (and FLI,
+  AFLI and interlaced ones, `.fli`, `.bml`, `.afl`, `.gun`, `.fp2` and `.drl`), `.bin` tables (the bytes alone) and `.vsf`
   snapshots, each kind in a folder of its own. **Folder** opens the library's folder.
 
 > **Note:** A snapshot in the library holds the C64 alone: its memory, CPU and chips. Its disks and tapes are

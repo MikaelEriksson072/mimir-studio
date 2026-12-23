@@ -1,7 +1,9 @@
 /* The library (spec 10.6): file names that say where the bytes were found, the files' formats, and library.json read
  * with the files the folders hold. */
 import { describe, expect, it } from 'vitest';
+import { colourfulPicture } from './helpers/picture';
 import {
+  CONV_FORMATS, CONV_FORMAT_LIST, convFile, CONV_DEFAULTS, convertPicture, convFrames, libraryExt, pictureFromData, readPictureFile, type ConvFormat,
   charsetFile, isLibraryFileName, libraryHash, libraryIndexJson, libraryItems, librarySourceText, libraryStem, makePsid, parsePsid, readLibraryFile, readLibraryIndex,
   safeFileName, sidWithTexts, spriteFile, uniqueLibraryName, type LibraryEntry,
   addPlaylist, addPlaylistTunes, movePlaylistTune, newPlaylistName, playlistName, playlistOf, playlistsFileChanged, playlistsFileRemoved, playlistsJson, playlistsNow, readPlaylists, removePlaylist, removePlaylistTune,
@@ -74,6 +76,30 @@ describe('the files', () => {
     expect(readLibraryFile('sprites', 'man.spr', new Uint8Array(130))).toMatchObject({ load: 0 });
     expect(readLibraryFile('sid', 'x.sid', new Uint8Array(200))).toEqual({ problem: 'not a PSID or RSID file' });
     expect(readLibraryFile('chars', 'font.bin', new Uint8Array(0))).toEqual({ problem: 'empty' });
+  });
+
+  it('reads every picture Convert picture writes: a bitmap as its data, a FLI or interlace one whole, with its format', () => {
+    const made = (f: ConvFormat) => convertPicture(colourfulPicture(), { ...CONV_DEFAULTS, format: f }).picture;
+    for (const f of CONV_FORMAT_LIST) {
+      const p = made(f), bytes = convFile(p, f), file = `a.${libraryExt('bitmaps', f)}`, mode = CONV_FORMATS[f].mode;
+      expect(isLibraryFileName('bitmaps', file)).toBe(true);
+      const r = readLibraryFile('bitmaps', file, bytes);
+      if ('problem' in r) throw new Error(`${f}: ${r.problem}`);
+      expect(r.mc, f).toBe(mode !== 'hires' && mode !== 'afli');
+      if (mode === 'hires' || mode === 'mc') { expect(r.conv).toBeUndefined(); expect(pictureFromData(r.data, r.mc!).bitmap).toEqual(p.bitmap); continue; }
+      expect(r.conv).toBe(f);
+      expect(r.data).toEqual(bytes);
+      const back = readPictureFile(file, r.data);
+      if ('problem' in back) throw new Error(back.problem);
+      expect(convFrames(back.picture)).toEqual(convFrames(p));
+      // (in the folder: the item has its format, library.json does not)
+      const lib = libraryItems([], [{ kind: 'bitmaps', file, bytes, mtime: 1 }]);
+      expect(lib.items[0]).toMatchObject({ conv: f, own: true, name: 'a' });
+      const entry: LibraryEntry = { kind: 'bitmaps', file, name: 'A', added: 1, hash: libraryHash(bytes) };
+      expect(libraryItems([entry], [{ kind: 'bitmaps', file, bytes, mtime: 1 }])).toMatchObject({ changed: false, items: [{ name: 'A', conv: f }], index: [entry] });
+    }
+    // too short, and a packed one: left out, and why
+    expect(readLibraryFile('bitmaps', 'a.fli', new Uint8Array(100))).toHaveProperty('problem');
   });
 
   it('sets the texts of a .sid', () => {

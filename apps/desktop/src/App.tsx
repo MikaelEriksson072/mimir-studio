@@ -5362,7 +5362,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: 'Open as a project', icon: 'folder', run: () => openLibrarySnapshot(item) },
         { sep: true },
       ] satisfies MenuItem[] : []),
-      ...(asmMode && item.kind !== 'snapshots' ? [{ label: 'Insert in the source as a block…', icon: 'blocks', run: () => insertLibrary(item) }] satisfies MenuItem[] : []),
+      ...(asmMode && item.kind !== 'snapshots' && !item.conv ? [{ label: 'Insert in the source as a block…', icon: 'blocks', run: () => insertLibrary(item) }] satisfies MenuItem[] : []),
       ...(isLibraryTable(item.kind) ? [{ label: 'Copy as source (to paste in the Assembler)', icon: 'copy', run: () => copyLibrarySource(item) }] satisfies MenuItem[] : []),
       { label: 'Show it beside the cards', icon: 'library', run: () => showLibrary({ kind: item.kind, file: item.file }) },
       { label: 'Show its file', icon: 'folder', run: () => revealLibrary({ kind: item.kind, file: item.file }) },

@@ -1,7 +1,7 @@
 /* zod schemas for everything that crosses the IPC boundary or is read from disk (spec 4.2). */
 import { z } from 'zod';
 import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, PLAYLIST_NAME_MAX, PLAYLIST_TUNES_MAX, PLAYLISTS_MAX, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, LIBRARY_ROW_MAX, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
-import { ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
+import { CONV_FORMAT_LIST, type ConvFormat, ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
 import { TERM_WRITE_MAX } from '../../shared/terminal';
 
 const addr = z.number().int().min(0).max(0x10000);
@@ -551,8 +551,8 @@ const libraryStem = z.string().trim().min(1).max(200).refine(s => !/[\\/]/.test(
 export const libraryAddSchema = z.object({
   kind: libraryKind,
   stem: libraryStem,
-  /** a bitmap's: the paint program's format its file is in */
-  format: z.enum(['koala', 'ocp', 'art', 'doodle']).optional(),
+  /** a bitmap's: the program's format its file is in */
+  format: z.enum(CONV_FORMAT_LIST as unknown as [ConvFormat, ...ConvFormat[]]).optional(),
   bytes: z.instanceof(Uint8Array).refine(b => b.length > 0, 'empty'),
   entry: z.object({
     name: z.string().max(200),

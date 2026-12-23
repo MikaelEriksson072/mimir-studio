@@ -550,6 +550,7 @@ callouts:
 9. **Name** and **Written** — the file's name, and *Beside the picture* or *On the other side*. Into a disk image the
    picture goes as a program (PRG), its name cut to 16 characters.
 10. **Convert** — writes the file. If one of that name is there, Mimir asks before it writes over it.
+    **Add to library**, beside it, puts the picture in your library instead ([below](#keeping-a-picture-in-the-library)).
 
 **Close** (or `Esc`, or **Files** at the top left) goes back to the two sides, with the cursor on the file that was
 written. The settings are kept until next time.
@@ -628,10 +629,20 @@ With several pictures marked, the arrows at the top step through them (*1 of 3*)
 settings. **Convert all** converts every one of them with the settings as they are and writes each under its own
 name.
 
+### Keeping a picture in the library
+
+**Add to library** puts the picture you see in [the library](05-graphics-memory-library.md#the-library), under
+**Bitmaps**, in the file format chosen. Nothing is written beside the picture. It gets the name in **Name**, and the
+library remembers which picture it was made from. A picture the library has already is not added again; Mimir says
+which one it is.
+
+With several pictures marked, **Add all n to library** converts every one of them with the settings as they are and
+adds each under its own name.
+
 ### Seeing the picture on a C64
 
 In an Assembler project, **Macros and code → Templates** has code that shows each of these formats, with the picture
-you just converted chosen. See [Showing a picture](10-assembler.md#showing-a-picture).
+you just converted, or added to the library, chosen. See [Showing a picture](10-assembler.md#showing-a-picture).
 
 ## Keys
 

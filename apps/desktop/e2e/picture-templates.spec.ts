@@ -21,8 +21,8 @@ const bars = (first: number) => Buffer.concat([Buffer.from('P6\n320 200\n255\n',
 /** the nearest of the C64's colours to a pixel's */
 const nearest = (r: number, g: number, b: number) => C64_RGB.map((c, i) => ({ i, d: (c[0] - r) ** 2 + (c[1] - g) ** 2 + (c[2] - b) ** 2 })).sort((x, y) => x.d - y.d)[0].i;
 
-/** a picture of `dir` converted in Files, in `mode`, written beside it */
-async function convert(page: Page, dir: string, name: string, mode: string): Promise<void> {
+/** a picture of `dir` converted in Files, in `mode`, written beside it (`to` library: put in the library instead) */
+async function convert(page: Page, dir: string, name: string, mode: string, to: 'file' | 'library' = 'file'): Promise<void> {
   await page.locator('.titlebar').getByRole('button', { name: 'Files', exact: true }).click();
   const left = win(page).getByRole('region', { name: 'Left side' });
   await left.getByRole('button', { name: 'Go to a path' }).click();
@@ -35,8 +35,9 @@ async function convert(page: Page, dir: string, name: string, mode: string): Pro
   await page.getByRole('menu').getByRole('menuitem', { name: /Convert picture…/ }).click();
   await conv(page).getByLabel('Graphics mode').selectOption(mode);
   await expect(conv(page).getByRole('img', { name: 'The picture as a C64 shows it' })).toHaveAttribute('data-fresh', 'true');
-  await conv(page).getByRole('button', { name: 'Convert', exact: true }).click();
-  await expect(toast(page, new RegExp(`${name.replace(/\..*$/, '')}\\.\\w+ is written in `))).toBeVisible();
+  await conv(page).getByRole('button', { name: to === 'library' ? 'Add to library' : 'Convert', exact: true }).click();
+  const stem = name.replace(/\..*$/, '');
+  await expect(toast(page, to === 'library' ? new RegExp(`Added to the library: Bitmaps.${stem}\\.\\w+`) : new RegExp(`${stem}\\.\\w+ is written in `))).toBeVisible();
   await conv(page).getByRole('button', { name: 'Close', exact: true }).click();
   await win(page).getByRole('button', { name: 'Close', exact: true }).first().click();
   await expect(win(page)).toBeHidden();
@@ -116,6 +117,15 @@ test('a picture converted in Files is shown by the template of its mode: chosen,
     await stubDialogs(app, { open: [join(pics, 'named.prg')] });
     await list.getByRole('button', { name: 'File…' }).click();
     await expect(chosen).toHaveText('named.prg (picked: pics)');
+    await expect(list.getByRole('button', { name: 'Add to the project' })).toBeEnabled();
+  });
+
+  await test.step('a FLI picture put in the library from Convert picture is the one chosen, and drawn', async () => {
+    await convert(page, pics, 'high.ppm', 'fli', 'library');
+    expect(existsSync(join(pics, 'high.fli'))).toBe(false);
+    await expect(chosen).toHaveText('high (the library\'s)');
+    // (the bars are fitted beside the three columns a FLI picture cannot draw: the last is still the last)
+    expect((await drawn())[7]).toBe(15);
     await expect(list.getByRole('button', { name: 'Add to the project' })).toBeEnabled();
   });
 

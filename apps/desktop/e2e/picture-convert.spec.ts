@@ -2,7 +2,7 @@
  * picture. A picture that is a C64 picture already (bars of the C64's colours) comes out the same, pixel for pixel,
  * and its Koala file holds it; the mode, the file's format, the dither and the colours are chosen while the picture
  * is shown; the file is written beside the picture, on the other side, and into a disk image; several pictures marked
- * are converted at once; a picture the core decodes itself (a PPM) is read too. */
+ * are converted at once; Add to library puts them in the library, a FLI picture too; a picture the core decodes itself (a PPM) is read too. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
@@ -246,5 +246,76 @@ test('Convert picture in the file manager: a picture right-clicked and converted
     await expect(win(page)).toBeVisible();
     await files(page, 'Left').press('Alt+F6');
     await expect(toast(page, /Convert picture takes pictures of this computer's/)).toBeVisible();
+  });
+});
+
+test('Add to library in Convert picture: the picture goes in the library\'s Bitmaps in its format, nothing beside it; the same one is not added twice; a FLI picture is drawn there too; all the marked ones at once', async ({ page, workDir, userData }) => {
+  writeFileSync(join(workDir, 'bars.png'), BARS);
+  writeFileSync(join(workDir, 'photo.png'), PHOTO);
+  const folder = join(userData, 'library', 'Bitmaps');
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  const add = conv(page).getByRole('button', { name: 'Add to library', exact: true });
+
+  await test.step('one picture, as Koala Painter: its file and its entry; again, and the library has it already', async () => {
+    await row(files(page, 'Left'), 'bars.png').dblclick();
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    await add.click();
+    await expect(toast(page, 'Added to the library: Bitmaps\\bars.kla')).toBeVisible();
+    const f = new Uint8Array(readFileSync(join(folder, 'bars.kla')));
+    expect(f.length).toBe(10003);
+    for (let bar = 0; bar < 8; bar++) expect(koalaAt(f, bar * 20 + 7, 100), `bar ${bar}`).toBe(bar);
+    expect(JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')).items).toMatchObject([{ kind: 'bitmaps', file: 'bars.kla', name: 'bars', from: { file: 'bars.png' }, mc: true }]);
+    expect(existsSync(join(workDir, 'bars.kla'))).toBe(false);
+    await expect(add).toBeEnabled();
+    await add.click();
+    await expect(toast(page, 'The library has this picture already: Bitmaps\\bars.kla')).toBeVisible();
+    expect(existsSync(join(folder, 'bars (2).kla'))).toBe(false);
+  });
+
+  await test.step('a name of one\'s own, as FLI', async () => {
+    await conv(page).getByLabel('Graphics mode').selectOption('fli');
+    await conv(page).getByLabel('The file\'s name').fill('Eight bars');
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    await shot(page, 'convert-7-library');
+    await add.click();
+    await expect(toast(page, 'Added to the library: Bitmaps\\bars - Eight bars.fli')).toBeVisible();
+    expect(readFileSync(join(folder, 'bars - Eight bars.fli')).length).toBe(17409);
+    await conv(page).getByRole('button', { name: 'Files', exact: true }).click();
+  });
+
+  await test.step('all the marked ones, in a mode of two frames', async () => {
+    await row(files(page, 'Left'), 'bars.png').click();
+    await row(files(page, 'Left'), 'photo.png').click({ modifiers: ['Control'] });
+    await row(files(page, 'Left'), 'bars.png').click({ modifiers: ['Control'] });
+    await files(page, 'Left').press('Alt+F6');
+    await conv(page).getByLabel('Graphics mode').selectOption('ifli');
+    await conv(page).getByRole('button', { name: 'Add all 2 to library' }).click();
+    await expect(toast(page, '2 pictures are added to the library\'s Bitmaps as Gunpaint')).toBeVisible({ timeout: 30_000 });
+    expect([existsSync(join(folder, 'bars.gun')), existsSync(join(folder, 'photo.gun'))]).toEqual([true, true]);
+    await page.keyboard.press('Escape');
+    await win(page).getByRole('button', { name: 'Close', exact: true }).first().click();
+  });
+
+  await test.step('the Library tab draws each of them', async () => {
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    const card = (name: string) => page.locator('.lib-card', { hasText: name });
+    await expect(page.locator('.lib-card')).toHaveCount(4);
+    await expect(card('Eight bars')).toContainText('FLI picture, FLI Designer / FLI Graph');
+    await card('Eight bars').click();
+    const big = page.locator('canvas.lib-big-bitmap');
+    await expect(big).toBeVisible();
+    // (bar 5, past the three columns a FLI picture cannot draw)
+    const at = await big.evaluate((cv: HTMLCanvasElement) => [...cv.getContext('2d')!.getImageData(5 * 40 + 20, 100, 1, 1).data.slice(0, 3)]);
+    expect(at).toEqual([...C64_RGB[5]]);
+    await expect(page.locator('.lib-show')).toContainText('FLI Designer / FLI Graph (.fli)');
+    await shot(page, 'convert-8-library-tab');
+    // (renamed there, it keeps its format)
+    await page.locator('.lib-show').getByRole('button', { name: 'Rename' }).click();
+    await page.getByRole('textbox', { name: 'Its name' }).fill('Bars');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => existsSync(join(folder, 'bars.fli'))).toBe(true);
+    await expect(page.locator('.lib-show')).toContainText('FLI Designer / FLI Graph (.fli)');
   });
 });

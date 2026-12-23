@@ -5,7 +5,7 @@
  * Mimir's own SID player, VICE or DeepSID; a snapshot of the debugger's as the picture its screen had, with where its CPU stood, Debug from it
  * and Open as a project; where each was taken from, its file, rename and the Recycle Bin. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { h2, h4, isLibraryTable, MUSIC_PLAYERS, musicPlayerName, type MusicPlayer, LIBRARY_KINDS, libraryStem, pictureFormatOf, pictureFormatName, safeFileName, type LibraryColors, type LibraryItem, type LibraryKind } from '@mimir/core';
+import { h2, h4, isLibraryTable, MUSIC_PLAYERS, musicPlayerName, type MusicPlayer, CONV_FORMATS, CONV_MODES, LIBRARY_KINDS, libraryStem, pictureFormatOf, pictureFormatName, safeFileName, type LibraryColors, type LibraryItem, type LibraryKind } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { C64, C64_NAMES } from '../lib/palette';
@@ -224,7 +224,7 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopyS
         <pre className="lib-table-bytes mono small" aria-label="Its bytes">{tableHex(item.data, look.kind === 'colours' && look.row ? Math.min(16, look.row) : 16)}</pre>
       </> : item.kind === 'bitmaps' ? <>
         <div className="lib-tools">
-          <span className="small muted">{item.mc ? 'Multicolour' : 'Hires'}, in the colours its file has</span>
+          <span className="small muted">{item.conv ? CONV_MODES[CONV_FORMATS[item.conv].mode].label : item.mc ? 'Multicolour' : 'Hires'}, in the colours its file has{item.conv && CONV_MODES[CONV_FORMATS[item.conv].mode].frames === 2 ? ', its two frames blended' : ''}</span>
           <span className="grow" />
           <label className="gfxv-field small">Zoom <select aria-label="Zoom" value={zoom} onChange={e => setZoom(+e.target.value)}>{[0, 1, 2, 3].map(v => <option key={v} value={v}>{v ? `${v}×` : 'Fit'}</option>)}</select></label>
         </div>
@@ -279,7 +279,8 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopyS
         {f?.project && <><dt>Project</dt><dd>{f.project}</dd></>}
         {f?.start != null && f.end != null && <><dt>Addresses</dt><dd className="mono">${h4(f.start)}–${h4(f.end - 1)}</dd></>}
         {gfx && <><dt>{item.kind === 'sprites' ? 'Sprites' : 'Characters'}</dt><dd>{n} <span className="muted">({item.data.length} bytes{item.load != null ? `, loads at $${h4(item.load)}` : ''})</span></dd></>}
-        {item.kind === 'bitmaps' && (fmt => <><dt>Picture</dt><dd>{fmt ? pictureFormatName(fmt) : '—'}, {item.mc ? 'multicolour' : 'hires'}{item.mc ? <span className="muted"> · background {C64_NAMES[item.data[10000] & 15]}</span> : null}</dd></>)(pictureFormatOf(item.file))}
+        {item.conv && <><dt>Picture</dt><dd>{CONV_FORMATS[item.conv].label} (.{CONV_FORMATS[item.conv].ext}), {CONV_MODES[CONV_FORMATS[item.conv].mode].what} <span className="muted">· shown on a C64 by the Assembler's templates</span></dd></>}
+        {item.kind === 'bitmaps' && !item.conv && (fmt => <><dt>Picture</dt><dd>{fmt ? pictureFormatName(fmt) : '—'}, {item.mc ? 'multicolour' : 'hires'}{item.mc ? <span className="muted"> · background {C64_NAMES[item.data[10000] & 15]}</span> : null}</dd></>)(pictureFormatOf(item.file))}
         <dt>Added</dt><dd>{item.added ? new Date(item.added).toLocaleString() : '—'}</dd>
         <dt>Its file</dt><dd><button type="button" className="linkish mono lib-file" title="Show it in the file manager" onClick={onReveal}>{LIB_KIND[item.kind].folder}\{item.file}</button></dd>
       </dl>
