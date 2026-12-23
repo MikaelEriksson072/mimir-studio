@@ -6208,6 +6208,22 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       igen, typernas ton); e2e `block-parity.spec.ts` (i dialogen och i Inspektorn: brickorna 1, 2 och +,
       rubrikerna, linjernas etiketter, olika färg på steg intill varandra, mellanrum mellan stegen, samma färger
       i båda vyerna, det tagna i källstegets färg, flikarnas ikoner i olika färger).
+    - **Skriptblockets egen dialog likadan** (*Edit…*, och *Insert block → Script*; `AsmScriptBlock.tsx`,
+      2026-12-23). Användaren, med en bild av inspektorn och en av dialogen: "I assemblern/edit block, ser lite
+      tristare ut om man jämför med inspector fönstret. Gör edit block mer likt inspector panelen(design och färg
+      mässigt)." Dialogen ritar skripten som samma kedja av steg, med samma kod (`StepHead`, `StepLink`,
+      `TypeWord` i `AsmGfxScript.tsx`): nummer, färg, rubrikrad med vad steget gör (*makes sprites and count*),
+      linjen med vad som går vidare (*its sprites go on to*, *its sine goes on to*; *and then* när steget inte tar
+      något av det närmast före) och det streckade steget sist. En input har namnet och typen (i sin färg) över
+      fältet och vad den läses som under, i samma fält som inspektorns. Listan för vad en input tar är, när den tar
+      något, i **färgen av steget den tar från**. Utdata är en egen ram i **sista skriptets färg**, med en bock i
+      brickan.
+    - **Mina val där, inte användarens ord:** inputs två i bredd (dialogen är bred; en tabell, grafik eller post
+      har hela raden, för listan *From a table…*); att listan *A value of its own* / *← …* är kvar som lista (i
+      inspektorn är den en bricka, för där väljs det inte); att alla texter, förklaringar och knappar är kvar. En
+      tabelltyp med längd (`byte[count]`) har nu tabellernas färg i båda vyerna, inte talens.
+    - Prövat: e2e `script-series.spec.ts` (stegens rubrikrader, linjernas etiketter, färgerna, det tagna i
+      källstegets färg), desktop `kindcolor.test.ts`.
   - **Skriptblocken i fillistan** (`components/AsmScriptsDock.tsx`, 2026-12-16). Användaren: "I assembler/file ovanför
     macro/code, gör en liknande folder till aktiva scripts i asm koden. Gör att man aktivera ett skript, och hoppa till
     skriptet i asm filen." Längst ner i Assembler-flikens fillista, ovanför *Macros and code* (10.8), står **Scripts in

@@ -26,7 +26,8 @@ describe('the colours of kinds of block and of the steps of a series', () => {
     expect(typeTone('bool')).toBe('bool');
     expect(typeTone('text of over|cut|after')).toBe('text');
     expect(['sprite[]', 'char[]', 'bitmap', 'screen'].map(typeTone)).toEqual(['gfx', 'gfx', 'gfx', 'gfx']);
-    expect(typeTone('byte[]')).toBe('table');
+    expect(['byte[]', 'byte[count]', 'word[STEPS * 2] lohi'].map(typeTone)).toEqual(['table', 'table', 'table']);
+    expect(typeTone('text[8]')).toBe('text');
     expect([typeTone(''), typeTone('something')]).toEqual([null, null]);
   });
 });

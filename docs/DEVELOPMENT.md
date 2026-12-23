@@ -1743,7 +1743,9 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     more, `.gfs-off` with no script. The Then step keeps its class `insp-asm-then` and its group `Step N of the
     series`. Every colour is one of the theme's variables mixed with `color-mix`, never a hex of its own (the C64's
     strip beside Colours is the C64's palette), so the light theme follows. A new kind of block gets a line in
-    `KIND`; a kind it does not know is grey.
+    `KIND`; a kind it does not know is grey. The script block's own dialog (`AsmScriptBlock.tsx`) draws the same chain
+    with the exported `StepHead`, `StepLink`, `TypeWord`, `hue` and `hueFrom`; its fields are `.scb-port` (`wide`: the
+    whole row), its outputs a step in the last script's colour. A change of the steps' look goes in the shared ones.
 86. Colour tables and tables in the library (spec 10.6, Färgtabeller och tabeller): the kinds `colours` and `tables` of
     core `library.ts`, their files the bare bytes, what they are in `library.json` (`row`, `as`; `tidyLibraryTable`
     is the one place that says what is allowed). `library-tables.ts` has everything between a library table and a

@@ -8,15 +8,18 @@
  * strip, the palette, the effect and its frames played, each change written in its input's field.
  * Scripts in series (spec 10.7, Skript i serie): under the script's inputs, Then puts another script after it, which
  * goes on with what the one before it gave: each of its inputs takes an output of a script before it (or an input of
- * one, as it was given), or is given a value of its own. The outputs are the last script's. */
+ * one, as it was given), or is given a value of its own. The outputs are the last script's. The scripts are drawn as
+ * the Inspector draws a block's (Färg och steg; AsmGfxScript.tsx): a framed step each, numbered, in a colour of its own,
+ * with what goes from one to the next on the line between them; the outputs are framed in the last script's colour. */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BLOCK_NUMBER_FUNCS, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, blockChainMulticolor, blockChainSources, blockChainFeeds, blockChainRetake, blockChainTakes, blockChoiceOf, blockChoices, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
-  type AsmScriptBlock, type BlockInputInfo, type BlockPort, type BlockScript, type BlockStep, type BlockWorld, type ScriptBlockJob, type ScriptBlockPlan, type ScriptBlockPrepared, type ScriptBlockRan, type ScriptBlockSpec, type ScriptLang, type ScriptTemplate, type Vfs,
+  type AsmScriptBlock, type BlockInputInfo, type BlockPort, type BlockScript, type BlockStep, type BlockWorld, type ScriptBlockJob, type ScriptBlockPlan, type ScriptBlockPrepared, type ScriptBlockRan, type ScriptBlockSpec, type ScriptLang, type ScriptTemplate, type Vfs, madeWords,
 } from '@mimir/core';
 import type { ReactNode } from 'react';
 import { Icon } from '../lib/icons';
 import { ColorFramesPreview, ColorTableEditor } from './AsmColorTable';
+import { StepHead, StepLink, TypeWord, hue, hueFrom } from './AsmGfxScript';
 import { InputChoice } from './InputChoice';
 import { ScriptPickButton, ScriptPicker } from './ScriptPicker';
 import { codeWord, ownPick, scriptPickInfo, templatePick, type ScriptPick } from '../lib/scriptpick';
@@ -83,6 +86,11 @@ const outClass = (p: BlockPort): string => {
 };
 /** what a script gives, as it is said: sprites: sprite[], count: number */
 const givesText = (spec: ScriptBlockSpec | undefined) => spec?.outputs.map(p => `${p.name}: ${p.typeText}`).join(', ') || 'no output';
+/** outputs in words: graphics by what they are (sprites), the rest by their names (sine, length) */
+const outWords = (list: readonly BlockPort[]): string => {
+  const words = [...new Set(list.map(p => { const c = outClass(p); return c.startsWith('gfx:') ? madeWords(c.slice(4) as 'sprite').many : p.name; }))];
+  return words.length > 3 ? `${words.slice(0, 2).join(', ')} and ${words.length - 2} more` : words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0] ?? '';
+};
 /** what a number in a value's field can be, as the field's tip says it */
 const CALC_TIP = `A number ($7f, %1010, 127, 1.5), a name of the program, or arithmetic with them: + - * / % (the remainder) ** (to the power of) and brackets, & | ^ ~ << >> for the bits, < or > first for the low or the high byte, and ${BLOCK_NUMBER_FUNCS.join(', ')}. A division keeps its fraction: floor, round and int make a whole number.`;
 const TABLE_TIP = 'A table of the source by its label (ramp, ramp[16] for 16 values, ramp+4 from its fifth byte), or the values written out: [1, 2*8, $ff], { x: 1, y: 2 }, "HELLO".';
@@ -340,15 +348,16 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
   /** an input's row: its name and type, its field (a number, a name, a table's label, values written out) with the
    *  tables of the source to pick from, and what it reads. `take`: of a script after the first, the list of what it
    *  can take from the scripts before it, in front of the field; one that takes has no field (`from` says whose) */
-  const inputRow = (p: BlockPort, i: BlockInputInfo | undefined, value: string, onValue: (v: string) => void, label: string, pickLabel: string, take?: { select: ReactNode; taken: boolean; from: string | null }) => {
+  const inputRow = (p: BlockPort, i: BlockInputInfo | undefined, value: string, onValue: (v: string) => void, label: string, pickLabel: string, take?: { select: ReactNode; taken: boolean; from: string | null; step?: number }) => {
     const isNum = p.type.kind === 'num', lohi = p.type.kind === 'list' && !!p.type.lohi, list = lohi ? tables.pairs : tables.all;
     // (an input with alternatives: a list of them in place of the field)
     const choices = blockChoices(p.type);
     return (
-      <div key={p.name} className="scb-port" role="row">
-        <div className="scb-port-name"><span className="mono">{p.name}</span><span className="muted small mono scb-type" title={p.typeText}>{p.typeText}</span></div>
+      // (a table or a record is written out or picked from the source's: it has the whole width)
+      <div key={p.name} className={cx('scb-port', !isNum && !choices && 'wide')} role="row">
+        <div className="scb-port-name mono" title={`${p.typeText}${p.comment ? ` · ${p.comment}` : ''}`}>{p.name} <TypeWord type={p.typeText} /></div>
         <div className="scb-port-value">
-          <div className="scb-port-field">
+          <div className={cx('scb-port-field', take?.taken && 'taken')} style={take?.step != null ? hueFrom(take.step) : undefined}>
             {take?.select}
             {!take?.taken && <InputChoice choices={choices} value={value} chosen={blockChoiceOf(p.type, value)?.value} own={blockChoiceOf(p.type, p.default ?? '')?.label ?? p.default ?? ''} label={label} bad={!!i?.problem}
               title={`${p.typeText}${p.comment ? `: ${p.comment}` : ''}. The first line is the script's own value; Another value… gives a field to type one in`} onPick={onValue}>
@@ -362,7 +371,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
           </div>
           <div className={cx('small scb-port-said', i?.problem ? 'warn-text' : 'muted')} aria-label={`${label} reads`}>
             {take?.taken ? (take.from ?? <span className="warn-text">no script before it gives that</span>)
-              : i?.problem ?? (i?.shown != null ? <><span className="mono">{i.calc == null ? i.shown : i.calc === i.shown ? `= ${i.shown}` : `= ${i.calc} (${i.shown})`}</span>{i.from ? ` · read from ${i.from.label} ($${h4(i.from.at)}, ${plural(i.from.bytes, 'byte')})` : !i.given ? ' · the script\'s own value' : ''}</> : null)}
+              : i?.problem ?? (i?.shown != null ? <><span className="mono gfs-val">{i.calc == null ? i.shown : i.calc === i.shown ? `= ${i.shown}` : `= ${i.calc} (${i.shown})`}</span>{i.from ? ` · read from ${i.from.label} ($${h4(i.from.at)}, ${plural(i.from.bytes, 'byte')})` : !i.given ? ' · the script\'s own value' : ''}</> : null)}
             {p.comment && !(i?.problem && !take?.taken) ? <span className="scb-cmt"> · {p.comment}</span> : null}
           </div>
         </div>
@@ -376,8 +385,11 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
   return (<>
     <div className="modal-body">
       {kinds}
-      <div className="ab-row">
-        <span className="ab-head">Script</span>
+      <div className="scb-steps gfs">
+      <div className="gfs-step" style={hue(0)}>
+      <StepHead num={1} title="Script" does={!script ? 'none chosen yet' : spec?.outputs.length ? `makes ${outWords(spec.outputs)}` : 'declares no output'} tip={spec?.outputs.length ? `It gives ${givesText(spec)}` : undefined} />
+      <div className="gfs-body">
+      <div className="scb-line">
         <ScriptPickButton label="Script" value={script ? name : ''} text={script ? script.name : block?.script ? `${block.script} (no such script)` : 'Choose a script…'} sub={script ? codeWord(script.code) : null} bad={!script && !!block?.script}
           title="The script the block calls. The window it opens has your scripts and the templates, each in its category (sprites, chars, bitmaps, screens, other)" onOpen={() => setPicking({ what: 'first' })} />
         {script?.from === 'project' && <button className="btn small" onClick={() => host.openScript(script.name)} title="Close this and show the script in the Scripts tab">Show the script</button>}
@@ -392,18 +404,27 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
       </div>}
       {spec && script && <>
         {spec.inputs.length > 0 && <div className="scb-ports" role="table" aria-label="Inputs">
-          <div className="scb-ports-head muted small">Inputs <span>· a number, a name of the program or arithmetic with them (<span className="mono">255+23*2-(3+4)</span>, <span className="mono">STEPS*2</span>); a series, a record or a text from a table of the source (its label, <span className="mono">label[16]</span> for so many values) or written out (<span className="mono">[1, 2, $ff]</span>)</span></div>
+          <div className="scb-ports-head small"><b>Inputs</b> <span>· a number, a name of the program or arithmetic with them (<span className="mono">255+23*2-(3+4)</span>, <span className="mono">STEPS*2</span>); a series, a record or a text from a table of the source (its label, <span className="mono">label[16]</span> for so many values) or written out (<span className="mono">[1, 2, $ff]</span>)</span></div>
           {spec.inputs.map(p => inputRow(p, infoOf(p.name), ins[p.name] ?? '', v => setIns(s => ({ ...s, [p.name]: v })), `Input ${p.name}`, `A table for ${p.name}`))}
         </div>}
+      </>}
+      </div>
+      </div>
+      {spec && script && <>
         {/* the scripts after it, in series: each with what it takes from the ones before it, and its own values */}
         {steps.map((x, k) => {
           const st = x.st, b = before(k), nth = k + 2;
           const change = (c: Partial<StepState>) => setThen(list => list.map((y, j) => (j === k ? { ...y, ...c } : y)));
           const prev = b.names[b.names.length - 1] ?? 'the script before it', fits = goesBetween(b, x.spec), canBetween = scripts.some(fits) || TEMPLATES.some(fits);
+          // (what goes along the line to it: what it takes of the one before it, else that they run in turn)
+          const takesNow = (x.spec?.inputs ?? []).flatMap(p => { const c = st.takes[p.name] == null ? undefined : blockChainSources(b.specs, p).find(y => y.from === st.takes[p.name] && !y.input); return c?.step === b.specs.length - 1 ? [c.port] : []; });
+          const along = outWords(takesNow), one = new Set(takesNow.map(p => p.name)).size === 1 && !outClass(takesNow[0]).startsWith('gfx:');
           return (<Fragment key={st.key}>
-            <div className="scb-step" role="group" aria-label={`Step ${nth} of the series`}>
-              <div className="ab-row">
-                <span className="ab-head">Then</span>
+            <StepLink k={k}>{along ? `its ${along} ${one ? 'goes' : 'go'} on to` : 'and then'}</StepLink>
+            <div className="gfs-step scb-step" style={hue(k + 1)} role="group" aria-label={`Step ${nth} of the series`}>
+              <StepHead num={nth} title="Then" does={`goes on with what ${prev} made`} tip={x.spec?.outputs.length ? `It goes on with what ${prev} made and gives ${givesText(x.spec)}` : undefined} />
+              <div className="gfs-body">
+              <div className="scb-line">
                 <ScriptPickButton label={`Then ${nth}`} value={x.script ? st.name : ''} text={x.script ? st.name : `${st.name} (no such script)`} sub={x.script ? codeWord(x.script.code) : null} bad={!x.script}
                   title={`The script that runs after ${b.names[b.names.length - 1] ?? 'the one before it'} and goes on with what it gave`} onOpen={() => setPicking({ what: 'step', k })} />
                 {x.script?.from === 'project' && <button className="btn small" onClick={() => host.openScript(st.name)} title="Close this and show the script in the Scripts tab">Show {st.name}</button>}
@@ -413,7 +434,7 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
               {x.spec?.about && <p className="small scb-about">{x.spec.about}</p>}
               {(() => { const w = stepWarn(x, b); return w ? <p className="small warn-text scb-step-warn" role="alert" aria-label={`What is wrong with step ${nth}`}>{w}</p> : null; })()}
               {x.spec && x.spec.inputs.length > 0 && <div className="scb-ports" role="table" aria-label={`Inputs of ${st.name}`}>
-                <div className="scb-ports-head muted small">Inputs of {st.name} <span>· each takes what a script before it gave (an output of it, or an input of it as it was given), or a value of its own</span></div>
+                <div className="scb-ports-head small"><b>Inputs of {st.name}</b> <span>· each takes what a script before it gave (an output of it, or an input of it as it was given), or a value of its own</span></div>
                 {x.spec.inputs.map(p => {
                   const from = blockChainSources(b.specs, p), took = st.takes[p.name], known = from.find(c => c.from === took);
                   const takes = (
@@ -424,29 +445,36 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
                       {from.map(c => <option key={c.from} value={c.from}>← {c.from} of {b.names[c.step]}{c.input ? ' (its input)' : ''} · {c.port.typeText}</option>)}
                     </select>
                   );
-                  return inputRow(p, stepInfo(k, p.name), st.ins[p.name] ?? '', v => change({ ins: { ...st.ins, [p.name]: v } }), `Input ${p.name} of ${st.name}`, `A table for ${p.name} of ${st.name}`, { select: takes, taken: took != null, from: known ? `${known.input ? 'as given to' : 'given by'} ${b.names[known.step]} (${known.port.typeText})` : null });
+                  return inputRow(p, stepInfo(k, p.name), st.ins[p.name] ?? '', v => change({ ins: { ...st.ins, [p.name]: v } }), `Input ${p.name} of ${st.name}`, `A table for ${p.name} of ${st.name}`, { select: takes, taken: took != null, step: known?.step, from: known ? `${known.input ? 'as given to' : 'given by'} ${b.names[known.step]} (${known.port.typeText})` : null });
                 })}
               </div>}
+              </div>
             </div>
           </Fragment>);
         })}
-        {spec.outputs.length > 0 && <div className="ab-row scb-then-add">
-          <span className="ab-head">Then</span>
-          {(() => { const can = anyGoesOn(before(steps.length)), last = lastScript?.name ?? 'it'; return (
-            <ScriptPickButton label="Then another" value="" disabled={!can} text={can ? `Another script goes on with what ${last} gives…` : `No script can go on with what ${last} gives`}
-              title={`Another script after ${last}, in series: it takes what that one gave (a table, graphics, a text) and goes on with it. The block then writes what the last script gives. The window has the scripts that can take it in: one needs an input of its type`} onOpen={() => setPicking({ what: 'more' })} />); })()}
-        </div>}
-        <div className="scb-ports" role="table" aria-label="Outputs">
-          <div className="scb-ports-head muted small">Outputs{steps.length ? ` of ${lastScript?.name ?? steps[steps.length - 1].st.name}` : ''} <span>· the block writes each ticked one into the source itself, under the label given here, which must be a new name (not one the sources have): a table with <span className="mono">.byte</span>, <span className="mono">.word</span> or <span className="mono">.text</span> lines, a number a constant, code its instructions</span></div>
+        {spec.outputs.length > 0 && (() => { const can = anyGoesOn(before(steps.length)), last = lastScript?.name ?? 'it'; return (<>
+          <StepLink k={steps.length} add>and then</StepLink>
+          <div className="gfs-step gfs-add scb-then-add" style={hue(steps.length + 1)}>
+            <StepHead num="+" title="Then" does={can ? `another script after ${last}` : `no script takes what ${last} gives yet`} />
+            <div className="gfs-body"><div className="scb-line"><ScriptPickButton label="Then another" value="" disabled={!can} text={can ? `Another script goes on with what ${last} gives…` : `No script can go on with what ${last} gives`}
+              title={`Another script after ${last}, in series: it takes what that one gave (a table, graphics, a text) and goes on with it. The block then writes what the last script gives. The window has the scripts that can take it in: one needs an input of its type`} onOpen={() => setPicking({ what: 'more' })} /></div></div>
+          </div>
+        </>); })()}
+        {/* what the block writes: the last script's outputs, framed in its colour */}
+        <div className="gfs-step scb-outs" style={hue(steps.length)} role="table" aria-label="Outputs">
+          <StepHead num={<Icon name="check" size={12} />} title="Outputs" does={`${steps.length ? `of ${lastScript?.name ?? steps[steps.length - 1].st.name}, ` : ''}what the block writes in the source`} />
+          <div className="gfs-body">
+          <p className="scb-ports-head small">The block writes each ticked one into the source itself, under the label given here, which must be a new name (not one the sources have): a table with <span className="mono">.byte</span>, <span className="mono">.word</span> or <span className="mono">.text</span> lines, a number a constant, code its instructions.</p>
+          <div className="scb-ports">
           {lastSpec && lastScript && !lastSpec.outputs.length && <p className="small warn-text scb-none">The script {steps.length ? `${lastScript.name} ` : ''}declares no output: a line <span className="mono">{lastScript.code === 'py' ? '#' : '//'} @out name: type</span> in its code says what it gives.</p>}
           {(lastSpec?.outputs ?? []).map(p => {
             const on = !off.has(p.name), made = fresh?.plan.outputs.find(o => o.name === p.name), lohi = p.type.kind === 'list' && !!p.type.lohi;
             const wrong = on && problems.some(x => x.startsWith(`the output ${p.name}: `));
             return (
-              <div key={p.name} className="scb-port" role="row">
-                <div className="scb-port-name">
+              <div key={p.name} className={cx('scb-port', !on && 'off')} role="row">
+                <div className="scb-port-name mono">
                   <label className="check" title="Written into the source, or left out"><input type="checkbox" aria-label={`Write ${p.name}`} checked={on} onChange={e => setOff(s => { const n = new Set(s); if (e.target.checked) n.delete(p.name); else n.add(p.name); return n; })} /><span className="mono">{p.name}</span></label>
-                  <span className="muted small mono scb-type" title={p.typeText}>{p.typeText}</span>
+                  <TypeWord type={p.typeText} />
                 </div>
                 <div className="scb-port-value">
                   <div className="scb-port-field">
@@ -458,8 +486,11 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
               </div>
             );
           })}
+          </div>
+          </div>
         </div>
       </>}
+      </div>
       {spec && script && <p className="small muted scb-where" aria-label="Where the block goes">{block ? `The block is at ${host.file} line ${place.line}` : `The block goes in ${host.file} above line ${place.line}, the caret's line`}{place.within
         ? <>, inside the {host.lang === '64tass' ? 'part' : '{ }'} that line {place.within.line} starts (<span className="mono">{place.within.text}</span>){place.within.close != null ? ` and line ${place.within.close} ends` : ''}: its names are known there, and outside it only where that part has a name (<span className="mono">name.label</span>)</>
         : ', at the top level of the source'}.</p>}

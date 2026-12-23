@@ -818,11 +818,13 @@ are not folded.
 what the ones before it gave and goes on with it, and the block writes what the **last** one gives:
 
 1. Under the script's inputs, the button **Then** (*Another script goes on with what … gives…*) opens [the
-   window](#choosing-a-script) to pick a script in. It gets a frame of its own, with its inputs.
+   window](#choosing-a-script) to pick a script in. It gets a frame of its own, with its inputs: numbered, in a colour
+   of its own, with what goes on to it (*its sprites go on to*) on the line from the frame before it, as in the Inspector.
 2. In front of each of its inputs is a list of what it can take: **A value of its own** (the field beside it), or
    `← name of script`: an output of a script before it, or an input of one as it was given (so a number such as
    `frames` can follow through the series). Only what fits the input's type is listed. Mimir fills these in when
-   the script is added; change them as you like. A script must take at least one output of the scripts before it.
+   the script is added; change them as you like. One that takes has the colour of the script it takes from. A script must
+   take at least one output of the scripts before it.
 3. **Outputs** are now the last script's. **Try it** runs the scripts in order and shows what each printed.
 4. **Remove** takes a script out of the series; the button with its name in its frame changes it for another.
 5. **Before** puts a script between two: it opens the window (*A script between … and …*). The script you pick

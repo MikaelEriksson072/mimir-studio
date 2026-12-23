@@ -23,7 +23,7 @@ export function typeTone(type: string): 'bool' | 'num' | 'text' | 'gfx' | 'table
   const t = type.trim().toLowerCase();
   if (!t) return null;
   if (/^(sprite|char|bitmap|screen)/.test(t)) return 'gfx';
-  if (/\[\]/.test(t.split(/\s/)[0])) return 'table';
+  if (/^\w+\[[^\]]*\]/.test(t) && !/^text/.test(t)) return 'table';
   if (/^bool/.test(t)) return 'bool';
   if (/^(text|string|str)\b/.test(t)) return 'text';
   if (/^(s?byte|s?word|number|int|float|num)/.test(t)) return 'num';

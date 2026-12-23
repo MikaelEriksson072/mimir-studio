@@ -81,6 +81,16 @@ test('scripts in series in a script block: Then puts a script after another in t
     await expect(insert.getByLabel('Label of table')).toHaveValue('table');
     await expect(insert.getByLabel('Label of length')).toHaveValue('length');
     await expect(insert.getByLabel('Label of sine')).toHaveCount(0);
+    // the scripts are the Inspector's chain of steps: each framed in a colour of its own, what goes on said on the
+    // line between them, what an input takes in the colour of the script it takes from, the outputs in the last one's
+    const steps = insert.locator('.gfs-step'), edge = (l: Locator) => l.evaluate(e => getComputedStyle(e).borderLeftColor);
+    await expect(steps.locator('.gfs-does')).toHaveText(['makes sine and size', 'goes on with what table_sine made', 'another script after stretch', 'of stretch, what the block writes in the source']);
+    await expect(insert.locator('.gfs-link')).toHaveText(['its sine goes on to', 'and then']);
+    const colours = await Promise.all([0, 1, 2, 3].map(k => edge(steps.nth(k))));
+    expect(new Set(colours.slice(0, 3)).size).toBe(3);
+    expect(colours[3]).toBe(colours[1]);
+    const from = await step.locator('.scb-port-field.taken').first().evaluate(e => getComputedStyle(e).getPropertyValue('--gfs-from').trim());
+    expect(from).toBe(await steps.first().evaluate(e => getComputedStyle(e).getPropertyValue('--gfs').trim()));
     await shot(page, 'script-series-dialog');
   });
 

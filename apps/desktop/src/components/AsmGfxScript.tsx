@@ -16,7 +16,27 @@ import { codeWord, type ScriptPick } from '../lib/scriptpick';
 import { stepColor, typeTone } from '../lib/kindcolor';
 
 /** a step's colour, for its frame (--gfs) */
-const hue = (k: number): CSSProperties => ({ '--gfs': stepColor(k) }) as CSSProperties;
+export const hue = (k: number): CSSProperties => ({ '--gfs': stepColor(k) }) as CSSProperties;
+/** the colour of the step an input takes from (--gfs-from) */
+export const hueFrom = (k: number): CSSProperties => ({ '--gfs-from': stepColor(k) }) as CSSProperties;
+
+/** a step's heading: its number (or +), what it is (Script, Then) and what it does. Here, in Insert block and in a
+ *  script block's own dialog (AsmScriptBlock.tsx) */
+export function StepHead({ num, title, does, tip }: { num: ReactNode; title: string; does: ReactNode; tip?: string }) {
+  return (
+    <div className="gfs-head"><span className="gfs-num" aria-hidden="true">{num}</span><span className="gfs-title">{title}</span>{' '}
+      <span className="gfs-does" title={tip}>{does}</span></div>
+  );
+}
+
+/** what goes from the step `k` to the next: a line from its colour to the next one's, and what goes along it (`add`:
+ *  to the step that is not there yet) */
+export function StepLink({ k, add, children }: { k: number; add?: boolean; children: ReactNode }) {
+  return <div className={cx('gfs-link', add && 'gfs-link-add')} style={{ '--gfs-a': stepColor(k), '--gfs-b': stepColor(k + 1) } as CSSProperties} aria-hidden="true"><i /><span>{children}</span></div>;
+}
+
+/** an input's or an output's type, in the colour of what it is */
+export const TypeWord = ({ type }: { type: string }) => <span className={cx('gfs-type', typeTone(type) && `t-${typeTone(type)}`)}>{type}</span>;
 
 /** an input of a block's script as its field shows it, from how the block reads it (scriptBlockPrepare's rows) */
 export const scriptInRow = (i: BlockInputInfo): AsmScriptIn => ({
@@ -95,12 +115,12 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
     <div className="insp-asm-script-ins" role="group" aria-label={step ? `The inputs of ${whose}` : 'The script\'s inputs'}>
       {list.map(i => {
         const k = `${step}:${i.name}`, label = step ? `Input ${i.name} of ${whose}` : `Input ${i.name}`, tip = `${i.type}${i.comment ? `: ${i.comment}` : ''}`;
-        const name = <span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}{i.type ? <span className={cx('gfs-type', typeTone(i.type) && `t-${typeTone(i.type)}`)}> {i.type}</span> : null}</span>;
+        const name = <span className="mono" title={`${i.type}${i.comment ? ` · ${i.comment}` : ''}`}>{i.name}{i.type ? <> <TypeWord type={i.type} /></> : null}</span>;
         const now = i.given ? i.text : '';
         return (
           <div key={i.name} className="insp-asm-in">
             {i.takes ? <div className="field">{name}
-              <span className="insp-asm-takes mono" style={{ '--gfs-from': stepColor(fromStep(step, i.takes.script)) } as CSSProperties} aria-label={`${label} takes`} title={`It takes what the script ${i.takes.script || 'before it'} ${i.takes.input ? `was given as its input ${i.takes.from}` : `gives as its output ${i.takes.from}`}`}>← {i.takes.from}{i.takes.script ? <span className="muted"> of {i.takes.script}</span> : null}</span>
+              <span className="insp-asm-takes mono" style={hueFrom(fromStep(step, i.takes.script))} aria-label={`${label} takes`} title={`It takes what the script ${i.takes.script || 'before it'} ${i.takes.input ? `was given as its input ${i.takes.from}` : `gives as its output ${i.takes.from}`}`}>← {i.takes.from}{i.takes.script ? <span className="muted"> of {i.takes.script}</span> : null}</span>
             </div> : <label className="field">{name}
               {/* (keyed by what the block has: a value typed after Another value… and run is shown in the list again) */}
               <InputChoice key={p.typing ? 'typed' : now} choices={i.choices} value={now} chosen={i.given ? i.choice : null} own={i.own ?? ''} label={label} disabled={busy} bad={!!i.problem}
@@ -144,15 +164,10 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
   };
   const picker = pickerNow();
   const last = then.length ? then[then.length - 1].script : sb?.script ?? '';
-  /** what goes from a step to the next: a line from its colour to the next one's, and what goes along it */
-  const link = (k: number, add = false) => (
-    <div className={cx('gfs-link', add && 'gfs-link-add')} style={{ '--gfs-a': stepColor(k), '--gfs-b': stepColor(k + 1) } as CSSProperties} aria-hidden="true"><i /><span>{add ? 'and then' : `its ${g.many} go on to`}</span></div>
-  );
   return (
     <div className={cx('insp-asm-script gfs', !sb && 'gfs-off')}>
       <div className="gfs-step" style={hue(0)}>
-        <div className="gfs-head"><span className="gfs-num" aria-hidden="true">1</span><span className="gfs-title">Script</span>
-          <span className="gfs-does" title={sb ? `It makes the block's ${g.many}` : undefined}>{sb ? `makes the ${g.many}` : 'none'}</span></div>
+        <StepHead num={1} title="Script" tip={sb ? `It makes the block's ${g.many}` : undefined} does={sb ? `makes the ${g.many}` : 'none'} />
         <div className="gfs-body">
           <div className="field">
             <div className="spk-line">
@@ -174,10 +189,9 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
         {then.map((st, k) => {
           const prev = k ? then[k - 1].script : sb.script;
           return (<Fragment key={k}>
-            {link(k)}
+            <StepLink k={k}>its {g.many} go on to</StepLink>
             <div className="gfs-step insp-asm-then" style={hue(k + 1)} role="group" aria-label={`Step ${k + 2} of the series`}>
-              <div className="gfs-head"><span className="gfs-num" aria-hidden="true">{k + 2}</span><span className="gfs-title">Then</span>
-                <span className="gfs-does" title={`It goes on with what ${prev} made`}>goes on with what {prev} made</span></div>
+              <StepHead num={k + 2} title="Then" tip={`It goes on with what ${prev} made`} does={`goes on with what ${prev} made`} />
               <div className="gfs-body">
                 <div className="field">
                   <ScriptPickButton label={`Then ${k + 2}`} value={st.script} disabled={busy} text={st.known ? st.text ?? st.script : `${st.script || '(no name)'} (no such script)`} sub={st.known ? st.lang : null} bad={!st.known}
@@ -193,10 +207,9 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
             </div>
           </Fragment>);
         })}
-        {link(then.length, true)}
+        <StepLink k={then.length} add>and then</StepLink>
         <div className="gfs-step gfs-add insp-asm-then-add" style={hue(then.length + 1)}>
-          <div className="gfs-head"><span className="gfs-num" aria-hidden="true">+</span><span className="gfs-title">Then</span>
-            <span className="gfs-does">{anyMover ? `another script after ${last}` : `no script takes ${g.many} in yet`}</span></div>
+          <StepHead num="+" title="Then" does={anyMover ? `another script after ${last}` : `no script takes ${g.many} in yet`} />
           <div className="gfs-body">
             <div className="field">
               <ScriptPickButton label="Then another" value="" disabled={busy || !!p.stuck || !anyMover} text={anyMover ? 'Another script goes on with them…' : `No script takes ${g.many} in yet`}
