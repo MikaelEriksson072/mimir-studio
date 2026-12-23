@@ -62,6 +62,11 @@ describe('likely mistakes', () => {
       '3 immediate@7: lda 5 reads the byte at $05: did you mean lda #5? (an address is written in hex; // @ok leaves it)',
     ]);
   });
+  it('a table a script block is given as an input is used: its script reads it', () => {
+    const src = (name: string) => ['* = $c000', 'start:', '  lda tab', '  rts', `// @script s`, `// @in  data = ${name}`, '// @out data = tab', 'tab: .byte 1', '// @endscript', 'tab_base: .byte 1', ''].join('\n');
+    expect(lint(src('tab_base[1]'))).toEqual([]);
+    expect(lint(src('[1, 2]'))).toEqual(['10 unused: tab_base is never used']);
+  });
   it('code that runs at another address than its bytes have (.pseudopc, .logical): what its jumps, calls and names reach is there', () => {
     // a fast loader's drive code, sent to the 1541's $0500: its routines are called by the addresses they run at
     const kick = ['BasicUpstart2(start)', 'start:', '  lda #<dstart', '  sta $fb', '  lda #>dstart', '  sta $fc', '  rts', 'dstart:', '.pseudopc $0500 {', 'dloop:', '  jsr one', '  jsr two', '  jmp dloop + 3', 'one:', '  inc $0300', '  rts', 'two:', '  inc $0301', '  rts', '  inc $0302', '  rts', '}', ''];

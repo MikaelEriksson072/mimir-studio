@@ -1754,6 +1754,14 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     App.tsx, whichever debugger runs. A new kind of thing in the library needs a line in `LIB_KIND` and in the scripts'
     `KIND_TEXT`; scripts and MCP list the kinds they take themselves. In e2e, Monaco's context menu takes no click:
     hover the item and press Enter.
+87. A script for every kind of block (spec 10.7, Skript för alla blocktyper): `AsmMadeKind` (`asm-made-kinds.ts`) is the
+    graphics and the data kinds, and says of each what it is called, which outputs make it and which input gets what
+    it has; ask `isBlockGfx` where only graphics have something (the frame player, a screen's colour RAM). Graphics are
+    wrapped with `asmGfxWrap` (their copy before the block), data with `asmDataWrap` and `asmDataSwitch`
+    (`asm-data-scripts.ts`: the copy after it, tried by assembling the program with it); both end in the same
+    `scriptBlockRun`. The copy's lines are `data.lines`, put before line `data.at` of the source as it was:
+    `applyScriptBlock` writes them in the same undo step (`extra`). A run writes a block's mark as it was
+    (`scriptBlockMarks`), unless its output's type says another.
 
 ## Roadmap
 

@@ -23,6 +23,7 @@
 import type { BlockKind, ScriptCode } from './types';
 import { langIs } from './code-lang';
 import { ASM_BLOCK_INFO, asmBlockMarks, type AsmLineEdit } from './asm-blocks';
+import { GFX_BEFORE, isBlockGfx, madeOutputs, madeSeriesInput, madeSource, madeSpecFits, madeSpecMoves, noneMade, type AsmMadeKind } from './asm-made-kinds';
 import { asmScriptBlocks, blockChainSources, blockChainTakes, scriptBlockHeadLines, scriptBlockLabel, type AsmScriptBlock, type BlockScript, type BlockStep, type BlockWorld, type ScriptBlockJob } from './asm-script-blocks';
 import { BLOCK_GFX, blockBytes, blockTypeBase, blockValue, scriptBlockSpec, type BlockGfx, type BlockPort, type ScriptBlockSpec } from './script-block';
 import type { ScriptTemplate } from './script-templates';
@@ -33,13 +34,11 @@ export const ASM_GFX_OF: Readonly<Partial<Record<BlockKind, BlockGfx>>> = { spri
 
 /** A script's outputs that make graphics of a kind: one of them, or a series of them (a sprite block: sprite or
  *  sprite[]; a charset: char[], or a char). */
-export function gfxOutputs(spec: ScriptBlockSpec, gfx: BlockGfx): BlockPort[] {
-  return spec.outputs.filter(p => (p.type.kind === 'gfx' && p.type.of === gfx) || (p.type.kind === 'list' && p.type.of.kind === 'gfx' && p.type.of.of === gfx));
-}
+export const gfxOutputs = (spec: ScriptBlockSpec, gfx: AsmMadeKind): BlockPort[] => madeOutputs(spec, gfx);
 
 /** A script can make a block of graphics of a kind: it declares an output of them (what else it declares is read when
  *  it runs, and said then). */
-export const gfxScriptFits = (s: Pick<BlockScript, 'source' | 'code'>, gfx: BlockGfx): boolean => gfxOutputs(scriptBlockSpec(s.source, s.code), gfx).length > 0;
+export const gfxScriptFits = (s: Pick<BlockScript, 'source' | 'code'>, gfx: AsmMadeKind): boolean => madeSpecFits(scriptBlockSpec(s.source, s.code), gfx);
 
 /** what a block of graphics with a script in front of it is: the source with the script block in it, the lines of the
  *  source it takes (`from`-`to`, from 1: the block's mark and @end, with its label and .align above them), the script
@@ -56,13 +55,13 @@ export interface AsmGfxWrap {
 
 const MNEMONICS = new Set(OPC.map(o => o.mn));
 /** a label alone on its line (Kick Assembler's with a colon, 64tass's without), a plain name: its name */
-const labelOf = (t: string): string | null => {
+export const labelOf = (t: string): string | null => {
   const m = /^\s*([A-Za-z_]\w*):?\s*(?:(?:\/\/|;).*)?$/.exec(t);
   return m && !MNEMONICS.has(m[1].toUpperCase()) ? m[1] : null;
 };
 /** a label at the start of a line of the block, alone or with code after it (ship: .fill 64, 0; 64tass's ship .fill
  *  64, 0 from the line's first column): its name. Not a constant (name = 5). */
-const labelAt = (t: string): string | null => {
+export const labelAt = (t: string): string | null => {
   const m = /^\s*([A-Za-z_]\w*):(?!=)/.exec(t) ?? /^([A-Za-z_]\w*)(?=\s|$)(?!\s*=)/.exec(t);
   return m && !MNEMONICS.has(m[1].toUpperCase()) ? m[1] : null;
 };
@@ -84,12 +83,11 @@ export function asmGfxWrap(text: string, file: string, markLine: number, script:
   const mark = asmBlockMarks([{ path: file, text }]).marks.find(m => m.line === markLine);
   const gfx = mark ? ASM_GFX_OF[mark.kind] : undefined;
   if (!mark || !gfx) return { problem: `${file} line ${markLine} is no mark of sprites, a charset, a bitmap or a screen` };
-  const info = BLOCK_GFX[gfx];
   if (mark.end > lines.length || !/^\s*(?:\/\/|;)\s*@end\b/.test(lines[mark.end - 1] ?? '')) return { problem: `the block on ${file} line ${markLine} has no ${cm} @end: put one after its last line, so that it is known which lines the script makes` };
   const inside = asmScriptBlocks([{ path: file, text }]).blocks.find(b => markLine >= b.line && markLine <= b.last);
   if (inside) return { problem: `the block is in the script block of ${inside.script || 'no script'} (line ${inside.line}) already` };
   const spec = scriptBlockSpec(script.source, script.code), made = gfxOutputs(spec, gfx);
-  if (!made.length) return { problem: `the script "${script.name}" makes no ${info.many}: it declares no output of ${gfx} or ${gfx}[] (${script.code === 'py' ? '#' : '//'} @out frames: ${gfx}[])` };
+  if (!made.length) return { problem: noneMade(script, gfx) };
   // the block's lines: its mark to its @end, the label and the .align just above it
   let from = markLine, label: string | null = null;
   const above = from > 1 ? labelOf(lines[from - 2]) : null;
@@ -135,19 +133,11 @@ export function asmGfxWrap(text: string, file: string, markLine: number, script:
 
 /** The input a script takes graphics of a kind in, to move them (a sprite turned round): its first input of that
  *  kind, or of a series of them. */
-export function gfxSourceInput(spec: ScriptBlockSpec, gfx: BlockGfx): BlockPort | null {
-  return spec.inputs.find(p => p.name !== GFX_BEFORE && gfxPort(p, gfx)) ?? null;
-}
-/** the name of an input of graphics that only a script before it in a series gives (spec 10.7, Skript i serie): a
- *  script that draws its own pictures joins them with the ones made before it. It is never given the graphics drawn
- *  in the block (gfxSourceInput leaves it out), so such a script alone draws its own as it did. */
-export const GFX_BEFORE = 'before';
-const gfxPort = (p: BlockPort, gfx: BlockGfx) => (p.type.kind === 'gfx' && p.type.of === gfx) || (p.type.kind === 'list' && p.type.of.kind === 'gfx' && p.type.of.of === gfx);
+export const gfxSourceInput = (spec: ScriptBlockSpec, gfx: AsmMadeKind): BlockPort | null => madeSource(spec, gfx);
+export { GFX_BEFORE };
 /** the input of a script that takes the graphics a script before it in a series made: the one it moves (its source),
  *  else the one named before */
-export function gfxSeriesInput(spec: ScriptBlockSpec, gfx: BlockGfx): BlockPort | null {
-  return gfxSourceInput(spec, gfx) ?? spec.inputs.find(p => p.name === GFX_BEFORE && gfxPort(p, gfx)) ?? null;
-}
+export const gfxSeriesInput = (spec: ScriptBlockSpec, gfx: AsmMadeKind): BlockPort | null => madeSeriesInput(spec, gfx);
 
 /** whether the block of graphics on lines `from`-`to` of a file has a pixel drawn: a byte that is not 0 among the
  *  bytes from its label on that those lines write (as the last check has them); a screen (`cells`) a cell that is not
@@ -165,18 +155,20 @@ function gfxDrawn(world: BlockWorld, file: string, label: string, from: number, 
 
 /** The labels a script's outputs get in a block of graphics, in the order it declares them: the output that makes the
  *  graphics the block's label, each other one the label and its name after it (ship_count), a new name: one the
- *  sources do not have, or one of `own` (the labels the block's lines have now, which go with them). */
-function gfxBlockOuts(spec: ScriptBlockSpec, output: BlockPort, label: string, world: BlockWorld, own: ReadonlySet<string> = new Set()): Record<string, string> {
+ *  sources do not have, or one of `own` (the labels the block's lines have now, which go with them). In a block that is
+ *  no graphics (`data`) a script's other tables are not written unless the block had them (`had`: the outputs it
+ *  writes now): the block is one table, and a script that gives it in three ways gives it once. Its constants are. */
+export function gfxBlockOuts(spec: ScriptBlockSpec, output: BlockPort, label: string, world: BlockWorld, own: ReadonlySet<string> = new Set(), data: { had: readonly string[] } | null = null): Record<string, string> {
   const outs: Record<string, string> = { [output.name]: label }, taken = new Set<string>([label]);
   for (const p of spec.outputs) {
-    if (p === output) continue;
+    if (p === output || (data && !data.had.includes(p.name) && !(p.type.kind === 'num' && p.type.of === 'number'))) continue;
     const lohi = p.type.kind === 'list' && !!p.type.lohi, want = `${label}_${p.name}`;
     const mine = !taken.has(want) && (lohi ? [`${want}_lo`, `${want}_hi`] : [want]).every(x => own.has(x));
     const l = mine ? want : scriptBlockLabel(world, want, lohi, taken);
     outs[p.name] = l;
     for (const x of lohi ? [`${l}_lo`, `${l}_hi`] : [l]) taken.add(x);
   }
-  return Object.fromEntries(spec.outputs.map(p => [p.name, outs[p.name]]));
+  return Object.fromEntries(spec.outputs.filter(p => p.name in outs).map(p => [p.name, outs[p.name]]));
 }
 
 /**
@@ -188,12 +180,12 @@ function gfxBlockOuts(spec: ScriptBlockSpec, output: BlockPort, label: string, w
  * with them when their mark says so. `old`: the script it calls now (null: there is none of its name). `problem`: the
  * new script makes no graphics of the kind.
  */
-export function asmGfxSwitch(block: AsmScriptBlock, world: BlockWorld, script: BlockScript, gfx: BlockGfx, old: BlockScript | null): { outs: Record<string, string>; label: string; ins: Record<string, string> } | { problem: string } {
+export function asmGfxSwitch(block: AsmScriptBlock, world: BlockWorld, script: BlockScript, gfx: AsmMadeKind, old: BlockScript | null): { outs: Record<string, string>; label: string; ins: Record<string, string> } | { problem: string } {
   const spec = scriptBlockSpec(script.source, script.code), made = gfxOutputs(spec, gfx);
-  if (!made.length) return { problem: `the script "${script.name}" makes no ${BLOCK_GFX[gfx].many}: it declares no output of ${gfx} or ${gfx}[] (${script.code === 'py' ? '#' : '//'} @out frames: ${gfx}[])` };
+  if (!made.length) return { problem: noneMade(script, gfx) };
   const oldSpec = old ? scriptBlockSpec(old.source, old.code) : null;
   const was = oldSpec ? gfxOutputs(oldSpec, gfx).map(p => p.name) : [];
-  const label = (block.outs.find(o => was.includes(o.name)) ?? block.outs[0])?.label ?? scriptBlockLabel(world, made[0].name, false);
+  const label = (was.map(n => block.outs.find(o => o.name === n)).find(o => o) ?? block.outs[0])?.label ?? scriptBlockLabel(world, made[0].name, false);
   const own = new Set(block.outs.flatMap(o => [o.label, `${o.label}_lo`, `${o.label}_hi`]));
   const ins: Record<string, string> = {};
   for (const p of spec.inputs) {
@@ -201,22 +193,24 @@ export function asmGfxSwitch(block: AsmScriptBlock, world: BlockWorld, script: B
     if (given && given.value.trim() && (!oldSpec || (before && blockTypeBase(before.type) === blockTypeBase(p.type)))) ins[p.name] = given.value.trim();
   }
   const src = gfxSourceInput(spec, gfx), kept = `${label}_base`, where = world.defs.get(kept)?.[0];
+  // (a block that is no graphics: what the script before was given as its data, by whatever name it takes it)
+  const from = src && !isBlockGfx(gfx) && oldSpec ? gfxSourceInput(oldSpec, gfx) : null, data = from ? block.ins.find(i => i.name === from.name)?.value.trim() : '';
+  if (src && data && !(src.name in ins)) ins[src.name] = data;
   if (src && !(src.name in ins) && where) {
     ins[src.name] = kept;
     const f = world.files.find(x => x.path === where.file), mc = spec.inputs.find(p => p.name === 'multicolor' && p.type.kind === 'num' && p.type.of === 'bool');
     const mark = f ? asmBlockMarks([f]).marks.find(m => m.line <= where.line && m.end >= where.line) ?? asmBlockMarks([f]).marks.find(m => m.line === where.line + 1) : undefined;
     if (mc && !(mc.name in ins) && mark?.props.mc === true) ins[mc.name] = 'true';
   }
-  return { outs: gfxBlockOuts(spec, made[0], label, world, own), label, ins };
+  return { outs: gfxBlockOuts(spec, made[0], label, world, own, isBlockGfx(gfx) ? null : { had: block.outs.map(o => o.name) }), label, ins };
 }
 
 /* ---- scripts in series in a block of graphics (the Inspector's Then, spec 10.7 Skript i serie) ---- */
 
 /** A script can go on with graphics of a kind that a script before it made: it takes them in (an input of them, or of
  *  a series of them) and makes them (an output of them). */
-export function gfxScriptMoves(s: Pick<BlockScript, 'source' | 'code'>, gfx: BlockGfx): boolean {
-  const spec = scriptBlockSpec(s.source, s.code);
-  return gfxOutputs(spec, gfx).length > 0 && gfxSeriesInput(spec, gfx) != null;
+export function gfxScriptMoves(s: Pick<BlockScript, 'source' | 'code'>, gfx: AsmMadeKind): boolean {
+  return madeSpecMoves(scriptBlockSpec(s.source, s.code), gfx);
 }
 
 /** a script of a block of graphics whose scripts run in series: the values the block gives its inputs, and what it
@@ -234,10 +228,10 @@ export interface AsmGfxStep { script: BlockScript; ins: Readonly<Record<string, 
  * the others as gfxBlockOuts gives them. `problem`: the last script makes no graphics of the kind, or a script takes
  * nothing of what the one before it gives.
  */
-export function asmGfxSeries(block: AsmScriptBlock, world: BlockWorld, gfx: BlockGfx, steps: readonly AsmGfxStep[], oldLast: BlockScript | null): { ins: Record<string, string>; then: BlockStep[]; outs: Record<string, string>; label: string } | { problem: string } {
-  const specs = steps.map(x => scriptBlockSpec(x.script.source, x.script.code)), n = steps.length, many = BLOCK_GFX[gfx].many;
+export function asmGfxSeries(block: AsmScriptBlock, world: BlockWorld, gfx: AsmMadeKind, steps: readonly AsmGfxStep[], oldLast: BlockScript | null): { ins: Record<string, string>; then: BlockStep[]; outs: Record<string, string>; label: string } | { problem: string } {
+  const specs = steps.map(x => scriptBlockSpec(x.script.source, x.script.code)), n = steps.length;
   const lastSpec = specs[n - 1], made = gfxOutputs(lastSpec, gfx), last = steps[n - 1].script;
-  if (!made.length) return { problem: `the script "${last.name}" makes no ${many}: it declares no output of ${gfx} or ${gfx}[] (${last.code === 'py' ? '#' : '//'} @out frames: ${gfx}[])` };
+  if (!made.length) return { problem: noneMade(last, gfx) };
   const written = (sp: ScriptBlockSpec, given: Readonly<Record<string, string>>) => Object.fromEntries(sp.inputs.filter(p => (given[p.name] ?? '').trim()).map(p => [p.name, given[p.name].trim()]));
   const then: BlockStep[] = [];
   for (let k = 1; k < n; k++) {
@@ -257,9 +251,9 @@ export function asmGfxSeries(block: AsmScriptBlock, world: BlockWorld, gfx: Bloc
     then.push({ script: x.script, ins, takes: Object.fromEntries(sp.inputs.filter(p => p.name in takes).map(p => [p.name, takes[p.name]])) });
   }
   const oldSpec = oldLast ? scriptBlockSpec(oldLast.source, oldLast.code) : null, was = oldSpec ? gfxOutputs(oldSpec, gfx).map(p => p.name) : [];
-  const label = (block.outs.find(o => was.includes(o.name)) ?? block.outs[0])?.label ?? scriptBlockLabel(world, made[0].name, false);
+  const label = (was.map(n => block.outs.find(o => o.name === n)).find(o => o) ?? block.outs[0])?.label ?? scriptBlockLabel(world, made[0].name, false);
   const own = new Set(block.outs.flatMap(o => [o.label, `${o.label}_lo`, `${o.label}_hi`]));
-  return { ins: written(specs[0], steps[0].ins), then, outs: gfxBlockOuts(lastSpec, made[0], label, world, own), label };
+  return { ins: written(specs[0], steps[0].ins), then, outs: gfxBlockOuts(lastSpec, made[0], label, world, own, isBlockGfx(gfx) ? null : { had: block.outs.map(o => o.name) }), label };
 }
 
 /** The edits that take a script block's own lines away and keep what it wrote: its head, its @generated and its

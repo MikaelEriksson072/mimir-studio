@@ -1,12 +1,12 @@
-/* What a block of graphics is asked about, the same in the Inspector (a block of the source: AsmBlockType.tsx) and in
+/* What a block a script can make is asked about, the same in the Inspector (a block of the source: AsmBlockType.tsx) and in
  * Insert block (a block that is not there yet: AsmBlockDialog.tsx), spec 10.7 (Samma val i Insert block och i
- * inspektorn): GfxScriptFields is the block's Script (the button that says the script and opens the window it is chosen
+ * inspektorn); the Inspector has it for every kind of block, Insert block for graphics. GfxScriptFields is the block's Script (the button that says the script and opens the window it is chosen
  * in, ✕ for none, the script's inputs each a field with how it reads under it, and the scripts that go on with what it
  * made, in series: Then, Before, Remove, Then another), and CountStepper how many sprites or chars it has (−, a number,
  * +). They draw and ask; what a choice does is the caller's: the Inspector changes the source and runs the script, Insert
  * block keeps it for the block it is about to write and runs the script for its preview. */
 import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { BLOCK_GFX, type BlockGfx, type BlockInputInfo } from '@mimir/core';
+import { isBlockGfx, madeOutType, madeWords, type AsmMadeKind, type BlockInputInfo } from '@mimir/core';
 import type { AsmScriptIn } from '../store/asmlink';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
@@ -17,9 +17,6 @@ import { stepColor, typeTone } from '../lib/kindcolor';
 
 /** a step's colour, for its frame (--gfs) */
 const hue = (k: number): CSSProperties => ({ '--gfs': stepColor(k) }) as CSSProperties;
-
-/** what a script that makes graphics declares, as the Script says it to one who has none yet */
-const OUT_TYPE: Record<BlockGfx, string> = { sprite: 'sprite[]', char: 'char[]', bitmap: 'bitmap', screen: 'screen' };
 
 /** an input of a block's script as its field shows it, from how the block reads it (scriptBlockPrepare's rows) */
 export const scriptInRow = (i: BlockInputInfo): AsmScriptIn => ({
@@ -34,7 +31,7 @@ export const scriptInRow = (i: BlockInputInfo): AsmScriptIn => ({
 export interface GfxScriptStep { script: string; text?: string; key: string | null; known: boolean; lang: string | null; ins: readonly AsmScriptIn[] }
 
 export interface GfxScriptFieldsProps {
-  gfx: BlockGfx;
+  gfx: AsmMadeKind;
   /** the assembler's comment mark, for what a script declares */
   cm: string;
   /** a script runs: nothing can be changed meanwhile */
@@ -74,7 +71,9 @@ export interface GfxScriptFieldsProps {
 type Picking = { what: 'first' | 'more' } | { what: 'step' | 'between'; k: number };
 
 export function GfxScriptFields(p: GfxScriptFieldsProps) {
-  const { gfx, cm, script: sb, then } = p, g = BLOCK_GFX[gfx], busy = !!p.busy;
+  const { gfx, cm, script: sb, then } = p, g = madeWords(gfx), busy = !!p.busy;
+  // (what a script that goes on with them does, and how a script says that it makes them)
+  const such = isBlockGfx(gfx) ? ' (turns them round, flips them, dissolves them)' : '', declares = isBlockGfx(gfx) ? `@out frames: ${madeOutType(gfx)}` : `@out data: ${madeOutType(gfx)}`;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   // (the window a script is chosen in, and what it is open for: the block's script, another after the last (`more`),
   // the one at `k` of the series in place of it (`step`), or one put before that one (`between`))
@@ -134,7 +133,7 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
     if (!sb) return null;
     if (picking.what === 'more') {
       const last = then.length ? then[then.length - 1].script : sb.script;
-      return { title: 'Then another', hint: <>Another script after {last}, in series: it takes the {g.many} that one made and goes on with them (turns them round, flips them, dissolves them). The block's lines are then what the last script gives.</>, current: null, items: p.movers, pick: row => p.onThen(row) };
+      return { title: 'Then another', hint: <>Another script after {last}, in series: it takes the {g.many} that one made and goes on with them{such}. The block's lines are then what the last script gives.</>, current: null, items: p.movers, pick: row => p.onThen(row) };
     }
     if (!('k' in picking)) return null;
     const k = picking.k, st = then[k];
@@ -168,7 +167,7 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
         </div>
       </div>
       {picker && <ScriptPicker title={picker.title} hint={picker.hint} items={picker.items} current={picker.current} onClose={() => setPicking(null)} onPick={row => { setPicking(null); picker.pick(row); }}
-        noOwn={<>No script of the project or the library {picker.fresh ? `makes ${g.many} yet: one says so with ` : `takes ${g.many} in and makes them yet: one says so with an input of them and `}<span className="mono">{cm} @out frames: {OUT_TYPE[gfx]}</span>. The tab Templates has ready ones{picker.fresh ? ', and New script below starts an empty one' : ''}.</>}
+        noOwn={<>No script of the project or the library {picker.fresh ? `makes ${g.many} yet: one says so with ` : `takes ${g.many} in and makes them yet: one says so with an input of them and `}<span className="mono">{cm} {declares}</span>. {p.first.some(r => r.from === 'template') || isBlockGfx(gfx) ? 'The tab Templates has ready ones' : 'No template does'}{!picker.fresh ? '' : isBlockGfx(gfx) ? ', and New script below starts an empty one' : `, and New script below starts one that has the block's ${g.many}`}.</>}
         actions={picker.fresh ? (['js', 'py'] as const).map(code => ({ label: `New script · ${codeWord(code)}`, title: `A new script to start from, in ${codeWord(code)}: it goes in the project's scripts, to write as you like`, onClick: () => { setPicking(null); p.onNew(code); } })) : undefined} />}
       {sb && <>
         {/* the scripts after it, in series: each goes on with what the ones before it made */}
@@ -201,7 +200,7 @@ export function GfxScriptFields(p: GfxScriptFieldsProps) {
           <div className="gfs-body">
             <div className="field">
               <ScriptPickButton label="Then another" value="" disabled={busy || !!p.stuck || !anyMover} text={anyMover ? 'Another script goes on with them…' : `No script takes ${g.many} in yet`}
-                title={`Another script after ${last}, in series: it takes the ${g.many} that one made and goes on with them (turns them round, flips them, dissolves them). The block's lines are then what the last script gives`} onOpen={() => setPicking({ what: 'more' })} />
+                title={`Another script after ${last}, in series: it takes the ${g.many} that one made and goes on with them${such}. The block's lines are then what the last script gives`} onOpen={() => setPicking({ what: 'more' })} />
             </div>
           </div>
         </div>

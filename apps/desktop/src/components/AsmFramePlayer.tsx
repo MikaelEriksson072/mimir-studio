@@ -26,13 +26,13 @@ const blankFrame = (gfx: BlockGfx, tile: { cols: number; rows: number }) => {
   return { w, h, px: new Uint8Array(w * h) };
 };
 
-export function AsmFramePlayer({ b, span, look }: { b: AsmBlockScript; span: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors } }) {
+export function AsmFramePlayer({ b, gfx, span, look }: { b: AsmBlockScript; gfx: BlockGfx; span: { start: Addr; end: Addr }; look: { mc: boolean; colors: GfxColors } }) {
   const check = useAsmLink(s => s.check);
   // a charset's tile: its script's cols and rows
   // (scripts in series: the last one that is given them as a value; one that takes them has the one before it's)
   const insOf = b.sb ? [...b.sb.then.map(x => x.ins).reverse(), b.sb.ins] : [];
   const val = (name: string) => { for (const ins of insOf) { const i = ins.find(x => x.name === name && !x.takes); if (i) return inputNumber(i.calc ?? i.shown ?? i.text); } return null; };
-  const scriptTile = b.gfx === 'char' && val('cols') != null && val('rows') != null ? { cols: val('cols')!, rows: val('rows')! } : null;
+  const scriptTile = gfx === 'char' && val('cols') != null && val('rows') != null ? { cols: val('cols')!, rows: val('rows')! } : null;
   // what the block's script gives with it: a bitmap's colour cycle, the screens' colour RAM, the chars' colours
   // (as many bytes as the block's lines write there, at most `n`)
   const outBytes = (name: string, n: number) => {
@@ -42,10 +42,10 @@ export function AsmFramePlayer({ b, span, look }: { b: AsmBlockScript; span: { s
   const countAt = (() => { const o = b.sb?.outs.find(x => x.name === 'count'); return o && check ? check.names.get(o.label) ?? null : null; })();
   const gives = useMemo(() => (check ? {
     bytes: check.asm.mem.slice(span.start, span.end), count: countAt,
-    cycle: b.gfx === 'bitmap' ? outBytes('cycle', 12) : null, colorram: b.gfx === 'screen' ? outBytes('colorram', 32000) : b.gfx === 'char' ? outBytes('colorram', 256) : null,
+    cycle: gfx === 'bitmap' ? outBytes('cycle', 12) : null, colorram: gfx === 'screen' ? outBytes('colorram', 32000) : gfx === 'char' ? outBytes('colorram', 256) : null,
   } : null), [check, span.start, span.end, b, countAt]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!gives) return null;
-  return <FramesPlayer gfx={b.gfx} {...gives} look={look} tile={scriptTile} />;
+  return <FramesPlayer gfx={gfx} {...gives} look={look} tile={scriptTile} />;
 }
 
 /** what FramesPlayer plays: the graphics' bytes and what is drawn with them (lib/frames.ts FrameLook): how many frames

@@ -233,7 +233,7 @@ export const scriptBlockEdited = (text: string, b: AsmScriptBlock): boolean => b
  *  its mark says it is colours (the editor draws them as a picture, when it draws pictures) */
 export interface ScriptBlockTable { label: string; line: number; end: number; colours?: boolean }
 /** the marks of the blocks whose lines are .byte or .word (graphics are pictures in the editor, texts .text lines) */
-const TABLE_MARK = new RegExp(`${C}@block[ \\t]+(?:data|table|words)\\b`);
+const TABLE_MARK = new RegExp(`${C}@block[ \\t]+(?:data|table|words|music|fill)\\b`);
 /** a mark's word that says its bytes are colours (`@block table colours=14`) */
 const COLOURS_MARK = /@block[ \t]+\w+[^\n]*?[ \t,]colou?rs?(?:=\d+)?(?:[\s,]|$)/i;
 /** a label alone on its line, at its start (`sine:`, 64tass `sine`), a comment after it or none */
@@ -241,7 +241,7 @@ const LABEL_ALONE = /^([A-Za-z_][\w.]*):?\s*(?:(?:\/\/|;).*)?$/;
 const VALUES = /^\s+\.(?:byte|word)\b/i;
 
 /** The tables in the script blocks of a source that the editor folds (spec 10.7, *Tabellerna hopfällda*): an output
- *  written as lines of .byte or .word, between its `@block data`, `table` or `words` and its `@end`, a table under each
+ *  written as lines of .byte or .word, between its `@block data`, `table`, `words`, `music` or `fill` and its `@end`, a table under each
  *  label at the start of a line (low and high bytes are two), when more than one line of values is under it and the
  *  lines under it are indented (as Mimir writes them: the editor folds the lines indented under a line, so its fold
  *  starts at the label). Blocks not run yet have none. */
@@ -357,6 +357,9 @@ export interface ScriptBlockJob {
   /** the scripts that run after `script`, in order (none: the block calls one script). `ins` are then the first
    *  script's inputs, `outs` the last one's outputs */
   then?: readonly BlockStep[];
+  /** the marks the outputs' blocks have, by the output's name: what is after `@block` (music init=$1000 play=$1003).
+   *  Missing: those the block's lines have now (scriptBlockMarks) */
+  marks?: Readonly<Record<string, string>>;
 }
 
 /** an input as a block has it: what was written for it, its value (and that in a few words), the table it was read
@@ -638,6 +641,42 @@ interface OutputText {
   code?: { raw: string[]; at: CodeBytesAt[]; rawAt: CodeBytesAt[]; names: string[] };
 }
 
+/** a mark's words a block keeps when a script writes its lines: the kinds a script's type does not say */
+const KEPT_MARK = /^(music|data|table|words|fill|text|bytes|sid)\b/i;
+/**
+ * The marks the blocks a script block wrote have, by the output's name (the words after `@block`): a block of music
+ * stays music with its init and play, a table a table, when its script gives its bytes again. A mark is the output's
+ * whose label is among its lines or just above it; the only one of a block whose lines are still its own (it was given
+ * the script just now, and has no label) is what its script gives.
+ */
+export function scriptBlockMarks(text: string, block: AsmScriptBlock, outs: Readonly<Record<string, string>>): Record<string, string> {
+  const lines = text.split(/\r?\n/), marks: { words: string; labels: Set<string> }[] = [], out: Record<string, string> = {};
+  const label = (l: string | undefined) => (l == null ? null : /^\s*([A-Za-z_]\w*):/.exec(l)?.[1] ?? /^([A-Za-z_]\w*)(?=\s|$)/.exec(l)?.[1] ?? null);
+  let open: (typeof marks)[number] | null = null;
+  for (let n = (block.made?.line ?? block.head) + 1; n < (block.end ?? block.last + 1); n++) {
+    const l = lines[n - 1] ?? '', m = /^\s*(?:\/\/|;)\s*@block\b\s*(.*)$/.exec(l);
+    if (m) {
+      marks.push(open = { words: m[1].replace(/\s*(?:\/\/|;).*$/, '').trim(), labels: new Set() });
+      const above = label(lines[n - 2]);
+      if (above && LABEL_ALONE.test((lines[n - 2] ?? '').trim())) open.labels.add(above);
+    } else if (/^\s*(?:\/\/|;)\s*@end\b/.test(l)) open = null;
+    else if (open) { const x = label(l); if (x) open.labels.add(x); }
+  }
+  for (const [name, now] of Object.entries(outs)) {
+    const was = block.outs.find(o => o.name === name)?.label;
+    const m = marks.find(x => (was && x.labels.has(was)) || x.labels.has(now.trim()));
+    if (m) out[name] = m.words;
+  }
+  if (!Object.keys(out).length && marks.length === 1) for (const name of Object.keys(outs)) out[name] = marks[0].words;
+  return Object.fromEntries(Object.entries(out).filter(([, w]) => KEPT_MARK.test(w)));
+}
+/** the mark an output of numbers or records is written with: its block's own words, when its type says no kind itself
+ *  (table, colours, low and high bytes) and the block is more than plain data that words are now written in */
+function keptMark(t: BlockType, own: string, was: string | undefined): string {
+  if (!was || (t.kind === 'list' && (t.table || t.colours || t.lohi))) return own;
+  return /^(data|bytes)\b/i.test(was) && !/^data\b/.test(own) ? own : was;
+}
+
 /** An output's lines: a block of its kind with its label (a number: a constant), and the bytes its label is to have. */
 /** how many numbers an output writes a line: its type's number, or the value of the input it names (1 to 64; none: 8) */
 const linePer = (line: number | string | undefined, counts: Readonly<Record<string, unknown>>): number | null => {
@@ -650,8 +689,10 @@ const lineCount = (line: number | string | undefined, counts: Readonly<Record<st
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(1, Math.min(ASM_COLOURS_ROW_MAX, Math.floor(v))) : null;
 };
 
-function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLang, counts: Readonly<Record<string, unknown>>, encBefore: string, rules: AsmFormatRules, taken: (name: string) => boolean): OutputText {
+function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLang, counts: Readonly<Record<string, unknown>>, encBefore: string, rules: AsmFormatRules, taken: (name: string) => boolean, was?: string): OutputText {
   const tass = langIs(lang) === '64tass', cm = tass ? ';' : '//', t = p.type;
+  /** the block's lines with the mark it had */
+  const marked = (ls: string[]) => ls.map((l, k) => { const m = k < 2 ? /^(\s*(?:\/\/|;) @block )(.*)$/.exec(l) : null; return m ? m[1] + keptMark(t, m[2], was) : l; });
   const said = oneLine(`${p.name}: ${p.typeText}${p.comment ? ` · ${p.comment}` : ''}`);
   const cmt = (line: string, note: string) => `${line.padEnd(Math.max(tass ? 40 : 48, line.length + 2))}${cm} ${note}`;
   const strip = (s: string) => s.replace(/\n$/, '').split('\n');
@@ -697,7 +738,7 @@ function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLan
     const b = asmBlockText({ kind: t.kind === 'list' && (t.table || t.colours) ? 'table' : 'data', lang, name: label, bytes: new Uint8Array(0), at: null, as: lohi ? 'lohi' : two ? 'words' : 'bytes', values: nums.list.map(v => fmtNum(nums.of, v)), note: said, per: t.kind === 'list' ? linePer(t.line, counts) : null, colours });
     const n = nums.list.length;
     return {
-      lines: strip(b.text), what: lohi ? `two tables of ${plural(n, 'byte')}` : two ? `${plural(n, 'word')}, ${plural(bytes.length, 'byte')}` : plural(n, 'byte'),
+      lines: marked(strip(b.text)), what: lohi ? `two tables of ${plural(n, 'byte')}` : two ? `${plural(n, 'word')}, ${plural(bytes.length, 'byte')}` : plural(n, 'byte'),
       expect: lohi ? [{ label: `${label}_lo`, bytes: bytes.subarray(0, n) }, { label: `${label}_hi`, bytes: bytes.subarray(n) }] : [{ label, bytes }], bytes: bytes.length,
     };
   }
@@ -737,7 +778,7 @@ function outputText(p: BlockPort, value: unknown, label: string, lang: ScriptLan
     what = `${plural(a.length, t.of.kind === 'record' ? 'record' : 'row')}${size != null ? ` of ${plural(size, 'byte')}` : ''}, ${plural(bytes.length, 'byte')}`;
   } else { write(runs(t, value, '', []), ''); what = `a record, ${plural(bytes.length, 'byte')}`; }
   lines.push(`${cm} @end`);
-  return { lines, what, expect: [{ label, bytes }], bytes: bytes.length };
+  return { lines: marked(lines), what, expect: [{ label, bytes }], bytes: bytes.length };
 }
 
 /* ---- an output that is code: the script's lines checked, its bytes written as the instructions they are ---- */
@@ -1022,11 +1063,12 @@ export function scriptBlockFinish(job: ScriptBlockJob, prep: ScriptBlockPrepared
   const counts: Record<string, unknown> = { ...outInputs };
   for (const p of outSpec.outputs) if (p.type.kind === 'num' && !(p.name in counts) && typeof run.outputs[p.name] === 'number') counts[p.name] = run.outputs[p.name];
   const lineNames = new Set(outs.flatMap(p => (p.type.kind === 'list' && typeof p.type.line === 'string' ? [p.type.line] : [])));
+  const marks = job.marks ?? (block ? scriptBlockMarks(job.text, block, job.outs) : {});
   for (const p of outs) {
     if (!(p.name in run.outputs)) { problems.push(`the script gave no output ${p.name}: block.output("${p.name}", …) gives it`); continue; }
     try {
       const value = blockValue(p.type, run.outputs[p.name], p.name, outInputs);
-      const o = outputText(p, value, job.outs[p.name].trim(), lang, counts, encBefore, W.format ?? DEFAULT_ASM_FORMAT, n => labels.has(n) || !!inSources(n));
+      const o = outputText(p, value, job.outs[p.name].trim(), lang, counts, encBefore, W.format ?? DEFAULT_ASM_FORMAT, n => labels.has(n) || !!inSources(n), marks[p.name]);
       // the names a code's own lines define are new ones
       for (const n of o.code?.names ?? []) {
         const d = inSources(n);
@@ -1467,7 +1509,7 @@ export function scriptBlockCopyName(world: BlockWorld, block: Pick<AsmScriptBloc
 export function scriptBlockCopy(job: ScriptBlockJob, name: string): { job: ScriptBlockJob; problem: string | null } {
   const b = job.block;
   if (!b) return { job, problem: 'there is no block to copy' };
-  const copy: ScriptBlockJob = { ...job, block: null, at: b.last + 1, outs: scriptBlockCopyLabels(b, name) };
+  const copy: ScriptBlockJob = { ...job, marks: scriptBlockMarks(job.text, b, job.outs), block: null, at: b.last + 1, outs: scriptBlockCopyLabels(b, name) };
   const say = (problem: string | null) => ({ job: copy, problem });
   if (b.end == null) return say('the block has no @endscript line, so where it ends is not known: write one first');
   if (!b.outs.length) return say('the block has no @out line, so the copy has no label to give the new name');

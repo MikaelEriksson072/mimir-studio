@@ -4,16 +4,16 @@
  * around them, in the editor (AssemblerView's setBlockType). The types are the re-assembler's Mark as, by its names:
  * text in each encoding, which the mark then says. Shown when those lines' bytes are the Inspector's block's. A sprite
  * or charset block's count is under it (AsmBlockCountRow): − takes its last sprite or char away, + puts an empty one
- * after its last, or a number typed (AssemblerView's setBlockCount, core asmBlockCountEdits). A block of graphics
- * (sprites, a charset, a bitmap, a screen) has its Script under them (AsmBlockScriptRow): a script that makes its
- * graphics, its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts), with the scripts that go on with
- * what it made under it, in series (Then: spec 10.7, Skript i serie); and its frames played
- * (AsmFramePlayer), scripted or not. Data or a table has Colours (AsmColoursRow): its bytes made the C64's colours by
+ * after its last, or a number typed (AssemblerView's setBlockCount, core asmBlockCountEdits). Every marked block has
+ * its Script under them (AsmBlockScriptRow): a script that makes its graphics, or its music, data, table, text, words
+ * or fill from what it had (core asm-data-scripts.ts), its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts), with the scripts that go on with
+ * what it made under it, in series (Then: spec 10.7, Skript i serie); and graphics have their frames
+ * played (AsmFramePlayer), scripted or not. Data or a table has Colours (AsmColoursRow): its bytes made the C64's colours by
  * its mark's word `colours`, or by the type of the output of the script that writes it (AssemblerView's
  * setBlockColours); a block of colours has its frames played as raster bars, a colour wash and a row each frame
  * (AsmColourPlayer). */
 import { useMemo, type ReactNode } from 'react';
-import { ASM_TYPE_CHOICES, BLOCK_GFX, asmLineSpans, asmTypeChoiceOf, h4, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
+import { ASM_TYPE_CHOICES, asmLineSpans, asmTypeChoiceOf, h4, isBlockGfx, madeOutType, madeWords, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
 import { useAsmLink, type AsmScriptDo } from '../store/asmlink';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
@@ -120,12 +120,9 @@ function AsmColourPlayer({ t }: { t: AsmTypeTarget }) {
   );
 }
 
-/** what a script that makes graphics declares, as the Inspector's Script says it to one who has none yet */
-const OUT_TYPE: Record<string, string> = { sprite: 'sprite[]', char: 'char[]', bitmap: 'bitmap', screen: 'screen' };
-
 /**
- * The Inspector's Script of a block of graphics (spec 10.7, Grafik ur ett skript): the script that makes its graphics,
- * chosen from those of the project and the library that make graphics of its kind, or a new one to start from. With
+ * The Inspector's Script of a block (spec 10.7, Grafik ur ett skript, Skript för alla blocktyper): the script that makes
+ * its graphics or its data, chosen from those of the project and the library that make its kind, or a new one to start from. With
  * one: how the block stands, ▶ Run, Edit… (the script block's dialog), and the script's inputs, each a field: a value
  * typed (Enter) runs the script with it, and the block's lines grow or shrink with what it makes. The fields are
  * GfxScriptFields, which Insert block has too (AsmGfxScript.tsx): here each choice changes the source and runs.
@@ -136,7 +133,7 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
   const rows = useMemo(() => (b ? { first: [...b.choices.map(c => c.row), ...b.starters.map(x => x.row)], movers: [...b.movers.map(c => c.row), ...b.moverStarters.map(x => x.row)] } : { first: [], movers: [] }), [b?.choices, b?.starters, b?.movers, b?.moverStarters]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!mine || !b) return null;
   const sb = b.sb;
-  const g = BLOCK_GFX[b.gfx], cm = lang === '64tass' ? ';' : '//', ask = (d: AsmScriptDo) => useAsmLink.getState().request('blockScript', { scriptDo: d });
+  const g = madeWords(b.gfx), gfx = isBlockGfx(b.gfx) ? b.gfx : null, dataIn = sb?.data ? sb.ins.find(i => i.name === sb.data) ?? null : null, cm = lang === '64tass' ? ';' : '//', ask = (d: AsmScriptDo) => useAsmLink.getState().request('blockScript', { scriptDo: d });
   const listed = new Set(b.choices.map(c => c.name));
   /** a script's language, as a button says it after its name (a script that is not there: nothing) */
   const langOf = (name: string) => { const c = b.choices.find(x => x.name === name) ?? b.movers.find(x => x.name === name); return c ? codeWord(c.code) : null; };
@@ -146,6 +143,7 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
     if (row.from === 'template') ask({ do: 'thenTemplate', name: row.name, code: row.code, ...at });
     else ask({ do: 'then', script: row.name, ...at });
   };
+  const mono = (x: string) => <span className="mono">{x}</span>;
   return (
     <GfxScriptFields gfx={b.gfx} cm={cm} busy={b.busy} first={rows.first} movers={rows.movers} stuck={sb?.state === 'broken'}
       script={sb ? { script: sb.script, key: listed.has(sb.script) ? sb.script : null, known: listed.has(sb.script), lang: langOf(sb.script), ins: sb.ins } : null}
@@ -154,10 +152,12 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
       onNoScript={() => ask({ do: 'remove' })} onNew={code => ask({ do: 'new', code })} onThen={then} onThenRemove={step => ask({ do: 'thenRemove', step })}
       onInput={(step, name, value) => ask({ do: 'input', name, value, ...(step ? { step } : {}) })}
       none={<>
-        <p className="muted small">{b.choices.length
+        <p className="muted small">{!gfx
+          ? <>A script can make the block's {g.many} from the ones it has: it is given them as its input {mono('data')} ({mono('block.inputs.data')}) and gives the block's lines with {mono('block.output("data", …)')} ({mono(`${cm} @out data: ${madeOutType(b.gfx)}`)}). The ones the block has now stay in the source beside it, so every run starts from them. New script starts from one that gives them back as they are{b.choices.length + b.starters.length ? '; a script that takes nothing in makes its own in their place' : ''}.</>
+          : b.choices.length
           ? <>A script can make the block's {g.many}: its lines are then what the script makes, as many as it makes (the label stays). What the block has now is replaced, one step to undo.</>
-          : <>No script of the project or the library makes {g.many} yet: one says so with <span className="mono">{cm} @out frames: {OUT_TYPE[b.gfx]}</span> and gives them with <span className="mono">block.output("frames", …)</span>. New script starts from one{b.starters.length > 0 ? <>, and a template to start from is one ready made ({new Set(b.starters.map(x => x.name)).size} animations, in JavaScript and Python, added to the project)</> : null}.</>}</p>
-        <AsmFramePlayer b={b} span={span} look={look} />
+          : <>No script of the project or the library makes {g.many} yet: one says so with <span className="mono">{cm} @out frames: {madeOutType(b.gfx)}</span> and gives them with <span className="mono">block.output("frames", …)</span>. New script starts from one{b.starters.length > 0 ? <>, and a template to start from is one ready made ({new Set(b.starters.map(x => x.name)).size} animations, in JavaScript and Python, added to the project)</> : null}.</>}</p>
+        {gfx && <AsmFramePlayer b={b} gfx={gfx} span={span} look={look} />}
       </>}
       status={sb && <>
         <div className="insp-asm-script-state" role="status" aria-label="How the block stands">
@@ -175,7 +175,8 @@ function AsmBlockScriptRow({ t, lang, span, look }: { t: AsmTypeTarget; lang: Sc
       </>}
       stepButtons={k => { const st = sb?.then[k]; return st?.from === 'project' ? <button type="button" className="btn small" onClick={() => ask({ do: 'show', step: k + 1 })} title="Show the script in the Scripts tab">Show {st.script}</button> : null; }}>
       {sb && <>
-        <AsmFramePlayer b={b} span={span} look={look} />
+        {gfx && <AsmFramePlayer b={b} gfx={gfx} span={span} look={look} />}
+        {dataIn?.given && <p className="small" aria-label="The block's own data">{/^[["']/.test(dataIn.text) ? <>The block's own {g.many} are written in the input {mono(dataIn.name)}: change them there.</> : <>The block's own {g.many} are {mono(dataIn.text)} in the source: change them there, then Run.</>} The script has them in {mono(`block.inputs.${dataIn.name}`)}.</p>}
         <p className="muted small">{sb.then.length ? <>The scripts run in series, each with what the one before it made, and the last one writes {sb.outs.map(o => o.label).join(', ') || 'nothing'} ({[sb.script, ...sb.then.map(x => x.script)].join(' → ')}, line {sb.line}).</> : <>The script writes {sb.outs.map(o => o.label).join(', ') || 'nothing'} ({sb.script} line {sb.line}).</>} Its lines grow and shrink with what {sb.then.length ? 'they make' : 'it makes'}: change them in the script or its inputs, not by hand.</p>
       </>}
     </GfxScriptFields>

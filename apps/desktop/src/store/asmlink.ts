@@ -3,7 +3,7 @@
  * Graphics, Memory, the inspector and the Explorer, show it); the window asks it to show an address's line in the
  * sources, to run or build, and to write what is not written yet before the window closes or the project does. */
 import { create } from 'zustand';
-import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmBlockCount, AsmByteChange, AsmC64Note, AsmCheck, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockGfx, BlockKind, CodeLibBuilt, CodeLibKind, ScriptBlockState, ScriptLang, Settings, TextEncoding } from '@mimir/core';
+import type { ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugLive, ScriptDebugRequest, Addr, AnalysisResult, AsmBlockKind, AsmBlockCount, AsmByteChange, AsmC64Note, AsmCheck, AsmMadeKind, AsmProgram, AsmTemplateId, AsmTypeTarget, BlockKind, CodeLibBuilt, CodeLibKind, ScriptBlockState, ScriptLang, Settings, TextEncoding } from '@mimir/core';
 import type { BlockChoice, McpBlockAsk, McpBlockJob, McpBlockScript, ScriptBlockPlan, ScriptBlockStatus } from '@mimir/core';
 import type { LibraryRef } from './library';
 import type { ScriptPick } from '../lib/scriptpick';
@@ -64,11 +64,11 @@ export type AsmScriptDo = { do: 'add' | 'switch'; script: string } | { do: 'new'
 export interface AsmScriptIn { name: string; type: string; comment: string; text: string; given: boolean; shown?: string; calc?: string; problem?: string; takes?: { from: string; script: string; input?: boolean };
   /** the values its field offers as a list, the one of them `text` is, and the script's own value as the list says it */
   choices?: BlockChoice[]; choice?: string; own?: string }
-/** the Inspector's Script of the block of graphics at the caret: the block (its mark), the scripts that can make its
- *  graphics, the script block it is in (how it stands, its inputs as the block gives them and as they read, the labels
+/** the Inspector's Script of the block at the caret (graphics, or music, data, a table, text, words, a fill): the
+ *  block (its mark), the scripts that can make its lines, the script block it is in (how it stands, its inputs as the block gives them and as they read, the labels
  *  its outputs get), and whether a script block runs now */
 export interface AsmBlockScript {
-  file: string; markLine: number; gfx: BlockGfx;
+  file: string; markLine: number; gfx: AsmMadeKind;
   /** (`row`: as the window a script is chosen in lists it, with what it does and how it is sorted) */
   choices: { name: string; from: 'project' | 'library'; code: 'js' | 'py'; row: ScriptPick }[];
   /** the templates that make graphics of the block's kind (the sprite animations), to start from: added to the project */
@@ -84,6 +84,8 @@ export interface AsmBlockScript {
     /** the scripts that run after it, in series, each with its inputs (none: the block calls one script) */
     then: { script: string; from: 'project' | 'library' | null; ins: AsmScriptIn[] }[];
     outs: { name: string; label: string }[];
+    /** a block that is no graphics: the input its script takes the block's own data in (null: it takes none) */
+    data: string | null;
   } | null;
   busy: boolean;
 }

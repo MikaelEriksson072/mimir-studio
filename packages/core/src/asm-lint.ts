@@ -164,7 +164,7 @@ export function asmLint(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names' |
   if (sed && !cld) add({ ...sed, level: 'info', kind: 'sed', msg: 'sed and no cld in the program: ADC and SBC count in decimal digits from here on, also in the routines it calls and an IRQ\'s' });
 
   // labels never used: defined in the project's sources (name:), written nowhere else (a test's comment counts as a
-  // use; constants are left out: a file of them names many a program does not need)
+  // use, and so does a script block's input, `@in data = speeds_base`: its script reads that table; constants are left out: a file of them names many a program does not need)
   const defs = new Map<string, { file: string; line: number }>(), uses = new Map<string, number>();
   for (const f of files) {
     for (const n of asmNames(f.text, lang)) {
@@ -175,6 +175,8 @@ export function asmLint(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names' |
     for (const raw of f.text.split(/\r?\n/)) {
       const { comment } = split(raw, lang);
       if (/@(test|with|expect)\b/.test(comment)) for (const m of comment.matchAll(/[A-Za-z_]\w*/g)) uses.set(m[0], (uses.get(m[0]) ?? 0) + 1);
+      const given = /^\s*(?:\/\/|;)\s*@in\s+\w+\s*=(.*)$/.exec(raw);
+      if (given) for (const m of given[1].matchAll(/[A-Za-z_]\w*/g)) uses.set(m[0], (uses.get(m[0]) ?? 0) + 1);
     }
   }
   const start = c.entry != null ? [...c.names].filter(([, v]) => v === c.entry).map(([n]) => n) : [];

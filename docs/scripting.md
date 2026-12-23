@@ -1294,6 +1294,34 @@ screen's colours from `colorram` (1000 a frame, or 1000 for all), a charset's th
 multicolour 8 and more is a multicolour char) and a bitmap's colour steps from `cycle` (3 bytes a step: `$d021`, the
 screen's byte, colour RAM's). A script of your own that uses the same names plays as theirs do.
 
+### <a id="g-script-block-data"></a>A script for any block: its own data
+
+The Inspector's **Script** is there for every marked block, not only graphics: music, data, a table, text, words and a
+fill. The script gets what the block had in its input `data` and gives the block's new lines with its output:
+
+```js
+// @in  data: byte[]          // the block's own bytes
+// @in  add:  sbyte = 0       // added to each byte
+// @out data: byte[]          // the bytes, under the block's label
+
+const { data, add } = block.inputs;
+block.output("data", data.map((b) => (b + add) & 255));
+```
+
+`data` is the block as it was before the script. Mimir keeps it in the source as a block of its own after the script's
+(`speeds_base` for a block `speeds`), so each run starts from the same values, and you can change them there.
+
+- **The input**: the one called `data`; without one, `source`; without that, the first series with no value of its own
+  (`byte[]`, or `byte[] = []`). A script with none of them makes the block from nothing, as a sine does.
+- **Its type** says how you get the bytes: `byte[]` as numbers, `word[]` as 16-bit numbers, `text` or `textsc` (screen
+  codes) as a text, `text zero[]` as a list of texts that each end with a 0, `{ x: byte, y: byte }[]` as records.
+- **The output** is the first series of numbers or records, or text, that suits the block: words for a block of words, a
+  text for a text. The block keeps its mark, so music still has its `init` and `play`. Constants
+  (`// @out size: number`) get the block's label with their name after it.
+
+**New script** in the Inspector's window writes such a script for the block at the caret, with the type its data reads
+as. It gives the data back unchanged until you change it or one of its inputs.
+
 ### <a id="g-script-block-series"></a>Scripts in series
 
 A script block can call several scripts one after the other (in the block's dialog and in the Inspector: **Then**).

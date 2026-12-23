@@ -308,7 +308,7 @@ with a warning on the line, listed under **Problems → Likely mistakes**:
   `.pseudopc` block (64tass: `.logical`) counts as pointed at by the addresses it runs at.
 - `jmp ($xxff)`, which takes the high byte of the address from `$xx00`.
 - `sed` with no `cld` anywhere (information).
-- A label that is never used (information). A label of sprites, a charset, a bitmap or a screen (a block marked
+- A label that is never used (information). A table a script block is given (`@in data = speeds_base`) is used. A label of sprites, a charset, a bitmap or a screen (a block marked
   `@block sprite` …) is left out: the VIC finds them by the sprite pointers and `$d018`, not by the name.
 
 The quick fix (`Ctrl+.` on the line) has **Put # before the value**, and **It is meant: mark the line // @ok**, which
@@ -939,6 +939,30 @@ guide](../scripting.md#g-script-block-gfx).
 
 A new block can be made by a script as it goes in, without the inspector first: [Insert block](#insert-block) has the
 same **Script**, with the same window, inputs and series.
+
+### A script for music, data, tables and text
+
+Every other marked block has the inspector's **Script** too: music, data, a table, text, words and a fill. The script
+gets what the block holds and writes the block's new lines, so you can add a number to a table, turn a text round or
+change a byte of a tune, and do it again with other values.
+
+1. Put the caret in the block. If it has no mark, choose its **Type** in the inspector first.
+2. Click the button under **Script** and choose **New script · JavaScript** or **New script · Python**, or a script
+   from the list. A script such as a sine makes its own values in place of the block's.
+3. Type a value in one of the script's inputs and press Enter. The new script has `add` and `mask` for bytes, `add` for
+   words, `reverse` for a text, and `at` and `value` for music. Before that the block is what it was.
+4. **Show the script** opens it in the Scripts tab, to write what you want. The block's data is `block.inputs.data`.
+
+The block's own values stay in the source in a block after it, named after it: `speeds_base` for `speeds`. Every run
+starts from them. Change them there, then **Run**. They take as much memory as the block does. Where there is
+no room after the block they go at the end of the file, and where there is none there either, up to 1024 bytes are written
+in the block's `@in` line. A larger block then gets no script, and the toast says why.
+
+The block keeps its address, its label and its type; music keeps its init and play. **Then** lists the scripts that
+can go on with what the first one gives. **No script** leaves the lines as the script made them; `speeds_base` stays until you delete it.
+
+The program must assemble, and the block must end with `// @end`, for it to be given a script. How to write one is in [the
+scripting guide](../scripting.md#g-script-block-data).
 
 ### Sprite animations
 

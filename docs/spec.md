@@ -6422,6 +6422,35 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       skrivet på nytt, skripten att börja från i JavaScript och Python, och skriptguidens exempel) och e2e
       "the Inspector's Script in the Assembler …" (`assembler.spec.ts`: nytt skript, en input, ångra, *No script*, och
       projektets skript valt igen).
+  - **Skript för alla blocktyper** (`asm-made-kinds.ts`, `asm-data-scripts.ts`, 2026-12-23). Användaren: "Gör det möjligt
+    att lägga till ett script(från inspectorn) till alla övriga blocktyper(på de block som saknar den funktionen). Låt
+    detta skript lätt få tillgång till datan som blocket innehåller."
+    - **Inspektorns *Script*** finns för varje markerat block: utöver grafiken också musik, data, tabell, text, ord och
+      utfyllnad (`ASM_MADE_OF`). Det är samma rad som grafikens: fönstret, *New script*, *Run*, *Edit…*, ett fält per input,
+      *Then* och *No script*. Kod har ingen markering och får inget skript.
+    - **Blockets data** går till skriptets input `data` (annars `source`, annars den första serien utan eget värde:
+      `dataSource`), så skriptet har den i `block.inputs.data`. Den ligger kvar i källan som ett eget block,
+      `speeds_base`, med blockets rader som de var (`asmDataKeep`). Varje körning utgår alltså från blockets egna värden
+      och inte från förra körningens, och de kan ändras där. Inspektorn säger var de finns.
+    - Kopian står efter blocket, så att blocket ligger kvar på sin adress (musik måste det). Går programmet inte att
+      assemblera så, läggs den sist i filen; går inte det heller och datan är högst 1024 byte skrivs värdena ut i
+      `@in`-raden; annars får blocket inget skript och toasten säger varför. Kopian tar plats i programmet.
+    - **Skripten som erbjuds** (`madeSpecFits`) ger en serie av tal, poster eller en text. Musik och text får bara skript
+      som tar data, eller som ger just byte respektive text. *Then* har dem som tar det blockets skript ger.
+    - **New script** (`dataScriptStarter`) tar datan som den är (`asmDataShape`: ord som `word[]`, en text i blockets
+      kodning, också flera nollavslutade, annars `byte[]`) och ger tillbaka den oförändrad tills en input säger annat:
+      `add` och `mask` för byte, `add` för ord, `reverse` för text, `at` och `value` för musik.
+    - Blockets markering står kvar efter körningen (`scriptBlockMarks`): musik med `init` och `play`, tabell, text, ord och
+      utfyllnad. En output av typen `colours`, `table` eller `lohi` säger själv vad den är.
+    - Byts ett skript som inte tog någon data mot ett som gör det, får det nya vad blocket har då (`asmDataSwitch`).
+    - *Never used* bland de troliga misstagen räknar en tabell i en `@in`-rad som använd (`asm-lint.ts`).
+    - **Mina val, inte användarens ord:** kopian i källan i stället för en dold, namnet `_base` (som spritarnas), platsen
+      efter blocket, gränsen 1024 byte, vad *New script* gör, och att markeringen behålls.
+    - **Inte byggt:** samma val i *Insert block* för de här blocken. Ett block vars rader definierar konstanter eller inte
+      ger sina byte i en följd (`* =`, ett makro) kan inte kopieras som rader, och ett block utan `@end` får inget skript.
+    - Testat: `asm-data-scripts.test.ts` (17: varje slag, Kick Assembler och 64tass, musiken på sin plats, kopian efter,
+      sist, utskriven och vägrad, byte av skript, serier, skripten att börja från i JavaScript och Python),
+      `asm-lint.test.ts` och e2e `script-data-blocks.spec.ts`.
   - **Sprite-animationer** (`sprite-anims.ts`, 2026-12-17). Användaren: "Skapa sprite-animationsskripten nu", skripten
     som *Grafik ur ett skript* väntade på ("Vi skapar dessa skript senare").
     - **Nio mallar** i JavaScript (`ANIM_JS`, sist i `JS_TEMPLATES`) och Python (`ANIM_PY`, en för en och byte för
