@@ -4,6 +4,7 @@
 import { ASM_SOURCE, createProject, mainFile, sourceLang, type Settings } from '@mimir/core';
 import { projectFileName, projectNameProblem } from '../../shared/projects';
 import type { AsmFolder } from '../../shared/ipc';
+import { NO_TABS, useAssembler } from '../store/assembler';
 
 /** an Assembler project's analysis settings: the normal analysis (the program is known: its code is the code the sources
  *  write), not the deep one a program to re-assemble starts with */
@@ -29,4 +30,22 @@ export async function asmProjectFile(f: AsmFolder, settings: Settings): Promise<
   const project = createProject({ name: f.name, files: [], settings: { ...settings, ...ASM_SETTINGS }, asm: { lang, main: null } });
   await kr.saveProject({ project, path: file });
   return { file, made: true };
+}
+
+/** why a source of Open in Mimir does not open: it is not on this computer, or in no Assembler project's folder */
+export const sourceElsewhere = (name: string): string => `${name} is not on this computer: the Assembler opens a folder of this computer's. Copy it to a folder here (F5), then open it in Mimir from there`;
+export const sourceInNoProject = (name: string): string => `${name} is not in the folder of an Assembler project: the Assembler shows the text files of its project's folder. Open a source of the folder, and the folder becomes one`;
+
+/** the files (`rels`, as pathsInFolder names them) in the tabs of the Assembler project in the folder `key`, the first
+ *  shown as the Assembler opens */
+export function showInTabs(key: string, rels: readonly string[]): void {
+  const st = useAssembler.getState(), t = st.tabs[key] ?? NO_TABS;
+  st.setTabs(key, { open: [...t.open, ...rels.filter(p => !t.open.includes(p))], preview: t.preview && rels.includes(t.preview) ? null : t.preview });
+  st.setShown(key, rels[0]);
+}
+
+/** what is said of an Assembler project opened with sources of its folder; `made`: its project file was written now */
+export function sourcesOpened(home: { name: string; dir: string }, rels: readonly string[], made: boolean): string {
+  const shown = rels.length === 1 ? rels[0] : `${rels[0]} and ${rels.length - 1} more`;
+  return made ? `${home.name} is an Assembler project now: ${projectFileName(home.name)} is written in its folder (${home.dir}), and ${shown} is open in it` : `Opened the Assembler project ${home.name} (${home.dir}) with ${shown}`;
 }

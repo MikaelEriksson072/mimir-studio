@@ -11961,7 +11961,7 @@ packs one source at a time)*). En disk och ett band valda tillsammans ligger bå
 andra, 13.5e). Ett projekt öppnas för sig, eftersom det tar arbetets plats: är ett projekt bland filerna
 öppnas bara det (`smartPlan`). En fil som inte kan läsas sägs med sitt namn, och de andra öppnas ändå.
 
-*Pack a file* över arbetet är samma vy som startskärmens (13.8b), i ett lager över fönstret: arbetet står kvar som det
+*Pack a file* över arbetet är vyn i 13.8b, i ett lager över fönstret: arbetet står kvar som det
 var bakom, listningens tangenter väntar så länge vyn är öppen, och **Back to \<projektet\>** (*Back to the work* utan
 projekt) går tillbaka till det. Dialogen öppnas där Smart attach senast användes (`recent-folders.json`, `smart`).
 
@@ -15443,8 +15443,9 @@ tom inställning behålls.
 
 ### 13.8b Packa en fil utan projekt
 
-**Pack a file…** på startskärmen (13.10) packar en fil med Brokkr eller Exomizer som den är, utan projekt och utan
-analys. Till vänster väljs vad som packas: **PRG files…** (en eller flera, packade tillsammans till en fil; en senare
+**Pack a file** packar en fil med Brokkr eller Exomizer som den är, utan projekt och utan analys. Smart attach (13.4b)
+öppnar vyn över arbetet med en källa vald. (Fram till 2026-12-24 hade startskärmen en knapp för den; där är nu **Disk
+tools…**, 13.10, vars filhanterare packar program med Brokkr.) Till vänster väljs vad som packas: **PRG files…** (en eller flera, packade tillsammans till en fil; en senare
 vinner där de överlappar) eller **Kick Assembler source…** (en `.asm`). En källa assembleras med KickAss.jar där den
 ligger, som dess egen `build.bat` skulle göra (`out\<namn>.prg` i dess mapp), när den väljs och igen före varje
 packning, så att en ändrad källa packas som den är nu; gick det inte står Kick Assemblers fel under filen. Filnamn med
@@ -15460,13 +15461,13 @@ packade filen hamnar alltid bredvid det som packades (en PRG:s mapp, eller käll
 användaren vill; någon mapp att välja finns inte (`QuickPack` skickar mappen som `prefs.dir`, huvudprocessen skriver
 filen också dit med `keepPacked` och resultatets `path` pekar dit, så *Run in VICE* kör den). Mappen valdes i en dialog
 i sessionen, så huvudprocessen får skriva där (4.2). Inställningarna sparas i fönstret (`kr.quickPack`) till nästa
-gång; filnamn, intervall och start följer de filer som väljs. **Start** går
-tillbaka till startskärmen. Smart attach (13.4b) öppnar samma vy över arbetet med en `.asm` redan vald och Brokkr som
-packare; där går knappen tillbaka till arbetet.
+gång; filnamn, intervall och start följer de filer som väljs. Källan
+som Smart attach valde assembleras direkt med Brokkr som packare, och knappen uppe till vänster går tillbaka till
+arbetet.
 
-**Test:** `e2e/quickpack.spec.ts`: en kopia av `raster-demo.prg` packas med Brokkr (*SYS 2064*, start *sys*, inget
+**Test:** `e2e/quickpack.spec.ts` (öppnad med Smart attach): en kopia av `raster-demo.prg` packas med Brokkr (*SYS 2064*, start *sys*, inget
 *Folder* eller *Choose…*), filen `raster-demo-brokkr.prg` blir mindre och laddar på `$0801`; *Address ranges* föreslår filens intervall
-och *Start* går tillbaka. Med KickAss.jar assembleras `my border.asm` (mellanslag i namnet) till `out\my border.prg` och
+och *Back to the work* går tillbaka. Med KickAss.jar assembleras `my border.asm` (mellanslag i namnet) till `out\my border.prg` och
 packas, och en källa med fel visar Kick Assemblers *Unknown symbol*. `test/main.test.ts` prövar filnamnen.
 
 ### 13.9 Cartridges (.crt)
@@ -15693,7 +15694,7 @@ project** gör sin mapp till projektets, också för filer sparade före projekt
 **Startskärmen** visas när appen startar: **Continue** med det du arbetade med sist (projektet, med dess mapp, eller
 arbetet utan projekt; knappen har fokus så Enter fortsätter), **New project…** (namn och mappen det läggs i: först
 `Dokument\Mimir`, sedan där det senaste lades; `Change…` väljer en annan i en mappdialog), **Open project…**,
-**Without a project**, **Pack a file…** (13.8b) och de senast öppnade projekten (högst 10; ett som inte finns kvar är överstruket, × stryker det
+**Without a project**, **Quick work**, **Disk tools…** (nedan), **Assembler…** (10.7) och de senast öppnade projekten (högst 10; ett som inte finns kvar är överstruket, × stryker det
 ur listan). Namnet prövas som Windows prövar ett mappnamn (inga `<>:"/\|?*`, inte en enhet som `CON`, inte slut på
 punkt); finns redan ett projekt med namnet i mappen skapas inget. Ett nytt projekt är tomt: listningen visar **Open
 PRG…**, **Mount D64…** och **VICE quicksave**. Laddas fönstret om fortsätter det med det som valts i körningen, utan
@@ -15702,6 +15703,15 @@ fortsätter då direkt med det du arbetade med sist, projektet eller arbetet uta
 det projektet inte finns kvar. **Settings → General** (*Show the start screen when Mimir starts*) slår på den igen;
 valet sparas av fönstret (`localStorage`, `kr.startScreen`), inte i projektet. Projektknappen i titelraden (projektets namn, eller *No project*) har **Show the project folder**,
 **Save a copy of the project file…**, **Open project…** och **Close the project** (tillbaka till startskärmen).
+
+**Disk tools…** på startskärmen (2026-12-24, användaren: *"I start skärmen, ta bort pack a file, lägg till disk tools.
+När man trycker på den ska man hamna på mimirs disk commander."*) öppnar filhanteraren *Files* (13.5u) över
+startskärmen, utan att något arbete valts; stängs den är startskärmen kvar. Allt i den fungerar där, också fönstret för
+C64 Ultimaten (utan Build & Run, det finns inget program), och notiserna visas i hörnet som i arbetsytan (`Toasts`,
+`useToasts`). **Open in Mimir** därifrån lämnar startskärmen: program, disketter och band öppnas i ett tomt arbete utan
+projekt (har det arbete fönstret håller ändringar som inte finns i något projekt frågas först, som för *Quick work*), en
+projektfil som projektet och en källa i Assemblern med mappens Assembler-projekt. Filer av flera slag, en källa som inte
+ligger på datorn och en fil Mimir inte öppnar sägs i en notis, och startskärmen är kvar. `e2e/start-files.spec.ts`.
 
 **Assemblerprojekt i orange** (2026-12-11, användaren: "I startup skärmen, gör assembler project/filer orange i
 bakgrunden så man ser skillnad på re-assembler vs assembler."): ett Assemblerprojekt (10.7, projektet har `asm`) står

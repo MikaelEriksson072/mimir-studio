@@ -297,6 +297,22 @@ test.describe('the start screen', () => {
       await expect(page.getByRole('button', { name: 'Continue with the work without a project' })).toContainText('raster-demo');
     });
 
+    await test.step('a program opened from Disk tools asks the same; Cancel stays on the start screen', async () => {
+      await page.getByRole('button', { name: 'Disk tools…' }).click();
+      const files = page.getByRole('dialog', { name: 'Files', exact: true });
+      await files.getByRole('region', { name: 'Left side' }).getByRole('button', { name: 'Go to a path' }).click();
+      const goTo = files.getByRole('dialog', { name: 'Go to a folder' });
+      await goTo.getByRole('textbox').fill(join(repoDir, 'fixtures/prg'));
+      await goTo.getByRole('button', { name: 'Go', exact: true }).click();
+      await files.getByRole('listbox', { name: 'Left side files' }).getByRole('option', { name: 'loader-demo.prg', exact: true }).click();
+      await files.getByRole('button', { name: 'Open in Mimir' }).click();
+      await expect(files).toBeHidden();
+      await expect(ask).toContainText('Opening loader-demo.prg takes its place: the changes would be gone.');
+      await ask.getByRole('button', { name: 'Cancel' }).click();
+      await expect(ask).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Continue with the work without a project' })).toContainText('raster-demo');
+    });
+
     await test.step('Save as a project: the work is made a project, then Quick work opens', async () => {
       await quick.click();
       await ask.getByRole('button', { name: 'Save as a project…' }).click();

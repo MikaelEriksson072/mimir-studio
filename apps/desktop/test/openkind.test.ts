@@ -1,6 +1,6 @@
 /* Open in Mimir (the file manager, spec 13.5u): what Mimir opens a file as, by its name or its C64 type. */
 import { describe, expect, it } from 'vitest';
-import { mimirOpenKind, mimirOpenText } from '../src/lib/openkind';
+import { mimirOpenGroups, mimirOpenKind, mimirOpenText, pathsInFolder, type MimirOpenFile } from '../src/lib/openkind';
 
 const file = (name: string, holds?: string) => mimirOpenKind({ name, kind: 'file', ...(holds ? { holds } : {}) });
 const mode = (name: string, holds?: string) => file(name, holds).mode;
@@ -41,6 +41,21 @@ describe('what Open in Mimir opens a file as', () => {
     // (the name says nothing in an image: MAIN.ASM saved as a PRG is a program)
     expect(mimirOpenKind({ name: 'MAIN.ASM', kind: 'c64', type: 'PRG' })).toEqual({ mode: 'analyse', as: 'prg' });
     expect(mimirOpenKind({ name: 'NOTES', kind: 'c64', type: 'SEQ' })).toEqual({ mode: 'none', why: 'it is a SEQ file, not a program: Mimir opens programs' });
+  });
+
+  it('takes one kind at a time: programs with disks and tapes, sources, or one project', () => {
+    const of = (...names: string[]): MimirOpenFile[] => names.map(name => ({ name, bytes: new Uint8Array(0), kind: file(name), path: null }));
+    const names = (l: MimirOpenFile[]) => l.map(f => f.name);
+    const g = mimirOpenGroups(of('game.prg', 'side1.d64', 'shot.png', 'game.tap'));
+    expect([names(g.programs), g.sources, g.projects, g.problem]).toEqual([['game.prg', 'side1.d64', 'game.tap'], [], [], null]);
+    expect(names(mimirOpenGroups(of('main.asm', 'irq.asm')).sources)).toEqual(['main.asm', 'irq.asm']);
+    expect(mimirOpenGroups(of('main.asm', 'game.prg')).problem).toBe('Open one kind at a time: sources (main.asm) open in the Assembler, programs, disks and tapes (game.prg) in the re-assembler. Mark only one kind');
+    expect(mimirOpenGroups(of('a.mimir.json', 'b.mimir.json')).problem).toMatch(/^Open one kind at a time: a project file \(a\.mimir\.json\)/);
+  });
+
+  it('names the sources in their project\'s folder as the Assembler does', () => {
+    expect(pathsInFolder('C:\\Demo\\', ['c:\\demo\\main.asm', 'C:\\Demo\\lib\\irq.asm', 'C:\\Demo2\\x.asm', null, 'C:\\Demo\\main.asm'])).toEqual(['main.asm', 'lib/irq.asm']);
+    expect(pathsInFolder('/home/demo', ['/home/demo/lib/irq.asm', '/home/demos/x.asm'])).toEqual(['lib/irq.asm']);
   });
 
   it('says in a sentence what it does with the file', () => {

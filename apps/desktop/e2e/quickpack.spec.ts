@@ -1,22 +1,30 @@
-/* Pack a file from the start screen: PRGs or a Kick Assembler source packed with Brokkr as they are, without a
- * project or the analysis; the packed file goes next to what was packed. The files are copies in the test's folder. */
+/* Pack a file over the work (Smart attach on a source opens it): PRGs or a Kick Assembler source packed with Brokkr as
+ * they are, without a project or the analysis; the packed file goes next to what was packed. The files are copies in
+ * the test's folder. */
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, repoDir, test } from './fixtures';
-import { stubDialogs } from './helpers';
+import { fromFileMenu, stubDialogs, waitForListing } from './helpers';
 
-test.use({ start: 'none' });
+/** Pack a file, opened by Smart attach with the source at `path` */
+async function openPack(app: ElectronApplication, page: Page, path: string): Promise<void> {
+  writeFileSync(path, 'BasicUpstart2(start)\nstart:\n  inc $d020\n  jmp start\n');
+  await waitForListing(page);
+  await stubDialogs(app, { open: [path] });
+  await fromFileMenu(page, 'Smart attach…');
+  await expect(page.getByRole('heading', { name: 'Pack a file' })).toBeVisible();
+}
 
-test('pack a PRG as it is, from the start screen', async ({ workDir: work, app, page }) => {
+test('pack a PRG as it is', async ({ workDir: work, app, page }) => {
   const prg = join(work, 'raster-demo.prg');
   copyFileSync(join(repoDir, 'fixtures/prg/raster-demo.prg'), prg);
-  await page.getByRole('button', { name: 'Pack a file…' }).click();
-  await expect(page.getByRole('heading', { name: 'Pack a file' })).toBeVisible();
+  await openPack(app, page, join(work, 'my border.asm'));
   const settings = page.getByLabel('Pack settings');
-  await expect(settings.getByRole('button', { name: 'Pack', exact: true })).toBeDisabled();
 
   await stubDialogs(app, { open: [prg] });
-  await page.getByRole('button', { name: 'PRG files…' }).click();
+  // (enabled once the source is assembled)
+  await page.getByRole('button', { name: 'PRG files…' }).click({ timeout: 60_000 });
   const files = page.getByRole('list', { name: 'Files to pack' });
   await expect(files).toContainText('raster-demo.prg $0801–$37ff');
   await expect(files).toContainText('BASIC line: SYS 2064 ($0810)');
@@ -34,21 +42,18 @@ test('pack a PRG as it is, from the start screen', async ({ workDir: work, app, 
   expect([packed[0], packed[1]]).toEqual([0x01, 0x08]);
   expect(packed.length).toBeLessThan(readFileSync(prg).length);
 
-  // a range of it, and back to the start screen
+  // a range of it, and back to the work
   await page.getByRole('tab', { name: 'Address ranges' }).click();
   await expect(page.getByLabel('Ranges to pack')).toHaveValue('$0801-$37ff');
-  await page.getByRole('button', { name: 'Start' }).click();
-  await expect(page.getByRole('button', { name: 'New project…' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to the work' }).click();
+  await expect(page.getByRole('heading', { name: 'Pack a file' })).toBeHidden();
 });
 
 test('assemble a Kick Assembler source and pack the PRG it makes', async ({ workDir: work, app, page }) => {
   const kickJar = (await page.evaluate(() => (window as unknown as { kr: { getSettings(): Promise<{ kickJar: string }> } }).kr.getSettings())).kickJar;
   test.skip(!kickJar || !existsSync(kickJar), 'needs KickAss.jar');
   const source = join(work, 'my border.asm');
-  writeFileSync(source, 'BasicUpstart2(start)\nstart:\n  inc $d020\n  jmp start\n');
-  await page.getByRole('button', { name: 'Pack a file…' }).click();
-  await stubDialogs(app, { open: [source] });
-  await page.getByRole('button', { name: 'Assembler source…' }).click();
+  await openPack(app, page, source);
   await expect(page.getByRole('list', { name: 'Files to pack' })).toContainText('my border.prg $0801', { timeout: 60_000 });
   expect(existsSync(join(work, 'out', 'my border.prg'))).toBe(true);
 

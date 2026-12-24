@@ -353,11 +353,15 @@ and what the packer printed in the bottom panel.
 
 ## Pack a file without a project
 
-To pack a PRG (or a source) as it is, with no project and no analysis:
+To pack programs as they are, press **Disk tools…** on the start screen (or **Files** in the title bar), put the cursor on
+a program and press `Alt+F5`: Brokkr packs it (see [the file manager](12-file-manager.md)).
 
-1. On the start screen, click **Pack a file…**.
-2. Under **What to pack**, click **PRG files…** and choose one or more PRGs, or **Assembler source…** and choose a
-   `.asm` file.
+To pack a source, or a PRG with all the packer's options, with no analysis:
+
+1. Pick **Smart attach…** in the **File** menu and choose a `.asm` file. **Pack a file** opens over your work, with
+   Brokkr chosen, and the source is assembled.
+2. To pack something else, click **PRG files…** under **What to pack** and choose one or more PRGs, or **Assembler
+   source…** and choose another source.
 3. Choose **Whole file** or **Address ranges** (then type the ranges, for example `$0801-$37ff`).
 4. Set the packer and its options on the right: they are the Pack view's.
 5. Click **Pack**.
@@ -370,7 +374,4 @@ To pack a PRG (or a source) as it is, with no project and no analysis:
   address.
 - The packed file is written next to what you packed. **Save as…** puts it somewhere else, and **Output** shows what
   the packer printed.
-- The settings are kept for the next time. **Start** goes back to the start screen.
-
-**Smart attach…** in the File menu opens a `.asm` file the same way, over your work, with Brokkr chosen. In the file
-manager, `Alt+F5` packs programs on disks and in folders with Brokkr (see [the file manager](12-file-manager.md)).
+- The settings are kept for the next time. The button at the top left goes back to your work, as it was.

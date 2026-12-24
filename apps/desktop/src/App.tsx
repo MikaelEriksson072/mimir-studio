@@ -39,8 +39,8 @@ import { setGuiHandlers, type GuiAppHandlers } from './lib/scriptgui';
 import { RunOnFilesModal, RunValuesModal, type FilesRunBusy, type FilesRunThen, type ScriptFileChoice } from './components/ScriptFiles';
 import { exportWorker, useAnalysis, verifyInWorker } from './lib/analysis';
 import { PROJECT_FOLDERS, projectFileName } from '../shared/projects';
-import { asmProjectFile } from './lib/asmopen';
-import { mimirOpenText, type MimirOpenDisk, type MimirOpenFile } from './lib/openkind';
+import { asmProjectFile, showInTabs, sourceElsewhere, sourceInNoProject, sourcesOpened } from './lib/asmopen';
+import { mimirOpenGroups, mimirOpenText, pathsInFolder, type MimirOpenDisk, type MimirOpenFile } from './lib/openkind';
 import { bankAdr, cx, errorText, filesKey, ROW, store, uid, wheelSideways } from './lib/util';
 import { codeColorsCss, codeLook } from './lib/codecolors';
 import { mediaIsIn, mediaKept, mediaWanted } from './lib/media';
@@ -82,7 +82,7 @@ import { onlyRelocates, withIdentified, withUnpackRun } from './lib/packing';
 import { unpackBuiltIn } from './lib/unpack';
 import { animDataText, chunkAnimData, type AnimData } from './lib/storeanim';
 import { packKeyOf, projectPack } from './lib/pack';
-import { Icon, LVL_ICON } from './lib/icons';
+import { Icon } from './lib/icons';
 import type { BuildState, CartCheck, Changed, Command, ContextMenuState, DiskSide, Editing, KickBuild, MediaImage, MenuItem, Message, MountedDisk, MountedTape, NavOptions, ScrollReq, Sel, Toast, ToastKind, UiProblem, ViewAt } from './lib/types';
 import { TitleBar, TITLE_MENUS, type TitleMenu } from './components/TitleBar';
 import { ActivityBar, ACTIVITY_ITEMS } from './components/ActivityBar';
@@ -111,7 +111,7 @@ import type { McpCallEvent } from '../shared/mcp';
 import { isLibraryTable, libraryTableText, mcpLibraryAnswer, mcpLibraryAsk, type LibraryDigi } from '@mimir/core';
 import { applyActionsPlan, applyScriptPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, mcpScriptAnswer, mcpScriptAsk, mcpScriptCount, mcpScriptNotRun, mcpScriptOf, mcpScriptPlan, type McpAnswer, type McpContext } from '@mimir/core';
 import { MCP_BLOCK_TOOLS, mcpBlockAnswer, mcpBlockAsk, mcpBlockPlan, mcpScriptBlocks, MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
-import { asmMachineOf, NO_TABS, useAssembler, type AsmOutTab } from './store/assembler';
+import { asmMachineOf, useAssembler, type AsmOutTab } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
 import type { LibraryMedia } from '@mimir/core';
 import { debugSnaps, findDebugSnap, removeDebugSnap, renameDebugSnap, savedDebugSnap, scriptDebugSnaps, snapSaver, type DebugSnap } from './components/DebugSnapshots';
@@ -155,6 +155,7 @@ import { CloseNotSavedModal, CloseUnsavedModal, CreateProjectModal, gitNote, ign
 import { useCanvasColors, type HeatMode } from './components/Heatmap';
 import type { AsmPickResult, EditorFindResult, IdentifyResponse, OpenedPrg, PrgOpenKind, ProjectHome, QuicksaveEntry, QuicksaveInfo, RunRequest, RunResult } from '../shared/ipc';
 import { QuickPack } from './components/QuickPack';
+import { Toasts, toastTime } from './components/Toasts';
 import { AssemblerTab, ContinueInAssemblerModal, type AsmContinueInfo } from './components/AssemblerView';
 import { AsmReleaseModal, type ReleaseChoice } from './components/AsmRelease';
 import { useAsmLink, type AsmBuilt, type AsmDropped, type AsmTemplateAdd } from './store/asmlink';
@@ -262,10 +263,12 @@ export function App() {
   // with what it worked on
   const [startScreen, setStartScreen] = useState<{ resume: boolean } | null>(kr ? { resume: true } : null);
   const [note, setNote] = useState<Note | null>(null);
+  /** files opened in Mimir from the start screen's Disk tools: the workspace opens them as it starts */
+  const [opening, setOpening] = useState<MimirOpenFile[] | null>(null);
   // the tools AI clients call over MCP (spec 13.11) are answered from the start on: with no project open, that none is
   useEffect(() => startMcp(), []);
-  if (startScreen) return <StartScreen resume={startScreen.resume} onStarted={text => { setNote(text ? { text, n: Date.now() } : null); setStartScreen(null); }} />;
-  return <Studio note={note} onStartScreen={() => setStartScreen({ resume: false })} />;
+  if (startScreen) return <StartScreen resume={startScreen.resume} onStarted={(text, files) => { setNote(text ? { text, n: Date.now() } : null); setOpening(files ?? null); setStartScreen(null); }} />;
+  return <Studio note={note} opening={opening} onOpening={() => setOpening(null)} onStartScreen={() => setStartScreen({ resume: false })} />;
 }
 
 /** An Assembler project as its views take it (spec 10.7): the program its sources make in place of files loaded, with its
@@ -280,7 +283,7 @@ function asmView(p: Project, prog: AsmProgram | null): Project {
  *  its files (the first one's disk: one place of the file manager is one disk) */
 interface ReadOpened { prgs: OpenedPrg[]; disks: DiskSide[]; tapes: DiskSide[]; note?: string; onDisk?: { disk: MimirOpenDisk; files: MimirOpenFile[] } }
 
-function Studio({ note, onStartScreen }: { note: Note | null; onStartScreen: () => void }) {
+function Studio({ note, opening, onOpening, onStartScreen }: { note: Note | null; opening: MimirOpenFile[] | null; onOpening: () => void; onStartScreen: () => void }) {
   const stored = useProject(s => s.present), home = useProject(s => s.home);
   // an Assembler project's views show the program its sources make (its Assembler tab puts it in asmlink)
   const program = useAsmLink(s => s.program);
@@ -293,7 +296,7 @@ function Studio({ note, onStartScreen }: { note: Note | null; onStartScreen: () 
   useEffect(() => { if (kr) kr.getSettings().then(setToolchain).catch(() => { /* keep project defaults */ }); }, []);
 
   if (!analysis) return <div className="boot">{error ? `Analysis failed: ${error}` : 'Analysing…'}</div>;
-  return <Workspace A={analysis.A} R={analysis.R} aKey={analysis.aKey} renderMs={analysis.renderMs} rProject={analysis.project} final={analysis.final} swaps={analysis.swaps} busy={busy} deepBusy={deepBusy} toolchain={toolchain} setToolchain={setToolchain} note={note} onStartScreen={onStartScreen} asmProject={view} />;
+  return <Workspace A={analysis.A} R={analysis.R} aKey={analysis.aKey} renderMs={analysis.renderMs} rProject={analysis.project} final={analysis.final} swaps={analysis.swaps} busy={busy} deepBusy={deepBusy} toolchain={toolchain} setToolchain={setToolchain} note={note} opening={opening} onOpening={onOpening} onStartScreen={onStartScreen} asmProject={view} />;
 }
 
 interface WorkspaceProps {
@@ -302,7 +305,7 @@ interface WorkspaceProps {
    *  one took the place of the normal one */
   final: boolean; swaps: number;
   busy: boolean; /** the deep analysis of the project is still running */ deepBusy: boolean; toolchain: ToolchainSettings; setToolchain: (t: ToolchainSettings) => void;
-  note: Note | null;
+  note: Note | null; /** files the start screen's Disk tools opened, opened as the workspace starts; `onOpening`: they were taken */ opening: MimirOpenFile[] | null; onOpening: () => void;
   /** back to the start screen (the project's work is saved first) */
   onStartScreen: () => void;
   /** an Assembler project as its views take it (asmView); null: another project */
@@ -312,7 +315,7 @@ interface WorkspaceProps {
 /** `p` in `to` instead of `from`, when it is in `from` */
 const rebase = <T extends string | null | undefined>(p: T, from: string, to: string): T => (p && p.startsWith(from) ? `${to}${p.slice(from.length)}` as T : p);
 
-function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBusy, toolchain, setToolchain, note, onStartScreen, asmProject }: WorkspaceProps) {
+function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBusy, toolchain, setToolchain, note, opening, onOpening, onStartScreen, asmProject }: WorkspaceProps) {
   /** the project as it is kept (its project file), and as the views take it: an Assembler project's is the program its
    *  sources make (spec 10.7), any other the same */
   const stored = useProject(s => s.present);
@@ -571,7 +574,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     setMessages(m => [...m.slice(-199), { id, msg, kind, at: Date.now() }]);
     // (an AI client's tool that acts is told what the app said while it was carried out, spec 13.11)
     mcpSaid(msg, kind);
-    if (kind !== 'err') setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), Math.min(9000, Math.max(4200, msg.length * 40)));
+    if (kind !== 'err') setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), toastTime(msg));
   }, []);
   const dismissToast = (id: string) => setToasts(t => t.filter(x => x.id !== id));
   const needDesktop = () => { toast('This needs the desktop app (file system and toolchain access go through the Electron main process).', 'warn'); };
@@ -2251,13 +2254,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
      as the project. One kind at a time ---- */
   const openFromFiles = async (list: MimirOpenFile[]) => {
     for (const f of list.filter(x => x.kind.mode === 'none').slice(0, 3)) toast(mimirOpenText(f.name, f.kind), 'warn');
-    const rest = list.filter(f => f.kind.mode !== 'none');
-    const sources = rest.filter(f => f.kind.mode === 'source' || f.kind.mode === 'text'), projects = rest.filter(f => f.kind.mode === 'project');
-    const programs = rest.filter(f => f.kind.mode === 'analyse' || f.kind.mode === 'disk' || f.kind.mode === 'tape');
-    if ([sources, projects, programs].filter(x => x.length).length > 1 || projects.length > 1) {
-      toast(`Open one kind at a time: ${[sources.length && `sources (${sources[0].name}) open in the Assembler`, projects.length && `a project file (${projects[0].name}) as its project`, programs.length && `programs, disks and tapes (${programs[0].name}) in the re-assembler`].filter(Boolean).join(', ')}. Mark only one kind`, 'warn');
-      return;
-    }
+    const { sources, projects, programs, problem } = mimirOpenGroups(list);
+    if (problem) { toast(problem, 'warn'); return; }
     if (projects.length) await openProjectFrom(projects[0]);
     else if (sources.length) await openSourcesFrom(sources);
     else if (programs.length) openProgramsFrom(programs);
@@ -2286,26 +2284,18 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const first = list[0];
     if (!first.path) {
       if (asmMode && home) { setUi({ tab: 'asm' }); useAsmLink.getState().request('drop', { files: list.map(f => ({ name: f.name, bytes: f.bytes })), at: null }); return; }
-      toast(`${first.name} is not on this computer: the Assembler opens a folder of this computer's. Copy it to a folder here (F5), then open it in Mimir from there`, 'warn');
+      toast(sourceElsewhere(first.name), 'warn');
       return;
     }
     try {
       const r = await kr.files({ op: 'mimir', path: first.path });
       if (!r.ok) { toast(r.error, 'err'); return; }
-      if (!r.asm) { toast(`${first.name} is not in the folder of an Assembler project: the Assembler shows the text files of its project's folder. Open a source of the folder, and the folder becomes one`, 'warn'); return; }
+      if (!r.asm) { toast(sourceInNoProject(first.name), 'warn'); return; }
       const { dir } = r.asm;
-      /** the files' paths in the project's folder, as the Assembler names them */
-      const inDir = (p: string) => (p.toLowerCase().startsWith(`${dir.toLowerCase().replace(/[\\/]+$/, '')}\\`) || p.toLowerCase().startsWith(`${dir.toLowerCase().replace(/[\\/]+$/, '')}/`) ? p.slice(dir.replace(/[\\/]+$/, '').length + 1).replace(/\\/g, '/') : null);
-      const rels = [...new Set(list.map(f => (f.path ? inDir(f.path) : null)).filter((p): p is string => !!p))];
+      const rels = pathsInFolder(dir, list.map(f => f.path));
       if (!rels.length) return;
-      /** the files in the folder's tabs, the first shown as the Assembler opens */
-      const tabsFor = (key: string) => {
-        const st = useAssembler.getState(), t = st.tabs[key] ?? NO_TABS;
-        st.setTabs(key, { open: [...t.open, ...rels.filter(p => !t.open.includes(p))], preview: t.preview && rels.includes(t.preview) ? null : t.preview });
-        st.setShown(key, rels[0]);
-      };
       if (asmMode && home && home.dir.toLowerCase().replace(/[\\/]+$/, '') === dir.toLowerCase().replace(/[\\/]+$/, '')) {
-        tabsFor(home.dir);
+        showInTabs(home.dir, rels);
         setUi({ tab: 'asm' });
         useAsmLink.getState().request('line', { at: rels[0], line: 1 });
         return;
@@ -2320,10 +2310,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       }
       const o = await kr.openProject({ path: file });
       if (!o) return;
-      tabsFor(o.home.dir);
+      showInTabs(o.home.dir, rels);
       setMediaReady(false); enter(o.project, o.home); resetView(); setExportDir(null); setUi({ tab: 'asm' });
-      const shown = rels.length === 1 ? rels[0] : `${rels[0]} and ${rels.length - 1} more`;
-      toast(made ? `${o.home.name} is an Assembler project now: ${projectFileName(o.home.name)} is written in its folder (${o.home.dir}), and ${shown} is open in it` : `Opened the Assembler project ${o.home.name} (${o.home.dir}) with ${shown}`, 'ok');
+      toast(sourcesOpened(o.home, rels, made), 'ok');
       void restoreMedia(o.project);
     } catch (e) { toast(errorText(e), 'err'); }
   };
@@ -2380,6 +2369,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (left) toast(`The Assembler project ${left.name} is closed, saved as it was: ${prgs.length === 1 ? 'the program opens' : 'the programs open'} in the re-assembler without a project (Save makes a project of ${prgs.length === 1 ? 'it' : 'them'})`, 'info');
     addFiles(prgs, false, { overview: true, ...(left ? { asked: true } : {}), ...(o.note ? { note: o.note } : {}) });
   };
+  // (opened from the start screen's Disk tools: once, as the workspace starts)
+  const opened = useRef<MimirOpenFile[] | null>(null);
+  useEffect(() => { if (opening && opened.current !== opening) { opened.current = opening; onOpening(); void openFromFiles(opening); } }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
   /** programs of a .d64 or a .g64 the file manager opened (spec 13.5u): their disk in drive 8, mounted (one mounted
    *  already stays with the disks mounted beside it, and goes into drive 8), and they read as files of it, as the
    *  Explorer's Open has them: Sindri, Debug and Build & Run have the disk in the drive, the project keeps the disk.
@@ -8008,8 +8000,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {closeAsk?.kind === 'save' && <CreateProjectModal name={project.name} moving={movingText()} submit="Create project, then close Mimir" onCreate={saveThenClose} onClose={() => setCloseAsk(null)} />}
       {closeAsk?.kind === 'failed' && <CloseNotSavedModal name={closeAsk.home.name} file={closeAsk.home.file} error={closeAsk.error} onRetry={() => { setCloseAsk(null); void tryClose(); }} onClose={() => closeUnsaved()} onCancel={() => setCloseAsk(null)} />}
       {modal === 'patch' && patchDraft && <PatchModal A={A} R={R} project={project} draft={patchDraft} onApply={savePatchPlan} onClose={closePatch} />}
-      <div className="toasts" aria-live="polite">{cornerToasts.map(t => <div key={t.id} className={cx('toast', `t-${t.kind}`)}><Icon name={LVL_ICON[t.kind] || 'info'} size={15} /><span className="toast-msg">{t.msg}</span>
-        {t.kind === 'err' && <button className="icon-btn toast-x" aria-label="Dismiss the message" title="Dismiss (the Messages tab keeps it)" onClick={() => dismissToast(t.id)}><Icon name="x" size={13} /></button>}</div>)}</div>
+      <Toasts list={cornerToasts} onDismiss={dismissToast} dismissTip="Dismiss (the Messages tab keeps it)" />
     </div>
     </AssemblerContext.Provider>
   );

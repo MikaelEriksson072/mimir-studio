@@ -73,7 +73,7 @@ area: the start screen
 4. **Without a project** — work without a project folder, starting with the showcase demo. Once Mimir keeps such
    work, a card shows it here instead.
 5. **Quick work** — an empty Mimir without a project, ready for a file.
-6. **Pack a file…** — packs PRG files or a source with Brokkr or Exomizer, without a project.
+6. **Disk tools…** — Mimir's file manager, for files, disk images and tapes, without a project.
 7. **Assembler…** — starts or opens an Assembler project, for writing a program of your own.
 8. **Recent projects** — the projects you opened before, the newest first. An Assembler project is orange, with a
    code icon.
@@ -127,11 +127,13 @@ file right away. Mimir keeps this work for the next start, but not in a folder o
 When you want to keep the work, press `Ctrl+S`. Mimir asks for a name and a folder, and creates a project from the
 work. See [Projects](#projects).
 
-### Pack a file
+### Disk tools
 
-**Pack a file…** packs PRG files, or a Kick Assembler or 64tass source that it assembles first, with Brokkr or
-Exomizer. There is no project and no analysis: you pick the files, the packer and where the packed file goes. See
-[Unpack and pack](06-unpack-pack.md).
+**Disk tools…** opens the **Files** window over the start screen: this computer and your C64 Ultimate side by side, with
+disk images and tapes you go into as folders. Copy and move files, make new disks, draw directory art, pack and unpack
+programs, and convert pictures, with no project open. Close the window and you are back on the start screen. A file you
+open in Mimir from it leaves the start screen: a program, a disk or a tape opens as work without a project, a project
+file as its project, and a source in the Assembler. See [the file manager](12-file-manager.md).
 
 ### Writing a program of your own
 

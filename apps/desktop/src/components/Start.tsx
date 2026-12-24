@@ -1,11 +1,13 @@
 /* The start screen: go on with what was worked on last, start a new project, open one, work without a project as
- * before, start empty (Quick work), pack a file with Brokkr or Exomizer as it is (QuickPack), or write a program in the
- * Assembler (AssemblerView). A project is a folder of its own: its project file and what Mimir writes for it (the Kick Assembler source,
+ * before, start empty (Quick work), work with files, disks and tapes in the file manager (Disk tools: FileManager over
+ * the start screen; a file opened in Mimir from it leaves the start screen), or write a program in the Assembler
+ * (AssemblerView). A project is a folder of its own: its project file and what Mimir writes for it (the Kick Assembler source,
  * the build, the packed file) go there. The New project form is the one "Create a project from this work" shows too. */
 import { useEffect, useState, type FormEvent } from 'react';
-import { asmTemplate, createProject, demoProject, type Project, type ScriptLang } from '@mimir/core';
-import { ASM_SETTINGS, asmProjectFile, joinPath } from '../lib/asmopen';
+import { asmTemplate, createProject, demoProject, deserializeProject, type Project, type ScriptLang, type SerializedProject, type ToolchainSettings } from '@mimir/core';
+import { ASM_SETTINGS, asmProjectFile, joinPath, showInTabs, sourceElsewhere, sourceInNoProject, sourcesOpened } from '../lib/asmopen';
 import { Icon } from '../lib/icons';
+import { mimirOpenGroups, mimirOpenText, pathsInFolder, type MimirOpenFile } from '../lib/openkind';
 import { cx, errorText } from '../lib/util';
 import { forgetUnsavedWork, unsavedWork, unsavedWorkChanged, useProject, workChanged } from '../store/project';
 import { useUi } from '../store/ui';
@@ -14,8 +16,10 @@ import { asmGitIgnore } from '../../shared/git';
 import type { GitVersion, ProjectCreateResult, ProjectStartInfo, RecentProject } from '../../shared/ipc';
 import { Logo } from './Logo';
 import { Modal } from './Modal';
-import { QuickPack } from './QuickPack';
 import { AssemblerHome } from './AssemblerView';
+import { FileManager } from './FileManager';
+import { Toasts, useToasts } from './Toasts';
+import { UltimateModal } from './UltimateModal';
 
 const kr = window.kr;
 
@@ -215,8 +219,9 @@ export function CloseNotSavedModal({ name, file, error, onRetry, onClose, onCanc
 export interface StartScreenProps {
   /** go on with what was chosen earlier in this run (the window was reloaded): true when the window opens */
   resume: boolean;
-  /** the store holds the work chosen: the workspace opens, saying `note` */
-  onStarted: (note?: string) => void;
+  /** the store holds the work chosen: the workspace opens, saying `note`, and opens `files` (programs, disks and tapes
+   *  opened in Mimir from Disk tools) */
+  onStarted: (note?: string, files?: MimirOpenFile[]) => void;
 }
 
 export function StartScreen({ resume, onStarted }: StartScreenProps) {
@@ -224,17 +229,20 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
-  /** Pack a file: the quick pack in place of the start screen */
-  const [packing, setPacking] = useState(false);
+  /** Disk tools: the file manager over the start screen, and the C64 Ultimate window it leads to */
+  const [tools, setTools] = useState<'files' | 'ultimate' | null>(null);
+  /** the C64 Ultimate's address for them, asked as Disk tools opens */
+  const [toolchain, setToolchain] = useState<ToolchainSettings | null>(null);
+  const { toasts, toast, dismiss } = useToasts();
   /** the Assembler (spec 10.7) in place of the start screen */
   const [assembling, setAssembling] = useState(false);
   const { enter } = useProject.getState();
   const settings = () => useProject.getState().present.settings;
   const [unsaved] = useState(unsavedWork);
   const showAtStart = useUi(s => s.startScreen);
-  /** Quick work waits: the work without a project it takes the place of has changes in no project ("The work is not
-   *  saved"), and `saving`: "Save as a project…" was the answer */
-  const [quickAsk, setQuickAsk] = useState<{ kept: Project; saving: boolean } | null>(null);
+  /** `go` waits (Quick work, or files opened from Disk tools: `what`): the work without a project it takes the place of
+   *  has changes in no project ("The work is not saved"), and `saving`: "Save as a project…" was the answer */
+  const [workAsk, setWorkAsk] = useState<{ kept: Project; what: string; go: (note?: string) => Promise<void>; saving: boolean } | null>(null);
 
   const run = async (fn: () => Promise<void>) => {
     if (busy) return;
@@ -266,22 +274,95 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     await kr?.workUnsaved();
     onStarted(note);
   };
-  /** Quick work, asking first when the work without a project it takes the place of has changes that are in no project:
-   *  the work open (a reloaded window, or back from it), else the one the window keeps (back from a project) */
-  const startQuickWork = () => {
+  /** `go`, asking first when the work without a project it takes the place of has changes that are in no project: the
+   *  work open (a reloaded window, or back from it), else the one the window keeps (back from a project) */
+  const inPlaceOfWork = (what: string, go: (note?: string) => Promise<void>) => {
     if (busy) return;
     const s = useProject.getState();
     const kept = s.home ? unsavedWork() : s.present;
-    if (kept && (s.home ? unsavedWorkChanged() : workChanged(s))) setQuickAsk({ kept, saving: false });
-    else void run(() => quickWork());
+    if (kept && (s.home ? unsavedWorkChanged() : workChanged(s))) setWorkAsk({ kept, what, go, saving: false });
+    else void run(() => go());
   };
-  /** "Save as a project…": the work without a project made a project in a folder of its own, then Quick work */
-  const saveThenQuickWork = async (name: string, parent: string, git: boolean) => {
-    if (!kr || !quickAsk) return;
-    const r = await kr.createProject({ name, parent, project: quickAsk.kept, git });
+  /** "Save as a project…": the work without a project made a project in a folder of its own, then what waited */
+  const saveThenGo = async (name: string, parent: string, git: boolean) => {
+    if (!kr || !workAsk) return;
+    const r = await kr.createProject({ name, parent, project: workAsk.kept, git });
     forgetUnsavedWork();
-    setQuickAsk(null);
-    await quickWork(`Created the project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: the work without a project is saved there. Quick work: open a PRG, a snapshot or a cartridge to start`);
+    setWorkAsk(null);
+    await workAsk.go(`Created the project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: the work without a project is saved there`);
+  };
+  const startQuickWork = () => inPlaceOfWork('Quick work', note => quickWork(note && `${note}. Quick work: open a PRG, a snapshot or a cartridge to start`));
+  /** Disk tools: the file manager, with the C64 Ultimate's address in the settings */
+  const openTools = async () => {
+    if (!kr) return;
+    setToolchain(await kr.getSettings());
+    setTools('files');
+  };
+  const saveUltimate = async (host: string, password: string): Promise<boolean> => {
+    if (!kr) return false;
+    try { setToolchain(await kr.setSettings({ ultimateHost: host, ultimatePassword: password })); return true; } catch (e) { toast(`The address was not kept: ${errorText(e)}`, 'err'); return false; }
+  };
+  /** Open in Mimir from Disk tools: programs, disks and tapes in an empty work without a project, which the workspace
+   *  opens them in as it starts; a project file as its project; sources with the Assembler project of their folder. What
+   *  does not open is said here, and the start screen stays */
+  const openFiles = (list: MimirOpenFile[]) => {
+    const { sources, projects, programs, problem } = mimirOpenGroups(list);
+    if (problem) { toast(problem, 'warn'); return; }
+    if (programs.length) {
+      // (all of the list: the workspace says what of it Mimir does not open)
+      inPlaceOfWork(programs.length === 1 ? programs[0].name : `${programs[0].name} and ${programs.length - 1} more`, async note => {
+        useUi.getState().set({ tab: 'listing' });
+        enter(createProject({ name: QUICK_WORK, files: [], settings: settings() }), null);
+        await kr?.workUnsaved();
+        onStarted(note, list);
+      });
+      return;
+    }
+    for (const f of list.filter(x => x.kind.mode === 'none').slice(0, 3)) toast(mimirOpenText(f.name, f.kind), 'warn');
+    if (projects.length) openProjectFile(projects[0]); else if (sources.length) void run(() => openSources(sources));
+  };
+  /** a project file of Disk tools': by its path when it is on this computer (its folder is the project's), else as work
+   *  without a project */
+  const openProjectFile = (f: MimirOpenFile) => {
+    if (f.path) {
+      const path = f.path;
+      void run(async () => {
+        const r = await kr!.files({ op: 'mimir', path });
+        if (!r.ok) throw new Error(r.error);
+        await openProject(r.path ?? path);
+      });
+      return;
+    }
+    let p: Project;
+    try { p = deserializeProject(JSON.parse(new TextDecoder().decode(f.bytes)) as SerializedProject); } catch (e) { toast(`${f.name} is not a project file Mimir reads: ${errorText(e)}`, 'err'); return; }
+    inPlaceOfWork(f.name, async note => {
+      enter(p, null);
+      await kr?.workUnsaved();
+      onStarted(`${note ? `${note}. ` : ''}Opened project ${f.name} as work without a project: Save creates a project from it`);
+    });
+  };
+  /** sources (or text files) of Disk tools' in the Assembler project of their folder (a folder without one becomes one),
+   *  in its tabs */
+  const openSources = async (list: MimirOpenFile[]) => {
+    if (!kr) return;
+    const first = list[0];
+    if (!first.path) { toast(sourceElsewhere(first.name), 'warn'); return; }
+    const r = await kr.files({ op: 'mimir', path: first.path });
+    if (!r.ok) throw new Error(r.error);
+    if (!r.asm) { toast(sourceInNoProject(first.name), 'warn'); return; }
+    const rels = pathsInFolder(r.asm.dir, list.map(f => f.path));
+    let file = r.asm.file, made = false;
+    if (!file) {
+      const f = await kr.assemblerOpen({ path: r.asm.dir });
+      if (!f) return;
+      ({ file, made } = await asmProjectFile(f, settings()));
+    }
+    const o = await kr.openProject({ path: file });
+    if (!o) return;
+    if (rels.length) showInTabs(o.home.dir, rels);
+    useUi.getState().set({ tab: 'asm' });
+    enter(o.project, o.home);
+    onStarted(rels.length ? sourcesOpened(o.home, rels, made) : `Opened the project ${o.home.name} (${o.home.dir})`);
   };
   const create = async (name: string, parent: string, git: boolean) => {
     if (!kr) return;
@@ -352,7 +433,6 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
 
   // until it is known whether there is a start screen to show
   if (!info && !error) return <div className="boot">Opening…</div>;
-  if (packing) return <QuickPack onBack={() => setPacking(false)} />;
   if (assembling) return <AssemblerHome onBack={() => setAssembling(false)} onCreate={asmCreate} onOpen={asmOpen} />;
   return (
     <div className="start">
@@ -379,7 +459,7 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
               <button className="btn" disabled={busy} onClick={() => void run(() => openProject())}><Icon name="upload" size={14} />Open project…</button>
               {!unsaved && <button className="btn ghost" disabled={busy} onClick={() => void run(withoutProject)} title="Work as before: open PRG files right away, and create a project from the work when you want to keep it">Without a project</button>}
               <button className="btn ghost" disabled={busy} onClick={startQuickWork} title="An empty Mimir without a project: no files, no project folder, neither the demo nor the work kept from last time. It is the work without a project Mimir keeps from then on"><Icon name="play" size={14} />Quick work</button>
-              <button className="btn ghost" disabled={busy} onClick={() => setPacking(true)} title="Pack PRG files or a Kick Assembler source with Brokkr or Exomizer as they are: no project, no analysis"><Icon name="pack" size={14} />Pack a file…</button>
+              <button className="btn ghost" disabled={busy} onClick={() => void run(openTools)} title="Mimir's file manager (Files): this computer and the C64 Ultimate side by side, disk images and tapes gone into as folders, files copied and moved, new disks, directory art, programs packed and unpacked, pictures converted"><Icon name="files" size={14} />Disk tools…</button>
               <button className="btn ghost start-asm" disabled={busy} onClick={() => setAssembling(true)} title="Write a C64 program in Kick Assembler or 64tass: an Assembler project, a folder of sources opened in Mimir's window with the files beside the code, checked as you type, built and started in VICE, debugged a step at a time in Mimir, the program shown in Graphics and Memory"><Icon name="code" size={14} />Assembler…</button>
             </div>}
           {recent.length > 0 && <section className="start-recent" aria-label="Recent projects">
@@ -401,10 +481,16 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
         </>}
         {error && <div className="np-error" role="alert">{error}</div>}
       </div>
-      {quickAsk && !quickAsk.saving && <UnsavedWorkModal name={quickAsk.kept.name} what="Quick work" left={null}
-        onSave={() => setQuickAsk({ ...quickAsk, saving: true })} onDiscard={() => { setQuickAsk(null); void run(() => quickWork()); }} onClose={() => setQuickAsk(null)} />}
-      {quickAsk?.saving && <CreateProjectModal title="Create a project from the work without a project" name={quickAsk.kept.name}
-        moving={['the work without a project (its files, labels, comments, bookmarks and patches)']} submit="Create project, then open Quick work" onCreate={saveThenQuickWork} onClose={() => setQuickAsk(null)} />}
+      {tools === 'files' && <FileManager host={toolchain?.ultimateHost ?? ''} password={toolchain?.ultimatePassword ?? ''} onAddress={saveUltimate} toast={toast}
+        onOpen={openFiles} onUltimate={() => setTools('ultimate')} onClose={() => setTools(t => (t === 'files' ? null : t))} />}
+      {tools === 'ultimate' && <UltimateModal host={toolchain?.ultimateHost ?? ''} password={toolchain?.ultimatePassword ?? ''} onAddress={saveUltimate} toast={toast}
+        onRun={null} runWhat="No program is open to build" disk={null} disks={[]} diskAt={-1} onPutDisk={() => undefined} onMountDisks={null} near={null} files={[]}
+        onOpen={(name, prg) => { setTools(null); openFiles([{ name, bytes: prg, kind: { mode: 'analyse', as: 'prg' }, path: null }]); }} onShow={null} onClose={() => setTools('files')} />}
+      {workAsk && !workAsk.saving && <UnsavedWorkModal name={workAsk.kept.name} what={workAsk.what} left={null}
+        onSave={() => setWorkAsk({ ...workAsk, saving: true })} onDiscard={() => { setWorkAsk(null); void run(() => workAsk.go()); }} onClose={() => setWorkAsk(null)} />}
+      {workAsk?.saving && <CreateProjectModal title="Create a project from the work without a project" name={workAsk.kept.name}
+        moving={['the work without a project (its files, labels, comments, bookmarks and patches)']} submit={`Create project, then open ${workAsk.what}`} onCreate={saveThenGo} onClose={() => setWorkAsk(null)} />}
+      <Toasts list={toasts} onDismiss={dismiss} />
     </div>
   );
 }

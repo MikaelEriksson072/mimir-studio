@@ -76,3 +76,22 @@ export function mimirOpenText(name: string, k: MimirOpenKind): string {
     case 'none': return `${name} is not opened in Mimir: ${k.why}`;
   }
 }
+
+/** The files to open by where they open: sources (and text files) in the Assembler, a project file as the project, the
+ *  rest (programs, disks and tapes) in the re-assembler; `problem`: they are of several kinds, or several projects,
+ *  and only one kind is opened at a time. What Mimir does not open is in none of them. */
+export function mimirOpenGroups(list: readonly MimirOpenFile[]): { sources: MimirOpenFile[]; projects: MimirOpenFile[]; programs: MimirOpenFile[]; problem: string | null } {
+  const of = (...modes: MimirOpenKind['mode'][]) => list.filter(f => modes.includes(f.kind.mode));
+  const sources = of('source', 'text'), projects = of('project'), programs = of('analyse', 'disk', 'tape');
+  const mixed = [sources, projects, programs].filter(x => x.length).length > 1 || projects.length > 1;
+  return { sources, projects, programs, problem: mixed
+    ? `Open one kind at a time: ${[sources.length && `sources (${sources[0].name}) open in the Assembler`, projects.length && `a project file (${projects[0].name}) as its project`, programs.length && `programs, disks and tapes (${programs[0].name}) in the re-assembler`].filter(Boolean).join(', ')}. Mark only one kind`
+    : null };
+}
+
+/** the files (their paths on this computer) that are in the project's folder `dir`, as the Assembler names them */
+export function pathsInFolder(dir: string, paths: readonly (string | null)[]): string[] {
+  const at = dir.replace(/[\\/]+$/, ''), low = at.toLowerCase();
+  const inDir = (p: string) => (/^[\\/]/.test(p.slice(at.length)) && p.toLowerCase().startsWith(low) ? p.slice(at.length + 1).replace(/\\/g, '/') : null);
+  return [...new Set(paths.map(p => (p ? inDir(p) : null)).filter((p): p is string => !!p))];
+}

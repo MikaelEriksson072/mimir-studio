@@ -9,8 +9,8 @@ of downloads.
 
 ## Opening the Files window
 
-Press **Files** in the title bar, or pick *Files: the file manager …* in the command palette. The window opens over
-Mimir; it remembers the places both sides showed the last time, how C64 files are written out, your favourites and how
+Press **Files** in the title bar, pick *Files: the file manager …* in the command palette, or press **Disk tools…** on the
+start screen. The window opens over Mimir; it remembers the places both sides showed the last time, how C64 files are written out, your favourites and how
 Pack and Unpack were last set.
 
 The first time, the left side shows your C64 Ultimate (when its address is set) or **This PC**, and the right side

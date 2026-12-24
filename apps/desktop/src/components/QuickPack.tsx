@@ -1,9 +1,9 @@
-/* Pack from the start screen: PRG files, or a Kick Assembler or 64tass source, packed with Brokkr or Exomizer as they
+/* Pack a file, over the work: PRG files, or a Kick Assembler or 64tass source, packed with Brokkr or Exomizer as they
  * are, without a project or the analysis. A source is assembled with KickAss.jar or 64tass (the one its text looks
  * written for, guessAssembler; the user can pick the other) where it is (its folder's out\, as its own build
  * would), when it is chosen and again before each pack. The settings are the Pack view's (PackSettings), kept for the
- * next time; the packed file goes next to what was packed, and Save as… puts it elsewhere. Smart attach opens it over
- * the work with a source already chosen, for Brokkr to pack. */
+ * next time; the packed file goes next to what was packed, and Save as… puts it elsewhere. Smart attach opens it
+ * with a source already chosen, for Brokkr to pack. (It was on the start screen too, until Disk tools took its place.) */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { h4, makePrg, parseBasic, type BasicInfo, type KickProblem, type PackPrefs, type PackRange, type ToolchainSettings } from '@mimir/core';
 import type { AsmPickResult } from '../../shared/ipc';
@@ -48,12 +48,12 @@ function prefsFor(p: PackPrefs, first: Packed | undefined): PackPrefs {
 interface QuickPackProps {
   onBack: () => void;
   /** a source chosen already (Smart attach): it is assembled at once, and Brokkr is the packer */
-  source?: AsmPickResult;
-  /** the button that goes back: to the start screen, or to the work Smart attach was chosen in */
-  back?: { label: string; title: string };
+  source: AsmPickResult;
+  /** the button that goes back to the work Smart attach was chosen in */
+  back: { label: string; title: string };
 }
 
-export function QuickPack({ onBack, source: given, back = { label: 'Start', title: 'Back to the start screen' } }: QuickPackProps) {
+export function QuickPack({ onBack, source: given, back }: QuickPackProps) {
   const prefs = useUi(s => s.quickPack);
   const set = (patch: Partial<PackPrefs>) => useUi.getState().set({ quickPack: { ...useUi.getState().quickPack, ...patch } });
   const [toolchain, setToolchain] = useState<ToolchainSettings | null>(null);
@@ -125,7 +125,7 @@ export function QuickPack({ onBack, source: given, back = { label: 'Start', titl
   // a source given is taken once (StrictMode runs the effect twice)
   const took = useRef<AsmPickResult | null>(null);
   useEffect(() => {
-    if (!given || took.current === given) return;
+    if (took.current === given) return;
     took.current = given;
     takeAsm(given, { packer: 'brokkr' }).catch((e: unknown) => setError(errorText(e)));
   }, [given]); // eslint-disable-line react-hooks/exhaustive-deps
