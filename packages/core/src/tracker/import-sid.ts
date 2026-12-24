@@ -10,9 +10,9 @@
 import { TrkEngine } from './engine';
 import { trkRecordSid, trkSidHeader, type TrkRecordOptions, type TrkRecording } from './import-record';
 import { trkRowGrid, type TrkRowGrid } from './import-rows';
-import { shared, trkCutoffOf, trkLate, trkLevels, trkPlayedSteps, trkPulseGoesOn, trkPulseOf, trkSortNotes, trkTuning, trkVoiceNotes, type TrkHeardNote, type TrkKind, type TrkVoiceTrace } from './import-voice';
+import { shared, trkCutoffOf, trkLate, trkLevels, trkPlayedSteps, trkPulseGoesOn, trkPulseOf, trkGates, trkSortNotes, trkTuning, trkVoiceNotes, type TrkHeardNote, type TrkKind, type TrkVoiceTrace } from './import-voice';
 import {
-  CMD, emptyRow, INSTRUMENTS_MAX, isEmptyRow, newSong, NOTE_MAX, NOTE_OFF, PATTERNS_MAX, SCENES_MAX, SPEED_MAX, SPEED_MIN, tidySong, trkClock, trkFrequencies, type TrkCell, type TrkPattern, type TrkRow, type TrkScene, type TrkSong,
+  CMD, emptyRow, INSTRUMENTS_MAX, isEmptyRow, newInstrument, newSong, NOTE_MAX, NOTE_OFF, PATTERNS_MAX, SCENES_MAX, SPEED_MAX, SPEED_MIN, tidySong, trkClock, trkFrequencies, type TrkCell, type TrkInstrument, type TrkPattern, type TrkRow, type TrkScene, type TrkSong,
 } from './song';
 
 export { trkRecordSid, trkSidHeader, type TrkRecording, type TrkRecordOptions } from './import-record';
@@ -69,11 +69,14 @@ export function trkImportSid(sid: Uint8Array, opts: TrkImportOptions = {}): { so
   const end = loop ? total : Math.min(total, last + 1), grid = trkRowGrid(starts, end), rows = loop ? again(grid.rows, loop, end) : grid.rows, count = rows.length - 1;
 
   const all: TrkHeardNote[] = [];
+  const mute: TrkHeardNote[] = [];
   let beside = 0;
-  for (let v = 0; v < nv; v++) { const x = trkVoiceNotes(voices[v], v, rows); all.push(...x.notes); beside += x.beside; }
+  for (let v = 0; v < nv; v++) { const x = trkVoiceNotes(voices[v], v, rows); all.push(...sounding(voices[v], x.notes, mute)); beside += x.beside; }
   const heard = new Set(all.filter(n => n.count.some(c => c > 0)).map(n => n.voice)).size;
   if (!heard) throw new Error('There is nothing to take from this .sid: no note starts in it');
-  const { kinds, merged } = trkSortNotes(voices, all, INSTRUMENTS_MAX);
+  const most = INSTRUMENTS_MAX - (mute.length ? 1 : 0), { kinds, merged } = trkSortNotes(voices, all, most);
+  trkGates(voices, kinds, most);
+  silence(kinds, mute); all.push(...mute);
   const filter = filters(rec, total, at);
   shape(voices, kinds, filter);
 
@@ -135,6 +138,22 @@ function again(rows: readonly number[], loop: { from: number; to: number }, end:
   if (to - out[out.length - 1] > SPEED_MAX) out.push(out[out.length - 1] + 30);
   for (let i = first; out[out.length - 1] < end; i++) out.push(out[i] + length);
   return out;
+}
+/** The notes of a voice without those at frequency 0, which make no sound: many players begin with one or have them for
+ *  rests. Before the voice's first real note such a one is nothing; one after a note silences that, and is put into
+ *  `mute`. */
+function sounding(v: TrkVoiceTrace, notes: TrkHeardNote[], mute: TrkHeardNote[]): TrkHeardNote[] {
+  const real = (n: TrkHeardNote) => { for (let t = n.from; t < n.end; t++) if (v.freq[t]) return true; return false; };
+  const first = notes.findIndex(real);
+  return notes.filter((n, i) => { if (real(n)) return true; if (first >= 0 && i > first) mute.push(n); return false; });
+}
+/** The instrument with no waveform for the notes at frequency 0: they are not to be taken for others. The test bit holds
+ *  its oscillator, as frequency 0 does: the next voice may be synced to it. */
+function silence(kinds: TrkKind[], notes: TrkHeardNote[]): void {
+  if (!notes.length) return;
+  const { ad, sr } = notes[0], ins: TrkInstrument = { ...newInstrument('Silence'), ad, sr, restart: 'soft', test: false, steps: [{ frames: 1, wave: 0x09, pitch: 0, abs: false }], stepLoop: -1 };
+  for (const n of notes) { n.base = 48; n.ties = []; n.vibrato = null; n.legato = false; }
+  kinds.push({ ins, ...trkPlayedSteps(ins, 240), notes, route: false, low: 0 });
 }
 /** a voice of the recording as a trace, with what follows where the tune goes round */
 function trace(rec: TrkRecording, v: number, total: number, at: (t: number) => number, semi: Float32Array): TrkVoiceTrace {
@@ -513,7 +532,7 @@ function names(song: TrkSong, kinds: readonly TrkKind[]): void {
   kinds.forEach((k, i) => {
     const s = k.ins.steps, noise = s.filter(x => x.wave & 0x80).reduce((a, x) => a + x.frames, 0), all = s.reduce((a, x) => a + x.frames, 0);
     const pitches = new Set(s.filter(x => !(x.wave & 0x80) && !x.abs).map(x => x.pitch)), bases = k.notes.map(x => x.base).sort((a, b) => a - b), mid = bases[bases.length >> 1] ?? 48;
-    const what = noise > all / 2 ? (mid > 60 ? 'Hat' : 'Noise') : noise && s.some(x => x.abs || x.wave & 0x10) && s.length > 2 ? 'Drum' : k.ins.stepLoop >= 0 && pitches.size > 1 ? 'Arpeggio' : mid < 34 ? 'Bass' : 'Lead';
+    const what = s.every(x => !(x.wave & 0xf0)) ? 'Silence' : noise > all / 2 ? (mid > 60 ? 'Hat' : 'Noise') : noise && s.some(x => x.abs || x.wave & 0x10) && s.length > 2 ? 'Drum' : k.ins.stepLoop >= 0 && pitches.size > 1 ? 'Arpeggio' : mid < 34 ? 'Bass' : 'Lead';
     const c = (n.get(what) ?? 0) + 1;
     n.set(what, c);
     song.instruments[i].name = c > 1 ? `${what} ${c}` : what;

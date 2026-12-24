@@ -10,18 +10,21 @@
  *   { target }  how much sound is kept waiting, in seconds, ASK to 1 (TARGET when it is not told): less is
  *               heard sooner, and runs dry sooner
  * and the worker answers each { need, gen } with { gen, asked, samples }, or in stereo { gen, asked, samples, right }
- * (`samples` the left side, both as long). SidTracker's worker (workers/tracker.worker.ts) is asked in the same way. */
+ * (`samples` the left side, both as long). SidTracker's worker (workers/tracker.worker.ts) is asked in the same way, and
+ * says { cut } when its song is stopped: what waits here is faded out over CUT seconds, and what comes after is new. */
 /* global AudioWorkletProcessor, registerProcessor, sampleRate */
 
 /** the sound kept waiting when nothing else is told (s), and the least that is asked for at a time (s): of a short wait
  *  a quarter of it, so that more is asked for before it is empty */
 const TARGET = 0.09, ASK = 0.01;
+/** how long what waits is still heard when it is cut off (s): a sound that ends at once is a click */
+const CUT = 0.005;
 
 class SidOut extends AudioWorkletProcessor {
   constructor() {
     super();
     this.blocks = []; this.head = 0; this.have = 0; this.asked = 0;
-    this.gen = 0; this.paused = true; this.started = false; this.feed = null; this.target = TARGET;
+    this.gen = 0; this.paused = true; this.started = false; this.feed = null; this.target = TARGET; this.ended = false; this.since = 0;
     this.port.onmessage = e => {
       const d = e.data;
       if (d.feed) { this.feed = d.feed; this.feed.onmessage = x => this.got(x.data); }
@@ -31,9 +34,24 @@ class SidOut extends AudioWorkletProcessor {
     };
   }
 
+  /** what waits is let go, but for the little of it that is faded out */
+  cut() {
+    const n = this.paused || !this.started ? 0 : Math.min(this.have, Math.floor(sampleRate * CUT)), left = new Float32Array(n), right = new Float32Array(n);
+    let b = 0, h = this.head;
+    for (let i = 0; i < n; i++, h++) {
+      while (h >= this.blocks[b].left.length) { b++; h = 0; }
+      const by = 1 - (i + 1) / n;
+      left[i] = this.blocks[b].left[h] * by; right[i] = this.blocks[b].right[h] * by;
+    }
+    this.blocks = n ? [{ left, right }] : []; this.head = 0; this.have = n; this.ended = true; this.since = 0;
+  }
+
   got(d) {
+    if (d.cut) { this.cut(); return; }
     if (d.gen !== this.gen) return;
     this.asked = Math.max(0, this.asked - d.asked);
+    // (after a cut it is expected to run dry, until there is enough again)
+    if (this.ended && (this.since += d.samples.length) >= Math.floor(sampleRate * this.target) >> 1) this.ended = false;
     if (d.samples.length) { this.blocks.push({ left: d.samples, right: d.right ?? d.samples }); this.have += d.samples.length; }
   }
 
@@ -54,8 +72,8 @@ class SidOut extends AudioWorkletProcessor {
         i += k; this.head += k; this.have -= k;
         if (this.head === left.length) { this.blocks.shift(); this.head = 0; }
       }
-      // (run dry: the worker is behind; it waits for half again)
-      if (i < n) { this.started = false; this.port.postMessage({ dry: true }); }
+      // (run dry: the worker is behind, unless it was cut off; it waits for half again)
+      if (i < n) { this.started = false; if (!this.ended) this.port.postMessage({ dry: true }); }
     }
     const want = target - this.have - this.asked;
     if (this.feed && want >= Math.min(sampleRate * ASK, target / 4)) { this.asked += want; this.feed.postMessage({ need: want, gen: this.gen }); }

@@ -37,6 +37,51 @@ describe('a note by hand', () => {
   });
 });
 
+describe('stopped', () => {
+  /** a song whose notes ring on for many seconds once they are let go, on every voice */
+  const long = (): TrkSong => {
+    const s = song(), p = s.patterns[0], c = { pattern: 0, transpose: 0 };
+    return tidySong({ ...s, instruments: s.instruments.map(i => ({ ...i, ad: 0x00, sr: 0xfd })), patterns: [{ ...p, rows: p.rows.map((r, i) => (i ? r : { ...r, note: 49, ins: 1 })) }], scenes: [{ ...s.scenes[0], cells: [c, c, c, null] }] });
+  };
+  const peak = () => Math.max(0, ...answers.flatMap(a => [...a.samples]).map(Math.abs));
+  const open = () => { tell({ t: 'open', song: long(), rate: RATE, feed: feed as unknown as MessagePort }); run(30); };
+  it('it is silent at once, however long the notes ring, and says so to the output', () => {
+    open(); tell({ t: 'play', scene: 0, row: 0, loop: false }); answers = []; run(20); expect(peak()).toBeGreaterThan(0.05);
+    answers = []; tell({ t: 'stop' });
+    expect(answers).toEqual([{ cut: true }]); expect(now().levels).toEqual([0, 0, 0]);
+    answers = []; run(50); expect(peak()).toBeLessThan(0.002);
+    // (still already: the output has nothing to let go of)
+    answers = []; tell({ t: 'stop' }); expect(answers).toEqual([]);
+    tell({ t: 'play', scene: 0, row: 0, loop: false }); run(20); expect(peak()).toBeGreaterThan(0.05);
+  });
+  it('with Stop all it is silent as the last clip stops, and a note held by hand goes on; one channel\'s stop lets its note ring', () => {
+    open(); const cell = { pattern: 0, transpose: 0 };
+    for (const ch of [0, 1]) tell({ t: 'launch', ch, cell }); run(30); expect(now().levels.slice(0, 2).every(l => l > 200)).toBe(true);
+    tell({ t: 'launch', ch: 0, cell: null }); run(6 * 16 + 10); expect(now().playing[0]).toBeNull(); expect(now().levels[0]).toBeGreaterThan(100);
+    tell({ t: 'on', ch: 2, note: 49, ins: 1, write: false });
+    for (const ch of [0, 1, 2, 3]) tell({ t: 'launch', ch, cell: null }); tell({ t: 'ends' }); run(2); expect(now().levels[1]).toBeGreaterThan(100);
+    run(6 * 16 + 2); expect(now().levels.slice(0, 2)).toEqual([0, 0]); expect(now().levels[2]).toBeGreaterThan(200);
+  });
+  it('a sample that plays with no voice is silent too, and so is what waits in the output of notes that are over', () => {
+    const s = song(), p = s.patterns[0], rows = p.rows.map((r, i) => (i ? r : { ...r, note: 49, ins: 1 })), pcm = Int8Array.from({ length: 40_000 }, (_, i) => (i & 16 ? 100 : -100));
+    tell({ t: 'open', song: tidySong({ ...s, patterns: [{ ...p, rows }], samples: [{ name: 's', pcm, pcmRate: 8000, rate: 8000, from: 0, to: pcm.length, loop: -1, gain: 100, dither: false }], scenes: [{ ...s.scenes[0], cells: [null, null, null, { pattern: 0, transpose: 0 }] }] }), rate: RATE, feed: feed as unknown as MessagePort });
+    run(30); tell({ t: 'play', scene: 0, row: 0, loop: false }); answers = []; run(20); expect(now().sample).toBeGreaterThan(0); expect(now().levels).toEqual([0, 0, 0]);
+    answers = []; tell({ t: 'stop' }); expect(answers).toEqual([{ cut: true }]); answers = []; run(20); expect(peak()).toBeLessThan(0.005);
+    tell({ t: 'play', scene: 0, row: 40, loop: false }); run(4); answers = []; tell({ t: 'stop' }); expect(answers).toEqual([{ cut: true }]);
+  });
+  it('Stop all in the last bar of a scene that goes on by itself stops it, and a channel stopped as well changes nothing', () => {
+    const s = long(); tell({ t: 'open', song: { ...s, scenes: [s.scenes[0], s.scenes[0]] }, rate: RATE, feed: feed as unknown as MessagePort }); run(30);
+    tell({ t: 'follow', on: true }); tell({ t: 'quantize', rows: 16 }); tell({ t: 'scene', scene: 0 }); run(6 * 56);
+    for (const ch of [0, 1, 2, 3]) tell({ t: 'launch', ch, cell: null }); tell({ t: 'ends' }); tell({ t: 'launch', ch: 0, cell: null });
+    run(6 * 10); const n = now(); expect(n.playing).toEqual([null, null, null, null]); expect(n.levels).toEqual([0, 0, 0]);
+  });
+  it('and a clip started after Stop all is asked for plays on', () => {
+    open(); const cell = { pattern: 0, transpose: 0 };
+    tell({ t: 'launch', ch: 0, cell }); run(30); for (const ch of [0, 1, 2, 3]) tell({ t: 'launch', ch, cell: null }); tell({ t: 'ends' }); tell({ t: 'launch', ch: 1, cell });
+    run(6 * 16 + 6); expect(now().levels[1]).toBeGreaterThan(100);
+  });
+});
+
 describe('a set that is recorded', () => {
   const sound = () => said.filter(m => m.t === 'sound').map(m => (m as Extract<TrkWorkerOut, { t: 'sound' }>).block);
   const over = () => takes().find(t => t.over);

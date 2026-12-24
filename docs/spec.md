@@ -9740,6 +9740,12 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
 
 **Filer och ljud**
 
+- **Stopp är tyst genast.** *Stop*, `Space` i *Edit*, den stora knappen i Live och *Silence* tystar också det som ljuder
+  just då, hur lång releasen än är: rösterna klingar ut på högst 6 ms (`SidChip.cut`, `TrkPlayer.hush`; ett tvärt slut
+  hörs som ett knäpp), samplingen stoppas, och det som redan väntar i ljudutgången tonas bort på 5 ms (`cut` i
+  `sid-out.worklet.js`). *Stop all* gör detsamma i den ruta där det sista klippet slutar (`ends`). En kanals egen *Stop*
+  släpper bara noten, så att den får klinga ut medan resten spelar, och en låt som tar slut själv klingar ut. En ton som
+  hålls för hand fortsätter efter *Stop all*.
 - **Ljudet** går från en worker genom SID-spelarens worklet (8.6), i två kanaler. Fönstret skickar bara det som ändrats i
   låten (`patch.ts`), så att oförändrade delar är samma objekt i motorn. Trackern är den som hörs: låten i
   SID-spelaren pausas och står kvar pausad, och en körning i Mimirs C64 är tyst så länge (13.2m), för en spelning ska
@@ -9766,10 +9772,17 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
 - **.sid** (`c64/psid.ts`): skrivs som PSID version 2, version 3 med två SID:ar, och som RSID med samplingar, med
   klocka och modeller. Läses i version 1–4 med upp till tre SID:ar, NTSC och CIA-fart; det gäller också SID-spelaren
   (8.6). Exporten finns också som `.prg`, `.asm`, `.wav`, till biblioteket (10.6) och till en C64 Ultimate (13.2i).
+  *File* → *Add to library* (`addTrkToLibrary`, också i paletten) lägger låten som den är bland bibliotekets SID:ar utan
+  dialog, på `$1000`. Finns samma `.sid` där redan sägs det, och den läggs inte till igen; en ändrad låt blir en egen
+  fil. Låtens egen fil är `.mtrk`, så låten räknas inte som sparad av det.
   Dialogen säger storleken, rasterraderna och var i minnet låten ligger, och spelar filen som den blev.
 - **Import av .sid**: en fil från SidTracker blir låten den gjordes av (`decode-sid.ts`). En annans `.sid` **lyssnas
   av** (`import-*.ts`): registren antecknas ruta för ruta, och noter, rader, mönster, instrument och loopen söks i dem.
-  Rapporten säger hur stor del av rutorna som har rätt ton och vågform: på 196 låtar ur arkivet är medianen 97 %. Det
+  Rapporten säger hur stor del av rutorna som har rätt ton och vågform: på 196 låtar ur arkivet är medianen 97 %.
+  En ton med frekvensen 0 hörs inte: före röstens första riktiga ton blir den ingen not, efter en ton blir den tystnad,
+  med ett eget instrument utan vågform och med testbiten (*Silence*, så att en röst som är synkad till den låter rätt; `sounding`, `silence`). Toner som håller gaten en ruta eller mer längre än instrumentets andra får ett eget instrument
+  (`trkGates`): en ruta mer kan avgöra om anslaget alls hörs, för efter en långsam release kan SID:en behöva 33 ms innan
+  envelopen börjar stiga. The Last Ninja 1 börjar med båda. Det
   är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
 - **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
   inget; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, och
@@ -9781,7 +9794,7 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   inspelning, spelningens ljud och scener, MIDI, det hållna, filerna, det som ritas), `save-parts.test.ts` och
   `sid-out.test.ts`; `e2e/sidtracker.spec.ts` (en ny låt och kortet; tangenterna med fokus utanför och stoppet från en
   annan flik; en låt skriven, spelad, formad med ett handtag, sparad, öppnad, exporterad som `.sid` och tagen tillbaka;
-  livevyn; en spelning inspelad, dess `.wav` och dess scen; en annans `.sid`). Mot VICE 3.10 (reSID, 8580): demolåtens
+  livevyn; en spelning inspelad, dess `.wav` och dess scen; låten i biblioteket; en annans `.sid`). Mot VICE 3.10 (reSID, 8580): demolåtens
   `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda med trackerns eget ljud: varje oktavband inom
   0,2 dB.
 

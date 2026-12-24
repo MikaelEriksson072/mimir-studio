@@ -7,7 +7,7 @@ import { do_, edit, editDone, playSong, redo, setPref, stopSong, trk, undo, useT
 import { trkDry, trkScope } from '../../lib/tracker-audio';
 import { barBeat, bpmAt, bpmText, SECOND_SIDS, songName, speedOf, swingMax, swingPercent, TEMPO_FAST, TEMPO_SLOW, tempoOf, timeText } from '../../lib/tracker-bar';
 import { atWork } from '../../lib/tracker-clips';
-import { exportTrk, newTrk, openTrk, openTrkDemo, openTrkRecent, pickSid, saveTrk, saveTrkAs, showTrkInfo, useTrkFiles } from '../../lib/tracker-files';
+import { addTrkToLibrary, exportTrk, newTrk, openTrk, openTrkDemo, openTrkRecent, pickSid, saveTrk, saveTrkAs, showTrkInfo, trkDesktop, useTrkFiles } from '../../lib/tracker-files';
 import { Icon, type IconName } from '../../lib/icons';
 import { sweepOff, transposeTo, useLive } from '../../lib/tracker-perform';
 import { backToKeys, trkUi } from '../../lib/tracker-ui';
@@ -114,6 +114,7 @@ function FileButton() {
       { sep: true },
       { label: 'Save', key: 'Ctrl+S', icon: 'disk', run: () => void saveTrk() },
       { label: 'Save as…', key: 'Ctrl+Shift+S', run: () => void saveTrkAs() },
+      ...(trkDesktop() ? [{ label: 'Add to library', icon: 'library', run: () => void addTrkToLibrary() } as MenuItem] : []),
       { sep: true },
       { label: 'Import a .sid…', icon: 'import', run: () => void pickSid() },
       { label: 'Export…', key: 'Ctrl+E', icon: 'upload', run: () => exportTrk() },

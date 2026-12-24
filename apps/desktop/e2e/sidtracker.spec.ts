@@ -1,7 +1,7 @@
 /* SidTracker (spec 10.10): a song made and heard, an instrument changed by its handles, clips started live, and the
  * song's files: saved, opened, exported as a .sid and taken back from it. The user: "En sidtracker med sin egen
  * specialitet för live spelningar ... våg former som man kan ändra med handtag i våg formen ... Fullt stöd för .sid". */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { makePsid } from '@mimir/core';
@@ -348,6 +348,26 @@ test('a set is recorded live: its sound is saved, and its clips become a scene',
     await page.keyboard.press('Space');
     await expect(live.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   });
+});
+
+test('Add to library in File puts the song among the library\'s SIDs, once', async ({ page, userData }) => {
+  await openTracker(page);
+  await fromTrkFile(page, 'Add to library');
+  await expect(toast(page, 'The song has no notes yet')).toBeVisible();
+  await fromTrkFile(page, 'Open the demo song');
+  await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+  await fromTrkFile(page, 'Add to library');
+  await expect(toast(page, /^Added to the library: SIDs\\.*Ratatosk.*\.sid/)).toBeVisible();
+  const dir = join(userData, 'library', 'SIDs'), [file, ...more] = readdirSync(dir);
+  expect(more).toEqual([]);
+  expect(readFileSync(join(dir, file)).subarray(0, 4).toString('latin1')).toBe('RSID');
+  await fromTrkFile(page, 'Add to library');
+  await expect(toast(page, 'This song is in the library already, as Ratatosk')).toBeVisible();
+  expect(readdirSync(dir)).toHaveLength(1);
+  // (the song is as it was: it is in no file of its own yet, and nothing is changed)
+  await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+  await page.getByRole('tab', { name: 'Library', exact: true }).click();
+  await expect(page.getByText('Ratatosk').first()).toBeVisible();
 });
 
 test('a .sid by someone else is listened to and written down', async ({ workDir, app, page }) => {

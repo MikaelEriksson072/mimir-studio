@@ -28,6 +28,8 @@ export class TrkPlayer {
   // the sample that plays
   private data: { data: Uint8Array; loop: number } | null = null;
   private serial = -1; private pos = 0; private due = 0; private period = 0; private nibble = -1;
+  /** live: all of it is silent once the last clip has stopped (Stop all) */
+  ends = false;
   private readonly made = new WeakMap<TrkSample, { data: Uint8Array; loop: number }>();
 
   constructor(song: TrkSong, private readonly rate: number) {
@@ -64,6 +66,17 @@ export class TrkPlayer {
   /** the part of the sample that plays that is over, 0-1 (-1: none plays) */
   get samplePlace(): number { return this.data && this.engine.digi.sample >= 0 ? this.pos / Math.max(1, this.data.data.length) : -1; }
 
+  /** What sounds is over now, however long its release: every voice, but those a key holds, and the sample. */
+  hush(): void {
+    const e = this.engine;
+    let voices = 0;
+    for (let v = 0; v < e.voices; v++) if (!e.isHeld(v)) voices |= 1 << v;
+    this.chips.forEach((c, i) => c.cut((voices >> (i * 3)) & 7));
+    // (a note the frame was to begin is not begun)
+    for (const w of this.writes) if (w[1] < 0x15 && w[1] % 7 === 4 && voices & (1 << (w[0] * 3 + (w[1] / 7 | 0)))) w[2] &= 0xfe;
+    if (this.data && !e.isHeld(e.voices)) { this.data = null; this.nibble = -1; e.sampleOver(this.serial); this.chips[0].write(0x18, e.regs[0][0x18], this.at); }
+  }
+
   private nibbles(s: TrkSample): { data: Uint8Array; loop: number } {
     let d = this.made.get(s);
     if (!d) this.made.set(s, d = sampleNibbles(s));
@@ -95,6 +108,7 @@ export class TrkPlayer {
       for (let k = 0x15; k < 0x19; k++) this.writes.push([i, k, r[k], at + (k - 0x15) * WRITE]);
     });
     e.retrigger = 0;
+    if (this.ends && e.over) { this.ends = false; this.hush(); }
   }
   /** the writes of the frame that are not made yet: which SID, register, value, cycle */
   private writes: [number, number, number, number][] = [];

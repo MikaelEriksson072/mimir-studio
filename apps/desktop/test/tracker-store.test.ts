@@ -80,12 +80,12 @@ describe('by hand', () => {
 });
 
 describe('live', () => {
-  const says = () => told.map(x => (x as { t: string }).t).filter(t => ['launch', 'scene', 'stop'].includes(t)), cell = { pattern: 0, transpose: 0 };
+  const says = () => told.map(x => (x as { t: string }).t).filter(t => ['launch', 'scene', 'stop', 'ends'].includes(t)), cell = { pattern: 0, transpose: 0 };
   const plays = (on: boolean, waiting: (null | undefined)[] = []) => useTrkNow.setState({ mode: 'live', liveScene: on ? 0 : -1, playing: [on ? cell : null, null, null, null], waiting, places: [null, null, null, null] });
   it('Space starts, stops at the next bar, and at once when it is pressed again; the large button stops at once', () => {
     useTrkNow.setState({ mode: 'stop', playing: [], waiting: [] }); told.length = 0;
     playOrEnd(); expect(says()).toEqual(['scene']);
-    plays(true); told.length = 0; playOrEnd(); expect(says()).toEqual(['launch', 'launch', 'launch', 'launch']); expect(told[0]).toEqual({ t: 'launch', ch: 0, cell: null });
+    plays(true); told.length = 0; playOrEnd(); expect(says()).toEqual(['launch', 'launch', 'launch', 'launch', 'ends']); expect(told[0]).toEqual({ t: 'launch', ch: 0, cell: null });
     plays(true, [null]); playOrEnd(); expect(says().pop()).toBe('stop');
     // (all has stopped, and the clock goes on: it starts again)
     plays(false); told.length = 0; playOrEnd(); expect(says()).toEqual(['scene']);

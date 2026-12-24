@@ -8,7 +8,7 @@ import { trkImportSid, trkRecordSid, trkSidHeader } from '../src/tracker/import-
 import { NOTE_OFF, readSong, songText, tidySong, trkFrequencies, type TrkSong } from '../src/tracker/song';
 
 const FREQ = trkFrequencies('pal');
-/** what a note sounds like: its registers `age` frames after its start; `left` frames until the next one starts */
+/** what a note sounds like (a note under 0: frequency 0): its registers `age` frames after its start; `left` frames until the next one starts */
 type Sound = (age: number, note: number, left: number) => { note: number; wave: number; ad: number; sr: number; pulse?: number };
 const gate = (left: number) => (left > 2 ? 1 : 0);
 
@@ -29,7 +29,7 @@ function registers(parts: Part[], lens: number[]): Uint8Array {
     at.forEach((x, i) => {
       const next = at[i + 1]?.t ?? total;
       for (let t = x.t; t < next; t++) {
-        const s = p.sound(t - x.t, x.n, next - t), f = FREQ[s.note], pw = s.pulse ?? 0x800;
+        const s = p.sound(t - x.t, x.n, next - t), f = s.note < 0 ? 0 : FREQ[s.note], pw = s.pulse ?? 0x800;
         out.set([f & 255, f >> 8, pw & 255, pw >> 8, s.wave, s.ad, s.sr], t * 25 + v * 7);
       }
     });
@@ -141,7 +141,51 @@ function sound(song: TrkSong): void {
   expect(JSON.stringify(readSong(songText(song)))).toBe(was);
 }
 
+/** a voice's registers and waveforms as the song plays them, from its first row's frame: its control register a frame */
+function controls(song: TrkSong, voice: number, frames: number): number[] {
+  const e = new TrkEngine(song);
+  e.play(); e.tick(); e.tick();
+  return Array.from({ length: frames }, () => { e.tick(); return e.regs[0][voice * 7 + 4]; });
+}
+
 describe('a .sid as a song', () => {
+  it('a note at frequency 0 is none before the first real one (as The Last Ninja begins), and silence after it', () => {
+    const lead: Sound = (age, note, left) => ({ note, wave: 0x40 | gate(left), ad: 0x19, sr: 0x5b });
+    const rows = [-1, ...Array.from({ length: 31 }, () => null), ...up(RIFF, 24), 50, _, _, _, -1, _, _, _, 50, _, 52, _, 55, _, 50, _];
+    const { song } = trkImportSid(tune(registers([{ sound: lead, rows }, { sound: bass, rows: BASS.slice(0, 64) }], [6])));
+    sound(song);
+    const notes = played(song, 0), first = rows.findIndex(n => n != null && n >= 0);
+    expect(notes.slice(0, first)).toEqual(Array.from({ length: first }, () => null));
+    expect(notes.slice(first, first + 16)).toEqual(up(RIFF, 24));
+    // (heard: a waveform and the gate or its release)
+    const c = controls(song, 0, 64 * 6);
+    expect(c.slice(0, first * 6 - 3).every(x => !(x & 0xf0) || !(x & 1))).toBe(true);
+    // (its oscillator is held: a voice synced to it hears that)
+    expect(c.slice(52 * 6 + 1, 56 * 6 - 3).every(x => (x & 0xf8) === 0x08)).toBe(true);
+    expect(c.slice(56 * 6 + 1, 57 * 6).every(x => (x & 0xf1) === 0x41)).toBe(true);
+  });
+
+  it('a note whose gate is on a frame longer than the others\' keeps it: that frame is what makes its attack sure', () => {
+    // the first of eight notes has two frames, the others one, all with one sound and a slow release
+    const pluck: Sound = (age, note) => ({ note, wave: 0x40 | (age < (note === 60 ? 2 : 1) ? 1 : 0), ad: 0x19, sr: 0x5b });
+    const rows = Array.from({ length: 128 }, (_x, r) => [60, 58, 55, 58, 63, 65, 58, 55][r % 8]), was = registers([{ sound: pluck, rows }, { sound: bass, rows: BASS }], [6]);
+    const { song, report } = trkImportSid(tune(was));
+    sound(song);
+    expect(report.gates).toBeGreaterThan(0.99);
+    expect(played(song, 0)).toEqual(rows);
+    expect(controls(song, 0, 700)).toEqual(Array.from({ length: 700 }, (_x, t) => was[t * 25 + 4]));
+    // (one instrument more, not one for each note)
+    expect(song.instruments.length).toBeLessThanOrEqual(3);
+  });
+
+  it('notes let go just before the next one are not taken for longer ones', () => {
+    // a drum that lets its gate go after two frames, on every row, and now and then on every second
+    const tick: Sound = (age, _note, left) => ({ note: [90, 40, 34, 28][Math.min(3, age)], wave: (age ? 0x10 : 0x80) | (age < 2 && left > 2 ? 1 : 0), ad: 0x05, sr: 0xc6 });
+    const rows = Array.from({ length: 128 }, (_x, r) => (r % 8 < 4 || !(r & 1) ? 30 : null));
+    const { song, report } = trkImportSid(tune(registers([{ sound: tick, rows }, { sound: bass, rows: BASS }], [4])));
+    expect(report.exactness).toBeGreaterThan(0.99); expect(song.instruments.length).toBeLessThanOrEqual(3);
+  });
+
   it('finds the speed, the notes, the instruments and where the tune goes round', () => {
     const { song, report } = trkImportSid(tune(registers(BAND, [6])));
     sound(song);

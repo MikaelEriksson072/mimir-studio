@@ -88,10 +88,11 @@ callouts:
 -->
 ![SidTracker's bar while the demo song plays](images/sidtracker-bar.png)
 
-1. **File** — new, open, the demo song, save, import, export and **Song info…**
+1. **File** — new, open, the demo song, save, **Add to library**, import, export and **Song info…**
 2. **The song's name** — opens **Song info**. A dot beside it: something is not saved.
 3. **Play** or **Stop** (`Space`) — the arrow beside it has **Play from the start** (`F1`), **Play from this scene**
-   (`F2`), **Play from the cursor** (`Shift+Space`) and **Play this scene round and round** (`Ctrl+Space`).
+   (`F2`), **Play from the cursor** (`Shift+Space`) and **Play this scene round and round** (`Ctrl+Space`). **Stop** is
+   silent at once: notes that would ring on are cut off.
 4. **Loop the scene** — the scene that plays goes round until you turn it off.
 5. **Write notes** (`F4`) — what you play is written in the pattern.
 6. **The place** — the scene, the bar and the beat, and the time.
@@ -525,7 +526,8 @@ callouts:
 - A scene goes round until you start another. Press the round arrow in the head, **Scene goes round**
   (`Ctrl+Space`), and it becomes **Goes on by itself**: the song goes from scene to scene.
 - Under the pads each channel has a **Stop**, and **Stop all** is at the left. They stop in time, as a clip starts.
-  Press **Stop all** again to stop at once.
+  Press **Stop all** again to stop at once. After **Stop all** nothing rings on; a note stopped on one channel dies away
+  as its instrument says.
 - An empty pad stops its channel. Right-click it for **Make a clip here, start it and write what I play**.
 - Right-click a clip for **Start from its beginning**, **Stop the channel** and **Edit this clip**, and to pick one of
   its instruments to shape.
@@ -671,6 +673,10 @@ callouts:
 - Drop any of them on the SidTracker tab. A `.mtrk` or a `.mins` can be dropped anywhere in Mimir, or opened from the
   [file manager](12-file-manager.md).
 - **File → Open recent** has the songs you had open last.
+- **File → Add to library** puts the song, as it is now, among the SIDs of the
+  [library](05-graphics-memory-library.md#the-library), as a `.sid`. There it can be played, and opened here again with
+  **Open in SidTracker**. Save it as a `.mtrk` too: a `.sid` does not have the names of the patterns, scenes and
+  instruments.
 - Mimir keeps the song that is open, changes and all, so it is there at the next start even if you never saved it. It
   keeps one song: before another takes its place, it asks **Save the song first?**
 

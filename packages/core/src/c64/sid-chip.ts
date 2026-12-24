@@ -80,6 +80,8 @@ export class SidChip {
   at: number;
   /** the voices that are not heard, a bit each (bit 0: voice 1): a player's own, the chip runs them as ever */
   muted = 0;
+  /** the voices that are cut off, a bit each: see cut() */
+  private cutting = 0;
 
   // the voices: accumulator, noise register, and the waveform's 12 bits while none is on
   private readonly acc = new Int32Array(3).fill(0x555555);
@@ -189,11 +191,12 @@ export class SidChip {
       case 4: {
         const was = this.ctrl[i];
         this.ctrl[i] = v;
+        if (v & 1) this.cutting &= ~(1 << i);
         if (v & 8 && !(was & 8)) this.acc[i] = 0;
         // (the test bit let go: the noise register shifts once, bit 17 inverted in)
         else if (!(v & 8) && was & 8) this.noise[i] = ((this.noise[i] << 1) | (~this.noise[i] >> 17 & 1)) & 0x7fffff;
         if (v & 1 && !(was & 1)) { this.state[i] = ATTACK; this.period[i] = RATE[regs[b + 5] >> 4]; this.holdZero[i] = 0; }
-        else if (!(v & 1) && was & 1) { this.state[i] = RELEASE; this.period[i] = RATE[regs[b + 6] & 15]; }
+        else if (!(v & 1) && was & 1) { this.state[i] = RELEASE; this.period[i] = this.release(i); }
         break;
       }
       case 5:
@@ -201,8 +204,22 @@ export class SidChip {
         else if (this.state[i] === DECAY) this.period[i] = RATE[v & 15];
         break;
       case 6:
-        if (this.state[i] === RELEASE) this.period[i] = RATE[v & 15];
+        if (this.state[i] === RELEASE) this.period[i] = this.release(i);
         break;
+    }
+  }
+
+  /** how long the envelope takes from one step of a release to the next, in cycles */
+  private release(i: number): number { return RATE[this.cutting & (1 << i) ? 0 : this.regs[i * 7 + 6] & 15]; }
+
+  /** Voices let go (a bit each) and silent within 6 ms, however long their release: a player's Stop. It is no abrupt end,
+   *  which would be heard as a click, and holds until the voice's gate is opened again. */
+  cut(voices: number): void {
+    for (let i = 0; i < 3; i++) {
+      if (!(voices & (1 << i))) continue;
+      this.cutting |= 1 << i; this.ctrl[i] &= 0xfe; this.regs[i * 7 + 4] &= 0xfe;
+      // (the rate counter from its start: left past the short period it would go all the way round first)
+      this.state[i] = RELEASE; this.rc[i] = 0; this.period[i] = RATE[0];
     }
   }
 

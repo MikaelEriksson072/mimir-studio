@@ -103,13 +103,13 @@ export function stopChannel(ch: number): void {
   if (pads().row[ch] < 0) { if (pads().wait[ch] !== -1) { asked({}, [ch, -1]); do_({ t: 'unqueue', ch }); } return; }
   asked({}, [ch, -2]); launchClip(ch, null);
 }
-/** every channel stopped where the next clip would start (pressed again before that: at once) */
+/** every channel stopped where the next clip would start, and silent then (pressed again before that: at once) */
 export function stopAll(): void {
   const p = pads(), now = useTrkNow.getState(), n = trkChannels(trk().song), all = Array.from({ length: n }, (_, ch) => ch);
   if (now.mode === 'stop') return;
   if (all.every(ch => !now.playing[ch] || p.wait[ch] === -2)) { stopSong(); return; }
   asked({}, ...all.map((ch): [number, number] => [ch, now.playing[ch] ? -2 : -1]));
-  do_(...all.map(ch => ({ t: 'launch', ch, cell: null }) as const));
+  do_(...all.map(ch => ({ t: 'launch', ch, cell: null }) as const), { t: 'ends' });
 }
 const playing = (): boolean => somePlays(pads(), useTrkNow.getState());
 const playHere = (): void => pressScene(Math.min(live().at.scene, trk().song.scenes.length - 1), live().at.ch);

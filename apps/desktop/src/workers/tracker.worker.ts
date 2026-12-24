@@ -10,6 +10,8 @@ import { takeRow } from '../lib/tracker-take';
 export type TrkDo =
   | { t: 'play'; scene: number; row: number; loop: boolean }
   | { t: 'stop' }
+  /** live, with every channel told to stop: what still sounds when the last clip has stopped is silent then */
+  | { t: 'ends' }
   | { t: 'live' }
   | { t: 'launch'; ch: number; cell: TrkCell | null }
   | { t: 'unqueue'; ch: number }
@@ -240,13 +242,28 @@ function again(x: unknown): void {
   post({ t: 'problem', text: `${x instanceof Error ? x.message : x}` });
   tell(true);
 }
-function make(to: MessagePort, p: TrkPlayer, n: number, gen: number): void {
+/** so many samples more of all that sounds, in the set that is recorded too */
+function sound(p: TrkPlayer, n: number): { left: Float32Array; right: Float32Array } {
   const cycles = Math.min(n, rate) * trkClock(p.engine.song) / rate, s = p.run(cycles, spread);
   withTrial(s, cycles);
   lateOffs();
   setSound(s); setGoesOn(s.left.length);
   const have = p.engine.take?.length ?? 0;
   if (set ? have >= PART : have >= KEEP * 2) { if (set) hand_(); else { p.engine.take!.splice(0, have - KEEP); base += have - KEEP; keys = keys.filter(k => k.row >= base); } }
+  return s;
+}
+/** Stopped: silent at once (`was`: something played or sounded till now, if only a sample, or what waits in the sound
+ *  output after it was over here). The notes' last thousandths of a second are played here, for the set that is recorded, and
+ *  what waits in the sound output is let go there (sid-out.worklet.js fades it). */
+function still(p: TrkPlayer, was: boolean): void {
+  p.ends = false;
+  if (!was) return;
+  p.hush(); if (!trialHeld) trial?.hush();
+  sound(p, rate / 25);
+  feed?.postMessage({ cut: true });
+}
+function make(to: MessagePort, p: TrkPlayer, n: number, gen: number): void {
+  const s = sound(p, n);
   if (s.left === s.right) to.postMessage({ gen, asked: n, samples: s.left }, [s.left.buffer]);
   else to.postMessage({ gen, asked: n, samples: s.left, right: s.right }, [s.left.buffer, s.right.buffer]);
   tell();
@@ -273,13 +290,20 @@ function asked(d: TrkWorkerIn): void {
       break;
     }
     // (another song: the set is what was played of the one before)
-    case 'whole': setOver(); e.stop(); hand = []; touched.clear(); post({ t: 'other' }); p.setSong(d.song); hand_(); tell(true); break;
-    case 'play': starts(); e.play(d.scene, d.row, d.loop); break;
-    case 'stop': e.stop(); break;
+    case 'whole': {
+      const was = sounding(p);
+      setOver(); e.stop(); still(p, was); hand = []; touched.clear(); post({ t: 'other' }); p.setSong(d.song);
+      // (another filter and volume at rest are a thump: it is over before anything is heard of the song)
+      p.run(trkClock(d.song) / 8);
+      hand_(); tell(true); break;
+    }
+    case 'play': p.ends = false; starts(); e.play(d.scene, d.row, d.loop); break;
+    case 'stop': { const was = sounding(p); e.stop(); still(p, was); break; }
+    case 'ends': p.ends = e.mode === 'live'; break;
     case 'live': if (e.mode === 'stop') starts(); e.goLive(); break;
-    case 'launch': if (e.mode === 'stop') starts(); e.launch(d.ch, d.cell); break;
-    case 'unqueue': e.unqueue(d.ch); break;
-    case 'scene': if (e.mode === 'stop') starts(); e.launchScene(d.scene); break;
+    case 'launch': if (d.cell) p.ends = false; if (e.mode === 'stop') starts(); e.launch(d.ch, d.cell); break;
+    case 'unqueue': p.ends = false; e.unqueue(d.ch); break;
+    case 'scene': p.ends = false; if (e.mode === 'stop') starts(); e.launchScene(d.scene); break;
     case 'loop': e.loopScene = d.on; break;
     case 'quantize': e.quantize = Math.max(1, d.rows); break;
     case 'follow': e.follow = d.on; break;

@@ -244,7 +244,7 @@ const NO_CONDS: Readonly<Record<number, BreakCond>> = {};
 const NO_BREAK_INFO: Readonly<Record<string, BreakInfo>> = {};
 /** an Assembler project's commands: those that are not of the analysis, the re-assembly or the listing (its own Run,
  *  Build and Debug come first) */
-const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'project-rename', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'tab-tracker', 'tracker-new', 'tracker-open', 'tracker-import', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
+const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'project-rename', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'tab-tracker', 'tracker-new', 'tracker-open', 'tracker-library', 'tracker-stop', 'tracker-import', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
 
 /** what the workspace says when it opens (from the start screen); `n` tells two of the same apart */
 type Note = { text: string; n: number };
@@ -6734,6 +6734,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'tracker-stop', label: 'SidTracker: stop what plays', run: () => useTabSound.getState().stop?.() },
     { id: 'tracker-new', label: 'SidTracker: a new song', run: () => inTracker(t => t.newTrk()) },
     { id: 'tracker-open', label: 'SidTracker: open a song… (.mtrk)', run: () => inTracker(t => t.openTrk()) },
+    ...(kr ? [{ id: 'tracker-library', label: 'SidTracker: add the song to the library, as a .sid', run: () => inTracker(t => t.addTrkToLibrary()) }] : []),
     { id: 'tracker-import', label: 'SidTracker: import a .sid… (Mimir listens to the tune and writes it down as patterns and instruments)', run: () => inTracker(t => t.pickSid()) },
     { id: 'tab-git', label: 'Git: stage, commit and push the project (the Git tab)', run: () => setUi({ tab: 'git' }) },
     ...userScripts.map((s): Command => ({ id: `script-run-${s.id}`, label: `Run the script "${s.name}"${s.safe ? ' (safe mode: nothing goes into the program)' : ''}`, ...(s.key ? { key: s.key } : {}), run: () => void runUserScript(s.id) })),

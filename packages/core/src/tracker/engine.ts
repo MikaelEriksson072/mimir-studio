@@ -374,7 +374,9 @@ export class TrkEngine {
     const { patterns, scenes } = this.s, live = this.mode === 'live', last = this.nv;
     if (live) {
       const idle = this.clip.every(c => !c), bar = this.clock % this.quantize === 0;
-      if (this.follow && this.liveScene >= 0 && this.liveNext < 0 && this.liveRow >= scenes[this.liveScene].rows) {
+      // (all that plays is told to stop: the scene after it does not begin in its place)
+      const ends = !idle && this.clip.every((c, ch) => !c || this.queued[ch]?.cell === null);
+      if (this.follow && !ends && this.liveScene >= 0 && this.liveNext < 0 && this.liveRow >= scenes[this.liveScene].rows) {
         const n = this.liveScene + 1 < scenes.length ? this.liveScene + 1 : this.s.loop;
         if (n >= 0 && n < scenes.length) { this.launchScene(n); this.startQueued(); } else this.liveScene = -1;
       } else {
@@ -585,6 +587,13 @@ export class TrkEngine {
   filter(sid: number): { ins: number; at: number } { return { ins: this.of[6 + sid], at: this.age[6 + sid] }; }
   /** a key holds the channel */
   isHeld(ch: number): boolean { return this.held[ch] !== 0; }
+  /** live, with no clip that plays or waits, and the last ones' notes let go (a row is read some frames before it is
+   *  heard): only what keys hold is left, and what dies away */
+  get over(): boolean {
+    if (this.mode !== 'live') return false;
+    for (let ch = 0; ch <= this.nv; ch++) if (this.clip[ch] || this.queued[ch] || this.letGo[ch] || (ch < this.nv && this.gate[ch] && !this.held[ch])) return false;
+    return true;
+  }
   private byHand(ch: number): void {
     if (!this.hand.length) return;
     let on = false;

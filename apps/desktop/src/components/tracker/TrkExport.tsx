@@ -3,12 +3,12 @@
  * memory and of the C64's time is seen before it is saved, and it can be played from its file: what is heard then is the
  * 6510's own player, in Mimir's SID player. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { libraryStem, type TrkSong } from '@mimir/core';
+import type { TrkSong } from '@mimir/core';
 import { stopSong, useTracker } from '../../store/tracker';
 import { useLibrary } from '../../store/library';
 import { addressOf, addressProblem, MEMORY_FIXED, songName, songSeconds, timeText } from '../../lib/tracker-bar';
-import { closeTrkDialog, exportFile, saveTrkFile, trkDesktop, trkWork, useTrkFiles, type TrkExportKind } from '../../lib/tracker-files';
-import { LIB_KIND, sameInLibrary } from '../../lib/library';
+import { closeTrkDialog, exportFile, saveTrkFile, sidToLibrary, trkDesktop, trkWork, useTrkFiles, type TrkExportKind } from '../../lib/tracker-files';
+import { sameInLibrary } from '../../lib/library';
 import { ultimateDo, ultimateName, ultimateWindow, useUltimate } from '../../lib/ultimate';
 import { trkUi } from '../../lib/tracker-ui';
 import { Icon, type IconName } from '../../lib/icons';
@@ -131,11 +131,7 @@ function ToLibrary({ made, name }: { made: TrkMade | null; name: string }) {
   const add = async () => {
     if (!made) return;
     setBusy(true);
-    try {
-      const from = { text: 'SidTracker' };
-      const r = await useLibrary.getState().add({ kind: 'sid', stem: libraryStem(name, from), bytes: made.sid, entry: { name, from } });
-      trkUi.toast(`Added to the library: ${LIB_KIND.sid.folder}\\${r.item.file}`, 'ok');
-    } catch (e) { trkUi.toast(`It was not added to the library: ${errorText(e)}`, 'err'); }
+    try { await sidToLibrary(made.sid, name); } catch (e) { trkUi.toast(`It was not added to the library: ${errorText(e)}`, 'err'); }
     setBusy(false);
   };
   return <button className="btn" disabled={!made || busy || !!same} title={same ? `This song is in the library already, as ${same.name}` : 'Puts the .sid in Mimir\'s library, with your other music'} onClick={() => void add()}><Icon name={same ? 'check' : 'library'} size={13} />{same ? 'In the library' : 'To the library'}</button>;

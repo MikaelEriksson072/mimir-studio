@@ -84,6 +84,27 @@ describe('the SID players\' sound output', () => {
     expect(o.read()[0][5]).toBe(0.375);
   });
 
+  it('cut off fades what waits within 5 ms and plays only what comes after, without saying that it ran dry', () => {
+    const o = output(2);
+    o.tell({ gen: 1, paused: false });
+    o.give({ gen: 1, asked: 0, samples: block(100, 0.5) }); o.give({ gen: 1, asked: 0, samples: block(2200, 0.5), right: block(2200, -0.5) });
+    expect(o.read()[0][0]).toBe(0.5);
+    said.length = 0;
+    o.give({ cut: true });
+    const [l, r] = o.read();
+    expect(l[0]).toBeCloseTo(0.5, 2); expect(r[0]).toBeCloseTo(-0.5, 2); expect(Math.max(...l.map((x, i) => Math.abs((l[i + 1] ?? x) - x)))).toBeLessThan(0.004);
+    const rest = o.read()[0];
+    expect(rest[111]).toBe(0); expect(rest[127]).toBe(0); expect(said).toEqual([]);
+    o.give({ gen: 1, asked: 0, samples: block(2200, 0.25) }); expect(o.read()[0][0]).toBe(0.25);
+    for (let i = 0; i < 18; i++) o.read(); expect(said).toEqual([{ dry: true }]);
+    // (sound that comes before the fade is over goes on after it, and running dry later is said)
+    o.give({ gen: 1, asked: 0, samples: block(3000, 0.25) }); o.read(); o.give({ cut: true }); o.give({ gen: 1, asked: 0, samples: block(2300, 0.5) }); said.length = 0;
+    for (let i = 0; i < 12; i++) o.read(); expect(said).toEqual([]); for (let i = 0; i < 12; i++) o.read(); expect(said).toEqual([{ dry: true }]);
+    // (nothing waits, or it is paused: there is nothing to fade)
+    const p = output(2); p.tell({ gen: 1, paused: false }); p.give({ cut: true }); expect(p.read()[0][0]).toBe(0);
+    p.give({ gen: 1, asked: 0, samples: block(2200, 0.5) }); p.tell({ paused: true }); p.give({ cut: true }); p.tell({ paused: false }); expect(p.read()[0][0]).toBe(0);
+  });
+
   it('lets go of the tune before, is silent while paused and says when it runs dry', () => {
     const o = output(2);
     o.tell({ gen: 1, paused: false });

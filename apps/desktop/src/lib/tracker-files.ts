@@ -4,12 +4,15 @@
  * saved only after asking: the question, like the dialogs, is state here, drawn by the bar (TrkBar.tsx).
  */
 import { create } from 'zustand';
-import { newSong, readSong, songText, trkDemoSong, TRK_EXT, type TrkSong } from '@mimir/core';
+import { libraryStem, newSong, readSong, songText, trkDemoSong, TRK_EXT, type TrkSong } from '@mimir/core';
+import { useLibrary } from '../store/library';
 import { asideSaved, keepNow, loadKept, openTrkSong, savedTrkSong, trk, useTrkNow } from '../store/tracker';
 import type { TrkFilesAsk, TrkFilesDone, TrkFilesTold } from '../workers/tracker-files.worker';
 import { askClosing } from './closing';
+import { LIB_KIND, sameInLibrary } from './library';
 import { cleanStem, recentOf, recentWith, songFile, songName, stemOf, trkFileKind, type TrkRecent } from './tracker-bar';
 import { trkUi } from './tracker-ui';
+import { isQuiet } from './tracker-typing';
 import { errorText, store } from './util';
 
 const kr = typeof window === 'undefined' ? undefined : window.kr;
@@ -167,6 +170,32 @@ askClosing(async () => {
   const slow = await Promise.race([keepNow().then(() => false), new Promise<boolean>(r => { setTimeout(() => r(true), 1500); })]), { dirty, unkept, song, name } = trk();
   return dirty && (slow || unkept) ? { what: songName(song, name), why: unkept ?? 'its storage does not answer', save: saveTrk } : null;
 });
+
+// ---- the library ----------------------------------------------------------------------------------------------------
+/** a .sid that was made of a song, put among the library's SIDs */
+export async function sidToLibrary(sid: Uint8Array, name: string, more = ''): Promise<void> {
+  const from = { text: 'SidTracker' };
+  const r = await useLibrary.getState().add({ kind: 'sid', stem: libraryStem(name, from), bytes: sid, entry: { name, from } });
+  trkUi.toast(`Added to the library: ${LIB_KIND.sid.folder}\\${r.item.file}${more && `. ${more}`}`, more ? 'warn' : 'ok');
+}
+let adding = false;
+/** The song as it is now put in the library as a .sid, made as the export makes it, at $1000. */
+export async function addTrkToLibrary(): Promise<void> {
+  if (adding) return;
+  adding = true;
+  try {
+    await loadKept(newSong);
+    const { song, name: file } = trk(), name = songName(song, file);
+    if (isQuiet(song)) { trkUi.toast('The song has no notes yet: there is nothing to add to the library', 'info'); return; }
+    const made = await trkWork({ op: 'make', song, at: 0x1000, kind: 'sid' });
+    // (the folder as it is now: a song taken out of it by hand can be added again)
+    await useLibrary.getState().load();
+    const { listing, error } = useLibrary.getState();
+    if (!listing) throw new Error(error ?? 'its folder could not be read');
+    const same = sameInLibrary(listing.items, 'sid', made.sid);
+    if (same) trkUi.toast(`This song is in the library already, as ${same.name}`, 'info'); else await sidToLibrary(made.sid, name, made.warnings.join('. '));
+  } catch (e) { failed('The song was not added to the library', e); } finally { adding = false; }
+}
 
 // ---- a .sid taken in ------------------------------------------------------------------------------------------------
 /** a .sid picked, and taken in */

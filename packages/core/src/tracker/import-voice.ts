@@ -418,15 +418,14 @@ function tonic(n: TrkHeardNote): number {
   return Math.max(0, Math.min(95, Math.min(...[...votes].filter(([, c]) => c >= most * 0.7).map(([t]) => t))));
 }
 
-/** the steps of an instrument from the notes that have it: frame by frame what most of them do */
-function makeSteps(voices: readonly TrkVoiceTrace[], k: TrkKind): void {
+/** The steps of an instrument from the notes that have it: frame by frame what most of them do. `gate`: the frame the
+ *  instrument itself lets the gate go in, the same after most of the notes. */
+function makeSteps(voices: readonly TrkVoiceTrace[], k: TrkKind, gate = letGo(k.notes)): void {
   const longest = Math.max(...k.notes.map(n => n.len)), len = Math.min(LOOK, longest);
   const at = (n: TrkHeardNote, t: number) => voices[n.voice].ctrl[n.from + t];
   let test = 0;
   for (const n of k.notes) if ((at(n, 0) & 0xf8) === 0x08 && n.len > 1) test++;
   const first = test * 2 > k.notes.length ? 1 : 0;
-  // where the gate is let go when it is the instrument that does it: the same frame after most of the notes
-  const gate = letGo(k.notes);
   const wave: number[] = [], tone: number[] = [], abs: boolean[] = [];
   let sure = 0;
   for (let t = first; t < Math.max(first + 1, len); t++) {
@@ -470,6 +469,34 @@ function letGo(notes: readonly TrkHeardNote[]): number {
   for (const n of notes) if (n.end - n.from > at + 4 && n.off - n.from !== at) held++;
   // (of one or two notes it says nothing: the pattern may have let them go)
   return c >= 3 && c > held * 3 && new Set(notes.filter(n => n.off - n.from === at).map(n => n.end - n.from)).size + (at < 5 ? 1 : 0) >= 2 ? at : Infinity;
+}
+/** An instrument that lets its gate go early, and some of whose notes have it on for longer: those are instruments of
+ *  their own. A frame more can be all there is to hear: the SID may take 33 ms to begin an attack after a slow release, so
+ *  a note of one frame often has none, and one of two frames always has. (A note let go sooner is cut in its row.) */
+export function trkGates(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], max: number): void {
+  for (const k of [...kinds]) {
+    const gate = k.ins.restart === 'legato' ? Infinity : letGo(k.notes);
+    if (gate === Infinity) continue;
+    // (one that is let go just before the next note is held to there, says its `off`: its `len` is what it was on for)
+    const on = (n: TrkHeardNote) => Math.min(n.off - n.from, n.len), longer = k.notes.filter(n => on(n) - gate >= Math.max(1, gate * 0.25)), of = new Map<number, TrkHeardNote[]>();
+    for (const n of longer) of.set(on(n), [...(of.get(on(n)) ?? []), n]);
+    // what is lost of these notes: enough to be heard
+    const worth = (notes: readonly TrkHeardNote[]) => notes.length > 1 && (gate < 3 || notes.reduce((s, n) => s + on(n) - gate, 0) >= 25);
+    const groups = [...of].sort((a, b) => b[1].length - a[1].length), rest: TrkHeardNote[] = [];
+    const own = (notes: TrkHeardNote[], at: number) => {
+      if (kinds.length >= max || !worth(notes)) return;
+      const x: TrkKind = { ...k, ins: { ...k.ins }, notes }, bases = notes.map(n => n.base);
+      const cost = (y: TrkKind) => notes.reduce((s, n) => s + fit(voices[n.voice], n, y, false).cost, 0), was = cost(k);
+      makeSteps(voices, x, at); Object.assign(x, trkPlayedSteps(x.ins, LOOK));
+      // (the steps of so few notes can be further from them than those of all: the notes stay where they are then)
+      if (cost(x) > was + 0.005 * notes.length) { notes.forEach((n, i) => { n.base = bases[i]; }); return; }
+      k.notes = k.notes.filter(n => !notes.includes(n));
+      kinds.push(x);
+    };
+    // (many lengths: the pattern has them, and lets the notes go)
+    for (const [at, notes] of groups) if (notes.length >= Math.max(3, longer.length * 0.2)) own(notes, at); else rest.push(...notes);
+    own(rest, Infinity);
+  }
 }
 /** frames as steps, with the place they go round from when they do */
 function stepsOf(wave: number[], tone: number[], abs: boolean[]): { steps: TrkStep[]; loop: number } {
