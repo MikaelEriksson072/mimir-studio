@@ -276,8 +276,9 @@ function findTies(v: TrkVoiceTrace, n: TrkHeardNote, rows: readonly number[], fl
 // ---- instruments ----------------------------------------------------------------------------------------------------
 /** the frames of a note that are compared */
 const LOOK = 240;
-/** an instrument while it is made: what its steps come to frame by frame, and the notes that have it */
-export interface TrkKind { ins: TrkInstrument; wave: Uint8Array; tone: Int16Array; abs: Uint8Array; notes: TrkHeardNote[]; route: boolean; low: number }
+/** An instrument while it is made: what its steps come to frame by frame, and the notes that have it. `like`: the one
+ *  whose notes by chance have an attack it has: which they are is another matter each time the tune goes round. */
+export interface TrkKind { ins: TrkInstrument; wave: Uint8Array; tone: Int16Array; abs: Uint8Array; notes: TrkHeardNote[]; route: boolean; low: number; like?: TrkKind }
 
 /** the steps of an instrument as they are heard, the frame of the test bit first */
 export function trkPlayedSteps(i: TrkInstrument, n: number): { wave: Uint8Array; tone: Int16Array; abs: Uint8Array } {
@@ -470,15 +471,27 @@ function letGo(notes: readonly TrkHeardNote[]): number {
   // (of one or two notes it says nothing: the pattern may have let them go)
   return c >= 3 && c > held * 3 && new Set(notes.filter(n => n.off - n.from === at).map(n => n.end - n.from)).size + (at < 5 ? 1 : 0) >= 2 ? at : Infinity;
 }
+/** The notes of an instrument that lets its gate go after one frame which have an attack by chance: most of the others have
+ *  none, for the SID's rate counter was past the attack's rate as the gate went on. */
+export function trkByChance(k: TrkKind, struck: (n: TrkHeardNote) => boolean): Set<TrkHeardNote> {
+  const some = new Set<TrkHeardNote>();
+  if (k.ins.restart === 'legato' || letGo(k.notes) !== 1) return some;
+  let none = 0;
+  for (const n of k.notes) if (Math.min(n.off - n.from, n.len) < 2) { if (struck(n)) some.add(n); else none++; }
+  return none > some.size ? some : new Set();
+}
 /** An instrument that lets its gate go early, and some of whose notes have it on for longer: those are instruments of
  *  their own. A frame more can be all there is to hear: the SID may take 33 ms to begin an attack after a slow release, so
- *  a note of one frame often has none, and one of two frames always has. (A note let go sooner is cut in its row.) */
-export function trkGates(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], max: number): void {
+ *  a note of one frame often has none, and one of two frames always has. (A note let go sooner is cut in its row.)
+ *  `struck`: a note of one frame that had its attack all the same, where most of the instrument's have none. It is loud in
+ *  the tune, so it gets the gate of two frames that makes sure of it. */
+export function trkGates(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], max: number, struck: (n: TrkHeardNote) => boolean = () => false): void {
   for (const k of [...kinds]) {
+    const lucky = trkByChance(k, struck);
     const gate = k.ins.restart === 'legato' ? Infinity : letGo(k.notes);
     if (gate === Infinity) continue;
     // (one that is let go just before the next note is held to there, says its `off`: its `len` is what it was on for)
-    const on = (n: TrkHeardNote) => Math.min(n.off - n.from, n.len), longer = k.notes.filter(n => on(n) - gate >= Math.max(1, gate * 0.25)), of = new Map<number, TrkHeardNote[]>();
+    const on = (n: TrkHeardNote) => { const t = Math.min(n.off - n.from, n.len); return t < 2 && lucky.has(n) ? 2 : t; }, longer = k.notes.filter(n => on(n) - gate >= Math.max(1, gate * 0.25)), of = new Map<number, TrkHeardNote[]>();
     for (const n of longer) of.set(on(n), [...(of.get(on(n)) ?? []), n]);
     // what is lost of these notes: enough to be heard
     const worth = (notes: readonly TrkHeardNote[]) => notes.length > 1 && (gate < 3 || notes.reduce((s, n) => s + on(n) - gate, 0) >= 25);
@@ -490,6 +503,9 @@ export function trkGates(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], max
       makeSteps(voices, x, at); Object.assign(x, trkPlayedSteps(x.ins, LOOK));
       // (the steps of so few notes can be further from them than those of all: the notes stay where they are then)
       if (cost(x) > was + 0.005 * notes.length) { notes.forEach((n, i) => { n.base = bases[i]; }); return; }
+      // (one with its attack by chance is on for the two frames then: its row does not cut it)
+      if (notes.some(n => lucky.has(n))) x.like = k;
+      for (const n of notes) if (lucky.has(n)) n.off = Math.max(n.off, Math.min(n.from + 2, n.end));
       k.notes = k.notes.filter(n => !notes.includes(n));
       kinds.push(x);
     };

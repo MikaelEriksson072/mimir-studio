@@ -7,17 +7,23 @@
  *
  * What a tracker with steps, curves and one command a row cannot do is left out, and the report says so.
  */
+import type { Roms } from '@mimir/sindri';
 import { TrkEngine } from './engine';
 import { trkRecordSid, trkSidHeader, type TrkRecordOptions, type TrkRecording } from './import-record';
+import { trkPlayedRises } from './import-levels';
 import { trkRowGrid, type TrkRowGrid } from './import-rows';
-import { shared, trkCutoffOf, trkLate, trkLevels, trkPlayedSteps, trkPulseGoesOn, trkPulseOf, trkGates, trkSortNotes, trkTuning, trkVoiceNotes, type TrkHeardNote, type TrkKind, type TrkVoiceTrace } from './import-voice';
+import { shared, trkByChance, trkCutoffOf, trkLate, trkLevels, trkPlayedSteps, trkPulseGoesOn, trkPulseOf, trkGates, trkSortNotes, trkTuning, trkVoiceNotes, type TrkHeardNote, type TrkKind, type TrkVoiceTrace } from './import-voice';
 import {
   CMD, emptyRow, INSTRUMENTS_MAX, isEmptyRow, newInstrument, newSong, NOTE_MAX, NOTE_OFF, PATTERNS_MAX, SCENES_MAX, SPEED_MAX, SPEED_MIN, tidySong, trkClock, trkFrequencies, type TrkCell, type TrkInstrument, type TrkPattern, type TrkRow, type TrkScene, type TrkSong,
 } from './song';
 
 export { trkRecordSid, trkSidHeader, type TrkRecording, type TrkRecordOptions } from './import-record';
 
-export interface TrkImportOptions extends Omit<TrkRecordOptions, 'calls'> { title?: string; author?: string; released?: string }
+export interface TrkImportOptions extends Omit<TrkRecordOptions, 'calls'> {
+  title?: string; author?: string; released?: string;
+  /** the ROMs the SID player has (null: its stand-ins): which short notes are heard can hang on them */
+  roms?: Roms | null;
+}
 export interface TrkImportReport {
   /** the frames listened to, and the seconds they last */
   frames: number; seconds: number;
@@ -52,6 +58,14 @@ export function trkImportSid(sid: Uint8Array, opts: TrkImportOptions = {}): { so
   const at = (t: number) => (t < heardTo ? t : rec.loop!.from + (t - heardTo) % (rec.loop!.to - rec.loop!.from));
   const total = heardTo + extra, voices: TrkVoiceTrace[] = [];
   for (let v = 0; v < nv; v++) voices.push(trace(rec, v, total, at, semi));
+  // a tune that ends by the volume put to 0 is over there, whatever its player goes on to do (one that is heard to go round
+  // has such a rest in each round)
+  const quietAt = rec.volumeWrites > 400 ? heardTo : silentFrom(rec), over = heardTo - quietAt < rec.rate || (loop && quietAt > loop.from) ? heardTo : quietAt;
+  // (its voices stand still from there, so that its last notes and their instruments have nothing of what follows)
+  if (over < heardTo) for (const v of voices) {
+    for (const x of [v.freq, v.pitch, v.pulse, v.ad, v.sr, v.route, v.ctrl]) x.fill(x[over - 1], over);
+    for (let t = over; t < total; t++) { v.on[t] = 0; v.level[t] = 0; v.ctrl[t] &= 0xfe; }
+  }
   const tuning = trkTuning(voices);
   for (const v of voices) for (let t = 0; t < total; t++) v.pitch[t] = Math.max(-16, v.pitch[t] - tuning);
   if (Math.abs(tuning) >= 0.08) notes.push(`The tune is tuned ${Math.round(Math.abs(tuning) * 100)} hundredths of a semitone ${tuning > 0 ? 'above' : 'below'} the tracker's notes: the song plays it at the tracker's pitch.`);
@@ -64,21 +78,39 @@ export function trkImportSid(sid: Uint8Array, opts: TrkImportOptions = {}): { so
   if (!last) throw new Error(`There is nothing to take from this .sid: ${rec.stop ?? (rec.volumeWrites > 400 ? 'it plays samples through the volume register and no notes' : 'no note of it can be heard')}`);
   // (it came to its end, and what goes round is its silence)
   if (loop && last < loop.from) loop = null;
-  const playing = !rec.loop && !rec.stop && last > heardTo - rec.rate * 3;
+  const playing = !rec.loop && !rec.stop && over === heardTo && last > heardTo - rec.rate * 3;
   if (!starts.length) starts.push(voices.reduce((m, v) => Math.min(m, Math.max(0, v.level.findIndex(x => x > 0)) || m), last));
-  const end = loop ? total : Math.min(total, last + 1), grid = trkRowGrid(starts, end), rows = loop ? again(grid.rows, loop, end) : grid.rows, count = rows.length - 1;
+  const end = loop ? total : Math.min(total, last + 1), grid = trkRowGrid(starts, end), rows = loop ? again(grid.rows, loop, end) : grid.rows;
+  // what still sounds as the tune is over was cut off (the volume, its frequency, its waveform or its envelope put to 0,
+  // and not its gate let go with a release that is short): so it is here, in a row of its own, for these notes would die away over seconds
+  const sounds = (v: TrkVoiceTrace, t: number) => (v.ctrl[t] & 0xf0) !== 0 && !(v.ctrl[t] & 8);
+  // (the frame each voice was last heard in: a player may put them out one after the other)
+  const until = voices.map(v => { let t = last; while (t > 0 && t > last - 6 && !v.level[t]) t--; return t; });
+  const cutOff = !loop && !playing && last < heardTo - 1 ? voices.flatMap((v, i) => { const t = until[i]; return v.level[t] > 0.06 && (t + 1 >= over || !v.freq[t + 1] || !sounds(v, t + 1) || v.ctrl[t + 1] & 1) ? [i] : []; }) : [];
+  // (a player that is stopped by its frequencies alone goes on for a frame or two: a gate that goes on in them is no note)
+  const late = cutOff.some(i => { const v = voices[i], t = until[i] + 1; return t < over && !v.freq[t] && sounds(v, t) && v.ctrl[t] & 1; });
+  if (cutOff.length) rows.push(rows[rows.length - 1] + grid.speed[0]);
+  const count = rows.length - 1;
 
   const all: TrkHeardNote[] = [];
   const mute: TrkHeardNote[] = [];
   let beside = 0;
-  for (let v = 0; v < nv; v++) { const x = trkVoiceNotes(voices[v], v, rows); all.push(...sounding(voices[v], x.notes, mute)); beside += x.beside; }
+  for (let v = 0; v < nv; v++) { const x = trkVoiceNotes(voices[v], v, rows); all.push(...sounding(voices[v], late && x.notes.length > 1 ? x.notes.filter(n => n.from < last - 3) : x.notes, mute)); beside += x.beside; }
   const heard = new Set(all.filter(n => n.count.some(c => c > 0)).map(n => n.voice)).size;
   if (!heard) throw new Error('There is nothing to take from this .sid: no note starts in it');
-  const most = INSTRUMENTS_MAX - (mute.length ? 1 : 0), { kinds, merged } = trkSortNotes(voices, all, most);
-  trkGates(voices, kinds, most);
+  const spare = mute.length || cutOff.length ? 1 : 0, most = INSTRUMENTS_MAX - spare, { kinds, merged } = trkSortNotes(voices, all, most);
+  // which of the shortest notes had an attack, as the tune is heard: told by its run in the player's C64 where it is a
+  // matter of chance
+  let rises = rec.rises;
+  const struck = (n: TrkHeardNote) => attacked(rises, n, at);
+  if (kinds.some(k => trkByChance(k, struck).size)) rises = trkPlayedRises(sid, rec, opts.roms) ?? rises;
+  trkGates(voices, kinds, most, struck);
   silence(kinds, mute); all.push(...mute);
   const filter = filters(rec, total, at);
-  shape(voices, kinds, filter);
+  // (the silence that is still to come has its place)
+  shape(voices, kinds, filter, INSTRUMENTS_MAX - (mute.length ? 0 : spare));
+  let quiet = kinds.findIndex(k => k.ins.name === 'Silence');
+  if (cutOff.length && quiet < 0) quiet = kinds.push(silent(0, 0)) - 1;
 
   const song = newSong();
   Object.assign(song, {
@@ -87,7 +119,8 @@ export function trkImportSid(sid: Uint8Array, opts: TrkImportOptions = {}): { so
   });
   const work: Work = { rec, song, voices, kinds, notes: all, rows, count, filter, cells: Array.from({ length: nv + 1 }, () => Array.from({ length: count }, emptyRow)), semi, tuning };
   write(work);
-  volumes(work);
+  for (const v of cutOff) work.cells[v][count - 1] = { note: 49, ins: quiet + 1, cmd: 0, arg: 0 };
+  volumes(work, over);
   tempo(work, count, -1);
   repair(work);
 
@@ -148,12 +181,28 @@ function sounding(v: TrkVoiceTrace, notes: TrkHeardNote[], mute: TrkHeardNote[])
   return notes.filter((n, i) => { if (real(n)) return true; if (first >= 0 && i > first) mute.push(n); return false; });
 }
 /** The instrument with no waveform for the notes at frequency 0: they are not to be taken for others. The test bit holds
- *  its oscillator, as frequency 0 does: the next voice may be synced to it. */
+ *  its oscillator, as frequency 0 does: the next voice may be synced to it. Its gate stays off: an envelope that rises is
+ *  heard as a thump on a 6581 with no waveform too. */
+function silent(ad: number, sr: number): TrkKind {
+  const ins: TrkInstrument = { ...newInstrument('Silence'), ad, sr, restart: 'soft', test: false, steps: [{ frames: 1, wave: 0x08, pitch: 0, abs: false }], stepLoop: -1 };
+  return { ins, ...trkPlayedSteps(ins, 240), notes: [], route: false, low: 0 };
+}
 function silence(kinds: TrkKind[], notes: TrkHeardNote[]): void {
   if (!notes.length) return;
-  const { ad, sr } = notes[0], ins: TrkInstrument = { ...newInstrument('Silence'), ad, sr, restart: 'soft', test: false, steps: [{ frames: 1, wave: 0x09, pitch: 0, abs: false }], stepLoop: -1 };
   for (const n of notes) { n.base = 48; n.ties = []; n.vibrato = null; n.legato = false; }
-  kinds.push({ ins, ...trkPlayedSteps(ins, 240), notes, route: false, low: 0 });
+  kinds.push({ ...silent(notes[0].ad, notes[0].sr), notes });
+}
+/** the frame from which the volume is 0 to the end of the recording; its length when it is not */
+function silentFrom(rec: TrkRecording): number {
+  let t = rec.frames;
+  while (t > 0 && rec.regs.every(r => !(r[(t - 1) * 25 + 0x18] & 15))) t--;
+  return t || rec.frames;
+}
+/** whether a note has an attack: its envelope is taken up as it starts, by enough to be heard */
+function attacked(rises: readonly Uint8Array[], n: TrkHeardNote, at: (t: number) => number): boolean {
+  let up = 0;
+  for (let t = n.from; t < Math.min(n.from + 3, n.end); t++) up += rises[(n.voice / 3) | 0][at(t) * 3 + n.voice % 3];
+  return up >= 32;
 }
 /** a voice of the recording as a trace, with what follows where the tune goes round */
 function trace(rec: TrkRecording, v: number, total: number, at: (t: number) => number, semi: Float32Array): TrkVoiceTrace {
@@ -180,9 +229,9 @@ function filters(rec: TrkRecording, total: number, at: (t: number) => number): F
 
 // ---- the instruments' curves ----------------------------------------------------------------------------------------
 /** an instrument whose notes start in a few clearly different ways, in this respect, as so many instruments */
-function split(kinds: TrkKind[], of: (k: TrkKind, n: TrkHeardNote, t: number) => number, near: number, want: (k: TrkKind) => boolean): void {
+function split(kinds: TrkKind[], of: (k: TrkKind, n: TrkHeardNote, t: number) => number, near: number, max: number, want: (k: TrkKind) => boolean): void {
   for (const k of [...kinds]) {
-    if (k.notes.length < 4 || kinds.length >= INSTRUMENTS_MAX || !want(k)) continue;
+    if (k.notes.length < 4 || kinds.length >= max || !want(k)) continue;
     const groups: TrkHeardNote[][] = [];
     for (const n of [...k.notes].sort((a, b) => b.len - a.len)) {
       const g = groups.find(x => { const m = x[0], len = Math.min(m.len, n.len, 24); let d = 0; for (let t = 1; t < len; t++) d += Math.abs(of(k, m, t) - of(k, n, t)); return d / Math.max(1, len - 1) <= near; });
@@ -194,13 +243,13 @@ function split(kinds: TrkKind[], of: (k: TrkKind, n: TrkHeardNote, t: number) =>
     const big = groups.filter((g, i) => i === 0 || g.length >= Math.max(4, k.notes.length * 0.06));
     if (big.length < 2) continue;
     k.notes = [...big[0], ...groups.filter(g => !big.includes(g)).flat()];
-    for (const g of big.slice(1)) { if (kinds.length >= INSTRUMENTS_MAX) { k.notes.push(...g); continue; } kinds.push({ ...k, ins: { ...k.ins }, notes: g }); }
+    for (const g of big.slice(1)) { if (kinds.length >= max) { k.notes.push(...g); continue; } kinds.push({ ...k, ins: { ...k.ins }, notes: g, like: k.like ?? k }); }
   }
 }
-function shape(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], filter: Filter[]): void {
+function shape(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], filter: Filter[], max: number): void {
   const pulses = (k: TrkKind) => k.ins.steps.some(s => s.wave & 0x40), sid = (n: TrkHeardNote) => filter[(n.voice / 3) | 0];
-  split(kinds, (_, n, t) => trkLate(voices[n.voice].pulse, n, t), 0x90, k => pulses(k) && !trkPulseGoesOn(voices, k.notes) && shared(k.notes, (n, t) => trkLate(voices[n.voice].pulse, n, t), 64).alike < 0.75);
-  split(kinds, (_, n, t) => trkLate(sid(n).cutoff, n, t), 60, k => k.route && shared(k.notes, (n, t) => trkLate(sid(n).cutoff, n, t), 32).alike < 0.75);
+  split(kinds, (_, n, t) => trkLate(voices[n.voice].pulse, n, t), 0x90, max, k => pulses(k) && !trkPulseGoesOn(voices, k.notes) && shared(k.notes, (n, t) => trkLate(voices[n.voice].pulse, n, t), 64).alike < 0.75);
+  split(kinds, (_, n, t) => trkLate(sid(n).cutoff, n, t), 60, max, k => k.route && shared(k.notes, (n, t) => trkLate(sid(n).cutoff, n, t), 32).alike < 0.75);
   for (const k of kinds) {
     trkPulseOf(voices, k);
     // the vibrato most of its longer notes have
@@ -260,13 +309,13 @@ function write(w: Work): void {
   }
 }
 /** the volume of the whole, which the samples' channel changes */
-function volumes(w: Work): void {
+function volumes(w: Work, over: number): void {
   const { filter, rows, cells, song } = w, f = filter[0].volume, line = cells[cells.length - 1];
   let now = f[Math.min(f.length - 1, rows[0] + 2)];
   song.volume = now;
   // (samples through the volume register say nothing of the volume)
   if (w.rec.volumeWrites > 400) { song.volume = 15; return; }
-  for (let r = 1; r < w.count; r++) { const v = f[Math.min(f.length - 1, rows[r] + 1)]; if (v !== now) { line[r] = { note: 0, ins: 0, cmd: CMD.volume, arg: v }; now = v; } }
+  for (let r = 1; r < w.count && rows[r] + 1 < over; r++) { const v = f[Math.min(f.length - 1, rows[r] + 1)]; if (v !== now) { line[r] = { note: 0, ins: 0, cmd: CMD.volume, arg: v }; now = v; } }
 }
 /** The rows' lengths where they are not those the song starts with, as commands in the samples' channel. `round`: the row
  *  the song goes back to from `end`, whose length must not depend on what was before. */
@@ -451,7 +500,9 @@ function pulses(w: Work, now: Uint8Array[]): number {
 /** where the notes begin to come again and go on doing so to the end, for a tune whose memory does not say it */
 function heardRound(w: Work): { from: number; to: number } | null {
   const n = w.count, voices = w.cells.length - 1, line: string[] = [], full: boolean[] = [], sound = 25 * w.rec.rate;
-  for (let r = 0; r < n; r++) { const x = w.cells.slice(0, voices).map(c => (c[r].note ? `${c[r].note}.${c[r].ins}` : '')); line.push(x.join(' ')); full.push(x.some(y => y !== '')); }
+  // (the notes that have their attack by chance are others in each round)
+  const ins = w.kinds.map((k, i) => (k.like ? w.kinds.indexOf(k.like) : i));
+  for (let r = 0; r < n; r++) { const x = w.cells.slice(0, voices).map(c => (c[r].note ? `${c[r].note}.${c[r].ins ? ins[c[r].ins - 1] : ''}` : '')); line.push(x.join(' ')); full.push(x.some(y => y !== '')); }
   let best: { from: number; to: number } | null = null, least = Infinity;
   for (let p = 32; p < n - 32; p++) {
     let i = n - p - 1, wrong = 0, some = 0;

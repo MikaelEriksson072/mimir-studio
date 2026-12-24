@@ -2,12 +2,16 @@
  * of each frame from a table and goes round, so what was played is known to the frame, and the song made of it is
  * looked at and played by the tracker's own engine. */
 import { describe, expect, it } from 'vitest';
-import { assemble, makePsid } from '../src';
+import { assemble, makePsid, parsePsid } from '../src';
+import { TunePlayer } from '../src/c64/tune-player';
+import { findC64Roms } from '../src/node';
 import { TrkEngine } from '../src/tracker/engine';
+import { trkPlayedRises } from '../src/tracker/import-levels';
 import { trkImportSid, trkRecordSid, trkSidHeader } from '../src/tracker/import-sid';
+import { TrkPlayer } from '../src/tracker/player';
 import { NOTE_OFF, readSong, songText, tidySong, trkFrequencies, type TrkSong } from '../src/tracker/song';
 
-const FREQ = trkFrequencies('pal');
+const FREQ = trkFrequencies('pal'), roms = findC64Roms();
 /** what a note sounds like (a note under 0: frequency 0): its registers `age` frames after its start; `left` frames until the next one starts */
 type Sound = (age: number, note: number, left: number) => { note: number; wave: number; ad: number; sr: number; pulse?: number };
 const gate = (left: number) => (left > 2 ? 1 : 0);
@@ -176,6 +180,150 @@ describe('a .sid as a song', () => {
     expect(controls(song, 0, 700)).toEqual(Array.from({ length: 700 }, (_x, t) => was[t * 25 + 4]));
     // (one instrument more, not one for each note)
     expect(song.instruments.length).toBeLessThanOrEqual(3);
+  });
+
+  it('the notes of one frame that have an attack all the same are as loud as they are in the tune', () => {
+    // all have the gate on for a frame, after a release so slow that the SID begins few of their attacks
+    const pluck: Sound = (age, note) => ({ note, wave: 0x40 | (age < 1 ? 1 : 0), ad: 0x19, sr: 0x5b });
+    const rows = Array.from({ length: 160 }, (_x, r) => [60, 58, 55, 58, 63, 65, 58, 55][r % 8]), sid = tune(registers([{ sound: pluck, rows }, { sound: bass, rows: [...BASS, ...BASS.slice(0, 32)] }], [6]));
+    const rec = trkRecordSid(sid), rises = trkPlayedRises(sid, rec)!, { song } = trkImportSid(sid);
+    sound(song);
+    expect(played(song, 0).slice(0, 160)).toEqual(rows);
+    const p = new TrkPlayer(song, 4000), mine: number[] = [];
+    p.engine.play(); p.run(2 * 19656);
+    for (let t = 0; t < 960; t++) { p.run(19656); mine.push(p.level(0)); }
+    let loud = 0, soft = 0;
+    for (let t = 6; t < 950; t += 6) {
+      if (rises[0][t * 3] + rises[0][t * 3 + 3] < 60) { soft++; continue; }
+      loud++;
+      expect(Math.max(...mine.slice(t, t + 4)), `frame ${t}`).toBeGreaterThan(200);
+    }
+    expect(loud).toBeGreaterThan(2); expect(soft).toBeGreaterThan(loud);
+  });
+
+  it('a tune that breaks off is silent then, with no note more and none that dies away', () => {
+    const pad: Sound = (_age, note) => ({ note, wave: 0x41, ad: 0x19, sr: 0x8c });
+    const regs = registers([{ sound: pad, rows: [48, _, _, _, 50, _, _, _, 52, _, _, _, 53, _, _, _] }, { sound: bass, rows: RIFF }], [6]), n = regs.length / 25, frames = new Uint8Array((n + 60) * 25);
+    // (as The Last Ninja ends: a gate goes on again, and two frames later all that sounds has frequency 0)
+    frames.set(regs);
+    for (let t = n; t < n + 60; t++) {
+      frames.set(regs.subarray((n - 1) * 25), t * 25);
+      frames[t * 25 + 4] = t === n ? 0x40 : 0x41;
+      if (t > n + 1) for (const r of [0, 1, 7, 8]) frames[t * 25 + r] = 0;
+    }
+    const { song } = trkImportSid(tune(frames, { once: true }), { seconds: 60 });
+    sound(song);
+    expect(song.loop).toBe(-1);
+    expect(played(song, 0).filter(x => x != null)).toEqual([48, 50, 52, 53, 48]);
+    // (the last of them is that of the silence, which has no waveform)
+    const c = controls(song, 0, n + 40);
+    expect(c.slice(80, n - 2).every(x => (x & 0xf0) === 0x40)).toBe(true);
+    expect(c.slice(n + 12).every(x => !(x & 0xf1))).toBe(true);
+  });
+
+  it('goes round where its notes do, though other notes of one frame have their attack in each round', () => {
+    // (a counter in the player: the memory never says that the tune goes round)
+    const pluck: Sound = (age, note) => ({ note, wave: 0x40 | (age < 1 ? 1 : 0), ad: 0x19, sr: 0x5b });
+    const rows = Array.from({ length: 128 }, (_x, r) => [60, 58, 55, 58, 63, 65, 58, 55][r % 8]), play = ' inc $fd\n bne count\n inc $fe\ncount:';
+    const sid = tune(registers([{ sound: pluck, rows }, { sound: bass, rows: BASS }], [6]), { play }), { song, report } = trkImportSid(sid, { seconds: 60 });
+    sound(song);
+    expect(trkRecordSid(sid, { seconds: 60 }).loop).toBeNull();
+    // (some of them had it)
+    expect(song.instruments.some(i => i.steps[0].frames === 2)).toBe(true);
+    expect(song.loop).toBe(0);
+    // (the bass is the same again after four bars)
+    expect(report.loopedAt).toBe(384);
+  });
+
+  it('goes round where its notes do, also when the notes by chance have two pulse widths', () => {
+    const pluck: Sound = (age, note) => ({ note, wave: 0x40 | (age < 1 ? 1 : 0), ad: 0x19, sr: 0x5b, pulse: note & 1 ? 0x200 : 0xc00 });
+    const rows = Array.from({ length: 128 }, (_x, r) => [60, 58, 55, 58, 63, 65, 58, 55][r % 8]), play = ' inc $fd\n bne count\n inc $fe\ncount:';
+    const { song, report } = trkImportSid(tune(registers([{ sound: pluck, rows }, { sound: bass, rows: BASS }], [6]), { play }), { seconds: 100 });
+    sound(song);
+    expect(song.instruments.length).toBeGreaterThan(3);
+    expect(song.loop).toBe(0);
+    expect(report.loopedAt).toBe(384);
+  });
+
+  it('has nothing of what a tune plays on after its volume is put to 0', () => {
+    const pad: Sound = (_age, note) => ({ note, wave: 0x41, ad: 0x19, sr: 0x8c }), short: Sound = (age, note) => ({ note, wave: 0x20 | (age < 4 ? 1 : 0), ad: 0x09, sr: 0xa8 });
+    const long: Sound = (age, note, left) => ({ ...short(age, note, left), wave: note === 41 ? 0x21 : short(age, note, left).wave });
+    for (const off of [607, 609, 611]) for (const seconds of [60, 13]) {
+      const regs = registers([{ sound: pad, rows: [48, ...Array.from({ length: 119 }, () => _)] }, { sound: long, rows: Array.from({ length: 120 }, (_x, r) => (r < 102 ? 60 + r % 5 : r === 102 ? 41 : _)) }], [6]);
+      for (let t = off; t < regs.length / 25; t++) regs[t * 25 + 24] = 0;
+      const { song, report } = trkImportSid(tune(regs, { once: true }), { seconds });
+      sound(song);
+      expect(report.exactness).toBeGreaterThan(0.99);
+      expect(song.loop).toBe(-1);
+      // (a volume of 0 for less than a second, as the listening ends, may be a rest: it is a command then)
+      if (seconds === 60) expect(played(song, 1).filter(x => x != null)).toEqual([...Array.from({ length: 102 }, (_x, r) => 60 + r % 5), 48]);
+      const p = new TrkPlayer(song, 4000);
+      p.engine.play(); p.run((off + 20) * 19656);
+      for (let t = 0; t < 40; t++) { p.run(19656); for (const v of [0, 1]) if (p.engine.regs[0][24] & 15) expect(p.engine.regs[0][v * 7 + 4] & 0xf1, `voice ${v} at ${off + 20 + t}`).toBe(0); }
+    }
+  }, 20_000);
+
+  it('is silent in all its voices after the end when a tune stops them a frame after each other', () => {
+    const pad: Sound = (_age, note) => ({ note, wave: 0x41, ad: 0x09, sr: 0xaa });
+    for (const by of ['waveform', 'frequency', 'envelope']) {
+      const regs = registers([0, 1, 2].map(v => ({ sound: pad, rows: [48, _, _, _, 50, _, _, _, 52, _, _, _, 53, _, _, _, 55, _, _, _, _, _, _, _, _, _, _, _, _, _].map(n => (n == null ? n : n + v * 5)) })), [6]);
+      for (let v = 0; v < 3; v++) for (let t = 110 + v; t < regs.length / 25; t++) for (const r of by === 'waveform' ? [4] : by === 'frequency' ? [0, 1] : [5, 6]) regs[t * 25 + v * 7 + r] = 0;
+      const { song } = trkImportSid(tune(regs, { once: true }), { seconds: 20 });
+      sound(song);
+      for (const v of [0, 1, 2]) {
+        expect(played(song, v).filter(x => x != null).slice(0, 5), by).toEqual([48, 50, 52, 53, 55].map(n => n + v * 5));
+        expect(controls(song, v, 160).slice(120).every(x => !(x & 0xf1)), `${by}, voice ${v}`).toBe(true);
+      }
+    }
+  });
+
+  it('keeps the short notes a tune ends with, and a sound of one short note', () => {
+    const blip: Sound = (age, note) => ({ note, wave: 0x40 | (age < 3 ? 1 : 0), ad: 0x00, sr: 0xf0 });
+    const last = (rows: (number | null)[]) => registers([{ sound: blip, rows }, { sound: blip, rows: rows.map(n => (n == null ? n : n - 24)) }], [6]);
+    for (const [rows, notes] of [[[60, 62, 64, 65, 67, 69, 71, 72, 60, _, _, _], [60, 62, 64, 65, 67, 69, 71, 72, 60]], [[60, _, _, _], [60]], [[60, _, 67, _, _, _], [60, 67]]] as const) {
+      const { song, report } = trkImportSid(tune(last([...rows]), { once: true }), { seconds: 20 });
+      sound(song);
+      for (const v of [0, 1]) expect(played(song, v).filter(x => x != null)).toEqual(notes.map(n => n - v * 24));
+      expect(report.exactness).toBe(1);
+    }
+    // (cut off in the middle of it all by the SID put to 0)
+    const regs = last([60, _, 67]), off = new Uint8Array(regs.length + 60 * 25); off.set(regs.subarray(0, 14 * 25));
+    expect(played(trkImportSid(tune(off, { once: true }), { seconds: 20 }).song, 0).filter(x => x != null).slice(0, 2)).toEqual([60, 67]);
+  });
+
+  it('a tune that breaks off is silent then, also when it has more sounds than a song has instruments', () => {
+    let seed = 7;
+    const random = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >> 8) % n; }, len = 18;
+    const kinds = Array.from({ length: 75 }, (): Sound => {
+      const st = Array.from({ length: 9 }, () => [[0x10, 0x20, 0x80, 0x40][random(4)], random(20)]);
+      return (age, note, left) => { const [w, up] = st[Math.min(8, age >> 1)]; return { note: note + up, wave: w | gate(left), ad: 0x09, sr: 0xa8 }; };
+    });
+    // (one with two pulse widths, which is made two instruments after the others)
+    const two: Sound = (_age, note, left) => ({ note, wave: 0x40 | gate(left), ad: 0x0b, sr: 0xf8, pulse: note & 1 ? 0x200 : 0xc00 }), seq: { s: Sound; n: number }[] = [];
+    for (let j = 0; j < 3; j++) kinds.forEach((s, k) => seq.push({ s, n: 36 + ((k * 7 + j * 5) % 24) }));
+    for (let j = 0; j < 42; j++) seq.splice(j * 6, 0, { s: two, n: 50 + (j * 5) % 12 });
+    while (seq.length % 3) seq.push({ s: two, n: 50 });
+    const n = seq.length / 3 * len - 6, regs = new Uint8Array((n + 66) * 25);
+    seq.forEach((x, i) => { for (let t = 0; t < len; t++) { const s = x.s(t, x.n, len - t), f = FREQ[s.note], pw = s.pulse ?? 0x800; regs.set([f & 255, f >> 8, pw & 255, pw >> 8, s.wave, s.ad, s.sr], (((i / 3) | 0) * len + t) * 25 + (i % 3) * 7); } });
+    for (let t = 0; t < n + 66; t++) { if (t >= n) regs.fill(0, t * 25, t * 25 + 25); regs[t * 25 + 24] = 15; }
+    const { song } = trkImportSid(tune(regs, { once: true }), { seconds: 120 });
+    sound(song);
+    expect(song.instruments.length).toBeLessThanOrEqual(63);
+    expect(song.instruments.at(-1)!.name).toBe('Silence');
+    for (const v of [0, 1, 2]) expect(controls(song, v, n + 60).slice(n + 20).every(x => !(x & 0xf1))).toBe(true);
+  }, 20_000);
+
+  it.skipIf(!roms)('has the attacks of the SID player with the C64\'s own ROMs when it is given them', () => {
+    const pluck: Sound = (age, note) => ({ note, wave: 0x40 | (age < 1 ? 1 : 0), ad: 0x19, sr: 0x5b });
+    const sid = tune(registers([{ sound: pluck, rows: Array.from({ length: 128 }, (_x, r) => 48 + r % 7) }, { sound: bass, rows: BASS }], [6])), rec = trkRecordSid(sid), i = parsePsid(sid);
+    const rises = trkPlayedRises(sid, rec, roms)!, p = new TunePlayer({ data: i.data, load: i.location, init: i.init, play: i.play }, { rate: 4000, roms });
+    const loud: number[] = [], told: number[] = [];
+    let was = 0;
+    for (let k = 0; k < rec.frames * 4; k++) { p.run(4914); const l = p.level(0); if (l - was > 60) loud.push(Math.round(k / 24)); was = l; }
+    for (let t = 0; t < rec.frames; t++) if (rises[0][t * 3] > 60) told.push(Math.round(t / 6));
+    expect(told.length).toBeGreaterThan(2);
+    expect(told).toEqual([...new Set(loud)].filter(x => x * 6 < rec.frames));
+    expect(rises).not.toEqual(trkPlayedRises(sid, rec));
   });
 
   it('notes let go just before the next one are not taken for longer ones', () => {

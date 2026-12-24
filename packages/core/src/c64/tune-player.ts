@@ -39,6 +39,9 @@ export interface TunePlayerOptions {
   models?: readonly SidModel[];
   /** the C64's ROMs (VICE's); null or left out: Sindri's stand-ins */
   roms?: Roms | null;
+  /** The tune run without its sound, which takes most of the time: each write to its SIDs from the first song's start on
+   *  is told here in place of a chip (`run` gives no samples then). */
+  writes?: (reg: number, value: number, at: number, chip: number) => void;
 }
 
 /** the time play took, in the C64's cycles (with those the VIC held the CPU up, and an interrupt taken in it): the
@@ -91,8 +94,8 @@ export class TunePlayer {
     m.ram.set(prg.subarray(2), load);
     m.cpu.pc = 0x080d; m.cpu.s = 0xf6; m.cpu.i = 1;
     this.call = p.marks.call ?? -1; this.back = p.marks.back ?? -1;
-    this.chips = [0xd400, ...sids].map((_, i) => new SidChip({ rate: o.rate, model: o.models?.[i] ?? o.model, clock: this.clock, at: m.cycles }));
-    this.volumes = this.chips.map(() => 0);
+    this.chips = (o.writes ? [] : [0xd400, ...sids]).map((_, i) => new SidChip({ rate: o.rate, model: o.models?.[i] ?? o.model, clock: this.clock, at: m.cycles }));
+    this.volumes = [0xd400, ...sids].map(() => 0);
     // the driver's start, unheard: up to where the first song is about to be started
     const start = p.marks.start;
     for (const until = m.cycles + START_CYCLES; m.cpu.pc !== start && !this.end;) {
@@ -101,7 +104,7 @@ export class TunePlayer {
     }
     this.c0 = m.cycles;
     this.chips.forEach((c, i) => c.sync(i ? m.extraSids[i - 1].regs : m.sidRegs, m.cycles));
-    m.onSidWrite = (reg, value, at, chip) => { if (reg === 0x18) this.volumes[chip]++; this.chips[chip].write(reg, value, at); };
+    m.onSidWrite = (reg, value, at, chip) => { if (reg === 0x18) this.volumes[chip]++; if (o.writes) o.writes(reg, value, at, chip); else this.chips[chip].write(reg, value, at); };
   }
 
   /** the writes to the volume register ($d418; with more SIDs than one the one of them it is written most in) since the
@@ -140,6 +143,7 @@ export class TunePlayer {
    */
   run(cycles: number): Float32Array {
     const s = this.sounds(cycles);
+    if (!s.length) return new Float32Array(0);
     return s.length === 1 ? s[0] : mixed(s, s.map(() => 1 / s.length));
   }
 
@@ -173,6 +177,10 @@ export class TunePlayer {
   level(voice: number): number { return this.chips[(voice / 3) | 0]?.level(voice % 3) ?? 0; }
   /** the time of play's calls; null: nothing is called each frame (a sample player whose init starts what plays) */
   get playTime(): TunePlayTime | null { return this.call < 0 ? null : this.time; }
+  /** the C64's cycle now */
+  get cycle(): number { return this.m.cycles; }
+  /** play is being run now */
+  get inPlay(): boolean { return this.callAt >= 0; }
   /** $01 while the tune plays */
   get port(): number { return this.player.port; }
 

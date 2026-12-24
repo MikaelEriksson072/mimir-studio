@@ -1,7 +1,7 @@
 /* What takes its time of SidTracker's files (spec 10.10, lib/tracker-files.ts), off the window's thread: a song made into
  * a .sid, a program or a source, or into sound; a .sid known as one of the tracker's own, or listened to and written
  * down. A worker does one thing and is ended. */
-import { trkClock, trkExport, trkFromSid, trkImportSid, TrkPlayer, wavFile, type TrkImportReport, type TrkPlayTime, type TrkSong, type TrkSound } from '@mimir/core';
+import { type Roms, trkClock, trkExport, trkFromSid, trkImportSid, TrkPlayer, wavFile, type TrkImportReport, type TrkPlayTime, type TrkSong, type TrkSound } from '@mimir/core';
 
 export type TrkFilesAsk =
   /** the song as a file of a kind, with its player at an address, and as a .sid too, to be played */
@@ -10,8 +10,8 @@ export type TrkFilesAsk =
   | { op: 'sound'; song: TrkSong; seconds: number; fade: number; rate: number }
   /** the song a .sid was made from (null: it is not one of SidTracker's) */
   | { op: 'own'; bytes: Uint8Array }
-  /** a .sid listened to; `song` from 1 */
-  | { op: 'import'; bytes: Uint8Array; song: number; seconds: number };
+  /** a .sid listened to; `song` from 1; `roms`: those the SID player plays it with */
+  | { op: 'import'; bytes: Uint8Array; song: number; seconds: number; roms: Roms | null };
 
 /** `at` to `end` (the last byte), and where a program calls it (`play` 0: the .sid's own start has it play by itself) */
 export interface TrkMade { file: Uint8Array; sid: Uint8Array; source: string; at: number; end: number; size: number; codeSize: number; init: number; play: number; lines: TrkPlayTime; warnings: string[]; samples: boolean }
@@ -52,6 +52,6 @@ self.onmessage = (e: MessageEvent<TrkFilesAsk>) => {
   const d = e.data;
   try {
     post({ t: 'done', done: d.op === 'make' ? make(d.song, d.at, d.kind) : d.op === 'sound' ? sound(d.song, d.seconds, d.fade, d.rate)
-      : d.op === 'own' ? { song: trkFromSid(d.bytes) } : trkImportSid(d.bytes, { song: d.song, seconds: d.seconds }) });
+      : d.op === 'own' ? { song: trkFromSid(d.bytes) } : trkImportSid(d.bytes, { song: d.song, seconds: d.seconds, roms: d.roms }) });
   } catch (x) { post({ t: 'failed', error: x instanceof Error ? x.message : String(x) }); }
 };

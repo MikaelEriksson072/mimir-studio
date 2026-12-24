@@ -162,7 +162,7 @@ function told(d: SidWorkerOut): void {
 }
 
 /** the C64's ROMs (VICE's, where Settings → Toolchain has it): asked for once; null: none, the player's stand-ins */
-const c64Roms = (): Promise<Roms | null> => roms ??= (window.kr?.c64Roms() ?? Promise.resolve(null)).catch(() => null);
+export const c64Roms = (): Promise<Roms | null> => roms ??= (window.kr?.c64Roms() ?? Promise.resolve(null)).catch(() => null);
 
 /**
  * A tune played from its start, with `song` (0: the first; not given: the one it starts with). The player's window

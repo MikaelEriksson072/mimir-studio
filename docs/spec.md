@@ -9780,10 +9780,22 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   av** (`import-*.ts`): registren antecknas ruta för ruta, och noter, rader, mönster, instrument och loopen söks i dem.
   Rapporten säger hur stor del av rutorna som har rätt ton och vågform: på 196 låtar ur arkivet är medianen 97 %.
   En ton med frekvensen 0 hörs inte: före röstens första riktiga ton blir den ingen not, efter en ton blir den tystnad,
-  med ett eget instrument utan vågform och med testbiten (*Silence*, så att en röst som är synkad till den låter rätt; `sounding`, `silence`). Toner som håller gaten en ruta eller mer längre än instrumentets andra får ett eget instrument
-  (`trkGates`): en ruta mer kan avgöra om anslaget alls hörs, för efter en långsam release kan SID:en behöva 33 ms innan
-  envelopen börjar stiga. The Last Ninja 1 börjar med båda. Det
-  är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
+  med ett eget instrument utan vågform och gate och med testbiten (*Silence*, så att en röst som är synkad till den låter
+  rätt och inget dunkar på en 6581; `sounding`, `silence`). Toner som håller gaten en ruta eller mer längre än
+  instrumentets andra får ett eget instrument (`trkGates`): en ruta mer kan avgöra om anslaget alls hörs, för efter en
+  långsam release kan SID:en behöva 33 ms innan envelopen börjar stiga.
+  Med gaten på i en enda ruta är anslaget då en slump på några få cykler, och några toner av dem har det ändå. De är
+  starka i låten och får gaten på i två rutor, som alltid ger anslag (`trkByChance`). Vilka de är läses ur hur långt
+  envelopen verkligen stiger: `SidEnvelopes` (`c64/sid-envelope.ts`) räknar dem som `SidChip`, och när det finns sådana toner körs
+  låten i SID-spelarens egen C64 utan ljud (`trkPlayedRises`), för avbrottets väntan på instruktionen före räknas också,
+  och med spelarens ROM (`roms`, VICE:s när de finns): den riktiga KERNAL:en startar låten på en annan cykel än ersättningarna.
+  Ett omslag från nivå 0 till 255 när gaten slås av före första steget räknas som anslag. Var låten går runt söks utan
+  hänsyn till vilka toner det är (`TrkKind.like`), för de är andra i varje varv.
+  Det tar några sekunder för tre minuter och görs bara då, och bara för en låt som rasteravbrottet anropar en gång per ruta.
+  En låt som bryts av medan något låter (frekvens, vågform, envelop eller volym 0) bryts av här med, på en rad för sig: annars skulle
+  tonerna klinga ut i sekunder. En ton som bara släpps med en kort release är inte avbruten. Sätts frekvensen till 0 med gaten
+  på är ett anslag i de sista tre rutorna före det ingen not, om rösten har andra. The Last Ninja 1 har allt detta.
+  Det är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
 - **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
   inget; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, och
   låtar för två SID:ar, kan ta över 30 rasterrader i 6510-spelaren (exporten säger hur många).

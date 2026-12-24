@@ -13,6 +13,7 @@
 import { C64, Cpu, POWER_ON, standInRoms, type Bus } from '@mimir/sindri';
 import { parsePsid, type PsidInfo } from '../c64/psid';
 import type { SidModel } from '../c64/sid-chip';
+import { SidEnvelopes } from '../c64/sid-envelope';
 import { h4 } from '../util/hex';
 
 export interface TrkRecordOptions {
@@ -41,6 +42,8 @@ export interface TrkRecording {
   regs: Uint8Array[];
   /** for each SID and row three bytes: how often each voice's gate went on since the row before */
   gates: Uint8Array[];
+  /** for each SID and row three bytes: how far each voice's envelope was taken up by attacks since the row before, 0-255 */
+  rises: Uint8Array[];
   /** the most writes to the volume register in a second: more than a few hundred are samples */
   volumeWrites: number;
   /** the tune's memory was the same after row `to` as after `from`: it goes round */
@@ -96,33 +99,46 @@ export function trkRecordSid(sid: Uint8Array, o: TrkRecordOptions = {}): TrkReco
   }
   if (!r) throw new Error(`There is nothing to take from this .sid: ${why || 'song ' + song + ' writes nothing to the SID'}`);
   return {
-    frames: r.frames, rate: r.rate, callsPerFrame: r.callsPerFrame, clock: r.clock, hz: r.hz, sids: head.sids, regs: r.regs, gates: r.gates, volumeWrites: r.volumeWrites,
+    frames: r.frames, rate: r.rate, callsPerFrame: r.callsPerFrame, clock: r.clock, hz: r.hz, sids: head.sids, regs: r.regs, gates: r.gates, rises: r.rises, volumeWrites: r.volumeWrites,
     loop: r.loop, stop: r.stop, song, songs, title: info.name.trim(), author: info.author.trim(), released: info.released.trim(),
   };
 }
 
-interface Heard { frames: number; rate: number; callsPerFrame: number; clock: 'pal' | 'ntsc'; hz: number; regs: Uint8Array[]; gates: Uint8Array[]; volumeWrites: number; loop: { from: number; to: number } | null; stop: string | null; wrote: boolean }
+interface Heard { frames: number; rate: number; callsPerFrame: number; clock: 'pal' | 'ntsc'; hz: number; regs: Uint8Array[]; gates: Uint8Array[]; rises: Uint8Array[]; volumeWrites: number; loop: { from: number; to: number } | null; stop: string | null; wrote: boolean }
 type Head = ReturnType<typeof trkSidHeader>;
 
 /** the registers as they are written, and the rows kept of them */
 class Rows {
   readonly now: Uint8Array[]; readonly on: Uint8Array[];
-  readonly regs: Uint8Array[]; readonly gates: Uint8Array[];
+  readonly regs: Uint8Array[]; readonly gates: Uint8Array[]; readonly rises: Uint8Array[];
+  private readonly env: SidEnvelopes[];
   n = 0; wrote = false;
   constructor(sids: number, rows: number) {
     const make = (k: number) => Array.from({ length: sids }, () => new Uint8Array(k));
-    this.now = make(25); this.on = make(3); this.regs = make(25 * rows); this.gates = make(3 * rows);
+    this.now = make(25); this.on = make(3); this.regs = make(25 * rows); this.gates = make(3 * rows); this.rises = make(3 * rows);
+    this.env = this.now.map(() => new SidEnvelopes());
   }
-  write(s: number, r: number, v: number): void {
+  /** `at`: the cycle it is made in, from the first row's start */
+  write(s: number, r: number, v: number, at: number): void {
     if (r > 0x18) return;
+    this.env[s].write(r, v, at);
     const now = this.now[s];
     if (r === 4 || r === 11 || r === 18) { const k = (r - 4) / 7; if (v & 1 && !(now[r] & 1) && this.on[s][k] < 255) this.on[s][k]++; }
     // (the registers put to zero are no music)
     if (v && r !== 0x18) this.wrote = true;
     now[r] = v;
   }
-  keep(): void { this.now.forEach((x, s) => { this.regs[s].set(x, this.n * 25); this.gates[s].set(this.on[s], this.n * 3); this.on[s].fill(0); }); this.n++; }
-  done(rows = this.n): { regs: Uint8Array[]; gates: Uint8Array[]; frames: number } { return { frames: rows, regs: this.regs.map(x => x.slice(0, rows * 25)), gates: this.gates.map(x => x.slice(0, rows * 3)) }; }
+  /** a row is over, at this cycle */
+  keep(at: number): void {
+    this.now.forEach((x, s) => {
+      const e = this.env[s];
+      e.run(at);
+      this.regs[s].set(x, this.n * 25); this.gates[s].set(this.on[s], this.n * 3); this.rises[s].set(e.risen, this.n * 3);
+      this.on[s].fill(0); e.fresh();
+    });
+    this.n++;
+  }
+  done(rows = this.n): { regs: Uint8Array[]; gates: Uint8Array[]; rises: Uint8Array[]; frames: number } { const three = (a: Uint8Array[]) => a.map(x => x.slice(0, rows * 3)); return { frames: rows, regs: this.regs.map(x => x.slice(0, rows * 25)), gates: three(this.gates), rises: three(this.rises) }; }
 }
 
 /** which SID an address is a register of, -1: none. The first is mirrored through $d400-$d7ff where the second is not. */
@@ -156,6 +172,8 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
   let h1 = 0, h2 = 0, raster = 0, noise = 0x7ffff8, timer = -1, volume = 0;
   const mix = (a: number, v: number, k: number) => { let x = Math.imul((a << 8 | v) + 1, k); x ^= x >>> 15; x = Math.imul(x, 0x2c1b3c6d); return x ^ (x >>> 13); };
   const rows = new Rows(sids.length, 1);
+  // the cycle a call was made in, and the one it is at
+  let began = 0, now = 0;
   const seen = () => { const p = mem[1] | (~mem[0] & 7); return { io: (p & 4) !== 0 && (p & 3) !== 0, kernal: (p & 2) !== 0, basic: (p & 3) === 3 }; };
   let see = seen();
   const bus: Bus = {
@@ -172,7 +190,7 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
     write(a, v) {
       if (a >= 0xd000 && a < 0xe000 && see.io) {
         const s = sidAt(a, sids);
-        if (s >= 0) { if (s === 0 && (a & 0x1f) === 0x18) volume++; rows.write(s, a & 0x1f, v); return; }
+        if (s >= 0) { if (s === 0 && (a & 0x1f) === 0x18) volume++; rows.write(s, a & 0x1f, v, now); return; }
         io[a & 0xfff] = v;
         if (a === 0xdc04 || a === 0xdc05) timer = io[0xc04] | (io[0xc05] << 8);
         return;
@@ -193,6 +211,7 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
     for (let c = 0; cpu.pc !== TRAP;) {
       if (c >= budget) return 'does not come back';
       const pc = cpu.pc;
+      now = began + c;
       if (EXITS.has(pc) && see.kernal && !mem[pc]) return null;
       c += cpu.step();
       if (cpu.jammed) return `stops the CPU at $${h4(pc)}`;
@@ -201,7 +220,7 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
     }
     return null;
   };
-  const none = (stop: string): Heard => ({ frames: 0, rate: 0, callsPerFrame: 1, clock: 'pal', hz: PAL.clock, regs: [], gates: [], volumeWrites: 0, loop: null, stop, wrote: false });
+  const none = (stop: string): Heard => ({ frames: 0, rate: 0, callsPerFrame: 1, clock: 'pal', hz: PAL.clock, regs: [], gates: [], rises: [], volumeWrites: 0, loop: null, stop, wrote: false });
   let stop = call(info.init, song, INIT_CYCLES);
   if (stop) return none(`its init ${stop}`);
   // how often play is called: each frame, or as the timer has it that the file says it goes by
@@ -217,20 +236,21 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
   // (what init wrote stands before the first call)
   all.now.forEach((x, s) => x.set(rows.now[s])); all.on.forEach((x, s) => x.set(rows.on[s]));
   all.wrote = rows.wrote;
-  rows.write = (s, r, v) => all.write(s, r, v);
+  for (let s = 0; s < sids.length; s++) for (let r = 0; r < 0x19; r++) all.write(s, r, rows.now[s][r], 0);
+  rows.write = (s, r, v, at) => all.write(s, r, v, at);
   const known = new Map<number, number>();
-  let loop: { from: number; to: number } | null = null, due = 0, most = 0, since = 0;
+  let loop: { from: number; to: number } | null = null, due = 0, calls = 0, most = 0, since = 0;
   volume = 0;
   for (let f = 0; f < frames; f++) {
     for (due += each; due >= 1 - 1e-9; due--) {
-      raster = 0;
+      raster = 0; began = calls++ * period;
       stop = call(info.play, 0, PLAY_CYCLES);
       if (stop) break;
       // (a player that sets its timer when it is first called: from the start again, with that)
       if (byTimer && !f && first < 0 && timer > 0 && timer + 1 !== period) return bare(info, head, song, seconds, everyCall, timer);
     }
     if (stop) { stop = `its play routine ${stop} at ${Math.floor(f / rate / 60)}:${String(Math.floor(f / rate) % 60).padStart(2, '0')}`; break; }
-    all.keep();
+    all.keep(Math.round((f + 1) * each * period));
     if ((f + 1) % Math.round(rate) === 0) { most = Math.max(most, volume - since); since = volume; }
     // (the SID's registers and what the noise gives are part of what it goes on from)
     let r1 = h1, r2 = h2 ^ Math.round(due * 4096);
@@ -247,7 +267,7 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
 /** a tune that starts an interrupt of its own, in Sindri's C64 */
 function inC64(info: PsidInfo, head: Head, song: number, seconds: number): Heard {
   const m = new C64(standInRoms()), sids = head.sids, end = Math.min(0x10000, info.location + info.data.length);
-  const none = (stop: string): Heard => ({ frames: 0, rate: 0, callsPerFrame: 0, clock: 'pal', hz: PAL.clock, regs: [], gates: [], volumeWrites: 0, loop: null, stop, wrote: false });
+  const none = (stop: string): Heard => ({ frames: 0, rate: 0, callsPerFrame: 0, clock: 'pal', hz: PAL.clock, regs: [], gates: [], rises: [], volumeWrites: 0, loop: null, stop, wrote: false });
   // the C64 as it is at READY, as far as a tune looks: its vectors, and the KERNAL's timer interrupt sixty times a second
   m.ram.set(POWER_ON);
   m.ram.fill(0, 0x0002, 0x0100); m.ram.fill(0, 0x0200, 0x0400);
@@ -319,8 +339,8 @@ function inC64(info: PsidInfo, head: Head, song: number, seconds: number): Heard
   const rows = new Rows(sids.length, frames);
   let i = 0;
   for (let f = 0; f < frames; f++) {
-    for (const to = cut + (f + 1) * frame; i < n && cyc[i] < to; i++) rows.write(what[i] >> 13, (what[i] >> 8) & 31, what[i] & 255);
-    rows.keep();
+    for (const to = cut + (f + 1) * frame; i < n && cyc[i] < to; i++) rows.write(what[i] >> 13, (what[i] >> 8) & 31, what[i] & 255, cyc[i] - start);
+    rows.keep(cut - start + (f + 1) * frame);
   }
   return { ...rows.done(), rate: picture && ntsc ? NTSC.clock / NTSC.frame : hz / frame, callsPerFrame: 0, clock, hz, volumeWrites, loop: null, stop, wrote: rows.wrote };
 }

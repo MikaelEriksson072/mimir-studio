@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { parsePsid, type LibraryItem, type PsidInfo, type TrkImportReport, type TrkSong } from '@mimir/core';
 import { songSeconds, stemOf, timeText } from '../../lib/tracker-bar';
 import { closeTrkDialog, openTrkMade, trkWork } from '../../lib/tracker-files';
-import { sidClose, sidPlay, sidSong, tuneOfLibrary, useSidPlayer } from '../../lib/sid-player';
+import { c64Roms, sidClose, sidPlay, sidSong, tuneOfLibrary, useSidPlayer } from '../../lib/sid-player';
 import { trkUi } from '../../lib/tracker-ui';
 import { Icon } from '../../lib/icons';
 import { cx, errorText } from '../../lib/util';
@@ -46,7 +46,12 @@ export function TrkImport({ name, bytes }: { name: string; bytes: Uint8Array }) 
   const listen = async () => {
     const s = stop.current = new AbortController();
     setProblem(null); setMade(null); setFrom(performance.now()); setState('work');
-    try { setMade(await trkWork({ op: 'import', bytes, song, seconds }, undefined, s.signal)); } catch (e) { setProblem(errorText(e)); }
+    try {
+      const roms = await c64Roms();
+      // (cancelled while they were read: nothing is started)
+      if (s.signal.aborted) return;
+      setMade(await trkWork({ op: 'import', bytes, song, seconds, roms }, undefined, s.signal));
+    } catch (e) { setProblem(errorText(e)); }
     setState('ask');
   };
   const cancel = () => { stop.current?.abort(); setState('ask'); };
