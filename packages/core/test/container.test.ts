@@ -121,17 +121,17 @@ describe('a 1581 disk image\'s sub-directories', () => {
   it('are made, listed as what is gone into, and take, give, rename and lose files as the disk itself', () => {
     let b = containerNew('d81', 'big', 'ab');
     b = containerAdd(b, 'd81', [file('root file', A)]).bytes;
-    expect(containerList(b, 'd81').dirs, 'tracks 41-80: the file is on track 39').toEqual({ most: 40 });
+    expect(containerList(b, 'd81').dirs, 'tracks 41-80: the file is on track 39').toEqual({ most: 40, run: 1600 });
     const made = containerMakeDir(b, 'd81', 'games', 10);
     b = made.bytes;
     expect([made.track, made.name]).toEqual([71, 'GAMES']);
     const root = containerList(b, 'd81'), sub = root.items[1];
     expect([sub.name, sub.type, sub.blocks, sub.dir, sub.readable, sub.note]).toEqual(['GAMES', 'CBM', 400, { track: 71, tracks: 10 }, false, 'a sub-directory: tracks 71-80, 360 blocks for files']);
-    expect([root.free, root.sub, root.dirs]).toEqual([3160 - 12 - 400, undefined, { most: 38 }]);
+    expect([root.free, root.sub, root.dirs]).toEqual([3160 - 12 - 400, undefined, { most: 38, run: 1520 }]);
     expect(() => containerRead(b, 'd81', 1)).toThrow(/"GAMES" is a sub-directory: go into it and copy its files/);
     // in it: by the track it starts at
     const empty = containerList(b, 'd81', 71);
-    expect([empty.what, empty.title, empty.id, empty.free, empty.blocks, empty.items, empty.sub, empty.dirs, empty.directory]).toEqual(['a sub-directory of a 1581 disk: tracks 71-80', 'GAMES', 'AB 3D', 360, 360, [], { track: 71, tracks: 10 }, { most: 9 }, true]);
+    expect([empty.what, empty.title, empty.id, empty.free, empty.blocks, empty.items, empty.sub, empty.dirs, empty.directory]).toEqual(['a sub-directory of a 1581 disk: tracks 71-80', 'GAMES', 'AB 3D', 360, 360, [], { track: 71, tracks: 10 }, { most: 9, run: 360 }, true]);
     const add = containerAdd(b, 'd81', [file('first', A), file('notes', TEXT, 'SEQ')], false, 71);
     b = add.bytes;
     expect(add.did).toEqual(['FIRST added, 12 blocks', 'NOTES added, 2 blocks']);

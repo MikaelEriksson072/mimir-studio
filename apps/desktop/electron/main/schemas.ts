@@ -487,6 +487,8 @@ export const filesSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('cancel'), job: fmJob }).strict(),
   z.object({ op: z.literal('delete'), at: fmPlace, ids: fmIds, job: fmJob.optional() }).strict(),
   z.object({ op: z.literal('mkdir'), at: fmPlace, name: fmText(200).min(1), tracks: z.number().int().min(3).max(79).optional() }).strict(),
+  z.object({ op: z.literal('mkpart'), at: fmPlace, name: fmText(16).min(1), blocks: z.number().int().min(1).max(3160), from: z.tuple([z.number().int().min(1).max(80), z.number().int().min(0).max(39)]).optional() }).strict(),
+  z.object({ op: z.literal('format'), at: fmPlace, id: fmText(1024).min(1) }).strict(),
   z.object({ op: z.literal('locate'), path: fmText(4096).min(1), dialogs: z.boolean().optional() }).strict(),
   z.object({ op: z.literal('mimir'), path: fmText(4096).min(1) }).strict(),
   z.object({ op: z.literal('rename'), at: fmPlace, id: fmText(1024).min(1), to: fmText(200), raw: fmBytes(16).optional() }).strict(),

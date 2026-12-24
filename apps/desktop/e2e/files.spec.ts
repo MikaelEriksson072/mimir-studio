@@ -570,6 +570,69 @@ test('a 1581 disk\'s sub-directories in the file manager: made with F7, gone int
   });
 });
 
+test('a 1581 disk in the file manager: a folder copied in as a sub-directory and out again, a partition made and formatted as one', async ({ page, workDir }) => {
+  writeFileSync(join(workDir, 'big.d81'), containerNew('d81', 'BIG', 'B1'));
+  mkdirSync(join(workDir, 'games', 'more'), { recursive: true });
+  writeFileSync(join(workDir, 'games', 'spin.prg'), Uint8Array.from(SPIN));
+  writeFileSync(join(workDir, 'games', 'more', 'spin2.prg'), Uint8Array.from(SPIN));
+  mkdirSync(join(workDir, 'out'));
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  await goTo(page, 'Right', workDir);
+  await row(files(page, 'Right'), 'big.d81').click();
+  await page.keyboard.press('Enter');
+  await expect(foot(page, 'Right')).toContainText('3160 blocks free');
+
+  await test.step('F5 on a folder: a sub-directory with the folder in it as one of its own', async () => {
+    await row(files(page, 'Left'), 'games').click();
+    await page.keyboard.press('F5');
+    await expect(toast(page, 'GAMES added, a sub-directory of 5 tracks with 2 files')).toBeVisible();
+    await expect(row(files(page, 'Right'), 'GAMES').locator('.fm-kind')).toHaveText('Sub-directory');
+    await row(files(page, 'Right'), 'GAMES').dblclick();
+    await expect(names(page, 'Right')).toHaveText(['..', 'MORE', 'SPIN']);
+    await files(page, 'Right').focus();
+    await page.keyboard.press('Backspace');
+    await expect(row(files(page, 'Right'), 'GAMES')).toHaveClass(/cur/);
+  });
+
+  await test.step('and back: F5 on the sub-directory makes a folder with its files and the folder in it', async () => {
+    await goTo(page, 'Left', join(workDir, 'out'));
+    await row(files(page, 'Right'), 'GAMES').click();
+    await page.keyboard.press('F5');
+    await expect(toast(page, 'GAMES copied as the folder GAMES')).toBeVisible();
+    await expect(names(page, 'Left')).toHaveText(['..', 'GAMES']);
+    expect([...readFileSync(join(workDir, 'out', 'GAMES', 'MORE', 'SPIN2.prg'))]).toEqual([...SPIN]);
+  });
+
+  await test.step('F7 makes a partition too; the right button formats one of a sub-directory\'s size as one', async () => {
+    await files(page, 'Right').focus();
+    await page.keyboard.press('F7');
+    let ask = prompt(page, 'New sub-directory');
+    await ask.getByLabel('Kind').selectOption('part');
+    ask = prompt(page, 'New partition');
+    await ask.getByLabel('Its name, 16 characters at most').fill('area');
+    await ask.getByLabel(/Its size in blocks: 1 to/).fill('120');
+    await ask.getByLabel(/Where it starts/).fill('99/0');
+    await expect(ask.getByRole('button', { name: 'Make it' })).toBeDisabled();
+    await ask.getByLabel(/Where it starts/).fill('1/0');
+    await expect(ask).toContainText('120 blocks of the disk no file is put in.');
+    await shot(page, 'files-5-partition');
+    await ask.getByRole('button', { name: 'Make it' }).click();
+    await expect(toast(page, 'AREA made: a partition of 120 blocks from track 1 sector 0')).toBeVisible();
+    const area = row(files(page, 'Right'), 'AREA');
+    await expect(area.locator('.fm-kind')).toHaveText('Partition');
+    await area.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Format as a sub-directory…' }).click();
+    ask = prompt(page, 'Format AREA?');
+    await expect(ask).toContainText('what the 120 blocks of the partition hold now is gone, for good.');
+    await ask.getByRole('button', { name: 'Format' }).click();
+    await expect(area.locator('.fm-kind')).toHaveText('Sub-directory');
+    const image = new Uint8Array(readFileSync(join(workDir, 'big.d81')));
+    expect(containerList(image, 'd81').items.map(i => [i.name, i.dir?.tracks])).toEqual([['GAMES', 5], ['AREA', 3]]);
+  });
+});
+
 test('a file dropped on Mimir\'s own window is opened as before, and Files begins in the folder the file is in', async ({ page, workDir }) => {
   mkdirSync(join(workDir, 'games', 'one'), { recursive: true });
   writeFileSync(join(workDir, 'games', 'one', 'spin.prg'), Uint8Array.from(SPIN));

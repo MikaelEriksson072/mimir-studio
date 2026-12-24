@@ -4141,7 +4141,7 @@ $06, $08` i `.asm`-filen efter en körning.
     från 40/3. En formaterad disk och en disk med filer är byte för byte den VICE:s c1541 gör av samma filer (utom
     bytes efter en fils slut i dess sista sektor), och c1541 listar, läser och validerar en disk som ändrats här
     (`diskedit.test.ts`, när c1541 finns). En D64 med 40 eller 42 spår läses, och skrivs på sina första 35. REL-filer
-    och 1581:ans partitioner (CBM) läses i katalogen men görs inte.
+    och 1581:ans partitioner (CBM) läses i katalogen men görs inte av ett skript (filhanteraren gör dem: 13.5u).
   - En disk ett skript arbetar på är skriptets egen: den monterade disken och filerna på datorn är som de var. Det
     den gjort lämnar körningen som fil (`save`) eller som monterad disk: `mount()` ber om att avbilden monteras
     (`ScriptRun.disk`, `ScriptDiskRequest`), vilket görs när körningen slutat väl (`finishScriptRun`,
@@ -11869,7 +11869,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
 | `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
-| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla, i `ids` ordning; `name` är ett eget namn på den enda filen som skrivs), `packlook` (programmen lästa före en sådan packning: svaret har `look`), `put` (en fil som fönstret självt har gjort, en konverterad bild (13.5w), skriven i `at` under `name`: en fil i en mapp eller ett PRG i en avbild; `over: 'ask'` skriver inte över utan svarar med `exists`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
+| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `mkpart` (en partition där: `name`, `blocks`, `from?` spår och sektor), `format` (en 1581:s partition `id` formaterad som en tom underkatalog), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla, i `ids` ordning; `name` är ett eget namn på den enda filen som skrivs), `packlook` (programmen lästa före en sådan packning: svaret har `look`), `put` (en fil som fönstret självt har gjort, en konverterad bild (13.5w), skriven i `at` under `name`: en fil i en mapp eller ett PRG i en avbild; `over: 'ask'` skriver inte över utan svarar med `exists`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
 | `picker:ask` | main → renderer | `{ id, title, folder, many, filters, start, name, save?, run? }`: filer (eller en mapp) att välja i Mimirs egna filväljare (13.5v) |
 | `picker:answer` | renderer → main | `{ id, paths: string[] \| null, windows?, run? }`: väljarens svar, kontrollerat mot frågan (picker.ts); `windows`: Windows dialog i dess ställe; `run`: Auto Run (13.5v) |
 | `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
@@ -14284,9 +14284,9 @@ namnen. Platserna minns fönstret (`kr.files`), liksom hur C64-filer skrivs ut o
 | Från → till | Vad som händer |
 |---|---|
 | mapp → mapp | filer och mappar med allt i (dator ↔ dator, dator ↔ enhet, enhet ↔ enhet). Flytt inom samma filsystem är ett namnbyte (på enheten `RNFR`/`RNTO`), annars kopia och sedan borttagning |
-| mapp → avbild | filen blir en C64-fil: `.prg`, `.seq`, `.usr` och `.del` ger typen och tas bort ur namnet, annat blir ett program med hela namnet; namnet kortas till 16 tecken (sägs). En PC64-fil (`.p00`, `.s00`, `.u00`) går in med namnet i sitt huvud, byte för byte. En mapp eller en annan avbild går inte in (sägs) |
-| avbild → mapp | `NAMN.prg` (`.seq`, `.usr`), eller med valet *Out of an image as: PC64* `.p00`/`.s00`/`.u00`, som behåller namnets byte. Två filer med samma namn ger ` (2)` |
-| avbild → avbild | filen med sitt namns 16 byte som de är |
+| mapp → avbild | filen blir en C64-fil: `.prg`, `.seq`, `.usr` och `.del` ger typen och tas bort ur namnet, annat blir ett program med hela namnet; namnet kortas till 16 tecken (sägs). En PC64-fil (`.p00`, `.s00`, `.u00`, `.r00` med postlängden) går in med namnet i sitt huvud, byte för byte. En mapp blir en underkatalog i en D81 och går inte in i något annat (sägs); en annan avbild går inte in (sägs) |
+| avbild → mapp | `NAMN.prg` (`.seq`, `.usr`), eller med valet *Out of an image as: PC64* `.p00`/`.s00`/`.u00`, som behåller namnets byte. Två filer med samma namn ger ` (2)`. En REL-fil blir alltid `.r00` (postlängden har sin plats bara där), en 1581:s partition `NAMN.cbm`, en underkatalog en mapp |
+| avbild → avbild | filen med sitt namns 16 byte som de är, låset (`<`) och en REL-fils poster; en tecknad katalograd som raden den är; D81 → D81 också hela underkataloger och partitioner |
 
 Finns namnet redan rör en **kopia** aldrig det som ligger där och frågar inget: den får `_copy` i namnet
 (`game_copy.prg`, sedan `game_copy2.prg`; en mapp `games_copy`; `hostCopyName`), och notisen säger det. I en
@@ -14429,11 +14429,41 @@ avbild (de två sidorna kan stå i var sin; en sådan kopia eller flytt är en �
 gång), nytt namn, *Edit directory…* (underkatalogens egna namn, ID och poster), *Validate*. **F7** i en D81 (eller i
 en underkatalog) frågar efter namn och **storlek i spår** (3 till den längsta lediga följden; rutan säger blocken:
 `200 blocks of the disk: 160 for files`); storleken är sedan fast, som en partitions är. **F8** på en underkatalog
-tar bort den med allt i (frågan säger det) och ger blocken tillbaka. En underkatalog kopieras inte som en helhet
-(sägs: gå in i den och kopiera filerna), och en fil skriver inte över en underkatalog med samma namn. Platsen är
+tar bort den med allt i (frågan säger det) och ger blocken tillbaka. En underkatalog kopieras och flyttas som en helhet
+(nedan), och en fil skriver inte över en underkatalog med samma namn. Platsen är
 `{ …, inside: true, sub: [...] }` där varje led är spåret underkatalogen börjar på och dess namns byte
 (`76:47414d4553a0…`): spåret står kvar vad som än läggs till runt om, och har posten fått ett annat namn eller
 försvunnit sägs det (*go up and into it again*).
+
+**Allt en .d81 har** (användaren 2026-12-24: "Har för mig att mimirs file commander inte har 100% funktionalitet mot
+.d81, saknas folder? se till att den kan hantera allt som .d81 har att erbjuda."). Underkatalogerna fanns, men kunde
+inte kopieras hela; det här kom till, i `diskedit.ts` och `container.ts`:
+
+- **Hela underkataloger** (`containerTake`, `C64File.dir`): till en annan D81 eller en annan katalog i samma, med
+  ordning, tecknade rader, lås, två filer med samma namn, huvudets eget namn och ID, partitioner och underkataloger i
+  den. Till en mapp blir den en mapp (tecknade rader utelämnas, och en flytt lämnar då kvar originalet), och en mapp blir en underkatalog. En kopia får lika
+  många spår som originalet; finns ingen så lång ledig följd får den så få som innehållet kräver, och går inte det
+  heller läggs inget av den in (sägs med hur många spår den tar). En mapp får så få spår som räcker, minst 3. In läggs
+  först det som kräver en egen följd (underkataloger, partitioner), sedan filerna, och sist ställs katalogens ordning
+  rätt. En flytt tar bort källan bara när allt lästes och hela trädet läst tillbaka är lika (`sameC64File`). In i sig
+  själv går den inte.
+- **REL-filer** görs (`add` med `record`): datakedjan och sidosektorerna, på en 1581 med supersidosektor och så många
+  grupper om sex som behövs, på en 1541/1571 en grupp (720 block). Borttagning och *Validate* räknar nu sidosektorerna
+  till filen; förut läckte de vid borttagning, och *Validate* gav dem fria fast filen använde dem.
+- **Partitioner** (`makePartition`, `readPartition`, `partOf`, `formatDir`): F7 i en D81 har *Kind* (underkatalog eller
+  partition), en partition har storlek i block och, om man vill, var den börjar. En partition läses ut som sina block
+  (`.cbm`) och in igen. *Format as a sub-directory…* (radens meny) gör en av minst 120 block hela spår till en
+  underkatalog, *Format (empty it)…* tömmer en underkatalog; båda frågar först. `files:call` fick `mkpart` och `format`.
+- **GEOS-filer**: infoblocket och en VLIR-fils poster räknas till filen vid borttagning och *Validate*. En VLIR-fil
+  kopieras inte (det blev bara dess index), en annan utan sitt infoblock, och en flytt lämnar den kvar; det sägs.
+- **Avbilder om 81–83 spår** läses (med eller utan felbyte), och skrivs på spår 1–80 som BAM:en har.
+
+Facit är 1581:ans egen ROM (`dos1581-318045-02` i VICE 3.10, riktig drivemulering), som från BASIC gjorde diskarna i
+`packages/core/test/fixtures/disk1581`: en REL-fil om 5 poster, en om 1500 block (13 sidosektorer i tre grupper) och tre
+partitioner, en av dem formaterad. Samma sak gjord här är byte för byte densamma (`disk1581.test.ts`), utom att driven
+lämnar skräp efter en fils slut och skriver `$00 $02` först i en ny partition; här lämnas blocken som de är, så att en
+partition kan läggas runt en bootsektor som redan finns. Mina val, inte användarens ord: `.cbm` och `.r00` som PC-filer,
+antalet spår, att en för stor katalog vägras hel, och att GEOS-filer inte kopieras.
 
 **En fil släppt på fönstret** (från Utforskaren): sidan den släpps på går till **mappen filen ligger i**, med
 markören på filen; flera filer blir alla markerade; en mapp som släpps går sidan in i. Släpps den utanför de två
@@ -14480,11 +14510,10 @@ Mina val, inte användarens ord: ett fönster över appen (inte en flik), tangen
 papperskorgen på datorn, frågan före överskrivning, PC64 som val, att en avbild på enheten ändras på plats över
 FTP, att *Into drive A* sätter i enhetens egen fil, och allt i directory art-editorn utöver att den finns.
 
-Inte byggt: REL-filer in i en avbild (de läses ut som en följd av byte), `.g71`, `.d80`/`.d82`, `.crt` och `.sid`
-som mappar, GEOS-filer, CMD-partitioner, en katalog över mer än katalogspåret, visning av en fils innehåll
+Inte byggt: REL-filer in i ett LNX, `.g71`, `.d80`/`.d82`, `.crt` och `.sid`
+som mappar, GEOS-filer kopierade (som CVT), CMD-partitioner, en katalog över mer än katalogspåret, visning av en fils innehåll
 (hex/BASIC) i fönstret, jämförelse av två mappar, flera jobb samtidigt, FTP mot annat än enheten i inställningarna,
-`.zip`. Av underkatalogerna: en hel underkatalog kopierad till en mapp eller en mapp till en underkatalog, en
-underkatalogs storlek ändrad, en partition som inte är en underkatalog läst eller gjord, underkatalogerna i
+`.zip`. Av underkatalogerna: en underkatalogs storlek ändrad, 1581:ans autostartflagga, underkatalogerna i
 Explorerns disklista och i Mimirs egen drive (`/0:namn`). Av släppet: filer släppta för att **kopieras** dit (de
 visas bara), något släppt på enhetens sida från datorn gör detsamma som på en annan sida, Files öppnat av sig självt
 vid ett släpp på Mimirs fönster (valt bort av användaren), och en släppt disks sökväg sparad i projektet.

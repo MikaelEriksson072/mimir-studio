@@ -7,16 +7,21 @@
  *   G64            the same, through its sectors: a changed sector's data block is written again where it was, so
  *                  the rest of the tracks (a copy protection's bits) stays. A sector the image has no data block
  *                  for cannot be written, and the change is then refused
+ *                  A D81 has two things more: sub-directories, gone into as folders and copied whole (containerTake
+ *                  reads one with all in it, containerAdd makes it again), and partitions that are none, read and made
+ *                  as their blocks
  *   T64, LNX       written anew with the files they then hold (programs only in a T64)
  *   TAP            a tape is its pulses: it is written anew only when it holds nothing but files in the KERNAL's own
  *                  format, read without errors (a tape made here is one). A turbo loader's tape is read only: its
  *                  files are copied out of it
  *
  * A file between a container and a PC's folder (hostFileName, c64FileOfHost): a program is `name.prg`, a sequential
- * file `name.seq`, a user file `name.usr`; or, asked for, PC64's .p00/.s00/.u00, which keep the C64 name's bytes. */
+ * file `name.seq`, a user file `name.usr`; or, asked for, PC64's .p00/.s00/.u00, which keep the C64 name's bytes. A
+ * relative file is a PC64 .r00 whatever is asked for (its record length has a place there alone), a partition `name.cbm`,
+ * and a sub-directory a folder. */
 import { isG64, writeG64Sectors } from '@mimir/sindri';
 import { diskSectors, petsciiName } from './d64';
-import { DISK_KINDS, DiskEdit, diskKindOf, diskName, type DiskEntry, type DiskKind } from './diskedit';
+import { DiskEdit, diskKindOf, diskName, type DiskEntry, type DiskKind } from './diskedit';
 import { isLnx, lnxFileBytes, makeLnx, readLnx } from './lnx';
 import { isPc64, makePc64, pc64Name, pc64TypeOf, readPc64 } from './pc64';
 import { isT64, makeT64, readT64 } from './t64';
@@ -57,9 +62,25 @@ export type C64FileType = 'PRG' | 'SEQ' | 'USR' | 'REL' | 'DEL' | 'CBM' | 'DATA'
 /** a C64 file on its way between two places: its name (and the name's 16 bytes, where it came from a place that has
  *  them), its type and its bytes (a PRG's with its load address first) */
 export interface C64File {
-  name: string; raw?: Uint8Array; type: 'PRG' | 'SEQ' | 'USR' | 'DEL'; data: Uint8Array;
+  name: string; raw?: Uint8Array; type: 'PRG' | 'SEQ' | 'USR' | 'DEL' | 'REL' | 'CBM'; data: Uint8Array;
   /** the name it had before containerCopies gave it this one */
   copyOf?: string;
+  /** a REL file's record length (its bytes are the records one after the other) */
+  record?: number;
+  /** `<`: the drive does not scratch it */
+  locked?: boolean;
+  /** a line drawn in a disk's directory, with no file behind it: its entry's 30 bytes */
+  row?: Uint8Array;
+  /** a 1581's sub-directory (its type is CBM, and it has no bytes of its own), or a folder that is to be one */
+  dir?: C64Dir;
+}
+/** a sub-directory with what is in it, in its order */
+export interface C64Dir {
+  files: C64File[];
+  /** how many tracks it had; none: as many as what is in it takes */
+  tracks?: number;
+  /** its header's own name (16 bytes) and its ID with the DOS type (5) */
+  head?: { name: Uint8Array; id: Uint8Array };
 }
 
 export interface ContainerItem {
@@ -84,6 +105,12 @@ export interface ContainerItem {
   readable: boolean;
   /** a 1581's sub-directory, gone into as a folder: its first track (what it is known by) and how many it has */
   dir?: { track: number; tracks: number };
+  /** a partition that is no sub-directory and would be one if it were formatted */
+  formattable?: boolean;
+  /** a disk's REL file: its record length */
+  record?: number;
+  /** a GEOS file: its info block (and its records, `vlir`) are not copied with it */
+  geos?: 'sequential' | 'vlir';
   /** a disk's file: the sector it starts at, as its directory entry says (what a drive finds it by) */
   start?: { track: number; sector: number };
 }
@@ -102,7 +129,7 @@ export interface ContainerList {
   /** it has a directory whose entries can be put in another order and drawn in (a disk's) */
   directory: boolean;
   /** a 1581 disk: sub-directories can be made in it, and the longest run of whole free tracks one could take */
-  dirs?: { most: number };
+  dirs?: { most: number; /** the longest run of free blocks a partition could take */ run: number };
   /** what is listed is a sub-directory: its first track and its tracks */
   sub?: { track: number; tracks: number };
 }
@@ -156,11 +183,20 @@ function diskIn(root: DiskEdit, dir: number): DiskEdit {
   return sub;
 }
 
+/** a line of directory art: an entry with no file behind it */
+const isLine = (f: Pick<DiskEntry, 'type' | 'track'>): boolean => f.type === 'DEL' && f.track === 0;
+
 function diskItem(d: DiskEdit, f: DiskEntry, id: number): ContainerItem {
   let size: number | null = null, note: string | undefined, load: number | null = null;
-  const art = f.type === 'DEL' && f.track === 0, dir = d.dirOf(f);
+  const art = isLine(f), dir = d.dirOf(f), formattable = !dir && d.partOf(f) != null, geos = d.geosOf(f);
   if (dir) note = `a sub-directory: tracks ${dir.track}-${dir.track + dir.tracks - 1}, ${(dir.tracks - 1) * 40} blocks for files`;
-  else if (f.type === 'CBM') note = 'a partition of the 1581 that is no sub-directory: its blocks one after the other, not a file';
+  else if (f.type === 'CBM') {
+    const whole = d.chain(f), [t, s] = whole[whole.length - 1] ?? [f.track, f.sector];
+    if (f.blocks > 0 && whole.length === f.blocks) {
+      size = f.blocks * 256;
+      note = `a partition: ${f.blocks} block${f.blocks === 1 ? '' : 's'}, track ${f.track} sector ${f.sector} to track ${t} sector ${s}, kept from the files for a program's own use${formattable ? '. It could be a sub-directory: format it as one' : ''}`;
+    } else note = `a partition whose ${f.blocks} blocks from track ${f.track} sector ${f.sector} are not on the disk`;
+  } else if (geos === 'vlir') note = 'a GEOS file of records (VLIR): its records are chains of their own, and it is not copied from here';
   else if (art) size = 0;
   else {
     try {
@@ -173,8 +209,9 @@ function diskItem(d: DiskEdit, f: DiskEntry, id: number): ContainerItem {
       } else size = 0;
     } catch (e) { note = e instanceof Error ? e.message : String(e); }
   }
-  if (f.type === 'REL' && !note) note = 'a relative file: its records are read as one run of bytes';
-  return { id, name: f.name, raw: f.raw, type: f.type, closed: f.closed, locked: f.locked, blocks: f.blocks, size, load, ...(note ? { note } : {}), readable: size != null && f.type !== 'CBM', ...(dir ? { dir } : { start: { track: f.track, sector: f.sector } }) };
+  if (f.type === 'REL' && !note) note = f.record ? `a relative file: ${Math.ceil((size ?? 0) / f.record)} record${size != null && size <= f.record ? '' : 's'} of ${f.record} bytes` : 'a relative file with no record length in its entry';
+  if (geos === 'sequential' && !note) note = 'a GEOS file: its icon and what GEOS knows of it (its info block) are not copied with it';
+  return { id, name: f.name, raw: f.raw, type: f.type, closed: f.closed, locked: f.locked, blocks: f.blocks, size, load, ...(note ? { note } : {}), readable: size != null, ...(formattable ? { formattable } : {}), ...(f.record ? { record: f.record } : {}), ...(geos ? { geos } : {}), ...(dir ? { dir } : { start: { track: f.track, sector: f.sector } }) };
 }
 
 /* ---- tapes ---- */
@@ -236,7 +273,7 @@ export function containerList(bytes: Uint8Array, kind: ContainerKind, dir = 0): 
       ...base, what: part ? `a sub-directory of a 1581 disk: tracks ${part.track}-${part.track + part.tracks - 1}` : `${CONTAINER_KINDS[kind].label}: ${CONTAINER_KINDS[kind].what}, ${disk.tracks} tracks`,
       title: disk.name, id: `${disk.id} ${disk.dosType}`, free: disk.free, blocks: disk.room,
       items: disk.files.map((f, i) => diskItem(disk, f, i)), writable: true, why: null, directory: true,
-      ...(disk.kind === 'd81' ? { dirs: { most: disk.freeTracks[1] } } : {}), ...(part ? { sub: part } : {}),
+      ...(disk.kind === 'd81' ? { dirs: { most: disk.freeTracks[1], run: disk.freeRun } } : {}), ...(part ? { sub: part } : {}),
     };
   }
   if (dir) throw new Error(`${CONTAINER_KINDS[kind].label} has no sub-directories: those are a 1581 disk's`);
@@ -272,19 +309,47 @@ export function containerRead(bytes: Uint8Array, kind: ContainerKind, id: number
   if (!item) throw new RangeError(`there is no file ${id + 1} in it (it has ${list.items.length})`);
   if (item.dir) throw new Error(`"${item.name}" is a sub-directory: go into it and copy its files`);
   if (!item.readable) throw new Error(`"${item.name}" cannot be read${item.note ? `: ${item.note}` : ''}`);
-  const type = item.type === 'SEQ' || item.type === 'USR' || item.type === 'DEL' ? item.type : item.type === 'DATA' || item.type === 'REL' ? 'SEQ' : 'PRG';
-  let data: Uint8Array;
+  // (a Lynx archive's relative file is its side sectors and records in one: no REL file to be made again)
+  const type = item.type === 'SEQ' || item.type === 'USR' || item.type === 'DEL' || item.type === 'CBM' || (item.type === 'REL' && item.record) ? item.type : item.type === 'DATA' || item.type === 'REL' ? 'SEQ' : 'PRG';
+  let data: Uint8Array, row: Uint8Array | undefined;
   if (kind === 'd64' || kind === 'd71' || kind === 'd81' || kind === 'g64') {
     const disk = diskIn(new DiskEdit(kind === 'g64' ? diskSectors(bytes) : bytes), dir);
-    data = disk.readEntry(disk.files[id]);
+    const e = disk.files[id];
+    data = e.type === 'CBM' ? disk.readPartition(e) : disk.readEntry(e);
+    if (isLine(e)) row = disk.bytes.slice(e.at + 2, e.at + 32);
   } else if (kind === 't64') data = tapeBytes(readT64(bytes).files[id]);
   else if (kind === 'tap') data = tapeBytes(readTape(bytes).files[id]);
   else data = lnxFileBytes(bytes, readLnx(bytes).files[id]);
-  return { name: item.name, raw: item.raw, type, data, item };
+  return { name: item.name, raw: item.raw, type, data, ...(type === 'REL' ? { record: item.record } : {}), ...(item.locked ? { locked: true } : {}), ...(row ? { row } : {}), item };
 }
 
-/** the items a file would take the place of: the ones with its name (a name's bytes where both have them) */
-export function containerSame(list: ContainerList, f: Pick<C64File, 'name' | 'raw'>): ContainerItem[] {
+/** A file read to be copied, by its place: as containerRead, and a sub-directory with all that is in it. `lost`: what
+ *  of it could not be read, a line each. */
+export function containerTake(bytes: Uint8Array, kind: ContainerKind, id: number, dir = 0): { file: C64File; lost: string[] } {
+  const item = containerList(bytes, kind, dir).items[id];
+  if (!item?.dir) { const { item: _item, ...file } = containerRead(bytes, kind, id, dir); return { file, lost: [] }; }
+  const lost: string[] = [], files: C64File[] = [], sub = diskIn(new DiskEdit(bytes), item.dir.track);
+  for (const i of containerList(bytes, kind, item.dir.track).items) {
+    try {
+      const got = containerTake(bytes, kind, i.id, item.dir.track);
+      files.push(got.file); lost.push(...got.lost.map(l => `${item.name} / ${l}`));
+      if (i.geos) lost.push(`${item.name} / "${i.name}": ${i.note}`);
+    } catch (e) { lost.push(`${item.name} / ${e instanceof Error ? e.message : String(e)}`); }
+  }
+  return { file: { name: item.name, raw: item.raw, type: 'CBM', data: new Uint8Array(0), ...(item.locked ? { locked: true } : {}), dir: { files, tracks: item.dir.tracks, head: { name: sub.rawName, id: sub.rawId } } }, lost };
+}
+/** two files the same in what a move must not lose: type, bytes, record length, and all that is in a sub-directory */
+export function sameC64File(a: C64File, b: C64File): boolean {
+  if (a.dir || b.dir) return !!a.dir && !!b.dir && a.dir.files.length === b.dir.files.length && a.dir.files.every((f, i) => sameName(padded(f.raw, f.name), padded(b.dir!.files[i].raw, b.dir!.files[i].name)) && sameC64File(f, b.dir!.files[i]));
+  if (a.type !== b.type || (a.record ?? 0) !== (b.record ?? 0)) return false;
+  // (a REL file's last record is filled up when it was not whole)
+  return a.type === 'REL' ? b.data.length >= a.data.length && a.data.every((v, i) => v === b.data[i]) : a.data.length === b.data.length && a.data.every((v, i) => v === b.data[i]);
+}
+
+/** the items a file would take the place of: the ones with its name (a name's bytes where both have them); a line
+ *  drawn in a directory takes no other's place */
+export function containerSame(list: ContainerList, f: Pick<C64File, 'name' | 'raw' | 'row'>): ContainerItem[] {
+  if (f.row) return [];
   const raw = padded(f.raw, f.name);
   return list.items.filter(i => sameName(i.raw, raw));
 }
@@ -308,14 +373,14 @@ export function hostCopyName(name: string, taken: Set<string>, folder = false): 
  * name's bytes stay as they are, and the underscore is the C64's own ($a4); a tape's header has a space for it, as for
  * every graphics character. A line drawn in a directory (a DEL with no file behind it) keeps its name.
  */
-export function containerCopies(list: ContainerList, files: readonly C64File[]): C64File[] {
+export function containerCopies(list: Pick<ContainerList, 'kind' | 'items'>, files: readonly C64File[]): C64File[] {
   const tap = list.kind === 'tap';
   const key = (f: C64File): string => (tap ? tapeName(f).trimEnd().toUpperCase() : trimmed(padded(f.raw, f.name)).join());
   const taken = new Set(list.items.map(i => (tap ? i.name.trimEnd().toUpperCase() : trimmed(i.raw).join())));
   // (the names that are free are kept first, so a copy's new name is none of them)
   const free = files.map((f) => { const k = key(f); if (taken.has(k)) return false; taken.add(k); return true; });
   return files.map((f, i) => {
-    if (free[i] || (f.type === 'DEL' && !f.data.length)) return f;
+    if (free[i] || f.row || (f.type === 'DEL' && !f.data.length)) return f;
     const base = trimmed(padded(f.raw, f.name));
     for (let n = 1; ; n++) {
       const text = `${COPY_SUFFIX.slice(1).toUpperCase()}${n > 1 ? n : ''}`, stem = trimmed(base.subarray(0, 15 - text.length));
@@ -333,8 +398,48 @@ export interface ContainerChange {
   did: string[]; not: string[];
 }
 
+/** the blocks of a file on a 1581 disk, its side sectors with them */
+const blocksOn81 = (f: C64File): number => (f.row ? 0 : f.type === 'CBM' ? Math.ceil(f.data.length / 256) : f.type === 'REL' ? DiskEdit.relBlocks(Math.ceil(f.data.length / (f.record || 1)) * (f.record || 1), 'd81') : blocksOf(f.data.length));
+/** The tracks a sub-directory with these files takes: its directory's, those of the ones in it, and as many as the
+ *  files need; no fewer than it had, unless `least`. */
+function dirTracks(d: C64Dir, least: boolean): number {
+  let blocks = 0, tracks = 1;
+  for (const f of d.files) if (f.dir) tracks += dirTracks(f.dir, least); else blocks += blocksOn81(f);
+  return Math.max(3, tracks + Math.ceil(blocks / 40), least ? 0 : d.tracks ?? 0);
+}
+const filesIn = (d: C64Dir): number => d.files.reduce((n, f) => n + (f.dir ? filesIn(f.dir) : 1), 0);
+
+/** one file put on a disk, a sub-directory with all in it. `again`: in a sub-directory made here, where two files may
+ *  have one name as they had */
+function putOnDisk(disk: DiskEdit, f: C64File, raw: Uint8Array | undefined, least = false, again = false): DiskEntry {
+  const name = f.name || '?';
+  if ((f.dir || f.type === 'CBM') && disk.kind !== 'd81') throw new Error(`"${name}" is a ${f.dir ? 'sub-directory' : 'partition'}: only a 1581 disk (.d81) has them`);
+  let e: DiskEntry;
+  if (f.row) { const row = f.row.slice(); if (raw) row.set(raw, 3); return disk.addRow(row); }
+  if (f.dir) {
+    const least81 = dirTracks(f.dir, true), most = disk.freeTracks[1];
+    let tracks = dirTracks(f.dir, least), small = least;
+    if (tracks > most && !least) { tracks = least81; small = true; }
+    if (tracks > most) throw new Error(`"${name}" takes ${tracks} whole tracks next to each other as a sub-directory, and ${most ? `the longest free run is ${most}` : 'none is free'}`);
+    e = disk.makeDir(name, tracks, raw, again);
+    const sub = disk.dir(e), at = new Map<C64File, number>();
+    // (first what takes a run of its own, from the end: the files then have what is left; then the order put right)
+    const rank = (x: C64File): number => (x.dir ? 0 : x.type === 'CBM' ? (x.data.length % (40 * 256) === 0 ? 1 : 2) : 3);
+    for (const x of [...f.dir.files].sort((a, b) => rank(a) - rank(b))) at.set(x, putOnDisk(sub, x, x.raw ? padded(x.raw, x.name) : undefined, small, true).at);
+    const rows = f.dir.files.map(x => sub.bytes.slice(at.get(x)! + 2, at.get(x)! + 32));
+    if (rows.length) sub.setDirRows(rows);
+    if (f.dir.head) { sub.rawName = f.dir.head.name; sub.rawId = f.dir.head.id; }
+  } else if (f.type === 'CBM') {
+    if (!f.data.length) throw new Error(`"${name}" is a partition of no blocks`);
+    e = disk.makePartition(name, Math.ceil(f.data.length / 256), { raw, data: f.data, again });
+  } else e = disk.add(name, f.data, f.type, raw, { record: f.record, again });
+  if (f.locked) disk.bytes[e.at + 2] |= 0x40;
+  return e;
+}
+
 /**
- * Files added. A file whose name is there already takes that file's place with `replace`, else it is not added (said
+ * Files added. A sub-directory goes in whole or not at all: of as many tracks as it had, or, where there is no such
+ * run, of as few as what is in it takes. A file whose name is there already takes that file's place with `replace`, else it is not added (said
  * in `not`). A file that does not fit, or that the container has no place for (a sequential file in a T64), is
  * said in `not` and the others go in.
  */
@@ -347,21 +452,23 @@ export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: read
     for (const f of files) {
       const raw = padded(f.raw, f.name);
       try {
-        const there = disk.files.filter(e => sameName(e.raw, raw));
+        const there = f.row ? [] : disk.files.filter(e => sameName(e.raw, raw));
         if (there.length && !replace) { not.push(`"${f.name}" is there already`); continue; }
         // (a file does not take a partition's place: that would be all the partition holds, gone)
         if (there.some(e => e.type === 'CBM')) { not.push(`"${f.name}": a ${there.some(e => disk.dirOf(e)) ? 'sub-directory' : 'partition'} has that name`); continue; }
         const keep = disk.bytes.slice();
         for (const e of there) disk.removeEntry(e);
         try {
-          const e = disk.add(f.name || '?', f.data, f.type, f.raw ? raw : undefined);
-          did.push(`${went(f, e.name, there.length > 0)}, ${blocks(e.blocks)}`);
+          const e = putOnDisk(disk, f, f.raw ? raw : undefined);
+          did.push(`${went(f, e.name, there.length > 0)}, ${f.dir ? `a sub-directory of ${e.blocks / 40} tracks with ${filesIn(f.dir)} file${filesIn(f.dir) === 1 ? '' : 's'}` : blocks(e.blocks)}`);
         } catch (e) { disk.bytes.set(keep); throw e; }
-      } catch (e) { not.push((e instanceof Error ? e.message : String(e)).replace(/^add: /, '')); }
+      } catch (e) { not.push((e instanceof Error ? e.message : String(e)).replace(/^(add|makeDir|makePartition): /, '')); }
     }
     return { bytes: did.length ? done() : bytes, did, not };
   }
   const programs = files.filter(f => {
+    if (f.dir || f.type === 'CBM') { not.push(`"${f.name}" is a ${f.dir ? 'sub-directory' : 'partition'}: only a 1581 disk (.d81) has them`); return false; }
+    if (kind === 'lnx' && f.type === 'REL') { not.push(`"${f.name}" is a relative file: a Lynx archive is not written with one here`); return false; }
     if (kind === 'lnx') return true;
     if (f.type !== 'PRG') { not.push(`"${f.name}" is a ${f.type} file: a ${CONTAINER_KINDS[kind].label} takes programs`); return false; }
     if (f.data.length < 3) { not.push(`"${f.name}" has no bytes after its load address`); return false; }
@@ -402,7 +509,7 @@ export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: read
     const raw = padded(f.raw, f.name), there = now.filter(e => sameName(e.raw, raw));
     if (there.length && !replace) { not.push(`"${f.name}" is there already`); continue; }
     now = now.filter(e => !there.includes(e));
-    now.push({ raw, type: f.type, data: f.data });
+    now.push({ raw, type: f.type as 'PRG' | 'SEQ' | 'USR', data: f.data });
     did.push(`${went(f, petsciiName(raw), there.length > 0)}, ${blocks(blocksOf(f.data.length))}`);
   }
   if (did.length && lost) throw new Error(`The archive has ${lost} relative file${lost === 1 ? '' : 's'}, which would be lost when it is written anew: nothing was changed`);
@@ -487,6 +594,25 @@ export function containerMakeDir(bytes: Uint8Array, kind: ContainerKind, name: s
   } catch (e) { throw new Error((e instanceof Error ? e.message : String(e)).replace(/^makeDir: /, '').replace(/^./, c => c.toUpperCase())); }
 }
 
+/** A new partition in a 1581 disk's directory: so many blocks next to each other, from a track and sector on or where
+ *  there is room. */
+export function containerMakePartition(bytes: Uint8Array, kind: ContainerKind, name: string, blocks: number, from?: [number, number], dir = 0): { bytes: Uint8Array; name: string; track: number; sector: number } {
+  if (kind !== 'd81') throw new Error(`Only a 1581 disk (.d81) has partitions: ${CONTAINER_KINDS[kind].label} has none`);
+  const { disk, done } = openDisk(bytes, dir);
+  try {
+    const e = disk.makePartition(name, blocks, from ? { from } : {});
+    return { bytes: done(), name: e.name, track: e.track, sector: e.sector };
+  } catch (e) { throw new Error((e instanceof Error ? e.message : String(e)).replace(/^makePartition: /, '').replace(/^./, c => c.toUpperCase())); }
+}
+
+/** A partition formatted as an empty sub-directory, or a sub-directory emptied: what it held is gone. */
+export function containerFormatDir(bytes: Uint8Array, kind: ContainerKind, id: number, dir = 0): { bytes: Uint8Array; name: string; track: number; tracks: number } {
+  const { disk, done } = openDisk(bytes, dir), f = disk.files[id];
+  if (!f) throw new RangeError(`there is no file ${id + 1} on the disk`);
+  const sub = disk.formatDir(f);
+  return { bytes: done(), name: f.name, ...sub.part! };
+}
+
 /** A new, empty one: a formatted disk with a name and an ID, an archive or a tape with no files. */
 export function containerNew(kind: NewContainerKind, name = '', id = '01'): Uint8Array {
   if (kind === 't64') return makeT64({ name, files: [] });
@@ -497,40 +623,44 @@ export function containerNew(kind: NewContainerKind, name = '', id = '01'): Uint
 
 /* ---- between a container and a PC's folder ---- */
 
-const EXT: Record<string, C64File['type']> = { prg: 'PRG', seq: 'SEQ', usr: 'USR', del: 'DEL' };
+const EXT: Record<string, C64File['type']> = { prg: 'PRG', seq: 'SEQ', usr: 'USR', del: 'DEL', cbm: 'CBM' };
 
 /** The PC file name of a C64 file: its name with what Windows does not allow replaced and `.prg`, `.seq` or `.usr`
- *  by its type (`pc64`: PC64's name, `.p00`); a name `taken` has already (in lower case) gets ` (2)`, and is added. */
-export function hostFileName(f: Pick<ContainerItem, 'name' | 'type'>, how: 'plain' | 'pc64' = 'plain', taken?: Set<string>): string {
+ *  by its type (`pc64`: PC64's name, `.p00`; a relative file's always, `.r00`), a sub-directory's as a folder's; a name `taken` has already (in lower case) gets ` (2)`, and is added. */
+export function hostFileName(f: Pick<ContainerItem, 'name' | 'type' | 'record'> & { dir?: unknown }, how: 'plain' | 'pc64' = 'plain', taken?: Set<string>): string {
   const type = f.type === 'SEQ' || f.type === 'USR' || f.type === 'REL' ? f.type : f.type === 'DEL' ? 'DEL' : f.type === 'DATA' ? 'SEQ' : 'PRG';
   let out: string;
-  if (how === 'pc64') out = pc64Name(f.name, type === 'DEL' ? 'PRG' : type, taken);
+  if (f.record || (how === 'pc64' && f.type !== 'CBM')) out = pc64Name(f.name, type === 'DEL' ? 'PRG' : type, taken);
   else {
     // eslint-disable-next-line no-control-regex
     const base = f.name.replace(/[<>:"/\\|?*\u0000-\u001f·]/g, '_').replace(/[. ]+$/, '').replace(/^ +/, '') || 'file';
-    const ext = f.type === 'DATA' ? 'bin' : type.toLowerCase();
-    out = `${base}.${ext}`;
-    for (let n = 2; taken?.has(out.toLowerCase()); n++) out = `${base} (${n}).${ext}`;
+    const ext = f.dir ? '' : f.type === 'DATA' ? '.bin' : f.type === 'CBM' ? '.cbm' : `.${type.toLowerCase()}`;
+    out = `${base}${ext}`;
+    for (let n = 2; taken?.has(out.toLowerCase()); n++) out = `${base} (${n})${ext}`;
   }
   taken?.add(out.toLowerCase());
   return out;
 }
 
-/** a C64 file as the bytes of a PC file: as they are, or behind PC64's header with the name's bytes */
-export const hostFileBytes = (f: C64File, how: 'plain' | 'pc64' = 'plain'): Uint8Array => (how === 'pc64' ? makePc64(padded(f.raw, f.name), f.data) : f.data);
+/** a C64 file as the bytes of a PC file: as they are, or behind PC64's header with the name's bytes (a relative file
+ *  always: its record length is in it) */
+export const hostFileBytes = (f: C64File, how: 'plain' | 'pc64' = 'plain'): Uint8Array => (f.record || (how === 'pc64' && f.type !== 'CBM') ? makePc64(padded(f.raw, f.name), f.data, f.record) : f.data);
 
 /**
  * The C64 file a PC file is: a PC64 file (.p00, .s00, .u00) with the name its header has; else its type by its
- * extension (.prg, .seq, .usr, .del, which is left off the name; any other is a program with its whole name) and its
- * name cut to 16 characters. `cut`: the name was longer.
+ * extension (.prg, .seq, .usr, .del, .cbm (a partition's blocks), which is left off the name; any other is a program
+ * with its whole name) and its name cut to 16 characters. `cut`: the name was longer.
  */
 export function c64FileOfHost(name: string, bytes: Uint8Array): C64File & { cut: boolean } {
   const pc = pc64TypeOf(name);
   if (pc && isPc64(bytes)) {
     const f = readPc64(bytes);
-    return { name: f.name, raw: f.raw, type: pc === 'REL' ? 'SEQ' : pc, data: f.data, cut: false };
+    const record = pc === 'REL' && f.record >= 1 && f.record <= 254 ? f.record : 0;
+    return { name: f.name, raw: f.raw, type: pc === 'REL' && !record ? 'SEQ' : pc, data: f.data, ...(record ? { record } : {}), cut: false };
   }
-  const m = /^(.*)\.([a-z0-9]+)$/i.exec(name), type = m ? EXT[m[2].toLowerCase()] : undefined;
+  const m = /^(.*)\.([a-z0-9]+)$/i.exec(name), ext = m ? EXT[m[2].toLowerCase()] : undefined;
+  // (a partition is whole blocks of 256 bytes: a .cbm of another size is a file like any other)
+  const type = ext === 'CBM' && (!bytes.length || bytes.length % 256) ? undefined : ext;
   const base = (type && m ? m[1] : name) || name;
   const chars = [...base];
   return { name: chars.slice(0, 16).join(''), type: type ?? 'PRG', data: bytes, cut: chars.length > 16 };

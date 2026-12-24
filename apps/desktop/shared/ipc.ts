@@ -464,6 +464,8 @@ export interface FmEntry {
   modified: number | null;
   /** a 1581's sub-directory: gone into as a folder is, with this added to the place's `sub` */
   sub?: string;
+  /** a 1581's partition that would be a sub-directory if it were formatted (`format`) */
+  formattable?: boolean;
   /** a file that holds C64 files: it is gone into as a folder is */
   holds?: ContainerKind;
   /** a C64 file: its type (PRG, SEQ …), its blocks as the directory says them, `<` and `*`, where a program loads,
@@ -480,8 +482,9 @@ export interface FmListing {
   /** the file that holds the entries: what it is, the disk's name and ID, its blocks free and in all, whether it can
    *  be changed (else why not), and whether it has a directory to draw in */
   inside?: { kind: ContainerKind; what: string; title: string; id: string; free: number | null; blocks: number | null; writable: boolean; why: string | null; directory: boolean;
-    /** a 1581 disk: sub-directories can be made here, of at most so many tracks (the longest run of whole free ones) */
-    dirs?: { most: number };
+    /** a 1581 disk: sub-directories can be made here, of at most so many tracks (the longest run of whole free ones),
+     *  and partitions of at most `run` blocks */
+    dirs?: { most: number; run: number };
     /** the entries are a sub-directory's: its first track and its tracks */
     sub?: { track: number; tracks: number };
     /** its listing leaves the C64 in the lower case character set */
@@ -505,6 +508,11 @@ export type FmRequest =
   | { op: 'delete'; at: FmPlace; ids: string[]; job?: number }
   /** a new folder; in a 1581 disk image a sub-directory of so many tracks (3 or more, 40 blocks each) */
   | { op: 'mkdir'; at: FmPlace; name: string; tracks?: number }
+  /** a new partition in a 1581 disk image: so many free blocks next to each other, from this track and sector on (none:
+   *  where there is room) */
+  | { op: 'mkpart'; at: FmPlace; name: string; blocks: number; from?: [number, number] }
+  /** a 1581's partition formatted as an empty sub-directory, or a sub-directory emptied: what it holds is gone */
+  | { op: 'format'; at: FmPlace; id: string }
   /** where a file or a folder of this computer is (one dropped on the window): the folder it is in, listed, and its
    *  name there; a folder's own listing with no name */
   /** `dialogs`: the folder is also where the file dialogs of the file's kind open next (a file dropped on Mimir's window) */

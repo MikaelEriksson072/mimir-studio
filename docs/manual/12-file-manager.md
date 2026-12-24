@@ -59,7 +59,7 @@ path** (`Ctrl+L`) and **Same place as the other side** (`=`). The side you are i
 |---|---|---|
 | **Name** | the file's name | the C64 name, in a fixed-width font |
 | **Size** | its size (`B`, `KB`, `MB`) | its blocks, as the directory says (`12 bl.`) |
-| **Kind** | `Folder`, `D64: a 1541 disk`, `PRG file` … | `PRG`, `SEQ`, `USR`, `REL`, `DEL`; `*PRG` for a file never closed, `PRG<` for a locked one; `Sub-directory` |
+| **Kind** | `Folder`, `D64: a 1541 disk`, `PRG file` … | `PRG`, `SEQ`, `USR`, `REL`, `DEL`; `*PRG` for a file never closed, `PRG<` for a locked one; `Sub-directory` and `Partition` (a D81's) |
 | **Date** | when it was last changed | where it loads (`$0801`) |
 
 Folders always come first. In a disk image the rows start in the directory's own order; a third click on a heading
@@ -125,9 +125,9 @@ What happens depends on where the files come from and go to:
 | From → to | What happens |
 |---|---|
 | folder → folder | files and folders with all that is in them: this computer to this computer, to and from the C64 Ultimate, and on the C64 Ultimate. A move on the same disk is a rename |
-| folder → disk image or tape | the file becomes a C64 file. `.prg`, `.seq`, `.usr` and `.del` give its type and are taken off the name; any other file becomes a PRG with its whole name. A name longer than 16 characters is cut (you are told). A PC64 file (`.p00`, `.s00`, `.u00`) goes in with the C64 name kept in it, byte for byte. A folder or another image does not go in |
-| disk image or tape → folder | `NAME.prg` (`.seq`, `.usr`); or, with **Out of an image as** set to *PC64 (.p00)*, a `.p00` (`.s00`, `.u00`) file, which keeps the name's own bytes. A second file with the same name gets ` (2)` |
-| image → image | the file with its name's 16 bytes as they are |
+| folder → disk image or tape | the file becomes a C64 file. `.prg`, `.seq`, `.usr` and `.del` give its type and are taken off the name; any other file becomes a PRG with its whole name. A name longer than 16 characters is cut (you are told). A PC64 file (`.p00`, `.s00`, `.u00`) goes in with the C64 name kept in it, byte for byte, and a relative file (`.r00`) with its record length. A folder goes into a D81 as a sub-directory with all that is in it; no other image takes one. Another image does not go in |
+| disk image or tape → folder | `NAME.prg` (`.seq`, `.usr`; a D81's sub-directory becomes a folder, a partition `NAME.cbm`, and a relative file is always a PC64 `.r00`, which keeps its record length); or, with **Out of an image as** set to *PC64 (.p00)*, a `.p00` (`.s00`, `.u00`) file, which keeps the name's own bytes. A second file with the same name gets ` (2)` |
+| image → image | the file with its name's 16 bytes as they are, its lock (`<`) and a relative file's records; from D81 to D81 whole sub-directories and partitions too |
 
 **Out of an image as**, at the right of the command row, picks how a C64 file is written into a folder: *name.prg* or
 *PC64 (.p00)*. Use PC64 when the names have graphics characters or other bytes a PC file name cannot hold.
@@ -182,11 +182,45 @@ the kind *Sub-directory* with a folder icon.
   the cursor on it. The status line shows the sub-directory's own name, ID and free blocks.
 - Everything that works in a disk image works in a sub-directory: files in and out, between two directories of the
   same image (the two sides can each be in one), renaming, **Edit directory…** and **Validate**.
+- **Copy** and **Move** (`F5`, `F6`) take a whole sub-directory, with the sub-directories in it: to another D81 or
+  another directory of the same one (as it was: the order, the directory art, the locks), or to a folder, where it
+  becomes a folder. A folder copied into a D81 becomes a sub-directory, just large enough for what is in it (3 tracks
+  at least). To have room for more files later, make a larger one with `F7` first and copy the files into it.
+- A copy has as many tracks as the original. If the disk has no free run that long, it gets as few as its files need,
+  and if there is no room for that either, nothing of it is copied and Mimir says how many tracks it takes. A move
+  takes the original away only when all of it arrived; one with directory art stays when it is moved to a folder, which
+  has no place for the drawn lines.
+- **Format (empty it)…** in the right-click menu empties a sub-directory.
 - **Delete** (`F8`) on a sub-directory removes it with everything in it (the question says so) and gives its blocks
   back to the disk.
-- A sub-directory is not copied as a whole: go into it and copy its files.
 
 In a D64 or another kind of image, **New folder** tells you that only a 1581 disk has sub-directories.
+
+### Partitions on a 1581 disk
+
+A partition is a run of blocks that no file is put in, for a program that reads and writes sectors itself. (A
+sub-directory is a partition too, one that has been formatted.) It shows as a row of the kind *Partition*; **Info** says
+where it is.
+
+- **To make one**, press `F7` in a D81 and set **Kind** to *Partition*. Give its size in blocks, and, if it must be at a
+  certain place, the track and sector it starts at (`1/0` keeps the files off a boot sector). What is on the blocks
+  stays as it is.
+- **Copied** to a folder it is a `.cbm` file: its blocks, 256 bytes each. A `.cbm` file copied into a D81 is a partition
+  again.
+- **Format as a sub-directory…** in the right-click menu makes a sub-directory of one that has 120 blocks or more and
+  covers whole tracks. What it held is gone.
+
+### Relative and GEOS files
+
+A relative file (`REL`) is copied between disks with its record length and new side sectors, and out to a folder as a
+PC64 `.r00` file. In a D64 or a D71 it can have 720 blocks of records; in a D81 as many as the disk holds.
+
+GEOS files keep all their sectors when a disk is validated and give them back when they are deleted, but they are not
+copied whole: a file of records (VLIR) is not copied at all, and any other without its icon, so a move leaves it where
+it was.
+
+An image of 81, 82 or 83 tracks is read like any D81. Files are written on tracks 1 to 80, the ones the 1581's own
+directory of free blocks has.
 
 ## Commands
 
@@ -196,7 +230,7 @@ The command row, from left to right:
 |---|---|---|
 | **Copy** | `F5` | copies what is marked to the other side |
 | **Move** | `F6` | moves it to the other side: copied, then taken away here |
-| **New folder** | `F7` | a new folder here; in a D81, a new sub-directory |
+| **New folder** | `F7` | a new folder here; in a D81, a new sub-directory or partition |
 | **Delete** | `F8` or `Delete` | removes what is marked, after asking |
 | **Rename** | `F2` | another name for the row under the cursor |
 | **New disk…** | | a new, empty disk image, tape or archive in this folder |

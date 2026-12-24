@@ -20,6 +20,9 @@
  * menu, one side shows folders and the pictures Convert picture takes alone (`pics`), which a side's Show only pictures
  * switches too.
  *
+ * In a 1581 disk image F7 makes a sub-directory (a folder of the disk: gone into with Enter, copied and moved whole) or
+ * a partition for a program's own use; the right button's Format makes a partition that can be one a sub-directory.
+ *
  * The right button on a row has its commands as a menu: those for the marked rows when the row is one of them, else
  * for the row alone. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
@@ -66,11 +69,12 @@ interface Pane {
   pics: boolean;
 }
 type Ask =
-  | { kind: 'text'; title: string; label: string; value: string; max?: number; ok: string; note?: string; run: (v: string, n: number) => void;
-    /** a number asked for with the text: a sub-directory's tracks */
-    num?: { label: string; value: number; min: number; max: number; says: (n: number) => string } }
+  | { kind: 'text'; title: string; label: string; value: string; max?: number; ok: string; note?: string; run: (v: string) => void }
   | { kind: 'confirm'; title: string; lines: string[]; ok: string; danger?: boolean; alt?: { label: string; run: () => void }; run: () => void }
   | { kind: 'new' }
+  /** F7 in a 1581 disk: a sub-directory of so many tracks, or a partition of so many blocks; `most`, `run`: the longest
+   *  there is room for, `sub`: in a sub-directory */
+  | { kind: 'dir'; most: number; run: number; sub: boolean; make: (v: { name: string; tracks: number } | { name: string; blocks: number; from: [number, number] | null }) => void }
   | { kind: 'info'; title: string; rows: [string, string][] }
   /** what a Pack or an Unpack came to, file by file */
   | { kind: 'report'; title: string; rows: FmReport[] }
@@ -123,6 +127,7 @@ const baseOf = (p: FmPlace): string => p.path.replace(/[\\/]+$/, '').split(/[\\/
 export function fmKind(e: FmEntry): string {
   if (e.kind === 'dir') return 'Folder';
   if (e.sub) return 'Sub-directory';
+  if (e.type === 'CBM') return `${e.closed === false ? '*' : ''}Partition${e.locked ? '<' : ''}`;
   if (e.kind === 'c64') return `${e.closed === false ? '*' : ''}${e.type ?? ''}${e.locked ? '<' : ''}`;
   if (e.holds) return `${CONTAINER_KINDS[e.holds].label}: ${CONTAINER_KINDS[e.holds].what}`;
   const m = /\.([a-z0-9]{1,8})$/i.exec(e.name);
@@ -409,7 +414,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (!list.length) return;
     const names = list.slice(0, 6).map(e => e.name).join(', ') + (list.length > 6 ? ` and ${list.length - 6} more` : '');
     const it = list.length === 1;
-    const subs = list.filter(e => e.type === 'CBM').length;
+    const subs = list.filter(e => e.sub).length;
     const where = a.place.inside ? `${it ? 'It is' : 'They are'} taken out of ${baseOf(a.place)}, for good${subs ? `: ${subs === 1 && it ? 'the sub-directory' : subs === 1 ? 'a sub-directory' : 'sub-directories'} with all that is in ${subs === 1 ? 'it' : 'them'}` : ''}.` : a.place.dev === 'pc' ? `${it ? 'It goes' : 'They go'} to the Recycle Bin.`
       : `${it ? 'It is' : 'They are'} removed from the C64 Ultimate for good, a folder with all that is in it.`;
     setPrompt({
@@ -457,13 +462,16 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (a.place.inside) {
       const dirs = a.listing?.inside?.dirs;
       if (!dirs) { toast('A disk image or a tape has no folders: only a 1581 disk (.d81) has sub-directories', 'info'); return; }
-      if (dirs.most < 3) { toast(`A sub-directory takes 3 whole free tracks next to each other or more (120 blocks): ${a.listing?.inside?.sub ? 'this sub-directory' : 'the disk'} has no such run`, 'info'); return; }
+      if (dirs.run < 1) { toast(`${a.listing?.inside?.sub ? 'This sub-directory' : 'The disk'} has no free blocks for a sub-directory or a partition`, 'info'); return; }
       setPrompt({
-        kind: 'text', title: 'New sub-directory', label: 'Its name, 16 characters at most', value: '', max: 16, ok: 'Make it',
-        num: { label: `Its size in tracks: 3 to ${dirs.most}, the longest run of whole free tracks`, value: Math.min(10, dirs.most), min: 3, max: dirs.most, says: n => `${n * 40} blocks of the ${a.listing?.inside?.sub ? 'sub-directory it is in' : 'disk'}: ${(n - 1) * 40} for files, its first track for its own directory. A 1581's sub-directory is a partition: its size stays as it is made.` },
-        run: (name, tracks) => {
+        kind: 'dir', most: dirs.most, run: dirs.run, sub: !!a.listing?.inside?.sub,
+        make: (v) => {
           setPrompt(null);
-          void (async () => { const r = await run('Making the sub-directory', () => ({ op: 'mkdir', at: a.place, name, tracks })); if (r) { if (r.did?.length) toast(r.did[0], 'ok'); void reload(active, r.made); void reload(active === 0 ? 1 : 0); } })();
+          void (async () => {
+            const r = await ('tracks' in v ? run('Making the sub-directory', () => ({ op: 'mkdir', at: a.place, name: v.name, tracks: v.tracks }))
+              : run('Making the partition', () => ({ op: 'mkpart', at: a.place, name: v.name, blocks: v.blocks, ...(v.from ? { from: v.from } : {}) })));
+            if (r) { if (r.did?.length) toast(r.did[0], 'ok'); void reload(active, r.made); void reload(active === 0 ? 1 : 0); }
+          })();
         },
       });
       return;
@@ -472,6 +480,18 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       setPrompt(null);
       void (async () => { const r = await run('Making the folder', () => ({ op: 'mkdir', at: a.place, name })); if (r) void reload(active, r.made); })();
     } });
+  };
+  /** a 1581's partition made a sub-directory, or a sub-directory emptied (the drive's N command in it), after a question */
+  const formatDir = (e: FmEntry, i: 0 | 1) => {
+    const a = live.current[i];
+    setPrompt({
+      kind: 'confirm', title: `Format ${e.name}?`, ok: 'Format', danger: true,
+      lines: [e.sub ? `${e.name} is emptied: every file and sub-directory in it is gone, for good.` : `${e.name} becomes an empty sub-directory: what the ${e.blocks ?? 0} blocks of the partition hold now is gone, for good.`],
+      run: () => {
+        setPrompt(null);
+        void (async () => { const r = await run('Formatting', () => ({ op: 'format', at: a.place, id: e.id })); if (r) tell(r, 'formatted'); void reload(i, r?.made); void reload(i === 0 ? 1 : 0); })();
+      },
+    });
   };
   const rename = () => {
     const a = live.current[active], e = one;
@@ -662,6 +682,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       { label: `Move to the other side${many}`, key: 'F6', run: () => void copy(true, i, ids) });
     if (n === 1) items.push({ label: 'Rename…', key: 'F2', run: rename });
     items.push({ label: `Delete${many}…`, key: 'F8', run: remove });
+    if (n === 1 && (e.sub || e.formattable) && p.listing?.inside?.writable) items.push({ label: e.sub ? 'Format (empty it)…' : 'Format as a sub-directory…', icon: 'folder', run: () => formatDir(e, i) });
     if (of.some(isProgram)) items.push({ sep: true }, { label: `Pack${many}…`, key: 'Alt+F5', icon: 'pack', run: () => askMake('pack') }, { label: `Unpack${many}…`, key: 'Alt+F9', icon: 'expand', run: () => askMake('unpack') });
     if (n === 1 && e.holds && ['d64', 'd71', 'd81', 'g64'].includes(e.holds)) items.push({ sep: true }, { label: 'Edit directory…', icon: 'grid', run: () => setArt({ at: { dev: p.place.dev, path: join(p.place, e.id) }, name: e.name }) });
     items.push({ sep: true });
@@ -897,7 +918,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
             <div className="fm-bar" role="toolbar" aria-label="File commands">
               <button className="btn small" disabled={busy || !mine.length} onClick={() => void copy(false)} title="Copy what is marked (else the row under the cursor) to the other side (F5). Into a disk image or a tape the files go in as C64 files; out of one they become .prg, .seq and .usr files. A name that is there already is left as it is, and the copy gets _copy in its name"><kbd>F5</kbd> Copy</button>
               <button className="btn small" disabled={busy || !mine.length} onClick={() => void copy(true)} title="Move it to the other side (F6): copied, then taken away here"><kbd>F6</kbd> Move</button>
-              <button className="btn small" disabled={busy || (!!pane.place.inside && !pane.listing?.inside?.dirs)} onClick={mkdir} title={pane.listing?.inside?.dirs ? 'A new sub-directory in the 1581 disk (F7): a partition of whole tracks with a directory of its own' : 'A new folder here (F7)'}><kbd>F7</kbd> New folder</button>
+              <button className="btn small" disabled={busy || (!!pane.place.inside && !pane.listing?.inside?.dirs)} onClick={mkdir} title={pane.listing?.inside?.dirs ? 'A new sub-directory in the 1581 disk (F7): a folder of the disk, whole tracks with a directory of their own; or a partition for a program\'s own use' : 'A new folder here (F7)'}><kbd>F7</kbd> New folder</button>
               <button className="btn small" disabled={busy || !mine.length} onClick={remove} title="Remove what is marked (F8 or Delete): this computer's files go to the Recycle Bin; the device's, and a file in a disk image, are gone for good"><kbd>F8</kbd> Delete</button>
               <button className="btn small" disabled={busy || !one} onClick={rename} title="Another name for the row under the cursor (F2)"><kbd>F2</kbd> Rename</button>
               <span className="fm-gap" />
@@ -912,7 +933,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
               <button className="btn small" disabled={busy || !mine.some(e => e.kind !== 'dir')} onClick={() => void openInMimir(mine)} title={openTip}><Icon name="doc" size={13} /> Open in Mimir</button>
               <button className="btn small" disabled={busy || !canSend || !!ult.busy} onClick={() => void toUltimate()} title={sendTip}><Icon name="ultimate" size={13} /> {sendWhat}</button>
               <span className="grow" />
-              <label className="fm-as" title="How a C64 file is written in a folder: as name.prg (.seq, .usr), or as a PC64 file (.p00, .s00, .u00), which keeps the name's own bytes">Out of an image as
+              <label className="fm-as" title="How a C64 file is written in a folder: as name.prg (.seq, .usr), or as a PC64 file (.p00, .s00, .u00), which keeps the name's own bytes. A relative file (REL) is a .r00 file either way, for its record length to be kept">Out of an image as
                 <select value={as} onChange={e => setAs(e.target.value === 'pc64' ? 'pc64' : 'plain')} aria-label="How a C64 file is written in a folder">
                   <option value="plain">name.prg</option><option value="pc64">PC64 (.p00)</option>
                 </select></label>
@@ -932,11 +953,12 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
           </>
         )}
         {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
+        {prompt?.kind === 'dir' && <DirAsk ask={prompt} onClose={() => setPrompt(null)} />}
         {prompt?.kind === 'favs' && <FavsEdit favs={favs} onClose={() => setPrompt(null)} onSave={(f) => { setFavs(f); setPrompt(null); toast(f.length ? 'The favourites are kept as they are now' : 'No favourites now', 'ok'); }} />}
         {prompt?.kind === 'make' && <MakeAsk ask={prompt} prefs={makePrefs} inside={!!live.current[prompt.from].place.inside} otherInside={!!live.current[prompt.from === 0 ? 1 : 0].place.inside} onClose={() => setPrompt(null)}
           onLook={async (ids) => { const r = await ask({ op: 'packlook', at: live.current[prompt.from].place, ids }); return r.ok ? r.look ?? null : null; }}
           onGo={(p, start, ids, name) => { setMakePrefs(p); const m = prompt; setPrompt(null); void make(m.op, m.from, ids, m.here == null ? 'other' : m.other == null ? 'here' : p.where, { format: p.format, effort: p.effort, start, one: m.op === 'pack' && p.one && m.list.length > 1, ...(name ? { name } : {}) }); }} />}
-        {prompt && prompt.kind !== 'favs' && prompt.kind !== 'make' && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
+        {prompt && prompt.kind !== 'favs' && prompt.kind !== 'make' && prompt.kind !== 'dir' && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
           setPrompt(null);
           void (async () => { const r = await run('Making it', () => ({ op: 'new', at: live.current[active].place, kind, file, name, id })); if (r) { toast(`${r.made} is made, empty: Enter goes into it`, 'ok'); patch(active, { pics: false }); void reload(active, r.made); } })();
         }} />}
@@ -1101,10 +1123,43 @@ function MakeAsk({ ask, prefs, inside, otherInside, onGo, onClose, onLook }: {
   );
 }
 
-function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' | 'make' }>; onClose: () => void; onNew: (kind: FmNewKind, file: string, name: string, id: string) => void }) {
+/** F7 in a 1581 disk: a sub-directory (its name, its tracks), or a partition (its name, its blocks, where it starts) */
+function DirAsk({ ask, onClose }: { ask: Extract<Ask, { kind: 'dir' }>; onClose: () => void }) {
+  const [part, setPart] = useState(ask.most < 3), [name, setName] = useState(''), [start, setStart] = useState('');
+  const [tracks, setTracks] = useState(Math.min(10, ask.most)), [blocks, setBlocks] = useState(Math.min(40, ask.run));
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => nameRef.current?.focus(), []);
+  const m = /^\s*(\d{1,2})\s*[/, ]\s*(\d{1,2})\s*$/.exec(start), from: [number, number] | null = m && +m[1] >= 1 && +m[1] <= 80 && +m[2] < 40 ? [+m[1], +m[2]] : null;
+  const startOk = !start.trim() || !!from, n = part ? blocks : tracks, min = part ? 1 : 3, max = part ? ask.run : ask.most;
+  const ok = Number.isInteger(n) && n >= min && n <= max, where = ask.sub ? 'sub-directory it is in' : 'disk';
+  return (
+    <div className="fm-ask-back" onMouseDown={onClose}>
+      <form className="fm-ask" role="dialog" aria-label={part ? 'New partition' : 'New sub-directory'} onMouseDown={e => e.stopPropagation()} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); }}
+        onSubmit={(e) => { e.preventDefault(); if (name.trim() && ok && (!part || startOk)) ask.make(part ? { name: name.trim(), blocks, from } : { name: name.trim(), tracks }); }}>
+        <h3>{part ? 'New partition' : 'New sub-directory'}</h3>
+        <label className="field">Kind<select value={part ? 'part' : 'dir'} onChange={e => setPart(e.target.value === 'part')}>
+          <option value="dir" disabled={ask.most < 3}>Sub-directory: a folder of the disk, for files{ask.most < 3 ? ' (no 3 whole free tracks next to each other)' : ''}</option>
+          <option value="part">Partition: blocks kept for a program's own use</option></select></label>
+        <label className="field">Its name, 16 characters at most<input ref={nameRef} value={name} maxLength={16} onChange={e => setName(e.target.value)} spellCheck={false} /></label>
+        <label className="field">{part ? `Its size in blocks: 1 to ${ask.run}, the longest run of free blocks` : `Its size in tracks: 3 to ${ask.most}, the longest run of whole free tracks`}
+          <input type="number" value={Number.isFinite(n) ? n : ''} min={min} max={max} step={1} onChange={(e) => { const v = e.target.value === '' ? NaN : Number(e.target.value); if (part) setBlocks(v); else setTracks(v); }} /></label>
+        {part && <label className="field">Where it starts, track/sector (1/0); empty: where there is room
+          <input value={start} maxLength={7} onChange={e => setStart(e.target.value)} spellCheck={false} aria-invalid={!startOk} /></label>}
+        <p className="side-hint">{!ok ? `${min} to ${max} ${part ? 'blocks' : 'tracks'}`
+          : !part ? `${n * 40} blocks of the ${where}: ${(n - 1) * 40} for files, its first track for its own directory. A 1581's sub-directory is a partition: its size stays as it is made.`
+          : !startOk ? 'A track from 1 to 80 and a sector from 0 to 39, as 1/0'
+          : `${n} block${n === 1 ? '' : 's'} of the ${where} no file is put in. What is on them stays as it is.`}</p>
+        <div className="fm-ask-btns">
+          <button type="submit" className="btn primary" disabled={!name.trim() || !ok || (part && !startOk)}>Make it</button>
+          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' | 'make' | 'dir' }>; onClose: () => void; onNew: (kind: FmNewKind, file: string, name: string, id: string) => void }) {
   const [value, setValue] = useState(ask.kind === 'text' ? ask.value : '');
-  const num = ask.kind === 'text' ? ask.num : undefined;
-  const [n, setN] = useState(num?.value ?? 0), nOk = !num || (Number.isInteger(n) && n >= num.min && n <= num.max);
   const [kind, setKind] = useState<FmNewKind>('d64'), [file, setFile] = useState(''), [name, setName] = useState(''), [id, setId] = useState('01');
   const firstRef = useRef<HTMLInputElement>(null), okRef = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (firstRef.current) { firstRef.current.focus(); firstRef.current.select(); } else okRef.current?.focus(); }, []);
@@ -1115,12 +1170,10 @@ function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' | 'm
       <form className={cx('fm-ask', ask.kind === 'report' && 'wide')} role="dialog" aria-label={ask.kind === 'new' ? 'New disk' : ask.title} onMouseDown={e => e.stopPropagation()} onKeyDown={stop}
         onSubmit={(e) => {
           e.preventDefault();
-          if (ask.kind === 'text') { if (value.trim() && nOk) ask.run(value.trim(), n); } else if (ask.kind === 'confirm') ask.run(); else if (ask.kind === 'new') { if (file.trim()) onNew(kind, file.trim(), name, id); } else onClose();
+          if (ask.kind === 'text') { if (value.trim()) ask.run(value.trim()); } else if (ask.kind === 'confirm') ask.run(); else if (ask.kind === 'new') { if (file.trim()) onNew(kind, file.trim(), name, id); } else onClose();
         }}>
         <h3>{ask.kind === 'new' ? 'A new, empty disk, tape or archive' : ask.title}</h3>
         {ask.kind === 'text' && <label className="field">{ask.label}<input ref={firstRef} value={value} maxLength={ask.max} onChange={e => setValue(e.target.value)} spellCheck={false} /></label>}
-        {num && <label className="field">{num.label}<input type="number" value={Number.isFinite(n) ? n : ''} min={num.min} max={num.max} step={1} onChange={e => setN(e.target.value === '' ? NaN : Number(e.target.value))} /></label>}
-        {num && <p className="side-hint">{nOk ? num.says(n) : `${num.min} to ${num.max} tracks`}</p>}
         {ask.kind === 'confirm' && ask.lines.map((l, i) => <p key={i}>{l}</p>)}
         {ask.kind === 'report' && <ul className="fm-report" aria-label="What was done">{ask.rows.map((r, i) => (
           <li key={i} className={cx(!r.out && 'not')}>
@@ -1140,7 +1193,7 @@ function Prompt({ ask, onClose, onNew }: { ask: Exclude<Ask, { kind: 'favs' | 'm
           {ask.kind === 'info' || ask.kind === 'report' ? <button ref={okRef} type="submit" className="btn primary">Close</button> : (
             <>
               <button ref={ask.kind === 'confirm' ? okRef : undefined} type="submit" className={cx('btn', ask.kind === 'confirm' && ask.danger ? 'danger' : 'primary')}
-                disabled={(ask.kind === 'text' && (!value.trim() || !nOk)) || (ask.kind === 'new' && !file.trim())}>{ask.kind === 'new' ? 'Make it' : ask.ok}</button>
+                disabled={(ask.kind === 'text' && !value.trim()) || (ask.kind === 'new' && !file.trim())}>{ask.kind === 'new' ? 'Make it' : ask.ok}</button>
               {ask.kind === 'confirm' && ask.alt && <button type="button" className="btn" onClick={ask.alt.run}>{ask.alt.label}</button>}
               <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
             </>

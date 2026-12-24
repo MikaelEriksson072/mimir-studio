@@ -318,7 +318,7 @@ the next row, `Backspace` and `Delete` take a character out.
 | `F2` | rename |
 | `F5` | copy to the other side |
 | `F6` | move to the other side |
-| `F7` | a new folder (in a D81: a sub-directory) |
+| `F7` | a new folder (in a D81: a sub-directory or a partition) |
 | `F8` or `Delete` | delete |
 | `Alt+F5` | pack with Brokkr |
 | `Alt+F9` | unpack with Sindri |

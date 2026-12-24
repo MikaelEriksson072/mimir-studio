@@ -1,7 +1,7 @@
 /* The file manager (spec 13.5u), the main process' side: folders of this computer (a temporary one), the C64
  * Ultimate's over FTP (the tests' made server, which answers as the firmware's own), and disk images gone into on
  * both. */
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -271,8 +271,7 @@ describe('the file manager on this computer', () => {
     const down = await ask({ op: 'copy', from: disk, ids: [rootList.entries[1].id, rootList.entries[2].id], to: sub, move: true, over: 'yes' });
     expect(down.did).toEqual(['ONE replaced, 3 blocks', 'TWO replaced, 12 blocks']);
     expect([names(await list(disk)), names(await list(sub)), (await list(sub)).inside!.free, (await list(disk)).inside!.free]).toEqual([['GAMES'], ['ONE', 'TWO'], 145, 2960]);
-    // a sub-directory itself is not copied: its files are; out to a folder they go as from any image
-    await expect(ask({ op: 'copy', from: disk, ids: [(await list(disk)).entries[0].id], to: here('out') })).resolves.toMatchObject({ did: [], not: ['"GAMES" is a sub-directory: go into it and copy its files'] });
+    // out to a folder its files go as from any image
     l = await list(sub);
     await mkdir(join(root, 'from-sub'));
     await ask({ op: 'copy', from: sub, ids: [l.entries[1].id], to: here('from-sub') });
@@ -299,6 +298,67 @@ describe('the file manager on this computer', () => {
     const gone = await ask({ op: 'delete', at: disk, ids: [(await list(disk)).entries[0].id] });
     expect(gone.did).toEqual(['OLD GAMES removed with all that was in it: 200 blocks free again']);
     expect((await list(disk)).inside).toMatchObject({ free: 3160, dirs: { most: 40 } });
+  });
+
+  it('copies and moves whole sub-directories: to another 1581 disk, to a folder and back, within the image; and makes and formats partitions', async () => {
+    await mkdir(join(root, 'whole', 'stuff', 'inner'), { recursive: true });
+    await writeFile(join(root, 'whole', 'stuff', 'one.prg'), prg(0x0801, 600));
+    await writeFile(join(root, 'whole', 'stuff', 'note.seq'), Uint8Array.from([1, 2, 3]));
+    await writeFile(join(root, 'whole', 'stuff', 'inner', 'two.prg'), prg(0xc000, 3000, 0x60));
+    for (const file of ['a', 'b']) await ask({ op: 'new', at: here('whole'), kind: 'd81', file, name: file, id: '01' });
+    await ask({ op: 'new', at: here('whole'), kind: 'd64', file: 'c', name: 'c', id: '01' });
+    const a: FmPlace = { ...here('whole', 'a.d81'), inside: true }, b: FmPlace = { ...here('whole', 'b.d81'), inside: true }, c: FmPlace = { ...here('whole', 'c.d64'), inside: true };
+    const entry = async (at: FmPlace, name: string) => (await list(at)).entries.find(e => e.name === name)!;
+    const into = async (at: FmPlace, name: string): Promise<FmPlace> => ({ ...at, sub: [...(at.sub ?? []), (await entry(at, name)).sub!] });
+    // a folder into a 1581 disk: a sub-directory with one in it; a D64 has none
+    expect(await ask({ op: 'copy', from: here('whole'), ids: ['stuff'], to: a, over: 'copy' })).toMatchObject({ did: ['STUFF added, a sub-directory of 5 tracks with 3 files'], not: [] });
+    const stuff = await into(a, 'STUFF');
+    expect([names(await list(stuff)), names(await list(await into(stuff, 'INNER')))]).toEqual([['INNER', 'NOTE', 'ONE'], ['TWO']]);
+    expect((await ask({ op: 'copy', from: here('whole'), ids: ['stuff'], to: c })).not).toEqual(['stuff is a folder: a D64 has none']);
+    expect((await ask({ op: 'copy', from: a, ids: [(await entry(a, 'STUFF')).id], to: c })).not).toEqual(['"STUFF" is a sub-directory: only a 1581 disk (.d81) has them']);
+    // to the other disk, moved: gone where it was, all of it there
+    const moved = await ask({ op: 'copy', from: a, ids: [(await entry(a, 'STUFF')).id], to: b, move: true });
+    expect([moved.did, moved.not, names(await list(a)), (await list(a)).inside!.free, (await list(b)).inside!.free]).toEqual([['STUFF added, a sub-directory of 5 tracks with 3 files'], [], [], 3160, 2960]);
+    // out as a folder: its files and the folder in it; a second time beside it with _copy
+    await mkdir(join(root, 'whole', 'out'));
+    const id = (await entry(b, 'STUFF')).id;
+    expect(await ask({ op: 'copy', from: b, ids: [id], to: here('whole', 'out'), over: 'copy' })).toMatchObject({ did: ['STUFF copied as the folder STUFF'], not: [] });
+    expect(new Uint8Array(await readFile(join(root, 'whole', 'out', 'STUFF', 'INNER', 'TWO.prg')))).toEqual(prg(0xc000, 3000, 0x60));
+    expect(await ask({ op: 'copy', from: b, ids: [id], to: here('whole', 'out'), over: 'copy' })).toMatchObject({ copies: 1, did: ['STUFF copied as the folder STUFF_copy'] });
+    // moved out with a line drawn in its directory, which no folder has: the files go, and it is left where it was
+    const before = await into(b, 'STUFF'), art = (await ask({ op: 'dir', at: before })).dir!;
+    await ask({ op: 'setdir', at: before, rows: [dirArtBytes(dirArtLine(dirArtText('--------'))), ...art.rows] });
+    await mkdir(join(root, 'whole', 'drawn'));
+    expect(await ask({ op: 'copy', from: b, ids: [id], to: here('whole', 'drawn'), move: true })).toMatchObject({ did: ['STUFF copied as the folder STUFF'], not: ['"STUFF": 1 line drawn in its directory has no file to be in a folder', '"STUFF": not all of it went, so it is left where it was'] });
+    expect(names(await list(b))).toEqual(['STUFF']);
+    await ask({ op: 'setdir', at: before, rows: art.rows });
+    // within the image: not into itself; into another directory of it, moved
+    const inB = await into(b, 'STUFF');
+    expect((await ask({ op: 'copy', from: b, ids: [id], to: inB })).not).toEqual(['"STUFF": a sub-directory cannot go into itself']);
+    const up = await ask({ op: 'copy', from: inB, ids: [(await entry(inB, 'INNER')).id], to: b, move: true });
+    expect([up.did, names(await list(b)), names(await list(inB)), names(await list(await into(b, 'INNER')))]).toEqual([['INNER added, a sub-directory of 3 tracks with 1 file'], ['STUFF', 'INNER'], ['NOTE', 'ONE'], ['TWO']]);
+    // a folder moved in is gone only when all of it went: a disk image in it does not
+    await ask({ op: 'new', at: here('whole', 'stuff'), kind: 'd64', file: 'game', name: 'x', id: '01' });
+    const part = await ask({ op: 'copy', from: here('whole'), ids: ['stuff'], to: a, move: true });
+    expect(part.not).toEqual(['stuff / game.d64 is itself a 1541 disk: go into it and copy its files', '"stuff": not all of it went, so it is left where it was']);
+    await expect(stat(join(root, 'whole', 'stuff', 'one.prg'))).resolves.toBeTruthy();
+    await rm(join(root, 'whole', 'stuff', 'game.d64'));
+    await ask({ op: 'delete', at: a, ids: [(await entry(a, 'STUFF')).id] });
+    expect((await ask({ op: 'copy', from: here('whole'), ids: ['stuff'], to: a, move: true })).not).toEqual([]);
+    await expect(stat(join(root, 'whole', 'stuff'))).rejects.toThrow();
+    // a partition: made where it is asked for, copied out as its blocks and in again, formatted as a sub-directory
+    expect((await ask({ op: 'mkpart', at: a, name: 'boot', blocks: 1, from: [1, 0] })).did).toEqual(['BOOT made: a partition of 1 block from track 1 sector 0']);
+    await expect(ask({ op: 'mkpart', at: a, name: 'boot2', blocks: 1, from: [1, 0] })).rejects.toThrow(/1 blocks? from track 1 sector 0 (is|are) not free/);
+    await ask({ op: 'mkpart', at: a, name: 'area', blocks: 120 });
+    const area = await entry(a, 'AREA');
+    expect([area.formattable, area.sub, area.readable, (await entry(a, 'BOOT')).formattable]).toEqual([true, undefined, true, undefined]);
+    expect((await ask({ op: 'copy', from: a, ids: [(await entry(a, 'BOOT')).id], to: here('whole', 'out') })).did).toEqual(['BOOT copied as BOOT.cbm']);
+    expect((await readFile(join(root, 'whole', 'out', 'BOOT.cbm'))).length).toBe(256);
+    expect((await ask({ op: 'copy', from: here('whole', 'out'), ids: ['BOOT.cbm'], to: b })).did).toEqual(['BOOT added, 1 block']);
+    await expect(ask({ op: 'format', at: a, id: (await entry(a, 'BOOT')).id })).rejects.toThrow(/cannot be a sub-directory/);
+    expect((await ask({ op: 'format', at: a, id: area.id })).did![0]).toMatch(/^AREA formatted: an empty sub-directory on tracks \d+-\d+$/);
+    expect(names(await list(await into(a, 'AREA')))).toEqual([]);
+    for (const at of [a, b]) expect((await ask({ op: 'validate', at })).did).toEqual(['Nothing was wrong: the BAM is as the files say']);
   });
 
   it('finds the folder of a file dropped on the window, and goes into a folder that is dropped', async () => {
