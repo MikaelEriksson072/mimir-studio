@@ -82,7 +82,7 @@ test('the file manager on this computer: a disk image made and gone into, files 
     expect(readFileSync(join(workDir, 'game.d64')).length).toBe(174848);
   });
 
-  await test.step('F5 copies what is marked into the image as C64 files; a second time it asks first', async () => {
+  await test.step('F5 copies what is marked into the image as C64 files; a second time the copy gets _COPY in its name, and F6 asks first', async () => {
     await page.keyboard.press('Tab');
     await expect(files(page, 'Left')).toBeFocused();
     // Home is the row "..": down to sub, notes.seq and spin.prg, the last two marked with Insert
@@ -102,6 +102,18 @@ test('the file manager on this computer: a disk image made and gone into, files 
     // the marks are gone; the cursor is on spin.prg's row still, and F5 takes that one
     await row(files(page, 'Left'), 'spin.prg').click();
     await page.keyboard.press('F5');
+    await expect(toast(page, 'spin added as SPIN_COPY, 1 block')).toBeVisible();
+    await expect(files(page, 'Right').getByRole('option')).toHaveCount(4);
+    expect(containerList(new Uint8Array(readFileSync(join(workDir, 'game.d64'))), 'd64').items.map(i => i.name)).toEqual(['NOTES', 'SPIN', 'SPIN·COPY']);
+    await shot(page, 'files-2-copy');
+    // (taken out again: the disk goes on with its two files)
+    await files(page, 'Right').focus();
+    await page.keyboard.press('End');
+    await page.keyboard.press('F8');
+    await page.getByRole('dialog').last().getByRole('button', { name: /^(Remove|Delete)/ }).click();
+    await expect(names(page, 'Right')).toHaveText(['..', 'NOTES', 'SPIN']);
+    await row(files(page, 'Left'), 'spin.prg').click();
+    await page.keyboard.press('F6');
     const ask = prompt(page, 'SPIN is there already');
     await expect(ask).toContainText('Write over what is there, or leave those out?');
     await ask.getByRole('button', { name: 'Leave it' }).click();

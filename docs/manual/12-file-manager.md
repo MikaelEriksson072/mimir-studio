@@ -127,7 +127,12 @@ What happens depends on where the files come from and go to:
 
 ### When a name is there already
 
-Before anything is written, the window asks: *… is there already* (or *n of them are there already*), with
+A **copy** (`F5`) never touches what is there: it gets `_copy` in its name, and Mimir says so. `game.prg` becomes
+`game_copy.prg`, the next one `game_copy2.prg`; a folder `games` becomes `games_copy`. In a disk image or a tape
+archive `GAME` becomes `GAME_COPY`, and a long name is cut to keep within 16 characters (on a `.tap` the underscore
+is a space). To replace the file that is there, delete it first (`F8`), then copy.
+
+Before a **move** (`F6`) writes anything, the window asks: *… is there already* (or *n of them are there already*), with
 **Write over**, **Skip those** (or **Leave it** when all of them are there) and **Cancel**. Nothing is done until you
 answer.
 

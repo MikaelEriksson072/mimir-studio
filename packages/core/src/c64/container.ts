@@ -56,7 +56,11 @@ export type C64FileType = 'PRG' | 'SEQ' | 'USR' | 'REL' | 'DEL' | 'CBM' | 'DATA'
 
 /** a C64 file on its way between two places: its name (and the name's 16 bytes, where it came from a place that has
  *  them), its type and its bytes (a PRG's with its load address first) */
-export interface C64File { name: string; raw?: Uint8Array; type: 'PRG' | 'SEQ' | 'USR' | 'DEL'; data: Uint8Array }
+export interface C64File {
+  name: string; raw?: Uint8Array; type: 'PRG' | 'SEQ' | 'USR' | 'DEL'; data: Uint8Array;
+  /** the name it had before containerCopies gave it this one */
+  copyOf?: string;
+}
 
 export interface ContainerItem {
   /** its place in the container's order: what read, remove and rename are told */
@@ -285,6 +289,44 @@ export function containerSame(list: ContainerList, f: Pick<C64File, 'name' | 'ra
   return list.items.filter(i => sameName(i.raw, raw));
 }
 
+/** what a copy's name has after it when its name is there already: a PC file's before its extension */
+export const COPY_SUFFIX = '_copy';
+
+/** The PC name a copy of `name` gets where that name is there already: `game.prg` is `game_copy.prg`, then
+ *  `game_copy2.prg` (a folder's has it last). `taken`: the names there are, in lower case; the new one is added. */
+export function hostCopyName(name: string, taken: Set<string>, folder = false): string {
+  const ext = folder ? '' : /[^.](\.[^.\s]+)$/.exec(name)?.[1] ?? '', stem = name.slice(0, name.length - ext.length);
+  let out = `${stem}${COPY_SUFFIX}${ext}`;
+  for (let n = 2; taken.has(out.toLowerCase()); n++) out = `${stem}${COPY_SUFFIX}${n}${ext}`;
+  taken.add(out.toLowerCase());
+  return out;
+}
+
+/**
+ * Files on their way into a container, each with a name nothing has there: one whose name is there already (or that
+ * a file before it has) gets `_COPY` after it, then `_COPY2`, the name cut to make room in its 16 characters. The
+ * name's bytes stay as they are, and the underscore is the C64's own ($a4); a tape's header has a space for it, as for
+ * every graphics character. A line drawn in a directory (a DEL with no file behind it) keeps its name.
+ */
+export function containerCopies(list: ContainerList, files: readonly C64File[]): C64File[] {
+  const tap = list.kind === 'tap';
+  const key = (f: C64File): string => (tap ? tapeName(f).trimEnd().toUpperCase() : trimmed(padded(f.raw, f.name)).join());
+  const taken = new Set(list.items.map(i => (tap ? i.name.trimEnd().toUpperCase() : trimmed(i.raw).join())));
+  // (the names that are free are kept first, so a copy's new name is none of them)
+  const free = files.map((f) => { const k = key(f); if (taken.has(k)) return false; taken.add(k); return true; });
+  return files.map((f, i) => {
+    if (free[i] || (f.type === 'DEL' && !f.data.length)) return f;
+    const base = trimmed(padded(f.raw, f.name));
+    for (let n = 1; ; n++) {
+      const text = `${COPY_SUFFIX.slice(1).toUpperCase()}${n > 1 ? n : ''}`, stem = trimmed(base.subarray(0, 15 - text.length));
+      const raw = new Uint8Array(16).fill(0xa0);
+      raw.set([...stem, tap ? 0x20 : 0xa4, ...[...text].map(c => c.charCodeAt(0))]);
+      const out: C64File = { ...f, name: `${petsciiName(stem)}${tap ? ' ' : '_'}${text}`, raw, copyOf: f.name }, k = key(out);
+      if (!taken.has(k)) { taken.add(k); return out; }
+    }
+  });
+}
+
 export interface ContainerChange {
   bytes: Uint8Array;
   /** what was done, a line each (`FIRST added, 12 blocks`), and what was not, with why */
@@ -299,6 +341,7 @@ export interface ContainerChange {
 export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: readonly C64File[], replace = false, dir = 0): ContainerChange {
   const did: string[] = [], not: string[] = [];
   const blocks = (n: number) => `${n} block${n === 1 ? '' : 's'}`;
+  const went = (f: C64File, name: string, over: boolean) => (f.copyOf != null ? `${f.copyOf} added as ${f.name}` : `${name} ${over ? 'replaced' : 'added'}`);
   if (kind === 'd64' || kind === 'd71' || kind === 'd81' || kind === 'g64') {
     const { disk, done } = openDisk(bytes, dir);
     for (const f of files) {
@@ -312,7 +355,7 @@ export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: read
         for (const e of there) disk.removeEntry(e);
         try {
           const e = disk.add(f.name || '?', f.data, f.type, f.raw ? raw : undefined);
-          did.push(`${e.name} ${there.length ? 'replaced' : 'added'}, ${blocks(e.blocks)}`);
+          did.push(`${went(f, e.name, there.length > 0)}, ${blocks(e.blocks)}`);
         } catch (e) { disk.bytes.set(keep); throw e; }
       } catch (e) { not.push((e instanceof Error ? e.message : String(e)).replace(/^add: /, '')); }
     }
@@ -334,7 +377,7 @@ export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: read
       if (there.length && !replace) { not.push(`"${f.name}" is there already`); continue; }
       now = now.filter(e => !there.includes(e));
       now.push({ name: f.name, raw: full, load: f.data[0] | (f.data[1] << 8), data: f.data.subarray(2), fileType: 0x82, type: 1 });
-      did.push(`${petsciiName(padded(f.raw, f.name))} ${there.length ? 'replaced' : 'added'}`);
+      did.push(went(f, petsciiName(padded(f.raw, f.name)), there.length > 0));
     }
     return { bytes: did.length ? makeT64({ raw: list.t64!.raw, files: now }) : bytes, did, not };
   }
@@ -347,7 +390,7 @@ export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: read
       if (there.length && !replace) { not.push(`"${f.name}" is there already`); continue; }
       now = now.filter(e => !there.includes(e));
       now.push({ name, data: f.data.subarray(2), load: f.data[0] | (f.data[1] << 8), basic: false });
-      did.push(`${name} ${there.length ? 'replaced' : 'added'}`);
+      did.push(went(f, name, there.length > 0));
     }
     return { bytes: did.length ? makeTap({ files: now, endOfTape: tapEnd(bytes) }) : bytes, did, not };
   }
@@ -360,7 +403,7 @@ export function containerAdd(bytes: Uint8Array, kind: ContainerKind, files: read
     if (there.length && !replace) { not.push(`"${f.name}" is there already`); continue; }
     now = now.filter(e => !there.includes(e));
     now.push({ raw, type: f.type, data: f.data });
-    did.push(`${petsciiName(raw)} ${there.length ? 'replaced' : 'added'}, ${blocks(blocksOf(f.data.length))}`);
+    did.push(`${went(f, petsciiName(raw), there.length > 0)}, ${blocks(blocksOf(f.data.length))}`);
   }
   if (did.length && lost) throw new Error(`The archive has ${lost} relative file${lost === 1 ? '' : 's'}, which would be lost when it is written anew: nothing was changed`);
   return { bytes: did.length ? makeLnx(now) : bytes, did, not };

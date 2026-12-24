@@ -33,8 +33,8 @@ import { posix } from 'node:path';
 import type { WebContents } from 'electron';
 import { FtpClient, FtpError } from '@mimir/core/node';
 import {
-  ASM_SOURCE, ASM_TEXT, PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
-  containerRename, containerSame, directoryScreen, fileOwnName, filePackedName, filePackPrefs, filePackText, filesPackLook, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostFileBytes, hostFileName, openDisk,
+  ASM_SOURCE, ASM_TEXT, PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerCopies, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
+  containerRename, containerSame, directoryScreen, fileOwnName, filePackedName, filePackPrefs, filePackText, filesPackLook, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostCopyName, hostFileBytes, hostFileName, openDisk,
   type BrokkrPack, type C64File, type ContainerKind, type ContainerList, type ToolchainSettings, type UnpackRun,
 } from '@mimir/core';
 import { CHANNELS, type FmEntry, type FmListing, type FmPlace, type FmProgress, type FmReport, type FmRequest, type FmResult, type FmStart, type PackRequest } from '../../shared/ipc';
@@ -436,7 +436,7 @@ export function createFiles(deps: FilesDeps): Files {
       /* into a file that holds C64 files */
       const h = await hold(to), label = CONTAINER_KINDS[h.kind].label;
       if (!h.list.writable) return { ok: false, error: `${h.name}: ${h.list.why ?? 'it cannot be changed'}` };
-      const files: { f: C64File; from: string | number }[] = [];
+      let files: { f: C64File; from: string | number }[] = [];
       for (let i = 0; i < req.ids.length; i++) {
         j.check();
         if (srcHold) {
@@ -457,6 +457,7 @@ export function createFiles(deps: FilesDeps): Files {
           if (f.cut) j.not.push(`${name}: its name is longer than a C64 file's 16 characters and was cut to "${f.name}"`);
         } catch (e) { if (e instanceof Told) throw e; j.not.push(`${name}: ${say(e)}`); }
       }
+      if (over === 'copy') { const as = containerCopies(h.list, files.map(x => x.f)); files = files.map((x, i) => ({ ...x, f: as[i] })); }
       const clash = files.filter(x => containerSame(h.list, x.f).length > 0);
       if (clash.length && over === 'ask') return { ok: true, exists: clash.map(x => containerSame(h.list, x.f)[0].name) };
       const go = over === 'skip' ? files.filter(x => !clash.includes(x)) : files;
@@ -466,27 +467,33 @@ export function createFiles(deps: FilesDeps): Files {
       if (ch.did.length) await h.dev.write(to.path, ch.bytes);
       j.did.push(...ch.did); j.not.push(...ch.not);
       let after = ch.bytes;
+      const got = ch.did.length ? containerList(ch.bytes, h.kind, h.dir) : h.list;
+      const copies = go.filter(x => x.f.copyOf != null && containerSame(got, x.f).length > 0).length;
       if (move && ch.did.length) {
         /* what went in, read back and compared: only that is taken away where it came from */
-        const now = containerList(ch.bytes, h.kind, h.dir);
-        const went = go.filter(x => containerSame(now, x.f).some((item) => { try { return sameBytes(containerRead(ch.bytes, h.kind, item.id, h.dir).data, x.f.data); } catch { return false; } }));
+        const went = go.filter(x => containerSame(got, x.f).some((item) => { try { return sameBytes(containerRead(ch.bytes, h.kind, item.id, h.dir).data, x.f.data); } catch { return false; } }));
         // (two directories of one disk image: taken out of the bytes that have what went in, which are then the file's)
         const one = !!srcHold && sameFile(from, to), left = await takeAway(went.map(x => x.from), one ? ch.bytes : undefined);
         if (one && left) after = left;
       }
       j.tell('', total, total);
-      return { ok: true, did: j.did, not: j.not, listing: heldListing(to, h, after) };
+      return { ok: true, did: j.did, not: j.not, copies, listing: heldListing(to, h, after) };
     }
 
     /* into a folder */
     const there = new Map((await dst.list(to.path)).map(r => [low(r.name), r] as const));
     if (srcHold) {
-      const taken = new Set<string>(), out: { n: number; name: string; item: ContainerList['items'][number] }[] = [];
+      const taken = new Set<string>(), out: { n: number; name: string; item: ContainerList['items'][number]; copy?: boolean }[] = [];
       for (const n of srcPlaces) {
         const item = srcHold.list.items[n];
         if (item.dir) { j.not.push(`"${item.name}" is a sub-directory: go into it and copy its files`); continue; }
         if (!item.readable) { j.not.push(`"${item.name}" cannot be read${item.note ? `: ${item.note}` : ''}`); continue; }
         out.push({ n, item, name: hostFileName(item, how, taken) });
+      }
+      let copies = 0;
+      if (over === 'copy') {
+        const used = new Set([...there.keys(), ...out.map(o => low(o.name))]);
+        for (const o of out) if (there.has(low(o.name))) { o.name = hostCopyName(o.name, used); o.copy = true; }
       }
       const clash = out.filter(o => there.has(low(o.name)));
       if (clash.length && over === 'ask') return { ok: true, exists: clash.map(o => o.name) };
@@ -501,39 +508,46 @@ export function createFiles(deps: FilesDeps): Files {
           const f = containerRead(srcHold.bytes, srcHold.kind, o.n, srcHold.dir), bytes = hostFileBytes(f, how), path = dst.join(to.path, o.name);
           if (old && dst.id === 'ult') await dst.remove(path, false).catch(() => undefined);
           await dst.write(path, bytes);
-          j.did.push(`${o.item.name} ${verb} as ${o.name}`); went.push(o.n);
+          j.did.push(`${o.item.name} ${verb} as ${o.name}`); went.push(o.n); if (o.copy) copies++;
         } catch (e) { if (e instanceof Told || e instanceof Stopped) throw e; j.not.push(`"${o.item.name}": ${say(e)}`); }
       }
       if (move) await takeAway(went);
       j.tell('', out.length, out.length);
-      return { ok: true, did: j.did, not: j.not };
+      return { ok: true, did: j.did, not: j.not, copies };
     }
-    const raws: { id: string; path: string; raw: Raw }[] = [];
+    /* (`as`: the name it gets there: its own, or a copy's when that is there already) */
+    const raws: { id: string; as: string; path: string; raw: Raw }[] = [];
     for (const id of req.ids) {
       const path = pathOf(from, id), raw = await src.stat(path);
       if (!raw) { j.not.push(`${id} is not there any more`); continue; }
       if (raw.dir && src.id === dst.id && (low(to.path) === low(path) || low(to.path).startsWith(low(path) + (src.id === 'pc' ? np.sep : '/')))) { j.not.push(`${id}: a folder cannot go into itself`); continue; }
-      raws.push({ id, path, raw: { ...raw, name: id } });
+      raws.push({ id, as: id, path, raw: { ...raw, name: id } });
     }
-    const clash = raws.filter(r => there.has(low(r.id)));
+    let copies = 0;
+    if (over === 'copy') {
+      const used = new Set([...there.keys(), ...raws.map(r => low(r.id))]);
+      for (const r of raws) if (there.has(low(r.id))) r.as = hostCopyName(r.id, used, r.raw.dir);
+    }
+    const clash = raws.filter(r => there.has(low(r.as)));
     if (clash.length && over === 'ask') return { ok: true, exists: clash.map(r => r.id) };
     for (let i = 0; i < raws.length; i++) {
-      const r = raws[i], old = there.get(low(r.id));
+      const r = raws[i], old = there.get(low(r.as)), done = r.as === r.id ? verb : `${verb} as ${r.as}`;
       j.check(); j.tell(r.id, i, raws.length);
       try {
         const before = j.did.length;
         /* a move within one file system is a new name, where nothing is in the way */
         if (move && src.id === dst.id && !old) {
-          try { await src.rename(r.path, dst.join(to.path, r.id)); j.did.push(`${r.id} moved`); continue; } catch (e) { if (src.id !== 'pc') throw e; /* another drive: copied and removed */ }
+          try { await src.rename(r.path, dst.join(to.path, r.as)); j.did.push(`${r.id} ${done}`); if (r.as !== r.id) copies++; continue; } catch (e) { if (src.id !== 'pc') throw e; /* another drive: copied and removed */ }
         }
-        const all = await copyOne(src, r.path, r.raw, dst, to.path, r.id, there, over === 'skip' ? 'skip' : 'yes', j);
-        if (r.raw.dir) { j.did.length = before; if (all) j.did.push(`${r.id} ${verb} (a folder)`); else j.not.push(`${r.id}: not all of the folder went${move ? ', so it is left where it was' : ''}`); }
-        else if (all) j.did[j.did.length - 1] = `${r.id} ${verb}`;
+        const all = await copyOne(src, r.path, r.raw, dst, to.path, r.as, there, over === 'skip' ? 'skip' : 'yes', j);
+        if (r.raw.dir) { j.did.length = before; if (all) j.did.push(`${r.id} ${done} (a folder)`); else j.not.push(`${r.id}: not all of the folder went${move ? ', so it is left where it was' : ''}`); }
+        else if (all) j.did[j.did.length - 1] = `${r.id} ${done}`;
+        if (all && r.as !== r.id) copies++;
         if (move && all) await src.remove(r.path, r.raw.dir);
       } catch (e) { if (e instanceof Told || e instanceof Stopped) throw e; j.not.push(`${r.id}: ${say(e)}`); }
     }
     j.tell('', raws.length, raws.length);
-    return { ok: true, did: j.did, not: j.not };
+    return { ok: true, did: j.did, not: j.not, copies };
 
     /** what was moved, taken away where it came from (`bytes`: the file it came from as it is now, when that is the
      *  file it went into); the file's bytes after it, where it is a file that holds C64 files */

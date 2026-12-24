@@ -483,7 +483,7 @@ const fmBytes = (n: number) => z.instanceof(Uint8Array).refine(b => b.length ===
 export const filesSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('places') }).strict(),
   z.object({ op: z.literal('list'), at: fmPlace, fresh: z.boolean().optional() }).strict(),
-  z.object({ op: z.literal('copy'), from: fmPlace, ids: fmIds, to: fmPlace, move: z.boolean().optional(), over: z.enum(['ask', 'yes', 'skip']).optional(), as: z.enum(['plain', 'pc64']).optional(), job: fmJob.optional() }).strict(),
+  z.object({ op: z.literal('copy'), from: fmPlace, ids: fmIds, to: fmPlace, move: z.boolean().optional(), over: z.enum(['ask', 'yes', 'skip', 'copy']).optional(), as: z.enum(['plain', 'pc64']).optional(), job: fmJob.optional() }).strict(),
   z.object({ op: z.literal('cancel'), job: fmJob }).strict(),
   z.object({ op: z.literal('delete'), at: fmPlace, ids: fmIds, job: fmJob.optional() }).strict(),
   z.object({ op: z.literal('mkdir'), at: fmPlace, name: fmText(200).min(1), tracks: z.number().int().min(3).max(79).optional() }).strict(),

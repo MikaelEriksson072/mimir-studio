@@ -261,8 +261,8 @@ export { DISK_KINDS, DiskEdit, diskKindOf, diskName, type DiskEntry, type DiskFi
 export { isLnx, lnxFileBytes, makeLnx, readLnx, type LnxArchive, type LnxFile, type LnxType } from './c64/lnx';
 export { isPc64, makePc64, pc64Name, pc64TypeOf, readPc64, PC64_HEADER, type Pc64Type } from './c64/pc64';
 export {
-  c64FileOfHost, CONTAINER_KINDS, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
-  containerRename, containerSame, hostFileBytes, hostFileName, openDisk,
+  c64FileOfHost, CONTAINER_KINDS, containerAdd, containerCopies, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
+  containerRename, containerSame, COPY_SUFFIX, hostCopyName, hostFileBytes, hostFileName, openDisk,
   type C64File, type C64FileType, type ContainerChange, type ContainerItem, type ContainerKind, type ContainerList, type NewContainerKind,
 } from './c64/container';
 export { DIR_ART_LINES, DIR_TYPES, dirArtBytes, dirArtCode, dirArtDrawn, dirArtEnd, dirArtIsLine, dirArtKept, dirArtLine, dirArtLines, dirArtLost, dirArtNameCodes, dirArtRow, dirArtScreen, dirArtSpaced, dirArtText, dirArtTwin, type DirArtRow } from './c64/dirart';

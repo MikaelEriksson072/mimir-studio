@@ -493,9 +493,9 @@ export type FmRequest =
   | { op: 'places' }
   | { op: 'list'; at: FmPlace; /** read anew what is kept of the device's file */ fresh?: boolean }
   /** entries copied (or moved) to another place. `over`: what to do with names that are there already: `ask` (the
-   *  default) does nothing and answers with them in `exists`. `as`: how a C64 file is written in a folder (plain:
+   *  default) does nothing and answers with them in `exists`; `copy` leaves them and gives what comes `_copy` in its name. `as`: how a C64 file is written in a folder (plain:
    *  name.prg; pc64: .p00 with the name's bytes). `job`: a number of the window's, for the progress and to cancel */
-  | { op: 'copy'; from: FmPlace; ids: string[]; to: FmPlace; move?: boolean; over?: 'ask' | 'yes' | 'skip'; as?: 'plain' | 'pc64'; job?: number }
+  | { op: 'copy'; from: FmPlace; ids: string[]; to: FmPlace; move?: boolean; over?: 'ask' | 'yes' | 'skip' | 'copy'; as?: 'plain' | 'pc64'; job?: number }
   | { op: 'cancel'; job: number }
   /** entries removed: this computer's go to the Recycle Bin; the device's and a C64 file are gone for good */
   | { op: 'delete'; at: FmPlace; ids: string[]; job?: number }
@@ -543,6 +543,8 @@ export type FmRequest =
 export type FmResult =
   | {
     ok: true; places?: FmStart[]; listing?: FmListing; did?: string[]; not?: string[]; exists?: string[]; name?: string; bytes?: Uint8Array;
+    /** `copy` with `over: 'copy'`: how many got `_copy` in their name */
+    copies?: number;
     /** `read` with `disk`: the .d64 or .g64 the file is on (its file name and bytes), and the sector the file starts at */
     disk?: { name: string; bytes: Uint8Array; track: number; sector: number };
     /** the directory of a disk: its name (16 bytes), its ID with the DOS type (5), its entries (30 bytes each), the

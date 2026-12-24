@@ -14278,7 +14278,12 @@ namnen. Platserna minns fönstret (`kr.files`), liksom hur C64-filer skrivs ut o
 | avbild → mapp | `NAMN.prg` (`.seq`, `.usr`), eller med valet *Out of an image as: PC64* `.p00`/`.s00`/`.u00`, som behåller namnets byte. Två filer med samma namn ger ` (2)` |
 | avbild → avbild | filen med sitt namns 16 byte som de är |
 
-Finns namnet redan frågar fönstret först (*Write over* / *Skip those*); ingenting är då gjort. En flytt tar bara
+Finns namnet redan rör en **kopia** aldrig det som ligger där och frågar inget: den får `_copy` i namnet
+(`game_copy.prg`, sedan `game_copy2.prg`; en mapp `games_copy`; `hostCopyName`), och notisen säger det. I en
+avbild är det `GAME_COPY` inom namnets 16 tecken (`LONGFILENAM_COPY`), med C64:ans eget understreck (`$a4`; ett
+bandhuvud har ett mellanslag där) och namnets övriga byte som de var (`containerCopies`). En tecknad katalograd (DEL
+utan fil) byter inte namn. Användaren (2026-12-24): "kopiera filen än då, men lägg till _copy i filnamnet". En
+**flytt** frågar först (*Write over* / *Skip those*); ingenting är då gjort. En flytt tar bara
 bort det som verkligen kom fram: i en avbild läses filen tillbaka och jämförs innan källan rörs. Ett jobb visar hur
 långt det kommit och har *Stop* (det som är gjort förblir gjort).
 

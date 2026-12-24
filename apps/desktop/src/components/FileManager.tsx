@@ -296,7 +296,9 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (not.length) toast(`${did.length ? 'Not all of it' : 'Nothing was done'}: ${not.slice(0, 4).join('; ')}${not.length > 4 ? `; and ${not.length - 4} more` : ''}`, 'warn');
   };
 
-  const copy = async (move: boolean, from: 0 | 1 = active, ids = taken(from).map(e => e.id), over: 'ask' | 'yes' | 'skip' = 'ask') => {
+  /** the marked files to the other side. A copy never touches what is there: a name that is taken gets `_copy`; a move
+   *  asks about it */
+  const copy = async (move: boolean, from: 0 | 1 = active, ids = taken(from).map(e => e.id), over: 'ask' | 'yes' | 'skip' | 'copy' = move ? 'ask' : 'copy') => {
     const to: 0 | 1 = from === 0 ? 1 : 0, a = live.current[from], b = live.current[to];
     if (!ids.length || !a.listing) { toast('Nothing is marked, and the cursor is on no file', 'info'); return; }
     if (!b.listing) { toast('The other side shows no place to put it in', 'warn'); return; }
@@ -312,7 +314,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       });
       return;
     }
-    tell(r, move ? 'moved' : 'copied');
+    tell(r, `${move ? 'moved' : 'copied'}${r.copies ? `, ${r.copies} of them with _copy in the name: those names were there already` : ''}`);
     patch(from, { sel: new Set() });
     void load(to, b.place, undefined, r.listing);
     if (move) void reload(from);
@@ -853,7 +855,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
         ) : (
           <>
             <div className="fm-bar" role="toolbar" aria-label="File commands">
-              <button className="btn small" disabled={busy || !mine.length} onClick={() => void copy(false)} title="Copy what is marked (else the row under the cursor) to the other side (F5). Into a disk image or a tape the files go in as C64 files; out of one they become .prg, .seq and .usr files"><kbd>F5</kbd> Copy</button>
+              <button className="btn small" disabled={busy || !mine.length} onClick={() => void copy(false)} title="Copy what is marked (else the row under the cursor) to the other side (F5). Into a disk image or a tape the files go in as C64 files; out of one they become .prg, .seq and .usr files. A name that is there already is left as it is, and the copy gets _copy in its name"><kbd>F5</kbd> Copy</button>
               <button className="btn small" disabled={busy || !mine.length} onClick={() => void copy(true)} title="Move it to the other side (F6): copied, then taken away here"><kbd>F6</kbd> Move</button>
               <button className="btn small" disabled={busy || (!!pane.place.inside && !pane.listing?.inside?.dirs)} onClick={mkdir} title={pane.listing?.inside?.dirs ? 'A new sub-directory in the 1581 disk (F7): a partition of whole tracks with a directory of its own' : 'A new folder here (F7)'}><kbd>F7</kbd> New folder</button>
               <button className="btn small" disabled={busy || !mine.length} onClick={remove} title="Remove what is marked (F8 or Delete): this computer's files go to the Recycle Bin; the device's, and a file in a disk image, are gone for good"><kbd>F8</kbd> Delete</button>

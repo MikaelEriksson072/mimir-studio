@@ -115,6 +115,33 @@ describe('the file manager on this computer', () => {
     expect(new DiskEdit(bytes).read('FIRST')).toEqual(prg(0x0801, 100, 0x60));
   });
 
+  it('gives a copy _copy in its name where that name is there already, and leaves what is there', async () => {
+    const from = here('cp', 'from'), to = here('cp', 'to');
+    for (const d of ['from/dir', 'to/dir']) await mkdir(join(root, 'cp', d), { recursive: true });
+    for (const [f, n] of [['from/a.prg', 9], ['from/a_copy.prg', 8], ['from/new.prg', 7], ['from/dir/in.prg', 6], ['to/A.prg', 1], ['to/dir/in.prg', 2]] as const) await writeFile(join(root, 'cp', f), prg(0x0801, n));
+    const req = { op: 'copy', from, ids: ['a.prg', 'a_copy.prg', 'new.prg', 'dir'], to, over: 'copy' } satisfies FmRequest;
+    expect(filesSchema.safeParse(req).success).toBe(true);
+    const r = await ask(req);
+    expect([r.exists, r.not, r.copies]).toEqual([undefined, [], 2]);
+    expect(r.did).toEqual(['a.prg copied as a_copy2.prg', 'a_copy.prg copied', 'new.prg copied', 'dir copied as dir_copy (a folder)']);
+    expect((await readdir(join(root, 'cp', 'to'))).sort()).toEqual(['A.prg', 'a_copy.prg', 'a_copy2.prg', 'dir', 'dir_copy', 'new.prg']);
+    const size = async (f: string) => (await readFile(join(root, 'cp', 'to', f))).length;
+    expect([await size('A.prg'), await size('a_copy2.prg'), await size('dir/in.prg'), await size('dir_copy/in.prg')]).toEqual([3, 11, 4, 8]);
+
+    // into a disk image, out of it again, and moved with it
+    await ask({ op: 'new', at: here('cp'), kind: 'd64', file: 'cp.d64', name: 'CP', id: 'CP' });
+    const disk: FmPlace = { ...here('cp', 'cp.d64'), inside: true };
+    await ask({ op: 'copy', from: to, ids: ['A.prg'], to: disk, over: 'copy' });
+    const into = await ask({ op: 'copy', from, ids: ['a.prg', 'new.prg'], to: disk, over: 'copy' });
+    expect([into.did, into.not, into.copies]).toEqual([['a added as A_COPY, 1 block', 'NEW added, 1 block'], [], 1]);
+    const l = await list(disk);
+    expect(l.entries.map(e => e.size)).toEqual([3, 11, 9]);
+    await ask({ op: 'copy', from: disk, ids: [l.entries[0].id], to: here('cp'), over: 'copy' });
+    const out = await ask({ op: 'copy', from: disk, ids: [l.entries[0].id], to: here('cp'), over: 'copy', move: true });
+    expect([out.did, out.copies]).toEqual([['A moved as A_copy.prg'], 1]);
+    expect((await list(disk)).entries.length).toBe(2);
+  });
+
   it('copies C64 files out to a folder, as they are or as PC64 files, and moves them out', async () => {
     const disk: FmPlace = { ...here('work', 'game.d64'), inside: true };
     const l = await list(disk);

@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
-  c64FileOfHost, containerAdd, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove, containerRename,
+  c64FileOfHost, containerAdd, containerCopies, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove, containerRename,
   containerSame, DIR_ART_LINES, dirArtBytes, dirArtCode, dirArtDrawn, dirArtEnd, dirArtIsLine, dirArtKept, dirArtLine, dirArtLines, dirArtLost, dirArtNameCodes, dirArtRow, dirArtScreen, dirArtSpaced, dirArtText, dirArtTwin, DiskEdit,
-  hostFileBytes, hostFileName, isLnx, isPc64, lnxFileBytes, makeLnx, makePc64, makeTap, openDisk, parseD64, pc64Name, pc64TypeOf, readLnx, readPc64,
+  hostCopyName, hostFileBytes, hostFileName, isLnx, isPc64, lnxFileBytes, makeLnx, makePc64, makeTap, openDisk, parseD64, pc64Name, pc64TypeOf, readLnx, readPc64,
   readT64, readTape, screenRowText, type C64File, type ContainerKind,
 } from '../src';
 
@@ -275,6 +275,40 @@ describe('a file between a container and a PC\'s folder', () => {
     // a .p00 by its name only is a program like any other
     expect(c64FileOfHost('x.p00', A)).toMatchObject({ name: 'x.p00', type: 'PRG', data: A });
     expect(hostFileBytes({ name: 'a', type: 'PRG', data: A })).toBe(A);
+  });
+});
+
+describe('a copy where its name is there already', () => {
+  it('gets _copy before a PC file\'s extension, a number when that is there too', () => {
+    const taken = new Set(['game.prg', 'game_copy3.prg']);
+    expect(['game.prg', 'GAME.prg', 'game.prg'].map(n => hostCopyName(n, taken))).toEqual(['game_copy.prg', 'GAME_copy2.prg', 'game_copy4.prg']);
+    expect(['notes', '.config', 'a.b.d64', 'Mr. Do'].map(n => hostCopyName(n, new Set()))).toEqual(['notes_copy', '.config_copy', 'a.b_copy.d64', 'Mr. Do_copy']);
+    expect(hostCopyName('v1.2', new Set(), true)).toBe('v1.2_copy');
+  });
+
+  it.each(['d64', 'd71', 'd81', 't64', 'tap', 'lnx'] as const)('gets _COPY in a %s, within its 16 characters, and what is there stays', (kind) => {
+    let b = containerAdd(containerNew(kind), kind, [file('GAME', A), file('LONGFILENAME1234', A)]).bytes;
+    for (let n = 0; n < 2; n++) {
+      const files = containerCopies(containerList(b, kind), [file('GAME', B), file('LONGFILENAME1234', B), file(`NEW${n}`, B)]);
+      const c = containerAdd(b, kind, files);
+      expect(c.not).toEqual([]);
+      expect(c.did[0]).toMatch(kind === 'tap' ? /^GAME added as GAME COPY2?/ : /^GAME added as GAME_COPY2?/);
+      b = c.bytes;
+    }
+    const list = containerList(b, kind), _ = kind === 'tap' ? ' ' : '·';
+    expect(list.items.map(i => i.name)).toEqual(['GAME', 'LONGFILENAME1234', `GAME${_}COPY`, `LONGFILENAM${_}COPY`, 'NEW0', `GAME${_}COPY2`, `LONGFILENA${_}COPY2`, 'NEW1']);
+    expect(containerRead(b, kind, 0).data).toEqual(A);
+    expect(containerRead(b, kind, 2).data).toEqual(B);
+    // (the underscore is the C64's own, and one in a PC's file name again)
+    if (kind !== 'tap') { expect(list.items[2].raw[4]).toBe(0xa4); expect(hostFileName(list.items[2])).toBe('GAME_COPY.prg'); }
+  });
+
+  it('is none of the names on their way, keeps drawn bytes, and leaves a drawn line\'s name', () => {
+    const raw = Uint8Array.from([0xc1, 0x12, 0xdf, ...new Array(13).fill(0xa0)]), line: C64File = { name: '--', type: 'DEL', data: new Uint8Array(0) };
+    const b = containerAdd(containerNew('d64'), 'd64', [file('GAME', A), { name: '?', raw, type: 'PRG', data: A }, line]).bytes, list = containerList(b, 'd64');
+    const out = containerCopies(list, [file('GAME', B), file('GAME_COPY', B), { name: '?', raw, type: 'PRG', data: B }, line, file('NEW', B), file('NEW', A)]);
+    expect(out.map(f => f.name)).toEqual(['GAME_COPY2', 'GAME_COPY', 'a··_COPY', '--', 'NEW', 'NEW_COPY']);
+    expect([...out[2].raw!]).toEqual([0xc1, 0x12, 0xdf, 0xa4, 0x43, 0x4f, 0x50, 0x59, ...new Array(8).fill(0xa0)]);
   });
 });
 

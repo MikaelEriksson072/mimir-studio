@@ -56,12 +56,13 @@ export const DISK_KINDS: Record<DiskKind, { label: string; size: number; blocks:
   d81: { label: 'D81', size: 819200, blocks: 3160, drive: '1581' },
 };
 
-/** a name as the disk has it: 16 bytes of PETSCII padded with $a0 (letters in upper case, as typed on a C64) */
+/** a name as the disk has it: 16 bytes of PETSCII padded with $a0 (letters in upper case, as typed on a C64; an
+ *  underscore is the C64's own, the graphics character $a4) */
 export function diskName(name: string, n = 16): Uint8Array {
   const out = new Uint8Array(n).fill(0xa0);
   [...name].slice(0, n).forEach((c, i) => {
     const k = c.toUpperCase().charCodeAt(0);
-    out[i] = c === '£' ? 0x5c : c === '↑' ? 0x5e : c === '←' ? 0x5f : k >= 0x20 && k <= 0x5d ? k : 0x3f;
+    out[i] = c === '£' ? 0x5c : c === '↑' ? 0x5e : c === '←' ? 0x5f : c === '_' ? 0xa4 : k >= 0x20 && k <= 0x5d ? k : 0x3f;
   });
   return out;
 }
