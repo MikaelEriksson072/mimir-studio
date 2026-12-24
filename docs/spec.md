@@ -14930,6 +14930,16 @@ Targa, PCX, Amigans IFF ILBM/PBM med EHB och HAM6/HAM8, PNM P1–P6, TIFF okompr
 mer än 4096 punkter på en sida görs mindre först; en SVG ritas minst 1280 punkter på sin längsta sida. En fil som inte
 går att läsa sägs i verktyget, med varför.
 
+**Convert… i titelradens meny Tools** (2026-12-24, användaren: "I tools meny(längst upp), lägg till Convert.. , den skall
+starta file commander med filter satt till alla format som kan konverteras") öppnar Files med en sida som bara visar
+mappar och de bilder verktyget tar (`isPcPicture`); paletten har det också (*Convert pictures to C64 pictures …*). Sidan
+är den vänstra om den står i en mapp på datorn, annars den högra om den gör det; står datorns sida i en avbild går den
+till mappen avbilden ligger i. Andra sidan visar allt, så att en mapp eller en diskavbild kan väljas att skriva till.
+Filtret är sidans egen knapp efter *Filter* (**Show only pictures**, `Pane.pics`; tänd heter den *Pictures*, tipset räknar
+upp filändelserna): det gäller tillsammans med texten i *Filter*, står kvar från mapp till mapp, och minns inte till nästa
+gång fönstret öppnas. Sidfoten säger *3 pictures, other files hidden*; en plats utan bilder säger det, med *Show every
+file*. En fil som släpps på sidan och inte är en bild, och en ny avbild (*New disk…*), visar allt igen, så att den syns.
+
 **Radens meny** (höger musknapp, ny med detta): kommandona för raden – Go into it, Open in Mimir, Convert picture…,
 Copy/Move to the other side, Rename…, Delete…, Pack…/Unpack… (program), Edit directory… (en diskavbild), Copy its path,
 Info – med sina tangenter. På en markerad rad gäller menyn alla markerade rader (markeringen står kvar), på en annan
@@ -16421,8 +16431,8 @@ i en meny:
   *Show the side panel* (Ctrl+Shift+B), *Show the bottom panel* / *Show the Assembler's output* (Ctrl+J), *Keep the
   inspector open beside the editor* och *Light theme*.
 - **Tools**: *Settings…* (Ctrl+,), *Settings page* (en undermeny med sidorna som Settings har dem i läget, `SETTINGS_PAGES`
-  och `settingsPageShown` i `Settings.tsx`, "Grupp: sida"), *Command palette*, *Files*, *C64 Ultimate…*, *Terminal in the
-  project folder*, och i re-assemblern *Open the export in …*, *Analysis overview* (med något att analysera) och *Build
+  och `settingsPageShown` i `Settings.tsx`, "Grupp: sida"), *Command palette*, *Files*, *Convert…* (Files med bara bilderna som går att konvertera, 13.5w),
+  *C64 Ultimate…*, *Terminal in the project folder*, och i re-assemblern *Open the export in …*, *Analysis overview* (med något att analysera) och *Build
   templates…*, i ett Assembler-projekt *Templates…* och *Macro and code libraries*.
 - **Help**: *User manual*, *User manual: a part* (de sexton delarna, `MANUAL_CONTENTS` i `lib/manual.ts`, som
   `test/manual.test.ts` jämför med delarnas rubriker: manualens filer laddas bara med dess flik), *Keyboard shortcuts*

@@ -300,6 +300,7 @@ How each kind of file opens is in [Opening programs, disks and tapes](02-opening
 | **Settings page** | Opens Settings at one of its pages: **General**, **MCP** and the rest, each with its group. |
 | **Command palette** | Every command, searched by its name (`Ctrl+Shift+P`). |
 | **Files: the file manager** | See [the file manager](12-file-manager.md). |
+| **Convert…** | Opens the file manager with only the pictures it can make C64 pictures of shown. See [Converting pictures to C64 pictures](12-file-manager.md#converting-pictures-to-c64-pictures). |
 | **C64 Ultimate…** | See [the C64 Ultimate](13-c64-ultimate.md). |
 | **Terminal in the project folder** | The same as the **Terminal** icon. |
 | **Open the export in …** | The same as the **Editor** icon. Not in an Assembler project. |

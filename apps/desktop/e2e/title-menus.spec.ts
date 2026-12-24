@@ -45,7 +45,7 @@ test('the menu row of a re-assembled program: File, View, Tools, Help, each thin
     expect(menus.project).toEqual(['Open project…', 'Start screen']);
     expect(menus.File).toEqual(expect.arrayContaining(['Smart attach…', 'Open PRG files…', 'Mount disk images (D64, G64)…', 'Insert tape images (TAP, T64)…', 'Continue in the Assembler…', 'Save: create a project from this work…', 'Save a copy of the project file…']));
     expect(Object.values(menus).flat().filter(l => /^Save( project|:)/.test(l))).toEqual(['Save: create a project from this work…']);
-    expect(menus.Tools).toEqual(expect.arrayContaining(['Settings…', 'Settings page', 'Command palette', 'Files: the file manager', 'C64 Ultimate…', 'Terminal in the project folder', 'Build templates…']));
+    expect(menus.Tools).toEqual(expect.arrayContaining(['Settings…', 'Settings page', 'Command palette', 'Files: the file manager', 'Convert…', 'C64 Ultimate…', 'Terminal in the project folder', 'Build templates…']));
     expect(menus.Help).toEqual(expect.arrayContaining(['User manual', 'User manual: a part', 'Keyboard shortcuts', 'Scripting guide', 'The listing\'s keys', 'Technical specification (SPEC.md)']));
     once(menus);
   });
@@ -151,7 +151,7 @@ test.describe('in an Assembler project', () => {
         'Save project', 'Save a copy of the project file…']);
       expect(menus.View).toEqual(expect.arrayContaining(['Assembler', 'Graphics', 'Memory', 'KERNAL', 'Zero page', 'Show the Assembler\'s output']));
       expect(menus.View).not.toContain('Listing');
-      expect(menus.Tools).toEqual(expect.arrayContaining(['Templates: ready-made code to add to the project…', 'Macro and code libraries']));
+      expect(menus.Tools).toEqual(expect.arrayContaining(['Convert…', 'Templates: ready-made code to add to the project…', 'Macro and code libraries']));
       expect(menus.Tools.filter(l => /^Open the export|Analysis overview|Build templates/.test(l))).toEqual([]);
       expect(menus.Help).not.toContain('The listing\'s keys');
       once(menus);

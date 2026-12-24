@@ -40,7 +40,9 @@ callouts:
 2. **Go to…** — the places a side can jump to: the C64 Ultimate, your drives, the project's folder, Desktop,
    Documents, Downloads and Home, and your [favourites](#favourites).
 3. **The star** — makes the place this side shows a favourite (`Ctrl+D`), or takes it out again.
-4. **Filter** — narrows the side to the names that have what you type in them.
+4. **Filter** — narrows the side to the names that have what you type in them. The picture button after it, **Show only
+   pictures**, hides every file but the pictures **Convert…** takes; folders stay, so you can look for them. It stays on
+   from folder to folder until you press it again.
 5. **The breadcrumbs** — where the side is. Click a part to go back to it, or right-click it to copy its path. The
    copy button at the end of the row copies the path of the place the side is in (`Ctrl+Shift+C`).
 6. **The columns** — a click sorts by that column, a second click sorts the other way.
@@ -515,6 +517,11 @@ view's other settings and Exomizer itself, use [the Pack view](06-unpack-pack.md
 AVIF, an ICO or an SVG, and also a TIFF, an Amiga IFF (ILBM, with HAM and extra half-brite), a Targa, a PCX and the
 portable maps (`.ppm`, `.pgm`, `.pbm`). The picture is shown as a C64 would show it, and drawn again each time you
 move a setting, until you write it as a file.
+
+To find your pictures, choose **Convert…** in the title bar's **Tools** menu. It opens this window with only folders and
+the pictures that can be converted shown on one side: the left one, or the right one when the left side is on the C64
+Ultimate or in a disk image. The other side shows every file, as the place to write the C64 pictures to. Press the lit
+**Pictures** button beside the filter to see every file again.
 
 To convert a picture:
 

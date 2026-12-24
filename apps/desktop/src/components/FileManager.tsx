@@ -15,12 +15,14 @@
  *
  * Convert picture (Alt+F6, Enter on a picture, spec 13.5w): the pictures of this computer's marked (a PNG, a JPEG, an
  * IFF …) are made C64 pictures in PictureConvert, shown in place of the two sides as Edit directory is, and written
- * beside the picture or on the other side (the main process' `put`).
+ * beside the picture or on the other side (the main process' `put`). Opened with Convert… of the title bar's Tools
+ * menu, one side shows folders and the pictures Convert picture takes alone (`pics`), which a side's Show only pictures
+ * switches too.
  *
  * The right button on a row has its commands as a menu: those for the marked rows when the row is one of them, else
  * for the row alone. */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, dirArtDrawn, fileOwnName, filePackedName, fileUnpackedName, isPcPicture, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
+import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, dirArtDrawn, fileOwnName, filePackedName, fileUnpackedName, isPcPicture, PC_PICTURE_EXT, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
 import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, placePath, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
@@ -51,12 +53,16 @@ export interface FileManagerProps {
    *  shows the folder the first is in, the cursor on it; `onStart`: they were taken */
   start?: string[] | null;
   onStart?: () => void;
+  /** opened to convert pictures (Convert… in the Tools menu): the side used shows only them, and folders */
+  pictures?: boolean;
 }
 
 type SortBy = 'none' | 'name' | 'size' | 'kind' | 'date';
 interface Pane {
   place: FmPlace; listing: FmListing | null; error: string | null; why?: 'address' | 'password' | 'cancelled';
   busy: boolean; sel: ReadonlySet<string>; at: number; filter: string; by: SortBy; desc: boolean;
+  /** only the pictures Convert picture takes, and the folders to find them in; it stays from folder to folder */
+  pics: boolean;
 }
 type Ask =
   | { kind: 'text'; title: string; label: string; value: string; max?: number; ok: string; note?: string; run: (v: string, n: number) => void;
@@ -146,7 +152,7 @@ function keptFavs(): FmFav[] {
   try { return favsOf(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return []; }
 }
 
-const emptyPane = (place: FmPlace): Pane => ({ place, listing: null, error: null, busy: true, sel: new Set(), at: 0, filter: '', by: 'name', desc: false });
+const emptyPane = (place: FmPlace): Pane => ({ place, listing: null, error: null, busy: true, sel: new Set(), at: 0, filter: '', by: 'name', desc: false, pics: false });
 
 async function ask(req: FmRequest): Promise<FmResult> {
   const kr = window.kr;
@@ -162,6 +168,7 @@ function shownOf(p: Pane): FmEntry[] {
   let list = p.listing?.entries ?? [];
   const f = p.filter.trim().toLowerCase();
   if (f) list = list.filter(e => e.name.toLowerCase().includes(f));
+  if (p.pics) list = list.filter(e => e.kind === 'dir' || isPicture(e));
   if (p.by === 'none') return list;
   const dir = p.desc ? -1 : 1;
   const cmp = (a: FmEntry, b: FmEntry): number => {
@@ -174,12 +181,20 @@ function shownOf(p: Pane): FmEntry[] {
   return [...list].sort((a, b) => Number(b.kind === 'dir') - Number(a.kind === 'dir') || cmp(a, b));
 }
 
-export function FileManager({ host, password, onAddress, toast, onOpen, onUltimate, onClose, start, onStart }: FileManagerProps) {
+export function FileManager({ host, password, onAddress, toast, onOpen, onUltimate, onClose, start, onStart, pictures }: FileManagerProps) {
   const [panes, setPanes] = useState<[Pane, Pane]>(() => {
     const k = kept();
-    return [emptyPane(k?.places[0] ?? { dev: host.trim() ? 'ult' : 'pc', path: host.trim() ? '/' : '' }), emptyPane(k?.places[1] ?? { dev: 'pc', path: '' })];
+    const two: [Pane, Pane] = [emptyPane(k?.places[0] ?? { dev: host.trim() ? 'ult' : 'pc', path: host.trim() ? '/' : '' }), emptyPane(k?.places[1] ?? { dev: 'pc', path: '' })];
+    // (to convert pictures: the side in a folder of this computer shows them, the left one if both are; the other side
+    // shows everything, a disk image for the C64 pictures to go into too)
+    if (pictures) {
+      const at = two.map(p => p.place), pc = at.findIndex(p => p.dev === 'pc');
+      const i = start?.length ? (at[0].dev === 'pc' ? 0 : 1) : [at.findIndex(p => p.dev === 'pc' && !p.inside), pc, 0].find(k => k >= 0)!;
+      two[i].pics = true;
+    }
+    return two;
   });
-  const [active, setActive] = useState<0 | 1>(0);
+  const [active, setActive] = useState<0 | 1>(() => (panes[1].pics ? 1 : 0));
   const [starts, setStarts] = useState<FmStart[]>([]);
   const [as, setAs] = useState<'plain' | 'pc64'>(() => kept()?.as ?? 'plain');
   const [favs, setFavs] = useState<FmFav[]>(keptFavs);
@@ -234,7 +249,11 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     const to: 0 | 1 | null = start?.length ? (live.current[0].place.dev === 'pc' ? 0 : 1) : null;
     onStart?.();
     for (const i of [0, 1] as const) {
-      if (i === to) void goToPaths(i, start!).then((ok) => { if (!ok) void load(i, live.current[i].place); });
+      const p = live.current[i];
+      if (i === to) void goToPaths(i, start!).then((ok) => { if (!ok) void load(i, p.place); if (p.pics) showPics(i, true); });
+      // (to convert pictures, and the side was in a disk image: the folder the image is in, no picture is in an image)
+      else if (p.pics && p.place.inside) void ask(p.place.dev === 'pc' ? { op: 'locate', path: p.place.path } : { op: 'list', at: { dev: 'ult', path: p.place.path.replace(/\/[^/]*$/, '') || '/' } })
+        .then(r => (r.ok && r.listing ? load(i, r.listing.place, undefined, r.listing) : load(i, p.place)));
       else void load(i, live.current[i].place);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -641,6 +660,12 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (n === 1) items.push({ label: 'Info', icon: 'hint', run: () => info(e, i) });
     setMenu({ x: ev.clientX, y: ev.clientY, items });
   };
+  /** side `i` with only the pictures Convert picture takes and the folders, or with everything; the cursor stays on its
+   *  row when that is still shown */
+  const showPics = (i: 0 | 1, on: boolean) => patch(i, (p) => {
+    const up = upRow(p), was = shownOf(p)[p.at - up], at = was ? shownOf({ ...p, pics: on }).findIndex(e => e.id === was.id) : -1;
+    return { pics: on, at: at >= 0 ? at + up : 0 };
+  });
   const sortBy = (i: 0 | 1, by: SortBy) => patch(i, p => (p.by === by ? (p.desc && p.listing?.inside ? { by: 'none', desc: false } : { desc: !p.desc }) : { by, desc: false }));
   const DND = 'application/x-mimir-files';
   const onDragStart = (i: 0 | 1, at: number) => (e: DragEvent) => {
@@ -665,6 +690,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     const r = await ask({ op: 'locate', path: paths[0] });
     if (!r.ok) { if (say) toast(r.error, 'err'); return false; }
     setActive(i);
+    // (a file that is no picture, on a side that shows only pictures: everything shown again, for it to be seen)
+    if (r.name && !paths.some(isPcPicture)) patch(i, { pics: false });
     await load(i, r.listing!.place, r.name, r.listing);
     if (r.name && paths.length > 1) {
       const names = new Set(paths.map(p => (p.split(/[\\/]/).pop() ?? '').toLowerCase()));
@@ -698,7 +725,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
 
   const side = (i: 0 | 1) => {
     const p = panes[i], l = p.listing, drawn = arts[i] && sets ? (l?.inside?.lower ? sets.lower : sets.upper) : null, list = rows[i], up = upRow(p), on = active === i;
-    const marked = list.filter(e => p.sel.has(e.id)), bytes = marked.reduce((n, e) => n + (e.size ?? 0), 0);
+    const marked = list.filter(e => p.sel.has(e.id)), bytes = marked.reduce((n, e) => n + (e.size ?? 0), 0), pics = p.pics ? list.filter(isPicture).length : 0;
     const head = (by: SortBy, label: string, cls: string) => (
       <button className={cx('fm-col', cls, p.by === by && 'on')} onClick={() => sortBy(i, by)} title={`Sort by ${label.toLowerCase()}${l?.inside ? ' (a third click: the order of the directory)' : ''}`}>
         {label}{p.by === by && <span aria-hidden="true">{p.desc ? ' ▾' : ' ▴'}</span>}
@@ -736,6 +763,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
           <button className="icon-btn" onClick={() => goTo(i)} title="Go to a folder by its path (Ctrl+L)" aria-label="Go to a path"><Icon name="text" size={14} /></button>
           <input className="fm-filter" value={p.filter} onChange={e => patch(i, { filter: e.target.value, at: 0 })} placeholder="Filter" aria-label="Filter the names" spellCheck={false}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); patch(i, { filter: '' }); lists.current[i]?.focus(); } if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); lists.current[i]?.focus(); } }} />
+          <button className={cx('icon-btn fm-pics', p.pics && 'on')} aria-pressed={p.pics} onClick={() => { showPics(i, !p.pics); lists.current[i]?.focus(); }} aria-label="Show only pictures"
+            title={`${p.pics ? 'Only the pictures Convert… takes are shown, and folders: click to show every file' : 'Show only the pictures Convert… takes, and folders'} (${PC_PICTURE_EXT.map(x => `.${x}`).join(' ')})`}><Icon name="image" size={14} />{p.pics && 'Pictures'}</button>
         </div>
         <nav className="fm-crumbs" aria-label="Where this side is">
           {(l?.crumbs ?? []).map((c, k, all) => (
@@ -786,7 +815,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
                   </div>
                 );
               })}
-              {l && !list.length && <p className="fm-note">{p.filter ? 'No name has that in it.' : l.inside ? 'No files in it yet: copy some here from the other side (F5).' : 'Nothing here.'}</p>}
+              {l && !list.length && <p className="fm-note">{p.pics ? <>No pictures here that Convert… takes{p.filter ? ' with that in the name' : ''}. <button className="btn tiny" onClick={() => { showPics(i, false); lists.current[i]?.focus(); }}>Show every file</button></> : p.filter ? 'No name has that in it.' : l.inside ? 'No files in it yet: copy some here from the other side (F5).' : 'Nothing here.'}</p>}
               {list.length > ROWS_MAX && <p className="fm-note">The first {ROWS_MAX} of {list.length} are shown: narrow them with the filter.</p>}
             </>
           )}
@@ -794,7 +823,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
         <div className="fm-foot" role="status" aria-label={`${i === 0 ? 'Left' : 'Right'} side status`}>
           {p.busy ? 'Reading…' : !l ? '' : (
             <>
-              <span>{marked.length ? `${marked.length} marked${bytes ? `, ${fmSize(bytes)}` : ''}` : `${list.length} ${l.inside ? 'file' : 'entr'}${list.length === 1 ? (l.inside ? '' : 'y') : l.inside ? 's' : 'ies'}`}</span>
+              <span>{marked.length ? `${marked.length} marked${bytes ? `, ${fmSize(bytes)}` : ''}` : p.pics ? `${pics} picture${pics === 1 ? '' : 's'}, other files hidden` : `${list.length} ${l.inside ? 'file' : 'entr'}${list.length === 1 ? (l.inside ? '' : 'y') : l.inside ? 's' : 'ies'}`}</span>
               <span className="grow" />
               <span title={l.inside?.why ?? undefined}>
                 {l.inside ? `${l.inside.title ? `"${l.inside.title}" ` : ''}${l.inside.id.trim() ? `${l.inside.id} · ` : ''}${l.inside.free != null ? `${l.inside.free} blocks free` : CONTAINER_KINDS[l.inside.kind].label}${l.inside.writable ? '' : ' · read only'}`
@@ -898,7 +927,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
           onGo={(p, start, ids, name) => { setMakePrefs(p); const m = prompt; setPrompt(null); void make(m.op, m.from, ids, m.here == null ? 'other' : m.other == null ? 'here' : p.where, { format: p.format, effort: p.effort, start, one: m.op === 'pack' && p.one && m.list.length > 1, ...(name ? { name } : {}) }); }} />}
         {prompt && prompt.kind !== 'favs' && prompt.kind !== 'make' && <Prompt ask={prompt} onClose={() => setPrompt(null)} onNew={(kind, file, name, id) => {
           setPrompt(null);
-          void (async () => { const r = await run('Making it', () => ({ op: 'new', at: live.current[active].place, kind, file, name, id })); if (r) { toast(`${r.made} is made, empty: Enter goes into it`, 'ok'); void reload(active, r.made); } })();
+          void (async () => { const r = await run('Making it', () => ({ op: 'new', at: live.current[active].place, kind, file, name, id })); if (r) { toast(`${r.made} is made, empty: Enter goes into it`, 'ok'); patch(active, { pics: false }); void reload(active, r.made); } })();
         }} />}
       </div>
     </div>

@@ -319,3 +319,85 @@ test('Add to library in Convert picture: the picture goes in the library\'s Bitm
     await expect(page.locator('.lib-show')).toContainText('FLI Designer / FLI Graph (.fli)');
   });
 });
+
+test('Convert… in the Tools menu opens Files with only the pictures it converts shown, and folders; the other side shows everything', async ({ page, workDir }) => {
+  await waitForListing(page);
+  mkdirSync(join(workDir, 'art', 'more'), { recursive: true });
+  mkdirSync(join(workDir, 'out'));
+  for (const f of ['bars.png', 'old.pcx', 'SCAN.TIF', 'readme.txt', 'game.prg', 'done.kla']) writeFileSync(join(workDir, 'art', f), f === 'bars.png' ? BARS : 'x');
+  writeFileSync(join(workDir, 'art', 'more', 'photo.png'), PHOTO);
+  writeFileSync(join(workDir, 'art', 'more', 'notes.txt'), 'x');
+  writeFileSync(join(workDir, 'art', 'pics.d64'), containerNew('d64', 'PICS', 'PC'));
+  const only = (which: 'Left' | 'Right') => side(page, which).getByRole('button', { name: 'Show only pictures' });
+  const status = (which: 'Left' | 'Right') => win(page).getByRole('status', { name: `${which} side status` });
+  const convert = async () => {
+    await page.getByRole('navigation', { name: 'Menus' }).getByRole('button', { name: 'Tools', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Convert…', exact: true }).click();
+    await expect(win(page)).toBeVisible();
+  };
+  const all = ['..', 'more', 'bars.png', 'done.kla', 'game.prg', 'old.pcx', 'pics.d64', 'readme.txt', 'SCAN.TIF'];
+
+  await test.step('Files as its button opens it shows every file', async () => {
+    await titleButton(page).click();
+    await goTo(page, 'Left', join(workDir, 'art'));
+    await goTo(page, 'Right', join(workDir, 'art'));
+    await expect(names(page, 'Left')).toHaveText(all);
+    await expect(only('Left')).toHaveAttribute('aria-pressed', 'false');
+    await win(page).getByRole('button', { name: 'Close' }).click();
+  });
+
+  await test.step('Convert… shows only folders and pictures on one side, also in a folder gone into', async () => {
+    await convert();
+    await expect(only('Left')).toHaveAttribute('aria-pressed', 'true');
+    await expect(only('Right')).toHaveAttribute('aria-pressed', 'false');
+    await expect(names(page, 'Left')).toHaveText(['..', 'more', 'bars.png', 'old.pcx', 'SCAN.TIF']);
+    await expect(names(page, 'Right')).toHaveText(all);
+    await expect(status('Left')).toContainText('3 pictures, other files hidden');
+    await shot(page, 'convert-9-tools');
+    await row(files(page, 'Left'), 'more').dblclick();
+    await expect(names(page, 'Left')).toHaveText(['..', 'photo.png']);
+  });
+
+  await test.step('a picture is converted from there, and the side still shows pictures alone', async () => {
+    await files(page, 'Left').focus();
+    await row(files(page, 'Left'), 'photo.png').dblclick();
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    await conv(page).getByRole('button', { name: 'Convert', exact: true }).click();
+    await expect.poll(() => existsSync(join(workDir, 'art', 'more', 'photo.kla'))).toBe(true);
+    await conv(page).getByRole('button', { name: 'Files', exact: true }).click();
+    await expect(names(page, 'Left')).toHaveText(['..', 'photo.png']);
+    await expect(row(files(page, 'Left'), 'photo.png')).toHaveAttribute('data-cur', 'true');
+  });
+
+  await test.step('a folder with no pictures says so; Show every file shows them, and the button hides them again', async () => {
+    await goTo(page, 'Left', join(workDir, 'out'));
+    await expect(files(page, 'Left')).toContainText('No pictures here that Convert… takes.');
+    await files(page, 'Left').getByRole('button', { name: 'Show every file' }).click();
+    await expect(only('Left')).toHaveAttribute('aria-pressed', 'false');
+    await goTo(page, 'Left', join(workDir, 'art'));
+    await expect(names(page, 'Left')).toHaveText(all);
+    await row(files(page, 'Left'), 'old.pcx').click();
+    await only('Left').click();
+    await expect(names(page, 'Left')).toHaveText(['..', 'more', 'bars.png', 'old.pcx', 'SCAN.TIF']);
+    await expect(row(files(page, 'Left'), 'old.pcx')).toHaveAttribute('data-cur', 'true');
+  });
+
+  await test.step('a side left in a disk image: Convert… takes the side in a folder, or goes to the folder the image is in', async () => {
+    // (an image is not a picture: it is gone into with every file shown)
+    const into = async (which: 'Left' | 'Right') => {
+      await only(which).click();
+      await row(files(page, which), 'pics.d64').dblclick();
+      await expect(side(page, which).locator('.fm-crumb.last')).toHaveText('pics.d64');
+    };
+    await into('Left');
+    await win(page).getByRole('button', { name: 'Close' }).click();
+    await convert();
+    await expect(only('Right')).toHaveAttribute('aria-pressed', 'true');
+    await expect(names(page, 'Right')).toHaveText(['..', 'more', 'bars.png', 'old.pcx', 'SCAN.TIF']);
+    await into('Right');
+    await win(page).getByRole('button', { name: 'Close' }).click();
+    await convert();
+    await expect(only('Left')).toHaveAttribute('aria-pressed', 'true');
+    await expect(names(page, 'Left')).toHaveText(['..', 'more', 'bars.png', 'old.pcx', 'SCAN.TIF']);
+  });
+});

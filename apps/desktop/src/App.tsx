@@ -414,7 +414,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const [heatMode, setHeatMode] = useState<HeatMode>('type');
   /** the page Settings opens at this time (the Assembler's settings button: Assembler project); none: the one it was last on */
   const [settingsPage, setSettingsPage] = useState<SettingsPage | undefined>();
-  const [modal, setModal] = useState<'settings' | 'goto' | 'palette' | 'merge' | 'size' | 'patch' | 'project' | 'reloc' | 'voff' | 'overview' | 'templates' | 'library' | 'junk' | 'ultimate' | 'files' | null>(null);
+  const [modal, setModal] = useState<'settings' | 'goto' | 'palette' | 'merge' | 'size' | 'patch' | 'project' | 'reloc' | 'voff' | 'overview' | 'templates' | 'library' | 'junk' | 'ultimate' | 'files' | 'convert' | null>(null);
   /** the range Mark range as junk… starts with (11.7) */
   const [junkInit, setJunkInit] = useState<{ start: Addr; end: Addr } | null>(null);
   /** the block the Block size dialog changes (its start when the dialog opened) */
@@ -6475,6 +6475,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   const ultimateCommands: Command[] = [
     { id: 'files', label: 'Files: the file manager (this computer and the C64 Ultimate over FTP side by side, disk images and tapes gone into, files copied and moved, directory art)', run: () => setModal('files') },
+    { id: 'convert', label: 'Convert pictures to C64 pictures: a PNG, a JPEG, a GIF, a TIFF … (Files, showing only the pictures it converts)', run: () => setModal('convert') },
     { id: 'ultimate', label: `C64 Ultimate: the window of the real C64 on the network${ultHost ? ` at ${ultHost}` : ''} (connect, reset, drives, memory, keyboard)`, run: () => setModal('ultimate') },
     ...(ultHost ? [
       { id: 'ultimate-screen', label: `C64 Ultimate: show the screen of the C64 at ${ultHost} (its picture and sound, in a window that stays open)`, run: () => ultimateScreen() },
@@ -7474,6 +7475,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: 'Command palette', key: 'Ctrl+Shift+P', icon: 'search', run: () => setModal('palette') },
         { sep: true },
         { label: 'Files: the file manager', icon: 'files', run: () => setModal('files') },
+        // (the file manager with only the pictures it converts shown, spec 13.5w)
+        { label: 'Convert…', icon: 'image', run: () => setModal('convert') },
         { label: 'C64 Ultimate…', icon: 'ultimate', run: () => setModal('ultimate') },
         { label: 'Terminal in the project folder', icon: 'prompt', run: () => void openTerminal() },
         ...(asmMode ? [] : [{ label: `Open the export in ${editors?.current?.name ?? 'an external editor'}`, icon: 'code', run: () => void openEditor() } as MenuItem]),
@@ -7954,7 +7957,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {modal === 'goto' && <GotoModal R={R} resolve={(a, bank) => { const r = resolveAddr(a, bank); return shownTarget(R.viewOffsets, r)?.at ?? r; }} onGo={a => { setModal(null); nav(a); }} onSelect={(s, e) => { setModal(null); selectRange(s, e); }} onClose={() => setModal(null)} />}
       {modal === 'palette' && <CommandPalette commands={commands} onClose={() => setModal(null)} />}
       {ultScreen && <UltimateScreen toast={toast} onWindow={() => setModal('ultimate')} {...ultDisks} />}
-      {modal === 'files' && <FileManager host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
+      {(modal === 'files' || modal === 'convert') && <FileManager pictures={modal === 'convert'} host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
         onOpen={files => void openFromFiles(files)} onUltimate={() => setModal('ultimate')} onClose={() => setModal(null)} start={filesAt.current} onStart={() => { filesAt.current = null; }} />}
       {modal === 'ultimate' && <UltimateModal host={toolchain.ultimateHost} password={toolchain.ultimatePassword} onAddress={saveUltimate} toast={toast}
         onRun={asmMode ? (stored.asm ? () => asmAsk('ultimate') : null) : project.files.length || project.cart ? () => void runOnUltimate() : null}
