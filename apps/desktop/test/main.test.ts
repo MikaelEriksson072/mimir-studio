@@ -13,7 +13,7 @@ import { RecentFolders } from '../electron/main/recent';
 import { answerClose, askBeforeClose, CLOSE_ANSWER_MS, tellWindows, type ClosingWindow, type ToldWindow } from '../electron/main/closing';
 import { findInFolder, startFolder, toolLook } from '../electron/main/locate';
 import { bundledExomizer, defaultToolchainSettings, SettingsStore } from '../electron/main/settings';
-import { codelibExportSchema, codelibFileSchema, codelibRevealSchema, codelibSaveSchema, deepSidPlaySchema, diskOpenSchema, libraryAddSchema, libraryFileSchema, libraryRevealSchema, libraryUpdateSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, filePickSchema, guidePdfSchema, packSchema, prgOpenSchema, projectSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, runSchema, serializedProjectSchema, smartAttachSchema, windowCloseSchema } from '../electron/main/schemas';
+import { codelibExportSchema, codelibFileSchema, codelibRevealSchema, codelibSaveSchema, deepSidPlaySchema, diskOpenSchema, libraryAddSchema, libraryImportSchema, libraryFileSchema, libraryRevealSchema, libraryUpdateSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, filePickSchema, guidePdfSchema, packSchema, prgOpenSchema, projectSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, runSchema, serializedProjectSchema, smartAttachSchema, windowCloseSchema } from '../electron/main/schemas';
 import { buildWithAssembler, currentEditor, keepPacked, openInEditor, packWithBrokkr, packWithExomizer } from '../electron/main/toolchain';
 import { QUICKSAVE_FILE, QuicksaveHistory, QuicksaveWatcher, quicksaveFileName, quicksaveFiles, quicksaveInfo, quicksaveName, readQuicksave, viceConfigDir } from '../electron/main/quicksave';
 import { readDiskImage, readPrgFiles, readProjectFile, restoreMedia, writeProjectFile } from '../electron/main/project-fs';
@@ -30,7 +30,7 @@ const toolchain = (patch: Partial<ToolchainSettings> = {}): ToolchainSettings =>
 
 describe('IPC contract', () => {
   it('has exactly the channels of spec 13.4', () => {
-    expect(Object.values(CHANNELS).sort()).toEqual(['picker:answer', 'picker:ask', 'disk:open', 'tape:open', 'media:restore', 'file:smart', 'export:write', 'fs:changed', 'prg:open', 'project:open', 'project:save', 'project:start', 'project:asked', 'project:ask', 'project:rename', 'project:create', 'project:parent', 'project:unsaved', 'project:reveal', 'project:forget', 'settings:get', 'settings:set', 'settings:locate', 'terminal:open', 'editor:open', 'editor:find', 'asm:pick', 'toolchain:build', 'toolchain:identify', 'toolchain:pack', 'toolchain:roms', 'toolchain:run', 'toolchain:unpack', 'vice:attach', 'vice:command', 'file:save', 'file:pick', 'vice:quicksave', 'vice:quicksave-info', 'vice:quicksaves', 'vice:quicksave-open', 'vice:quicksave-rename', 'vice:quicksave-save', 'vice:quicksave-favourite', 'vice:quicksaved', 'vice:chargen', 'deepsid:play', 'ultimate:call', 'ultimate:stream', 'files:call', 'files:progress', 'window:close', 'window:closing', 'mcp:status', 'mcp:new-key', 'mcp:result', 'mcp:call', 'mcp:cancel', 'term:start', 'term:write', 'term:resize', 'term:stop', 'term:data', 'term:exit', 'git:version', 'git:status', 'git:init', 'git:stage', 'git:unstage', 'git:commit', 'git:push', 'git:remote', 'git:diff', 'git:compare', 'library:list', 'library:add', 'library:update', 'library:remove', 'library:playlists', 'library:reveal', 'library:pick', 'scripts:list', 'scripts:save', 'scripts:remove', 'scripts:reveal', 'guide:pdf', 'codelib:list', 'codelib:save', 'codelib:remove', 'codelib:reveal', 'codelib:import', 'codelib:export', 'assembler:start', 'assembler:open', 'assembler:create', 'assembler:forget', 'assembler:close', 'assembler:list', 'assembler:read', 'assembler:readOutside', 'assembler:write', 'assembler:change', 'assembler:reveal', 'assembler:pickData', 'assembler:pickImport'].sort());
+    expect(Object.values(CHANNELS).sort()).toEqual(['picker:answer', 'picker:ask', 'disk:open', 'tape:open', 'media:restore', 'file:smart', 'export:write', 'fs:changed', 'prg:open', 'project:open', 'project:save', 'project:start', 'project:asked', 'project:ask', 'project:rename', 'project:create', 'project:parent', 'project:unsaved', 'project:reveal', 'project:forget', 'settings:get', 'settings:set', 'settings:locate', 'terminal:open', 'editor:open', 'editor:find', 'asm:pick', 'toolchain:build', 'toolchain:identify', 'toolchain:pack', 'toolchain:roms', 'toolchain:run', 'toolchain:unpack', 'vice:attach', 'vice:command', 'file:save', 'file:pick', 'vice:quicksave', 'vice:quicksave-info', 'vice:quicksaves', 'vice:quicksave-open', 'vice:quicksave-rename', 'vice:quicksave-save', 'vice:quicksave-favourite', 'vice:quicksaved', 'vice:chargen', 'deepsid:play', 'ultimate:call', 'ultimate:stream', 'files:call', 'files:progress', 'window:close', 'window:closing', 'mcp:status', 'mcp:new-key', 'mcp:result', 'mcp:call', 'mcp:cancel', 'term:start', 'term:write', 'term:resize', 'term:stop', 'term:data', 'term:exit', 'git:version', 'git:status', 'git:init', 'git:stage', 'git:unstage', 'git:commit', 'git:push', 'git:remote', 'git:diff', 'git:compare', 'library:list', 'library:add', 'library:import', 'library:update', 'library:remove', 'library:playlists', 'library:reveal', 'library:pick', 'scripts:list', 'scripts:save', 'scripts:remove', 'scripts:reveal', 'guide:pdf', 'codelib:list', 'codelib:save', 'codelib:remove', 'codelib:reveal', 'codelib:import', 'codelib:export', 'assembler:start', 'assembler:open', 'assembler:create', 'assembler:forget', 'assembler:close', 'assembler:list', 'assembler:read', 'assembler:readOutside', 'assembler:write', 'assembler:change', 'assembler:reveal', 'assembler:pickData', 'assembler:pickImport'].sort());
   });
 });
 
@@ -1362,6 +1362,20 @@ describe('the library (spec 10.6)', () => {
     expect(await store(dir).list()).toEqual({ dir, exists: false, items: [], playlists: [] });
     expect(existsSync(dir)).toBe(false);
     expect(defaultLibraryDir(join('C:', 'Docs'))).toBe(join('C:', 'Docs', 'Mimir', 'Library'));
+  });
+
+  it('takes files in one go: one that is not of its kind stops none of the others, and none is written over', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir);
+    const items = [{ kind: 'sid' as const, stem: 'Tune', bytes: tune(), entry: { name: 'Tune' } }, { kind: 'sid' as const, stem: 'Bad', bytes: new Uint8Array([1, 2, 3]), entry: { name: 'Bad' } },
+      { kind: 'sprites' as const, stem: 'Hero', bytes: new Uint8Array(64), entry: { name: 'Hero', from: { text: '', file: 'Hero.bin' } } }, { kind: 'sid' as const, stem: 'tune', bytes: tune(), entry: { name: 'Again' } }];
+    expect(libraryImportSchema.safeParse({ items }).success).toBe(true);
+    expect(libraryImportSchema.safeParse({ items: [] }).success).toBe(false);
+    expect(libraryImportSchema.safeParse({ items: [{ ...items[0], stem: '../x' }] }).success).toBe(false);
+    const r = await lib.import(items);
+    expect(r.added).toEqual([{ kind: 'sid', file: 'Tune.sid' }, { kind: 'sprites', file: 'Hero.spr' }, { kind: 'sid', file: 'tune (2).sid' }]);
+    expect(r.failed).toEqual([{ name: 'Bad', problem: 'Not a SIDs file: not a PSID or RSID file' }]);
+    expect(r.listing.items.map(i => i.name).sort()).toEqual(['Again', 'Hero', 'Tune']);
+    expect(r.listing.items.find(i => i.name === 'Hero')).toMatchObject({ from: { text: '', file: 'Hero.bin' } });
   });
 
   it('keeps the playlists of its SIDs in playlists.json: they follow a .sid that is renamed, and lose one moved to the Recycle Bin', async () => {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, PLAYLIST_NAME_MAX, PLAYLIST_TUNES_MAX, PLAYLISTS_MAX, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, LIBRARY_ROW_MAX, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
 import { CONV_FORMAT_LIST, type ConvFormat, ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
 import { TERM_WRITE_MAX } from '../../shared/terminal';
+import { LIBRARY_IMPORT_MAX } from '../../shared/ipc';
 
 const addr = z.number().int().min(0).max(0x10000);
 /** an address in the project's work: in a cartridge's bank s, s * $10000 + the address (spec 13.9b) */
@@ -512,7 +513,7 @@ export const fileSaveSchema = z.object({ name: fileName, bytes: z.instanceof(Uin
 /** files a script asks for (gui.openFile): the dialog's title and kinds of file, and whether several may be picked */
 export const filePickSchema = z.object({
   title: z.string().max(200).optional(), many: z.boolean().optional(),
-  from: z.enum(['script', 'disk', 'ultimate']).optional(), near: z.string().min(1).max(4096).optional(),
+  from: z.enum(['script', 'disk', 'ultimate', 'library']).optional(), near: z.string().min(1).max(4096).optional(),
   filters: z.array(z.object({ name: z.string().min(1).max(60), extensions: z.array(z.string().regex(/^(\*|[a-z0-9]{1,12})$/)).min(1).max(40) }).strict()).max(20).optional(),
 }).strict().default({});
 /** the most of a file, and of all the files picked at once, that a script is given */
@@ -569,6 +570,7 @@ export const libraryAddSchema = z.object({
     media: z.object({ disks: z.array(mediaPath).max(MEDIA_MAX).optional(), disk: z.number().int().min(0).optional(), tapes: z.array(mediaPath).max(MEDIA_MAX).optional(), tape: z.number().int().min(0).optional(), tapePos: z.number().int().min(0).optional() }).strict().optional(),
   }).strict(),
 }).strict().refine(r => r.bytes.length <= libraryMaxBytes(r.kind), 'more than a file of its kind holds');
+export const libraryImportSchema = z.object({ items: z.array(libraryAddSchema).min(1).max(LIBRARY_IMPORT_MAX) }).strict();
 export const libraryFileSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255) }).strict().refine(r => isLibraryFileName(r.kind, r.file), 'not a plain file name of the kind');
 export const libraryUpdateSchema = z.object({ kind: libraryKind, file: z.string().min(1).max(255), name: z.string().max(200).optional(), stem: libraryStem.optional(), mc: z.boolean().optional(), colors: libraryColors.optional(), row: libraryRow.nullable().optional(), as: libraryAs.optional() }).strict()
   .refine(r => isLibraryFileName(r.kind, r.file), 'not a plain file name of the kind');

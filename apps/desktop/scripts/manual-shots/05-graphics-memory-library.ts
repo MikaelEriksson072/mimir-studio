@@ -144,6 +144,7 @@ export const SHOTS: Shot[] = [
     callouts: [
       page => page.getByRole('tablist', { name: 'Kinds' }),
       page => page.getByRole('textbox', { name: 'Filter the library' }),
+      page => button(page, 'Import…'),
       page => button(page, 'Folder'),
       page => page.locator('.lib-card').first(),
       page => page.locator('.lib-card.on'),

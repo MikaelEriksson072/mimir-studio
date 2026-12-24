@@ -34,7 +34,7 @@ import {
   buildSchema, deepSidPlaySchema, ultimateSchema, filesSchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
   quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, termResizeSchema, termStartSchema, termStopSchema, termWriteSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema, mcpResultSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
-  scriptsFileSchema, scriptsRevealSchema, scriptsSaveSchema, libraryAddSchema, libraryFileSchema, libraryPlaylistsSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
+  scriptsFileSchema, scriptsRevealSchema, scriptsSaveSchema, libraryAddSchema, libraryImportSchema, libraryFileSchema, libraryPlaylistsSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
 } from './schemas';
 import type { LibraryStore } from './library';
 import type { CodeLibStore } from './code-library';
@@ -508,6 +508,7 @@ export function registerIpc(deps: IpcDeps): void {
   // the library (10.6): a file only by its kind and plain name in that kind's folder, the folder from the settings
   handle(CHANNELS.libraryList, none, () => library.list());
   handle(CHANNELS.libraryAdd, libraryAddSchema, req => library.add(req));
+  handle(CHANNELS.libraryImport, libraryImportSchema, req => library.import(req.items));
   handle(CHANNELS.libraryUpdate, libraryUpdateSchema, req => library.update(req));
   handle(CHANNELS.libraryRemove, libraryFileSchema, req => library.remove(req));
   handle(CHANNELS.libraryPlaylists, libraryPlaylistsSchema, req => library.setPlaylists(req.playlists));

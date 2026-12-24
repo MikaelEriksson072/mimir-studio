@@ -7,9 +7,9 @@ import { z } from 'zod';
 import { opensAsProject } from '@mimir/core';
 import { writeFileSafeSync } from './safe-write';
 
-export type RecentKind = 'prg' | 'crt' | 'vsf' | 'disk' | 'tape' | 'project' | 'export' | 'pack' | 'snapshot' | 'asm' | 'asmdata' | 'asmimport' | 'smart' | 'tool' | 'codelib' | 'pdf' | 'script' | 'ultimate';
+export type RecentKind = 'prg' | 'crt' | 'vsf' | 'disk' | 'tape' | 'project' | 'export' | 'pack' | 'snapshot' | 'asm' | 'asmdata' | 'asmimport' | 'smart' | 'tool' | 'codelib' | 'pdf' | 'script' | 'ultimate' | 'library';
 
-const KINDS = ['prg', 'crt', 'vsf', 'disk', 'tape', 'project', 'export', 'pack', 'snapshot', 'asm', 'asmdata', 'asmimport', 'smart', 'tool', 'codelib', 'pdf', 'script', 'ultimate'] as const satisfies readonly RecentKind[];
+const KINDS = ['prg', 'crt', 'vsf', 'disk', 'tape', 'project', 'export', 'pack', 'snapshot', 'asm', 'asmdata', 'asmimport', 'smart', 'tool', 'codelib', 'pdf', 'script', 'ultimate', 'library'] as const satisfies readonly RecentKind[];
 const folder = z.string().min(1).max(4096);
 const fileSchema = z.object({ last: folder.optional(), ...Object.fromEntries(KINDS.map(k => [k, folder.optional()])) }).partial();
 

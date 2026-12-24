@@ -224,6 +224,7 @@ mimir-studio/
 │  ├─ src/asm-names.ts             Assemblern: var ett namn står och definieras (referenser, namnbyte, översikt) (10.7)
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
 │  ├─ src/screen-doc.ts            skärmeditorn: en textskärm som dokument, verktygen, stegen, källkoden, en skärm i källan och i en debuggad maskin (10.9)
+│  ├─ src/library-import.ts        bibliotekets Import: vilka sorter en fil kan vara, och filen som biblioteket har den (10.6)
 │  ├─ src/library-tables.ts        bibliotekets färgtabeller och tabeller: ramarna, värdena, som block och som rader i en källa (10.6)
 │  ├─ src/code-library.ts          makro- och kodbiblioteken: filformatet, makrona i en kod, kod gjord till makro, anropen, bokstavsgrupperna, sökningen (10.8)
 │  ├─ src/script-templates.ts      skriptmallarna: dekryptering och kryptering som spelen gör (10.3)
@@ -5054,6 +5055,20 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   bitmapp (med flikens färger och multicolor). Dialogen fyller i blockets namn och varifrån, en låt får också *Author*, och den visar filens namn
   medan man skriver. Finns samma byte redan (en `.sid` oavsett dess texter, `sameInLibrary`) säger dialogen det och
   knappen blir *Add again*. Meddelandet säger var filen hamnade (*Added to the library: SIDs\…*).
+- **Import** (2026-12-24, användaren: "Lägg till Import knapp i library, importerar alla type som library supportrar"):
+  knappen *Import…* i flikens rad öppnar en fildialog (flera filer, filter för allt biblioteket läser och för varje sort;
+  dialogen har sin egen senaste mapp) och kopierar filerna till biblioteket. En `.sid`, en `.vsf`, en bild från ett
+  ritprogram, `.spr`, `.64c` och `.chr` säger själva vad de är och går rakt in; också en låt eller snapshot under ett
+  annat namn känns igen på sina byte. Rena byte (`.bin`, `.raw`, `.prg`) kan vara sprites, tecken, färger eller en tabell:
+  Mimir gissar (filnamnet, bara färger 0–15, längden, en bild på längd och laddadress) och dialogen *Import to the
+  library* visar varje sådan fil ritad som sorten den tas för, som användaren ändrar eller väljer *Leave it out* för.
+  Listar fliken en av de sorterna tas rena byte som den utan fråga. Filen skrivs som biblioteket skriver sorten:
+  sprites och tabeller utan laddadress, ett teckenset med en ($2000 när filen ingen har), en bild i sitt format. Posten
+  heter som filen, en låt och en av Mimirs snapshots som namnet i den; *Taken from* säger *an imported file*, med filens
+  namn och adresserna när filen har en laddadress. Byte som redan finns i biblioteket läggs inte in igen, och det
+  meddelandet säger vilka det var och vilka filer som inte gick in och varför. Rent i `library-import.ts`
+  (`libraryImportKinds`, `libraryImport`), i appen `lib/library-import.ts` och `components/LibraryImport.tsx`.
+  Spellistor importeras inte.
 - **Titta och lyssna.** Biblioteket visas i fliken *Library*, som alltid står i flikraden: efter den genererade
   källkodens flik (i ett Assembler-projekt efter *Git*), före flikarna som bara står där medan de används (*SPEC.md*,
   *Cheats*, skriptguiden). Aktivitetsfältet har ingen knapp för det och sidopanelen ingen vy (2026-12-15, användarens
@@ -11917,6 +11932,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `git:compare` | renderer → main | `{ from, to }` → `{ range, files }`: filerna som inte är lika mellan två punkter, med ändring och rader (`from` en commits hash eller `null`: ingenting; `to` en commits hash eller `null`: mappen nu, med ospårade filer) |
 | `library:list` | renderer → main | → `{ dir, exists, items }`: bibliotekets mapp och dess filer med deras poster i `library.json` (10.6) |
 | `library:add` | renderer → main | `{ kind, stem, format?, bytes, entry }` → `{ item, listing }`: filen skriven i sortens mapp under ett säkert, unikt namn (en bitmapp med `format`s ändelse) |
+| `library:import` | renderer → main | `{ items }` (högst 256, var och en som `library:add`:s) → `{ added, failed, listing }`: filerna skrivna i ett svep; en som inte går stoppar ingen annan |
 | `library:update` | renderer → main | `{ kind, file, name?, stem?, mc?, colors? }` → `{ item, listing }`: namnet (filen döps om till `stem`), hur den ritas |
 | `library:remove` | renderer → main | `{ kind, file }` → bibliotekets innehåll: filen till papperskorgen, posten ut ur `library.json` |
 | `library:playlists` | renderer → main | `{ playlists }` → bibliotekets innehåll: spellistorna skrivna som de ges i `playlists.json` (namn och låtar kontrolleras: rena `.sid`-namn, en lista per namn) |

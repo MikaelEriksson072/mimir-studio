@@ -2,7 +2,7 @@
  * Library tab's kind and search. The files are the main process's; this asks it again after each change. */
 import { create } from 'zustand';
 import { addPlaylist, addPlaylistTunes, newPlaylistName, type LibraryItem, type LibraryKind, type LibraryPlaylist } from '@mimir/core';
-import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
+import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryImportResult, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
 
 const kr = typeof window !== 'undefined' ? window.kr : undefined;
 
@@ -26,6 +26,8 @@ interface LibraryState {
   /** the folder read again */
   load: () => Promise<void>;
   add: (req: LibraryAddRequest) => Promise<LibraryChangeResult>;
+  /** files put in it in one go (Import) */
+  importAll: (items: LibraryAddRequest[]) => Promise<LibraryImportResult>;
   update: (req: LibraryUpdateRequest) => Promise<LibraryChangeResult>;
   remove: (req: LibraryFileRequest) => Promise<void>;
   /** The playlists changed and written (the library's playlists.json): `change` is given them as they are when its
@@ -47,6 +49,12 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   add: async req => {
     if (!kr) throw new Error('The library needs the desktop app');
     const r = await kr.libraryAdd(req);
+    set({ listing: r.listing, error: null });
+    return r;
+  },
+  importAll: async items => {
+    if (!kr) throw new Error('The library needs the desktop app');
+    const r = await kr.libraryImport({ items });
     set({ listing: r.listing, error: null });
     return r;
   },

@@ -461,11 +461,12 @@ area: the Library tab
 1. **Kinds** — show everything or one kind, with the number of each. **Playlists**, last, shows your
    [playlists](#playlists).
 2. **Filter** — by name, source or author.
-3. **Folder** — opens the library's folder.
-4. **A card** — one item; double-click a SID to play it.
-5. **The selected card** — its details are shown beside the cards.
-6. **Details** — the item drawn large, with its options; sprites also as an animation.
-7. **Facts** — where it was taken from: the disk or tape, the file, the project and the addresses.
+3. **Import…** — puts files you have already in the library ([below](#importing-files)).
+4. **Folder** — opens the library's folder.
+5. **A card** — one item; double-click a SID to play it.
+6. **The selected card** — its details are shown beside the cards.
+7. **Details** — the item drawn large, with its options; sprites also as an animation.
+8. **Facts** — where it was taken from: the disk or tape, the file, the project and the addresses.
 
 ### Adding to the library
 
@@ -496,6 +497,26 @@ the dialog says so; **Add again** adds them anyway. A message confirms where it 
 `Added to the library: SIDs\…`.
 
 Debugger snapshots are added from the debugger's **Snapshots** box (see [the debugger](08-debugger.md)).
+
+### Importing files
+
+**Import…** in the Library tab copies files from your computer into the library, several at once:
+
+| Kind | Files |
+|---|---|
+| **SIDs** | `.sid` |
+| **Sprites** | `.spr`, `.bin`, `.raw`, `.prg` |
+| **Chars** | `.64c`, `.chr`, `.bin`, `.raw`, `.prg` |
+| **Bitmaps** | `.kla`, `.koa`, `.ocp`, `.mpic`, `.art`, `.dd`, `.ddl`, `.fli`, `.bml`, `.afl`, `.gun`, `.ifl`, `.fp2`, `.fun`, `.drl` |
+| **Colour tables**, **Tables** | `.bin`, `.raw`, `.prg` |
+| **Snapshots** | `.vsf` |
+
+Most files say what they are and go straight in. A `.bin`, `.raw` or `.prg` does not: Mimir shows each one drawn as its
+best guess, and you pick another kind or **Leave it out**, then click **Import**. When the tab lists only sprites,
+charsets, colour tables or tables, such a file is taken as that kind without asking.
+
+A file whose bytes are in the library already is not added again. The message says what went in, and which files did not
+and why.
 
 ### Colour tables and sine tables
 

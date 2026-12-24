@@ -77,6 +77,7 @@ export const CHANNELS = {
   gitCompare: 'git:compare',
   libraryList: 'library:list',
   libraryAdd: 'library:add',
+  libraryImport: 'library:import',
   libraryUpdate: 'library:update',
   libraryRemove: 'library:remove',
   libraryPlaylists: 'library:playlists',
@@ -371,8 +372,8 @@ export interface FileSaveResult { path: string }
  *  kinds of file the dialog offers (All files is always there). null: the dialog was cancelled. `skipped`: what was
  *  not read (larger than a script is given), by name. */
 /** `from`: whose last folder the dialog opens in and is kept as (a script's dialogs; the disk images'; the files sent
- *  to a C64 Ultimate); `near`: a file whose folder it opens in instead, where that folder is still there */
-export interface FilePickRequest { title?: string; many?: boolean; filters?: { name: string; extensions: string[] }[]; from?: 'script' | 'disk' | 'ultimate'; near?: string }
+ *  to a C64 Ultimate; those imported in the library); `near`: a file whose folder it opens in instead, where that folder is still there */
+export interface FilePickRequest { title?: string; many?: boolean; filters?: { name: string; extensions: string[] }[]; from?: 'script' | 'disk' | 'ultimate' | 'library'; near?: string }
 export interface FilePickResult { files: { name: string; bytes: Uint8Array }[]; skipped: string[] }
 
 /** The scripting guide (spec 10.3) or the user manual (`doc` 'manual') saved as a PDF: the page to print
@@ -693,6 +694,11 @@ export interface LibraryListing { dir: string; exists: boolean; items: LibraryIt
  *  bytes as the file has them (a .sid, raw sprites, a charset with its load address, a picture in `format`) and what
  *  library.json keeps */
 export interface LibraryAddRequest { kind: LibraryKind; stem: string; format?: ConvFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from' | 'mc' | 'colors' | 'digi' | 'busy' | 'row' | 'as' | 'media'> }
+/** files put in the library in one go (the Library tab's Import): the most of them, the files added (as the listing
+ *  names them), those that could not be written with why, and the library after them */
+export const LIBRARY_IMPORT_MAX = 256;
+export interface LibraryImportRequest { items: LibraryAddRequest[] }
+export interface LibraryImportResult { added: LibraryFileRequest[]; failed: { name: string; problem: string }[]; listing: LibraryListing }
 /** a file of the library, by its kind and its name in that kind's folder */
 export interface LibraryFileRequest { kind: LibraryKind; file: string }
 /** a file of the library changed: `name` its name (a .sid's too), `stem` the file renamed to it (made unique in the
@@ -908,6 +914,7 @@ export interface KrApi {
   /** the library's folder and its files (spec 10.6) */
   libraryList(): Promise<LibraryListing>;
   libraryAdd(req: LibraryAddRequest): Promise<LibraryChangeResult>;
+  libraryImport(req: LibraryImportRequest): Promise<LibraryImportResult>;
   libraryUpdate(req: LibraryUpdateRequest): Promise<LibraryChangeResult>;
   /** the file moved to the Recycle Bin, and its entry taken out of library.json */
   libraryRemove(req: LibraryFileRequest): Promise<LibraryListing>;

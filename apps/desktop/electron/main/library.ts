@@ -9,7 +9,7 @@ import {
   safeFileName, sidWithTexts, tidyLibraryMedia, tidyLibraryTable, uniqueLibraryName, withSnapshotNote, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind,
   LIBRARY_PLAYLISTS, playlistsFileChanged, playlistsFileRemoved, playlistsJson, playlistsNow, readPlaylists, type LibraryPlaylist,
 } from '@mimir/core';
-import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
+import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryImportResult, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
 
 /** where the library is when the settings name no folder: Mimir\Library in the documents folder, beside the projects */
 export const defaultLibraryDir = (documents: string): string => join(documents, 'Mimir', 'Library');
@@ -88,22 +88,37 @@ export class LibraryStore {
   /** The file written in its kind's folder under a name of its own (`stem` made safe, and unique there), its entry
    *  in library.json. */
   add(req: LibraryAddRequest): Promise<LibraryChangeResult> {
+    return this.run(async () => this.changed(req.kind, (await this.put(req)).file));
+  }
+
+  /** Files from anywhere put in the library in one go (the Library tab's Import), each as `add` has it; one that cannot
+   *  be written stops none of the others. The folder is read once, after them. */
+  import(items: readonly LibraryAddRequest[]): Promise<LibraryImportResult> {
     return this.run(async () => {
-      const folder = this.folder(req.kind);
-      await mkdir(folder, { recursive: true });
-      const ext = libraryExt(req.kind, req.format);
-      const r = readLibraryFile(req.kind, `x.${ext}`, req.bytes);
-      if ('problem' in r) throw new Error(`Not a ${LIBRARY_FOLDERS[req.kind]} file: ${r.problem}`);
-      const file = uniqueLibraryName(safeFileName(req.stem), ext, await readdir(folder));
-      await writeFile(join(folder, file), req.bytes, { flag: 'wx' });
-      // (a picture is multicolour as its format is)
-      const mc = r.mc ?? req.entry.mc, media = req.kind === 'snapshots' ? tidyLibraryMedia(req.entry.media) : undefined;
-      const entry: LibraryEntry = { kind: req.kind, file, name: req.entry.name.trim() || file.replace(/\.[^.]+$/, ''), added: Date.now(), hash: libraryHash(r.data),
-        ...(req.entry.from ? { from: req.entry.from } : {}), ...(mc != null ? { mc } : {}), ...(req.entry.colors ? { colors: req.entry.colors } : {}),
-        ...(req.entry.digi ? { digi: req.entry.digi } : {}), ...(req.entry.busy?.length ? { busy: req.entry.busy } : {}), ...tidyLibraryTable(req.kind, req.entry), ...(media ? { media } : {}) };
-      await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === entry.kind && e.file.toLowerCase() === file.toLowerCase())), entry]);
-      return this.changed(req.kind, file);
+      const added: LibraryFileRequest[] = [], failed: LibraryImportResult['failed'] = [];
+      for (const req of items) {
+        try { const { kind, file } = await this.put(req); added.push({ kind, file }); } catch (e) { failed.push({ name: req.stem, problem: e instanceof Error ? e.message : String(e) }); }
+      }
+      return { added, failed, listing: await this.read() };
     });
+  }
+
+  /** the file of `req` written, and its entry */
+  private async put(req: LibraryAddRequest): Promise<LibraryEntry> {
+    const folder = this.folder(req.kind);
+    await mkdir(folder, { recursive: true });
+    const ext = libraryExt(req.kind, req.format);
+    const r = readLibraryFile(req.kind, `x.${ext}`, req.bytes);
+    if ('problem' in r) throw new Error(`Not a ${LIBRARY_FOLDERS[req.kind]} file: ${r.problem}`);
+    const file = uniqueLibraryName(safeFileName(req.stem), ext, await readdir(folder));
+    await writeFile(join(folder, file), req.bytes, { flag: 'wx' });
+    // (a picture is multicolour as its format is)
+    const mc = r.mc ?? req.entry.mc, media = req.kind === 'snapshots' ? tidyLibraryMedia(req.entry.media) : undefined;
+    const entry: LibraryEntry = { kind: req.kind, file, name: req.entry.name.trim() || file.replace(/\.[^.]+$/, ''), added: Date.now(), hash: libraryHash(r.data),
+      ...(req.entry.from ? { from: req.entry.from } : {}), ...(mc != null ? { mc } : {}), ...(req.entry.colors ? { colors: req.entry.colors } : {}),
+      ...(req.entry.digi ? { digi: req.entry.digi } : {}), ...(req.entry.busy?.length ? { busy: req.entry.busy } : {}), ...tidyLibraryTable(req.kind, req.entry), ...(media ? { media } : {}) };
+    await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === entry.kind && e.file.toLowerCase() === file.toLowerCase())), entry]);
+    return entry;
   }
 
   /** A file's name (a .sid's own too), its file's name (renamed to `stem`, unique in its folder) or how it is drawn.

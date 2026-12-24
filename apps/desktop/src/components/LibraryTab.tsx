@@ -7,13 +7,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { h2, h4, isLibraryTable, MUSIC_PLAYERS, musicPlayerName, type MusicPlayer, CONV_FORMATS, CONV_MODES, LIBRARY_KINDS, libraryStem, pictureFormatOf, pictureFormatName, safeFileName, type LibraryColors, type LibraryItem, type LibraryKind } from '@mimir/core';
 import { Icon } from '../lib/icons';
-import { cx } from '../lib/util';
+import { cx, errorText } from '../lib/util';
 import { C64, C64_NAMES } from '../lib/palette';
 import { itemCount, itemFrom, itemWhat, LIB_COLORS, LIB_KIND, libraryMatches, libraryOrder, sidInfo, snapInfo, snapMediaText } from '../lib/library';
 import { addToPlaylist, itemOf, sameRef, useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
 import { LibraryTable, type TableLook } from './LibraryTable';
 import { LibraryPlaylists } from './LibraryPlaylists';
+import { LibraryImportModal } from './LibraryImport';
+import { importFiles, importPick, importRun, importText, type ImportFile, type ImportProblem } from '../lib/library-import';
 
 export interface LibraryTabProps {
   desktop: boolean;
@@ -42,8 +44,39 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onInsert, 
   const lists = kind === 'playlists';
   const item = lists ? null : itemOf(listing?.items, selected);
   const groups = (kind === 'all' ? LIBRARY_KINDS : kind === 'playlists' ? [] : [kind]).map(k => ({ k, list: shown.filter(i => i.kind === k) })).filter(g => g.list.length);
+  // Import: files of every kind the library keeps; asked about first when some do not say what they are
+  const [asking, setAsking] = useState<{ files: ImportFile[]; problems: ImportProblem[] } | null>(null);
+  const [importing, setImporting] = useState(false);
+  const runImport = async (files: ImportFile[], problems: ImportProblem[]) => {
+    setAsking(null);
+    setImporting(true);
+    try {
+      const st = useLibrary.getState();
+      if (!st.listing) await st.load();
+      const r = await importRun(files, useLibrary.getState().listing?.items ?? [], st.importAll), all = { ...r, problems: [...problems, ...r.problems] };
+      toast(importText(all), all.problems.length ? 'warn' : r.added.length ? 'ok' : 'info');
+      // what came in is seen: the kind listed stays when it has some of it, one file alone is shown beside the cards
+      if (r.added.length) {
+        const now = useLibrary.getState().kind, kinds = new Set(r.added.map(a => a.kind));
+        set({ q: '', ...(now === 'all' || (now !== 'playlists' && kinds.has(now)) ? {} : { kind: kinds.size === 1 ? r.added[0].kind : 'all' }), ...(r.added.length === 1 ? { selected: r.added[0] } : {}) });
+      }
+    } catch (e) { toast(`Could not import: ${errorText(e)}`, 'err'); } finally { setImporting(false); }
+  };
+  const startImport = async () => {
+    const want = kind === 'all' || kind === 'playlists' ? null : kind;
+    setImporting(true);
+    try {
+      const picked = await window.kr!.pickFiles(importPick(want));
+      if (!picked) return;
+      const { files, problems } = importFiles(picked.files, want);
+      problems.push(...picked.skipped.map(name => ({ name, problem: 'too large' })));
+      if (files.some(f => f.kinds.length > 1)) setAsking({ files, problems });
+      else await runImport(files, problems);
+    } catch (e) { toast(`Could not import: ${errorText(e)}`, 'err'); } finally { setImporting(false); }
+  };
   return (
     <div className={cx('lib-tab', !item && 'none')}>
+      {asking && <LibraryImportModal files={asking.files} onImport={files => void runImport(files, asking.problems)} onClose={() => setAsking(null)} />}
       <div className="lib-gallery">
         <div className="lib-bar">
           <div className="seg" role="tablist" aria-label="Kinds">
@@ -54,8 +87,11 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onInsert, 
           </div>
           {!lists && <div className="side-search lib-search"><Icon name="search" size={14} /><label htmlFor="lib-tab-q" className="sr-only">Filter the library</label><input id="lib-tab-q" value={q} onChange={e => set({ q: e.target.value })} placeholder="Filter by name, source or author" /></div>}
           <span className="grow" />
-          <button className="icon-btn" title="Read the library's folder again" aria-label="Read the library again" disabled={!desktop || loading} onClick={() => void load()}><Icon name="refresh" size={14} /></button>
-          <button className="btn ghost small" disabled={!desktop} title={listing ? `Open the library's folder: ${listing.dir}` : undefined} onClick={() => onReveal()}><Icon name="folder" size={14} /><span className="tool-label">Folder</span></button>
+          <div className="lib-bar-btns">
+            <button className="btn small" disabled={!desktop || importing} title="Put files of this computer in the library, several at once: SIDs, sprites, charsets, C64 pictures, colour tables, tables and VICE snapshots. The files are copied" onClick={() => void startImport()}><Icon name="import" size={14} /><span className="tool-label">Import…</span></button>
+            <button className="icon-btn" title="Read the library's folder again" aria-label="Read the library again" disabled={!desktop || loading} onClick={() => void load()}><Icon name="refresh" size={14} /></button>
+            <button className="btn ghost small" disabled={!desktop} title={listing ? `Open the library's folder: ${listing.dir}` : undefined} onClick={() => onReveal()}><Icon name="folder" size={14} /><span className="tool-label">Folder</span></button>
+          </div>
         </div>
         {lists ? <LibraryPlaylists desktop={desktop} toast={toast} /> : <div className="lib-cards-wrap">
           {groups.map(g => (
@@ -71,7 +107,7 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onInsert, 
             : listing && !items.length ? <div className="lib-hint">
               <Icon name="library" size={30} />
               <h2>The library is empty</h2>
-              <p>SID music, sprites, charsets, bitmaps, colour tables and tables (a sine, a curve) you find go in it, for every project: right-click such a block in the listing and choose <b>Add to library</b> (or the button in the inspector, or in the Graphics tab). Each becomes a file named after where it was found, in a folder of its kind; a bitmap a picture in the format Settings → General → Library picks. A snapshot taken while a program is debugged in the whole C64 is saved here from the debugger's Snapshots box, to debug from that moment again another day.</p>
+              <p>SID music, sprites, charsets, bitmaps, colour tables and tables (a sine, a curve) you find go in it, for every project: right-click such a block in the listing and choose <b>Add to library</b> (or the button in the inspector, or in the Graphics tab). Each becomes a file named after where it was found, in a folder of its kind; a bitmap a picture in the format Settings → General → Library picks. A snapshot taken while a program is debugged in the whole C64 is saved here from the debugger's Snapshots box, to debug from that moment again another day. <b>Import…</b> takes files you have already.</p>
             </div>
               : items.length > 0 && !shown.length ? <p className="muted lib-hint">Nothing matches the filter.</p>
                 : !item && items.length > 0 ? <p className="muted lib-hint small">Click one to see it large beside them: a charset or sprites in colours of their own, sprites as an animation, a bitmap as its picture, a colour table played, a table as its curve, a SID with its texts and play buttons, a snapshot with the screen it had and Debug from it.</p> : null}
@@ -273,7 +309,7 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopyS
       </>}
 
       <dl className="kv lib-kv">
-        <dt>Taken from</dt><dd>{item.own ? <span className="muted">a file put in the folder by hand</span> : f?.text || '—'}</dd>
+        <dt>Taken from</dt><dd>{item.own ? <span className="muted">a file put in the folder by hand</span> : f?.text || (f?.text === '' && f.file && !f.project ? <span className="muted">an imported file</span> : '—')}</dd>
         {f?.disk && <><dt>Disk or tape</dt><dd>{f.disk}</dd></>}
         {f?.file && <><dt>File</dt><dd>{f.file}</dd></>}
         {f?.project && <><dt>Project</dt><dd>{f.project}</dd></>}

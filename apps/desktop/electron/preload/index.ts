@@ -156,6 +156,7 @@ const api: KrApi = {
   gitCompare: req => invoke(CHANNELS.gitCompare, req),
   libraryList: () => invoke(CHANNELS.libraryList),
   libraryAdd: req => invoke(CHANNELS.libraryAdd, req),
+  libraryImport: req => invoke(CHANNELS.libraryImport, req),
   libraryUpdate: req => invoke(CHANNELS.libraryUpdate, req),
   libraryRemove: req => invoke(CHANNELS.libraryRemove, req),
   libraryPlaylists: req => invoke(CHANNELS.libraryPlaylists, req),

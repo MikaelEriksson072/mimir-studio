@@ -195,6 +195,8 @@
 .lib-gallery { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 .lib-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .lib-bar .seg { margin-left: 0; }
+/* (Import, read again and Folder stay together when the bar takes two rows) */
+.lib-bar-btns { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .lib-bar .lib-search { margin: 0; width: 240px; max-width: 100%; }
 .lib-cards-wrap { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 16px; }
 .lib-group + .lib-group { margin-top: 14px; }
@@ -267,6 +269,12 @@
 
 .modal.lib-add { width: min(560px, 100%); }
 .lib-add .field input { width: 100%; min-width: 0; }
+/* Import: the files that do not say what they are, each drawn as what it is taken for */
+.lib-import-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.lib-import-row { display: grid; grid-template-columns: 172px minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.lib-import-pic { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 5px; box-sizing: border-box; border-radius: 6px; background: #161434; }
+.lib-import-row select { height: 28px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 6px; }
+.lib-import-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 /* what a script block has written, to pick one of */
 .lib-add-which { flex: none; display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow: auto; padding: 0 16px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .lib-add-which .check { margin: 0; }
