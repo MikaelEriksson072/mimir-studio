@@ -58,6 +58,11 @@ the title bar, and it saves as one PDF.
   window, with Graphics, Memory, the library and Git: checks as you type, templates and macro libraries, sprites and
   charsets drawn in the source, the raster time and a profile of each run, tests of routines, and Run and Debug in
   Mimir's own C64.
+- **SidTracker**, a SID tracker made for playing live: an instrument is drawn, not typed into tables (waveform, envelope,
+  steps, pulse width, filter and vibrato, each with handles to drag, also while the song plays), and the song's scenes
+  are clips to start, mute and loop on stage, with the filter and the pitch under your hands. A set is recorded as it
+  was heard, to save as a `.wav`, and as scenes of the song. One SID or two, samples through the volume register, a
+  MIDI keyboard whose pads and knobs you teach what to do, and `.sid` files written and read, also other people's.
 - **A screen editor** for the C64's text screen: draw and type 40 × 25 characters with the character set and the 16
   colours. In an Assembler project the screen is source (`.byte` rows under a label, written back as you apply);
   while debugging it is the machine's own screen, written as you draw, and the colours the program changes with the

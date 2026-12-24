@@ -723,7 +723,8 @@ callouts:
 5. **The meter and the line under it** — what is played now, or why nothing is heard.
 
 The sound is the C64's at its own speed, so it is silent at any other **CPU speed**, in **Turbo**, while you step, and
-when the program runs in memory only. **Pause** stops it at once.
+when the program runs in memory only. **Pause** stops it at once. It is also silent while
+[SidTracker](17-sidtracker.md) plays a song.
 
 The chip is measured against VICE: the same test tune sounds the same in both to within a fraction of a decibel on the
 8580. The 6581's filter is close, not the same: VICE's distorts as the real chip does, and this one does not. Waveforms

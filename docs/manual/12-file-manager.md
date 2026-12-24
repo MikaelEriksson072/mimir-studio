@@ -82,7 +82,7 @@ Click a row to put the cursor on it, double-click it to go into it (or open it).
 | `↑` `↓` | move the cursor (with `Shift`: mark the rows on the way) |
 | `PageUp` `PageDown` | move 15 rows |
 | `Home` `End` | the first row, the last row |
-| `Enter` | go into a folder, a disk image, a tape, an archive or a sub-directory; on a program, a source or a `.sid`: open it in Mimir; on a picture of this computer's: convert it |
+| `Enter` | go into a folder, a disk image, a tape, an archive or a sub-directory; on a program, a source, a `.sid` or a SidTracker song: open it in Mimir; on a picture of this computer's: convert it |
 | `Backspace` | up one level, with the cursor on the place you came from |
 | `Insert` or `Space` | mark or unmark the row, and move down |
 | `Ctrl+A` | mark every row |
@@ -311,8 +311,8 @@ file asked for set as the filter and the favourites of both sides in its Go to�
 ## Opening files in Mimir
 
 **Open in Mimir** opens the files under the cursor (or marked) in Mimir, each as what it is, and closes the window.
-`Enter` (or a double-click) on a program, a source or a `.sid` does the same. Point at the button to see what the file
-under the cursor will be opened as.
+`Enter` (or a double-click) on a program, a source, a `.sid` or a SidTracker song does the same. Point at the button
+to see what the file under the cursor will be opened as.
 
 | The file | Opens as |
 |---|---|
@@ -324,6 +324,7 @@ under the cursor will be opened as.
 | a source (`.asm`, `.s`, `.inc` …) on this computer | the Assembler, with the project it belongs to |
 | a text file (`.txt`, `.bat`, `Makefile` …) on this computer | the Assembler, when it is in an Assembler project's folder |
 | `.mimir`, `.json` | the project |
+| `.mtrk`, `.mins` | a song in [SidTracker](17-sidtracker.md), an instrument put in the song that is open there |
 | `.d71`, `.d81`, `.lnx`, a SEQ, USR or REL file, a picture from this computer, an archive, a program for Windows, a document | not opened: a message says why |
 
 - **A program** is analysed without a project, and the [analysis overview](02-opening-files.md) opens when the

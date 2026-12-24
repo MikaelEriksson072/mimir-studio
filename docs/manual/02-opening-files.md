@@ -144,6 +144,8 @@ Drop files anywhere on Mimir's window. While you drag, the window says what it w
 - A disk image is mounted, and a tape image is put in the datasette.
 - A project file (`.mimir`) opens as work without a project, because Mimir does not know its folder; `Ctrl+S` makes a
   project of it. If the work you have has changes, Mimir asks first.
+- A song (`.mtrk`) or an instrument (`.mins`) opens in [SidTracker](17-sidtracker.md). On its tab, a `.sid` opens there
+  too, and a sound file becomes a sample.
 - Hold `Shift` as you drop to add the programs to the project you have open.
 
 A disk and a tape dropped together both stay. Several disks dropped together are all mounted, and several tapes are

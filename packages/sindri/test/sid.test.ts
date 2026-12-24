@@ -152,3 +152,27 @@ describe('SID oscillator 3', () => {
       'c238de2b208c7e74ffd6e286c7ffdd27e5f28833e56da3ef'));
   });
 });
+
+describe('more SIDs than one', () => {
+  it('each has its own registers, oscillator 3 and place in what is told of the writes; the first\'s mirrors are the rest', () => {
+    const m = new C64(standInRoms());
+    m.write(0, 0x2f); m.write(1, 0x37);
+    const told: number[][] = [];
+    m.onSidWrite = (reg, value, _at, chip) => told.push([chip, reg, value]);
+    // one SID: $d420 is a mirror of it, $de00 is nothing
+    m.write(0xd420, 1); m.write(0xde00, 2);
+    expect(told).toEqual([[0, 0, 1]]);
+    expect(m.sidRegs[0]).toBe(1);
+    m.setExtraSids([0xd420, 0xde00]);
+    told.length = 0;
+    m.write(0xd400, 3); m.write(0xd420, 4); m.write(0xd440, 5); m.write(0xde18, 6); m.write(0xde20, 7);
+    expect(told).toEqual([[0, 0, 3], [1, 0, 4], [0, 0, 5], [2, 0x18, 6]]);
+    expect([m.sidRegs[0], m.extraSids[0].regs[0], m.extraSids[1].regs[0x18]]).toEqual([5, 4, 6]);
+    // the second's voice 3, a sawtooth, runs; the first's is still
+    m.write(0xd42f, 0x40); m.write(0xd432, 0x20); m.write(0xd412, 0x28);
+    const was = m.read(0xd43b);
+    m.advance(1000);
+    expect(m.read(0xd43b)).not.toBe(was);
+    expect(m.read(0xd41b)).toBe(0);
+  });
+});

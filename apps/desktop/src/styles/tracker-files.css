@@ -1,0 +1,244 @@
+/* SidTracker's bar and the dialogs of its files (components/tracker/TrkBar.tsx, TrkSongInfo.tsx, TrkExport.tsx,
+ * TrkImport.tsx; spec 10.10): see tracker.css. */
+
+/* ---------- the bar ---------- */
+/* (the row asks its own width what it has room for; over the body and what sticks to its edges, for the boxes that open under it) */
+.trk-barbox { flex: none; container: trkbar / inline-size; position: relative; z-index: 20; }
+.trk-barbox .trk-bar { gap: 6px; min-height: 44px; padding: 5px 10px; }
+.trk-bar-grow { flex: 1 1 0; min-width: 0; }
+.trk-bar-sep { flex: none; width: 1px; height: 20px; background: var(--line-2); }
+.trk-bar-hand { display: flex; align-items: center; gap: 4px; }
+.trk-bar button:focus-visible, .trk-step:focus-visible, .trk-dialogs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.trk-chip { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--fg-2); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.trk-chip:hover { background: var(--row-hover); color: var(--fg); }
+.trk-chip.on { background: var(--sel); color: var(--fg); }
+.trk-chip b { font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+.trk-file { padding-right: 6px; font-weight: 500; color: var(--fg); }
+
+.trk-title { display: inline-flex; align-items: center; gap: 7px; min-width: 60px; max-width: 200px; flex: 0 8 auto; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fg); font-weight: 600; font-size: 13px; cursor: pointer; }
+.trk-title:hover { background: var(--row-hover); }
+.trk-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk-title span.none { color: var(--fg-3); font-weight: 500; }
+.trk-unsaved { flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.trk-unsaved.on { background: var(--warn); }
+
+/* play, and what plays from where */
+.trk-transport { display: flex; align-items: center; gap: 3px; flex: none; }
+.trk-play { display: inline-flex; height: 28px; border-radius: 7px; background: var(--accent); color: var(--accent-ink); overflow: hidden; margin-right: 3px; }
+.trk-play button { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; color: inherit; cursor: pointer; font-weight: 600; font-size: 12.5px; }
+.trk-play button:hover { background: var(--accent-hi); }
+.trk-play button:focus-visible { outline-offset: -3px; outline-color: var(--accent-ink); }
+.trk-play-b { padding: 0 6px 0 10px; min-width: 64px; }
+.trk-play-m { padding: 0 6px 0 4px; border-left: 1px solid color-mix(in srgb, var(--accent-ink) 22%, transparent) !important; }
+.trk-play.on { background: var(--sel-strong); color: var(--fg); }
+.trk-play.on button:hover { background: var(--sel-strong); }
+.trk-tool { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--fg-2); cursor: pointer; flex: none; }
+.trk-tool:hover:not(:disabled) { background: var(--row-hover); color: var(--fg); }
+.trk-tool:disabled { opacity: 0.32; cursor: default; }
+.trk-tool.on { background: var(--sel); color: var(--accent-hi); }
+.trk-rec i { width: 11px; height: 11px; border-radius: 50%; border: 1.7px solid currentColor; }
+.trk-rec.on { background: color-mix(in srgb, var(--err) 15%, transparent); color: var(--err); }
+.trk-rec.on i { background: currentColor; }
+
+/* where the song is: a small window with the scene, bar and beat, and the time */
+.trk-place { position: relative; display: flex; align-items: center; gap: 9px; flex: 0 1 178px; min-width: 146px; height: 28px; padding: 0 9px; border-radius: 6px; background: var(--editor); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-3); overflow: hidden; }
+.trk-place-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); font-size: 12px; }
+.trk-place b, .trk-place-t { font-family: var(--font-code); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 500; }
+.trk-place b { min-width: 3.6ch; text-align: right; }
+.trk-place-t { min-width: 4.4ch; text-align: right; }
+.trk-place.on b { color: var(--accent-hi); }
+.trk-place.on .trk-place-n, .trk-place.on .trk-place-t { color: var(--fg); }
+.trk-place > i { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform: scaleX(0); transform-origin: 0 50%; }
+
+.trk-tempo .trk-chip span { color: var(--fg-3); font-size: 11px; }
+.trk-tempo .trk-chip small { color: var(--fg-3); font: 11px var(--font-code); }
+.trk-tempo .trk-chip b { min-width: 2.6ch; text-align: right; font-size: 13px; }
+.trk-tempo .trk-chip b.heard { color: var(--live); }
+
+/* what was left on by hand live */
+.trk-byhand { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 44px; height: 26px; padding: 0 8px; border: 1px solid var(--live); border-radius: 6px; background: color-mix(in srgb, var(--live) 20%, transparent); color: var(--fg); font-size: 12px; font-weight: 600; cursor: pointer; }
+.trk-byhand:hover { background: color-mix(in srgb, var(--live) 34%, transparent); }
+.trk-byhand span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trk-byhand svg { flex: none; }
+
+/* Edit or Live: the one choice that changes the whole tab */
+.trk-view { display: inline-flex; flex: none; padding: 2px; gap: 2px; border-radius: 9px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.trk-view button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; min-width: 66px; padding: 0 12px; border: 0; border-radius: 7px; background: none; color: var(--fg-3); font-weight: 600; font-size: 12.5px; cursor: pointer; }
+.trk-view button:hover { color: var(--fg); }
+.trk-view button.edit.on { background: var(--accent); color: var(--accent-ink); }
+.trk-view button.live.on { background: var(--live); color: #1d0f02; }
+:root[data-theme="light"] .trk-view button.live.on { color: #fff; }
+
+.trk-step { display: inline-flex; align-items: center; height: 26px; border-radius: 6px; color: var(--fg-2); }
+.trk-step-l { padding: 0 4px 0 6px; font-size: 11.5px; color: var(--fg-3); }
+.trk-step b { min-width: 2ch; text-align: center; font: 600 12.5px var(--font-code); color: var(--fg); }
+.trk-step button { display: inline-grid; place-items: center; width: 17px; height: 22px; border: 0; border-radius: 4px; background: none; color: var(--fg-3); cursor: pointer; }
+.trk-step button:hover:not(:disabled) { background: var(--row-hover); color: var(--fg); }
+.trk-step button:disabled { opacity: 0.3; cursor: default; }
+.trk-undo { display: flex; flex: none; }
+
+/* the volume with the level under it */
+.trk-vol { display: flex; align-items: center; flex: none; }
+.trk-vol .trk-chip { padding: 0 6px; }
+.trk-vol-line { display: flex; flex-direction: column; justify-content: center; gap: 4px; width: 84px; padding: 0 4px 0 2px; }
+.trk-meter { display: block; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.trk-meter i { display: block; height: 100%; background: var(--ok); transform: scaleX(0); transform-origin: 0 50%; }
+.trk-meter i.hot { background: var(--err); }
+.trk-volume, .trk-slide input { appearance: none; -webkit-appearance: none; width: 100%; height: 12px; margin: 0; background: none; cursor: pointer; }
+.trk-volume::-webkit-slider-runnable-track, .trk-slide input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent) var(--at), var(--line-2) var(--at)); }
+.trk-volume::-webkit-slider-thumb, .trk-slide input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--fg); box-shadow: 0 0 0 2px var(--panel); }
+.trk-volume:focus-visible, .trk-slide input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+
+.trk-more { display: none; }
+
+/* ---------- the boxes under the bar ---------- */
+.trk-pop { position: relative; flex: none; }
+.trk-pop-box { position: absolute; top: calc(100% + 7px); left: 0; z-index: 2; width: 300px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--panel); box-shadow: var(--shadow); white-space: normal; cursor: default; }
+.trk-pop-box.right { left: auto; right: 0; }
+.trk-pop-note { margin: 10px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--fg-3); }
+.trk-pop-note.warn { color: var(--warn); }
+.trk-pop-row { display: flex; justify-content: space-between; margin: 10px -6px 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.trk-slide { display: grid; grid-template-columns: 52px 1fr 46px; align-items: center; gap: 8px; height: 28px; color: var(--fg-2); font-size: 12px; }
+.trk-slide input:disabled { opacity: 0.35; cursor: default; }
+.trk-slide > span { text-align: right; font: 11.5px var(--font-code); color: var(--fg); }
+
+.trk-tempo-big { display: flex; align-items: baseline; gap: 7px; margin-bottom: 6px; color: var(--fg-3); }
+.trk-tempo-big b { font: 600 26px/1 var(--font-code); color: var(--fg); letter-spacing: -0.02em; }
+.trk-tempo-nudge { display: flex; margin-left: auto; align-self: center; }
+/* (two rows of the pattern, a block for each frame they last) */
+.trk-frames { display: flex; gap: 6px; margin-top: 8px; }
+.trk-frames span { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 4px 5px; border-radius: 5px; background: var(--editor); box-shadow: inset 0 0 0 1px var(--line); }
+.trk-frames i { flex: 1; min-width: 2px; height: 10px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 75%, transparent); }
+.trk-frames .odd i { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.trk-frames small { flex: none; margin-left: 4px; font: 11px var(--font-code); color: var(--fg-3); }
+
+.trk-seg { display: inline-flex; flex: none; padding: 2px; gap: 2px; border-radius: 7px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.trk-seg button { height: 22px; padding: 0 9px; border: 0; border-radius: 5px; background: none; color: var(--fg-3); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.trk-seg button:hover { color: var(--fg); }
+.trk-seg button.on { background: var(--panel-2); color: var(--fg); box-shadow: 0 0 0 1px var(--line-2); font-weight: 500; }
+.trk-sids { display: flex; flex-direction: column; gap: 8px; }
+.trk-sidpop .trk-pop-box { width: 380px; }
+.trk-sids > .trk-seg { align-self: stretch; }
+.trk-sids > .trk-seg button { flex: 1; height: 26px; }
+.trk-sid { display: grid; grid-template-columns: 40px 1fr auto auto; align-items: center; gap: 8px; min-height: 26px; }
+.trk-sid > span { font-weight: 600; color: var(--fg); font-size: 12.5px; }
+.trk-sid > small { font-size: 11.5px; color: var(--fg-3); white-space: nowrap; }
+.trk-sid > .trk-seg { grid-column: 4; }
+.trk-sid select, .trk-select, .trk-export select { height: 26px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); padding: 0 6px; font-size: 12px; max-width: 128px; }
+.trk-select { width: 100%; max-width: none; height: 28px; }
+.trk-more .trk-pop-box { width: auto; }
+.trk-more-in { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.trk-more-in .trk-step { justify-content: flex-end; }
+.trk-more-in .trk-step-l { flex: 1; }
+
+/* what a narrower tab leaves out, first what is least needed (the numbers: the bar's own width) */
+@container trkbar (max-width: 1240px) {
+  .trk-bar-hand { display: none; }
+  .trk-more { display: block; order: 9; }
+  .trk-tempo .trk-chip small { display: none; }
+}
+@container trkbar (max-width: 1060px) {
+  .trk-vol-line { width: 60px; }
+  .trk-title { max-width: 140px; }
+}
+@container trkbar (max-width: 960px) {
+  .trk-vol-line, .trk-bar-sep { display: none; }
+  .trk-play-b { min-width: 0; }
+  /* (the scene's name is marked in the arrangement and the clips) */
+  .trk-place-n { display: none; }
+  .trk-place { flex: none; min-width: 0; }
+  .trk-view button { min-width: 0; padding: 0 9px; }
+}
+@container trkbar (max-width: 800px) {
+  .trk-undo, .trk-play-b span, .trk-tempo .trk-chip span { display: none; }
+}
+
+/* ---------- song info ---------- */
+.trk-dialogs h3 { margin: 14px 0 7px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; color: var(--fg-2); }
+.modal.trk-info { width: min(470px, 100%); }
+.trk-text > span { display: flex; justify-content: space-between; }
+.trk-text small { color: var(--fg-3); }
+.trk-facts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 0; }
+.trk-facts > div { display: flex; flex-direction: column-reverse; padding: 7px 9px; border-radius: 7px; background: var(--editor); box-shadow: inset 0 0 0 1px var(--line); }
+.trk-facts dt { font-size: 11px; color: var(--fg-3); }
+.trk-facts dd { margin: 0; font: 600 15px var(--font-code); color: var(--fg); }
+.trk-facts dd small { display: block; font: 10.5px var(--font-ui); color: var(--warn); }
+.trk-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- export ---------- */
+.modal.trk-export { width: min(880px, 100%); }
+.trk-ex { display: grid; grid-template-columns: 212px minmax(0, 1fr); min-height: 0; flex: 1 1 auto; border-top: 1px solid var(--line); margin-top: 4px; }
+.trk-kinds { display: flex; flex-direction: column; gap: 3px; padding: 10px 8px; border-right: 1px solid var(--line); background: var(--bg); border-bottom-left-radius: 10px; overflow: auto; }
+.trk-kinds button { display: grid; grid-template-columns: 22px 1fr auto; gap: 9px; align-items: center; padding: 9px 9px; border: 0; border-radius: 7px; background: none; color: var(--fg-2); text-align: left; cursor: pointer; }
+.trk-kinds button:hover { background: var(--row-hover); }
+.trk-kinds button.on { background: var(--sel); color: var(--fg); box-shadow: inset 2px 0 0 var(--accent); }
+.trk-kinds span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.trk-kinds b { font-weight: 600; font-size: 12.5px; }
+.trk-kinds small { font-size: 11px; line-height: 1.3; color: var(--fg-3); }
+.trk-kinds code { align-self: start; font: 11px var(--font-code); color: var(--fg-3); padding-top: 2px; }
+.trk-kinds .on code { color: var(--accent-hi); }
+.trk-ex-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: min(500px, calc(100vh - 90px)); }
+.trk-ex-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 4px; }
+.trk-ex .modal-foot { margin-top: 0; }
+.trk-ex-two { display: grid; grid-template-columns: minmax(0, 1fr) 346px; gap: 20px; }
+.trk-ex-two > div:last-child { padding-top: 20px; }
+.trk-ex-at { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; margin: 6px 0 12px; }
+.trk-ex-at label { display: flex; align-items: center; gap: 8px; color: var(--fg-2); font-size: 12px; }
+.trk-ex-at input { width: 74px; height: 28px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); padding: 0 8px; font: 13px var(--font-code); outline: none; user-select: text; }
+.trk-ex-at input:focus { border-color: var(--accent); }
+.trk-ex-at input.bad { border-color: var(--err); }
+.trk-map > div { position: relative; height: 20px; border-radius: 5px; background: var(--editor); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.trk-map > div i { position: absolute; top: 0; bottom: 0; }
+.trk-map .low, .trk-map .rom { background: repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 7px); }
+.trk-map .io { background: var(--line-2); }
+.trk-map .song { background: var(--accent); border-radius: 2px; min-width: 3px; transition: opacity 0.15s; }
+.trk-map.busy .song { opacity: 0.45; }
+.trk-map > span { position: relative; display: block; height: 14px; }
+.trk-map small { position: absolute; top: 2px; font: 10px var(--font-code); color: var(--fg-3); }
+.trk-facts.four { grid-template-columns: 1.3fr 1.1fr 1.45fr 1.2fr; }
+.trk-facts.four dd { font-size: 13.5px; white-space: nowrap; }
+.trk-facts dd small.ok { display: inline; margin-left: 7px; color: var(--fg-3); font-size: 11px; }
+.trk-warnings { display: flex; flex-direction: column; gap: 5px; margin: 10px 0 0; color: var(--warn); font-size: 12px; line-height: 1.4; }
+.trk-warnings span { display: grid; grid-template-columns: 18px 1fr; }
+.trk-warnings .icon { margin-top: 2px; }
+.trk-source { position: relative; margin: 12px 0 8px; }
+.trk-source .btn { position: absolute; top: 7px; right: 14px; }
+.trk-source pre { margin: 0; height: 262px; overflow: auto; padding: 10px 12px; border-radius: 7px; background: var(--editor); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-2); font: 11.5px/1.5 var(--font-code); user-select: text; outline: none; }
+.trk-explain { margin: 4px 0 12px; color: var(--fg-2); font-size: 12.5px; line-height: 1.5; }
+.trk-ask { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 34px; color: var(--fg-2); font-size: 12.5px; }
+.trk-ask .trk-select { width: 260px; }
+
+/* ---------- import ---------- */
+.modal.trk-import { width: min(560px, 100%); }
+.trk-tune { display: flex; align-items: center; gap: 12px; margin: 2px 0 12px; padding: 11px 12px; border-radius: 8px; background: var(--editor); box-shadow: inset 0 0 0 1px var(--line); }
+.trk-tune > .icon { flex: none; color: var(--g-music); }
+.trk-tune > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.trk-tune b { font-size: 14px; font-weight: 600; }
+.trk-tune b, .trk-tune span, .trk-tune small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk-tune span { color: var(--fg-2); }
+.trk-tune small { font-size: 11.5px; color: var(--fg-3); }
+.trk-working { padding: 6px 0 10px; }
+.trk-working p { margin: 4px 0 9px; }
+.trk-working small { color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.trk-run { height: 5px; margin-bottom: 9px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.trk-run i { display: block; width: 34%; height: 100%; border-radius: 3px; background: var(--accent); animation: trk-run 1.5s ease-in-out infinite alternate; }
+.trk-run.part i { animation: none; transition: width 0.15s linear; }
+@keyframes trk-run { from { transform: translateX(0); } to { transform: translateX(194%); } }
+.trk-report > p { margin: 0 0 10px; color: var(--fg-2); }
+.trk-exact { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.trk-exact > b { flex: none; font: 600 34px/1 var(--font-code); letter-spacing: -0.03em; color: var(--fg); }
+.trk-exact > b small { font-size: 17px; color: var(--fg-3); margin-left: 2px; }
+.trk-exact > div { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.trk-exact span { font-weight: 600; }
+.trk-exact div > i { display: block; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.trk-exact div > i i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.trk-exact div small { color: var(--fg-3); font-size: 11.5px; }
+.trk-notes { margin: 0; padding-left: 17px; max-height: 168px; overflow: auto; color: var(--fg-2); font-size: 12px; line-height: 1.45; }
+.trk-notes li + li { margin-top: 5px; }
+@media (max-width: 760px) {
+  .trk-ex { grid-template-columns: minmax(0, 1fr); }
+  .trk-kinds { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); }
+  .trk-kinds small, .trk-kinds code { display: none; }
+  .trk-ex-two { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

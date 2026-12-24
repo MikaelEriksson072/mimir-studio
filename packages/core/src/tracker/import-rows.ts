@@ -1,0 +1,128 @@
+/* The rows of a tune that is listened to (spec 10.10): where each row of the tracker starts, found from the frames the
+ * notes start in. A row may last 3 to 63 frames. Most tunes have rows of one length; some swing, a long row and a short
+ * one in turn, or go round after three; some change on the way. So the lengths that fit parts of the tune are gathered
+ * first, and then the way through the whole of it is taken that leaves the fewest notes beside a row, with few changes
+ * and no more rows than needed. */
+import { SPEED_MAX, SPEED_MIN } from './song';
+
+export interface TrkRowGrid {
+  /** the frame each row starts in, and last the frame after the last row */
+  rows: number[];
+  /** the lengths of an even and of an odd row where the tune goes its usual way */
+  speed: [number, number];
+  /** the share of the notes that start with a row */
+  onGrid: number;
+  /** how often the lengths change on the way */
+  changes: number;
+}
+
+/** what a row costs, what a change of the lengths costs, and what rows of different lengths cost: in notes beside
+ *  their row */
+const ROW = 0.04, CHANGE = 5, SWING = 0.012;
+/** the lengths of rows that go round: one, two or three */
+type Lengths = readonly number[];
+const sum = (l: Lengths): number => l.reduce((a, b) => a + b, 0);
+/** what a row of these lengths costs */
+const rowCost = (l: Lengths): number => ROW + SWING * (l.length - 1);
+
+/** The rows from the first note to `end`. `starts`: the frames notes start in, one entry for each note. */
+export function trkRowGrid(starts: readonly number[], end: number): TrkRowGrid {
+  const at = [...starts].sort((a, b) => a - b), from = at[0] ?? 0, n = Math.max(1, end - from);
+  const hits = new Uint8Array(n);
+  for (const s of at) if (s < end) hits[s - from]++;
+  const ways = candidates(hits, n), kinds = ways.length;
+  // the way through: a state is a way to go and the frame within it
+  const first: number[] = [];
+  let states = 0;
+  for (const l of ways) { first.push(states); states += sum(l); }
+  // of each state: the row that starts there (its number and one, 0: none), and whether another way may be taken after it
+  const edge = new Uint8Array(states), ok = new Uint8Array(states), kind = new Uint8Array(states);
+  ways.forEach((l, k) => { let p = first[k]; l.forEach((d, i) => { edge[p] = i + 1; for (let j = 0; j < d; j++) { kind[p + j] = k; ok[p + j] = j >= SPEED_MIN - 1 ? 1 : 0; } p += d; }); });
+  const turned = new Uint8Array(n * kinds), came = new Uint16Array(n);
+  let v = new Float64Array(states), w = new Float64Array(states);
+  for (let t = 0; t < n; t++) {
+    let best = Infinity, who = 0;
+    if (t) for (let s = 0; s < states; s++) if (ok[s] && v[s] < best) { best = v[s]; who = s; }
+    came[t] = who;
+    const h = hits[t];
+    for (let k = 0; k < kinds; k++) {
+      const o = first[k], len = sum(ways[k]), row = rowCost(ways[k]);
+      for (let p = 0; p < len; p++) {
+        const e = edge[o + p];
+        let c = t ? v[o + (p ? p - 1 : len - 1)] : e ? 0 : Infinity;
+        if (e) {
+          if (t && best + CHANGE < c) { c = best + CHANGE; turned[t * kinds + k] |= 1 << e; }
+          c += row;
+        } else c += h;
+        w[o + p] = c;
+      }
+    }
+    [v, w] = [w, v];
+  }
+  let s = 0;
+  for (let i = 1; i < states; i++) if (v[i] < v[s]) s = i;
+  const rows: number[] = [], used = new Map<number, number>();
+  let changes = 0;
+  for (let t = n - 1; t >= 0; t--) {
+    const k = kind[s], e = edge[s];
+    used.set(k, (used.get(k) ?? 0) + 1);
+    if (e) {
+      rows.push(t + from);
+      if (t && turned[t * kinds + k] & (1 << e)) { s = came[t]; changes++; continue; }
+    }
+    s = s > first[k] ? s - 1 : first[k] + sum(ways[k]) - 1;
+  }
+  rows.reverse();
+  // the lengths most of the tune goes by, in the order its first two rows have
+  const [k] = [...used].sort((x, y) => y[1] - x[1])[0] ?? [0], l = ways[k], speed: [number, number] = l.length === 2 ? [l[0], l[1]] : [Math.max(...l), Math.max(...l)];
+  if (rows.length > 2 && speed[0] !== speed[1] && rows[1] - rows[0] === speed[1] && rows[2] - rows[1] === speed[0]) speed.reverse();
+  // (the last row as long as the others are; none longer than a row can be)
+  rows.push(Math.max(end, rows[rows.length - 1] + speed[(rows.length + 1) & 1]));
+  const out: number[] = [];
+  for (let i = 0; i < rows.length; i++) { out.push(rows[i]); while (i + 1 < rows.length && rows[i + 1] - out[out.length - 1] > SPEED_MAX) out.push(out[out.length - 1] + 30); }
+  const set = new Set(out);
+  return { rows: out, speed, onGrid: at.length ? at.filter(x => set.has(x)).length / at.length : 1, changes };
+}
+
+/** The lengths of rows that fit some part of the tune, the best few. */
+function candidates(hits: Uint8Array, n: number): Lengths[] {
+  const votes = new Map<string, number>(), WINDOW = 400, all: number[][] = [];
+  for (let len = SPEED_MIN * 2; len <= 48; len++) for (let a = SPEED_MIN; a * 2 <= len; a++) if (len - a < 2 * a) all.push([a, len - a]);
+  // (a row twice the other is left out: the short one alone says the same)
+  for (let len = 10; len <= 26; len++) if (len % 3) { const a = Math.floor(len / 3); all.push(len % 3 === 1 ? [a, a, a + 1] : [a, a + 1, a + 1]); }
+  for (let from = 0; from === 0 || from + WINDOW / 2 < n; from += WINDOW / 2) {
+    const ev: number[] = [];
+    let notes = 0;
+    for (let t = from; t < Math.min(n, from + WINDOW); t++) if (hits[t]) { ev.push(t - from); notes += hits[t]; }
+    if (ev.length < 4) continue;
+    const found = new Map<number, { key: string; score: number }>();
+    let h = new Float64Array(0), was = 0;
+    for (const l of all) {
+      const len = sum(l), same = l.length === 2 && l[0] === l[1];
+      if (len !== was) { h = new Float64Array(len); for (const t of ev) h[t % len] += hits[from + t]; was = len; }
+      const cost = l.length * WINDOW / len * (same ? ROW : rowCost(l)) + (same ? 0 : 0.5 * (l.length - 1));
+      for (let p = 0; p < len; p++) {
+        let s = -cost, at = p;
+        for (const d of l) { s += h[at % len]; at += d; }
+        s /= notes;
+        const id = len + (l.length === 3 ? 100 : 0), f = found.get(id);
+        if (!f || s > f.score) found.set(id, { key: (same ? [l[0]] : l).join(' '), score: s });
+      }
+    }
+    [...found.values()].sort((x, y) => y.score - x.score).slice(0, 3).forEach((f, i) => { if (f.score > 0.3) votes.set(f.key, (votes.get(f.key) ?? 0) + f.score * [1, 0.4, 0.2][i]); });
+  }
+  // a row as long as two or three of a tracker's is cut: its notes may start on those too, and an editor has its beats
+  const out: Lengths[] = [], add = (l: Lengths) => { if (!out.some(x => x.join() === l.join())) out.push(l); };
+  for (const [key] of [...votes].sort((x, y) => y[1] - x[1]).slice(0, 14)) {
+    const l = key.split(' ').map(Number);
+    let x = l[0];
+    if (l.length === 1) { for (const d of [2, 3, 2]) if (x > 10 && x % d === 0 && x / d >= 4) x /= d; add([x]); continue; }
+    // (two of the tracker's rows and three: again the short one says it)
+    let g = l[0], r = l[1];
+    while (r) [g, r] = [r, g % r];
+    add(l.length === 2 && g >= 4 ? [g] : l);
+  }
+  if (!out.length) add([6]);
+  add([SPEED_MIN]);
+  return out;
+}

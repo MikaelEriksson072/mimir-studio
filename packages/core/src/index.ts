@@ -257,6 +257,7 @@ export { addPlaylist, addPlaylistTunes, LIBRARY_PLAYLISTS, movePlaylistTune, new
 export { charsetFile, fileStem, isLibraryFileName, LIBRARY_EXT, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, LIBRARY_MAX_BYTES, LIBRARY_SNAPSHOT_MAX_BYTES, libraryMaxBytes, LIBRARY_READS, libraryHash, libraryIndexJson, libraryItems, libraryRange, librarySourceText, libraryStem, readLibraryFile, readLibraryIndex, safeFileName, sidWithTexts, spriteFile, tidyLibraryMedia, tidyLibraryTable, LIBRARY_ROW_MAX, uniqueLibraryName, type LibraryMedia, type LibraryColors, type LibraryDigi, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind, type LibrarySource } from './library';
 export { LIBRARY_IMPORT_EXT, libraryImport, libraryImportKinds, type LibraryImport } from './library-import';
 export { isLibraryTable, libraryColourRows, libraryTableBlock, libraryTableText, libraryTableValues, lohiWords, looksLikeColours, type LibraryTable, type LibraryTableKind } from './library-tables';
+export * from './tracker';
 export { knownRoutines, learnable, learnProject, learnRoutine, readRoutineLibrary, ROUTINE_MAX, ROUTINE_MIN, routineAt, routineSuggestions, sameRoutine, startsRoutine, type KnownRoutine, type Routine, type RoutineMatch } from './routines';
 export { DISK_KINDS, DiskEdit, diskKindOf, diskName, type DiskEntry, type DiskFileType, type DiskKind } from './c64/diskedit';
 export { isLnx, lnxFileBytes, makeLnx, readLnx, type LnxArchive, type LnxFile, type LnxType } from './c64/lnx';

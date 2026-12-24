@@ -1,0 +1,373 @@
+/* SidTracker (spec 10.10): a song made and heard, an instrument changed by its handles, clips started live, and the
+ * song's files: saved, opened, exported as a .sid and taken back from it. The user: "En sidtracker med sin egen
+ * specialitet för live spelningar ... våg former som man kan ändra med handtag i våg formen ... Fullt stöd för .sid". */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { makePsid } from '@mimir/core';
+import { expect, test } from './fixtures';
+import { statusBar, stubDialogs, toast, waitForListing } from './helpers';
+
+const bar = (page: Page) => page.getByRole('toolbar', { name: 'The song' });
+const grid = (page: Page) => page.getByRole('group', { name: /^Scene 1, \d+ rows/ });
+const title = (page: Page) => bar(page).getByRole('button', { name: /^Song info: / });
+async function fromTrkFile(page: Page, item: string | RegExp): Promise<void> {
+  await bar(page).getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: item }).click();
+}
+async function openTracker(page: Page): Promise<void> {
+  await waitForListing(page);
+  await page.getByRole('tab', { name: 'SidTracker', exact: true }).click();
+  await expect(bar(page)).toBeVisible({ timeout: 30_000 });
+}
+
+const plays = (page: Page) => expect(bar(page).getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+const still = (page: Page) => expect(bar(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+
+test('a new song says where to begin: the demo song, or a sound that the keys then play as it was heard', async ({ page }) => {
+  await openTracker(page);
+  const card = page.getByRole('region', { name: 'Where to begin' }), name = page.getByRole('textbox', { name: 'The instrument\'s name' });
+
+  await test.step('played, the empty song says why nothing is heard', async () => {
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect(page.getByRole('status').filter({ hasText: 'No notes yet, so nothing is heard' })).toBeVisible();
+    await page.keyboard.press('Space');
+    await still(page);
+    await expect(card).toBeVisible();
+  });
+
+  await test.step('the demo song is opened and plays, with an instrument shown that is heard', async () => {
+    await card.getByRole('button', { name: /^Play the demo song/ }).click();
+    await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+    await plays(page);
+    await expect(card).toBeHidden();
+    await expect(name).toHaveValue('Pluck');
+    await page.keyboard.press('Space');
+    await still(page);
+  });
+
+  await test.step('a ready-made bass is added, and the keys are in the octave it was heard in', async () => {
+    await fromTrkFile(page, 'New song');
+    await card.getByRole('button', { name: /^Pick a sound/ }).click();
+    const sounds = page.getByRole('dialog', { name: 'Ready-made sounds' });
+    await sounds.getByRole('button', { name: /^Acid bass/ }).click();
+    await sounds.getByRole('button', { name: 'Add', exact: true }).click();
+    await expect(sounds.getByRole('status')).toContainText('The keys play it in octave 2');
+    await page.keyboard.press('Escape');
+    await expect(sounds).toBeHidden();
+    await expect(card).toBeHidden();
+    await expect(name).toHaveValue('Acid bass');
+    await page.keyboard.press('z');
+    await expect(grid(page)).toContainText('C-2 02');
+  });
+});
+
+test('the tracker has its keys with the focus outside it, and is stopped from another tab', async ({ page }) => {
+  await openTracker(page);
+  await fromTrkFile(page, 'Open the demo song');
+  await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+  const tab = page.getByRole('tab', { name: 'SidTracker', exact: true });
+  /** the focus on nothing, as after a click on the status bar */
+  const outside = async () => { await statusBar(page).evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true); };
+
+  await test.step('Space, F1 and F2 play and stop from the tab row and from nowhere', async () => {
+    await outside();
+    await page.keyboard.press('F2');
+    await plays(page);
+    await page.keyboard.press('Space');
+    await still(page);
+    await tab.focus();
+    await page.keyboard.press('F1');
+    await plays(page);
+  });
+
+  await test.step('F5, F7 and F9 are not Mimir\'s there, and the song goes on', async () => {
+    const said = await page.locator('.toasts .toast').count();
+    for (const k of ['F5', 'F7', 'F9']) await page.keyboard.press(k);
+    await plays(page);
+    await expect(page.locator('.toasts .toast')).toHaveCount(said);
+    await expect(page.locator('[aria-modal=true]')).toHaveCount(0);
+    await outside();
+    await page.keyboard.press('F3');
+    await expect(page.getByRole('region', { name: 'Live', exact: true })).toBeVisible();
+    await page.keyboard.press('F3');
+    await expect(grid(page)).toBeVisible();
+  });
+
+  await test.step('from another tab it is stopped in the box of its own tab', async () => {
+    await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await tab.hover();
+    const box = page.getByRole('group', { name: 'SidTracker plays' });
+    await box.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(box).toBeHidden();
+    await tab.click();
+    await still(page);
+  });
+});
+
+test('the song may get shorter than the scene that plays: scenes deleted, or another song', async ({ page }) => {
+  await openTracker(page);
+  const scenes = page.getByRole('option', { name: /^Scene \d+, / }), last = scenes.last(), list = page.getByRole('listbox', { name: /^Scenes: / });
+  for (const how of ['the last scenes are deleted', 'a new song is made']) await test.step(how, async () => {
+    await fromTrkFile(page, 'Open the demo song');
+    await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+    await expect(scenes).toHaveCount(10);
+    await last.click({ position: { x: 14, y: 30 } });
+    await list.focus();
+    await page.keyboard.press('Shift+Enter');
+    await plays(page);
+    await expect(last).toHaveClass(/playing/);
+    if (how.startsWith('the last')) { for (const n of [9, 8]) { await page.getByRole('button', { name: 'Delete the scene' }).click(); await expect(scenes).toHaveCount(n); } await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await expect(scenes).toHaveCount(10); }
+    else { await fromTrkFile(page, 'New song'); await expect(title(page)).toHaveAccessibleName('Song info: Untitled song'); await still(page); await expect(scenes).toHaveCount(1); await expect(grid(page)).toBeVisible(); }
+    await expect(page.getByText('This panel hit an error')).toHaveCount(0);
+  });
+});
+
+test('a song is typed, played, shaped with a handle, saved, opened, exported as a .sid and taken back from it', async ({ workDir, app, page }) => {
+  await openTracker(page);
+  const song = join(workDir, 'first.mtrk'), sid = join(workDir, 'first.sid');
+
+  await test.step('a key writes a note where the cursor is, and Ctrl+Z takes it back', async () => {
+    await expect(title(page)).toHaveAccessibleName('Song info: Untitled song');
+    await grid(page).click({ position: { x: 70, y: 9 } });
+    await page.keyboard.press('z');
+    await expect(grid(page)).toContainText('C-4');
+    await expect(title(page)).toHaveAccessibleName('Song info: Untitled song, not saved');
+    await page.keyboard.press('Control+z');
+    await expect(grid(page)).not.toContainText('C-4');
+    // (as it was: there is nothing to save)
+    await expect(title(page)).toHaveAccessibleName('Song info: Untitled song');
+    await page.keyboard.press('Control+y');
+    await expect(grid(page)).toContainText('C-4');
+  });
+
+  await test.step('Space plays it, the place in the bar goes on, and Space stops it', async () => {
+    const place = page.locator('.trk-place');
+    await page.keyboard.press('Space');
+    await expect(bar(page).getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    await expect(place).toContainText('0:01', { timeout: 15_000 });
+    await page.keyboard.press('Space');
+    await expect(bar(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  });
+
+  await test.step('a handle in the envelope is dragged: the sound is another, and the drag is undone as one', async () => {
+    const release = page.getByRole('slider', { name: 'Release', exact: true });
+    const was = await release.getAttribute('aria-valuetext'), box = (await release.boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const dx of [-8, -20, -35]) await page.mouse.move(x + dx, y);
+    await page.mouse.up();
+    await expect(release).not.toHaveAttribute('aria-valuetext', was!);
+    await bar(page).getByRole('button', { name: /^Undo/ }).click();
+    await expect(release).toHaveAttribute('aria-valuetext', was!);
+    await release.press('ArrowLeft');
+    await expect(release).not.toHaveAttribute('aria-valuetext', was!);
+  });
+
+  await test.step('a dialog has the keys while it is open, and the tracker has them again after it', async () => {
+    await page.keyboard.press('Control+e');
+    const dialog = page.getByRole('dialog', { name: 'Export the song' });
+    await expect(dialog.getByRole('button', { name: 'Export .sid…' })).toBeFocused({ timeout: 30_000 });
+    const before = await grid(page).textContent();
+    await page.keyboard.press('x');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(await grid(page).textContent()).toBe(before);
+    await page.keyboard.press('Space');
+    await expect(bar(page).getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect(bar(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  });
+
+  await test.step('it is saved, and opened again as it was', async () => {
+    await title(page).click();
+    const info = page.getByRole('dialog', { name: 'Song info' });
+    await info.getByRole('textbox', { name: 'Name' }).fill('First steps');
+    await info.getByRole('textbox', { name: 'By' }).fill('Tester');
+    await page.keyboard.press('Escape');
+    await expect(info).toBeHidden();
+    await stubDialogs(app, { save: song });
+    await fromTrkFile(page, /^Save\b(?! as)/);
+    await expect(title(page)).toHaveAccessibleName('Song info: First steps');
+    await expect.poll(() => existsSync(song)).toBe(true);
+    const kept = JSON.parse(readFileSync(song, 'utf8')) as { title: string; author: string };
+    expect([kept.title, kept.author]).toEqual(['First steps', 'Tester']);
+
+    await fromTrkFile(page, 'New song');
+    await expect(title(page)).toHaveAccessibleName('Song info: Untitled song');
+    await expect(grid(page)).not.toContainText('C-4');
+    await stubDialogs(app, { open: [song] });
+    await fromTrkFile(page, /^Open…/);
+    await expect(title(page)).toHaveAccessibleName('Song info: First steps');
+    await expect(grid(page)).toContainText('C-4');
+  });
+
+  await test.step('changed and saved again, it goes in the file it has with no dialog', async () => {
+    const other = join(workDir, 'elsewhere.mtrk'), was = readFileSync(song, 'utf8');
+    await stubDialogs(app, { save: other });
+    await grid(page).click({ position: { x: 70, y: 9 } });
+    await page.keyboard.press('x');
+    await expect(title(page)).toHaveAccessibleName('Song info: First steps, not saved');
+    await page.keyboard.press('Control+s');
+    await expect(title(page)).toHaveAccessibleName('Song info: First steps');
+    await expect.poll(() => readFileSync(song, 'utf8') !== was).toBe(true);
+    expect(existsSync(other)).toBe(false);
+    // (the note as it was, for what follows)
+    await grid(page).click({ position: { x: 70, y: 9 } });
+    await page.keyboard.press('z');
+    await page.keyboard.press('Control+s');
+    await expect(title(page)).toHaveAccessibleName('Song info: First steps');
+  });
+
+  await test.step('exported as a .sid, which has the song\'s names and starts where the dialog says', async () => {
+    await fromTrkFile(page, /^Export…/);
+    const dialog = page.getByRole('dialog', { name: 'Export the song' });
+    await dialog.getByRole('textbox', { name: /address/ }).fill('2000');
+    const button = dialog.getByRole('button', { name: 'Export .sid…' });
+    await expect(dialog.locator('.trk-facts')).toContainText('$2000-', { timeout: 30_000 });
+    await expect(button).toBeEnabled();
+    await stubDialogs(app, { save: sid });
+    await button.click();
+    await expect(toast(page, /^Exported /)).toBeVisible();
+    await expect.poll(() => existsSync(sid)).toBe(true);
+    const b = readFileSync(sid);
+    expect(b.toString('latin1', 0, 4)).toBe('PSID');
+    expect(b.toString('latin1', 0x16, 0x36).replace(/\0+$/, '')).toBe('First steps');
+    expect([b.readUInt16BE(0x0a), b.readUInt16BE(0x0c), b.readUInt16LE(0x7c)]).toEqual([0x2000, 0x2003, 0x2000]);
+  });
+
+  await test.step('and the .sid gives the song back, notes and instrument', async () => {
+    await fromTrkFile(page, 'New song');
+    await expect(grid(page)).not.toContainText('C-4');
+    await stubDialogs(app, { open: [sid] });
+    await fromTrkFile(page, /^Import a \.sid/);
+    await expect(toast(page, /was made with SidTracker/)).toBeVisible({ timeout: 30_000 });
+    await expect(title(page)).toHaveAccessibleName(/^Song info: First steps/);
+    await expect(grid(page)).toContainText('C-4');
+  });
+});
+
+test('clips are started live, and unsaved work is asked about before another song is opened', async ({ page }) => {
+  await openTracker(page);
+  await fromTrkFile(page, 'Open the demo song');
+  await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+  await bar(page).getByRole('button', { name: 'Live', exact: true }).click();
+  const live = page.getByRole('region', { name: 'Live', exact: true });
+  const pad = live.getByRole('button', { name: /^Voice 1, scene 1: / });
+
+  await test.step('a pad starts its clip and is seen to play, another waits for its turn', async () => {
+    await expect(pad).toHaveAccessibleName(/stopped$/);
+    await pad.click();
+    await expect(pad).toHaveAccessibleName(/playing$/, { timeout: 15_000 });
+    await live.getByRole('button', { name: /^Voice 2, scene 1: / }).click();
+    await expect(live.getByRole('button', { name: /^Voice 2, scene 1: / })).toHaveAccessibleName(/playing$/, { timeout: 15_000 });
+  });
+
+  await test.step('the voice\'s head shows the instrument it sounds with, to be shaped', async () => {
+    await live.getByRole('button', { name: 'Voice 2: shape Pluck', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'The instrument\'s name' })).toHaveValue('Pluck');
+  });
+
+  await test.step('Space stops all at the next bar, the large button at once', async () => {
+    await page.keyboard.press('Space');
+    await expect(pad).toHaveAccessibleName(/stopped$/, { timeout: 15_000 });
+    await page.keyboard.press('Space');
+    await expect(pad).toHaveAccessibleName(/playing$/, { timeout: 15_000 });
+    await live.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(pad).toHaveAccessibleName(/stopped$/);
+  });
+
+  await test.step('a changed song is not thrown away without asking', async () => {
+    await bar(page).getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('slider', { name: 'Release', exact: true }).press('ArrowLeft');
+    await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk, not saved');
+    await fromTrkFile(page, 'New song');
+    const ask = page.locator('.trk-dialogs').getByRole('dialog');
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk, not saved');
+    await fromTrkFile(page, 'New song');
+    await ask.getByRole('button', { name: /without saving|Do not save|Don.t save/ }).click();
+    await expect(title(page)).toHaveAccessibleName('Song info: Untitled song');
+  });
+});
+
+test('a set is recorded live: its sound is saved, and its clips become a scene', async ({ workDir, app, page }) => {
+  await openTracker(page);
+  await fromTrkFile(page, 'Open the demo song');
+  await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+  await page.keyboard.press('F3');
+  const live = page.getByRole('region', { name: 'Live', exact: true }), set = live.getByRole('group', { name: 'The set you recorded' });
+  const pad = live.getByRole('button', { name: /^Voice 1, scene 1: / }), taken = live.getByRole('button', { name: /^Scene 11, / });
+
+  await test.step('F4 records, Space starts the scene, and F4 ends the set while the music goes on', async () => {
+    await page.keyboard.press('F4');
+    await expect(live.getByRole('button', { name: 'Stop recording the set' })).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect(pad).toHaveAccessibleName(/playing$/, { timeout: 15_000 });
+    await expect(live.getByRole('timer', { name: 'Bar and beat' })).toContainText('3.', { timeout: 30_000 });
+    await page.keyboard.press('F4');
+    await expect(set.getByRole('status')).toContainText(/^\d bars, 0:\d\d of sound/, { timeout: 15_000 });
+    await expect(live.getByRole('button', { name: 'Record the set' })).toBeVisible();
+    await expect(pad).toHaveAccessibleName(/playing$/);
+  });
+
+  await test.step('its sound is a .wav that is not silent', async () => {
+    const wav = join(workDir, 'set.wav');
+    await stubDialogs(app, { save: wav });
+    await set.getByRole('button', { name: 'Save the sound (.wav)…' }).click();
+    await expect(toast(page, /^Saved .*set\.wav/)).toBeVisible({ timeout: 30_000 });
+    await expect.poll(() => existsSync(wav)).toBe(true);
+    const b = readFileSync(wav), rate = b.readUInt32LE(24), channels = b.readUInt16LE(22), bytes = b.readUInt32LE(40);
+    expect([b.toString('latin1', 0, 4), b.toString('latin1', 8, 12), b.readUInt16LE(34)]).toEqual(['RIFF', 'WAVE', 16]);
+    expect(b.length).toBe(44 + bytes);
+    expect(bytes / 2 / channels / rate).toBeGreaterThan(2);
+    let loud = 0;
+    for (let at = 44; at + 1 < b.length; at += 2) loud = Math.max(loud, Math.abs(b.readInt16LE(at)));
+    expect(loud).toBeGreaterThan(1000);
+  });
+
+  await test.step('made into a scene it is a new row of pads, and nothing stops', async () => {
+    await expect(taken).toHaveCount(0);
+    await set.getByRole('button', { name: 'Add it to the song as scenes' }).click();
+    await expect(set.getByRole('button', { name: 'Added to the song' })).toBeDisabled();
+    await expect(taken).toHaveAccessibleName(/^Scene 11, Take 1/);
+    await expect(taken).toBeInViewport();
+    await expect(pad).toHaveAccessibleName(/playing$/);
+    await set.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(set).toBeHidden();
+  });
+
+  await test.step('the new scene is played with Space, once all is stopped', async () => {
+    await live.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(pad).toHaveAccessibleName(/stopped$/);
+    await page.keyboard.press('Space');
+    await expect(taken).toHaveAccessibleName(/, playing/, { timeout: 15_000 });
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Space');
+    await expect(live.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  });
+});
+
+test('a .sid by someone else is listened to and written down', async ({ workDir, app, page }) => {
+  // A player of a few bytes: init sets the sound up, play counts frames and starts a note anew each 24 of them
+  const code = Uint8Array.of(
+    0xa9, 0x0f, 0x8d, 0x18, 0xd4, 0xa9, 0x09, 0x8d, 0x05, 0xd4, 0xa9, 0x00, 0x8d, 0x06, 0xd4, 0x85, 0xfb, 0x60, // $1000 init
+    0xa5, 0xfb, 0xd0, 0x0f, 0xa9, 0x67, 0x8d, 0x00, 0xd4, 0xa9, 0x11, 0x8d, 0x01, 0xd4, 0xa9, 0x21, 0x8d, 0x04, 0xd4, // $1012 play
+    0xe6, 0xfb, 0xa5, 0xfb, 0xc9, 0x0c, 0xd0, 0x05, 0xa9, 0x20, 0x8d, 0x04, 0xd4, 0xc9, 0x18, 0xd0, 0x04, 0xa9, 0x00, 0x85, 0xfb, 0x60);
+  const file = join(workDir, 'other.sid');
+  writeFileSync(file, makePsid(code, 0x1000, 0x1000, 0x1012, 'Somebody else'));
+  await openTracker(page);
+  await stubDialogs(app, { open: [file] });
+  await fromTrkFile(page, /^Import a \.sid/);
+  const dialog = page.getByRole('dialog', { name: 'Import a .sid' });
+  await expect(dialog).toContainText('Somebody else', { timeout: 30_000 });
+  await dialog.getByRole('button', { name: '1 min', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Listen and write it down' }).click();
+  await expect(dialog).toContainText(/Mimir listened to .* and wrote it down/, { timeout: 60_000 });
+  await dialog.getByRole('button', { name: 'Open the song' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(title(page)).toHaveAccessibleName(/^Song info: Somebody else/);
+  await expect(grid(page)).toContainText(/C-4/);
+});

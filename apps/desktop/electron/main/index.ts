@@ -100,9 +100,9 @@ function buildMenu() {
 
 app.whenReady().then(() => {
   if (handedOver) return;
-  // the app's own page may write to the clipboard ("Copy file", "Copy command"); everything else
-  // (camera, notifications, geolocation …) is denied
-  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(permission === 'clipboard-sanitized-write' && isTrustedUrl(wc.getURL())));
+  // the app's own page may write to the clipboard ("Copy file", "Copy command") and hear MIDI keyboards (SidTracker);
+  // everything else (camera, notifications, geolocation, MIDI's own messages to an instrument …) is denied
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback((permission === 'clipboard-sanitized-write' || permission === 'midi') && isTrustedUrl(wc.getURL())));
   // told to the app's own windows (not DeepSID's) that are still there (tellWindows: one that is closing is left out)
   const tell = (channel: string, value: unknown) => tellWindows(BrowserWindow.getAllWindows(), isTrustedUrl, channel, value);
   app.on('second-instance', (_e, _argv, _cwd, data) => {
@@ -138,7 +138,7 @@ app.whenReady().then(() => {
     // (Open in Mimir on a project or a source: its folder, as the project or the Assembler opens it there)
     allow: dir => { policy.allow(dir); },
     settings: () => settings.get(), trash: p => shell.trashItem(p), reveal: (p) => { void shell.openPath(p); },
-    dropped: (dir, name) => recent.remember(name ? recentKindOfFile(name) : 'prg', dir),
+    dropped: (dir, name, tracker) => recent.remember(tracker ? 'tracker' : name ? recentKindOfFile(name) : 'prg', dir),
     // Pack and Unpack: Brokkr and Sindri, each in a worker thread; Sindri with the user's VICE's ROMs, as in the app
     pack: req => packInWorker(req), unpack: (prg, disk) => unpackInWorker(prg, c64Roms(settings.get().vicePath), disk),
     folders: () => [

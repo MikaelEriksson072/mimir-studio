@@ -41,6 +41,7 @@ const api: KrApi = {
   c64Roms: () => invoke(CHANNELS.toolchainRoms),
   pack: req => invoke(CHANNELS.toolchainPack, req),
   saveFile: req => invoke(CHANNELS.fileSave, req),
+  saveFileMore: req => invoke(CHANNELS.fileSaveMore, req),
   pickFiles: req => invoke(CHANNELS.filePick, req ?? {}),
   saveGuidePdf: req => invoke(CHANNELS.guidePdf, req),
   playInDeepSid: req => invoke(CHANNELS.deepSidPlay, req),

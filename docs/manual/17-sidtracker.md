@@ -1,0 +1,761 @@
+# SidTracker
+
+SidTracker is a music program for the C64's sound chip, the SID. You write notes in patterns, shape the sounds with
+handles you drag, also while the song plays, and play the song live: start its parts from pads, move the filter by hand
+and record what you did. The result can be a `.sid` file, a program that starts on any C64, source for Kick Assembler or
+a sound file.
+
+It is the **SidTracker** tab, always there and in every kind of project; the start screen has a button for it too. The
+song belongs to no project: it is a file of its own, and Mimir keeps the song you have open until the next start, saved
+or not.
+
+A few words that are used all through this part:
+
+| Word | What it is |
+|---|---|
+| **Voice** | The SID has three, and each plays one note at a time. With two SIDs there are six. |
+| **Channel** | A column of the song: a voice, or the **Samples** at the far right. |
+| **Pattern** | Some rows of notes for one channel. It can be used in many places. |
+| **Scene** | A part of the song (an intro, a verse): one pattern for each channel, played together. |
+| **Instrument** | A sound: its waveform, its envelope and what moves in it. |
+
+## The first five minutes
+
+1. **Hear a song.** Click the **SidTracker** tab. A new song has a card, **Where to begin**. Click **Play the demo
+   song**: *Ratatosk* opens and plays. `Space` stops it, and `Space` plays it again.
+2. **Change it while it plays.** The keys are on voice 2 and its instrument, *Pluck*, is shown at the foot. Click
+   **Saw** in **Waveform**: the sound is another at once. In **Envelope**, drag the middle handle to the left: the notes
+   become shorter. `Ctrl+Z` takes each change back.
+3. **Start a song of your own.** Stop the demo with `Space`, then **File → New song**. If Mimir asks **Save the song
+   first?**, the demo has changes you made: **Don't save** lets them go. On the card, click **Pick a sound**. Click a
+   sound to hear it, and **Add** to have it in the song. Close the box with `Esc`.
+4. **Play it.** The computer's keys are a piano: `Z` `X` `C` `V` `B` `N` `M` are the white keys of one octave. Each note
+   is written at the cursor too, which moves down a row. `Delete` clears a row.
+5. **Only try.** To play without writing, press `F4`: the red dot (**Write notes**) goes out. `F4` lights it again.
+6. **Hear it.** `F1` plays the song from the start. Notes you play while it goes are written where they sound.
+7. **Save it.** `Ctrl+S`.
+
+## The window
+
+<!-- shot: sidtracker-window
+setup: Quick work; the SidTracker tab; File → Open the demo song; scene 3 played for some seconds
+area: the whole window
+callouts:
+1. the SidTracker tab, with its bars as the song plays
+2. the bar
+3. the scenes
+4. the patterns
+5. the instruments and samples
+6. the instrument's designer
+7. the piano
+-->
+![SidTracker's Edit view with the demo song playing: the scenes, the patterns, the instruments, the designer and the piano](images/sidtracker-window.png)
+
+1. **The tab** — while a song plays, its icon is three bars that move with the music.
+2. **The bar** — the file, play, the tempo, the view, the SIDs and the volume.
+3. **Scenes** — the song from its first part to its last.
+4. **Patterns** — the notes of the scene that is picked.
+5. **Instruments** and **Samples** — the song's sounds.
+6. **The designer** — the instrument that is picked, as panels with handles.
+7. **The piano** — which channel the keys play, the octave and MIDI.
+
+There are two views, and `F3` goes between them: **Edit**, shown here, to write the song, and [Live](#the-live-view), to
+play it. The song goes on when you change view.
+
+It also goes on when you show another tab of Mimir. To stop it from there, point at the **SidTracker** tab and press
+**Stop** in the box that opens. A program running in Mimir's C64 is silent while SidTracker plays.
+
+### The bar
+
+<!-- shot: sidtracker-bar
+setup: as sidtracker-window
+area: the bar
+callouts:
+1. File
+2. the song's name
+3. Play or Stop, with its menu
+4. Loop the scene
+5. Write notes
+6. the place in the song
+7. the tempo
+8. Edit and Live
+9. Octave
+10. Step
+11. Follow the song
+12. Undo and Redo
+13. the SIDs
+14. the volume
+-->
+![SidTracker's bar while the demo song plays](images/sidtracker-bar.png)
+
+1. **File** — new, open, the demo song, save, import, export and **Song info…**
+2. **The song's name** — opens **Song info**. A dot beside it: something is not saved.
+3. **Play** or **Stop** (`Space`) — the arrow beside it has **Play from the start** (`F1`), **Play from this scene**
+   (`F2`), **Play from the cursor** (`Shift+Space`) and **Play this scene round and round** (`Ctrl+Space`).
+4. **Loop the scene** — the scene that plays goes round until you turn it off.
+5. **Write notes** (`F4`) — what you play is written in the pattern.
+6. **The place** — the scene, the bar and the beat, and the time.
+7. **Tempo** — see [below](#tempo).
+8. **Edit** and **Live** (`F3`).
+9. **Octave** — the octave of the lower row of keys, 0 to 7.
+10. **Step** — how many rows the cursor goes down after a note, 0 to 16.
+11. **Follow the song** — the patterns follow what plays. Click it off to work in one place while the song goes on.
+12. **Undo** and **Redo** — their tips say what they take back. The last 300 changes can be undone.
+13. **The SIDs** — one or two, the model of each, and PAL or NTSC. See [Two SIDs](#two-sids).
+14. **The volume** — the volume in Mimir and a level meter. It is not a part of the song.
+
+The loudspeaker, **Sound**, has the same volume, the **Delay** from a key to its sound, and with two SIDs their
+**Width**. A short delay is best to play by hand. If the sound crackles, make it longer. In a narrow window some of the
+bar's parts are in **More**.
+
+### Tempo
+
+Click the tempo to open its box:
+
+- **Slower**, **Faster** and the slider set the beats a minute. A C64 plays a row in whole frames, 50 a second, so the
+  tempo goes in steps. Between two of them, every other row is a frame longer.
+- **Swing** makes every other row longer and the one after it shorter.
+- **Rows a beat** and **Beats a bar** say how the rows are counted. The lines in the patterns, the clock and the Live
+  view's bars go by them.
+
+A new song has 6 frames a row and 4 rows a beat: 125 beats a minute.
+
+### Song info
+
+**File → Song info…** has the name, who it is by and when it was released (32 characters each, as a `.sid` holds them),
+the SIDs, and what happens **After the last scene**: the song ends, starts again, or goes on from a scene. **What is in
+it** counts the scenes, patterns, instruments and samples. **Clean up** removes the patterns and instruments nothing
+uses and makes equal patterns one.
+
+## Patterns
+
+<!-- shot: sidtracker-patterns
+setup: as sidtracker-window, stopped, scene 1; the cursor on the command of voice 1's first row
+area: the patterns
+callouts:
+1. the row numbers
+2. the head of a voice
+3. Mute and Solo
+4. the pattern's name
+5. the lane
+6. a row
+7. the line at the foot
+-->
+![The patterns of the demo song's first scene, the cursor on a command of voice 1](images/sidtracker-patterns.png)
+
+1. **The row numbers** — drag in them to mark rows in every channel.
+2. **The head of a voice** — its name and the instrument it sounds with. Click it: the keys play that voice and the
+   designer shows its instrument.
+3. **M** and **S** — mute the channel, or hear only it (solo).
+4. **The pattern** — click its name to choose another one for this channel. The three dots have the rest.
+5. **The lane** — the same notes drawn by their pitch.
+6. **A row** — a note, an instrument and a command.
+7. **The foot** — what is at the cursor, in words, with a slider for a command's value. **Command…** opens the list of
+   commands.
+
+A row reads `C-4 01 40F`:
+
+| Part | What it is |
+|---|---|
+| `C-4` | The note and its octave, `C-0` to `B-7`. `===` lets the note go. |
+| `01` | The instrument (the sample, in the **Samples** channel), in hexadecimal. |
+| `4` | A command. |
+| `0F` | The command's value, in hexadecimal. |
+
+A pattern shorter than its scene goes round, and the rounds after the first are paler. A channel without a pattern has
+the buttons **New** and **Choose…**.
+
+### Writing notes
+
+Notes are written while **Write notes** (`F4`) is on, as it is to begin with. The keys go by their place, so they are
+the same on every keyboard:
+
+| Keys | Notes |
+|---|---|
+| `Z` `S` `X` `D` `C` `V` `G` `B` `H` `N` `J` `M` | C to B in the octave of the bar |
+| `Q` `2` `W` `3` `E` `R` `5` `T` `6` `Y` `7` `U` `I` `9` `O` `0` `P` | from C in the octave above |
+| `1`, `=` or `CapsLock` | let the note go (`===`) |
+
+- The arrow keys move the cursor. `Tab` goes to the next channel.
+- In the columns for the instrument and the command, type digits and `A` to `F`.
+- `Insert` puts an empty row in; `Backspace` takes the row above away. The rows under it move.
+- Double-click a note to pick its instrument.
+
+While the song plays and is followed, a note is written on the row that sounds. The line at the foot says so.
+
+### Working with many rows
+
+Drag to mark rows, or hold `Shift` with the arrow keys or a click. `Ctrl+A` marks the channel, and again all of them.
+With nothing marked, most of these work on the row at the cursor.
+
+- `Ctrl+C`, `Ctrl+X` and `Ctrl+V` copy, cut and paste. `Ctrl+D` puts a copy right after what is marked.
+- `Ctrl+↑` and `Ctrl+↓` move the notes a semitone, with `Shift` an octave.
+- `Ctrl+I` evens out: the values between the first and the last row marked become a straight line.
+- Right-click for these and more, such as **Give the notes** the instrument that is picked.
+
+### Choosing a pattern
+
+Click a pattern's name, or a cell of a scene. The list shows every pattern of the song as a picture. The arrow keys
+move, `Enter` takes one, `N` makes a new one and `Delete` leaves the channel empty.
+
+The same pattern can be in many scenes, and a change to it is heard in all of them. To change it in one place only, use
+**Make its own copy here** in its menu (it is there when the pattern is used more than once). The menu also has its
+**Length** (up to 128 rows), **Rename the pattern…** and **Transpose in this scene**, which moves it up or down here
+without changing the pattern.
+
+### Commands
+
+A command is one digit and a value of two. **Command…**, or `Enter` in the command column, lists them; the line at the
+foot has a slider for each value.
+
+| Command | Name | Value |
+|---|---|---|
+| `1xx` | Slide up | `xx` how fast |
+| `2xx` | Slide down | `xx` how fast |
+| `3xx` | Glide to the note | `xx` how fast; `00` at once |
+| `4xy` | Vibrato | `x` frames each way, `y` how deep; `400` none |
+| `5xy` | Attack and decay | as the SID has them |
+| `6xy` | Sustain and release | as the SID has them |
+| `7xx` | Waveform | as the SID has it in `$d404` |
+| `8xx` | Pulse width | `80` is a square wave |
+| `9xx` | Cutoff | of the filter, as the SID has it in `$d416` |
+| `Axy` | Filter | `x` resonance; `y` 1 low, 2 band, 4 high; `0` past the filter |
+| `D0x` | Volume | of the whole SID, 0 to F |
+| `Exx` | Cut the note | after `xx` frames |
+| `Fxx` | Speed | `xx` frames a row, 3 or more |
+
+In the **Samples** channel only `D`, `E` and `F` work.
+
+## Scenes
+
+<!-- shot: sidtracker-scenes
+setup: window 1480 × 1000; the demo song, scene 3 played for some seconds
+area: the scenes
+callouts:
+1. the head with its buttons
+2. a scene's number
+3. a scene's name and rows
+4. the pattern of a channel
+5. where the song goes round to
+-->
+![The scenes of the demo song, scene 3 playing](images/sidtracker-scenes.png)
+
+1. **The head** — the song's length, **New scene**, **Duplicate the scene**, **Delete the scene** and the fold.
+2. **The number** — click it to play from that scene. Drag it to move the scene.
+3. **The name and the rows** — double-click the name to change it; type how many rows the scene has, 1 to 256.
+4. **A channel's pattern** — click to show the scene there, `Enter` or the small arrow to choose another pattern. `+2`
+   or `-5` says how many semitones it is moved.
+5. **The way round** — where the song goes on after its last scene. Drag the arrow to another scene, or past the last
+   one to let the song end.
+
+A click on a scene shows it in the patterns. With the scenes focused, `Insert` makes a new scene, `Ctrl+D` duplicates
+the scene, `Alt+↑` and `Alt+↓` move it, and `+` and `−` move the picked pattern a semitone.
+
+A quick way to build a song: make one scene that sounds good, duplicate it, and give the copy other patterns for one or
+two channels.
+
+## Instruments
+
+The list at the right has the song's instruments, up to 63, and its samples, up to 31.
+
+- **Click** an instrument to play and write with it, and to show it in the designer. **Hold it down** to hear it.
+- **Double-click** its name (or `F2`) to rename it. Drag it to move it; the song is changed to match.
+- **Right-click** it for **Duplicate**, **Use this instrument in the marked rows**, **Replace with a ready-made
+  sound…**, **Save as a file (.mins)…** and **Delete**.
+- The number lights in the voice's colour while the instrument sounds.
+
+### Ready-made sounds
+
+**+** over the list opens them.
+
+<!-- shot: sidtracker-sounds
+setup: as sidtracker-window, stopped; the + over the instruments; Acid bass clicked
+area: the box Ready-made sounds
+callouts:
+1. the kinds
+2. Play as I point
+3. a sound
+4. Add
+-->
+![The box of ready-made sounds with Acid bass picked](images/sidtracker-sounds.png)
+
+1. **The kinds** — basses, leads, chords, pads, drums, effects and samples.
+2. **Play as I point** — each sound is heard when the pointer is on it.
+3. **A sound** — a click plays it. The note keys play it too, so try it at other pitches. A number on it means that the
+   song has it already.
+4. **Add** (`Enter`, or a double-click) — puts it in the song and leaves the box open. **Replace** gives the instrument
+   picked this sound instead: the notes that use it stay.
+
+**Empty instrument** starts from nothing, and **From a file…** loads a `.mins`.
+
+*Sync bass*, *Sync lead* and *Ring bell* need a note on the voice before theirs, as the SID makes these sounds from two
+voices.
+
+## The designer
+
+The designer shows the instrument that is picked. Everything in it can be changed while the song plays, and is heard at
+once.
+
+<!-- shot: sidtracker-designer
+setup: as sidtracker-window, stopped; the instrument Lead clicked in the list
+area: the designer
+callouts:
+1. the instrument
+2. Try
+3. Follow
+4. Waveform
+5. Envelope
+6. Steps
+7. Pulse width
+8. Filter
+9. Vibrato
+-->
+![The designer with the demo song's instrument Lead: six panels, each with its handles](images/sidtracker-designer.png)
+
+1. **The instrument** — its number and name. Type to rename it.
+2. **Try** — hold it down to hear the instrument. **Hold** keeps the note until you press it again.
+3. **Follow** — shows the instrument that the picked voice sounds with, and changes with the song.
+4. **Waveform** — the shape of the sound.
+5. **Envelope** — how loud the note is from its start to its end.
+6. **Steps** — waveforms and pitches that follow each other, frame by frame.
+7. **Pulse width** — how wide the pulse is over time.
+8. **Filter** — what is taken away from the sound over time.
+9. **Vibrato** — a pitch that sways.
+
+The handles work alike in all panels:
+
+- Drag a handle; hold `Shift` as you drag to move it finely. The arrow keys move the handle that has the focus, and
+  `Tab` goes to the next one. In the curves `Shift` makes the arrow keys' steps larger.
+- `Esc` gives the keys back to the patterns.
+- A dot or a line in the voice's colour shows where the sound is while it plays.
+- The button at the right of a panel's title, or a double-click on the title, gives the panel the whole width. Do it
+  again to see them all. In a narrow window the panels that do not fit are strips: click one to open it.
+
+Steps are counted in frames, 50 a second (60 on an NTSC C64). The curves say their time in milliseconds.
+
+### Waveform
+
+**Triangle** is soft and round, **Saw** bright and full, **Pulse** hollow or nasal, and **Noise** is for drums and wind.
+`Ctrl+click` combines two. With **Pulse** on, drag the edge of the wave to set how wide the pulse starts.
+
+| Button | What it does |
+|---|---|
+| **Ring** | Ring modulation by the voice before: bells and metal. It needs the triangle. |
+| **Sync** | The wave starts over with the voice before: tearing, vocal sounds. |
+| **Let go** | The gate is off in this step: the note dies away from here. |
+| **Stop** | The wave stands still (the SID's test bit). |
+
+An instrument with many steps has a waveform for each. **All steps** puts what you choose in all of them.
+
+### Envelope
+
+Three handles: **Attack** (how long it takes to become loud), **Decay and sustain** (how fast it falls, and to what
+level it stays at while the note is held) and **Release** (how long it dies away). The numbers under the curve can be
+dragged up and down too.
+
+How the note starts:
+
+- **Hard** — the voice is silenced just before, so that every note starts the same. Drums and basses.
+- **Soft** — the note starts over from the level the last one had. Pads.
+- **Legato** — the pitch changes and the envelope goes on.
+
+**Clean** (**Clean start** in a wide window) begins the wave at the same place each time, which gives a firm attack.
+
+### Steps
+
+Each block is a step. When a note starts, the steps are played one after the other, each for its number of frames. This
+is how a C64 plays a chord on one voice, or a drum with a click before its tone.
+
+- Drag a block up or down for its pitch, counted from the note you play. Drag its right edge for its length.
+- Click or paint in the row of waveforms to give the steps their waveform.
+- With the keys: `←` and `→` go from block to block, `↑` and `↓` change the pitch, by an octave with `Shift`, and
+  `Shift+←` and `Shift+→` change the length.
+- Drag the flag at the top to the step they go **round** from. Drag it past the last step, and that one is **held**.
+- **Chord**: **Maj**, **Min**, **7**, **m7**, **Sus**, **5th** and **Oct** lay out a chord: the voice plays its notes in
+  turn, so fast that they sound together.
+- **Fixed** gives a step a note of its own, whatever you play. Drums use it.
+- **+** copies the step, the bin removes it. An instrument has up to 64.
+
+### Pulse width and the filter's cutoff
+
+Both are curves with handles, played from the start of each note.
+
+- Press on the line and drag, or double-click, to make a new handle. `Delete` or a right-click removes one. A curve has
+  up to 24.
+- The flag at the top is the handle the curve goes **round** from. Drag it past the last handle, and the last value
+  **stays**.
+- **Shape** has ready-made curves: **Still**, **Rise**, **Fall**, **Up and down**, **Up again and again** and **Pluck**.
+- **Over notes** (pulse width) lets the curve go on from note to note instead of starting over.
+
+### Filter
+
+There is one filter in a SID, and its three voices share it. An instrument says what it does with it:
+
+| Choice | What it does |
+|---|---|
+| **Off** | The sound goes past the filter. |
+| **Own** | The sound goes through the filter, and the instrument's curve moves it. |
+| **Join** | The sound goes through the filter as another instrument has set it. |
+
+Let one instrument at a time have **Own**: with two, the one that started its note last sets the filter for both.
+
+At the right is what the filter lets through at this moment. Drag **Resonance** sideways for more or less of a peak at
+the cutoff. **Low** keeps the deep tones, **High** the bright ones, **Band** what is between; several can be on. The
+6581's filter is darker than the 8580's at the same setting, so choose the SID's model first.
+
+### Vibrato
+
+Turn it **On** and drag the handle: up is deeper, to the side changes the speed. The other handle, **Vibrato delay**,
+says how long the note stands still first.
+
+## Samples
+
+The last channel plays samples: drums, voices, anything recorded. The C64 has no part made for it. The player writes the
+samples to the SID's volume register, thousands of times a second and in 16 levels, so expect a rough sound.
+
+<!-- shot: sidtracker-samples
+setup: as sidtracker-window, stopped; the sample Hit clicked in the list
+area: the sample's editor
+callouts:
+1. the sample's name
+2. Hear it
+3. the tools
+4. Start, End and Loop
+5. the level
+6. the rate
+7. the memory
+-->
+![The sample editor with the demo song's orchestra hit, drawn in the steps the C64 plays it in](images/sidtracker-samples.png)
+
+1. **The sample** — its number and name.
+2. **Hear it** (`C-4`) — plays it at the speed it was recorded in. Other notes play it faster or slower.
+3. **The tools** — **Fit the level**, **Reverse**, **Fade out** and **Crop**.
+4. **Start** and **End** — drag them to what is to be heard.
+5. **The level** — drag the line. Over the top, the sound is cut off: rougher and louder.
+6. **Rate** — samples a second. More is clearer and takes more memory.
+7. **All samples** — how much of the C64's memory the song's samples take together.
+
+To bring in a sound, drop its file on the tab or use the folder button over the list: WAV, MP3, OGG, FLAC or AIFF. The
+first six seconds are taken. Of a file with raw bytes Mimir asks how they are to be read. Four samples are ready-made: a
+kick, a snare, a hat and an orchestra hit.
+
+- **Soften the steps** hides the 16 levels under a soft hiss. It is good for quiet, slow sounds.
+- **Goes round** repeats the sound from the **Loop** handle for as long as the note is held.
+- The sound as it was recorded is drawn in grey behind the steps. The mouse wheel zooms, `Shift` and the wheel move
+  along, and a double-click shows all.
+
+> **Samples are faint on an 8580.** The 6581 plays them loud. The editor says which SID the song is for, and has **Make
+> it a 6581**. For an 8580, **Boost…** adds the instrument *Sample boost*: a held note of it on a free voice of the
+> first SID makes the samples about three times as loud.
+
+## The piano, MIDI and Learn
+
+The strip at the foot has the keys that play and the channel they play on.
+
+- **Keys play** — choose a voice, or **S** for the samples. Click several, and a chord you play is shared out among
+  them.
+- **Octave** — also `,` and `.` in the patterns and in Live.
+- **MIDI** — turn it on, and your MIDI keyboard plays as the keys do. Middle C (key 60) is `C-4`.
+- The arrow folds the piano away. The computer's keys still play. In Live it is folded until you press the arrow.
+
+| On the MIDI device | What it does |
+|---|---|
+| The pitch wheel | Bends the notes you play, two semitones each way. It is heard, but not written. |
+| The modulation wheel | Moves the filter. All the way back lets it go. |
+| The sustain pedal | Holds the notes. |
+
+### Teaching a device its pads and knobs
+
+**Learn…** is beside **MIDI** when a device is connected. It opens **Teach your MIDI device**:
+
+1. Click a thing in the window: a pad, a scene, a mute, **Stop all**, **Record**, **Cutoff**, **Resonance** or one of
+   the holds.
+2. Press the pad, or turn the knob, that is to do it.
+3. After a pad, a scene, a mute or a hold the next one is picked by itself, so a row of pads is taught by pressing them
+   in turn.
+4. **Done**.
+
+A control that is taught does that alone: its pad plays no note any more. **Cutoff** and **Resonance** need a knob or a
+slider. A taught **Cutoff** knob turns **Stay** on in Live, so the filter is where the knob is until you press `Esc`.
+**What is taught** lists the pairs, each with a cross that takes it away; **Take all away** empties the list. They are
+kept for all your songs.
+
+## The Live view
+
+`F3`, or **Live** in the bar. The song's scenes are now rows of pads: a pad is one channel's pattern, a *clip*. Clips
+from different scenes can play together, and each starts in time.
+
+<!-- shot: sidtracker-live
+setup: window 1480 × 990; the demo song, scene 3 played; Live; 2 bars; the pad of voice 1 in scene 5 clicked
+area: the Live view
+callouts:
+1. Play and Stop
+2. the clock
+3. the tempo
+4. when a clip starts
+5. Record the set
+6. the head of a voice
+7. a scene
+8. a pad that plays
+9. a pad that waits
+10. the filter
+11. Hold the last rows
+12. Pitch
+-->
+![The Live view: scene 3 plays, and the clip of voice 1 in scene 5 waits for its bar](images/sidtracker-live.png)
+
+1. **Play** and **Stop** — the large button stops at once.
+2. **The clock** — the bar and the beat.
+3. **The tempo** — with **Tap**: click it in time with the music, or press the key left of `1`.
+4. **When a clip starts** — **Now**, at the next **Beat** or **Bar**, or at every second bar (**2 bars**). Clips stop by
+   it too. The button beside it says what comes after a scene (see below).
+5. **Record the set** — see [Recording a set](#recording-a-set).
+6. **A voice** — the instrument it sounds with: press it to shape that sound while it plays. **Mute** silences the
+   voice, **Only** silences the others.
+7. **A scene** — starts the whole row.
+8. **A clip that plays** — it fills up as it goes. Press it to stop it, in time as a clip starts.
+9. **A clip that waits** — it counts down the beats, and takes the place of the one that plays on its channel. Press it
+   again to change your mind.
+10. **The filter** — draw on the surface: across is the cutoff, up the resonance. Let go and the song has its own filter
+    back, unless **Stay** is on. **Voices** says which voices go through it.
+11. **Hold the last rows** — the last 1, 2, 4 or 8 rows go round while you hold the button. Let go, and the song is
+    where it would have been.
+12. **Pitch** — moves everything but the samples, up to 12 semitones either way.
+
+- A scene goes round until you start another. Press the round arrow in the head, **Scene goes round**
+  (`Ctrl+Space`), and it becomes **Goes on by itself**: the song goes from scene to scene.
+- Under the pads each channel has a **Stop**, and **Stop all** is at the left. They stop in time, as a clip starts.
+  Press **Stop all** again to stop at once.
+- An empty pad stops its channel. Right-click it for **Make a clip here, start it and write what I play**.
+- Right-click a clip for **Start from its beginning**, **Stop the channel** and **Edit this clip**, and to pick one of
+  its instruments to shape.
+- `Shift+click` on a pad starts its scene.
+- **Write what I play** (`F6`) writes the notes you play into the clip that goes on that channel.
+- **Instrument** (`F7`) shows the designer under the pads, or folds it away to give them room.
+- **Silence** stops everything at once and puts the filter, the pitch and the holds back. The volume is beside it.
+
+With the keyboard, the arrow keys move a frame over the pads and `Enter` presses the pad in it. `Space` starts the
+frame's scene; while something plays it does as **Stop all**: in time, and pressed again at once. All the keys are in
+[the table below](#the-live-view-1).
+
+In a narrow window the head's buttons have shorter names (**Record**, **Write**), or a picture alone.
+
+What you do by hand is not written into the song, except the tempo and, with **Write what I play** on, the notes. Record
+the set to keep the rest. A pitch or a filter that you leave on is heard in Edit too: a button in the bar there says so,
+and a click puts it back.
+
+## Recording a set
+
+Press **Record the set** (`F4`), play, and press it again. The music goes on. Two things are recorded: the sound as you
+hear it, and the clips and notes.
+
+A bar then comes under the pads, **The set you recorded**, with its length:
+
+- **Save the sound (.wav)…** writes a 16-bit WAV file, in stereo when the two sides differ.
+- **Add it to the song as scenes** puts what you played after the last scene, as *Take 1* and so on. They are scenes
+  like the others: go on working on them in Edit. `Ctrl+Z` takes them out again.
+- **Throw it away**, or **Done** when you have kept something.
+
+You can do both of the first two. A set you have not kept waits under the next one.
+
+| | In the sound | In the scenes |
+|---|---|---|
+| The clips and the notes | yes | yes |
+| Mutes and pitch | yes | yes |
+| The filter, moved by hand | yes | no |
+| The tempo, changed as you play | yes | no |
+| The pitch wheel | yes | no |
+| Mimir's volume slider | no | no |
+
+The bar says so when there is something the scenes lack.
+
+- The scenes are whole bars. Pressed in the first half of a bar, that bar is in the set from its start; later than that,
+  the set begins with the next bar.
+- `Space` does not end the recording: a silence can be a part of the set. `F4`, the button or the large **Stop** does.
+- The sound can be 2 GB, almost three hours in stereo.
+- Open another song, and only the sound of the set is left: add its scenes first.
+- Sets are not kept until the next start. Mimir asks about a set that is not saved when you close it.
+
+## Two SIDs
+
+Click the SIDs in the bar and choose **Two SIDs**. The song gets voices 4 to 6. The first SID is heard to the left and
+the second to the right; **Width** in **Sound** says how far apart.
+
+- **Double SID 1 on SID 2** gives voices 4 to 6 the same patterns as 1 to 3, an octave down, the same or an octave up.
+  It is there while the new voices have nothing of their own. With two different models it makes a wide sound at once.
+- Each SID has a filter of its own. The samples go through the first.
+- **The second SID's address** is where the C64 has it, `$D420` if you do not know better.
+- Back at **One SID**, the patterns of voices 4 to 6 are taken out of the scenes but stay in the song. `Ctrl+Z` puts
+  them back in their places.
+
+The exported song needs a C64 with a second SID at that address. The [C64 Ultimate](13-c64-ultimate.md) can have one.
+
+## Opening a .sid
+
+**File → Import a .sid…**, a `.sid` dropped on the tab, or **Open in SidTracker** on a tune in the
+[library](05-graphics-memory-library.md#the-library) opens the box **Import a .sid**. You have two choices:
+
+**Listen to it exactly.** **Play the original** plays the file in Mimir's SID player, as its own program plays it. If
+you only want to hear a tune, this is what you want. Nothing is changed.
+
+**Write it down as a song.** A `.sid` is a program, not notes, and there are hundreds of kinds. So Mimir runs it,
+listens to what it does with the SID, and writes that down as patterns and instruments:
+
+1. If the file has several songs, choose one.
+2. Choose how long to listen. When the tune is heard to go round before that, Mimir stops there.
+3. **Listen and write it down.** Minutes of music take a few seconds, a tune with samples up to a minute.
+4. Read the report, and press **Open the song**.
+
+This is a transcription: near the original, seldom the same. The report says in how much of the time the song has the
+same waveform and note as the original, and **What to know** lists what was left out:
+
+- samples played through the volume register, and a third SID;
+- what the tune's player does several times a frame;
+- sounds beyond what steps, curves and one command a row can say. Such a tune can come out with little of it right.
+
+The patterns are Mimir's own division of the music, not those of the one who made it, and the instruments have made-up
+names. It is still a good way to see how a sound is made.
+
+A `.sid` exported from SidTracker is recognised and opens at once, without the box. Its notes and instruments are as
+they were; the names of its patterns, scenes and instruments are not in the file.
+
+The tune still belongs to whoever made it.
+
+## Exporting
+
+**File → Export…** (`Ctrl+E`). Choose what to make at the left.
+
+<!-- shot: sidtracker-export
+setup: as sidtracker-window, stopped; File → Export…
+area: the box Export the song
+callouts:
+1. the kinds
+2. the address
+3. the memory
+4. the facts
+5. Play the file
+6. To the library
+7. Export
+-->
+![The box Export the song with the demo song as a .sid file](images/sidtracker-export.png)
+
+1. **The kinds** — a `.sid`, a program, source or sound.
+2. **At address** — where the song and its player lie in the C64's memory. `$1000` is the usual place.
+3. **The memory** — what the song takes of it.
+4. **The facts** — how large it is, how many raster lines the player takes of a frame at most, and what a program calls.
+5. **Play the file** — plays what was just made, in Mimir's SID player.
+6. **To the library** — keeps the `.sid` in Mimir's library. **C64 Ultimate** plays it on a real SID.
+7. **Export .sid…** — asks where, and writes the file.
+
+| Kind | What it is for | What it can hold |
+|---|---|---|
+| **SID file** `.sid` | Any SID player | One SID or two, and samples. With samples it is an RSID, which starts its own interrupts: it needs a player that has a whole C64, such as Mimir's, VICE, sidplayfp or a C64 Ultimate. |
+| **C64 program** `.prg` | A C64: load it and type `RUN` | The same, from address `$0A00` on. The names in **Song info** are shown on the screen. |
+| **Source** `.asm` | Your own program, in Kick Assembler | The player and the song as text. Call init once, then play each frame. **Copy** takes all of it. |
+| **Sound** `.wav` | Everything that is not a C64 | The song once, twice or three times, with a fade at the end if you like, 20 minutes at most. Mono with one SID, stereo with two. |
+
+- The volume and the width in the bar are for listening in Mimir, and are in none of them.
+- A `.sid` has room for 255 different patterns, and the song must fit in the C64's memory. The box says what is too
+  much.
+- The source with samples uses an NMI from CIA 2, and needs the KERNAL switched in (`$01` = `$36` or `$37`).
+
+## Files
+
+| File | What it is |
+|---|---|
+| `.mtrk` | A song, with its instruments and samples. |
+| `.mins` | One instrument, to use in other songs. |
+| `.sid` | Opened as a song: see [Opening a .sid](#opening-a-sid). |
+| `.wav` `.mp3` `.ogg` `.flac` `.aiff` | A sound: it becomes a sample of the song. |
+
+- Drop any of them on the SidTracker tab. A `.mtrk` or a `.mins` can be dropped anywhere in Mimir, or opened from the
+  [file manager](12-file-manager.md).
+- **File → Open recent** has the songs you had open last.
+- Mimir keeps the song that is open, changes and all, so it is there at the next start even if you never saved it. It
+  keeps one song: before another takes its place, it asks **Save the song first?**
+
+## Keys
+
+In the SidTracker tab the keys are the tracker's, wherever the focus is. Of Mimir's own keys `Ctrl+Shift+P` (the command
+palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work as elsewhere. `F1` plays the song here.
+
+### In both views
+
+| Key | What it does |
+|---|---|
+| `Space` | play, stop |
+| `F3` | Edit or Live |
+| `Z` … `M`, `Q` … `P` | play notes |
+| `,` / `.` | an octave down / up |
+| `Shift+1` … `Shift+4` | mute a channel (to `Shift+7` with two SIDs) |
+| `Ctrl+1` … `Ctrl+4` | hear only that channel; again: all |
+| `Ctrl+Z` / `Ctrl+Y` | undo / redo |
+| `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | open / save / save as |
+| `Ctrl+E` | export |
+
+### The patterns
+
+| Key | What it does |
+|---|---|
+| `F1` | play from the start |
+| `F2` | play from the scene |
+| `Shift+Space` | play from the cursor |
+| `Ctrl+Space` | play the scene round and round |
+| `F4` | Write notes, on or off |
+| `F6` | to the bar, for `Tab`; `Esc` goes back |
+| `↑` `↓` `←` `→` | move the cursor (with `Shift`: mark) |
+| `Tab` / `Shift+Tab` | the next / previous channel |
+| `PageUp` / `PageDown` | 16 rows up / down |
+| `Home` / `End` | the first / last row |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | the previous / next scene |
+| `1`, `=` or `CapsLock` | let the note go |
+| `Delete` | clear |
+| `Insert` / `Backspace` | put a row in / take the row above away |
+| `Enter` | the commands; on an instrument: pick it |
+| `Ctrl+A` | mark the channel; again: all |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste |
+| `Ctrl+D` | duplicate what is marked after it |
+| `Ctrl+I` | even out the values between |
+| `Ctrl+↑` / `Ctrl+↓` | a semitone up / down (with `Shift`: an octave) |
+| `Esc` | take the marking away |
+
+### The scenes
+
+| Key | What it does |
+|---|---|
+| `↑` `↓` `←` `→` | move |
+| `Shift+Enter` | play from the scene |
+| `Enter` | choose a pattern (or type its number) |
+| `Insert` | a new scene |
+| `Ctrl+D` / `Ctrl+Delete` | duplicate / delete the scene |
+| `Alt+↑` / `Alt+↓` | move the scene |
+| `+` / `−` | the pattern a semitone up / down, in this scene |
+| `Delete` | take the pattern out |
+| `F2` | rename the scene |
+
+### The Live view
+
+| Key | What it does |
+|---|---|
+| `Space` | play the scene in the frame; stop where a clip would start; twice: at once |
+| `↑` `↓` `←` `→` | move the frame |
+| `Enter` / `Shift+Enter` | start or stop the clip / the scene |
+| `Delete` / `Shift+Delete` | stop the channel / all channels |
+| `Insert` | a new clip in an empty pad, started, to play into |
+| `Home` `PageUp` `End` `PageDown` | hold the last 1, 2, 4, 8 rows |
+| `Shift+↑` / `Shift+↓` | the pitch, a semitone |
+| the key left of `1` | tap the tempo |
+| `Ctrl+Space` | the scene goes round, or the song goes on by itself |
+| `F4` | record the set, end it |
+| `F6` | write what you play |
+| `F7` | the instrument |
+| `Esc` | let the filter and the pitch go |
+
+### The designer
+
+| Key | What it does |
+|---|---|
+| `Tab` | the next handle |
+| arrow keys | move the handle (with `Shift`: a larger step in the curves) |
+| `Delete` | remove the curve's handle, or the step |
+| `Esc` | the keys back to the patterns |

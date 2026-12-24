@@ -1,0 +1,286 @@
+/* The instrument designer's arithmetic (SidTracker, spec 10.10; components/tracker/TrkDesigner.tsx): what the pictures
+ * with handles show and what a handle that is moved does to the instrument. The shapes are the chip's own as
+ * c64/sid-chip.ts has them: the waveforms put together as it does, the envelope's rates and its bent decay, the
+ * filter's response. No DOM here; every change gives a new object and leaves what it did not change as it was. */
+import {
+  CUTOFF_MAX, NOTE_MAX, noteName, POINTS_MAX, PULSE_MAX, SEGMENT_FRAMES_MAX, STEPS_MAX, trkAddPoint, trkClock, trkFrame, trkInsertStep, trkSetStepPitch, trkShapeCurve, trkStepsFromChord, WAVE,
+  type SidModel, type TrkCurve, type TrkInstrument, type TrkShape, type TrkStep,
+} from '@mimir/core';
+
+export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+export const hex = (v: number, digits: number): string => `$${v.toString(16).toUpperCase().padStart(digits, '0')}`;
+/** the frames a second of a song's clock */
+export const framesPerSecond = (s: { clock: 'pal' | 'ntsc' }): number => trkClock(s) / trkFrame(s);
+
+/** a time as it is read: 6 ms, 240 ms, 1.5 s, 24 s */
+export function timeText(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  const s = ms / 1000;
+  return `${s >= 10 ? Math.round(s) : Number(s.toFixed(s < 2 ? 2 : 1))} s`;
+}
+export const hzText = (hz: number): string => (hz >= 1000 ? `${Number((hz / 1000).toFixed(hz >= 10_000 ? 1 : 2))} kHz` : `${Math.round(hz)} Hz`);
+
+// ---- the envelope ---------------------------------------------------------------------------------------------------
+/** the levels at which the decay slows down, and how many times slower a step is from there */
+const SLOWS: readonly [number, number][] = [[255, 1], [93, 2], [54, 4], [26, 8], [14, 16], [6, 30], [0, 0]];
+const WHOLE = SLOWS.slice(0, -1).reduce((n, [from, slow], i) => n + (from - SLOWS[i + 1][0]) * slow, 0);
+/** the level (0-1) a decay is at when `u` (0-1) of its whole time has gone: fast at first, then slower and slower */
+export function decayAt(u: number): number {
+  let left = clamp(u, 0, 1) * WHOLE;
+  for (let i = 0; i < SLOWS.length - 1; i++) {
+    const [from, slow] = SLOWS[i], part = (from - SLOWS[i + 1][0]) * slow;
+    if (left <= part) return (from - left / slow) / 255;
+    left -= part;
+  }
+  return 0;
+}
+/** the part of its whole time a decay has taken when it is at a level (0-1) */
+export function decayTime(level: number): number {
+  const at = clamp(level, 0, 1) * 255;
+  let t = 0;
+  for (let i = 0; i < SLOWS.length - 1; i++) {
+    const [from, slow] = SLOWS[i], to = SLOWS[i + 1][0];
+    if (at >= to) return (t + (from - at) * slow) / WHOLE;
+    t += (from - to) * slow;
+  }
+  return 1;
+}
+
+/** Where the envelope's corners are in a picture: each part has room of its own that its sixteen values share evenly, so
+ *  that a handle is as easy to set at 6 ms as at 24 s (the times themselves are written beside it). */
+export interface EnvPlaces { x0: number; peak: number; corner: number; hold: number; end: number; top: number; floor: number; stepA: number; stepD: number; stepR: number }
+export function envPlaces(ad: number, sr: number, w: number, h: number, pad = { l: 14, r: 14, t: 14, b: 12 }): EnvPlaces {
+  const room = Math.max(60, w - pad.l - pad.r), gap = 16, stepA = room * 0.25 / 15, stepD = (room * 0.34 - gap) / 15, stepR = (room * 0.29 - gap) / 15;
+  const peak = pad.l + (ad >> 4) * stepA, corner = peak + gap + (ad & 15) * stepD, hold = corner + room * 0.12, end = hold + gap + (sr & 15) * stepR;
+  return { x0: pad.l, peak, corner, hold, end, top: pad.t, floor: Math.max(pad.t + 20, h - pad.b), stepA, stepD, stepR };
+}
+/** The px a hand goes for a step of a value that has sixteen: as far as the picture has it, but never so little that the
+ *  value cannot be hit (all sixteen of the release can be within 40 px of the picture). */
+export const gripStep = (drawn: number): number => Math.max(9, drawn);
+/** the picture's y of a level, 0-1 */
+export const envY = (p: EnvPlaces, level: number): number => p.floor - (p.floor - p.top) * level;
+/** the envelope's line: up to the top, the bent fall to the sustain, held, and the bent fall to nothing */
+export function envPath(p: EnvPlaces, sr: number): string {
+  const sustain = (sr >> 4) / 15, fall = decayTime(sustain), pts: string[] = [`M${p.x0} ${p.floor}`, `L${r1(p.peak)} ${p.top}`];
+  const n = 24;
+  if (sustain < 1) for (let i = 1; i <= n; i++) pts.push(`L${r1(p.peak + (p.corner - p.peak) * i / n)} ${r1(envY(p, decayAt(fall * i / n)))}`);
+  else pts.push(`L${r1(p.corner)} ${p.top}`);
+  pts.push(`L${r1(p.hold)} ${r1(envY(p, sustain))}`);
+  if (sustain > 0) for (let i = 1; i <= n; i++) pts.push(`L${r1(p.hold + (p.end - p.hold) * i / n)} ${r1(envY(p, decayAt(fall + (1 - fall) * i / n)))}`);
+  else pts.push(`L${r1(p.end)} ${p.floor}`);
+  return pts.join('');
+}
+const r1 = (v: number): number => Math.round(v * 10) / 10;
+/** where on that line a voice is: `level` 0-1, whether its gate is on, and whether the level is on its way up */
+export function envAt(p: EnvPlaces, sr: number, level: number, gate: boolean, rising: boolean): { x: number; y: number } {
+  const sustain = (sr >> 4) / 15, y = envY(p, level), fall = decayTime(sustain);
+  if (gate && rising) return { x: p.x0 + (p.peak - p.x0) * level, y };
+  if (gate) return level <= sustain + 0.01 ? { x: (p.corner + p.hold) / 2, y } : { x: p.peak + (p.corner - p.peak) * (fall ? clamp(decayTime(level) / fall, 0, 1) : 1), y };
+  return { x: p.hold + (p.end - p.hold) * (fall < 1 ? clamp((decayTime(level) - fall) / (1 - fall), 0, 1) : 1), y };
+}
+
+// ---- the waveforms --------------------------------------------------------------------------------------------------
+/** the noise that is drawn: the same every time */
+const NOISE: readonly number[] = (() => { let r = 0x5a17; return Array.from({ length: 64 }, () => { r = (r * 25173 + 13849) & 0xffff; return r / 0xffff; }); })();
+/** How many times faster than the voice before it a voice is drawn, where that one's note shows (ring modulation, sync). */
+const OTHER = 1.5;
+/** A waveform's level (0-1) at a time in cycles, `pulse` 0-4095. Several together are the AND of their bits, as the chip has it. */
+export function waveAt(wave: number, cycles: number, pulse: number): number {
+  let at = cycles;
+  // (synchronised: it starts from its beginning each time the voice before it does)
+  if (wave & WAVE.sync) at = (cycles / OTHER - Math.floor(cycles / OTHER)) * OTHER;
+  const acc = Math.floor((at - Math.floor(at)) * 4096) & 0xfff, on = wave & 0xf0;
+  if (!on || wave & WAVE.test) return 0.5;
+  if (on === WAVE.pulse) return acc < pulse ? 1 : 0;
+  let v = 0xfff;
+  if (on & WAVE.tri) {
+    const turn = wave & WAVE.ring ? (cycles / OTHER - Math.floor(cycles / OTHER)) >= 0.5 : false;
+    v &= ((acc & 0x800 ? 1 : 0) ^ (turn ? 1 : 0) ? ~acc << 1 : acc << 1) & 0xfff;
+  }
+  if (on & WAVE.saw) v &= acc;
+  if (on & WAVE.pulse) v &= acc >= pulse ? 0xfff : 0;
+  if (on & WAVE.noise) v &= Math.floor(NOISE[Math.floor(cycles * 16) & 63] * 0xfff);
+  return v / 0xfff;
+}
+/** the line of so many cycles of a waveform in a box; its jumps upright */
+export function wavePath(wave: number, pulse: number, box: { x: number; y: number; w: number; h: number }, cycles = 2, size = 1): string {
+  const n = Math.max(96, Math.round(box.w)), y = (v: number) => box.y + box.h * (0.5 - (v - 0.5) * size);
+  let out = '', was = NaN;
+  for (let i = 0; i <= n; i++) {
+    const v = waveAt(wave, Math.min(cycles - 1e-6, cycles * i / n), pulse), x = r1(box.x + box.w * i / n);
+    if (i && Math.abs(v - was) > 0.12) out += `L${x} ${r1(y(was))}L${x} ${r1(y(v))}`;
+    else out += `${i ? 'L' : 'M'}${x} ${r1(y(v))}`;
+    was = v;
+  }
+  return out;
+}
+export const WAVES: readonly { bit: number; name: string; what: string }[] = [
+  { bit: WAVE.tri, name: 'Triangle', what: 'soft and round, like a flute' },
+  { bit: WAVE.saw, name: 'Sawtooth', what: 'bright and full' },
+  { bit: WAVE.pulse, name: 'Pulse', what: 'hollow or nasal, by its width' },
+  { bit: WAVE.noise, name: 'Noise', what: 'for drums and wind' },
+];
+/** a waveform in words: Pulse, Triangle + sawtooth, Silent */
+export function waveName(wave: number): string {
+  const on = WAVES.filter(w => wave & w.bit).map((w, i) => (i ? w.name.toLowerCase() : w.name));
+  const more = [wave & WAVE.ring ? 'ring' : '', wave & WAVE.sync ? 'sync' : ''].filter(Boolean);
+  return `${on.length ? on.join(' + ') : 'Silent'}${more.length ? ` (${more.join(', ')})` : ''}`;
+}
+/** which colour a waveform has: its own, or that of several together */
+export const waveKind = (wave: number): 'tri' | 'saw' | 'pulse' | 'noise' | 'mix' | 'none' => {
+  const on = wave & 0xf0;
+  return !on || wave & WAVE.test ? 'none' : on === WAVE.tri ? 'tri' : on === WAVE.saw ? 'saw' : on === WAVE.pulse ? 'pulse' : on === WAVE.noise ? 'noise' : 'mix';
+};
+/** a waveform picked alone, or with `also` put to the others or taken from them; the gate and the like stay */
+export const pickWave = (wave: number, bit: number, also: boolean): number => (also ? wave ^ bit : (wave & 0x0f) | bit);
+/** the waveform a click on a step goes on to */
+export const nextWave = (wave: number): number => {
+  const order = WAVES.map(w => w.bit), i = order.indexOf(wave & 0xf0);
+  return (wave & 0x0f) | order[(i + 1) % order.length];
+};
+
+// ---- curves ---------------------------------------------------------------------------------------------------------
+/** What a curve is of: the pulse width in even steps, or the cutoff, whose low end is where most of what is heard
+ *  happens and has more of the height. */
+export type CurveKind = 'pulse' | 'cutoff';
+export const curveMax = (k: CurveKind): number => (k === 'pulse' ? PULSE_MAX : CUTOFF_MAX);
+/** how high (0-1) a value is drawn, and the value at a height */
+export const riseOf = (k: CurveKind, v: number): number => (k === 'pulse' ? v / PULSE_MAX : Math.sqrt(clamp(v, 0, CUTOFF_MAX) / CUTOFF_MAX));
+export const valueAt = (k: CurveKind, rise: number): number => { const r = clamp(rise, 0, 1); return Math.round(k === 'pulse' ? r * PULSE_MAX : r * r * CUTOFF_MAX); };
+
+/** the frames a curve's picture is wide: all its handles and a little of what comes after them */
+export const curveSpan = (c: TrkCurve): number => { const end = c.points[c.points.length - 1].t; return c.points.length === 1 ? 50 : Math.max(10, end * 1.18 + 2); };
+/** the times (in frames) lines are drawn at, some `about` of them, and what they are called */
+export function timeTicks(span: number, fps: number, about = 5): { t: number; text: string }[] {
+  const secs = span / fps, step = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50].find(s => secs / s <= about) ?? 100;
+  const out: { t: number; text: string }[] = [];
+  for (let i = 1; i * step < secs; i++) out.push({ t: i * step * fps, text: timeText(i * step * 1000) });
+  return out;
+}
+
+/** A handle more at a time (`v` left out: on the line as it is), at the nearest free frame. `at` says which one it is,
+ *  -1: there is no room for it. */
+export function addHandle(c: TrkCurve, t: number, max: number, v?: number): { curve: TrkCurve; at: number } {
+  const want = Math.max(1, Math.round(t)), taken = new Set(c.points.map(p => p.t)), x = [want, want - 1, want + 1].find(k => k > 0 && !taken.has(k));
+  if (x === undefined || c.points.length >= POINTS_MAX) return { curve: c, at: -1 };
+  const curve = trkAddPoint(c, x, v, max);
+  return { curve, at: curve === c ? -1 : curve.points.findIndex(p => !c.points.includes(p)) };
+}
+/** the whole curve moved up or down, as far as there is room for all of it: its shape stays */
+export function shiftCurve(c: TrkCurve, by: number, max: number): TrkCurve {
+  const vs = c.points.map(p => p.v), d = clamp(Math.round(by), -Math.min(...vs), max - Math.max(...vs));
+  return d ? { ...c, points: c.points.map(p => ({ ...p, v: p.v + d })) } : c;
+}
+
+export const CURVE_SHAPES: readonly { shape: TrkShape; name: string; what: string }[] = [
+  { shape: 'flat', name: 'Still', what: 'one value, held' },
+  { shape: 'rise', name: 'Rise', what: 'from low to high, and stays' },
+  { shape: 'fall', name: 'Fall', what: 'from high to low, and stays' },
+  { shape: 'triangle', name: 'Up and down', what: 'there and back, round and round' },
+  { shape: 'saw', name: 'Up again and again', what: 'rises, jumps back, round and round' },
+  { shape: 'pluck', name: 'Pluck', what: 'high at first, falls fast, then slowly' },
+];
+/** A ready shape in the curve's place: as long and between the same values as the one that was there, when that one moved. */
+export function shapedCurve(shape: TrkShape, was: TrkCurve, kind: CurveKind): TrkCurve {
+  const vs = was.points.map(p => p.v), low = Math.min(...vs), high = Math.max(...vs), moved = high - low > curveMax(kind) / 32;
+  const [lo, hi] = moved ? [low, high] : kind === 'pulse' ? [0x300, 0xa00] : [0x60, 0x200], end = was.points[was.points.length - 1].t;
+  const loop = shape === 'triangle' || shape === 'saw', long = end >= 4 ? Math.min(end, 2 * SEGMENT_FRAMES_MAX) : loop ? 100 : shape === 'pluck' ? 24 : 50;
+  return trkShapeCurve(shape, long, lo, shape === 'flat' ? was.points[0].v : hi, loop, { max: curveMax(kind) });
+}
+/** the frame of its picture a curve is at when it has gone on for `age` frames: round its loop, or held at its end */
+export function curvePlace(c: TrkCurve, age: number): number {
+  const end = c.points[c.points.length - 1].t;
+  if (age < end || c.loop < 0) return Math.max(0, age);
+  const from = c.points[c.loop].t;
+  return from + (age - from) % (end - from);
+}
+
+// ---- the filter -----------------------------------------------------------------------------------------------------
+/** the 6581's cutoff in Hz by the register, as c64/sid-chip.ts has it (real chips differ much) */
+const CUTOFF_6581: readonly [number, number][] = [[0, 305], [64, 360], [128, 450], [256, 760], [384, 1470], [512, 2270], [640, 3480], [768, 4820], [896, 6380], [1024, 7420], [1152, 8960], [1280, 10360], [1536, 13100], [1792, 15000], [2047, 17300]];
+export function cutoffHz(v: number, model: SidModel): number {
+  if (model !== 6581) return 9.03 * v;
+  const c = CUTOFF_6581;
+  let i = 1;
+  while (i < c.length - 1 && c[i][0] < v) i++;
+  const [x0, y0] = c[i - 1], [x1, y1] = c[i];
+  return y0 + (y1 - y0) * (v - x0) / (x1 - x0);
+}
+/** the frequencies lines are drawn at, and the register a frequency has */
+export const CUT_HZ: readonly number[] = [100, 500, 2000, 5000, 10_000];
+export function registerOf(hz: number, model: SidModel): number {
+  let lo = 0, hi = CUTOFF_MAX;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (cutoffHz(m, model) < hz) lo = m + 1; else hi = m; }
+  return lo;
+}
+const damping = (res: number, model: SidModel): number => (model === 6581 ? 1.59 - 1.135 * Math.pow(res / 15, 1.13) : Math.pow(2, (4 - res) / 8));
+/** how much of a frequency the filter lets through (1: all of it); `mode` 1 low, 2 band, 4 high (several: their sum) */
+export function filterGain(hz: number, cutoff: number, res: number, mode: number, model: SidModel): number {
+  const f = Math.max(1, hz) / Math.max(10, cutoff), q = damping(res, model);
+  const re = (mode & 1 ? 1 : 0) - (mode & 4 ? f * f : 0), im = mode & 2 ? f : 0, a = 1 - f * f, b = f * q;
+  return Math.hypot(re, im) / Math.max(1e-4, Math.hypot(a, b));
+}
+/** the same in dB */
+export const filterDb = (...a: Parameters<typeof filterGain>): number => 20 * Math.log10(Math.max(1e-4, filterGain(...a)));
+/** and how much of the cutoff itself: the resonance's peak */
+export const resonanceGain = (res: number, model: SidModel): number => 1 / damping(res, model);
+
+// ---- steps ----------------------------------------------------------------------------------------------------------
+/** a pitch as it is read: +7, 0, -12 semitones from the note, or a note of its own (F#4) */
+export const pitchText = (s: { pitch: number; abs: boolean }): string => (s.abs ? noteName(clamp(s.pitch + 1, 1, NOTE_MAX)) : s.pitch > 0 ? `+${s.pitch}` : s.pitch < 0 ? `−${-s.pitch}` : '0');
+/** how high a step is drawn, in semitones over the note that is played (`base`, 0-95): a note of its own where it is beside that one */
+export const stepHeight = (s: TrkStep, base: number): number => (s.abs ? s.pitch - base : s.pitch);
+/** the heights the picture of the steps holds */
+export function stepRange(steps: readonly TrkStep[], base: number): { lo: number; hi: number } {
+  const hs = steps.map(s => stepHeight(s, base));
+  return { lo: Math.min(-7, Math.min(...hs) - 3), hi: Math.max(7, Math.max(...hs) + 3) };
+}
+/** Where each step begins in a lane so many px wide, and where the last ends. A step is as wide as it is long, but never
+ *  too narrow to be taken hold of; `scale` is px a frame. */
+export function stepPlaces(steps: readonly TrkStep[], width: number, least = 13, most = 44): { x: number[]; scale: number; width: number } {
+  const total = (k: number) => steps.reduce((n, s) => n + Math.max(least, s.frames * k), 0);
+  let lo = 0, hi = most;
+  if (total(most) > width) for (let i = 0; i < 30; i++) { const k = (lo + hi) / 2; if (total(k) > width) hi = k; else lo = k; }
+  else lo = most;
+  const x = [0];
+  for (const s of steps) x.push(x[x.length - 1] + Math.max(least, s.frames * lo));
+  return { x, scale: Math.max(lo, 0.5), width: x[steps.length] };
+}
+/** a step as a note of its own or one that goes with the note played, sounding as before when that is `base` */
+export function setStepFixed(i: TrkInstrument, n: number, abs: boolean, base: number): TrkInstrument {
+  const s = i.steps[n];
+  return !s || s.abs === abs ? i : trkSetStepPitch(i, n, abs ? s.pitch + base : s.pitch - base, abs);
+}
+/** a copy of a step after it */
+export const copyStep = (i: TrkInstrument, n: number): TrkInstrument => (i.steps[n] ? trkInsertStep(i, n + 1, i.steps[n]) : i);
+
+export const CHORDS: readonly { name: string; what: string; notes: readonly number[] }[] = [
+  { name: 'Maj', what: 'Major chord', notes: [0, 4, 7] },
+  { name: 'Min', what: 'Minor chord', notes: [0, 3, 7] },
+  { name: '7', what: 'Seventh chord', notes: [0, 4, 7, 10] },
+  { name: 'm7', what: 'Minor seventh chord', notes: [0, 3, 7, 10] },
+  { name: 'Sus', what: 'Suspended fourth', notes: [0, 5, 7] },
+  { name: '5th', what: 'The fifth and the octave', notes: [0, 7, 12] },
+  { name: 'Oct', what: 'The note and its octave', notes: [0, 12] },
+];
+/** the drum steps an instrument begins with (notes of their own), which a chord comes after: all of them, when it is a drum */
+const lead = (i: TrkInstrument): number => { const n = i.steps.findIndex(s => !s.abs); return n < 0 ? i.steps.length : n; };
+/** the steps as a chord's notes in turn, round and round: with the waveform and length of the first that follows the note */
+export function chordSteps(i: TrkInstrument, notes: readonly number[]): TrkInstrument {
+  const n = Math.min(lead(i), STEPS_MAX - notes.length), s = i.steps[n], frames = !s || s.abs ? 1 : i.steps.length - n > 1 ? s.frames : Math.min(s.frames, 4);
+  const list = [...i.steps.slice(0, n), ...trkStepsFromChord(notes, frames, !s || s.abs ? 0x41 : s.wave)];
+  return { ...i, steps: list, stepLoop: notes.length > 1 ? n : -1 };
+}
+/** the chord the steps play (its name; '': none of those there are buttons for) */
+export function chordOf(i: TrkInstrument): string {
+  const n = lead(i), tail = i.steps.slice(n);
+  return tail.length && i.stepLoop === n && tail.every(s => !s.abs && s.frames === tail[0].frames) ? CHORDS.find(c => c.notes.length === tail.length && c.notes.every((v, k) => v === tail[k].pitch))?.name ?? '' : '';
+}
+
+// ---- vibrato --------------------------------------------------------------------------------------------------------
+/** how far a vibrato goes each way, in semitones, and how many times a second */
+export const vibratoSemis = (v: { speed: number; depth: number }): number => Math.max(1, v.speed >> 1) * v.depth / 32;
+export const vibratoHz = (v: { speed: number }, fps: number): number => (v.speed ? fps / (2 * v.speed) : 0);
+
+/** the part of the way the pointer goes that a handle goes with Shift held, to set it finely */
+export const FINE = 0.2;

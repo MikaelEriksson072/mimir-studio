@@ -75,9 +75,10 @@ area: the start screen
 5. **Quick work** — an empty Mimir without a project, ready for a file.
 6. **Disk tools…** — Mimir's file manager, for files, disk images and tapes, without a project.
 7. **Assembler…** — starts or opens an Assembler project, for writing a program of your own.
-8. **Recent projects** — the projects you opened before, the newest first. An Assembler project is orange, with a
+8. **SidTracker** — writes and plays SID music. It needs no project. See [SidTracker](17-sidtracker.md).
+9. **Recent projects** — the projects you opened before, the newest first. An Assembler project is orange, with a
    code icon.
-9. **Show this window when Mimir starts** — turn it off to go straight on with what you worked on last.
+10. **Show this window when Mimir starts** — turn it off to go straight on with what you worked on last.
 
 ### Going on with what you did
 
@@ -231,7 +232,7 @@ saving, **View** what is shown, **Tools** the windows and settings, **Help** the
 open, point at another menu's name to open that one instead; `←` and `→` go to the menu beside it.
 
 <!-- shot: window-menus
-setup: the showcase demo loaded; View in the title bar clicked
+setup: window 1480 × 960; the showcase demo loaded; View in the title bar clicked
 area: the left of the title bar with the View menu open under it
 callouts:
 1. the project button
@@ -359,6 +360,9 @@ The tabs above the listing are the main work areas:
 | **Git** | Stage, commit and push the project's folder. See [Export, build and run](07-export-build.md). |
 | The source | The `.asm` file the export writes, named after it. |
 | **Library** | Music, sprites, characters, bitmaps and snapshots you keep. See [Graphics, Memory and the Library](05-graphics-memory-library.md). |
+| **SidTracker** | SID music, written in patterns and played live. See [SidTracker](17-sidtracker.md). |
+
+When there is no room for every tab's name, some show only their picture: point at one to see its name.
 
 Some tabs appear only once you open them: **Cheats** (see [Cheats](09-cheats.md)), **Scripting guide** (from the command
 palette; `Shift+F1` shows the guide beside the code in the **Scripts** tab instead) and **User manual**.

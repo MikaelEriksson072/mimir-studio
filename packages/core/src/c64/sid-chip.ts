@@ -66,6 +66,8 @@ export interface SidOptions {
   clock?: number;
   /** the cycle it starts at */
   at?: number;
+  /** how loud a voice is in the output (GAIN) */
+  gain?: number;
 }
 
 export class SidChip {
@@ -111,11 +113,12 @@ export class SidChip {
   private hpX = 0; private hpY = 0; private hpA: number; private started = false;
   private out: Float32Array;
   private n = 0;
+  private readonly gain: number;
   // the model's levels
   private zero = 0x800; private voiceDc = 0; private mixDc = 0;
 
   constructor(o: SidOptions) {
-    this.rate = o.rate; this.clock = o.clock ?? 985_248; this.model = o.model ?? 8580; this.at = o.at ?? 0;
+    this.rate = o.rate; this.clock = o.clock ?? 985_248; this.model = o.model ?? 8580; this.at = o.at ?? 0; this.gain = o.gain ?? GAIN;
     this.inner = this.clock / STEP;
     this.out = new Float32Array(Math.ceil(this.rate * KEEP_S));
     this.hpA = 1 / (1 + 2 * Math.PI * 16 / this.rate);
@@ -344,7 +347,7 @@ export class SidChip {
       const y = this.hpA * (this.hpY + x - this.hpX);
       this.hpX = x; this.hpY = y;
       if (this.n === this.out.length) { this.out.copyWithin(0, this.n >> 1); this.n -= this.n >> 1; }
-      const s = y * GAIN;
+      const s = y * this.gain;
       this.out[this.n++] = s > 1 ? 1 : s < -1 ? -1 : s;
     }
   }

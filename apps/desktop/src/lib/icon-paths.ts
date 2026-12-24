@@ -93,6 +93,8 @@ export const ICONS = {
   // a painter's palette: a colour table (the library's)
   palette: 'M12 3a9 9 0 0 0 0 18c1.4 0 2-1 1.6-2.2-.5-1.4.3-2.8 1.9-2.8H18a3 3 0 0 0 3-3c0-5-4-10-9-10zM7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01',
   gauge: 'M5 18a8 8 0 1 1 14 0M12 14l3.5-4M12 14h.01M7.6 9.6l1 1M12 7.5V9',
+  // a full square: what plays is stopped (SidTracker's bar)
+  stop: 'M7 7h10v10H7z',
 } as const;
 
 export type IconName = keyof typeof ICONS;

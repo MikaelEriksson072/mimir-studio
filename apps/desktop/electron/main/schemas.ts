@@ -490,7 +490,7 @@ export const filesSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('mkdir'), at: fmPlace, name: fmText(200).min(1), tracks: z.number().int().min(3).max(79).optional() }).strict(),
   z.object({ op: z.literal('mkpart'), at: fmPlace, name: fmText(16).min(1), blocks: z.number().int().min(1).max(3160), from: z.tuple([z.number().int().min(1).max(80), z.number().int().min(0).max(39)]).optional() }).strict(),
   z.object({ op: z.literal('format'), at: fmPlace, id: fmText(1024).min(1) }).strict(),
-  z.object({ op: z.literal('locate'), path: fmText(4096).min(1), dialogs: z.boolean().optional() }).strict(),
+  z.object({ op: z.literal('locate'), path: fmText(4096).min(1), dialogs: z.union([z.boolean(), z.literal('tracker')]).optional() }).strict(),
   z.object({ op: z.literal('mimir'), path: fmText(4096).min(1) }).strict(),
   z.object({ op: z.literal('rename'), at: fmPlace, id: fmText(1024).min(1), to: fmText(200), raw: fmBytes(16).optional() }).strict(),
   z.object({ op: z.literal('new'), at: fmPlace, kind: z.enum(['d64', 'd71', 'd81', 't64', 'tap', 'lnx']), file: fmText(200).min(1), name: fmText(24), id: fmText(5) }).strict(),
@@ -509,11 +509,16 @@ export const filesSchema = z.discriminatedUnion('op', [
 /** the guide's or the manual's page to print (the manual's has its pictures in it: some tens of MB at most), the name
  *  the dialog suggests and which of the two it is */
 export const guidePdfSchema = z.object({ html: z.string().min(1).max(64 * 1024 * 1024), name: fileName.refine(n => /\.pdf$/i.test(n), 'not a .pdf'), doc: z.enum(['guide', 'manual']).optional() });
-export const fileSaveSchema = z.object({ name: fileName, bytes: z.instanceof(Uint8Array).refine(b => b.length > 0 && b.length <= 4 * 1024 * 1024, 'empty or larger than 4 MB'), title: z.string().max(200).optional() });
+export const fileSaveSchema = z.object({ name: fileName, bytes: z.instanceof(Uint8Array).refine(b => b.length > 0, 'empty'), title: z.string().max(200).optional(), from: z.enum(['tracker']).optional(), to: z.string().min(1).max(4096).optional(), more: z.boolean().optional() })
+  .refine(r => !r.more || r.from === 'tracker', { path: ['more'], message: 'only SidTracker saves in parts' })
+  // (SidTracker's: a song with its samples, or ten minutes of sound as a WAV)
+  .refine(r => r.bytes.length <= (r.from === 'tracker' ? 256 : 4) * 1024 * 1024, { path: ['bytes'], message: 'larger than 4 MB (256 MB from SidTracker)' });
+/** one more part of a file saved in parts (a set's sound, spec 10.10); no bytes: it is given up */
+export const fileSaveMoreSchema = z.object({ id: z.number().int().min(1), bytes: z.instanceof(Uint8Array).refine(b => b.length > 0 && b.length <= 64 * 1024 * 1024, 'empty or larger than 64 MB').optional(), last: z.boolean().optional() }).strict();
 /** files a script asks for (gui.openFile): the dialog's title and kinds of file, and whether several may be picked */
 export const filePickSchema = z.object({
   title: z.string().max(200).optional(), many: z.boolean().optional(),
-  from: z.enum(['script', 'disk', 'ultimate', 'library']).optional(), near: z.string().min(1).max(4096).optional(),
+  from: z.enum(['script', 'disk', 'ultimate', 'library', 'tracker']).optional(), near: z.string().min(1).max(4096).optional(),
   filters: z.array(z.object({ name: z.string().min(1).max(60), extensions: z.array(z.string().regex(/^(\*|[a-z0-9]{1,12})$/)).min(1).max(40) }).strict()).max(20).optional(),
 }).strict().default({});
 /** the most of a file, and of all the files picked at once, that a script is given */

@@ -3,5 +3,6 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["electron/**/*", "shared/**/*", "test/**/*", "electron.vite.config.ts", "vitest.config.ts"]
+  "include": ["electron/**/*", "shared/**/*", "test/**/*", "electron.vite.config.ts", "vitest.config.ts"],
+  "exclude": ["test/tracker-*.test.ts"]
 }

@@ -113,7 +113,7 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
     <>
       {levels.map((items, level) => (
         <MenuLevel key={level === 0 ? 'root' : `${level}:${nav.open[level - 1]}`} level={level} items={items} hot={nav.hot[level] ?? -1} open={nav.open[level]}
-          at={level === 0 ? { x: menu.x, y: menu.y } : null} anchor={() => els.current[level - 1]?.[nav.open[level - 1]] ?? null}
+          at={level === 0 ? { x: menu.x, y: menu.y, row: !!menu.side } : null} anchor={() => els.current[level - 1]?.[nav.open[level - 1]] ?? null}
           label={level === 0 ? undefined : (levels[level - 1][nav.open[level - 1]] as Sub).label}
           setEl={(i, el) => { (els.current[level] ??= [])[i] = el; }}
           onEnter={i => enter(level, i)} onEnterLevel={() => enterLevel(level)} onLeaveLevel={() => leaveLevel(level)}
@@ -131,7 +131,7 @@ export function ContextMenu({ menu, onClose }: { menu: ContextMenuState; onClose
  * submenu is fixed beside its item so that does not clip it). Measured before it shows: the length of the menus varies.
  */
 function MenuLevel({ level, items, hot, open, at, anchor, label, setEl, onEnter, onEnterLevel, onLeaveLevel, onScroll, onChoose }: {
-  level: number; items: MenuItem[]; hot: number; open: number | undefined; at: { x: number; y: number } | null; anchor: () => HTMLElement | null; label?: string;
+  level: number; items: MenuItem[]; hot: number; open: number | undefined; at: { x: number; y: number; row: boolean } | null; anchor: () => HTMLElement | null; label?: string;
   setEl: (i: number, el: HTMLElement | null) => void; onEnter: (i: number) => void; onEnterLevel: () => void; onLeaveLevel: () => void; onScroll: () => void; onChoose: (i: number) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -141,6 +141,8 @@ function MenuLevel({ level, items, hot, open, at, anchor, label, setEl, onEnter,
     if (!el) return;
     const w = el.offsetWidth, h = el.scrollHeight, W = window.innerWidth, H = window.innerHeight, fits = h <= H - 2 * MARGIN;
     const fit = fits ? {} : { maxHeight: H - 2 * MARGIN };
+    // (a menu of the title bar's row stays under the row, whose other buttons are pressed with it open)
+    if (at?.row) { const top = Math.max(MARGIN, at.y), room = H - top - MARGIN; setPos({ left: Math.max(MARGIN, Math.min(at.x, W - w - MARGIN)), top, ...(h > room ? { maxHeight: room } : {}) }); return; }
     if (at) { setPos({ left: Math.max(MARGIN, Math.min(at.x, W - w - MARGIN)), top: fits ? Math.max(MARGIN, Math.min(at.y, H - h - MARGIN)) : MARGIN, ...fit }); return; }
     const a = anchor()?.getBoundingClientRect();
     if (!a) return;

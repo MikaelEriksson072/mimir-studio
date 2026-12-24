@@ -1,0 +1,623 @@
+/* SidTracker's engine (spec 10.10): a song (song.ts) played a frame at a time, as the SIDs' registers after each frame.
+ * It is the measure of the 6510 player that is put in a .sid (player-6510.ts): the two leave the same registers after
+ * every frame, and a test holds them to it. So everything here is done as a 6510 does it: 16-bit numbers that go
+ * round, curves as a value and what is added to it each frame.
+ *
+ * What a frame does, in this order:
+ *  1. each filter curve goes on a frame
+ *  2. each voice in turn: its pulse curve, step, cut, vibrato and slide go on a frame; two frames before a row the row
+ *     is read and, when it has a note, the gate is let go (the envelope's restart); at the row it starts
+ *  3. the samples' channel in the same way
+ *  4. the registers are put together, and the frames left of the row are counted down
+ *
+ * The song can be changed as it plays (setSong): the notes that sound go on where they are in the instrument's new
+ * curves and steps. Beside the song's own order it plays live: any pattern of the grid on any channel, started when
+ * the bar comes round, notes played by hand over it, the last rows held in a loop, a filter swept by hand.
+ */
+import { CMD, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkFrequencies, trkShared, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkStep } from './song';
+
+/** the frames before a row its notes are read, and the gate let go for a new one */
+export const RESTART_FRAMES = 2;
+const NO_ROW: TrkRow = { note: 0, ins: 0, cmd: 0, arg: 0 };
+const OFF_ROW: TrkRow = { note: NOTE_OFF, ins: 0, cmd: 0, arg: 0 };
+/** what is left of a row whose note is not played: a command that is for more than its own voice */
+const shared = (r: TrkRow): TrkRow => (trkShared(r.cmd) ? { note: 0, ins: 0, cmd: r.cmd, arg: r.arg } : NO_ROW);
+/** the place a thing of a list has in the list as it is now: another one when it was moved, the same when it was changed */
+const placeNow = <T>(was: readonly T[], now: readonly T[], i: number): number => { const k = now[i] === was[i] ? i : now.indexOf(was[i]); return k < 0 ? i : k; };
+/** The number a pattern of the song before has now (-1: it is gone); `digi`: for the samples' channel. */
+export function patternNow(was: TrkSong, now: TrkSong, k: number, digi: boolean): number {
+  const { patterns, scenes } = now;
+  if (patterns[k] === was.patterns[k]) return k;
+  // (its rows can be new too, it was the same as another one, or the voices and the samples have one each now: the
+  // scenes that had it say which it is)
+  if (scenes.length === was.scenes.length) for (let i = 0; i < scenes.length; i++) {
+    const ch = was.scenes[i].cells.findIndex((c, n, all) => c?.pattern === k && (n === all.length - 1) === digi);
+    if (ch >= 0) return scenes[i].cells[digi ? scenes[i].cells.length - 1 : ch]?.pattern ?? -1;
+  }
+  const at = patterns.indexOf(was.patterns[k]);
+  if (at >= 0) return at;
+  return k < patterns.length && !was.patterns.includes(patterns[k]) ? k : -1;
+}
+
+/** a row of a channel's pattern, as it is read */
+interface Slot { cell: TrkCell; row: number }
+/** the rows that can be held in a loop */
+const PAST = 64;
+
+/** where a channel is: the pattern it plays and the row of it */
+export interface TrkPlace { pattern: number; row: number }
+/** A row as it was played, for a take: the pattern's cell it came from (null: none), its row, and what was played.
+ *  `quiet`: the channel was muted; `odd`: the row has the second of the song's two speeds. */
+export interface TrkTaken { cell: TrkCell | null; row: number; played: TrkRow; quiet?: boolean; odd?: boolean; /** the row within the bar, from 0 */ at?: number }
+/** the filter as it is held by hand, over what the song does with it; `voices`: which go through it, a bit each */
+export interface TrkSweep { cutoff: number; resonance: number; mode: number; voices: number }
+export type TrkMode = 'stop' | 'song' | 'live';
+
+export class TrkEngine {
+  /** the registers of each SID after the last frame ($d400-$d418) */
+  readonly regs: [Uint8Array, Uint8Array] = [new Uint8Array(25), new Uint8Array(25)];
+  /** the voices whose gate is to be let go and set again within the frame (a note played by hand with no frames to
+   *  spare), a bit each; put back by the one who writes the registers */
+  retrigger = 0;
+  mode: TrkMode = 'stop';
+  /** the song's place: the scene and the row of it that is read next */
+  scene = 0; row = 0;
+  /** the scene goes round instead of on to the next one */
+  loopScene = false;
+  /** the song came to its end */
+  ended = false;
+  /** rows since the start, and frames left of the row that sounds */
+  clock = 0; count = RESTART_FRAMES;
+  /** the clips start as the clock comes to a multiple of this many rows */
+  quantize = 16;
+  /** live: a scene that was started goes on to the next one after its rows */
+  follow = false;
+  /** semitones all notes are moved, by hand */
+  transpose = 0;
+  sweep: TrkSweep | null = null;
+  /** channels that are not heard, a bit each (their sound is taken out by the player: this is for a take) */
+  muted = 0;
+  /** the sample that plays: which (-1: none), its cycles between two samples' note, and a number that is new for each start */
+  digi = { sample: -1, note: 49, serial: 0 };
+  /** what is played, a row at a time, when a take is made */
+  take: TrkTaken[][] | null = null;
+
+  private s: TrkSong;
+  private freq: Uint16Array;
+  private nv: number;
+  private speed: [number, number] = [6, 6];
+  private parity = 0;
+  private volume = 15;
+  // the voices
+  private readonly cur = new Uint8Array(6).fill(1);
+  /** the instrument the next note has (a row can name one with no note: the note that sounds keeps its own) */
+  private readonly pick = new Uint8Array(6).fill(1);
+  private readonly base = new Uint8Array(6);
+  private readonly gate = new Uint8Array(6);
+  private readonly first = new Uint8Array(6);
+  private readonly ad = new Uint8Array(6);
+  private readonly sr = new Uint8Array(6);
+  /** the envelope is a command's, not the instrument's (1: attack and decay, 2: sustain and release, 4: emptied) */
+  private readonly adsrSet = new Uint8Array(6);
+  private readonly step = new Uint8Array(6);
+  private readonly stepLeft = new Uint8Array(6);
+  private readonly wave = new Uint8Array(6);
+  private readonly pitch = new Int8Array(6);
+  private readonly abs = new Uint8Array(6);
+  private readonly forced = new Uint8Array(6);
+  private readonly slide = new Uint16Array(6);
+  private readonly slideHow = new Uint8Array(6);
+  private readonly slideBy = new Uint16Array(6);
+  private readonly vibBy = new Uint16Array(6);
+  private readonly vib = new Uint16Array(6);
+  private readonly vibSpeed = new Uint8Array(6);
+  private readonly vibLeft = new Uint8Array(6);
+  private readonly vibDown = new Uint8Array(6);
+  private readonly vibWait = new Uint8Array(6);
+  /** the vibrato is a command's, not the instrument's */
+  private readonly vibSet = new Uint8Array(6);
+  private readonly cut = new Uint8Array(6);
+  // the curves: the voices' pulse widths (0-5) and the SIDs' cutoffs (6, 7)
+  private readonly val = new Uint16Array(8);
+  private readonly add = new Uint16Array(8);
+  private readonly left = new Uint8Array(8);
+  private readonly seg = new Uint8Array(8);
+  /** the instrument whose curve it is (0: none, a value held), and the frames since it began */
+  private readonly of = new Uint8Array(8);
+  private readonly age = new Int32Array(8);
+  // the filters
+  private readonly res = new Uint8Array(2);
+  private readonly mod = new Uint8Array(2);
+  private readonly route = new Uint8Array(2);
+  // the channels (the samples' is the last)
+  private readonly next: TrkRow[] = Array.from({ length: 7 }, () => NO_ROW);
+  private readonly nextTr = new Int8Array(7);
+  private readonly glides = new Uint8Array(7);
+  private readonly now: (TrkPlace | null)[] = Array.from({ length: 7 }, () => null);
+  private readonly coming: (TrkPlace | null)[] = Array.from({ length: 7 }, () => null);
+  private digiCut = 0; private digiCur = 1;
+  // live
+  private readonly clip: ({ cell: TrkCell; at: number } | null)[] = Array.from({ length: 7 }, () => null);
+  private readonly queued: ({ cell: TrkCell | null } | null)[] = Array.from({ length: 7 }, () => null);
+  private readonly letGo = new Uint8Array(7);
+  /** the scene that was started live (-1: none), the rows it has played, and the one that waits */
+  liveScene = -1; private liveRow = 0; private liveNext = -1;
+  /** the last rows read, for when they are to go round; and those that do (one that is not read yet is not there) */
+  private past: (Slot | null)[][] = [];
+  private hold: { rows: number; from: number; had: ((Slot | null)[] | undefined)[] } | null = null;
+  // by hand
+  private readonly held = new Uint8Array(7);
+  private readonly hand: { ch: number; note: number; ins: number }[] = [];
+  private readonly skip = new Uint8Array(7);
+  /** what the pitch wheel makes of a voice's frequency, and the voices whose note is one played by hand (it bends no other) */
+  private readonly bent = new Float64Array(6).fill(1);
+  private readonly mine = new Uint8Array(6);
+  /** the row of its bar the song was started at */
+  private phase = 0;
+
+  constructor(song: TrkSong) {
+    this.s = song; this.nv = song.sids * 3; this.freq = trkFrequencies(song.clock);
+    this.reset();
+  }
+
+  get song(): TrkSong { return this.s; }
+  get voices(): number { return this.nv; }
+  /** frames of the row that sounds (what `count` started from) */
+  get rowFrames(): number { return this.speed[this.parity ^ 1]; }
+  /** the frames an even and an odd row last now (a command or the hand may have changed the song's) */
+  get speeds(): [number, number] { return [this.speed[0], this.speed[1]]; }
+  /** Frames a row, by hand. */
+  setSpeed(even: number, odd = even): void { this.speed = [even, odd]; }
+  /** where each channel is in its pattern (null: no pattern) */
+  place(ch: number): TrkPlace | null { return this.mode === 'stop' ? null : this.now[ch]; }
+  /** the clip a channel plays, and the one that waits for the bar (undefined: none waits; null: it is to stop) */
+  playing(ch: number): TrkCell | null { return this.mode === 'live' ? this.clip[ch]?.cell ?? null : this.mode === 'song' ? this.s.scenes[this.scene]?.cells[ch] ?? null : null; }
+  waiting(ch: number): TrkCell | null | undefined { return this.queued[ch]?.cell === undefined ? undefined : this.queued[ch]!.cell; }
+  get waitingScene(): number { return this.liveNext; }
+  /** whether the last rows are held in a loop, and how many */
+  get held4(): number { return this.hold?.rows ?? 0; }
+
+  // ---- the song ------------------------------------------------------------------------------------------------------
+  /** The song as it is now: what sounds goes on in it. (`speed` and `volume` are taken when they were changed.) */
+  setSong(song: TrkSong): void {
+    const was = this.s;
+    this.s = song; this.nv = song.sids * 3;
+    if (was.clock !== song.clock) this.freq = trkFrequencies(song.clock);
+    if (was.speed[0] !== song.speed[0] || was.speed[1] !== song.speed[1]) this.speed = [song.speed[0], song.speed[1]];
+    if (was.volume !== song.volume) this.volume = song.volume;
+    if (was.sids !== song.sids) { const m = this.mode; this.reset(); this.mode = m; this.clip.fill(null); this.queued.fill(null); }
+    const cells = was.scenes[this.scene].cells;
+    if (song.scenes !== was.scenes) {
+      const to = (i: number) => placeNow(was.scenes, song.scenes, i);
+      this.scene = to(this.scene); this.liveScene = to(this.liveScene); this.liveNext = to(this.liveNext);
+    }
+    if (this.scene >= song.scenes.length) { this.scene = 0; this.row = 0; }
+    if (this.row >= song.scenes[this.scene].rows) this.row = 0;
+    // (a channel whose pattern was taken away lets its note go)
+    if (this.mode === 'song' && was.sids === song.sids) for (let ch = 0; ch <= this.nv; ch++) if (cells[ch] && !song.scenes[this.scene].cells[ch]) this.letGo[ch] = 1;
+    if (song.patterns !== was.patterns) this.renumbered(was);
+    if (this.liveScene >= song.scenes.length) this.liveScene = -1;
+    if (this.liveNext >= song.scenes.length) this.liveNext = -1;
+    if (song.instruments !== was.instruments) this.changed(was);
+    if (song.samples !== was.samples) this.samplesChanged(was);
+  }
+  /** the patterns were changed: the clips that play and wait stay with theirs, also when it has another number now */
+  private renumbered(was: TrkSong): void {
+    const known = new Map<number, number>();
+    const to = <T extends { pattern: number }>(x: T | null, ch: number): T | null => {
+      if (!x) return null;
+      const digi = ch === this.nv, key = x.pattern * 2 + (digi ? 1 : 0);
+      let k = known.get(key);
+      if (k === undefined) known.set(key, k = patternNow(was, this.s, x.pattern, digi));
+      return k < 0 ? null : k === x.pattern ? x : { ...x, pattern: k };
+    };
+    const slots = (row: (Slot | null)[]) => row.map((x, ch) => { const cell = to(x?.cell ?? null, ch); return x && cell && { cell, row: x.row }; });
+    this.past = this.past.map(slots);
+    if (this.hold) this.hold.had = this.hold.had.map(row => row && slots(row));
+    for (let ch = 0; ch < 7; ch++) {
+      const c = this.clip[ch], q = this.queued[ch], cell = to(c?.cell ?? null, ch), waits = to(q?.cell ?? null, ch);
+      if (c && cell !== c.cell) { this.clip[ch] = cell ? { cell, at: c.at } : null; if (!cell) this.letGo[ch] = 1; }
+      if (q?.cell && waits !== q.cell) this.queued[ch] = waits ? { cell: waits } : null;
+      this.now[ch] = to(this.now[ch], ch); this.coming[ch] = to(this.coming[ch], ch);
+    }
+  }
+  /** the numbers in what is read and played by hand but not begun, after a list has changed */
+  private numbers(to: (n: number) => number, digi: boolean): void {
+    for (let ch = 0; ch <= this.nv; ch++) { const r = this.next[ch]; if (r.ins && (ch === this.nv) === digi) this.next[ch] = { ...r, ins: to(r.ins) }; }
+    for (const h of this.hand) if (h.ins && (h.ch === this.nv) === digi) h.ins = to(h.ins);
+  }
+  /** the samples were changed: the one that plays stays the same one, and stops when it was taken away */
+  private samplesChanged(was: TrkSong): void {
+    const { samples } = this.s, n = this.digi.sample, to = (k: number) => placeNow(was.samples, samples, k - 1) + 1;
+    if (n >= 0 && samples.length < was.samples.length && !samples.includes(was.samples[n])) this.stopSample();
+    else if (n >= 0) this.digi = { ...this.digi, sample: to(n + 1) - 1 };
+    this.digiCur = to(this.digiCur); this.numbers(to, true);
+  }
+  /** the instruments were changed: the notes that sound take what is new, from where they are */
+  private changed(was: TrkSong): void {
+    const to = (n: number) => placeNow(was.instruments, this.s.instruments, n - 1) + 1;
+    this.numbers(to, false);
+    for (let v = 0; v < this.nv; v++) {
+      const a = was.instruments[this.cur[v] - 1], i = this.cur[v] = to(this.cur[v]), b = this.s.instruments[i - 1];
+      this.pick[v] = to(this.pick[v]);
+      if (!a || !b || a === b) continue;
+      if (!(this.adsrSet[v] & 5)) this.ad[v] = b.ad;
+      if (!(this.adsrSet[v] & 6)) this.sr[v] = b.sr;
+      if (a.steps !== b.steps || a.stepLoop !== b.stepLoop) {
+        const n = b.steps.length;
+        if (this.step[v] >= n) this.loadStep(v, b, b.stepLoop >= 0 ? b.stepLoop : n - 1);
+        else { const left = this.stepLeft[v]; this.loadStep(v, b, this.step[v]); if (left && this.stepLeft[v]) this.stepLeft[v] = Math.min(left, this.stepLeft[v]); }
+      }
+      if (a.vibrato !== b.vibrato && !this.vibSet[v]) { this.vibSpeed[v] = b.vibrato.speed; this.vibBy[v] = this.vibratoStep(this.base[v], b.vibrato.depth); this.vibrate(v); }
+      if (b.filter.use !== a.filter.use) this.filterFor(v, i, b);
+    }
+    for (let k = 0; k < 8; k++) {
+      const a = was.instruments[this.of[k] - 1], i = this.of[k] = to(this.of[k]), b = this.s.instruments[i - 1];
+      if (!i || !b || a === b) continue;
+      if (k < 6) { if (a?.pulse !== b.pulse) this.seek(k, b.pulse); }
+      else {
+        // (not what a command has set)
+        if (a?.filter.resonance !== b.filter.resonance) this.res[k - 6] = b.filter.resonance;
+        if (a?.filter.mode !== b.filter.mode) this.mod[k - 6] = b.filter.mode;
+        if (a?.filter.cutoff !== b.filter.cutoff) this.seek(k, b.filter.cutoff);
+      }
+    }
+  }
+  /** a curve that has gone on for `age` frames, in its new shape */
+  private seek(k: number, c: TrkCurve): void {
+    const p = c.points, end = p[p.length - 1].t;
+    let t = this.age[k];
+    if (c.loop >= 0 && t >= end) { const from = p[c.loop].t; t = from + (t - from) % (end - from); }
+    let i = 0;
+    while (i < p.length - 1 && p[i + 1].t <= t) i++;
+    this.load(k, c, i);
+    const on = t - p[Math.min(i, p.length - 1)].t;
+    if (this.left[k] && on > 0) { this.val[k] += Math.imul(this.add[k], on); this.left[k] -= on; }
+  }
+
+  /** everything silent, the place kept */
+  private reset(): void {
+    for (const a of [this.base, this.gate, this.first, this.ad, this.sr, this.adsrSet, this.step, this.stepLeft, this.wave, this.pitch, this.abs, this.forced, this.slide, this.slideHow, this.slideBy,
+      this.vibBy, this.vib, this.vibSpeed, this.vibLeft, this.vibDown, this.vibWait, this.vibSet, this.cut, this.val, this.add, this.left, this.seg, this.of, this.age, this.res, this.mod, this.route, this.nextTr, this.glides, this.held, this.skip, this.letGo, this.mine]) a.fill(0);
+    this.cur.fill(1); this.pick.fill(1); this.next.fill(NO_ROW); this.now.fill(null); this.coming.fill(null); this.hand.length = 0; this.past = [];
+    this.digi = { sample: -1, note: 49, serial: this.digi.serial + 1 }; this.digiCut = 0; this.digiCur = 1;
+    this.speed = [this.s.speed[0], this.s.speed[1]]; this.volume = this.s.volume;
+    this.count = RESTART_FRAMES; this.parity = 0; this.clock = 0; this.hold = null; this.ended = false; this.phase = 0;
+  }
+
+  // ---- playing -------------------------------------------------------------------------------------------------------
+  /** The song from a scene and a row of it. */
+  play(scene = 0, row = 0, loopScene = false): void {
+    this.reset();
+    this.clip.fill(null); this.queued.fill(null); this.liveScene = this.liveNext = -1;
+    this.scene = Math.max(0, Math.min(this.s.scenes.length - 1, scene)); this.row = Math.max(0, Math.min(this.s.scenes[this.scene].rows - 1, row));
+    this.phase = this.row; this.loopScene = loopScene; this.mode = 'song';
+  }
+  /** Everything let go; the notes die away as their release has it. */
+  stop(): void {
+    this.mode = 'stop'; this.gate.fill(0); this.held.fill(0); this.hand.length = 0;
+    this.clip.fill(null); this.queued.fill(null); this.liveScene = this.liveNext = -1; this.hold = null;
+    this.next.fill(NO_ROW); this.now.fill(null); this.coming.fill(null);
+    this.stopSample();
+  }
+  /** Live: what plays goes on as clips, each from where it is; with nothing playing the clips are started from here. */
+  goLive(): void {
+    if (this.mode === 'live') return;
+    if (this.mode === 'stop') { this.reset(); this.clip.fill(null); this.queued.fill(null); this.liveScene = this.liveNext = -1; this.mode = 'live'; return; }
+    const sc = this.s.scenes[this.scene];
+    for (let ch = 0; ch <= this.nv; ch++) { const cell = sc.cells[ch]; this.clip[ch] = cell && !this.ended ? { cell, at: this.row } : null; if (!this.clip[ch] && this.row === 0) this.letGo[ch] = 1; }
+    if (this.hold) this.hold.from += this.row - this.clock;
+    this.clock = this.row; this.phase = 0; this.liveScene = this.scene; this.liveRow = this.row; this.liveNext = -1; this.mode = 'live';
+  }
+  /** A clip on a channel from the next bar (null: the channel stops there); with nothing playing at once. */
+  launch(ch: number, cell: TrkCell | null): void {
+    if (this.mode !== 'live') this.goLive();
+    if (ch > this.nv) return;
+    this.queued[ch] = { cell };
+  }
+  /** a clip that waits does not start after all */
+  unqueue(ch: number): void { this.queued[ch] = null; }
+  /** A whole scene from the next bar. */
+  launchScene(i: number): void {
+    const sc = this.s.scenes[i];
+    if (!sc) return;
+    if (this.mode !== 'live') this.goLive();
+    for (let ch = 0; ch <= this.nv; ch++) this.queued[ch] = { cell: sc.cells[ch] ?? null };
+    this.liveNext = i;
+  }
+  /** The last rows (up to 64) go round for as long as they are held, as they were played, whatever scene or clip comes
+   *  under them; the song goes on there, and is where it would have been when they are let go. */
+  loopRows(rows: number): void {
+    if (rows <= 0 || this.mode === 'stop') { this.hold = null; return; }
+    const n = Math.min(PAST, rows), on = this.clock % n, last = on ? this.past.slice(-on) : [], had: (Slot | null)[][] = [];
+    last.forEach((row, i) => { had[on - last.length + i] = row; });
+    this.hold = { rows: n, from: this.clock - on, had };
+  }
+
+  /** A note played by hand on a channel: it sounds with the next frame, over what the pattern has there until it is let go. */
+  noteOn(ch: number, note: number, ins: number): void { if (ch <= this.nv && note >= 1 && note <= NOTE_MAX) { this.hand.push({ ch, note, ins }); this.held[ch] = note; } }
+  /** the key let go (`note` 0: whichever it was) */
+  noteOff(ch: number, note = 0): void {
+    if (note && this.held[ch] !== note) return;
+    if (!this.held[ch]) return;
+    this.held[ch] = 0;
+    this.hand.push({ ch, note: NOTE_OFF, ins: 0 });
+  }
+  /** The notes played by hand bent so many semitones (the pitch wheel; no part of the song), on the voices of `voices`, a bit each. */
+  bend(by: number, voices = 63): void { for (let v = 0; v < 6; v++) if (voices & (1 << v)) this.bent[v] = Math.pow(2, by / 12); }
+  /** The row of the channel's pattern a note played now belongs to: the one that sounds, or the next when it is nearer.
+   *  `once`: the pattern's own note there is let by once, as the hand has just played it. */
+  nearest(ch: number, once = false): TrkPlace | null {
+    if (this.mode === 'stop') return null;
+    if (this.count * 2 > this.rowFrames && this.now[ch]) return this.now[ch];
+    const read = this.count < RESTART_FRAMES, p = read ? this.coming[ch] : this.ahead(ch);
+    // (a row that is read already is let by here, and the one after it is not)
+    if (p && once) { if (!read) this.skip[ch] = 1; else if (this.next[ch].note) this.next[ch] = shared(this.next[ch]); }
+    return p ?? this.now[ch];
+  }
+
+  /** the place a channel reads next */
+  private ahead(ch: number): TrkPlace | null { const p = this.again() ? this.again()![ch] : this.under(ch); return p && { pattern: p.cell.pattern, row: this.inside(p) }; }
+  /** the rows that come next, when they are ones that are held in a loop */
+  private again(): (Slot | null)[] | undefined { const h = this.hold; return h?.had[(this.clock - h.from) % h.rows]; }
+  /** what the song or the clips have next for a channel, whether rows are held over it or not */
+  private under(ch: number): Slot | null {
+    if (this.mode === 'live') { const c = this.clip[ch]; return c && { cell: c.cell, row: c.at }; }
+    const cell = this.ended ? null : this.s.scenes[this.scene].cells[ch];
+    return cell && { cell, row: this.row };
+  }
+  /** the row of the pattern: it goes round */
+  private inside(p: Slot): number { return p.row % this.s.patterns[p.cell.pattern].rows.length; }
+
+  /** the rows of all channels that come next, and the place moved on past them */
+  private readRows(): void {
+    const { patterns, scenes } = this.s, live = this.mode === 'live', last = this.nv;
+    if (live) {
+      const idle = this.clip.every(c => !c), bar = this.clock % this.quantize === 0;
+      if (this.follow && this.liveScene >= 0 && this.liveNext < 0 && this.liveRow >= scenes[this.liveScene].rows) {
+        const n = this.liveScene + 1 < scenes.length ? this.liveScene + 1 : this.s.loop;
+        if (n >= 0 && n < scenes.length) { this.launchScene(n); this.startQueued(); } else this.liveScene = -1;
+      } else {
+        // (nothing plays: the bars are counted from the clip that starts now)
+        if (idle && this.queued.some(q => q?.cell)) { this.clock = 0; this.parity = 0; this.hold = null; }
+        if (bar || idle) this.startQueued();
+      }
+    }
+    const at = (this.clock + this.phase) % this.s.bar, taken: TrkTaken[] | null = this.take ? [] : null, again = this.again(), read: (Slot | null)[] = [];
+    for (let ch = 0; ch <= last; ch++) {
+      const under = this.under(ch), x = again ? again[ch] : under, cell = x?.cell ?? null, p = x && { pattern: x.cell.pattern, row: this.inside(x) };
+      let r = NO_ROW;
+      if (p) r = patterns[p.pattern].rows[p.row];
+      else if (again || this.letGo[ch] || (!live && this.row === 0)) r = OFF_ROW;
+      // (rows held over a channel that has no pattern any more: its note is let go after them)
+      this.letGo[ch] = again && !under ? 1 : 0;
+      this.coming[ch] = p; read.push(x && p && { cell: x.cell, row: p.row });
+      // (a key held keeps the channel; a note the hand has just played is not played again by the pattern)
+      if (this.held[ch] || (this.skip[ch] && r.note)) r = shared(r);
+      this.skip[ch] = 0;
+      this.next[ch] = r; this.nextTr[ch] = ch === last ? 0 : (cell?.transpose ?? 0) + this.transpose;
+      if (taken) taken.push({ cell, row: p?.row ?? 0, played: this.muted & (1 << ch) ? NO_ROW : this.transpose && r.note && r.note <= NOTE_MAX && ch !== last ? { ...r, note: Math.max(1, Math.min(NOTE_MAX, r.note + this.transpose)) } : r, quiet: (this.muted & (1 << ch)) !== 0, odd: this.parity === 1, at });
+    }
+    if (taken) this.take!.push(taken);
+    this.past.push(read);
+    if (this.past.length > PAST) this.past.shift();
+    if (this.hold && !again) this.hold.had[(this.clock - this.hold.from) % this.hold.rows] = read;
+    if (live) { for (const c of this.clip) if (c) c.at = (c.at + 1) % (patterns[c.cell.pattern].rows.length * 256); this.liveRow++; }
+    else if (!this.ended) {
+      if (++this.row >= scenes[this.scene].rows) {
+        this.row = 0;
+        if (!this.loopScene) { if (this.scene + 1 < scenes.length) this.scene++; else if (this.s.loop >= 0) this.scene = this.s.loop; else this.ended = true; }
+      }
+    } else this.row = 1;
+    this.clock++;
+  }
+  private startQueued(): void {
+    for (let ch = 0; ch <= this.nv; ch++) {
+      const q = this.queued[ch];
+      if (!q) continue;
+      if (!q.cell && this.clip[ch]) this.letGo[ch] = 1;
+      this.clip[ch] = q.cell && this.s.patterns[q.cell.pattern] ? { cell: q.cell, at: 0 } : null;
+      this.queued[ch] = null;
+    }
+    if (this.liveNext >= 0) { this.liveScene = this.liveNext; this.liveRow = 0; this.liveNext = -1; }
+    // (all stopped by hand: no scene follows by itself. A scene with nothing in it is a rest, and is followed)
+    if (this.liveScene >= 0 && this.clip.every(c => !c) && this.s.scenes[this.liveScene].cells.some(c => c)) this.liveScene = -1;
+  }
+
+  // ---- a frame -------------------------------------------------------------------------------------------------------
+  tick(): void {
+    const run = this.mode !== 'stop', read = run && this.count === RESTART_FRAMES, start = run && this.count === 0;
+    for (let k = 6; k < 6 + this.s.sids; k++) this.curve(k);
+    if (read) this.readRows();
+    for (let v = 0; v < this.nv; v++) {
+      this.curve(v); this.steps(v);
+      if (this.cut[v] && --this.cut[v] === 0) this.gate[v] = 0;
+      this.vibrate(v, true); this.slides(v);
+      if (read) this.before(v);
+      if (start) this.begin(v);
+      this.byHand(v);
+      this.put(v);
+    }
+    if (this.digiCut && --this.digiCut === 0) this.stopSample();
+    if (start) this.beginSample();
+    this.byHand(this.nv);
+    for (let s = 0; s < this.s.sids; s++) {
+      const r = this.regs[s], k = 6 + s, sw = this.sweep;
+      const cut = sw ? sw.cutoff << 5 : this.val[k], res = sw ? sw.resonance : this.res[s], mode = sw ? sw.mode : this.mod[s], route = sw ? (sw.voices >> (s * 3)) & 7 : this.route[s];
+      r[0x15] = (cut >> 5) & 7; r[0x16] = cut >> 8; r[0x17] = (res << 4) | route; r[0x18] = (mode << 4) | this.volume;
+    }
+    if (!run) return;
+    if (start) {
+      for (let ch = 0; ch <= this.nv; ch++) this.now[ch] = this.coming[ch];
+      this.count = this.speed[this.parity]; this.parity ^= 1;
+    }
+    this.count--;
+  }
+
+  /** two frames before a row: the gate let go when a note comes that starts the envelope again */
+  private before(v: number): void {
+    const r = this.next[v];
+    this.glides[v] = r.note && r.note <= NOTE_MAX && r.cmd === CMD.glide && this.gate[v] ? 1 : 0;
+    if (!r.note || r.note > NOTE_MAX || this.glides[v]) return;
+    const how = this.instrument(r.ins || this.pick[v]).restart;
+    if (how === 'legato') return;
+    this.gate[v] = 0;
+    if (how === 'hard') { this.ad[v] = 0x0f; this.sr[v] = 0; this.adsrSet[v] = 4; }
+  }
+  /** a row starts */
+  private begin(v: number): void {
+    const r = this.next[v];
+    if (this.held[v]) { this.command(v, shared(r)); return; }
+    if (r.ins) this.pick[v] = r.ins;
+    if (r.note === NOTE_OFF) this.gate[v] = 0;
+    else if (r.note !== NOTE_NONE) {
+      this.mine[v] = 0;
+      const base = (r.note - 1 + this.nextTr[v]) & 0x7f;
+      if (this.glides[v]) {
+        const from = (this.freq[this.base[v]] + this.slide[v]) & 0xffff, to = this.freq[base];
+        this.base[v] = base; this.slide[v] = from - to; this.slideHow[v] = from >= to ? 3 : 4; this.slideBy[v] = r.arg << 2;
+        if (!r.arg) { this.slide[v] = 0; this.slideHow[v] = 0; }
+      } else this.sound(v, base);
+    }
+    if (this.slideHow[v] === 1 || this.slideHow[v] === 2) this.slideHow[v] = 0;
+    this.command(v, r);
+  }
+  private instrument(i: number): TrkInstrument { return this.s.instruments[i - 1] ?? this.s.instruments[0]; }
+  /** a note from its beginning, with the voice's instrument */
+  private sound(v: number, base: number): void {
+    const n = this.pick[v] <= this.s.instruments.length ? this.pick[v] : 1, i = this.instrument(n);
+    this.cur[v] = this.pick[v] = n;
+    this.first[v] = i.test && !(i.restart === 'legato' && this.gate[v]) ? 1 : 0;
+    this.base[v] = base; this.gate[v] = 1; this.ad[v] = i.ad; this.sr[v] = i.sr; this.adsrSet[v] = 0;
+    this.slide[v] = 0; this.slideHow[v] = 0; this.forced[v] = 0; this.cut[v] = 0;
+    this.loadStep(v, i, 0);
+    if (!i.pulseGoesOn || this.of[v] !== n) { this.of[v] = n; this.age[v] = 0; this.load(v, i.pulse, 0); }
+    this.vibSet[v] = 0; this.vibSpeed[v] = i.vibrato.speed; this.vibWait[v] = i.vibrato.delay; this.vibBy[v] = this.vibratoStep(base, i.vibrato.depth);
+    this.vibrate(v);
+    this.filterFor(v, n, i);
+  }
+  private filterFor(v: number, n: number, i: TrkInstrument): void {
+    const s = (v / 3) | 0, bit = 1 << (v % 3), k = 6 + s;
+    if (i.filter.use === 'off') { this.route[s] &= ~bit; return; }
+    this.route[s] |= bit;
+    if (i.filter.use === 'own') { this.res[s] = i.filter.resonance; this.mod[s] = i.filter.mode; this.of[k] = n; this.age[k] = 0; this.load(k, i.filter.cutoff, 0); }
+  }
+  private command(v: number, r: TrkRow): void {
+    const a = r.arg, s = (v / 3) | 0, k = 6 + s;
+    switch (r.cmd) {
+      case CMD.up: case CMD.down: this.slideHow[v] = r.cmd; this.slideBy[v] = a << 2; break;
+      case CMD.glide: if (this.slideHow[v] >= 3 && a) this.slideBy[v] = a << 2; break;
+      case CMD.vibrato: this.vibSet[v] = 1; this.vibSpeed[v] = a >> 4; this.vibBy[v] = this.vibratoStep(this.base[v], a & 15); this.vibWait[v] = 0; this.vibrate(v); break;
+      case CMD.ad: this.ad[v] = a; this.adsrSet[v] |= 1; break;
+      case CMD.sr: this.sr[v] = a; this.adsrSet[v] |= 2; break;
+      case CMD.wave: this.forced[v] = a; break;
+      case CMD.pulse: this.val[v] = a << 8; this.left[v] = 0; this.of[v] = 0; break;
+      case CMD.cutoff: this.val[k] = a << 8; this.left[k] = 0; this.of[k] = 0; break;
+      case CMD.filter: this.res[s] = a >> 4; this.mod[s] = a & 7; if (a & 7) this.route[s] |= 1 << (v % 3); else this.route[s] &= ~(1 << (v % 3)); break;
+      case CMD.volume: this.volume = a & 15; break;
+      case CMD.cut: if (a) this.cut[v] = a; else this.gate[v] = 0; break;
+      case CMD.speed: this.speed = [a, a]; break;
+    }
+  }
+
+  /** what a frame of vibrato adds: `depth` thirty-seconds of the semitone at the note */
+  private vibratoStep(base: number, depth: number): number { const f = this.freq; return (((f[(base + 1) & 0x7f] - f[base]) & 0xffff) * depth & 0xffff) >> 5; }
+  /** the vibrato from its middle (`on` false), or a frame of it */
+  private vibrate(v: number, on = false): void {
+    if (!on) { this.vib[v] = 0; this.vibDown[v] = 0; this.vibLeft[v] = Math.max(1, this.vibSpeed[v] >> 1); return; }
+    if (!this.vibSpeed[v]) return;
+    if (this.vibWait[v]) { this.vibWait[v]--; return; }
+    if (this.vibDown[v]) this.vib[v] -= this.vibBy[v]; else this.vib[v] += this.vibBy[v];
+    if (--this.vibLeft[v] === 0) { this.vibLeft[v] = this.vibSpeed[v]; this.vibDown[v] ^= 1; }
+  }
+  private slides(v: number): void {
+    const by = this.slideBy[v], at = this.slide[v];
+    switch (this.slideHow[v]) {
+      case 1: this.slide[v] = at + by; break;
+      case 2: this.slide[v] = at - by; break;
+      case 3: if (at <= by) { this.slide[v] = 0; this.slideHow[v] = 0; } else this.slide[v] = at - by; break;
+      case 4: if (at + by > 0xffff || at === 0) { this.slide[v] = 0; this.slideHow[v] = 0; } else this.slide[v] = at + by; break;
+    }
+  }
+  private loadStep(v: number, i: TrkInstrument, n: number): void {
+    const s: TrkStep = i.steps[n];
+    this.step[v] = n; this.wave[v] = s.wave; this.pitch[v] = s.pitch; this.abs[v] = s.abs ? 1 : 0;
+    this.stepLeft[v] = n === i.steps.length - 1 && i.stepLoop < 0 ? 0 : s.frames;
+  }
+  private steps(v: number): void {
+    if (this.first[v]) { this.first[v] = 0; return; }
+    if (!this.stepLeft[v] || --this.stepLeft[v]) return;
+    const i = this.instrument(this.cur[v]), n = this.step[v] + 1;
+    this.loadStep(v, i, n < i.steps.length ? n : Math.max(0, i.stepLoop));
+  }
+  /** a curve from its handle `n` */
+  private load(k: number, c: TrkCurve, n: number): void {
+    const p = c.points, up = k < 6 ? 4 : 5;
+    let i = n;
+    if (i >= p.length - 1) { if (c.loop < 0) { this.seg[k] = p.length - 1; this.val[k] = p[p.length - 1].v << up; this.left[k] = 0; return; } i = c.loop; }
+    const d = p[i + 1].t - p[i].t;
+    this.seg[k] = i; this.val[k] = p[i].v << up; this.left[k] = d; this.add[k] = Math.trunc(((p[i + 1].v - p[i].v) << up) / d);
+  }
+  private curve(k: number): void {
+    this.age[k]++;
+    if (!this.left[k]) return;
+    if (--this.left[k]) { this.val[k] += this.add[k]; return; }
+    const i = this.s.instruments[this.of[k] - 1];
+    if (i) this.load(k, k < 6 ? i.pulse : i.filter.cutoff, this.seg[k] + 1);
+  }
+
+  /** a voice's registers */
+  private put(v: number): void {
+    const r = this.regs[(v / 3) | 0], o = (v % 3) * 7;
+    let f = this.abs[v] ? this.freq[this.pitch[v] & 0x7f] : (this.freq[(this.base[v] + this.pitch[v]) & 0x7f] + this.slide[v] + this.vib[v]) & 0xffff;
+    if (this.mine[v] && this.bent[v] !== 1 && !this.abs[v]) f = Math.min(0xffff, Math.round(f * this.bent[v]));
+    r[o] = f & 0xff; r[o + 1] = f >> 8;
+    r[o + 2] = (this.val[v] >> 4) & 0xff; r[o + 3] = this.val[v] >> 12;
+    r[o + 4] = this.first[v] ? 0x08 | this.gate[v] : (this.forced[v] || this.wave[v]) & (0xfe | this.gate[v]);
+    r[o + 5] = this.ad[v]; r[o + 6] = this.sr[v];
+  }
+
+  // ---- by hand, and the samples --------------------------------------------------------------------------------------
+  /** what a voice sounds with: its instrument, the step of it, and the frames its pulse curve has gone on (-1: a command
+   *  holds the width) */
+  voice(v: number): { ins: number; step: number; pulse: number } { return { ins: this.cur[v], step: this.step[v], pulse: this.of[v] === this.cur[v] ? this.age[v] : -1 }; }
+  /** the instrument a SID's filter follows (0: none), and the frames its cutoff curve has gone on */
+  filter(sid: number): { ins: number; at: number } { return { ins: this.of[6 + sid], at: this.age[6 + sid] }; }
+  /** a key holds the channel */
+  isHeld(ch: number): boolean { return this.held[ch] !== 0; }
+  private byHand(ch: number): void {
+    if (!this.hand.length) return;
+    let on = false;
+    for (let n = 0; n < this.hand.length; n++) {
+      const h = this.hand[n];
+      if (h.ch !== ch) continue;
+      // (a key let go before its note was heard, as the sound is made some frames at a time: it is heard for one)
+      if (on && h.note === NOTE_OFF) return;
+      on ||= h.note !== NOTE_OFF;
+      this.hand.splice(n--, 1);
+      if (ch === this.nv) { if (h.note === NOTE_OFF) this.stopSample(); else this.startSample(h.note, h.ins); continue; }
+      if (h.note === NOTE_OFF) { this.gate[ch] = 0; continue; }
+      if (h.ins) this.pick[ch] = h.ins;
+      // (the gate as the SID has it: the note before can have been let go in this very frame)
+      if (this.regs[(ch / 3) | 0][(ch % 3) * 7 + 4] & 1 && this.instrument(this.pick[ch]).restart !== 'legato') this.retrigger |= 1 << ch;
+      this.sound(ch, (h.note - 1 + this.transpose) & 0x7f); this.mine[ch] = 1;
+    }
+  }
+  private startSample(note: number, ins: number): void {
+    if (ins) this.digiCur = ins;
+    const n = this.digiCur - 1;
+    if (!this.s.samples[n]) return;
+    this.digi = { sample: n, note, serial: this.digi.serial + 1 }; this.digiCut = 0;
+  }
+  private stopSample(): void { this.digiCut = 0; if (this.digi.sample >= 0) this.digi = { ...this.digi, sample: -1, serial: this.digi.serial + 1 }; }
+  /** a sample is played to its end (the one who plays it says so) */
+  sampleOver(serial: number): void { if (serial === this.digi.serial) this.digi.sample = -1; }
+  private beginSample(): void {
+    const r = this.held[this.nv] ? shared(this.next[this.nv]) : this.next[this.nv];
+    if (r.note === NOTE_OFF) this.stopSample();
+    else if (r.note) this.startSample(r.note, r.ins);
+    if (r.cmd === CMD.volume) this.volume = r.arg & 15;
+    else if (r.cmd === CMD.speed) this.speed = [r.arg, r.arg];
+    else if (r.cmd === CMD.cut) { if (r.arg) this.digiCut = r.arg; else this.stopSample(); }
+  }
+}

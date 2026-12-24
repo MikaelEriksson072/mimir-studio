@@ -16,5 +16,6 @@ import { SHOTS as p12 } from './manual-shots/12-file-manager';
 import { SHOTS as p13 } from './manual-shots/13-c64-ultimate';
 import { SHOTS as p14 } from './manual-shots/14-scripts';
 import { SHOTS as p16 } from './manual-shots/16-ai-clients';
+import { SHOTS as p17 } from './manual-shots/17-sidtracker';
 
-export const SHOTS: Shot[] = [...p01, ...p02, ...p03, ...p04, ...p05, ...p06, ...p07, ...p08, ...p09, ...p10, ...p11, ...p12, ...p13, ...p14, ...p16];
+export const SHOTS: Shot[] = [...p01, ...p02, ...p03, ...p04, ...p05, ...p06, ...p07, ...p08, ...p09, ...p10, ...p11, ...p12, ...p13, ...p14, ...p16, ...p17];

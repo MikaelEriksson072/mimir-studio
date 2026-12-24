@@ -121,6 +121,8 @@ Fyra designprinciper bär hela arkitekturen:
 - Strikt CSP i renderern: inga fjärrskript; Monaco och typsnitt paketeras lokalt.
 - IPC-kanaler är en uttömmande allowlist (se 13.4). Sökvägar normaliseras och begränsas till användarvalda projektmappar; körbara filer (`java`, `x64sc`) anges explicit i inställningarna och startas med argumentlista, aldrig via shell-strängar.
 - Projektfiler är JSON med schema-validering (zod) vid inläsning.
+- Av webbsidans behörigheter har bara appens egen sida två: att skriva till urklipp och att höra MIDI-klaviaturer
+  (SidTracker, 10.10; inte deras systemmeddelanden). Kamera, plats, notiser och allt annat nekas.
 - **MCP-servern** (13.11) är det enda i appen som lyssnar på en port, och bara när den är påslagen i
   inställningarna (av som appen kommer). Den binder `127.0.0.1` (inget på nätverket når den), tar bara emot
   sökvägen `/mcp`, avvisar en `Host` eller `Origin` som inte är den här datorns (403: en webbsida i en webbläsare
@@ -177,6 +179,7 @@ mimir-studio/
 │  │  ├─ main/vice-monitor.ts     binary monitor-protokoll (TCP 6502)
 │  │  ├─ main/project-fs.ts       öppna/spara .mimir, exportera projektmapp
 │  │  ├─ main/safe-write.ts       filer skrivna i ett steg: aldrig en halv fil på disken (4.2)
+│  │  ├─ main/save-parts.ts       en stor fil skriven i delar: ljudet av en spelning i SidTracker (10.10)
 │  │  ├─ main/assembler.ts        Assemblerns mapp: listan, filerna bara med sin väg i mappen, mapparna som öppnats (10.7)
 │  │  ├─ main/code-library.ts     makro- och kodbiblioteken: mapparna Macros och Code i bibliotekets mapp, filerna och deras makron, import och export (10.8)
 │  │  └─ preload/index.ts         contextBridge → window.kr
@@ -197,10 +200,14 @@ mimir-studio/
 │     ├─ components/HwRegisterTip.tsx    rutan med ett I/O-registers bitar, en vektor eller en ROM-rutins parametrar i listningen (14.3)
 │     ├─ components/AsmEditorZones.tsx   bilderna av sprites/tecken och makrolistan i varje editor (den första och den delade) (10.7)
 │     ├─ components/ScreenEdit.tsx       skärmeditorn: fönstret där en textskärm ritas och skrivs, i debugläget och i ett Assembler-projekt (10.9)
+│     ├─ components/tracker/              SidTracker: fliken, mönstren, arrangemanget, livevyn, instrumentets ritbord, samplingarna, den inspelade spelningen, MIDI-inlärningen, export och import (10.10)
+│     ├─ store/tracker.ts, lib/tracker-*.ts   SidTracker: låten och dess steg, tangenterna, MIDI, inspelningen, den hållna låten, filerna, det som ritas (10.10)
+│     ├─ components/TabSound.tsx, lib/tab-keys.ts   flikens tecken att SidTracker spelar, med Stop, och tangenterna som är trackerns var fokus än står (10.10)
+│     ├─ workers/{tracker, tracker-files}.worker.ts   SidTracker: ljudet och inspelningen av det, och export och import vid sidan av fönstret (10.10)
 │     ├─ store/asmlink.ts          Assembler-projektet i projektfönstret: programmet till vyerna, visa en rad, Run (10.7)
 │     ├─ components/{CodeLibView, CodeLibDialog, CodeLibExportDialog}.tsx, store/codelib.ts   makro- och kodbiblioteken: vyn, dialogen och exporten (10.8)
 │     ├─ monaco/{kickass-language.ts, theme.ts, providers.ts}
-│     └─ styles/{tokens.css, app.css, views.css, scripts.css, library.css, assembler.css, debugger.css, media.css, cheats.css, files.css, screenedit.css, tailwind.css}   färgerna, appens stilar i den ordning main.tsx läser in dem (ordningen är kaskadens), Tailwind sist
+│     └─ styles/{tokens.css, app.css, views.css, scripts.css, library.css, assembler.css, debugger.css, media.css, cheats.css, files.css, screenedit.css, tracker*.css, tailwind.css}   färgerna, appens stilar i den ordning main.tsx läser in dem (ordningen är kaskadens), Tailwind sist
 ├─ packages/core/
 │  ├─ src/cpu/{opcodes.ts, decode.ts}
 │  ├─ src/c64/{symbols.ts, ioregs.ts, hwinfo.ts, basic.ts, prg.ts, psid.ts}
@@ -224,6 +231,7 @@ mimir-studio/
 │  ├─ src/asm-names.ts             Assemblern: var ett namn står och definieras (referenser, namnbyte, översikt) (10.7)
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
 │  ├─ src/screen-doc.ts            skärmeditorn: en textskärm som dokument, verktygen, stegen, källkoden, en skärm i källan och i en debuggad maskin (10.9)
+│  ├─ src/tracker/                 SidTracker: låten, motorn, ljudet, 6510-spelaren, export och import av .sid, tagningarna, de färdiga ljuden (10.10)
 │  ├─ src/library-import.ts        bibliotekets Import: vilka sorter en fil kan vara, och filen som biblioteket har den (10.6)
 │  ├─ src/library-tables.ts        bibliotekets färgtabeller och tabeller: ramarna, värdena, som block och som rader i en källa (10.6)
 │  ├─ src/code-library.ts          makro- och kodbiblioteken: filformatet, makrona i en kod, kod gjord till makro, anropen, bokstavsgrupperna, sökningen (10.8)
@@ -1100,6 +1108,8 @@ skilja från det som bara stod där, och det ändras inte bakom användarens ryg
     `kr.sidPlayer`, `sidQuietRuns`). **Intryckt** är körningens ljud tyst så länge en låt spelar i spelaren
     (`sidOverRun`): chippet följer bara registren, som i en annan fart, och C64-skärmens Sound-ruta säger *Muted by
     the SID player while its tune plays*. Pausas låten för hand eller stängs spelaren hörs körningen igen.
+  - **SidTracker** (10.10) går före båda: medan den spelar är spelarens låt pausad, och den fortsätter inte av sig själv
+    efteråt, och en körning är tyst (*Muted while SidTracker plays*). En låt som startas här stoppar trackern.
   - **Inte intryckt** (som den kommer) ger låten vika för en körning som hörs (`sidGiveWay`: *Paused for the C64's
     run*) och **fortsätter av sig själv** när körningen inte hörs längre (`sidRunOver`, en halv sekund efter,
     `RUN_OVER_MS`): körningen stannade vid en brytpunkt eller Pause, debuggern lämnades, C64:ans Sound stängdes av,
@@ -1125,8 +1135,14 @@ skilja från det som bara stod där, och det ändras inte bakom användarens ryg
   ersättnings-ROM) spelar demots `music_1000`: tiden går, röst 1 visar tonerna, play 24 cykler, och nivån efter volymen
   är över noll; e2e-testet säger detsamma om den byggda appen. Ingen har lyssnat på den i den byggda appen än: fråga
   hur den låter.
-- **Inte gjort**: flera anrop av play per bildruta eller CIA-takt enligt en .sid-fils `speed`-flaggor (som i VICE-vägen:
-  en gång per bildruta), NTSC, två SID, snabbspolning, export till WAV.
+- **Vad en .sid säger** (2026-12-24, med SidTracker, 10.10): `parsePsid` läser version 1–4 med klocka, modeller,
+  `speed` och upp till tre SID:ar. En låt med sin `speed`-bit satt anropas av CIA 1:s timer (också flera gånger per
+  ruta), en för NTSC går i 60 anrop per sekund med NTSC:s tonhöjd (rasterraderna är PAL:s), en RSID:s init finner
+  KERNAL:s timeravbrott i gång. Fler SID:ar är chip för sig (`Sindri.setExtraSids`, `TunePlayer.runStereo`), i stereo,
+  med sina röster och sitt filter i fönstret; modellen kan vara *As the file says*. En `.mus` utan spelare och en låt i
+  BASIC säger varför de inte spelas. *Play in VICE* (biblioteket) följer samma uppgifter, men VICE har de SID:ar dess
+  egna inställningar säger.
+- **Inte gjort**: snabbspolning, export till WAV; NTSC:s rasterrader.
 - **Tester**: core `test/tune-player.test.ts` (6: tonhöjd och tid utan ROM-filer, låt i A/X/Y, mute, modell,
   rastertiden, stopp i KERNAL med ersättningarna, en låt utan play och en under KERNAL, samma med VICE:s ROM),
   `script-sid.test.ts` (`in: "mimir"`, `ScriptSidRequest.tune`), `main.test.ts` (inställningen), e2e
@@ -2911,7 +2927,7 @@ out here*, *Remove the runs*, ångra och Sindris körning ur paletten; Unpack so
 | Minneskonfiguration / VIC-bank | högerklick → *Memory banking* (rubrikerna *Memory configuration ($01)* och *VIC bank*), inspektorn för kodblock | Koden i markeringen (eller från raden till blockets slut) körs med det valda `$01`-värdet eller den valda banken (8.7b); *Detected* tar bort valet |
 | Kopiera rader | `Ctrl+C` i listningen, högerklick → *Copy N selected lines* / *Copy line*, kommandopaletten | Markeringens rader som källkoden skriver dem, i ordning och med indrag: instruktioner och data, etiketter och kommentarsrader inuti den, och rubriken på ett block som markeringen täcker helt. Ett ihopfällt block i markeringen följer med helt. Utan markering kopieras raden vid markören. Text som markerats med musen någon annanstans (loggen, inspektorn) kopieras som vanligt |
 | Ångra / gör om | `Ctrl+Z` / `Ctrl+Y` | Hela projektet; senaste åtgärden visas i tooltip |
-| Kommandopalett | `Ctrl+Shift+P`, `F1` | Alla kommandon sökbara |
+| Kommandopalett | `Ctrl+Shift+P`, `F1` | Alla kommandon sökbara. På fliken *SidTracker* spelar `F1` låten, och paletten är bara `Ctrl+Shift+P` (10.10) |
 | Verifiera / bygg och kör | `F7` / `F5` | Round-trip / KickAss + Mimirs C64 (eller VICE, valt i menyn vid *Build & Run*, 13.2) |
 | Bygg och kör i en debugger | `Shift+F5` | KickAss + Retro Debugger eller C64 Debugger, startat som i VICE (13.2b) |
 | Brytpunkt för debuggern på raden | `F8` | sätts eller tas bort på en instruktionsrad (13.2b) |
@@ -4598,11 +4614,11 @@ $06, $08` i `.asm`-filen efter en körning.
 - **Användarmanualen** (`docs/manual`, `lib/manual.ts`, `lib/manual-docs.ts`, `components/Manual.tsx`,
   2026-12-16; användaren: "skapa en omfattande användarmanual, delad i dom olika delarna. Med förklarande bilder,
   skripts behöver du inte gå in på detaljerna efter som den redan har en manual. Precis som skripts skall du kunna spara
-  ut den som en pdf."): manualen för hela Mimir, på engelska som guiden och appen, i **15 delar**, en fil var
+  ut den som en pdf."): manualen för hela Mimir, på engelska som guiden och appen, i **17 delar**, en fil var
   (`NN-namn.md`, i nummerordning; `README.md` är innehållet på GitHub): att komma igång, att öppna program, diskar och
   band, listningen, panelerna, grafik/minne/musik/biblioteket, packa upp och packa, export och bygge, debuggern,
-  fusk, Assemblern, skärmeditorn, filhanteraren, C64 Ultimate, skript (en översikt med länkar in i skriptguiden) och
-  tangenterna. Delarna har **bilder av appen** med numrerade markeringar och en lista under varje bild med en rad per
+  fusk, Assemblern, skärmeditorn, filhanteraren, C64 Ultimate, skript (en översikt med länkar in i skriptguiden),
+  tangenterna, AI-klienter och SidTracker. Delarna har **bilder av appen** med numrerade markeringar och en lista under varje bild med en rad per
   markering; bildtexten är bildens alt-text.
   - **I appen**: knappen **?** (*User manual*) i titelraden, i båda lägena, och *Open the user manual* i paletten
     öppnar manualen som en flik (`manual`) bredvid koden, som guidens flik: innehållet till vänster (delarna numrerade,
@@ -5070,7 +5086,8 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   (`libraryImportKinds`, `libraryImport`), i appen `lib/library-import.ts` och `components/LibraryImport.tsx`.
   Spellistor importeras inte.
 - **Titta och lyssna.** Biblioteket visas i fliken *Library*, som alltid står i flikraden: efter den genererade
-  källkodens flik (i ett Assembler-projekt efter *Git*), före flikarna som bara står där medan de används (*SPEC.md*,
+  källkodens flik (i ett Assembler-projekt efter *Git*), före *SidTracker* (10.10) och flikarna som bara står där medan
+  de används (*SPEC.md*,
   *Cheats*, skriptguiden). Aktivitetsfältet har ingen knapp för det och sidopanelen ingen vy (2026-12-15, användarens
   önskan om aktivitetsfältets knapp *Library*: "flytta library från vänster panelen upp till tab menyn"; samma dag hade
   "när man öppnar library, så öppnas explorer panelen en variant och en variant som en tab i main fönstret. Det blir
@@ -5094,7 +5111,8 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   en bitmapp som bilden i de färger filen har (`pictureImage`: varje cell med sin skärmbyte och sitt färg-RAM), lika
   bred som rutan (*Fit*) eller 1–3×, med formatet och bakgrunden.
   VICE spelar en `.sid` ur biblioteket med Mimirs spelare (`sidPlayer`, 8.6): init med låten, sedan play varje
-  bildruta, en RSID med de avbrott init startar. Högerklick spelar, visar filen, flyttar den till papperskorgen.
+  bildruta, en RSID med de avbrott init startar. Högerklick spelar, visar filen, flyttar den till papperskorgen;
+  på en låt öppnar *Open in SidTracker* den i trackern (10.10), vars export lägger sina `.sid` i biblioteket.
 - **Ändra.** *Rename* döper om både posten och filen (`Comaland side 1 - Title tune ($1000-$1fff).sid`, en låts egen
   text också); *Move to the Recycle Bin* frågar först och flyttar filen dit (`shell.trashItem`), så den kan tas
   tillbaka. Den som döper om eller tar bort filer i Utforskaren ser det när biblioteket läses igen (fliken läser det
@@ -5335,7 +5353,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   (`assembler.json` i användarmappen) och öppnas igen utan dialog; en mapp som inte finns längre är överstruken.
   Projektet står också bland *Recent projects* och öppnas där som vilket projekt som helst; projektmenyn stänger det.
 - **I projektfönstret** är flikarna *Assembler* (först), *Graphics*, *Memory*, *Scripts* och *Git* (och
-  *Library*); *Listing*, *Drive code* och den genererade källan finns inte. Assembler-fliken tar fönstret som
+  *Library* och *SidTracker*); *Listing*, *Drive code* och den genererade källan finns inte. Assembler-fliken tar fönstret som
   Scripts-fliken gör (sidopanelen, panelen under och inspektorn fälls in och kommer tillbaka på en annan flik) och står
   öppen bakom de andra flikarna, med sina filer och sin debugger. Titelraden har *Terminal* (en ikon, 14.1 *Titelraden*), inte översikten, Verify,
   Export, Editor eller *Run* (2026-12-01; den fanns där också, en gång för mycket: *Run* står i Assemblerns egen
@@ -9587,6 +9605,186 @@ skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Do
   C64:an ett program som delar skärmen: listan *Raster colours*, bilden ritad per rasterrad, en delnings färg ändrad i
   kodens tal och ritad så av programmet när körningen går vidare, en från en tabell som bara sägs).
 
+### 10.10 SidTracker
+
+En **SID-tracker** för levande spelningar (2026-12-24), i en egen flik efter *Library*. Den är ordnad som en vanlig
+tracker (mönster, noter, kommandon), men ljuden ritas som kurvor med handtag i stället för att skrivas i tabeller, och
+allt kan ändras medan låten spelar. Den skriver och läser `.sid`, är gjord för en eller två SID:ar och spelar samplingar.
+
+Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fönster), gränssnittet
+`apps/desktop/src/components/tracker/` med `lib/tracker-*.ts` (det som går att prova utan fönster),
+`store/tracker.ts`, `workers/tracker.worker.ts` och `styles/tracker*.css` (klasserna `trk-…`).
+
+- **Låten** (`song.ts`, `TrkSong`): mönster (1–128 rader, högst 200), instrument (högst 63), samplingar (högst 31) och ett
+  arrangemang av **scener** (högst 200). En scen är en rad i arrangemanget: ett mönster per kanal (eller inget), flyttat
+  så många halvtoner cellen säger, och hur många rader scenen varar (högst 256); ett kortare mönster går runt. Kanalerna
+  är rösterna, tre per SID, och sist samplingarnas. Samma rutnät är låtens ordning och livevyns klipp: en sak att lära
+  sig, och en låt är spelbar live utan att något görs om. En rad är not, instrument och ett kommando
+  (`TRK_COMMANDS`: 1/2 glid upp/ned, 3 glid till noten, 4 vibrato, 5/6 envelopen, 7 vågform, 8 pulsbredd, 9 cutoff,
+  A filter, D volym, E klipp noten, F fart). Farten är rutor per rad, minst 3, för jämna och udda rader var för sig
+  (sving). Allt är JSON utom samplingarnas bytes; `tidySong` rättar vad som än läses. Filerna är `.mtrk` (en låt) och
+  `.mins` (ett instrument). Låtens längd (`tracker-length.ts`) räknar med fartkommandona och är densamma i scenernas
+  huvud och i *Song info…*.
+- **Instrumentet har inga tabeller.** Det är en envelop, **steg** (en vågform och en ton i så många rutor: trumman,
+  arpeggiot), en **pulsbreddskurva** och en **cutoffkurva** med handtag och en flagga dit kurvan går tillbaka,
+  resonans och filterläge, vibrato, och hur noten börjar (*Hard*: envelopen töms två rutor före, *Soft*, *Legato*,
+  och testbiten den första rutan). Ett instrument på en rad utan not gäller nästa not; den som ljuder behåller sitt.
+- **Motorn** (`engine.ts`, `TrkEngine`) är facit: registren `$d400`–`$d418` för varje SID efter varje ruta. Ordningen
+  i en ruta: kurvor, steg, vibrato och glid, sedan radens början, sedan det som spelas för hand. Den spelar låten eller
+  livevyns klipp, och tar en ändrad låt medan den spelar: ett instrument, en kurva eller ett steg som dras i hörs i
+  nästa ruta, från samma ställe i kurvan. `player.ts` (`TrkPlayer`) skriver registren till `SidChip` (13.2m), en per
+  SID, med gaten före envelopen: en långsam release skriven först låter SID:ens räknare gå förbi attackens, och noten
+  börjar upp till 33 ms för sent (chippets kända ADSR-fördröjning; provet mäter det). Nivån är satt så att tre röster
+  på volym 15 ryms utan att klippas. Ett fel i spelaren stoppar låten med ett meddelande, och Play startar den igen.
+- **Samplingar** spelas som på en C64: fyra bitar genom volymregistret, i samplingens egen takt, över rösterna. De
+  hålls som de togs in (8 bitar), så början, slut, loop, takt, styrka och brus (*dither*) kan ändras när som helst.
+  Ljudfiler tas in från `.wav`, `.aif`, det webbläsaren kan (MP3, OGG, FLAC) och råa bytes. På en 8580 är de svaga,
+  som på maskinen; instrumentet *Sample boost* (en röst med testbiten) gör dem starkare. Kanalen tystad låter dem spela
+  vidare ohörda, och de hörs igen där de är.
+- **Två SID:ar**: sex röster, var sin modell, den andra på `$d420`–`$dfe0`, i stereo med ställbar bredd. Allt (editorn,
+  livevyn, exporten, importen) är gjort för en eller två. *Double SID 1 on SID 2* (`TrkDouble.tsx`, core
+  `trkDoubleSid`; i rutan för SID:arna och i *Song info…*) ger den andra samma stämmor, *Octave down*, *Same* eller
+  *Octave up*, så att en låt för en SID blir bred utan att något skrivs. Det går bara medan röst 4–6 är tomma eller redan
+  en dubblering: annars skrevs det användaren gjort där över.
+
+**Fliken** har en rad överst, instrumenten och samplingarna till höger, pianot nederst (tangenter, mus, MIDI) och
+**instrumentets ritbord** under båda vyerna. Raden har *File*, låtens namn (en prick när den har ändringar som inte är
+sparade), Play, var låten är, farten, *Edit*/*Live*, oktav, steg, följ, ångra, SID:arna och ljudet (*Sound*: volym,
+bredd, fördröjning 10–200 ms); det som inte får plats i ett smalt fönster ligger under *More*. Projektets sidopanel och
+bottenpanel är infällda där, som på *Scripts*: låten hör inte till projektet.
+
+- **Var man börjar** (`TrkFirst.tsx`): över en ny låt som inget gjorts med ligger kortet *Where to begin*, med
+  *Play the demo song*, *Pick a sound* och tangenterna att spela på. Det går bort med första ändringen eller med
+  krysset. En tom låt som spelas säger att den inte har några noter, så att tystnaden inte tas för ett fel. Det finns 40
+  färdiga ljud i sex grupper och fyra samplingar (`presets.ts`); de hörs på en SID för sig medan man väljer, och *Add*
+  ställer tangentbordet i den oktav ljudet hördes i. Demolåten är *Ratatosk* (`demo-song.ts`; *File* → *Open the demo
+  song*).
+- **Ritbordet** har sex rutor: *Waveform*, *Envelope*, *Steps*, *Pulse width*, *Filter*, *Vibrato*. Varje form ändras med
+  handtag, med musen eller piltangenterna, envelopens tal också genom att dra i dem, och det som ljuder ritas i sin rösts
+  färg ovanpå. Får de sex inte plats är de minst använda remsor, och en ruta kan få hela bredden. Ett drag är ett steg
+  att ångra; noter som spelas in medan man drar är egna steg under det. *Try* och *Hold* låter ljudet höras utan låt.
+  *Follow* visar instrumentet den valda rösten ljuder med, så att handtagen alltid ändrar något som hörs: det byter inte
+  medan ett handtag hålls eller namnet skrivs, inte förrän ett annat ljudit en takt när mönstret har båda, och slutar när
+  ett instrument rösten inte har väljs för hand.
+- **Röstens huvud** har namnet på instrumentet den ljuder med (stoppad: det vid markören); ett klick väljer rösten och
+  visar instrumentet på ritbordet. *M* och *S*, i Live *Mute* och *Only*, är tyst och solo, *Hear all* tar bort dem.
+- **Edit**: arrangemanget till vänster, mönstren i mitten (en kolumn per kanal, med tonerna ritade bredvid texten),
+  och en rad under som säger i ord vad raden vid markören gör, med reglage för kommandot.
+- **Live**: scenerna och klippen är plattor som startar på *Now*, *Beat*, *Bar* eller *2 bars* (*Start at*), en kanal för
+  sig eller en hel scen; på det som väntar räknas slagen ned. En platta tas när musknappen trycks ned, inte när den
+  släpps, för tajmingens skull. *Goes on by itself* går till nästa scen, *Scene goes round* stannar i den. Över plattorna
+  står en stor Play/Stop, klockan och farten med *Tap*. En plattas meny börjar om klippet, stoppar kanalen, öppnar klippet
+  i *Edit* eller formar ett av dess ljud; en tom platta gör ett klipp att spela i. Bredvid plattorna spelas låten för
+  hand: filtret som en yta att rita på (`TrkSweep`, över låtens eget filter; *Stay* låter det stå kvar), de senaste 1, 2,
+  4 eller 8 raderna runt så länge en knapp hålls (precis det som hördes, också förbi en scens slut), tonhöjden och
+  *Silence*. Instrumentet är hopfällt vid foten av ett lågt fönster tills man ber om det (*Instrument*); valet sparas,
+  liksom pianots. I *Edit* säger en bricka att tonhöjden eller filtret står kvar från Live, och ett klick lägger det
+  tillbaka. *Write what I play* skriver det som spelas i klippen.
+- **Tangenterna** (`lib/tracker-keys.ts`, `lib/tab-keys.ts`): den som spelar tittar inte efter var fokus är, så medan
+  fliken visas är tangenterna trackerns var fokus än står, utom i en dialog, en meny eller ett fält (en knapp som
+  `Tab` kommit till trycks också med `Space` och `Enter` som vanligt). F1, F2, F5, F7 och F9 är aldrig Mimirs där: en
+  Run eller en palett mitt i en låt är det sista man vill ha. Paletten är `Ctrl+Shift+P`; `Ctrl+,`, `Ctrl+B` och
+  `Ctrl+Shift+B` är också kvar som Mimirs, och `Ctrl+Z`/`Y`/`S`/`O`/`E` gäller låten.
+
+  | Tangent | *Edit* | *Live* |
+  |---|---|---|
+  | `Space` | spelar från början, stoppar | startar scenen vid ramen när inget spelar; annars slutar allt på nästa *Start at*, och tryckt en gång till genast |
+  | `Shift+Space` / `Ctrl+Space` | från markören / scenen runt | – / *Goes on by itself* |
+  | `F1` / `F2` | låten / scenen från början | inget: ett feltryck ska inte börja om en spelning |
+  | `F3` | till *Live* | till *Edit* |
+  | `F4` | skriv noter, av och på | *Record the set* |
+  | `F6` / `F7` | till raden överst / – | *Write what I play* / *Instrument* |
+  | pilarna, `Enter` | markören i mönstret | ramen över plattorna; startar eller stoppar plattan, med `Shift` scenen |
+  | `Delete` | tar bort det vid markören | stoppar kanalen, med `Shift` alla |
+  | `Insert` | en rad in | ett klipp på den tomma plattan att spela i |
+  | `Home`, `PgUp`, `End`, `PgDn` | i mönstret | hållna: de senaste 1, 2, 4, 8 raderna runt |
+  | `Shift+↑`/`↓` | markerar | tonhöjden en halvton |
+  | tangenten vänster om `1` | – | *Tap* |
+  | `Shift+1`–`7` / `Ctrl+1`–`7` | tyst / solo | detsamma |
+  | `,` `.` (eller `−` `+` på siffertangenterna) | oktaven | detsamma |
+  | `Esc` | tillbaka till mönstren | släpper filtret och tonhöjden |
+
+  Allt som hålls (noter, rader, filtret utan *Stay*) släpps när fönstret eller fliken lämnas, så att inget fastnar.
+- **Från en annan flik**: låten spelar vidare när fliken lämnas. Tre staplar som rör sig står då i stället för flikens
+  ikon (`TabSound.tsx`); pekaren på den visar rutan *SidTracker plays* med *Stop*, högerklick har *Stop SidTracker* och
+  paletten *SidTracker: stop what plays*.
+- **MIDI** (`tracker-midi.ts`): ett klaviatur spelar det valda instrumentet, tonhöjdshjulet böjer det som spelas för hand
+  två halvtoner upp och ned (inte klippen, inte samplingarna, och det skrivs inte i låten), modhjulet är filtret tills det
+  är nere igen, och pedalen håller. *Learn…* (*Teach your MIDI device*, `TrkLearn.tsx`, `tracker-learn.ts`) lär en
+  kontrollers plattor och rattar vad de gör: klippen, scenerna, tyst, *Stop all*, *Record*, *Hold 1/2/4/8*, *Cutoff* och
+  *Resonance*. En kontroll gör en sak, och den som är lärd gör bara den; paren sparas med enhetens namn, för en enhet
+  har ett nytt nummer varje gång den sätts i. Noter skrivs bara medan fliken visas.
+
+**En spelning som spelas in** (*Record the set*; `tracker-record.ts`, `tracker-set.ts`, `TrkTaken.tsx`, core `set.ts`
+och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som scener i låten.
+
+- *Raderna* är hela takter. Börjar inspelningen i en takts första halva är takten med från sin början, annars börjar den
+  med nästa; slutar den i första halvan utelämnas takten, annars spelas den till slut. Så går scenerna runt utan ett
+  hack, fast knappen aldrig trycks exakt. `take.ts` gör scener som spelar samma register igen, och sökningen väljer få
+  scener och låtens egna mönster där det går. Ändras låten medan spelningen väntar följer raderna med (`trkSetMoved`):
+  ett mönster eller instrument som bytt nummer hittas, och ett som tagits bort läggs tillbaka med scenerna.
+- *Ljudet* börjar med det första som hörs och har allt med: filtret, farten, tonhöjdshjulet, tystade kanaler,
+  samplingarna, men inte volymreglaget. Pauser i det är kvar, tystnaden sist kortas. Det är 16 bitar, i mono när båda
+  sidorna är lika, och högst 2 000 000 000 byte (2 h 53 min i stereo vid 48 kHz); när det är fullt sägs det.
+- `F4` eller knappen igen slutar inspelningen och musiken går vidare. Stoppas musiken med den stora knappen slutar den
+  också, med ljudet kvar tills noterna klingat ut; `Space` som stoppar alla klipp slutar den inte, för en paus hör till
+  spelningen.
+- Raden *The set you recorded* under plattorna säger hur lång den är och har *Save the sound (.wav)…*, *Add it to the
+  song as scenes* och *Throw it away* (*Done* när något är gjort). Scenerna heter *Take 1* och så vidare, läggs efter
+  låtens egna som ett steg att ångra, och vyn och musiken lämnas som de är. Raden säger vad scenerna saknar: filtret,
+  farten och tonhöjdshjulet för hand, som ljudet har. Spelningar som inget är gjort med väntar under den nya, och när en
+  annan låt öppnas är bara ljudet kvar.
+- Filen skrivs i delar på 8 MB (`file:save` med `more`, sedan `file:save-more`, 13.4; `electron/main/save-parts.ts`), för
+  några hundra megabyte ska inte ligga i både fönstret och huvudprocessen. Delarna går till `<namn>.part` bredvid, som
+  får filens namn när allt är där: en sparning som misslyckas lämnar det som fanns.
+
+**Filer och ljud**
+
+- **Ljudet** går från en worker genom SID-spelarens worklet (8.6), i två kanaler. Fönstret skickar bara det som ändrats i
+  låten (`patch.ts`), så att oförändrade delar är samma objekt i motorn. Trackern är den som hörs: låten i
+  SID-spelaren pausas och står kvar pausad, och en körning i Mimirs C64 är tyst så länge (13.2m), för en spelning ska
+  inte stanna för att ett program körs. En låt som startas i SID-spelaren stoppar trackern. `atWork()` säger om trackern
+  spelar; en klocka som går utan klipp räknas inte, om ingen spelning spelas in.
+- **Låten hålls** (`tracker-keep.ts`, `IndexedDB` `mimir-sidtracker`): den skrivs strax efter varje ändring och när
+  Mimir stängs, och är där vid nästa start utan att vara sparad i en fil. En hållen låt som inte går att läsa kastas inte:
+  den läggs åt sidan och erbjuds som en fil vid varje start tills den är sparad. Kan Mimir inte hålla låten sägs det
+  en gång, och då frågas det om den när Mimir stängs.
+- **Frågorna**: *Save the song first?* innan en annan låt tar en ändrad låts plats, och när Mimir stängs *Save the song
+  before Mimir closes?* (bara när den inte kunde hållas) och *Save the sound of the set before Mimir closes?* (en
+  spelning som pågår, som inget är gjort med eller vars ljud skrivs just då). De kommer före projektets egen fråga
+  (13.10; `beforeClosing` och `askClosing` i `lib/closing.ts`).
+- **Filerna**: *Save* skriver i låtens fil utan dialog när den finns och är en SidTracker-låt (huvudprocessen läser dess
+  början), annars med en. En `.mtrk` som släpps på fönstret öppnas i fliken och en `.mins` läggs i låten; på fliken
+  gäller det också en `.sid` och ljudfiler. *Files* öppnar `.mtrk` och `.mins` där (13.5u), och högerklick på en SID i
+  biblioteket har *Open in SidTracker*. Startskärmens knapp *SidTracker* går rakt till fliken: en låt behöver inget
+  projekt.
+- **6510-spelaren** (`export-tables.ts`, `export-source.ts`, `player-6510.ts`): låten som Kick Assembler-källa,
+  assemblerad av Mimirs egen assembler, med bara den kod låten behöver (demolåten 2,2 kB, 1,7 kB utan samplingar). Den
+  lämnar **samma register som motorn efter varje ruta**, och varje export jämförs med motorn och säger till om de skiljer
+  sig. Demolåten tar i snitt 15 och högst 29 rasterrader, utan samplingar i snitt 14 och högst 27, och dubblerad på två
+  SID:ar i snitt 24 och högst 40. Samplingar spelas av CIA 2:s NMI.
+- **.sid** (`c64/psid.ts`): skrivs som PSID version 2, version 3 med två SID:ar, och som RSID med samplingar, med
+  klocka och modeller. Läses i version 1–4 med upp till tre SID:ar, NTSC och CIA-fart; det gäller också SID-spelaren
+  (8.6). Exporten finns också som `.prg`, `.asm`, `.wav`, till biblioteket (10.6) och till en C64 Ultimate (13.2i).
+  Dialogen säger storleken, rasterraderna och var i minnet låten ligger, och spelar filen som den blev.
+- **Import av .sid**: en fil från SidTracker blir låten den gjordes av (`decode-sid.ts`). En annans `.sid` **lyssnas
+  av** (`import-*.ts`): registren antecknas ruta för ruta, och noter, rader, mönster, instrument och loopen söks i dem.
+  Rapporten säger hur stor del av rutorna som har rätt ton och vågform: på 196 låtar ur arkivet är medianen 97 %. Det
+  är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
+- **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
+  inget; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, och
+  låtar för två SID:ar, kan ta över 30 rasterrader i 6510-spelaren (exporten säger hur många).
+- **Prövat**: core `tracker-engine.test.ts`, `tracker-edit.test.ts` (300 slumpade livespelningar som låt igen,
+  register för register), `tracker-set.test.ts` (en spelning medan låten ändras), `tracker-6510.test.ts` (slumpade
+  låtar, 6510:an mot motorn, i Sindris C64 med samplingar), `tracker-import.test.ts`, `tracker-presets.test.ts`,
+  `tracker-patch.test.ts`, `psid.test.ts`; appens `tracker-*.test.ts` (tangenterna, var fokus än är, workern och dess
+  inspelning, spelningens ljud och scener, MIDI, det hållna, filerna, det som ritas), `save-parts.test.ts` och
+  `sid-out.test.ts`; `e2e/sidtracker.spec.ts` (en ny låt och kortet; tangenterna med fokus utanför och stoppet från en
+  annan flik; en låt skriven, spelad, formad med ett handtag, sparad, öppnad, exporterad som `.sid` och tagen tillbaka;
+  livevyn; en spelning inspelad, dess `.wav` och dess scen; en annans `.sid`). Mot VICE 3.10 (reSID, 8580): demolåtens
+  `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda med trackerns eget ljud: varje oktavband inom
+  0,2 dB.
+
 ## 11. Kick Assembler-generatorn
 
 ### 11.1 Filens struktur
@@ -11904,8 +12102,9 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `vice:quicksave-favourite` | renderer → main | `{ id, on }` → listan: en sparad quicksave gjord till favorit, eller inte längre |
 | `vice:chargen` | renderer → main | → `{ found, path, bytes? }`: C64-tecken-ROM:en (4 KB) ur den VICE som står i inställningarna, för skärmar i Graphics (14.5); sökvägen kommer aldrig från renderaren |
 | `vice:quicksaved` | main → renderer | `{ path, saved }`: VICE skrev en ny quicksave |
-| `file:save` | renderer → main | `{ name, bytes, title? }` → `{ path }` med en spara-dialog (`null` om den avbryts) |
-| `file:pick` | renderer → main | `{ title?, many?, filters? }` → `{ files: [{ name, bytes }], skipped }` med en öppna-dialog (`null` om den avbryts): filer ett skript ber om med `gui.openFile` (10.3); högst 16 MB per fil och 48 MB i allt, det som är större står i `skipped` |
+| `file:save` | renderer → main | `{ name, bytes, title?, from?, to?, more? }` → `{ path, more? }` med en spara-dialog (`null` om den avbryts). `from: "tracker"` (10.10): en egen senaste mapp och högst 256 MB (annars 4); `to`: låtens fil, som skrivs igen utan dialog när den finns och börjar som en SidTracker-låt (annars öppnas dialogen i dess mapp); `more: true` (bara från trackern): det här är de första byten, och svarets `more` är numret resten skickas med |
+| `file:save-more` | renderer → main | `{ id, bytes?, last? }` → `{ path }` med den sista delen, annars `null`: resten av en fil som skrivs i delar (10.10), högst 64 MB per del och 4 GB i allt. Den skrivs som `<namn>.part` bredvid och får sitt namn när allt är där; utan `bytes` ges den upp, och det som fanns är kvar |
+| `file:pick` | renderer → main | `{ title?, many?, filters?, from?, near? }` → `{ files: [{ name, bytes, path? }], skipped }` med en öppna-dialog (`null` om den avbryts): filer ett skript ber om med `gui.openFile` (10.3), och de andra som `from` säger: vems senaste mapp dialogen öppnar i (`script`, `disk`, `ultimate`, `library`, `tracker`; `path` bara till trackern, som sparar låten där igen); högst 16 MB per fil och 48 MB i allt, det som är större står i `skipped` |
 | `guide:pdf` | renderer → main | `{ html, name }` → `{ path, pages }` eller `null`: skriptguiden som PDF dit spara-dialogen säger (10.3); sidan skrivs ut i ett dolt fönster utan skript, i en session som bara laddar den |
 | `terminal:open` | renderer → main | `{ dir? }` → `{ dir }`: ett terminalfönster (13.6) |
 | `vice:attach` / `vice:command` | renderer → main | monitorkommandon → svar |
@@ -12073,6 +12272,8 @@ med C64:an) tonar det ut på 4 ms och tonar in igen när LEAD kommit; långt mer
 - Hörs bara i **100 %**: långsammare, fortare och i *Turbo* är det tyst, liksom vid *Step*, *Over*, *Out*, *Loop*, *To
   cursor*, *Run back* och körning i enbart minnet (som ingen tid har).
 - *Pause* och ett stopp tystnar genast; *Continue* börjar om.
+- Tyst också medan SidTracker spelar (10.10), eller SID-spelarens låt med dess knapp *C64* intryckt (8.6): chippet följer
+  bara med i registren (`sidOverRun`), och körningen hörs igen när de slutat.
 
 **Knappen Sound i C64-skärmens huvud** (`ScriptScreenPanel`, `sound`/`onSound`; högtalare, överkorsad när ljudet
 är av, i accentfärg när det är på) öppnar en ruta som *Views* (`role="dialog"` *Sound*, *Esc* eller klick utanför
@@ -12082,7 +12283,8 @@ stänger):
 - **SID** *6581* | *8580* (8580 från början, som VICE), med en rad om vad den valda är,
 - en mätare (`role="meter"` *Sound level*) och en rad som säger vad som spelas nu: *Playing, 48 000 samples a
   second*, eller varför inget hörs (*Sound is off*, *The C64 stands still: it is heard as it runs on in its time
-  (Continue)*, *Not heard at 50%: the sound is the C64's at its own speed, 100%*).
+  (Continue)*, *Not heard at 50%: the sound is the C64's at its own speed, 100%*, *Muted while SidTracker plays*,
+  *Muted by the SID player while its tune plays*).
 Valen sparas med skärmens inställningar (`ScreenPrefs.sound`, `volume`, `sid`), gemensamma för Assemblerns debugger
 och re-assemblerns, och kan ändras medan C64:an kör. Knappen finns där *CPU speed* finns: för hela C64:an.
 
@@ -14496,7 +14698,8 @@ förut. Finns filen inte kvar står sidan där den stod. Dessutom öppnas **fild
 nästa gång: en diskavbild diskarnas (*Mount disk…*, *Add…*, C64 Ultimatens *Image…* när disken i drive 8 inte har
 någon sökväg, som en släppt inte har), ett band bandens, ett projekt projektens, annat programmens. `App.tsx` håller
 de släppta sökvägarna (`filesAt`) och ger dem till `FileManager` (`start`, `onStart`); `locate` har `dialogs`, som
-låter main minnas mappen (`RecentFolders.remember` med `recentKindOfFile`). Det läser inget och tillåter inget:
+låter main minnas mappen (`RecentFolders.remember` med `recentKindOfFile`; `'tracker'` för det som släpps på
+SidTrackers flik, 10.10: där är en ljudfil trackerns). Det läser inget och tillåter inget:
 sökvägspolicyn (4.2) är som förut, och en släppt disk har fortfarande ingen sökväg i projektet (13.5t). Mappen från
 ett släpp hålls inte över en omstart av appen (dialogernas mapp gör det).
 
@@ -14805,6 +15008,7 @@ huvud som laddadress, en `.p00` med sitt), och i ett Assembler-projekt kopierade
 | en källfil (`ASM_SOURCE`: `.asm`, `.s`, `.inc` …) på datorn | Assemblern, med projektet den hör till |
 | en textfil (`ASM_TEXT`: `.txt`, `.bat`, `Makefile` …) på datorn | Assemblern, när den ligger i ett Assembler-projekts mapp |
 | `.json` | projektet |
+| `.mtrk`, `.mins` | SidTracker (10.10): låten i stället för den som är öppen (frågar först när den inte är sparad), instrumentet i låten |
 | `.d71`, `.d81`, `.lnx`, en SEQ/USR/REL, `.s00`, en bild från datorn, ett arkiv, en `.exe`, ett dokument, ljud | öppnas inte; sägs, med varför |
 
 Ett **program** analyseras utan projekt och **översikten** (14.1b) öppnas när analysen är klar, också när den är
@@ -14920,7 +15124,7 @@ väljaren står i.
 **En mapp för varje slags fil** (recent.ts, `recent-folders.json`, som förut): `prg`, `crt` och `vsf` (nya: en
 cartridges och en snapshots egna; Ctrl+O och Open PRG files har programmens), `disk`, `tape`, `project`, `smart`,
 `asm` … Väljs filer i en dialog sparas mappen för dialogens slag och för varje fils eget slag (`recentKindOfPicked`:
-d64/g64/d71/g71/d81 disk, tap/t64 tape, crt, vsf, prg/p00 prg): en disk vald i Smart attach eller med Ctrl+O gör att
+d64/g64/d71/g71/d81 disk, tap/t64 tape, crt, vsf, prg/p00 prg, mtrk/mins tracker): en disk vald i Smart attach eller med Ctrl+O gör att
 diskdialogen öppnar där nästa gång. Ett slag utan mapp öppnar där någon dialog användes sist. Gäller med båda väljarna.
 
 **Spara** (användaren, efteråt: "Gör också spara-dialogerna med egna filväljaren"). Frågan har `save`; dialogens
@@ -15759,7 +15963,7 @@ project** gör sin mapp till projektets, också för filer sparade före projekt
 **Startskärmen** visas när appen startar: **Continue** med det du arbetade med sist (projektet, med dess mapp, eller
 arbetet utan projekt; knappen har fokus så Enter fortsätter), **New project…** (namn och mappen det läggs i: först
 `Dokument\Mimir`, sedan där det senaste lades; `Change…` väljer en annan i en mappdialog), **Open project…**,
-**Without a project**, **Quick work**, **Disk tools…** (nedan), **Assembler…** (10.7) och de senast öppnade projekten (högst 10; ett som inte finns kvar är överstruket, × stryker det
+**Without a project**, **Quick work**, **Disk tools…** (nedan), **Assembler…** (10.7), **SidTracker** (10.10: rakt till dess flik, med låten som var där sist; arbetet utan projekt som fönstret höll är kvar bakom) och de senast öppnade projekten (högst 10; ett som inte finns kvar är överstruket, × stryker det
 ur listan). Namnet prövas som Windows prövar ett mappnamn (inga `<>:"/\|?*`, inte en enhet som `CON`, inte slut på
 punkt); finns redan ett projekt med namnet i mappen skapas inget. Ett nytt projekt är tomt: listningen visar **Open
 PRG…**, **Mount D64…** och **VICE quicksave**. Laddas fönstret om fortsätter det med det som valts i körningen, utan
@@ -15813,7 +16017,9 @@ tiden före projekten, och frågan gällde då något du inte arbetar med). Hist
 öppnad fil ger arbetet före den med sina ändringar.
 
 **När Mimir stängs** (fönstrets kryss, Alt+F4, File → Exit) frågar huvudprocessen sidan först (`window:closing`,
-`electron/main/closing.ts`). Sidan sparar projektets senaste ändring direkt, utan att vänta på den automatiska
+`electron/main/closing.ts`). Har SidTracker något som skulle gå förlorat (en låt som inte kunde hållas, en inspelad
+spelning som inget är gjort med) frågar den om det först (10.10; `askClosing` i `lib/closing.ts`), och sedan kommer
+projektets fråga; `beforeClosing` låter låten skrivas innan fönstret svarar, i högst 1,5 s. Sidan sparar projektets senaste ändring direkt, utan att vänta på den automatiska
 sparningen, och stänger sedan. Ett arbete utan projekt med ändringar som inte finns i något projekt frågar först, i
 **Save the work before Mimir closes?**: **Save as a project…** gör ett projekt av arbetet (samma dialog som Save, med
 *Create project, then close Mimir*) och stänger sedan; **Close without saving** stänger, och Mimir håller arbetet till
@@ -16466,7 +16672,7 @@ den byggda appen: fliken startade den med `--mcp-config`, och `/mcp` visade `mim
 | Titelrad | Projektets knapp och menyraden File, View, Tools, Help (se *Menyraden* nedan: File har Smart attach, 13.4b; öppna PRG-filer, en cartridge eller en VICE-snapshot, montera en D64; spara), Ångra/Gör om, kommandosök, Analysis overview (14.1b), Terminal (13.6) och Editor som ikoner, **Build & Run** med sin meny (Verify, Export …, se *Titelraden* nedan), inställningar |
 | Aktivitetsrad | Explorer, Blocks, Symbols, Bookmarks (med antal), Pack (med antal intervall), re-assemblerns kodbibliotek (10.8; ett Assembler-projekts *Macros and code* står längst ner i Assemblerns fillista), specifikation, kommandopalett. Skripten och biblioteket har ingen knapp här: deras flikar står alltid i flikraden (10.3, 10.6). Knappen för vyn som visas fäller ihop sidopanelen; är den ihopfälld är ingen knapp vald, och en vys knapp visar panelen igen med den vyn |
 | Sidopanel | **Explorer**: filer, monterad disk (13.5) direkt under dem, VICE-quicksave, patchar (10.2, när det finns några), skräp (11.7, när det finns), loaders, programstart och minneskarta (64 KB-remsa och segmentlista), var och en ett kort vars rubrik öppnar och fäller ihop det (alla kort är stängda när appen startar; det användaren öppnar står öppet resten av körningen men sparas inte, `sideOpen`) med vad det rymmer bredvid rubriken (*1 file*, *none found*, quicksavens tid, startadressen, antal block). *Demo* och *+* (lägg till PRG-filer) står i Files rubrik och **Add PRG file…** under filerna: båda lägger PRG-filer till projektet (ett tomt projekt öppnar dem), medan File-menyn öppnar ett nytt program eller monterar en D64; hjälptexterna är en rad, resten står i knapparnas tips. Pack-vyns sektioner är likadana kort. **Blocks**: filtrerbar lista, en mapp per blocktyp. Ett klick på ett block går till det i listningen; Shift+klick visar det markerat i typens egen vy (`blockView`): sprites, charset, bitmapp och skärmmatris i Graphics ritade som sin typ (multicolor som blocket, en bitmapp så hög som den är, rutnätet flyttat så att en cell börjar vid blocket), text i Memory som `i` (PETSCII) eller `ii` (skärmkoder) med raderna från dess första byte, övriga data (bytes, ord, tabeller, musik, fill) i Memory som `m`, och kod, BASIC och flyttad kod markerad i listningen. Varje rads tips säger vart Shift+klick går. **Symbols**: etiketter (med antal referenser) och använda hårdvaruregister. **Bookmarks**: anteckningarna efter adress (10). **Scripts**: projektets skript, att köra, öppna och ta bort (10.3). **Pack**: packning med Brokkr eller Exomizer (13.8). Vyns rubrik står kvar överst när vyn rullas, och knappen längst till höger på den fäller ihop panelen (se nedan) |
-| Editor | Flikar: **Listing** (interaktiv, virtualiserad; vänsterkolumnen visar adress eller radnummer, och längst till vänster, som i SourceGen, var byten står i filen den öppnades från: `+000050`. En PRG:s byte står efter dess laddadress (`$0801` är `+000002`), ett cartridge-chips i dess CHIP-paket i `.crt`-filen (bank 0:s `$8000` i en vanlig cartridge är `+000050`, efter huvudet och paketets huvud) och en snapshots RAM i dess C64MEM-modul i `.vsf`-filen; tipset säger offseten decimalt och filen. Brytaren *Offset* i listningens vy slår av och på kolumnen, som är på från början och sparas med de andra valen; `fileOffsetBases`, `packages/core/src/offsets.ts`), **Graphics** (allt minne som tecken, sprites eller bitmappar, 14.5), **Memory** (minnet som VICE-monitorns `m`, `i` och `ii`, 14.6), **main.asm** (Monaco), **SPEC.md** |
+| Editor | Flikar: **Listing** (interaktiv, virtualiserad; vänsterkolumnen visar adress eller radnummer, och längst till vänster, som i SourceGen, var byten står i filen den öppnades från: `+000050`. En PRG:s byte står efter dess laddadress (`$0801` är `+000002`), ett cartridge-chips i dess CHIP-paket i `.crt`-filen (bank 0:s `$8000` i en vanlig cartridge är `+000050`, efter huvudet och paketets huvud) och en snapshots RAM i dess C64MEM-modul i `.vsf`-filen; tipset säger offseten decimalt och filen. Brytaren *Offset* i listningens vy slår av och på kolumnen, som är på från början och sparas med de andra valen; `fileOffsetBases`, `packages/core/src/offsets.ts`), **Graphics** (allt minne som tecken, sprites eller bitmappar, 14.5), **Memory** (minnet som VICE-monitorns `m`, `i` och `ii`, 14.6), **main.asm** (Monaco), **SidTracker** (10.10), **SPEC.md** |
 | Inspektor | **Memory map** (256 × 256 heatmap, lägen Type/Bytes/Refs, zoom till laddade sidor, zoom med mushjulet, se nedan), **Block** (intervall, evidens, konfidens, typ, etikett, kommentar), **Preview** (sprite/chars/bitmap, multicolor, text, musik- och rutininfo). Rubriken *Inspector* står kvar överst när den rullas, med knappen som fäller in den eller håller den öppen (se nedan) |
 | Bottenpanel | Analysis log, Messages (det toasterna sagt under körningen, se nedan), Problems (med kryssrutan *Deep analysis*, 8.11e), Cross-references, Raster IRQs (8.11d), Spindle script (Pefchain-drivers, 8.11f, och en Spindle 3-disks laddskript, 13.5b, när de finns), Bitfire script (en Bitfire-disks filer och d64writes kommandorad, 13.5c, när en sådan disk är monterad), Booze script (en BoozeLoader-disks filer och skriptet i programmets kod, 13.5d, när de finns), Sparkle script (en Sparkle-disks bundlar och laddskriptet, 13.5i, när en sådan disk är monterad), Krill script (filerna på en disk för Krills loader, anropen i filerna, cc1541:s kommandorad och skriptet i programmets kod, 13.5k, när de finns), IFFL parts (delarna i en disks IFFL-fil, 13.5m), Covert script (filerna på en disk för Covert Bitops-loadern, anropen i koden och makedisks eller maked64:s kommandofil, 13.5l), Pirate Slayer (13.5h), Para-Protect (13.5o), Disk-Speed (13.5p), Tape (13.5e), Statistics, Build output. I flikarna med en loaders filer (Spindle, Bitfire, Booze, Sparkle, Krill, IFFL, Covert, Pirate Slayer, Para-Protect, Disk-Speed och Tape) är raderna för filerna som öppnats eller lagts till därifrån och finns i projektet markerade som Explorerns diskfiler (en linje till vänster, `aria-current`, *it is in the project* i tipset), så det syns vilken fil som är laddad; i skripten och anropen raderna som laddar dem. En flik som den monterade diskens eget laddskript eller egna filer fyller (Spindle, Bitfire, Booze, Sparkle, Krill, IFFL, Covert, DLoC, Pirate Slayer, Para-Protect och Disk-Speed, inte en som bara analysens fynd i programmet fyller) står i accentfärgen med sin siffra i accenten, så användaren ser att disken har ett skript utan att öppna fliken: den pulserar några gånger när disken monteras (inte med *reducerad rörelse*), rullas fram i flikraden om den står utanför, och tipset säger *Read from the mounted disk …* |
 | Statusrad | CPU, filer, markörens adress/etikett/blocktyp, markering, antal meddelanden, analystid, verifieringsstatus. Det som går att göra något med är knappar (se nedan) |
@@ -16520,9 +16726,9 @@ i en meny:
   inspector open beside the editor* och *Light theme*.
 - **Tools**: *Settings…* (Ctrl+,), *Settings page* (en undermeny med sidorna som Settings har dem i läget, `SETTINGS_PAGES`
   och `settingsPageShown` i `Settings.tsx`, "Grupp: sida"), *Command palette*, *Files*, *Convert…* (Files med bara bilderna som går att konvertera, 13.5w),
-  *C64 Ultimate…*, *Terminal in the project folder*, och i re-assemblern *Open the export in …*, *Analysis overview* (med något att analysera) och *Build
+  *C64 Ultimate…*, *SidTracker: SID music, written and played live* (10.10), *Terminal in the project folder*, och i re-assemblern *Open the export in …*, *Analysis overview* (med något att analysera) och *Build
   templates…*, i ett Assembler-projekt *Templates…* och *Macro and code libraries*.
-- **Help**: *User manual*, *User manual: a part* (de sexton delarna, `MANUAL_CONTENTS` i `lib/manual.ts`, som
+- **Help**: *User manual*, *User manual: a part* (de sjutton delarna, `MANUAL_CONTENTS` i `lib/manual.ts`, som
   `test/manual.test.ts` jämför med delarnas rubriker: manualens filer laddas bara med dess flik), *Keyboard shortcuts*
   (del 15), *Save the user manual as a PDF…*, *Scripting guide* (Shift+F1), *Scripting guide in a tab of its own*, *Save
   the scripting guide as a PDF…*, i re-assemblern *The listing's keys* och *Load the showcase demo*, och *Technical
@@ -16532,7 +16738,9 @@ Menyn vid Build & Run har inte längre editorn och terminalen (de är ikoner bre
 höger (Files, Ultimate, Terminal, Editor, manualen, Settings) är kvar: de är knappar, inte en meny, och det smala fönstret
 har dem när menyraden inte får plats (`hide-narrow`). Medan en av radens menyer är öppen (projektets också) öppnar
 pekaren på en annan av dess knappar den i stället, och `←`/`→` på menyn själv (inte i en undermeny) öppnar menyn
-bredvid, runt raden (`ContextMenuState.side`, `ContextMenu.tsx`); en klick på den öppnas egna knapp stänger den. Under
+bredvid, runt raden (`ContextMenuState.side`, `ContextMenu.tsx`); en klick på den öppnas egna knapp stänger den. En sådan
+meny står alltid under raden: är den längre än fönstret är högt rullar den, i stället för att flyttas upp över knapparna, som
+trycks med menyn öppen. Under
 1100 px tappar Files och Ultimate sina namn och menyorden blir tätare, under 1000 px Mimirs namn, så att raden får plats
 till 900 px, där det smala läget tar över. Mina val, inte användarens ord: namnen och ordningen File, View, Tools, Help;
 projektets knapp som det som byter projekt (med de senast öppnade) och sparandet bara i File; ingen Edit- eller

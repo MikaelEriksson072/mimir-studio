@@ -65,7 +65,7 @@ const DEBUG_SIDE_KEY = 'kr.reasmSideFold';
 const byWhat = (l: { user: boolean; plain?: string }): boolean => !l.user && l.plain != null;
 const MUSIC_FIELD_TEXT: Record<MusicField, string> = { location: 'music: where it is loaded (LoadSid)', init: 'music: its init routine', play: 'music: its play routine', size: 'music: its length in bytes, no address' };
 import { blockStep, foldLines } from './lib/fold';
-import { closeWindow, holdClose, whenClosing } from './lib/closing';
+import { closeWindow, holdClose, unkeptNow, whenClosing, type Unkept } from './lib/closing';
 import { blockMc, gfxColsFor, gfxListing, gfxMcChanges, markMc, spritePairColors } from './lib/gfxlines';
 import { graphListing } from './lib/datagraph';
 import { colourListing, isColourBlock } from './lib/colourlines';
@@ -148,10 +148,12 @@ import { ContextMenu } from './components/ContextMenu';
 import { ScriptWindows } from './components/ScriptWindows';
 import { SidPlayerWindow } from './components/SidPlayerWindow';
 import { sidPlay, sidPlayList, tuneOfLibrary, type PlayerTune } from './lib/sid-player';
+import { tabKeys, useTabSound } from './lib/tab-keys';
+import { TabSound } from './components/TabSound';
 import { MUSIC_PLAYERS, musicPlayerName as playerName, type MusicPlayer, type SidPlayerOptions } from '@mimir/core';
 import { Splitter } from './components/Splitter';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { CloseNotSavedModal, CloseUnsavedModal, CreateProjectModal, gitNote, ignoreOut, StartScreen, UnsavedWorkModal } from './components/Start';
+import { CloseNotSavedModal, CloseSongModal, CloseUnsavedModal, CreateProjectModal, gitNote, ignoreOut, StartScreen, UnsavedWorkModal } from './components/Start';
 import { useCanvasColors, type HeatMode } from './components/Heatmap';
 import type { AsmPickResult, EditorFindResult, IdentifyResponse, OpenedPrg, PrgOpenKind, ProjectHome, QuicksaveEntry, QuicksaveInfo, RunRequest, RunResult } from '../shared/ipc';
 import { QuickPack } from './components/QuickPack';
@@ -164,6 +166,7 @@ import { GFX_KIND, snapshotPc } from './lib/overview';
 
 const SourceView = lazy(() => import('./components/SourceView').then(m => ({ default: m.SourceView })));
 const SpecView = lazy(() => import('./components/SpecView').then(m => ({ default: m.SpecView })));
+const SidTracker = lazy(() => import('./components/tracker/SidTracker').then(m => ({ default: m.SidTracker })));
 const GitView = lazy(() => import('./components/GitView').then(m => ({ default: m.GitView })));
 const DriveView = lazy(() => import('./components/DriveView').then(m => ({ default: m.DriveView })));
 const ScriptsView = lazy(() => import('./components/ScriptsView').then(m => ({ default: m.ScriptsView })));
@@ -218,7 +221,7 @@ const isDiskScriptTab = (k: BottomTab): k is (typeof DISK_SCRIPT_TABS)[number] =
 
 /** the tabs of an Assembler project (spec 10.7): its Assembler first, and the views that are not of the analysis, the
  *  re-assembly or the listing */
-const ASM_TABS: readonly EditorTab[] = ['asm', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library', 'guide', 'manual'];
+const ASM_TABS: readonly EditorTab[] = ['asm', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library', 'tracker', 'guide', 'manual'];
 /** the side panel's views an Assembler project has not: the libraries' view, its Macros and code being at the foot of the
  *  Assembler's file list (spec 10.8). (Its bookmarks are on lines of the sources, moving with them, and the Pack view packs
  *  what the Assembler builds) */
@@ -241,7 +244,7 @@ const NO_CONDS: Readonly<Record<number, BreakCond>> = {};
 const NO_BREAK_INFO: Readonly<Record<string, BreakInfo>> = {};
 /** an Assembler project's commands: those that are not of the analysis, the re-assembly or the listing (its own Run,
  *  Build and Debug come first) */
-const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'project-rename', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
+const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'project-rename', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'tab-tracker', 'tracker-new', 'tracker-open', 'tracker-import', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
 
 /** what the workspace says when it opens (from the start screen); `n` tells two of the same apart */
 type Note = { text: string; n: number };
@@ -661,12 +664,15 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /* ---- Mimir is to close (the window's X, Alt+F4, File → Exit): the project's last change is saved first; work without
      a project with changes in no project asks whether to save it as a project, and a project that could not be saved
      asks before its changes go ---- */
-  type CloseAsk = { kind: 'unsaved' } | { kind: 'save' } | { kind: 'failed'; home: ProjectHome; error: string };
+  type CloseAsk = { kind: 'unsaved' } | { kind: 'save' } | { kind: 'failed'; home: ProjectHome; error: string } | { kind: 'song'; song: Unkept };
   const [closeAsk, setCloseAsk] = useState<CloseAsk | null>(null);
   const closeAskNow = useRef(closeAsk);
   closeAskNow.current = closeAsk;
-  const tryClose = useCallback(async () => {
+  const tryClose = useCallback(async (songGoes = false) => {
     holdClose();
+    // (a song of SidTracker's that could not be kept: `songGoes`, it was asked about)
+    const song = songGoes ? null : await unkeptNow();
+    if (song) { setCloseAsk({ kind: 'song', song }); return; }
     // (an Assembler project's files not written yet are first)
     await useAsmLink.getState().flush().catch(() => null);
     const failed = await saveNow();
@@ -2274,6 +2280,17 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (copied.length) useAsmLink.getState().request('drop', { files: copied, at });
     addFiles(prgs, add);
   };
+  /** SidTracker (spec 10.10): its tab, and what is asked of its files (lib/tracker-files.ts, which comes with the tab) */
+  const inTracker = (f: (t: typeof import('./lib/tracker-files')) => Promise<unknown>) => {
+    setUi({ tab: 'tracker' }); setDrawer(null);
+    void (async () => {
+      const [t, u] = await Promise.all([import('./lib/tracker-files'), import('./lib/tracker-ui')]);
+      u.trkUi.toast = toast;
+      await f(t);
+    })().catch(e => toast(errorText(e), 'err'));
+  };
+  /** a song (.mtrk) or a .sid opened in SidTracker, or an instrument (.mins) put in its song; `path`: where it is on this computer, to save the song there again */
+  const openInTracker = (name: string, bytes: Uint8Array, path: string | null = null) => inTracker(async t => (/\.mins$/i.test(name) ? (await import('./lib/tracker-bring')).bringFiles([{ name, bytes }]) : t.openTrkBytes(name, bytes, path)));
   /* ---- Open in Mimir (the file manager, 13.5u): each file opened as what it is (lib/openkind.ts). Programs (a .prg, a
      PC64 file's, a picture's file, a .sid's music, a snapshot, a cartridge) are analysed in the re-assembler and the
      overview of the analysis opens, an Assembler project open being closed first; disks and tapes go in; a source opens
@@ -2281,8 +2298,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
      as the project. One kind at a time ---- */
   const openFromFiles = async (list: MimirOpenFile[]) => {
     for (const f of list.filter(x => x.kind.mode === 'none').slice(0, 3)) toast(mimirOpenText(f.name, f.kind), 'warn');
-    const { sources, projects, programs, problem } = mimirOpenGroups(list);
+    const { sources, projects, programs, songs, problem } = mimirOpenGroups(list);
     if (problem) { toast(problem, 'warn'); return; }
+    if (songs.length) { openInTracker(songs[0].name, songs[0].bytes, songs[0].path); return; }
     if (projects.length) await openProjectFrom(projects[0]);
     else if (sources.length) await openSourcesFrom(sources);
     else if (programs.length) openProgramsFrom(programs);
@@ -2434,7 +2452,16 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       // (where the files lie on this computer: Files begins there the next time it is opened, and the file dialogs of
       // the first one's kind open there; 13.5u)
       const paths = Array.from(e.dataTransfer.files, f => window.kr?.droppedPath(f) ?? '').filter(Boolean);
-      if (paths.length) { filesAt.current = paths; void window.kr?.files({ op: 'locate', path: paths[0], dialogs: true }).catch(() => undefined); }
+      if (paths.length) { filesAt.current = paths; void window.kr?.files({ op: 'locate', path: paths[0], dialogs: tab === 'tracker' ? 'tracker' : true }).catch(() => undefined); }
+      // (a SidTracker song, an instrument of its, and a .sid dropped on its tab, open there; 10.10)
+      const song = Array.from(e.dataTransfer.files).find(f => /\.mtrk$/i.test(f.name) || (tab === 'tracker' ? /\.sid$/i : /\.mins$/i).test(f.name));
+      if (song) { const path = window.kr?.droppedPath(song) || null; void song.arrayBuffer().then(b => openInTracker(song.name, new Uint8Array(b), path), er => toast(errorText(er), 'err')); return; }
+      // (and a sound or an instrument dropped anywhere on its tab goes into its song)
+      if (tab === 'tracker') {
+        const list = Array.from(e.dataTransfer.files);
+        void import('./lib/tracker-bring').then(async b => { const own = list.filter(f => b.takesFile(f.name)); if (own.length) await b.bringFiles(await b.readAll(own)); else toast(`SidTracker opens .mtrk songs and .sid files, and takes in sounds (.wav, .mp3, .ogg, .flac, .aiff) and .mins instruments, not ${list[0].name}. Drop it on another tab to open it in Mimir`, 'info'); }).catch(er => toast(errorText(er), 'err'));
+        return;
+      }
       void readDropped(e.dataTransfer.files, e.shiftKey, listed(e));
     };
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop);
@@ -5242,12 +5269,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     }
     try {
       const song = o.song ?? Math.max(0, s.startSong - 1);
-      const digi = item.digi ?? (s.play === 0 ? { nmi: false, hz: 0 } : undefined);
-      const p = sidPlayer({ data: s.data, load: s.location, init: s.init, play: s.play, song, title: item.name, ...(digi ? { digi } : {}), ...(item.busy ? { busy: item.busy } : {}) });
+      const t = tuneOfLibrary(item, song);
+      if (t.problem) { toast(`${item.name} cannot be played: ${t.problem}`, 'warn'); return; }
+      const p = sidPlayer(t.tune);
       const w = await kr.writeExport({ target: 'temp', name: 'play', files: { 'library.prg': p.prg } });
       if (!w) return;
       await kr.run({ prgPath: `${w.dir}/library.prg` });
       toast(`VICE plays ${item.name}${s.songs > 1 ? `, song ${song + 1} of ${s.songs}` : ''}: ${s.play ? `init $${h4(s.init)}, then play $${h4(s.play)} each frame. Keys 1-9 and 0 start songs $00-$09` : `init $${h4(s.init)} starts the interrupts that play it`}`, 'ok');
+      if (t.tune.sids?.length) toast(`${item.name} is for ${t.tune.sids.length + 1} SIDs: VICE plays those its own settings have. Mimir's own player has them all`, 'info');
       for (const x of p.warnings) toast(x, 'warn');
     } catch (e) { toast(`Could not play ${item.name}: ${errorText(e)}`, 'err'); }
   };
@@ -5367,6 +5396,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: `Play in ${musicPlayerName}`, icon: 'play', run: () => void playLibrary(item) },
         ...MUSIC_PLAYERS.filter(p => p !== toolchain.musicPlayer).map(p => ({ label: `Play in ${playerName(p)}`, run: () => void playLibrary(item, { player: p }) })),
         { label: 'Play on the C64 Ultimate (its own SID)', icon: 'ultimate', run: () => void playOnUltimate(item.name, item.data) },
+        { label: 'Open in SidTracker', icon: 'music', run: () => openInTracker(item.file, item.data) },
         // a playlist of the library's SIDs (the Library tab's Playlists): this tune put last in one, or in a new one
         { label: 'Add to playlist', icon: 'plus', children: [
           ...(libState().listing?.playlists ?? []).map(l => ({ label: `${l.name} (${l.tunes.length})`, run: () => { addToPlaylist(item, l.name).then(r => toast(r.text, r.added ? 'ok' : 'info'), e => toast(`Could not add it to the playlist: ${errorText(e)}`, 'err')); } })),
@@ -6463,7 +6493,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // scripting guide's own tab get it too.
   const scriptsFold = useRef<ScriptsFold | null>(store.get<ScriptsFold | null>(SCRIPTS_FOLD_KEY, null));
   useEffect(() => {
-    const u = useUi.getState(), getsWindow = tab === 'scripts' || tab === 'asm' || tab === 'guide' || tab === 'manual';
+    const u = useUi.getState(), getsWindow = tab === 'scripts' || tab === 'asm' || tab === 'guide' || tab === 'manual' || tab === 'tracker';
     if (getsWindow && !scriptsFold.current) {
       const was: ScriptsFold = { sidePanel: u.sidePanel, panelOpen: u.panelOpen, inspector: u.inspector };
       scriptsFold.current = was; store.set(SCRIPTS_FOLD_KEY, was);
@@ -6700,6 +6730,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'tab-scripts', label: `Show the scripts: ${LANG_TITLE[codeLang]} code that runs in Mimir on a copy of the program`, run: () => setUi({ tab: 'scripts' }) },
     ...(userScripts.length ? [{ id: 'script-full', label: scriptsFull ? 'Leave the script editor\'s full screen (the rest of the window comes back)' : 'Script editor in full screen: it gets the whole window until you leave it', key: 'Alt+Enter',
       run: () => { useScripts.getState().set({ full: !scriptsFull, ...(scriptsFull ? {} : { dash: false }) }); if (!scriptsFull) setUi({ tab: 'scripts' }); } }] : []),
+    { id: 'tab-tracker', label: 'Open SidTracker: write SID music and play it live, with instruments drawn as curves', run: () => { setUi({ tab: 'tracker' }); setDrawer(null); } },
+    { id: 'tracker-stop', label: 'SidTracker: stop what plays', run: () => useTabSound.getState().stop?.() },
+    { id: 'tracker-new', label: 'SidTracker: a new song', run: () => inTracker(t => t.newTrk()) },
+    { id: 'tracker-open', label: 'SidTracker: open a song… (.mtrk)', run: () => inTracker(t => t.openTrk()) },
+    { id: 'tracker-import', label: 'SidTracker: import a .sid… (Mimir listens to the tune and writes it down as patterns and instruments)', run: () => inTracker(t => t.pickSid()) },
     { id: 'tab-git', label: 'Git: stage, commit and push the project (the Git tab)', run: () => setUi({ tab: 'git' }) },
     ...userScripts.map((s): Command => ({ id: `script-run-${s.id}`, label: `Run the script "${s.name}"${s.safe ? ' (safe mode: nothing goes into the program)' : ''}`, ...(s.key ? { key: s.key } : {}), run: () => void runUserScript(s.id) })),
     { id: 'script-new', label: sel && sel.multi && sel.end > sel.start ? 'New script from the selection (runs in Mimir on a copy of the program)' : `New script (${LANG_TITLE[codeLang]} code that runs in Mimir on a copy of the program)`, run: () => newUserScript(sel && sel.multi && sel.end > sel.start ? rangeLines(sel.start, sel.end) : []) },
@@ -6837,10 +6872,21 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (ctrl && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); setModal('palette'); return; }
       // Shift+F1: the scripting guide (in a script's code the editor's own Shift+F1 looks up the word at the cursor)
       if (e.key === 'F1' && e.shiftKey && !ctrl && !e.altKey) { e.preventDefault(); openScriptGuide(); return; }
-      if (e.key === 'F1') { e.preventDefault(); setModal('palette'); return; }
+      // (in SidTracker F1 plays the song: Ctrl+Shift+P is the palette's there)
+      if (e.key === 'F1' && k.tab !== 'tracker') { e.preventDefault(); setModal('palette'); return; }
       // an Assembler project's Assembler tab has keys of its own (the code, Run, Build, Debug): only Settings and the
       // bottom panel are the window's there
       if (ctrl && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'm') { run('codelib-search'); return; }
+      // SidTracker is played by hand: with its tab shown the keys are its own wherever the focus is. None of the window's
+      // changes the project behind it, or leaves the tab in the middle of a song (F5 is between F4 and F6): only
+      // Settings and the side panel are the window's there
+      if (k.tab === 'tracker') {
+        if (e.key === 'Escape' && k.drawer === 'insp') { e.preventDefault(); k.closeInspector(); return; }
+        if (!k.modal) tabKeys.take?.(e);
+        if (/^F[12579]$/.test(e.key)) { e.preventDefault(); return; }
+        if (!e.defaultPrevented && ctrl && !e.altKey && (e.key === ',' || (!typing && e.key.toLowerCase() === 'b'))) run(e.key === ',' ? 'settings' : e.shiftKey ? 'side-panel' : 'bookmarks');
+        return;
+      }
       // Ctrl+Alt+B in an Assembler project: its list of breakpoints, a tab under the code (not AltGr+B, which is those
       // two keys to the window and types a character on some keyboards)
       if (k.asm && e.code === 'KeyB' && ctrl && e.altKey && !e.shiftKey && !k.modal && !e.getModifierState('AltGraph')) { e.preventDefault(); return run('asm-breakpoints'); }
@@ -7509,6 +7555,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         // (the file manager with only the pictures it converts shown, spec 13.5w)
         { label: 'Convert…', icon: 'image', run: () => setModal('convert') },
         { label: 'C64 Ultimate…', icon: 'ultimate', run: () => setModal('ultimate') },
+        { label: 'SidTracker: SID music, written and played live', icon: 'music', run: () => { setUi({ tab: 'tracker' }); setDrawer(null); } },
         { label: 'Terminal in the project folder', icon: 'prompt', run: () => void openTerminal() },
         ...(asmMode ? [] : [{ label: `Open the export in ${editors?.current?.name ?? 'an external editor'}`, icon: 'code', run: () => void openEditor() } as MenuItem]),
         { sep: true },
@@ -7623,7 +7670,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ] });
   };
   // (the Library always, last of those always there: the library has no view in the side panel, 10.6)
-  const tabs: [typeof tab, 'list' | 'code' | 'doc' | 'image' | 'chip' | 'disk' | 'script' | 'git' | 'library' | 'guide' | 'star' | 'help', string][] =[['listing', 'list', 'Listing'], ['drive', 'disk', 'Drive code'], ['gfx', 'image', 'Graphics'], ['mem', 'chip', 'Memory'], ['scripts', 'script', 'Scripts'], ['git', 'git', 'Git'], ['source', 'code', mainSource(R)], ['library', 'library', 'Library'],
+  const tabs: [typeof tab, 'list' | 'code' | 'doc' | 'image' | 'chip' | 'disk' | 'script' | 'git' | 'library' | 'guide' | 'star' | 'help' | 'music', string][] =[['listing', 'list', 'Listing'], ['drive', 'disk', 'Drive code'], ['gfx', 'image', 'Graphics'], ['mem', 'chip', 'Memory'], ['scripts', 'script', 'Scripts'], ['git', 'git', 'Git'], ['source', 'code', mainSource(R)], ['library', 'library', 'Library'], ['tracker', 'music', 'SidTracker'],
     // (SPEC.md only while it is open: the command palette opens it)
     ...(tab === 'spec' ? [['spec', 'doc', 'SPEC.md']] as [typeof tab, 'doc', string][] : []),
     // (the mode for finding cheats: once it was opened, and while the project has cheats)
@@ -7706,7 +7753,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           {tabs.map(([k, ic, l]) => {
             // (a script running: a spinner on the Scripts tab, as the activity bar's button had before it went, 10.3)
             const busy = k === 'scripts' && !!scriptRunning;
-            return <button key={k} role="tab" aria-selected={tab === k} aria-busy={busy || undefined} className={cx('tab', `tab-${k}`, tab === k && 'on', busy && 'busy')} title={busy ? `${l}: a script is running…` : l} onClick={() => setUi({ tab: k })}><Icon name={ic} size={14} /><span className="tab-label">{l}</span>{busy && <span className="tab-busy spinner" aria-hidden />}</button>;
+            return <button key={k} role="tab" aria-selected={tab === k} aria-busy={busy || undefined} className={cx('tab', `tab-${k}`, tab === k && 'on', busy && 'busy')} title={busy ? `${l}: a script is running…` : l} onClick={() => { if (k === 'tracker' && tab === k) document.querySelector<HTMLElement>('.trk')?.focus({ preventScroll: true }); setUi({ tab: k }); }}
+              onContextMenu={k === 'tracker' ? e => { const { stop } = useTabSound.getState(); if (!stop) return; e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY, items: [{ label: 'Stop SidTracker', icon: 'stop', run: stop }] }); } : undefined}>{k === 'tracker' ? <TabSound icon={ic} name={l} shown={tab === k} /> : <Icon name={ic} size={14} />}<span className="tab-label">{l}</span>{busy && <span className="tab-busy spinner" aria-hidden />}</button>;
           })}
           <span className="grow" />
           {tab === 'listing' && <>
@@ -7853,6 +7901,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               {tab === 'guide' && <ScriptGuide wide onClose={closeGuideTab} onSwitch={guideBesideCode} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'manual' && <Manual onClose={closeManual} onSavePdf={kr ? saveManualPdf : null} ask={manualAsk} onGuide={(doc, anchor) => openGuideTab(anchor ? { anchor, doc } : null)} />}
+              {tab === 'tracker' && <SidTracker toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onInsert={asmMode ? insertLibrary : null} onCopySource={copyLibrarySource} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
               {tab === 'scripts' && <ScriptsView scripts={userScripts} checks={scriptChecks} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
@@ -7881,8 +7930,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         {/* the panel gives way to a view that needs its room (the Scripts tab), so a drag goes on from the height it has,
             not the one kept: dragged up as far as it goes, it is kept as high as it was shown */}
-        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && bottomTabs.length > 0 && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
-        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && bottomTabs.length > 0 && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
+        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && bottomTabs.length > 0 && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
+        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && bottomTabs.length > 0 && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
           {/* (more tabs than the window is wide: the row scrolls sideways, by the wheel too, and the fold button stays at its end) */}
           <div className="tabs small bottom-tabs" role="tablist" onWheel={wheelSideways}>
             {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'breaks' ? breakList.length : k === 'debug' ? runFindings.length : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (
@@ -7965,7 +8014,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           onMessages: () => { if (asmMode && tab === 'asm') useAssembler.getState().set({ outTab: 'messages', outFolded: false }); else setUi({ bottom: 'messages', panelOpen: true }); }, onVerify: () => void runVerify(), onSettings: asmMode ? asmSettings : () => setModal('settings') }} />
 
       {drawer && <div className="drawer-back" onClick={() => setDrawer(null)} />}
-      {dropping && (asmMode
+      {dropping && (tab === 'tracker'
+        ? <div className="drop"><div><Icon name="upload" size={28} /><p>Drop a SidTracker song (.mtrk) or a .sid to open it here, or a sound to have it as a sample in the song</p><small>.wav, .mp3, .ogg, .flac and .aiff are sounds; a .mins is an instrument</small></div></div>
+        : asmMode
         ? <div className="drop asm-drop"><div><Icon name="upload" size={28} /><p>Drop files to copy them into the project's folder: on a folder in the file list into it, else by kind (a SID in music, sprites in sprites, a picture in bitmaps, a source beside the main file, the rest in data)</p><small>A .d64, .g64, .tap or .t64 goes in the drive or the datasette, as Run takes it</small></div></div>
         : <div className="drop"><div><Icon name="upload" size={28} /><p>Drop .prg files, VICE snapshots (.vsf) or a cartridge (.crt) to open them, a .d64 or .g64 to mount it or a .tap or .t64 to put it in the datasette</p><small>Hold Shift to add them to the current project</small></div></div>)}
       <ScriptWindows onStop={stopScript} />
@@ -8032,6 +8083,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         moving={saveFirst.kept ? ['the work without a project (its files, labels, comments, bookmarks and patches)'] : movingText()} submit={`Create project, then open ${saveFirst.what}`} onCreate={saveFirstAs} onClose={() => setSaveFirst(null)} />}
       {closeAsk?.kind === 'unsaved' && <CloseUnsavedModal name={project.name} onSave={() => setCloseAsk({ kind: 'save' })} onClose={() => closeUnsaved(true)} onCancel={() => setCloseAsk(null)} />}
       {closeAsk?.kind === 'save' && <CreateProjectModal name={project.name} moving={movingText()} submit="Create project, then close Mimir" onCreate={saveThenClose} onClose={() => setCloseAsk(null)} />}
+      {closeAsk?.kind === 'song' && <CloseSongModal {...closeAsk.song} onSave={() => void closeAsk.song.save().then(ok => { if (ok) { setCloseAsk(null); void tryClose(); } })} onClose={() => { const { drop } = closeAsk.song; drop?.(); setCloseAsk(null); void tryClose(!drop); }} onCancel={() => setCloseAsk(null)} />}
       {closeAsk?.kind === 'failed' && <CloseNotSavedModal name={closeAsk.home.name} file={closeAsk.home.file} error={closeAsk.error} onRetry={() => { setCloseAsk(null); void tryClose(); }} onClose={() => closeUnsaved()} onCancel={() => setCloseAsk(null)} />}
       {modal === 'patch' && patchDraft && <PatchModal A={A} R={R} project={project} draft={patchDraft} onApply={savePatchPlan} onClose={closePatch} />}
       <Toasts list={cornerToasts} onDismiss={dismissToast} dismissTip="Dismiss (the Messages tab keeps it)" />

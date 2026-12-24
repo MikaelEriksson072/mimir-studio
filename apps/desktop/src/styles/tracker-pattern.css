@@ -1,0 +1,211 @@
+/* SidTracker's patterns and arrangement (TrkPattern.tsx, TrkArrange.tsx; spec 10.10). `--c` is a channel's colour. */
+
+/* ---- the patterns ---- */
+.trk-pat { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--editor); }
+.trk-pat-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.trk-pat-in { min-width: 100%; width: max-content; }
+.trk-heads { position: sticky; top: 0; z-index: 6; background: var(--panel); border-bottom: 1px solid var(--line-2); }
+.trk-headrow, .trk-rows { display: flex; }
+.trk-corner { flex: none; width: 44px; position: sticky; left: 0; z-index: 2; display: flex; align-items: flex-end; justify-content: flex-end; padding: 0 9px 7px 0; background: var(--panel); color: var(--fg-3); font-size: 11px; }
+.trk-ph, .trk-pch { flex: 1 0 116px; width: 116px; min-width: 0; border-left: 1px solid var(--line); }
+.trk-ph.second, .trk-pch.second, .trk-ph.last, .trk-pch.last { border-left-color: var(--line-2); }
+.trk-pat-sids { display: flex; padding-left: 44px; }
+.trk-pat-sids span { flex: none; box-sizing: border-box; width: calc(100% * 3 / 7); overflow: hidden; padding: 5px 12px 0; font-size: 11.5px; font-weight: 600; color: var(--fg-2); border-left: 1px solid var(--line-2); }
+.trk-pat-sids span:last-child { width: calc(100% / 7); }
+.trk-pat-sids small { margin-left: 7px; font: 11px var(--font-code); color: var(--fg-3); }
+
+.trk-ph { position: relative; padding: 5px 4px 6px 10px; container-type: inline-size; }
+/* (the channel the cursor is in, and that the keys play) */
+.trk-ph.on { background: color-mix(in srgb, var(--c) 9%, transparent); box-shadow: inset 0 2px var(--c); }
+.trk-ph-top { display: flex; align-items: center; gap: 1px; height: 26px; }
+.trk-ph-name { position: relative; flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; height: 26px; margin-left: -6px; padding: 0 4px 0 6px; overflow: hidden; border: 0; border-radius: 5px; background: none; font: 600 12.5px var(--font-ui); color: var(--c); text-align: left; white-space: nowrap; cursor: pointer; }
+.trk-ph-name:hover { background: var(--row-hover); }
+.trk-ph-name > .w, .trk-ph-name > .n { flex: none; }
+/* (the sound the channel has now; lit when it is the one in the designer) */
+.trk-ph-ins { flex: 0 1 auto; display: flex; gap: 5px; min-width: 0; padding: 0 5px; overflow: hidden; border-radius: 4px; background: var(--panel-2); color: var(--fg-2); font: 500 11px/18px var(--font-ui); }
+.trk-ph-ins b { flex: none; font: 500 11px/18px var(--font-code); } .trk-ph-ins i { min-width: 0; overflow: hidden; font-style: normal; text-overflow: ellipsis; }
+.trk-ph-ins:has(b:empty) { display: none; }
+.trk-ph-ins.on { background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--fg); }
+.trk-ph.muted .trk-ph-name { color: var(--fg-3); text-decoration: line-through; }
+.trk-ph-b { flex: none; display: inline-grid; place-items: center; width: 21px; height: 20px; border: 0; border-radius: 4px; background: none; color: var(--fg-3); font: 600 11px var(--font-ui); cursor: pointer; }
+.trk-ph-b:hover { background: var(--row-hover); color: var(--fg); }
+.trk-ph-b.mute { background: color-mix(in srgb, var(--err) 22%, transparent); color: var(--err); }
+.trk-ph-b.solo { background: color-mix(in srgb, var(--warn) 24%, transparent); color: var(--warn); }
+.trk-ph-pat { display: flex; align-items: center; gap: 6px; width: calc(100% - 4px); height: 22px; margin: 2px 0 0 -6px; padding: 0 5px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--fg); font: 12px var(--font-ui); text-align: left; cursor: pointer; }
+.trk-ph-pat:hover { background: var(--panel-2); border-color: var(--line-2); }
+.trk-ph-pat b { flex: none; font: 500 11.5px var(--font-code); color: var(--fg-2); }
+.trk-ph-pat span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk-ph-pat small { flex: none; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); font: 500 11px/16px var(--font-code); }
+.trk-ph-pat .icon { flex: none; color: var(--fg-3); }
+.trk-ph-pat.none { color: var(--fg-3); }
+input.trk-ph-pat { width: calc(100% - 4px); background: var(--panel-2); border-color: var(--accent); cursor: text; outline: none; user-select: text; }
+.trk-ph-meter { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; }
+.trk-ph-meter > i { display: block; height: 100%; background: var(--c); transform: scaleX(0); transform-origin: left; }
+.trk-ph.muted .trk-ph-meter { opacity: 0.25; }
+.trk-ph-name .n { display: none; }
+@container (max-width: 200px) { .trk-ph-ins i { display: none; } }
+@container (max-width: 152px) { .trk-ph-name .w { display: none; } .trk-ph-name .n { display: inline; } }
+@container (max-width: 122px) { .trk-ph-pat .icon { display: none; } }
+
+.trk-rows { position: relative; cursor: default;
+  background-image:
+    linear-gradient(to bottom, var(--line-2) 0 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--fg) 4.5%, transparent) 0 19px, transparent 19px);
+  background-size: 100% var(--bar), 100% var(--beat); }
+.trk-gutter { flex: none; position: sticky; left: 0; z-index: 3; width: 44px; background: color-mix(in srgb, var(--panel) 88%, transparent); font: 11px/19px var(--font-code); color: var(--fg-3); text-align: right; }
+.trk-gutter span { position: absolute; left: 0; right: 9px; opacity: 0.75; }
+.trk-gutter .trk-g-beat { opacity: 1; color: var(--fg-2); }
+.trk-gutter .trk-g-bar { opacity: 1; color: var(--fg); font-weight: 600; }
+.trk-pch { position: relative; overflow: clip; container-type: inline-size; font: 13px/19px var(--font-code); }
+.trk-pc { position: absolute; left: 0; right: 0; contain: layout style; }
+.trk-pr { height: 19px; padding-left: 12px; white-space: pre; font: 13px/19px var(--font-code); font-variant-ligatures: none; }
+.trk-pr b { font-weight: 500; color: var(--c); }
+.trk-pr i { font-style: normal; color: color-mix(in srgb, var(--c) 52%, var(--fg-2)); }
+.trk-pr em { font-style: normal; color: var(--fg); }
+.trk-pr s { text-decoration: none; color: var(--fg-3); opacity: 0.42; }
+.trk-pr .bad { color: var(--err); text-decoration: underline wavy; text-underline-offset: 3px; }
+.trk-pr.dim { opacity: 0.42; }
+.trk-pch.muted .trk-pc, .trk-pch.muted .trk-lane { opacity: 0.38; }
+/* the notes drawn, where the channel has room beside its text */
+.trk-lane { position: absolute; top: 0; left: calc(10ch + 32px); right: 12px; width: calc(100% - 10ch - 44px); fill: var(--c); display: none; pointer-events: none; }
+@container (min-width: 156px) { .trk-lane { display: block; } }
+.trk-again { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed color-mix(in srgb, var(--c) 60%, transparent); color: var(--c); }
+.trk-again .icon { position: absolute; right: 3px; top: 3px; }
+.trk-nopat { position: sticky; z-index: 5; top: 45%; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 24px 6px; font-family: var(--font-ui); }
+.trk-nopat .btn { font-family: var(--font-ui); }
+
+.trk-currow { position: absolute; left: 0; right: 0; height: 19px; background: var(--row-hover); box-shadow: inset 0 1px var(--sel), inset 0 -1px var(--sel); pointer-events: none; }
+/* (the row that sounds: a pale band that leaves the channels' colours as they are, its number marked) */
+.trk-playrow { position: absolute; left: 0; right: 0; top: 0; height: 19px; background: color-mix(in srgb, var(--fg) 9%, transparent); opacity: 0; pointer-events: none; z-index: 4; }
+.trk-playrow::before { content: ''; position: sticky; left: 0; display: block; width: 44px; height: 19px; background: color-mix(in srgb, var(--live) 15%, transparent); box-shadow: inset 3px 0 var(--live); }
+.trk-now { position: absolute; left: 0; right: 0; top: 0; height: 19px; opacity: 0; background: color-mix(in srgb, var(--c) 16%, transparent); box-shadow: inset 3px 0 var(--c); pointer-events: none; }
+.trk-marked { position: absolute; left: 0; right: 0; background: var(--sel); border-block: 1px solid var(--accent); pointer-events: none; }
+.trk-marked.l { border-left: 1px solid var(--accent); } .trk-marked.r { border-right: 1px solid var(--accent); }
+.trk-cursor { position: absolute; height: 19px; border: 1.5px solid var(--accent); border-radius: 3px; background: var(--cur); pointer-events: none; z-index: 2; }
+.trk-cursor.off { border-color: var(--fg-3); background: none; }
+.trk-refollow { position: absolute; right: 24px; bottom: 50px; z-index: 6; border-color: var(--live); box-shadow: var(--shadow); }
+.trk-refollow .icon { color: var(--live); }
+
+/* the line at the foot */
+.trk-rl { container-type: inline-size; flex: none; display: flex; align-items: center; gap: clamp(8px, 1.6cqi, 14px); min-height: 38px; padding: 0 10px 0 12px; border-top: 1px solid var(--line); background: var(--panel); white-space: nowrap; overflow: hidden; }
+.trk-rl-at { flex: none; font-weight: 600; color: var(--c); }
+.trk-rl-at small { margin-left: 7px; font-size: 12px; font-weight: 400; color: var(--fg-3); }
+.trk-rl-note { flex: 0 1 auto; min-width: 60px; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); }
+.trk-rl-note b { margin-right: 8px; font: 500 12.5px var(--font-code); color: var(--fg); }
+.trk-rl-note em, .trk-rl-say.dimmed { font-style: normal; color: var(--fg-3); }
+.trk-rl-cmd { flex: none; color: var(--fg-2); } .trk-rl-cmd.has { color: var(--fg); }
+.trk-rl-cmd code { font: 500 12px var(--font-code); color: var(--fg-2); }
+.trk-rl-cmd .icon { color: var(--fg-3); }
+.trk-rl-parts { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.trk-rl-part { display: flex; align-items: center; gap: 7px; color: var(--fg-2); font-size: 12px; }
+.trk-rl-part input { width: 110px; min-width: 50px; height: 18px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.trk-rl-part input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--at), var(--line-2) var(--at)); }
+.trk-rl-part input::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; margin-top: -4.5px; border-radius: 50%; background: var(--fg); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--fg-3); }
+.trk-rl-bits { display: inline-flex; border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; }
+.trk-rl-bits button { height: 22px; padding: 0 8px; border: 0; border-left: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg-2); font: 12px var(--font-ui); cursor: pointer; }
+.trk-rl-bits button:first-child { border-left: 0; }
+.trk-rl-bits button:hover { color: var(--fg); } .trk-rl-bits button.on { background: var(--sel-strong); color: var(--fg); }
+.trk-rl-say { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); }
+/* (little room: what the rows themselves say gives way, so that every button is there) */
+@container (max-width: 640px) { .trk-rl-note:has(+ .has), .trk-rl-at:has(~ .has) small, .trk-rl .w { display: none; } .trk-rl-part input { width: 64px; } .trk-rl-parts { gap: 9px; margin: 0 -5px; } .trk-rl-part { gap: 5px; } .trk-rl-bits button { padding: 0 6px; } .trk-rl-at small { margin-left: 5px; } }
+.trk-rl-do { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.trk-rl-pair { display: inline-flex; align-items: center; gap: 5px; margin: 0 6px; color: var(--fg-2); font-size: 12px; } .trk-rl-pair .btn { padding: 0 5px; }
+
+/* ---- the popups ---- */
+.trk-ppop { position: fixed; z-index: 55; max-height: calc(100vh - 16px); display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: 9px; background: var(--panel-2); color: var(--fg); box-shadow: var(--shadow); font-size: 12.5px; outline: none; user-select: none; }
+.trk-picker { width: 392px; }
+.trk-ppop-head { display: flex; align-items: center; gap: 7px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); }
+.trk-ppop-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-3); }
+.trk-pick-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 8px; max-height: 316px; overflow: auto; }
+.trk-pick { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 5px 7px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--editor); color: var(--fg); font: 12px var(--font-ui); text-align: left; cursor: pointer; }
+.trk-pick.hot { border-color: var(--c); background: color-mix(in srgb, var(--c) 9%, var(--editor)); }
+.trk-pick.on { box-shadow: inset 0 0 0 1px var(--c); border-color: var(--c); }
+.trk-pick-top { display: flex; align-items: baseline; gap: 6px; }
+.trk-pick b { font: 500 11.5px var(--font-code); color: var(--fg-2); } .trk-pick small { font: 10.5px var(--font-code); color: var(--fg-3); }
+.trk-pick-top i { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; }
+.trk-pick .trk-pic { height: 20px; } .trk-pick.other .trk-pic { fill: var(--fg-3); }
+.trk-ppop-foot { display: flex; align-items: center; gap: 5px; padding: 7px 10px 7px 12px; border-top: 1px solid var(--line); color: var(--fg-2); }
+.trk-ppop-foot .btn { padding: 0 7px; min-width: 24px; justify-content: center; }
+.trk-ppop-foot output { min-width: 28px; text-align: center; font: 500 12px var(--font-code); color: var(--fg); }
+.trk-ppop-foot em { flex: 1; white-space: nowrap; text-align: right; font-style: normal; font-size: 11.5px; color: var(--fg-3); }
+.trk-cmds { width: 400px; } .trk-cmds > div { padding: 5px; overflow: auto; }
+.trk-cmds h6 { margin: 6px 8px 1px; font: 600 11px var(--font-ui); color: var(--fg-3); }
+.trk-cmds button { display: flex; align-items: baseline; gap: 9px; width: 100%; padding: 3px 8px; border: 0; border-radius: 5px; background: none; color: var(--fg); font: 12.5px var(--font-ui); text-align: left; cursor: pointer; }
+.trk-cmds button.hot { background: var(--sel); } .trk-cmds button.on code { color: var(--accent-hi); }
+.trk-cmds code { flex: none; width: 10px; font: 500 12px var(--font-code); color: var(--fg-3); }
+.trk-cmds b { flex: none; width: 128px; font-weight: 500; }
+.trk-cmds span { flex: 1; font-size: 12px; color: var(--fg-2); }
+.trk-cmds p { margin: 0; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--fg-3); }
+
+/* ---- a pattern's picture ---- */
+.trk-pic { display: block; width: 100%; height: 16px; fill: var(--c); overflow: hidden; }
+
+/* ---- the arrangement ---- */
+.trk-ar { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); }
+.trk-ar-split { flex: none; width: 4px; background: var(--line); }
+.trk-ar-head { flex: none; display: flex; align-items: center; height: 36px; padding: 0 5px 0 12px; }
+.trk-ar-head span { flex: 1; margin-left: 8px; font: 11.5px var(--font-code); color: var(--fg-3); }
+.trk-ar-head .icon-btn { width: 25px; height: 26px; }
+/* (the channels' numbers over the cells: as wide as those, trk-ar-scene) */
+.trk-ar-cols { flex: none; display: flex; gap: 3px; padding: 0 17px 4px 29px; border-bottom: 1px solid var(--line); font: 500 11px var(--font-code); color: var(--c); scrollbar-gutter: stable; }
+.trk-ar-cols span { flex: 1; min-width: 0; padding-left: 5px; color: var(--c); opacity: 0.75; } .trk-ar-cols span.on { opacity: 1; }
+.trk-ar-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; outline: none; }
+.trk-ar-in { position: relative; margin-top: 5px; }
+.trk-ar-scene { position: absolute; left: 22px; right: 6px; height: 56px; padding: 0 5px 5px; border: 1px solid transparent; border-radius: 7px; background: var(--panel-2); overflow: hidden; }
+.trk-ar-scene:hover { border-color: var(--line-2); }
+.trk-ar-scene.on { border-color: color-mix(in srgb, var(--accent) 65%, transparent); background: color-mix(in srgb, var(--accent) 9%, var(--panel-2)); }
+.trk-ar-list:focus-visible .trk-ar-scene.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.trk-ar.moving .trk-ar-scene.on { opacity: 0.45; }
+.trk-ar.moving .trk-ar-scene { pointer-events: none; }
+.trk-ar-prog { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; background: var(--live); transform: scaleX(var(--at, 0)); transform-origin: left; opacity: 0; }
+.playing > .trk-ar-prog { opacity: 1; }
+.trk-ar-top { display: flex; align-items: center; gap: 5px; height: 23px; }
+.trk-ar-no { flex: none; position: relative; display: inline-grid; place-items: center; width: 22px; height: 19px; border: 0; border-radius: 4px; background: none; color: var(--fg-3); font: 500 11.5px var(--font-code); cursor: grab; }
+.trk-ar-no .icon { display: none; }
+.trk-ar-scene:hover .trk-ar-no .icon { display: block; } .trk-ar-scene:hover .trk-ar-no span { display: none; }
+.trk-ar-no:hover { background: var(--accent); color: var(--accent-ink); }
+.playing .trk-ar-no, .playing.trk-ar-scene:hover .trk-ar-no { background: var(--live); color: var(--bg); }
+.trk-ar-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+input.trk-ar-name { height: 20px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 4px; background: var(--editor); color: var(--fg); font: 500 12.5px var(--font-ui); outline: none; }
+.trk-ar-rows input { width: 32px; height: 19px; padding: 0 4px; border: 1px solid transparent; border-radius: 4px; background: none; color: var(--fg-2); font: 11.5px var(--font-code); text-align: right; outline: none; }
+.trk-ar-rows input:hover { border-color: var(--line-2); } .trk-ar-rows input:focus { border-color: var(--accent); background: var(--editor); color: var(--fg); }
+.trk-ar-cells { display: flex; gap: 3px; height: 27px; }
+.trk-ar-cell { flex: 1; position: relative; container-type: inline-size; min-width: 0; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--c) 12%, var(--editor)); }
+.trk-ar-cell .trk-pic { position: absolute; left: 3px; right: 3px; bottom: 2px; width: calc(100% - 6px); height: 14px; }
+.trk-ar-num { position: absolute; left: 4px; top: 0; font: 500 10px/12px var(--font-code); color: var(--fg-2); }
+.trk-ar-num small { margin-left: 3px; font-size: 9.5px; color: var(--c); }
+@container (max-width: 40px) { .trk-ar-num { left: 3px; letter-spacing: -0.5px; } .trk-ar-num small { margin-left: 0; font-size: 8.5px; letter-spacing: -0.6px; } }
+.trk-ar-cell.none { background: color-mix(in srgb, var(--fg) 3%, transparent); } .trk-ar-cell.none .trk-ar-num { opacity: 0.5; color: var(--fg-3); }
+.trk-ar-cell.on { box-shadow: inset 0 0 0 1px var(--c); }
+.trk-ar-pick { position: absolute; right: 0; top: 0; display: none; place-items: center; width: 16px; height: 13px; padding: 0; border: 0; border-radius: 0 4px 0 4px; background: color-mix(in srgb, var(--c) 30%, var(--panel-2)); color: var(--fg); cursor: pointer; }
+.trk-ar-cell:hover .trk-ar-pick, .trk-ar-list:focus-visible .trk-ar-cell.on .trk-ar-pick { display: grid; }
+.trk-ar-pick:hover { background: var(--c); color: var(--bg); }
+.trk-ar-cell.none .trk-ar-pick { inset: 0; width: 100%; height: 100%; border-radius: 4px; background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); }
+.trk-ar-drop { position: absolute; left: 22px; right: 6px; height: 3px; border-radius: 2px; background: var(--accent); z-index: 3; pointer-events: none; }
+.trk-ar-loop { position: absolute; left: 10px; width: 10px; border: 1.5px solid var(--fg-3); border-right: 0; border-radius: 6px 0 0 6px; pointer-events: none; }
+.trk-ar-loop-grip { position: absolute; left: 3px; z-index: 2; display: grid; place-items: center; width: 17px; height: 17px; padding: 0; border: 0; border-radius: 50%; background: var(--panel); color: var(--fg-2); box-shadow: inset 0 0 0 1.5px var(--fg-3); cursor: grab; }
+.trk-ar-loop-grip:hover { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.trk-ar-end { position: absolute; left: 22px; right: 6px; height: 22px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--fg-3); font: 12px var(--font-ui); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.trk-ar-end:hover { background: var(--row-hover); color: var(--fg); } .trk-ar-end b { font: 500 11.5px var(--font-code); color: var(--fg-2); }
+.trk-ar.folded { width: 40px; align-items: center; padding-top: 4px; border-right: 1px solid var(--line); }
+.trk-ar-nums { flex: 1; min-height: 0; width: 100%; padding: 4px 6px; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 3px; }
+.trk-ar-nums button { flex: none; position: relative; height: 24px; overflow: hidden; border: 1px solid transparent; border-radius: 5px; background: var(--panel-2); color: var(--fg-2); font: 500 11.5px var(--font-code); cursor: pointer; }
+.trk-ar-nums button:hover { border-color: var(--line-2); } .trk-ar-nums button.on { border-color: var(--accent); color: var(--fg); }
+.trk-ar-nums button.playing { background: color-mix(in srgb, var(--live) 24%, var(--panel-2)); color: var(--fg); }
+
+/* ---- the first minutes (TrkFirst.tsx): over the free channels of a new song, never over the first one ---- */
+.trk-first { position: absolute; z-index: 6; top: 58px; right: 0; bottom: 38px; left: calc(44px + max(116px, (100% - 44px) / var(--n))); display: grid; place-items: center; container-type: size; pointer-events: none; }
+.trk-first > section { position: relative; display: grid; gap: 8px; width: min(310px, 100% - 24px); box-sizing: border-box; padding: 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow); pointer-events: auto; white-space: normal; }
+.trk-first-b { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 5px 14px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel-2); color: var(--fg); font: 13px var(--font-ui); text-align: left; cursor: pointer; }
+.trk-first-b:hover { border-color: var(--fg-3); }
+.trk-first-b .icon { flex: none; }
+.trk-first-b b { display: block; font-weight: 600; } .trk-first-b small { display: block; margin-top: 1px; color: var(--fg-2); font-size: 11.5px; }
+.trk-first-b.primary { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--panel-2)); }
+.trk-first p { margin: 6px 0 0; color: var(--fg-2); text-align: center; }
+.trk-first kbd { margin: 0 1px; }
+.trk-first-x { position: absolute; top: -12px; right: -12px; width: 28px; height: 28px; border: 1px solid var(--line-2); border-radius: 50%; background: var(--panel-2); }
+.trk-first-x::after { content: ''; position: absolute; inset: -5px; }
+/* (a low window: the same three, without the words under them) */
+@container (max-height: 215px) { .trk-first > section { gap: 6px; padding: 9px 10px; } .trk-first-b { min-height: 36px; padding: 2px 12px; } .trk-first-b small { display: none; } .trk-first p { margin: 0; } }
+@container (max-height: 128px) { .trk-first p { display: none; } }
+.trk-pat:has(> .trk-first) .trk-nopat { display: none; }

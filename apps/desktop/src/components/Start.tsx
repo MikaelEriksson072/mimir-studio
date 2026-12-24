@@ -192,6 +192,20 @@ export function CloseUnsavedModal({ name, onSave, onClose, onCancel }: CloseUnsa
   );
 }
 
+/** Mimir is to close with a song in SidTracker that is in no file and could not be kept for the next start, or with a
+ *  set that was recorded there and nothing was done with (`sound`) */
+export function CloseSongModal({ what, why, sound, onSave, onClose, onCancel }: { what: string; why: string; sound?: boolean; onSave: () => void; onClose: () => void; onCancel: () => void }) {
+  return (
+    <Modal title={`Save the ${sound ? 'sound of the set' : 'song'} before Mimir closes?`} onClose={onCancel}>
+      <div className="modal-body unsaved-work">
+        {sound ? <p><b>{what}</b> in SidTracker is in no file, and is not kept for the next start. Closed without saving it is gone.</p>
+          : <p><b>{what}</b> in SidTracker has changes that are not saved in a file, and Mimir could not keep them for the next start ({why}). Closed without saving they are gone.</p>}
+      </div>
+      <div className="modal-foot"><span className="grow" /><button className="btn" onClick={onCancel}>Cancel</button><button className="btn" onClick={onClose}>Close without saving</button><button className="btn primary" autoFocus onClick={onSave}>Save the {sound ? 'sound' : 'song'}…</button></div>
+    </Modal>
+  );
+}
+
 interface CloseNotSavedProps {
   /** the project, and its project file */
   name: string;
@@ -274,6 +288,15 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     await kr?.workUnsaved();
     onStarted(note);
   };
+  /** SidTracker (spec 10.10), straight to its tab: a song needs no project, so the work without a project the window
+   *  kept stays as it is behind it (none: an empty one). `files`: a song opened from Disk tools */
+  const sidTracker = async (files?: MimirOpenFile[]) => {
+    const kept = unsavedWork();
+    useUi.getState().set({ tab: 'tracker' });
+    enter(kept ?? createProject({ name: QUICK_WORK, files: [], settings: settings() }), null, !!kept && unsavedWorkChanged());
+    await kr?.workUnsaved();
+    onStarted(undefined, files);
+  };
   /** `go`, asking first when the work without a project it takes the place of has changes that are in no project: the
    *  work open (a reloaded window, or back from it), else the one the window keeps (back from a project) */
   const inPlaceOfWork = (what: string, go: (note?: string) => Promise<void>) => {
@@ -306,8 +329,9 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
    *  opens them in as it starts; a project file as its project; sources with the Assembler project of their folder. What
    *  does not open is said here, and the start screen stays */
   const openFiles = (list: MimirOpenFile[]) => {
-    const { sources, projects, programs, problem } = mimirOpenGroups(list);
+    const { sources, projects, programs, songs, problem } = mimirOpenGroups(list);
     if (problem) { toast(problem, 'warn'); return; }
+    if (songs.length) { void run(() => sidTracker(songs)); return; }
     if (programs.length) {
       // (all of the list: the workspace says what of it Mimir does not open)
       inPlaceOfWork(programs.length === 1 ? programs[0].name : `${programs[0].name} and ${programs.length - 1} more`, async note => {
@@ -473,6 +497,7 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
               <button className="btn ghost" disabled={busy} onClick={startQuickWork} title="An empty Mimir without a project: no files, no project folder, neither the demo nor the work kept from last time. It is the work without a project Mimir keeps from then on"><Icon name="play" size={14} />Quick work</button>
               <button className="btn ghost" disabled={busy} onClick={() => void run(openTools)} title="Mimir's file manager (Files): this computer and the C64 Ultimate side by side, disk images and tapes gone into as folders, files copied and moved, new disks, directory art, programs packed and unpacked, pictures converted"><Icon name="files" size={14} />Disk tools…</button>
               <button className="btn ghost start-asm" disabled={busy} onClick={() => setAssembling(true)} title="Write a C64 program in Kick Assembler or 64tass: an Assembler project, a folder of sources opened in Mimir's window with the files beside the code, checked as you type, built and started in VICE, debugged a step at a time in Mimir, the program shown in Graphics and Memory"><Icon name="code" size={14} />Assembler…</button>
+              <button className="btn ghost" disabled={busy} onClick={() => void run(() => sidTracker())} title="Write SID music and play it live: patterns and clips, instruments drawn as curves with handles that can be changed while the song plays. It needs no project, and the song you had last is there again"><Icon name="music" size={14} />SidTracker</button>
             </div>}
           {recent.length > 0 && <section className="start-recent" aria-label="Recent projects">
             <h2>Recent projects</h2>

@@ -81,12 +81,13 @@ export class C64SoundOut {
 /** the one sound output of Mimir's C64: the Assembler's debugger and the re-assembler's share it, one runs at a time */
 export const c64Sound = new C64SoundOut();
 
-/** a run goes on whose sound Mimir's SID player has muted (its button: the tune that plays there is the one heard) */
-let hushed = false;
+/** a run goes on that is silent: SidTracker plays, or Mimir's SID player has muted it (its button: the tune that plays
+ *  there is the one heard) */
+let hushed: ReturnType<typeof sidOverRun> = null;
 
-/** what is said of the sound now, for the head's box: playing, or why nothing is heard (`hushed`: the SID player's
- *  tune is heard in its place) */
-export interface SoundNow { playing: boolean; level: number; rate: number; hushed: boolean }
+/** what is said of the sound now, for the head's box: playing, or why nothing is heard (`hushed`: what is heard in its
+ *  place, the SID player's tune or SidTracker's song) */
+export interface SoundNow { playing: boolean; level: number; rate: number; hushed: 'tracker' | 'player' | null }
 export const soundNow = (): SoundNow => ({ playing: c64Sound.playing, level: c64Sound.level, rate: c64Sound.blocks ? c64Sound.rate : 0, hushed });
 
 /**
@@ -97,7 +98,7 @@ export const soundNow = (): SoundNow => ({ playing: c64Sound.playing, level: c64
  *
  * A tune in Mimir's SID player and the run are not heard together: the tune gives way to a run that is heard and
  * goes on when the run stops (or its Sound is turned off); with the player's own button the run is the one muted,
- * for as long as a tune plays there.
+ * for as long as a tune plays there. While SidTracker plays the run is the one muted.
  */
 export function soundRun(m: AsmC64): { frame: (speed: number) => void; end: () => void } {
   let heard = false;
@@ -108,7 +109,7 @@ export function soundRun(m: AsmC64): { frame: (speed: number) => void; end: () =
   return {
     frame: speed => {
       const p = useScripts.getState().c64;
-      if (!p.sound) { if (m.soundModel != null) { m.sound(null); c64Sound.rest(); } hushed = false; hear(false); return; }
+      if (!p.sound) { if (m.soundModel != null) { m.sound(null); c64Sound.rest(); } hushed = null; hear(false); return; }
       m.sound({ rate: c64Sound.rate, model: p.sid });
       // the player's tune is the one heard: the chip just keeps up with the registers, as at another speed
       const over = sidOverRun(), now = !over && speed === 1;
@@ -117,6 +118,6 @@ export function soundRun(m: AsmC64): { frame: (speed: number) => void; end: () =
       const s = m.takeSound(now);
       if (s?.length) c64Sound.push(s, p.volume);
     },
-    end: () => { m.takeSound(false); c64Sound.rest(); hushed = false; hear(false); },
+    end: () => { m.takeSound(false); c64Sound.rest(); hushed = null; hear(false); },
   };
 }

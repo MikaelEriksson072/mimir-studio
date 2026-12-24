@@ -52,6 +52,7 @@ export const MANUAL_CONTENTS: readonly { num: string; title: string }[] = [
   { num: '06', title: 'Unpacking and packing' }, { num: '07', title: 'Export, verify and build' }, { num: '08', title: 'Debugging in Mimir\'s C64' },
   { num: '09', title: 'Cheats' }, { num: '10', title: 'The Assembler' }, { num: '11', title: 'The screen editor' }, { num: '12', title: 'The file manager' },
   { num: '13', title: 'C64 Ultimate' }, { num: '14', title: 'Scripts' }, { num: '15', title: 'Keyboard shortcuts' }, { num: '16', title: 'AI clients (MCP)' },
+  { num: '17', title: 'SidTracker' },
 ];
 
 /**

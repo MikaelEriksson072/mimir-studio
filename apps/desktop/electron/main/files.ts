@@ -58,7 +58,7 @@ export interface FilesDeps {
   folders: () => { label: string; path: string }[];
   /** a file dropped on Mimir's own window was found in `dir` (`name`: the file; '' for a folder): where the file
    *  dialogs of its kind open next. It reads nothing and allows nothing */
-  dropped?: (dir: string, name: string) => void;
+  dropped?: (dir: string, name: string, tracker: boolean) => void;
   /** Brokkr on a program, off this thread (Pack); without it the file manager packs nothing */
   pack?: (req: PackRequest) => Promise<BrokkrPack>;
   /** Sindri on a program, off this thread (Unpack): `disk`, the D64 or G64 the file is on, is in its drive */
@@ -949,7 +949,7 @@ export function createFiles(deps: FilesDeps): Files {
           if (!np.isAbsolute(req.path)) return { ok: false, error: `Not a path of this computer: ${req.path}` };
           const path = np.resolve(req.path), s = await pc.stat(path);
           if (!s) return { ok: false, error: `${path} is not there` };
-          if (req.dialogs) deps.dropped?.(s.dir ? path : np.dirname(path), s.dir ? '' : np.basename(path));
+          if (req.dialogs) deps.dropped?.(s.dir ? path : np.dirname(path), s.dir ? '' : np.basename(path), req.dialogs === 'tracker');
           if (s.dir) return { ok: true, listing: await listing({ dev: 'pc', path }) };
           return { ok: true, listing: await listing({ dev: 'pc', path: np.dirname(path) }), name: np.basename(path) };
         }

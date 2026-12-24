@@ -1,0 +1,134 @@
+/* SidTracker's worker (spec 10.10, workers/tracker.worker.ts), run here with a sound output of our own: the notes by hand
+ * told with their rows, a set that is recorded handed over in parts, its rows and its sound, and an error in the player. */
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { newSong, NOTE_OFF, tidySong, TrkPlayer, trkPatch, type TrkSong } from '@mimir/core';
+import type { TrkDo, TrkNow, TrkWorkerIn, TrkWorkerOut } from '../src/workers/tracker.worker';
+
+const RATE = 48_000, FRAME = RATE / 50;
+let said: TrkWorkerOut[] = [], answers: { gen: number; asked: number; samples: Float32Array }[] = [];
+const self_ = { onmessage: null as ((e: { data: TrkWorkerIn }) => void) | null, postMessage: (m: TrkWorkerOut) => { said.push(m); } };
+const feed = { onmessage: null as ((e: { data: { need: number; gen: number } }) => void) | null, postMessage: (m: typeof answers[number]) => { answers.push(m); } };
+const tell = (d: TrkWorkerIn | TrkDo) => self_.onmessage!({ data: d });
+/** so many of the C64's frames of sound, half a frame at a time */
+const run = (frames: number) => { for (let i = 0; i < frames * 2; i++) feed.onmessage!({ data: { need: FRAME / 2, gen: 1 } }); };
+/** (how it stands is told at once after something is done, else some sixty times a second) */
+const now = (): TrkNow => { tell({ t: 'follow', on: false }); return (said.filter(m => m.t === 'now').pop() as { now: TrkNow }).now; };
+const played = () => said.filter(m => m.t === 'played');
+const takes = () => said.filter(m => m.t === 'take');
+const song = (): TrkSong => tidySong({ ...newSong(), scenes: [{ name: 'a', rows: 64, cells: [{ pattern: 0, transpose: 0 }, null, null, null] }] });
+
+beforeAll(async () => { vi.stubGlobal('self', self_); await import('../src/workers/tracker.worker'); });
+beforeEach(() => { tell({ t: 'open', song: song(), rate: RATE, feed: feed as unknown as MessagePort }); said = []; answers = []; });
+
+describe('a note by hand', () => {
+  it('that is short has its note off on the row after it, wherever in the row it is played', () => {
+    for (let at = 0; at < 6; at++) {
+      tell({ t: 'play', scene: 0, row: 0, loop: false }); run(20 + at); said = [];
+      tell({ t: 'on', ch: 0, note: 49, ins: 1, write: true }); run(1); tell({ t: 'off', ch: 0, note: 49, write: true }); run(8);
+      const [on, off, ...more] = played();
+      expect(more).toEqual([]);
+      expect(on.note).toBe(49); expect(off).toMatchObject({ ch: 0, note: NOTE_OFF, place: { pattern: 0, row: on.place.row + 1 } });
+    }
+  });
+  it('that another follows at once has none', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: false }); run(20); said = [];
+    tell({ t: 'on', ch: 0, note: 49, ins: 1, write: true }); tell({ t: 'off', ch: 0, note: 49, write: true }); tell({ t: 'on', ch: 0, note: 51, ins: 1, write: true }); run(12);
+    expect(played().map(p => p.note)).toEqual([49, 51]);
+  });
+});
+
+describe('a set that is recorded', () => {
+  const sound = () => said.filter(m => m.t === 'sound').map(m => (m as Extract<TrkWorkerOut, { t: 'sound' }>).block);
+  const over = () => takes().find(t => t.over);
+  /** to the row of the clock that is `at` in its bar */
+  const toRow = (at: number) => { const n = now().clock; run(1); for (let i = 0; i < 400 && !(now().clock !== n && now().clock % 16 === at); i++) run(1); };
+  it('is handed over some rows at a time, with the keys, and all of it is there; it ends at a bar', () => {
+    tell({ t: 'take', on: true }); tell({ t: 'play', scene: 0, row: 0, loop: true }); run(6 * 300);
+    expect(now().taken).toBeGreaterThan(290); expect(takes().length).toBe(2);
+    toRow(9); tell({ t: 'on', ch: 0, note: 60, ins: 1, write: false }); const n = now().taken; tell({ t: 'take', on: false });
+    // (over for the one who looks, but played to the end of the bar)
+    expect(now().taken).toBe(-1); expect(over()).toBeUndefined();
+    run(6 * 16);
+    const all = takes(), rows = over()!.over!.rows;
+    expect(all.map(t => t.from)).toEqual([0, 128, 256].slice(0, all.length)); expect(all.reduce((k, t) => k + t.rows.length, 0)).toBeGreaterThanOrEqual(rows);
+    expect(rows % 16).toBe(0); expect(rows).toBeGreaterThan(n); expect(rows - n).toBeLessThan(16);
+    expect(all[all.length - 1].hand[0]).toMatchObject({ ch: 0, note: 60 });
+  });
+  it('begun early in a bar it has all of that bar, late in it it begins with the next; hardly into a bar it ends before it', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); toRow(5);
+    tell({ t: 'take', on: true }); run(6 * 16); toRow(3); tell({ t: 'take', on: false }); run(2);
+    expect(takes().flatMap(t => t.rows)[0][0].at).toBe(0); expect(over()!.over!.rows % 16).toBe(0); expect(over()!.over!.rows).toBeGreaterThan(0);
+    said = []; toRow(12); tell({ t: 'take', on: true }); expect(now().taken).toBe(0); toRow(14); toRow(12); tell({ t: 'take', on: false }); run(6 * 16);
+    expect(takes().flatMap(t => t.rows)[0][0].at).toBe(0); expect(over()!.over!.rows % 16).toBe(0);
+  });
+  it('has the sound as it was made, of all the time from the first note to the end, and is not kept waiting by it', () => {
+    tell({ t: 'take', on: true }); run(100); expect(sound()).toEqual([]);
+    tell({ t: 'try', ch: 0, note: 49, ins: 1 } as never); tell({ t: 'play', scene: 0, row: 0, loop: true }); run(450); expect(sound().length).toBe(2);
+    tell({ t: 'take', on: false });
+    const n = sound().reduce((k, b) => k + b.n, 0); expect(Math.abs(n - 450 * FRAME)).toBeLessThan(FRAME * 2);
+    // (one SID with no spread is one channel)
+    expect(sound().every(b => b.data.length === b.n * (b.stereo ? 2 : 1))).toBe(true);
+  });
+  it('stopped it is handed over once, when the notes have died away', () => {
+    tell({ t: 'take', on: true }); tell({ t: 'play', scene: 0, row: 0, loop: true }); run(30); tell({ t: 'on', ch: 0, note: 49, ins: 1, write: false }); run(30);
+    tell({ t: 'stop' }); tell({ t: 'take', on: false }); run(600);
+    expect(takes().filter(t => t.over).length).toBe(1);
+  });
+  it('says how long nothing had sounded when it was ended', () => {
+    tell({ t: 'untry' }); run(200); said = [];
+    tell({ t: 'take', on: true }); tell({ t: 'launch', ch: 0, cell: { pattern: 0, transpose: 0 } }); run(20); tell({ t: 'on', ch: 0, note: 49, ins: 1, write: false }); run(10); tell({ t: 'off', ch: 0, note: 49, write: false });
+    run(400); tell({ t: 'take', on: false }); run(200);
+    const { still } = over()!.over!, all = sound().reduce((n, b) => n + b.n, 0);
+    expect(still).toBeGreaterThan(3 * RATE); expect(still).toBeLessThan(all - 8 * FRAME);
+  });
+  it('says what was moved by hand beside the notes', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(20);
+    tell({ t: 'sweep', sweep: { cutoff: 100, resonance: 3, mode: 1, voices: 7 } }); tell({ t: 'sweep', sweep: null }); tell({ t: 'bend', by: 1 }); tell({ t: 'bend', by: 0 }); run(200);
+    tell({ t: 'take', on: false }); run(100);
+    expect(over()!.over).toMatchObject({ filter: true, tempo: false, bend: true });
+  });
+  const ats = () => takes().flatMap(t => t.rows).map(r => r[0].at);
+  const renumber = () => { const was = song(); tell({ t: 'song', patch: trkPatch(was, { ...was, instruments: [...was.instruments] }), moved: true }); };
+  it('begins and ends at a bar also when the rows before have just been handed over', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); toRow(5); renumber(); tell({ t: 'take', on: true }); run(6 * 32);
+    toRow(9); renumber(); tell({ t: 'take', on: false }); run(6 * 16);
+    expect(ats()[0]).toBe(0); expect(over()!.over!.rows % 16).toBe(0); expect(over()!.over!.rows).toBeGreaterThan(16);
+  });
+  it('has nothing of what was played before a stop', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); toRow(10); tell({ t: 'stop' }); run(5);
+    tell({ t: 'play', scene: 0, row: 4, loop: true }); run(8); tell({ t: 'take', on: true }); toRow(9); tell({ t: 'take', on: false }); run(6 * 16);
+    expect(ats().slice(0, 3)).toEqual([4, 5, 6]);
+    said = []; tell({ t: 'stop' }); run(5); tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); toRow(9); tell({ t: 'take', on: false }); run(6 * 16);
+    expect(ats().slice(0, 3)).toEqual([0, 1, 2]);
+  });
+  it('begins at once when the music is stopped and started again before the bar it waited for', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); toRow(10); tell({ t: 'take', on: true }); run(2); tell({ t: 'stop' }); run(5);
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); run(6 * 16 + 6 * 9); tell({ t: 'take', on: false }); run(6 * 16);
+    expect(ats().slice(0, 3)).toEqual([0, 1, 2]); expect(over()!.over!.rows % 16).toBe(0);
+  });
+  it('has the notes played by hand in its last row', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(6 * 16); toRow(12); tell({ t: 'take', on: false });
+    toRow(0); run(2); expect(over()).toBeUndefined(); tell({ t: 'on', ch: 0, note: 60, ins: 1, write: false }); run(12);
+    const last = over()!; expect(last.hand[0]).toMatchObject({ row: last.over!.rows - 1, note: 60 });
+  });
+  it('says that the notes were bent when the wheel was turned already as it began', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'bend', by: 2 }); tell({ t: 'take', on: true }); run(200); tell({ t: 'take', on: false }); run(100);
+    expect(over()!.over).toMatchObject({ bend: true });
+  });
+  it('has the rows before a change of the song\'s numbers told before it', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(60);
+    const was = song(); tell({ t: 'song', patch: trkPatch(was, { ...was, instruments: [...was.instruments] }), moved: true });
+    expect(said.filter(m => m.t === 'take' || m.t === 'moved').map(m => m.t)).toEqual(['take', 'moved']);
+  });
+});
+
+describe('an error in the player', () => {
+  it('is told, the sound output is answered all the same, and the song can be played again', () => {
+    tell({ t: 'mute', mask: 2 }); tell({ t: 'play', scene: 0, row: 0, loop: false }); run(5); answers = [];
+    const broken = vi.spyOn(TrkPlayer.prototype, 'run').mockImplementationOnce(() => { throw new Error('oh'); });
+    run(1); broken.mockRestore();
+    expect(answers.map(a => a.asked)).toEqual([480, 480]); expect(answers[0].samples.length).toBe(480);
+    expect(said.filter(m => m.t === 'problem')).toEqual([{ t: 'problem', text: 'oh' }]); expect(now().mode).toBe('stop');
+    tell({ t: 'play', scene: 0, row: 0, loop: false }); run(20); expect(now()).toMatchObject({ mode: 'song' }); expect(now().clock).toBeGreaterThan(1);
+  });
+});

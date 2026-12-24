@@ -45,10 +45,10 @@ project opens in place of the old one, which is saved and left as it is. A cartr
 
 ### What is different in an Assembler project
 
-- The editor tabs are **Assembler** (first), **Graphics**, **Memory**, **Scripts**, **Git** and **Library**. There is
-  no listing and no **Drive code** tab. The Assembler tab stays open behind the others with its files and its
-  debugger, and gets the room as the Scripts tab does: the side panel and the bottom panel fold away while it is
-  shown and come back on another tab.
+- The editor tabs are **Assembler** (first), **Graphics**, **Memory**, **Scripts**, **Git**, **Library** and
+  **[SidTracker](17-sidtracker.md)**. There is no listing and no **Drive code** tab. The Assembler tab stays open
+  behind the others with its files and its debugger, and gets the room as the Scripts tab does: the side panel and
+  the bottom panel fold away while it is shown and come back on another tab.
 - The title bar has the file manager, the C64 Ultimate, the terminal, the user manual and settings, but no Verify,
   Export or Run: **Run** is in the Assembler's own toolbar, and `F5` runs from any tab. The **File** menu mounts disk
   images, inserts tape images and saves the project.

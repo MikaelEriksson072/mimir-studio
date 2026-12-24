@@ -896,6 +896,9 @@ export class C64 implements Bus {
   readonly sidRegs = new Uint8Array(0x20);
   /** SID voice 3's oscillator, which a program can read at $d41b */
   readonly osc3 = new Osc3(this.sidRegs);
+  /** more SIDs than the one at $d400 (setExtraSids): where each is, its registers and its oscillator 3. Not part of the
+   *  state save() keeps. */
+  extraSids: { at: number; regs: Uint8Array; osc3: Osc3 }[] = [];
   readonly input = new Input();
   readonly cpu: Cpu;
   cycles = 0;
@@ -921,8 +924,9 @@ export class C64 implements Bus {
    *  run does its fetches of that cycle first, from memory as it was) */
   onMemWrite: ((at: number) => void) | null = null;
   /** told of each write to the SID's registers (`reg` $00-$1f, the mirrors up to $d7ff as their register) with the
-   *  cycle it is made in: a SID that makes the sound (Mimir's C64) plays them */
-  onSidWrite: ((reg: number, value: number, at: number) => void) | null = null;
+   *  cycle it is made in: a SID that makes the sound (Mimir's C64) plays them. `chip`: which SID, 0 the one at $d400,
+   *  1 and on the others there are (extraSids) */
+  onSidWrite: ((reg: number, value: number, at: number, chip: number) => void) | null = null;
   /** asked before the CPU reads $D019 (the VIC's interrupt flags) or a collision register, $D01E or $D01F (`reg`
    *  $19, $1e, $1f), in cycle `at`: a VIC drawn along with the run (Mimir's C64 screen) is the one that knows which
    *  sprites have touched, so it tells of the collisions up to that cycle first (collided) and gives the register's
@@ -1260,6 +1264,7 @@ export class C64 implements Bus {
       if (this.onVicRead && (r === 0x19 || r === 0x1e || r === 0x1f)) { const v = this.onVicRead(r, this.cycles + at); if (v != null) return v; }
       return this.vic.read(r, at);
     }
+    if (this.extraSids.length) { const s = this.extraSids.find(x => x.at === (a & 0xffe0)); if (s) return this.readSid(a & 0x1f, at, s.osc3); }
     if (a < 0xd800) return this.readSid(a & 0x1f, at);
     // (colour RAM has four bits: the bus's other four are the VIC's)
     if (a < 0xdc00) return (this.color[a & 0x3ff] & 0x0f) | (this.openBus(at) & 0xf0);
@@ -1324,14 +1329,30 @@ export class C64 implements Bus {
     return true;
   }
 
+  /** More SIDs in the C64, each at an address of its own ($d420-$d7e0 or $de00-$dfe0, each $20): what is written there
+   *  is theirs, not the first SID's (whose mirrors are there else) nor a cartridge's. */
+  setExtraSids(at: readonly number[]): void {
+    this.extraSids = at.map(a => { const regs = new Uint8Array(0x20), osc3 = new Osc3(regs); osc3.at = this.cycles; return { at: a & 0xffe0, regs, osc3 }; });
+  }
+
   private writeChip(a: number, v: number): void {
+    if (this.extraSids.length && a >= 0xd400) {
+      const i = this.extraSids.findIndex(x => x.at === (a & 0xffe0));
+      if (i >= 0) {
+        const s = this.extraSids[i], r = a & 0x1f;
+        if (r >= 0x07 && r <= 0x12) s.osc3.write(r, v, this.busCycle);
+        else s.regs[r] = v;
+        this.onSidWrite?.(r, v, this.busCycle, i + 1);
+        return;
+      }
+    }
     if (a < 0xd400) { const at = this.writeCycle(a); this.vic.write(a & 0x3f, v, at - this.cycles); this.onVicWrite?.(a & 0x3f, v, at, this.cpu.pc); }
     else if (a < 0xd800) {
       const r = a & 0x1f;
       // (voice 2's and 3's registers: oscillator 3 runs up to the write's cycle first)
       if (r >= 0x07 && r <= 0x12) this.osc3.write(r, v, this.busCycle);
       else this.sidRegs[r] = v;
-      this.onSidWrite?.(r, v, this.busCycle);
+      this.onSidWrite?.(r, v, this.busCycle, 0);
     }
     else if (a < 0xdc00) { this.onMemWrite?.(this.busCycle); this.color[a & 0x3ff] = v & 0x0f; }
     else if (a < 0xdd00) {
@@ -1384,11 +1405,11 @@ export class C64 implements Bus {
     if (cia.startedB) { cia.waitB = wait + cia.startedB; cia.startedB = 0; }
   }
 
-  private readSid(r: number, at: number): number {
+  private readSid(r: number, at: number, osc3 = this.osc3): number {
     switch (r) {
       case 0x19: case 0x1a: return 0xff;
       // (in the cycle the instruction reads it, its last)
-      case 0x1b: return this.osc3.read(this.cycles + at);
+      case 0x1b: return osc3.read(this.cycles + at);
       default: return 0;
     }
   }

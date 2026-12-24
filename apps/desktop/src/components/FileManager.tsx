@@ -307,7 +307,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (isPicture(e)) { askConvert([e], i); return; }
     // (a program, a source or a .sid: opened in Mimir as Open in Mimir opens it; anything else is said by Info)
     const k = mimirOpenKind(e);
-    if ((e.kind === 'c64' && e.type === 'PRG' && e.readable !== false) || (e.kind === 'file' && (/\.(prg|p00|crt|vsf)$/i.test(e.name) || k.mode === 'source' || (k.mode === 'analyse' && k.as === 'sid')))) { void openInMimir([e], i); return; }
+    if ((e.kind === 'c64' && e.type === 'PRG' && e.readable !== false) || (e.kind === 'file' && (/\.(prg|p00|crt|vsf)$/i.test(e.name) || k.mode === 'source' || k.mode === 'tracker' || (k.mode === 'analyse' && k.as === 'sid')))) { void openInMimir([e], i); return; }
     info(e, i);
   };
   const join = (p: FmPlace, name: string): string => (p.dev === 'ult' ? `${p.path.replace(/\/+$/, '')}/${name}` : `${p.path.replace(/[\\/]+$/, '')}${p.path.includes('/') && !p.path.includes('\\') ? '/' : '\\'}${name}`);
@@ -889,7 +889,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   // (what Open in Mimir does: with one file, what it opens that file as)
   const openFiles = mine.filter(e => e.kind !== 'dir');
   const openTip = openFiles.length === 1 ? `Open in Mimir by what it is. ${mimirOpenText(openFiles[0].name, mimirOpenKind(openFiles[0]))}`
-    : 'Open the files in Mimir by what each is: a program (a .prg, a .p00, a picture\'s file, a .sid, a snapshot or a cartridge) analysed in the re-assembler with the Analysis overview, a disk image or a tape in Mimir\'s drive or datasette, a source in the Assembler (the Assembler project of its folder), a project file as the project';
+    : 'Open the files in Mimir by what each is: a program (a .prg, a .p00, a picture\'s file, a .sid, a snapshot or a cartridge) analysed in the re-assembler with the Analysis overview, a disk image or a tape in Mimir\'s drive or datasette, a source in the Assembler (the Assembler project of its folder), a project file as the project, a SidTracker song or instrument in SidTracker';
   const sendTip = forDisk
     ? `Put the disk image in drive A of the C64 Ultimate on the network${driveA?.bus ? `, device ${driveA.bus} on its serial bus` : ''}${driveA && !driveA.enabled ? ' (switched off on the device: switch it on in the C64 Ultimate window)' : ''}, not in a drive of this computer. A file of the device's own goes in as the file itself, so what the C64 saves is written to it; a file of this computer's is sent as a copy`
     : 'To the C64 Ultimate: a program is run, a cartridge started, a .sid or .mod played, a disk image put in drive A (a file of the device\'s own as the file itself, another as a copy)';

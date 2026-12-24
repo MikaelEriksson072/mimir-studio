@@ -19,6 +19,10 @@ describe('what Open in Mimir opens a file as', () => {
     expect([mode('side1.d64', 'd64'), mode('prot.G64', 'g64'), mode('game.tap', 'tap'), mode('games.t64', 't64')]).toEqual(['disk', 'disk', 'tape', 'tape']);
     expect(['main.asm', 'demo.s', 'macros.inc', 'irq.a', 'x.tas', 'lib.lib', 'x.a65'].map(n => mode(n))).toEqual(Array(7).fill('source'));
     expect(['build.bat', 'notes.txt', 'Makefile', 'README', 'x.sym', 'run.sh'].map(n => mode(n))).toEqual(Array(6).fill('text'));
+    expect([mode('Ratatosk.mtrk'), mode('TAKE2.MTRK'), mode('Bass.mins')]).toEqual(['tracker', 'tracker', 'tracker']);
+    expect(mimirOpenText('Bass.mins', file('Bass.mins'))).toMatch(/into the song in SidTracker/);
+    // (an .msi is Windows' installer, whatever it was called)
+    expect(mode('setup.msi')).toBe('none');
     expect([mode('demo.mimir'), mode('demo.mimir.json'), mode('project.json')]).toEqual(['project', 'project', 'project']);
   });
 
@@ -49,6 +53,7 @@ describe('what Open in Mimir opens a file as', () => {
     const g = mimirOpenGroups(of('game.prg', 'side1.d64', 'shot.png', 'game.tap'));
     expect([names(g.programs), g.sources, g.projects, g.problem]).toEqual([['game.prg', 'side1.d64', 'game.tap'], [], [], null]);
     expect(names(mimirOpenGroups(of('main.asm', 'irq.asm')).sources)).toEqual(['main.asm', 'irq.asm']);
+    expect(names(mimirOpenGroups(of('Ratatosk.mtrk')).songs)).toEqual(['Ratatosk.mtrk']);
     expect(mimirOpenGroups(of('main.asm', 'game.prg')).problem).toBe('Open one kind at a time: sources (main.asm) open in the Assembler, programs, disks and tapes (game.prg) in the re-assembler. Mark only one kind');
     expect(mimirOpenGroups(of('a.mimir', 'b.mimir')).problem).toMatch(/^Open one kind at a time: a project file \(a\.mimir\)/);
   });

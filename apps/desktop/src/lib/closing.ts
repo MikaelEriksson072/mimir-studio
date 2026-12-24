@@ -12,9 +12,31 @@ export function whenClosing(h: () => void): () => void {
   return () => { if (handler === h) handler = null; };
 }
 
+/** what is still to be kept when the window closes (SidTracker's song, which is kept a moment after each change) */
+const last: (() => Promise<unknown>)[] = [];
+/** `f` runs before the window closes, whatever closes it; it is waited for, but not long: the main process closes the
+ *  window of a page that does not answer (CLOSE_ANSWER_MS) */
+export function beforeClosing(f: () => Promise<unknown>): void { last.push(f); }
+
+/** what would be gone when the window closes: its name, why it is not kept, and how it is saved in a file (false: it was not) */
+export interface Unkept {
+  what: string; why: string; save: () => Promise<boolean>;
+  /** it is a set's sound, not a song; and what is done when the user lets it go (then the others are asked about) */
+  sound?: boolean; drop?: () => void;
+}
+const asks: (() => Promise<Unkept | null>)[] = [];
+/** `f` says what would be gone, null when nothing would: the workspace asks about it before it closes the window */
+export function askClosing(f: () => Promise<Unkept | null>): void { asks.push(f); }
+export async function unkeptNow(): Promise<Unkept | null> {
+  for (const f of asks) { const u = await f().catch(() => null); if (u) return u; }
+  return null;
+}
+
 /** the window closes now */
 export function closeWindow(): void {
-  void kr?.answerClose({ close: true }).catch(() => null);
+  const answer = () => { void kr?.answerClose({ close: true }).catch(() => null); };
+  if (!last.length) { answer(); return; }
+  void Promise.race([Promise.all(last.map(f => f().catch(() => null))), new Promise(r => { setTimeout(r, 1500); })]).then(answer);
 }
 
 /** the window waits: the page saves, or asks the user, and answers again */

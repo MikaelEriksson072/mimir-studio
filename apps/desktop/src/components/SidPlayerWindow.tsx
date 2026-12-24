@@ -1,14 +1,15 @@
 /* The window of Mimir's own SID player (spec 8.6, lib/sid-player.ts): a small window over the app that a music block
  * or a .sid of the library plays in when Settings → Toolchain says Mimir. It shows the tune, its time and its song,
  * the sound as a curve, each of the SID's three voices as the tune leaves its registers (note, waveform, pulse width,
- * envelope) with a button that takes it out of the sound, the filter, and the raster time play takes. Closing it
+ * envelope) with a button that takes it out of the sound, the filter, and the raster time play takes. A tune for two
+ * or three SIDs has the voices of each, and is heard in stereo. Closing it
  * stops the tune; minimised it is a strip with the tune's name, its time and Pause, and the tune plays on. A tune of
  * a playlist of the library (or of the library's SIDs) has two arrows more: the tune before and the next one. */
 import React, { useEffect, useLayoutEffect, useReducer, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { h2, h4, SID_MODELS, tuneLines, type SidModel } from '@mimir/core';
+import { h2, h4, SID_MODELS, tuneLines } from '@mimir/core';
 import { cx } from '../lib/util';
 import { Icon } from '../lib/icons';
-import { playerPlace } from '../lib/player-tune';
+import { playerPlace, SID_REGS, sidModelPick, tuneModels } from '../lib/player-tune';
 import { filterShown, playerTime, sidClose, sidMoved, sidMute, sidPause, sidScope, sidSetModel, sidSmall, sidSong, sidStep, sidVolume, useSidPlayer, voiceShown, AUTO_NEXT, autoNextName, sidAuto, sidQuietRuns } from '../lib/sid-player';
 
 const WIDTH = 500, SMALL = 330;
@@ -64,7 +65,11 @@ export function SidPlayerWindow() {
   const t = tune.tune, playing = status === 'playing', songs = tune.songs;
   const many = songs == null || songs > 1;
   const regs = now?.regs ?? null;
-  const filter = regs ? filterShown(regs) : null;
+  // the SIDs it plays on: each one's address and its registers now
+  const ntsc = !!tune.file && tune.file.clock === 'ntsc';
+  const chips = [0xd400, ...(t.sids ?? [])].map((at, i) => { const r = regs && regs.length >= (i + 1) * SID_REGS ? regs.subarray(i * SID_REGS, (i + 1) * SID_REGS) : null; return { at, regs: r, filter: r ? filterShown(r) : null }; });
+  const several = chips.length > 1;
+  const models = tuneModels(tune, 'file'), said = tune.file?.models.some(m => m === 6581 || m === 8580) ? models.length > 1 && models.some(m => m !== models[0]) ? models.join(' and ') : String(models[0]) : null;
   const stopped = now?.end ?? null;
   /** the head dragged moves the window */
   const drag = (e: RPointerEvent<HTMLElement>) => {
@@ -91,7 +96,7 @@ export function SidPlayerWindow() {
     else if (many && e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); sidSong(song + 1); }
     else if (many && e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); sidSong(song - 1); }
   };
-  const what = `${t.play ? `init $${h4(t.init)}, play $${h4(t.play)}` : `init $${h4(t.init)}, nothing called each frame`}${loaded ? `, $01 = $${h2(loaded.port)}` : ''}`;
+  const what = `${t.play ? `init $${h4(t.init)}, play $${h4(t.play)}` : `init $${h4(t.init)}, nothing called each frame`}${several ? `, ${chips.length} SIDs: ${chips.map(c => `$${h4(c.at)}`).join(', ')}` : ''}${ntsc ? ', NTSC' : ''}${loaded ? `, $01 = $${h2(loaded.port)}` : ''}`;
   const say = status === 'starting' ? 'Starting…' : status === 'failed' ? 'Not played' : stopped ? 'Stopped' : status === 'paused' ? (s.byRun ? 'Paused for the C64\'s run' : 'Paused') : 'Playing';
   const time = now?.time ?? null;
   const going = playing || status === 'starting';
@@ -167,35 +172,39 @@ export function SidPlayerWindow() {
       {stopped && <p className="sidp-problem" role="alert">The tune stopped: {stopped}. The SID sounds on as it was left.</p>}
       {tune.how && <p className="sidp-how">{tune.how}</p>}
       <Scope live={playing} />
-      <div className="sidp-voices" role="group" aria-label="The SID's voices">
-        {[0, 1, 2].map(i => {
-          const v = regs ? voiceShown(regs, i) : null, off = (s.muted & (1 << i)) !== 0, env = now ? Math.round(now.env[i] / 255 * 100) : 0;
+      {/* (three SIDs' voices in a low app window: they scroll) */}
+      <div className="sidp-voices" role="group" aria-label={several ? 'The SIDs\' voices' : 'The SID\'s voices'} style={several ? { overflowY: 'auto', minHeight: 90 } : undefined}>
+        {chips.flatMap((chip, c) => [0, 1, 2].map(k => {
+          const i = c * 3 + k, regs = chip.regs, at = chip.at + k * 7;
+          const v = regs ? voiceShown(regs, k, ntsc) : null, off = (s.muted & (1 << i)) !== 0, env = now ? Math.round((now.env[i] ?? 0) / 255 * 100) : 0;
           return (
-            <div key={i} className={cx('sidp-voice', off && 'off')} aria-label={`Voice ${i + 1}`}>
+            <div key={i} className={cx('sidp-voice', off && 'off')} aria-label={`Voice ${i + 1}`} title={several ? `Voice ${k + 1} of SID ${c + 1}, at $${h4(chip.at)}` : undefined} style={c && !k ? { marginTop: 6 } : undefined}>
               <span className={cx('sidp-gate', v?.gate && 'on')} title={v?.gate ? 'The gate is on: the note is held' : 'The gate is off: the note is released'} />
               <span className="sidp-vn">{i + 1}</span>
-              <span className="sidp-note mono" title={v ? `${v.hz.toFixed(1)} Hz (PAL): $${h4(regs![i * 7] | (regs![i * 7 + 1] << 8))} in $${h4(0xd400 + i * 7)}/$${h4(0xd401 + i * 7)}` : undefined}>{v?.note ?? '---'}</span>
-              <span className="sidp-wave" title={v ? `The control register $${h4(0xd404 + i * 7)} = $${h2(regs![i * 7 + 4])}` : undefined}>{v ? `${v.wave}${v.pulse != null ? ` ${Math.round(v.pulse * 100)}%` : ''}${v.sync ? ' · sync' : ''}${v.ring ? ' · ring' : ''}${v.test ? ' · test' : ''}` : ''}</span>
+              <span className="sidp-note mono" title={v ? `${v.hz.toFixed(1)} Hz (${ntsc ? 'NTSC' : 'PAL'}): $${h4(regs![k * 7] | (regs![k * 7 + 1] << 8))} in $${h4(at)}/$${h4(at + 1)}` : undefined}>{v?.note ?? '---'}</span>
+              <span className="sidp-wave" title={v ? `The control register $${h4(at + 4)} = $${h2(regs![k * 7 + 4])}` : undefined}>{v ? `${v.wave}${v.pulse != null ? ` ${Math.round(v.pulse * 100)}%` : ''}${v.sync ? ' · sync' : ''}${v.ring ? ' · ring' : ''}${v.test ? ' · test' : ''}` : ''}</span>
               <span className="sidp-adsr mono" title="Attack and decay, sustain and release, as the registers have them">{v ? `${h2(v.ad)} ${h2(v.sr)}` : ''}</span>
               <span className="sidp-env" role="meter" aria-label={`Voice ${i + 1}'s envelope`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={env} title="The envelope's level now"><span style={{ width: `${env}%` }} /></span>
               <button className={cx('btn small sidp-mute', off && 'on')} aria-pressed={off} aria-label={`Voice ${i + 1} ${off ? 'is muted: let it be heard' : 'heard: mute it'}`}
                 title={off ? `Voice ${i + 1} is not heard: click to hear it again` : `Take voice ${i + 1} out of the sound (the tune plays it as ever)`} onClick={() => sidMute(s.muted ^ (1 << i))}>{off ? 'Muted' : 'Mute'}</button>
             </div>
           );
-        })}
+        }))}
       </div>
       <div className="sidp-facts">
-        <span title="The filter and the volume, as $d415-$d418 have them">{filter
+        {chips.map(({ at, filter }, c) => <span key={c} title={`The filter and the volume, as $${h4(at + 0x15)}-$${h4(at + 0x18)} have them`}>{several ? `SID ${c + 1}: ` : ''}{filter
           ? `Filter: ${filter.modes.length && filter.voices.length ? `${filter.modes.join(' + ')} on voice ${filter.voices.join(', ')}, cutoff $${filter.cutoff.toString(16).padStart(3, '0')}, resonance $${filter.resonance.toString(16)}` : 'off'} · volume $${filter.volume.toString(16)}${filter.voice3Off ? ' · voice 3 off' : ''}`
-          : 'Filter: —'}</span>
-        <span title="The time the tune's play routine takes of a frame: from the driver's call of it to its return, with the cycles the VIC holds the CPU up. A frame has 312 raster lines of 63 cycles">{time && time.calls
-          ? `Play: ${tuneLines(time.last)} raster lines (${time.last} cycles), most ${tuneLines(time.max)} (${time.max})`
+          : 'Filter: —'}</span>)}
+        <span title={`The time the tune's play routine takes of a frame: from the driver's call of it to its return, with the cycles the VIC holds the CPU up. A frame has ${ntsc ? '263 raster lines of 65' : '312 raster lines of 63'} cycles`}>{time && time.calls
+          ? `Play: ${tuneLines(time.last, ntsc)} raster lines (${time.last} cycles), most ${tuneLines(time.max, ntsc)} (${time.max})`
           : loaded && !loaded.frames ? 'Play: nothing is called each frame, the tune\'s own interrupt plays' : 'Play: —'}</span>
         {now && now.volumeHz > 400 && <span title="Writes to the volume register ($d418) a second: samples played through it">Samples: {now.volumeHz.toLocaleString('en-US').replace(/,/g, ' ')} a second through the volume register</span>}
       </div>
       <div className="sidp-foot">
-        <label className="sidp-set" title="Which SID makes the sound: the 6581 of the breadbin C64, or the 8580 of the C64C (the one VICE has as it comes)">SID
-          <select value={s.model} onChange={e => sidSetModel(Number(e.target.value) as SidModel)} aria-label="The SID model">{SID_MODELS.map(m => <option key={m} value={m}>{m}</option>)}</select></label>
+        <label className="sidp-set" title={s.model === 'file'
+          ? said ? `The ${said}: what this tune's .sid says it was made for. 6581 or 8580 is that one for every tune` : `${tune.file ? 'This tune\'s .sid does not say which SID it was made for' : 'This tune is no .sid that says which SID it was made for'}: it plays on the ${models[0]}`
+          : "Which SID makes the sound: the 6581 of the breadbin C64, or the 8580 of the C64C (the one VICE has as it comes)"}>SID
+          <select value={s.model} onChange={e => sidSetModel(sidModelPick(e.target.value === 'file' ? 'file' : Number(e.target.value)))} aria-label="The SID model">{SID_MODELS.map(m => <option key={m} value={m}>{m}</option>)}<option value="file">As the file says</option></select></label>
         <label className="sidp-set sidp-vol" title="How loud the player is">Volume
           <input type="range" min={0} max={100} value={s.volume} onChange={e => sidVolume(Number(e.target.value))} aria-label="The player's volume" /></label>
         <span className="sidp-level" role="meter" aria-label="Sound level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={playing && now ? Math.round(Math.min(1, now.peak) * 100) : 0} title="How loud the sound is now"><span style={{ width: `${playing && now ? Math.round(Math.min(1, now.peak) * 100) : 0}%` }} /></span>

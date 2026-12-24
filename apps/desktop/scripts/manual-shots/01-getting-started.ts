@@ -37,6 +37,7 @@ export const SHOTS: Shot[] = [
       page => button(page, 'Quick work'),
       page => button(page, 'Disk tools…'),
       page => button(page, 'Assembler…'),
+      page => button(page, 'SidTracker'),
       { at: page => page.locator('.start-recent'), place: 'left' },
       { at: page => page.locator('.start-toggle'), place: 'left' },
     ],
@@ -56,6 +57,7 @@ export const SHOTS: Shot[] = [
   },
   {
     name: 'window-menus',
+    size: [1480, 960],
     setup: async ({ page }) => {
       await page.locator('[data-tb-menu="view"]').click();
       await page.getByRole('menu').first().waitFor();

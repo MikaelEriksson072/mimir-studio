@@ -1,0 +1,272 @@
+/* SidTracker's song and engine (spec 10.10): what the registers are frame by frame. */
+import { describe, expect, it } from 'vitest';
+import { trkAddScene, trkAssignPattern, trkCleanUp, trkDeleteInstrument, trkDeleteSample, trkDeleteScene, trkDuplicateScene, trkMoveInstrument, trkMoveScene, trkNewPatternIn, trkSetRow } from '../src/tracker/edit';
+import { TrkEngine } from '../src/tracker/engine';
+import { trkPatch, trkPatched } from '../src/tracker/patch';
+import { TrkPlayer, songSound } from '../src/tracker/player';
+import { CMD, emptyRow, newInstrument, newPattern, newScene, newSong, NOTE_OFF, noteOf, noteName, readSong, rowOf, rowText, songText, tidySong, trkBpm, trkFrequencies, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
+
+const F = trkFrequencies('pal');
+/** a song of one scene whose first voice plays these rows */
+function song(rows: Record<number, string>, len = 16, more: (s: TrkSong) => void = () => undefined): TrkSong {
+  const s = newSong(), p = newPattern(len);
+  for (const [k, t] of Object.entries(rows)) p.rows[+k] = rowOf(t);
+  s.patterns = [p]; s.scenes = [{ ...newScene(s, len, 'A'), cells: [{ pattern: 0, transpose: 0 }, null, null, null] }];
+  more(s);
+  return s;
+}
+const freq = (e: TrkEngine, v = 0) => e.regs[(v / 3) | 0][(v % 3) * 7] | (e.regs[(v / 3) | 0][(v % 3) * 7 + 1] << 8);
+const run = (e: TrkEngine, n: number) => { for (let i = 0; i < n; i++) e.tick(); };
+
+describe('a song and its file', () => {
+  it('names the notes and reads them again', () => {
+    expect(noteName(1)).toBe('C-0'); expect(noteName(96)).toBe('B-7'); expect(noteOf('c#4')).toBe(50); expect(noteOf('off')).toBe(NOTE_OFF); expect(noteOf('H-2')).toBeNull();
+    expect(rowText(rowOf('C-4 01 40F'))).toBe('C-4 01 40F'); expect(rowText(emptyRow())).toBe('--- .. ...');
+    expect(rowOf('--- .. F01')).toEqual(emptyRow());
+  });
+  it('is the same after its file', () => {
+    const s = song({ 0: 'C-4 01 ...', 5: '=== .. D07' });
+    s.samples.push({ name: 'x', pcm: Int8Array.from([0, 5, -128, 127]), pcmRate: 8000, rate: 6000, from: 0, to: 4, loop: -1, gain: 100, dither: false });
+    s.title = 'Å test';
+    expect(readSong(songText(s))).toEqual(s);
+    expect(() => readSong('{}')).toThrow(/not a SidTracker song/);
+  });
+  it('is put right whatever it is read from', () => {
+    const s = tidySong({ sids: 2, scenes: [{ rows: 9999, cells: [{ pattern: 7 }] }], patterns: [{ rows: [{ note: 300 }] }], speed: [1] });
+    expect(s.scenes[0].rows).toBe(256); expect(s.scenes[0].cells).toEqual([null, null, null, null, null, null, null]); expect(s.speed).toEqual([3, 3]); expect(s.patterns[0].rows[0].note).toBe(NOTE_OFF);
+    expect(trkBpm(newSong())).toBeCloseTo(125.3, 0);
+  });
+});
+
+describe('the engine', () => {
+  it('lets the gate go two frames before a note, starts it with the test bit, then plays its steps', () => {
+    const e = new TrkEngine(song({ 0: 'A-4 01 ...', 2: 'C-4 .. ...' })), ctrl: number[] = [];
+    e.play();
+    for (let i = 0; i < 16; i++) { e.tick(); ctrl.push(e.regs[0][4]); }
+    // read in the first frame, heard in the third; six frames a row
+    expect(ctrl).toEqual([0, 0, 0x09, ...Array(9).fill(0x41), 0x40, 0x40, 0x09, 0x41]);
+    expect(freq(e)).toBe(F[48]); expect(F[57]).toBe(7493);
+  });
+  it('goes round an instrument\'s steps and its curves', () => {
+    const e = new TrkEngine(song({ 0: 'C-4 01 ...' }, 16, s => {
+      Object.assign(s.instruments[0], { test: false, stepLoop: 0, steps: [0, 4, 7].map(pitch => ({ frames: 1, wave: 0x41, pitch, abs: false })), pulse: { points: [{ t: 0, v: 0x100 }, { t: 4, v: 0x500 }, { t: 8, v: 0x100 }], loop: 0 } });
+    })), f: number[] = [], pw: number[] = [];
+    e.play(); run(e, 2);
+    for (let i = 0; i < 10; i++) { e.tick(); f.push(freq(e)); pw.push(e.regs[0][2] | (e.regs[0][3] << 8)); }
+    expect(f.slice(0, 6)).toEqual([F[48], F[52], F[55], F[48], F[52], F[55]]);
+    expect(pw).toEqual([0x100, 0x200, 0x300, 0x400, 0x500, 0x400, 0x300, 0x200, 0x100, 0x200]);
+  });
+  it('glides to a note without a new attack', () => {
+    const e = new TrkEngine(song({ 0: 'C-4 01 ...', 1: 'C-5 .. 380' }));
+    e.play(); run(e, 9);
+    expect(freq(e)).toBe(F[48]); expect(e.regs[0][4]).toBe(0x41);
+    run(e, 1); expect(freq(e)).toBe(F[48] + 512);
+    run(e, 30); expect(freq(e)).toBe(F[60]);
+  });
+  it('gives a new instrument with no note to the next note: the one that sounds keeps its own', () => {
+    const e = new TrkEngine(song({ 0: 'C-4 01 ...', 2: '--- 02 ...', 8: 'E-4 .. ...' }, 16, s => {
+      s.instruments = [newInstrument('a'), { ...newInstrument('b'), steps: [{ frames: 1, wave: 0x21, pitch: 0, abs: false }] }];
+      s.instruments[0].steps = [{ frames: 1, wave: 0x41, pitch: 0, abs: false }, { frames: 1, wave: 0x11, pitch: 0, abs: false }]; s.instruments[0].stepLoop = 0;
+    }));
+    e.play();
+    const waves = new Set<number>(); run(e, 24);
+    for (let i = 0; i < 12; i++) { e.tick(); waves.add(e.regs[0][4] & 0xf0); }
+    expect([...waves].sort()).toEqual([0x10, 0x40]); expect(e.voice(0).ins).toBe(1);
+    run(e, 20); expect(e.regs[0][4]).toBe(0x21); expect(e.voice(0).ins).toBe(2);
+  });
+  it('sounds a note at once: the gate is written before a slower release', () => {
+    const p = new TrkPlayer(song({ 0: 'C-4 01 ...', 8: 'C-4 .. ...' }, 16, s => { s.instruments[0].ad = 0x09; s.instruments[0].sr = 0xaa; s.instruments[0].restart = 'hard'; }), 44100);
+    p.engine.play();
+    // (two frames before the note the gate is let go; a frame and a bit after its row began the envelope is on its way)
+    p.run(985_248 / 50.125 * (2 + 48 + 1.2)); expect(p.level(0)).toBeGreaterThan(150);
+  });
+  it('changes a note that sounds when its instrument is changed', () => {
+    const s = song({ 0: 'C-4 01 ...' }), e = new TrkEngine(s);
+    e.play(); run(e, 6);
+    const i = { ...s.instruments[0], sr: 0x55, steps: [{ frames: 1, wave: 0x21, pitch: 12, abs: false }], pulse: { points: [{ t: 0, v: 0x200 }], loop: -1 } };
+    e.setSong({ ...s, instruments: [i] }); e.tick();
+    expect([freq(e), e.regs[0][3], e.regs[0][4], e.regs[0][6]]).toEqual([F[60], 0x02, 0x21, 0x55]);
+  });
+  it('plays clips from the bar, and the last rows round while they are held', () => {
+    const s = song({ 0: 'C-4 01 ...', 4: 'D-4 .. ...', 8: 'E-4 .. ...', 12: 'F-4 .. ...' });
+    s.patterns.push({ name: '', rows: Array.from({ length: 16 }, (_, i) => rowOf(i ? '--- .. ...' : 'A-4 01 ...')) });
+    const e = new TrkEngine(s);
+    e.launch(0, { pattern: 0, transpose: 0 }); run(e, 3);
+    expect(freq(e)).toBe(F[48]);
+    e.launch(0, { pattern: 1, transpose: 12 }); run(e, 6 * 16 - 1); expect(freq(e)).toBe(F[53]);
+    run(e, 1); expect(freq(e)).toBe(F[69]); expect(e.waiting(0)).toBeUndefined();
+    e.launch(0, { pattern: 0, transpose: 0 }); run(e, 6 * 16);
+    run(e, 6 * 5); e.loopRows(4); run(e, 6 * 4); expect(freq(e)).toBe(F[50]);
+    e.loopRows(0); run(e, 6 * 4); expect(freq(e)).toBe(F[53]);
+  });
+  it('plays by hand over the song, and tells the row the note belongs to', () => {
+    const e = new TrkEngine(song({ 0: 'C-4 01 ...', 1: 'D-4 .. ...' }));
+    e.play(); run(e, 3);
+    e.noteOn(0, 61, 1); expect(e.nearest(0)).toEqual({ pattern: 0, row: 0 });
+    run(e, 8); expect(freq(e)).toBe(F[60]);
+    e.noteOff(0, 61); run(e, 1); expect(e.regs[0][4] & 1).toBe(0);
+  });
+  it('lets the pattern\'s own note by once where the hand has just played it, and no other', () => {
+    const rows = Object.fromEntries(Array.from({ length: 16 }, (_, r) => [r, `${noteName(30 + r)} 01 ...`]));
+    // (the frames left of row 7: at 3 row 8 is as near, and at 1 it is read already)
+    for (let count = 5; count >= 0; count--) {
+      const e = new TrkEngine(song(rows)), row = count > 3 ? 7 : 8;
+      e.play();
+      while (!(e.place(0)?.row === 7 && e.count === count)) e.tick();
+      expect(e.nearest(0, true)).toEqual({ pattern: 0, row });
+      e.noteOn(0, 90, 1); run(e, 2); e.noteOff(0, 90);
+      const heard: number[] = [];
+      for (let i = 0; i < 24; i++) { e.tick(); const n = F.indexOf(freq(e)) + 1; if (n && n !== 90 && n > 37 && heard[heard.length - 1] !== n) heard.push(n); }
+      expect(heard.slice(0, 2), `with ${count} frames left`).toEqual(row === 7 ? [38, 39] : [39, 40]);
+    }
+  });
+  it('sounds a key that was let go before a frame was made, and starts one that follows in the same frame anew', () => {
+    const e = new TrkEngine(song({}));
+    e.noteOn(0, 61, 1); e.noteOff(0, 61); e.tick(); expect(e.regs[0][4] & 1).toBe(1);
+    e.tick(); expect(e.regs[0][4] & 1).toBe(0);
+    e.noteOn(0, 61, 1); run(e, 5); e.retrigger = 0;
+    e.noteOff(0, 61); e.noteOn(0, 63, 1); e.tick(); expect(e.retrigger).toBe(1); expect(e.regs[0][4] & 1).toBe(1);
+  });
+  it('keeps the clips with their patterns when these get other numbers', () => {
+    const p = (n: number) => { const x = newPattern(16); x.name = `p${n}`; x.rows[0] = rowOf(`${noteName(40 + n)} 02 ...`); return x; };
+    const s = song({}, 16, x => {
+      // (0 is in no scene, 3 is the same as 1, and instrument 1 is not used: the patterns are all written anew)
+      x.instruments = [newInstrument('a'), newInstrument('b')]; x.patterns = [p(0), p(1), p(2), { ...p(1), name: 'again' }, p(4)];
+      x.scenes = [[1, 2], [3, 4]].map((c, i) => ({ ...newScene(x, 16, `${i}`), cells: [{ pattern: c[0], transpose: 0 }, { pattern: c[1], transpose: 0 }, null, null] }));
+    });
+    const e = new TrkEngine(s), clean = trkCleanUp(s).song, names = () => [0, 1].map(c => e.playing(c) && e.song.patterns[e.playing(c)!.pattern].name);
+    expect(clean.patterns.map(x => x.name)).toEqual(['p1', 'p2', 'p4']);
+    e.launch(0, s.scenes[1].cells[0]); run(e, 12); e.launch(1, s.scenes[1].cells[1]);
+    e.setSong(clean); expect(names()[0]).toBe('p1'); expect(clean.patterns[e.waiting(1)!.pattern].name).toBe('p4'); expect(clean.patterns[e.place(0)!.pattern].name).toBe('p1');
+    e.setSong(s); expect(['p1', 'again']).toContain(names()[0]); expect(s.patterns[e.waiting(1)!.pattern].name).toBe('p4');
+    // a row written in the pattern changes nothing of that; the pattern taken away stops the clip
+    const now = e.playing(0);
+    e.setSong({ ...s, patterns: s.patterns.map((x, k) => (k === now!.pattern ? { ...x, rows: x.rows.map((r, i) => (i ? r : rowOf('C-2 02 ...'))) } : x)) }); expect(e.playing(0)).toEqual(now);
+    e.setSong({ ...s, patterns: [s.patterns[0]], scenes: s.scenes.map(x => ({ ...x, cells: [null, null, null, null] })) }); expect(e.playing(0)).toBeNull();
+  });
+  it('ends when the song does not go round', () => {
+    const e = new TrkEngine(song({ 0: 'C-4 01 ...' }, 2, s => { s.loop = -1; }));
+    e.play(); run(e, 14); expect(e.regs[0][4] & 1).toBe(1); run(e, 2); expect(e.ended).toBe(true); expect(e.regs[0][4] & 1).toBe(0);
+  });
+});
+
+/** a song edited as it plays, as the worker is told it: what is new comes as a copy */
+const tell = (x: { setSong: (s: TrkSong) => void }, was: TrkSong, now: TrkSong): TrkSong => { const s = trkPatched(was, structuredClone(trkPatch(was, now))); x.setSong(s); return s; };
+const wave = (w: number): TrkInstrument => ({ ...newInstrument(), test: false, restart: 'soft', steps: [{ frames: 1, wave: w, pitch: 0, abs: false }] });
+const sound = (length: number, more: Partial<TrkSample> = {}): TrkSample => ({ name: '', pcm: Int8Array.from({ length }, (_, i) => (i % 16 < 8 ? 100 : -100)), pcmRate: 8000, rate: 8000, from: 0, to: length, gain: 100, loop: -1, dither: false, ...more });
+
+describe('a song edited while it plays', () => {
+  const cell = (pattern: number) => ({ pattern, transpose: 0 });
+  it('lets a note go whose clip or pattern is taken away', () => {
+    const s = song({ 0: 'C-4 01 ...' }, 64), more = trkNewPatternIn(trkAssignPattern(s, 0, 0, null), 0, 1), own = trkSetRow(more, 1, 0, rowOf('E-4 01 ...'));
+    const e = new TrkEngine(own);
+    e.launch(1, cell(1)); run(e, 20); expect(e.regs[0][11] & 1).toBe(1);
+    e.setSong(s); expect(e.playing(1)).toBeNull(); run(e, 8); expect(e.regs[0][11] & 1).toBe(0);
+    e.setSong(s); e.play(); run(e, 20); expect(e.regs[0][4] & 1).toBe(1);
+    e.setSong(trkAssignPattern(s, 0, 0, null)); run(e, 8); expect(e.regs[0][4] & 1).toBe(0);
+  });
+  it('lets the notes go when it is played live after its end', () => {
+    const e = new TrkEngine(song({ 0: 'C-4 01 ...' }, 2, s => { s.loop = -1; }));
+    e.play(); while (!e.ended) e.tick();
+    expect(e.regs[0][4] & 1).toBe(1); e.goLive(); run(e, 8); expect(e.regs[0][4] & 1).toBe(0);
+  });
+  it('keeps the vibrato of a note through edits of the rest of its instrument, and one that a row gave', () => {
+    const play = (row: string, change: (i: TrkInstrument, n: number) => TrkInstrument) => {
+      let s = song({ 0: row }, 64, x => { x.instruments[0].vibrato = { speed: 6, depth: 10, delay: 0 }; });
+      const e = new TrkEngine(s), f: number[] = [];
+      e.play(); run(e, 6);
+      for (let n = 0; n < 60; n++) { s = tell(e, s, { ...s, instruments: [change(s.instruments[0], n)] }); e.tick(); f.push(freq(e)); }
+      return f;
+    };
+    const plain = play('C-4 01 ...', i => i), none = play('C-4 01 400', i => i);
+    expect(new Set(plain).size).toBeGreaterThan(5); expect(new Set(none)).toEqual(new Set([F[48]]));
+    expect(play('C-4 01 ...', (i, n) => ({ ...i, sr: 0x80 | (n & 15) }))).toEqual(plain);
+    expect(play('C-4 01 400', (i, n) => ({ ...i, vibrato: { ...i.vibrato, depth: n & 15 } }))).toEqual(none);
+    expect(play('C-4 01 ...', i => ({ ...i, vibrato: { ...i.vibrato, depth: 2 } }))).not.toEqual(plain);
+  });
+  it('goes on in the scene it plays when others are put before it, taken away or moved', () => {
+    const s = song({ 0: 'C-4 01 ...' }, 16, x => { x.scenes = ['A', 'B', 'C'].map(n => ({ ...x.scenes[0], name: n })); });
+    for (const [now, live] of [[trkDeleteScene(s, 0), 0], [trkMoveScene(s, 0, 2), 0], [trkAddScene(s, 0), 2], [trkDuplicateScene(s, 0), 2]] as const) {
+      const e = new TrkEngine(s); e.play(1); run(e, 26); const row = e.row;
+      tell(e, s, now); expect([now.scenes[e.scene].name, e.row]).toEqual(['B', row]);
+      const l = new TrkEngine(s); l.launchScene(1); run(l, 10); l.launchScene(2); tell(l, s, now);
+      expect(l.liveScene).toBe(live); expect(now.scenes[l.waitingScene].name).toBe('C');
+    }
+  });
+  it('keeps the instrument of a note when the list is put in another order, for the notes after it too', () => {
+    const s = song({ 0: 'C-4 02 ...', 8: 'E-4 .. ...' }, 16, x => { x.instruments = [wave(0x41), wave(0x21), wave(0x11)]; }), waves = (now: TrkSong) => {
+      const e = new TrkEngine(s), out = new Set<number>(); e.play(); run(e, 20); tell(e, s, now);
+      for (let i = 0; i < 70; i++) { e.tick(); out.add(e.regs[0][4] | 1); }
+      return [...out];
+    };
+    expect(waves(trkMoveInstrument(s, 1, 0))).toEqual([0x21]); expect(waves(trkMoveInstrument(s, 0, 2))).toEqual([0x21]); expect(waves(trkDeleteInstrument(s, 0).song)).toEqual([0x21]);
+    // (in the two frames in which the row is read but has not begun)
+    const e = new TrkEngine(s); e.play(); run(e, 1); tell(e, s, trkMoveInstrument(s, 0, 2)); run(e, 6); expect(e.regs[0][4]).toBe(0x21);
+  });
+  it('stays with the voices\' pattern when the samples get one of their own', () => {
+    const s = song({ 0: 'C-4 02 ...', 8: 'E-4 02 ...' }, 16, x => { x.instruments = [wave(0x41), wave(0x21)]; x.scenes[0].cells[3] = cell(0); x.samples = [sound(50), sound(50)]; }), now = trkDeleteInstrument(s, 0).song;
+    expect(now.patterns.length).toBe(2);
+    const e = new TrkEngine(s); e.launch(0, cell(0)); e.launch(3, cell(0)); run(e, 20); tell(e, s, now);
+    expect(e.playing(0)!.pattern).toBe(0); expect(e.playing(3)!.pattern).toBe(1);
+  });
+  it('holds the rows that were heard, whatever scene or clip comes under them', () => {
+    const s = song({ 12: 'D-4 01 ...', 14: 'C-4 .. ...' }, 16, x => { x.patterns.push({ name: '', rows: Array.from({ length: 16 }, () => rowOf('A-5 01 ...')) }); x.scenes.push({ ...x.scenes[0], cells: [cell(1), null, null, null] }); });
+    const notes = (e: TrkEngine, rows: number) => { const out: number[] = []; for (let i = 0; i < rows; i++) { run(e, 6); out.push(F.indexOf(freq(e))); } return out; };
+    const e = new TrkEngine(s); e.play(); run(e, 2); notes(e, 13); e.loopRows(4);
+    expect(notes(e, 11)).toEqual([50, 48, 48, 50, 50, 48, 48, 50, 50, 48, 48]);
+    e.loopRows(0); expect(notes(e, 2)[1]).toBe(69);
+    const l = new TrkEngine(s); l.launch(0, cell(0)); run(l, 2); notes(l, 13); l.launch(0, cell(1)); l.loopRows(4);
+    expect(notes(l, 11)).not.toContain(69); l.loopRows(0); expect(notes(l, 2)[1]).toBe(69);
+    // (the clip is stopped under them: its note is let go when they are)
+    const o = new TrkEngine(s); o.launch(0, cell(0)); run(o, 2); notes(o, 13); o.launch(0, null); o.loopRows(4); notes(o, 10); expect(o.regs[0][4] & 1).toBe(1);
+    o.loopRows(0); notes(o, 2); expect(o.regs[0][4] & 1).toBe(0);
+  });
+  it('gives the speed and the volume of a row whose note a key is held over', () => {
+    const e = new TrkEngine(song({ 0: 'C-4 01 ...', 4: 'E-4 .. F0C', 5: '--- .. D07', 6: '--- .. 10F' }));
+    e.play(); run(e, 20); e.noteOn(0, 61, 1); run(e, 30);
+    expect(e.speeds).toEqual([12, 12]); expect(e.regs[0][0x18] & 15).toBe(7); expect(freq(e)).toBe(F[60]);
+    const d = new TrkEngine(song({}, 16, s => { s.patterns[0].rows[4] = rowOf('C-4 01 F0C'); s.scenes[0].cells = [null, null, null, cell(0)]; s.samples = [sound(50)]; }));
+    d.play(); run(d, 20); d.noteOn(3, 49, 1); run(d, 12); expect(d.speeds).toEqual([12, 12]);
+  });
+});
+
+describe('the sound', () => {
+  it('goes on with the sample that plays when another is taken away, and stops one that is', () => {
+    const s = song({}, 64, x => { x.patterns[0].rows[0] = rowOf('C-4 02 ...'); x.scenes[0].cells = [null, null, null, { pattern: 0, transpose: 0 }]; x.samples = [sound(50), sound(8000)]; });
+    const p = new TrkPlayer(s, 44100); p.engine.play(); p.run(200_000);
+    const at = p.samplePlace, now = tell(p, s, trkDeleteSample(s, 0).song); expect(at).toBeGreaterThan(0.1); expect(p.samplePlace).toBe(at);
+    p.run(100_000); expect(p.samplePlace).toBeGreaterThan(at);
+    tell(p, now, trkDeleteSample(now, 0).song); p.run(20_000); expect(p.samplePlace).toBe(-1);
+  });
+  it('has no samples while their channel is muted, and has them again where they are then', () => {
+    const s = song({}, 64, x => { x.models = [6581, 6581]; x.patterns[0].rows[0] = rowOf('C-4 01 ...'); x.scenes[0].cells = [null, null, null, { pattern: 0, transpose: 0 }]; x.samples = [sound(160, { loop: 0 })]; });
+    const p = new TrkPlayer(s, 44100), swing = () => { const x = p.run(100_000).left.subarray(2000); return Math.max(...x) - Math.min(...x); };
+    p.engine.play(); p.run(300_000); const loud = swing();
+    p.setMuted(8); p.run(300_000); const quiet = swing(); expect(p.samplePlace).toBeGreaterThanOrEqual(0);
+    p.engine.noteOn(3, 49, 1); p.run(300_000); expect(Math.max(quiet, swing())).toBeLessThan(loud / 20);
+    p.setMuted(0); p.run(300_000); expect(swing()).toBeGreaterThan(loud * 0.8);
+  });
+  it('goes on when a SID is taken away in the middle of a frame', () => {
+    const one = song({ 0: 'C-4 01 ...' }), two = tidySong({ ...one, sids: 2 });
+    for (let at = 200; at < 3000; at += 130) {
+      const p = new TrkPlayer(two, 44100);
+      p.engine.play(); p.run(19656 * 3 + at); p.setSong(one);
+      expect(p.run(19656).left.length).toBeGreaterThan(800);
+    }
+  });
+  it('has the pitch of its note, on one SID or two, and a sample through the volume', () => {
+    const s = song({ 0: 'A-4 01 ...' }, 64);
+    const x = songSound(s, 48_000, 0.5).left;
+    let up = 0; for (let i = 6000; i < 18_000; i++) if (x[i - 1] < 0 && x[i] >= 0) up++;
+    expect(Math.abs(up * 4 - 440)).toBeLessThan(8);
+    const two = tidySong({ ...s, sids: 2, scenes: [{ rows: 64, cells: [null, null, null, { pattern: 0, transpose: 0 }, null, null, null] }] });
+    const y = songSound(two, 48_000, 0.5), loud = (a: Float32Array) => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(loud(y.right)).toBeGreaterThan(loud(y.left) * 2);
+    const d = tidySong({ ...s, models: [6581, 6581], samples: [{ name: 's', pcm: Int8Array.from({ length: 4000 }, (_, i) => (i % 16 < 8 ? 100 : -100)), pcmRate: 8000, rate: 8000, from: 0, to: 4000, gain: 100, loop: -1 }], scenes: [{ rows: 64, cells: [null, null, null, { pattern: 0, transpose: 0 }] }] });
+    d.patterns[0].rows[0] = { note: 49, ins: 1, cmd: 0, arg: 0 };
+    const p = new TrkPlayer(d, 48_000); p.engine.play();
+    expect(loud(p.run(300_000).left)).toBeGreaterThan(0.05); expect(p.samplePlace).toBeGreaterThan(0.3);
+    p.run(400_000); expect(p.samplePlace).toBe(-1);
+  });
+});
+void CMD; void newInstrument;

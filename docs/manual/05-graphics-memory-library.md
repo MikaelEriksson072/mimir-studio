@@ -371,13 +371,19 @@ area: the SID player's window
 8. **Filter** and **Play** — the filter's kind, cutoff and resonance, the voices that go through it and the volume;
    then how much raster time the play routine took, the last call and the longest, in raster lines and cycles. For
    sampled sound, **Samples** says how many times a second the volume register is written.
-9. **SID** — the chip: 6581 or 8580.
+9. **SID** — the chip: 6581, 8580, or **As the file says**: the one each `.sid` was made for (the 8580 when it does not
+   say).
 10. **The volume** — the player's volume, and beside it the level of what goes to the sound output.
 11. **VICE's ROMs** or **Stand-in ROMs** — which ROMs the tune's C64 has.
 12. **Minimise** — makes the window a strip with the tune's name, its time and **Pause**. The tune plays on.
 13. **C64** — mutes the runs of Mimir's C64 while a tune plays here (see [The tune and a run](#the-tune-and-a-run)).
 
 Drag the window by its head. `Esc` or **×** closes it, and that stops the tune.
+
+A tune for two or three SIDs is heard in stereo. The window then has the voices of each SID and a **Filter** line for
+each, and the line under the tune's name has their addresses. RSID files, which start their own interrupts, and tunes
+for an NTSC C64 play too. A `.sid` that holds a BASIC program, or only the notes of a Compute!'s Sidplayer song, does
+not: the window says why.
 
 Minimised, the strip has a button that shows the whole window again; a double-click on the head does the same, both
 ways. `Space` and the arrow keys work in the strip too. A tune started while the player is minimised comes in the
@@ -428,7 +434,7 @@ together. The **C64** button in the player's head, also in the strip, picks whic
 - **With the button pressed**, the run is muted only while a tune plays: pause the tune or close the player and the
   run is heard again. The C64 screen's **Sound** box then says *Muted by the SID player while its tune plays*.
 
-The button is remembered.
+The button is remembered. While [SidTracker](17-sidtracker.md) plays, a run is always muted.
 
 With a C64 Ultimate set up, the palette can play the music block at the cursor on its real SID (see
 [C64 Ultimate](13-c64-ultimate.md)).
@@ -562,6 +568,7 @@ The cards are newest first. Click a card to show it in detail beside the cards. 
 |---|---|
 | **Play in Mimir**, **Play in VICE**, **Play in DeepSID** | (SIDs) plays the tune, in the player set in Settings or in one of the other two |
 | **Play on the C64 Ultimate (its own SID)** | (SIDs) plays it on a real C64 |
+| **Open in SidTracker** | (SIDs) listens to the tune and writes it down as a song you can change (see [Opening a .sid](17-sidtracker.md#opening-a-sid)) |
 | **Add to playlist** | (SIDs) puts the tune last in one of your playlists, or in **A new playlist** |
 | **Debug from it**, **Open as a project** | (snapshots) see below |
 | **Insert in the source as a block…** | (Assembler projects) puts the item into your source as a block |

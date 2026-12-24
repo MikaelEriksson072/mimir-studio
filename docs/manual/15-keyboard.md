@@ -1,15 +1,17 @@
 # Keyboard shortcuts
 
 Almost everything in Mimir has a key. This part lists them by where they work: the whole window, the listing, the
-debugger, the C64 screen, the Graphics and Memory tabs, the Assembler, the screen editor, the file manager and the
-scripts.
+debugger, the C64 screen, the Graphics and Memory tabs, the Assembler, the screen editor, the file manager, the
+scripts and SidTracker.
 
 You do not have to learn them from here. The command palette (`Ctrl+Shift+P`) lists every command with its key, the
 listing shows its own keys when you press `?`, and buttons say their key when you point at them.
 
 ## Anywhere in the window
 
-These keys work wherever you are, unless a text field or an editor has the focus and uses the key itself.
+These keys work wherever you are, unless a text field or an editor has the focus and uses the key itself. The
+SidTracker tab has keys of its own instead: `F1` plays the song there, and `Ctrl+S` saves it (see
+[SidTracker](#sidtracker)).
 
 ### Commands and panels
 
@@ -366,6 +368,32 @@ In the filter field, `Esc` empties it and `Enter` or `↓` goes back to the list
 On the scripts dashboard, letters typed go to the search, `↓` `↑` pick a row, `Enter` opens or adds it and `Esc`
 empties the search. In the guide's search, `Enter` goes to the first place found and `Esc` clears it. `Esc` closes the
 Scratchpads window. See [Scripts](14-scripts.md) and [the scripting guide](../scripting.md#g-keys).
+
+## SidTracker
+
+With the SidTracker tab shown, the keys are the tracker's wherever the focus is. Of the window's own,
+`Ctrl+Shift+P` (the command palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work there.
+`F5` and `F9` do nothing.
+
+| Key | What it does |
+|---|---|
+| `Z` `S` `X` `D` `C` … `M`, `Q` `2` `W` `3` `E` … `P` | play notes, the second row an octave up |
+| `,` / `.` | an octave down / up |
+| `Space` | play, stop (in Live: where a clip would start; twice: at once) |
+| `F1` / `F2` | play from the start / from the scene (in Edit) |
+| `Shift+Space` | play from the cursor (in Edit) |
+| `Ctrl+Space` | play the scene round and round; in Live, on or off that the song goes on by itself |
+| `F3` | Edit or Live |
+| `F4` | Write notes, on or off; in Live, record the set |
+| `F6` | to the bar; in Live, write what you play |
+| `F7` | in Live, the instrument shown or folded |
+| `Shift+1` … `Shift+4` | mute a channel (to `Shift+7` with two SIDs) |
+| `Ctrl+1` … `Ctrl+4` | hear only that channel |
+| `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | open / save / save the song as |
+| `Ctrl+E` | export the song |
+| `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` | undo / redo |
+
+The keys of the patterns, the scenes, the pads and the designer are in [SidTracker's own table](17-sidtracker.md#keys).
 
 ## Lists and dialogs
 

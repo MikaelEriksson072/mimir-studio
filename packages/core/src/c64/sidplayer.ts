@@ -3,7 +3,9 @@
  * players take it) and then play once a frame, from
  * a raster interrupt, with the time play takes shown as a bar in the border. Keys 1-9 and 0 start songs $00-$09, +
  * and - the next and the one before. It holds exactly the bytes the export's .sid file does, so what plays is what
- * the .sid holds. */
+ * the .sid holds.
+ * A .sid from elsewhere can ask for more than a call each PAL frame (SidPlayerOptions.timer): play called by CIA 1's
+ * timer A, or that timer's interrupt running for an RSID's init to use, and more SIDs than one. */
 import type { Addr, DigiInfo, InitRegs, MusicSong } from '../types';
 import { assemble } from '../verify/kick-subset-assembler';
 import { makePrg } from './prg';
@@ -31,6 +33,14 @@ export interface SidPlayerOptions {
   /** X and Y as the program gives them, which `init` (a routine next to the block, MusicPlayData.regs) loads: shown on
    *  the screen in place of the song in them */
   fixed?: { x?: number; y?: number };
+  /** the SIDs the tune plays on beside the one at $d400: silenced with it before each song */
+  sids?: Addr[];
+  /** CIA 1's timer A in place of the raster line: it runs with this latch (a period is a cycle more) and its interrupt
+   *  calls play, or with nothing to call each frame it is there for init to use, as the KERNAL leaves it (an RSID).
+   *  `own`: a latch init writes is kept (the tune sets its own rate); else this one is put back after init */
+  timer?: { latch: number; own?: boolean };
+  /** made for an NTSC C64: its clock is the pitch and the time Mimir's own player has (its raster lines stay PAL's) */
+  ntsc?: boolean;
 }
 
 export interface SidPlayer {
@@ -126,7 +136,10 @@ export function sidPlayer(o: SidPlayerOptions): SidPlayer {
   const inBlock = (s: number, e: number) => segs.some(g => overlaps(g.load, g.load + g.data.length, s, e));
   // nothing is called each frame: a sample player's init starts what plays
   const frames = !o.digi || o.play !== 0;
-  const warnings: string[] = [];
+  const warnings: string[] = [], sids = o.sids ?? [], timer = o.timer;
+  if (timer && (timer.latch < 1 || timer.latch > 0xffff)) throw new Error(`CIA 1's timer cannot have the latch ${timer.latch}`);
+  // CIA 1's timer A given its latch and started
+  const setTimer = timer ? [` lda #${hex(timer.latch & 0xff)}`, ' sta $dc04', ` lda #${hex(timer.latch >> 8)}`, ' sta $dc05', ' lda #$11', ' sta $dc0e'] : [];
 
   // the KERNAL stays in unless the block is under it or over its IRQ vector; then the CPU's own vectors are used
   const ramVectors = inBlock(0xe000, 0x10000) || inBlock(0x0314, 0x031a);
@@ -142,7 +155,7 @@ export function sidPlayer(o: SidPlayerOptions): SidPlayer {
     '',
     o.title ?? `MUSIC $${h4(D)}`,
     `$${h4(D)}-$${h4(end - 1)}  INIT $${h4(o.init)}  ${frames ? `PLAY $${h4(o.play)}` : 'NO PLAY'}`,
-    frames ? `PLAY EACH FRAME (RASTER IRQ), $01 = $${h2(port)}` : `SAMPLES: ITS ${o.digi!.nmi ? 'NMI' : 'IRQ'}, ${o.digi!.hz} HZ, $01 = $${h2(port)}`,
+    frames ? `PLAY ${timer ? 'BY TIMER (CIA 1 IRQ)' : 'EACH FRAME (RASTER IRQ)'}, $01 = $${h2(port)}` : `SAMPLES: ITS ${o.digi!.nmi ? 'NMI' : 'IRQ'}, ${o.digi!.hz} HZ, $01 = $${h2(port)}`,
     parts.length ? `+ $${h4(parts[0].load)}-$${h4(parts[parts.length - 1].load + parts[parts.length - 1].data.length - 1)}, ${parts.length} PART${parts.length === 1 ? '' : 'S'}` : '',
     songLine(song, o.fixed),
     '',
@@ -177,7 +190,7 @@ export function sidPlayer(o: SidPlayerOptions): SidPlayer {
     // the CIAs' interrupts off: play is called from the raster interrupt only
     ' lda #$7f', ' sta $dc0d', ' sta $dd0d', ' lda $dc0d', ' lda $dd0d',
     ...vectors,
-    ' lda #$1b', ' sta $d011', ` lda #${hex(SID_PLAYER_LINE)}`, ' sta $d012', ` lda #${frames ? '$01' : '$00'}`, ' sta $d01a', ' lda #$ff', ' sta $d019',
+    ' lda #$1b', ' sta $d011', ` lda #${hex(SID_PLAYER_LINE)}`, ' sta $d012', ` lda #${frames && !timer ? '$01' : '$00'}`, ' sta $d01a', ' lda #$ff', ' sta $d019',
     `first_song: lda #${hex(song)}`, ' jsr start_song',
     // the keys: a key pressed starts its song once, until no key is held
     'keys: ldx #11',
@@ -193,14 +206,18 @@ export function sidPlayer(o: SidPlayerOptions): SidPlayer {
     // a sample player started again: its timers stopped while init runs
     ...(o.digi ? [' lda #$7f', ' sta $dc0d', ' sta $dd0d', ' lda $dc0d', ' lda $dd0d', ' lda song'] : []),
     ...(screen ? [' lsr', ' lsr', ' lsr', ' lsr', ' jsr hex_digit', ` sta ${hex(SID_PLAYER_SONG_AT)}`, ' lda song', ' and #$0f', ' jsr hex_digit', ` sta ${hex(SID_PLAYER_SONG_AT + 1)}`] : []),
-    ' lda #0', ' ldx #$18', 'silence: sta $d400,x', ' dex', ' bpl silence',
+    ' lda #0', ' ldx #$18', 'silence: sta $d400,x', ...sids.map(a => ` sta ${hex(a)},x`), ' dex', ' bpl silence',
+    // (the timer's interrupt is on as init is called, and held off by the CPU until init is done)
+    ...(timer ? [...(timer.own || !frames ? setTimer : []), ' lda #$81', ' sta $dc0d'] : []),
     // the song in X and Y too: a player may take it there (Cybernoid II's init is `lda $aeed,x`, the game does
     // `ldx #0 / jsr $a620`), and the silencing loop above leaves X at $ff
-    ' lda song', ' tax', ' tay', ` jsr ${hex(o.init)}`, ' cli', ' rts',
+    ' lda song', ' tax', ' tay', ` jsr ${hex(o.init)}`,
+    // (play is called by the timer whatever init did to it: only its rate is init's)
+    ...(timer && frames ? [...(timer.own ? [' lda #$01', ' sta $dc0e'] : setTimer), ' lda #$81', ' sta $dc0d'] : []), ' cli', ' rts',
     ...(screen ? ['hex_digit: cmp #10', ' bcc decimal', ' sbc #9', ' rts', 'decimal: adc #$30', ' rts'] : []),
     // the interrupt: straight from the CPU's vector, or through the KERNAL's (which saved the registers)
     'irq: pha', ' txa', ' pha', ' tya', ' pha',
-    ...(frames ? ['irq_kernal: lda #$ff', ' sta $d019', ' inc $d020', `call_play: jsr ${hex(o.play)}`, 'played: dec $d020'] : ['irq_kernal: lda #$ff', ' sta $d019', ' lda $dc0d']),
+    ...(frames ? ['irq_kernal: lda #$ff', ' sta $d019', ...(timer ? [' lda $dc0d'] : []), ' inc $d020', `call_play: jsr ${hex(o.play)}`, 'played: dec $d020'] : ['irq_kernal: lda #$ff', ' sta $d019', ' lda $dc0d']),
     ' pla', ' tay', ' pla', ' tax', ' pla',
     'nmi: rti',
     `key_rows: .byte ${bytes(KEY_ROWS)}`,

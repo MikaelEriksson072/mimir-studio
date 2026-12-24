@@ -1,7 +1,7 @@
 /* Registers the IPC allowlist (spec 13.4). Every request is checked for a trusted sender and
  * validated with zod before it touches the file system or starts a process. */
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions, type WebContents } from 'electron';
-import { existsSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { guessAssembler, PROJECT_EXT, projectFileName, type AssemblerId } from '@mimir/core';
 import { homedir } from 'node:os';
@@ -27,11 +27,13 @@ import { ultimateCall } from './ultimate';
 import type { Files } from './files';
 import { htmlToPdf, pdfPages } from './print-pdf';
 import { findInFolder, startFolder, toolLook } from './locate';
-import { openC64File, PICTURE_FILE_EXT } from '@mimir/core';
+import { openC64File, PICTURE_FILE_EXT, TRK_FORMAT } from '@mimir/core';
+import { writeFileSafe } from './safe-write';
+import { PartSaver } from './save-parts';
 import { findEditors } from '@mimir/core/node';
 import { openedPrg } from './project-fs';
 import {
-  buildSchema, deepSidPlaySchema, ultimateSchema, filesSchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
+  buildSchema, deepSidPlaySchema, ultimateSchema, filesSchema, diskOpenSchema, locateSchema, mediaRestoreSchema, tapeOpenSchema, editorOpenSchema, exportWriteSchema, fileSaveSchema, fileSaveMoreSchema, guidePdfSchema, packSchema, prgOpenSchema, projectCreateSchema, projectForgetSchema, projectOpenSchema, projectSaveSchema, quicksaveEntrySchema, quicksaveFavouriteSchema, quicksaveRenameSchema, quicksaveSaveSchema,
   quicksaveSchema, runSchema, smartAttachSchema, terminalOpenSchema, termResizeSchema, termStartSchema, termStopSchema, termWriteSchema, unpackSchema, toolchainSettingsSchema, viceAttachSchema, viceCommandSchema, windowCloseSchema, mcpResultSchema,
   gitCommitSchema, gitDiffSchema, gitPathsSchema, gitRangeSchema, gitRemoteSchema, gitStatusSchema,
   scriptsFileSchema, scriptsRevealSchema, scriptsSaveSchema, libraryAddSchema, libraryImportSchema, libraryFileSchema, libraryPlaylistsSchema, libraryPickSchema, libraryRevealSchema, libraryUpdateSchema, codelibExportSchema, codelibFileSchema, codelibImportSchema, codelibRevealSchema, codelibSaveSchema,
@@ -97,7 +99,19 @@ const SAVE_KINDS: Record<string, string> = {
   vs: 'VICE labels', sym: 'Symbols', h: 'C header', bas: 'BASIC program as text', txt: 'Text', lst: 'Listing',
   // (its Export to a disk image)
   d64: 'Disk image (1541)', d81: 'Disk image (1581)',
+  // (SidTracker, spec 10.10)
+  mtrk: 'SidTracker song', mins: 'SidTracker instrument', sid: 'SID music', wav: 'Sound (WAV)',
 };
+
+/** whether the file is one of SidTracker's songs (spec 10.10), by its name and how it begins: the only files saved over
+ *  with no dialog */
+function isTrackerSong(path: string): boolean {
+  if (!/\.mtrk$/i.test(path)) return false;
+  try {
+    const f = openSync(path, 'r');
+    try { const b = Buffer.alloc(80), n = readSync(f, b, 0, 80, 0); return b.toString('utf8', 0, n).includes(`"format": "${TRK_FORMAT}"`); } finally { closeSync(f); }
+  } catch { return false; }
+}
 
 /** the files Import reads (the Assembler, spec 10.7), by what they are: the dialog's filters */
 const ASM_IMPORT_EXT = {
@@ -405,14 +419,24 @@ export function registerIpc(deps: IpcDeps): void {
     if (to && r.name) for (const name of r.files?.map(f => f.name) ?? [r.name]) watcher.wrote(join(to, name));
     return keepPacked(r, to);
   });
+  const parts = new PartSaver();
+  handle(CHANNELS.fileSaveMore, fileSaveMoreSchema, async (req): Promise<FileSaveResult | null> => {
+    if (!req.bytes) { await parts.drop(req.id); return null; }
+    const path = await parts.more(req.id, req.bytes, !!req.last);
+    return path ? { path } : null;
+  });
   handle(CHANNELS.fileSave, fileSaveSchema, async (req, e): Promise<FileSaveResult | null> => {
-    // a project's files are saved in its folder unless the user goes elsewhere
-    const start = projects.current?.dir ?? recent.folder('pack') ?? recent.folder('export');
+    // (SidTracker's song in the file it has: no dialog, when that file is a song of its own)
+    if (req.to && isAbsolute(req.to) && isTrackerSong(req.to)) { await writeFileSafe(req.to, req.bytes); return { path: req.to }; }
+    // a project's files are saved in its folder unless the user goes elsewhere; SidTracker's in its own last one
+    const near = req.to && isAbsolute(req.to) && existsSync(dirname(req.to)) ? dirname(req.to) : null;
+    const start = req.from ? near ?? recent.folder(req.from) : projects.current?.dir ?? recent.folder('pack') ?? recent.folder('export');
     const ext = /\.(\w+)$/.exec(req.name)?.[1].toLowerCase() ?? 'prg';
     const options = { title: req.title ?? 'Save packed file', defaultPath: start ? join(start, req.name) : req.name, filters: [{ name: SAVE_KINDS[ext] ?? 'C64 file', extensions: [ext] }, { name: 'All files', extensions: ['*'] }] };
     const r = await saveDialog(e, options);
     if (r.canceled || !r.filePath) return null;
-    chose(dirname(r.filePath), 'pack');
+    chose(dirname(r.filePath), req.from ?? 'pack');
+    if (req.more) return { path: r.filePath, more: await parts.begin(r.filePath, req.bytes) };
     await writeFile(r.filePath, req.bytes);
     return { path: r.filePath };
   });
@@ -432,7 +456,7 @@ export function registerIpc(deps: IpcDeps): void {
       const s = statSync(path);
       if (!s.isFile() || s.size > FILE_PICK_MAX || total + s.size > FILE_PICK_TOTAL) { skipped.push(basename(path)); continue; }
       total += s.size;
-      files.push({ name: basename(path), bytes: new Uint8Array(await readFile(path)) });
+      files.push({ name: basename(path), bytes: new Uint8Array(await readFile(path)), ...(kind === 'tracker' ? { path } : {}) });
     }
     return { files, skipped };
   });

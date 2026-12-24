@@ -168,3 +168,143 @@ describe('Mimir\'s own SID player', () => {
     expect(k.playTime!.calls).toBeGreaterThan(15);
   });
 });
+
+/** A tune for more SIDs: init (song 0) starts a sawtooth on voice 1 of each at its own pitch, play counts its calls.
+ *  `more`: what init does as well */
+function tuneOf(sids: { at: number; freq: number }[], more = ''): Uint8Array {
+  const src = `.pc = $1000
+ jmp init
+ jmp play
+init: lda #0
+ sta $${h4(COUNT)}
+${sids.map(s => ` lda #$0f\n sta $${h4(s.at + 0x18)}\n lda #0\n sta $${h4(s.at + 5)}\n lda #$f0\n sta $${h4(s.at + 6)}\n lda #${s.freq & 255}\n sta $${h4(s.at)}\n lda #${s.freq >> 8}\n sta $${h4(s.at + 1)}\n lda #$21\n sta $${h4(s.at + 4)}`).join('\n')}
+${more}
+ rts
+play: inc $${h4(COUNT)}
+ rts
+irq: inc $${h4(COUNT)}
+ jmp $ea31
+`;
+  const r = assemble({ 't.asm': src }, 't.asm');
+  if (r.errors.length) throw new Error(r.errors.map(e => e.msg).join('; '));
+  return r.mem.slice(0x1000, r.max + 1);
+}
+const FREQ = (hz: number) => Math.round(hz * 16_777_216 / CLOCK);
+
+describe('a tune for two and three SIDs', () => {
+  const at = { load: 0x1000, init: 0x1000, play: 0x1003 };
+  const sides = (p: TunePlayer, seconds: number) => { p.runStereo(CLOCK * 0.2); return p.runStereo(CLOCK * seconds); };
+  /** how much of a pitch is in a sound */
+  const part = (x: Float32Array, hz: number) => { let a = 0, b = 0; for (let i = 0; i < x.length; i++) { const t = 2 * Math.PI * hz * i / RATE; a += x[i] * Math.cos(t); b += x[i] * Math.sin(t); } return Math.hypot(a, b) / x.length; };
+
+  for (const second of [0xd420, 0xd500, 0xde00, 0xdfe0]) it(`has a chip for the one at $${h4(second)}: its own registers, voices and side`, () => {
+    const data = tuneOf([{ at: 0xd400, freq: FREQ(440) }, { at: second, freq: FREQ(620) }]);
+    const p = new TunePlayer({ data, ...at, sids: [second] }, { rate: RATE, models: [6581, 8580] });
+    expect(p.sids).toBe(2);
+    expect(p.models).toEqual([6581, 8580]);
+    const s = sides(p, 1);
+    expect(p.end).toBeNull();
+    expect(s.left.length).toBe(s.right.length);
+    expect(p.regs[0] | (p.regs[1] << 8)).toBe(FREQ(440));
+    expect(p.regsOf(1)[0] | (p.regsOf(1)[1] << 8)).toBe(FREQ(620));
+    expect([0, 1, 2, 3, 4, 5].map(v => p.level(v))).toEqual([255, 0, 0, 255, 0, 0]);
+    // the first to the left, the second to the right, some of each on both sides
+    expect(part(s.left, 440)).toBeGreaterThan(part(s.left, 620) * 3);
+    expect(part(s.right, 620)).toBeGreaterThan(part(s.right, 440) * 3);
+    expect(part(s.right, 440)).toBeGreaterThan(0.002);
+    // the second's voice muted is out of both sides
+    p.muted = 0b001000;
+    expect(p.muted).toBe(0b001000);
+    const m = sides(p, 1);
+    expect(part(m.right, 620)).toBeLessThan(part(s.right, 620) / 50);
+    expect(part(m.left, 440)).toBeGreaterThan(0.02);
+    // one sound of both: the mean
+    p.muted = 0;
+    const both = p.run(CLOCK / 2);
+    expect(part(both, 440)).toBeGreaterThan(0.01);
+    expect(part(both, 620)).toBeGreaterThan(0.01);
+    p.model = 8580;
+    expect(p.models).toEqual([8580, 8580]);
+  });
+
+  it('is one SID with no more given: what is written at $d420 is the first one\'s, and both sides are the same', () => {
+    const p = new TunePlayer({ data: tuneOf([{ at: 0xd420, freq: FREQ(440) }]), ...at }, { rate: RATE });
+    const s = p.runStereo(CLOCK / 2);
+    expect(p.sids).toBe(1);
+    expect(s.left).toBe(s.right);
+    expect(p.regs[4]).toBe(0x21);
+    p.muted = 0xff;
+    expect(p.muted).toBe(7);
+  });
+
+  it('has the third in the middle, none of the sides over full', () => {
+    const data = tuneOf([{ at: 0xd400, freq: FREQ(440) }, { at: 0xd420, freq: FREQ(620) }, { at: 0xd440, freq: FREQ(870) }]);
+    const p = new TunePlayer({ data, ...at, sids: [0xd420, 0xd440] }, { rate: RATE });
+    const s = sides(p, 1);
+    expect(p.sids).toBe(3);
+    expect(p.level(6)).toBe(255);
+    const l = part(s.left, 870), r = part(s.right, 870);
+    expect(l).toBeGreaterThan(0.005);
+    expect(Math.abs(l - r)).toBeLessThan(l / 50);
+    expect(part(s.left, 440)).toBeGreaterThan(part(s.left, 620) * 3);
+    expect(Math.max(...s.left)).toBeLessThan(1);
+  });
+
+  it('starts another song with every SID silenced', () => {
+    const p = new TunePlayer({ data: tuneOf([{ at: 0xd400, freq: 1 }]), ...at, sids: [0xd420, 0xde00] }, { rate: RATE });
+    p.run(20_000);
+    expect(p.regsOf(1).every(v => v === 0)).toBe(true);
+    // (the driver clears them: seen where it is, a `sta $d420,x` and a `sta $de00,x` in its loop)
+    const t = [...p.player.prg].map(v => v.toString(16).padStart(2, '0')).join(' ');
+    expect(t).toContain('9d 00 d4 9d 20 d4 9d 00 de');
+  });
+});
+
+describe('a tune called by CIA 1\'s timer, and an NTSC tune', () => {
+  const at = { load: 0x1000, init: 0x1000, play: 0x1003 };
+  const note = [{ at: 0xd400, freq: FREQ(440) }];
+  const calls = (p: TunePlayer, seconds: number) => { play(p, seconds); expect(p.end).toBeNull(); return p.playTime!.calls; };
+
+  it('calls play at the KERNAL\'s 60 a second, or as often as the tune sets the timer to', () => {
+    const kernal = new TunePlayer({ data: tuneOf(note), ...at, timer: { latch: 0x4025, own: true } }, { rate: RATE });
+    expect(Math.abs(calls(kernal, 1) - 60)).toBeLessThanOrEqual(1);
+    // four calls a frame: init writes the latch
+    const four = tuneOf(note, ` lda #${(19656 / 4 - 1) & 255}\n sta $dc04\n lda #${(19656 / 4 - 1) >> 8}\n sta $dc05`);
+    expect(Math.abs(calls(new TunePlayer({ data: four, ...at, timer: { latch: 0x4025, own: true } }, { rate: RATE }), 1) - 200)).toBeLessThanOrEqual(2);
+    // (an init that switches the CIAs' interrupts off is called all the same)
+    const off = tuneOf(note, ' lda #$7f\n sta $dc0d\n lda $dc0d\n lda #0\n sta $dc0e');
+    expect(Math.abs(calls(new TunePlayer({ data: off, ...at, timer: { latch: 0x4025, own: true } }, { rate: RATE }), 1) - 60)).toBeLessThanOrEqual(1);
+    // the tune's rate is not its own: the latch given stands
+    expect(Math.abs(calls(new TunePlayer({ data: four, ...at, timer: { latch: 19655 } }, { rate: RATE }), 1) - 50)).toBeLessThanOrEqual(1);
+  });
+
+  it('has an NTSC C64\'s pitch, time and calls', () => {
+    const data = tuneOf(note), p = new TunePlayer({ data, ...at, ntsc: true, timer: { latch: 263 * 65 - 1 } }, { rate: RATE });
+    expect(p.clock).toBe(1_022_727);
+    const parts: Float32Array[] = [];
+    for (let i = 0; i < 10; i++) parts.push(p.run(p.clock / 10));
+    const x = new Float32Array(parts.reduce((n, s) => n + s.length, 0));
+    let o = 0; for (const s of parts) { x.set(s, o); o += s.length; }
+    expect(Math.abs(x.length - RATE)).toBeLessThan(20);
+    expect(p.seconds).toBeCloseTo(1, 3);
+    expect(p.frames).toBe(59);
+    expect(Math.abs(p.playTime!.calls - 60)).toBeLessThanOrEqual(1);
+    expect(Math.abs(pitch(x.subarray(RATE / 4)) - 440 * 1_022_727 / CLOCK)).toBeLessThan(3);
+    expect(p.peek(0x02a6)).toBe(0);
+    expect(tuneLines(65, true)).toBe(1);
+  });
+
+  it('gives an RSID the KERNAL\'s timer interrupt: a tune that only points $0314 at its player plays', () => {
+    const irq = tuneOf(note).length, probe = tuneOf(note, ' lda #<irq\n sta $0314\n lda #>irq\n sta $0315');
+    expect(probe.length).toBeGreaterThan(irq);
+    const o = { data: probe, ...at, play: 0, digi: { nmi: false, hz: 0 } };
+    const p = new TunePlayer({ ...o, timer: { latch: 0x4025 } }, { rate: RATE });
+    play(p, 1);
+    expect(p.end).toBeNull();
+    expect(Math.abs(p.peek(COUNT) - 60)).toBeLessThanOrEqual(1);
+    // (without it nothing calls it, as it was)
+    const q = new TunePlayer(o, { rate: RATE });
+    play(q, 0.3);
+    expect(q.peek(COUNT)).toBe(0);
+  });
+});

@@ -1,8 +1,8 @@
 /* Open in Mimir (the file manager, spec 13.5u): what Mimir opens a file as, by its name (an entry of a disk image, a
  * tape or an archive by its C64 type). A program is analysed in the re-assembler, as are what loads like one (a
  * picture's file, a PC64 file's program, a .sid's music) and a VICE snapshot or a cartridge; a disk or a tape goes in
- * Mimir's drive or datasette; a source opens in the Assembler, a project as a project; and what Mimir does not open is
- * said, with why. */
+ * Mimir's drive or datasette; a source opens in the Assembler, a project as a project, a song or an
+ * instrument of SidTracker's in SidTracker; and what Mimir does not open is said, with why. */
 import { ASM_SOURCE, ASM_TEXT, opensAsProject, pc64TypeOf, PICTURE_READS } from '@mimir/core';
 
 export type MimirOpenKind =
@@ -15,6 +15,8 @@ export type MimirOpenKind =
   | { mode: 'source' } | { mode: 'text' }
   /** a project file */
   | { mode: 'project' }
+  /** a song (.mtrk) or an instrument (.mins) of SidTracker's, in its tab (spec 10.10) */
+  | { mode: 'tracker'; as: 'song' | 'instrument' }
   | { mode: 'none'; why: string };
 
 /** the name's extension, lower case, without its dot ('' for none) */
@@ -46,6 +48,7 @@ export function mimirOpenKind(e: { name: string; kind: 'dir' | 'file' | 'c64'; t
   if (ext === 'vsf') return { mode: 'analyse', as: 'vsf' };
   if (ext === 'crt') return { mode: 'analyse', as: 'crt' };
   if (ext === 'sid') return { mode: 'analyse', as: 'sid' };
+  if (ext === 'mtrk' || ext === 'mins') return { mode: 'tracker', as: ext === 'mtrk' ? 'song' : 'instrument' };
   if (ASM_SOURCE.test(e.name)) return { mode: 'source' };
   if (ASM_TEXT.test(e.name)) return { mode: 'text' };
   const pc = PC_ONLY.find(([re]) => re.test(ext));
@@ -73,19 +76,20 @@ export function mimirOpenText(name: string, k: MimirOpenKind): string {
     case 'source': return `${name} opens in the Assembler: the Assembler project of its folder (or of a folder above it), and a folder without one becomes one`;
     case 'text': return `${name} opens in the Assembler, when it is in the folder of an Assembler project`;
     case 'project': return `${name} opens as the project`;
+    case 'tracker': return k.as === 'instrument' ? `${name} goes into the song in SidTracker, as an instrument of its own` : `${name} opens in SidTracker, in place of the song that is there (it asks first when that one is not saved)`;
     case 'none': return `${name} is not opened in Mimir: ${k.why}`;
   }
 }
 
-/** The files to open by where they open: sources (and text files) in the Assembler, a project file as the project, the
- *  rest (programs, disks and tapes) in the re-assembler; `problem`: they are of several kinds, or several projects,
+/** The files to open by where they open: sources (and text files) in the Assembler, a project file as the project, a
+ *  song or an instrument in SidTracker, the rest (programs, disks and tapes) in the re-assembler; `problem`: they are of several kinds, or several projects,
  *  and only one kind is opened at a time. What Mimir does not open is in none of them. */
-export function mimirOpenGroups(list: readonly MimirOpenFile[]): { sources: MimirOpenFile[]; projects: MimirOpenFile[]; programs: MimirOpenFile[]; problem: string | null } {
+export function mimirOpenGroups(list: readonly MimirOpenFile[]): { sources: MimirOpenFile[]; projects: MimirOpenFile[]; programs: MimirOpenFile[]; songs: MimirOpenFile[]; problem: string | null } {
   const of = (...modes: MimirOpenKind['mode'][]) => list.filter(f => modes.includes(f.kind.mode));
-  const sources = of('source', 'text'), projects = of('project'), programs = of('analyse', 'disk', 'tape');
-  const mixed = [sources, projects, programs].filter(x => x.length).length > 1 || projects.length > 1;
-  return { sources, projects, programs, problem: mixed
-    ? `Open one kind at a time: ${[sources.length && `sources (${sources[0].name}) open in the Assembler`, projects.length && `a project file (${projects[0].name}) as its project`, programs.length && `programs, disks and tapes (${programs[0].name}) in the re-assembler`].filter(Boolean).join(', ')}. Mark only one kind`
+  const sources = of('source', 'text'), projects = of('project'), programs = of('analyse', 'disk', 'tape'), songs = of('tracker');
+  const mixed = [sources, projects, programs, songs].filter(x => x.length).length > 1 || projects.length > 1 || songs.length > 1;
+  return { sources, projects, programs, songs, problem: mixed
+    ? `Open one kind at a time: ${[sources.length && `sources (${sources[0].name}) open in the Assembler`, projects.length && `a project file (${projects[0].name}) as its project`, programs.length && `programs, disks and tapes (${programs[0].name}) in the re-assembler`, songs.length && `${songs[0].kind.mode === 'tracker' && songs[0].kind.as === 'instrument' ? 'an instrument' : 'a song'} (${songs[0].name}) in SidTracker`].filter(Boolean).join(', ')}. Mark only one kind`
     : null };
 }
 

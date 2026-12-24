@@ -7,50 +7,58 @@
  *   { feed }    the port to the player's worker
  *   { gen }     a new tune or song: what waits of the one before is let go
  *   { paused }  silent, and nothing is asked for
- * and the worker answers each { need, gen } with { gen, asked, samples }. */
+ *   { target }  how much sound is kept waiting, in seconds, ASK to 1 (TARGET when it is not told): less is
+ *               heard sooner, and runs dry sooner
+ * and the worker answers each { need, gen } with { gen, asked, samples }, or in stereo { gen, asked, samples, right }
+ * (`samples` the left side, both as long). SidTracker's worker (workers/tracker.worker.ts) is asked in the same way. */
 /* global AudioWorkletProcessor, registerProcessor, sampleRate */
 
-/** the sound kept waiting (s), and the least that is asked for at a time (s) */
+/** the sound kept waiting when nothing else is told (s), and the least that is asked for at a time (s): of a short wait
+ *  a quarter of it, so that more is asked for before it is empty */
 const TARGET = 0.09, ASK = 0.01;
 
 class SidOut extends AudioWorkletProcessor {
   constructor() {
     super();
     this.blocks = []; this.head = 0; this.have = 0; this.asked = 0;
-    this.gen = 0; this.paused = true; this.started = false; this.feed = null;
+    this.gen = 0; this.paused = true; this.started = false; this.feed = null; this.target = TARGET;
     this.port.onmessage = e => {
       const d = e.data;
       if (d.feed) { this.feed = d.feed; this.feed.onmessage = x => this.got(x.data); }
       if (d.gen != null) { this.gen = d.gen; this.blocks = []; this.head = 0; this.have = 0; this.asked = 0; this.started = false; }
       if (d.paused != null) this.paused = d.paused;
+      if (d.target > 0) this.target = Math.max(ASK, Math.min(1, d.target));
     };
   }
 
   got(d) {
     if (d.gen !== this.gen) return;
     this.asked = Math.max(0, this.asked - d.asked);
-    if (d.samples.length) { this.blocks.push(d.samples); this.have += d.samples.length; }
+    if (d.samples.length) { this.blocks.push({ left: d.samples, right: d.right ?? d.samples }); this.have += d.samples.length; }
   }
 
   process(_inputs, outputs) {
-    const out = outputs[0][0];
+    const [out, other] = outputs[0];
     if (!out || this.paused) return true;
-    const n = out.length, target = Math.floor(sampleRate * TARGET);
+    const n = out.length, target = Math.floor(sampleRate * this.target);
     // (it starts once half of what is kept waiting is there, so that its first blocks do not run dry)
     if (!this.started && this.have >= target >> 1) this.started = true;
     if (this.started) {
       let i = 0;
       while (i < n && this.blocks.length) {
-        const b = this.blocks[0], k = Math.min(n - i, b.length - this.head);
-        out.set(b.subarray(this.head, this.head + k), i);
+        const { left, right } = this.blocks[0], h = this.head, k = Math.min(n - i, left.length - h);
+        out.set(left.subarray(h, h + k), i);
+        if (other) other.set(right.subarray(h, h + k), i);
+        // (an output of one channel has both sides in it)
+        else if (right !== left) for (let j = 0; j < k; j++) out[i + j] = (left[h + j] + right[h + j]) / 2;
         i += k; this.head += k; this.have -= k;
-        if (this.head === b.length) { this.blocks.shift(); this.head = 0; }
+        if (this.head === left.length) { this.blocks.shift(); this.head = 0; }
       }
       // (run dry: the worker is behind; it waits for half again)
       if (i < n) { this.started = false; this.port.postMessage({ dry: true }); }
     }
     const want = target - this.have - this.asked;
-    if (this.feed && want >= sampleRate * ASK) { this.asked += want; this.feed.postMessage({ need: want, gen: this.gen }); }
+    if (this.feed && want >= Math.min(sampleRate * ASK, target / 4)) { this.asked += want; this.feed.postMessage({ need: want, gen: this.gen }); }
     return true;
   }
 }

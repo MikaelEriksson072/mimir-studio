@@ -1,0 +1,187 @@
+/* SidTracker's instrument designer (components/tracker/TrkDesigner.tsx, spec 10.10): the header, the panels beside each
+ * other, their pictures and the handles in them. A waveform has the same colour wherever it is drawn here; what plays is
+ * drawn in the colour of its voice. */
+:root { --trk-w-tri: #62a5f5; --trk-w-saw: #74c767; --trk-w-pulse: #9a90ff; --trk-w-noise: #b9b6cc; --trk-w-mix: #ea7fc0; }
+:root[data-theme="light"] { --trk-w-tri: #2a6fc4; --trk-w-saw: #3a8a1e; --trk-w-pulse: #5a4ed1; --trk-w-noise: #6b6883; --trk-w-mix: #b32a75; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --trk-w-tri: #2a6fc4; --trk-w-saw: #3a8a1e; --trk-w-pulse: #5a4ed1; --trk-w-noise: #6b6883; --trk-w-mix: #b32a75; } }
+
+.trk-designer { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; --ink: var(--accent); }
+.trk-designer .wk-tri { --ink: var(--trk-w-tri); }
+.trk-designer .wk-saw { --ink: var(--trk-w-saw); }
+.trk-designer .wk-pulse { --ink: var(--trk-w-pulse); }
+.trk-designer .wk-noise { --ink: var(--trk-w-noise); }
+.trk-designer .wk-mix { --ink: var(--trk-w-mix); }
+.trk-designer .wk-none { --ink: var(--fg-3); }
+.trk-gap { flex: 1; }
+
+/* ---- the header ---- */
+.trk-dhead { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 12px; border-bottom: 1px solid var(--line); overflow: hidden; }
+.trk-dnum { font: 600 12px var(--font-code); color: var(--fg-3); }
+.trk-dname { flex: 0 1 auto; min-width: 80px; height: 24px; padding: 0 6px; margin-left: -4px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--fg); font: 600 13.5px var(--font-ui); field-sizing: content; max-width: 260px; }
+.trk-dname:hover { border-color: var(--line-2); }
+.trk-dname:focus { border-color: var(--accent); background: var(--editor); outline: none; }
+.trk-try { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+/* (pressed over the whole height of the header) */
+.trk-dhead .btn, .trk-dhead .trk-dchip { position: relative; height: 26px; }
+.trk-dhead .btn::after, .trk-dhead .trk-dchip::after { content: ''; position: absolute; inset: -6px -3px; }
+.trk-try .btn code { font: 11px var(--font-code); opacity: 0.75; }
+.trk-sound { flex: none; margin-left: 6px; }
+.trk-sound rect { fill: var(--fg-3); opacity: 0.75; }
+.trk-sound rect.tail { opacity: 0.4; }
+.trk-heard { flex: none; font-size: 11.5px; font-weight: 500; }
+.trk-heard::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; }
+.trk-dundo { min-width: 0; color: var(--fg-3); }
+.trk-dundo span { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- the panels ---- */
+.trk-panels { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.trk-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 4px 8px 8px; position: relative; overflow: hidden; container: trkpanel / size; }
+.trk-panel + .trk-panel, .trk-panel + .trk-strip, .trk-strip + .trk-panel, .trk-strip + .trk-strip { border-left: 1px solid var(--line); }
+.trk-ptitle { flex: none; display: flex; align-items: center; gap: 5px; height: 24px; white-space: nowrap; }
+.trk-ptitle h3 { margin: 0; font: 600 12px var(--font-ui); color: var(--fg); }
+.trk-psub { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: 3px; color: var(--fg-3); font-size: 11.5px; }
+.icon-btn.trk-mini { width: 22px; height: 22px; border-radius: 5px; }
+.icon-btn.trk-grow { opacity: 0.45; margin-right: -4px; color: var(--fg-3); }
+.trk-panel:hover .trk-grow, .trk-grow:focus-visible, .trk-panels.big .trk-grow { opacity: 1; }
+.trk-code { font: 11px var(--font-code); color: var(--fg-3); }
+.trk-strip { flex: none; width: 28px; padding: 0; border: 0; background: transparent; color: var(--fg-2); cursor: pointer; font: 500 11.5px var(--font-ui); }
+.trk-strip:hover { background: var(--row-hover); color: var(--fg); }
+.trk-strip span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+
+.trk-row { flex: none; display: flex; align-items: center; gap: 3px; min-height: 22px; flex-wrap: wrap; }
+.trk-row .trk-code { margin-left: auto; }
+.trk-rowname { color: var(--fg-3); font-size: 11.5px; margin-right: 1px; }
+.trk-row.extra .trk-dchip { padding: 0 6px; }
+.trk-dchip { height: 22px; padding: 0 7px; border: 1px solid var(--line-2); border-radius: 5px; background: transparent; color: var(--fg-2); font: 11.5px var(--font-ui); cursor: pointer; white-space: nowrap; }
+.trk-dchip:hover:not(:disabled) { color: var(--fg); border-color: var(--fg-3); }
+.trk-dchip[aria-pressed="true"] { background: var(--sel); border-color: var(--accent); color: var(--fg); }
+.trk-dchip:disabled { opacity: 0.45; cursor: default; }
+.trk-ptitle .trk-dchip { height: 20px; padding: 0 6px; font-size: 11px; }
+.trk-dseg { display: inline-flex; flex: none; height: 22px; border: 1px solid var(--line-2); border-radius: 5px; overflow: hidden; }
+.trk-dseg button { padding: 0 6.5px; border: 0; background: transparent; color: var(--fg-2); font: 11.5px var(--font-ui); cursor: pointer; }
+.trk-dseg button + button { border-left: 1px solid var(--line-2); }
+.trk-dseg button:hover:not(:disabled) { color: var(--fg); background: var(--row-hover); }
+.trk-dseg button[aria-pressed="true"] { background: var(--sel-strong); color: var(--fg); }
+.trk-dseg button:disabled { opacity: 0.45; cursor: default; }
+.trk-ptitle .trk-dseg { height: 20px; }
+.trk-ptitle .trk-dseg button { font-size: 11px; padding: 0 6px; }
+.trk-shapes { display: inline-flex; flex: none; margin-left: auto; }
+.trk-panel.p-pulse .trk-shapes { margin-left: 0; margin-right: auto; }
+.trk-panel.p-pulse .trk-shapes button { width: 23px; }
+.trk-shapes button { width: 20px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--fg-2); cursor: pointer; }
+.trk-shapes button:hover:not(:disabled) { background: var(--row-hover); color: var(--fg); }
+.trk-shapes button:disabled { opacity: 0.4; cursor: default; }
+.trk-shapes path { stroke-width: 1.9; }
+.trk-glyph path { stroke-width: 1.4; }
+.trk-shapes path, .trk-glyph path { fill: none; stroke: currentColor; stroke-linejoin: round; stroke-linecap: round; }
+.trk-designer :is(.trk-dchip, .trk-dseg button, .trk-shapes button, .trk-wave, .trk-strip):focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+.trk-waves { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.trk-wave { display: grid; justify-items: center; align-content: center; gap: 2px; height: 42px; min-width: 0; padding: 0; border: 1px solid var(--line-2); border-radius: 6px; background: var(--panel-2); color: var(--fg-2); font: 10.5px var(--font-ui); cursor: pointer; }
+.trk-wave .trk-glyph { color: var(--ink); opacity: 0.75; }
+.trk-wave:hover { border-color: var(--fg-3); color: var(--fg); }
+.trk-wave[aria-pressed="true"] { border-color: var(--ink); background: color-mix(in srgb, var(--ink) 18%, var(--panel-2)); color: var(--fg); }
+.trk-wave[aria-pressed="true"] .trk-glyph { opacity: 1; }
+
+.trk-reads { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 0; }
+.trk-reads.two { grid-template-columns: repeat(2, 1fr); }
+.trk-reads.turn { gap: 2px; margin: -2px -4px; }
+.trk-read { position: relative; min-width: 0; padding: 2px 4px; border-radius: 5px; cursor: ns-resize; touch-action: none; outline: none; }
+.trk-read::after { content: ''; position: absolute; inset: -3px 0 -4px; }
+.trk-read:hover { background: var(--row-hover); } .trk-read.held { background: color-mix(in srgb, var(--ink) 20%, transparent); } .trk-read:focus-visible { box-shadow: 0 0 0 1.5px var(--accent); }
+.trk-read span { display: block; color: var(--fg-3); font-size: 10.5px; line-height: 13px; } .trk-read b { display: block; font: 11.5px/15px var(--font-code); color: var(--fg); white-space: nowrap; }
+.trk-reads dt { color: var(--fg-3); font-size: 10.5px; line-height: 13px; }
+.trk-reads dd { margin: 0; font: 11.5px/15px var(--font-code); color: var(--fg); white-space: nowrap; }
+
+/* ---- the pictures ---- */
+.trk-plot { position: relative; flex: 1; min-height: 0; min-width: 0; border-radius: 6px; background: var(--editor); box-shadow: inset 0 0 0 1px var(--line); }
+.trk-plot > svg { position: absolute; inset: 0; display: block; border-radius: 6px; }
+.trk-plot.dim > svg { opacity: 0.38; }
+.trk-tips { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.trk-dtip { position: absolute; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 7px; width: max-content; padding: 3px 7px; border-radius: 5px; background: var(--fg); color: var(--editor); font-size: 11.5px; line-height: 16px; box-shadow: var(--shadow); }
+.trk-dtip b { font-weight: 600; }
+.trk-dtip code { font: 10.5px var(--font-code); opacity: 0.65; }
+.trk-scroll { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; border-radius: 6px; }
+.trk-over { position: absolute; left: 12px; right: 12px; top: 40%; margin: 0; display: grid; justify-items: center; gap: 8px; text-align: center; color: var(--fg-2); font-size: 12px; pointer-events: none; }
+.trk-over span { padding: 3px 8px; border-radius: 5px; background: color-mix(in srgb, var(--editor) 82%, transparent); text-wrap: balance; }
+.trk-over .btn { pointer-events: auto; }
+
+.trk-back { fill: transparent; }
+.trk-t { fill: var(--fg-3); font: 9.5px var(--font-code); pointer-events: none; paint-order: stroke; stroke: var(--editor); stroke-width: 3px; stroke-linejoin: round; }
+.trk-plot.dim .trk-t { display: none; }
+.trk-grid, .trk-axis { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; pointer-events: none; }
+.trk-grid.strong { stroke: var(--line-2); }
+.trk-grid.up { opacity: 0.6; }
+.trk-grid.dash { stroke-dasharray: 3 3; }
+.trk-guide { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 2 3; opacity: 0.4; pointer-events: none; }
+.trk-area { fill: var(--ink); opacity: 0.11; pointer-events: none; }
+.trk-line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.trk-line.thin { stroke-width: 1.5; }
+.trk-line.after { stroke-width: 1.5; stroke-dasharray: 1 5; opacity: 0.8; }
+/* (what plays, brighter than what is set: a voice may have nearly the colour of a waveform) */
+.trk-line.live { stroke: color-mix(in srgb, currentColor 62%, var(--fg)); stroke-width: 1.7; }
+svg.plays .trk-line.wave { opacity: 0.5; }
+.trk-line-hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: copy; }
+.trk-edge { stroke: var(--ink); stroke-width: 1; opacity: 0.5; pointer-events: none; }
+.trk-loopband { fill: var(--fg-3); opacity: 0.07; pointer-events: none; }
+.trk-loopline { fill: none; stroke: var(--line-2); stroke-width: 1.5; pointer-events: none; }
+.trk-loopline.on { stroke: var(--fg-3); }
+.trk-at { pointer-events: none; }
+.trk-at line { stroke: currentColor; stroke-width: 1; opacity: 0.6; }
+.trk-at circle { fill: currentColor; }
+.trk-dot { pointer-events: none; }
+.trk-dot circle { fill: currentColor; }
+.trk-dot circle:first-child { opacity: 0.28; }
+.trk-sideback { fill: var(--panel); opacity: 0.6; pointer-events: none; }
+.trk-resp { --ink: var(--fg-2); }
+
+/* the handles */
+.trk-h { outline: none; touch-action: none; }
+.trk-h .hit { fill: transparent; }
+.trk-h.way-xy { cursor: move; }
+.trk-h.way-x { cursor: ew-resize; }
+.trk-h.way-y { cursor: ns-resize; }
+.trk-h .knob { fill: var(--editor); stroke: var(--ink); stroke-width: 2.2; transition: r 0.08s; }
+.trk-h .ring { fill: var(--ink); opacity: 0; transition: opacity 0.08s; }
+.trk-h:hover .ring { opacity: 0.22; }
+.trk-h:is(.held, :focus) .ring { opacity: 0.32; }
+.trk-h:is(.held, :focus) .knob { fill: var(--ink); }
+.trk-h.held .knob { r: 6px; }
+.trk-h:focus-visible .ring { opacity: 1; fill: color-mix(in srgb, var(--ink) 30%, transparent); stroke: var(--ink); stroke-width: 1.2; }
+.trk-loop .flag { fill: var(--panel-2); stroke: var(--fg-3); stroke-width: 1.2; }
+.trk-loop .mark { fill: none; stroke: var(--fg-2); stroke-width: 1.2; stroke-linecap: round; }
+.trk-loop.on .flag { fill: var(--fg-2); stroke: var(--fg-2); }
+.trk-loop.on .mark { stroke: var(--editor); }
+.trk-loop:is(:hover, :focus, .held) .flag { stroke: var(--accent); }
+.trk-loop.on:is(:hover, :focus, .held) .flag { fill: var(--accent); }
+
+/* the steps */
+.trk-cellrow { fill: var(--panel); opacity: 0.6; pointer-events: none; }
+.trk-dstep .column { fill: transparent; }
+.trk-dstep.on .column { fill: var(--sel); }
+.trk-dstep .trk-sbar { fill: color-mix(in srgb, var(--ink) 62%, var(--editor)); stroke: transparent; stroke-width: 1.5; }
+.trk-dstep.on .trk-sbar { fill: var(--ink); }
+.trk-dstep .block:hover .trk-sbar { stroke: var(--fg-2); }
+.trk-dstep .block:is(:focus, .held) .trk-sbar { stroke: var(--fg); }
+.trk-dstep.now .trk-sbar { fill: var(--now); }
+.trk-dstep.now .cellbox { stroke: var(--now); stroke-width: 1.5; }
+.trk-dstep .pitch { fill: var(--fg-2); font: 10.5px var(--font-code); pointer-events: none; }
+.trk-dstep.on .pitch { fill: var(--fg); }
+.trk-dstep .grip { fill: none; stroke: var(--editor); stroke-width: 1.5; stroke-linecap: round; opacity: 0; }
+.trk-dstep.on .grip, .trk-dstep .edge:is(:hover, :focus, .held) .grip { opacity: 0.9; }
+.trk-dstep .edge:is(:hover, :focus, .held) .hit { fill: var(--ink); opacity: 0.35; }
+.trk-dstep .cell { cursor: pointer; color: var(--ink); touch-action: none; }
+.trk-dstep .cellbox { fill: color-mix(in srgb, var(--ink) 13%, transparent); }
+.trk-dstep .cell:hover .cellbox { fill: color-mix(in srgb, var(--ink) 26%, transparent); }
+.trk-dstep.on .cellbox { fill: color-mix(in srgb, var(--ink) 30%, transparent); }
+.trk-ghost { fill: var(--ink); opacity: 0.16; pointer-events: none; }
+.trk-ghost.held { opacity: 0.24; }
+
+/* the room there is in height */
+@container trkpanel (max-height: 210px) { .trk-reads { display: none; } .trk-wave { height: 26px; } .trk-wave span { display: none; } }
+@container trkpanel (max-height: 160px) { .trk-row.extra { display: none; } }
+@container trkpanel (max-height: 96px) { .trk-ptitle { height: 20px; margin-top: -3px; } .trk-ptitle + .trk-plot { margin-top: -5px; } .trk-waves { margin: -3px 0 -5px; } .trk-wave { height: 21px; } }
+@container trkpanel (max-width: 225px) { .trk-psub, .trk-wideonly { display: none; } }
+@container trkpanel (max-width: 262px) { .trk-panel:not(.p-pulse) .trk-rowname { display: none; } .trk-row.extra { gap: 2px; } .trk-row.extra .trk-dchip { padding: 0 4.5px; } .trk-row.extra .trk-dseg button { padding: 0 5px; } .trk-shapes button { width: 18.5px; } }
+@container trkpanel (max-width: 186px) { .trk-rowname { display: none; } }
+@container trkpanel (max-width: 192px) { .trk-ptitle .trk-code, .trk-panel:not(.p-vib) .icon-btn.trk-grow { display: none; } .trk-wave { font-size: 9.5px; } .trk-row.extra .trk-dchip { padding: 0 4px; } }

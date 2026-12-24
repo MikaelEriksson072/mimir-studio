@@ -1,0 +1,33 @@
+/* SidTracker (components/tracker, spec 10.10): the tab's frame, the bar, and the channels' colours, which are the same
+ * wherever a channel is seen: in the arrangement, the patterns, the clips and the meters. The parts have files of their
+ * own (tracker-*.css), all with classes that begin with trk-. */
+:root {
+  --trk-1: #3cc9bd; --trk-2: #a98bff; --trk-3: #f0b54a; --trk-4: #4fa8f0; --trk-5: #ef72c0; --trk-6: #8fcf5a; --trk-s: #f07c5a;
+  --trk-row: 19px;
+}
+:root[data-theme="light"] { --trk-1: #0d7d71; --trk-2: #6d48d6; --trk-3: #a86a00; --trk-4: #1f6fc0; --trk-5: #c02a7a; --trk-6: #3a8a1e; --trk-s: #c4511a; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --trk-1: #0d7d71; --trk-2: #6d48d6; --trk-3: #a86a00; --trk-4: #1f6fc0; --trk-5: #c02a7a; --trk-6: #3a8a1e; --trk-s: #c4511a; } }
+
+.trk { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--editor); color: var(--fg); font-size: 12.5px; outline: none; user-select: none; }
+.trk-bar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 10px; border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
+.trk-problem { flex: none; display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 12px; color: var(--err); border-bottom: 1px solid var(--line); }
+/* (a low window: the instrument gives way first, so that some rows of the patterns are always seen) */
+.trk-body { flex: 1 0 236px; min-height: 0; display: flex; }
+.trk-foot { flex: 0 1 auto; min-height: 120px; display: flex; border-top: 1px solid var(--line); background: var(--panel); overflow: hidden; }
+.trk-todo { padding: 12px; color: var(--fg-3); }
+
+/* the app's messages, while the tab is shown: at the foot of the instrument list (SidTracker.tsx has where that is) */
+.trk-shown .toasts { right: var(--trk-msg-r, 16px); bottom: var(--trk-msg-b, 36px); }
+.trk-shown .toast { max-width: var(--trk-msg-w, 260px); }
+
+/* the sign on the tab while the song plays, as wide as the icon it stands for, and the box with Stop under it */
+.tab-sound { flex: none; display: inline-flex; align-items: flex-end; justify-content: space-between; width: 14px; height: 14px; padding: 1px; box-sizing: border-box; }
+.tab-sound i { width: 3px; height: 100%; border-radius: 1px; background: var(--ok); transform: scaleY(0.2); transform-origin: bottom; }
+.tab-stop { position: fixed; z-index: 60; display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 12px; border: 1px solid var(--line-2); border-radius: 9px; background: var(--panel-2); color: var(--fg-2); box-shadow: var(--shadow); font-size: 12.5px; white-space: nowrap; }
+.tab-stop::before { content: ''; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
+.tab-stop .btn { height: 36px; padding: 0 16px; gap: 7px; }
+
+/* the first SID doubled on the second, where two are chosen (TrkDouble.tsx) */
+.trk-double { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding-top: 9px; border-top: 1px solid var(--line); }
+.trk-double small { display: block; margin-top: 1px; color: var(--fg-3); font-size: 11px; }
+.trk-double .trk-seg button { height: 36px; color: var(--fg); }

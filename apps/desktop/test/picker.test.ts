@@ -195,6 +195,7 @@ describe('the folder kept for each kind of file', () => {
   it('knows a file\'s own kind', () => {
     expect(['a.d64', 'a.G64', 'a.d71', 'a.d81', 'a.tap', 'a.T64', 'a.crt', 'a.vsf', 'a.prg', 'a.P00', 'a.asm', 'p.mimir'].map(recentKindOfPicked))
       .toEqual(['disk', 'disk', 'disk', 'disk', 'tape', 'tape', 'crt', 'vsf', 'prg', 'prg', null, null]);
+    expect(['a.mtrk', 'a.MINS', 'a.wav'].map(recentKindOfFile)).toEqual(['tracker', 'tracker', 'prg']);
     expect(['a.crt', 'a.vsf', 'a.asm', 'p.mimir'].map(recentKindOfFile)).toEqual(['crt', 'vsf', 'prg', 'project']);
   });
   it('a tape\'s folder is not a disk\'s, and both are kept across a restart', () => {
