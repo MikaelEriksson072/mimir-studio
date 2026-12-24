@@ -100,7 +100,7 @@ describe('a program packed with Brokkr and unpacked with Sindri, as the file man
     // a jump address given is said
     const at = filePackPrefs(demo.prg, { format: 'fast', effort: 'normal', start: 0x0810 });
     expect(filePackText(await packWithBrokkr([{ name: 'raster-demo.prg', prg: demo.prg }], at), demo.prg, at)).toContain("Brokkr's fast format; it starts with a jump to $0810");
-    expect(filePackText({ ok: false, error: 'No room for the decruncher.' }, demo.prg, prefs)).toBe('No room for the decruncher.');
+    expect(filePackText({ ok: false, error: 'No room for the decruncher.', check: null }, demo.prg, prefs)).toBe('No room for the decruncher.');
   });
 
   it('a program that is not packed is said to be, and nothing is saved of it', () => {
@@ -182,6 +182,6 @@ describe('several programs packed into one file', () => {
     const packed = await packWithBrokkr(files, prefs);
     expect(packed.error).toBeUndefined();
     expect(filesPackText(packed, files, prefs)).toBe(`3 programs, ${0x102 + 0x22 + 3} bytes, packed into one file of ${packed.prg!.length} (${(100 * packed.prg!.length / (0x102 + 0x22 + 3)).toFixed(1)} %): they fill $2000-$2110; A and B both fill $20f0-$20ff, where the bytes are B's; Brokkr's fast format; it starts with a jump to $20f0, and was decrunched to the same bytes in Brokkr's emulated C64`);
-    expect(filesPackText({ ok: false, error: 'No room for the decruncher.' }, files, prefs)).toBe('No room for the decruncher.');
+    expect(filesPackText({ ok: false, error: 'No room for the decruncher.', check: null }, files, prefs)).toBe('No room for the decruncher.');
   });
 });

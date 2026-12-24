@@ -225,7 +225,7 @@ describe('the screen in the memory of a run in memory', () => {
     // what is on the screen is not among what the run changed (only $c100, $c101 and the JSR's return on the stack),
     // nor among the memory it wrote
     expect(r.other).toBe(4);
-    expect(r.wrote.some(w => w.start < 0x0800 && w.end > 0x0400)).toBe(false);
+    expect(r.wrote!.some(w => w.start < 0x0800 && w.end > 0x0400)).toBe(false);
   });
 
   it('starts as a cleared screen, and a run that leaves it so has none', () => {

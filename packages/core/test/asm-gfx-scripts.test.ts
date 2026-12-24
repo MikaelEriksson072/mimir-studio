@@ -258,7 +258,7 @@ describe('a block of graphics given a script', () => {
     const bad: BlockScript = { ...BARS, name: 'bad', source: BARS.source.replace('"#".repeat(f + 1).padEnd(24, ".")', '"#".repeat(f + 1)') };
     const r = await attach(SRC(), bad, 7);
     expect(r.text).toBeNull();
-    expect(r.problems.join()).toMatch(/a row of 1 pixel: a sprite's rows are 24 pixels/);
+    expect(r.problems!.join()).toMatch(/a row of 1 pixel: a sprite's rows are 24 pixels/);
     // the wrap alone: the block's lines are the hand's
     const b = r.wrap!.block;
     expect([b.made, b.loose]).toEqual([null, true]);
@@ -504,7 +504,7 @@ describe('a block of graphics given a script', () => {
     const src = lines('BasicUpstart2(start)', '* = $c000', 'start:  sei', '        jmp start', '// @block screen', 'screen: .byte $08, $09', '        .fill 998, $20', '// @end', '');
     const r = await attach(src, life, 5);
     expect(r.problems).toEqual([]);
-    expect(r.prints[0]).toContain('8 screens of Life and their colours (with a colour RAM each they are 16000 bytes, and where the block is there is room for 15360: one colour RAM for all the frames)');
+    expect(r.prints![0]).toContain('8 screens of Life and their colours (with a colour RAM each they are 16000 bytes, and where the block is there is room for 15360: one colour RAM for all the frames)');
     const c = checkAsm({ 'main.asm': r.text! }, 'main.asm', 'kickass'), ram = c.names.get('screen_colorram')!;
     expect([c.ok, c.names.get('screen'), ram - c.names.get('screen')!]).toEqual([true, 0xc400, 8000]);
     expect([c.asm.written[ram + 999], c.asm.written[ram + 1000]]).toEqual([1, 0]);

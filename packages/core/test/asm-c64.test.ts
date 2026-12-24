@@ -276,7 +276,7 @@ function diskWith(name: string, byte: number, id: string): Uint8Array {
 }
 
 describe.skipIf(!roms?.drive)('disks and tapes changed in the whole C64', () => {
-  const done = (c: ReturnType<typeof checkAsm>) => c.check.labels.get('done') ?? [...c.check.labels].find(([, n]) => n === 'done')?.[0];
+  const done = (c: ReturnType<typeof checkAsm>) => [...c.check.labels].find(([, n]) => n === 'done')?.[0];
 
   it('takes the disk out and puts another in, as a hand does: the drive is empty half a second, then LOAD reads the new one', () => {
     const one = diskWith('ONE', 0x11, '01'), two = diskWith('TWO', 0x22, '02');

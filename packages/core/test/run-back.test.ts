@@ -327,7 +327,7 @@ describe.skipIf(!roms)('a run backwards, its film', () => {
     if (done != null) marks.delete(done);
     expect(marks.size).toBeGreaterThan(90);
     const r = new RunBack(m, d.counts);
-    let e: BackEnd | null = null, seen = 0, last: { n: number; line: number } | null = null, moved = 0;
+    let e: BackEnd | null = null, seen = 0, last = null as { n: number; line: number } | null, moved = 0;
     const bad: { n: number; bad: number }[] = [];
     while (!(e = r.step(d.stops, () => false))) {
       const f = r.picture(), k = r.marks();

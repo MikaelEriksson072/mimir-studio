@@ -193,7 +193,7 @@ describe('another script, and scripts in series', () => {
 
 describe('a block that goes in with a script (Insert block)', () => {
   const run = (inputs: Record<string, unknown>, _p: unknown, step: { script: BlockScript; outputs: readonly string[] }) => {
-    const r = runJs(env, { source: step.script.source, lang: 'kickass', code: 'js', pads: [] }, { block: { inputs, outputs: [...step.outputs] } });
+    const r = runJs(env, { source: step.script.source, pads: [] }, { block: { inputs, outputs: [...step.outputs] } });
     return { block: r.block ?? null, problem: r.error?.msg ?? null };
   };
   const put = (lines: string, s: BlockScript, o: { at?: number; text?: string; given?: Record<string, string>; more?: { script: BlockScript; ins: Record<string, string> }[]; bins?: Record<string, Uint8Array>; lang?: ScriptLang } = {}) => {

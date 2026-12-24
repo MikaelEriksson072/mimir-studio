@@ -125,7 +125,7 @@ describe('snapshots in a script: the app\'s debugger\'s', () => {
 
   it('in Python: the same, in its own spelling', async () => {
     await loadPython();
-    const r = runPy(env, { id: 's', name: 's', lang: 'kickass', code: 'py', source: [
+    const r = runPy(env, { source: [
       'l = debug.live',
       'a, b = l.snapshots',
       'print(len(l.snapshots), a.name, b.earlier, hex(b.pc), b.peek(0x0900), l.snapshot("Snapshot 1") == a, l.snapshot("nope"), [(x.start, x.end) for x in a.diff(b)])',

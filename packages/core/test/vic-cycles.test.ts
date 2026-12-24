@@ -153,7 +153,8 @@ describe.skipIf(!roms)('the cycles of a whole C64\'s frame', () => {
     expect(off.vicCycles()).toBeNull();
     expect(off.vicCycles(true)).toBeNull();
     // (keeping them changes nothing of the run: the clock, the registers and the picture are the same)
-    expect([off.clock, off.cpu.pc, off.cpu.a]).toEqual([on.clock, on.cpu.pc, on.cpu.a]);
+    expect(off.cycles).toBeGreaterThan(2 * FRAME_CYCLES);
+    expect([off.cycles, off.cpu.pc, off.cpu.a]).toEqual([on.cycles, on.cpu.pc, on.cpu.a]);
     expect(Buffer.from(off.picture().pixels).equals(Buffer.from(on.picture().pixels))).toBe(true);
     // switched on in the middle of a run: nothing of what ran before, the cycles from there on
     off.cyclesOn = true;

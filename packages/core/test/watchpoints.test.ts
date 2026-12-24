@@ -20,7 +20,7 @@ loop:   inx             // c002
 `);
 
 const machine = () => {
-  const p = reasmDebugProgram(analyze(createProject({ name: 'p', files: [PRG] })), { entry: 0xc000 });
+  const p = reasmDebugProgram(analyze(createProject({ name: 'p', files: [PRG] })), { entryPoint: 0xc000 });
   if ('problem' in p) throw new Error(p.problem);
   return reasmMachine(p);
 };
