@@ -35,7 +35,7 @@ Pick the one you write best. [Python scripts](#g-python) says what is different 
 
 Scripts live in three places:
 
-- **The project.** A script you make is kept in the project (`.mimir.json`), with what its runs changed.
+- **The project.** A script you make is kept in the project (`.mimir`), with what its runs changed.
 - **The library.** *Save to library* writes the script to a file in the library folder
   (`Documents\Mimir\Library\Scripts`), and every project can add a copy. This is how a script is shared: the file
   is the plugin. See [The library](#g-library).

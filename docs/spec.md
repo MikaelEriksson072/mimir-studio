@@ -310,7 +310,7 @@ interface UserScript {                    // se 10.3
   links?: Addr[];                         // adresser i programmet länkade till skriptet (högerklick i .asm); visas med namnet (linkName)
   watch?: { expr: string; size?: number; ptr?: boolean }[];  // egna rader i watch-listan (det skriptet skriver hittas i koden)
   unwatch?: string[];                     // rader listan hittat i koden som tagits bort, med operanden som koden skriver den
-}                                         // id sparas i .mimir.json: patcharna med Patch.script pekar på det
+}                                         // id sparas i .mimir: patcharna med Patch.script pekar på det
 
 interface Patch {                         // som i 10.2, och:
   script?: string;                        // id för skriptet vars körning skrev byten (10.3); saknas: användarens patch
@@ -320,7 +320,7 @@ interface ScriptPad {
   name: string;                           // en etikett i koden; name_end är adressen efter den
   start: Addr; size: number;              // där den ligger medan skriptet körs, och hur stor den är
   fill?: number;                          // byten den har när en körning börjar (saknas: 0)
-  bytes?: Uint8Array;                     // vad senaste körningen lämnade i den (base64 i .mimir.json)
+  bytes?: Uint8Array;                     // vad senaste körningen lämnade i den (base64 i .mimir)
 }
 
 interface Note {
@@ -3122,7 +3122,7 @@ Kick Assembler eller 64tass: det språk projektets assembler har när patchen g�
   byten efter intervallet, och dialogen säger vilka. Den får aldrig gå utanför filen som håller intervallet eller in i
   en annan patch, och den måste skrivas i ett stycke från starten (ingen egen `.pc`). Utan kod fylls intervallet med NOP.
 - **Patchen skrivs över filens byte**, och projektet sparar den i `Project.patches`: namnet, intervallet, koden,
-  valen, byten den skrev (`bytes`) och byten den skrev över (`old`), base64 i `.mimir.json`. Analysen och allt annat
+  valen, byten den skrev (`bytes`) och byten den skrev över (`old`), base64 i `.mimir`. Analysen och allt annat
   (verifiering, Build & Run, Pack) ser alltså de patchade bytena.
 - **Listningen markerar** de patchade byten: raderna tonas, byten och kanten står i varningsfärg, och första raden
   har märket *patch namn*. Källkoden får en kommentarsrad där patchen börjar och slutar
@@ -5309,7 +5309,7 @@ mallarna har Assemblern projektets filstruktur; editorn i övrigt är skriptedit
 och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.tsx`, `store/assembler.ts`,
 `store/asmlink.ts`).
 
-- **Projektet är en mapp med sin projektfil.** `Project.asm` (`{ lang, main }`, i `<namn>.mimir.json` som `asm`) gör ett
+- **Projektet är en mapp med sin projektfil.** `Project.asm` (`{ lang, main }`, i `<namn>.mimir` som `asm`) gör ett
   projekt till ett Assembler-projekt; dess `files` är tomma, inget laddas in i det. Startfönstrets **Assembler…** öppnar
   Assemblerns sida: *New…* gör ett nytt projekt (namn, var mappen hamnar, Kick Assembler eller 64tass, git eller inte, som
   *New project*) med projektfilen och `main.asm` i: ett tomt program att börja skriva i, bara BASIC-raden som RUN startar det med och
@@ -9666,7 +9666,7 @@ raster-demo/
 ├─ build.bat / build.sh         KickAss + VICE med inställningarnas sökvägar, eller användarens egen version
 ├─ README.md
 ├─ NOTES.html                   bokmärken och kommentarer med koden runt dem (bara när det finns några; eller NOTES.txt)
-├─ raster-demo.mimir.json      projektet (kan öppnas igen)
+├─ raster-demo.mimir           projektet (kan öppnas igen)
 ├─ original/raster-demo.prg     indata
 └─ out/raster-demo.prg          verifierad om-assemblerad PRG
 ```
@@ -9733,7 +9733,7 @@ program med SYS (`sfx sys`) och ett på `$1000` utan BASIC (`sfx 0x1000`).
 
 **Användarens mallar** hålls av appen (`localStorage` `kr.buildTemplates`, `store/buildTemplates.ts`), som skriptens
 bibliotek, för alla projekt. Ett projekt som använder en mall har en kopia av den (`Project.buildTemplate`, i
-`.mimir.json`), så exporten, CLI:n och en annan dator gör samma skript (`templateScripts`, `projectScripts`); README
+`.mimir`), så exporten, CLI:n och en annan dator gör samma skript (`templateScripts`, `projectScripts`); README
 nämner mallen. En inbyggd mall i projektet görs om för projektets assembler; en användares står som den sparades
 (`assembler` säger vilken assembler den gjordes för, och redigeraren påpekar när projektet har en annan).
 
@@ -11857,6 +11857,9 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `project:open` | renderer → main | `{ path? }` → `{ path, project, home }` (dialog om sökväg saknas; en sökväg måste ligga i en mapp vald i sessionen eller vara ett projekt öppnat förut); projektets mapp är där det som skrivs hamnar från och med nu (13.10) |
 | `project:save` | renderer → main | `{ project, path? }` → `{ path }` |
 | `project:start` | renderer → main | → `{ last, resume, recent, parent }`: det startskärmen erbjuder (13.10) |
+| `project:asked` | renderer → main | → sökväg eller null: projektfilen Mimir startades med, eller fick medan den kör (13.10c), sägs en gång; dess mapp får sedan användas i sessionen |
+| `project:ask` | main → renderer | en projektfil dubbelklickades medan Mimir kör: `project:asked` ger den (13.10c) |
+| `project:rename` | renderer → main | → `{ name, dir, file }`: det öppna projektets `.mimir.json` döpt om till `<namn>.mimir` (13.10c) |
 | `project:create` | renderer → main | `{ name, parent, project, gather?, git? }` → `{ home, moved, git? }`: ett nytt projekts mapp med projektet sparat i, och arbetet utan projekt flyttat dit; med `git` också ett git-förråd i mappen (13.10b), och `git` i svaret säger hur det gick |
 | `project:parent` | renderer → main | → `{ dir }`: mappen ett nytt projekts mapp läggs i, vald i en mappdialog (`null` om den avbryts) |
 | `project:unsaved` | renderer → main | arbete utan projekt från och med nu |
@@ -11956,7 +11959,7 @@ får väljas) som visar allt Mimir öppnar, och varje fils **filändelse** avgö
 | `.crt` | en cartridge, ett projekt för sig (13.9) |
 | `.d64` | en diskavbild som monteras (13.5) |
 | `.tap`, `.t64` | en bandavbild (TAP) eller ett T64-arkiv som läggs i datasetten (13.5e, 13.5j) |
-| `.json` | ett Mimir-projekt (`.mimir.json`), som *Open project…* öppnar det (13.10) |
+| `.mimir`, `.json` | ett Mimir-projekt (`.mimir`, eller `.mimir.json` från en äldre Mimir, 13.10c), som *Open project…* öppnar det (13.10) |
 | `.asm` | en Kick Assembler-källa som **Brokkr** packar: *Pack a file* (13.8b) öppnas över arbetet med källan vald och Brokkr som packare; KickAss.jar assemblerar den där den ligger och Brokkr packar PRG:n |
 | annan eller ingen | läses som en PRG (en snapshot eller cartridge känns ändå igen på huvudet, som när den släpps i fönstret) |
 
@@ -15685,12 +15688,12 @@ EasyFlash-skivan OneLoad64 (64 banker, 127 chip) och Pitfall (en bank) blir iden
 
 ### 13.10 Projekt och startskärmen
 
-Ett **projekt** är en egen mapp, döpt efter projektet, med projektfilen `<namn>.mimir.json` i och det Mimir skriver
+Ett **projekt** är en egen mapp, döpt efter projektet, med projektfilen `<namn>.mimir` (13.10c) i och det Mimir skriver
 för det i mappar där:
 
 ```
 <namn>\
-  <namn>.mimir.json   projektet (filerna, etiketter, kommentarer, bokmärken, patchar …), sparat medan du arbetar
+  <namn>.mimir        projektet (filerna, etiketter, kommentarer, bokmärken, patchar …), sparat medan du arbetar
   source\             Kick Assembler-exporten (Ctrl+E skriver hit utan dialog)
   build\              KickAss.jar:s bygge vid varje verifiering (F7, F5), samma mapp varje gång
   packed\             den packade filen, när ingen annan mapp är vald i Pack-vyn (13.8)
@@ -15887,6 +15890,39 @@ som ändrad och blir en commit att pusha, rutan i en ren mapp säger att man kli
 visar dess fil och ändringar, den första commiten jämförs med ingenting, Ctrl+klick jämför två commitar och *Compared
 with* jämför med mappen; utan projekt säger fliken att det behövs ett och visar formuläret med rutan.
 
+### 13.10c Projektfilen (.mimir)
+
+2026-12-24, användaren: *"Just nu är mimir projekts, sparade som json filer. Men json kan vara vad som helst, skulle det
+inte vara bra att ha ett egen format som visar att det är ett mimir projekt? […] skapa ett format(innehållet är det
+samma). Med en egen ikon."*
+
+Projektfilen heter `<namn>.mimir`. Innehållet är detsamma som i `<namn>.mimir.json`, som den hette till och med 0.15.1:
+JSON med `"format": "mimir-project"`, så git visar ändringar i den som förut. Namnen finns på ett ställe
+(`packages/core/src/project.ts`): `PROJECT_EXT`, `projectFileName`, `isProjectFile` (`.mimir` eller `.mimir.json`: filer som
+skript, MCP-klienter och diskexporten låter bli) och `opensAsProject` (dessutom varje annan `.json`, som
+`.krproj.json`; en som inte är ett projekt nekas när den läses). `projectFileIn` (`shared/projects.ts`) väljer en mapps
+projektfil: den som heter som mappen, `.mimir` före `.mimir.json`, annars den första.
+
+**Äldre projekt** öppnas som förut, och sparas i filen de har: Mimir döper inte om något av sig själv. Projektknappens
+meny (och kommandopaletten) har då **Rename the project file to \<namn\>.mimir**: den senaste ändringen sparas, filen
+döps om där den ligger och projektet behåller sin plats i listan. Finns `<namn>.mimir` redan sägs det, och inget skrivs
+över. Mimir 0.15.1 och äldre visar inte `.mimir` i sina dialoger. Ett nytt projekt skapas inte i en mapp som har ett
+projekt av samma namn, vilken av ändelserna det än har.
+
+**Ikonen** är ett pappersark med vikt hörn och logotypen på (`build/project.ico`, ritad av `scripts/make-icons.cjs`; under
+48 px `build/project.svg`, där bilden skulle bli suddig). Installationsprogrammet registrerar ändelsen för användaren
+(`fileAssociations` i `electron-builder.yml`, klassen `MimirStudio.Project`): Utforskaren visar ikonen och typen *Mimir
+project*, och **dubbelklick** öppnar projektet. Den portabla exe-filen registrerar inget. Avinstallationen tar bort det.
+
+**Dubbelklick** startar Mimir med filens sökväg (`projectOfArgs`). Kör Mimir redan (samma inställningsmapp) får den
+filen och den nya avslutas (`requestSingleInstanceLock`, `second-instance`): fönstret kommer fram och öppnar projektet, som
+*Open project…* gör. En fråga om osparat arbete som står öppen besvaras först, och är projektet redan öppet sägs bara
+det. En Mimir som startas utan fil medan en annan kör öppnas som förut.
+
+**Test:** `test/main.test.ts` (*projects*): namnen, mappens fil, startens argument, omdöpningen. `e2e/project-file.spec.ts`:
+Mimir startad med en projektfil, en till medan den kör (samma fönster, också på startskärmen, samma projekt igen, en fil
+som inte finns), och ett äldre projekt som öppnas, sparas och döps om från menyn.
+
 ### 13.11 MCP-server (AI-klienter arbetar i projektet)
 
 *(2026-12-19, steg 1. Användaren frågade vad MCP-stödet i en liknande IDE, X64 IDE, är till för och om Mimir borde ha
@@ -16072,7 +16108,7 @@ och ett kommando.
   vad klienterna frågat (`stopMcpScript`, som bara stoppar klientens skript). Det en körning får (disken, ROM-
   filerna, laddarna, exporten, bygget, musiken, biblioteket, blocken och resten, var och en när koden nämner den)
   sätts ihop av `scriptRunExtras` i `App.tsx`, som *Run* i Scripts-fliken nu också använder.
-- **`mimir mcp <fil.prg | cartridge.crt | projekt.mimir.json>...`** (CLI:t, `packages/cli`) är en MCP-server över
+- **`mimir mcp <fil.prg | cartridge.crt | projekt.mimir>...`** (CLI:t, `packages/cli`) är en MCP-server över
   stdio för filerna kommandot fick: de analyseras som appen analyserar dem, och klienten får de sju verktyg som
   läser (`MCP_FILE_TOOLS`: `project_overview`, `listing`, `blocks`, `xrefs`, `memory` utan `live`, `search`,
   `problems`), besvarade av samma `mcpRead` som fönstret använder. Inget ändras, byggs eller körs, och ingen app

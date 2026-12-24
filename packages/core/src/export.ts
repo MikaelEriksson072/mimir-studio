@@ -6,7 +6,7 @@ import { assemblerOf, isTass } from './render/dialect';
 import { originalTemplate, renderTemplate, sfxEntry, templateText } from './build-template';
 import { makePrg } from './c64/prg';
 import { cartridgeSource, chipFromPrg, crtBase, crtOutputName, crtSourceName, describeCrt, parseCrt, rebuildCrt, type Crt } from './c64/crt';
-import { serializeProject } from './project';
+import { projectFileName, serializeProject } from './project';
 import { NOTES_TEXT_FILE, notesExport, notesFor } from './notes-doc';
 import { patchEnd, patchFileName, patchSource, projectUnpatched } from './patch';
 
@@ -136,7 +136,7 @@ export function exportFiles(project: Project, R: RenderResult, S: Settings, veri
   const out: Vfs = { ...R.files, ...cartridgeFiles(project, R, S)?.files, ...projectTextFiles(project, R, S) };
   const notes = notesExport(project, R, S, generated);
   if (notes) out[notes[0]] = notes[1];
-  out[`${project.name}.mimir.json`] = JSON.stringify(serializeProject(project), null, 1);
+  out[projectFileName(project.name)] = JSON.stringify(serializeProject(project), null, 1);
   // the input files as they were loaded; each patch as a source of its own, for the project's assembler
   for (const f of projectUnpatched(project)) out[`original/${f.name}`] = makePrg(f.load, f.bytes);
   if (project.cart) out[`original/${project.cart.name}`] = project.cart.crt;

@@ -250,7 +250,7 @@ const asmInfo = z.object({
   driveBreaks: driveBreaks.optional().catch(undefined),
 });
 
-/** .mimir.json on disk (and a .krproj.json saved before the rename) */
+/** .mimir on disk (and a .mimir.json, or a .krproj.json saved before the rename) */
 export const serializedProjectSchema = z.object({
   format: z.enum(['mimir-project', LEGACY_PROJECT_FORMAT]),
   version: z.literal(1),

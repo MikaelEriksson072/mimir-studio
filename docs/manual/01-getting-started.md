@@ -69,7 +69,7 @@ area: the start screen
 
 1. **Continue** — the project you worked on last, with its folder. Click it, or press `Enter`, to go on with it.
 2. **New project…** — creates a project in a folder of its own.
-3. **Open project…** — opens a project file (`.mimir.json`) from anywhere.
+3. **Open project…** — opens a project file (`.mimir`) from anywhere.
 4. **Without a project** — work without a project folder, starting with the showcase demo. Once Mimir keeps such
    work, a card shows it here instead.
 5. **Quick work** — an empty Mimir without a project, ready for a file.
@@ -110,9 +110,17 @@ If a project of the same name is already in that folder, nothing is created, and
 
 ### Opening a project
 
-Click **Open project…** and pick a `.mimir.json` file, or open it with **Smart attach…** in the **File** menu. A project
+Double-click the project file (`.mimir`) in Windows' File Explorer. It has an icon of its own, a sheet of paper with
+Mimir's logo. If Mimir is running already, the project opens in its window. The installer sets this up; the portable
+version does not.
+
+Or click **Open project…** and pick the file, or open it with **Smart attach…** in the **File** menu. A project
 file dropped on Mimir's window opens too, but as work without a project, because Mimir does not know its folder;
 `Ctrl+S` makes a project of it.
+
+Mimir 0.15.1 and older called the project file `<name>.mimir.json`. Such a project opens as before and keeps its file.
+To give it the new name, click the project's name in the title bar and choose **Rename the project file to
+\<name\>.mimir**. Older versions of Mimir do not list the new files.
 
 ### Work without a project
 
@@ -574,7 +582,7 @@ the blocks you marked, the names, the comments, the bookmarks and the project's 
 
 | In the folder | What it is |
 | --- | --- |
-| `<name>.mimir.json` | The project file. Open it to open the project. |
+| `<name>.mimir` | The project file. Open it, or double-click it in Windows, to open the project. |
 | `source` | The source the export writes (`Ctrl+E` writes it here without asking). |
 | `build` | What the assembler builds when you verify (`F7`) or Build & Run (`F5`). |
 | `packed` | The packed file. |

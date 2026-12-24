@@ -19,7 +19,7 @@ describe('what Open in Mimir opens a file as', () => {
     expect([mode('side1.d64', 'd64'), mode('prot.G64', 'g64'), mode('game.tap', 'tap'), mode('games.t64', 't64')]).toEqual(['disk', 'disk', 'tape', 'tape']);
     expect(['main.asm', 'demo.s', 'macros.inc', 'irq.a', 'x.tas', 'lib.lib', 'x.a65'].map(n => mode(n))).toEqual(Array(7).fill('source'));
     expect(['build.bat', 'notes.txt', 'Makefile', 'README', 'x.sym', 'run.sh'].map(n => mode(n))).toEqual(Array(6).fill('text'));
-    expect([mode('demo.mimir.json'), mode('project.json')]).toEqual(['project', 'project']);
+    expect([mode('demo.mimir'), mode('demo.mimir.json'), mode('project.json')]).toEqual(['project', 'project', 'project']);
   });
 
   it('says why it does not open what it cannot', () => {
@@ -50,7 +50,7 @@ describe('what Open in Mimir opens a file as', () => {
     expect([names(g.programs), g.sources, g.projects, g.problem]).toEqual([['game.prg', 'side1.d64', 'game.tap'], [], [], null]);
     expect(names(mimirOpenGroups(of('main.asm', 'irq.asm')).sources)).toEqual(['main.asm', 'irq.asm']);
     expect(mimirOpenGroups(of('main.asm', 'game.prg')).problem).toBe('Open one kind at a time: sources (main.asm) open in the Assembler, programs, disks and tapes (game.prg) in the re-assembler. Mark only one kind');
-    expect(mimirOpenGroups(of('a.mimir.json', 'b.mimir.json')).problem).toMatch(/^Open one kind at a time: a project file \(a\.mimir\.json\)/);
+    expect(mimirOpenGroups(of('a.mimir', 'b.mimir')).problem).toMatch(/^Open one kind at a time: a project file \(a\.mimir\)/);
   });
 
   it('names the sources in their project\'s folder as the Assembler does', () => {

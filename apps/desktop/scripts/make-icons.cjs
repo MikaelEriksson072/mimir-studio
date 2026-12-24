@@ -2,13 +2,17 @@
  * build/icon.ico (16-256 px, PNG frames), which electron-builder takes. From 48 px up the icon is the picture
  * build/logo.jpg, a square of it set into the tile; below that the rune would blur, so those sizes are build/icon.svg,
  * the same logo drawn as a vector (as the title bar draws it, src/components/Logo.tsx).
- * Run from apps/desktop: npx electron scripts/make-icons.cjs */
+ * And build/project.ico, the icon of a project file (.mimir) in Windows' Explorer: a sheet of paper with the logo on it,
+ * build/project.svg below 48 px.
+ * Run from apps/desktop: npx electron scripts/make-icons.cjs [app | project] (both when neither is said) */
 const { app, BrowserWindow } = require('electron');
 const { readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 const build = join(__dirname, '..', 'build');
 const vector = readFileSync(join(build, 'icon.svg'), 'utf8');
+const sheet = readFileSync(join(build, 'project.svg'), 'utf8');
+const ONLY = process.argv.find(a => a === 'app' || a === 'project');
 const SIZES = [256, 128, 64, 48, 32, 24, 16];
 /** the smallest size drawn from the picture */
 const PICTURE_FROM = 48;
@@ -23,6 +27,16 @@ function picture() {
     + `<rect ${tile} fill="#000"/>`
     + `<image clip-path="url(#t)" href="${jpg}" x="${0.75 - CROP.x * k}" y="${0.75 - CROP.y * k}" width="${LOGO.width * k}" height="${LOGO.height * k}" preserveAspectRatio="none"/>`
     + `<rect ${tile} fill="none" stroke="#5fd8ff" stroke-opacity="0.2" stroke-width="0.25"/></svg>`;
+}
+
+/** the sheet of project.svg with the picture in a tile of its own */
+function projectPicture() {
+  const jpg = `data:image/jpeg;base64,${readFileSync(join(build, 'logo.jpg')).toString('base64')}`;
+  const side = 13.6, x = 12 - side / 2, y = 7.9, k = side / CROP.side, tile = `x="${x}" y="${y}" width="${side}" height="${side}" rx="2.6"`;
+  const paper = sheet.slice(sheet.indexOf('<path'), sheet.indexOf('<rect')).replace(/stroke-width="0.7"/g, 'stroke-width="0.4"');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><clipPath id="t"><rect ${tile}/></clipPath></defs>${paper}`
+    + `<rect ${tile} fill="#000"/>`
+    + `<image clip-path="url(#t)" href="${jpg}" x="${x - CROP.x * k}" y="${y - CROP.y * k}" width="${LOGO.width * k}" height="${LOGO.height * k}" preserveAspectRatio="none"/></svg>`;
 }
 
 /** An .ico of PNG frames (Windows Vista and later read them at every size). */
@@ -43,10 +57,9 @@ function ico(frames) {
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 600, height: 600, transparent: true, frame: false, useContentSize: true, webPreferences: { offscreen: true } });
-  const big = picture();
-  /** the logo drawn at `size` pixels, as PNG */
-  const draw = async size => {
-    const svg = size >= PICTURE_FROM ? big : vector;
+  /** an icon drawn at `size` pixels, as PNG: `big` from PICTURE_FROM up, `small` below */
+  const draw = async (size, big, small) => {
+    const svg = size >= PICTURE_FROM ? big : small;
     win.setContentSize(size, size);
     const page = `<!doctype html><html><body style="margin:0;background:transparent;overflow:hidden"><div style="width:${size}px;height:${size}px">${svg.replace('<svg ', `<svg width="${size}" height="${size}" `)}</div></body></html>`;
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
@@ -55,15 +68,25 @@ app.whenReady().then(async () => {
     const s = img.getSize();
     return (s.width === size ? img : img.resize({ width: size, height: size, quality: 'best' })).toPNG();
   };
-  writeFileSync(join(build, 'icon.png'), await draw(512));
-  const frames = [];
-  for (const size of SIZES) frames.push({ size, png: await draw(size) });
-  writeFileSync(join(build, 'icon.ico'), ico(frames));
+  /** its frames, written as build/<name>.ico */
+  const icon = async (name, big, small) => {
+    const frames = [];
+    for (const size of SIZES) frames.push({ size, png: await draw(size, big, small) });
+    writeFileSync(join(build, `${name}.ico`), ico(frames));
+    return frames;
+  };
+  let frames = [];
+  if (ONLY !== 'project') {
+    const big = picture();
+    writeFileSync(join(build, 'icon.png'), await draw(512, big, vector));
+    frames = await icon('icon', big, vector);
+  }
+  if (ONLY !== 'app') frames = await icon('project', projectPicture(), sheet);
   if (process.env.PREVIEW) {
-    // a sheet of every size, for a look at the logo
-    const sheet = `<!doctype html><html><body style="margin:0;background:#121218;display:flex;gap:16px;align-items:flex-end;padding:16px">${SIZES.map(s => `<img width="${s}" height="${s}" src="data:image/png;base64,${frames.find(f => f.size === s).png.toString('base64')}">`).join('')}<div style="background:#f4f4f8;padding:12px;border-radius:10px;display:flex;gap:12px;align-items:flex-end">${[64, 32, 16].map(s => `<img width="${s}" height="${s}" src="data:image/png;base64,${frames.find(f => f.size === s).png.toString('base64')}">`).join('')}</div></body></html>`;
+    // a page of every size, for a look at the icon drawn last
+    const page = `<!doctype html><html><body style="margin:0;background:#121218;display:flex;gap:16px;align-items:flex-end;padding:16px">${SIZES.map(s => `<img width="${s}" height="${s}" src="data:image/png;base64,${frames.find(f => f.size === s).png.toString('base64')}">`).join('')}<div style="background:#f4f4f8;padding:12px;border-radius:10px;display:flex;gap:12px;align-items:flex-end">${[64, 32, 16].map(s => `<img width="${s}" height="${s}" src="data:image/png;base64,${frames.find(f => f.size === s).png.toString('base64')}">`).join('')}</div></body></html>`;
     win.setContentSize(820, 300);
-    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(sheet)}`);
+    await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
     await new Promise(r => setTimeout(r, 200));
     writeFileSync(process.env.PREVIEW, (await win.webContents.capturePage()).toPNG());
   }

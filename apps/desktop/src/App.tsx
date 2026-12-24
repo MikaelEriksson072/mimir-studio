@@ -6,7 +6,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, sameMedia, detectPacking, makePrg, mergeOverride, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
+  asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, sameMedia, detectPacking, makePrg, mergeOverride, opensAsProject, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
   formatOverride, openC64File, reasmTapeLoad, reasmDiskLoad, startsAsItLoads, repairKeyTrack, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
   patchAt, patchEnd, patchesOn, patchFileName, patchPrg, planPatch, switchPatch, withoutPatch, withPatch, cheatName, cheatRuns, type Cheat, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
@@ -241,7 +241,7 @@ const NO_CONDS: Readonly<Record<number, BreakCond>> = {};
 const NO_BREAK_INFO: Readonly<Record<string, BreakInfo>> = {};
 /** an Assembler project's commands: those that are not of the analysis, the re-assembly or the listing (its own Run,
  *  Build and Debug come first) */
-const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
+const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'project-rename', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
 
 /** what the workspace says when it opens (from the start screen); `n` tells two of the same apart */
 type Note = { text: string; n: number };
@@ -2175,6 +2175,33 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       if (r) { setMediaReady(false); enter(r.project, r.home); resetView(); setExportDir(null); toast(`Opened the project ${r.home.name} (${r.home.dir})`, 'ok'); void restoreMedia(r.project); }
     } catch (e) { toast(errorText(e), 'err'); }
   };
+  /* ---- a project file double-clicked in Windows (13.10c): Mimir was started with it (the start screen opens it), or is
+     given it while it runs. A question about unsaved work that is open is answered first; the project that is open
+     already stays as it is ---- */
+  const [projectAsks, setProjectAsks] = useState(1);
+  useEffect(() => kr?.onProjectAsk(() => setProjectAsks(n => n + 1)), []);
+  const questionOpen = !!(unsavedAsk || saveFirst || closeAsk);
+  const openAskedProject = async () => {
+    const file = await kr?.projectAsked().catch(() => null);
+    if (!file) return;
+    if (home && file.toLowerCase() === home.file.toLowerCase()) { toast(`The project ${home.name} is open already`, 'info'); return; }
+    await useAsmLink.getState().flush().catch(() => null);
+    setModal(null);
+    await openProject(file);
+  };
+  useEffect(() => { if (!questionOpen) void later.current.openAskedProject(); }, [projectAsks, questionOpen]);
+  /** the project file of an older Mimir (`.mimir.json`) named as Mimir names them now (`.mimir`): the project's last
+   *  change is saved first, and what is saved from then on goes to the new name */
+  const renameProjectFile = async () => {
+    if (!kr || !home) return;
+    if (await saveNow()) return;
+    try {
+      const now = await kr.renameProjectFile();
+      if (pending.current.home) pending.current.home = now;
+      setHome(now);
+      toast(`The project file is ${projectFileName(now.name)} now (${now.dir})`, 'ok');
+    } catch (e) { toast(errorText(e), 'err'); }
+  };
   /* ---- Continue in the Assembler (spec 10.7): an Assembler project of the re-assembled program, its blocks marked ---- */
   const [asmContinue, setAsmContinue] = useState<AsmContinueInfo | null>(null);
   const startContinue = async () => {
@@ -2219,7 +2246,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       }
       const buf = new Uint8Array(await f.arrayBuffer());
       try {
-        if (/\.json$/i.test(f.name)) {
+        if (opensAsProject(f.name)) {
           const p = deserializeProject(JSON.parse(new TextDecoder().decode(buf)) as SerializedProject);
           if (!askFirst(f.name, !!home, () => later.current.openDroppedProject(p, f.name))) openDroppedProject(p, f.name);
           continue;
@@ -6324,8 +6351,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** the actions as this render has them: an answer to "The work is not saved" goes on with the work as it is then (a
    *  project made of it first) */
-  const later = useRef({ addFiles, loadDemo, openDroppedProject, putInOpened });
-  later.current = { addFiles, loadDemo, openDroppedProject, putInOpened };
+  const later = useRef({ addFiles, loadDemo, openDroppedProject, openAskedProject, putInOpened });
+  later.current = { addFiles, loadDemo, openDroppedProject, openAskedProject, putInOpened };
   const saveSettings = async (s: Settings, prefs: AppPrefs, asm: AsmSettings | null) => {
     const tc = pickToolchain(s);
     try { setToolchain(kr ? await kr.setSettings(tc) : tc); } catch (e) { toast(`Toolchain settings rejected: ${errorText(e)}`, 'err'); return; }
@@ -6488,6 +6515,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       ...(disk ? [{ id: 'ultimate-disk', label: `C64 Ultimate: put ${disk.name}, the disk in Mimir's drive 8, in its drive A`, run: () => { const type = ultimateDiskType(disk.name) ?? (disk.img.format === 'G64' ? 'g64' : 'd64'); void ultimateDo(`Sending ${disk.name}`, { op: 'mount', drive: 'a', image: disk.bytes, type }).then(r => { if (!r.ok) { toast(r.error, 'err'); return; } const at = ultimateDriveSaid('a', r.drives); toast(`${disk.name} is in ${at.name} of ${ultimateName(ultHost)}: a copy on the device${at.off ? `. But ${at.off}` : ''}`, at.off ? 'warn' : 'ok'); }); } }] : []),
     ] : []),
   ];
+  /** the command that names an older Mimir's project file (`.json`) as Mimir names them now; null: it is a `.mimir` */
+  const oldProjectFile = home && /\.json$/i.test(home.file) ? `Rename the project file to ${projectFileName(home.name)} (it is ${home.file.split(/[\\/]/).pop()})` : null;
   const allCommands: Command[] = [
     { id: 'smart', label: 'Smart attach: open any file as its extension says (PRG, snapshot, cartridge, D64, G64, TAP, project; Brokkr packs a .asm)…', run: () => void smartAttach() },
     { id: 'open', label: 'Open PRG files…', key: 'Ctrl+O', run: () => void openPrgs(false) },
@@ -6644,9 +6673,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'build-template-new', label: 'New build template from the original build.bat and build.sh', run: () => openTemplates('new') },
     ...(!project.cart && project.buildTemplate?.builtIn !== 'exomizer' ? [{ id: 'build-template-exomizer', label: 'Build scripts: pack the program with Exomizer and start the packed file (the template Pack with Exomizer)', run: () => applyTemplate(builtInTemplate('exomizer', S, false)) }] : []),
     ...(project.buildTemplate ? [{ id: 'build-template-off', label: `Build scripts: generated from the settings again (not from the template "${project.buildTemplate.name}")`, run: () => applyTemplate(null) }] : []),
-    { id: 'save', label: home ? `Save project (${home.name}.mimir.json; Mimir also saves as you work)` : 'Save: create a project from this work (a folder of its own)…', key: 'Ctrl+S', run: () => void saveProject() },
-    { id: 'save-copy', label: 'Save a copy of the project file (.mimir.json)…', run: () => void saveProjectCopy() },
-    { id: 'openproj', label: 'Open project (.mimir.json)…', run: () => void openProject() },
+    { id: 'save', label: home ? `Save project (${home.file.split(/[\\/]/).pop()}; Mimir also saves as you work)` : 'Save: create a project from this work (a folder of its own)…', key: 'Ctrl+S', run: () => void saveProject() },
+    { id: 'save-copy', label: 'Save a copy of the project file (.mimir)…', run: () => void saveProjectCopy() },
+    { id: 'openproj', label: 'Open project (.mimir)…', run: () => void openProject() },
+    ...(oldProjectFile ? [{ id: 'project-rename', label: oldProjectFile, run: () => void renameProjectFile() }] : []),
     ...(home ? [{ id: 'reveal', label: `Show the project folder (${home.dir})`, run: () => void kr?.revealProject().catch((e: unknown) => toast(errorText(e), 'err')) }] : []),
     { id: 'start-screen', label: home ? 'Close the project: the start screen (new project, recent projects)' : 'The start screen (new project, open, recent projects)', run: () => void toStartScreen() },
     { id: 'settings', label: 'Settings', key: 'Ctrl+,', run: () => setModal('settings') },
@@ -7412,7 +7442,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         // (two projects of one name: each with its folder)
         const twice = (n: string) => others.filter(r => r.name === n).length > 1;
         return [
-          ...(home ? [{ label: 'Show the project folder', icon: 'folder', run: () => void kr?.revealProject().catch((err: unknown) => toast(errorText(err), 'err')) } as MenuItem, { sep: true } as MenuItem] : []),
+          ...(home ? [{ label: 'Show the project folder', icon: 'folder', run: () => void kr?.revealProject().catch((err: unknown) => toast(errorText(err), 'err')) } as MenuItem,
+            ...(oldProjectFile ? [{ label: oldProjectFile, run: () => void renameProjectFile() } as MenuItem] : []), { sep: true } as MenuItem] : []),
           ...(others.length ? [{ header: 'Projects opened last' } as MenuItem, ...others.map((r): MenuItem => ({ label: twice(r.name) ? `${r.name} (${r.dir})` : r.name, icon: r.asm ? 'code' : 'folder', run: () => void openProject(r.file) }))] : []),
           { label: 'Open project…', run: () => void openProject() },
           { sep: true },

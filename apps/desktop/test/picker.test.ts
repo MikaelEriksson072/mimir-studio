@@ -99,8 +99,8 @@ describe('the answer', () => {
 describe('a file to save as', () => {
   const f = folder();
   it('suggests the name of the dialog\'s defaultPath, in its folder, there or not', () => {
-    expect(pickerQuestion(5, { title: 'Save Mimir project', defaultPath: join(f.dir, 'game.mimir.json'), filters: [{ name: 'Mimir project', extensions: ['json'] }] }, true))
-      .toEqual({ id: 5, title: 'Save Mimir project', folder: false, many: false, filters: [{ name: 'Mimir project', extensions: ['json'] }], start: f.dir, name: 'game.mimir.json', save: true });
+    expect(pickerQuestion(5, { title: 'Save Mimir project', defaultPath: join(f.dir, 'game.mimir'), filters: [{ name: 'Mimir project', extensions: ['mimir'] }] }, true))
+      .toEqual({ id: 5, title: 'Save Mimir project', folder: false, many: false, filters: [{ name: 'Mimir project', extensions: ['mimir'] }], start: f.dir, name: 'game.mimir', save: true });
     // (a file there: still the name suggested, to be written over once said yes to)
     expect(pickerQuestion(5, { defaultPath: f.prg }, true)).toMatchObject({ start: f.dir, name: 'raster.prg', save: true });
     // (its folder not there: the nearest one above it that is)
@@ -193,9 +193,9 @@ describe('asking the window', () => {
 
 describe('the folder kept for each kind of file', () => {
   it('knows a file\'s own kind', () => {
-    expect(['a.d64', 'a.G64', 'a.d71', 'a.d81', 'a.tap', 'a.T64', 'a.crt', 'a.vsf', 'a.prg', 'a.P00', 'a.asm', 'p.mimir.json'].map(recentKindOfPicked))
+    expect(['a.d64', 'a.G64', 'a.d71', 'a.d81', 'a.tap', 'a.T64', 'a.crt', 'a.vsf', 'a.prg', 'a.P00', 'a.asm', 'p.mimir'].map(recentKindOfPicked))
       .toEqual(['disk', 'disk', 'disk', 'disk', 'tape', 'tape', 'crt', 'vsf', 'prg', 'prg', null, null]);
-    expect(['a.crt', 'a.vsf', 'a.asm', 'p.mimir.json'].map(recentKindOfFile)).toEqual(['crt', 'vsf', 'prg', 'project']);
+    expect(['a.crt', 'a.vsf', 'a.asm', 'p.mimir'].map(recentKindOfFile)).toEqual(['crt', 'vsf', 'prg', 'project']);
   });
   it('a tape\'s folder is not a disk\'s, and both are kept across a restart', () => {
     const user = tmp(), tapes = tmp(), disks = tmp(), carts = tmp();

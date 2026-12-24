@@ -13,6 +13,8 @@ export const CHANNELS = {
   projectOpen: 'project:open',
   projectSave: 'project:save',
   projectStart: 'project:start',
+  projectAsked: 'project:asked',
+  projectRename: 'project:rename',
   projectCreate: 'project:create',
   projectParent: 'project:parent',
   projectUnsaved: 'project:unsaved',
@@ -108,6 +110,8 @@ export const CHANNELS = {
   /** main -> renderer */
   fsChanged: 'fs:changed',
   viceQuicksaved: 'vice:quicksaved',
+  /** a project file was double-clicked while Mimir runs: `projectAsked` gives it */
+  projectAsk: 'project:ask',
   windowClosing: 'window:closing',
   mcpCall: 'mcp:call',
   mcpCancel: 'mcp:cancel',
@@ -117,7 +121,7 @@ export const CHANNELS = {
   pickerAsk: 'picker:ask',
 } as const;
 
-export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'window:closing' | 'ultimate:stream' | 'files:progress' | 'mcp:call' | 'mcp:cancel' | 'term:data' | 'term:exit' | 'picker:ask'>;
+export type InvokeChannel = Exclude<(typeof CHANNELS)[keyof typeof CHANNELS], 'fs:changed' | 'vice:quicksaved' | 'project:ask' | 'window:closing' | 'ultimate:stream' | 'files:progress' | 'mcp:call' | 'mcp:cancel' | 'term:data' | 'term:exit' | 'picker:ask'>;
 
 /** The page's answer when its window is to close (electron/main/closing.ts): `close`, it closes now; else it waits
  *  (the page asks the user, and answers again) */
@@ -128,7 +132,7 @@ export interface WindowCloseRequest { close: boolean }
 export interface ProjectOpenRequest { path?: string }
 export interface ProjectOpenResult { path: string; project: Project; home: ProjectHome }
 
-/** A project: its name, its folder and its project file (`<name>.mimir.json` in the folder) */
+/** A project: its name, its folder and its project file (`<name>.mimir` in the folder) */
 export interface ProjectHome { name: string; dir: string; file: string }
 /** a project opened before; `exists`: its project file is still there; `asm`: an Assembler project (spec 10.7) */
 export interface RecentProject extends ProjectHome { opened: number; exists: boolean; asm: boolean }
@@ -144,7 +148,7 @@ export interface ProjectStartInfo {
   parent: string;
 }
 /**
- * A new project: the folder `<parent>/<name>` with `project` saved in it as `<name>.mimir.json`. `parent` is the one
+ * A new project: the folder `<parent>/<name>` with `project` saved in it as `<name>.mimir`. `parent` is the one
  * the start info gave or one picked with project:parent. `gather`: the work done without a project that moves into it,
  * the folder of the last export (copied to source/), of the last build (build/) and the packed file (packed/).
  */
@@ -770,6 +774,11 @@ export interface KrApi {
   saveProject(req: ProjectSaveRequest): Promise<ProjectSaveResult | null>;
   /** what the start screen offers: what was worked on last, the projects opened last */
   projectStart(): Promise<ProjectStartInfo>;
+  /** the project file Mimir was started with, or was given while it runs (a double-click in Windows), told once;
+   *  null: none. `openProject` opens it */
+  projectAsked(): Promise<string | null>;
+  /** the open project's file, a `.mimir.json` of an older Mimir, renamed to `<name>.mimir`; the project's new home */
+  renameProjectFile(): Promise<ProjectHome>;
   /** a new project's folder, with the project saved in it (and the work without a project moved there) */
   createProject(req: ProjectCreateRequest): Promise<ProjectCreateResult>;
   /** a folder dialog for where a new project's folder goes; null: cancelled */
@@ -836,6 +845,9 @@ export interface KrApi {
   favouriteQuicksave(req: QuicksaveFavouriteRequest): Promise<QuicksaveEntry[]>;
   /** VICE's character ROM, for drawing screens in the Graphics tab */
   charRom(): Promise<CharRomResult>;
+  /** Subscribe to a project file opened from Windows while Mimir runs (`projectAsked` gives it); returns an unsubscribe
+   *  function. */
+  onProjectAsk(cb: () => void): () => void;
   /** Subscribe to new VICE quicksaves; returns an unsubscribe function. */
   onQuicksave(cb: (e: QuicksaveEvent) => void): () => void;
   /** Subscribe to file-watcher events for exported project folders; returns an unsubscribe function. */

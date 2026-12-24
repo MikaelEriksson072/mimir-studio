@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import {
-  addDecisionChecks, addRunChecks, addRunSeed, analyze, bankFiles, seedFromFileUse, stretchBytes, unseenUse, checkDecisions, builtCartridge, cartridgeFiles, checkRun, comparePrg, compareCrt, createProject, DEFAULT_SETTINGS, deserializeProject, detectPacking, expectedCartridge,
+  addDecisionChecks, addRunChecks, addRunSeed, analyze, bankFiles, seedFromFileUse, stretchBytes, unseenUse, checkDecisions, builtCartridge, cartridgeFiles, checkRun, comparePrg, compareCrt, createProject, DEFAULT_SETTINGS, deserializeProject, isProjectFile, opensAsProject, detectPacking, expectedCartridge,
   exportFiles, goneCounts, h4, isCrt, isProblem, kindInfo, isVsf, makeDemo, makePrg, nextSides, openC64File, openCartridge, parseCrt, parseD64, parsePrg, PROBLEM_CODES, projectNameFor, readD64File, readTape, render, repairKeyTrack, tapeBoot, tapeFileName, unpackedName, unpackLog, unpackPrg, verify,
   covertSummary, dlocSummary, krillPackerName, readBitfireDisk, readBoozeDisk, readCovertDisk, readDlocDisk, readKrillDisk, readDiskSpeedDisk, readOceanDisk, readParaProtectDisk, readPirateSlayerDisk, readSparkleDisk, readSpindleDisk,
   type Cartridge, type DecisionCheck, type FileInput, type GoneWhy, type ProblemCode, type Project, type RunCheck, type SerializedProject, type Settings, type UnpackRun, type UnpackTape,
@@ -23,11 +23,11 @@ const VERSION = '1.0.0';
 const USAGE = `Mimir Studio command line
 
 Usage:
-  mimir analyse <file.prg | cartridge.crt | project.mimir.json>... [--json] [--bank <n>]
-  mimir verify  <file.prg | cartridge.crt | project.mimir.json>... [--kickass [KickAss.jar]] [--java <java>] [--64tass [64tass.exe]]
-  mimir export  <file.prg | cartridge.crt | project.mimir.json>... -o <folder> [--name <name>] [--force]
+  mimir analyse <file.prg | cartridge.crt | project.mimir>... [--json] [--bank <n>]
+  mimir verify  <file.prg | cartridge.crt | project.mimir>... [--kickass [KickAss.jar]] [--java <java>] [--64tass [64tass.exe]]
+  mimir export  <file.prg | cartridge.crt | project.mimir>... -o <folder> [--name <name>] [--force]
   mimir unpack  <file.prg | disk.d64 | disk.g64 | tape.tap | tape.t64> [--file <name>] [--disk <disk.d64|g64>] [--tape <tap|t64>] [-o <unpacked.prg>] [--no-roms]
-  mimir measure <file.prg | project.mimir.json | folder>... [--json] [--no-roms] [--seed <part>]
+  mimir measure <file.prg | project.mimir | folder>... [--json] [--no-roms] [--seed <part>]
                 runs each PRG (a folder: every PRG and project in it and below; a project: its first file,
                 from its program start) in Sindri and sets what the analysis made of each byte against what
                 the program did with it (the code it ran, the data it read), and counts the problems by kind;
@@ -39,7 +39,7 @@ Usage:
                 it mounts one, and counts the disks each loader's reader takes (Spindle, Bitfire,
                 BoozeLoader, Sparkle, Krill's loader, the Covert Bitops loader, DLoC's loader, Pirate Slayer), all and
                 different ones; --list prints a line per disk a reader takes
-  mimir mcp     <file.prg | cartridge.crt | project.mimir.json>... [--bank <n>]
+  mimir mcp     <file.prg | cartridge.crt | project.mimir>... [--bank <n>]
                 an MCP server over stdio for an AI client (Claude Code, Codex, Cursor): the files analysed as
                 the app analyses them, and the tools that read the result (project_overview, listing, blocks,
                 xrefs, memory, search, problems). Nothing is changed, built or run; the files are read again
@@ -105,7 +105,7 @@ function loadProject(inputs: string[], io: Io, sets: [string, string][], bank?: 
   const settings: Partial<Settings> = {};
   for (const [k, v] of sets) (settings as Record<string, unknown>)[k] = coerce(k, v);
   const first = resolve(io.cwd, inputs[0]);
-  if (/\.json$/i.test(first)) {
+  if (opensAsProject(first)) {
     const p = deserializeProject(JSON.parse(readFileSync(first, 'utf8')) as SerializedProject);
     return { ...p, settings: { ...p.settings, ...settings } };
   }
@@ -219,7 +219,7 @@ function prgsIn(paths: string[], io: Io): { path: string; name: string }[] {
   const out: { path: string; name: string }[] = [];
   const walk = (p: string, top: string) => {
     if (statSync(p).isDirectory()) for (const e of readdirSync(p).sort()) walk(join(p, e), top);
-    else if (/\.prg$|\.mimir\.json$/i.test(p)) out.push({ path: p, name: relative(top, p) || basename(p) });
+    else if (/\.prg$/i.test(p) || isProjectFile(p)) out.push({ path: p, name: relative(top, p) || basename(p) });
   };
   for (const p of paths) {
     const path = resolve(io.cwd, p);
@@ -337,7 +337,7 @@ function measureCmd(inputs: string[], io: Io, sets: [string, string][], flags: M
     // a project: its first file, started at the project's program start (as the app sets it for a program Sindri
     // unpacked without a BASIC line)
     let p: Project;
-    if (/\.json$/i.test(path)) {
+    if (opensAsProject(path)) {
       const o = deserializeProject(JSON.parse(readFileSync(path, 'utf8')) as SerializedProject);
       p = { ...o, settings: { ...o.settings, ...settings } };
     } else p = createProject({ files: [parsePrg(basename(path), new Uint8Array(readFileSync(path)))], settings });
@@ -517,9 +517,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return 0;
       }
       case 'mcp': {
-        if (!inputs.length) { io.err('mcp needs a file: mimir mcp <file.prg | cartridge.crt | project.mimir.json>'); return 2; }
+        if (!inputs.length) { io.err('mcp needs a file: mimir mcp <file.prg | cartridge.crt | project.mimir>'); return 2; }
         const paths = inputs.map(f => resolve(io.cwd, f)), bank = bankFlag(flags);
-        const home = /\.json$/i.test(paths[0]) ? { name: basename(paths[0]).replace(/(\.mimir)?\.json$/i, ''), dir: dirname(paths[0]) } : null;
+        const home = opensAsProject(paths[0]) ? { name: basename(paths[0]).replace(/\.mimir(\.json)?$|\.json$/i, ''), dir: dirname(paths[0]) } : null;
         // (what loading says goes to standard error: standard output is the protocol's)
         return serveMcp({ load: () => loadProject(inputs, io, sets, bank), paths, home, version: VERSION, err: io.err, stdin: io.stdin, stdout: io.stdout });
       }

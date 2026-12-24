@@ -89,13 +89,13 @@ describe('mimir mcp', () => {
     const lines: string[] = [];
     const io = { out: (s: string) => lines.push(s), err: (s: string) => lines.push(`ERR ${s}`), cwd: dir };
     expect(await main(['mcp'], io)).toBe(2);
-    expect(lines).toEqual(['ERR mcp needs a file: mimir mcp <file.prg | cartridge.crt | project.mimir.json>']);
+    expect(lines).toEqual(['ERR mcp needs a file: mimir mcp <file.prg | cartridge.crt | project.mimir>']);
     lines.length = 0;
     expect(await main(['mcp', 'missing.prg'], io)).toBe(2);
     expect(lines.join('\n')).toMatch(/^ERR mimir: .*missing\.prg/);
     // the usage has the command
     lines.length = 0;
     await main(['help'], io);
-    expect(lines.join('\n')).toContain('mimir mcp     <file.prg | cartridge.crt | project.mimir.json>...');
+    expect(lines.join('\n')).toContain('mimir mcp     <file.prg | cartridge.crt | project.mimir>...');
   });
 });

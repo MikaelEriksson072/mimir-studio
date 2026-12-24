@@ -3,7 +3,7 @@
  * picture's file, a PC64 file's program, a .sid's music) and a VICE snapshot or a cartridge; a disk or a tape goes in
  * Mimir's drive or datasette; a source opens in the Assembler, a project as a project; and what Mimir does not open is
  * said, with why. */
-import { ASM_SOURCE, ASM_TEXT, pc64TypeOf, PICTURE_READS } from '@mimir/core';
+import { ASM_SOURCE, ASM_TEXT, opensAsProject, pc64TypeOf, PICTURE_READS } from '@mimir/core';
 
 export type MimirOpenKind =
   /** analysed in the re-assembler: a program (also a picture's file and a file whose name says nothing), a PC64 file's
@@ -36,7 +36,7 @@ export function mimirOpenKind(e: { name: string; kind: 'dir' | 'file' | 'c64'; t
   if (e.kind === 'dir') return { mode: 'none', why: 'it is a folder: open the files in it' };
   if (e.kind === 'c64') return e.type === 'PRG' ? { mode: 'analyse', as: 'prg' } : { mode: 'none', why: `it is a ${e.type ?? 'C64'} file, not a program: Mimir opens programs` };
   const ext = extOf(e.name);
-  if (/\.json$/i.test(e.name)) return { mode: 'project' };
+  if (opensAsProject(e.name)) return { mode: 'project' };
   if (ext === 'd64' || ext === 'g64') return { mode: 'disk' };
   if (ext === 'tap' || ext === 't64') return { mode: 'tape' };
   if (e.holds) return { mode: 'none', why: `Mimir's drive is a 1541, for .d64 and .g64: Enter goes into ${e.name} in Files, and its programs open in Mimir from there` };

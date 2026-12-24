@@ -6,7 +6,7 @@
  * Mimir's check gives. Core asm-disk.ts names the files, says how each goes on at first and makes the image. */
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ASM_DISK_INFO, ASM_TEXT, asmDiskBlocks, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, h4,
+  ASM_DISK_INFO, ASM_TEXT, asmDiskBlocks, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, h4, isProjectFile,
   type AsmCheck, type AsmDiskFile, type AsmDiskHow, type AsmDiskType,
 } from '@mimir/core';
 import type { AsmEntry } from '../../shared/ipc';
@@ -55,7 +55,7 @@ export function AsmDiskExport(p: AsmDiskExportProps) {
   const [texts, setTexts] = useState(false);
   const [rows, setRows] = useState<Row[]>(() => [
     { key: PROGRAM, path: null, size: prg?.length ?? 0, on: !!prg, file: { name: asmDiskName(stem), type: 'PRG', how: 'as', at: prg ? prg[0] | (prg[1] << 8) : null }, atText: '', bytes: prg },
-    ...p.entries.filter(e => !e.dir && !/\.mimir\.json$/i.test(e.path)).sort((a, b) => Number(ASM_TEXT.test(a.path)) - Number(ASM_TEXT.test(b.path)) || a.path.localeCompare(b.path))
+    ...p.entries.filter(e => !e.dir && !isProjectFile(e.path)).sort((a, b) => Number(ASM_TEXT.test(a.path)) - Number(ASM_TEXT.test(b.path)) || a.path.localeCompare(b.path))
       .map((e): Row => ({ key: e.path, path: e.path, size: e.size, on: e.path === p.start, file: { name: asmDiskName(e.path), type: 'PRG', how: 'as', at: null }, atText: '', bytes: undefined })),
   ]);
   const set = (key: string, f: (r: Row) => Partial<Row>) => setRows(rs => rs.map(r => (r.key === key ? { ...r, ...f(r) } : r)));

@@ -3,7 +3,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions, type WebContents } from 'electron';
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { guessAssembler, type AssemblerId } from '@mimir/core';
+import { guessAssembler, PROJECT_EXT, projectFileName, type AssemblerId } from '@mimir/core';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { assertEntryName, type PathPolicy } from './paths';
@@ -15,7 +15,7 @@ import type { FilePicker } from './picker';
 import { pickerAnswerSchema } from './schemas';
 import type { KnownMedia } from './media-known';
 import type { SettingsStore } from './settings';
-import { createProjectFolder, gatherWork, homeOf, nearestFolder, type ProjectStore } from './projects';
+import { createProjectFolder, gatherWork, homeOf, nearestFolder, renameProjectFile, type ProjectStore } from './projects';
 import { PROJECT_FOLDERS } from '../../shared/projects';
 import { createBuildFolder, readDiskImage, readDiskImages, readPrgFiles, readTapeImage, readTapeImages, readProjectFile, restoreMedia, writeExportFolder, writeProjectFile, type ExportWatcher } from './project-fs';
 import { buildWithAssembler, c64Roms, currentEditor, identifyWithTool, keepPacked, openInEditor, openTerminal, packWithBrokkr, packWithExomizer, runInDebugger, runInVice, unpackWithTool } from './toolchain';
@@ -47,6 +47,8 @@ import { changeInFolder, createAsmFolder, inFolder, listFolder, readInFolder, re
 import { FILE_PICK_MAX, FILE_PICK_TOTAL, filePickSchema, ASM_DATA_MAX, ASM_IMPORT_MAX, ASM_IMPORT_TOTAL, asmPickImportSchema, asmChangeSchema, asmCreateSchema, asmDirSchema, asmOpenSchema, asmPickDataSchema, asmOutsideSchema, asmReadSchema, asmRevealSchema, asmWriteSchema } from './schemas';
 
 export interface IpcDeps {
+  /** the project file Windows gave Mimir (a double-click), told once; null: none */
+  askedProject: () => string | null;
   /** the MCP server (spec 13.11): started and stopped as the settings say */
   mcp: McpService;
   /** the MCP tab's terminal (spec 13.11): a window's own, with the AI client of the settings in it */
@@ -212,7 +214,7 @@ export function registerIpc(deps: IpcDeps): void {
     // a project opened before needs no dialog: the start screen lists those (from this store, never from the renderer)
     let path = req.path ? (projects.isRecent(req.path) ? req.path : policy.assert(req.path, 'Project file')) : null;
     if (!path) {
-      const [picked] = await pick(e, 'project', { title: 'Open Mimir project', properties: ['openFile'], filters: [{ name: 'Mimir project', extensions: ['json'] }] });
+      const [picked] = await pick(e, 'project', { title: 'Open Mimir project', properties: ['openFile'], filters: [{ name: 'Mimir projects', extensions: [PROJECT_EXT, 'json'] }] });
       if (!picked) return null;
       path = picked;
       chose(dirname(path), 'project');
@@ -222,6 +224,18 @@ export function registerIpc(deps: IpcDeps): void {
   });
 
   handle(CHANNELS.projectStart, z.undefined().or(z.object({}).strict()), () => projects.start());
+  // the project file Windows gave Mimir (index.ts): its folder is open in this session, as one picked in a dialog
+  handle(CHANNELS.projectAsked, z.undefined().or(z.object({}).strict()), () => {
+    const file = deps.askedProject();
+    if (file) policy.allow(dirname(file));
+    return file;
+  });
+  handle(CHANNELS.projectRename, z.undefined().or(z.object({}).strict()), async (): Promise<ProjectHome> => {
+    if (!projects.current) throw new Error('No project is open');
+    const home = await renameProjectFile(projects.current);
+    projects.renamed(home);
+    return home;
+  });
   handle(CHANNELS.projectParent, z.undefined().or(z.object({}).strict()), async (_req, e): Promise<ProjectParentResult | null> => {
     // it opens where the suggested folder is, or the nearest folder above it while it is not made yet (Documents\Mimir
     // before the first project); a folder that is not there is not offered to be made (promptToCreate asked at once)
@@ -262,8 +276,8 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.projectSave, projectSaveSchema, async (req, e): Promise<ProjectSaveResult | null> => {
     let path = req.path && policy.isAllowed(req.path) ? req.path : null;
     if (!path) {
-      const start = projects.current?.dir ?? recent.folder('project'), file = `${req.project.name}.mimir.json`;
-      const options = { title: 'Save Mimir project', defaultPath: start ? join(start, file) : file, filters: [{ name: 'Mimir project', extensions: ['json'] }] };
+      const start = projects.current?.dir ?? recent.folder('project'), file = projectFileName(req.project.name);
+      const options = { title: 'Save Mimir project', defaultPath: start ? join(start, file) : file, filters: [{ name: 'Mimir project', extensions: [PROJECT_EXT] }] };
       const r = await saveDialog(e, options);
       if (r.canceled || !r.filePath) return null;
       path = r.filePath;

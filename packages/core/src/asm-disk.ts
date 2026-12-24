@@ -92,7 +92,7 @@ export function asmDiskImage(kind: DiskKind, name: string, id: string, files: re
 /** the files of a project's folder that are not put on the project's disk (asmProjectDisk): the project's own file,
  *  disk, tape and cartridge images, snapshots, archives and the PC's programs (sources and text are left out by
  *  ASM_TEXT) */
-const NOT_ON_DISK = /\.mimir\.json$|\.(d64|d71|d81|d80|d82|g64|g71|p64|x64|nib|nbz|tap|t64|crt|vsf|zip|7z|gz|rar|lha|exe|dll|jar|com)$/i;
+const NOT_ON_DISK = /\.mimir(\.json)?$|\.(d64|d71|d81|d80|d82|g64|g71|p64|x64|nib|nbz|tap|t64|crt|vsf|zip|7z|gz|rar|lha|exe|dll|jar|com)$/i;
 
 /** a file of the folder goes on the project's disk: data (not a source or a text, nor what NOT_ON_DISK names) */
 export const asmOnProjectDisk = (path: string): boolean => !ASM_TEXT.test(path) && !NOT_ON_DISK.test(path);

@@ -315,7 +315,7 @@ describe('the file manager on this computer', () => {
     await ask({ op: 'locate', path: join(root, 'work', 'sub'), dialogs: true });
     await expect(ask({ op: 'locate', path: join(root, 'work', 'no-such.d64'), dialogs: true })).rejects.toThrow(/is not there/);
     expect(droppedAt).toEqual([[join(root, 'work'), 'game.d64'], [join(root, 'work', 'sub'), '']]);
-    expect(['a.d64', 'B.G64', 'c.d71', 'd.d81', 'e.tap', 'f.T64', 'g.mimir.json', 'h.prg', 'i.vsf', 'j.crt', 'k'].map(recentKindOfFile)).toEqual(['disk', 'disk', 'disk', 'disk', 'tape', 'tape', 'project', 'prg', 'vsf', 'crt', 'prg']);
+    expect(['a.d64', 'B.G64', 'c.d71', 'd.d81', 'e.tap', 'f.T64', 'g.mimir', 'h.prg', 'i.vsf', 'j.crt', 'k'].map(recentKindOfFile)).toEqual(['disk', 'disk', 'disk', 'disk', 'tape', 'tape', 'project', 'prg', 'vsf', 'crt', 'prg']);
     expect(filesSchema.safeParse({ op: 'locate', path: 'C:\\x', dialogs: 'yes' }).success).toBe(false);
   });
 
@@ -325,22 +325,22 @@ describe('the file manager on this computer', () => {
     await mkdir(m('game', 'src', 'lib'), { recursive: true });
     await mkdir(m('loose'), { recursive: true });
     await mkdir(m('reasm', 'export'), { recursive: true });
-    await writeFile(m('game', 'game.mimir.json'), project(true));
-    await writeFile(m('game', 'other.mimir.json'), project(false));
+    await writeFile(m('game', 'game.mimir'), project(true));
+    await writeFile(m('game', 'other.mimir'), project(false));
     await writeFile(m('game', 'main.asm'), '* = $0801\n');
     await writeFile(m('game', 'src', 'lib', 'macros.asm'), '.macro x() {}\n');
     await writeFile(m('game', 'build.bat'), 'java -jar kickass.jar main.asm\n');
     await writeFile(m('loose', 'demo.s'), '* = $1000\n');
     await writeFile(m('loose', 'notes.txt'), 'notes\n');
-    await writeFile(m('reasm', 'reasm.mimir.json'), project(false));
+    await writeFile(m('reasm', 'reasm.mimir'), project(false));
     await writeFile(m('reasm', 'reasm.asm'), '* = $0801\n');
     await writeFile(m('reasm', 'export', 'reasm.asm'), '* = $0801\n');
     allowed.length = 0;
     // a source in the project's folder, and two folders down: the project (the file named after the folder, though another is there)
-    expect(await ask({ op: 'mimir', path: m('game', 'main.asm') })).toEqual({ ok: true, path: m('game', 'main.asm'), asm: { dir: m('game'), file: m('game', 'game.mimir.json') } });
-    expect((await ask({ op: 'mimir', path: m('game', 'src', 'lib', 'macros.asm') })).asm).toEqual({ dir: m('game'), file: m('game', 'game.mimir.json') });
+    expect(await ask({ op: 'mimir', path: m('game', 'main.asm') })).toEqual({ ok: true, path: m('game', 'main.asm'), asm: { dir: m('game'), file: m('game', 'game.mimir') } });
+    expect((await ask({ op: 'mimir', path: m('game', 'src', 'lib', 'macros.asm') })).asm).toEqual({ dir: m('game'), file: m('game', 'game.mimir') });
     // a text file of the project's folder: its project too
-    expect((await ask({ op: 'mimir', path: m('game', 'build.bat') })).asm).toEqual({ dir: m('game'), file: m('game', 'game.mimir.json') });
+    expect((await ask({ op: 'mimir', path: m('game', 'build.bat') })).asm).toEqual({ dir: m('game'), file: m('game', 'game.mimir') });
     expect(allowed).toEqual([m('game'), m('game'), m('game')]);
     // a source with no project above it: its folder becomes one (no project file yet); a text file there has none, and nothing is allowed for it
     allowed.length = 0;
@@ -349,12 +349,12 @@ describe('the file manager on this computer', () => {
     expect(allowed).toEqual([m('loose')]);
     // a re-assembler project's own folder is not taken; a folder below it becomes an Assembler project of its own
     allowed.length = 0;
-    await expect(ask({ op: 'mimir', path: m('reasm', 'reasm.asm') })).rejects.toThrow(/reasm\.asm is in the folder of the project x \(reasm\.mimir\.json\), which is a project of the re-assembler/);
+    await expect(ask({ op: 'mimir', path: m('reasm', 'reasm.asm') })).rejects.toThrow(/reasm\.asm is in the folder of the project x \(reasm\.mimir\), which is a project of the re-assembler/);
     expect((await ask({ op: 'mimir', path: m('reasm', 'export', 'reasm.asm') })).asm).toEqual({ dir: m('reasm', 'export'), file: null });
     expect(allowed).toEqual([m('reasm', 'export')]);
     // a project file: its folder; what is none of these, a folder, a relative path and a file that is not there are refused
     allowed.length = 0;
-    expect(await ask({ op: 'mimir', path: m('reasm', 'reasm.mimir.json') })).toEqual({ ok: true, path: m('reasm', 'reasm.mimir.json') });
+    expect(await ask({ op: 'mimir', path: m('reasm', 'reasm.mimir') })).toEqual({ ok: true, path: m('reasm', 'reasm.mimir') });
     expect(allowed).toEqual([m('reasm')]);
     allowed.length = 0;
     await expect(ask({ op: 'mimir', path: join(root, 'work', 'first.prg') })).rejects.toThrow(/first\.prg is not a project, a source or a text file/);

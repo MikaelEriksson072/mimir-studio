@@ -3,7 +3,7 @@
  * the start screen; a file opened in Mimir from it leaves the start screen), or write a program in the Assembler
  * (AssemblerView). A project is a folder of its own: its project file and what Mimir writes for it (the Kick Assembler source,
  * the build, the packed file) go there. The New project form is the one "Create a project from this work" shows too. */
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { asmTemplate, createProject, demoProject, deserializeProject, type Project, type ScriptLang, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { ASM_SETTINGS, asmProjectFile, joinPath, showInTabs, sourceElsewhere, sourceInNoProject, sourcesOpened } from '../lib/asmopen';
 import { Icon } from '../lib/icons';
@@ -399,11 +399,23 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     try { const recent = await kr.forgetProject({ file: r.file }); setInfo({ ...info, recent, last: info.last?.kind === 'project' && info.last.home.file === r.file ? null : info.last }); } catch (e) { setError(errorText(e)); }
   };
 
+  // a project file double-clicked in Windows (13.10c) opens before anything else: the one Mimir was started with, or one
+  // it is given while the start screen is up
+  const openAsked = async (): Promise<boolean> => {
+    const file = await kr?.projectAsked().catch(() => null);
+    if (!file) return false;
+    await openProject(file);
+    return true;
+  };
+  const askedRef = useRef(openAsked);
+  askedRef.current = openAsked;
+  useEffect(() => kr?.onProjectAsk(() => { void askedRef.current().catch((e: unknown) => setError(errorText(e))); }), []);
   useEffect(() => {
     if (!kr) return;
     let gone = false;
     kr.projectStart().then(async i => {
       if (gone) return;
+      try { if (await openAsked()) return; } catch (e) { setInfo(i); setError(errorText(e)); return; }
       if (resume && i.resume) {
         // a reloaded window goes on with what it worked on (the work without a project is what the store starts with)
         if (i.resume.kind === 'project') await openProject(i.resume.home.file).catch((e: unknown) => { setInfo(i); setError(errorText(e)); });

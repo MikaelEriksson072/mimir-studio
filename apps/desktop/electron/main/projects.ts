@@ -1,13 +1,14 @@
-/* Projects: a project is a folder of its own, named after it, with its project file <name>.mimir.json and what Mimir
+/* Projects: a project is a folder of its own, named after it, with its project file <name>.mimir and what Mimir
  * writes for it: source\ (the Kick Assembler export), build\ (KickAss.jar's output) and packed\ (the packed file).
  * What was worked on last (a project, or work without one, which the window keeps), the projects opened last and
  * where new projects go are kept as JSON in the user data folder, so the start screen can offer them. */
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
-import { copyFile, cp, mkdir, rm } from 'node:fs/promises';
+import { copyFile, cp, mkdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import type { ProjectCreateResult, ProjectHome, ProjectStartInfo, RecentProject } from '../../shared/ipc';
+import { isProjectFile } from '@mimir/core';
 import { PROJECT_FOLDERS, projectFileName, projectNameOf, projectNameProblem, type ProjectFolder } from '../../shared/projects';
 import { writeFileSafeSync } from './safe-write';
 
@@ -49,6 +50,23 @@ export function isAsmProjectFile(file: string): boolean {
 
 /** the project whose project file is `file` */
 export const homeOf = (file: string): ProjectHome => ({ name: projectNameOf(file), dir: dirname(resolve(file)), file: resolve(file) });
+
+/** the project file among a start's arguments (`argv`, the program first): Windows starts Mimir with the file that was
+ *  double-clicked; null: none */
+export function projectOfArgs(argv: readonly string[], cwd: string): string | null {
+  const file = argv.slice(1).find(a => !a.startsWith('-') && isProjectFile(a));
+  return file ? resolve(cwd, file) : null;
+}
+
+/** The project file of `home`, a `.mimir.json` of an older Mimir, renamed to `<name>.mimir` beside it: what is in it stays
+ *  as it is. A file of that name that is there already is not written over. */
+export async function renameProjectFile(home: ProjectHome): Promise<ProjectHome> {
+  const file = join(home.dir, projectFileName(home.name));
+  if (same(file, home.file)) return home;
+  if (existsSync(file)) throw new Error(`${projectFileName(home.name)} is in ${home.dir} already: move it away first`);
+  await rename(home.file, file);
+  return homeOf(file);
+}
 
 export class ProjectStore {
   private readonly file: string;
@@ -115,6 +133,15 @@ export class ProjectStore {
     return this.value.recent.some(r => same(r.file, file)) || (this.value.last?.kind === 'project' && same(this.value.last.file, file));
   }
 
+  /** the open project's file has another name now: it is the same project, at its place in the list */
+  renamed(home: ProjectHome): void {
+    const was = this.current?.file;
+    if (!was) return;
+    this.current = home;
+    this.value = { ...this.value, last: { kind: 'project', file: home.file }, recent: this.value.recent.filter(r => !same(r.file, home.file)).map(r => (same(r.file, was) ? { ...r, file: home.file } : r)) };
+    this.write();
+  }
+
   forget(file: string): RecentProject[] {
     const last = this.value.last;
     this.value = { ...this.value, recent: this.value.recent.filter(r => !same(r.file, file)), ...(last?.kind === 'project' && same(last.file, file) ? { last: undefined } : {}) };
@@ -153,7 +180,7 @@ export async function createProjectFolder(parent: string, name: string): Promise
   const problem = projectNameProblem(name);
   if (problem) throw new Error(problem);
   const n = name.trim(), dir = join(resolve(parent), n), file = join(dir, projectFileName(n));
-  if (existsSync(file)) throw new Error(`There is a project called ${n} in ${parent} already: open it, or give this one another name`);
+  if (existsSync(file) || existsSync(`${file}.json`)) throw new Error(`There is a project called ${n} in ${parent} already: open it, or give this one another name`);
   if (existsSync(dir) && !isDir(dir)) throw new Error(`${dir} is a file`);
   await mkdir(dir, { recursive: true });
   return { name: n, dir, file };

@@ -21,7 +21,7 @@ test('Smart attach opens each file as its extension says, and Brokkr packs a Kic
       const d = all[all.length - 1];
       return { title: d?.title, filters: d?.filters?.map(f => `${f.name}: ${f.extensions.join(' ')}`), properties: d?.properties };
     });
-    expect(o).toEqual({ title: 'Smart attach', filters: ['PRGs, snapshots, cartridges, D64 and G64 disks, TAP and T64 tapes, Mimir projects and Kick Assembler or 64tass sources: prg PRG vsf VSF crt CRT d64 D64 g64 G64 tap TAP t64 T64 json JSON asm ASM', 'All files: *'], properties: ['openFile', 'multiSelections'] });
+    expect(o).toEqual({ title: 'Smart attach', filters: ['PRGs, snapshots, cartridges, D64 and G64 disks, TAP and T64 tapes, Mimir projects and Kick Assembler or 64tass sources: prg PRG vsf VSF crt CRT d64 D64 g64 G64 tap TAP t64 T64 mimir MIMIR json JSON asm ASM', 'All files: *'], properties: ['openFile', 'multiSelections'] });
   });
 
   await test.step('a VICE snapshot and a cartridge, each by its extension', async () => {
@@ -60,7 +60,7 @@ test('Smart attach opens each file as its extension says, and Brokkr packs a Kic
   });
 
   await test.step('a project file opens the project, by itself', async () => {
-    const copy = join(work, 'copy.mimir.json');
+    const copy = join(work, 'copy.mimir');
     await stubDialogs(app, { save: copy });
     await fromFileMenu(page, 'Save a copy of the project file…');
     await expect(toast(page, `A copy of the project saved to ${copy}`)).toBeVisible();

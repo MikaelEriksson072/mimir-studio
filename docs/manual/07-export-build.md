@@ -221,7 +221,7 @@ raster-demo/
 ├─ build.bat, build.sh          build scripts: assemble, then start in VICE
 ├─ README.md                    what the folder holds and how to build it
 ├─ NOTES.html                   your bookmarks and comments with the code around them (or NOTES.txt)
-├─ raster-demo.mimir.json       the project file: Mimir can open the project again from it
+├─ raster-demo.mimir            the project file: Mimir can open the project again from it
 ├─ original/raster-demo.prg     the files as they were loaded
 └─ out/raster-demo.prg          the verified, re-assembled program
 ```

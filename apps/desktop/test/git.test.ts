@@ -19,7 +19,7 @@ describe('git status read', () => {
       '# branch.head main',
       '# branch.upstream origin/main',
       '# branch.ab +2 -1',
-      '1 M. N... 100644 100644 100644 aaa bbb my demo.mimir.json',
+      '1 M. N... 100644 100644 100644 aaa bbb my demo.mimir',
       '1 .M N... 100644 100644 100644 aaa aaa source/main.asm',
       '1 MD N... 100644 100644 000000 aaa bbb packed/x.prg',
       '2 R. N... 100644 100644 100644 aaa aaa R100 source/new name.asm',
@@ -32,7 +32,7 @@ describe('git status read', () => {
     const s = parseStatus(out);
     expect(s).toMatchObject({ branch: 'main', head: '0123456789abcdef0123456789abcdef01234567', upstream: 'origin/main', ahead: 2, behind: 1 });
     expect(s.files).toEqual([
-      { path: 'my demo.mimir.json', index: 'M', work: '.', kind: 'changed' },
+      { path: 'my demo.mimir', index: 'M', work: '.', kind: 'changed' },
       { path: 'source/main.asm', index: '.', work: 'M', kind: 'changed' },
       { path: 'packed/x.prg', index: 'M', work: 'D', kind: 'changed' },
       { path: 'source/new name.asm', from: 'source/old name.asm', index: 'R', work: '.', kind: 'changed' },
@@ -40,7 +40,7 @@ describe('git status read', () => {
       { path: 'build/out.prg', index: '.', work: '?', kind: 'untracked' },
     ]);
     // a file with changes of both kinds is in both lists
-    expect(stagedFiles(s.files).map(f => f.path)).toEqual(['my demo.mimir.json', 'packed/x.prg', 'source/new name.asm']);
+    expect(stagedFiles(s.files).map(f => f.path)).toEqual(['my demo.mimir', 'packed/x.prg', 'source/new name.asm']);
     expect(unstagedFiles(s.files).map(f => f.path)).toEqual(['source/main.asm', 'packed/x.prg', 'build/out.prg']);
     expect(conflictFiles(s.files).map(f => f.path)).toEqual(['conflict.asm']);
     expect(CHANGE_WORD.R).toBe('renamed');
@@ -81,7 +81,7 @@ describe('git status read', () => {
 
 describe('what the renderer may name', () => {
   it('only paths inside the repository, as they are', () => {
-    for (const ok of ['a.asm', 'source/main.asm', 'source\\main.asm', 'my demo.mimir.json', 'a..b']) expect(gitPathProblem(ok)).toBeNull();
+    for (const ok of ['a.asm', 'source/main.asm', 'source\\main.asm', 'my demo.mimir', 'a..b']) expect(gitPathProblem(ok)).toBeNull();
     for (const bad of ['', '../x', 'source/../../x', '/etc/passwd', '\\\\server\\x', 'C:/x', 'c:x', 'a\nb', 'a\0b']) expect(gitPathProblem(bad)).not.toBeNull();
   });
 
@@ -159,7 +159,7 @@ describe.skipIf(!GIT)('the GitService with the real git', () => {
   it('makes a repository on main with Mimir\'s .gitignore and .gitattributes, stages, unstages and commits', async () => {
     const dir = tmp();
     try {
-      writeFileSync(join(dir, 'demo.mimir.json'), '{}\n');
+      writeFileSync(join(dir, 'demo.mimir'), '{}\n');
       writeFileSync(join(dir, 'a b.txt'), 'one\n');
       writeFileSync(join(dir, 'ab.txt'), 'two\n');
       mkdirSync(join(dir, 'build'));
@@ -171,7 +171,7 @@ describe.skipIf(!GIT)('the GitService with the real git', () => {
       const repo = r.status.repo!;
       expect(repo).toMatchObject({ branch: 'main', head: null, upstream: null, remotes: [], log: [] });
       // build\ is left out
-      expect(repo.files.map(f => `${f.work} ${f.path}`).sort()).toEqual(['? .gitattributes', '? .gitignore', '? a b.txt', '? ab.txt', '? demo.mimir.json']);
+      expect(repo.files.map(f => `${f.work} ${f.path}`).sort()).toEqual(['? .gitattributes', '? .gitignore', '? a b.txt', '? ab.txt', '? demo.mimir']);
 
       // a path is read as it is: a* is no wildcard
       expect((await svc.stage(['a*'])).ok).toBe(false);
@@ -213,7 +213,7 @@ describe.skipIf(!GIT)('the GitService with the real git', () => {
     const dir = tmp(), bare = tmp();
     try {
       git(bare, 'init', '--bare', '-q');
-      writeFileSync(join(dir, 'demo.mimir.json'), '{}\n');
+      writeFileSync(join(dir, 'demo.mimir'), '{}\n');
       const svc = new GitService(() => dir);
       await svc.init();
       await expect(svc.push()).rejects.toThrow(/commit first/);
@@ -228,7 +228,7 @@ describe.skipIf(!GIT)('the GitService with the real git', () => {
       expect(p1.ok).toBe(true);
       expect(p1.argv[0].slice(1)).toEqual(['push', '-u', 'origin', 'HEAD']);
       expect(p1.status.repo).toMatchObject({ upstream: 'origin/main', ahead: 0 });
-      writeFileSync(join(dir, 'demo.mimir.json'), '{"a":1}\n');
+      writeFileSync(join(dir, 'demo.mimir'), '{"a":1}\n');
       await svc.stage();
       const c2 = await svc.commit('Second');
       expect(c2.status.repo!.ahead).toBe(1);

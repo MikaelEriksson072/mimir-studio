@@ -105,7 +105,7 @@ describe('the project\'s disk (the Assembler\'s debugger, drive 8 with no disk m
       { path: 'level.raw', bytes: Uint8Array.of(7, 7) },
       { path: 'out/main.prg', bytes: prg },
       { path: 'game.d64', bytes: new Uint8Array(174848) },
-      { path: 'game.mimir.json', bytes: enc('{}') },
+      { path: 'game.mimir', bytes: enc('{}') },
       { path: 'data2/tab.bin', bytes: Uint8Array.of(1) },
     ];
     const r = asmProjectDisk('my.game', 'main', prg, files, c);
@@ -132,6 +132,6 @@ describe('the project\'s disk (the Assembler\'s debugger, drive 8 with no disk m
   });
   it('knows the files that go on: data, not sources, texts, images or the project\'s file', () => {
     expect(['a.bin', 'b.prg', 'c.sid', 'd.kla', 'e'].map(asmOnProjectDisk)).toEqual([true, true, true, true, true]);
-    expect(['m.asm', 'm.s', 'r.md', 'x.txt', 'g.d64', 'g.G64', 't.tap', 'c.crt', 's.vsf', 'p.mimir.json'].map(asmOnProjectDisk)).toEqual(Array(10).fill(false));
+    expect(['m.asm', 'm.s', 'r.md', 'x.txt', 'g.d64', 'g.G64', 't.tap', 'c.crt', 's.vsf', 'p.mimir', 'p.mimir.json'].map(asmOnProjectDisk)).toEqual(Array(11).fill(false));
   });
 });

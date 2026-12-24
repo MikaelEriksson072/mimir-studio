@@ -91,13 +91,13 @@ test('a source opened in Mimir from Disk tools on the start screen opens in the 
   await openTools(page, dir);
   await row(page, 'main.asm').click();
   await command(page, 'Open in Mimir').click();
-  await expect(toast(page, `asmdemo is an Assembler project now: asmdemo.mimir.json is written in its folder (${dir}), and main.asm is open in it`)).toBeVisible({ timeout: 30_000 });
+  await expect(toast(page, `asmdemo is an Assembler project now: asmdemo.mimir is written in its folder (${dir}), and main.asm is open in it`)).toBeVisible({ timeout: 30_000 });
   await expect(shownTab).toContainText('main.asm');
 
   await page.locator('.titlebar').getByRole('button', { name: 'Project asmdemo' }).click();
   await page.getByRole('menuitem', { name: 'Close the project (start screen)' }).click();
   await openTools(page, dir);
-  await row(page, 'asmdemo.mimir.json').click();
+  await row(page, 'asmdemo.mimir').click();
   await command(page, 'Open in Mimir').click();
   await expect(toast(page, `Opened the project asmdemo (${dir})`)).toBeVisible({ timeout: 30_000 });
   await expect(shownTab).toContainText('main.asm');

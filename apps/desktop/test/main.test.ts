@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
+import { analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { findC64Roms, findKickAssJar, writeVfs } from '@mimir/core/node';
 import { CHANNELS } from '../shared/ipc';
 import { assertEntryName, PathPolicy } from '../electron/main/paths';
@@ -21,8 +21,8 @@ import { KnownMedia } from '../electron/main/media-known';
 import { charRomFiles, readCharRom } from '../electron/main/chargen';
 import { defaultLibraryDir, LibraryStore } from '../electron/main/library';
 import { CodeLibStore } from '../electron/main/code-library';
-import { createProjectFolder, gatherWork, homeOf, isAsmProjectFile, isOwnTemp, nearestFolder, ProjectStore, RECENT_PROJECTS } from '../electron/main/projects';
-import { projectNameOf, projectNameProblem } from '../shared/projects';
+import { createProjectFolder, gatherWork, homeOf, isAsmProjectFile, isOwnTemp, nearestFolder, projectOfArgs, ProjectStore, RECENT_PROJECTS, renameProjectFile } from '../electron/main/projects';
+import { projectFileIn, projectFileName, projectNameOf, projectNameProblem } from '../shared/projects';
 import { smartKind, smartPlan } from '../shared/smart-attach';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'mimir-desktop-test-'));
@@ -30,7 +30,7 @@ const toolchain = (patch: Partial<ToolchainSettings> = {}): ToolchainSettings =>
 
 describe('IPC contract', () => {
   it('has exactly the channels of spec 13.4', () => {
-    expect(Object.values(CHANNELS).sort()).toEqual(['picker:answer', 'picker:ask', 'disk:open', 'tape:open', 'media:restore', 'file:smart', 'export:write', 'fs:changed', 'prg:open', 'project:open', 'project:save', 'project:start', 'project:create', 'project:parent', 'project:unsaved', 'project:reveal', 'project:forget', 'settings:get', 'settings:set', 'settings:locate', 'terminal:open', 'editor:open', 'editor:find', 'asm:pick', 'toolchain:build', 'toolchain:identify', 'toolchain:pack', 'toolchain:roms', 'toolchain:run', 'toolchain:unpack', 'vice:attach', 'vice:command', 'file:save', 'file:pick', 'vice:quicksave', 'vice:quicksave-info', 'vice:quicksaves', 'vice:quicksave-open', 'vice:quicksave-rename', 'vice:quicksave-save', 'vice:quicksave-favourite', 'vice:quicksaved', 'vice:chargen', 'deepsid:play', 'ultimate:call', 'ultimate:stream', 'files:call', 'files:progress', 'window:close', 'window:closing', 'mcp:status', 'mcp:new-key', 'mcp:result', 'mcp:call', 'mcp:cancel', 'term:start', 'term:write', 'term:resize', 'term:stop', 'term:data', 'term:exit', 'git:version', 'git:status', 'git:init', 'git:stage', 'git:unstage', 'git:commit', 'git:push', 'git:remote', 'git:diff', 'git:compare', 'library:list', 'library:add', 'library:update', 'library:remove', 'library:playlists', 'library:reveal', 'library:pick', 'scripts:list', 'scripts:save', 'scripts:remove', 'scripts:reveal', 'guide:pdf', 'codelib:list', 'codelib:save', 'codelib:remove', 'codelib:reveal', 'codelib:import', 'codelib:export', 'assembler:start', 'assembler:open', 'assembler:create', 'assembler:forget', 'assembler:close', 'assembler:list', 'assembler:read', 'assembler:readOutside', 'assembler:write', 'assembler:change', 'assembler:reveal', 'assembler:pickData', 'assembler:pickImport'].sort());
+    expect(Object.values(CHANNELS).sort()).toEqual(['picker:answer', 'picker:ask', 'disk:open', 'tape:open', 'media:restore', 'file:smart', 'export:write', 'fs:changed', 'prg:open', 'project:open', 'project:save', 'project:start', 'project:asked', 'project:ask', 'project:rename', 'project:create', 'project:parent', 'project:unsaved', 'project:reveal', 'project:forget', 'settings:get', 'settings:set', 'settings:locate', 'terminal:open', 'editor:open', 'editor:find', 'asm:pick', 'toolchain:build', 'toolchain:identify', 'toolchain:pack', 'toolchain:roms', 'toolchain:run', 'toolchain:unpack', 'vice:attach', 'vice:command', 'file:save', 'file:pick', 'vice:quicksave', 'vice:quicksave-info', 'vice:quicksaves', 'vice:quicksave-open', 'vice:quicksave-rename', 'vice:quicksave-save', 'vice:quicksave-favourite', 'vice:quicksaved', 'vice:chargen', 'deepsid:play', 'ultimate:call', 'ultimate:stream', 'files:call', 'files:progress', 'window:close', 'window:closing', 'mcp:status', 'mcp:new-key', 'mcp:result', 'mcp:call', 'mcp:cancel', 'term:start', 'term:write', 'term:resize', 'term:stop', 'term:data', 'term:exit', 'git:version', 'git:status', 'git:init', 'git:stage', 'git:unstage', 'git:commit', 'git:push', 'git:remote', 'git:diff', 'git:compare', 'library:list', 'library:add', 'library:update', 'library:remove', 'library:playlists', 'library:reveal', 'library:pick', 'scripts:list', 'scripts:save', 'scripts:remove', 'scripts:reveal', 'guide:pdf', 'codelib:list', 'codelib:save', 'codelib:remove', 'codelib:reveal', 'codelib:import', 'codelib:export', 'assembler:start', 'assembler:open', 'assembler:create', 'assembler:forget', 'assembler:close', 'assembler:list', 'assembler:read', 'assembler:readOutside', 'assembler:write', 'assembler:change', 'assembler:reveal', 'assembler:pickData', 'assembler:pickImport'].sort());
   });
 });
 
@@ -836,15 +836,58 @@ describe('projects', () => {
     expect(projectNameProblem('raster demo')).toBeNull();
     expect(projectNameProblem('my-demo_2')).toBeNull();
     for (const bad of ['', '   ', 'a:b', 'a/b', 'a\\b', 'what?', 'end.', 'CON', 'lpt1', 'nul.txt', 'x'.repeat(81)]) expect(projectNameProblem(bad), bad).not.toBeNull();
-    expect(projectNameOf(join('C:', 'p', 'raster', 'raster.mimir.json'))).toBe('raster');
+    expect(projectNameOf(join('C:', 'p', 'raster', 'raster.mimir'))).toBe('raster');
     expect(projectNameOf('old.json')).toBe('old');
+    expect(projectNameOf(join('C:', 'p', 'raster', 'raster.mimir.json'))).toBe('raster');
+  });
+
+  it('have a file of their own kind, .mimir, and know those of an older Mimir', () => {
+    expect(projectFileName('raster')).toBe('raster.mimir');
+    expect(['a.mimir', 'A.MIMIR', 'a.mimir.json', 'a.json', 'mimir', 'a.mimir.txt', 'a.krproj.json'].map(isProjectFile)).toEqual([true, true, true, false, false, false, false]);
+    expect(['a.mimir', 'a.mimir.json', 'a.json', 'a.krproj.json', 'a.prg'].map(opensAsProject)).toEqual([true, true, true, true, false]);
+    // a folder's own: named after it, the new name before the old one, else the first there is
+    expect(projectFileIn('Game', ['a.mimir', 'game.mimir.json', 'game.mimir', 'main.asm'])).toBe('game.mimir');
+    expect(projectFileIn('game', ['a.mimir', 'game.mimir.json'])).toBe('game.mimir.json');
+    expect(projectFileIn('game', ['b.mimir.json', 'c.mimir'])).toBe('c.mimir');
+    expect(projectFileIn('game', ['main.asm', 'data.json'])).toBeUndefined();
+  });
+
+  it('are found among the arguments Windows starts Mimir with', () => {
+    const dir = tmp(), file = join(dir, 'my game.mimir');
+    expect(projectOfArgs(['Mimir Studio.exe', file], 'C:\\')).toBe(file);
+    expect(projectOfArgs(['electron.exe', 'out/main/index.js', '--user-data-dir=x.mimir', 'my game.mimir'], dir)).toBe(file);
+    expect(projectOfArgs(['Mimir Studio.exe', join(dir, 'old.mimir.json')], dir)).toBe(join(dir, 'old.mimir.json'));
+    expect(projectOfArgs(['Mimir Studio.exe', '--flag', 'a.prg', 'package.json'], dir)).toBeNull();
+    expect(projectOfArgs(['x.mimir'], dir)).toBeNull();
+  });
+
+  it("rename an older Mimir's project file, never over one that is there, and keep the project's place", async () => {
+    const store = tmp(), dir = tmp(), old = join(dir, 'game.mimir.json'), p = new ProjectStore(store, tmp());
+    writeFileSync(old, '{"a":1}');
+    p.enter(homeOf(old), true);
+    p.enter(homeOf(join(dir, 'other.mimir')), false);
+    p.enter(homeOf(old), true);
+    writeFileSync(join(dir, 'game.mimir'), 'mine');
+    await expect(renameProjectFile(p.current!)).rejects.toThrow(/game\.mimir is in .* already/);
+    expect([readFileSync(old, 'utf8'), readFileSync(join(dir, 'game.mimir'), 'utf8')]).toEqual(['{"a":1}', 'mine']);
+    rmSync(join(dir, 'game.mimir'));
+    const home = await renameProjectFile(p.current!);
+    expect(home).toEqual({ name: 'game', dir, file: join(dir, 'game.mimir') });
+    expect([existsSync(old), readFileSync(home.file, 'utf8')]).toEqual([false, '{"a":1}']);
+    p.renamed(home);
+    expect(p.current).toEqual(home);
+    const again = new ProjectStore(store, tmp()).start();
+    expect(again.last).toMatchObject({ kind: 'project', home, exists: true, asm: true });
+    expect(again.recent.map(r => r.file)).toEqual([home.file, join(dir, 'other.mimir')]);
+    // one that has the name already stays
+    expect(await renameProjectFile(home)).toEqual(home);
   });
 
   it('remember what was worked on last and the projects opened last, for the next start', () => {
     const store = tmp(), docs = tmp(), a = tmp(), b = tmp();
     const p = new ProjectStore(store, docs);
     expect(p.start()).toEqual({ last: null, resume: null, recent: [], parent: join(docs, 'Mimir') });
-    const ha = homeOf(join(a, 'a.mimir.json')), hb = homeOf(join(b, 'b.mimir.json'));
+    const ha = homeOf(join(a, 'a.mimir')), hb = homeOf(join(b, 'b.mimir'));
     writeFileSync(ha.file, '{}');
     p.enter(ha);
     p.enter(hb);
@@ -856,12 +899,12 @@ describe('projects', () => {
     expect(again.start()).toMatchObject({ last: { kind: 'project', home: ha, exists: true }, resume: null });
     expect(again.recent().map(r => [r.name, r.exists])).toEqual([['a', true], ['b', false]]);
     expect(again.isRecent(hb.file.toUpperCase())).toBe(true);
-    expect(again.isRecent(join(a, 'other.mimir.json'))).toBe(false);
+    expect(again.isRecent(join(a, 'other.mimir'))).toBe(false);
     again.unsaved();
     expect(again.current).toBeNull();
     expect(again.start()).toMatchObject({ last: { kind: 'unsaved' }, resume: { kind: 'unsaved' } });
     expect(again.forget(hb.file).map(r => r.name)).toEqual(['a']);
-    for (let i = 0; i < RECENT_PROJECTS + 3; i++) again.enter(homeOf(join(a, `p${i}`, `p${i}.mimir.json`)));
+    for (let i = 0; i < RECENT_PROJECTS + 3; i++) again.enter(homeOf(join(a, `p${i}`, `p${i}.mimir`)));
     expect(again.recent()).toHaveLength(RECENT_PROJECTS);
     // where new projects go: the documents folder's Mimir, else where the last one went (while it is there)
     again.rememberParent(b);
@@ -874,7 +917,7 @@ describe('projects', () => {
 
   it('keep whether each project is an Assembler project, and read it once from the file for those kept before', () => {
     const store = tmp(), docs = tmp(), a = tmp(), b = tmp(), c = tmp();
-    const ha = homeOf(join(a, 'a.mimir.json')), hb = homeOf(join(b, 'b.mimir.json')), hc = homeOf(join(c, 'c.mimir.json'));
+    const ha = homeOf(join(a, 'a.mimir')), hb = homeOf(join(b, 'b.mimir')), hc = homeOf(join(c, 'c.mimir'));
     writeFileSync(ha.file, JSON.stringify({ name: 'a', asm: { lang: 'kickass', main: 'main.asm' } }));
     writeFileSync(hb.file, JSON.stringify({ name: 'b', files: [], settings: { asm: 'not the kind' } }));
     // as a store of an older Mimir wrote it: no kinds (c's file is not there)
@@ -887,7 +930,7 @@ describe('projects', () => {
     expect(kept.recent.map(r => r.asm)).toEqual([true, false, undefined]);
     p.enter(hb, true);
     expect(new ProjectStore(store, docs).start()).toMatchObject({ last: { home: hb, asm: true }, recent: [{ name: 'b', asm: true }, { name: 'a', asm: true }, { name: 'c', asm: false }] });
-    expect(isAsmProjectFile(join(c, 'nothing.mimir.json'))).toBe(false);
+    expect(isAsmProjectFile(join(c, 'nothing.mimir'))).toBe(false);
   });
 
   it('open the folder dialog where a folder is: the suggested one, or the nearest above it before it is made', () => {
@@ -901,7 +944,7 @@ describe('projects', () => {
   it('give the project of this run its folders for the export, the build and the packed file', () => {
     const p = new ProjectStore(tmp(), tmp()), dir = tmp();
     expect(p.folder('build')).toBeNull();
-    p.enter(homeOf(join(dir, 'x.mimir.json')));
+    p.enter(homeOf(join(dir, 'x.mimir')));
     expect(p.folder('source')).toBe(join(dir, 'source'));
     expect([existsSync(join(dir, 'source')), existsSync(join(dir, 'build'))]).toEqual([true, false]);
   });
@@ -909,11 +952,15 @@ describe('projects', () => {
   it("make a project's folder, never over a project of that name", async () => {
     const parent = tmp();
     const home = await createProjectFolder(parent, ' raster ');
-    expect(home).toEqual({ name: 'raster', dir: join(parent, 'raster'), file: join(parent, 'raster', 'raster.mimir.json') });
+    expect(home).toEqual({ name: 'raster', dir: join(parent, 'raster'), file: join(parent, 'raster', 'raster.mimir') });
     expect(existsSync(home.dir)).toBe(true);
     writeFileSync(home.file, '{}');
     await expect(createProjectFolder(parent, 'raster')).rejects.toThrow(/There is a project called raster/);
     await expect(createProjectFolder(parent, 'a|b')).rejects.toThrow(/cannot have/);
+    // nor over an older Mimir's
+    mkdirSync(join(parent, 'older'));
+    writeFileSync(join(parent, 'older', 'older.mimir.json'), '{}');
+    await expect(createProjectFolder(parent, 'older')).rejects.toThrow(/There is a project called older/);
     // a folder that is there without a project in it takes one
     mkdirSync(join(parent, 'empty'));
     expect((await createProjectFolder(parent, 'empty')).dir).toBe(join(parent, 'empty'));
@@ -967,8 +1014,8 @@ describe('settings from before the rename', () => {
 });
 
 describe('project files', () => {
-  it('round-trips a project through .mimir.json', async () => {
-    const path = join(tmp(), 'demo.mimir.json');
+  it('round-trips a project through .mimir', async () => {
+    const path = join(tmp(), 'demo.mimir');
     const p = { ...demoProject(), labels: { 0x0810: 'main' } };
     await writeProjectFile(path, p);
     const back = await readProjectFile(path);
@@ -978,7 +1025,7 @@ describe('project files', () => {
   });
 
   it('saves and opens a new project, which has no files yet', async () => {
-    const path = join(tmp(), 'new.mimir.json');
+    const path = join(tmp(), 'new.mimir');
     const p = createProject({ name: 'new', files: [] });
     expect(projectSchema.safeParse(p).success).toBe(true);
     await writeProjectFile(path, p);
@@ -991,8 +1038,8 @@ describe('project files', () => {
     const back = await readProjectFile(path);
     expect(back.name).toBe('old');
     expect(back.format).toBe('mimir-project');
-    await writeProjectFile(join(dir, 'old.mimir.json'), back);
-    expect(JSON.parse(readFileSync(join(dir, 'old.mimir.json'), 'utf8')).format).toBe('mimir-project');
+    await writeProjectFile(join(dir, 'old.mimir'), back);
+    expect(JSON.parse(readFileSync(join(dir, 'old.mimir'), 'utf8')).format).toBe('mimir-project');
   });
 
   it('rejects files that are not projects', async () => {
@@ -1019,7 +1066,7 @@ describe('project files', () => {
   });
 
   it('Smart attach opens each file as its extension says, a project or one source by itself', () => {
-    expect(['a.prg', 'B.PRG', 'x.vsf', 'cart.CRT', 'disk.d64', 'demo.mimir.json', 'my border.asm', 'C:\\c64\\intro.Asm', 'noext', 'data.bin', 'game.p00', 'odd.prg.d64', 'game.TAP'].map(smartKind))
+    expect(['a.prg', 'B.PRG', 'x.vsf', 'cart.CRT', 'disk.d64', 'demo.mimir', 'my border.asm', 'C:\\c64\\intro.Asm', 'noext', 'data.bin', 'game.p00', 'odd.prg.d64', 'game.TAP'].map(smartKind))
       .toEqual(['prg', 'prg', 'vsf', 'crt', 'd64', 'project', 'asm', 'asm', 'prg', 'prg', 'prg', 'd64', 'tap']);
     // a G64 (GCR tracks, copy protection and all) is mounted as a disk too
     expect(smartKind('Arctic Fox.G64')).toBe('d64');
@@ -1031,8 +1078,8 @@ describe('project files', () => {
       left: [{ path: 'two.d64', why: 'one disk is mounted at a time' }, { path: 'b.asm', why: 'Brokkr packs one source at a time' }, { path: 'two.tap', why: 'one tape is in the datasette at a time' }, { path: 'three.t64', why: 'one tape is in the datasette at a time' }],
     });
     // a project takes the place of the work: it opens by itself
-    expect(smartPlan(['a.prg', 'demo.mimir.json', 'a.asm'])).toEqual({
-      project: 'demo.mimir.json', asm: null, disk: null, tape: null, files: [],
+    expect(smartPlan(['a.prg', 'demo.mimir', 'a.asm'])).toEqual({
+      project: 'demo.mimir', asm: null, disk: null, tape: null, files: [],
       left: [{ path: 'a.prg', why: 'a project opens by itself' }, { path: 'a.asm', why: 'a project opens by itself' }],
     });
     expect(smartAttachSchema.parse(undefined)).toEqual({});

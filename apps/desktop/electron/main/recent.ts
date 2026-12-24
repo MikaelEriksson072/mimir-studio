@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { opensAsProject } from '@mimir/core';
 import { writeFileSafeSync } from './safe-write';
 
 export type RecentKind = 'prg' | 'crt' | 'vsf' | 'disk' | 'tape' | 'project' | 'export' | 'pack' | 'snapshot' | 'asm' | 'asmdata' | 'asmimport' | 'smart' | 'tool' | 'codelib' | 'pdf' | 'script' | 'ultimate';
@@ -22,7 +23,7 @@ export function recentKindOfPicked(name: string): RecentKind | null {
 /** whose dialog a file of this name is opened with: those of recentKindOfPicked, a project the projects', any other
  *  file the programs' (a file dropped on the window: 13.5u) */
 export function recentKindOfFile(name: string): RecentKind {
-  return recentKindOfPicked(name) ?? (/\.json$/i.test(name) ? 'project' : 'prg');
+  return recentKindOfPicked(name) ?? (opensAsProject(name) ? 'project' : 'prg');
 }
 
 const isDir = (p: string | undefined): p is string => { try { return !!p && existsSync(p) && statSync(p).isDirectory(); } catch { return false; } };

@@ -14,7 +14,7 @@ test('a project opened from the start screen has its disk mounted again', async 
   const own = join(work, 'mimir-demo.d64'), other = join(work, 'kernal-load.d64');
   copyFileSync(join(repoDir, 'fixtures/d64/mimir-demo.d64'), own);
   copyFileSync(join(repoDir, 'fixtures/d64/kernal-load.d64'), other);
-  const file = join(work, 'disky', 'disky.mimir.json');
+  const file = join(work, 'disky', 'disky.mimir');
   const saved = () => JSON.parse(readFileSync(file, 'utf8')) as { media?: { disks?: string[]; disk?: number }; files: { name: string; from?: { disk?: string; track?: number; sector?: number } }[] };
   await waitForListing(page);
 

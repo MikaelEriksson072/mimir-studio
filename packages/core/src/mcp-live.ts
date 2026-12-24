@@ -18,6 +18,7 @@
 import type { Addr } from './types';
 import { $, ADDRESS, MCP_LIMITS, Refused, addressOf, args, count, hexRows, intOf, obj, refuse, span, type McpAnswer, type McpNames, type McpTool } from './mcp-base';
 import { asmLint } from './asm-lint';
+import { isProjectFile } from './project';
 import { ASM_SOURCE, ASM_TEXT, checkAsm, type AsmCheck } from './asm-project';
 import { condText, tidyCond } from './break-cond';
 import { breakKey } from './break-list';
@@ -359,7 +360,7 @@ function pathOf(data: ScriptAssemblerData, v: unknown, what: string, mayBeNew = 
   if (have) return have.path;
   if (!mayBeNew) return refuse(`${what}: the project has no file "${p.slice(0, 120)}". Its files: ${data.paths.slice(0, 40).map(f => f.path).join(', ') || 'none'}${data.paths.length > 40 ? ' …' : ''}`);
   if (/^([A-Za-z]:|\/)/.test(p) || p.split('/').some(s => s === '..' || s === '.' || !s) || /[<>:"|?*\u0000-\u001f]/.test(p) || p.length > 200) return refuse(`${what}: "${p.slice(0, 120)}" is not a path in the project's folder (no drive, no .., none of <>:"|?*)`);
-  if (/(^|\/)\.git(\/|$)/i.test(p) || /\.mimir\.json$/i.test(p)) return refuse(`${what}: "${p}" is not a client's to write (the project's own file, git's folder)`);
+  if (/(^|\/)\.git(\/|$)/i.test(p) || isProjectFile(p)) return refuse(`${what}: "${p}" is not a client's to write (the project's own file, git's folder)`);
   return p;
 }
 

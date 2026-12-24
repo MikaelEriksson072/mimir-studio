@@ -59,12 +59,12 @@ test.describe('git', () => {
         await waitForListing(page);
         await page.getByRole('tab', { name: 'Git', exact: true }).click();
         const changes = page.getByRole('region', { name: 'Changes' });
-        await expect(changes.locator('.git-file')).toHaveText([/\.gitattributes/, /\.gitignore/, /scroller\.mimir\.json/]);
+        await expect(changes.locator('.git-file')).toHaveText([/\.gitattributes/, /\.gitignore/, /scroller\.mimir/]);
         await expect(page.locator('.git-head')).toContainText('main');
         // a click shows the file's changes: a new file, whole
-        await changes.locator('.git-file', { hasText: 'scroller.mimir.json' }).click();
-        await expect(page.locator('.git-diff-head')).toContainText('scroller.mimir.json');
-        await expect(page.locator('.git-diff-text')).toContainText('new file scroller.mimir.json');
+        await changes.locator('.git-file', { hasText: 'scroller.mimir' }).click();
+        await expect(page.locator('.git-diff-head')).toContainText('scroller.mimir');
+        await expect(page.locator('.git-diff-text')).toContainText('new file scroller.mimir');
       });
 
       await test.step('stage one file, then all; commit with Ctrl+Enter', async () => {
@@ -107,10 +107,10 @@ test.describe('git', () => {
         await page.keyboard.press('n');
         await page.getByLabel(/^Label at \$/).fill('sine_pos');
         await page.getByLabel(/^Label at \$/).press('Enter');
-        await expect.poll(() => readFileSync(join(dir, 'scroller.mimir.json'), 'utf8'), { timeout: 10_000 }).toContain('sine_pos');
+        await expect.poll(() => readFileSync(join(dir, 'scroller.mimir'), 'utf8'), { timeout: 10_000 }).toContain('sine_pos');
         await page.getByRole('tab', { name: 'Git', exact: true }).click();
         const changes = page.getByRole('region', { name: 'Changes' });
-        await expect(changes.locator('.git-file')).toHaveText([/^M\s*scroller\.mimir\.json/]);
+        await expect(changes.locator('.git-file')).toHaveText([/^M\s*scroller\.mimir/]);
         await changes.getByRole('button', { name: 'Stage all' }).click();
         await page.getByLabel('Commit message').fill('Name the sine position');
         await page.getByRole('button', { name: /^Commit/ }).click();
@@ -132,23 +132,23 @@ test.describe('git', () => {
         await expect(commits.locator('li.on')).toContainText('Name the sine position');
         await expect(commit.locator('.git-diff-head').first()).toContainText('Name the sine position');
         await expect(commit.locator('.git-cmp-sum')).toContainText(`${first} → ${second}`);
-        await expect(files).toHaveText([/scroller\.mimir\.json/]);
+        await expect(files).toHaveText([/scroller\.mimir/]);
         await expect(commit.locator('.git-diff-text')).toContainText('sine_pos');
         // the first commit: from nothing, all of it new
         await commits.locator('li', { hasText: 'The raster demo' }).click();
         await expect(commit.getByLabel('Compared with').locator('option:checked')).toHaveText('nothing: it is the first commit');
-        await expect(files).toHaveText([/\.gitattributes/, /\.gitignore/, /scroller\.mimir\.json/]);
+        await expect(files).toHaveText([/\.gitattributes/, /\.gitignore/, /scroller\.mimir/]);
         await files.filter({ hasText: '.gitignore' }).click();
         await expect(commit.locator('.git-diff-text')).toContainText('+build/');
         // Ctrl+click: the two commits compared, from the older to the newer
         await commits.locator('li', { hasText: 'Name the sine position' }).click({ modifiers: ['Control'] });
         await expect(commits.locator('li.vs')).toContainText('Name the sine position');
         await expect(commit.locator('.git-cmp-sum')).toContainText(`${first} → ${second}`);
-        await expect(files).toHaveText([/scroller\.mimir\.json/]);
+        await expect(files).toHaveText([/scroller\.mimir/]);
         // the first commit compared with the folder as it is now
         await commit.getByLabel('Compared with').selectOption('work');
         await expect(commit.locator('.git-cmp-sum')).toContainText(`${first} → the folder now`);
-        await expect(files).toHaveText([/scroller\.mimir\.json/]);
+        await expect(files).toHaveText([/scroller\.mimir/]);
         await expect(commit.locator('.git-diff-text')).toContainText('sine_pos');
         // closed, the pane says what to click again
         await commit.getByRole('button', { name: 'Close the commit' }).click();

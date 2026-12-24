@@ -17,6 +17,8 @@ const api: KrApi = {
   openProject: req => invoke(CHANNELS.projectOpen, req ?? {}),
   saveProject: req => invoke(CHANNELS.projectSave, req),
   projectStart: () => invoke(CHANNELS.projectStart),
+  projectAsked: () => invoke(CHANNELS.projectAsked),
+  renameProjectFile: () => invoke(CHANNELS.projectRename),
   createProject: req => invoke(CHANNELS.projectCreate, req),
   projectParent: () => invoke(CHANNELS.projectParent),
   workUnsaved: () => invoke(CHANNELS.projectUnsaved),
@@ -67,6 +69,12 @@ const api: KrApi = {
   saveQuicksave: req => invoke(CHANNELS.viceQuicksaveSave, req),
   favouriteQuicksave: req => invoke(CHANNELS.viceQuicksaveFavourite, req),
   charRom: () => invoke(CHANNELS.viceCharRom),
+  onProjectAsk: cb => {
+    if (typeof cb !== 'function') throw new TypeError('onProjectAsk expects a function');
+    const listener = () => cb();
+    ipcRenderer.on(CHANNELS.projectAsk, listener);
+    return () => { ipcRenderer.removeListener(CHANNELS.projectAsk, listener); };
+  },
   onQuicksave: cb => {
     if (typeof cb !== 'function') throw new TypeError('onQuicksave expects a function');
     const listener = (_e: IpcRendererEvent, data: QuicksaveEvent) => cb({ path: String(data?.path ?? ''), saved: Number(data?.saved) || 0 });

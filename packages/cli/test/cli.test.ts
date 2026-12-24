@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../src/cli';
@@ -31,13 +31,18 @@ describe('mimir CLI', () => {
     c = capture(dir);
     expect(await main(['export', 'demo.prg', '-o', 'out', '--name', 'raster'], c.io)).toBe(0);
     const files = readdirSync(join(dir, 'out'), { recursive: true }).map(String).map(f => f.replace(/\\/g, '/')).sort();
-    expect(files).toEqual(expect.arrayContaining(['demo.asm', 'build.bat', 'build.sh', 'README.md', 'raster.mimir.json', 'include/c64-hardware.asm', 'music/music_1000.sid', 'gfx/charset_3000.bin', 'original/demo.prg', 'out/demo.prg']));
+    expect(files).toEqual(expect.arrayContaining(['demo.asm', 'build.bat', 'build.sh', 'README.md', 'raster.mimir', 'include/c64-hardware.asm', 'music/music_1000.sid', 'gfx/charset_3000.bin', 'original/demo.prg', 'out/demo.prg']));
     expect(readFileSync(join(dir, 'out', 'out', 'demo.prg'))).toEqual(readFileSync(join(dir, 'demo.prg')));
 
     c = capture(dir);
-    expect(await main(['analyse', 'out/raster.mimir.json', '--json'], c.io)).toBe(0);
+    expect(await main(['analyse', 'out/raster.mimir', '--json'], c.io)).toBe(0);
     expect(JSON.parse(c.lines.join('\n')).entry).toBe(0x0810);
     expect(JSON.parse(c.lines.join('\n')).packing).toEqual([null]);
+    // (a project file of an older Mimir)
+    copyFileSync(join(dir, 'out/raster.mimir'), join(dir, 'raster.mimir.json'));
+    c = capture(dir);
+    expect(await main(['analyse', 'raster.mimir.json', '--json'], c.io)).toBe(0);
+    expect(JSON.parse(c.lines.join('\n')).entry).toBe(0x0810);
   });
 
   it('analyses a cartridge (every bank, or one of them), verifies the image rebuilt and exports it', async () => {
@@ -55,7 +60,7 @@ describe('mimir CLI', () => {
     c = capture(dir);
     expect(await main(['export', crt, '--bank', '1', '-o', 'cart'], c.io)).toBe(0);
     const files = readdirSync(join(dir, 'cart'), { recursive: true }).map(String).map(f => f.replace(/\\/g, '/'));
-    expect(files).toEqual(expect.arrayContaining(['bank01_8000.asm', 'mimir-demo.crt.asm', 'banks/bank00_8000.bin', 'out/mimir-demo.crt', 'original/mimir-demo.crt', 'mimir-demo.mimir.json']));
+    expect(files).toEqual(expect.arrayContaining(['bank01_8000.asm', 'mimir-demo.crt.asm', 'banks/bank00_8000.bin', 'out/mimir-demo.crt', 'original/mimir-demo.crt', 'mimir-demo.mimir']));
     expect(readFileSync(join(dir, 'cart', 'out', 'mimir-demo.crt'))).toEqual(readFileSync(crt));
 
     c = capture(dir);

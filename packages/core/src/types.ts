@@ -721,7 +721,7 @@ export interface ProjectInput {
   settings?: Partial<Settings>;
 }
 
-/** On-disk `.mimir.json` form: file bytes are base64. */
+/** On-disk `.mimir` form (JSON): file bytes are base64. */
 /** The format of projects saved before the program was renamed to Mimir Studio; they still open. */
 export const LEGACY_PROJECT_FORMAT = 'kickreasm-project';
 

@@ -1,4 +1,4 @@
-/* Project creation and the on-disk `.mimir.json` format (file bytes as base64). */
+/* Project creation and the on-disk `.mimir` format: JSON, file bytes as base64 (`.mimir.json` until 0.15.1). */
 import { LEGACY_PROJECT_FORMAT, type AsmBookmark, type AsmMacroFile, type AsmProjectInfo, type Cartridge, type Cheat, type FileInput, type FileOrigin, type LoadedFile, type Project, type ProjectMedia, type SerializedProject, type Settings } from './types';
 import { DEFAULT_SETTINGS } from './model';
 import { makeDemo } from './demo';
@@ -122,6 +122,17 @@ function ranRead(v: SerializedProject['ran']): Project['ran'] {
   try { return unpackRunSeed(v.from, b64dec(v.starts), b64dec(v.read)); } catch { return null; }
 }
 
+/** a project file's extension: a name of Mimir's own, so that Windows knows the file as a Mimir project (its icon, and a
+ *  double-click opens it). What is in it is JSON, as in the `.mimir.json` files Mimir wrote until 0.15.1 */
+export const PROJECT_EXT = 'mimir';
+/** the project file of a project called `name` */
+export const projectFileName = (name: string): string => `${name}.${PROJECT_EXT}`;
+/** whether `path` is a project file by its name: a `.mimir`, or a `.mimir.json` of an older Mimir */
+export const isProjectFile = (path: string): boolean => /\.mimir(\.json)?$/i.test(path);
+/** whether a file of this name is opened as a project: a project file, or any other `.json` (a `.krproj.json`, or a copy
+ *  saved under a name without `.mimir`); one that is no project is refused as it is read */
+export const opensAsProject = (path: string): boolean => isProjectFile(path) || /\.json$/i.test(path);
+
 export function serializeProject(p: Project): SerializedProject {
   return {
     format: 'mimir-project', version: 1, name: p.name,
@@ -152,7 +163,7 @@ export function serializeProject(p: Project): SerializedProject {
 
 /** Accepts an already shape-checked object (the Electron main process validates with zod first). */
 export function deserializeProject(o: SerializedProject): Project {
-  if (!o || (o.format !== 'mimir-project' && o.format !== LEGACY_PROJECT_FORMAT) || !Array.isArray(o.files)) throw new Error('This file is not a Mimir project (.mimir.json).');
+  if (!o || (o.format !== 'mimir-project' && o.format !== LEGACY_PROJECT_FORMAT) || !Array.isArray(o.files)) throw new Error('This file is not a Mimir project (.mimir).');
   return {
     format: 'mimir-project', version: 1,
     name: o.name || 'project', files: o.files.map(f => ({ id: newId(), name: f.name, load: f.load, bytes: b64dec(f.data), ...(f.vsf ? { vsf: b64dec(f.vsf) } : {}), ...(o.cart && f.chip != null ? { chip: f.chip } : {}), ...(tidyOrigin(f.from) ? { from: tidyOrigin(f.from) } : {}) })),

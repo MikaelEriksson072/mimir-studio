@@ -100,7 +100,7 @@ where you last picked any file. Mimir keeps the folders when it closes.
 **Saving uses the picker too:** a project, a packed file, a picture, a quicksave, a PDF or exported macros. Its
 **Save as** field has the name Mimir suggests. Type a name and press `Enter` (or **Save**): the file is saved in the
 folder the picker is in, and the extension of the kind of file is added when you type none (`copy` becomes
-`copy.json` for a project). A whole path is saved where it says, and a folder you type is gone into. A file you pick
+`copy.mimir` for a project). A whole path is saved where it says, and a folder you type is gone into. A file you pick
 in the list, or a name that is there already, is written over only when you press **Replace**; **No** lets you choose
 another name.
 
@@ -129,7 +129,7 @@ You can also drop the files on the window.
 | `.crt` | A cartridge. |
 | `.d64`, `.g64` | A disk, mounted in drive 8. |
 | `.tap`, `.t64` | A tape, put in the datasette. |
-| `.json` | A Mimir project. |
+| `.mimir` (`.mimir.json` from an older Mimir) | A Mimir project. |
 | `.asm` | A Kick Assembler or 64tass source, packed with Brokkr (see [Unpack and pack](06-unpack-pack.md)). |
 | Any other | A program, unless it is a snapshot or a cartridge. |
 
@@ -142,7 +142,7 @@ Drop files anywhere on Mimir's window. While you drag, the window says what it w
 
 - Programs, snapshots and a cartridge are opened.
 - A disk image is mounted, and a tape image is put in the datasette.
-- A project file (`.json`) opens as work without a project, because Mimir does not know its folder; `Ctrl+S` makes a
+- A project file (`.mimir`) opens as work without a project, because Mimir does not know its folder; `Ctrl+S` makes a
   project of it. If the work you have has changes, Mimir asks first.
 - Hold `Shift` as you drop to add the programs to the project you have open.
 

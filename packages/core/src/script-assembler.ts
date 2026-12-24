@@ -30,6 +30,7 @@ import { cyclePath } from './cpu/cycles';
 import { ASM_EXPORT_FORMATS, asmExport, asmExportFile, asmExportKinds, asmExportProgram, asmExportRange, asmOneSource, type AsmExportKind, type AsmExportSource } from './asm-export';
 import { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
 import { asmWriteBytes } from './asm-write';
+import { isProjectFile } from './project';
 import { asmNames, asmRenameProblem } from './asm-names';
 import { ASM_BLOCK_KINDS, ASM_DATA_AS, ASM_TEXT_ENDS, asmBlockMarks, asmBlockText, asmLabel, asmTextProblem, type AsmBlockKind, type AsmDataAs, type AsmTextEnd } from './asm-blocks';
 import { TEXT_ENCODINGS } from './c64/text';
@@ -105,7 +106,7 @@ export function assemblerApi(data: ScriptAssemblerData | null, ctx: { addr: (whe
     if (typeof v !== 'string' || !v.trim()) throw new TypeError(`${what}: a file's path in the project's folder is wanted, a text ("main.asm", "lib/irq.asm")`);
     const p = v.trim().replace(/\\/g, '/').replace(/^\.\//, '');
     if (/^([A-Za-z]:|\/)/.test(p) || p.split('/').some(s => s === '..' || s === '.' || !s) || /[<>:"|?*\u0000-\u001f]/.test(p) || p.length > 200) throw new RangeError(`${what}: "${v}" is not a path in the project's folder (no drive, no .., no <>:"|?*)`);
-    if (/(^|\/)\.git(\/|$)/i.test(p) || /\.mimir\.json$/i.test(p)) throw new RangeError(`${what}: "${p}" is not a script's to write (the project's own file, git's folder)`);
+    if (/(^|\/)\.git(\/|$)/i.test(p) || isProjectFile(p)) throw new RangeError(`${what}: "${p}" is not a script's to write (the project's own file, git's folder)`);
     return p;
   };
   /** a path as the project has it (any case of letters) */

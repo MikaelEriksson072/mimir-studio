@@ -134,7 +134,7 @@ export const SHOTS: Shot[] = [
       await page.waitForTimeout(2500);
       // the project file staged and shown, the new file left in Changes, a message begun
       await tab(page, 'Git').click();
-      await gitList(page, 'Changes').getByRole('button', { name: 'Stage showcase.mimir.json' }).click({ timeout: 20_000 });
+      await gitList(page, 'Changes').getByRole('button', { name: 'Stage showcase.mimir' }).click({ timeout: 20_000 });
       await gitList(page, 'Staged').locator('.git-file').first().click();
       await until(async () => await gitList(page, 'Changes').locator('.git-file').count() > 0, 15_000);
       await page.getByLabel('Commit message').fill('Name the start-up routine');

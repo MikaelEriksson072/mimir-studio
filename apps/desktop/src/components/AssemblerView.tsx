@@ -204,7 +204,8 @@ const joinDir = (dir: string, sub: string) => `${dir.replace(/[\\/]+$/, '')}${di
  *  open in the editor) */
 const withoutProjectFile = (f: AsmFolder, name: string): AsmFolder => {
   const own = projectFileName(name).toLowerCase();
-  return { ...f, entries: f.entries.filter(e => e.dir || e.path.toLowerCase() !== own) };
+  // (`.mimir.json`: an older Mimir's)
+  return { ...f, entries: f.entries.filter(e => e.dir || ![own, `${own}.json`].includes(e.path.toLowerCase())) };
 };
 
 /** Continue in the Assembler (spec 10.7): an Assembler project made of the re-assembled program, its blocks marked. */

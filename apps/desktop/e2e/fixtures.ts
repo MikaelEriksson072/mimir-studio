@@ -4,6 +4,7 @@
  * leaves the start screen to the test). MIMIR_E2E_EXE=<path to Mimir Studio.exe> runs the
  * same tests against a packaged app (release/<version>/win-unpacked or an installed copy). */
 import { _electron as electron, expect, test as base, type ElectronApplication, type Page } from '@playwright/test';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -37,18 +38,19 @@ interface Options {
 }
 
 /** The app with the profile `userData` (a test that restarts it launches it again with the same one). `asOpened`:
- *  the window keeps the place and size it opened with (the test of where it opens, spec 13.1 rememberWindow) */
-export async function launchApp(userData: string, o: { asOpened?: boolean } = {}): Promise<ElectronApplication> {
+ *  the window keeps the place and size it opened with (the test of where it opens, spec 13.1 rememberWindow); `file`: the
+ *  file it is started with, as Windows does when it is double-clicked */
+export async function launchApp(userData: string, o: { asOpened?: boolean; file?: string } = {}): Promise<ElectronApplication> {
   if (packagedExe && !existsSync(packagedExe)) throw new Error(`MIMIR_E2E_EXE: ${packagedExe} does not exist`);
   if (!packagedExe && !existsSync(mainEntry)) throw new Error(`${mainEntry} is missing: run \`electron-vite build\` first (the e2e script does).`);
   // load out/renderer/index.html, never a dev server
   const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[0] !== 'ELECTRON_RENDERER_URL' && e[1] !== undefined));
   const profile = `--user-data-dir=${userData}`;
   // (the sound of Mimir's C64 is made and played as always, and not heard: the tests run on a computer someone sits at)
-  const quiet = '--mute-audio';
+  const quiet = '--mute-audio', file = o.file ? [o.file] : [];
   const app = await electron.launch(packagedExe
-    ? { executablePath: packagedExe, args: [profile, quiet], env }
-    : { executablePath: electronPath, args: [mainEntry, profile, quiet], cwd: appDir, env });
+    ? { executablePath: packagedExe, args: [profile, quiet, ...file], env }
+    : { executablePath: electronPath, args: [mainEntry, profile, quiet, ...file], cwd: appDir, env });
   // The windows open on the desktop, under the real mouse pointer: its moves (by hand, or sent by Windows when a window
   // changes under it) would reach the page between the test's own, and one without the button held ends a drag in
   // the listing (the button was let go outside the window). Playwright's input does not come through Windows, so the
@@ -68,6 +70,19 @@ export async function launchApp(userData: string, o: { asOpened?: boolean } = {}
     });
   }
   return app;
+}
+
+/** Mimir started once more with the same profile and `file`, as a double-click on it does while Mimir runs: it gives the
+ *  file to the one that runs and ends (its exit code) */
+export function startAgain(userData: string, file: string): Promise<number | null> {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RENDERER_URL' && k !== 'ELECTRON_RUN_AS_NODE'));
+  const args = [`--user-data-dir=${userData}`, '--mute-audio', file];
+  const p = spawn(packagedExe ?? electronPath, packagedExe ? args : [mainEntry, ...args], { cwd: appDir, env, stdio: 'ignore' });
+  return new Promise((done, fail) => {
+    const late = setTimeout(() => { p.kill(); fail(new Error('the second Mimir did not end')); }, 20_000);
+    p.on('error', fail);
+    p.on('exit', code => { clearTimeout(late); done(code); });
+  });
 }
 
 /** The window's X (Alt+F4 and File → Exit do the same): Mimir saves and may ask about unsaved work before it closes. */

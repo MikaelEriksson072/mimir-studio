@@ -2,7 +2,7 @@
  * (the file manager, 13.5u) do it alike. The folder's project file is the project (the one named after the folder,
  * else the one there is); a folder without one gets one, written for the assembler its main file looks written for. */
 import { ASM_SOURCE, createProject, mainFile, sourceLang, type Settings } from '@mimir/core';
-import { projectFileName, projectNameProblem } from '../../shared/projects';
+import { projectFileIn, projectFileName, projectNameProblem } from '../../shared/projects';
 import type { AsmFolder } from '../../shared/ipc';
 import { NO_TABS, useAssembler } from '../store/assembler';
 
@@ -18,9 +18,8 @@ export const joinPath = (parent: string, name: string): string => { const sep = 
 export async function asmProjectFile(f: AsmFolder, settings: Settings): Promise<{ file: string; made: boolean }> {
   const kr = window.kr;
   if (!kr) throw new Error('The Assembler needs the desktop app');
-  const own = f.entries.filter(e => !e.dir && !e.path.includes('/') && /\.mimir\.json$/i.test(e.path));
-  const there = own.find(e => e.path.toLowerCase() === projectFileName(f.name).toLowerCase()) ?? own[0];
-  const file = joinPath(f.dir, there ? there.path : projectFileName(f.name));
+  const there = projectFileIn(f.name, f.entries.filter(e => !e.dir && !e.path.includes('/')).map(e => e.path));
+  const file = joinPath(f.dir, there ?? projectFileName(f.name));
   if (there) return { file, made: false };
   const problem = projectNameProblem(f.name);
   if (problem) throw new Error(`${f.name} cannot be a project's name (${problem}): rename the folder`);

@@ -284,7 +284,7 @@ under the cursor will be opened as.
 | `.d64`, `.g64`, `.tap`, `.t64` | put in Mimir's drive or datasette |
 | a source (`.asm`, `.s`, `.inc` …) on this computer | the Assembler, with the project it belongs to |
 | a text file (`.txt`, `.bat`, `Makefile` …) on this computer | the Assembler, when it is in an Assembler project's folder |
-| `.json` | the project |
+| `.mimir`, `.json` | the project |
 | `.d71`, `.d81`, `.lnx`, a SEQ, USR or REL file, a picture from this computer, an archive, a program for Windows, a document | not opened: a message says why |
 
 - **A program** is analysed without a project, and the [analysis overview](02-opening-files.md) opens when the

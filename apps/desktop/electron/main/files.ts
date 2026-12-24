@@ -33,10 +33,11 @@ import { posix } from 'node:path';
 import type { WebContents } from 'electron';
 import { FtpClient, FtpError } from '@mimir/core/node';
 import {
-  ASM_SOURCE, ASM_TEXT, PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerCopies, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
+  ASM_SOURCE, ASM_TEXT, opensAsProject, PRG_MAX, c64FileOfHost, c64PackedName, c64UnpackedName, CONTAINER_KINDS, containerAdd, containerCopies, containerMakeDir, containerKindOf, containerKindOfName, containerList, containerNew, containerRead, containerRemove,
   containerRename, containerSame, directoryScreen, fileOwnName, filePackedName, filePackPrefs, filePackText, filesPackLook, filesPackPrefs, filesPackText, fileUnpackedName, fileUnpackText, hostCopyName, hostFileBytes, hostFileName, openDisk,
   type BrokkrPack, type C64File, type ContainerKind, type ContainerList, type ToolchainSettings, type UnpackRun,
 } from '@mimir/core';
+import { projectFileIn } from '../../shared/projects';
 import { CHANNELS, type FmEntry, type FmListing, type FmPlace, type FmProgress, type FmReport, type FmRequest, type FmResult, type FmStart, type PackRequest } from '../../shared/ipc';
 
 /** the most of a file that is gone into as a folder, and of a file that is copied to or from the device */
@@ -237,12 +238,11 @@ export function createFiles(deps: FilesDeps): Files {
     const path = np.resolve(p), s = await pc.stat(path);
     if (!s || s.dir) return { ok: false, error: `${path} is not a file that is there` };
     const name = np.basename(path), here = np.dirname(path);
-    if (/\.json$/i.test(name)) { deps.allow?.(here); return { ok: true, path }; }
+    if (opensAsProject(name)) { deps.allow?.(here); return { ok: true, path }; }
     if (!ASM_TEXT.test(name)) return { ok: false, error: `${name} is not a project, a source or a text file` };
     for (let dir = here, up = 0; up <= ASM_UP; up++) {
       const names = await fs.readdir(dir).catch(() => [] as string[]);
-      const own = names.filter(n => /\.mimir\.json$/i.test(n));
-      const file = own.find(n => low(n) === low(`${np.basename(dir)}.mimir.json`)) ?? own.sort()[0];
+      const file = projectFileIn(np.basename(dir), names);
       if (file) {
         const j = await fs.readFile(np.join(dir, file), 'utf8').then(t => JSON.parse(t) as { asm?: unknown; name?: unknown }, () => null);
         if (j && j.asm && typeof j.asm === 'object') { deps.allow?.(dir); return { ok: true, path, asm: { dir, file: np.join(dir, file) } }; }

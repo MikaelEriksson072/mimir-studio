@@ -166,45 +166,45 @@ test('saving: a name typed in the picker\'s folder, the extension added, a file 
   await test.step('Save a copy of the project file: the name suggested, a folder typed gone into, a name saved there', async () => {
     await fromFileMenu(page, 'Save a copy of the project file…');
     await expect(picker).toBeVisible();
-    await expect(name).toHaveValue(/\.mimir\.json$/);
+    await expect(name).toHaveValue(/\.mimir$/);
     const suggested = await name.inputValue();
     await expect(picker.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
     await name.fill(saveTo);
     await name.press('Enter');
     await expect(picker.locator('.fm-crumb.last')).toHaveText('Saved');
     await expect(name).toHaveValue(suggested);
-    // (no extension typed: the filter's, .json)
+    // (no extension typed: the filter's, .mimir)
     await name.fill('copy');
     await name.press('Enter');
     await expect(picker).toBeHidden();
-    await expect(toast(page, `A copy of the project saved to ${join(saveTo, 'copy.json')}`)).toBeVisible();
-    expect(existsSync(join(saveTo, 'copy.json'))).toBe(true);
+    await expect(toast(page, `A copy of the project saved to ${join(saveTo, 'copy.mimir')}`)).toBeVisible();
+    expect(existsSync(join(saveTo, 'copy.mimir'))).toBe(true);
   });
 
   await test.step('the file there: asked about, No keeps the picker, Replace writes it', async () => {
-    writeFileSync(join(saveTo, 'copy.json'), 'old');
+    writeFileSync(join(saveTo, 'copy.mimir'), 'old');
     await fromFileMenu(page, 'Save a copy of the project file…');
     await expect(picker.locator('.fm-crumb.last')).toHaveText('Saved');
     // (the file picked in the list: its name to save as, and the question)
-    await picker.getByRole('option', { name: 'copy.json' }).dblclick();
+    await picker.getByRole('option', { name: 'copy.mimir' }).dblclick();
     const ask = picker.getByRole('alertdialog', { name: 'Replace the file' });
-    await expect(ask).toContainText('copy.json is there already. Replace it?');
+    await expect(ask).toContainText('copy.mimir is there already. Replace it?');
     await ask.getByRole('button', { name: 'No' }).click();
     await expect(ask).toBeHidden();
     await expect(picker).toBeVisible();
-    expect(readFileSync(join(saveTo, 'copy.json'), 'utf8')).toBe('old');
+    expect(readFileSync(join(saveTo, 'copy.mimir'), 'utf8')).toBe('old');
     await name.press('Enter');
     await ask.getByRole('button', { name: 'Replace' }).click();
     await expect(picker).toBeHidden();
-    await expect.poll(() => readFileSync(join(saveTo, 'copy.json'), 'utf8')).not.toBe('old');
+    await expect.poll(() => readFileSync(join(saveTo, 'copy.mimir'), 'utf8')).not.toBe('old');
   });
 
   await test.step('a name Windows does not take, and a folder that is not there, are said; Esc cancels', async () => {
     await fromFileMenu(page, 'Save a copy of the project file…');
-    await name.fill('a:b?.json');
+    await name.fill('a:b?.mimir');
     await name.press('Enter');
     await expect(picker.getByRole('status', { name: 'Picker status' })).toContainText('cannot be a file\'s name');
-    await name.fill(join(work, 'No such folder', 'x.json'));
+    await name.fill(join(work, 'No such folder', 'x.mimir'));
     await name.press('Enter');
     await expect(picker.getByRole('status', { name: 'Picker status' })).toContainText('is not there');
     await page.keyboard.press('Escape');

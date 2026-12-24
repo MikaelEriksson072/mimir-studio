@@ -11,7 +11,7 @@ function recentProjects(profile: string, work: string): void {
   const hour = 3600_000, now = Date.now();
   const made = [['Raster demo', 2 * hour, false], ['Bouncing balls', 26 * hour, true], ['Turn disk', 4 * 24 * hour, false], ['Bomb Jack', 9 * 24 * hour, false]] as const;
   const recent = made.map(([name, ago, asm]) => {
-    const dir = join(work, name), file = join(dir, `${name}.mimir.json`);
+    const dir = join(work, name), file = join(dir, `${name}.mimir`);
     mkdirSync(dir, { recursive: true });
     writeFileSync(file, JSON.stringify(asm ? { asm: { lang: 'kickass', main: 'main.asm' } } : { name }));
     return { file, opened: now - ago, asm };

@@ -11,7 +11,7 @@ import { McpService } from './mcp';
 import { PtyService } from './pty';
 import { PathPolicy } from './paths';
 import { ExportWatcher } from './project-fs';
-import { ProjectStore } from './projects';
+import { ProjectStore, projectOfArgs } from './projects';
 import { GitService } from './git';
 import { defaultLibraryDir, LibraryStore } from './library';
 import { CodeLibStore } from './code-library';
@@ -33,6 +33,12 @@ bringOldSettings(app.getPath('appData'), app.getPath('userData'), app.getName())
 // a script's windows (spec 10.3): its run is in a worker that waits, on memory it shares with the window, for what is
 // done in them; that memory (SharedArrayBuffer) is there for a page that is not cross-origin isolated only with this
 app.commandLine.appendSwitch('enable-features', 'SharedArrayBuffer');
+
+// a project file double-clicked in Windows starts Mimir with its path: it goes to the Mimir that runs already (with the
+// same settings folder), and this one ends. A Mimir started without a file while another runs opens as before
+let asked = projectOfArgs(process.argv, process.cwd());
+const handedOver = !app.requestSingleInstanceLock({ project: asked }) && !!asked;
+if (handedOver) app.quit();
 
 const devUrl = process.env.ELECTRON_RENDERER_URL;
 const rendererFile = join(__dirname, '../renderer/index.html');
@@ -93,11 +99,21 @@ function buildMenu() {
 }
 
 app.whenReady().then(() => {
+  if (handedOver) return;
   // the app's own page may write to the clipboard ("Copy file", "Copy command"); everything else
   // (camera, notifications, geolocation …) is denied
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(permission === 'clipboard-sanitized-write' && isTrustedUrl(wc.getURL())));
   // told to the app's own windows (not DeepSID's) that are still there (tellWindows: one that is closing is left out)
   const tell = (channel: string, value: unknown) => tellWindows(BrowserWindow.getAllWindows(), isTrustedUrl, channel, value);
+  app.on('second-instance', (_e, _argv, _cwd, data) => {
+    const file = (data as { project?: unknown } | null)?.project;
+    if (typeof file !== 'string') return;
+    asked = file;
+    const win = BrowserWindow.getAllWindows().find(w => isTrustedUrl(w.webContents.getURL()));
+    if (win?.isMinimized()) win.restore();
+    win?.focus();
+    tell(CHANNELS.projectAsk, null);
+  });
   const watcher = new ExportWatcher(path => { tell(CHANNELS.fsChanged, { path }); });
   // a new quicksave from VICE (Alt+F11) joins the kept ones, then goes to every window, which opens it
   const history = new QuicksaveHistory(join(app.getPath('userData'), 'quicksaves'));
@@ -142,7 +158,7 @@ app.whenReady().then(() => {
   // the MCP tab's terminal (spec 13.11): PowerShell with the AI client of the settings, connected to the server above
   const pty = new PtyService({ dir: app.getPath('userData'), settings: () => settings.get(), mcp: () => mcp.status(), folder: () => projects.current?.dir ?? app.getPath('home') });
   app.on('will-quit', () => pty.closeAll());
-  registerIpc({ mcp, pty, scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files, picker: new FilePicker() });
+  registerIpc({ askedProject: () => { const file = asked; asked = null; return file; }, mcp, pty, scripts, policy, settings, recent, media: new KnownMedia(app.getPath('userData')), watcher, isTrustedUrl, quicksave, history, projects, git: new GitService(() => projects.current?.dir ?? null), library, codelib, asm: new AsmStore(app.getPath('userData')), asmWatcher, trash: p => shell.trashItem(p), files, picker: new FilePicker() });
   buildMenu();
   createWindow(remember, places);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(remember, places); });

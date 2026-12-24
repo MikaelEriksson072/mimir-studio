@@ -56,7 +56,7 @@ test('the Assembler: a new project with a program, its files beside the code, ch
   // an empty program to start from: only its BASIC line and a start that returns
   expect(readFileSync(join(dir, 'main.asm'), 'utf8')).toBe('// hello: a C64 program, built with Kick Assembler\n\nBasicUpstart2(start)\n\nstart:\n        rts\n');
   // a project of its own, in the project window: its project file says it is an Assembler project's
-  expect(JSON.parse(readFileSync(join(dir, 'hello.mimir.json'), 'utf8')).asm).toEqual({ lang: 'kickass', main: 'main.asm' });
+  expect(JSON.parse(readFileSync(join(dir, 'hello.mimir'), 'utf8')).asm).toEqual({ lang: 'kickass', main: 'main.asm' });
   await expect(page.getByRole('button', { name: 'Project hello' })).toBeVisible();
   await expect(page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' })).toHaveAttribute('aria-selected', 'true');
   // the main file is shown, checked with Mimir's own assembler: it starts at $080e (the SYS of its BASIC line)
@@ -2268,9 +2268,9 @@ test('an Assembler project in the project window: the program its sources make i
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
   // the folder is an Assembler project now: its project file written into it, not in the list
-  expect(JSON.parse(readFileSync(join(dir, 'sprite.mimir.json'), 'utf8')).asm).toEqual({ lang: 'kickass' });
+  expect(JSON.parse(readFileSync(join(dir, 'sprite.mimir'), 'utf8')).asm).toEqual({ lang: 'kickass' });
   await expect(tree(page).getByRole('treeitem', { name: 'main.asm' })).toBeVisible();
-  await expect(tree(page).getByRole('treeitem', { name: 'sprite.mimir.json' })).toHaveCount(0);
+  await expect(tree(page).getByRole('treeitem', { name: 'sprite.mimir' })).toHaveCount(0);
   // its tabs and title bar: the Assembler first, none of the listing, the re-assembly or the analysis
   const tabs = page.locator('.main-tabs');
   await expect(tabs.getByRole('tab')).toHaveText(['Assembler', 'Graphics', 'Memory', 'Scripts', 'Git', 'Library']);
@@ -2703,7 +2703,7 @@ test.describe('from the re-assembler', () => {
     await expect(tabs.getByRole('tab', { name: 'Assembler' })).toHaveAttribute('aria-selected', 'true');
     await expect(tabs.getByRole('tab', { name: 'Listing' })).toHaveCount(0);
     await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 15_000 });
-    expect(JSON.parse(readFileSync(join(dir, 'raster-demo-asm.mimir.json'), 'utf8')).asm).toEqual({ lang: 'kickass', main: 'raster-demo.asm' });
+    expect(JSON.parse(readFileSync(join(dir, 'raster-demo-asm.mimir'), 'utf8')).asm).toEqual({ lang: 'kickass', main: 'raster-demo.asm' });
     const src = readFileSync(join(dir, 'raster-demo.asm'), 'utf8');
     expect(src).toContain('// @block music init=$1000 play=$1003');
     expect(src).toContain('// @block charset');
@@ -3398,7 +3398,7 @@ test('the Assembler project\'s settings: its button opens them in Settings, -def
   expect(prg.length).toBe(2 + 20);
   expect([...prg.subarray(2 + 13)]).toEqual([0xee, 0x20, 0xd0, 0x4c, 0x0e, 0x08, 0x60]);
   // kept in the project file
-  await expect.poll(() => JSON.parse(readFileSync(join(dir, 'defines.mimir.json'), 'utf8')).asm).toEqual({ lang: 'kickass', args: '-define DEBUG' });
+  await expect.poll(() => JSON.parse(readFileSync(join(dir, 'defines.mimir'), 'utf8')).asm).toEqual({ lang: 'kickass', args: '-define DEBUG' });
   // the palette opens the page too; the main file picked there is the one Run builds, none: found again
   await page.keyboard.press('Control+Shift+P');
   const q = page.getByRole('textbox', { name: 'Command' });
@@ -3410,7 +3410,7 @@ test('the Assembler project\'s settings: its button opens them in Settings, -def
   await settings.locator('#set-asmArgs').fill('');
   await settings.getByRole('button', { name: 'Save settings' }).click();
   await expect(problems).toContainText('The program assembles: 13 bytes');
-  await expect.poll(() => JSON.parse(readFileSync(join(dir, 'defines.mimir.json'), 'utf8')).asm).toEqual({ lang: 'kickass' });
+  await expect.poll(() => JSON.parse(readFileSync(join(dir, 'defines.mimir'), 'utf8')).asm).toEqual({ lang: 'kickass' });
   await closeProject(page, 'defines');
 });
 
@@ -3532,7 +3532,7 @@ test('bookmarks in an Assembler project, as in the re-assembler: on lines of the
   await expect(page.locator('.scr-check')).toContainText('Ready');
   const line = (n: number) => page.locator('.scr-editor .view-line').nth(n - 1);
   const list = page.getByRole('list', { name: 'Bookmarks' });
-  const saved = () => Object.values<{ file: string; line: number; end?: number; title: string }>(JSON.parse(readFileSync(join(dir, 'marks.mimir.json'), 'utf8')).asm.bookmarks ?? {})
+  const saved = () => Object.values<{ file: string; line: number; end?: number; title: string }>(JSON.parse(readFileSync(join(dir, 'marks.mimir'), 'utf8')).asm.bookmarks ?? {})
     .map(b => `${b.file}:${b.line}${b.end ? `-${b.end}` : ''} ${b.title}`).sort();
   // Ctrl+F2 on a line: the editor in the Bookmarks view, the label there its title
   await line(5).click();
@@ -4105,7 +4105,7 @@ test('a JavaScript script has the Assembler: it reads the project\'s sources, ch
     await expect(toast(page, /wrote 2 files \(lib\/consts\.asm, other\.asm\), put 2 files in the Recycle Bin, made other\.asm the main file/)).toBeVisible({ timeout: 30_000 });
     await expect.poll(() => existsSync(join(dir, 'other.asm')) && existsSync(join(dir, 'lib', 'consts.asm')) && !existsSync(join(dir, 'lib', 'extra.asm')) && !existsSync(join(dir, 'data', 'four.bin'))).toBe(true);
     expect([existsSync(join(trash, 'four.bin')), existsSync(join(trash, 'extra.asm'))]).toEqual([true, true]);
-    await expect.poll(() => JSON.parse(readFileSync(join(dir, 'scripted.mimir.json'), 'utf8')).asm.main, { timeout: 15_000 }).toBe('other.asm');
+    await expect.poll(() => JSON.parse(readFileSync(join(dir, 'scripted.mimir'), 'utf8')).asm.main, { timeout: 15_000 }).toBe('other.asm');
     // the line it asked to see is shown in the Assembler
     await page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' }).click();
     await expect(shownTab(page)).toHaveAccessibleName('other.asm');
@@ -5341,7 +5341,7 @@ test('names or addresses in an Assembler project (Settings → Assembler project
   await choose('none');
   // the KERNAL tab by address now; kept in the project file
   await expect(await putIn()).toHaveAccessibleName('jsr $ffd2');
-  await expect.poll(() => JSON.parse(readFileSync(join(dir, 'hwnames.mimir.json'), 'utf8')).settings?.hwInclude).toBe('none');
+  await expect.poll(() => JSON.parse(readFileSync(join(dir, 'hwnames.mimir'), 'utf8')).settings?.hwInclude).toBe('none');
 
   // the program disassembled with real addresses: no include file
   const dialog = page.getByRole('dialog', { name: 'Import' });
@@ -6505,7 +6505,7 @@ test('a snapshot of the library opened in an Assembler project closes the projec
   });
 
   await test.step('Debug from the library\'s snapshot: asked about the Assembler\'s snapshot, Do not save; the project is closed and the snapshot debugged in the re-assembler', async () => {
-    const before = readFileSync(join(dir, 'libsnap.mimir.json'), 'utf8');
+    const before = readFileSync(join(dir, 'libsnap.mimir'), 'utf8');
     await page.getByRole('tab', { name: 'Library', exact: true }).click();
     const card = page.locator('.lib-tab .lib-card[title^="raster-demo.vsf"]');
     await card.dblclick();
@@ -6520,7 +6520,7 @@ test('a snapshot of the library opened in an Assembler project closes the projec
     // (nothing of the library was written: the Assembler's snapshot went with its Debug)
     expect(readdirSync(lib)).toEqual(['raster-demo.vsf']);
     // (the project's folder and file are as they were)
-    expect(readFileSync(join(dir, 'libsnap.mimir.json'), 'utf8')).toBe(before);
+    expect(readFileSync(join(dir, 'libsnap.mimir'), 'utf8')).toBe(before);
     expect(JSON.parse(before).asm).toMatchObject({ lang: 'kickass' });
     await expect(tools).toHaveCount(1);
   });

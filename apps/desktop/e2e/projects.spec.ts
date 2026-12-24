@@ -23,7 +23,7 @@ test.describe('the start screen', () => {
   test.use({ start: 'none' });
 
   test('a new project: its folder, the work saved there as it changes, and the next start goes on with it', async ({ workDir: work, userData, app, page }) => {
-    const dir = join(work, 'scroller'), file = join(dir, 'scroller.mimir.json');
+    const dir = join(work, 'scroller'), file = join(dir, 'scroller.mimir');
 
     await test.step('the first start offers a new project, opening one, or work without one', async () => {
       await expect(page.getByRole('button', { name: 'New project…' })).toBeVisible();
@@ -233,7 +233,7 @@ test.describe('the start screen', () => {
   });
 
   test('Quick work: an empty Mimir without a project in place of the work the window keeps; with changes in no project it asks first', async ({ workDir: work, userData, app, page }) => {
-    const dir = join(work, 'kept'), file = join(dir, 'kept.mimir.json');
+    const dir = join(work, 'kept'), file = join(dir, 'kept.mimir');
     const quick = page.getByRole('button', { name: 'Quick work' });
     const empty = page.locator('.empty-project');
     const ask = page.getByRole('dialog', { name: 'The work is not saved' });
@@ -352,7 +352,7 @@ test.describe('the start screen', () => {
 });
 
 test('another program opened in a project is work without a project: the project stays as it was', async ({ workDir: work, app, page }) => {
-  const file = join(work, 'keep', 'keep.mimir.json');
+  const file = join(work, 'keep', 'keep.mimir');
   await waitForListing(page);
   await page.keyboard.press('Control+s');
   const dialog = page.getByRole('dialog', { name: 'Create a project from this work' });
@@ -388,7 +388,7 @@ test('another program opened in a project is work without a project: the project
 
 test('work without a project, with changes, asks before a file takes its place: Cancel, Save as a project first, or not', async ({ workDir: work, app, page }) => {
   const loader = join(repoDir, 'fixtures/prg/loader-demo.prg');
-  const dir = join(work, 'raster'), file = join(dir, 'raster.mimir.json');
+  const dir = join(work, 'raster'), file = join(dir, 'raster.mimir');
   const work0 = page.locator('.cmd-search');
   await waitForListing(page);
   await expect(page.getByRole('button', { name: 'No project', exact: true })).toBeVisible();
@@ -456,7 +456,7 @@ test('work without a project, with changes, asks before a file takes its place: 
 });
 
 test('closing Mimir with changes in no project asks whether to save them; a project\'s last change is saved as it closes', async ({ workDir: work, userData, app, page }) => {
-  const dir = join(work, 'closed'), file = join(dir, 'closed.mimir.json');
+  const dir = join(work, 'closed'), file = join(dir, 'closed.mimir');
   const ask = page.getByRole('dialog', { name: 'Save the work before Mimir closes?' });
   await waitForListing(page);
 
@@ -540,7 +540,7 @@ test('closing Mimir with changes in no project asks whether to save them; a proj
 });
 
 test('work without a project kept by an older Mimir has no changes: a file opened in a project asks nothing about it', async ({ workDir: work, app, page }) => {
-  const file = join(work, 'bacchus', 'bacchus.mimir.json');
+  const file = join(work, 'bacchus', 'bacchus.mimir');
   await waitForListing(page);
   await page.getByRole('button', { name: 'No project' }).click();
   await page.getByRole('menuitem', { name: 'Start screen' }).click();
@@ -590,7 +590,7 @@ test('a project made afterwards from the work without one: the work and its expo
     await expect(dialog).toBeHidden();
     await expect(toast(page, `Created the project raster in ${dir}: the work is saved there, with the export`)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Project raster' })).toBeVisible();
-    expect(readFileSync(join(dir, 'raster.mimir.json'), 'utf8')).toContain(NEW);
+    expect(readFileSync(join(dir, 'raster.mimir'), 'utf8')).toContain(NEW);
     expect(readFileSync(join(dir, 'source', 'raster-demo.asm'), 'utf8')).toContain(`ldx ${NEW}`);
     // the folder the user picked stays as it was
     expect(existsSync(join(exported, 'raster-demo.asm'))).toBe(true);
@@ -599,8 +599,8 @@ test('a project made afterwards from the work without one: the work and its expo
   await test.step('it goes on in the project: changes go to its file, Save writes it at once', async () => {
     await rename(page, NEW, 'wave_pos');
     await page.keyboard.press('Control+s');
-    await expect(toast(page, `Project saved to ${join(dir, 'raster.mimir.json')}`)).toBeVisible();
-    expect(readFileSync(join(dir, 'raster.mimir.json'), 'utf8')).toContain('wave_pos');
+    await expect(toast(page, `Project saved to ${join(dir, 'raster.mimir')}`)).toBeVisible();
+    expect(readFileSync(join(dir, 'raster.mimir'), 'utf8')).toContain('wave_pos');
     // the work without a project went into it: the window keeps none
     await page.reload();
     await waitForListing(page);

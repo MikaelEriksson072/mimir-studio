@@ -8,7 +8,7 @@ export type SmartKind = 'prg' | 'vsf' | 'crt' | 'd64' | 'tap' | 'project' | 'asm
 
 /** each kind's extensions, as the dialog's filter shows them */
 export const SMART_EXTENSIONS: Record<SmartKind, string[]> = {
-  prg: ['prg'], vsf: ['vsf'], crt: ['crt'], d64: ['d64', 'g64'], tap: ['tap', 't64'], project: ['json'], asm: ['asm'],
+  prg: ['prg'], vsf: ['vsf'], crt: ['crt'], d64: ['d64', 'g64'], tap: ['tap', 't64'], project: ['mimir', 'json'], asm: ['asm'],
 };
 
 /** What `name` is opened as, by its extension. Any other file (none, `.bin`, `.p00`…) is read as a PRG, where a

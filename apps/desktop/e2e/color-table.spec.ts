@@ -205,7 +205,7 @@ test('Insert block in the Assembler: a colour table made by sight (a ramp, the p
   const tick = block.getByRole('checkbox', { name: 'Colours' }), says = block.getByLabel('What Colours does');
   const player = block.getByRole('group', { name: 'The colours played' });
   const rail = page.getByRole('button', { name: 'Inspector', exact: true });
-  const scriptSource = () => (JSON.parse(readFileSync(join(dir, 'colours.mimir.json'), 'utf8')) as { userScripts?: { name: string; source: string }[] }).userScripts?.find(x => x.name === 'colortable')?.source ?? '';
+  const scriptSource = () => (JSON.parse(readFileSync(join(dir, 'colours.mimir'), 'utf8')) as { userScripts?: { name: string; source: string }[] }).userScripts?.find(x => x.name === 'colortable')?.source ?? '';
   // (the caret on a block's label, the line under its mark, clicked again until the Inspector has the block: the
   // editor may still be scrolling)
   const onBlock = async (label: string) => {

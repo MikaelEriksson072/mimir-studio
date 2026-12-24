@@ -13,7 +13,7 @@ describe('a file written in one step', () => {
   it('writes a new file and takes the place of an old one, with nothing left beside it', async () => {
     const dir = tmp();
     try {
-      const file = join(dir, 'p.mimir.json');
+      const file = join(dir, 'p.mimir');
       await writeFileSafe(file, '{"a":1}');
       expect(readFileSync(file, 'utf8')).toBe('{"a":1}');
       await writeFileSafe(file, '{"a":2,"b":"longer than the first"}');
@@ -22,7 +22,7 @@ describe('a file written in one step', () => {
       expect([...readFileSync(file)]).toEqual([1, 2, 3]);
       writeFileSafeSync(file, 'x');
       expect(readFileSync(file, 'utf8')).toBe('x');
-      expect(readdirSync(dir)).toEqual(['p.mimir.json']);
+      expect(readdirSync(dir)).toEqual(['p.mimir']);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 

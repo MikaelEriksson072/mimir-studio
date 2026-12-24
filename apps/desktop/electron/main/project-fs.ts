@@ -1,4 +1,4 @@
-/* Project files (.mimir.json), PRG input (VICE snapshots too), exported project folders and their file watcher. */
+/* Project files (.mimir), PRG input (VICE snapshots too), exported project folders and their file watcher. */
 import { watch, type FSWatcher } from 'node:fs';
 import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

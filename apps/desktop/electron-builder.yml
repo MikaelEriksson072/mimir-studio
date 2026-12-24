@@ -50,6 +50,17 @@ win:
     - target: portable
       arch: [x64]
 
+# a Mimir project (.mimir, core's PROJECT_EXT): the installer tells Windows about it, so that the file has an icon of its own
+# (build/project.ico, by the same script) and a double-click opens it in Mimir (electron/main/index.ts, projectOfArgs).
+# `name` is the class in the registry (HKCU\Software\Classes), `description` what Explorer shows as the file's type.
+# The portable exe installs nothing, so it does not do this
+fileAssociations:
+  - ext: mimir
+    name: MimirStudio.Project
+    description: Mimir project
+    icon: build/project.ico
+    role: Editor
+
 nsis:
   oneClick: false
   perMachine: false

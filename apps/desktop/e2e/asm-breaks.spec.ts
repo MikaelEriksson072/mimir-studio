@@ -30,7 +30,7 @@ test('the Breakpoints tab of an Assembler project: breakpoints on lines named, s
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await expect(page.locator('.scr-check')).toContainText('starts at $080e');
-  const saved = () => JSON.parse(readFileSync(join(dir, 'breaks.mimir.json'), 'utf8')).asm;
+  const saved = () => JSON.parse(readFileSync(join(dir, 'breaks.mimir'), 'utf8')).asm;
 
   const editor = page.locator('.scr-editor').first();
   const tab = page.getByRole('tab', { name: /^Breakpoints/ });
@@ -279,7 +279,7 @@ test('the breakpoints on lines of an Assembler project are kept in its project f
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
-  const saved = () => JSON.parse(readFileSync(join(dir, 'keep.mimir.json'), 'utf8')).asm.breakpoints;
+  const saved = () => JSON.parse(readFileSync(join(dir, 'keep.mimir'), 'utf8')).asm.breakpoints;
   const parts = (p: Page) => {
     const editor = p.locator('.scr-editor').first(), list = p.getByRole('region', { name: 'Breakpoints' });
     const table = list.getByRole('table', { name: 'All breakpoints' });
@@ -408,7 +408,7 @@ test('a watchpoint on a .var of an Assembler project: .var test = $fb is a name 
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('test');
     await expect(rows.first()).toContainText('$00fb');
-    await expect.poll(() => JSON.parse(readFileSync(join(dir, 'varwatch.mimir.json'), 'utf8')).asm.watchpoints).toEqual([{ at: 'test', on: 'write' }]);
+    await expect.poll(() => JSON.parse(readFileSync(join(dir, 'varwatch.mimir'), 'utf8')).asm.watchpoints).toEqual([{ at: 'test', on: 'write' }]);
     // a name the program does not have is still said, with the .var among what it could be
     await place.fill('nothere');
     await place.press('Enter');

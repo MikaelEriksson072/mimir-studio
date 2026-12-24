@@ -277,9 +277,9 @@ test('Open in Mimir opens each file as what it is: a program or a .sid analysed 
     await expect(command(page, 'Open in Mimir')).toHaveAttribute('title', /main\.asm opens in the Assembler/);
     await command(page, 'Open in Mimir').click();
     await expect(win(page)).toBeHidden();
-    await expect(toast(page, `asmdemo is an Assembler project now: asmdemo.mimir.json is written in its folder (${join(workDir, 'asmdemo')}), and main.asm is open in it`)).toBeVisible();
+    await expect(toast(page, `asmdemo is an Assembler project now: asmdemo.mimir is written in its folder (${join(workDir, 'asmdemo')}), and main.asm is open in it`)).toBeVisible();
     await expect(shownTab).toContainText('main.asm');
-    expect(JSON.parse(readFileSync(join(workDir, 'asmdemo', 'asmdemo.mimir.json'), 'utf8')).asm).toBeTruthy();
+    expect(JSON.parse(readFileSync(join(workDir, 'asmdemo', 'asmdemo.mimir'), 'utf8')).asm).toBeTruthy();
   });
 
   await test.step('a source in a folder below (Enter): the Assembler project open shows it', async () => {
@@ -302,7 +302,7 @@ test('Open in Mimir opens each file as what it is: a program or a .sid analysed 
   });
 
   await test.step('the project file opens the project again; a picture of this computer\'s and two kinds marked together are said', async () => {
-    await open(join(workDir, 'asmdemo'), 'asmdemo.mimir.json');
+    await open(join(workDir, 'asmdemo'), 'asmdemo.mimir');
     await command(page, 'Open in Mimir').click();
     await expect(toast(page, `Opened the project asmdemo (${join(workDir, 'asmdemo')})`)).toBeVisible();
     await expect(shownTab).toContainText('irq.asm');
@@ -321,9 +321,9 @@ test('Open in Mimir opens each file as what it is: a program or a .sid analysed 
     await expect(win(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(win(page)).toBeHidden();
-    await open(join(workDir, 'asmdemo'), 'main.asm', 'asmdemo.mimir.json');
+    await open(join(workDir, 'asmdemo'), 'main.asm', 'asmdemo.mimir');
     await command(page, 'Open in Mimir').click();
-    await expect(toast(page, /^Open one kind at a time: sources \(main\.asm\) open in the Assembler, a project file \(asmdemo\.mimir\.json\) as its project\. Mark only one kind$/)).toBeVisible();
+    await expect(toast(page, /^Open one kind at a time: sources \(main\.asm\) open in the Assembler, a project file \(asmdemo\.mimir\) as its project\. Mark only one kind$/)).toBeVisible();
   });
 });
 
