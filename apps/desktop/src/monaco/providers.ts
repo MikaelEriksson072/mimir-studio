@@ -6,6 +6,7 @@ import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { jsMembers } from '../lib/jsmembers';
 import { asmSuggest, asmNameRefs, asmNames, asmRenameProblem, driveSymbol, findBlock, h4, kindInfo, OPC, padName, padStoreAt, padStoreLine, SYM, TASS_ALL_MNEMONICS, asmPriorIns, cyclesWords, flagStrip, mnemonicInfo, MODE_NAMES, modeShape, opcodeInfo, opcodesOf, operandMode, type Cycles, type InstructionInfo, type ZpByte, hwContext, hwInfo, hwInfoAt, hwMarkdown, type HwContext, type AnalysisResult, type RenderResult, type ScriptLang, type ScriptPad } from '@mimir/core';
 import { KICKASS } from './kickass-language';
+import { asmDrawing } from '../lib/asmdrawing';
 import { HIDE_HEAT_CMD, LINT_SOURCE } from '../lib/assembler';
 import { TASS64 } from './tass-language';
 
@@ -361,13 +362,15 @@ export function registerProviders(monaco: typeof Monaco): void {
   monaco.editor.registerCommand(MARK_COPY_CMD, (_: unknown, file: string, line: number) => asmContext.copyMarkedBlock(file, line));
   monaco.editor.registerCommand(MARK_DELETE_CMD, (_: unknown, file: string, line: number) => asmContext.deleteMarkedBlock(file, line));
   const lenses = new monaco.Emitter<Monaco.languages.CodeLensProvider>();
+  /** the lenses each file has: they stay while a picture is drawn in (lib/asmdrawing: one that came moved the picture) */
+  const lensesNow = new WeakMap<Monaco.editor.ITextModel, Monaco.languages.CodeLens[]>();
   const lensProvider: Monaco.languages.CodeLensProvider = {
     onDidChange: lenses.event,
     provideCodeLenses(model) {
       if (model.uri.scheme !== 'asm') return { lenses: [], dispose() { } };
+      if (asmDrawing.on) return { lenses: lensesNow.get(model) ?? [], dispose() { } };
       const file = model.uri.path.replace(/^\//, ''), n = model.getLineCount();
-      return {
-        lenses: [...asmContext.markedBlocks(file).filter(l => l >= 1 && l <= n).flatMap(l => {
+      const list: Monaco.languages.CodeLens[] = [...asmContext.markedBlocks(file).filter(l => l >= 1 && l <= n).flatMap(l => {
           const range = new monaco.Range(l, 1, l, 1);
           return [
             { range, command: { id: MARK_COPY_CMD, title: '⧉ Copy…', tooltip: 'The same block once more right after this one: it asks for the copy\'s name', arguments: [file, l] } },
@@ -383,12 +386,13 @@ export function registerProviders(monaco: typeof Monaco): void {
             { range, command: { id: BLOCK_DELETE_CMD, title: '✕ Delete…', tooltip: 'Take the block and the tables it wrote out of the source: what refers to them is shown first, and it asks', arguments: [file, b.line] } },
             { range, command: { id: BLOCK_EDIT_CMD, title: said.length > 90 ? `${said.slice(0, 88)}…` : said, tooltip: b.msg, arguments: [file, b.line] } },
           ];
-        })],
-        dispose() { },
-      };
+        })];
+      lensesNow.set(model, list);
+      return { lenses: list, dispose() { } };
     },
   };
   asmContext.scriptBlocksChanged = () => lenses.fire(lensProvider);
+  asmDrawing.onEnd(() => lenses.fire(lensProvider));
   for (const lang of [KICKASS, TASS64]) monaco.languages.registerCodeLensProvider(lang, lensProvider);
   // the suggestions' details (a library macro's description and what choosing it does, a name's address) open from the
   // start, not only after Ctrl+Space: Monaco keeps that in its storage, one for all its editors, so it is set once, by

@@ -7226,7 +7226,12 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   `lib/gfxlines.ts` ger byten och bitarna under pekaren), och när knappen släpps skrivs de ändrade byten in i raderna
   som skriver dem (`asmWriteBytes`, som från inspektorn och Graphics; ett steg att ångra i filen, en toast säger
   vilka rader). Raderna förblir dolda, och bilden ritas av kontrollen av dem igen. Medan *Draw* är på väljer ett klick
-  inget och ett dubbelklick visar inte raderna. Test: e2e *drawing in a picture in the Assembler's editor …*.
+  inget och ett dubbelklick visar inte raderna. Bilden står still medan knappen hålls nere (2026-12-24): raderna över
+  blocken (*Copy…*, *Delete…*, ett skriptblocks *Run again*) kommer en stund efter en ändring, och en som kom mitt i ett
+  drag sköt ned bilden under pekaren så att resten av draget inte ritades (nytt i 0.15.0, med raden över varje block). De
+  står kvar som de är under ett drag och hämtas igen när knappen släpps (`lib/asmdrawing.ts`, `monaco/providers.ts`).
+  Test: e2e *drawing in a picture in the Assembler's editor …* och *a drag in a picture in the Assembler's editor draws
+  all of it …*.
 - **Grafer av data i editorn** (2026-12-11, samma önskan som listningens *Grafer av data*, 10). Knappen **Graphs** i
   verktygsraden (efter *Cycles*; samma val som listningens *Data graphs* och kommandopalettens kommando) ritar värdena
   som en följd av datarader skriver i en ruta ovanför dem, likadan som listningens: en vy-zon på 60 px vid den första

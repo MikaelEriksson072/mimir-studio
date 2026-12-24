@@ -9,7 +9,7 @@ import type { Page } from '@playwright/test';
 import { DiskEdit } from '../../../packages/core/src/c64/diskedit';
 import { makePrg } from '../../../packages/core/src/c64/prg';
 import { expect, repoDir, test } from './fixtures';
-import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openCodeLib, openScriptPicker, openSection, pickScript, screenView, scriptPicker, statusBar, stubDialogs, templateFolder, toast } from './helpers';
+import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openCodeLib, openScriptPicker, openSection, pickScript, screenView, scriptPicker, settledBox, statusBar, stubDialogs, templateFolder, toast } from './helpers';
 
 test.use({ start: 'none' });
 
@@ -3779,8 +3779,9 @@ test('drawing in a picture in the Assembler\'s editor: Draw beside it, a click a
   await expect(toast(page, 'Drawn into main.asm line 6')).toBeVisible();
   expect(await pixel(0, 0)).not.toBe(bg);
   expect(await editorText(page)).not.toContain('%10000000');
-  // a drag along row 1's middle byte
-  const box = (await canvas.boundingBox())!;
+  // a drag along row 1's middle byte (once Copy… and Delete… are over the block: they move the picture down)
+  await expect(page.locator('.scr-editor .codelens-decoration').first()).toBeVisible();
+  const box = await settledBox(canvas);
   await page.mouse.move(box.x + 8 * 2 + 1, box.y + 1 * 2 + 1);
   await page.mouse.down();
   for (let x = 9; x < 16; x++) await page.mouse.move(box.x + x * 2 + 1, box.y + 1 * 2 + 1);
@@ -3809,6 +3810,39 @@ test('drawing in a picture in the Assembler\'s editor: Draw beside it, a click a
   }).toPass({ timeout: 30_000 });
   expect(disk()[6]).toBe('        .byte %00000000, %11111111, %00000000');
   await closeProject(page, 'drawpic');
+});
+
+test('a drag in a picture in the Assembler\'s editor draws all of it: the line over the block (Copy…, Delete…) that comes a moment after a change waits until the button is let go, so the picture stands still under the pointer', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'dragpic');
+  mkdirSync(dir);
+  const rows = Array.from({ length: 21 }, () => '        .byte %00000000, %00000000, %00000000');
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', 'start:  rts', '        * = $2000 "sprite"', '// @block sprite hires', 'ship:', ...rows, '        .byte 0', '// @end', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const disk = () => readFileSync(join(dir, 'main.asm'), 'utf8').split('\n');
+  const sprite = page.getByRole('group', { name: 'Sprites $2000–$203f, lines 6–27' });
+  await expect(sprite).toBeVisible({ timeout: 15_000 });
+  const canvas = sprite.locator('canvas').first();
+  await sprite.getByRole('button', { name: 'Draw in the pictures' }).click();
+
+  // a click changes the text, and the lines over the blocks are asked for again a moment after it: the button is held
+  // through that, half the drag done
+  await canvas.click({ position: { x: 1, y: 1 } });
+  const box = (await canvas.boundingBox())!;
+  const to = (x: number) => page.mouse.move(box.x + x * 2 + 1, box.y + 1 * 2 + 1);
+  await to(8);
+  await page.mouse.down();
+  for (let x = 9; x < 12; x++) await to(x);
+  await page.waitForTimeout(3000);
+  expect((await canvas.boundingBox())!, 'the picture stands still while it is drawn in').toEqual(box);
+  for (let x = 12; x < 16; x++) await to(x);
+  await page.mouse.up();
+  await expect.poll(() => disk()[6], { timeout: 5000 }).toBe('        .byte %00000000, %11111111, %00000000');
+  // the button let go: the line over the block comes
+  await expect(page.locator('.scr-editor .codelens-decoration a', { hasText: 'Delete…' })).toBeVisible();
+  await closeProject(page, 'dragpic');
 });
 
 test('Export in an Assembler project: the program as one source with its imports put in (the same bytes), an address range as a C array, a data file as .byte lines where the program has it, VICE labels', async ({ workDir: work, app, page }) => {

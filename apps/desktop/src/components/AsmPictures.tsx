@@ -16,6 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { COLOR_NAMES, h2, h4, type Addr } from '@mimir/core';
 import { GFX_GEOMETRY, gfxCount, gfxItemAt, gfxPixelAt, gfxSize } from '../lib/gfxlines';
+import { asmDrawing } from '../lib/asmdrawing';
 import { ASM_PICTURE_GAP, ASM_PICTURE_PAD, asmPictureLine, type AsmPicture } from '../lib/asmgfx';
 import { C64 } from '../lib/palette';
 import { Icon } from '../lib/icons';
@@ -72,6 +73,7 @@ export function AsmPictureZone({ p, mem, sprites, onPick, onOpen, onDraw }: AsmP
     if (!px) return;
     const old = stroke.current?.bytes.get(px.addr) ?? shown[px.addr];
     // (hires: the colour the first pixel did not have; multicolour: the pen; the right button: the background)
+    if (start) asmDrawing.start();
     if (start) stroke.current = { v: e.button === 2 ? 0 : mc ? draw.pen : (old >> px.shift) & 1 ? 0 : 1, bytes: new Map() };
     const st = stroke.current; if (!st) return;
     const value = (old & ~(px.mask << px.shift) & 0xff) | ((st.v & px.mask) << px.shift);
@@ -81,9 +83,14 @@ export function AsmPictureZone({ p, mem, sprites, onPick, onOpen, onDraw }: AsmP
   };
   const drawRef = useRef(onDraw); drawRef.current = onDraw;
   useEffect(() => {
-    const up = () => { const st = stroke.current; stroke.current = null; if (st?.bytes.size) drawRef.current([...st.bytes].map(([addr, value]) => ({ addr, value }))); };
+    const up = () => {
+      const st = stroke.current; stroke.current = null;
+      if (!st) return;
+      if (st.bytes.size) drawRef.current([...st.bytes].map(([addr, value]) => ({ addr, value })));
+      asmDrawing.end();
+    };
     window.addEventListener('mouseup', up);
-    return () => window.removeEventListener('mouseup', up);
+    return () => { window.removeEventListener('mouseup', up); if (stroke.current) asmDrawing.end(); };
   }, []);
   if (!first) return null;
   const tip = (a: Addr) => ` · line ${asmPictureLine(p, a)} · ${draw.on ? 'Draw is on: a click or a drag sets pixels' : 'a double-click shows the lines'}`;
