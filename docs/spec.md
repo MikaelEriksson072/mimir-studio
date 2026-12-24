@@ -9795,6 +9795,13 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   En låt som bryts av medan något låter (frekvens, vågform, envelop eller volym 0) bryts av här med, på en rad för sig: annars skulle
   tonerna klinga ut i sekunder. En ton som bara släpps med en kort release är inte avbruten. Sätts frekvensen till 0 med gaten
   på är ett anslag i de sista tre rutorna före det ingen not, om rösten har andra. The Last Ninja 1 har allt detta.
+  Filtrets läge på en rad är det som flest av radens rutor har, och resonansen den mittersta av dem de har (`usualFilter`): IK+ har bandpass i en ruta per
+  slag och annars lågpass, och en rad som tog den rutans lät av fel filter rakt igenom. Den rutan själv kan en låt inte säga.
+  Kommandot skrivs i en röst som inte ligger före radens sista not med eget filter, för den noten skulle ta tillbaka det.
+  En spelare som hoppar över en ruta då och då (IK+ ungefär var 115:e) ger en rad som är en ruta längre, aldrig mer (`HOLD` i
+  `trkRowGrid`), och raderna runt den behåller sin längd. Där spelaren tystar en ton med vågformen eller testbiten fast
+  tonens egen release skulle låta (`TrkVoiceTrace.still`) är ett instrument som låter där fel, så att en avhuggen virvel och
+  en som klingar ut blir två instrument, och ett som tystnar medan en ton hörs får inte ta över den (`hushed`).
   Det är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
 - **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
   inget; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, och

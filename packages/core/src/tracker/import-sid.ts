@@ -64,7 +64,7 @@ export function trkImportSid(sid: Uint8Array, opts: TrkImportOptions = {}): { so
   // (its voices stand still from there, so that its last notes and their instruments have nothing of what follows)
   if (over < heardTo) for (const v of voices) {
     for (const x of [v.freq, v.pitch, v.pulse, v.ad, v.sr, v.route, v.ctrl]) x.fill(x[over - 1], over);
-    for (let t = over; t < total; t++) { v.on[t] = 0; v.level[t] = 0; v.ctrl[t] &= 0xfe; }
+    for (let t = over; t < total; t++) { v.on[t] = 0; v.level[t] = 0; v.still[t] = 0; v.ctrl[t] &= 0xfe; }
   }
   const tuning = trkTuning(voices);
   for (const v of voices) for (let t = 0; t < total; t++) v.pitch[t] = Math.max(-16, v.pitch[t] - tuning);
@@ -207,7 +207,7 @@ function attacked(rises: readonly Uint8Array[], n: TrkHeardNote, at: (t: number)
 /** a voice of the recording as a trace, with what follows where the tune goes round */
 function trace(rec: TrkRecording, v: number, total: number, at: (t: number) => number, semi: Float32Array): TrkVoiceTrace {
   const regs = rec.regs[(v / 3) | 0], gates = rec.gates[(v / 3) | 0], o = (v % 3) * 7, bit = 1 << (v % 3), scale = rec.hz / trkClock(rec), u8 = () => new Uint8Array(total);
-  const x: TrkVoiceTrace = { n: total, ctrl: u8(), pitch: new Float32Array(total), freq: new Uint16Array(total), ad: u8(), sr: u8(), pulse: new Uint16Array(total), on: u8(), route: u8(), level: new Float32Array(total) };
+  const x: TrkVoiceTrace = { n: total, ctrl: u8(), pitch: new Float32Array(total), freq: new Uint16Array(total), ad: u8(), sr: u8(), pulse: new Uint16Array(total), on: u8(), route: u8(), level: new Float32Array(total), still: u8() };
   for (let t = 0; t < total; t++) {
     const i = at(t), r = i * 25, f = Math.min(0xffff, Math.round((regs[r + o] | (regs[r + o + 1] << 8)) * scale));
     x.freq[t] = f; x.pitch[t] = semi[f]; x.ctrl[t] = regs[r + o + 4]; x.ad[t] = regs[r + o + 5]; x.sr[t] = regs[r + o + 6];
@@ -216,6 +216,11 @@ function trace(rec: TrkRecording, v: number, total: number, at: (t: number) => n
   x.level = trkLevels(x.ctrl, x.ad, x.sr, x.on);
   // (an oscillator that stands still gives no sound)
   for (let t = 0; t < total; t++) if (!x.freq[t]) x.level[t] = 0;
+  // (kept silent by its waveform: with the note's own release it would be heard, and an instrument has only that one)
+  const own = x.sr.slice();
+  for (let t = 1; t < total; t++) if (!(x.ctrl[t] & 1)) own[t] = own[t - 1];
+  const env = trkLevels(x.ctrl.map(c => (c & 1) | 0x40), x.ad, own, x.on);
+  for (let t = 0; t < total; t++) x.still[t] = env[t] > 0.06 && (!(x.ctrl[t] & 0xf0) || x.ctrl[t] & 8) ? 1 : 0;
   return x;
 }
 interface Filter { cutoff: Uint16Array; res: Uint8Array; mode: Uint8Array; volume: Uint8Array }
@@ -449,13 +454,26 @@ function envelopes(w: Work): number {
   }
   return k;
 }
+/** The filter's kind in most of the frames `a` to `b` (`now` where that is no answer), and the middle one of the
+ *  resonances it has there: a player may have another kind for one frame of each beat, and a row that took that one's
+ *  would sound of it all through. */
+function usualFilter(f: Filter, a: number, b: number, now: number): { mode: number; res: number } {
+  const ways = new Map<number, number>();
+  for (let t = a; t < b; t++) ways.set(f.mode[t], (ways.get(f.mode[t]) ?? 0) + 1);
+  let mode = now, c = ways.get(now) ?? 0;
+  for (const [x, n] of ways) if (n > c) { mode = x; c = n; }
+  const res: number[] = [];
+  for (let t = a; t < b; t++) if (f.mode[t] === mode) res.push(f.res[t]);
+  return { mode, res: res.sort((x, y) => x - y)[res.length >> 1] };
+}
 /** the filter where no instrument leads it: its kind, and its cutoff in steps */
 function filterRows(w: Work, now: Uint8Array[]): number {
   let k = 0;
   const o = w.rows[0];
   w.filter.forEach((f, s) => {
     const of = [0, 1, 2].map(v => v + s * 3), leads = new Uint8Array(w.count);
-    for (const n of w.notes) if (of.includes(n.voice) && w.kinds[n.ins].ins.filter.use === 'own') leads[n.row] = 1;
+    // (the last voice whose note leads it in each row, and one: a command of a voice before it is undone by that note)
+    for (const n of w.notes) if (of.includes(n.voice) && w.kinds[n.ins].ins.filter.use === 'own') leads[n.row] = Math.max(leads[n.row], n.voice + 1);
     let held = -1, kind = -1;
     for (let r = 0; r < w.count; r++) {
       const a = w.rows[r] - o, b = Math.min(w.rows[r + 1] - o, now.length);
@@ -464,8 +482,8 @@ function filterRows(w: Work, now: Uint8Array[]): number {
       const through = of.filter(v => w.voices[v].route[a + 1 + o] && w.voices[v].level[a + 1 + o]);
       if (!through.length) continue;
       const x = now[(a + b) >> 1], q = s * 25, res = kind < 0 ? x[q + 0x17] >> 4 : kind >> 4, mode = kind < 0 ? (x[q + 0x18] >> 4) & 7 : kind & 7;
-      const free = of.filter(v => !w.cells[v][r].cmd);
-      const wantRes = f.res[((a + b) >> 1) + o], wantMode = f.mode[((a + b) >> 1) + o];
+      const free = of.filter(v => !w.cells[v][r].cmd && v + 1 >= leads[r]);
+      const { mode: wantMode, res: wantRes } = usualFilter(f, a + o, b + o, mode);
       const voice = through.find(v => free.includes(v));
       if (wantMode && (wantMode !== mode || Math.abs(wantRes - res) > 2) && voice !== undefined) {
         w.cells[voice][r] = { ...w.cells[voice][r], cmd: CMD.filter, arg: (wantRes << 4) | wantMode };

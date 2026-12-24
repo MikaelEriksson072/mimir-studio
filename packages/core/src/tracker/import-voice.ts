@@ -24,6 +24,9 @@ export interface TrkVoiceTrace {
   route: Uint8Array;
   /** how loud its envelope is, about: 0-1 (0 with no waveform) */
   level: Float32Array;
+  /** 1 where the player keeps the voice silent, with no waveform or with the test bit, though the note's envelope would be
+   *  up: an instrument that plays on there is heard where the tune is not */
+  still: Uint8Array;
 }
 
 /** a note on a tie: the row it starts in and its frame, how many semitones over the note it is tied to it lies, and how
@@ -304,16 +307,31 @@ function fit(v: TrkVoiceTrace, n: TrkHeardNote, k: { wave: Uint8Array; tone: Int
     if (c > most) { most = c; base = d; }
   }
   if (!most) base = 48;
-  base = Math.max(0, Math.min(95, base));
+  let best = costAs(v, n, k, loose, len, base = Math.max(0, Math.min(95, base)));
+  // (a frame of noise says as much as the one frame of the note after it: the note is the one that fits better)
+  if (best) for (const [d, c] of votes) if (c >= most && d !== base && d >= 0 && d <= 95) { const x = costAs(v, n, k, loose, len, d); if (x < best) { best = x; base = d; } }
+  return { cost: best, base };
+}
+/** the same as the note `base` */
+function costAs(v: TrkVoiceTrace, n: TrkHeardNote, k: { wave: Uint8Array; tone: Int16Array; abs: Uint8Array; low: number }, loose: boolean, len: number, base: number): number {
   let sum = 0, bad = 0;
   for (let t = 0; t < len; t++) {
-    const c = v.ctrl[n.from + t], w = n.count[t] ? (t < 6 ? 2.5 : 1) : t < 3 ? 0.5 : 0;
+    const c = v.ctrl[n.from + t], still = v.still[n.from + t], w = n.count[t] ? (t < 6 ? 2.5 : 1) : t < 3 ? 0.5 : still ? 1 : 0;
     if (!w) continue;
+    // (kept silent: only an instrument that sounds there is wrong. That it is silent too says nothing of the frames that
+    // are heard, and must not make their faults look small)
+    if (still && t >= 3) { if (!quiet(k.wave[t])) { sum += w; bad += w; } continue; }
     sum += w;
     if ((c ^ k.wave[t]) & (n.legato ? 0xf7 : 0xf6)) bad += w;
     else if (k.abs[t] ? n.tone[t] !== k.tone[t] : n.tone[t] !== k.tone[t] + base) bad += loose && n.tone[t] === k.tone[t] + k.low && t < 24 ? w * 0.1 : w;
   }
-  return { cost: sum ? bad / sum : 0, base };
+  return sum ? bad / sum : 0;
+}
+/** the frames a note is heard in and an instrument is silent */
+function hushed(n: TrkHeardNote, k: { wave: Uint8Array }): number {
+  let c = 0;
+  for (let t = Math.min(n.len, k.wave.length, LOOK) - 1; t >= 0; t--) if (n.count[t] && quiet(k.wave[t])) c++;
+  return c;
 }
 /** what a different envelope or way through the filter counts */
 function apart(n: TrkHeardNote, k: { ins: TrkInstrument; route: boolean }): number {
@@ -390,7 +408,9 @@ export function trkSortNotes(voices: readonly TrkVoiceTrace[], notes: readonly T
       let x = instead.get(g);
       if (x === undefined) {
         const near = nearest(g, Infinity, false, mended, k)!;
-        x = { ...near, more: Math.max(0, near.cost - fit(voices[n.voice], n, k, false).cost - mended(n, k)) };
+        // (one that is silent where the note is heard does not play it nearly as well, however short that is)
+        const cut = hushed(n, near.kind) > hushed(n, k) + 2 ? 1 : 0;
+        x = { ...near, more: cut + Math.max(0, near.cost - fit(voices[n.voice], n, k, false).cost - mended(n, k)) };
         instead.set(g, x);
       }
       const l = lost.get(k)!, w = Math.min(n.len, LOOK) * g.notes.length;
@@ -436,7 +456,9 @@ function makeSteps(voices: readonly TrkVoiceTrace[], k: TrkKind, gate = letGo(k.
     for (const n of k.notes) {
       if (t >= n.len) continue;
       const c = (n.count[t] || 0.05) * (n.from + t < n.off || t >= gate ? 1 : 0.3);
-      some += c; add(w, (at(n, t) & 0xfe) | (n.from + t < n.off ? at(n, t) & 1 : 1), c); add(r, n.tone[t] - n.base, c); add(a, n.tone[t], c);
+      // (where the player keeps all of them silent the instrument has a step for it; one that is heard says more)
+      const s = voices[n.voice].still[n.from + t] ? Math.max(c, 0.21 / k.notes.length) : c;
+      some += s; add(w, (at(n, t) & 0xfe) | (n.from + t < n.off ? at(n, t) & 1 : 1), s); add(r, n.tone[t] - n.base, c); add(a, n.tone[t], c);
     }
     if (some < 0.01) { if (!wave.length) { wave.push(0x41); tone.push(0); abs.push(false); } continue; }
     const top = (m: Map<number, number>) => [...m].reduce((x, y) => (y[1] > x[1] ? y : x)), x = top(w)[0], [rel, rc] = top(r), [own, ac] = top(a);
@@ -514,6 +536,8 @@ export function trkGates(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], max
     own(rest, Infinity);
   }
 }
+/** a control register nothing is heard with: no waveform, or the test bit */
+const quiet = (c: number): boolean => !(c & 0xf0) || (c & 8) !== 0;
 /** frames as steps, with the place they go round from when they do */
 function stepsOf(wave: number[], tone: number[], abs: boolean[]): { steps: TrkStep[]; loop: number } {
   const n = wave.length, same = (a: number, b: number) => wave[a] === wave[b] && tone[a] === tone[b] && abs[a] === abs[b];
@@ -537,6 +561,8 @@ function stepsOf(wave: number[], tone: number[], abs: boolean[]): { steps: TrkSt
     const a = runs(0, from), b = runs(from, from + p), c = a.length + b.length + 0.5;
     if (b.length > 1 && c < cost && a.length + b.length <= STEPS_MAX) { cost = c; best = [...a, ...b]; loop = a.length; }
   }
+  // (too many with the silence they end in: they go round without it, and the note is let go in its row)
+  if (best.length > STEPS_MAX && tail > 0 && quiet(wave[n - 1])) return stepsOf(wave.slice(0, tail), tone.slice(0, tail), abs.slice(0, tail));
   if (best.length > STEPS_MAX) { best = best.slice(0, STEPS_MAX); loop = -1; }
   return { steps: best, loop };
 }

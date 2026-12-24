@@ -7,6 +7,7 @@ import { TunePlayer } from '../src/c64/tune-player';
 import { findC64Roms } from '../src/node';
 import { TrkEngine } from '../src/tracker/engine';
 import { trkPlayedRises } from '../src/tracker/import-levels';
+import { trkRowGrid } from '../src/tracker/import-rows';
 import { trkImportSid, trkRecordSid, trkSidHeader } from '../src/tracker/import-sid';
 import { TrkPlayer } from '../src/tracker/player';
 import { NOTE_OFF, readSong, songText, tidySong, trkFrequencies, type TrkSong } from '../src/tracker/song';
@@ -199,6 +200,108 @@ describe('a .sid as a song', () => {
       expect(Math.max(...mine.slice(t, t + 4)), `frame ${t}`).toBeGreaterThan(200);
     }
     expect(loud).toBeGreaterThan(2); expect(soft).toBeGreaterThan(loud);
+  });
+
+  it('the filter keeps its kind where the player has another one for a frame of each beat (as IK+ does)', () => {
+    // low pass, and band pass in the second frame of each row, over rows of six frames and then rows of three
+    const kick: Sound = (age, note, left) => ({ note, wave: 0x40 | gate(left), ad: 0x09, sr: 0xc8 });
+    for (const lens of [[6], [3], [4, 3]]) {
+      const rows = up(BASS, 12), regs = registers([{ sound: chord, rows: CHORDS }, { sound: kick, rows }], lens), n = regs.length / 25;
+      const starts = [0]; for (let r = 0; r < rows.length; r++) starts.push(starts[r] + lens[r % lens.length]);
+      for (let t = 0; t < n; t++) { regs[t * 25 + 22] = 0x60; regs[t * 25 + 23] = 0xf2; regs[t * 25 + 24] = starts.includes(t - 1) ? 0x2f : 0x1f; }
+      const { song } = trkImportSid(tune(regs));
+      sound(song);
+      const e = new TrkEngine(song), modes: number[] = [];
+      e.play();
+      for (let t = 0; t < n; t++) { e.tick(); modes.push(e.regs[0][24] >> 4); }
+      expect(modes.slice(4).filter(m => m !== 1), `rows of ${lens}`).toEqual([]);
+    }
+  });
+
+  it('a row that lasts a frame longer now and then leaves the others as long as they were', () => {
+    // a player that leaves out a frame in every 19th or 20th row
+    const starts: number[] = [], lens: number[] = [];
+    let t = 0;
+    for (let r = 0; r < 400; r++) { starts.push(t); lens.push(r % 39 === 18 || r % 39 === 38 ? 7 : 6); t += lens[r]; }
+    const grid = trkRowGrid(starts, t), got = grid.rows.slice(1).map((x, i) => x - grid.rows[i]);
+    expect(got).toEqual(lens);
+    expect(grid.onGrid).toBe(1);
+    expect(grid.speed).toEqual([6, 6]);
+    expect(grid.changes).toBe(lens.filter(l => l === 7).length);
+  });
+
+  it('is silent where the player silences a note, though another with the same start sounds on', () => {
+    // two snares: one dies away, the other is cut off with the test bit and an envelope of 0; and a drum whose noise has
+    // one pitch for all its notes, with no waveform after its third frame
+    const ring: Sound = (age, note) => ({ note: age % 2 && age < 6 ? 80 : note, wave: age < 3 ? 0x11 : age < 9 ? 0x80 : 0x40, ad: 0x08, sr: 0xd8 });
+    const cut: Sound = (age, note, left) => (age < 6 ? ring(age, note, left) : { note, wave: 0x08, ad: 0, sr: 0 });
+    const snare: Sound = (age, note, left) => (note === 41 ? cut(age, 40, left) : ring(age, note, left));
+    const thud: Sound = (age, note) => ({ note: age === 1 ? 85 : note, wave: [0x01, 0x81, 0x81][age] ?? 0x00, ad: 0x09, sr: 0xc8 });
+    const tom: Sound = (age, note) => ({ note: age === 1 ? 85 : note, wave: age < 3 ? 0x41 : 0x40, ad: 0x09, sr: 0xc8 });
+    const both: Sound = (age, note, left) => (note > 59 ? tom(age, note - 40, left) : thud(age, note, left));
+    const snares = Array.from({ length: 128 }, (_x, r) => (r % 4 ? null : r % 8 ? 41 : 40)), thuds = Array.from({ length: 128 }, (_x, r) => [20, 27, 24, 27, 32, 20, 67, 24][r % 8]);
+    const was = registers([{ sound: snare, rows: snares }, { sound: both, rows: thuds }], [6]), { song } = trkImportSid(tune(was));
+    sound(song);
+    for (const v of [0, 1]) {
+      const c = controls(song, v, 700), wrong: number[] = [];
+      for (let t = 0; t < 700; t++) { const w = was[t * 25 + v * 7 + 4]; if ((!(w & 0xf0) || w & 8) && c[t] & 0xf0 && !(c[t] & 8)) wrong.push(t); }
+      expect(wrong, `voice ${v + 1}`).toEqual([]);
+    }
+  });
+
+  it('a drum heard for two frames, noise at a pitch of its own and at the note\'s, has the instrument that is silent after them', () => {
+    // a beat with one frame of noise, then with two, and at the end with a pulse that sounds on (a note over 59)
+    const one = [0x01, 0x81, 0x01], two = [0x01, 0x81, 0x81], loud = [0x41, 0x81, 0x81, 0x41, 0x41, 0x41, 0x41, 0x81, 0x41];
+    const beat = (which: number): Sound => (age, note) => ({ note: age === 1 || (age === 7 && which === 2) ? 73 : note, wave: [one, two, loud][which][age] ?? (which === 2 ? 0x40 : 0), ad: 0x09, sr: 0xc8 });
+    const kinds = [beat(0), beat(1), beat(2)];
+    const sounds: Sound = (age, note, left) => kinds[note >= 60 ? 2 : note >= 30 ? 1 : 0](age, note % 30, left);
+    const line = [12, 24, 22, 17, 24, 5, 12, 10], rows = Array.from({ length: 128 }, (_x, r) => (r < 48 ? 0 : r % 16 < 8 ? 60 : 30) + line[r % 8]);
+    const was = registers([{ sound: sounds, rows }, { sound: bass, rows: BASS }], [8]), { song } = trkImportSid(tune(was));
+    sound(song);
+    const c = controls(song, 0, 1000), wrong: number[] = [];
+    for (let t = 0; t < 1000; t++) if (!(was[t * 25 + 4] & 0xf0) && c[t] & 0xf0) wrong.push(t);
+    expect(wrong).toEqual([]);
+  });
+
+  it('a row has one frame more at most', () => {
+    // rows of six frames, and a pause that is two frames longer than whole rows
+    const starts = [...Array.from({ length: 60 }, (_x, r) => r * 6), ...Array.from({ length: 300 }, (_x, r) => 482 + r * 6)];
+    const grid = trkRowGrid(starts, 482 + 1800), got = grid.rows.slice(1).map((x, i) => x - grid.rows[i]);
+    expect(grid.onGrid).toBe(1);
+    expect(got.filter(l => l !== 6)).toEqual([7, 7]);
+    expect(grid.changes).toBe(2);
+  });
+
+  it('a note held longer than others of its sound, which are cut off, sounds all its time', () => {
+    const stab: Sound = (age, note) => ({ note, wave: age < (note === 50 ? 16 : 10) ? 0x41 : 0x08, ad: 0x09, sr: 0xa9 });
+    const rows = Array.from({ length: 32 }, (_x, r) => (r % 4 ? null : r === 12 ? 50 : 48)), was = registers([{ sound: stab, rows }, { sound: bass, rows: BASS.slice(0, 32) }], [6]);
+    const { song } = trkImportSid(tune(was, { once: true }));
+    sound(song);
+    expect(controls(song, 0, 180)).toEqual(Array.from({ length: 180 }, (_x, t) => was[t * 25 + 4]));
+  });
+
+  it('a long arpeggio goes round to its end, also when it is cut off there', () => {
+    const long: Sound = (age, note) => ({ note: note + [0, 4, 7][age % 3], wave: age < 80 ? 0x41 : 0x00, ad: 0x09, sr: 0xa9 });
+    const rows = Array.from({ length: 64 }, (_x, r) => (r % 16 ? null : 48)), was = registers([{ sound: long, rows }, { sound: bass, rows: BASS.slice(0, 64) }], [6]);
+    const { song, report } = trkImportSid(tune(was, { once: true }));
+    sound(song);
+    expect(report.exactness).toBeGreaterThan(0.99);
+    expect(song.instruments.every(x => x.steps.length < 10)).toBe(true);
+  });
+
+  it('a row has the kind of filter most of its frames have, whatever its resonance does and whichever voice leads the filter', () => {
+    const lead: Sound = (age, note, left) => ({ note, wave: 0x10 | gate(left), ad: 0x09, sr: 0xa9 }), pad: Sound = (age, note, left) => ({ note, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 });
+    const rows = Array.from({ length: 64 }, (_x, r) => (r % 4 ? null : 48 + [0, 3, 7, 5][(r >> 2) % 4])), pads = Array.from({ length: 64 }, (_x, r) => (r % 16 ? null : 36));
+    // in each 8th row three frames of six are band and low pass, with three resonances
+    const kinds = [4, 3, 3, 3, 4, 3], res = [15, 15, 8, 12, 15, 4];
+    const regs = registers([{ sound: pad, rows: pads }, { sound: bass, rows: BASS.slice(0, 64) }, { sound: lead, rows }], [6]), n = regs.length / 25, odd = (t: number) => ((t / 6) | 0) % 8 === 4;
+    for (let t = 0; t < n; t++) { regs[t * 25 + 22] = 0x40; regs[t * 25 + 23] = ((odd(t) ? res[t % 6] : 8) << 4) | 5; regs[t * 25 + 24] = ((odd(t) ? kinds[t % 6] : 1) << 4) | 15; }
+    const { song } = trkImportSid(tune(regs));
+    sound(song);
+    const e = new TrkEngine(song), wrong: number[] = [];
+    e.play(); e.tick(); e.tick();
+    for (let t = 0; t < n - 12; t++) { e.tick(); if ((e.regs[0][24] >> 4) !== (odd(t) ? 3 : 1)) wrong.push(t); }
+    expect(wrong).toEqual([]);
   });
 
   it('a tune that breaks off is silent then, with no note more and none that dies away', () => {

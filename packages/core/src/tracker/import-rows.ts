@@ -16,9 +16,9 @@ export interface TrkRowGrid {
   changes: number;
 }
 
-/** what a row costs, what a change of the lengths costs, and what rows of different lengths cost: in notes beside
- *  their row */
-const ROW = 0.04, CHANGE = 5, SWING = 0.012;
+/** what a row costs, what a change of the lengths costs, what a frame more in one row costs (a player that now and then
+ *  leaves out a frame does that), and what rows of different lengths cost: in notes beside their row */
+const ROW = 0.04, CHANGE = 5, HOLD = 4, SWING = 0.012;
 /** the lengths of rows that go round: one, two or three */
 type Lengths = readonly number[];
 const sum = (l: Lengths): number => l.reduce((a, b) => a + b, 0);
@@ -38,8 +38,12 @@ export function trkRowGrid(starts: readonly number[], end: number): TrkRowGrid {
   // of each state: the row that starts there (its number and one, 0: none), and whether another way may be taken after it
   const edge = new Uint8Array(states), ok = new Uint8Array(states), kind = new Uint8Array(states);
   ways.forEach((l, k) => { let p = first[k]; l.forEach((d, i) => { edge[p] = i + 1; for (let j = 0; j < d; j++) { kind[p + j] = k; ok[p + j] = j >= SPEED_MIN - 1 ? 1 : 0; } p += d; }); });
-  const turned = new Uint8Array(n * kinds), came = new Uint16Array(n);
-  let v = new Float64Array(states), w = new Float64Array(states);
+  // (the last frame of a row: the number of the row after it and one)
+  const ends = new Uint8Array(states);
+  ways.forEach((l, k) => { const len = sum(l); for (let p = 0; p < len; p++) ends[first[k] + p] = edge[first[k] + (p + 1) % len]; });
+  const turned = new Uint8Array(n * kinds), stayed = new Uint8Array(n * kinds), came = new Uint16Array(n);
+  // (and of a row's last frame what it costs to be there without a frame more: a row has one more at most)
+  let v = new Float64Array(states), w = new Float64Array(states), u = new Float64Array(states).fill(Infinity), x = u.slice();
   for (let t = 0; t < n; t++) {
     let best = Infinity, who = 0;
     if (t) for (let s = 0; s < states; s++) if (ok[s] && v[s] < best) { best = v[s]; who = s; }
@@ -53,23 +57,30 @@ export function trkRowGrid(starts: readonly number[], end: number): TrkRowGrid {
         if (e) {
           if (t && best + CHANGE < c) { c = best + CHANGE; turned[t * kinds + k] |= 1 << e; }
           c += row;
-        } else c += h;
+        } else {
+          if (ends[o + p]) {
+            x[o + p] = c + h;
+            if (t && u[o + p] + HOLD < c) { c = u[o + p] + HOLD; stayed[t * kinds + k] |= 1 << ends[o + p]; }
+          }
+          c += h;
+        }
         w[o + p] = c;
       }
     }
-    [v, w] = [w, v];
+    [v, w] = [w, v]; [u, x] = [x, u];
   }
   let s = 0;
   for (let i = 1; i < states; i++) if (v[i] < v[s]) s = i;
   const rows: number[] = [], used = new Map<number, number>();
-  let changes = 0;
+  let changes = 0, more = false;
   for (let t = n - 1; t >= 0; t--) {
     const k = kind[s], e = edge[s];
     used.set(k, (used.get(k) ?? 0) + 1);
     if (e) {
       rows.push(t + from);
       if (t && turned[t * kinds + k] & (1 << e)) { s = came[t]; changes++; continue; }
-    }
+    } else if (ends[s] && !more && stayed[t * kinds + k] & (1 << ends[s])) { changes++; more = true; continue; }
+    more = false;
     s = s > first[k] ? s - 1 : first[k] + sum(ways[k]) - 1;
   }
   rows.reverse();
