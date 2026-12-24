@@ -325,6 +325,7 @@ the next row, `Backspace` and `Delete` take a character out.
 | `Alt+F6` | convert pictures to C64 pictures |
 | `Ctrl+R` | read the place again |
 | `Ctrl+L` | go to a path |
+| `=` | go to the place the other side is in |
 | `Ctrl+Shift+C` | copy the path of the place |
 | `Ctrl+D` | a favourite, or no longer one |
 | `Esc` | close the dialog, or the window |

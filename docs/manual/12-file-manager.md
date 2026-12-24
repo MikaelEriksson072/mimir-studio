@@ -50,8 +50,8 @@ callouts:
    is: a disk image's name, ID and free blocks, a drive's free space, or the C64 Ultimate's address.
 8. **The keys** — a reminder of the keys. While a job works, this line shows its progress and a **Stop** button.
 
-Beside the Go to… list each side also has **Up one level** (`Backspace`), **Read again** (`Ctrl+R`) and **Go to a
-path** (`Ctrl+L`). The side you are in has a lit frame; `Tab` moves to the other side.
+Beside the Go to… list each side also has **Up one level** (`Backspace`), **Read again** (`Ctrl+R`), **Go to a
+path** (`Ctrl+L`) and **Same place as the other side** (`=`). The side you are in has a lit frame; `Tab` moves to the other side.
 
 ### What the columns show
 
@@ -91,6 +91,7 @@ Click a row to put the cursor on it, double-click it to go into it (or open it).
 | `Tab` | the other side |
 | `Ctrl+R` | read the place again |
 | `Ctrl+L` | go to a path you type |
+| `=` | go to the place the other side is in |
 | `Ctrl+Shift+C` | copy the path of the place to the clipboard |
 | `Ctrl+D` | make the place a favourite, or no longer one |
 
@@ -101,6 +102,10 @@ row it is for that row alone.
 
 **Go to a path** (`Ctrl+L`) asks for a folder. On this computer type `C:\…`; a path that starts with `/` is the C64
 Ultimate's (`/Usb0/games`).
+
+**Same place as the other side** (`=`, or the button with that sign) takes the side you are in to the place the other
+side shows, so you find your way to a folder once and not twice. It works for a folder of this computer or the C64
+Ultimate, and inside a disk image or a tape too. The other side stays where it is.
 
 **Copy the path** (`Ctrl+Shift+C`, or the copy button at the end of the breadcrumbs) puts the path of the place on
 the clipboard: a folder's path on this computer, the C64 Ultimate's path (which Go to a path takes back), and inside

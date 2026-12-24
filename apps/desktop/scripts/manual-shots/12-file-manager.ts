@@ -86,7 +86,7 @@ async function maskFolder(ctx: Ctx): Promise<void> {
   await ctx.page.evaluate(work => {
     for (const nav of document.querySelectorAll('.fm-crumbs')) {
       const spans = [...nav.children] as HTMLElement[];
-      const at = spans.findIndex(s => s.querySelector('button')?.title === work);
+      const at = spans.findIndex(s => { const t = s.querySelector('button')?.title; return t === work || t === `${work} (right-click copies the path)`; });
       if (at < 0) continue;
       const parts = ['C:', 'Users', 'you', 'Documents', 'Mimir'];
       for (let k = 0; k <= at; k++) {

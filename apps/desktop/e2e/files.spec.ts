@@ -1150,6 +1150,41 @@ test('the path of a side\'s place copied to the clipboard: Ctrl+Shift+C, the cop
   });
 });
 
+test('a side taken to the place the other side is in: its button, the = key, a disk image too', async ({ page, workDir }) => {
+  mkdirSync(join(workDir, 'same', 'deep'), { recursive: true });
+  mkdirSync(join(workDir, 'elsewhere'));
+  writeFileSync(join(workDir, 'same', 'disk.d64'), containerNew('d64', 'SAME', 'SM'));
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', join(workDir, 'same'));
+  await goTo(page, 'Right', join(workDir, 'elsewhere'));
+  const last = (which: 'Left' | 'Right') => side(page, which).locator('.fm-crumb.last');
+  const same = (which: 'Left' | 'Right') => side(page, which).getByRole('button', { name: 'Same place as the other side' });
+  await expect(last('Left')).toHaveText('same');
+  await expect(last('Right')).toHaveText('elsewhere');
+
+  await test.step('the button takes its own side there, the other stays; both buttons are off then, and the keys are the list\'s', async () => {
+    await shot(page, 'files-same');
+    await same('Right').click();
+    await expect(last('Right')).toHaveText('same');
+    await expect(last('Left')).toHaveText('same');
+    await expect(row(files(page, 'Right'), 'disk.d64')).toBeVisible();
+    await expect(same('Right')).toBeDisabled();
+    await expect(same('Left')).toBeDisabled();
+    await expect(files(page, 'Right')).toBeFocused();
+  });
+
+  await test.step('= does the same for the side the keys are in, into a disk image', async () => {
+    await row(files(page, 'Right'), 'disk.d64').dblclick();
+    await expect(last('Right')).toHaveText('disk.d64');
+    await files(page, 'Left').focus();
+    await files(page, 'Left').press('=');
+    await expect(last('Left')).toHaveText('disk.d64');
+    await expect(foot(page, 'Left')).toContainText('"SAME"');
+    await expect(last('Right')).toHaveText('disk.d64');
+  });
+});
+
 test('a disk with directory art has its names drawn with the C64\'s characters, in rows that join; another disk has its names as text', async ({ page, workDir }) => {
   const disk = (name: string, lines: readonly string[]) => {
     const d = new DiskEdit(containerNew('d64', name, '64'));

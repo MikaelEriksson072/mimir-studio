@@ -14267,7 +14267,9 @@ varandra, kommandon över dem, en statusrad under. En sida visar en **plats**:
 **Tangenterna** är en filkommanderares: Tab till andra sidan, Enter in i en mapp eller avbild (på ett program, en
 källa eller en `.sid`: öppnas i Mimir, nedan), Backspace upp,
 Insert eller mellanslag markerar, Ctrl+A alla, **F5** kopierar och **F6** flyttar till andra sidan, **F7** ny mapp,
-**F8**/Delete tar bort, **F2** byter namn, Ctrl+R läser om, Ctrl+L går till en inskriven sökväg, **Ctrl+Shift+C**
+**F8**/Delete tar bort, **F2** byter namn, Ctrl+R läser om, Ctrl+L går till en inskriven sökväg, **=** tar sidan till
+platsen den andra sidan står i (också knappen med likhetstecknet på varje sida: *Same place as the other side*; en mapp,
+enhetens eller inne i en avbild, underkatalogen med; grå när sidorna redan står på samma plats), **Ctrl+Shift+C**
 kopierar sökvägen till platsen sidan står i till urklipp (också kopieringsknappen sist i brödsmulorna; en brödsmula
 högerklickad kopierar sin egen och går ingenstans; notisen *Copied …*). Sökvägen är mappens på datorn, enhetens som
 den skrivs där (`/Usb0/games`, som Go to a path tar), och i en avbild avbildens egen fil; *This PC* har ingen

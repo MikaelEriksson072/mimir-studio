@@ -8,6 +8,7 @@
  * nothing marked, the row the cursor is on is what a command takes. Places come back to are favourites (Ctrl+D, the
  * star beside the Go to… list; lib/fmfavs.ts), in the Go to… list of both sides. Ctrl+Shift+C, or the copy button at
  * the end of a side's crumbs, puts the path of the place it is in on the clipboard; a crumb right-clicked, its own.
+ * =, or a side's button of that sign, takes the side to the place the other side is in.
  *
  * Pack (Alt+F5) and Unpack (Alt+F9), a file commander's keys for them: the programs marked are packed with Brokkr, each
  * into a self-extracting file, or unpacked with Sindri, and what comes of each is written beside it or on the other
@@ -285,6 +286,13 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   const reload = (i: 0 | 1, on?: string) => load(i, live.current[i].place, on);
   // (up: the cursor on what the side was in: the folder, the image, the sub-directory)
   const goUp = (i: 0 | 1) => { const p = live.current[i]; if (p.listing?.parent) void load(i, p.listing.parent, p.place.sub?.length ? p.listing.crumbs[p.listing.crumbs.length - 1]?.name : baseOf(p.place)); };
+  /** the side taken to the place the other side is in: a folder, the device's, or inside a disk image */
+  const goSame = (i: 0 | 1) => {
+    const p = live.current[i], o = live.current[i === 0 ? 1 : 0];
+    if (!o.listing) { toast('The other side shows no place to go to', 'info'); return; }
+    if (p.listing && samePlace(p.place, o.place)) { toast('Both sides are in the same place already', 'info'); return; }
+    void load(i, o.place);
+  };
   const enter = (i: 0 | 1, e: FmEntry) => {
     const p = live.current[i].place;
     if (e.kind === 'dir') { void load(i, { dev: p.dev, path: p.dev === 'pc' && p.path === '' ? e.id : join(p, e.id) }); return; }
@@ -607,6 +615,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       case 'End': done(); move(i, n - 1); return;
       case 'Insert': case ' ': done(); move(i, p.at + 1, true); return;
       case 'Backspace': done(); goUp(i); return;
+      case '=': if (ctrl || e.altKey) break; done(); goSame(i); return;
       case 'Enter': {
         done();
         if (p.at < upRow(p)) { goUp(i); return; }
@@ -724,7 +733,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   const sets = useMemo(() => (rom ? { upper: rom.subarray(0, 0x800), lower: rom.subarray(0x800, 0x1000) } : null), [rom]);
 
   const side = (i: 0 | 1) => {
-    const p = panes[i], l = p.listing, drawn = arts[i] && sets ? (l?.inside?.lower ? sets.lower : sets.upper) : null, list = rows[i], up = upRow(p), on = active === i;
+    const p = panes[i], o = panes[i === 0 ? 1 : 0], l = p.listing, drawn = arts[i] && sets ? (l?.inside?.lower ? sets.lower : sets.upper) : null, list = rows[i], up = upRow(p), on = active === i;
     const marked = list.filter(e => p.sel.has(e.id)), bytes = marked.reduce((n, e) => n + (e.size ?? 0), 0), pics = p.pics ? list.filter(isPicture).length : 0;
     const head = (by: SortBy, label: string, cls: string) => (
       <button className={cx('fm-col', cls, p.by === by && 'on')} onClick={() => sortBy(i, by)} title={`Sort by ${label.toLowerCase()}${l?.inside ? ' (a third click: the order of the directory)' : ''}`}>
@@ -761,6 +770,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
           <button className="icon-btn" disabled={!l?.parent} onClick={() => goUp(i)} title="Up one level (Backspace)" aria-label="Up one level"><Icon name="left" size={14} /></button>
           <button className="icon-btn" onClick={() => void reload(i)} title="Read this place again (Ctrl+R)" aria-label="Read again"><Icon name="reset" size={14} /></button>
           <button className="icon-btn" onClick={() => goTo(i)} title="Go to a folder by its path (Ctrl+L)" aria-label="Go to a path"><Icon name="text" size={14} /></button>
+          <button className="icon-btn" disabled={!o.listing || (!!l && samePlace(p.place, o.place))} onClick={() => { goSame(i); lists.current[i]?.focus(); }}
+            title={`Show the same place as the other side${o.listing ? `: ${placePath(o.place) || 'This PC'}` : ''} (=)`} aria-label="Same place as the other side"><Icon name="same" size={14} /></button>
           <input className="fm-filter" value={p.filter} onChange={e => patch(i, { filter: e.target.value, at: 0 })} placeholder="Filter" aria-label="Filter the names" spellCheck={false}
             onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); patch(i, { filter: '' }); lists.current[i]?.focus(); } if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); lists.current[i]?.focus(); } }} />
           <button className={cx('icon-btn fm-pics', p.pics && 'on')} aria-pressed={p.pics} onClick={() => { showPics(i, !p.pics); lists.current[i]?.focus(); }} aria-label="Show only pictures"
@@ -915,7 +926,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
                   <button className="btn tiny" onClick={() => void ask({ op: 'cancel', job: work.job })} title="Stop after the file that is on its way: what is done stays done">Stop</button>
                 </>
               ) : (
-                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image, a program, a source or a .sid opened in Mimir · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · <kbd>Ctrl+Shift+C</kbd> copies it · <kbd>Ctrl+D</kbd> a favourite · drag to the other side copies, with Shift moves · the right button: a row's commands</span>
+                <span className="fm-keys"><kbd>Tab</kbd> the other side · <kbd>Enter</kbd> into a folder or an image, a program, a source or a .sid opened in Mimir · <kbd>Backspace</kbd> up · <kbd>Ins</kbd> or <kbd>Space</kbd> marks · <kbd>Ctrl+A</kbd> all · <kbd>Ctrl+L</kbd> a path · <kbd>Ctrl+Shift+C</kbd> copies it · <kbd>=</kbd> the other side's place · <kbd>Ctrl+D</kbd> a favourite · drag to the other side copies, with Shift moves · the right button: a row's commands</span>
               )}
             </div>
           </>
