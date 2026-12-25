@@ -5,7 +5,7 @@
 import type { KeyboardEvent as RKeyboardEvent } from 'react';
 import { create } from 'zustand';
 import {
-  CMD, NOTE_MAX, NOTE_OFF, SPEED_MAX, SPEED_MIN, TRK_ATTACK_MS, TRK_COMMANDS, TRK_DECAY_MS, WAVE, emptyRow, isEmptyRow, trkBpm, trkChannels, trkClearSelection, trkClock, trkClonePattern, trkCopy, trkDeleteRow, trkFitRange,
+  CMD, LATE_MAX, NOTE_MAX, NOTE_OFF, RESTART_FRAMES, SPEED_MAX, SPEED_MIN, TRK_ATTACK_MS, TRK_COMMANDS, TRK_DECAY_MS, WAVE, emptyRow, isEmptyRow, trkBpm, trkChannels, trkClearSelection, trkClock, trkClonePattern, trkCopy, trkDeleteRow, trkFitRange,
   trkFrame, trkInsertRow, trkInterpolate, trkAssignPattern, trkNewPatternIn, trkPaste, trkSetRow, trkTranspose, type TrkClip, type TrkPattern, type TrkRange, type TrkRow, type TrkSong,
 } from '@mimir/core';
 import { do_, edit, placeIn, trk, useTrkNow, writing, type TrackerState, type TrkCol, type TrkCursor, type TrkMark } from '../store/tracker';
@@ -92,6 +92,7 @@ export function cmdDefault(cmd: number, song: Pick<TrkSong, 'speed'>): number {
     case CMD.filter: return 0x81;
     case CMD.volume: return 0x0f;
     case CMD.cut: return 0x03;
+    case CMD.late: return Math.max(1, song.speed[0] >> 1);
     case CMD.speed: return song.speed[0];
     default: return 0;
   }
@@ -101,8 +102,8 @@ export const withCmd = (r: TrkRow, cmd: number, song: Pick<TrkSong, 'speed'>): T
 /** a digit put in a column of a row; null: that digit cannot be there */
 export function withDigit(r: TrkRow, col: TrkCol, digit: number, song: Pick<TrkSong, 'speed'>): TrkRow | null {
   switch (col) {
-    case 1: return digit > 3 ? null : { ...r, ins: (digit << 4) | (r.ins & 15) };
-    case 2: return { ...r, ins: (r.ins & 0x30) | digit };
+    case 1: return { ...r, ins: (digit << 4) | (r.ins & 15) };
+    case 2: return { ...r, ins: (r.ins & 0xf0) | digit };
     case 3: return digit && !TRK_COMMANDS.some(c => c.cmd === digit) ? null : withCmd(r, digit, song);
     case 4: case 5: {
       if (!r.cmd) return null;
@@ -337,13 +338,25 @@ export const CMD_PARTS: Readonly<Record<number, readonly CmdPart[]>> = {
     },
   ],
   [CMD.volume]: [{ ...whole, label: 'Volume', title: 'The volume of the whole SID', min: 0, max: 15, say: v => `${v} of 15` }],
+  [CMD.late]: [{ ...whole, label: 'Late by', title: 'Frames into the row the note starts: an echo, a note behind the beat. Two frames before the next row at the latest', min: 0, max: LATE_MAX, say: sayLate }],
   [CMD.cut]: [{ ...whole, label: 'After', title: 'Frames until the note is let go', min: 0, max: 64, say: (v, s) => (v ? `after ${frames(v)}, ${sayMs(v * 1000 * trkFrame(s) / trkClock(s))}` : 'at once') }],
   [CMD.speed]: [{ ...whole, label: 'Frames a row', title: 'Frames each row lasts: fewer is faster', min: SPEED_MIN, max: SPEED_MAX, say: (v, s) => `${frames(v)} a row, ${Math.round(trkBpm({ ...s, speed: [v, v] }))} beats a minute` }],
 };
+/** how late a note is: no later than the row lets it be (a command may make the row another length: then it can be more) */
+function sayLate(v: number, s: TrkSong): string {
+  const most = Math.max(...s.speed) - RESTART_FRAMES;
+  if (!v) return 'on the row';
+  return v > most ? `as late as the row lets it be: ${frames(most)} at the song's speed` : `${frames(v)} late, ${sayMs(v * 1000 * trkFrame(s) / trkClock(s))}`;
+}
+/** the list a command is chosen from */
+export const CMD_GROUPS: readonly { name: string; cmds: readonly number[] }[] = [
+  { name: 'Pitch', cmds: [CMD.up, CMD.down, CMD.glide, CMD.vibrato] }, { name: 'Sound', cmds: [CMD.wave, CMD.pulse, CMD.ad, CMD.sr, CMD.late, CMD.cut] },
+  { name: 'Filter', cmds: [CMD.cutoff, CMD.filter] }, { name: 'The whole song', cmds: [CMD.volume, CMD.speed] },
+];
 /** what each command does, in a line of the list it is chosen from */
 export const CMD_WORDS: Readonly<Record<number, string>> = {
   [CMD.up]: 'The pitch rises through this row', [CMD.down]: 'The pitch falls through this row', [CMD.glide]: 'From the note that sounds to this one', [CMD.vibrato]: 'The pitch swings until the next note',
-  [CMD.wave]: 'Another waveform until the next note', [CMD.pulse]: 'The pulse held at one width', [CMD.ad]: 'How the sound rises and falls', [CMD.sr]: 'How loud it is held, how it dies away', [CMD.cut]: 'The note let go after a while',
+  [CMD.wave]: 'Another waveform until the next note', [CMD.pulse]: 'The pulse held at one width', [CMD.ad]: 'How the sound rises and falls', [CMD.sr]: 'How loud it is held, how it dies away', [CMD.cut]: 'The note let go after a while', [CMD.late]: 'The note starts a little after its row',
   [CMD.cutoff]: 'The filter held dark or bright', [CMD.filter]: 'What the filter lets through', [CMD.volume]: 'How loud the whole SID is', [CMD.speed]: 'How fast the rows go from here',
 };
 export const cmdOf = (cmd: number) => TRK_COMMANDS.find(c => c.cmd === cmd);

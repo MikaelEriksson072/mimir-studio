@@ -221,6 +221,7 @@ foot has a slider for each value.
 | `8xx` | Pulse width | `80` is a square wave |
 | `9xx` | Cutoff | of the filter, as the SID has it in `$d416` |
 | `Axy` | Filter | `x` resonance; `y` 1 low, 2 band, 4 high; `0` past the filter |
+| `Cxx` | Late note | the row's note starts `xx` frames into the row, two frames before the next row at the latest: an echo, or a note behind the beat |
 | `D0x` | Volume | of the whole SID, 0 to F |
 | `Exx` | Cut the note | after `xx` frames |
 | `Fxx` | Speed | `xx` frames a row, 3 or more |
@@ -257,7 +258,7 @@ two channels.
 
 ## Instruments
 
-The list at the right has the song's instruments, up to 63, and its samples, up to 31.
+The list at the right has the song's instruments, up to 255, and its samples, up to 31.
 
 - **Click** an instrument to play and write with it, and to show it in the designer. **Hold it down** to hear it.
 - **Double-click** its name (or `F2`) to rename it. Drag it to move it; the song is changed to match.
@@ -309,7 +310,7 @@ callouts:
 6. Steps
 7. Pulse width
 8. Filter
-9. Vibrato
+9. Pitch
 -->
 ![The designer with the demo song's instrument Lead: six panels, each with its handles](images/sidtracker-designer.png)
 
@@ -321,7 +322,7 @@ callouts:
 6. **Steps** — waveforms and pitches that follow each other, frame by frame.
 7. **Pulse width** — how wide the pulse is over time.
 8. **Filter** — what is taken away from the sound over time.
-9. **Vibrato** — a pitch that sways.
+9. **Pitch** — the fine tuning, and a vibrato: a pitch that sways.
 
 The handles work alike in all panels:
 
@@ -404,10 +405,13 @@ At the right is what the filter lets through at this moment. Drag **Resonance** 
 the cutoff. **Low** keeps the deep tones, **High** the bright ones, **Band** what is between; several can be on. The
 6581's filter is darker than the 8580's at the same setting, so choose the SID's model first.
 
-### Vibrato
+### Pitch
 
-Turn it **On** and drag the handle: up is deeper, to the side changes the speed. The other handle, **Vibrato delay**,
-says how long the note stands still first.
+The handle at the left is the **fine tuning**: up makes every note of the instrument a little sharp, down a little flat,
+at most half a semitone. Two voices with the same notes and a little different tuning sound wide and rich.
+
+Press **Vibrato** and drag its handle: up is deeper, to the side changes the speed. The handle at the foot, **Vibrato
+delay**, says how long the note stands still first.
 
 ## Samples
 

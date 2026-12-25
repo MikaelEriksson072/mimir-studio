@@ -10,7 +10,7 @@ import { trkPlayedRises } from '../src/tracker/import-levels';
 import { trkRowGrid } from '../src/tracker/import-rows';
 import { trkImportSid, trkRecordSid, trkSidHeader } from '../src/tracker/import-sid';
 import { TrkPlayer } from '../src/tracker/player';
-import { NOTE_OFF, readSong, songText, tidySong, trkFrequencies, type TrkSong } from '../src/tracker/song';
+import { CMD, INSTRUMENTS_MAX, NOTE_OFF, readSong, songText, tidySong, trkFrequencies, type TrkSong } from '../src/tracker/song';
 
 const FREQ = trkFrequencies('pal'), roms = findC64Roms();
 /** what a note sounds like (a note under 0: frequency 0): its registers `age` frames after its start; `left` frames until the next one starts */
@@ -280,6 +280,78 @@ describe('a .sid as a song', () => {
     expect(controls(song, 0, 180)).toEqual(Array.from({ length: 180 }, (_x, t) => was[t * 25 + 4]));
   });
 
+  it('a note that starts late in its row starts as late in the song', () => {
+    const rows = Array.from({ length: 96 }, (_, r) => (r % 4 ? null : 40 + (r * 5) % 17)), regs = registers([{ sound: bass, rows: rows.map((_, r) => 36 + (r * 7) % 12) }, { sound: bass, rows: rows.map(n => n && n + 12) }, { sound: bass, rows }], [6]);
+    // (of the second voice every eighth note is three frames after the beat: rows of three frames for these few would be twice as many)
+    const n = regs.length / 25, out = regs.slice();
+    for (let t = 0; t < n; t++) if (t % 192 >= 168) { const o = (t % 192 < 171 ? t - t % 192 + 167 : t - 3) * 25; out.set(regs.subarray(o + 7, o + 14), t * 25 + 7); }
+    const { song, report } = trkImportSid(tune(out)), late = song.patterns.flatMap(p => p.rows).filter(r => r.note && r.cmd === CMD.late);
+    sound(song);
+    expect(song.speed).toEqual([6, 6]);
+    expect(late.length).toBeGreaterThan(0);
+    expect(new Set(late.map(r => r.arg))).toEqual(new Set([3]));
+    expect(report.gates).toBeGreaterThan(0.98);
+  });
+
+  it('a late note is let go in its own row, and the note before it when its gate is', () => {
+    // rows of twelve frames; every fourth note of the second voice is two, four or six frames late and two long, and the one before it is held to that row
+    const n = 64 * 12, rows = Array.from({ length: 64 }, (_, r) => (r % 2 ? null : 40 + (r * 5) % 17)), regs = registers([{ sound: bass, rows: rows.map((_, r) => 36 + (r * 7) % 12) }, { sound: bass, rows }, { sound: bass, rows }], [12]).slice(0, n * 25);
+    const gates: number[] = [];
+    for (let t = 0; t < n; t++) {
+      const at = t % 96, from = 74 + 2 * (Math.floor(t / 96) % 3), late = at >= from, age = late ? at - from : at % 24, on = late ? age < 2 : at >= 72 ? false : at >= 48 ? true : age < 16, o = t * 25 + 7, f = Math.round(4000 * 2 ** ((late ? 5 : 0) / 12));
+      regs[o] = f & 255; regs[o + 1] = f >> 8; regs[o + 4] = 0x20 | (on ? 1 : 0); regs[o + 5] = 0x09; regs[o + 6] = 0xa9; gates.push(on ? 1 : 0);
+    }
+    const { song } = trkImportSid(tune(regs)), got = controls(song, 1, n - 24).map(c => c & 1);
+    sound(song);
+    expect(song.patterns.flatMap(p => p.rows).some(r => r.note && r.cmd === CMD.late)).toBe(true);
+    // (two frames before a note its gate is let go, whatever the tune does)
+    const wrong = got.flatMap((g, t) => (g !== gates[t] && ![22, 23, 46, 47, 94, 95].includes(t % 96) ? [t % 96] : []));
+    expect(wrong).toEqual([]);
+  });
+
+  it('instruments that are played beside the notes\' pitches have their fine tuning', () => {
+    const rows = Array.from({ length: 64 }, (_, r) => (r % 4 ? null : 40 + (r * 5) % 17)), regs = registers([{ sound: bass, rows }, { sound: chord, rows }, { sound: chord, rows }], [6]);
+    // (the third voice a quarter of a semitone above the second, with a pulse of its own waveform)
+    for (let t = 0; t < regs.length / 25; t++) { const o = t * 25 + 14, f = Math.round((regs[o] | regs[o + 1] << 8) * 2 ** (0.25 / 12)); regs[o] = f & 255; regs[o + 1] = f >> 8; regs[o + 4] = (regs[o + 4] & 0x0f) | 0x40; }
+    const { song, report } = trkImportSid(tune(regs));
+    sound(song);
+    expect(song.instruments.map(i => i.tune).sort((a, b) => a - b)).toEqual([0, 0, 8]);
+    expect(report.exactness).toBeGreaterThan(0.98);
+  });
+
+  it('has the accent of a note whose attack is made short in the middle of it', () => {
+    // (a slow attack, and six frames later a short one: the SID goes on rising with that)
+    const accent: Sound = (age, note, left) => ({ note, wave: 0x20 | (left > 1 ? 1 : 0), ad: age < 6 ? 0xc0 : 0x00, sr: age < 6 ? 0x65 : 0x85 }), rows = Array.from({ length: 64 }, (_, r) => (r % 4 ? null : 40 + (r * 5) % 17));
+    const { song } = trkImportSid(tune(registers([{ sound: accent, rows }, { sound: chord, rows }, { sound: bass, rows }], [6])));
+    sound(song);
+    const p = song.patterns[song.scenes[0].cells[0]!.pattern].rows;
+    expect(p.filter(r => r.cmd === CMD.ad && r.arg === 0 && !r.note).length).toBeGreaterThan(4);
+  });
+
+  it('each part of a long note that goes on another way has the envelope it has there', () => {
+    const swell: Sound = (age, note, left) => ({ note: note + (age < 96 ? [0, 4, 7] : [0, 3, 8])[(age >> 1) % 3], wave: 0x40 | (left > 40 ? 1 : 0), ad: 0x00, sr: age < 70 ? 0xf5 : 0xfe }), rows = Array.from({ length: 64 }, (_, r) => (r % 32 ? null : 48));
+    const { song } = trkImportSid(tune(registers([{ sound: swell, rows }, { sound: chord, rows: rows.map((_, r) => (r % 4 ? null : 50)) }, { sound: bass, rows: rows.map((_, r) => (r % 2 ? null : 30 + r % 7)) }], [6]))), e = new TrkEngine(song);
+    e.play(); for (let t = 0; t < 170; t++) e.tick();
+    // (as it dies away)
+    expect(e.regs[0][6]).toBe(0xfe);
+  });
+
+  it('follows a tempo that is taken up little by little', () => {
+    const lens = [...Array<number>(60).fill(12), 11, 11, 11, 11, 10, 10, 10, 10, 9, 9, 9, 9, 8, 8, 8, 8, 7, 7, 7, 7, ...Array<number>(100).fill(6)], starts = [8];
+    for (const l of lens) starts.push(starts.at(-1)! + l);
+    const grid = trkRowGrid(starts, starts.at(-1)! + 6);
+    expect(starts.filter(s => !grid.rows.includes(s))).toEqual([]);
+  });
+
+  it('is silent where a gate goes on with no waveform', () => {
+    const mute: Sound = (age, note, left) => ({ note, wave: gate(left), ad: 0x09, sr: 0xa4 }), loud: Sound = (age, note, left) => ({ note, wave: (age ? 0x40 : 0) | gate(left), ad: 0x09, sr: 0xa4 });
+    const both: Sound = (age, note, left) => (note % 8 === 4 ? mute : loud)(age, note, left), rows = Array.from({ length: 64 }, (_, r) => (r % 2 ? null : 40 + r % 16));
+    const { song } = trkImportSid(tune(registers([{ sound: both, rows }, { sound: chord, rows }, { sound: bass, rows }], [6])));
+    sound(song);
+    const on = song.patterns.flatMap(p => p.rows).filter(r => r.note && r.note < NOTE_OFF && r.ins).map(r => song.instruments[r.ins - 1]);
+    expect(on.some(i => i.steps.every(s => !(s.wave & 0xf0)))).toBe(true);
+  });
+
   it('a long arpeggio goes round to its end, also when it is cut off there', () => {
     const long: Sound = (age, note) => ({ note: note + [0, 4, 7][age % 3], wave: age < 80 ? 0x41 : 0x00, ad: 0x09, sr: 0xa9 });
     const rows = Array.from({ length: 64 }, (_x, r) => (r % 16 ? null : 48)), was = registers([{ sound: long, rows }, { sound: bass, rows: BASS.slice(0, 64) }], [6]);
@@ -397,13 +469,13 @@ describe('a .sid as a song', () => {
   it('a tune that breaks off is silent then, also when it has more sounds than a song has instruments', () => {
     let seed = 7;
     const random = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return (seed >> 8) % n; }, len = 18;
-    const kinds = Array.from({ length: 75 }, (): Sound => {
+    const kinds = Array.from({ length: 270 }, (): Sound => {
       const st = Array.from({ length: 9 }, () => [[0x10, 0x20, 0x80, 0x40][random(4)], random(20)]);
       return (age, note, left) => { const [w, up] = st[Math.min(8, age >> 1)]; return { note: note + up, wave: w | gate(left), ad: 0x09, sr: 0xa8 }; };
     });
     // (one with two pulse widths, which is made two instruments after the others)
     const two: Sound = (_age, note, left) => ({ note, wave: 0x40 | gate(left), ad: 0x0b, sr: 0xf8, pulse: note & 1 ? 0x200 : 0xc00 }), seq: { s: Sound; n: number }[] = [];
-    for (let j = 0; j < 3; j++) kinds.forEach((s, k) => seq.push({ s, n: 36 + ((k * 7 + j * 5) % 24) }));
+    kinds.forEach((s, k) => seq.push({ s, n: 36 + (k * 7) % 24 }));
     for (let j = 0; j < 42; j++) seq.splice(j * 6, 0, { s: two, n: 50 + (j * 5) % 12 });
     while (seq.length % 3) seq.push({ s: two, n: 50 });
     const n = seq.length / 3 * len - 6, regs = new Uint8Array((n + 66) * 25);
@@ -411,7 +483,7 @@ describe('a .sid as a song', () => {
     for (let t = 0; t < n + 66; t++) { if (t >= n) regs.fill(0, t * 25, t * 25 + 25); regs[t * 25 + 24] = 15; }
     const { song } = trkImportSid(tune(regs, { once: true }), { seconds: 120 });
     sound(song);
-    expect(song.instruments.length).toBeLessThanOrEqual(63);
+    expect(song.instruments.length).toBe(INSTRUMENTS_MAX);
     expect(song.instruments.at(-1)!.name).toBe('Silence');
     for (const v of [0, 1, 2]) expect(controls(song, v, n + 60).slice(n + 20).every(x => !(x & 0xf1))).toBe(true);
   }, 20_000);
@@ -575,7 +647,7 @@ describe('a .sid as a song', () => {
   });
 
   it('comes to an end with a tune that has a new sound each time', () => {
-    // (each note has registers of a random number's: thousands of instruments, of which a song has 63)
+    // (each note has registers of a random number's: thousands of instruments, of which a song has 255)
     let seed = 7;
     const random = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; }, now = new Uint8Array(25), regs = new Uint8Array(1900 * 25);
     for (let t = 0; t < 1900; t++) {
@@ -585,7 +657,7 @@ describe('a .sid as a song', () => {
     }
     const { song, report } = trkImportSid(tune(regs));
     sound(song);
-    expect(song.instruments.length).toBeLessThanOrEqual(63);
+    expect(song.instruments.length).toBeGreaterThan(200); expect(song.instruments.length).toBeLessThanOrEqual(INSTRUMENTS_MAX);
     expect(report.notes.join(' ')).toContain('the nearest were made one');
   }, 10_000);
 

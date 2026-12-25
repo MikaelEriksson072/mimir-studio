@@ -15,7 +15,7 @@ import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import {
-  CMD_PARTS, CMD_WORDS, COL_AT, COL_WIDE, clearMarked, cmdOf, colAt, copyMarked, cursorPlace, cutMarked, duplicateMarked, following, goTo, hex, interpolateMarked, isQuiet, letFree, markAll, pasteHere, patternName, patternNo, picNotes, picSpan, pickInstrument, pickVoice,
+  CMD_GROUPS, CMD_PARTS, CMD_WORDS, COL_AT, COL_WIDE, clearMarked, cmdOf, colAt, copyMarked, cursorPlace, cutMarked, duplicateMarked, following, goTo, hex, interpolateMarked, isQuiet, letFree, markAll, pasteHere, patternName, patternNo, picNotes, picSpan, pickInstrument, pickVoice,
   rangeOf, sayArg, sayRows, setArg, setCommand, soundingAt, transposeMarked, useTrkEdit, voiceSound, type CmdPart, type PopAt, type SongPlace,
 } from '../../lib/tracker-typing';
 import { PatternPicker, TrkPop, cellMenu, leave } from './TrkArrange';
@@ -381,8 +381,7 @@ function MarkedLine() {
 }
 
 // ---- the commands ---------------------------------------------------------------------------------------------------
-const GROUPS: readonly { name: string; cmds: readonly number[] }[] = [{ name: 'Pitch', cmds: [1, 2, 3, 4] }, { name: 'Sound', cmds: [7, 8, 5, 6, 0xe] }, { name: 'Filter', cmds: [9, 0xa] }, { name: 'The whole song', cmds: [0xd, 0xf] }];
-const ORDER = [0, ...GROUPS.flatMap(g => g.cmds)];
+const ORDER = [0, ...CMD_GROUPS.flatMap(g => g.cmds)];
 /** what the samples' channel does (engine.ts: beginSample) */
 const SAMPLE_CMDS = [0xd, 0xe, 0xf];
 function CommandPicker() {
@@ -407,7 +406,7 @@ function Commands({ at }: { at: PopAt }) {
     <TrkPop at={at} label="Choose a command" className="trk-cmds" onClose={close} onKey={key}>
       <div role="listbox" aria-label="Commands">
         <button role="option" aria-selected={!now} className={cx(hot === 0 && 'hot', !now && 'on')} onPointerMove={() => { if (hot) setHot(0); }} onClick={() => choose(0)}><code>·</code><b>None</b><span>Only the note</span></button>
-        {GROUPS.map(g => { const c = g.cmds.filter(x => order.includes(x)); return c.length ? <React.Fragment key={g.name}><h6>{g.name}</h6>{c.map(item)}</React.Fragment> : null; })}
+        {CMD_GROUPS.map(g => { const c = g.cmds.filter(x => order.includes(x)); return c.length ? <React.Fragment key={g.name}><h6>{g.name}</h6>{c.map(item)}</React.Fragment> : null; })}
       </div>
       <p>The arrows and Enter, or the command's own digit</p>
     </TrkPop>

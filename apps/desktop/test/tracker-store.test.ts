@@ -14,7 +14,7 @@ const { handOff, handOn, trackerSeen } = await import('../src/lib/tracker-keys')
 const { foldLiveFoot, foldPiano, holdRows, liveFootOff, pianoOff, playOrEnd, playStop, tap, useLive } = await import('../src/lib/tracker-perform');
 const { unkeptNow } = await import('../src/lib/closing');
 const { newTrk, openTrkDemo, openTrkMade, useTrkFiles } = await import('../src/lib/tracker-files');
-const { newSong, trkSetSids } = await import('@mimir/core');
+const { CMD, newSong, trkSetSids } = await import('@mimir/core');
 
 const name = (title: string) => edit('Name', s => ({ ...s, title }));
 beforeEach(() => openTrkSong(newSong(), 'a.mtrk'));
@@ -50,6 +50,11 @@ describe('a handle that is drawn', () => {
     undo(); expect(trk().song.volume).toBe(15); expect([1, 3, 5].map(note)).toEqual([49, 49, 49]);
     undo(); expect([1, 3, 5].map(note)).toEqual([0, 0, 0]);
     redo(); redo(); expect(trk().song.volume).toBe(4); expect(note(5)).toBe(49);
+  });
+  it('puts a note played where a late one was on its row, and leaves any other command', () => {
+    const row = (r: number, cmd: number) => edit('Row', s => ({ ...s, patterns: s.patterns.map((p, i) => (i ? p : { ...p, rows: p.rows.map((x, k) => (k === r ? { note: 40, ins: 2, cmd, arg: 6 } : x)) })) }));
+    row(1, CMD.late); row(3, CMD.volume); played(1); played(3);
+    expect([1, 3].map(r => trk().song.patterns[0].rows[r])).toEqual([{ note: 49, ins: 1, cmd: 0, arg: 0 }, { note: 49, ins: 1, cmd: CMD.volume, arg: 6 }]);
   });
   it('is one step just after the tempo was tapped, and with it tapped meanwhile', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });

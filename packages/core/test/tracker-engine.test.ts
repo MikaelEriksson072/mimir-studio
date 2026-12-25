@@ -120,6 +120,14 @@ describe('the engine', () => {
       expect(heard.slice(0, 2), `with ${count} frames left`).toEqual(row === 7 ? [38, 39] : [39, 40]);
     }
   });
+  it('lets a late note by too, that has not begun as the hand plays in its row', () => {
+    const e = new TrkEngine({ ...song({ 0: 'E-4 01 ...', 1: 'C-4 01 C08' }), speed: [12, 12] });
+    e.play();
+    while (!(e.place(0)?.row === 1 && e.count === 10)) e.tick();
+    expect(e.nearest(0, true)).toEqual({ pattern: 0, row: 1 });
+    e.noteOn(0, 90, 1); run(e, 2); e.noteOff(0, 90);
+    for (let i = 0; i < 24; i++) { e.tick(); expect(e.regs[0][4] & 1).toBe(0); }
+  });
   it('sounds a key that was let go before a frame was made, and starts one that follows in the same frame anew', () => {
     const e = new TrkEngine(song({}));
     e.noteOn(0, 61, 1); e.noteOff(0, 61); e.tick(); expect(e.regs[0][4] & 1).toBe(1);

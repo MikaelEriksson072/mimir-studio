@@ -21,18 +21,22 @@ export const TRK_INS_EXT = '.mins';
 /** a pattern's note: 0 none, 1-96 C-0 to B-7, and the gate let go */
 export const NOTE_NONE = 0, NOTE_MAX = 96, NOTE_OFF = 97;
 export const PATTERN_ROWS_MAX = 128, SCENE_ROWS_MAX = 256;
-export const PATTERNS_MAX = 200, INSTRUMENTS_MAX = 63, SAMPLES_MAX = 31, SCENES_MAX = 200;
+export const PATTERNS_MAX = 200, INSTRUMENTS_MAX = 255, SAMPLES_MAX = 31, SCENES_MAX = 200;
 export const STEPS_MAX = 64, POINTS_MAX = 24;
 /** a step's and a curve segment's longest time, in frames */
 export const STEP_FRAMES_MAX = 254, SEGMENT_FRAMES_MAX = 254;
 /** frames a row: the notes are read two frames ahead (the restart of the envelope), so no fewer than three */
 export const SPEED_MIN = 3, SPEED_MAX = 63;
 export const PULSE_MAX = 0xfff, CUTOFF_MAX = 0x7ff;
+/** an instrument's fine tuning: so many thirty-seconds of a semitone up or down */
+export const TUNE_MAX = 15;
+/** the frames a note can be late in its row, at the most */
+export const LATE_MAX = SPEED_MAX;
 
 /** Commands of a row. The letters are those of the pattern's column (a hexadecimal digit). */
 export const CMD = {
   none: 0, up: 1, down: 2, glide: 3, vibrato: 4, ad: 5, sr: 6, wave: 7, pulse: 8, cutoff: 9, filter: 0xa,
-  volume: 0xd, cut: 0xe, speed: 0xf,
+  late: 0xc, volume: 0xd, cut: 0xe, speed: 0xf,
 } as const;
 /** the commands that are for more than their own voice: given also by a channel that is muted or that a key holds */
 export const trkShared = (cmd: number): boolean => cmd === CMD.cutoff || cmd === CMD.filter || cmd === CMD.volume || cmd === CMD.speed;
@@ -48,6 +52,7 @@ export const TRK_COMMANDS: readonly { cmd: number; name: string; arg: string; wh
   { cmd: CMD.pulse, name: 'Pulse width', arg: 'xx, 80 a square', what: 'The pulse width held here, until the next note' },
   { cmd: CMD.cutoff, name: 'Cutoff', arg: 'xx as $d416 has it', what: 'The filter\'s cutoff held here, until a note with a filter of its own' },
   { cmd: CMD.filter, name: 'Filter', arg: 'x resonance, y 1 low 2 band 4 high', what: 'This voice through the filter (y 0: past it)' },
+  { cmd: CMD.late, name: 'Late note', arg: 'xx frames', what: 'The row\'s note starts so many frames into the row (two before the next row at the latest)' },
   { cmd: CMD.volume, name: 'Volume', arg: '0x', what: 'The volume of the whole SID' },
   { cmd: CMD.cut, name: 'Cut the note', arg: 'xx frames', what: 'The gate let go after so many frames' },
   { cmd: CMD.speed, name: 'Speed', arg: 'xx frames a row', what: 'Frames a row from here (3 or more)' },
@@ -88,6 +93,8 @@ export interface TrkInstrument {
   pulseGoesOn: boolean;
   /** `speed`: frames each way (0: no vibrato), `depth` 0-15, `delay`: frames before it starts */
   vibrato: { speed: number; depth: number; delay: number };
+  /** thirty-seconds of a semitone the notes are over (or under) the scale, -15 to 15: two voices a little apart sound wide */
+  tune: number;
   /** the cutoff (0-2047), the resonance 0-15 and what the filter lets through (1 low, 2 band, 4 high) */
   filter: { use: TrkFilterUse; mode: number; resonance: number; cutoff: TrkCurve };
 }
@@ -180,7 +187,7 @@ export function newInstrument(name = 'New instrument'): TrkInstrument {
     name, ad: 0x09, sr: 0xa8, restart: 'hard', test: true,
     steps: [{ frames: 1, wave: WAVE.pulse | WAVE.gate, pitch: 0, abs: false }], stepLoop: -1,
     pulse: { points: [{ t: 0, v: 0x800 }], loop: -1 }, pulseGoesOn: false,
-    vibrato: { speed: 0, depth: 3, delay: 12 },
+    vibrato: { speed: 0, depth: 3, delay: 12 }, tune: 0,
     filter: { use: 'off', mode: 1, resonance: 8, cutoff: { points: [{ t: 0, v: 0x400 }], loop: -1 } },
   };
 }
@@ -270,7 +277,7 @@ export function tidyInstrument(v: unknown): TrkInstrument {
     restart: i.restart === 'soft' || i.restart === 'legato' ? i.restart : 'hard', test: i.test !== false,
     steps, stepLoop: int(i.stepLoop, -1, steps.length - 1, -1),
     pulse: tidyCurve(i.pulse, PULSE_MAX, 0x800), pulseGoesOn: i.pulseGoesOn === true,
-    vibrato: { speed: int(vib.speed, 0, 63, 0), depth: int(vib.depth, 0, 15, 3), delay: int(vib.delay, 0, 255, 0) },
+    vibrato: { speed: int(vib.speed, 0, 63, 0), depth: int(vib.depth, 0, 15, 3), delay: int(vib.delay, 0, 255, 0) }, tune: int(i.tune, -TUNE_MAX, TUNE_MAX, 0),
     filter: { use: f.use === 'own' || f.use === 'join' ? f.use : 'off', mode: int(f.mode, 0, 7, 1), resonance: int(f.resonance, 0, 15, 8), cutoff: tidyCurve(f.cutoff, CUTOFF_MAX, 0x400) },
   };
 }

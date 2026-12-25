@@ -23,7 +23,7 @@ type PanelId = typeof PANELS[number];
 /** the least width each has, and its part of what is left */
 const ROOM: Record<PanelId, { name: string; min: number; part: number }> = {
   wave: { name: 'Waveform', min: 170, part: 1 }, env: { name: 'Envelope', min: 194, part: 1.25 }, steps: { name: 'Steps', min: 226, part: 1.6 },
-  pulse: { name: 'Pulse width', min: 170, part: 1.05 }, filter: { name: 'Filter', min: 236, part: 1.5 }, vib: { name: 'Vibrato', min: 132, part: 0.75 },
+  pulse: { name: 'Pulse width', min: 170, part: 1.05 }, filter: { name: 'Filter', min: 236, part: 1.5 }, vib: { name: 'Pitch', min: 150, part: 0.8 },
 };
 const STRIP = 28;
 /** kept while the app runs: the panel that has the whole width, and which were used last (those keep their room longest) */

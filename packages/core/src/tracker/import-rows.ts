@@ -2,7 +2,8 @@
  * notes start in. A row may last 3 to 63 frames. Most tunes have rows of one length; some swing, a long row and a short
  * one in turn, or go round after three; some change on the way. So the lengths that fit parts of the tune are gathered
  * first, and then the way through the whole of it is taken that leaves the fewest notes beside a row, with few changes
- * and no more rows than needed. */
+ * and no more rows than needed. Last a tempo that is taken up or down little by little, a frame less every few rows, is
+ * looked for where the notes are beside the rows for a while. */
 import { SPEED_MAX, SPEED_MIN } from './song';
 
 export interface TrkRowGrid {
@@ -84,6 +85,7 @@ export function trkRowGrid(starts: readonly number[], end: number): TrkRowGrid {
     s = s > first[k] ? s - 1 : first[k] + sum(ways[k]) - 1;
   }
   rows.reverse();
+  changes += bends(rows, at, end);
   // the lengths most of the tune goes by, in the order its first two rows have
   const [k] = [...used].sort((x, y) => y[1] - x[1])[0] ?? [0], l = ways[k], speed: [number, number] = l.length === 2 ? [l[0], l[1]] : [Math.max(...l), Math.max(...l)];
   if (rows.length > 2 && speed[0] !== speed[1] && rows[1] - rows[0] === speed[1] && rows[2] - rows[1] === speed[0]) speed.reverse();
@@ -93,6 +95,49 @@ export function trkRowGrid(starts: readonly number[], end: number): TrkRowGrid {
   for (let i = 0; i < rows.length; i++) { out.push(rows[i]); while (i + 1 < rows.length && rows[i + 1] - out[out.length - 1] > SPEED_MAX) out.push(out[out.length - 1] + 30); }
   const set = new Set(out);
   return { rows: out, speed, onGrid: at.length ? at.filter(x => set.has(x)).length / at.length : 1, changes };
+}
+
+/** the longest row of a tempo that changes little by little, and what such a change costs there: a frame more or less, and more */
+const BEND_MAX = 24, STEP = 0.7, LEAP = 2;
+/** Where a good many notes in a row are beside the rows: rows whose length changes little by little, when they have nearly
+ *  all of those. The rows are put right where they are; says how many changes that took. */
+function bends(rows: number[], starts: readonly number[], end: number): number {
+  const on = new Set(rows), off = starts.filter(s => !on.has(s) && s < end);
+  let changes = 0;
+  for (let i = 0; i < off.length;) {
+    // a stretch of them: no more than two notes that are on a row between two that are not, and no long rest
+    let j = i;
+    while (j + 1 < off.length && off[j + 1] - off[j] <= 48 && starts.filter(s => s > off[j] && s < off[j + 1]).length <= 2) j++;
+    const few = off.slice(i, j + 1);
+    i = j + 1;
+    if (few.length < 10 || new Set(few).size < 8) continue;
+    // from the last row before it that has a note to the first one after it
+    const known = new Set(starts);
+    let a = rows.findIndex(r => r > few[0]) - 1, b = rows.findIndex(r => r > few[few.length - 1]);
+    while (a > 0 && !known.has(rows[a])) a--;
+    while (b > 0 && b < rows.length - 1 && !known.has(rows[b])) b++;
+    if (a < 1 || b < 0 || b >= rows.length - 1 || rows[b] - rows[a] > 1500) continue;
+    const from = rows[a], n = rows[b] - from, before = rows[a] - rows[a - 1], after = rows[b + 1] - rows[b], here = starts.filter(s => s > from && s < rows[b]);
+    const sums = new Uint16Array(n + 1);
+    for (const s of here) sums[s - from]++;
+    for (let t = 1; t <= n; t++) sums[t] += sums[t - 1];
+    const turn = (x: number, y: number) => (x === y ? 0 : Math.abs(x - y) === 1 ? STEP : LEAP), W = BEND_MAX + 1;
+    const cost = new Float64Array((n + 1) * W).fill(Infinity), was = new Uint8Array((n + 1) * W);
+    for (let t = SPEED_MIN; t <= n; t++) for (let d = SPEED_MIN; d <= Math.min(BEND_MAX, t); d++) {
+      const p = t - d, beside = ROW + sums[t - 1] - sums[p];
+      if (!p) { cost[t * W + d] = beside + turn(before, d); continue; }
+      for (let e = SPEED_MIN; e <= BEND_MAX; e++) { const c = cost[p * W + e] + turn(e, d) + beside; if (c < cost[t * W + d]) { cost[t * W + d] = c; was[t * W + d] = e; } }
+    }
+    let d = 0, best = Infinity;
+    for (let e = SPEED_MIN; e <= BEND_MAX; e++) { const c = cost[n * W + e] + turn(e, after); if (c < best) { best = c; d = e; } }
+    if (!d) continue;
+    const way: number[] = [], set = new Set<number>();
+    let t = n, turns = 0;
+    while (t > 0) { const e = was[t * W + d]; t -= d; if (e && e !== d) turns++; way.push(t + from); set.add(t + from); d = e || d; }
+    if (here.filter(s => !set.has(s)).length * 10 > here.length || turns * 3 > few.length) continue;
+    rows.splice(a, b - a, ...way.reverse()); changes += turns;
+  }
+  return changes;
 }
 
 /** The lengths of rows that fit some part of the tune, the best few. */

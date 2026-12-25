@@ -6,7 +6,8 @@
  * What a frame does, in this order:
  *  1. each filter curve goes on a frame
  *  2. each voice in turn: its pulse curve, step, cut, vibrato and slide go on a frame; two frames before a row the row
- *     is read and, when it has a note, the gate is let go (the envelope's restart); at the row it starts
+ *     is read and, when it has a note, the gate is let go (the envelope's restart); at the row it starts. A late note has
+ *     both so many frames later, and starts two frames before the next row at the latest, as that one is read then
  *  3. the samples' channel in the same way
  *  4. the registers are put together, and the frames left of the row are counted down
  *
@@ -14,7 +15,7 @@
  * curves and steps. Beside the song's own order it plays live: any pattern of the grid on any channel, started when
  * the bar comes round, notes played by hand over it, the last rows held in a loop, a filter swept by hand.
  */
-import { CMD, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkFrequencies, trkShared, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkStep } from './song';
+import { CMD, LATE_MAX, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkFrequencies, trkShared, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkStep } from './song';
 
 /** the frames before a row its notes are read, and the gate let go for a new one */
 export const RESTART_FRAMES = 2;
@@ -117,6 +118,12 @@ export class TrkEngine {
   /** the vibrato is a command's, not the instrument's */
   private readonly vibSet = new Uint8Array(6);
   private readonly cut = new Uint8Array(6);
+  /** what the instrument's fine tuning adds to the frequency, as it is at the pitch that sounds */
+  private readonly tune = new Uint16Array(6);
+  /** a late note: the frames until it starts (0: none waits), its row, and the semitones it is moved */
+  private readonly lag = new Uint8Array(6);
+  private readonly late: TrkRow[] = Array.from({ length: 6 }, () => NO_ROW);
+  private readonly lateTr = new Int8Array(6);
   // the curves: the voices' pulse widths (0-5) and the SIDs' cutoffs (6, 7)
   private readonly val = new Uint16Array(8);
   private readonly add = new Uint16Array(8);
@@ -224,6 +231,7 @@ export class TrkEngine {
   /** the numbers in what is read and played by hand but not begun, after a list has changed */
   private numbers(to: (n: number) => number, digi: boolean): void {
     for (let ch = 0; ch <= this.nv; ch++) { const r = this.next[ch]; if (r.ins && (ch === this.nv) === digi) this.next[ch] = { ...r, ins: to(r.ins) }; }
+    if (!digi) for (let v = 0; v < 6; v++) if (this.late[v].ins) this.late[v] = { ...this.late[v], ins: to(this.late[v].ins) };
     for (const h of this.hand) if (h.ins && (h.ch === this.nv) === digi) h.ins = to(h.ins);
   }
   /** the samples were changed: the one that plays stays the same one, and stops when it was taken away */
@@ -249,6 +257,7 @@ export class TrkEngine {
         else { const left = this.stepLeft[v]; this.loadStep(v, b, this.step[v]); if (left && this.stepLeft[v]) this.stepLeft[v] = Math.min(left, this.stepLeft[v]); }
       }
       if (a.vibrato !== b.vibrato && !this.vibSet[v]) { this.vibSpeed[v] = b.vibrato.speed; this.vibBy[v] = this.vibratoStep(this.base[v], b.vibrato.depth); this.vibrate(v); }
+      if (a.tune !== b.tune) this.retune(v, b);
       if (b.filter.use !== a.filter.use) this.filterFor(v, i, b);
     }
     for (let k = 0; k < 8; k++) {
@@ -278,8 +287,8 @@ export class TrkEngine {
   /** everything silent, the place kept */
   private reset(): void {
     for (const a of [this.base, this.gate, this.first, this.ad, this.sr, this.adsrSet, this.step, this.stepLeft, this.wave, this.pitch, this.abs, this.forced, this.slide, this.slideHow, this.slideBy,
-      this.vibBy, this.vib, this.vibSpeed, this.vibLeft, this.vibDown, this.vibWait, this.vibSet, this.cut, this.val, this.add, this.left, this.seg, this.of, this.age, this.res, this.mod, this.route, this.nextTr, this.glides, this.held, this.skip, this.letGo, this.mine]) a.fill(0);
-    this.cur.fill(1); this.pick.fill(1); this.next.fill(NO_ROW); this.now.fill(null); this.coming.fill(null); this.hand.length = 0; this.past = [];
+      this.vibBy, this.vib, this.vibSpeed, this.vibLeft, this.vibDown, this.vibWait, this.vibSet, this.cut, this.tune, this.lag, this.lateTr, this.val, this.add, this.left, this.seg, this.of, this.age, this.res, this.mod, this.route, this.nextTr, this.glides, this.held, this.skip, this.letGo, this.mine]) a.fill(0);
+    this.cur.fill(1); this.pick.fill(1); this.next.fill(NO_ROW); this.late.fill(NO_ROW); this.now.fill(null); this.coming.fill(null); this.hand.length = 0; this.past = [];
     this.digi = { sample: -1, note: 49, serial: this.digi.serial + 1 }; this.digiCut = 0; this.digiCur = 1;
     this.speed = [this.s.speed[0], this.s.speed[1]]; this.volume = this.s.volume;
     this.count = RESTART_FRAMES; this.parity = 0; this.clock = 0; this.hold = null; this.ended = false; this.phase = 0;
@@ -295,7 +304,7 @@ export class TrkEngine {
   }
   /** Everything let go; the notes die away as their release has it. */
   stop(): void {
-    this.mode = 'stop'; this.gate.fill(0); this.held.fill(0); this.hand.length = 0;
+    this.mode = 'stop'; this.gate.fill(0); this.lag.fill(0); this.held.fill(0); this.hand.length = 0;
     this.clip.fill(null); this.queued.fill(null); this.liveScene = this.liveNext = -1; this.hold = null;
     this.next.fill(NO_ROW); this.now.fill(null); this.coming.fill(null);
     this.stopSample();
@@ -349,10 +358,10 @@ export class TrkEngine {
    *  `once`: the pattern's own note there is let by once, as the hand has just played it. */
   nearest(ch: number, once = false): TrkPlace | null {
     if (this.mode === 'stop') return null;
-    if (this.count * 2 > this.rowFrames && this.now[ch]) return this.now[ch];
+    if (this.count * 2 > this.rowFrames && this.now[ch]) { if (once && ch < this.nv) this.lag[ch] = 0; return this.now[ch]; }
     const read = this.count < RESTART_FRAMES, p = read ? this.coming[ch] : this.ahead(ch);
     // (a row that is read already is let by here, and the one after it is not)
-    if (p && once) { if (!read) this.skip[ch] = 1; else if (this.next[ch].note) this.next[ch] = shared(this.next[ch]); }
+    if (p && once) { if (!read) this.skip[ch] = 1; else if (this.next[ch].note) { this.next[ch] = shared(this.next[ch]); if (ch < this.nv) this.lag[ch] = 0; } }
     return p ?? this.now[ch];
   }
 
@@ -435,8 +444,9 @@ export class TrkEngine {
       this.curve(v); this.steps(v);
       if (this.cut[v] && --this.cut[v] === 0) this.gate[v] = 0;
       this.vibrate(v, true); this.slides(v);
-      if (read) this.before(v);
-      if (start) this.begin(v);
+      if (this.lag[v]) this.waits(v, read);
+      if (read) this.wasRead(v);
+      if (start) { if (this.lag[v]) this.rowOver(v); else this.begin(v, this.next[v], this.nextTr[v]); }
       this.byHand(v);
       this.put(v);
     }
@@ -456,9 +466,27 @@ export class TrkEngine {
     this.count--;
   }
 
-  /** two frames before a row: the gate let go when a note comes that starts the envelope again */
-  private before(v: number): void {
+  /** a row that was read: its note has two frames to go, or is late */
+  private wasRead(v: number): void {
     const r = this.next[v];
+    if (r.cmd !== CMD.late || !r.arg || !r.note || r.note > NOTE_MAX) { this.before(v, r); return; }
+    this.late[v] = r; this.lateTr[v] = this.nextTr[v]; this.glides[v] = 0; this.lag[v] = Math.min(LATE_MAX, r.arg) + RESTART_FRAMES;
+  }
+  /** a late note waits a frame less, and starts when it has waited, or as the next row is read (`read`) */
+  private waits(v: number, read: boolean): void {
+    // (no later than two frames before the row after its own is read out: the gate is let go two frames before that)
+    if (this.count === 1) this.lag[v] = Math.min(this.lag[v], this.comingFrames());
+    if (--this.lag[v] && !read) { if (this.lag[v] === RESTART_FRAMES && !this.held[v]) this.before(v, this.late[v]); return; }
+    this.lag[v] = 0; this.begin(v, this.late[v], this.lateTr[v]);
+  }
+  /** the frames of the row that comes: a command of it may set them */
+  private comingFrames(): number {
+    let n = this.speed[this.parity];
+    for (let ch = 0; ch <= this.nv; ch++) if (this.next[ch].cmd === CMD.speed) n = this.next[ch].arg;
+    return n;
+  }
+  /** two frames before a note: the gate let go when it starts the envelope again */
+  private before(v: number, r: TrkRow): void {
     this.glides[v] = r.note && r.note <= NOTE_MAX && r.cmd === CMD.glide && this.gate[v] ? 1 : 0;
     if (!r.note || r.note > NOTE_MAX || this.glides[v]) return;
     const how = this.instrument(r.ins || this.pick[v]).restart;
@@ -466,22 +494,26 @@ export class TrkEngine {
     this.gate[v] = 0;
     if (how === 'hard') { this.ad[v] = 0x0f; this.sr[v] = 0; this.adsrSet[v] = 4; }
   }
-  /** a row starts */
-  private begin(v: number): void {
-    const r = this.next[v];
+  /** a slide lasts its row */
+  private rowOver(v: number): void { if (this.slideHow[v] === 1 || this.slideHow[v] === 2) this.slideHow[v] = 0; }
+  /** a row starts, or its late note; `moved`: the semitones it is moved */
+  private begin(v: number, r: TrkRow, moved: number): void {
     if (this.held[v]) { this.command(v, shared(r)); return; }
     if (r.ins) this.pick[v] = r.ins;
     if (r.note === NOTE_OFF) this.gate[v] = 0;
     else if (r.note !== NOTE_NONE) {
       this.mine[v] = 0;
-      const base = (r.note - 1 + this.nextTr[v]) & 0x7f;
+      const base = (r.note - 1 + moved) & 0x7f;
       if (this.glides[v]) {
-        const from = (this.freq[this.base[v]] + this.slide[v]) & 0xffff, to = this.freq[base];
-        this.base[v] = base; this.slide[v] = from - to; this.slideHow[v] = from >= to ? 3 : 4; this.slideBy[v] = r.arg << 2;
+        // (what the fine tuning is at the note it comes from and at this one: the pitch does not leap)
+        const tuned = this.freq[this.base[v]] + this.slide[v] + this.tune[v], to = this.freq[base];
+        this.base[v] = base; this.retune(v, this.instrument(this.cur[v]));
+        const from = (tuned - this.tune[v]) & 0xffff;
+        this.slide[v] = from - to; this.slideHow[v] = from >= to ? 3 : 4; this.slideBy[v] = r.arg << 2;
         if (!r.arg) { this.slide[v] = 0; this.slideHow[v] = 0; }
       } else this.sound(v, base);
     }
-    if (this.slideHow[v] === 1 || this.slideHow[v] === 2) this.slideHow[v] = 0;
+    this.rowOver(v);
     this.command(v, r);
   }
   private instrument(i: number): TrkInstrument { return this.s.instruments[i - 1] ?? this.s.instruments[0]; }
@@ -523,7 +555,10 @@ export class TrkEngine {
   }
 
   /** what a frame of vibrato adds: `depth` thirty-seconds of the semitone at the note */
-  private vibratoStep(base: number, depth: number): number { const f = this.freq; return (((f[(base + 1) & 0x7f] - f[base]) & 0xffff) * depth & 0xffff) >> 5; }
+  private vibratoStep(base: number, depth: number): number { const f = this.freq; return (((f[(base + 1) & 0x7f] - f[base & 0x7f]) & 0xffff) * depth & 0xffff) >> 5; }
+  /** the fine tuning at the pitch of the step that sounds, `i.tune` thirty-seconds of the semitone there up or down; one with
+   *  a pitch of its own has none */
+  private retune(v: number, i: TrkInstrument): void { const d = this.abs[v] ? 0 : this.vibratoStep(this.base[v] + this.pitch[v], Math.abs(i.tune)); this.tune[v] = i.tune < 0 ? -d : d; }
   /** the vibrato from its middle (`on` false), or a frame of it */
   private vibrate(v: number, on = false): void {
     if (!on) { this.vib[v] = 0; this.vibDown[v] = 0; this.vibLeft[v] = Math.max(1, this.vibSpeed[v] >> 1); return; }
@@ -545,6 +580,7 @@ export class TrkEngine {
     const s: TrkStep = i.steps[n];
     this.step[v] = n; this.wave[v] = s.wave; this.pitch[v] = s.pitch; this.abs[v] = s.abs ? 1 : 0;
     this.stepLeft[v] = n === i.steps.length - 1 && i.stepLoop < 0 ? 0 : s.frames;
+    this.retune(v, i);
   }
   private steps(v: number): void {
     if (this.first[v]) { this.first[v] = 0; return; }
@@ -571,7 +607,7 @@ export class TrkEngine {
   /** a voice's registers */
   private put(v: number): void {
     const r = this.regs[(v / 3) | 0], o = (v % 3) * 7;
-    let f = this.abs[v] ? this.freq[this.pitch[v] & 0x7f] : (this.freq[(this.base[v] + this.pitch[v]) & 0x7f] + this.slide[v] + this.vib[v]) & 0xffff;
+    let f = this.abs[v] ? this.freq[this.pitch[v] & 0x7f] : (this.freq[(this.base[v] + this.pitch[v]) & 0x7f] + this.slide[v] + this.vib[v] + this.tune[v]) & 0xffff;
     if (this.mine[v] && this.bent[v] !== 1 && !this.abs[v]) f = Math.min(0xffff, Math.round(f * this.bent[v]));
     r[o] = f & 0xff; r[o + 1] = f >> 8;
     r[o + 2] = (this.val[v] >> 4) & 0xff; r[o + 3] = this.val[v] >> 12;

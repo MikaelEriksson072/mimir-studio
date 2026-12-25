@@ -9615,19 +9615,21 @@ Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fö
 `apps/desktop/src/components/tracker/` med `lib/tracker-*.ts` (det som går att prova utan fönster),
 `store/tracker.ts`, `workers/tracker.worker.ts` och `styles/tracker*.css` (klasserna `trk-…`).
 
-- **Låten** (`song.ts`, `TrkSong`): mönster (1–128 rader, högst 200), instrument (högst 63), samplingar (högst 31) och ett
+- **Låten** (`song.ts`, `TrkSong`): mönster (1–128 rader, högst 200), instrument (högst 255), samplingar (högst 31) och ett
   arrangemang av **scener** (högst 200). En scen är en rad i arrangemanget: ett mönster per kanal (eller inget), flyttat
   så många halvtoner cellen säger, och hur många rader scenen varar (högst 256); ett kortare mönster går runt. Kanalerna
   är rösterna, tre per SID, och sist samplingarnas. Samma rutnät är låtens ordning och livevyns klipp: en sak att lära
   sig, och en låt är spelbar live utan att något görs om. En rad är not, instrument och ett kommando
   (`TRK_COMMANDS`: 1/2 glid upp/ned, 3 glid till noten, 4 vibrato, 5/6 envelopen, 7 vågform, 8 pulsbredd, 9 cutoff,
-  A filter, D volym, E klipp noten, F fart). Farten är rutor per rad, minst 3, för jämna och udda rader var för sig
+  A filter, C sen not, D volym, E klipp noten, F fart). En sen not (`CMD.late`) börjar så många rutor in på raden, två
+  rutor före nästa rad som senast, med sin envelops omstart räknad därifrån; den före ljuder tills dess. Raden den är sen på
+  räknas med den längd den får, också när ett fartkommando i samma rad ändrar den (`comingFrames`). Farten är rutor per rad, minst 3, för jämna och udda rader var för sig
   (sving). Allt är JSON utom samplingarnas bytes; `tidySong` rättar vad som än läses. Filerna är `.mtrk` (en låt) och
   `.mins` (ett instrument). Låtens längd (`tracker-length.ts`) räknar med fartkommandona och är densamma i scenernas
   huvud och i *Song info…*.
 - **Instrumentet har inga tabeller.** Det är en envelop, **steg** (en vågform och en ton i så många rutor: trumman,
   arpeggiot), en **pulsbreddskurva** och en **cutoffkurva** med handtag och en flagga dit kurvan går tillbaka,
-  resonans och filterläge, vibrato, och hur noten börjar (*Hard*: envelopen töms två rutor före, *Soft*, *Legato*,
+  resonans och filterläge, vibrato, finstämning (`tune`, −15–15 trettioandradelar av halvtonen vid den tonhöjd som ljuder, också i varje steg och där ett glid slutar), och hur noten börjar (*Hard*: envelopen töms två rutor före, *Soft*, *Legato*,
   och testbiten den första rutan). Ett instrument på en rad utan not gäller nästa not; den som ljuder behåller sitt.
 - **Motorn** (`engine.ts`, `TrkEngine`) är facit: registren `$d400`–`$d418` för varje SID efter varje ruta. Ordningen
   i en ruta: kurvor, steg, vibrato och glid, sedan radens början, sedan det som spelas för hand. Den spelar låten eller
@@ -9659,7 +9661,8 @@ bottenpanel är infällda där, som på *Scripts*: låten hör inte till projekt
   färdiga ljud i sex grupper och fyra samplingar (`presets.ts`); de hörs på en SID för sig medan man väljer, och *Add*
   ställer tangentbordet i den oktav ljudet hördes i. Demolåten är *Ratatosk* (`demo-song.ts`; *File* → *Open the demo
   song*).
-- **Ritbordet** har sex rutor: *Waveform*, *Envelope*, *Steps*, *Pulse width*, *Filter*, *Vibrato*. Varje form ändras med
+- **Ritbordet** har sex rutor: *Waveform*, *Envelope*, *Steps*, *Pulse width*, *Filter*, *Pitch* (finstämningen
+  och vibratot). Varje form ändras med
   handtag, med musen eller piltangenterna, envelopens tal också genom att dra i dem, och det som ljuder ritas i sin rösts
   färg ovanpå. Får de sex inte plats är de minst använda remsor, och en ruta kan få hela bredden. Ett drag är ett steg
   att ångra; noter som spelas in medan man drar är egna steg under det. *Try* och *Hold* låter ljudet höras utan låt.
@@ -9772,6 +9775,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   tabeller med åtta bitars nummer: 255 steg, 255 pulsdelar och 253 filterdelar i var sin. Har en låt fler (en
   importerad `.sid` med många instrument har det ofta) läggs de i flera tabeller, och instrumentet säger vilken som är
   dess. Bara då har spelaren kod för det och versionen 2 efter signaturen; andra låtar blir samma fil som förut.
+  Sena noter, finstämda instrument och fler än 63 instrument (en instrumentbyte till i raden) har på samma sätt kod bara
+  i de låtar som använder dem, och versionen 3 med en byte som säger vilka av dem (`TRK_PLAYER_MORE`).
 - **.sid** (`c64/psid.ts`): skrivs som PSID version 2, version 3 med två SID:ar, och som RSID med samplingar, med
   klocka och modeller. Läses i version 1–4 med upp till tre SID:ar, NTSC och CIA-fart; det gäller också SID-spelaren
   (8.6). Exporten finns också som `.prg`, `.asm`, `.wav`, till biblioteket (10.6) och till en C64 Ultimate (13.2i).
@@ -9805,6 +9810,23 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   `trkRowGrid`), och raderna runt den behåller sin längd. Där spelaren tystar en ton med vågformen eller testbiten fast
   tonens egen release skulle låta (`TrkVoiceTrace.still`) är ett instrument som låter där fel, så att en avhuggen virvel och
   en som klingar ut blir två instrument, och ett som tystnar medan en ton hörs får inte ta över den (`hushed`).
+  En not som börjar minst två rutor vid sidan av sin rad blir en sen not (kommandot C); de som ligger en ruta fel rättas till
+  raden. Där tempot ändras lite i taget (Next Rounds *time-goes-running* går från 12 rutor per rad till 6) ligger noterna
+  utanför raderna en stund, och raderna läggs då om där med längder som ändras en ruta i taget (`bends` i `trkRowGrid`), när det
+  ger nästan alla noter en rad. Ett instrument vars stilla toner ligger lika mycket vid sidan av halvtonerna får det som
+  finstämning (`tunings`), om det minskar felet med minst en tredjedel; toner av samma ljud med olika stämning blir olika
+  instrument. En lång ton som ändras på fler sätt än 64 steg kan säga delas i bundna noter. Ett glid skrivs bara när det gör en
+  femtedel av radens rutor rätt, tre femtedelar där tonen hoppar, för ett arpeggio som blev ett glid lät som en siren. En grupp
+  noter som inget instrument spelar rätt får ett eget, och en gate utan vågform hör bara till ett instrument som är tyst.
+  På 243 låtar gick andelen rutor med rätt ton och vågform från 95,9 till 96,5 % och noter på fel plats från 2,7 till 1,8 %; i
+  *time-goes-running* från 91,4 till 98,0 % och från 5,3 till 0,2 %.
+  Byter spelaren envelop medan en ton låter (en accent där attacken görs kort mitt i tonen, en utklingning som blir längre) får
+  tonen den som kommer närmast det som hörs, och kommandona 5 och 6 i de rader där bytet hörs (`envelope`); varje del av en delad
+  ton har sin egen, räknad från den nivå låten har där. Är raden för ett sådant kommando upptagen skrivs det i nästa lediga, och
+  finns ingen får tonen den envelop som passar bäst utan (`turns`). En sen not kan inte ha något annat kommando: släpps den i sin
+  egen rad gör dess instrument det (`trkGates`), och tonen före den klipps från raden innan (`ends`). I *time-goes-running* var stämma 3 annars nästan tyst i flera sekunder: rutorna som är för svaga mot
+  SID-spelaren gick från 1040 till 252 av 26 700. På 209 av låtarna gick rutor över 6 dB för svaga från 2,5 till 1,4 % och för starka
+  från 0,7 till 0,3 %. Kort filterryck (läget i tre rutor) kan en låt ännu inte säga.
   Det är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
 - **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
   inget; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, och

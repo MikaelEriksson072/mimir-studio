@@ -16,8 +16,11 @@
  */
 import { CMD, isEmptyRow, NOTE_MAX, NOTE_OFF, sampleNibbles, samplePeriod, SPEED_MIN, trkClock, trkVoices, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong } from './song';
 
-/** the version of the player's tables, after its signature: the second when steps or curves are in more tables than one */
-export const TRK_PLAYER_VERSION = 1, TRK_PLAYER_PARTS = 2;
+/** the version of the player's tables, after its signature: the second when steps or curves are in more tables than one,
+ *  the third when a song has late notes, instruments with fine tuning, or more than 63 of them (`MORE`: which) */
+export const TRK_PLAYER_VERSION = 1, TRK_PLAYER_PARTS = 2, TRK_PLAYER_MORE = 3;
+/** what the third version says it has: more tables than one, the instruments' fine tuning */
+export const MORE = { parts: 1, tune: 2 } as const;
 /** the steps, the pulse width's segments and the cutoff's that a table has room for: an instrument's filter is its
  *  segment and one, and two values of that are taken */
 export const STEPS_ROOM = 255, PULSES_ROOM = 255, CUTOFFS_ROOM = 253;
@@ -25,8 +28,8 @@ export const STEPS_ROOM = 255, PULSES_ROOM = 255, CUTOFFS_ROOM = 253;
 export const TRK_SIGNATURE = 'MSTRK';
 
 /** a packed pattern's bytes: 0-95 a note, 96 the gate let go, 97-126 so many rows with no note (1-30), 127 its end; from
- *  $80 an instrument, from $c0 a command with its argument after it */
-export const PACK = { off: 96, run: 97, runMax: 30, end: 127, ins: 0x80, cmd: 0xc0 } as const;
+ *  $80 an instrument ($80 itself: its number is in the byte after), from $c0 a command with its argument after it */
+export const PACK = { off: 96, run: 97, runMax: 30, end: 127, ins: 0x80, insMax: 63, cmd: 0xc0 } as const;
 /** an order list's end, with the address it goes on from after it */
 export const ORDER_LOOP = 0xff;
 /** bit 7 of an order's semitones: a byte with the times it is played more comes after it */
@@ -53,6 +56,7 @@ export interface TrkTableInstrument {
   /** which of the tables its steps, its pulse curve and its cutoff curve are in */
   stepPart: number; pulsePart: number; cutPart: number;
   vibSpeed: number; vibDepth: number; vibDelay: number;
+  tune: number;
   filter: number; resonance: number; mode: number;
 }
 export interface TrkTablePattern { name: string; rows: number; data: number[] }
@@ -72,6 +76,8 @@ export interface TrkTableSample {
 export interface TrkPlayerUses {
   vibrato: boolean; vibratoCmd: boolean; slide: boolean; updown: boolean; glide: boolean; filter: boolean; forced: boolean; cut: boolean;
   goesOn: boolean; legato: boolean; plainStart: boolean;
+  /** notes that start after their row does, instruments with fine tuning, instruments with a number over 63 */
+  late: boolean; tune: boolean; manyIns: boolean;
   /** a row may be three frames long: the frame a pattern's end is looked for in is not there */
   quick: boolean;
   /** the commands the voices' rows have, a bit each */
@@ -134,7 +140,7 @@ function packRows(rows: readonly TrkRow[], ins: (n: number) => number): number[]
     if (isEmptyRow(r)) { run++; continue; }
     flush();
     if (r.cmd) out.push(PACK.cmd | r.cmd, r.arg);
-    if (r.ins) out.push(PACK.ins | ins(r.ins));
+    if (r.ins) { const n = ins(r.ins); if (n > PACK.insMax) out.push(PACK.ins, n); else out.push(PACK.ins | n); }
     if (r.note) out.push(r.note === NOTE_OFF ? PACK.off : r.note - 1); else run = 1;
   }
   flush();
@@ -232,7 +238,7 @@ export function trkCompile(song: TrkSong): TrkTables {
   const smpOf = new Map([...usedSamples].sort((a, b) => a - b).map((n, i) => [n, i + 1]));
 
   // ---- the patterns
-  const uses: TrkPlayerUses = { vibrato: false, vibratoCmd: false, slide: false, updown: false, glide: false, filter: false, forced: false, cut: false, goesOn: false, legato: false, plainStart: false, quick: song.speed.includes(SPEED_MIN), commands: 0, sampleCommands: 0 };
+  const uses: TrkPlayerUses = { vibrato: false, vibratoCmd: false, slide: false, updown: false, glide: false, filter: false, forced: false, cut: false, goesOn: false, legato: false, plainStart: false, late: false, tune: false, manyIns: insOf.size > PACK.insMax, quick: song.speed.includes(SPEED_MIN), commands: 0, sampleCommands: 0 };
   const patterns = raws.map(p => {
     for (const r of p.rows) if (r.cmd) {
       if (p.sample) uses.sampleCommands |= 1 << r.cmd; else uses.commands |= 1 << r.cmd;
@@ -242,7 +248,7 @@ export function trkCompile(song: TrkSong): TrkTables {
   });
   const has = (c: number) => (uses.commands & (1 << c)) !== 0;
   uses.vibratoCmd = has(CMD.vibrato); uses.updown = has(CMD.up) || has(CMD.down); uses.glide = has(CMD.glide); uses.slide = uses.updown || uses.glide;
-  uses.forced = has(CMD.wave); uses.cut = has(CMD.cut); uses.filter = has(CMD.cutoff) || has(CMD.filter); uses.vibrato = uses.vibratoCmd;
+  uses.late = has(CMD.late); uses.forced = has(CMD.wave); uses.cut = has(CMD.cut); uses.filter = has(CMD.cutoff) || has(CMD.filter); uses.vibrato = uses.vibratoCmd;
 
   // ---- the instruments, their steps and curves
   interface Place { part: number; at: number }
@@ -288,6 +294,7 @@ export function trkCompile(song: TrkSong): TrkTables {
   const instruments = [...insOf.keys()].map((n): TrkTableInstrument => {
     const i = song.instruments[n - 1], step = addSteps(i), pulse = addCurve(i.pulse, false, i.name), cutoff = i.filter.use === 'own' ? addCurve(i.filter.cutoff, true, i.name) : null;
     if (i.vibrato.speed) uses.vibrato = true;
+    if (i.tune) uses.tune = true;
     if (i.filter.use !== 'off') uses.filter = true;
     if (i.pulseGoesOn) uses.goesOn = true;
     if (i.restart === 'legato') uses.legato = true;
@@ -296,7 +303,7 @@ export function trkCompile(song: TrkSong): TrkTables {
       name: i.name, ad: i.ad, sr: i.sr,
       flags: (i.restart === 'legato' ? INS.legato : i.restart === 'hard' ? INS.hard : 0) | (i.pulseGoesOn ? INS.goesOn : 0) | (i.test ? INS.test : 0),
       step: step.at, pulse: pulse.at, stepPart: step.part, pulsePart: pulse.part, cutPart: cutoff?.part ?? 0,
-      vibSpeed: i.vibrato.speed, vibDepth: i.vibrato.depth, vibDelay: i.vibrato.delay,
+      vibSpeed: i.vibrato.speed, vibDepth: i.vibrato.depth, vibDelay: i.vibrato.delay, tune: i.tune,
       filter: i.filter.use === 'off' ? FILTER_OFF : cutoff ? cutoff.at + 1 : FILTER_JOIN,
       resonance: i.filter.use === 'off' ? 0 : i.filter.resonance, mode: i.filter.use === 'off' ? 0 : i.filter.mode,
     };

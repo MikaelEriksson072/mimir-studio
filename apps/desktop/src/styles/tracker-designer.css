@@ -85,6 +85,7 @@
 
 .trk-reads { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 0; }
 .trk-reads.two { grid-template-columns: repeat(2, 1fr); }
+.trk-reads.three { grid-template-columns: repeat(3, auto); }
 .trk-reads.turn { gap: 2px; margin: -2px -4px; }
 .trk-read { position: relative; min-width: 0; padding: 2px 4px; border-radius: 5px; cursor: ns-resize; touch-action: none; outline: none; }
 .trk-read::after { content: ''; position: absolute; inset: -3px 0 -4px; }

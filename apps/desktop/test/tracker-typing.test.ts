@@ -9,7 +9,7 @@ import type { KeyboardEvent as RKeyboardEvent } from 'react';
 import { CMD, NOTE_OFF, TRK_COMMANDS, TrkEngine, emptyRow, isEmptyRow, newPattern, newScene, newSong, noteOf, type TrkRow, type TrkSong } from '@mimir/core';
 import { edit, openTrkSong, placeIn, trk, undo, useTrkNow } from '../src/store/tracker';
 import { songLength } from '../src/lib/tracker-length';
-import { CMD_PARTS, CMD_WORDS, cmdDefault, colAt, followSound, insAt, isQuiet, isUntouched, leavesVoice, notePicture, patternKey, picNotes, picSpan, pickVoice, sayArg, soundingAt, stepCol, stepRow, transposePattern, typeNote, useTrkEdit, voiceSound, withCmd, withDigit, type SongPlace } from '../src/lib/tracker-typing';
+import { CMD_GROUPS, CMD_PARTS, CMD_WORDS, cmdDefault, colAt, followSound, insAt, isQuiet, isUntouched, leavesVoice, notePicture, patternKey, picNotes, picSpan, pickVoice, sayArg, soundingAt, stepCol, stepRow, transposePattern, typeNote, useTrkEdit, voiceSound, withCmd, withDigit, type SongPlace } from '../src/lib/tracker-typing';
 
 const C4 = noteOf('C-4')!;
 const key = (k: string, o: Partial<{ ctrl: boolean; shift: boolean; alt: boolean; code: string; repeat: boolean }> = {}) => patternKey({ key: k, code: o.code ?? '', ctrlKey: !!o.ctrl, metaKey: false, shiftKey: !!o.shift, altKey: !!o.alt, repeat: !!o.repeat, preventDefault: () => undefined, stopPropagation: () => undefined } as unknown as RKeyboardEvent);
@@ -59,7 +59,7 @@ describe('the cursor', () => {
 describe('a row typed', () => {
   it('a digit changes its own column', () => {
     const r = { note: C4, ins: 0x12, cmd: CMD.up, arg: 0x34 }, s = newSong();
-    expect(withDigit(r, 1, 2, s)!.ins).toBe(0x22); expect(withDigit(r, 2, 0xf, s)!.ins).toBe(0x1f); expect(withDigit(r, 1, 4, s)).toBeNull();
+    expect(withDigit(r, 1, 2, s)!.ins).toBe(0x22); expect(withDigit(r, 2, 0xf, s)!.ins).toBe(0x1f); expect(withDigit(r, 1, 0xf, s)!.ins).toBe(0xf2);
     expect(withDigit(r, 4, 9, s)!.arg).toBe(0x94); expect(withDigit(r, 5, 9, s)!.arg).toBe(0x39);
     expect(withDigit(r, 3, 0xb, s)).toBeNull(); expect(withDigit(emptyRow(), 4, 1, s)).toBeNull();
     expect(withDigit({ ...r, cmd: CMD.speed, arg: 6 }, 5, 1, s)!.arg).toBe(3);
@@ -76,6 +76,9 @@ describe('a row typed', () => {
       expect(CMD_WORDS[cmd]).toBeTruthy(); expect(arg).toBeGreaterThan(0); expect(sayArg(cmd, arg, s)).not.toMatch(/undefined|NaN/);
       for (const p of CMD_PARTS[cmd]) for (const v of [p.min, p.max]) expect(p.get(p.put(arg, v))).toBe(v);
     }
+    // (the list has them all, each once)
+    expect(CMD_GROUPS.flatMap(g => g.cmds).sort((a, b) => a - b)).toEqual(TRK_COMMANDS.map(c => c.cmd).sort((a, b) => a - b));
+    expect(sayArg(CMD.late, 4, s)).toBe('4 frames late, 80 ms'); expect(sayArg(CMD.late, 5, s)).toBe('as late as the row lets it be: 4 frames at the song\'s speed');
     expect(sayArg(CMD.vibrato, 0x34, s)).toBe('3 frames each way, depth 4'); expect(sayArg(CMD.speed, 6, s)).toBe('6 frames a row, 125 beats a minute');
   });
   it('a note is written with the instrument, and the cursor steps on', () => {

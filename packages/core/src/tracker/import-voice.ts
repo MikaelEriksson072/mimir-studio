@@ -7,7 +7,7 @@
  * told apart: vibrato is taken off, a step or a glide to another note at a row is a note of its own that is tied to
  * the one before (`ties`), and the rest is the instrument's.
  */
-import { CUTOFF_MAX, POINTS_MAX, PULSE_MAX, SEGMENT_FRAMES_MAX, STEPS_MAX, STEP_FRAMES_MAX, type TrkCurve, type TrkInstrument, type TrkPoint, type TrkStep } from './song';
+import { CMD, CUTOFF_MAX, POINTS_MAX, PULSE_MAX, SEGMENT_FRAMES_MAX, STEPS_MAX, STEP_FRAMES_MAX, type TrkCurve, type TrkInstrument, type TrkPoint, type TrkStep } from './song';
 
 /** a voice's registers over the whole of the tune, one entry a frame */
 export interface TrkVoiceTrace {
@@ -27,6 +27,8 @@ export interface TrkVoiceTrace {
   /** 1 where the player keeps the voice silent, with no waveform or with the test bit, though the note's envelope would be
    *  up: an instrument that plays on there is heard where the tune is not */
   still: Uint8Array;
+  /** the envelope whatever the waveform is: 0-1 */
+  env: Float32Array;
 }
 
 /** a note on a tie: the row it starts in and its frame, how many semitones over the note it is tied to it lies, and how
@@ -35,6 +37,8 @@ export interface TrkTie { row: number; frame: number; shift: number; frames: num
 export interface TrkHeardNote {
   voice: number;
   row: number;
+  /** the frames it is late in its row: a command of the row's says so. (A note a frame off its row is put right on it.) */
+  delay: number;
   /** its first frame, the frame after its last, and the frame its gate is let go in (`end` or more: it is held) */
   from: number; end: number; off: number;
   /** frames that say how it sounds: up to where the gate is let go for the next note */
@@ -44,7 +48,14 @@ export interface TrkHeardNote {
   count: Float32Array;
   ties: TrkTie[];
   vibrato: { speed: number; depth: number; delay: number } | null;
+  /** how far it is over the song's notes, in semitones: two voices a little apart sound wide. null: its pitch moves, and
+   *  says nothing of that */
+  fine: number | null;
   ad: number; sr: number; route: boolean;
+  /** what the envelope is changed to in rows after its first */
+  turns: { row: number; cmd: number; arg: number }[];
+  /** the envelope that comes nearest without them */
+  plain: { ad: number; sr: number };
   /** the envelope was emptied before it */
   hard: boolean;
   /** it is the rest of a long note that goes on another way: no attack of its own */
@@ -54,6 +65,8 @@ export interface TrkHeardNote {
 }
 
 const ATTACK_MS = [2, 8, 16, 24, 38, 56, 68, 80, 100, 250, 500, 800, 1000, 3000, 5000, 8000];
+/** what is left after a frame of falling, for each of the rates */
+const FALL = ATTACK_MS.map(ms => Math.exp(-90 / (3 * ms)));
 /** a voice's level over time, near enough to tell the frames that are heard */
 export function trkLevels(ctrl: Uint8Array, ad: Uint8Array, sr: Uint8Array, on: Uint8Array): Float32Array {
   const out = new Float32Array(ctrl.length);
@@ -82,18 +95,23 @@ export function trkTuning(voices: readonly { ctrl: Uint8Array; pitch: Float32Arr
 /** Cuts a voice into notes on the rows. `beside`: the notes that start too far from a row, which stay a part of the one
  *  before. */
 export function trkVoiceNotes(v: TrkVoiceTrace, voice: number, rows: readonly number[]): { notes: TrkHeardNote[]; beside: number } {
-  const starts: { row: number; at: number }[] = [];
+  const starts: { row: number; at: number; delay: number }[] = [];
   let beside = 0, r = 0;
   for (let t = 0; t < v.n; t++) {
     if (!v.on[t]) continue;
     while (r + 1 < rows.length && rows[r + 1] <= t) r++;
     if (t < rows[0] - 2 || r >= rows.length - 1) continue;
     const late = t - rows[r], length = rows[r + 1] - rows[r], last = starts[starts.length - 1];
-    if (Math.min(late, length - late) > Math.min(2, (length - 1) >> 1)) beside++;
+    // a note between two rows is late in its own: its row's command. The next row's is let go two frames before that row,
+    // so this one has to be on before then, unless no note comes there
+    let next = t + 1;
+    while (next < v.n && next < rows[r + 1] + 2 && !v.on[next]) next++;
+    const delay = late > 1 && (late < length - RESTART || (late === length - RESTART && next >= rows[r + 1] + 2)) && !(last && last.row >= r) ? late : 0;
+    if (!delay && Math.min(late, length - late) > Math.min(2, (length - 1) >> 1)) beside++;
     // (a second attack within a row, or just before the next one's, is a part of the note's sound)
-    const row = late * 2 > length && r + 2 < rows.length ? r + 1 : r;
+    const row = !delay && late * 2 > length && r + 2 < rows.length ? r + 1 : r;
     if (last && (last.row >= row || t - last.at < 3)) continue;
-    starts.push({ row, at: t });
+    starts.push({ row, at: t, delay });
   }
   // (silenced with no waveform or by the test bit to the end of it is let go too)
   const gone = (c: number) => !(c & 1) || (c & 8) !== 0 || !(c & 0xf0);
@@ -115,24 +133,101 @@ export function trkVoiceNotes(v: TrkVoiceTrace, voice: number, rows: readonly nu
     const cut = end - off <= restart && i + 1 < starts.length, len = Math.max(1, (cut ? off : end) - s.at);
     const at = Math.min(s.at + 1, s.at + len - 1);
     return {
-      voice, row: s.row, from: s.at, end, off: cut ? end : off, len, tone: new Int16Array(len), count: new Float32Array(len), ties: [], vibrato: null,
+      voice, row: s.row, delay: s.delay, from: s.at, end, off: cut ? end : off, len, tone: new Int16Array(len), count: new Float32Array(len), ties: [], vibrato: null,
       ad: usual(v.ad, at, Math.min(end, off)), sr: usual(v.sr, at, Math.min(end, off)), route: usual(v.route, at, Math.min(end, off)) === 1,
-      hard: false, legato: false,
+      turns: [], plain: { ad: 0, sr: 0 }, hard: false, legato: false, fine: null,
       ins: 0, base: 0,
     };
   });
-  // (the envelope was that of neither note in the frame before: it was emptied)
-  notes.forEach((n, i) => { const t = n.from - 1; n.hard = i > 0 && !(v.ctrl[t] & 1) && v.sr[t] !== notes[i - 1].sr && v.sr[t] !== n.sr; });
   for (const n of notes) readTone(v, n, rows);
-  return { notes: notes.flatMap(n => parts(v, n, rows)), beside };
+  const all = notes.flatMap(n => parts(v, n, rows));
+  // (a part of a note goes on from the level that the song has there)
+  let level = { v: 0, up: true };
+  for (const n of all) level = envelope(v, n, rows, n.legato ? level : { v: n.from ? v.env[n.from - 1] : 0, up: true });
+  // (the envelope was that of neither note in the frame before, and is down: it was emptied)
+  all.forEach((n, i) => { const t = n.from - 1; n.hard = i > 0 && !n.legato && !(v.ctrl[t] & 1) && v.env[t] < 0.25 && v.sr[t] !== all[i - 1].sr && v.sr[t] !== n.sr; });
+  return { notes: all, beside };
 }
+/** an envelope's level, 0-1. `up`: it still rises */
+interface Env { v: number; up: boolean }
+/** what it does in a frame */
+function envStep(s: Env, gate: number, ad: number, sr: number): void {
+  if (!gate) { s.up = false; s.v *= FALL[sr & 15]; }
+  else if (s.up) { s.v += 20 / ATTACK_MS[ad >> 4]; if (s.v >= 1) { s.v = 1; s.up = false; } }
+  else s.v = Math.max((sr >> 4) / 15 > s.v ? s.v : (sr >> 4) / 15, s.v * FALL[ad & 15]);
+}
+/** how much nearer the envelope has to come for another one than the usual, or a command: in frames at full level, and as a share */
+const ENV_LEAST = 0.5, ENV_SHARE = 0.7;
+/** The envelope of a note whose player changes it while it sounds (a swell, an accent where the attack is made short in the
+ *  middle of the note): the one that comes nearest to what is heard, and in the rows after it a command where the
+ *  change is one that is heard. A note with one envelope all through keeps it. `from`: the envelope as it begins; what it
+ *  is at its end comes back. */
+function envelope(v: TrkVoiceTrace, n: TrkHeardNote, rows: readonly number[], from: Env): Env {
+  const end = n.from + Math.min(n.len, 400), pairs = new Set<number>();
+  for (let t = Math.min(n.from + 1, end - 1); t < end; t++) pairs.add((v.ad[t] << 8) | v.sr[t]);
+  // (a part of a note: its own, or that of the whole. One that is let go as it begins has steps with no gate at all, so it does
+  // not come down to another level in the frame or two that the tune has it on for)
+  const whole = (n.ad << 8) | n.sr, shut = n.legato && n.off - n.from < 3;
+  if (n.legato) { const to = Math.max(n.from + 1, Math.min(n.end, n.off)); n.ad = usual(v.ad, n.from, to); n.sr = usual(v.sr, n.from, to); pairs.add(whole); pairs.add((n.ad << 8) | n.sr); }
+  const some = (of: (p: number) => number) => [...new Set([...pairs].map(of))].slice(0, 6), ads = some(p => p >> 8), srs = some(p => p & 255);
+  const late = trkEarly(n, rows);
+  let last = from;
+  /** how far the envelope is from the tune's with these, and the commands of rows after the first */
+  const cost = (ad: number, sr: number, turns: readonly { row: number; cmd: number; arg: number }[]): number => {
+    const s = { ...from };
+    let sum = 0, k = 0;
+    for (let t = n.from; t < end; t++) {
+      if (k < turns.length && t >= rows[turns[k].row] + late) { if (turns[k].cmd === CMD.ad) ad = turns[k].arg; else sr = turns[k].arg; k++; }
+      envStep(s, shut ? 0 : v.ctrl[t] & 1, ad, sr);
+      if (!quiet(v.ctrl[t])) sum += Math.abs(s.v - v.env[t]);
+    }
+    last = s;
+    return sum;
+  };
+  /** the envelope at the note's end, as it is now */
+  const over = (): Env => { cost(n.ad, n.sr, n.turns); return end < n.from + n.len ? { v: v.env[n.from + n.len - 1], up: false } : last; };
+  n.plain = { ad: n.ad, sr: n.sr };
+  if (pairs.size < 2) return over();
+  let now = cost(n.ad, n.sr, []);
+  const usually = now, best = { ad: n.ad, sr: n.sr, cost: now * ENV_SHARE };
+  for (const ad of ads) for (const sr of srs) { const c = cost(ad, sr, []); if (c < best.cost && c < usually - ENV_LEAST) { best.ad = ad; best.sr = sr; best.cost = c; } }
+  // with the envelope the note begins with, or that one, and the changes in the rows they are made in
+  const turned = (ad: number, sr: number, c: number) => {
+    const turns: { row: number; cmd: number; arg: number }[] = [];
+    let a = ad, s = sr;
+    for (let r = n.row + 1; r < rows.length && rows[r] + late < end - 1 && turns.length < 24; r++) {
+      const t = Math.min(end - 1, rows[r] + late + 1);
+      if (v.ad[t] === a && v.sr[t] === s) continue;
+      let put: { row: number; cmd: number; arg: number } | null = null;
+      for (const x of [{ row: r, cmd: CMD.ad, arg: v.ad[t] }, { row: r, cmd: CMD.sr, arg: v.sr[t] }]) {
+        if (x.arg === (x.cmd === CMD.ad ? a : s)) continue;
+        const y = cost(ad, sr, [...turns, x]);
+        if (y < c * 0.85 && y < c - ENV_LEAST) { c = y; put = x; }
+      }
+      if (!put) continue;
+      turns.push(put); if (put.cmd === CMD.ad) a = put.arg; else s = put.arg;
+    }
+    return { ad, sr, turns, cost: c };
+  };
+  if (best.ad !== n.ad || best.sr !== n.sr) { n.ad = best.ad; n.sr = best.sr; now = best.cost; n.plain = { ad: n.ad, sr: n.sr }; }
+  const t0 = Math.min(n.from + 1, end - 1), ways = [turned(n.ad, n.sr, now)];
+  // (a row changes one half of it: the other is what it is to be from the start)
+  for (const sr of srs) if (v.ad[t0] !== n.ad || sr !== n.sr) ways.push(turned(v.ad[t0], sr, cost(v.ad[t0], sr, [])));
+  const way = ways.reduce((a, b) => (b.cost < a.cost ? b : a));
+  if (way.turns.length && way.cost < now * ENV_SHARE && way.cost < now - ENV_LEAST) { n.ad = way.ad; n.sr = way.sr; n.turns = way.turns; }
+  return over();
+}
+/** the frames before a row in which the tracker reads it */
+const RESTART = 2;
+/** the frames from a note to the start of its row as the song plays it: what it is put right by */
+export const trkEarly = (n: TrkHeardNote, rows: readonly number[]): number => n.from - rows[n.row] - n.delay;
 /** the frames a note goes one way at least before the rest of it is taken for another, when it is the first time */
 const SETTLED = 40;
 /** A long note that goes on another way at a row (an arpeggio of another chord, another waveform) as notes of their own,
  *  each but the first without an attack. So a melody goes on also while its last note dies away: there the steps of
  *  these notes keep the gate off. */
 function parts(v: TrkVoiceTrace, n: TrkHeardNote, rows: readonly number[]): TrkHeardNote[] {
-  const len = n.len, gone = n.off - n.from, late = n.from - rows[n.row], cuts: { row: number; at: number }[] = [];
+  const len = n.len, gone = n.off - n.from, late = trkEarly(n, rows), cuts: { row: number; at: number }[] = [];
   if (len <= SETTLED) return [n];
   const same = (a: number, b: number) => n.tone[a] === n.tone[b] && v.ctrl[n.from + a] >> 4 === v.ctrl[n.from + b] >> 4;
   const look = (settled: number) => {
@@ -154,19 +249,45 @@ function parts(v: TrkVoiceTrace, n: TrkHeardNote, rows: readonly number[]): TrkH
     }
   };
   look(SETTLED);
+  if (cuts.length) look(16);
+  longer(v, n, rows, cuts, late);
   if (!cuts.length) return [n];
-  look(16);
   const out: TrkHeardNote[] = [];
   for (let i = 0; i <= cuts.length; i++) {
     const a = i ? cuts[i - 1].at : 0, b = i < cuts.length ? cuts[i].at : n.len, last = i === cuts.length;
+    // (a step of the pitch in the frames after the cut that belongs to its row is the part's own pitch)
+    const past = (t: TrkHeardNote['ties'][number]) => i > 0 && (t.frame <= a || t.row <= cuts[i - 1].row);
     let up = 0;
-    for (const t of n.ties) if (t.frame <= a && i) up = t.shift;
+    for (const t of n.ties) if (past(t)) up = t.shift;
     out.push({
-      ...n, row: i ? cuts[i - 1].row : n.row, from: n.from + a, end: last ? n.end : n.from + b, off: a >= gone ? (last ? n.end : n.from + b) : b > gone ? n.off : last ? n.off : n.from + b, len: b - a, tone: n.tone.slice(a, b).map(x => x + up), count: n.count.slice(a, b),
-      ties: n.ties.filter(t => (t.frame > a || !i) && t.frame < b).map(t => ({ ...t, frame: t.frame - a, shift: t.shift - up })), vibrato: n.vibrato && { ...n.vibrato, delay: i ? 0 : n.vibrato.delay }, hard: n.hard && !i, legato: i > 0,
+      ...n, turns: [], row: i ? cuts[i - 1].row : n.row, delay: i ? 0 : n.delay, from: n.from + a, end: last ? n.end : n.from + b, off: a >= gone ? (last ? n.end : n.from + b) : b > gone ? n.off : last ? n.off : n.from + b, len: b - a, tone: n.tone.slice(a, b).map(x => x + up), count: n.count.slice(a, b),
+      ties: n.ties.filter(t => !past(t) && t.frame < b).map(t => ({ ...t, frame: t.frame - a, shift: t.shift - up })), vibrato: n.vibrato && { ...n.vibrato, delay: i ? 0 : n.vibrato.delay }, hard: n.hard && !i, legato: i > 0,
     });
   }
   return out;
+}
+/** A stretch between two cuts that goes on in ever new ways has more steps than an instrument, and would stand still from
+ *  there on: it is cut every so many rows, as few times as will do. */
+function longer(v: TrkVoiceTrace, n: TrkHeardNote, rows: readonly number[], cuts: { row: number; at: number }[], late: number): void {
+  const fits = (a: number, b: number) => {
+    const wave: number[] = [], tone: number[] = [], to = Math.min(b, a + LOOK);
+    for (let t = a; t < to; t++) { wave.push(v.ctrl[n.from + t] & 0xfe); tone.push(n.tone[t]); }
+    const { steps, loop } = stepsOf(wave, tone, tone.map(() => false)), p = trkPlayedSteps({ ...blank(n), steps, stepLoop: loop }, b - a);
+    let wrong = 0;
+    for (let t = a; t < b; t++) if (n.count[t] && (p.tone[t - a] !== n.tone[t] || (p.wave[t - a] ^ v.ctrl[n.from + t]) & 0xf0)) wrong++;
+    return wrong < Math.max(12, (b - a) * 0.08);
+  };
+  const all = [{ row: n.row, at: 0 }, ...cuts], more: { row: number; at: number }[] = [];
+  all.forEach((c, i) => {
+    const end = i + 1 < all.length ? all[i + 1].at : n.len;
+    if (end - c.at <= SETTLED || fits(c.at, end)) return;
+    for (let q = 32; q; q >>= 1) {
+      const at: { row: number; at: number }[] = [];
+      for (let r = c.row + q; r < rows.length - 1 && rows[r] - n.from + late < end - 2; r += q) at.push({ row: r, at: rows[r] - n.from + late });
+      if (at.length && [c, ...at].every((x, k) => fits(x.at, k < at.length ? at[k].at : end))) { more.push(...at); return; }
+    }
+  });
+  if (more.length) { cuts.push(...more); cuts.sort((a, b) => a.at - b.at); }
 }
 /** the value most of these frames have */
 function usual(a: Uint8Array, from: number, to: number): number {
@@ -218,6 +339,11 @@ function readTone(v: TrkVoiceTrace, n: TrkHeardNote, rows: readonly number[]): v
     const was = t >= lag ? n.tone[t - lag] : t ? n.tone[t - 1] : NaN, f = flat[t];
     n.tone[t] = Math.abs(f - was) < 0.62 ? was : Math.max(-16, Math.round(f));
   }
+  // (its frames that stand still, or come again as they were in its arpeggio; nearly all of them have to be the same way off)
+  const off: number[] = [];
+  let heard = 0;
+  for (let t = lag; t < len; t++) if (n.count[t] && !(v.ctrl[o + t] & 0x80)) { heard++; if (Math.abs(p[o + t] - p[o + t - lag]) < 0.004) off.push(p[o + t] - n.tone[t]); }
+  if (off.length > 1 && off.length * 2 >= heard) { const m = middle(off); if (off.filter(x => Math.abs(x - m) < 0.05).length >= off.length * 0.8) n.fine = m; }
   findTies(v, n, rows, flat, lag);
 }
 /** the frames after which a note's pitches come again, 1: it has no arpeggio */
@@ -234,7 +360,7 @@ function arpeggio(v: TrkVoiceTrace, o: number, len: number): number {
 }
 /** steps and glides to another note at a row, with the gate still on */
 function findTies(v: TrkVoiceTrace, n: TrkHeardNote, rows: readonly number[], flat: Float32Array, lag: number): void {
-  const len = Math.min(n.len, n.off - n.from), late = n.from - rows[n.row], tone = n.tone;
+  const len = Math.min(n.len, n.off - n.from), late = trkEarly(n, rows), tone = n.tone;
   let shift = 0;
   for (let r = n.row + 1; r < rows.length - 1; r++) {
     const b = rows[r] - n.from + late;
@@ -314,18 +440,24 @@ function fit(v: TrkVoiceTrace, n: TrkHeardNote, k: { wave: Uint8Array; tone: Int
 }
 /** the same as the note `base` */
 function costAs(v: TrkVoiceTrace, n: TrkHeardNote, k: { wave: Uint8Array; tone: Int16Array; abs: Uint8Array; low: number }, loose: boolean, len: number, base: number): number {
-  let sum = 0, bad = 0;
+  let sum = 0, bad = 0, open = 0;
+  // (one that is not heard at all, a gate that goes on with no waveform, is silent all through)
+  const mute = !n.count.includes(1);
   for (let t = 0; t < len; t++) {
-    const c = v.ctrl[n.from + t], still = v.still[n.from + t], w = n.count[t] ? (t < 6 ? 2.5 : 1) : t < 3 ? 0.5 : still ? 1 : 0;
+    const c = v.ctrl[n.from + t];
+    if (n.legato && n.from + t < n.off && !(c & 1) && k.wave[t] & 1) open++;
+    const still = v.still[n.from + t] || (mute && quiet(c)), w = n.count[t] ? (t < 6 ? 2.5 : 1) : t < 3 ? 0.5 : still ? 1 : 0;
     if (!w) continue;
     // (kept silent: only an instrument that sounds there is wrong. That it is silent too says nothing of the frames that
     // are heard, and must not make their faults look small)
-    if (still && t >= 3) { if (!quiet(k.wave[t])) { sum += w; bad += w; } continue; }
+    if (still && (mute || t >= 3)) { if (!quiet(k.wave[t])) { sum += w; bad += w; } continue; }
     sum += w;
-    if ((c ^ k.wave[t]) & (n.legato ? 0xf7 : 0xf6)) bad += w;
+    // (one with no attack has the gate of its steps; what the row lets go is let go whatever they have)
+    if ((c ^ k.wave[t]) & (n.legato && n.from + t < n.off ? 0xf7 : 0xf6)) bad += w;
     else if (k.abs[t] ? n.tone[t] !== k.tone[t] : n.tone[t] !== k.tone[t] + base) bad += loose && n.tone[t] === k.tone[t] + k.low && t < 24 ? w * 0.1 : w;
   }
-  return sum ? bad / sum : 0;
+  // (what dies away in the tune must not be held up: nothing of its pitch and its waveform makes good for that)
+  return (sum ? bad / sum : 0) + (open > 3 ? 1 : 0);
 }
 /** the frames a note is heard in and an instrument is silent */
 function hushed(n: TrkHeardNote, k: { wave: Uint8Array }): number {
@@ -339,22 +471,24 @@ function apart(n: TrkHeardNote, k: { ins: TrkInstrument; route: boolean }): numb
   return (n.ad === k.ins.ad && n.sr === k.ins.sr ? 0 : 0.13 + 0.3 * (a(n.ad, k.ins.ad) + a(n.sr, k.ins.sr))) + (n.route === k.route ? 0 : 0.12) + (n.legato === (k.ins.restart === 'legato') ? 0 : 1);
 }
 
-/** the same for an instrument that is to go: one half of the envelope can be a command of the note's */
+/** the same for an instrument that is to go: one half of the envelope can be a command of the note's, but not of a late
+ *  one's, whose row says how late it is */
 function mended(n: TrkHeardNote, k: { ins: TrkInstrument; route: boolean }): number {
   const a = n.ad !== k.ins.ad, s = n.sr !== k.ins.sr;
   if (n.legato !== (k.ins.restart === 'legato')) return 1;
-  return a && s ? apart(n, k) : (a || s ? 0.03 : 0) + (n.route === k.route ? 0 : 0.12);
+  return a && s ? apart(n, k) : (a || s ? (n.delay ? 0.1 : 0.03) : 0) + (n.route === k.route ? 0 : 0.12);
 }
 
 /** notes that are the same to the frame: they are looked at once, and have one instrument */
 interface Group { notes: TrkHeardNote[]; kind: TrkKind | null }
 /** the most sounds that are told apart before the nearest are made one: a tune with more of them is noise */
 const KINDS_MAX = 300;
-/** Sorts the notes into instruments, `max` at most, and gives each note its instrument and its base. */
-export function trkSortNotes(voices: readonly TrkVoiceTrace[], notes: readonly TrkHeardNote[], max: number): { kinds: TrkKind[]; merged: number } {
+/** Sorts the notes into instruments, `max` at most, and gives each note its instrument and its base. `forced`: some that
+ *  are not alike had to be made one. */
+export function trkSortNotes(voices: readonly TrkVoiceTrace[], notes: readonly TrkHeardNote[], max: number): { kinds: TrkKind[]; forced: boolean } {
   const same = new Map<string, Group>();
   for (const n of notes) {
-    let key = `${n.ad} ${n.sr} ${n.route ? 1 : 0} ${n.legato ? 1 : 0} ${n.len}`;
+    let key = `${n.ad} ${n.sr} ${n.route ? 1 : 0} ${n.legato ? 1 : 0} ${n.delay ? 1 : 0} ${n.len}`;
     const v = voices[n.voice], low = n.tone[Math.min(n.len - 1, 8)];
     for (let t = 0; t < Math.min(n.len, LOOK); t++) key += String.fromCharCode(32 + (v.ctrl[n.from + t] & 0xfe), 200 + n.tone[t] - (t < 12 ? 0 : low), n.count[t] ? 1 : 0);
     const g = same.get(key);
@@ -391,15 +525,25 @@ export function trkSortNotes(voices: readonly TrkVoiceTrace[], notes: readonly T
     kinds.push(k); give(g, k, tonic(g.notes[0]));
   }
   const found = kinds.length;
-  const settle = () => { for (const k of kinds) { makeSteps(voices, k); Object.assign(k, trkPlayedSteps(k.ins, LOOK)); } };
-  const deal = () => {
+  const settle = (which: readonly TrkKind[] = kinds) => { for (const k of which) { makeSteps(voices, k); Object.assign(k, trkPlayedSteps(k.ins, LOOK)); } };
+  // (one that none of them plays, now that they are what most of their notes do, is an instrument of its own: a drum's
+  // pitches that others only happened to have, an arpeggio of another chord)
+  const deal = (): TrkKind[] => {
+    const fresh: TrkKind[] = [];
     for (const k of kinds) k.notes = [];
-    for (const g of groups) { const near = nearest(g, Infinity, false, (n, k) => apart(n, k) + (g.kind === k ? 0 : 0.01))!; give(g, near.kind, near.base); }
+    for (const g of groups) {
+      const n = g.notes[0], near = nearest(g, Infinity, false, (n, k) => apart(n, k) + (g.kind === k ? 0 : 0.01))!, wrong = near.cost - apart(n, near.kind);
+      if (wrong < 0.4 || wrong * Math.min(n.len, LOOK) * Math.min(4, g.notes.length) < 8 || kinds.length >= KINDS_MAX) { give(g, near.kind, near.base); continue; }
+      const k = raw(n);
+      kinds.push(k); fresh.push(k); give(g, k, tonic(n));
+    }
     kinds = kinds.filter(k => k.notes.length);
+    return fresh;
   };
-  settle(); deal(); settle(); deal();
+  settle(); deal(); settle(); settle(deal());
   // too many, or one that another plays nearly as well: the one that is missed least goes. (The instruments do not
   // change any more: what each group would have instead is looked for again only when that one is gone)
+  let forced = found >= KINDS_MAX;
   const instead = new Map<Group, { kind: TrkKind; cost: number; base: number; more: number }>();
   while (kinds.length > 1) {
     const lost = new Map(kinds.map(k => [k, { more: 0, all: 0 }]));
@@ -417,17 +561,17 @@ export function trkSortNotes(voices: readonly TrkVoiceTrace[], notes: readonly T
       l.more += x.more * w; l.all += w;
     }
     const [gone, l] = [...lost].reduce((a, b) => (b[1].more < a[1].more ? b : a)), share = l.more / l.all;
-    if (kinds.length <= max && !(share < 0.05 && l.more < 80) && !(share < 0.35 && l.more < 12)) break;
+    if (!(share < 0.05 && l.more < 80) && !(share < 0.35 && l.more < 12)) { if (kinds.length <= max) break; forced = true; }
     kinds = kinds.filter(k => k !== gone);
     for (const g of groups) if (g.kind === gone) { const x = instead.get(g)!; give(g, x.kind, x.base); instead.delete(g); } else if (instead.get(g)!.kind === gone) instead.delete(g);
   }
   kinds.sort((a, b) => b.notes.length - a.notes.length);
   kinds.forEach((k, i) => { for (const n of k.notes) n.ins = i; });
-  return { kinds, merged: found - kinds.length };
+  return { kinds, forced };
 }
 const blank = (n: TrkHeardNote): TrkInstrument => ({
   name: '', ad: n.ad, sr: n.sr, restart: n.legato ? 'legato' : 'hard', test: false, steps: [{ frames: 1, wave: 0x41, pitch: 0, abs: false }], stepLoop: -1,
-  pulse: { points: [{ t: 0, v: 0x800 }], loop: -1 }, pulseGoesOn: false, vibrato: { speed: 0, depth: 3, delay: 0 },
+  pulse: { points: [{ t: 0, v: 0x800 }], loop: -1 }, pulseGoesOn: false, tune: 0, vibrato: { speed: 0, depth: 3, delay: 0 },
   filter: { use: 'off', mode: 1, resonance: 0, cutoff: { points: [{ t: 0, v: 0x400 }], loop: -1 } },
 });
 /** the pitch a note is named after: the one most of its later frames have, the lowest of several */
@@ -467,8 +611,8 @@ function makeSteps(voices: readonly TrkVoiceTrace[], k: TrkKind, gate = letGo(k.
     if (fixed && !abs[abs.length - 1]) tone[tone.length - 1] = rel;
     if (some > 0.2) sure = wave.length;
   }
-  // (what no note is heard to do at its end says nothing)
-  const n = Math.max(1, sure);
+  // (what no note is heard to do at its end says nothing; of those that are hardly heard at all their beginning counts)
+  const n = Math.max(1, sure, k.notes.some(n => n.count.includes(1)) ? 0 : Math.min(3, wave.length));
   wave.length = Math.min(wave.length, n); tone.length = wave.length; abs.length = wave.length;
   // an instrument of one pitch all through is its note, whatever it plays with
   if (abs.every((x, i) => x && tone[i] === tone[0]) ) { const p = tone[0]; for (const m of k.notes) m.base = p; tone.fill(0); abs.fill(false); }
@@ -506,8 +650,20 @@ export function trkByChance(k: TrkKind, struck: (n: TrkHeardNote) => boolean): S
  *  their own. A frame more can be all there is to hear: the SID may take 33 ms to begin an attack after a slow release, so
  *  a note of one frame often has none, and one of two frames always has. (A note let go sooner is cut in its row.)
  *  `struck`: a note of one frame that had its attack all the same, where most of the instrument's have none. It is loud in
- *  the tune, so it gets the gate of two frames that makes sure of it. */
-export function trkGates(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], max: number, struck: (n: TrkHeardNote) => boolean = () => false): void {
+ *  the tune, so it gets the gate of two frames that makes sure of it. A late note let go in its own row cannot be cut
+ *  there, for the row says that it is late: its instrument lets its gate go. */
+export function trkGates(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], max: number, rows: readonly number[], struck: (n: TrkHeardNote) => boolean = () => false): void {
+  for (const k of [...kinds]) {
+    if (k.ins.restart === 'legato') continue;
+    const wave = trkPlayedSteps(k.ins, LOOK).wave, of = new Map<number, TrkHeardNote[]>();
+    for (const n of k.notes) { const at = n.off - n.from; if (n.delay && n.off < n.end && n.off < rows[n.row + 1] - 1 && at < LOOK && wave[at] & 1) of.set(at, [...(of.get(at) ?? []), n]); }
+    for (const [at, notes] of of) {
+      if (kinds.length >= max || notes.length === k.notes.length) continue;
+      const x: TrkKind = { ...k, ins: { ...k.ins }, notes, like: k.like ?? k };
+      makeSteps(voices, x, at); Object.assign(x, trkPlayedSteps(x.ins, LOOK));
+      k.notes = k.notes.filter(n => !notes.includes(n)); kinds.push(x);
+    }
+  }
   for (const k of [...kinds]) {
     const lucky = trkByChance(k, struck);
     const gate = k.ins.restart === 'legato' ? Infinity : letGo(k.notes);

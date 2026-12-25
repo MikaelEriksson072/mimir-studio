@@ -2,7 +2,7 @@
  * is set, and (useTrkNow, a store of its own as it changes sixty times a second) how the song that plays stands. It
  * lives beside the tab: the song plays on while another tab is shown. */
 import { create } from 'zustand';
-import { NOTE_MAX, NOTE_OFF, newSong, tidyRow, trkChannels, trkVoices, type TrkRow, type TrkSong } from '@mimir/core';
+import { CMD, NOTE_MAX, NOTE_OFF, newSong, tidyRow, trkChannels, trkVoices, type TrkRow, type TrkSong } from '@mimir/core';
 import { trkDo, trkHooks, trkLatency, trkOther, trkSong, trkTell, trkVolume, type TrkNow } from '../lib/tracker-audio';
 import { startRows, TRK_STARTS, type TrkStart } from '../lib/tracker-clips';
 import { beforeClosing } from '../lib/closing';
@@ -94,7 +94,8 @@ trkHooks({
   played: p => {
     // (a clip that is moved some semitones is written so that it sounds as it was played)
     const at = p.place, note = p.note === NOTE_OFF ? NOTE_OFF : Math.max(1, Math.min(NOTE_MAX, p.note - (useTrkNow.getState().playing[p.ch]?.transpose ?? 0)));
-    editRow(at.pattern, at.row, r => (note === NOTE_OFF ? (r.note ? r : { ...r, note }) : { ...r, note, ins: p.ins }), 'Notes played', 'played');
+    // (how late it is says only when the row's old note began)
+    editRow(at.pattern, at.row, r => (note === NOTE_OFF ? (r.note ? r : { ...r, note }) : { ...r, note, ins: p.ins, ...(r.cmd === CMD.late ? { cmd: 0, arg: 0 } : {}) }), 'Notes played', 'played');
   },
   problem: problem => put({ problem }),
   gone: () => { waits = null; useTrkNow.setState(STOPPED, true); },

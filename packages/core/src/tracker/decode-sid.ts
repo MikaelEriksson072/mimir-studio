@@ -7,13 +7,13 @@
  * stretches in which every channel has one pattern going round.
  */
 import { psidTextOf } from '../c64/psid';
-import { FILTER_JOIN, INS, LAST_HANDLE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, TRK_SIGNATURE, trkLastHandle } from './export-tables';
+import { FILTER_JOIN, INS, LAST_HANDLE, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_MORE, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, TRK_SIGNATURE, trkLastHandle } from './export-tables';
 import {
   newInstrument, NOTE_OFF, PATTERN_ROWS_MAX, PATTERNS_MAX, SCENE_ROWS_MAX, SCENES_MAX, tidySong, trkVoices,
   type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSample, type TrkScene, type TrkSong, type TrkStep,
 } from './song';
 
-const signed = (v: number) => (v >= 0x8000 ? v - 0x10000 : v);
+const signed = (v: number) => (v >= 0x8000 ? v - 0x10000 : v), signed8 = (v: number) => (v >= 0x80 ? v - 0x100 : v);
 
 /** a stretch of a channel: a pattern once through */
 interface Piece { from: number; rows: number; pattern: number; transpose: number }
@@ -30,8 +30,8 @@ function decode(sid: Uint8Array): TrkSong | null {
   const need = (ok: boolean) => { if (!ok) throw new Error('not a SidTracker file'); };
   const b = (a: number): number => { const i = a - load + at; need(a >= load && i < sid.length); return sid[i]; }, w = (a: number) => b(a) | (b(a + 1) << 8);
   for (let i = 0; i < TRK_SIGNATURE.length; i++) if (sid[at + 6 + i] !== TRK_SIGNATURE.charCodeAt(i)) return null;
-  const inParts = sid[at + 11] === TRK_PLAYER_PARTS;
-  if (!inParts && sid[at + 11] !== TRK_PLAYER_VERSION) return null;
+  const version = sid[at + 11];
+  if (version < TRK_PLAYER_VERSION || version > TRK_PLAYER_MORE) return null;
 
   // ---- where all is
   let p = w(load + 12);
@@ -40,6 +40,7 @@ function decode(sid: Uint8Array): TrkSong | null {
   const nIns = byte(), nSteps = byte(), nPulse = byte(), nCut = byte(), nPat = byte(), nSmp = byte();
   const address2 = word(), insAt = word(), stepAt = word(), pulseAt = word(), cutAt = word(), orderAt = word(), patAt = word(), smpAt = word();
   // the steps and the curves are in one table each, or in more
+  const more = version === TRK_PLAYER_MORE ? byte() : version === TRK_PLAYER_PARTS ? MORE.parts : 0, inParts = (more & MORE.parts) !== 0;
   const tables = (n: number, from: number) => { const list = [{ n, from }]; if (inParts) for (let k = byte(); k > 0; k--) list.push({ n: byte(), from: word() }); return list; };
   const stepTables = tables(nSteps, stepAt), pulseTables = tables(nPulse, pulseAt), cutTables = tables(nCut, cutAt);
   const sids: 1 | 2 = flags & 1 ? 2 : 1, clock = flags & 2 ? 'ntsc' : 'pal', vibrato = (flags & 4) !== 0, filter = (flags & 8) !== 0, sampleChannel = (flags & 16) !== 0, ends = (flags & 32) !== 0;
@@ -77,6 +78,7 @@ function decode(sid: Uint8Array): TrkSong | null {
     const ad = next(), sr = next(), f = next(), first = next(), pulse = next();
     const vib = vibrato ? { speed: next(), depth: next(), delay: next() } : { speed: 0, depth: 3, delay: 0 };
     const use = filter ? next() : 0, resonance = filter ? next() >> 4 : 8, mode = filter ? next() >> 4 : 1;
+    const tune = more & MORE.tune ? signed8(next()) : 0;
     const stepPart = stepTables.length > 1 ? next() : 0, pulsePart = pulseTables.length > 1 ? next() : 0, cutPart = cutTables.length > 1 ? next() : 0;
     need(stepPart < stepTables.length);
     const { from: stepsFrom, n: stepsIn } = stepTables[stepPart];
@@ -92,7 +94,7 @@ function decode(sid: Uint8Array): TrkSong | null {
     }
     return {
       name: `Instrument ${i + 1}`, ad, sr, restart: f & INS.legato ? 'legato' : f & INS.hard ? 'hard' : 'soft', test: (f & INS.test) !== 0, steps, stepLoop,
-      pulse: curve(pulse, false, pulsePart), pulseGoesOn: (f & INS.goesOn) !== 0, vibrato: vib,
+      pulse: curve(pulse, false, pulsePart), pulseGoesOn: (f & INS.goesOn) !== 0, vibrato: vib, tune,
       filter: use ? { use: use === FILTER_JOIN ? 'join' : 'own', mode, resonance, cutoff: use === FILTER_JOIN ? newInstrument().filter.cutoff : curve(use - 1, true, cutPart) } : newInstrument().filter,
     };
   });
@@ -114,7 +116,7 @@ function decode(sid: Uint8Array): TrkSong | null {
     for (;;) {
       const v = b(a++);
       if (v >= PACK.cmd) { r.cmd = v & 15; r.arg = b(a++); }
-      else if (v >= PACK.ins) r.ins = v & 0x3f;
+      else if (v >= PACK.ins) r.ins = (v & 0x3f) || b(a++);
       else if (v === PACK.end) return rows;
       else if (v >= PACK.run) for (let n = v - PACK.run; n >= 0; n--) done();
       else { r.note = v === PACK.off ? NOTE_OFF : v + 1; done(); }

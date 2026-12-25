@@ -12,6 +12,8 @@
  *   1: what the note's vibrato adds each frame is worked out; without one the order list is looked in, when the song
  *      has rows of three frames (after a note with vibrato in such a row that waits for the next one)
  *   0: the row starts
+ * A late note is counted down in `lag`, over the row's start: at 2 the gate is let go, at 0 it sounds; when the next row
+ * is read first, it sounds then, before that. What was worked out for it keeps until there.
  * The envelope and the pulse width are written when they change, the pitch and the waveform each frame.
  *
  * A sample is played by CIA 2's timer A through the NMI. Each interrupt writes the value the one before it fetched,
@@ -21,8 +23,8 @@
  * Only what the song needs is in the text (TrkPlayerUses).
  */
 import { h2, h4 } from '../util/hex';
-import { CMD, noteName, trkFrequencies } from './song';
-import { FILTER_JOIN, INS, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, trkCutoffBytes, trkPulseBytes, type TrkTables } from './export-tables';
+import { CMD, LATE_MAX, noteName, trkFrequencies } from './song';
+import { FILTER_JOIN, INS, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_MORE, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, trkCutoffBytes, trkPulseBytes, type TrkTables } from './export-tables';
 
 /** a program around the player: a .sid that starts its own interrupts, or a PRG with its text on the screen */
 export type TrkShell = 'none' | 'rsid' | 'prg';
@@ -46,14 +48,14 @@ const said = (s: string) => s.replace(/[^\x20-\x7e\xa0-\xff]/g, ' ').trim();
 /** the text of the player and the song */
 export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
   const { uses: u, song } = t, two = song.sids === 2, X2 = trkSecondIndex(song.address2), digi = t.samples.length > 0;
-  const lastVoice = two ? X2 + 14 : 14, voiceEnd = lastVoice + 7, DX = voiceEnd, offsets = u.vibrato || u.slide;
+  const lastVoice = two ? X2 + 14 : 14, voiceEnd = lastVoice + 7, DX = voiceEnd, offsets = u.vibrato || u.slide || u.tune;
   const voices = two ? [0, 7, 14, X2, X2 + 7, X2 + 14] : [0, 7, 14], channels = [...voices, ...(t.hasSampleChannel ? [DX] : [])];
   // (the second SID's address less its first index: what the voices' instructions have for a base)
   const base2 = (song.address2 - X2) & 0xffff, patch = two && base2 !== 0xd400;
   const out: string[] = [], add = (...x: string[]) => { for (const s of x) out.push(...s.replace(/^\n/, '').replace(/\n[ ]*$/, '').split('\n')); };
   const has = (c: number) => (u.commands & (1 << c)) !== 0;
   // (the tables of steps and of curves that there are more than one of: a voice remembers which its own are in)
-  const stepParts = t.steps.length, pulseParts = t.pulses.length, cutParts = u.filter ? t.cutoffs.length : 1, inParts = stepParts > 1 || pulseParts > 1 || cutParts > 1;
+  const stepParts = t.steps.length, pulseParts = t.pulses.length, cutParts = u.filter ? t.cutoffs.length : 1, inParts = stepParts > 1 || pulseParts > 1 || cutParts > 1, more = u.late || u.tune || u.manyIns;
   /** a name of the `k`th of them */
   const part = (name: string, k: number) => (k ? `${name}${k + 1}` : name);
   /** goes on to the `k`th's own piece of code, or to the first's that comes after this */
@@ -67,7 +69,7 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
   const perChannel: [string, string][] = [
     ['ordLo', 'the order list, where it is read next'], ['ordHi', ''], ['patLo', 'the pattern, where it is read next'], ['patHi', ''],
     ['pat', 'the pattern\'s number'], ['repeats', 'the times it is played more'], ['moved', 'the semitones its notes are moved'], ['run', 'rows with nothing in them still to come'],
-    ['newKind', 'the row that comes: NOTHING, ROW, OFF, GLIDE or SOUND'], ['newNote', 'its note'], ['newIns', 'its instrument (0: none)'], ['newCmd', 'its command'], ['newArg', 'the command\'s argument'],
+    ['newKind', `the row that comes: NOTHING, ROW, OFF, GLIDE${u.late ? ', SOUND or LATE' : ' or SOUND'}`], ['newNote', 'its note'], ['newIns', 'its instrument (0: none)'], ['newCmd', 'its command'], ['newArg', 'the command\'s argument'],
     ['ins', 'the instrument'],
   ];
   const perVoice: [string, string][] = [
@@ -80,7 +82,9 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
     ...(two && cutParts > 1 ? [['cutPart', 'the table the cutoff curve is in (one a SID)']] as [string, string][] : []),
     ...(u.cut ? [['cut', 'frames until the note is cut (0: it is not)']] as [string, string][] : []),
     ...(u.forced ? [['forced', 'a waveform in place of the steps\' (0: none)']] as [string, string][] : []),
-    ...(offsets ? [['offLo', 'what the slide and the vibrato add to the frequency'], ['offHi', '']] as [string, string][] : []),
+    ...(offsets ? [['offLo', `what the slide${u.tune ? ', the vibrato and the fine tuning' : ' and the vibrato'} add to the frequency`], ['offHi', '']] as [string, string][] : []),
+    ...(u.late ? [['lag', 'frames until a late note starts (0: none waits)']] as [string, string][] : []),
+    ...(u.tune ? [['tuneBy', 'the fine tuning, thirty-seconds of a semitone'], ['tuneLo', 'what it adds at the pitch that sounds'], ['tuneHi', '']] as [string, string][] : []),
     ...(u.vibrato ? [['vibSpeed', 'frames of vibrato each way (0: none)'], ['vibWait', 'frames before it starts'], ['vibLeft', 'frames left of this way'], ['vibLo', 'what it adds each frame'], ['vibHi', ''], ['newVibLo', 'the same for the row that comes'], ['newVibHi', '']] as [string, string][] : []),
     ...(u.slide ? [['slideHow', '0: no slide, 1: through the row, 2: down to the note, 3: up to it'], ['slideLo', 'how far the pitch is from the note'], ['slideHi', ''], ['slideByLo', 'what is added each frame'], ['slideByHi', '']] as [string, string][] : []),
     ...(two && u.filter ? [['cutLeft', 'frames left of the cutoff curve\'s segment (one a SID)'], ['cutNext', 'the segment after it'], ['cutLo', 'the cutoff, five bits under it'], ['cutHi', ''], ['cutAddL', 'what is added to it each frame'], ['cutAddH', ''], ['route', 'the resonance, and the voices through the filter'], ['mode', 'what the filter lets through']] as [string, string][] : []),
@@ -140,14 +144,14 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
 .const ROW = 1
 .const OFF = 2
 .const GLIDE = 3
-.const SOUND = 4
+.const SOUND = 4${u.late ? '\n.const LATE = 5' : ''}
 `);
   if (o.shell === 'prg') prgShell();
   add(`
 * = ${hex(o.at)} "SidTracker player"
         jmp init
         jmp ${o.port ? 'playBanked' : 'play'}
-        .byte $4d,$53,$54,$52,$4b,${inParts ? TRK_PLAYER_PARTS : TRK_PLAYER_VERSION}     // MSTRK and the version: Mimir reads the song back from here
+        .byte $4d,$53,$54,$52,$4b,${more ? TRK_PLAYER_MORE : inParts ? TRK_PLAYER_PARTS : TRK_PLAYER_VERSION}     // MSTRK and the version: Mimir reads the song back from here
         .word about
 `);
   if (digi) nmi();
@@ -291,7 +295,38 @@ cutDone:`);
     add(`
         ldx #0
 voice:`);
-    const starts = `
+    const starts = `${u.late ? `
+        lda lag,x                       // a late note
+        beq lateNot
+        ldy count                       // no later than two frames before the row after its own
+        dey
+        bne !+
+        jsr lateMost
+!:      dec lag,x
+        beq lateNow
+        lda count                       // (at once, as the next row is read in this frame)
+        cmp #2
+        beq lateNow
+        lda lag,x
+        cmp #2
+        bne lateNot
+        ldy newIns,x
+        lda insFlags - 1,y${u.legato ? `
+        bmi lateNot                     // the envelope goes on` : ''}
+        asl
+        bpl !+
+        lda #$0f                        // the envelope emptied
+${sid(5)}
+        lda #0
+${sid(6)}
+!:      lda #$fe                        // the gate let go
+        sta gate,x
+        bne lateNot
+lateNow:
+        lda #0
+        sta lag,x
+        jmp sound
+lateNot:` : ''}
         lda count                       // a note that starts now has nothing to go on with
         bne ${u.goesOn ? 'goOn' : 'pulse'}
         lda newKind,x
@@ -324,7 +359,7 @@ pulseDone:`);
         dec stepLeft,x
         bne stepDone
         ldy stepNext,x
-        jsr stepLoad`);
+        jsr stepLoad`, ...(u.tune ? ['        jsr retune'] : []));
     add(`stepDone:`);
     if (u.cut) add(`
         lda cut,x                       // the note is cut
@@ -552,7 +587,17 @@ beginGate:
 beginGlide:`);
     if (u.glide) add(`
         cmp #GLIDE
-        bne beginSlide
+        bne beginSlide${u.tune ? `
+        clc                             // the fine tuning of the note before is a part of the slide
+        lda slideLo,x
+        adc tuneLo,x
+        sta slideLo,x
+        lda slideHi,x
+        adc tuneHi,x
+        sta slideHi,x
+        lda #0
+        sta tuneLo,x
+        sta tuneHi,x` : ''}
         clc                             // where the pitch is
         ldy note,x
         lda freqLo,y
@@ -563,7 +608,19 @@ beginGlide:`);
         sta zp + 1
         jsr slideOff
         lda newNote,x                   // and how far that is from the new note
-        sta note,x
+        sta note,x${u.tune ? `
+        lda zp + 1
+        pha
+        lda zp
+        pha
+        jsr retune
+        sec
+        pla
+        sbc tuneLo,x
+        sta zp
+        pla
+        sbc tuneHi,x
+        sta zp + 1` : ''}
         lda newArg,x
         beq beginSlide
         ldy note,x
@@ -642,7 +699,21 @@ readSound:`);
         lda ins,x
         sta newIns,x
         tay
-!:      lda insFlags - 1,y`, ...(u.legato ? ['        bmi readStart                   // the envelope goes on'] : []), `
+!:${u.late ? `      lda newCmd,x
+        cmp #${CMD.late}
+        bne readNow
+        lda newArg,x
+        beq readNow
+        cmp #${LATE_MAX}
+        bcc !+
+        lda #${LATE_MAX}
+!:      clc                             // a late one: two frames until its row, and so many more
+        adc #2
+        sta lag,x
+        lda #LATE
+        bne readKind
+readNow:
+  ` : ''}      lda insFlags - 1,y`, ...(u.legato ? ['        bmi readStart                   // the envelope goes on'] : []), `
         asl
         bpl !+
         lda #$0f                        // the envelope emptied
@@ -677,13 +748,23 @@ prepare:                                // the frame before the row`);
 !:      lda newKind,x`);
       add(`
         cmp #SOUND
-        bne prepareNone
+        ${u.late ? 'bcc' : 'bne'} prepareNone
         sty zp
         ldy newIns,x
         lda insVibSpeed - 1,y
         beq prepareNone
         lda insVibDepth - 1,y
         ldy zp
+`);
+      if (u.tune) add(`
+vibratoStep:
+        jsr semitone
+        sta newVibLo,x
+        lda zp
+        sta newVibHi,x
+        jmp put
+prepareNone:`);
+      else add(`
 vibratoStep:                            // the semitone at the note * the depth / 32
         sta zp + 1
         sec
@@ -811,8 +892,13 @@ soundGate:`);
     add(`
         lda #$ff
         sta gate,x`);
-    const zeros = [...(offsets ? ['offLo', 'offHi'] : []), ...(u.slide ? ['slideLo', 'slideHi', 'slideHow'] : []), ...(u.forced ? ['forced'] : []), ...(u.cut ? ['cut'] : [])];
+    const zeros = [...(offsets ? ['offLo', 'offHi'] : []), ...(u.tune ? ['tuneLo', 'tuneHi'] : []), ...(u.slide ? ['slideLo', 'slideHi', 'slideHow'] : []), ...(u.forced ? ['forced'] : []), ...(u.cut ? ['cut'] : [])];
     if (zeros.length) add(`        lda #0`, ...zeros.map(z => `        sta ${z},x`));
+    if (u.tune) add(`
+        ldy ins,x
+        lda insTune - 1,y
+        sta tuneBy,x
+        jsr retune`);
     add(`
         ldy ins,x
         lda wave,x                      // the gate before the envelope: a slower release first would let the SID's
@@ -929,9 +1015,9 @@ cmd4:   lsr                             // vibrato
         sta vibLo,x
         lda newVibHi,x
         sta vibHi,x
-        lda ${u.slide ? 'slideLo,x' : '#0'}
+${u.tune && u.slide ? '        clc\n' : ''}        lda ${u.slide ? 'slideLo,x' : u.tune ? 'tuneLo,x' : '#0'}${u.tune && u.slide ? '\n        adc tuneLo,x' : ''}
         sta offLo,x
-        lda ${u.slide ? 'slideHi,x' : '#0'}
+        lda ${u.slide ? 'slideHi,x' : u.tune ? 'tuneHi,x' : '#0'}${u.tune && u.slide ? '\n        adc tuneHi,x' : ''}
         sta offHi,x
         jmp put`);
     if (has(CMD.ad)) add(`
@@ -1003,6 +1089,13 @@ cmdaRes:
         ora #0
         sta route${F}${fromFilter}
         jmp put`);
+    if (has(CMD.late)) add(`
+cmdc:   ldy count                       // a late note: it is counted down already. When it has started, the frame's own work
+        beq !+
+        cpy #4
+        bcs !+
+        jmp phase
+!:      jmp put`);
     if (has(CMD.volume)) add(`
 cmdd:   and #$0f                        // the volume
         sta volume
@@ -1098,7 +1191,11 @@ rowByte:
         bcc rowNote
         cmp #${hex(PACK.cmd)}
         bcs rowCommand
-        and #$3f
+        and #$3f${u.manyIns ? `
+        bne !+
+        lda (zp),y                      // a number over 63 has a byte of its own
+        iny
+!:` : ''}
         sta newIns,x
         bne rowByte
 rowCommand:
@@ -1206,6 +1303,123 @@ cutMove:
         sta cutHi,x`);
       add(`
         rts
+`);
+    }
+    if (u.tune) add(`
+semitone:                               // the semitone at note Y * A / 32: its low byte in A, the high one in zp
+        sta zp + 1
+        sec
+        lda freqLo + 1,y
+        sbc freqLo,y
+        sta semitoneLo + 1
+        lda freqHi + 1,y
+        sbc freqHi,y
+        sta semitoneHi + 1
+        stx semitoneX + 1
+        lda #0
+        sta zp
+        ldx #4
+semitoneBit:
+        lsr zp + 1
+        bcc semitoneNot
+        clc
+semitoneLo:
+        adc #0
+        tay
+        lda zp
+semitoneHi:
+        adc #0
+        sta zp
+        tya
+semitoneNot:
+        ror zp
+        ror
+        dex
+        bne semitoneBit
+semitoneX:
+        ldx #0
+        lsr zp
+        ror
+        pha
+        lda zp
+        and #$07
+        sta zp
+        pla
+        rts
+`);
+    if (u.tune) add(`
+retune:                                 // voice X: its fine tuning, at the pitch that sounds now
+        lda tuneBy,x
+        beq retuneDone
+        sec
+        lda offLo,x
+        sbc tuneLo,x
+        sta offLo,x
+        lda offHi,x
+        sbc tuneHi,x
+        sta offHi,x
+        lda pitch,x
+        bmi retuneNone                  // (a pitch of the step's own has none)
+        clc
+        adc note,x
+        and #$7f
+        tay
+        lda tuneBy,x
+        bpl !+
+        eor #$ff
+        clc
+        adc #1
+!:      jsr semitone
+        ldy tuneBy,x
+        bpl retuneLo
+        eor #$ff                        // under the note
+        clc
+        adc #1
+        sta tuneLo,x
+        lda zp
+        eor #$ff
+        adc #0
+        jmp retuneHi
+retuneNone:
+        lda #0
+        sta zp
+retuneLo:
+        sta tuneLo,x
+        lda zp
+retuneHi:
+        sta tuneHi,x
+        clc
+        lda offLo,x
+        adc tuneLo,x
+        sta offLo,x
+        lda offHi,x
+        adc tuneHi,x
+        sta offHi,x
+retuneDone:
+        rts
+`);
+    if (u.late) {
+      add(`
+lateMost:                               // voice X: a late note waits no longer than the frames of the row that comes
+        ldy odd
+        lda frames,y
+        sta zp`);
+      // (which a command of that row may set: the last channel's that has one)
+      for (const v of [...(has(CMD.speed) ? voices : []), ...(t.hasSampleChannel && u.sampleCommands & (1 << CMD.speed) ? [DX] : [])]) add(`
+        lda newKind + ${v}
+        beq !+
+        lda newCmd + ${v}
+        cmp #${CMD.speed}
+        bne !+
+        lda newArg + ${v}
+        sta zp
+!:`);
+      add(`
+        lda zp
+        cmp lag,x
+        bcs !+
+        sta lag,x
+!:      rts
 `);
     }
     if (u.slide) add(`
@@ -1597,6 +1811,7 @@ start:  sei
     rows('insStep', I.map(i => i.step), 'its first step'); rows('insPulse', I.map(i => i.pulse), 'its pulse curve\'s first segment');
     if (u.vibrato) { rows('insVibSpeed', I.map(i => i.vibSpeed), 'vibrato: frames each way'); rows('insVibDepth', I.map(i => i.vibDepth), 'its depth'); rows('insVibDelay', I.map(i => i.vibDelay), 'the frames before it'); }
     if (u.filter) { rows('insFilter', I.map(i => i.filter), '0: past the filter, $ff: through it as it stands, else its cutoff curve\'s first segment + 1'); rows('insResonance', I.map(i => i.resonance << 4), 'the resonance'); rows('insMode', I.map(i => i.mode << 4), 'low, band and high pass'); }
+    if (u.tune) rows('insTune', I.map(i => i.tune), 'its fine tuning, thirty-seconds of a semitone up or (from $f1 on) down');
     // (last of the instruments' columns: there with more tables than one only)
     if (stepParts > 1) rows('insStepPart', I.map(i => i.stepPart), 'which of the tables its steps are in, from 0 on');
     if (pulseParts > 1) rows('insPulsePart', I.map(i => i.pulsePart), 'and its pulse curve');
@@ -1649,7 +1864,7 @@ start:  sei
       add(`        .byte ${hex(ORDER_LOOP)}`, `        .word order${k + 1}Loop`);
     });
     add(`
-// ---- the patterns: $c0 on a command and its argument, $80 on an instrument, then the row's note (0-95, $60: let go)
+// ---- the patterns: $c0 on a command and its argument, $80 on an instrument${u.manyIns ? ' ($80: its number is the byte after)' : ''}, then the row's note (0-95, $60: let go)
 //      or from $61 on so many rows with none; $7f: the end`);
     add('patternLo:'); for (let i = 0; i < t.patterns.length; i += 8) add(`        .byte ${t.patterns.slice(i, i + 8).map((_, k) => `<pattern${i + k}`).join(', ')}`);
     add('patternHi:'); for (let i = 0; i < t.patterns.length; i += 8) add(`        .byte ${t.patterns.slice(i, i + 8).map((_, k) => `>pattern${i + k}`).join(', ')}`);
@@ -1660,6 +1875,7 @@ about:  .byte ${(two ? 1 : 0) | (song.clock === 'ntsc' ? 2 : 0) | (u.vibrato ? 4
         .byte ${song.speed[0]}, ${song.speed[1]}, ${song.volume}, ${song.beat}, ${song.bar}
         .byte ${I.length}, ${t.steps[0].length}, ${t.pulses[0].length}, ${t.cutoffs[0].length}, ${t.patterns.length}, ${t.samples.length}
         .word ${hex(song.address2)}, insAd, stepWave, pulseSegLo, ${u.filter ? 'cutSegLo' : '0'}, orderLo, patternLo, ${digi ? 'smpLo' : '0'}`);
+    if (more) add(`        .byte ${(inParts ? MORE.parts : 0) | (u.tune ? MORE.tune : 0)}`);
     if (inParts) {
       // the tables after the first: how many, and the length and the place of each
       for (const [label, parts] of [['stepWave', t.steps], ['pulseSegLo', t.pulses], ['cutSegLo', t.cutoffs]] as const) {
