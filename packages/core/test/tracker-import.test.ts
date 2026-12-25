@@ -13,8 +13,8 @@ import { TrkPlayer } from '../src/tracker/player';
 import { CMD, INSTRUMENTS_MAX, NOTE_OFF, readSong, songText, tidySong, trkFrequencies, type TrkSong } from '../src/tracker/song';
 
 const FREQ = trkFrequencies('pal'), roms = findC64Roms();
-/** what a note sounds like (a note under 0: frequency 0): its registers `age` frames after its start; `left` frames until the next one starts */
-type Sound = (age: number, note: number, left: number) => { note: number; wave: number; ad: number; sr: number; pulse?: number };
+/** what a note sounds like (a note under 0: frequency 0; `by` semitones beside it): its registers `age` frames after its start; `left` frames until the next one starts */
+type Sound = (age: number, note: number, left: number) => { note: number; wave: number; ad: number; sr: number; pulse?: number; by?: number };
 const gate = (left: number) => (left > 2 ? 1 : 0);
 
 const bass: Sound = (age, note, left) => ({ note, wave: 0x40 | gate(left), ad: 0x09, sr: 0xa4, pulse: 0x300 + Math.min(age, 20) * 0x40 });
@@ -34,7 +34,7 @@ function registers(parts: Part[], lens: number[]): Uint8Array {
     at.forEach((x, i) => {
       const next = at[i + 1]?.t ?? total;
       for (let t = x.t; t < next; t++) {
-        const s = p.sound(t - x.t, x.n, next - t), f = s.note < 0 ? 0 : FREQ[s.note], pw = s.pulse ?? 0x800;
+        const s = p.sound(t - x.t, x.n, next - t), f = s.note < 0 ? 0 : Math.min(0xffff, Math.round(FREQ[s.note] * 2 ** ((s.by ?? 0) / 12))), pw = s.pulse ?? 0x800;
         out.set([f & 255, f >> 8, pw & 255, pw >> 8, s.wave, s.ad, s.sr], t * 25 + v * 7);
       }
     });
@@ -152,6 +152,155 @@ function controls(song: TrkSong, voice: number, frames: number): number[] {
   e.play(); e.tick(); e.tick();
   return Array.from({ length: frames }, () => { e.tick(); return e.regs[0][voice * 7 + 4]; });
 }
+
+/** a voice's pitches as the song plays them, from its first row's frame, in semitones over C-0 */
+function pitches(song: TrkSong, voice: number, frames: number): number[] {
+  const e = new TrkEngine(song), o = voice * 7;
+  e.play(); e.tick(); e.tick();
+  return Array.from({ length: frames }, () => { e.tick(); return 12 * Math.log2(Math.max(1, e.regs[0][o] | e.regs[0][o + 1] << 8) / FREQ[0]); });
+}
+
+/** the share of a voice's frames `from` to `to` whose pulse width the song has, within an eighth of the range */
+function inWidth(song: TrkSong, regs: Uint8Array, voice: number, from = 0, to = regs.length / 25): number {
+  const e = new TrkEngine(song), o = voice * 7;
+  let right = 0;
+  e.play(); e.tick(); e.tick();
+  for (let t = 0; t < to; t++) { e.tick(); if (t >= from && Math.abs((e.regs[0][o + 2] | e.regs[0][o + 3] << 8) - (regs[t * 25 + o + 2] | regs[t * 25 + o + 3] << 8)) < 0x200) right++; }
+  return right / (to - from);
+}
+
+/** the share of a voice's frames whose pitch the song has within so many cents */
+function inTune(song: TrkSong, regs: Uint8Array, voice: number, cents: number): number {
+  const e = new TrkEngine(song), o = voice * 7, frames = regs.length / 25;
+  let right = 0;
+  e.play(); e.tick(); e.tick();
+  for (let t = 0; t < frames; t++) { e.tick(); if (Math.abs(12 * Math.log2(Math.max(1, e.regs[0][o] | e.regs[0][o + 1] << 8) / Math.max(1, regs[t * 25 + o] | regs[t * 25 + o + 1] << 8))) <= cents / 100) right++; }
+  return right / frames;
+}
+
+describe('the pitch curves of a .sid', () => {
+  const rows = Array.from({ length: 64 }, (_x, r) => (r % 4 ? null : 40 + (r * 5) % 17)), beat = Array.from({ length: 64 }, (_x, r) => (r % 8 ? null : 48));
+  const moves = (song: TrkSong) => song.instruments.filter(i => i.bend.points.some(p => p.v));
+  /** up and down in a triangle from 0, `half` frames to its top */
+  const swing = (t: number, half: number) => { const x = Math.max(0, t) % (4 * half); return x < half ? x / half : x < 3 * half ? 2 - x / half : x / half - 4; };
+
+  it('a drum that falls between the semitones has one, and no step for each pitch', () => {
+    const kick: Sound = (age, _note, left) => ({ note: 24, by: 30 * Math.exp(-age / 3.3), wave: 0x40 | gate(left), ad: 0x07, sr: 0xa6 });
+    const regs = registers([{ sound: kick, rows }, { sound: chord, rows }, { sound: bass, rows }], [6]), { song, report } = trkImportSid(tune(regs));
+    sound(song);
+    expect(moves(song)).toHaveLength(1);
+    const [i] = moves(song), p = i.bend.points;
+    // (it starts thirty semitones up and is at its note in the end)
+    expect(i.steps).toMatchObject([{ pitch: 0, abs: false }]); expect(p[0].v).toBeGreaterThan(29 * 32); expect(Math.abs(p[p.length - 1].v)).toBeLessThan(8);
+    expect(p.every((x, k) => !k || x.v < p[k - 1].v)).toBe(true); expect(i.bend.loop).toBe(-1);
+    expect(report.exactness).toBeGreaterThan(0.99); expect(inTune(song, regs, 0, 30)).toBeGreaterThan(0.95);
+  });
+
+  it('a note that falls further than a curve goes from where it ends has all of its fall', () => {
+    // (five octaves in forty frames, and then more than a second at the bottom)
+    const fall: Sound = (age, note, left) => ({ note, by: 60 * Math.max(0, 1 - age / 40), wave: 0x40 | gate(left), ad: 0x09, sr: 0xa8 });
+    const line = Array.from({ length: 64 }, (_x, r) => (r % 16 ? null : 24 + r / 8)), regs = registers([{ sound: fall, rows: line }, { sound: chord, rows }, { sound: bass, rows }], [6]), { song } = trkImportSid(tune(regs));
+    sound(song);
+    expect(moves(song).length).toBeGreaterThan(0);
+    for (const { steps, bend: { points: p } } of moves(song)) { expect(steps).toHaveLength(1); expect(steps[0].pitch + p[0].v / 32).toBeCloseTo(60, 0); expect(steps[0].pitch + p[p.length - 1].v / 32).toBeCloseTo(0, 0); }
+    expect(inTune(song, regs, 0, 30)).toBeGreaterThan(0.97);
+  });
+
+  it('a vibrato that is no triangle, or not in the middle of its note, goes round in one', () => {
+    // (up for five frames, down for nine: over the note all the time, after eighteen frames of rest)
+    const lead: Sound = (age, note, left) => { const t = (age - 18) % 14; return { note, by: age < 18 ? 0 : t < 5 ? 0.7 * t / 5 : 0.7 * (14 - t) / 9, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa8 }; };
+    const long = Array.from({ length: 64 }, (_x, r) => (r % 16 ? null : 50 + r / 8)), regs = registers([{ sound: lead, rows: long }, { sound: chord, rows }, { sound: bass, rows }], [6]), { song, report } = trkImportSid(tune(regs));
+    sound(song);
+    const [i] = moves(song), { points: p, loop } = i.bend;
+    expect(moves(song)).toHaveLength(1); expect(i.vibrato.speed).toBe(0);
+    expect(loop).toBeGreaterThan(0); expect(p[p.length - 1].t - p[loop].t).toBe(14);
+    expect(Math.max(...p.map(x => x.v))).toBeGreaterThan(19); expect(Math.min(...p.map(x => x.v))).toBeGreaterThan(-4);
+    expect(report.exactness).toBe(1); expect(inTune(song, regs, 0, 6)).toBeGreaterThan(0.97);
+  });
+
+  it('notes that are reached from below have one, and those that are not an instrument without', () => {
+    const lead: Sound = (age, note, left) => ({ note, by: note % 2 ? 0 : -3.4 * Math.max(0, 1 - age / 7), wave: 0x20 | gate(left), ad: 0x09, sr: 0xa8 });
+    const line = Array.from({ length: 128 }, (_x, r) => (r % 4 ? null : 48 + (r * 5) % 9)), regs = registers([{ sound: lead, rows: line }, { sound: chord, rows: [...rows, ...rows] }, { sound: bass, rows: [...rows, ...rows] }], [6]), { song, report } = trkImportSid(tune(regs));
+    sound(song);
+    const [i] = moves(song), saws = song.instruments.filter(x => x.steps.length === 1 && x.steps[0].wave === 0x21);
+    expect(moves(song)).toHaveLength(1); expect(saws).toHaveLength(2); expect(saws).toContain(i);
+    expect(i.bend.points[0].v / 32).toBeCloseTo(-3.4, 0); expect(i.bend.points[i.bend.points.length - 1].v).toBe(0);
+    expect(report.exactness).toBeGreaterThan(0.99); expect(inTune(song, regs, 0, 6)).toBeGreaterThan(0.97);
+  });
+
+  it('a note with a vibrato has it, though its instrument has a curve that does not swing', () => {
+    // (notes that are reached from a semitone below: short ones, and a few long ones, of which one swings after that)
+    const lead: Sound = (age, note, left) => ({ note, by: -Math.max(0, 1 - age / 6) + (note === 60 ? 0.28 * swing(age - 12, 3) : 0), wave: 0x20 | gate(left), ad: 0x09, sr: 0xa8 });
+    const line = Array.from({ length: 256 }, (_x, r) => (r % 32 < 16 ? (r % 4 ? null : 48 + (r * 5) % 11) : r % 32 > 16 ? null : r === 48 ? 60 : 50 + (r >> 5))), more = [...rows, ...rows, ...rows, ...rows];
+    const regs = registers([{ sound: lead, rows: line }, { sound: chord, rows: more }, { sound: bass, rows: more }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    const long = (row: number) => { const f = pitches(song, 0, row * 6 + 90).slice(row * 6 + 18); return Math.max(...f) - Math.min(...f); };
+    expect(long(48)).toBeGreaterThan(0.4); expect(long(48)).toBeLessThan(0.8); expect(long(16)).toBeLessThan(0.1); expect(inTune(song, regs, 0, 15)).toBeGreaterThan(0.97);
+  });
+
+  it('a step with a pitch of its own has no vibrato, and no curve that takes one away', () => {
+    const lead: Sound = (age, note, left) => (age >= 6 && age < 9 ? { note: 24, wave: 0x10 | gate(left), ad: 0x09, sr: 0xa8 } : { note, by: 0.5 * swing(age, 4), wave: 0x40 | gate(left), ad: 0x09, sr: 0xa8 });
+    const regs = registers([{ sound: lead, rows: Array.from({ length: 64 }, (_x, r) => (r % 8 ? null : 48 + (r * 5) % 13)) }, { sound: chord, rows }, { sound: bass, rows }], [6]), { song, report } = trkImportSid(tune(regs));
+    sound(song);
+    expect(song.instruments.find(i => i.steps.some(s => s.abs))!.steps).toMatchObject([{ wave: 0x41 }, { wave: 0x11, pitch: 24, abs: true, frames: 3 }, { wave: 0x41 }]);
+    expect(report.exactness).toBe(1); expect(inTune(song, regs, 0, 10)).toBeGreaterThan(0.97);
+  });
+
+  it('a note that slides up to its pitch just before a row is there in that row, and does not creep on to it', () => {
+    // (three semitones in five frames, in rows of eight, and a vibrato from the seventeenth frame on)
+    const lead: Sound = (age, note, left) => ({ note, by: -3 * Math.max(0, 1 - age / 5) + 0.4 * swing(age - 17, 4), wave: 0x20 | gate(left), ad: 0x09, sr: 0xa8 });
+    const line = Array.from({ length: 96 }, (_x, r) => (r % 16 ? null : 48 + (r * 5) % 11)), more = (part: (number | null)[]) => [...part, ...part].slice(0, 96), regs = registers([{ sound: lead, rows: line }, { sound: chord, rows: more(rows) }, { sound: bass, rows: more(rows) }], [8]), { song, report } = trkImportSid(tune(regs));
+    sound(song);
+    expect(report.exactness).toBeGreaterThan(0.99); expect(inTune(song, regs, 0, 50)).toBeGreaterThan(0.98);
+  });
+
+  it('an instrument that becomes several by its pitches has in each the pulse widths of its own notes', () => {
+    // (alike for half a second; then the ones go up a little and get a wide pulse, the others down and a narrow one)
+    const lead: Sound = (age, note, left) => { const x = Math.min(1, Math.max(0, age - 24) / 40), way = note % 2 ? 1 : -1; return { note, by: 0.45 * way * x, pulse: 0x800 + 0x600 * way * x, wave: 0x40 | gate(left), ad: 0x09, sr: 0xa8 }; };
+    const more = [...rows, ...rows, ...rows, ...rows], line = Array.from({ length: 256 }, (_x, r) => (r % 16 ? null : 48 + (r * 5 >> 4) % 11)), regs = registers([{ sound: lead, rows: line }, { sound: chord, rows: more }, { sound: bass, rows: more }], [6]), { song } = trkImportSid(tune(regs));
+    sound(song);
+    expect(moves(song)).toHaveLength(2); expect(inTune(song, regs, 0, 8)).toBeGreaterThan(0.95); expect(inWidth(song, regs, 0)).toBeGreaterThan(0.95);
+  });
+
+  it('a note with a vibrato and a pulse width of its own has both', () => {
+    const lead: Sound = (age, note, left) => ({ note, by: -Math.max(0, 1 - age / 3) + (note === 60 ? 0.28 * swing(age - 3, 3) : 0), pulse: note === 60 ? 0xc00 : 0x300, wave: 0x40 | gate(left), ad: 0x09, sr: 0xa8 });
+    const line = Array.from({ length: 256 }, (_x, r) => (r % 32 < 16 ? (r % 4 ? null : 48 + (r * 5) % 11) : r % 32 > 16 ? null : r === 48 ? 60 : 50 + (r >> 5))), more = [...rows, ...rows, ...rows, ...rows];
+    const regs = registers([{ sound: lead, rows: line }, { sound: chord, rows: more }, { sound: bass, rows: more }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    const f = pitches(song, 0, 48 * 6 + 80).slice(48 * 6 + 20);
+    expect(Math.max(...f) - Math.min(...f)).toBeGreaterThan(0.4); expect(inWidth(song, regs, 0, 48 * 6 + 1, 48 * 6 + 80)).toBe(1); expect(inWidth(song, regs, 0)).toBeGreaterThan(0.97);
+  });
+
+  it('long notes whose pulse width goes up and down do so to their end, also when the longest one stands still at its own', () => {
+    const lead: Sound = (age, note, left) => ({ note, pulse: Math.round(0x800 + 0x600 * swing(Math.min(age, 372), 6)), wave: 0x40 | gate(left), ad: 0x09, sr: 0xa8 });
+    const line = Array.from({ length: 256 }, (_x, r) => (r % 48 || r > 192 ? null : 48 + r / 16)), more = [...rows, ...rows, ...rows, ...rows], regs = registers([{ sound: lead, rows: line }, { sound: chord, rows: more }, { sound: drum, rows: more }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(song.instruments.find(i => i.pulse.loop >= 0 && i.pulse.points.length > 2)).toBeDefined(); expect(inWidth(song, regs, 0, 0, 192 * 6)).toBeGreaterThan(0.97);
+  });
+
+  it('a pulse width with more turns than a curve has handles does not stop in the middle of the long notes', () => {
+    // (it goes up in stairs, round the whole range; most of the notes are short, and say only where it begins)
+    const lead: Sound = (age, note, left) => ({ note, pulse: (0x600 + 0x70 * (age - Math.floor(age / 3))) & 0xfff, wave: 0x40 | gate(left), ad: 0x09, sr: 0xa8 });
+    const line = [...Array.from({ length: 16 }, () => 4), 6, 6, 12, 12].flatMap((n, k) => [48 + k % 12, ...Array.from({ length: n - 1 }, () => null)]), more = line.map((_x, r) => (r % 4 ? null : 40 + (r * 5) % 17));
+    const regs = registers([{ sound: lead, rows: line }, { sound: chord, rows: more }, { sound: drum, rows: more }], [6]), { song } = trkImportSid(tune(regs, { once: true })), n = line.length * 6;
+    sound(song); expect(inWidth(song, regs, 0, n - 2 * 72, n - 4)).toBeGreaterThan(0.95);
+  });
+
+  it('what stands on its semitones has none, nor has noise at the highest frequency there is', () => {
+    const hat: Sound = (age, _note, left) => ({ note: 95, wave: age < 4 ? 0x80 | gate(left) : 0x80, ad: 0x02, sr: 0x04 });
+    const { song } = trkImportSid(tune(registers([{ sound: bass, rows }, { sound: chord, rows }, { sound: hat, rows: beat }], [6])));
+    sound(song);
+    expect(moves(song)).toEqual([]);
+  });
+
+  it('a slide that goes on for seconds is no row of glides from note to note', () => {
+    const siren: Sound = (age, note, left) => ({ note, by: Math.min(20, age * 0.11), wave: 0x20 | gate(left), ad: 0x09, sr: 0xa8 });
+    const regs = registers([{ sound: siren, rows: Array.from({ length: 128 }, (_x, r) => (r % 32 ? null : 40)) }, { sound: chord, rows: [...rows, ...rows] }, { sound: bass, rows: [...rows, ...rows] }], [6]), { song, report } = trkImportSid(tune(regs));
+    sound(song);
+    const cmds = song.patterns.flatMap(p => p.rows).filter(r => r.cmd === CMD.glide).length;
+    expect(cmds).toBeLessThan(3); expect(report.exactness).toBeGreaterThan(0.98); expect(inTune(song, regs, 0, 12)).toBeGreaterThan(0.95);
+  });
+});
 
 describe('a .sid as a song', () => {
   it('a note at frequency 0 is none before the first real one (as The Last Ninja begins), and silence after it', () => {
@@ -317,6 +466,52 @@ describe('a .sid as a song', () => {
     sound(song);
     expect(song.instruments.map(i => i.tune).sort((a, b) => a - b)).toEqual([0, 0, 8]);
     expect(report.exactness).toBeGreaterThan(0.98);
+  });
+
+  it('a part of a note that dies away keeps its gate off, though others move as it does with theirs on', () => {
+    const chords = [[0, 4, 7], [0, 3, 8], [0, 5, 9], [0, 2, 6]], pad: Sound = (age, note) => ({ note: note + chords[(age / 24 | 0) % 4][age % 3], wave: 0x40 | (age < 96 ? 1 : 0), ad: 0x00, sr: 0xfc });
+    const rows = Array.from({ length: 128 }, (_x, r) => (r % 32 ? null : 40)), was = registers([{ sound: pad, rows }, { sound: bass, rows: BASS }], [6]), { song } = trkImportSid(tune(was));
+    sound(song);
+    expect(controls(song, 0, 700).map(c => c & 1)).toEqual(Array.from({ length: 700 }, (_x, t) => was[t * 25 + 4] & 1));
+  });
+
+  it('a note let go in its own row keeps its envelope: the row has no room for a command that says both', () => {
+    const stab: Sound = (age, note, left) => (note >= 60 ? { note, wave: 0x40 | (age < 2 ? 1 : 0), ad: 0x00, sr: 0x49 } : { note, wave: 0x40 | gate(left), ad: 0x00, sr: 0xa9 });
+    const rows = Array.from({ length: 128 }, (_x, r) => (r % 2 ? null : [40, 64, 43, 45, 40, 62, 47, 45][(r >> 1) % 8])), was = registers([{ sound: stab, rows }, { sound: bass, rows: BASS }], [8]), { song } = trkImportSid(tune(was)), e = new TrkEngine(song);
+    sound(song);
+    e.play(); e.tick(); e.tick();
+    for (let t = 0; t < 900; t++) { e.tick(); if (was[t * 25 + 6] === 0x49) expect([...e.regs[0].slice(4, 7)], `frame ${t}`).toEqual([...was.slice(t * 25 + 4, t * 25 + 7)]); }
+  });
+
+  it('a single hit of a drum stays let go, though the roll that has the same instrument opens its gate again', () => {
+    // (the roll has two hits, and the single one is silenced where the second would come)
+    const hit: Sound = (age, note) => ({ note: age === 1 ? 90 : note, wave: [0x01, 0x81][age] ?? 0x20, ad: 0x05, sr: 0x55 });
+    const drums: Sound = (age, note, left) => (note === 57 ? hit(age < 8 ? age % 4 : age, 50, left) : { ...hit(age, note, left), ...(age < 4 ? {} : { ad: 0, sr: 0 }) });
+    const rows = Array.from({ length: 128 }, (_x, r) => (r % 2 ? null : r % 8 ? 50 : 57)), was = registers([{ sound: drums, rows }, { sound: bass, rows: BASS }, { sound: chord, rows: CHORDS }], [13]), { song } = trkImportSid(tune(was));
+    sound(song);
+    expect(controls(song, 0, 1600).map(c => c & 1)).toEqual(Array.from({ length: 1600 }, (_x, t) => was[t * 25 + 4] & 1));
+  });
+
+  it('a note has a hard start where the player empties the envelope before it, also when it ends with that envelope itself', () => {
+    const swell: Sound = (age, note, left) => (left === 1 ? { note, wave: 0x40, ad: 0xff, sr: 0x00 } : note >= 48 ? { note, wave: 0x40 | (age < 14 ? 1 : 0), ad: 0xa0, sr: age < 6 ? 0x6e : 0x00 } : { note, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 });
+    const rows = Array.from({ length: 64 }, (_x, r) => (r % 4 ? null : r % 8 ? 50 + r % 5 : 30 + r % 7)), { song } = trkImportSid(tune(registers([{ sound: swell, rows }, { sound: bass, rows: BASS.slice(0, 64) }], [6])));
+    sound(song);
+    expect(song.instruments.filter(i => i.ad === 0xa0).map(i => i.restart)).toEqual(['hard']);
+  });
+
+  it('a single note held for long keeps its gate on, though the others of its sound are let go early', () => {
+    const lead: Sound = (age, note) => ({ note, wave: 0x20 | (age < (note === 55 ? 90 : 12) ? 1 : 0), ad: 0x09, sr: 0xa9 });
+    const rows = Array.from({ length: 128 }, (_x, r) => (r === 40 ? 55 : r > 40 && r < 60 ? null : r % 8 === 0 ? 48 : r % 8 === 3 ? 50 : null)), was = registers([{ sound: lead, rows }, { sound: bass, rows: BASS }], [6]), { song } = trkImportSid(tune(was, { once: true }));
+    sound(song);
+    expect(controls(song, 0, 740).map(c => c & 1)).toEqual(Array.from({ length: 740 }, (_x, t) => was[t * 25 + 4] & 1));
+  });
+
+  it('held notes keep their gate on, though a few short ones of another envelope sound almost as they do', () => {
+    // (the short ones let go by themselves after two frames: nothing in a held note's row would keep it on there)
+    const lead: Sound = (age, note, left) => note < 60 ? { note, wave: age ? 0x40 | gate(left) : 0x09, ad: 0x00, sr: 0x66 } : { note: note - (age ? 12 : 8), wave: age ? 0x40 | (age < 2 ? 1 : 0) : 0x31, ad: 0x00, sr: 0xac };
+    const line = [48, 50, 52, 53, 55, 60, 62, 64].flatMap(n => [n, _, _, _]), more = line.map((n, r) => (n == null ? n : 40 + (r * 5) % 17));
+    const { song } = trkImportSid(tune(registers([{ sound: lead, rows: line }, { sound: chord, rows: more }, { sound: bass, rows: more }], [6]), { once: true })), c = controls(song, 0, 8 * 24);
+    for (let n = 0; n < 5; n++) expect(c.slice(n * 24 + 1, n * 24 + 21).every(x => x === 0x41), `note ${n}`).toBe(true);
   });
 
   it('has the accent of a note whose attack is made short in the middle of it', () => {

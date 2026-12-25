@@ -37,9 +37,10 @@ export function pictureEnvelope(ad: number, sr: number, u: number): number {
 /** The picture of an instrument, `w` by `h`: an SVG path. (What is quiet is drawn larger than it is, as the ear has it:
  *  the fall of a drum is seen.) */
 export function instrumentPath(i: TrkInstrument, w: number, h: number): string {
-  const mid = h / 2, top = mid - 1, frames = i.steps.reduce((n, s) => n + s.frames, 0), once = i.stepLoop < 0;
-  // (the steps take some two thirds of the width when they are played once, else they go round; none is thinner than a line can show)
-  const px = Math.max(2.4, Math.min(8, w * (once ? 0.65 : 0.5) / frames));
+  const mid = h / 2, top = mid - 1, once = i.stepLoop < 0, way = once && i.bend.points.some(p => p.v) ? i.bend.points[i.bend.points.length - 1].t : 0;
+  // (the steps, or the way the pitch curve goes over them, take some two thirds of the width when they are played once,
+  // else they go round; none is thinner than a line can show)
+  const frames = Math.max(way, i.steps.reduce((n, s) => n + s.frames, 0)), px = Math.max(2.4, Math.min(8, w * (once ? 0.65 : 0.5) / frames));
   let n = 0, left = i.steps[0].frames * px, phase = 0, out = '', was = Infinity;
   const STEP = 0.5;
   for (let x = 0; x <= w; x += STEP) {
@@ -49,7 +50,7 @@ export function instrumentPath(i: TrkInstrument, w: number, h: number): string {
       phase = 0;
     }
     if (once && n === i.steps.length - 1) left = Infinity;
-    const s = i.steps[n], semis = s.abs ? s.pitch - 48 : s.pitch, period = Math.max(3.2, Math.min(16, 8 * Math.pow(2, -semis / 24)));
+    const s = i.steps[n], semis = (s.abs ? s.pitch - 48 : s.pitch) + curveAt(i.bend, x / px) / 32, period = Math.max(3.2, Math.min(16, 8 * Math.pow(2, -semis / 24)));
     const duty = Math.max(0.12, Math.min(0.88, curveAt(i.pulse, x / px) / 4096));
     const y = mid - cycle(s.wave, phase % 1, duty, x) * top * Math.max(0, pictureEnvelope(i.ad, i.sr, x / w)) ** 0.55, t = Math.round(y * 10) / 10;
     if (t !== was || x + STEP > w) out += `${out ? 'L' : 'M'}${Math.round(x * 10) / 10} ${t}`;

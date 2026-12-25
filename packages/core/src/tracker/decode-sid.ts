@@ -7,9 +7,9 @@
  * stretches in which every channel has one pattern going round.
  */
 import { psidTextOf } from '../c64/psid';
-import { FILTER_JOIN, INS, LAST_HANDLE, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_MORE, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, TRK_SIGNATURE, trkLastHandle } from './export-tables';
+import { FILTER_JOIN, INS, LAST_HANDLE, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_BEND, TRK_PLAYER_MORE, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, TRK_SIGNATURE, trkLastHandle } from './export-tables';
 import {
-  newInstrument, NOTE_OFF, PATTERN_ROWS_MAX, PATTERNS_MAX, SCENE_ROWS_MAX, SCENES_MAX, tidySong, trkVoices,
+  BEND_MAX, newInstrument, NOTE_OFF, PATTERN_ROWS_MAX, PATTERNS_MAX, SCENE_ROWS_MAX, SCENES_MAX, tidySong, trkVoices,
   type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSample, type TrkScene, type TrkSong, type TrkStep,
 } from './song';
 
@@ -31,7 +31,7 @@ function decode(sid: Uint8Array): TrkSong | null {
   const b = (a: number): number => { const i = a - load + at; need(a >= load && i < sid.length); return sid[i]; }, w = (a: number) => b(a) | (b(a + 1) << 8);
   for (let i = 0; i < TRK_SIGNATURE.length; i++) if (sid[at + 6 + i] !== TRK_SIGNATURE.charCodeAt(i)) return null;
   const version = sid[at + 11];
-  if (version < TRK_PLAYER_VERSION || version > TRK_PLAYER_MORE) return null;
+  if (version < TRK_PLAYER_VERSION || version > TRK_PLAYER_BEND) return null;
 
   // ---- where all is
   let p = w(load + 12);
@@ -40,21 +40,23 @@ function decode(sid: Uint8Array): TrkSong | null {
   const nIns = byte(), nSteps = byte(), nPulse = byte(), nCut = byte(), nPat = byte(), nSmp = byte();
   const address2 = word(), insAt = word(), stepAt = word(), pulseAt = word(), cutAt = word(), orderAt = word(), patAt = word(), smpAt = word();
   // the steps and the curves are in one table each, or in more
-  const more = version === TRK_PLAYER_MORE ? byte() : version === TRK_PLAYER_PARTS ? MORE.parts : 0, inParts = (more & MORE.parts) !== 0;
-  const tables = (n: number, from: number) => { const list = [{ n, from }]; if (inParts) for (let k = byte(); k > 0; k--) list.push({ n: byte(), from: word() }); return list; };
+  const more = version >= TRK_PLAYER_MORE ? byte() : version === TRK_PLAYER_PARTS ? MORE.parts : 0, inParts = (more & MORE.parts) !== 0;
+  const tables = (n: number, from: number, parts = inParts) => { const list = [{ n, from }]; if (parts) for (let k = byte(); k > 0; k--) list.push({ n: byte(), from: word() }); return list; };
   const stepTables = tables(nSteps, stepAt), pulseTables = tables(nPulse, pulseAt), cutTables = tables(nCut, cutAt);
+  // (the pitch curves' say it themselves)
+  const bends = version >= TRK_PLAYER_BEND, bendTables = bends ? tables(byte(), word(), true) : [];
   const sids: 1 | 2 = flags & 1 ? 2 : 1, clock = flags & 2 ? 'ntsc' : 'pal', vibrato = (flags & 4) !== 0, filter = (flags & 8) !== 0, sampleChannel = (flags & 16) !== 0, ends = (flags & 32) !== 0;
   const nv = trkVoices({ sids });
 
   // ---- the instruments
-  const curve = (first: number, cutoff: boolean, part: number): TrkCurve => {
-    const tables = cutoff ? cutTables : pulseTables;
+  const curve = (first: number, kind: 'pulse' | 'cutoff' | 'bend', part: number): TrkCurve => {
+    const tables = kind === 'cutoff' ? cutTables : kind === 'bend' ? bendTables : pulseTables;
     need(part < tables.length);
-    const { from: base, n } = tables[part], up = cutoff ? 5 : 4, max = cutoff ? 0x7ff : 0xfff;
+    const { from: base, n } = tables[part], up = kind === 'cutoff' ? 5 : kind === 'bend' ? 6 : 4, max = kind === 'cutoff' ? 0x7ff : kind === 'bend' ? BEND_MAX : 0xfff, min = kind === 'bend' ? -BEND_MAX : 0;
     const seg = (i: number) => {
       need(i < n);
       const [lo, hi, al, ah, left, next] = [0, 1, 2, 3, 4, 5].map(k => b(base + k * n + i));
-      return cutoff ? { v: (lo | (hi << 8)) >> 5, add: al | (ah << 8), left, next } : { v: lo | ((hi & 15) << 8), add: (hi >> 4) | (al << 4) | (ah << 12), left, next };
+      return kind === 'bend' ? { v: signed8(hi) * 32 + (lo >> 3), add: signed8(ah) * 0x800 + (al << 3) + (lo & 7), left, next } : kind === 'cutoff' ? { v: (lo | (hi << 8)) >> 5, add: al | (ah << 8), left, next } : { v: lo | ((hi & 15) << 8), add: (hi >> 4) | (al << 4) | (ah << 12), left, next };
     };
     const points: TrkCurve['points'] = [];
     let i = first, t = 0;
@@ -67,8 +69,8 @@ function decode(sid: Uint8Array): TrkSong | null {
       // (goes round: its last handle is there when it does not follow from the segment)
       const loop = s.next - first, one = s.v + s.add / (1 << up);
       need(loop >= 0 && loop < points.length);
-      const add = s.left === 1 && one <= max ? s.add : signed(s.add), more = i + 1 < n ? seg(i + 1) : null;
-      points.push({ t, v: more && !more.left && more.next === LAST_HANDLE ? more.v : trkLastHandle(s.v, add, s.left, up, points[loop].v, max) });
+      const add = kind === 'bend' || (s.left === 1 && one <= max) ? s.add : signed(s.add), more = i + 1 < n ? seg(i + 1) : null;
+      points.push({ t, v: more && !more.left && more.next === LAST_HANDLE ? more.v : trkLastHandle(s.v, add, s.left, up, points[loop].v, max, min) });
       return { points, loop };
     }
   };
@@ -78,8 +80,8 @@ function decode(sid: Uint8Array): TrkSong | null {
     const ad = next(), sr = next(), f = next(), first = next(), pulse = next();
     const vib = vibrato ? { speed: next(), depth: next(), delay: next() } : { speed: 0, depth: 3, delay: 0 };
     const use = filter ? next() : 0, resonance = filter ? next() >> 4 : 8, mode = filter ? next() >> 4 : 1;
-    const tune = more & MORE.tune ? signed8(next()) : 0;
-    const stepPart = stepTables.length > 1 ? next() : 0, pulsePart = pulseTables.length > 1 ? next() : 0, cutPart = cutTables.length > 1 ? next() : 0;
+    const tune = more & MORE.tune ? signed8(next()) : 0, bend = bends ? next() : 0;
+    const stepPart = stepTables.length > 1 ? next() : 0, pulsePart = pulseTables.length > 1 ? next() : 0, cutPart = cutTables.length > 1 ? next() : 0, bendPart = bendTables.length > 1 ? next() : 0;
     need(stepPart < stepTables.length);
     const { from: stepsFrom, n: stepsIn } = stepTables[stepPart];
     const steps: TrkStep[] = [];
@@ -94,8 +96,8 @@ function decode(sid: Uint8Array): TrkSong | null {
     }
     return {
       name: `Instrument ${i + 1}`, ad, sr, restart: f & INS.legato ? 'legato' : f & INS.hard ? 'hard' : 'soft', test: (f & INS.test) !== 0, steps, stepLoop,
-      pulse: curve(pulse, false, pulsePart), pulseGoesOn: (f & INS.goesOn) !== 0, vibrato: vib, tune,
-      filter: use ? { use: use === FILTER_JOIN ? 'join' : 'own', mode, resonance, cutoff: use === FILTER_JOIN ? newInstrument().filter.cutoff : curve(use - 1, true, cutPart) } : newInstrument().filter,
+      pulse: curve(pulse, 'pulse', pulsePart), pulseGoesOn: (f & INS.goesOn) !== 0, vibrato: vib, tune, bend: bend ? curve(bend - 1, 'bend', bendPart) : newInstrument().bend,
+      filter: use ? { use: use === FILTER_JOIN ? 'join' : 'own', mode, resonance, cutoff: use === FILTER_JOIN ? newInstrument().filter.cutoff : curve(use - 1, 'cutoff', cutPart) } : newInstrument().filter,
     };
   });
 

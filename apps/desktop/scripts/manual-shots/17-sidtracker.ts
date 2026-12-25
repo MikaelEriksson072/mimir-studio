@@ -130,6 +130,7 @@ export const SHOTS: Shot[] = [
       page => page.locator('.trk-panel.p-steps'),
       page => page.locator('.trk-panel.p-pulse'),
       page => page.locator('.trk-panel.p-filter'),
+      page => page.locator('.trk-panel.p-bend'),
       page => page.locator('.trk-panel.p-vib'),
     ],
   },

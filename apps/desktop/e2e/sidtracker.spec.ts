@@ -249,6 +249,65 @@ test('a song is typed, played, shaped with a handle, saved, opened, exported as 
   });
 });
 
+test('an instrument gets a pitch curve: a ready shape, moved by its handle, which its strip tells of and the song keeps', async ({ workDir, app, page }) => {
+  await openTracker(page);
+  const panel = page.getByRole('region', { name: 'Pitch curve', exact: true }), first = panel.getByRole('slider', { name: /^Pitch curve, handle 1 of / }), undo = bar(page).getByRole('button', { name: /^Undo/ });
+  const semis = async () => Number(/^\+(\d+) semitones?$/.exec(await first.getAttribute('aria-valuetext') ?? '')?.[1]);
+
+  await test.step('one press makes it fall from two octaves over the note, as a drum does', async () => {
+    await expect(first).toHaveAttribute('aria-valuetext', 'The note itself');
+    await panel.getByRole('button', { name: /^Pluck: from \+24 semitones down to the note/ }).click();
+    await expect(first).toHaveAttribute('aria-valuetext', '+24 semitones');
+    await expect(undo).toHaveAccessibleName('Undo: Shape: pluck');
+  });
+
+  await test.step('its first handle is dragged down by whole semitones, and a key moves it one', async () => {
+    const box = (await first.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const dy of [5, 14, 25]) await page.mouse.move(x, y + dy);
+    await page.mouse.up();
+    await expect(undo).toHaveAccessibleName('Undo: Pitch curve');
+    const at = await semis();
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(18);
+    await first.press('ArrowUp');
+    await expect.poll(semis).toBe(at + 1);
+  });
+
+  await test.step('one that stands between two semitones is drawn sideways, and keeps its pitch', async () => {
+    const fourth = panel.getByRole('slider', { name: /^Pitch curve, handle 4 of / });
+    await expect(fourth).toHaveAttribute('aria-valuetext', '+1.88 semitones at 120 ms');
+    const box = (await fourth.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (const dx of [5, 12, 20]) await page.mouse.move(x + dx, y + 1);
+    await page.mouse.up();
+    await expect(fourth).toHaveAttribute('aria-valuetext', /^\+1\.88 semitones at (1[4-9]|2\d)\d ms$/);
+  });
+
+  await test.step('folded beside another panel its strip says that there is one, and shows it', async () => {
+    const steps = page.getByRole('region', { name: 'Steps', exact: true }), strip = page.getByRole('button', { name: 'Show Pitch curve' });
+    await page.getByRole('button', { name: 'Steps: the whole width' }).click();
+    await expect(panel).toBeHidden();
+    await expect(strip).toHaveAttribute('title', 'Pitch curve: this instrument has one. Show it in the whole width');
+    await strip.click();
+    await expect(panel).toBeVisible();
+    await expect(steps).toBeHidden();
+    await page.getByRole('button', { name: 'All panels', exact: true }).click();
+    await expect(steps).toBeVisible();
+  });
+
+  await test.step('the song has it when it is saved', async () => {
+    const file = join(workDir, 'drum.mtrk'), at = await semis();
+    await stubDialogs(app, { save: file });
+    await fromTrkFile(page, /^Save\b(?! as)/);
+    await expect.poll(() => existsSync(file)).toBe(true);
+    const { bend } = (JSON.parse(readFileSync(file, 'utf8')) as { instruments: { bend: { points: { t: number; v: number }[]; loop: number } }[] }).instruments[0];
+    expect([bend.points[0], bend.points[bend.points.length - 1], bend.loop]).toEqual([{ t: 0, v: at * 32 }, { t: 12, v: 0 }, -1]);
+  });
+});
+
 test('clips are started live, and unsaved work is asked about before another song is opened', async ({ page }) => {
   await openTracker(page);
   await fromTrkFile(page, 'Open the demo song');

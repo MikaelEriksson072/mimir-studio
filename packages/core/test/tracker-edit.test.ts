@@ -5,7 +5,7 @@ import { SidChip } from '../src/c64/sid-chip';
 import { TrkEngine, type TrkTaken } from '../src/tracker/engine';
 import * as E from '../src/tracker/edit';
 import { trkSongFromTake, trkTakeResult } from '../src/tracker/take';
-import { CMD, curveAt, CUTOFF_MAX, emptyRow, newInstrument, newPattern, newSong, NOTE_OFF, PULSE_MAX, rowOf, rowText, songText, readSong, tidyCurve, tidyInstrument, tidySong, trkClock, trkFrame, type TrkCell, type TrkCurve, type TrkPattern, type TrkSample, type TrkSong } from '../src/tracker/song';
+import { BEND_MAX, CMD, curveAt, CUTOFF_MAX, emptyRow, newInstrument, newPattern, newSong, NOTE_OFF, PULSE_MAX, rowOf, rowText, songText, readSong, tidyCurve, tidyInstrument, tidySong, trkClock, trkFrame, type TrkCell, type TrkCurve, type TrkPattern, type TrkSample, type TrkSong } from '../src/tracker/song';
 
 const pattern = (len: number, rows: Record<number, string>, name = ''): TrkPattern => { const p = newPattern(len, name); for (const [k, t] of Object.entries(rows)) p.rows[+k] = rowOf(t); return p; };
 const sample = (name = 's'): TrkSample => ({ name, pcm: Int8Array.from({ length: 64 }, (_, i) => i), pcmRate: 8000, rate: 8000, from: 0, to: 64, loop: -1, gain: 100, dither: false });
@@ -327,15 +327,22 @@ describe('curves and steps', () => {
     expect(E.trkAddPoint(curve, 5)).toEqual({ points: [{ t: 0, v: 0 }, { t: 5, v: 50 }, { t: 10, v: 100 }, { t: 20, v: 50 }], loop: 2 }); expect(E.trkAddPoint(curve, 10, 3)).toBe(curve); expect(E.trkAddPoint(curve, 999, 3).points[3]).toEqual({ t: 274, v: 3 });
     expect(E.trkRemovePoint(curve, 1)).toEqual({ points: [{ t: 0, v: 0 }, { t: 20, v: 50 }], loop: -1 }); expect(E.trkRemovePoint(curve, 0)).toBe(curve); expect(E.trkSetLoop(curve, 2).loop).toBe(-1); expect(E.trkSetLoop(curve, 1.5).loop).toBe(-1); expect(E.trkSetLoop(curve, 0).loop).toBe(0);
   });
+  it('have handles under zero where they may: a pitch goes down from the note as well', () => {
+    const pitch: TrkCurve = { points: [{ t: 0, v: -100 }, { t: 10, v: 100 }], loop: -1 }, min = -BEND_MAX;
+    expect(E.trkMovePoint(pitch, 1, 10, -9999, BEND_MAX, { min }).points[1]).toEqual({ t: 10, v: min }); expect(E.trkMovePoint(pitch, 0, 0, -5, PULSE_MAX).points[0]).toEqual({ t: 0, v: 0 });
+    expect(E.trkAddPoint(pitch, 2, undefined, BEND_MAX, min).points[1]).toEqual({ t: 2, v: -60 }); expect(E.trkAddPoint(pitch, 20, -9999, BEND_MAX, min).points[2]).toEqual({ t: 20, v: min });
+    expect(E.trkRemovePoint(E.trkAddPoint(pitch, 5, -300, BEND_MAX, min), 1)).toEqual(pitch);
+    expect(E.trkShapeCurve('pluck', 12, -9999, 0, false, { max: BEND_MAX, min }).points.map(p => p.v)).toSatisfy((v: number[]) => v[0] === 0 && v[v.length - 1] === min && v.every((x, k) => !k || x < v[k - 1]));
+  });
   it('have shapes', () => {
     const at = (c: TrkCurve, ...t: number[]) => t.map(x => Math.round(curveAt(c, x)));
     expect(at(E.trkShapeCurve('triangle', 100, 0, 1000, true), 0, 25, 50, 100, 150)).toEqual([0, 500, 1000, 0, 1000]); expect(at(E.trkShapeCurve('rise', 1000, 0, 1000, false), 0, 500, 1000, 2000)).toEqual([0, 500, 1000, 1000]);
     expect(at(E.trkShapeCurve('saw', 11, 0, 100, true), 0, 5, 10, 11)).toEqual([0, 50, 100, 0]);
     const p = E.trkShapeCurve('pluck', 80, 100, 900, false); expect(at(p, 0, 80)).toEqual([900, 100]); expect(curveAt(p, 10)).toBeLessThan(620);
     expect(E.trkShapeCurve('random', 64, 0, 4095, true, { seed: 2 })).not.toEqual(E.trkShapeCurve('random', 64, 0, 4095, true, { seed: 3 }));
-    fc.assert(fc.property(fc.constantFrom(...E.TRK_SHAPES), fc.integer({ min: -5, max: 6000 }), fc.integer({ min: -10, max: 5000 }), fc.integer({ min: -10, max: 5000 }), fc.boolean(), fc.nat(1000), fc.constantFrom(PULSE_MAX, CUTOFF_MAX), (kind, n, lo, hi, loop, seed, max) => {
-      const c = E.trkShapeCurve(kind, n, lo, hi, loop, { seed, max });
-      expect(tidyCurve(c, max, 0)).toEqual(c); if (kind !== 'flat') expect(c.points[c.points.length - 1].t).toBe(Math.max(1, Math.min(5000, n)));
+    fc.assert(fc.property(fc.constantFrom(...E.TRK_SHAPES), fc.integer({ min: -5, max: 6000 }), fc.integer({ min: -2000, max: 5000 }), fc.integer({ min: -2000, max: 5000 }), fc.boolean(), fc.nat(1000), fc.constantFrom([PULSE_MAX, 0], [CUTOFF_MAX, 0], [BEND_MAX, -BEND_MAX]), (kind, n, lo, hi, loop, seed, [max, min]) => {
+      const c = E.trkShapeCurve(kind, n, lo, hi, loop, { seed, max, min });
+      expect(tidyCurve(c, max, 0, min)).toEqual(c); if (kind !== 'flat') expect(c.points[c.points.length - 1].t).toBe(Math.max(1, Math.min(5000, n)));
     }));
   });
   it('have steps that are changed, moved and taken out, the loop with them', () => {
@@ -372,12 +379,12 @@ describe('the envelope', () => {
 });
 
 describe('any edits one after the other', () => {
-  const n = fc.integer({ min: -3, max: 300 }), few = fc.integer({ min: -1, max: 7 }), op = fc.record({ what: fc.nat(37), a: few, b: few, x: n, y: n, z: n, f: fc.boolean() });
+  const n = fc.integer({ min: -3, max: 300 }), few = fc.integer({ min: -1, max: 7 }), op = fc.record({ what: fc.nat(41), a: few, b: few, x: n, y: n, z: n, f: fc.boolean() });
   /** an edit by its number */
   function edit(s: TrkSong, o: { what: number; a: number; b: number; x: number; y: number; z: number; f: boolean }): TrkSong {
     const { a, b, x, y, z, f } = o, range = { fromCh: a, toCh: b, fromRow: x, toRow: y }, one: E.TrkStepped | undefined = s.instruments[a], i = s.instruments[a];
     const ins = (v: Partial<typeof i>) => (i ? { ...s, instruments: s.instruments.map((q, k) => (k === a ? { ...q, ...v } : q)) } : s);
-    const steps = (g: (q: typeof i) => typeof i) => (one ? ins(g(i)) : s), pulse = (g: (c: TrkCurve) => TrkCurve) => (i ? ins({ pulse: g(i.pulse) }) : s), cutoff = (g: (c: TrkCurve) => TrkCurve) => (i ? ins({ filter: { ...i.filter, cutoff: g(i.filter.cutoff) } }) : s);
+    const steps = (g: (q: typeof i) => typeof i) => (one ? ins(g(i)) : s), pulse = (g: (c: TrkCurve) => TrkCurve) => (i ? ins({ pulse: g(i.pulse) }) : s), cutoff = (g: (c: TrkCurve) => TrkCurve) => (i ? ins({ filter: { ...i.filter, cutoff: g(i.filter.cutoff) } }) : s), bend = (g: (c: TrkCurve) => TrkCurve) => (i ? ins({ bend: g(i.bend) }) : s);
     switch (o.what) {
       case 0: return E.trkSetRow(s, a, x, { note: y, ins: b, cmd: z & 15, arg: z });
       case 1: return E.trkSetRowField(s, a, x, (['note', 'ins', 'cmd', 'arg'] as const)[y & 3], z);
@@ -416,6 +423,10 @@ describe('any edits one after the other', () => {
       case 34: return steps(q => E.trkInsertStep(E.trkSetStepFrames(q, b, x), y));
       case 35: return steps(q => E.trkRemoveStep(q, b));
       case 36: return steps(q => E.trkSetStepLoop(E.trkMoveStep(q, b, x), y % 4));
+      case 37: return bend(c => E.trkMovePoint(c, b, x + 0.4, (y - 150) * 20, BEND_MAX, { shift: f, min: -BEND_MAX }));
+      case 38: return bend(c => E.trkAddPoint(c, x, f ? undefined : (y - 150) * 20, BEND_MAX, -BEND_MAX));
+      case 39: return bend(c => E.trkSetLoop(E.trkRemovePoint(c, a), b));
+      case 40: return bend(() => E.trkShapeCurve(E.TRK_SHAPES[z % 7 | 0] ?? 'flat', x * 20, (y - 150) * 15, z * 5, f, { max: BEND_MAX, min: -BEND_MAX }));
       default: return { ...ins({ steps: E.trkStepsFromChord([x, y, z], x, y) , stepLoop: -1 }) };
     }
   }

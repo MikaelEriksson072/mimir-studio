@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { const g = globalThis as unknown as Record<string, unknown>; g.window ??= globalThis; g.requestAnimationFrame ??= (f: () => void) => { f(); return 0; }; });
 vi.mock('../src/lib/tracker-audio', () => ({ trkDo: vi.fn(), trkHooks: vi.fn(), trkLatency: vi.fn(), trkOther: vi.fn(), trkSong: vi.fn(), trkTell: vi.fn(), trkVolume: vi.fn(), trkDry: { count: 0 }, trkScope: () => false }));
 
-import { newInstrument, tidyCurve, tidyInstrument, trkPreset, WAVE, type TrkCurve, type TrkInstrument } from '@mimir/core';
+import { BEND_MAX, curveAt, newInstrument, tidyCurve, tidyInstrument, trkPreset, WAVE, type TrkCurve, type TrkInstrument } from '@mimir/core';
 import {
-  addHandle, CHORDS, chordOf, chordSteps, copyStep, curvePlace, curveSpan, cutoffHz, decayAt, decayTime, envAt, envPath, envPlaces, envY, filterDb, gripStep, nextWave, pickWave, pitchText, registerOf, resonanceGain, riseOf, setStepFixed,
-  shapedCurve, shiftCurve, stepPlaces, stepRange, timeText, timeTicks, valueAt, vibratoHz, vibratoSemis, waveAt, waveKind, waveName, wavePath,
+  addHandle, bendLook, bendText, CHORDS, chordOf, chordSteps, copyStep, CURVE_SHAPES, curveMax, curveMin, curvePlace, curveSpan, cutoffHz, decayAt, decayTime, envAt, envPath, envPlaces, envY, filterDb, gripStep, handValue, keyStep, keyValue, nextWave, pickWave,
+  pitchText, registerOf, resonanceGain, riseOf, setStepFixed, shapedCurve, shapeText, shiftCurve, stepPlaces, stepRange, timeText, timeTicks, valueAt, vibratoHz, vibratoSemis, waveAt, waveKind, waveName, wavePath,
 } from '../src/lib/tracker-draw';
 import { edit, editDone, editHeld, trk, undo } from '../src/store/tracker';
 
@@ -100,6 +100,94 @@ describe('curves', () => {
   it('have a time axis with few lines, all inside it', () => {
     for (const span of [10, 50, 330, 5000]) { const t = timeTicks(span, 50, 5); expect(t.length).toBeGreaterThan(0); expect(t.length).toBeLessThanOrEqual(5); expect(t.every(x => x.t < span)).toBe(true); }
     expect([6, 750, 1500, 24_000].map(timeText)).toEqual(['6 ms', '750 ms', '1.5 s', '24 s']);
+  });
+});
+
+describe('a pitch curve', () => {
+  const flat = curve(0, 0), shapes = CURVE_SHAPES.map(s => s.shape);
+  it('has the note in the middle and the most room round it, and a value is found again from its height', () => {
+    const at = (semis: number) => riseOf('bend', semis * 32);
+    expect([-48, 0, 48].map(at)).toEqual([0, 0.5, 1]);
+    for (let v = -BEND_MAX; v <= BEND_MAX; v++) expect(valueAt('bend', riseOf('bend', v))).toBe(v);
+    for (let s = 1; s < 48; s++) { expect(at(s) - at(s - 1)).toBeGreaterThan(at(s + 1) - at(s)); expect(at(s) + at(-s)).toBeCloseTo(1, 12); }
+    expect(at(1) - at(0)).toBeGreaterThan(0.06);
+    expect([-0.5, 1.5].map(r => valueAt('bend', r))).toEqual([-1536, 1536]);
+    expect((['pulse', 'cutoff', 'bend'] as const).map(k => [curveMin(k), curveMax(k)])).toEqual([[0, 4095], [0, 2047], [-1536, 1536]]);
+  });
+  it('is put by hand on whole semitones, or finely, and goes a semitone or an octave for a key', () => {
+    expect([45, 48, -10, -80, 1536].map(v => handValue('bend', v))).toEqual([32, 64, 0, -64, 1536]);
+    expect([handValue('bend', 45, true), handValue('pulse', 45), handValue('cutoff', 45)]).toEqual([45, 45, 45]);
+    expect((['bend', 'pulse', 'cutoff'] as const).map(k => [keyStep(k, false), keyStep(k, true)])).toEqual([[32, 384], [15, 255], [7, 127]]);
+    expect([64, -64, 0].map(v => [keyValue('bend', v, 1, false), keyValue('bend', v, -1, false), keyValue('bend', v, 1, true)])).toEqual([[96, 32, 448], [-32, -96, 320], [32, -32, 384]]);
+    // (from +2.63 to +3 and to +2, not past them)
+    expect([84, -84].map(v => [keyValue('bend', v, 1, false), keyValue('bend', v, -1, false)])).toEqual([[96, 64], [-64, -96]]);
+    expect([keyValue('pulse', 100, 1, false), keyValue('cutoff', 100, -1, true), keyValue('bend', 5, 1, false, true)]).toEqual([115, -27, 6]);
+  });
+  it('is drawn the larger the smaller it is, on scales that all have four octaves each way', () => {
+    expect([flat, curve(0, 0, 9, 96), curve(0, 0, 9, 80), curve(0, 0, 9, -64), curve(0, 0, 9, -20), curve(0, 8, 9, -8)].map(c => bendLook(c).scale)).toEqual([2, 2, 0.4, 0.4, 0.4, 0.12]);
+    // (a vibrato of a quarter of a semitone, in a picture 149 px high)
+    const high = (scale?: number) => (riseOf('bend', 8, scale) - 0.5) * 149;
+    expect(high()).toBeLessThan(3); expect(high(bendLook(curve(0, 8)).scale)).toBeGreaterThan(15);
+    for (const scale of [0.4, 0.12]) { for (let v = -BEND_MAX; v <= BEND_MAX; v++) expect(valueAt('bend', riseOf('bend', v, scale), scale)).toBe(v); expect([-1536, 1536].map(v => riseOf('bend', v, scale))).toEqual([0, 1]); }
+  });
+  it('that is small and stands between the semitones goes on doing so, and holds on to one only near it', () => {
+    expect([curve(0, 8, 9, -8), curve(0, 32, 9, 0), curve(0, 0, 9, 33), curve(0, 8, 9, 900), flat].map(c => bendLook(c).loose)).toEqual([true, false, true, false, false]);
+    const look = bendLook(curve(0, 8, 9, -8)), near = 3 / 149;
+    expect([3, 20, 31, 33, -29, -14].map(v => handValue('bend', v, false, near, look))).toEqual([3, 20, 32, 32, -32, -14]);
+    expect([1, -1, 0].map(v => handValue('bend', v, false, near, look))).toEqual([0, 0, 0]); expect(handValue('bend', 1, false, 0, look)).toBe(1);
+    expect([keyStep('bend', false, true), keyStep('bend', true, true)]).toEqual([1, 8]);
+  });
+  it('is put on every octave by a hand that goes a pixel at a time, whatever semitone it comes from', () => {
+    // (the picture as high as it is at first: at two octaves a pixel is more than a semitone)
+    const tall = 149, all = Array.from({ length: 97 }, (_, i) => i - 48), at = (s: number, px: number, near: number) => handValue('bend', valueAt('bend', riseOf('bend', s * 32) + px / tall), false, near) / 32;
+    const hits = (s: number, near: number) => { const got = new Set<number>(); for (let px = -tall; px <= tall; px++) got.add(at(s, px, near)); return [-36, -24, -12, 0, 12, 24, 36].every(o => got.has(o)); };
+    expect(all.filter(s => !hits(s, 1 / tall))).toEqual([]);
+    expect(all.filter(s => !hits(s, 0)).length).toBeGreaterThan(20);
+    // (and the semitones beside one can still be had near the note; one that is not moved stays what it is)
+    expect([11, 12, 13].map(s => at(s, 0, 1 / tall))).toEqual([11, 12, 13]);
+    expect(all.map(s => at(s, 0, 0))).toEqual(all);
+    expect(handValue('bend', 23 * 32 + 5, true, 1 / tall)).toBe(23 * 32 + 5);
+  });
+  it('has ready shapes that go from the note or end on it', () => {
+    expect(shapedCurve('flat', curve(0, 96), 'bend')).toEqual(flat);
+    expect(shapedCurve('rise', flat, 'bend')).toEqual(curve(0, -384, 10, 0));
+    expect(shapedCurve('fall', flat, 'bend')).toEqual(curve(0, 384, 10, 0));
+    expect(shapedCurve('triangle', flat, 'bend')).toEqual({ ...curve(0, 0, 12, 32, 24, 0), loop: 0 });
+    expect(shapedCurve('saw', flat, 'bend')).toEqual({ ...curve(0, 0, 24, 384, 25, 0), loop: 0 });
+    // (two octaves down in 12 frames, most of it in the first three)
+    const pluck = shapedCurve('pluck', flat, 'bend'), p = pluck.points;
+    expect([p[0], p[p.length - 1]]).toEqual([{ t: 0, v: 768 }, { t: 12, v: 0 }]);
+    expect(curveAt(pluck, 3)).toBeLessThan(768 / 3);
+  });
+  it('that moves gives a shape its length and its two outer values, and each is right as it is', () => {
+    for (const was of [flat, curve(0, 96), curve(0, 0, 1, 1), curve(0, -64, 30, 320), curve(0, 1536, 700, -1536)]) for (const shape of shapes) {
+      const c = shapedCurve(shape, was, 'bend');
+      expect(tidyCurve(c, BEND_MAX, 0, -BEND_MAX)).toEqual(c);
+      expect(c.loop).toBe(shape === 'triangle' || shape === 'saw' ? 0 : -1);
+    }
+    for (const shape of shapes.filter(s => s !== 'flat')) { const p = shapedCurve(shape, curve(0, -64, 30, 320), 'bend').points, vs = p.map(q => q.v); expect([p[p.length - 1].t, Math.min(...vs), Math.max(...vs)]).toEqual([30, -64, 320]); }
+    expect(shapedCurve('flat', curve(0, -64, 30, 320), 'bend')).toEqual(flat);
+  });
+  it('gives the shapes that are tried one after another as each is made, until a handle is moved', () => {
+    for (const a of shapes) for (const b of shapes) expect(shapedCurve(b, shapedCurve(a, flat, 'bend'), 'bend')).toEqual(shapedCurve(b, flat, 'bend'));
+    const rise = shapedCurve('rise', flat, 'bend');
+    expect(shapedCurve('pluck', { ...rise, points: [{ t: 0, v: -352 }, rise.points[1]] }, 'bend').points[0].v).toBe(0);
+    expect(shapeText(CURVE_SHAPES[5], rise, 'bend')).toBe('from +24 semitones down to the note, fast at first, as a drum falls');
+  });
+  it('says how far it is from the note, and what a ready shape does to it', () => {
+    expect([0, 11, -16, 32, -32, 224, -112, 84].map(bendText)).toEqual(['The note itself', '+34 cents', '−50 cents', '+1 semitone', '−1 semitone', '+7 semitones', '−3.5 semitones', '+2.63 semitones']);
+    expect(CURVE_SHAPES.map(s => shapeText(s, flat, 'bend'))).toEqual([
+      'the note itself, held', 'from −12 semitones up to the note, and stays', 'from +12 semitones down to the note, and stays', 'from the note up to +1 semitone and back, round and round',
+      'from the note up to +12 semitones, jumps back, round and round', 'from +24 semitones down to the note, fast at first, as a drum falls',
+    ]);
+    expect(shapeText(CURVE_SHAPES[1], curve(0, 32, 30, -64), 'bend')).toBe('from −2 semitones up to +1 semitone, and stays');
+    for (const kind of ['pulse', 'cutoff'] as const) expect(CURVE_SHAPES.map(s => shapeText(s, curve(0, 5), kind))).toEqual(CURVE_SHAPES.map(s => s.what));
+  });
+  it('goes under the note: handles more there, and all of it moved as far down as there is room', () => {
+    const c = curve(0, -640, 10, 320);
+    expect(addHandle(c, 5, BEND_MAX, undefined, -BEND_MAX)).toEqual({ curve: curve(0, -640, 5, -160, 10, 320), at: 1 });
+    expect(addHandle(c, 30, BEND_MAX, -1000, -BEND_MAX).curve.points[2]).toEqual({ t: 30, v: -1000 });
+    expect(shiftCurve(c, -5000, BEND_MAX, -BEND_MAX).points.map(p => p.v)).toEqual([-1536, -576]);
   });
 });
 

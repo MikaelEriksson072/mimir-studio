@@ -57,9 +57,10 @@ export interface TrkNow {
   liveScene: number; waitingScene: number; hold: number;
   /** the voices' envelopes, 0-255, and the SIDs' registers */
   levels: number[]; regs: Uint8Array[]; sample: number;
-  /** what each voice plays: its instrument, the step of it, and the frames its pulse curve has gone on (-1: a command holds
-   *  the width); and for each SID's filter the instrument it follows (0: none) and the frames that curve has gone on */
-  voices: { ins: number; step: number; pulse: number }[]; filters: { ins: number; at: number }[];
+  /** what each voice plays: its instrument, the step of it, the frames its pulse curve has gone on (-1: a command holds the
+   *  width), and those of its pitch curve with where it is (thirty-seconds of a semitone from the note); and for each SID's
+   *  filter the instrument it follows (0: none) and the frames that curve has gone on */
+  voices: { ins: number; step: number; pulse: number; bend: number; bent: number }[]; filters: { ins: number; at: number }[];
   /** the sample that plays (its place in the song's list, -1: none), and the instruments that are played by hand, a channel each (0: none) */
   sampleOf: number; hand: number[];
   /** the sound that is tried: its envelope, 0-255, and how far its sample has come, 0-1 (-1: none) */

@@ -3,7 +3,7 @@
  * c64/sid-chip.ts has them: the waveforms put together as it does, the envelope's rates and its bent decay, the
  * filter's response. No DOM here; every change gives a new object and leaves what it did not change as it was. */
 import {
-  CUTOFF_MAX, NOTE_MAX, noteName, POINTS_MAX, PULSE_MAX, SEGMENT_FRAMES_MAX, STEPS_MAX, trkAddPoint, trkClock, trkFrame, trkInsertStep, trkSetStepPitch, trkShapeCurve, trkStepsFromChord, WAVE,
+  BEND_MAX, CUTOFF_MAX, NOTE_MAX, noteName, POINTS_MAX, PULSE_MAX, SEGMENT_FRAMES_MAX, STEPS_MAX, trkAddPoint, trkClock, trkFrame, trkInsertStep, trkSetStepPitch, trkShapeCurve, trkStepsFromChord, WAVE,
   type SidModel, type TrkCurve, type TrkInstrument, type TrkShape, type TrkStep,
 } from '@mimir/core';
 
@@ -140,13 +140,49 @@ export const nextWave = (wave: number): number => {
 };
 
 // ---- curves ---------------------------------------------------------------------------------------------------------
-/** What a curve is of: the pulse width in even steps, or the cutoff, whose low end is where most of what is heard
- *  happens and has more of the height. */
-export type CurveKind = 'pulse' | 'cutoff';
-export const curveMax = (k: CurveKind): number => (k === 'pulse' ? PULSE_MAX : CUTOFF_MAX);
-/** how high (0-1) a value is drawn, and the value at a height */
-export const riseOf = (k: CurveKind, v: number): number => (k === 'pulse' ? v / PULSE_MAX : Math.sqrt(clamp(v, 0, CUTOFF_MAX) / CUTOFF_MAX));
-export const valueAt = (k: CurveKind, rise: number): number => { const r = clamp(rise, 0, 1); return Math.round(k === 'pulse' ? r * PULSE_MAX : r * r * CUTOFF_MAX); };
+/** What a curve is of: the pulse width in even steps; the cutoff, whose low end is where most of what is heard happens
+ *  and has more of the height; or the pitch, with the note itself in the middle and the most room for what is near it,
+ *  so that a semitone can be seen and four octaves each way fit. */
+export type CurveKind = 'pulse' | 'cutoff' | 'bend';
+export const curveMax = (k: CurveKind): number => (k === 'pulse' ? PULSE_MAX : k === 'cutoff' ? CUTOFF_MAX : BEND_MAX);
+export const curveMin = (k: CurveKind): number => (k === 'bend' ? -BEND_MAX : 0);
+/** a semitone as a pitch curve has it */
+const SEMI = 32;
+/** How a pitch curve is drawn and handled. `scale`: about so many semitones each way from the note have even steps, and what is
+ *  further away stands closer and closer: the smaller the curve the larger it is drawn, so that a vibrato of a tenth of a
+ *  semitone is seen as well as a drum that falls three octaves. `loose`: a small one that stands between the semitones (a
+ *  vibrato drawn finely, or out of a .sid) goes on doing so: its handles go anywhere, and hold on to a semitone only near it. */
+export interface BendLook { scale: number; loose: boolean }
+export const BEND_LOOK: BendLook = { scale: 2, loose: false };
+export function bendLook(c: TrkCurve): BendLook {
+  const far = Math.max(...c.points.map(p => Math.abs(p.v))) / SEMI;
+  return !far || far > 2.5 ? BEND_LOOK : { scale: far > 0.6 ? 0.4 : 0.12, loose: c.points.some(p => p.v % SEMI !== 0) };
+}
+/** how high (0-1) a value is drawn, and the value at a height; `scale`: a pitch curve's */
+export const riseOf = (k: CurveKind, v: number, scale = BEND_LOOK.scale): number => (k === 'pulse' ? v / PULSE_MAX : k === 'cutoff' ? Math.sqrt(clamp(v, 0, CUTOFF_MAX) / CUTOFF_MAX) : 0.5 + 0.5 * Math.asinh(v / SEMI / scale) / Math.asinh(BEND_MAX / SEMI / scale));
+export const valueAt = (k: CurveKind, rise: number, scale = BEND_LOOK.scale): number => { const r = clamp(rise, 0, 1); return Math.round(k === 'pulse' ? r * PULSE_MAX : k === 'cutoff' ? r * r * CUTOFF_MAX : Math.sinh((2 * r - 1) * Math.asinh(BEND_MAX / SEMI / scale)) * scale * SEMI) || 0; };
+/** A value as the hand puts it: a pitch at the nearest whole semitone, so that nothing is out of tune by accident, or
+ *  `fine` (Shift is held) where it is. An octave is taken from `near` (0-1 of the height) as well: far from the note a pixel
+ *  is more than a semitone, and the hand could go past it. In a loose curve a semitone is taken from `near` only. */
+export function handValue(k: CurveKind, v: number, fine = false, near = 0, { scale, loose } = BEND_LOOK): number {
+  if (k !== 'bend' || fine) return v;
+  const whole = Math.round(v / SEMI) * SEMI, octave = Math.round(v / SEMI / 12) * SEMI * 12, by = (to: number) => Math.abs(riseOf(k, to, scale) - riseOf(k, v, scale)) <= near;
+  return (by(octave) ? octave : loose && !by(whole) ? v : whole) || 0;
+}
+/** how far an arrow key moves a value, and with Shift: a pitch by a semitone and by an octave, in a loose curve by 3 cents
+ *  and by a quarter of a semitone */
+export const keyStep = (k: CurveKind, big: boolean, loose = false): number => (k !== 'bend' ? curveMax(k) >> (big ? 4 : 8) : loose ? (big ? SEMI / 4 : 1) : (big ? 12 : 1) * SEMI);
+/** what an arrow key makes of a value, up (1) or down (-1): a pitch between two semitones goes to the next of them, not past it */
+export function keyValue(k: CurveKind, v: number, way: number, big: boolean, loose = false): number {
+  const to = v + way * keyStep(k, big, loose);
+  return k !== 'bend' || loose ? to : (way > 0 ? Math.floor(to / SEMI) : Math.ceil(to / SEMI)) * SEMI || 0;
+}
+
+/** How far a pitch curve is from the note, in words: The note itself, +34 cents, −3.5 semitones. */
+export function bendText(v: number): string {
+  const far = Math.abs(v) / SEMI, sign = v < 0 ? '−' : '+';
+  return !v ? 'The note itself' : far < 1 ? `${sign}${Math.round(far * 100)} cents` : `${sign}${Number(far.toFixed(2))} semitone${far === 1 ? '' : 's'}`;
+}
 
 /** the frames a curve's picture is wide: all its handles and a little of what comes after them */
 export const curveSpan = (c: TrkCurve): number => { const end = c.points[c.points.length - 1].t; return c.points.length === 1 ? 50 : Math.max(10, end * 1.18 + 2); };
@@ -160,32 +196,53 @@ export function timeTicks(span: number, fps: number, about = 5): { t: number; te
 
 /** A handle more at a time (`v` left out: on the line as it is), at the nearest free frame. `at` says which one it is,
  *  -1: there is no room for it. */
-export function addHandle(c: TrkCurve, t: number, max: number, v?: number): { curve: TrkCurve; at: number } {
+export function addHandle(c: TrkCurve, t: number, max: number, v?: number, min = 0): { curve: TrkCurve; at: number } {
   const want = Math.max(1, Math.round(t)), taken = new Set(c.points.map(p => p.t)), x = [want, want - 1, want + 1].find(k => k > 0 && !taken.has(k));
   if (x === undefined || c.points.length >= POINTS_MAX) return { curve: c, at: -1 };
-  const curve = trkAddPoint(c, x, v, max);
+  const curve = trkAddPoint(c, x, v, max, min);
   return { curve, at: curve === c ? -1 : curve.points.findIndex(p => !c.points.includes(p)) };
 }
 /** the whole curve moved up or down, as far as there is room for all of it: its shape stays */
-export function shiftCurve(c: TrkCurve, by: number, max: number): TrkCurve {
-  const vs = c.points.map(p => p.v), d = clamp(Math.round(by), -Math.min(...vs), max - Math.max(...vs));
+export function shiftCurve(c: TrkCurve, by: number, max: number, min = 0): TrkCurve {
+  const vs = c.points.map(p => p.v), d = clamp(Math.round(by), min - Math.min(...vs), max - Math.max(...vs));
   return d ? { ...c, points: c.points.map(p => ({ ...p, v: p.v + d })) } : c;
 }
 
-export const CURVE_SHAPES: readonly { shape: TrkShape; name: string; what: string }[] = [
-  { shape: 'flat', name: 'Still', what: 'one value, held' },
-  { shape: 'rise', name: 'Rise', what: 'from low to high, and stays' },
-  { shape: 'fall', name: 'Fall', what: 'from high to low, and stays' },
-  { shape: 'triangle', name: 'Up and down', what: 'there and back, round and round' },
-  { shape: 'saw', name: 'Up again and again', what: 'rises, jumps back, round and round' },
-  { shape: 'pluck', name: 'Pluck', what: 'high at first, falls fast, then slowly' },
+/** The ready shapes. `pitch`: what each is of a pitch that stood still: so many frames long, and the semitones from the note
+ *  it is between. */
+export const CURVE_SHAPES: readonly { shape: TrkShape; name: string; what: string; pitch: readonly [number, number, number] }[] = [
+  { shape: 'flat', name: 'Still', what: 'one value, held', pitch: [1, 0, 0] },
+  { shape: 'rise', name: 'Rise', what: 'from low to high, and stays', pitch: [10, -12, 0] },
+  { shape: 'fall', name: 'Fall', what: 'from high to low, and stays', pitch: [10, 0, 12] },
+  { shape: 'triangle', name: 'Up and down', what: 'there and back, round and round', pitch: [24, 0, 1] },
+  { shape: 'saw', name: 'Up again and again', what: 'rises, jumps back, round and round', pitch: [25, 0, 12] },
+  { shape: 'pluck', name: 'Pluck', what: 'high at first, falls fast, then slowly', pitch: [12, 0, 24] },
 ];
+const goesRound = (shape: TrkShape): boolean => shape === 'triangle' || shape === 'saw';
+/** a pitch's ready shape as it is of a pitch that stood still */
+const readyBend = (shape: TrkShape): TrkCurve => {
+  const [long, from, to] = CURVE_SHAPES.find(s => s.shape === shape)?.pitch ?? [24, -1, 1];
+  return trkShapeCurve(shape, long, from * SEMI, to * SEMI, goesRound(shape), { max: BEND_MAX, min: -BEND_MAX });
+};
+const sameCurve = (a: TrkCurve, b: TrkCurve): boolean => a.loop === b.loop && a.points.length === b.points.length && a.points.every((p, k) => p.t === b.points[k].t && p.v === b.points[k].v);
 /** A ready shape in the curve's place: as long and between the same values as the one that was there, when that one moved. */
 export function shapedCurve(shape: TrkShape, was: TrkCurve, kind: CurveKind): TrkCurve {
-  const vs = was.points.map(p => p.v), low = Math.min(...vs), high = Math.max(...vs), moved = high - low > curveMax(kind) / 32;
-  const [lo, hi] = moved ? [low, high] : kind === 'pulse' ? [0x300, 0xa00] : [0x60, 0x200], end = was.points[was.points.length - 1].t;
-  const loop = shape === 'triangle' || shape === 'saw', long = end >= 4 ? Math.min(end, 2 * SEGMENT_FRAMES_MAX) : loop ? 100 : shape === 'pluck' ? 24 : 50;
+  const vs = was.points.map(p => p.v), low = Math.min(...vs), high = Math.max(...vs), end = was.points[was.points.length - 1].t, loop = goesRound(shape);
+  if (kind === 'bend') {
+    // (any pitch that moves is heard, and one held is the note itself. Shapes tried one after another are each as they are made:
+    // one that nobody has changed says nothing of what the next is to be)
+    const moved = high > low && shape !== 'flat' && !CURVE_SHAPES.some(s => sameCurve(readyBend(s.shape), was));
+    return moved ? trkShapeCurve(shape, clamp(end, 2, 2 * SEGMENT_FRAMES_MAX), low, high, loop, { max: BEND_MAX, min: -BEND_MAX }) : readyBend(shape);
+  }
+  const moved = high - low > curveMax(kind) / 32, [lo, hi] = moved ? [low, high] : kind === 'pulse' ? [0x300, 0xa00] : [0x60, 0x200];
+  const long = end >= 4 ? Math.min(end, 2 * SEGMENT_FRAMES_MAX) : loop ? 100 : shape === 'pluck' ? 24 : 50;
   return trkShapeCurve(shape, long, lo, shape === 'flat' ? was.points[0].v : hi, loop, { max: curveMax(kind) });
+}
+/** What a ready shape does here, as its button says it: to a pitch in semitones, as they are what is heard. */
+export function shapeText(s: typeof CURVE_SHAPES[number], was: TrkCurve, kind: CurveKind): string {
+  if (kind !== 'bend') return s.what;
+  const vs = shapedCurve(s.shape, was, kind).points.map(p => p.v), at = (v: number) => (v ? bendText(v) : 'the note'), low = at(Math.min(...vs)), high = at(Math.max(...vs)), up = `from ${low} up to ${high}`, down = `from ${high} down to ${low}`;
+  return { flat: 'the note itself, held', rise: `${up}, and stays`, fall: `${down}, and stays`, triangle: `${up} and back, round and round`, saw: `${up}, jumps back, round and round`, pluck: `${down}, fast at first, as a drum falls`, random: s.what }[s.shape];
 }
 /** the frame of its picture a curve is at when it has gone on for `age` frames: round its loop, or held at its end */
 export function curvePlace(c: TrkCurve, age: number): number {

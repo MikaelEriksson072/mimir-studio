@@ -14,16 +14,17 @@
  * What the song does not use is left out: patterns in no scene, instruments no row names, and the code of the player
  * for what no instrument and no row asks for (`uses`).
  */
-import { CMD, isEmptyRow, NOTE_MAX, NOTE_OFF, sampleNibbles, samplePeriod, SPEED_MIN, trkClock, trkVoices, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong } from './song';
+import { BEND_MAX, CMD, isEmptyRow, NOTE_MAX, NOTE_OFF, sampleNibbles, samplePeriod, SPEED_MIN, trkBends, trkClock, trkVoices, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong } from './song';
 
 /** the version of the player's tables, after its signature: the second when steps or curves are in more tables than one,
- *  the third when a song has late notes, instruments with fine tuning, or more than 63 of them (`MORE`: which) */
-export const TRK_PLAYER_VERSION = 1, TRK_PLAYER_PARTS = 2, TRK_PLAYER_MORE = 3;
-/** what the third version says it has: more tables than one, the instruments' fine tuning */
+ *  the third when a song has late notes, instruments with fine tuning, or more than 63 of them (`MORE`: which), the fourth
+ *  when instruments have a pitch curve (it may have all of that too) */
+export const TRK_PLAYER_VERSION = 1, TRK_PLAYER_PARTS = 2, TRK_PLAYER_MORE = 3, TRK_PLAYER_BEND = 4;
+/** what the third and the fourth version say they have: more tables than one, the instruments' fine tuning */
 export const MORE = { parts: 1, tune: 2 } as const;
-/** the steps, the pulse width's segments and the cutoff's that a table has room for: an instrument's filter is its
- *  segment and one, and two values of that are taken */
-export const STEPS_ROOM = 255, PULSES_ROOM = 255, CUTOFFS_ROOM = 253;
+/** the steps, the pulse width's segments, the cutoff's and the pitch's that a table has room for: an instrument's filter is
+ *  its segment and one, and two values of that are taken (its pitch curve too, and one) */
+export const STEPS_ROOM = 255, PULSES_ROOM = 255, CUTOFFS_ROOM = 253, BENDS_ROOM = 255;
 /** the player's signature, at its load address + 6 */
 export const TRK_SIGNATURE = 'MSTRK';
 
@@ -53,10 +54,12 @@ export interface TrkTableInstrument {
   /** its first step and its pulse curve's first segment, in the tables they are in (`stepPart`, …) */
   step: number;
   pulse: number;
-  /** which of the tables its steps, its pulse curve and its cutoff curve are in */
-  stepPart: number; pulsePart: number; cutPart: number;
+  /** which of the tables its steps, its pulse curve, its cutoff curve and its pitch curve are in */
+  stepPart: number; pulsePart: number; cutPart: number; bendPart: number;
   vibSpeed: number; vibDepth: number; vibDelay: number;
   tune: number;
+  /** its pitch curve's first segment and one (0: it has none) */
+  bend: number;
   filter: number; resonance: number; mode: number;
 }
 export interface TrkTablePattern { name: string; rows: number; data: number[] }
@@ -76,8 +79,8 @@ export interface TrkTableSample {
 export interface TrkPlayerUses {
   vibrato: boolean; vibratoCmd: boolean; slide: boolean; updown: boolean; glide: boolean; filter: boolean; forced: boolean; cut: boolean;
   goesOn: boolean; legato: boolean; plainStart: boolean;
-  /** notes that start after their row does, instruments with fine tuning, instruments with a number over 63 */
-  late: boolean; tune: boolean; manyIns: boolean;
+  /** notes that start after their row does, instruments with fine tuning, with a pitch curve, with a number over 63 */
+  late: boolean; tune: boolean; bend: boolean; manyIns: boolean;
   /** a row may be three frames long: the frame a pattern's end is looked for in is not there */
   quick: boolean;
   /** the commands the voices' rows have, a bit each */
@@ -98,6 +101,7 @@ export interface TrkTables {
   steps: TrkTableStep[][];
   pulses: TrkTableSegment[][];
   cutoffs: TrkTableSegment[][];
+  bends: TrkTableSegment[][];
   patterns: TrkTablePattern[];
   /** the voices' order lists, and the samples' last when the song has any */
   orders: TrkOrder[];
@@ -114,10 +118,10 @@ const mod = (v: number, m: number) => ((v % m) + m) % m;
 export const trkSlope = (from: number, to: number, frames: number, up: number): number => Math.trunc(((to - from) * (1 << up)) / frames);
 /** The last handle of a curve that goes round, from what is added on the way to it: the value it goes round to when
  *  that fits, else the least that does. */
-export function trkLastHandle(from: number, add: number, frames: number, up: number, round: number, max: number): number {
+export function trkLastHandle(from: number, add: number, frames: number, up: number, round: number, max: number, min = 0): number {
   if (trkSlope(from, round, frames, up) === add) return round;
-  let v = Math.max(0, Math.min(max, from + Math.trunc(add * frames / (1 << up))));
-  while (v > 0 && trkSlope(from, v - 1, frames, up) >= add) v--;
+  let v = Math.max(min, Math.min(max, from + Math.trunc(add * frames / (1 << up))));
+  while (v > min && trkSlope(from, v - 1, frames, up) >= add) v--;
   while (v < max && trkSlope(from, v, frames, up) < add) v++;
   return v;
 }
@@ -238,7 +242,7 @@ export function trkCompile(song: TrkSong): TrkTables {
   const smpOf = new Map([...usedSamples].sort((a, b) => a - b).map((n, i) => [n, i + 1]));
 
   // ---- the patterns
-  const uses: TrkPlayerUses = { vibrato: false, vibratoCmd: false, slide: false, updown: false, glide: false, filter: false, forced: false, cut: false, goesOn: false, legato: false, plainStart: false, late: false, tune: false, manyIns: insOf.size > PACK.insMax, quick: song.speed.includes(SPEED_MIN), commands: 0, sampleCommands: 0 };
+  const uses: TrkPlayerUses = { vibrato: false, vibratoCmd: false, slide: false, updown: false, glide: false, filter: false, forced: false, cut: false, goesOn: false, legato: false, plainStart: false, late: false, tune: false, bend: false, manyIns: insOf.size > PACK.insMax, quick: song.speed.includes(SPEED_MIN), commands: 0, sampleCommands: 0 };
   const patterns = raws.map(p => {
     for (const r of p.rows) if (r.cmd) {
       if (p.sample) uses.sampleCommands |= 1 << r.cmd; else uses.commands |= 1 << r.cmd;
@@ -252,8 +256,11 @@ export function trkCompile(song: TrkSong): TrkTables {
 
   // ---- the instruments, their steps and curves
   interface Place { part: number; at: number }
-  const steps: TrkTableStep[][] = [[]], pulses: TrkTableSegment[][] = [[]], cutoffs: TrkTableSegment[][] = [[]];
-  const stepsAt = new Map<string, Place>(), curvesAt = [new Map<string, Place>(), new Map<string, Place>()];
+  const steps: TrkTableStep[][] = [[]], pulses: TrkTableSegment[][] = [[]], cutoffs: TrkTableSegment[][] = [[]], bends: TrkTableSegment[][] = [[]];
+  const stepsAt = new Map<string, Place>();
+  /** a kind of curve: its tables and their room, the curves in them, its range and the bits under a value */
+  const kind = (parts: TrkTableSegment[][], room: number, up: number, max: number, min = 0) => ({ parts, room, up, max, min, seen: new Map<string, Place>() });
+  const PULSE = kind(pulses, PULSES_ROOM, 4, 0xfff), CUTOFF = kind(cutoffs, CUTOFFS_ROOM, 5, 0x7ff), BEND = kind(bends, BENDS_ROOM, 6, BEND_MAX, -BEND_MAX);
   /** the first of the tables with room for `n` more, for what belongs together is in one: a new one when none has it */
   const roomFor = (n: number, parts: unknown[][], room: number): Place => {
     let part = parts.findIndex(x => x.length + n <= room);
@@ -272,11 +279,11 @@ export function trkCompile(song: TrkSong): TrkTables {
     stepsAt.set(key, place);
     return place;
   };
-  const addCurve = (c: TrkCurve, cutoff: boolean, name: string): Place => {
-    const key = JSON.stringify([c.points, c.loop]), seen = curvesAt[cutoff ? 1 : 0], was = seen.get(key);
+  const addCurve = (c: TrkCurve, { parts, room, up, max, min, seen }: ReturnType<typeof kind>, name: string): Place => {
+    const key = JSON.stringify([c.points, c.loop]), was = seen.get(key);
     if (was !== undefined) return was;
     // (its segments by themselves first: how many they are says which table has room for them)
-    const to: TrkTableSegment[] = [], up = cutoff ? 5 : 4, p = c.points, last = p.length - 1;
+    const to: TrkTableSegment[] = [], p = c.points, last = p.length - 1;
     for (let k = 0; k < last; k++) {
       const left = p[k + 1].t - p[k].t;
       to.push({ value: p[k].v, add: trkSlope(p[k].v, p[k + 1].v, left, up), left, next: k + 1 === last && c.loop >= 0 ? c.loop : k + 1, of: name });
@@ -284,17 +291,18 @@ export function trkCompile(song: TrkSong): TrkTables {
     if (c.loop < 0) to.push({ value: p[last].v, add: 0, left: 0, next: 0, of: name });
     else {
       const s = to[to.length - 1];
-      if (trkLastHandle(s.value, s.add, s.left, up, p[c.loop].v, cutoff ? 0x7ff : 0xfff) !== p[last].v) to.push({ value: p[last].v, add: 0, left: 0, next: LAST_HANDLE, of: name });
+      if (trkLastHandle(s.value, s.add, s.left, up, p[c.loop].v, max, min) !== p[last].v) to.push({ value: p[last].v, add: 0, left: 0, next: LAST_HANDLE, of: name });
     }
-    const parts = cutoff ? cutoffs : pulses, place = roomFor(to.length, parts, cutoff ? CUTOFFS_ROOM : PULSES_ROOM);
+    const place = roomFor(to.length, parts, room);
     parts[place.part].push(...to.map(s => (s.left ? { ...s, next: place.at + s.next } : s)));
     seen.set(key, place);
     return place;
   };
   const instruments = [...insOf.keys()].map((n): TrkTableInstrument => {
-    const i = song.instruments[n - 1], step = addSteps(i), pulse = addCurve(i.pulse, false, i.name), cutoff = i.filter.use === 'own' ? addCurve(i.filter.cutoff, true, i.name) : null;
+    const i = song.instruments[n - 1], step = addSteps(i), pulse = addCurve(i.pulse, PULSE, i.name), cutoff = i.filter.use === 'own' ? addCurve(i.filter.cutoff, CUTOFF, i.name) : null, bend = trkBends(i) ? addCurve(i.bend, BEND, i.name) : null;
     if (i.vibrato.speed) uses.vibrato = true;
     if (i.tune) uses.tune = true;
+    if (bend) uses.bend = true;
     if (i.filter.use !== 'off') uses.filter = true;
     if (i.pulseGoesOn) uses.goesOn = true;
     if (i.restart === 'legato') uses.legato = true;
@@ -302,8 +310,8 @@ export function trkCompile(song: TrkSong): TrkTables {
     return {
       name: i.name, ad: i.ad, sr: i.sr,
       flags: (i.restart === 'legato' ? INS.legato : i.restart === 'hard' ? INS.hard : 0) | (i.pulseGoesOn ? INS.goesOn : 0) | (i.test ? INS.test : 0),
-      step: step.at, pulse: pulse.at, stepPart: step.part, pulsePart: pulse.part, cutPart: cutoff?.part ?? 0,
-      vibSpeed: i.vibrato.speed, vibDepth: i.vibrato.depth, vibDelay: i.vibrato.delay, tune: i.tune,
+      step: step.at, pulse: pulse.at, stepPart: step.part, pulsePart: pulse.part, cutPart: cutoff?.part ?? 0, bendPart: bend?.part ?? 0,
+      vibSpeed: i.vibrato.speed, vibDepth: i.vibrato.depth, vibDelay: i.vibrato.delay, tune: i.tune, bend: bend ? bend.at + 1 : 0,
       filter: i.filter.use === 'off' ? FILTER_OFF : cutoff ? cutoff.at + 1 : FILTER_JOIN,
       resonance: i.filter.use === 'off' ? 0 : i.filter.resonance, mode: i.filter.use === 'off' ? 0 : i.filter.mode,
     };
@@ -318,13 +326,14 @@ export function trkCompile(song: TrkSong): TrkTables {
     return { name: s.name, ...packNibbles(nib.data, nib.loop), rate: s.rate, periods };
   });
   return {
-    song, voices: nv, ends: song.loop < 0, rows: song.scenes.reduce((n, s) => n + s.rows, 0), uses, instruments, steps, pulses, cutoffs, patterns, orders, hasSampleChannel: sampleRows,
+    song, voices: nv, ends: song.loop < 0, rows: song.scenes.reduce((n, s) => n + s.rows, 0), uses, instruments, steps, pulses, cutoffs, bends, patterns, orders, hasSampleChannel: sampleRows,
     samples, rates, firstNote: samples.length ? firstNote : 0,
   };
 }
 
 /** a segment as the player has it: the pulse width's value and addition in 12 bits and four more under them, the
- *  cutoff's in 11 and five more */
+ *  cutoff's in 11 and five more; the pitch's value as whole semitones and thirty-seconds, and its addition with six bits
+ *  more under that, the lowest three beside the thirty-seconds */
 export function trkPulseBytes(s: TrkTableSegment): [number, number, number, number] {
   const a = mod(s.add, 0x10000);
   return [s.value & 0xff, (s.value >> 8) | ((a & 15) << 4), (a >> 4) & 0xff, a >> 12];
@@ -332,4 +341,7 @@ export function trkPulseBytes(s: TrkTableSegment): [number, number, number, numb
 export function trkCutoffBytes(s: TrkTableSegment): [number, number, number, number] {
   const a = mod(s.add, 0x10000), v = s.value << 5;
   return [v & 0xff, v >> 8, a & 0xff, a >> 8];
+}
+export function trkBendBytes(s: TrkTableSegment): [number, number, number, number] {
+  return [((s.value & 31) << 3) | (s.add & 7), (s.value >> 5) & 0xff, (s.add >> 3) & 0xff, (s.add >> 11) & 0xff];
 }

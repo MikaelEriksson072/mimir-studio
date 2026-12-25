@@ -12,6 +12,7 @@ import { TrkEngine } from './engine';
 import { trkRecordSid, trkSidHeader, type TrkRecordOptions, type TrkRecording } from './import-record';
 import { trkPlayedRises } from './import-levels';
 import { trkRowGrid, type TrkRowGrid } from './import-rows';
+import { trkBendsOf, trkSwayFrom } from './import-bend';
 import { shared, trkByChance, trkCutoffOf, trkEarly, trkLate, trkLevels, trkPlayedSteps, trkPulseGoesOn, trkPulseOf, trkGates, trkSortNotes, trkTuning, trkVoiceNotes, type TrkHeardNote, type TrkKind, type TrkVoiceTrace } from './import-voice';
 import {
   CMD, emptyRow, INSTRUMENTS_MAX, isEmptyRow, newInstrument, newSong, NOTE_MAX, NOTE_OFF, PATTERNS_MAX, SCENES_MAX, SPEED_MAX, SPEED_MIN, tidySong, TUNE_MAX, trkClock, trkFrequencies, type TrkCell, type TrkInstrument, type TrkPattern, type TrkRow, type TrkScene, type TrkSong,
@@ -98,7 +99,7 @@ export function trkImportSid(sid: Uint8Array, opts: TrkImportOptions = {}): { so
   for (let v = 0; v < nv; v++) { const x = trkVoiceNotes(voices[v], v, rows); all.push(...sounding(voices[v], late && x.notes.length > 1 ? x.notes.filter(n => n.from < last - 3) : x.notes, mute)); beside += x.beside; }
   const heard = new Set(all.filter(n => n.count.some(c => c > 0)).map(n => n.voice)).size;
   if (!heard) throw new Error('There is nothing to take from this .sid: no note starts in it');
-  const spare = mute.length || cutOff.length ? 1 : 0, most = INSTRUMENTS_MAX - spare, { kinds, forced } = trkSortNotes(voices, all, most);
+  const spare = mute.length || cutOff.length ? 1 : 0, most = INSTRUMENTS_MAX - spare, { kinds, forced } = trkSortNotes(voices, all, most, rows);
   // which of the shortest notes had an attack, as the tune is heard: told by its run in the player's C64 where it is a
   // matter of chance
   let rises = rec.rises;
@@ -108,7 +109,7 @@ export function trkImportSid(sid: Uint8Array, opts: TrkImportOptions = {}): { so
   silence(kinds, mute); all.push(...mute);
   const filter = filters(rec, total, at);
   // (the silence that is still to come has its place)
-  shape(voices, kinds, filter, INSTRUMENTS_MAX - (mute.length ? 0 : spare));
+  shape(voices, kinds, filter, INSTRUMENTS_MAX - (mute.length ? 0 : spare), rec.clock);
   let quiet = kinds.findIndex(k => k.ins.name === 'Silence');
   if (cutOff.length && quiet < 0) quiet = kinds.push(silent(0, 0)) - 1;
 
@@ -252,12 +253,24 @@ function split(kinds: TrkKind[], of: (k: TrkKind, n: TrkHeardNote, t: number) =>
     for (const g of big.slice(1)) { if (kinds.length >= max) { k.notes.push(...g); continue; } kinds.push({ ...k, ins: { ...k.ins }, notes: g, like: k.like ?? k }); }
   }
 }
-function shape(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], filter: Filter[], max: number): void {
+function shape(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], filter: Filter[], max: number, clock: 'pal' | 'ntsc'): void {
   const pulses = (k: TrkKind) => k.ins.steps.some(s => s.wave & 0x40), sid = (n: TrkHeardNote) => filter[(n.voice / 3) | 0];
   split(kinds, (_, n, t) => trkLate(voices[n.voice].pulse, n, t), 0x90, max, k => pulses(k) && !trkPulseGoesOn(voices, k.notes) && shared(k.notes, (n, t) => trkLate(voices[n.voice].pulse, n, t), 64).alike < 0.9);
   split(kinds, (_, n, t) => trkLate(sid(n).cutoff, n, t), 60, max, k => k.route && shared(k.notes, (n, t) => trkLate(sid(n).cutoff, n, t), 32).alike < 0.92);
-  for (const k of kinds) {
+  /** the pulse widths of an instrument's notes, and what they do with the filter */
+  const curves = (k: TrkKind): void => {
     trkPulseOf(voices, k);
+    if (!k.route) return;
+    const line = shared(k.notes, (n, t) => trkLate(sid(n).cutoff, n, t), 24), ways = new Map<number, number>();
+    for (const n of k.notes) for (let t = n.from; t < n.from + Math.min(n.len, 24); t++) { const x = (sid(n).res[t] << 4) | sid(n).mode[t]; ways.set(x, (ways.get(x) ?? 0) + 1); }
+    const [kind] = [...ways].reduce((a, b) => (b[1] > a[1] ? b : a));
+    k.ins.filter = {
+      use: line.alike > 0.6 ? 'own' : 'join', mode: kind & 7, resonance: kind >> 4,
+      cutoff: trkCutoffOf(line.alike > 0.6 ? line.y : [line.y[0]]),
+    };
+  };
+  for (const k of kinds) {
+    curves(k);
     // the vibrato most of its longer notes have
     const long = k.notes.filter(n => n.len > 14), shaken = long.filter(n => n.vibrato);
     if (shaken.length * 2 > long.length) {
@@ -266,16 +279,12 @@ function shape(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], filter: Filte
     }
     const hard = k.notes.filter(n => n.hard).length;
     if (k.ins.restart !== 'legato') k.ins.restart = hard * 2 >= k.notes.length ? 'hard' : 'soft';
-    if (!k.route) continue;
-    const line = shared(k.notes, (n, t) => trkLate(sid(n).cutoff, n, t), 24), ways = new Map<number, number>();
-    for (const n of k.notes) for (let t = n.from; t < n.from + Math.min(n.len, 24); t++) { const x = (sid(n).res[t] << 4) | sid(n).mode[t]; ways.set(x, (ways.get(x) ?? 0) + 1); }
-    const [kind] = [...ways].reduce((a, b) => (b[1] > a[1] ? b : a));
-    k.ins.filter = {
-      use: line.alike > 0.6 ? 'own' : 'join', mode: kind & 7, resonance: kind >> 4,
-      cutoff: trkCutoffOf(line.alike > 0.6 ? line.y : [line.y[0]]),
-    };
   }
+  const was = new Map(kinds.map(k => [k, k.notes.length]));
   tunings(voices, kinds, max);
+  trkBendsOf(voices, kinds, max, clock);
+  // (one that became several: each has the widths and the cutoff of its own notes)
+  for (const k of kinds) if (was.get(k) !== k.notes.length) curves(k);
   // one that is another but for a few steps of its curves' beginning is not looked for: the most played come first
   kinds.sort((a, b) => b.notes.length - a.notes.length);
   kinds.forEach((k, i) => { for (const n of k.notes) n.ins = i; });
@@ -341,9 +350,14 @@ function write(w: Work): void {
       line[t.row] = { note, ins: 0, cmd: CMD.glide, arg: t.frames ? Math.max(1, Math.min(255, Math.round(t.by / 4))) : 0 };
     }
     if (n.off >= n.end) continue;
-    // let go by the instrument itself?
-    const age = n.off - n.from, p = trkPlayedSteps(k.ins, age + 2).wave;
-    if (!(p[age] & 1) || (age > 0 && !(p[age - 1] & 1))) continue;
+    // let go by the instrument itself? (One that opens its gate again, as for the hits of a roll, where this note stays let
+    // go has to have it from the row)
+    const age = n.off - n.from, p = trkPlayedSteps(k.ins, Math.max(age + 2, n.len)).wave, own = w.voices[n.voice].ctrl;
+    if (!(p[age] & 1) || (age > 0 && !(p[age - 1] & 1))) {
+      let again = 0;
+      if (k.ins.restart !== 'legato') for (let t = age + 1; t < n.len; t++) if (p[t] & 1) again += own[n.from + t] & 1 ? -1 : 1;
+      if (again <= 0) continue;
+    }
     const off = n.off - late;
     let r = n.row;
     while (r + 1 < w.count && rows[r + 1] <= off) r++;
@@ -424,16 +438,33 @@ function compare(w: Work, played: Uint8Array[], rows: number): { note: number; g
 /** What the song misses put into rows that have room for a command. Each kind of command stays only when it helps. */
 function repair(w: Work): void {
   let now = record(straight(w), w.count), good = compare(w, now, w.count);
-  const attempt = (put: () => number) => {
+  const byVoice = w.voices.map((_, v) => w.notes.filter(n => n.voice === v).sort((a, b) => a.row - b.row));
+  /** the wrong frames of each note */
+  const misses = (played: Uint8Array[]): number[][] => byVoice.map((notes, v) => {
+    const x = w.voices[v], from = w.rows[0], out = notes.map(() => 0);
+    for (let i = 0; i < notes.length; i++) {
+      const b = Math.min(i + 1 < notes.length ? w.rows[notes[i + 1].row] : x.n, from + played.length);
+      for (let t = w.rows[notes[i].row]; t < b; t++) if (x.level[t] && ((ctrlOf(played[t - from], v) ^ x.ctrl[t]) & 0xf0 || Math.abs(w.semi[freqOf(played[t - from], v)] - x.pitch[t]) > 0.5)) out[i]++;
+    }
+    return out;
+  });
+  const attempt = (put: () => number, single = false) => {
     const was = w.cells.map(c => c.slice());
     if (!put()) return;
-    const next = record(straight(w), w.count), g = compare(w, next, w.count);
+    let next = record(straight(w), w.count), g = compare(w, next, w.count);
+    // (a command of a note's own goes where it makes that note worse)
+    if (single) {
+      const a = misses(now), b = misses(next);
+      let some = false;
+      byVoice.forEach((notes, v) => notes.forEach((n, i) => { if (b[v][i] <= a[v][i]) return; const to = i + 1 < notes.length ? notes[i + 1].row : w.count; for (let r = n.row; r < to; r++) w.cells[v][r] = was[v][r]; some = true; }));
+      if (some) { next = record(straight(w), w.count); g = compare(w, next, w.count); }
+    }
     if (g.note < good.note - 0.0005) { w.cells = was; return; }
     now = next; good = g;
   };
-  attempt(() => vibratos(w));
+  attempt(() => vibratos(w, now), true);
   attempt(() => turns(w));
-  attempt(() => slides(w, now));
+  attempt(() => slides(w, now), true);
   attempt(() => envelopes(w));
   attempt(() => ends(w));
   attempt(() => filterRows(w, now));
@@ -443,14 +474,22 @@ function repair(w: Work): void {
 const rowsOf = (w: Work, n: TrkHeardNote): number => { let r = n.row + 1; while (r < w.count && w.rows[r] < n.end - 2) r++; return r; };
 
 /** a vibrato the instrument does not have, or has and this note does not */
-function vibratos(w: Work): number {
+function vibratos(w: Work, now: Uint8Array[]): number {
   let k = 0;
   for (const n of w.notes) {
-    const own = w.kinds[n.ins].ins.vibrato, line = w.cells[n.voice];
+    const { ins, sways } = w.kinds[n.ins], own = ins.vibrato, line = w.cells[n.voice];
     if (own.speed) { if (!n.vibrato && n.len > own.delay + own.speed * 3 && !line[n.row].cmd && own.depth * own.speed > 12) { line[n.row] = { ...line[n.row], cmd: CMD.vibrato, arg: 0 }; k++; } continue; }
     if (!n.vibrato || n.vibrato.speed > 15 || n.vibrato.depth * n.vibrato.speed < 6) continue;
     let r = n.row;
     while (r + 1 < w.count && w.rows[r + 1] - w.rows[n.row] <= n.vibrato.delay) r++;
+    if (sways) {
+      // (the pitch curve may have it, all through or for as long as the shorter notes sound; a row that the note's envelope,
+      // its pulse width or its end has use for is left to them)
+      const free: number[] = [], plain = ins.ad === n.ad && ins.sr === n.sr && widthOf(w, now, n) < 0;
+      for (const end = rowsOf(w, n); r < end; r++) if (!line[r].cmd && (r === n.row ? plain : !line[r].note) && !n.turns.some(t => t.row === r) && !w.ends.some(e => e.voice === n.voice && e.row === r)) free.push(r);
+      r = free[trkSwayFrom(w.voices[n.voice], n, ins, free.map(x => Math.max(0, w.rows[x] - n.from)))];
+      if (r === undefined) continue;
+    }
     if (line[r].cmd || (r > n.row && line[r].note)) continue;
     line[r] = { ...line[r], cmd: CMD.vibrato, arg: (n.vibrato.speed << 4) | n.vibrato.depth }; k++;
   }
@@ -576,16 +615,18 @@ function filterRows(w: Work, now: Uint8Array[]): number {
 /** a pulse width far from the instrument's */
 function pulses(w: Work, now: Uint8Array[]): number {
   let k = 0;
-  const o = w.rows[0];
   for (const n of w.notes) {
-    const v = w.voices[n.voice], line = w.cells[n.voice], q = ((n.voice / 3) | 0) * 25 + (n.voice % 3) * 7;
-    if (line[n.row].cmd) continue;
-    let miss = 0, sum = 0, c = 0;
-    for (let t = n.from - o; t < Math.min(n.from + Math.min(n.len, 24) - o, now.length); t++) if (v.ctrl[t + o] & 0x40 && v.level[t + o]) { c++; sum += v.pulse[t + o]; miss += Math.abs(v.pulse[t + o] - (now[t][q + 2] | (now[t][q + 3] << 8))); }
-    if (c < 3 || miss / c < 0x200) continue;
-    line[n.row] = { ...line[n.row], cmd: CMD.pulse, arg: Math.min(255, Math.round(sum / c / 16)) }; k++;
+    const line = w.cells[n.voice], arg = line[n.row].cmd ? -1 : widthOf(w, now, n);
+    if (arg >= 0) { line[n.row] = { ...line[n.row], cmd: CMD.pulse, arg }; k++; }
   }
   return k;
+}
+/** the pulse width a note has over its first frames, as a command says it; -1: near enough what the song has there */
+function widthOf(w: Work, now: Uint8Array[], n: TrkHeardNote): number {
+  const v = w.voices[n.voice], o = w.rows[0], q = ((n.voice / 3) | 0) * 25 + (n.voice % 3) * 7;
+  let miss = 0, sum = 0, c = 0;
+  for (let t = n.from - o; t < Math.min(n.from + Math.min(n.len, 24) - o, now.length); t++) if (v.ctrl[t + o] & 0x40 && v.level[t + o]) { c++; sum += v.pulse[t + o]; miss += Math.abs(v.pulse[t + o] - (now[t][q + 2] | (now[t][q + 3] << 8))); }
+  return c < 3 || miss / c < 0x200 ? -1 : Math.min(255, Math.round(sum / c / 16));
 }
 
 // ---- patterns and scenes --------------------------------------------------------------------------------------------
@@ -673,9 +714,10 @@ function build(w: Work, cut: Cut): { patterns: TrkPattern[]; scenes: TrkScene[];
 function names(song: TrkSong, kinds: readonly TrkKind[]): void {
   const n = new Map<string, number>();
   kinds.forEach((k, i) => {
-    const s = k.ins.steps, noise = s.filter(x => x.wave & 0x80).reduce((a, x) => a + x.frames, 0), all = s.reduce((a, x) => a + x.frames, 0);
+    // (a drum may fall by its steps or by its pitch curve)
+    const s = k.ins.steps, falls = k.ins.bend.points.some(p => p.t < 16 && Math.abs(p.v) > 96), noise = s.filter(x => x.wave & 0x80).reduce((a, x) => a + x.frames, 0), all = s.reduce((a, x) => a + x.frames, 0);
     const pitches = new Set(s.filter(x => !(x.wave & 0x80) && !x.abs).map(x => x.pitch)), bases = k.notes.map(x => x.base).sort((a, b) => a - b), mid = bases[bases.length >> 1] ?? 48;
-    const what = s.every(x => !(x.wave & 0xf0)) ? 'Silence' : noise > all / 2 ? (mid > 60 ? 'Hat' : 'Noise') : noise && s.some(x => x.abs || x.wave & 0x10) && s.length > 2 ? 'Drum' : k.ins.stepLoop >= 0 && pitches.size > 1 ? 'Arpeggio' : mid < 34 ? 'Bass' : 'Lead';
+    const what = s.every(x => !(x.wave & 0xf0)) ? 'Silence' : noise > all / 2 ? (mid > 60 ? 'Hat' : 'Noise') : noise && s.some(x => x.abs || x.wave & 0x10) && (s.length > 2 || falls) ? 'Drum' : k.ins.stepLoop >= 0 && pitches.size > 1 ? 'Arpeggio' : mid < 34 ? 'Bass' : 'Lead';
     const c = (n.get(what) ?? 0) + 1;
     n.set(what, c);
     song.instruments[i].name = c > 1 ? `${what} ${c}` : what;

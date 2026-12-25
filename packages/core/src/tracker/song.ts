@@ -7,7 +7,7 @@
  * as a song the scenes follow each other; played live each pattern of the grid is a clip that is started by itself.
  *
  * An instrument has no tables of numbers to write: it is an envelope, steps (a waveform and a pitch for so many
- * frames) and curves with handles (pulse width, cutoff), as they are drawn on screen. Times are in frames (a call of
+ * frames) and curves with handles (pulse width, pitch, cutoff), as they are drawn on screen. Times are in frames (a call of
  * the player, 50 a second on a PAL C64).
  */
 import type { SidModel } from '../c64/sid-chip';
@@ -30,6 +30,8 @@ export const SPEED_MIN = 3, SPEED_MAX = 63;
 export const PULSE_MAX = 0xfff, CUTOFF_MAX = 0x7ff;
 /** an instrument's fine tuning: so many thirty-seconds of a semitone up or down */
 export const TUNE_MAX = 15;
+/** how far an instrument's pitch curve goes up and down, in the same unit: four octaves, as its steps */
+export const BEND_MAX = 48 * 32;
 /** the frames a note can be late in its row, at the most */
 export const LATE_MAX = SPEED_MAX;
 
@@ -95,6 +97,9 @@ export interface TrkInstrument {
   vibrato: { speed: number; depth: number; delay: number };
   /** thirty-seconds of a semitone the notes are over (or under) the scale, -15 to 15: two voices a little apart sound wide */
   tune: number;
+  /** how far the pitch is from the step's as the note goes on, in thirty-seconds of a semitone (-1536 to 1536): each note
+   *  starts it from its first handle. At 0 all through: the pitch is the step's (`trkBends`) */
+  bend: TrkCurve;
   /** the cutoff (0-2047), the resonance 0-15 and what the filter lets through (1 low, 2 band, 4 high) */
   filter: { use: TrkFilterUse; mode: number; resonance: number; cutoff: TrkCurve };
 }
@@ -187,7 +192,7 @@ export function newInstrument(name = 'New instrument'): TrkInstrument {
     name, ad: 0x09, sr: 0xa8, restart: 'hard', test: true,
     steps: [{ frames: 1, wave: WAVE.pulse | WAVE.gate, pitch: 0, abs: false }], stepLoop: -1,
     pulse: { points: [{ t: 0, v: 0x800 }], loop: -1 }, pulseGoesOn: false,
-    vibrato: { speed: 0, depth: 3, delay: 12 }, tune: 0,
+    vibrato: { speed: 0, depth: 3, delay: 12 }, tune: 0, bend: { points: [{ t: 0, v: 0 }], loop: -1 },
     filter: { use: 'off', mode: 1, resonance: 8, cutoff: { points: [{ t: 0, v: 0x400 }], loop: -1 } },
   };
 }
@@ -203,6 +208,8 @@ export function newSong(): TrkSong {
   return s;
 }
 
+/** the instrument's pitch curve goes from the note */
+export const trkBends = (i: { bend: TrkCurve }): boolean => i.bend.points.some(p => p.v !== 0);
 /** the frames of an instrument's steps before they go round or are held */
 export const stepFrames = (steps: readonly TrkStep[]): number => steps.reduce((n, s) => n + s.frames, 0);
 /** a curve's value at a frame, as its handles draw it (the engine's own is within a step of it) */
@@ -254,10 +261,10 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? v as Record<string, unknown> : {});
 
 /** A curve with its handles in order, the first at 0, each two within what a segment can last. */
-export function tidyCurve(v: unknown, max: number, or: number): TrkCurve {
+export function tidyCurve(v: unknown, max: number, or: number, min = 0): TrkCurve {
   const c = rec(v), pts: TrkPoint[] = [];
   let t = -1;
-  for (const p of list(c.points).map(rec).map(p => ({ t: int(p.t, 0, 0xffff, 0), v: int(p.v, 0, max, or) })).sort((a, b) => a.t - b.t).slice(0, POINTS_MAX)) {
+  for (const p of list(c.points).map(rec).map(p => ({ t: int(p.t, 0, 0xffff, 0), v: int(p.v, min, max, or) })).sort((a, b) => a.t - b.t).slice(0, POINTS_MAX)) {
     t = pts.length ? Math.min(Math.max(p.t, t + 1), t + SEGMENT_FRAMES_MAX) : 0;
     pts.push({ t, v: p.v });
   }
@@ -277,7 +284,7 @@ export function tidyInstrument(v: unknown): TrkInstrument {
     restart: i.restart === 'soft' || i.restart === 'legato' ? i.restart : 'hard', test: i.test !== false,
     steps, stepLoop: int(i.stepLoop, -1, steps.length - 1, -1),
     pulse: tidyCurve(i.pulse, PULSE_MAX, 0x800), pulseGoesOn: i.pulseGoesOn === true,
-    vibrato: { speed: int(vib.speed, 0, 63, 0), depth: int(vib.depth, 0, 15, 3), delay: int(vib.delay, 0, 255, 0) }, tune: int(i.tune, -TUNE_MAX, TUNE_MAX, 0),
+    vibrato: { speed: int(vib.speed, 0, 63, 0), depth: int(vib.depth, 0, 15, 3), delay: int(vib.delay, 0, 255, 0) }, tune: int(i.tune, -TUNE_MAX, TUNE_MAX, 0), bend: tidyCurve(i.bend, BEND_MAX, 0, -BEND_MAX),
     filter: { use: f.use === 'own' || f.use === 'join' ? f.use : 'off', mode: int(f.mode, 0, 7, 1), resonance: int(f.resonance, 0, 15, 8), cutoff: tidyCurve(f.cutoff, CUTOFF_MAX, 0x400) },
   };
 }

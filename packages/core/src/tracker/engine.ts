@@ -5,7 +5,7 @@
  *
  * What a frame does, in this order:
  *  1. each filter curve goes on a frame
- *  2. each voice in turn: its pulse curve, step, cut, vibrato and slide go on a frame; two frames before a row the row
+ *  2. each voice in turn: its curves, step, cut, vibrato and slide go on a frame; two frames before a row the row
  *     is read and, when it has a note, the gate is let go (the envelope's restart); at the row it starts. A late note has
  *     both so many frames later, and starts two frames before the next row at the latest, as that one is read then
  *  3. the samples' channel in the same way
@@ -15,7 +15,7 @@
  * curves and steps. Beside the song's own order it plays live: any pattern of the grid on any channel, started when
  * the bar comes round, notes played by hand over it, the last rows held in a loop, a filter swept by hand.
  */
-import { CMD, LATE_MAX, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkFrequencies, trkShared, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkStep } from './song';
+import { CMD, LATE_MAX, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkBends, trkFrequencies, trkShared, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkStep } from './song';
 
 /** the frames before a row its notes are read, and the gate let go for a new one */
 export const RESTART_FRAMES = 2;
@@ -44,6 +44,8 @@ export function patternNow(was: TrkSong, now: TrkSong, k: number, digi: boolean)
 interface Slot { cell: TrkCell; row: number }
 /** the rows that can be held in a loop */
 const PAST = 64;
+/** the first of the voices' pitch curves among the curves, and how many curves there are */
+const BEND = 8, CURVES = 14;
 
 /** where a channel is: the pattern it plays and the row of it */
 export interface TrkPlace { pattern: number; row: number }
@@ -118,20 +120,21 @@ export class TrkEngine {
   /** the vibrato is a command's, not the instrument's */
   private readonly vibSet = new Uint8Array(6);
   private readonly cut = new Uint8Array(6);
-  /** what the instrument's fine tuning adds to the frequency, as it is at the pitch that sounds */
+  /** what the instrument's fine tuning and its pitch curve add to the frequency, as it is at the pitch that sounds */
   private readonly tune = new Uint16Array(6);
   /** a late note: the frames until it starts (0: none waits), its row, and the semitones it is moved */
   private readonly lag = new Uint8Array(6);
   private readonly late: TrkRow[] = Array.from({ length: 6 }, () => NO_ROW);
   private readonly lateTr = new Int8Array(6);
-  // the curves: the voices' pulse widths (0-5) and the SIDs' cutoffs (6, 7)
-  private readonly val = new Uint16Array(8);
-  private readonly add = new Uint16Array(8);
-  private readonly left = new Uint8Array(8);
-  private readonly seg = new Uint8Array(8);
+  // the curves: the voices' pulse widths (0-5), the SIDs' cutoffs (6, 7) and the voices' pitches (8-13); a value has four,
+  // five and six bits under it
+  private readonly val = new Int32Array(CURVES);
+  private readonly add = new Int32Array(CURVES);
+  private readonly left = new Uint8Array(CURVES);
+  private readonly seg = new Uint8Array(CURVES);
   /** the instrument whose curve it is (0: none, a value held), and the frames since it began */
-  private readonly of = new Uint8Array(8);
-  private readonly age = new Int32Array(8);
+  private readonly of = new Uint8Array(CURVES);
+  private readonly age = new Int32Array(CURVES);
   // the filters
   private readonly res = new Uint8Array(2);
   private readonly mod = new Uint8Array(2);
@@ -206,6 +209,7 @@ export class TrkEngine {
     if (this.liveScene >= song.scenes.length) this.liveScene = -1;
     if (this.liveNext >= song.scenes.length) this.liveNext = -1;
     if (song.instruments !== was.instruments) this.changed(was);
+    if (was.clock !== song.clock) for (let v = 0; v < this.nv; v++) if (this.cur[v]) this.retune(v, this.instrument(this.cur[v]));
     if (song.samples !== was.samples) this.samplesChanged(was);
   }
   /** the patterns were changed: the clips that play and wait stay with theirs, also when it has another number now */
@@ -260,10 +264,11 @@ export class TrkEngine {
       if (a.tune !== b.tune) this.retune(v, b);
       if (b.filter.use !== a.filter.use) this.filterFor(v, i, b);
     }
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < CURVES; k++) {
       const a = was.instruments[this.of[k] - 1], i = this.of[k] = to(this.of[k]), b = this.s.instruments[i - 1];
       if (!i || !b || a === b) continue;
       if (k < 6) { if (a?.pulse !== b.pulse) this.seek(k, b.pulse); }
+      else if (k >= BEND) { if (a?.bend !== b.bend) { this.seek(k, b.bend); this.retune(k - BEND, b); } }
       else {
         // (not what a command has set)
         if (a?.filter.resonance !== b.filter.resonance) this.res[k - 6] = b.filter.resonance;
@@ -441,7 +446,7 @@ export class TrkEngine {
     for (let k = 6; k < 6 + this.s.sids; k++) this.curve(k);
     if (read) this.readRows();
     for (let v = 0; v < this.nv; v++) {
-      this.curve(v); this.steps(v);
+      this.curve(v); this.steps(v); this.bends(v);
       if (this.cut[v] && --this.cut[v] === 0) this.gate[v] = 0;
       this.vibrate(v, true); this.slides(v);
       if (this.lag[v]) this.waits(v, read);
@@ -505,11 +510,15 @@ export class TrkEngine {
       this.mine[v] = 0;
       const base = (r.note - 1 + moved) & 0x7f;
       if (this.glides[v]) {
-        // (what the fine tuning is at the note it comes from and at this one: the pitch does not leap)
-        const tuned = this.freq[this.base[v]] + this.slide[v] + this.tune[v], to = this.freq[base];
-        this.base[v] = base; this.retune(v, this.instrument(this.cur[v]));
-        const from = (tuned - this.tune[v]) & 0xffff;
-        this.slide[v] = from - to; this.slideHow[v] = from >= to ? 3 : 4; this.slideBy[v] = r.arg << 2;
+        // (the fine tuning is another at the note it comes from than at this one, and so is a pitch curve: the pitch does not
+        // leap. A curve that stands still gives the glide of notes written so much higher or lower. One that moves is a part of
+        // the way only where that is the shorter one, down to none: from high above the note the way is much longer, and as the
+        // curve came down the pitch would go far under both, or round the whole range)
+        const i = this.instrument(this.cur[v]), bent = trkBends(i), moves = bent && this.left[BEND + v] > 0, at = this.freq[this.base[v]] + this.slide[v], to = this.freq[base], was = bent ? this.tuned(v, i, this.base[v], i.tune) : this.tune[v];
+        this.base[v] = base; this.retune(v, i);
+        const now = bent ? this.tuned(v, i, base, i.tune) : this.tune[v], more = (was - now) & 0xffff, way = (at - to + (moves ? 0 : more)) & 0xffff, up = ((bent && !moves ? to + now : to) & 0xffff) + way > 0xffff;
+        const sum = way + more, near = moves && (sum > 0xffff !== up || sum === 0x10000);
+        this.slide[v] = near ? sum : way; this.slideHow[v] = up && this.slide[v] ? 4 : 3; this.slideBy[v] = r.arg << 2;
         if (!r.arg) { this.slide[v] = 0; this.slideHow[v] = 0; }
       } else this.sound(v, base);
     }
@@ -524,6 +533,7 @@ export class TrkEngine {
     this.first[v] = i.test && !(i.restart === 'legato' && this.gate[v]) ? 1 : 0;
     this.base[v] = base; this.gate[v] = 1; this.ad[v] = i.ad; this.sr[v] = i.sr; this.adsrSet[v] = 0;
     this.slide[v] = 0; this.slideHow[v] = 0; this.forced[v] = 0; this.cut[v] = 0;
+    this.of[BEND + v] = n; this.age[BEND + v] = 0; this.load(BEND + v, i.bend, 0);
     this.loadStep(v, i, 0);
     if (!i.pulseGoesOn || this.of[v] !== n) { this.of[v] = n; this.age[v] = 0; this.load(v, i.pulse, 0); }
     this.vibSet[v] = 0; this.vibSpeed[v] = i.vibrato.speed; this.vibWait[v] = i.vibrato.delay; this.vibBy[v] = this.vibratoStep(base, i.vibrato.depth);
@@ -556,9 +566,26 @@ export class TrkEngine {
 
   /** what a frame of vibrato adds: `depth` thirty-seconds of the semitone at the note */
   private vibratoStep(base: number, depth: number): number { const f = this.freq; return (((f[(base + 1) & 0x7f] - f[base & 0x7f]) & 0xffff) * depth & 0xffff) >> 5; }
-  /** the fine tuning at the pitch of the step that sounds, `i.tune` thirty-seconds of the semitone there up or down; one with
-   *  a pitch of its own has none */
-  private retune(v: number, i: TrkInstrument): void { const d = this.abs[v] ? 0 : this.vibratoStep(this.base[v] + this.pitch[v], Math.abs(i.tune)); this.tune[v] = i.tune < 0 ? -d : d; }
+  /** The fine tuning and the pitch curve at the pitch of the step that sounds; one with a pitch of its own has no fine tuning. */
+  private retune(v: number, i: TrkInstrument): void { this.tune[v] = this.abs[v] ? this.tuned(v, i, this.pitch[v], 0) : this.tuned(v, i, (this.base[v] + this.pitch[v]) & 0x7f, i.tune); }
+  /** What they add to the frequency of note `n` of the table: `own` thirty-seconds of the semitone there up or down, and with a
+   *  pitch curve, where that is now, so many semitones up or down the table, to its ends at the most, and from there so many
+   *  thirty-seconds of the way to the next note. */
+  private tuned(v: number, i: TrkInstrument, n: number, own: number): number {
+    const f = this.freq;
+    if (!trkBends(i)) { const d = this.vibratoStep(n, Math.abs(own)); return own < 0 ? -d : d; }
+    const by = (this.val[BEND + v] >> 6) + own;
+    let to = (n < 112 ? n : n - 128) + (by >> 5), part = by & 31;
+    if (to >= 111) { to = 111; part = 0; } else if (to < -16) { to = -16; part = 0; }
+    const at = f[to & 0x7f];
+    return at + ((((f[(to + 1) & 0x7f] - at) & 0xffff) * part) >> 5) - f[n];
+  }
+  /** a frame of the voice's pitch curve */
+  private bends(v: number): void {
+    const moves = this.left[BEND + v] > 0;
+    this.curve(BEND + v);
+    if (moves) this.retune(v, this.instrument(this.cur[v]));
+  }
   /** the vibrato from its middle (`on` false), or a frame of it */
   private vibrate(v: number, on = false): void {
     if (!on) { this.vib[v] = 0; this.vibDown[v] = 0; this.vibLeft[v] = Math.max(1, this.vibSpeed[v] >> 1); return; }
@@ -590,7 +617,7 @@ export class TrkEngine {
   }
   /** a curve from its handle `n` */
   private load(k: number, c: TrkCurve, n: number): void {
-    const p = c.points, up = k < 6 ? 4 : 5;
+    const p = c.points, up = k < 6 ? 4 : k < BEND ? 5 : 6;
     let i = n;
     if (i >= p.length - 1) { if (c.loop < 0) { this.seg[k] = p.length - 1; this.val[k] = p[p.length - 1].v << up; this.left[k] = 0; return; } i = c.loop; }
     const d = p[i + 1].t - p[i].t;
@@ -601,13 +628,13 @@ export class TrkEngine {
     if (!this.left[k]) return;
     if (--this.left[k]) { this.val[k] += this.add[k]; return; }
     const i = this.s.instruments[this.of[k] - 1];
-    if (i) this.load(k, k < 6 ? i.pulse : i.filter.cutoff, this.seg[k] + 1);
+    if (i) this.load(k, k < 6 ? i.pulse : k < BEND ? i.filter.cutoff : i.bend, this.seg[k] + 1);
   }
 
   /** a voice's registers */
   private put(v: number): void {
     const r = this.regs[(v / 3) | 0], o = (v % 3) * 7;
-    let f = this.abs[v] ? this.freq[this.pitch[v] & 0x7f] : (this.freq[(this.base[v] + this.pitch[v]) & 0x7f] + this.slide[v] + this.vib[v] + this.tune[v]) & 0xffff;
+    let f = (this.abs[v] ? this.freq[this.pitch[v] & 0x7f] + this.tune[v] : this.freq[(this.base[v] + this.pitch[v]) & 0x7f] + this.slide[v] + this.vib[v] + this.tune[v]) & 0xffff;
     if (this.mine[v] && this.bent[v] !== 1 && !this.abs[v]) f = Math.min(0xffff, Math.round(f * this.bent[v]));
     r[o] = f & 0xff; r[o + 1] = f >> 8;
     r[o + 2] = (this.val[v] >> 4) & 0xff; r[o + 3] = this.val[v] >> 12;
@@ -617,8 +644,10 @@ export class TrkEngine {
 
   // ---- by hand, and the samples --------------------------------------------------------------------------------------
   /** what a voice sounds with: its instrument, the step of it, and the frames its pulse curve has gone on (-1: a command
-   *  holds the width) */
-  voice(v: number): { ins: number; step: number; pulse: number } { return { ins: this.cur[v], step: this.step[v], pulse: this.of[v] === this.cur[v] ? this.age[v] : -1 }; }
+   *  holds the width) and its pitch curve, with where that is (thirty-seconds of a semitone) */
+  voice(v: number): { ins: number; step: number; pulse: number; bend: number; bent: number } {
+    return { ins: this.cur[v], step: this.step[v], pulse: this.of[v] === this.cur[v] ? this.age[v] : -1, bend: this.age[BEND + v], bent: this.val[BEND + v] / 64 };
+  }
   /** the instrument a SID's filter follows (0: none), and the frames its cutoff curve has gone on */
   filter(sid: number): { ins: number; at: number } { return { ins: this.of[6 + sid], at: this.age[6 + sid] }; }
   /** a key holds the channel */

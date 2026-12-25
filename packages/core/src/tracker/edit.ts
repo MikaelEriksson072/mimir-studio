@@ -429,7 +429,7 @@ export function trkCleanUp(song: TrkSong): TrkCleaned {
 // ---- curves ---------------------------------------------------------------------------------------------------------
 /** A curve's handle moved to a frame and a value. It does not pass its neighbours, and the first stays at frame 0.
  *  `shift`: those after it move along in time. */
-export function trkMovePoint(curve: TrkCurve, i: number, t: number, v: number, max: number, opts: { shift?: boolean } = {}): TrkCurve {
+export function trkMovePoint(curve: TrkCurve, i: number, t: number, v: number, max: number, opts: { shift?: boolean; min?: number } = {}): TrkCurve {
   const p = curve.points, was = p[i], before = p[i - 1], after = p[i + 1];
   if (!was) return curve;
   let at = 0;
@@ -437,21 +437,21 @@ export function trkMovePoint(curve: TrkCurve, i: number, t: number, v: number, m
     const free = !after || opts.shift, lo = free ? before.t + 1 : Math.max(before.t + 1, after.t - SEGMENT_FRAMES_MAX), hi = free ? before.t + SEGMENT_FRAMES_MAX : Math.min(before.t + SEGMENT_FRAMES_MAX, after.t - 1);
     at = fit(t, lo, hi, was.t);
   }
-  const value = fit(v, 0, max, was.v), by = at - was.t;
+  const value = fit(v, opts.min ?? 0, max, was.v), by = at - was.t;
   if (!by && value === was.v) return curve;
   return { ...curve, points: p.map((q, k) => (k === i ? { t: at, v: value } : k > i && by && opts.shift ? { t: q.t + by, v: q.v } : q)) };
 }
 /** A handle more, at a frame that has none (else the curve is as it was). Without a value it is put on the curve, which
  *  keeps its shape. After the last handle it makes the curve longer. */
-export function trkAddPoint(curve: TrkCurve, t: number, v?: number, max = PULSE_MAX): TrkCurve {
+export function trkAddPoint(curve: TrkCurve, t: number, v?: number, max = PULSE_MAX, min = 0): TrkCurve {
   const p = curve.points, at = fit(t, 0, p[p.length - 1].t + SEGMENT_FRAMES_MAX), i = p.findIndex(q => q.t >= at), k = i < 0 ? p.length : i;
   if (p.length >= POINTS_MAX || p[k]?.t === at) return curve;
-  return { points: insert(p, k, { t: at, v: fit(v ?? curveAt({ ...curve, loop: -1 }, at), 0, max) }), loop: curve.loop >= k ? curve.loop + 1 : curve.loop };
+  return { points: insert(p, k, { t: at, v: fit(v ?? curveAt({ ...curve, loop: -1 }, at), min, max) }), loop: curve.loop >= k ? curve.loop + 1 : curve.loop };
 }
 /** A handle taken out (not the first). Two that are then further apart than a segment can be are brought together. */
 export function trkRemovePoint(curve: TrkCurve, i: number): TrkCurve {
   if (i < 1 || !curve.points[i]) return curve;
-  return tidyCurve({ points: without(curve.points, i), loop: curve.loop > i ? curve.loop - 1 : curve.loop }, 0xffff, 0);
+  return tidyCurve({ points: without(curve.points, i), loop: curve.loop > i ? curve.loop - 1 : curve.loop }, 0xffff, 0, -0xffff);
 }
 /** The handle a curve goes on from after its last one (-1, or one that cannot be: it stays at the last one's value). */
 export function trkSetLoop(curve: TrkCurve, i: number): TrkCurve {
@@ -462,9 +462,9 @@ export type TrkShape = 'flat' | 'rise' | 'fall' | 'triangle' | 'saw' | 'pluck' |
 export const TRK_SHAPES: readonly TrkShape[] = ['flat', 'rise', 'fall', 'triangle', 'saw', 'pluck', 'random'];
 /** A curve of a known shape, so many frames long (up to 5000), between two values. `flat`: `hi` all along; `saw`: up, and
  *  back in the last frame; `pluck`: from `hi` down, fast at first; `random`: another one for each `seed`. `loop`: round
- *  from its beginning. `max`: the most a value can be (the cutoff's is 0x7ff). */
-export function trkShapeCurve(kind: TrkShape, frames: number, lo: number, hi: number, loop: boolean, opts: { seed?: number; max?: number } = {}): TrkCurve {
-  const n = fit(frames, 1, 5000), max = opts.max ?? PULSE_MAX, a = fit(lo, 0, max), b = fit(hi, 0, max);
+ *  from its beginning. `max`, `min`: the most and the least a value can be (the cutoff's are 0x7ff and 0). */
+export function trkShapeCurve(kind: TrkShape, frames: number, lo: number, hi: number, loop: boolean, opts: { seed?: number; max?: number; min?: number } = {}): TrkCurve {
+  const n = fit(frames, 1, 5000), max = opts.max ?? PULSE_MAX, min = opts.min ?? 0, a = fit(lo, min, max), b = fit(hi, min, max);
   let shape: [number, number][];
   switch (kind) {
     case 'flat': shape = [[0, b]]; break;
@@ -483,7 +483,7 @@ export function trkShapeCurve(kind: TrkShape, frames: number, lo: number, hi: nu
   }
   const points: TrkPoint[] = [];
   for (const [x, y] of shape) {
-    const last = points[points.length - 1], t = Math.round(x), v = fit(y, 0, max);
+    const last = points[points.length - 1], t = Math.round(x), v = fit(y, min, max);
     if (!last) { points.push({ t: 0, v }); continue; }
     if (t <= last.t) continue;
     // (longer than a segment can be: handles on the way)

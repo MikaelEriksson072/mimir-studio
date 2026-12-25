@@ -2,7 +2,7 @@
  * 10.10): sound files read, brought down to what a song keeps, and what the sample editor does to them; the pictures
  * and what of the list sounds. */
 import { describe, expect, it } from 'vitest';
-import { emptyRow, newInstrument, newPattern, newSong, trkPreset, trkPresetSamples, wavFile, type TrkSample } from '@mimir/core';
+import { emptyRow, newInstrument, newPattern, newSong, trkPreset, trkPresetSamples, WAVE, wavFile, type TrkInstrument, type TrkSample } from '@mimir/core';
 import { instrumentPath, instrumentWords, pictureEnvelope, samplePath, soundingInstruments } from '../src/lib/tracker-instruments';
 import {
   bytesText, cropped, CUT_OFF, extOf, fadedOut, fitLevel, gainFor, levelsOf, mixed, movedPlace, PCM_RATE_MAX, quietPlace, rawGuess, rateLimit, readAiff, readRaw, readWav, resampled, reversed, sampleHeight, sampleName, samplePeak, samplePeaks,
@@ -216,6 +216,19 @@ describe('the list\'s pictures', () => {
     }
     expect(instrumentPath(trkPreset('Kick'), 60, 20)).not.toBe(instrumentPath(trkPreset('Snare'), 60, 20));
     expect(samplePath(trkPresetSamples()[0], 60, 20)).toMatch(/^M0 .*Z$/);
+  });
+  it('have the way of the pitch curve: the waves of a drum get wider as it falls, and a chord keeps its steps', () => {
+    // where the sawtooth leaps back
+    const widths = (i: TrkInstrument): number[] => {
+      const p = [...instrumentPath(i, 80, 20).matchAll(/[ML]([\d.]+) ([\d.]+)/g)].map(m => [Number(m[1]), Number(m[2])]), at = p.filter((q, k) => k > 0 && q[1] - p[k - 1][1] > 6).map(q => q[0]);
+      return at.slice(1).map((x, k) => x - at[k]);
+    };
+    const saw: TrkInstrument = { ...newInstrument(), ad: 0x00, sr: 0xf0, steps: [{ frames: 1, wave: WAVE.saw | WAVE.gate, pitch: 0, abs: false }] }, fall = { points: [{ t: 0, v: 24 * 32 }, { t: 12, v: 0 }], loop: -1 };
+    expect(widths(saw).every(x => x === 8)).toBe(true);
+    const w = widths({ ...saw, bend: fall });
+    expect(w[0]).toBeLessThan(6); expect(w[w.length - 1]).toBeGreaterThan(7);
+    const chord = trkPreset('Major chord'), waves = (d: string) => d.split('L').length;
+    expect(waves(instrumentPath({ ...chord, bend: { points: [{ t: 0, v: 0 }, { t: 24, v: 32 }], loop: -1 } }, 80, 20))).toBeGreaterThan(waves(instrumentPath(chord, 80, 20)) * 0.7);
   });
   it('have the envelope: an attack that rises, a sound that is not held gone by the end', () => {
     expect(pictureEnvelope(0xf0, 0xf0, 0)).toBe(0);

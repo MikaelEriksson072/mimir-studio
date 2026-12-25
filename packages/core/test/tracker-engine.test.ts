@@ -4,7 +4,7 @@ import { trkAddScene, trkAssignPattern, trkCleanUp, trkDeleteInstrument, trkDele
 import { TrkEngine } from '../src/tracker/engine';
 import { trkPatch, trkPatched } from '../src/tracker/patch';
 import { TrkPlayer, songSound } from '../src/tracker/player';
-import { CMD, emptyRow, newInstrument, newPattern, newScene, newSong, NOTE_OFF, noteOf, noteName, readSong, rowOf, rowText, songText, tidySong, trkBpm, trkFrequencies, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
+import { BEND_MAX, CMD, emptyRow, newInstrument, newPattern, newScene, newSong, NOTE_OFF, noteOf, noteName, readSong, rowOf, rowText, songText, tidySong, trkBends, trkBpm, trkFrequencies, type TrkCurve, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
 
 const F = trkFrequencies('pal');
 /** a song of one scene whose first voice plays these rows */
@@ -31,10 +31,90 @@ describe('a song and its file', () => {
     expect(readSong(songText(s))).toEqual(s);
     expect(() => readSong('{}')).toThrow(/not a SidTracker song/);
   });
+  it('has no pitch curve where its file says nothing of one, and a curve between its limits', () => {
+    const s = song({ 0: 'C-4 01 ...' }), old = JSON.parse(songText(s)) as { instruments: { bend?: unknown }[] };
+    delete old.instruments[0].bend;
+    expect(readSong(JSON.stringify(old))).toEqual(s); expect(trkBends(s.instruments[0])).toBe(false);
+    old.instruments[0].bend = { points: [{ t: 3, v: -9999 }, { t: 9, v: 9999 }, { t: 12, v: -7.4 }], loop: 2 };
+    const { bend } = readSong(JSON.stringify(old)).instruments[0];
+    expect(bend).toEqual({ points: [{ t: 0, v: -BEND_MAX }, { t: 9, v: BEND_MAX }, { t: 12, v: -7 }], loop: -1 });
+  });
   it('is put right whatever it is read from', () => {
     const s = tidySong({ sids: 2, scenes: [{ rows: 9999, cells: [{ pattern: 7 }] }], patterns: [{ rows: [{ note: 300 }] }], speed: [1] });
     expect(s.scenes[0].rows).toBe(256); expect(s.scenes[0].cells).toEqual([null, null, null, null, null, null, null]); expect(s.speed).toEqual([3, 3]); expect(s.patterns[0].rows[0].note).toBe(NOTE_OFF);
     expect(trkBpm(newSong())).toBeCloseTo(125.3, 0);
+  });
+});
+
+describe('the pitch curve of an instrument', () => {
+  const wave = { frames: 1, wave: 0x41, pitch: 0, abs: false }, line = (loop: number, ...p: [number, number][]): TrkCurve => ({ points: p.map(([t, v]) => ({ t, v })), loop });
+  /** the frequencies of a voice from its first note on */
+  const heard = (rows: Record<number, string>, n: number, i: Partial<TrkInstrument>, from = 0) => {
+    const e = new TrkEngine(song(rows, 16, s => Object.assign(s.instruments[0], { test: false, steps: [wave] }, i))), f: number[] = [];
+    e.play(); run(e, 2 + from);
+    for (let k = 0; k < n; k++) { e.tick(); f.push(freq(e)); }
+    return f;
+  };
+  /** so many thirty-seconds of the way from a note to the next one */
+  const between = (n: number, part: number) => F[n] + (((F[n + 1] - F[n]) * part) >> 5);
+
+  it('moves each note from its start, along the notes and between them, and stays at its last handle', () => {
+    const fall = { bend: line(-1, [0, 12 * 32], [4, 0]) }, f = heard({ 0: 'C-4 01 ...', 2: 'E-4 .. ...' }, 20, fall);
+    expect(f.slice(0, 12)).toEqual([F[60], F[57], F[54], F[51], ...Array(8).fill(F[48])]);
+    expect(f.slice(12)).toEqual([F[64], F[61], F[58], F[55], ...Array(4).fill(F[52])]);
+    expect(heard({ 0: 'C-4 01 ...' }, 5, { bend: line(-1, [0, -16], [4, 16]) })).toEqual([between(47, 16), between(47, 24), F[48], between(48, 8), between(48, 16)]);
+  });
+  it('goes round from its flag', () => {
+    const half = between(48, 16);
+    expect(heard({ 0: 'C-4 01 ...' }, 9, { bend: line(1, [0, 64], [1, 0], [3, 32], [5, 0]) })).toEqual([F[50], F[48], half, F[49], half, F[48], half, F[49], half]);
+  });
+  it('goes with every step, also one with a pitch of its own, which the fine tuning leaves alone', () => {
+    const steps = [{ ...wave, pitch: 60, abs: true }, { ...wave, pitch: 7 }], i = { steps, stepLoop: 0, tune: 8 };
+    expect(heard({ 0: 'C-4 01 ...' }, 4, i)).toEqual([F[60], between(55, 8), F[60], between(55, 8)]);
+    expect(heard({ 0: 'C-4 01 ...' }, 4, { ...i, bend: line(-1, [0, 16]) })).toEqual([between(60, 16), between(55, 24), between(60, 16), between(55, 24)]);
+  });
+  it('ends where the SID does, up and down', () => {
+    const top = 0xffff, low = trkFrequencies('pal')[112];
+    expect(heard({ 0: 'B-7 01 ...' }, 2, { bend: line(-1, [0, BEND_MAX]) })).toEqual([top, top]);
+    expect(heard({ 0: 'C-0 01 ...' }, 2, { bend: line(-1, [0, -BEND_MAX]) })).toEqual([low, low]);
+  });
+  it('goes on over a tie, and a glide to another note begins where the pitch is', () => {
+    const slow = { bend: line(-1, [0, 0], [64, 64]) }, f = heard({ 0: 'C-4 01 ...', 2: 'D-4 .. 300' }, 40, slow);
+    expect(f[32]).toBe(F[51]); expect(f.every((x, k) => !k || x >= f[k - 1])).toBe(true);
+    const g = heard({ 0: 'C-4 01 ...', 1: 'D-4 .. 305' }, 40, { bend: line(-1, [0, 32]) });
+    expect(g[0]).toBe(F[49]); expect(Math.max(...g.map((x, k) => (k ? Math.abs(x - g[k - 1]) : 0)))).toBeLessThanOrEqual(20); expect(g[39]).toBe(F[51]);
+  });
+  it('glides under a curve that stands still as from note to note written so much higher or lower', () => {
+    const NAMES = 'C- C# D- D# E- F- F# G- G# A- A# B-'.split(' '), note = (n: number) => `${NAMES[n % 12]}${(n / 12) | 0}`;
+    const glide = (a: number, b: number, arg: string, i: Partial<TrkInstrument>) => heard({ 0: `${note(a)} 01 ...`, 2: `${note(b)} .. 3${arg}`, 3: `${note(a + 1)} .. 3${arg}` }, 60, i, 11);
+    for (const [a, b] of [[36, 43], [36, 48], [48, 36], [50, 51], [30, 66]]) for (const by of [24, 12, 7, -5, -12]) for (const arg of ['20', '06', 'FF']) for (const steps of [[wave], [wave, { ...wave, pitch: 12 }]]) {
+      expect(glide(a, b, arg, { steps, stepLoop: 0, bend: line(-1, [0, by * 32]) }), `${a} ${b} ${by} ${arg}`).toEqual(glide(a + by, b + by, arg, { steps, stepLoop: 0 }));
+    }
+  });
+  it('lets a glide under one that moves go neither far outside of the two notes and the curve nor round the whole range', () => {
+    for (const [loop, ...p] of [[0, 0, 24, 0], [0, 12, 0], [-1, 24, 0], [0, 0, -24, 0]]) for (const [a, b] of [['C-3', 'G-3'], ['C-3', 'C-4'], ['A-4', 'D-4']]) for (const arg of ['08', '20', '80']) {
+      const bend = line(loop, ...p.map((v, k): [number, number] => [k * 20, v * 32])), f = heard({ 0: `${a} 01 ...`, 2: `${b} .. 3${arg}` }, 90, { bend }, 11), n = [a, b].map(x => 'C D EF G A B'.indexOf(x[0]) + 12 * +x[2]);
+      expect(Math.min(...f), `${a} ${b} ${arg}`).toBeGreaterThan(F[Math.min(...n) + Math.min(...p)] * (p.includes(-24) ? 0.6 : 0.94)); expect(Math.max(...f)).toBeLessThan(F[Math.max(...n) + Math.max(...p)] * 1.06);
+    }
+  });
+  it('leaves a glide under one that moves where it is when it has both notes at an end of the range', () => {
+    // (a bass that falls four octaves is at the lowest pitch there is in both notes)
+    for (const [a, b, arg, p, by] of [['F#1', 'F#2', '02', -48, 80], ['C-1', 'G-1', '04', -48, 40], ['C-6', 'C-7', '40', 24, 8]] as const) {
+      const f = heard({ 0: `${a} 01 ...`, 13: `${b} .. 3${arg}` }, 84, { bend: line(-1, [0, 0], [by, p * 32], [by + 200, (p + (p < 0 ? 0 : 1)) * 32]) }, 11), end = f.slice(66, 84);
+      if (p < 0) expect(Math.max(...end), a).toBeLessThan(500); else expect(Math.min(...end), a).toBeGreaterThan(60000);
+    }
+  });
+  it('is right in a note that sounds when the song changes from PAL to NTSC', () => {
+    const s = song({ 0: 'C-4 01 ...' }, 16, x => { Object.assign(x.instruments[0], { test: false, steps: [wave], bend: line(-1, [0, -12 * 32]) }); }), e = new TrkEngine(s);
+    e.play(); run(e, 20); expect(freq(e)).toBe(F[36]);
+    e.setSong({ ...s, clock: 'ntsc' }); e.tick(); expect(freq(e)).toBe(trkFrequencies('ntsc')[36]);
+  });
+  it('is heard at once when it is changed in a note that sounds, from the frame it is at', () => {
+    const s = song({ 0: 'C-4 01 ...' }, 16, x => { x.instruments[0].test = false; }), e = new TrkEngine(s);
+    e.play(); run(e, 2 + 9); expect(freq(e)).toBe(F[48]);
+    e.setSong({ ...s, instruments: [{ ...s.instruments[0], bend: line(-1, [0, 0], [16, 16 * 32]) }] }); e.tick();
+    expect([freq(e), e.voice(0).bend, e.voice(0).bent]).toEqual([F[57], 9, 9 * 32]);
+    e.setSong(s); e.tick(); expect(freq(e)).toBe(F[48]);
   });
 });
 

@@ -310,9 +310,10 @@ callouts:
 6. Steps
 7. Pulse width
 8. Filter
-9. Pitch
+9. Pitch curve
+10. Pitch
 -->
-![The designer with the demo song's instrument Lead: six panels, each with its handles](images/sidtracker-designer.png)
+![The designer with the demo song's instrument Lead: seven panels, each with its handles](images/sidtracker-designer.png)
 
 1. **The instrument** — its number and name. Type to rename it.
 2. **Try** — hold it down to hear the instrument. **Hold** keeps the note until you press it again.
@@ -322,7 +323,8 @@ callouts:
 6. **Steps** — waveforms and pitches that follow each other, frame by frame.
 7. **Pulse width** — how wide the pulse is over time.
 8. **Filter** — what is taken away from the sound over time.
-9. **Pitch** — the fine tuning, and a vibrato: a pitch that sways.
+9. **Pitch curve** — where the pitch goes from the note as it sounds.
+10. **Pitch** — the fine tuning, and a vibrato: a pitch that sways.
 
 The handles work alike in all panels:
 
@@ -404,6 +406,25 @@ Let one instrument at a time have **Own**: with two, the one that started its no
 At the right is what the filter lets through at this moment. Drag **Resonance** sideways for more or less of a peak at
 the cutoff. **Low** keeps the deep tones, **High** the bright ones, **Band** what is between; several can be on. The
 6581's filter is darker than the 8580's at the same setting, so choose the SID's model first.
+
+### Pitch curve
+
+Where the pitch goes as the note sounds: a drum that falls, a note that is reached from below, a siren, a vibrato of your
+own. The line in the middle is the note itself. The handles and **Shape** work as in the curves above. Each note starts the
+curve from its beginning; a glide to another note (`3xx`) goes on with it.
+
+- A handle goes up and down by whole semitones, so that nothing gets out of tune by accident. Hold `Shift` as you drag to
+  put it between them. The arrow keys move it a semitone, with `Shift` an octave.
+- There are four octaves up and four down, and the most room is near the note. A small curve is drawn larger, so that a
+  vibrato can be seen.
+- A small curve that stands between the semitones, as those of a tune that was
+  [written down](#opening-a-sid) often do, is moved freely, and holds on to a semitone only when you come near it. There
+  the arrow keys move a handle 3 cents, with `Shift` 25.
+- Press the shapes one after another to try them. When you have moved a handle, the next shape is as long as your curve
+  and goes between the same pitches.
+- It moves all the steps, those with a **Fixed** note too. A kick or a tom is one step and **Pluck**: the pitch falls from
+  two octaves above the note, fast at first.
+- Folded to a strip, the panel has a dot when the instrument has a pitch curve.
 
 ### Pitch
 
@@ -620,7 +641,8 @@ same waveform and note as the original, and **What to know** lists what was left
 - sounds beyond what steps, curves and one command a row can say. Such a tune can come out with little of it right.
 
 The patterns are Mimir's own division of the music, not those of the one who made it, and the instruments have made-up
-names. It is still a good way to see how a sound is made.
+names. It is still a good way to see how a sound is made: a drum that falls or a swing in the tune's lead is the
+instrument's [pitch curve](#pitch-curve), with handles to go on with.
 
 A `.sid` exported from SidTracker is recognised and opens at once, without the box. Its notes and instruments are as
 they were; the names of its patterns, scenes and instruments are not in the file.

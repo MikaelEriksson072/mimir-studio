@@ -9,7 +9,7 @@ import { trkFromSid } from '../src/tracker/decode-sid';
 import { TrkEngine } from '../src/tracker/engine';
 import { trkCompile } from '../src/tracker/export-tables';
 import { trkBareCpu, trkExport, trkPrgFile, trkSidFile, type TrkExport } from '../src/tracker/player-6510';
-import { newInstrument, newPattern, newSong, rowOf, sampleNibbles, samplePeriod, tidySong, trkClock, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
+import { BEND_MAX, newInstrument, newPattern, newSong, rowOf, sampleNibbles, samplePeriod, tidySong, trkClock, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
 import { assemble } from '../src/verify/kick-subset-assembler';
 
 const h = (v: number) => v.toString(16).padStart(2, '0');
@@ -66,15 +66,15 @@ function song(voices: Record<number, string>[], instruments: TrkInstrument[], mo
 
 // ---- random songs ---------------------------------------------------------------------------------------------------
 /** (`big`: with instruments of so many steps and handles that they are in more tables than one; `fine`: with late notes
- *  and instruments with fine tuning, and when `big` more of them than a byte of a row can say) */
-function randomSong(seed: number, big = false, fine = false): TrkSong {
+ *  and instruments with fine tuning, and when `big` more of them than a byte of a row can say; `bent`: with pitch curves) */
+function randomSong(seed: number, big = false, fine = false, bent = false): TrkSong {
   let a = seed * 0x9e3779b1 | 0;
   const rnd = () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const n = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1)), yes = (p: number) => rnd() < p, of = <T>(x: readonly T[]): T => x[n(0, x.length - 1)];
   const cmds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0xa, 0xd, 0xe, 0xf].filter(() => yes(0.6)).concat(fine && yes(0.8) ? [0xc, 0xc, 0xc] : []), tuned = fine && yes(0.7), busy = rnd() * 0.9, sids = yes(0.35) ? 2 : 1, plain = yes(0.2);
-  const curve = (max: number) => {
+  const curve = (max: number, min = 0) => {
     const k = plain ? 1 : n(big ? 8 : 1, yes(0.1) || big ? 24 : 5), points: { t: number; v: number }[] = [];
-    for (let i = 0, t = 0; i < k; i++, t += yes(0.2) ? n(1, 254) : n(1, 12)) points.push({ t, v: yes(0.2) ? of([0, max]) : n(0, max) });
+    for (let i = 0, t = 0; i < k; i++, t += yes(0.2) ? n(1, 254) : n(1, 12)) points.push({ t, v: yes(0.2) ? of([min, max]) : n(min, max) });
     return { points, loop: yes(0.5) ? n(-1, k - 1) : -1 };
   };
   const legato = yes(0.4), filter = yes(0.6), on = yes(0.4), vib = yes(0.6);
@@ -82,6 +82,7 @@ function randomSong(seed: number, big = false, fine = false): TrkSong {
     name: `i${i}`, ad: n(0, 255), sr: n(0, 255), restart: legato ? of(['hard', 'soft', 'legato']) : of(['hard', 'soft']), test: yes(0.7),
     steps: Array.from({ length: n(1, plain ? 1 : big ? 40 : 6) }, () => { const abs = yes(0.15); return { frames: yes(0.05) ? n(200, 254) : n(1, 6), wave: yes(0.8) ? of([0x11, 0x21, 0x41, 0x81, 0x10, 0x15, 0x43]) : n(0, 255), pitch: abs ? n(0, 95) : n(-48, 48), abs }; }),
     stepLoop: n(-1, 6), pulse: curve(0xfff), pulseGoesOn: on && yes(0.5), tune: tuned ? n(-15, 15) : 0,
+    ...(bent && yes(0.7) ? { bend: yes(0.5) ? curve(BEND_MAX, -BEND_MAX) : curve(40, -40) } : {}),
     vibrato: { speed: vib ? n(0, 9) : 0, depth: n(0, 15), delay: of([0, 0, 1, 2, 3, 12, 255]) },
     filter: { use: filter ? of(big ? ['own', 'own', 'own', 'own', 'join', 'off'] : ['off', 'own', 'join']) : 'off', mode: n(0, 7), resonance: n(0, 15), cutoff: curve(0x7ff) },
   }));
@@ -165,6 +166,16 @@ describe('the 6510 player and the engine', () => {
     const e = new TrkEngine(song([{ 0: 'C-6 01 ...', 2: 'C-3 .. 301' }], [ins({ tune: 15 })])), f: number[] = []; e.play();
     for (let k = 0; k < 40; k++) { e.tick(); f.push(e.regs[0][0] | (e.regs[0][1] << 8)); }
     for (let k = 8; k < 39; k++) expect(Math.abs(f[k + 1] - f[k])).toBeLessThanOrEqual(4);
+  });
+  it('glide the same way under a pitch curve, whatever step sounds as the glide begins', () => {
+    const at = (...v: number[]) => ({ points: v.map((x, k) => ({ t: k * 9, v: x * 32 })), loop: v.length > 1 ? 0 : -1 }), steps = [0, 12, -5].map(pitch => ({ frames: 1, wave: 0x41, pitch, abs: false })), own = { frames: 1, wave: 0x11, pitch: 40, abs: true };
+    const rows = { 0: 'C-3 01 ...', 2: 'G-3 .. 320', 4: 'C-2 .. 340', 7: 'C-5 .. 3FF', 8: 'A-4 .. 300', 9: 'B-6 .. 310', 11: 'C-0 .. 3FF', 13: 'D-3 02 ...', 14: 'A-3 .. 318' };
+    for (const bend of [at(24), at(-12), at(0, 24, 0), at(-3.5, 7.25), at(48), at(-48)]) for (const tune of [0, -9]) for (const s of [steps.slice(0, 1), steps, [...steps, own], [own]]) {
+      const x = check(song([rows, { ...rows, 3: 'E-3 .. 308' }, { 0: 'E-4 02 ...', 3: 'C-4 .. 304' }], [ins({ bend, tune, steps: s, stepLoop: 0 }), ins({ tune })], { speed: [5, 4] }), 400);
+      expect(x.data[11]).toBe(4);
+    }
+    // (both notes at an end of the range as the glide begins: nothing is left of the way)
+    for (const [v, ...n] of [[-48, 'F#1', 'F#2'], [-48, 'C-1', 'G-1'], [24, 'C-6', 'C-7']] as [number, string, string][]) check(song([{ 0: `${n[0]} 01 ...`, 13: `${n[1]} .. 302` }], [ins({ bend: { points: [{ t: 0, v: 0 }, { t: 60, v: v * 32 }, { t: 254, v: v * 32 + 8 }], loop: -1 } })]), 200);
   });
   it('have no code for late notes, fine tuning and many instruments in a song without them', () => {
     const x = check(song([{ 0: 'C-4 01 123', 2: 'E-4 .. 465' }], [newInstrument()]));
@@ -263,9 +274,9 @@ describe('the 6510 player and the engine', () => {
     }
   });
   const count = Number(process.env.TRK_SONGS ?? 60), first = Number(process.env.TRK_SEED ?? 1);
-  it.each([false, true])(`do so for ${count} random songs (with late notes and fine tuning: %s)`, fine => {
+  it.each([[false, false], [true, false], [false, true], [true, true]])(`do so for ${count} random songs (with late notes and fine tuning: %s, with pitch curves: %s)`, (fine, bent) => {
     for (let k = first; k < first + count; k++) {
-      const s = randomSong(k, false, fine), x = trkExport(s);
+      const s = randomSong(k, false, fine, bent), x = trkExport(s);
       expect(differs(s, x, 1500), `song ${k}`).toBe('');
       const back = trkFromSid(trkSidFile(s));
       expect(back, `song ${k} read back`).not.toBeNull();

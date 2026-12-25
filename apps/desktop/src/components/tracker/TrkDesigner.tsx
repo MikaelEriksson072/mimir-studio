@@ -1,14 +1,15 @@
-/* The instrument that is picked, drawn (SidTracker, spec 10.10): its waveform, envelope, steps, pulse width, filter and
- * vibrato as pictures beside each other, changed by the handles in them while the song plays. Where there is no room
- * for all of them the ones least used are folded to a strip; any of them can have the whole width. */
+/* The instrument that is picked, drawn (SidTracker, spec 10.10): its waveform, envelope, steps, pulse width, filter,
+ * pitch curve and vibrato as pictures beside each other, changed by the handles in them while the song plays. Where there
+ * is no room for all of them the ones least used are folded to a strip; any of them can have the whole width. */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { noteName, trkChannels, trkVoices, type TrkInstrument } from '@mimir/core';
+import { noteName, trkBends, trkChannels, trkVoices, type TrkInstrument } from '@mimir/core';
 import { framesPerSecond, hex, waveName } from '../../lib/tracker-draw';
 import { trkChannelName, trkColour } from '../../lib/tracker-ui';
 import { followSound, leavesVoice, pickedVoice, useTrkEdit, voiceSound } from '../../lib/tracker-typing';
 import { Icon } from '../../lib/icons';
 import { cx } from '../../lib/util';
 import { do_, handleHeld, trk, undo, useTracker, useTrkNow, type TrackerState } from '../../store/tracker';
+import { TrkBend } from './TrkBend';
 import { envText, TrkEnvelope } from './TrkEnvelope';
 import { FilterUse, PulseOver, TrkFilterView, TrkPulse } from './TrkFilter';
 import { useLive } from '../../lib/tracker-perform';
@@ -18,16 +19,16 @@ import { StepTools, TrkSteps } from './TrkSteps';
 import { TrkVibrato, VibratoOn } from './TrkVibrato';
 import { TrkWave } from './TrkWave';
 
-const PANELS = ['wave', 'env', 'steps', 'pulse', 'filter', 'vib'] as const;
+const PANELS = ['wave', 'env', 'steps', 'pulse', 'filter', 'bend', 'vib'] as const;
 type PanelId = typeof PANELS[number];
 /** the least width each has, and its part of what is left */
 const ROOM: Record<PanelId, { name: string; min: number; part: number }> = {
   wave: { name: 'Waveform', min: 170, part: 1 }, env: { name: 'Envelope', min: 194, part: 1.25 }, steps: { name: 'Steps', min: 226, part: 1.6 },
-  pulse: { name: 'Pulse width', min: 170, part: 1.05 }, filter: { name: 'Filter', min: 236, part: 1.5 }, vib: { name: 'Pitch', min: 150, part: 0.8 },
+  pulse: { name: 'Pulse width', min: 170, part: 1.05 }, filter: { name: 'Filter', min: 236, part: 1.5 }, bend: { name: 'Pitch curve', min: 170, part: 1.05 }, vib: { name: 'Pitch', min: 150, part: 0.8 },
 };
 const STRIP = 28;
 /** kept while the app runs: the panel that has the whole width, and which were used last (those keep their room longest) */
-const kept: { big: PanelId | null; order: PanelId[] } = { big: null, order: ['steps', 'env', 'wave', 'filter', 'pulse', 'vib'] };
+const kept: { big: PanelId | null; order: PanelId[] } = { big: null, order: ['steps', 'env', 'wave', 'filter', 'pulse', 'vib', 'bend'] };
 
 /** the voice a note tried is played on: the first armed one, else the cursor's; one that is heard, if there is one */
 function tryOn({ armed, cursor, song, muted }: Pick<TrackerState, 'armed' | 'cursor' | 'song' | 'muted'>): number {
@@ -80,18 +81,18 @@ function Designer({ i, ins }: { i: TrkInstrument; ins: number }) {
   const use = (id: PanelId) => setOrder(o => (o[0] === id ? o : [id, ...o.filter(x => x !== id)]));
   const open = new Set<PanelId>(big ? [big] : order);
   if (!big) for (let k = order.length - 1; k > 0 && [...open].reduce((n, p) => n + ROOM[p].min, 0) + (order.length - open.size) * STRIP > width; k--) open.delete(order[k]);
-  const props = { i, ins, change, channels, fps };
+  const props = { i, ins, change, channels, fps }, bends = trkBends(i);
   const text: Record<PanelId, string> = {
-    wave: i.steps.length > 1 ? `step ${step + 1} of ${i.steps.length}` : waveName(i.steps[0].wave).toLowerCase(), env: '', steps: '', pulse: '', filter: '', vib: '',
+    wave: i.steps.length > 1 ? `step ${step + 1} of ${i.steps.length}` : waveName(i.steps[0].wave).toLowerCase(), env: '', steps: '', pulse: '', filter: '', bend: '', vib: '',
   };
   const tools: Record<PanelId, React.ReactNode> = {
     wave: <><code className="trk-code" title="The waveform as the SID has it in $d404">{hex(i.steps[step].wave, 2)}</code>{i.steps.length > 1 && <Chip on={all} title="All steps: a waveform that is picked is put in every step that goes with the note, not only in this one" onClick={() => setAll(!all)}>All steps</Chip>}</>,
     env: <code className="trk-code" title={`${envText(i)}, as the SID has it in $d405 and $d406`}>{hex(i.ad, 2)} {hex(i.sr, 2)}</code>,
-    steps: <StepTools i={i} step={step} setStep={setStep} change={change} base={base} />, pulse: <PulseOver i={i} change={change} />, filter: <FilterUse i={i} change={change} />, vib: <VibratoOn i={i} change={change} />,
+    steps: <StepTools i={i} step={step} setStep={setStep} change={change} base={base} />, pulse: <PulseOver i={i} change={change} />, filter: <FilterUse i={i} change={change} />, bend: null, vib: <VibratoOn i={i} change={change} />,
   };
   const body: Record<PanelId, () => React.ReactNode> = {
     wave: () => <TrkWave {...props} step={step} all={all} />, env: () => <TrkEnvelope {...props} />, steps: () => <TrkSteps {...props} step={step} setStep={setStep} base={base} />,
-    pulse: () => <TrkPulse {...props} />, filter: () => <TrkFilterView {...props} model={model} />, vib: () => <TrkVibrato i={i} change={change} fps={fps} />,
+    pulse: () => <TrkPulse {...props} />, filter: () => <TrkFilterView {...props} model={model} />, bend: () => <TrkBend {...props} />, vib: () => <TrkVibrato i={i} change={change} fps={fps} />,
   };
   // (the Tab key goes from handle to handle here, not to the next channel of the patterns)
   return (
@@ -118,7 +119,7 @@ function Designer({ i, ins }: { i: TrkInstrument; ins: number }) {
             {body[id]()}
           </section>
         ) : (
-          <button key={id} className="trk-strip" title={`${ROOM[id].name}: show it${big ? ' in the whole width' : ''}`} aria-label={`Show ${ROOM[id].name}`} onClick={() => { if (big) setBig(id); use(id); }}><span>{ROOM[id].name}</span></button>
+          <button key={id} className={cx('trk-strip', id === 'bend' && bends && 'has')} title={`${ROOM[id].name}: ${id === 'bend' && bends ? 'this instrument has one. Show it' : 'show it'}${big ? ' in the whole width' : ''}`} aria-label={`Show ${ROOM[id].name}`} onClick={() => { if (big) setBig(id); use(id); }}><span>{ROOM[id].name}</span></button>
         )))}
       </div>
     </section>
