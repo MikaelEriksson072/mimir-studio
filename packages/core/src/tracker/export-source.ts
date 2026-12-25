@@ -22,7 +22,7 @@
  */
 import { h2, h4 } from '../util/hex';
 import { CMD, noteName, trkFrequencies } from './song';
-import { FILTER_JOIN, INS, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_VERSION, trkCutoffBytes, trkPulseBytes, type TrkTables } from './export-tables';
+import { FILTER_JOIN, INS, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, trkCutoffBytes, trkPulseBytes, type TrkTables } from './export-tables';
 
 /** a program around the player: a .sid that starts its own interrupts, or a PRG with its text on the screen */
 export type TrkShell = 'none' | 'rsid' | 'prg';
@@ -52,6 +52,12 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
   const base2 = (song.address2 - X2) & 0xffff, patch = two && base2 !== 0xd400;
   const out: string[] = [], add = (...x: string[]) => { for (const s of x) out.push(...s.replace(/^\n/, '').replace(/\n[ ]*$/, '').split('\n')); };
   const has = (c: number) => (u.commands & (1 << c)) !== 0;
+  // (the tables of steps and of curves that there are more than one of: a voice remembers which its own are in)
+  const stepParts = t.steps.length, pulseParts = t.pulses.length, cutParts = u.filter ? t.cutoffs.length : 1, inParts = stepParts > 1 || pulseParts > 1 || cutParts > 1;
+  /** a name of the `k`th of them */
+  const part = (name: string, k: number) => (k ? `${name}${k + 1}` : name);
+  /** goes on to the `k`th's own piece of code, or to the first's that comes after this */
+  const byPart = (name: string, which: string, n: number) => (n < 2 ? [] : [`        lda ${which}`, ...Array.from({ length: n - 1 }, (_, k) => [`        cmp #${k + 1}`, `        beq ${part(name, k + 1)}`]).flat()]);
   /** the registers written by the instructions w1, w2, … */
   const writes: number[] = [];
   /** a write to a voice's register */
@@ -70,6 +76,8 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
     ['pulseLeft', 'frames left of the pulse curve\'s segment (0: held)'], ['pulseNext', 'the segment after it'], ['pulseFrac', 'the pulse width, four bits under it'], ['pulseLo', ''], ['pulseHi', ''],
     ['pulseAddF', 'what is added to it each frame'], ['pulseAddL', ''], ['pulseAddH', ''],
     ...(u.goesOn ? [['pulseOf', 'the instrument whose curve it is']] as [string, string][] : []),
+    ...(stepParts > 1 ? [['stepPart', 'the table its steps are in']] as [string, string][] : []), ...(pulseParts > 1 ? [['pulsePart', 'the table its pulse curve is in']] as [string, string][] : []),
+    ...(two && cutParts > 1 ? [['cutPart', 'the table the cutoff curve is in (one a SID)']] as [string, string][] : []),
     ...(u.cut ? [['cut', 'frames until the note is cut (0: it is not)']] as [string, string][] : []),
     ...(u.forced ? [['forced', 'a waveform in place of the steps\' (0: none)']] as [string, string][] : []),
     ...(offsets ? [['offLo', 'what the slide and the vibrato add to the frequency'], ['offHi', '']] as [string, string][] : []),
@@ -86,6 +94,7 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
   const single = (n: string, what: string) => { vars.push([n, size++, what]); };
   single('count', 'frames left of the row'); single('odd', 'an odd row comes'); single('frames', 'frames of an even and of an odd row'); single('framesOdd', ''); single('volume', 'the volume');
   if (!two && u.filter) for (const [n, w] of [['cutLeft', 'frames left of the cutoff curve\'s segment'], ['cutNext', 'the segment after it'], ['cutLo', 'the cutoff, five bits under it'], ['cutHi', ''], ['cutAddL', 'what is added to it each frame'], ['cutAddH', ''], ['route', 'the resonance, and the voices through the filter'], ['mode', 'what the filter lets through']]) single(n, w);
+  if (!two && cutParts > 1) single('cutPart', 'the table the cutoff curve is in');
   if (u.forced) single('first', 'the voice starts with the test bit in this frame');
   if (digi) { single('digiOn', 'a sample plays'); single('digiCut', 'frames until it is cut'); single('digiNow', 'the value that is written next'); single('digiAfter', '$d418 when it is over'); }
 
@@ -138,7 +147,7 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
 * = ${hex(o.at)} "SidTracker player"
         jmp init
         jmp ${o.port ? 'playBanked' : 'play'}
-        .byte $4d,$53,$54,$52,$4b,${TRK_PLAYER_VERSION}     // MSTRK and the version: Mimir reads the song back from here
+        .byte $4d,$53,$54,$52,$4b,${inParts ? TRK_PLAYER_PARTS : TRK_PLAYER_VERSION}     // MSTRK and the version: Mimir reads the song back from here
         .word about
 `);
   if (digi) nmi();
@@ -197,6 +206,7 @@ init:`);
         ldx #0
         txa
 !:      sta vars,x`);
+    if (size > 512) add(`        sta vars + 256,x`);
     if (size > 256) add(`        sta vars + VARS - 256,x`);
     add(`
         inx`, ...(size < 256 ? ['        cpx #VARS'] : []), `
@@ -752,6 +762,9 @@ sound:`);
         lda newVibHi,x
         sta vibHi,x
 soundSteps:`);
+    if (stepParts > 1) add(`
+        lda insStepPart - 1,y
+        sta stepPart,x`);
     if (u.plainStart) {
       add(`
         lda insFlags - 1,y
@@ -765,14 +778,23 @@ soundSteps:`);
         bcs soundPlain
 soundTest:`);
     }
-    add(`
+    if (stepParts > 1) add(`
+        lda insStep - 1,y               // a frame with the test bit at the first step's pitch, and then that step
+        tay
+        jsr stepLoad
+        tya
+        sta stepNext,x
+        lda #1
+        sta stepLeft,x`);
+    else add(`
         lda #1                          // a frame with the test bit, and then the first step
         sta stepLeft,x
         lda insStep - 1,y
         sta stepNext,x
         tay
         lda stepPitch,y
-        sta pitch,x
+        sta pitch,x`);
+    add(`
         lda #$09
         sta wave,x`);
     if (u.forced) add(`        sta first`);
@@ -808,6 +830,9 @@ ${sid(6)}`);
         beq soundPulse
 !:      tya
         sta pulseOf,x`);
+    if (pulseParts > 1) add(`
+        lda insPulsePart - 1,y
+        sta pulsePart,x`);
     add(`
         lda insPulse - 1,y
         tay
@@ -828,7 +853,9 @@ soundPulse:`);
         lda route${F}
         and #$07
         ora insResonance - 1,y
-        sta route${F}
+        sta route${F}${cutParts > 1 ? `
+        lda insCutPart - 1,y
+        sta cutPart${F}` : ''}
         pla
         tay
         dey
@@ -1101,39 +1128,45 @@ rowEnd: jsr nextPattern                 // the pattern's end: its first row agai
         jmp nextRow
 
 stepLoad:                               // voice X: step Y of the instruments
-`.trimEnd());
-    add(`
-        lda stepWave,y
+`.trimEnd(), ...byPart('stepLoad', 'stepPart,x', stepParts));
+    for (let k = 0; k < stepParts; k++) {
+      const n = (label: string) => part(label, k);
+      add(...(k ? [`${n('stepLoad')}:`] : []), `
+        lda ${n('stepWave')},y
         sta wave,x
-        lda stepPitch,y
+        lda ${n('stepPitch')},y
         sta pitch,x
-        lda stepFrames,y
+        lda ${n('stepFrames')},y
         sta stepLeft,x
-        lda stepThen,y
+        lda ${n('stepThen')},y
         sta stepNext,x
-        rts
-
-pulseLoad:                              // voice X: segment Y of the pulse curves
-        lda pulseSegFrames,y
+        rts`);
+    }
+    add('', 'pulseLoad:                              // voice X: segment Y of the pulse curves', ...byPart('pulseLoad', 'pulsePart,x', pulseParts));
+    for (let k = 0; k < pulseParts; k++) {
+      const n = (label: string) => part(label, k);
+      add(...(k ? [`${n('pulseLoad')}:`] : []), `
+        lda ${n('pulseSegFrames')},y
         sta pulseLeft,x
-        lda pulseSegThen,y
+        lda ${n('pulseSegThen')},y
         sta pulseNext,x
-        lda pulseSegAddL,y
+        lda ${n('pulseSegAddL')},y
         sta pulseAddL,x
-        lda pulseSegAddH,y
+        lda ${n('pulseSegAddH')},y
         sta pulseAddH,x
-        lda pulseSegHi,y
+        lda ${n('pulseSegHi')},y
         and #$f0
         sta pulseAddF,x
         lda #0
         sta pulseFrac,x
-        lda pulseSegLo,y
+        lda ${n('pulseSegLo')},y
         sta pulseLo,x
 ${sid(2)}
-        lda pulseSegHi,y${pulseRegs}
+        lda ${n('pulseSegHi')},y${pulseRegs}
 ${sid(3)}
-        rts
-`);
+        rts`);
+    }
+    add('');
     if (u.filter) {
       if (two) add(`
 cutoff:                                 // SID X: its cutoff goes on
@@ -1142,20 +1175,24 @@ cutoff:                                 // SID X: its cutoff goes on
         dec cutLeft,x
         bne cutMove
         ldy cutNext,x`);
-      add(`
-cutLoad:                                // segment Y of the cutoff curves
-        lda cutSegFrames,y
+      add('cutLoad:                                // segment Y of the cutoff curves', ...byPart('cutLoad', `cutPart${F}`, cutParts));
+      // (the last one's end is after it)
+      for (let k = 0; k < cutParts; k++) {
+        const n = (label: string) => part(label, k);
+        add(...(k ? [`${n('cutLoad')}:`] : []), `
+        lda ${n('cutSegFrames')},y
         sta cutLeft${F}
-        lda cutSegThen,y
+        lda ${n('cutSegThen')},y
         sta cutNext${F}
-        lda cutSegLo,y
+        lda ${n('cutSegLo')},y
         sta cutLo${F}
-        lda cutSegHi,y
+        lda ${n('cutSegHi')},y
         sta cutHi${F}
-        lda cutSegAddL,y
+        lda ${n('cutSegAddL')},y
         sta cutAddL${F}
-        lda cutSegAddH,y
-        sta cutAddH${F}`);
+        lda ${n('cutSegAddH')},y
+        sta cutAddH${F}`, ...(k < cutParts - 1 ? ['        rts'] : []));
+      }
       if (two) add(`
 cutDone:
         rts
@@ -1560,18 +1597,25 @@ start:  sei
     rows('insStep', I.map(i => i.step), 'its first step'); rows('insPulse', I.map(i => i.pulse), 'its pulse curve\'s first segment');
     if (u.vibrato) { rows('insVibSpeed', I.map(i => i.vibSpeed), 'vibrato: frames each way'); rows('insVibDepth', I.map(i => i.vibDepth), 'its depth'); rows('insVibDelay', I.map(i => i.vibDelay), 'the frames before it'); }
     if (u.filter) { rows('insFilter', I.map(i => i.filter), '0: past the filter, $ff: through it as it stands, else its cutoff curve\'s first segment + 1'); rows('insResonance', I.map(i => i.resonance << 4), 'the resonance'); rows('insMode', I.map(i => i.mode << 4), 'low, band and high pass'); }
-    add(`
-// ---- the steps of all instruments`);
-    rows('stepWave', t.steps.map(s => s.wave), 'the waveform'); rows('stepPitch', t.steps.map(s => s.pitch), 'semitones from the note, or from $80 on a note of its own');
-    rows('stepFrames', t.steps.map(s => s.left), 'its frames, 0: it is held'); rows('stepThen', t.steps.map(s => s.next), 'the step after it');
-    for (const [label, segs, bytes, what] of [['pulseSeg', t.pulses, trkPulseBytes, 'pulse width'], ...(u.filter ? [['cutSeg', t.cutoffs, trkCutoffBytes, 'cutoff'] as const] : [])] as const) {
-      const b = segs.map(bytes);
+    // (last of the instruments' columns: there with more tables than one only)
+    if (stepParts > 1) rows('insStepPart', I.map(i => i.stepPart), 'which of the tables its steps are in, from 0 on');
+    if (pulseParts > 1) rows('insPulsePart', I.map(i => i.pulsePart), 'and its pulse curve');
+    if (cutParts > 1) rows('insCutPart', I.map(i => i.cutPart), 'and its cutoff curve');
+    t.steps.forEach((steps, k) => {
+      const n = (label: string) => part(label, k);
       add(`
-// ---- the ${what} curves of all instruments, a segment from handle to handle`);
-      rows(`${label}Lo`, b.map(x => x[0]), 'where it starts'); rows(`${label}Hi`, b.map(x => x[1]), label === 'pulseSeg' ? '(its high four bits: the lowest of what is added)' : '');
-      rows(`${label}AddL`, b.map(x => x[2]), 'what is added each frame'); rows(`${label}AddH`, b.map(x => x[3]));
-      rows(`${label}Frames`, segs.map(s => s.left), 'its frames, 0: it is held'); rows(`${label}Then`, segs.map(s => s.next), 'the segment after it');
-    }
+// ---- the steps of all instruments${k ? `, table ${k + 1}` : ''}`);
+      rows(n('stepWave'), steps.map(s => s.wave), 'the waveform'); rows(n('stepPitch'), steps.map(s => s.pitch), 'semitones from the note, or from $80 on a note of its own');
+      rows(n('stepFrames'), steps.map(s => s.left), 'its frames, 0: it is held'); rows(n('stepThen'), steps.map(s => s.next), 'the step after it');
+    });
+    for (const [label, parts, bytes, what] of [['pulseSeg', t.pulses, trkPulseBytes, 'pulse width'], ...(u.filter ? [['cutSeg', t.cutoffs, trkCutoffBytes, 'cutoff'] as const] : [])] as const) parts.forEach((segs, k) => {
+      const b = segs.map(bytes), n = (end: string) => part(label + end, k);
+      add(`
+// ---- the ${what} curves of all instruments, a segment from handle to handle${k ? `, table ${k + 1}` : ''}`);
+      rows(n('Lo'), b.map(x => x[0]), 'where it starts'); rows(n('Hi'), b.map(x => x[1]), label === 'pulseSeg' ? '(its high four bits: the lowest of what is added)' : '');
+      rows(n('AddL'), b.map(x => x[2]), 'what is added each frame'); rows(n('AddH'), b.map(x => x[3]));
+      rows(n('Frames'), segs.map(s => s.left), 'its frames, 0: it is held'); rows(n('Then'), segs.map(s => s.next), 'the segment after it');
+    });
     if (digi) {
       add(`
 // ---- the samples -----------------------------------------------------------------------------------------------`);
@@ -1614,8 +1658,15 @@ start:  sei
 // ---- where all that is, for Mimir to read the song back --------------------------------------------------------
 about:  .byte ${(two ? 1 : 0) | (song.clock === 'ntsc' ? 2 : 0) | (u.vibrato ? 4 : 0) | (u.filter ? 8 : 0) | (t.hasSampleChannel ? 16 : 0) | (t.ends ? 32 : 0) | (song.models[0] === 6581 ? 64 : 0) | (song.models[1] === 6581 ? 128 : 0)}
         .byte ${song.speed[0]}, ${song.speed[1]}, ${song.volume}, ${song.beat}, ${song.bar}
-        .byte ${I.length}, ${t.steps.length}, ${t.pulses.length}, ${t.cutoffs.length}, ${t.patterns.length}, ${t.samples.length}
-        .word ${hex(song.address2)}, insAd, stepWave, pulseSegLo, ${u.filter ? 'cutSegLo' : '0'}, orderLo, patternLo, ${digi ? 'smpLo' : '0'}
-playerEnd:`);
+        .byte ${I.length}, ${t.steps[0].length}, ${t.pulses[0].length}, ${t.cutoffs[0].length}, ${t.patterns.length}, ${t.samples.length}
+        .word ${hex(song.address2)}, insAd, stepWave, pulseSegLo, ${u.filter ? 'cutSegLo' : '0'}, orderLo, patternLo, ${digi ? 'smpLo' : '0'}`);
+    if (inParts) {
+      // the tables after the first: how many, and the length and the place of each
+      for (const [label, parts] of [['stepWave', t.steps], ['pulseSegLo', t.pulses], ['cutSegLo', t.cutoffs]] as const) {
+        add(`        .byte ${parts.length - 1}`);
+        parts.forEach((p, k) => { if (k) add(`        .byte ${p.length}`, `        .word ${part(label, k)}`); });
+      }
+    }
+    add('playerEnd:');
   }
 }

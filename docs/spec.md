@@ -9768,7 +9768,10 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   assemblerad av Mimirs egen assembler, med bara den kod låten behöver (demolåten 2,2 kB, 1,7 kB utan samplingar). Den
   lämnar **samma register som motorn efter varje ruta**, och varje export jämförs med motorn och säger till om de skiljer
   sig. Demolåten tar i snitt 15 och högst 29 rasterrader, utan samplingar i snitt 14 och högst 27, och dubblerad på två
-  SID:ar i snitt 24 och högst 40. Samplingar spelas av CIA 2:s NMI.
+  SID:ar i snitt 24 och högst 40. Samplingar spelas av CIA 2:s NMI. Instrumentens steg och kurvornas delar ligger i
+  tabeller med åtta bitars nummer: 255 steg, 255 pulsdelar och 253 filterdelar i var sin. Har en låt fler (en
+  importerad `.sid` med många instrument har det ofta) läggs de i flera tabeller, och instrumentet säger vilken som är
+  dess. Bara då har spelaren kod för det och versionen 2 efter signaturen; andra låtar blir samma fil som förut.
 - **.sid** (`c64/psid.ts`): skrivs som PSID version 2, version 3 med två SID:ar, och som RSID med samplingar, med
   klocka och modeller. Läses i version 1–4 med upp till tre SID:ar, NTSC och CIA-fart; det gäller också SID-spelaren
   (8.6). Exporten finns också som `.prg`, `.asm`, `.wav`, till biblioteket (10.6) och till en C64 Ultimate (13.2i).

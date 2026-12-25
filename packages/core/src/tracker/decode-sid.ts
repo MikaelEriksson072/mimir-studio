@@ -7,7 +7,7 @@
  * stretches in which every channel has one pattern going round.
  */
 import { psidTextOf } from '../c64/psid';
-import { FILTER_JOIN, INS, LAST_HANDLE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_VERSION, TRK_SIGNATURE, trkLastHandle } from './export-tables';
+import { FILTER_JOIN, INS, LAST_HANDLE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, TRK_SIGNATURE, trkLastHandle } from './export-tables';
 import {
   newInstrument, NOTE_OFF, PATTERN_ROWS_MAX, PATTERNS_MAX, SCENE_ROWS_MAX, SCENES_MAX, tidySong, trkVoices,
   type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSample, type TrkScene, type TrkSong, type TrkStep,
@@ -30,7 +30,8 @@ function decode(sid: Uint8Array): TrkSong | null {
   const need = (ok: boolean) => { if (!ok) throw new Error('not a SidTracker file'); };
   const b = (a: number): number => { const i = a - load + at; need(a >= load && i < sid.length); return sid[i]; }, w = (a: number) => b(a) | (b(a + 1) << 8);
   for (let i = 0; i < TRK_SIGNATURE.length; i++) if (sid[at + 6 + i] !== TRK_SIGNATURE.charCodeAt(i)) return null;
-  if (sid[at + 11] !== TRK_PLAYER_VERSION) return null;
+  const inParts = sid[at + 11] === TRK_PLAYER_PARTS;
+  if (!inParts && sid[at + 11] !== TRK_PLAYER_VERSION) return null;
 
   // ---- where all is
   let p = w(load + 12);
@@ -38,12 +39,17 @@ function decode(sid: Uint8Array): TrkSong | null {
   const flags = byte(), speed: [number, number] = [byte(), byte()], volume = byte(), beat = byte(), bar = byte();
   const nIns = byte(), nSteps = byte(), nPulse = byte(), nCut = byte(), nPat = byte(), nSmp = byte();
   const address2 = word(), insAt = word(), stepAt = word(), pulseAt = word(), cutAt = word(), orderAt = word(), patAt = word(), smpAt = word();
+  // the steps and the curves are in one table each, or in more
+  const tables = (n: number, from: number) => { const list = [{ n, from }]; if (inParts) for (let k = byte(); k > 0; k--) list.push({ n: byte(), from: word() }); return list; };
+  const stepTables = tables(nSteps, stepAt), pulseTables = tables(nPulse, pulseAt), cutTables = tables(nCut, cutAt);
   const sids: 1 | 2 = flags & 1 ? 2 : 1, clock = flags & 2 ? 'ntsc' : 'pal', vibrato = (flags & 4) !== 0, filter = (flags & 8) !== 0, sampleChannel = (flags & 16) !== 0, ends = (flags & 32) !== 0;
   const nv = trkVoices({ sids });
 
   // ---- the instruments
-  const curve = (first: number, cutoff: boolean): TrkCurve => {
-    const base = cutoff ? cutAt : pulseAt, n = cutoff ? nCut : nPulse, up = cutoff ? 5 : 4, max = cutoff ? 0x7ff : 0xfff;
+  const curve = (first: number, cutoff: boolean, part: number): TrkCurve => {
+    const tables = cutoff ? cutTables : pulseTables;
+    need(part < tables.length);
+    const { from: base, n } = tables[part], up = cutoff ? 5 : 4, max = cutoff ? 0x7ff : 0xfff;
     const seg = (i: number) => {
       need(i < n);
       const [lo, hi, al, ah, left, next] = [0, 1, 2, 3, 4, 5].map(k => b(base + k * n + i));
@@ -71,11 +77,14 @@ function decode(sid: Uint8Array): TrkSong | null {
     const ad = next(), sr = next(), f = next(), first = next(), pulse = next();
     const vib = vibrato ? { speed: next(), depth: next(), delay: next() } : { speed: 0, depth: 3, delay: 0 };
     const use = filter ? next() : 0, resonance = filter ? next() >> 4 : 8, mode = filter ? next() >> 4 : 1;
+    const stepPart = stepTables.length > 1 ? next() : 0, pulsePart = pulseTables.length > 1 ? next() : 0, cutPart = cutTables.length > 1 ? next() : 0;
+    need(stepPart < stepTables.length);
+    const { from: stepsFrom, n: stepsIn } = stepTables[stepPart];
     const steps: TrkStep[] = [];
     let k = first, stepLoop = -1;
     for (;;) {
-      need(k < nSteps);
-      const [wave, pitch, left, then] = [0, 1, 2, 3].map(c => b(stepAt + nSteps * c + k)), abs = (pitch & 0x80) !== 0;
+      need(k < stepsIn);
+      const [wave, pitch, left, then] = [0, 1, 2, 3].map(c => b(stepsFrom + stepsIn * c + k)), abs = (pitch & 0x80) !== 0;
       steps.push({ frames: left || then, wave, pitch: abs ? pitch & 0x7f : pitch >= 64 ? pitch - 128 : pitch, abs });
       if (!left) break;
       if (then !== k + 1) { stepLoop = then - first; break; }
@@ -83,8 +92,8 @@ function decode(sid: Uint8Array): TrkSong | null {
     }
     return {
       name: `Instrument ${i + 1}`, ad, sr, restart: f & INS.legato ? 'legato' : f & INS.hard ? 'hard' : 'soft', test: (f & INS.test) !== 0, steps, stepLoop,
-      pulse: curve(pulse, false), pulseGoesOn: (f & INS.goesOn) !== 0, vibrato: vib,
-      filter: use ? { use: use === FILTER_JOIN ? 'join' : 'own', mode, resonance, cutoff: use === FILTER_JOIN ? newInstrument().filter.cutoff : curve(use - 1, true) } : newInstrument().filter,
+      pulse: curve(pulse, false, pulsePart), pulseGoesOn: (f & INS.goesOn) !== 0, vibrato: vib,
+      filter: use ? { use: use === FILTER_JOIN ? 'join' : 'own', mode, resonance, cutoff: use === FILTER_JOIN ? newInstrument().filter.cutoff : curve(use - 1, true, cutPart) } : newInstrument().filter,
     };
   });
 

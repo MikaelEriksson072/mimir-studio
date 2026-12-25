@@ -7,6 +7,7 @@ import { parsePsid } from '../src/c64/psid';
 import { TunePlayer } from '../src/c64/tune-player';
 import { trkFromSid } from '../src/tracker/decode-sid';
 import { TrkEngine } from '../src/tracker/engine';
+import { trkCompile } from '../src/tracker/export-tables';
 import { trkBareCpu, trkExport, trkPrgFile, trkSidFile, type TrkExport } from '../src/tracker/player-6510';
 import { newInstrument, newPattern, newSong, rowOf, sampleNibbles, samplePeriod, tidySong, trkClock, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
 import { assemble } from '../src/verify/kick-subset-assembler';
@@ -64,23 +65,24 @@ function song(voices: Record<number, string>[], instruments: TrkInstrument[], mo
 }
 
 // ---- random songs ---------------------------------------------------------------------------------------------------
-function randomSong(seed: number): TrkSong {
+/** (`big`: with instruments of so many steps and handles that they are in more tables than one) */
+function randomSong(seed: number, big = false): TrkSong {
   let a = seed * 0x9e3779b1 | 0;
   const rnd = () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const n = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1)), yes = (p: number) => rnd() < p, of = <T>(x: readonly T[]): T => x[n(0, x.length - 1)];
   const cmds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0xa, 0xd, 0xe, 0xf].filter(() => yes(0.6)), busy = rnd() * 0.9, sids = yes(0.35) ? 2 : 1, plain = yes(0.2);
   const curve = (max: number) => {
-    const k = plain ? 1 : n(1, yes(0.1) ? 24 : 5), points: { t: number; v: number }[] = [];
+    const k = plain ? 1 : n(big ? 8 : 1, yes(0.1) || big ? 24 : 5), points: { t: number; v: number }[] = [];
     for (let i = 0, t = 0; i < k; i++, t += yes(0.2) ? n(1, 254) : n(1, 12)) points.push({ t, v: yes(0.2) ? of([0, max]) : n(0, max) });
     return { points, loop: yes(0.5) ? n(-1, k - 1) : -1 };
   };
   const legato = yes(0.4), filter = yes(0.6), on = yes(0.4), vib = yes(0.6);
-  const instruments = Array.from({ length: n(1, 8) }, (_, i) => ({
+  const instruments = Array.from({ length: big ? n(50, 63) : n(1, 8) }, (_, i) => ({
     name: `i${i}`, ad: n(0, 255), sr: n(0, 255), restart: legato ? of(['hard', 'soft', 'legato']) : of(['hard', 'soft']), test: yes(0.7),
-    steps: Array.from({ length: n(1, plain ? 1 : 6) }, () => { const abs = yes(0.15); return { frames: yes(0.05) ? n(200, 254) : n(1, 6), wave: yes(0.8) ? of([0x11, 0x21, 0x41, 0x81, 0x10, 0x15, 0x43]) : n(0, 255), pitch: abs ? n(0, 95) : n(-48, 48), abs }; }),
+    steps: Array.from({ length: n(1, plain ? 1 : big ? 40 : 6) }, () => { const abs = yes(0.15); return { frames: yes(0.05) ? n(200, 254) : n(1, 6), wave: yes(0.8) ? of([0x11, 0x21, 0x41, 0x81, 0x10, 0x15, 0x43]) : n(0, 255), pitch: abs ? n(0, 95) : n(-48, 48), abs }; }),
     stepLoop: n(-1, 6), pulse: curve(0xfff), pulseGoesOn: on && yes(0.5),
     vibrato: { speed: vib ? n(0, 9) : 0, depth: n(0, 15), delay: of([0, 0, 1, 2, 3, 12, 255]) },
-    filter: { use: filter ? of(['off', 'own', 'join']) : 'off', mode: n(0, 7), resonance: n(0, 15), cutoff: curve(0x7ff) },
+    filter: { use: filter ? of(big ? ['own', 'own', 'own', 'own', 'join', 'off'] : ['off', 'own', 'join']) : 'off', mode: n(0, 7), resonance: n(0, 15), cutoff: curve(0x7ff) },
   }));
   const patterns = Array.from({ length: n(1, 12) }, () => ({
     name: '', rows: Array.from({ length: of([1, 2, 3, 5, 8, 16, 16, 32, 64, 128]) }, () => {
@@ -90,6 +92,11 @@ function randomSong(seed: number): TrkSong {
     }),
   }));
   const scenes = Array.from({ length: n(1, 7) }, () => ({ rows: yes(0.1) ? n(1, 256) : of([1, 4, 7, 16, 16, 32, 48]), cells: Array.from({ length: sids * 3 + 1 }, () => (yes(0.8) ? { pattern: n(0, patterns.length - 1), transpose: yes(0.6) ? 0 : n(-48, 48) } : null)) }));
+  if (big) {
+    // (first all instruments, a third of them in each voice: one that is not played is not in the file)
+    for (let v = 0; v < 3; v++) patterns.push({ name: '', rows: Array.from({ length: 105 }, (_, k) => { const i = Math.floor(k / 5) * 3 + v; return k % 5 || i >= instruments.length ? {} : { note: 30 + i, ins: i + 1, cmd: 0, arg: 0 }; }) as typeof patterns[number]['rows'] });
+    scenes.unshift({ rows: 105, cells: Array.from({ length: sids * 3 + 1 }, (_, v) => (v < sids * 3 ? { pattern: patterns.length - 3 + (v + (v > 2 ? 1 : 0)) % 3, transpose: 0 } : null)) });
+  }
   return tidySong({
     title: `Random ${seed}`, author: 'A machine', sids, address2: of([0xd420, 0xd420, 0xd500, 0xde00, 0xd440, 0xd7e0, 0xdf20]), clock: of(['pal', 'ntsc']), models: [of([6581, 8580]), of([6581, 8580])],
     speed: yes(0.5) ? [n(3, 8), n(3, 8)] : [n(3, 6)], volume: n(0, 15), instruments, patterns, scenes, loop: n(-1, scenes.length - 1),
@@ -152,6 +159,43 @@ describe('the 6510 player and the engine', () => {
     expect(at(3).rasterLines.worst).toBeLessThan(21); expect(at(6).rasterLines.worst).toBeLessThan(21);
     at(3, { samples: [sample(30)] }); at(3, { sids: 2, address2: 0xd500 });
     check(song([{ 0: 'C-4 01 F03', 1: '=== .. ...' }, { 0: '--- .. 455' }, { 0: 'E-4 01 ...' }], [ins({ vibrato: { speed: 2, depth: 9, delay: 0 } })], {}, 2));
+  });
+  it('do so with more steps and curves than one table has room for', () => {
+    let most = [0, 0, 0], one = 0, two = 0;
+    for (let k = 0; k < 14; k++) {
+      const t = randomSong(9000 + k, true), x = check(t, 1100), tables = trkCompile(t);
+      most = [tables.steps, tables.pulses, tables.cutoffs].map((p, i) => Math.max(most[i], p.length));
+      if (tables.cutoffs.length > 1) { if (t.sids === 2) two++; else one++; }
+      for (const p of [...tables.steps, ...tables.pulses, ...tables.cutoffs]) expect(p.length).toBeLessThan(256);
+      expect(x.source.includes('table 2')).toBe(tables.steps.length + tables.pulses.length + tables.cutoffs.length > 3);
+    }
+    // (all three were in several, the cutoffs with one SID and with two)
+    expect(Math.min(...most)).toBeGreaterThan(2); expect(one).toBeGreaterThan(0); expect(two).toBeGreaterThan(0);
+  });
+  it('are as they were for a song whose steps and curves fit in one table, to the last place', () => {
+    const lens = (n: number) => { const l: number[] = []; for (; n > 0; n -= 64) l.push(Math.min(64, n)); return l; };
+    const steps = (n: number) => tidySong({
+      ...song([{ 0: 'C-4 01 ...' }], []), instruments: lens(n).map((len, k) => ins({ steps: Array.from({ length: len }, (_, i) => ({ frames: 1, wave: 0x41, pitch: (i + k) % 24, abs: false })), stepLoop: 0 })),
+      patterns: [{ name: '', rows: lens(n).flatMap((_, k) => [{ note: 49, ins: k + 1, cmd: 0, arg: 0 }, ...Array.from({ length: 13 }, () => ({}))]) }], scenes: [{ name: '', rows: lens(n).length * 14, cells: [{ pattern: 0, transpose: 0 }, null, null, null] }],
+    });
+    const a = check(steps(255)), b = check(steps(256));
+    expect([a.data[11], trkCompile(steps(255)).steps.map(x => x.length)]).toEqual([1, [255]]); expect(a.source).not.toMatch(/Part|table 2/);
+    expect([b.data[11], trkCompile(steps(256)).steps.map(x => x.length)]).toEqual([2, [192, 64]]);
+    // the curves: one that goes round and needs no segment for its last handle takes one less than it has handles
+    const curves = (n: number, cutoff: boolean) => {
+      const held = { points: [{ t: 0, v: 0x300 }], loop: -1 }, last = { points: [{ t: 0, v: 958 }, { t: 3, v: 958 }], loop: 0 };
+      const long = (len: number, k: number) => ({ points: Array.from({ length: len }, (_, i) => ({ t: i * 2, v: (i * 37 + k * 11) % 0x700 })), loop: -1 });
+      const list = [...Array.from({ length: Math.floor((n - 1) / 24) }, () => 24), (n - 1) % 24].filter(Boolean).map(long); list.push(last);
+      const own = (c: typeof last) => (cutoff ? ins({ pulse: held, filter: { use: 'own', mode: 1, resonance: 5, cutoff: c } }) : ins({ pulse: c }));
+      return tidySong({
+        ...song([{ 0: 'C-4 01 ...' }], []), instruments: list.map(own), patterns: [{ name: '', rows: list.flatMap((_, k) => [{ note: 49, ins: k + 1, cmd: 0, arg: 0 }, ...Array.from({ length: 8 }, () => ({}))]) }],
+        scenes: [{ name: '', rows: list.length * 9, cells: [{ pattern: 0, transpose: 0 }, null, null, null] }],
+      });
+    };
+    for (const [cutoff, room] of [[false, 255], [true, 253]] as const) {
+      const of = (n: number) => { const s = curves(n, cutoff), t = trkCompile(s); return [check(s).data[11], (cutoff ? t.cutoffs : t.pulses).map(x => x.length)]; };
+      expect(of(room)).toEqual([1, [room]]); expect(of(room + 1)).toEqual([2, [room, 1]]);
+    }
   });
   it('start again from a song that plays, whatever was in the memory before', () => {
     for (const k of [3, 14, 35]) {
@@ -307,7 +351,12 @@ describe('the files', () => {
     const s = song([{ 0: 'C-4 01 ...' }], [newInstrument()]);
     const steps = Array.from({ length: 64 }, () => ({ frames: 1, wave: 0x41, pitch: 0, abs: false }));
     const many = tidySong({ ...s, instruments: Array.from({ length: 5 }, (_, k) => ins({ steps, stepLoop: k })), patterns: [{ name: '', rows: Array.from({ length: 5 }, (_, k) => ({ note: 49, ins: k + 1, cmd: 0, arg: 0 })) }] });
-    expect(() => trkExport(many)).toThrow('The instruments have 320 steps together: the player has room for 255');
+    // (more steps than one table has room for are no reason: they go in two)
+    expect(trkExport(many).source).toMatch(/table 2/);
+    const patterns = Array.from({ length: 200 }, (_, k) => ({ name: '', rows: [1, 0].map(on => ({ note: on && 1 + k % 96, ins: 1, cmd: 0, arg: 0 })).concat({ note: 0, ins: 1 + (k > 95 ? 1 : 0), cmd: k > 191 ? 13 : 0, arg: k > 191 ? 1 : 0 }) }));
+    const cells = (k: number) => [0, 1, 2].map(v => ({ pattern: (k * 3 + v) % 200, transpose: 0 }));
+    const cut = tidySong({ ...s, instruments: [newInstrument(), ins({ ad: 3 })], patterns, scenes: Array.from({ length: 134 }, (_, k) => ({ name: '', rows: k < 67 ? 3 : 1, cells: [...cells(k), null] })) });
+    expect(() => trkExport(cut)).toThrow(/different patterns.*the player has room for 255/);
     expect(() => trkExport(drums({ 0: 'C-4 01 ...' }, [sample(110_000)]))).toThrow(/too big.*Shorter samples/);
   });
   it('are a program that shows the song and plays it', () => {

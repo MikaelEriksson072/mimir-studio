@@ -8,15 +8,19 @@
  *  - A pattern is packed a row at a time: a command and its argument, an instrument, and then the note or the number
  *    of rows with nothing in them. What a row does not have takes no byte.
  *  - The steps of all instruments are in one table and the segments of their curves in another, each with the number of
- *    the one that comes after it. Two instruments with the same steps or the same curve have it once.
+ *    the one that comes after it. Two instruments with the same steps or the same curve have it once. A number is a
+ *    byte: what is more than one table has room for goes in another, and the instrument says which is its own (`stepPart`, …).
  *
  * What the song does not use is left out: patterns in no scene, instruments no row names, and the code of the player
  * for what no instrument and no row asks for (`uses`).
  */
 import { CMD, isEmptyRow, NOTE_MAX, NOTE_OFF, sampleNibbles, samplePeriod, SPEED_MIN, trkClock, trkVoices, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong } from './song';
 
-/** the version of the player's tables, after its signature */
-export const TRK_PLAYER_VERSION = 1;
+/** the version of the player's tables, after its signature: the second when steps or curves are in more tables than one */
+export const TRK_PLAYER_VERSION = 1, TRK_PLAYER_PARTS = 2;
+/** the steps, the pulse width's segments and the cutoff's that a table has room for: an instrument's filter is its
+ *  segment and one, and two values of that are taken */
+export const STEPS_ROOM = 255, PULSES_ROOM = 255, CUTOFFS_ROOM = 253;
 /** the player's signature, at its load address + 6 */
 export const TRK_SIGNATURE = 'MSTRK';
 
@@ -43,9 +47,11 @@ export interface TrkTableStep { wave: number; pitch: number; left: number; next:
 export interface TrkTableSegment { value: number; add: number; left: number; next: number; of: string }
 export interface TrkTableInstrument {
   name: string; ad: number; sr: number; flags: number;
-  /** its first step, how many it has and the one it goes round from (its first when it does not) */
+  /** its first step and its pulse curve's first segment, in the tables they are in (`stepPart`, …) */
   step: number;
   pulse: number;
+  /** which of the tables its steps, its pulse curve and its cutoff curve are in */
+  stepPart: number; pulsePart: number; cutPart: number;
   vibSpeed: number; vibDepth: number; vibDelay: number;
   filter: number; resonance: number; mode: number;
 }
@@ -82,9 +88,10 @@ export interface TrkTables {
   rows: number;
   uses: TrkPlayerUses;
   instruments: TrkTableInstrument[];
-  steps: TrkTableStep[];
-  pulses: TrkTableSegment[];
-  cutoffs: TrkTableSegment[];
+  /** a table each, more than one when a number of eight bits cannot tell them all */
+  steps: TrkTableStep[][];
+  pulses: TrkTableSegment[][];
+  cutoffs: TrkTableSegment[][];
   patterns: TrkTablePattern[];
   /** the voices' order lists, and the samples' last when the song has any */
   orders: TrkOrder[];
@@ -238,38 +245,48 @@ export function trkCompile(song: TrkSong): TrkTables {
   uses.forced = has(CMD.wave); uses.cut = has(CMD.cut); uses.filter = has(CMD.cutoff) || has(CMD.filter); uses.vibrato = uses.vibratoCmd;
 
   // ---- the instruments, their steps and curves
-  const steps: TrkTableStep[] = [], pulses: TrkTableSegment[] = [], cutoffs: TrkTableSegment[] = [];
-  const stepsAt = new Map<string, number>(), curvesAt = [new Map<string, number>(), new Map<string, number>()];
-  const addSteps = (i: TrkInstrument): number => {
+  interface Place { part: number; at: number }
+  const steps: TrkTableStep[][] = [[]], pulses: TrkTableSegment[][] = [[]], cutoffs: TrkTableSegment[][] = [[]];
+  const stepsAt = new Map<string, Place>(), curvesAt = [new Map<string, Place>(), new Map<string, Place>()];
+  /** the first of the tables with room for `n` more, for what belongs together is in one: a new one when none has it */
+  const roomFor = (n: number, parts: unknown[][], room: number): Place => {
+    let part = parts.findIndex(x => x.length + n <= room);
+    if (part < 0) part = parts.push([]) - 1;
+    return { part, at: parts[part].length };
+  };
+  const addSteps = (i: TrkInstrument): Place => {
     const key = JSON.stringify([i.steps, i.stepLoop]), was = stepsAt.get(key);
     if (was !== undefined) return was;
-    const at = steps.length, last = i.steps.length - 1;
+    const place = roomFor(i.steps.length, steps, STEPS_ROOM), at = place.at, last = i.steps.length - 1;
     i.steps.forEach((s, k) => {
       const held = k === last && i.stepLoop < 0;
       // (a step that is held has its frames where the next one's number is not needed)
-      steps.push({ wave: s.wave, pitch: s.abs ? 0x80 | s.pitch : s.pitch & 0x7f, left: held ? 0 : s.frames, next: held ? s.frames : k === last ? at + i.stepLoop : at + k + 1, of: i.name });
+      steps[place.part].push({ wave: s.wave, pitch: s.abs ? 0x80 | s.pitch : s.pitch & 0x7f, left: held ? 0 : s.frames, next: held ? s.frames : k === last ? at + i.stepLoop : at + k + 1, of: i.name });
     });
-    stepsAt.set(key, at);
-    return at;
+    stepsAt.set(key, place);
+    return place;
   };
-  const addCurve = (c: TrkCurve, cutoff: boolean, name: string): number => {
+  const addCurve = (c: TrkCurve, cutoff: boolean, name: string): Place => {
     const key = JSON.stringify([c.points, c.loop]), seen = curvesAt[cutoff ? 1 : 0], was = seen.get(key);
     if (was !== undefined) return was;
-    const to = cutoff ? cutoffs : pulses, at = to.length, up = cutoff ? 5 : 4, p = c.points, last = p.length - 1;
+    // (its segments by themselves first: how many they are says which table has room for them)
+    const to: TrkTableSegment[] = [], up = cutoff ? 5 : 4, p = c.points, last = p.length - 1;
     for (let k = 0; k < last; k++) {
       const left = p[k + 1].t - p[k].t;
-      to.push({ value: p[k].v, add: trkSlope(p[k].v, p[k + 1].v, left, up), left, next: k + 1 === last && c.loop >= 0 ? at + c.loop : at + k + 1, of: name });
+      to.push({ value: p[k].v, add: trkSlope(p[k].v, p[k + 1].v, left, up), left, next: k + 1 === last && c.loop >= 0 ? c.loop : k + 1, of: name });
     }
     if (c.loop < 0) to.push({ value: p[last].v, add: 0, left: 0, next: 0, of: name });
     else {
       const s = to[to.length - 1];
       if (trkLastHandle(s.value, s.add, s.left, up, p[c.loop].v, cutoff ? 0x7ff : 0xfff) !== p[last].v) to.push({ value: p[last].v, add: 0, left: 0, next: LAST_HANDLE, of: name });
     }
-    seen.set(key, at);
-    return at;
+    const parts = cutoff ? cutoffs : pulses, place = roomFor(to.length, parts, cutoff ? CUTOFFS_ROOM : PULSES_ROOM);
+    parts[place.part].push(...to.map(s => (s.left ? { ...s, next: place.at + s.next } : s)));
+    seen.set(key, place);
+    return place;
   };
   const instruments = [...insOf.keys()].map((n): TrkTableInstrument => {
-    const i = song.instruments[n - 1], own = i.filter.use === 'own', step = addSteps(i);
+    const i = song.instruments[n - 1], step = addSteps(i), pulse = addCurve(i.pulse, false, i.name), cutoff = i.filter.use === 'own' ? addCurve(i.filter.cutoff, true, i.name) : null;
     if (i.vibrato.speed) uses.vibrato = true;
     if (i.filter.use !== 'off') uses.filter = true;
     if (i.pulseGoesOn) uses.goesOn = true;
@@ -278,15 +295,12 @@ export function trkCompile(song: TrkSong): TrkTables {
     return {
       name: i.name, ad: i.ad, sr: i.sr,
       flags: (i.restart === 'legato' ? INS.legato : i.restart === 'hard' ? INS.hard : 0) | (i.pulseGoesOn ? INS.goesOn : 0) | (i.test ? INS.test : 0),
-      step, pulse: addCurve(i.pulse, false, i.name),
+      step: step.at, pulse: pulse.at, stepPart: step.part, pulsePart: pulse.part, cutPart: cutoff?.part ?? 0,
       vibSpeed: i.vibrato.speed, vibDepth: i.vibrato.depth, vibDelay: i.vibrato.delay,
-      filter: i.filter.use === 'off' ? FILTER_OFF : own ? addCurve(i.filter.cutoff, true, i.name) + 1 : FILTER_JOIN,
+      filter: i.filter.use === 'off' ? FILTER_OFF : cutoff ? cutoff.at + 1 : FILTER_JOIN,
       resonance: i.filter.use === 'off' ? 0 : i.filter.resonance, mode: i.filter.use === 'off' ? 0 : i.filter.mode,
     };
   });
-  if (steps.length > 255) throw new Error(`The instruments have ${steps.length} steps together: the player has room for 255`);
-  if (pulses.length > 255) throw new Error(`The instruments' pulse width curves have ${pulses.length} segments together: the player has room for 255`);
-  if (cutoffs.length > 253) throw new Error(`The instruments' cutoff curves have ${cutoffs.length} segments together: the player has room for 253`);
 
   // ---- the samples
   const rates: TrkTables['rates'] = [];
