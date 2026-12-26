@@ -23,7 +23,8 @@ import { mcpBlockFind, mcpBlockJob, type McpBlockAsk, type McpBlockScript } from
 import { AsmCopyBlock } from './AsmCopyBlock';
 import { AsmDeleteBlock } from './AsmDeleteBlock';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
-import { asmSnapshotStart, buildHash, type AsmSnapshotStart } from '@mimir/core';
+import { asmSnapshotStart, buildHash, pickedSids, programSids, viceArgsWithSids, type AsmSnapshotStart } from '@mimir/core';
+import { sidsNamed } from '../lib/c64-sids';
 import { asmOnProjectDisk, asmProjectDisk, loadStopChoices, loadStopText, sameLoadStop, type LoadStop } from '@mimir/core';
 import { asmDriveCode, asmLineStatement, asmRunLineAt, asmRunOf, assembleIn, drivePeek, DRIVE_RAM_END, MODE_LEN, OPC, tidyDriveBreaks, type AsmDriveBlock, type AsmDriveRow } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
@@ -710,6 +711,8 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   // the editor, which suggests them where a name is given an address
   const zpLast = useRef<ZpMap | null>(null);
   const zpMap = useMemo(() => (check?.ok ? (zpLast.current = asmZeroPage(check)) : zpLast.current), [check]);
+  // (the SIDs the program's music is for besides the C64's own: the whole C64's, and VICE's as Run starts it)
+  const musicSids = useMemo(() => (check?.ok ? programSids(check.asm) : []), [check]);
   useEffect(() => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.zpFree = zpMap?.free ?? []; }); }, [zpMap]);
   // what comes next at the caret is suggested or not (Settings → General)
   const suggestNext = useUi(s => s.asmSuggest);
@@ -1507,7 +1510,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     // a file without an extension is a source (a makefile's and a README's own names are text); a batch file, shell
     // script or makefile starts as one that builds the main file as Run does, the rest empty (asm-files.ts)
     const file = e.kind === 'file' ? asmNewFilePath(path) : path;
-    const text = e.kind === 'file' ? asmNewFileText(file, { lang, main, project: name, tools, args: info.args }) : '';
+    const text = e.kind === 'file' ? asmNewFileText(file, { lang, main, project: name, tools: { ...tools, viceArgs: viceArgsWithSids(tools.viceArgs, musicSids) }, args: info.args }) : '';
     if (await change(e.kind === 'file' ? { dir, op: 'file', path: file, text } : { dir, op: 'folder', path })) {
       if (e.kind === 'file') openFile(file, { keep: true });
       else ui.setExpanded(dir, [...expanded, path]);
@@ -1693,10 +1696,11 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     const b = await doBuild(true);
     if (!b || !kr) return;
     try {
-      const res = await kr.run({ prgPath: b.prgPath, ...(b.vsPath ? { labelsPath: b.vsPath } : {}) });
+      const res = await kr.run({ prgPath: b.prgPath, ...(b.vsPath ? { labelsPath: b.vsPath } : {}), ...(musicSids.length ? { sids: musicSids } : {}) });
       const how = res.via === 'run' ? 'with RUN' : res.via === 'sys' ? 'with SYS' : res.via === 'monitor' ? 'from the monitor' : '';
-      setBuild(x => x && { ...x, vice: `VICE started it ${how}`.trim() });
-      toast(`VICE started ${fileName(b.prgPath)} ${how}${b.vsPath ? ', its labels in the monitor' : ''}`.trim(), 'ok');
+      const sids = res.sids?.length ? `, its SIDs ${sidsNamed(res.sids)}` : '';
+      setBuild(x => x && { ...x, vice: `VICE started it ${how}${sids}`.trim() });
+      toast(`VICE started ${fileName(b.prgPath)} ${how}${b.vsPath ? ', its labels in the monitor' : ''}${sids}`.trim(), 'ok');
     } catch (e) {
       setBuild(x => x && { ...x, vice: `VICE did not start: ${errorText(e)}` });
       toast(`VICE did not start: ${errorText(e)} (Settings → Toolchain)`, 'err');
@@ -2396,7 +2400,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
         // started as from READY (RUN or SYS typed), stopped at its first instruction; the screen beside the code shows it
         // (a snapshot has no cartridge in it to go on in: one attached is left out of its C64)
         attach = snap ? null : useC64Cart.getState().cart;
-        const whole = m = new AsmC64(c, { roms: roms.current!, disk: inDrive?.bytes ?? null, ...(snap ? { resume: snap.fit.resume, sid: snap.fit.sid, picture: snap.fit.picture } : attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
+        const whole = m = new AsmC64(c, { roms: roms.current!, disk: inDrive?.bytes ?? null, sids: pickedSids(useScripts.getState().c64.sids), ...(snap ? { resume: snap.fit.resume, sid: snap.fit.sid, picture: snap.fit.picture } : attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
         // (the disk's name, for the timeline and the disk map; the stops on loads; a run set back in time that goes on
         // puts in the disks that were put in, and the Explorer follows)
         whole.media?.name(inDrive?.bytes ?? null, inDrive?.name ?? null);
@@ -3438,7 +3442,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     // (the picture is the project's now: it stays the one chosen)
     if (t.picture && sid?.bytes && sidPath) choosePicture(sid.file, sid.bytes, `p:${sidPath}`);
     if (again) { toast(`${t.title}: ${path} shows ${sidRel} now${sid && sidPath && !paths.has(sidPath) ? `, copied to ${sidPath}` : ''}${imported.some(l => l.includes(t.file)) ? `; ${main} imports it` : ''}`, 'ok'); return; }
-    toast(`${t.title}: ${path} added${sid && sidPath && !paths.has(sidPath) ? ` with ${sidPath}` : ''}${imported.some(l => l.includes(t.file)) ? `, ${main} imports it` : ''}${called ? `, jsr ${t.init} put in ${atStart ? 'first in the program' : 'at the caret'}` : `: call ${t.init} from your code`}${t.frame ? `; your code goes in ${t.frame}` : ''}${named}`, 'ok');
+    toast(`${t.title}: ${path} added${sid && sidPath && !paths.has(sidPath) ? ` with ${sidPath}` : ''}${imported.some(l => l.includes(t.file)) ? `, ${main} imports it` : ''}${called ? `, jsr ${t.init} put in ${atStart ? 'first in the program' : 'at the caret'}` : `: call ${t.init} from your code`}${t.frame ? `; your code goes in ${t.frame}` : ''}${t.each ? `; jsr ${t.each} once a frame plays it` : ''}${named}`, 'ok');
   };
   /** Add a test (the Tests tab): its @test and @expect lines above the routine at the caret (its label, or the nearest
    *  one above), as far in as that line, one step to undo; the caret on the value to fill in */
@@ -3703,7 +3707,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     }
     setDiskAsk(null);
     if (!c.run) return;
-    try { await kr.run({ prgPath: full }); toast(`VICE started ${fileName(full)}: it autostarts ${files[0].name}`, 'ok'); }
+    try { await kr.run({ prgPath: full, ...(musicSids.length ? { sids: musicSids } : {}) }); toast(`VICE started ${fileName(full)}: it autostarts ${files[0].name}`, 'ok'); }
     catch (e) { toast(`VICE did not start: ${errorText(e)} (Settings → Toolchain)`, 'err'); }
   };
 
@@ -5353,7 +5357,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
                   raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={dbg?.m instanceof AsmC64 && !dbgBusy ? runToLine : null}
                   squares={dbg?.m instanceof AsmC64 ? screenList.map(s => ({ x: s.x, y: s.y, on: s.on, off: s.off, hit: !dbgBusy && dbg.screenHit?.key === screenKey(s), name: s.name })) : null} onSquare={dbg?.m instanceof AsmC64 ? markSquare : null} regsAt={regsM ? (l, c) => regsM.vicRegsAt(l, c, true) : null}
                   speed={c64.speed} onSpeed={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? v => setC64({ speed: v }) : undefined}
-                  sound={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? c64 : null} onSound={p => setC64(p)}
+                  sound={(dbg ? dbg.m instanceof AsmC64 : machineKind === 'c64') ? c64 : null} onSound={p => setC64(p)} sids={dbg ? (dbg.m instanceof AsmC64 ? { now: dbg.m.sids, music: dbg.m.musicSids } : null) : { now: null, music: musicSids }}
                   loadsOn={c64.loads} onLoadsOn={v => setC64({ loads: v })} lanes={c64.lanes} onLanes={l => setC64({ lanes: l })} onLoadMenu={loadMenu} onLoadAddr={dbg?.m instanceof AsmC64 ? loadAddr : null}
                   bar={dbg?.m instanceof AsmC64 && media && media.disks.length > 1 ? <MediaSwitch kind="disk" names={media.disks} at={media.diskAt} onPut={media.onDisk} onNext={media.onNextDisk} /> : null}
                   backOn={c64.back} onBackOn={v => setC64({ back: v })} onLoadGo={dbg?.m instanceof AsmC64 && dbg.m.past ? goToTime : null}

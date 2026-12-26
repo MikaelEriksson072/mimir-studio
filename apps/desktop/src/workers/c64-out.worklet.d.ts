@@ -8,7 +8,7 @@ export class C64Stream {
   dry: number;
   over: number;
   readonly waiting: number;
-  push(s: Float32Array): void;
+  push(s: Float32Array, right?: Float32Array): void;
   rest(): void;
-  fill(out: Float32Array): boolean;
+  fill(out: Float32Array, right?: Float32Array | null): boolean;
 }

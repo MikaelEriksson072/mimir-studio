@@ -712,7 +712,8 @@ callouts:
 2. the Sound switch
 3. the Volume slider
 4. the SID model's two buttons
-5. the meter
+5. the choice of SIDs
+6. the meter
 -->
 ![The Sound box under its button in the C64 screen's head, the meter showing the tune that plays](images/debugger-sound.png)
 
@@ -720,7 +721,8 @@ callouts:
 2. **Sound** (the switch) — turns the sound on or off. Off, no sound is made at all.
 3. **Volume** — how loud it is played, 0 to 100.
 4. **SID** — **6581**, the C64's first SID: samples through the volume register are loud, and the filter's cutoff follows a bent curve. **8580**, the later SID and VICE's own choice: a clean filter, faint samples. A tune sounds right on the chip it was written for.
-5. **The meter and the line under it** — what is played now, or why nothing is heard.
+5. **SIDs** — which SIDs the C64 has, with what that means on the line under it. See [Tunes for two SIDs](#tunes-for-two-sids).
+6. **The meter and the line under it** — what is played now, or why nothing is heard.
 
 The sound is the C64's at its own speed, so it is silent at any other **CPU speed**, in **Turbo**, while you step, and
 when the program runs in memory only. **Pause** stops it at once. It is also silent while
@@ -732,6 +734,37 @@ switched on together (`$31`, `$51`, `$61`, `$71`) have the right level but not e
 
 If the sound crackles, the PC does not keep up with the C64: the pill beside **CPU speed** then shows a speed under
 100%. Turning off **Rewind** in **Views** gives the C64 more time.
+
+### Tunes for two SIDs
+
+A C64 has one SID, at `$D400`. Some tunes are made for two: voices 4 to 6 are on a second SID, most often at `$D420`.
+In a C64 without it, `$D420` is the first SID again. All six voices are then written to the same three, each over the
+other, and the tune sounds broken.
+
+Mimir's C64 has the SIDs the program's music is for. You do not have to set anything. Mimir finds them in two places:
+
+- the `.sid` files the source loads (`LoadSid`, `LoadBinary`, `.import binary`, or `.binary` in 64tass), whose header
+  says where the second SID is;
+- the player of a song made in [SidTracker](17-sidtracker.md#two-sids), however it got into the program.
+
+The first SID is heard to the left and the second to the right. A third is in the middle.
+
+With **SIDs** in the Sound box you choose something else. It holds from the next start, for Mimir's C64:
+
+| SIDs | What the C64 has |
+|---|---|
+| **As its music says** | What is said above. |
+| **One, at $D400** | One SID, as most C64s have. This is how the program sounds there. |
+| **Two, the second at …** | A second SID at that address, whatever the music is for. Stereo cartridges and changed C64s have it at different places. |
+
+With several SIDs, all of them are the model chosen under **SID**.
+
+VICE is always started with the SIDs the music is for, also by the build scripts Mimir writes
+(`-sidextra 1 -sid2address 0xd420`). If your own **Extra VICE arguments** (Settings → Toolchain) say something of extra
+SIDs, those are used instead.
+
+To play such a tune in a program of your own, also in a C64 with one SID, see
+[Playing a .sid from your own code](10-assembler.md#playing-a-sid-from-your-own-code).
 
 ### Reset the C64
 

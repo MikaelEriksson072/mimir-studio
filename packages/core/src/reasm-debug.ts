@@ -38,7 +38,7 @@ import type { AccessStop, Addr, AnalysisResult, BlockKind, Cartridge, FileInput 
 import { findBlock } from './analyze/classify';
 import { disassembleBytes, maskRanges, SCRIPT_LIMIT, ScriptMachine, type ScriptCheck, type StackEntry } from './script';
 import { SCREEN_C64, type ScreenSize } from './script-screen';
-import { AsmC64, type AsmC64Cart, type AsmC64DiskLoad, type AsmC64Load, type AsmC64Program, type AsmC64TapeLoad } from './asm-c64';
+import { AsmC64, type AsmC64Cart, type AsmC64DiskLoad, type AsmC64Load, type AsmC64Options, type AsmC64Program, type AsmC64TapeLoad } from './asm-c64';
 import { crtTypeName, parseCrt, rebuildCrt, type Crt } from './c64/crt';
 import { attachedCartFor, type AttachedCart } from './attach-cart';
 import { fileSpaces, SPACE } from './spaces';
@@ -326,8 +326,8 @@ export function reasmDiskLoad(disk: Uint8Array, file: Pick<D64File, 'name' | 'ra
   return { disk: image, name: file.raw.slice(0, n), shown: file.name, blocks: Math.max(1, file.blocks), end };
 }
 
-export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Array | null; tape?: { tap: Uint8Array; at?: number } | null }): AsmC64 {
-  const options = { roms: o.roms, disk: o.disk ?? null, tape: o.tape ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume, sid: p.sid, picture: p.picture ?? null, cart: p.cart };
+export function reasmC64(p: ReasmDebugProgram, o: { roms: Roms; disk?: Uint8Array | null; tape?: { tap: Uint8Array; at?: number } | null; sids?: AsmC64Options['sids'] }): AsmC64 {
+  const options = { roms: o.roms, disk: o.disk ?? null, tape: o.tape ?? null, sids: o.sids ?? null, also: p.files, port: p.port, io: p.io, resume: p.resume, sid: p.sid, picture: p.picture ?? null, cart: p.cart };
   // a file the KERNAL is to load from its tape or its disk: when that does not get it into memory (a file whose bytes
   // over the system's vectors are not ones a C64 survives: the load jams, or never ends; a disk whose file the drive
   // does not find), the program is put in memory and started as any other, and the machine says why. A disk's needs

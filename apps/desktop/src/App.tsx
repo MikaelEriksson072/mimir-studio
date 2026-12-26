@@ -31,6 +31,8 @@ import { useUi, type Activity, type BottomTab, type EditorTab, type InspectorMod
 import { runScreenSize, useScripts, type GuideTo, type LibraryScript } from './store/scripts';
 import type { GuidePlace } from './components/ScriptGuide';
 import type { ManualAsk } from './components/Manual';
+import { filesSids, programSids, viceArgsWithSids } from '@mimir/core';
+import { sidsNamed } from './lib/c64-sids';
 import { exampleTemplate } from './lib/guide';
 import { useRoutines } from './store/routines';
 import { useBuildTemplates } from './store/buildTemplates';
@@ -5296,9 +5298,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       const p = sidPlayer(t.tune);
       const w = await kr.writeExport({ target: 'temp', name: 'play', files: { 'library.prg': p.prg } });
       if (!w) return;
-      await kr.run({ prgPath: `${w.dir}/library.prg` });
+      const sids = t.tune.sids ?? [], ran = await kr.run({ prgPath: `${w.dir}/library.prg`, ...(sids.length ? { sids: [...sids] } : {}) });
       toast(`VICE plays ${item.name}${s.songs > 1 ? `, song ${song + 1} of ${s.songs}` : ''}: ${s.play ? `init $${h4(s.init)}, then play $${h4(s.play)} each frame. Keys 1-9 and 0 start songs $00-$09` : `init $${h4(s.init)} starts the interrupts that play it`}`, 'ok');
-      if (t.tune.sids?.length) toast(`${item.name} is for ${t.tune.sids.length + 1} SIDs: VICE plays those its own settings have. Mimir's own player has them all`, 'info');
+      if (sids.length) toast(ran.sids?.length ? `${item.name} is for ${sids.length + 1} SIDs: VICE was started with ${sidsNamed(ran.sids)}` : `${item.name} is for ${sids.length + 1} SIDs: VICE plays those its arguments say (Settings → Toolchain). Mimir's own player has them all`, 'info');
       for (const x of p.warnings) toast(x, 'warn');
     } catch (e) { toast(`Could not play ${item.name}: ${errorText(e)}`, 'err'); }
   };
@@ -5928,7 +5930,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       setBuildBusy(`Starting ${emu}`);
       // the run in VICE or the debugger; a debugger's command line, start code and notes go into the build log
       const run = (req: RunRequest) => kr.run(inDebugger ? { ...req, debugger: true } : req);
-      const started = (r: RunResult, what: string) => `> ${emu} started (pid ${r.pid}): ${what}${runDetail(r)}`;
+      const started = (r: RunResult, what: string) => `> ${emu} started (pid ${r.pid}): ${what}${r.sids?.length ? `, with the SIDs ${sidsNamed(r.sids)}` : ''}${runDetail(r)}`;
       const note = (r: RunResult) => (r.notes?.length ? ` (${r.notes.join('; ')})` : '');
       const level = (r: RunResult) => (r.notes?.length ? 'warn' : 'ok');
       const built = (i: number) => res.kick?.compared[i]?.prg ?? res.V.results[i]?.prg ?? null;
@@ -6177,6 +6179,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       toast(`Packed ${r.packed?.length ?? 0} bytes into ${into}${decruncher}${r.check?.status === 'same' ? ', decrunch verified' : bad ? ', but it does not decrunch to the same bytes' : ''}`, bad ? 'err' : 'ok');
     } catch (e) { toast(errorText(e), 'err'); } finally { setBuildBusy(null); }
   };
+  /** the SIDs the program's music is for besides the C64's own, for VICE's (a packed program and an image do not say) */
+  const musicSids = (): { sids?: number[] } => { const c = asmMode ? useAsmLink.getState().check : null, sids = !asmMode ? filesSids(project.files) : c?.ok ? programSids(c.asm) : []; return sids.length ? { sids } : {}; };
   /** the packed file in VICE (with the build's labels, which name the decrunched program) */
   const runPacked = async () => {
     if (!kr) return needDesktop();
@@ -6184,7 +6188,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     try {
       const vs = (asmMode ? asmBuilt.current?.vsPath : build?.kick?.compared[0]?.vsPath) ?? undefined;
       const diskPath = (await diskCopy())?.path;
-      const { pid } = await kr.run({ prgPath: packRes.path, labelsPath: vs, disk: diskPath });
+      const { pid } = await kr.run({ prgPath: packRes.path, labelsPath: vs, disk: diskPath, ...musicSids() });
       setBuild(b => b && { ...b, log: `${b.log}\n\n> VICE started (pid ${pid}): ${packRes.path}` });
       toast(`VICE started with ${packRes.name}`, 'ok');
     } catch (e) { toast(errorText(e), 'err'); }
@@ -6224,7 +6228,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (wontStart) toast(wontStart, 'warn');
     if (!c.run) return;
     try {
-      const r = await kr.run({ prgPath: full, ...(b.vsPath ? { labelsPath: b.vsPath } : {}), ...(c.kind === 'crt' ? { cart: true } : {}) });
+      const r = await kr.run({ prgPath: full, ...(b.vsPath ? { labelsPath: b.vsPath } : {}), ...(c.kind === 'crt' ? { cart: true } : {}), ...musicSids() });
       toast(`VICE started ${path}${r.via === 'cart' ? ' as a cartridge' : ''}`, 'ok');
     } catch (e) { toast(`VICE did not start: ${errorText(e)} (Settings → Toolchain)`, 'err'); }
   };
@@ -6234,7 +6238,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const at = useAsmLink.getState().main ?? stored.asm.main ?? 'main.asm', dir = at.includes('/') ? `${at.slice(0, at.lastIndexOf('/'))}/` : '', stem = at.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
     // (the project's own arguments after the toolchain's, as Run gives them)
     const own = stored.asm.args?.trim() ?? '', more = (a: string) => [a.trim(), own].filter(Boolean).join(' ');
-    const scripts = buildScripts({ ...S, assembler: stored.asm.lang === '64tass' ? '64tass' : 'kick', kickArgs: more(S.kickArgs), tassArgs: more(S.tassArgs) }, [stem]);
+    const scripts = buildScripts({ ...S, assembler: stored.asm.lang === '64tass' ? '64tass' : 'kick', kickArgs: more(S.kickArgs), tassArgs: more(S.tassArgs), viceArgs: viceArgsWithSids(S.viceArgs, musicSids().sids ?? []) }, [stem]);
     const made: string[] = [], kept: string[] = [];
     for (const [name, text] of Object.entries(scripts)) {
       const path = `${dir}${name}`;
@@ -8008,7 +8012,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
             {shownBottom === 'tape' && tape && <TapePanel tape={tape} open={tapeOpen} onCopy={(t, what) => void copyText(t, what)} onOpenFile={openFromTape} onExportFiles={exportTapeFiles} onSaveFiles={() => void saveTapeFiles()} />}
             {shownBottom === 'stats' && <StatsPanel A={A} />}
             {shownBottom === 'mcp' && mcpTerminal(true)}
-            {shownBottom === 'build' && <BuildPanel build={build} S={S} names={R.fileNames} cart={cartBuild({ ...project, settings: S })} stale={stale} busy={buildBusy} onVerify={() => void runVerify()} onRun={() => void runBuild()} onCopy={t => void copyText(t)} />}
+            {shownBottom === 'build' && <BuildPanel build={build} S={S} names={R.fileNames} files={project.files} cart={cartBuild({ ...project, settings: S })} stale={stale} busy={buildBusy} onVerify={() => void runVerify()} onRun={() => void runBuild()} onCopy={t => void copyText(t)} />}
           </ErrorBoundary></div>
         </section>}
       </main>

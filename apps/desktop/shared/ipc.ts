@@ -277,7 +277,7 @@ export interface BuildResult {
 /** `port`: with a start, $01 as the program starts there (Sindri saw another than $37 there) */
 /** `debugger`: in the debugger Settings → Toolchain names (Build & Run in a debugger, Shift+F5), instead of VICE */
 /** `debug`: for a debugger, the sources with the bytes their lines made, the breakpoints and the watches (a PRG only) */
-export interface RunRequest { prgPath: string; labelsPath?: string; start?: number; port?: number; /** the I/O the program starts in (Project.entryIo) */ io?: StartIo; disk?: string; tape?: string; cart?: boolean; debugger?: boolean; debug?: DebugInfo }
+export interface RunRequest { prgPath: string; labelsPath?: string; start?: number; port?: number; /** the I/O the program starts in (Project.entryIo) */ io?: StartIo; disk?: string; tape?: string; cart?: boolean; debugger?: boolean; debug?: DebugInfo; /** the SIDs its music is for besides the one at $d400: VICE's C64 has them */ sids?: number[] }
 /** `via`: RUN, `sys <start>`, (a program over BASIC's work area $0002-$03ff) loaded and started from the monitor, or a
  *  cartridge attached; in a debugger also `load` (LOAD from the disk or the tape, then RUN). A debugger's run also
  *  says which one (`debugger`), its command line, what its start code types, where that code is, and `notes`: what is
@@ -297,6 +297,8 @@ export interface RunResult {
   debugInfo?: { path: string; sources: string; lines: number; breakpoints: number; watches: number };
   /** the program was passed to a debugger that was already running (its window is used again) */
   reused?: boolean;
+  /** (VICE) the SIDs its C64 was given besides the one at $d400 (missing: those VICE's own settings have) */
+  sids?: number[];
 }
 
 /**

@@ -1,6 +1,7 @@
 /* =====================================================================
  * Ready-made code for the Assembler (spec 10.8, the Templates tab of Macros and code): a raster IRQ, a stable raster
- * IRQ, a sprite multiplexer, a scroller, music played from a raster IRQ, and a viewer for the C64 pictures of each
+ * IRQ, a sprite multiplexer, a scroller, music played from a raster IRQ, a macro that plays a .sid from the program's
+ * own code (SidTune: also a song of SidTracker's and one for two SIDs), and a viewer for the C64 pictures of each
  * graphics mode (asm-picture-templates.ts). Each is a file of its own that the project gets (the main file imports it), with its settings as constants at the top and an init routine to call once; the code it runs
  * a frame is in a routine of its own (irq_frame, stable_code, mux_frame) for the program's own code. They go through
  * the KERNAL's IRQ vector at $0314, so the KERNAL (the keyboard, the jiffy clock) and BASIC go on working; each sets the
@@ -18,7 +19,7 @@ import type { ConvMode } from './c64/picture-convert';
 import { PICTURE_TEMPLATES, pictureFilesOf, pictureTemplate } from './asm-picture-templates';
 
 /** the pictures' viewers are called by their graphics mode */
-export type AsmTemplateId = 'raster' | 'stable' | 'mux' | 'scroller' | 'music' | ConvMode;
+export type AsmTemplateId = 'raster' | 'stable' | 'mux' | 'scroller' | 'music' | 'sidtune' | ConvMode;
 
 /** a setting of a template: a number (a raster line, a count), a text, or the file it takes: the SID (music) or the
  *  picture (a viewer) */
@@ -40,6 +41,8 @@ export interface AsmTemplate {
   picture?: ConvMode;
   /** the file it adds (music: and the SID beside it; a viewer: and the picture), its init routine to call once, its frame routine */
   file: string; init: string; frame: string | null;
+  /** a routine of it that the program's own code calls once a frame */
+  each?: string;
   settings: AsmTemplateSetting[];
 }
 
@@ -84,6 +87,11 @@ export const ASM_TEMPLATES: readonly AsmTemplate[] = [
       { key: 'sid', label: 'SID', help: 'The music: a .sid of the library or of the project', kind: 'sid', value: '' },
       { key: 'song', label: 'Song', help: 'The song to play (1 is the first)', kind: 'number', value: 1, min: 1, max: 256 },
     ],
+  },
+  {
+    id: 'sidtune', title: 'SID tune macro', file: 'sid_tune.asm', init: 'tune.start', frame: null, each: 'tune.play',
+    about: 'A macro, SidTune, that plays a .sid from your own code: a song made in SidTracker, also one with samples, or another tune, also one for two SIDs. tune.start starts it, tune.play plays a frame of it, from an interrupt or a loop. A tune for two SIDs is played on both where the C64 has them; in a C64 with one, where both halves would go to the same SID and spoil each other, the first SID\'s three voices are played alone. Another tune is one more line with the macro.',
+    settings: [{ key: 'sid', label: 'SID', help: 'The tune: a .sid of the library or of the project', kind: 'sid', value: '' }],
   },
   ...(['hires', 'mc', 'fli', 'afli', 'ifli', 'mci'] as const).map(viewer),
 ];
@@ -577,6 +585,193 @@ function music(sid: AsmTemplateInput, song: number): { lines: string[]; info: Ps
   };
 }
 
+/** SidTune, the macro that plays a .sid from the program's own code, and the line that calls it for `path`. Its code is
+ *  the same in both languages; what reads the .sid is each one's own (Kick Assembler's LoadSid says nothing of a second
+ *  SID, so the header's byte is read; 64tass reads all of the header). */
+function sidTune(path: string, tass: boolean): string[] {
+  const call = (name: string, p: string) => (tass ? `${name.padEnd(7)} .SidTune "${p}"` : `${`${name}:`.padEnd(7)} SidTune("${p}")`);
+  const when = (c: string) => (tass ? `        .if ${c}` : `        .if (${c}) {`), end = tass ? '        .endif' : '        }';
+  const rem = tass ? ';' : '//';
+  return [
+    `// A .sid played from your own code, a frame at a time (Mimir's template): a song made in SidTracker, or another tune,`,
+    '// also one for two SIDs. Call tune.start once, and tune.play each frame, from an interrupt or a loop:',
+    '//   start  starts the song the .sid begins with',
+    '//   init   starts the one in A (0 is the first)',
+    '//   play   plays a frame of it',
+    '//   two    is 1 when it is played on two SIDs, 0 on one',
+    '// They use A, X and Y, and what the tune\'s player uses of the zero page (SidTracker\'s: $fb and $fc). A song of',
+    '// SidTracker\'s with samples plays them by interrupts through $0318: the KERNAL has to be in ($01 = $37, or $36 where the',
+    '// song goes on over $9fff). Another tune is another line of these:',
+    '',
+    call('tune', path),
+    '',
+    '// All of it goes where the .sid loads its music, this code after the music, or before it where BASIC\'s ROM would lie',
+    '// over the code there; nothing is put where the macro is called.',
+    '//',
+    '// A tune for two SIDs needs the second one where the .sid says that it is, $d420 for most. In a C64 without it both',
+    '// halves would go to its only SID, each over the other. So init looks for it, and where it is not there, the first SID\'s',
+    '// three voices are played alone: the player writes to the RAM under the SIDs, with the I/O out and interrupts held off',
+    '// (all but RESTORE\'s), and the first SID\'s registers are taken from there. That is not done for a song of SidTracker\'s',
+    '// with samples, whose interrupts need the I/O, nor for one that goes on over $9fff: those are played as they are. A 1',
+    '// put in tune.two after the start has both halves played, whatever was found.',
+    ...(tass ? [
+      'SidTune .macro file',
+      'here    = *',
+      '; the file: its header says where the music is in it, and the music\'s address (0: its first two bytes do)',
+      'whole   = binary(\\file)',
+      'header  = whole[6] * 256 + whole[7]',
+      'given   = whole[8] * 256 + whole[9]',
+      'music   = given != 0 ? header : header + 2',
+      'LOAD    = given != 0 ? given : whole[header] + whole[header + 1] * 256',
+      'OVER    = LOAD + len(whole) - music',
+      'SONG    = whole[16] * 256 + whole[17]',
+      'INITS   = whole[10] * 256 + whole[11]',
+      'PLAYS   = whole[12] * 256 + whole[13]',
+      '; a song of SidTracker\'s begins with two jumps, its init and its play, and its player\'s name (MSTRK). They are used:',
+      '; the .sid of one with samples has another init, which starts interrupts of its own, and no play',
+      '        .if len(whole) > music + 9',
+      'TRACKER = whole[music + 6] == $4d && whole[music + 7] == $53 && whole[music + 8] == $54 && whole[music + 9] == $52',
+      '        .else',
+      'TRACKER = false',
+      '        .endif',
+      '; the second SID\'s address is in the header from its version 3 on: $42 is $d420',
+      'SID     = $d400',
+      'SID2    = whole[5] < 3 || whole[$7a] == 0 ? 0 : $d000 + whole[$7a] * 16',
+    ] : [
+      '.macro SidTune(file) {',
+      '        .var here = *',
+      '        .var sid = LoadSid(file)',
+      '        .var whole = LoadBinary(file)',
+      '        .const LOAD = sid.location',
+      '        .const OVER = LOAD + sid.size',
+      '        .const SONG = sid.startSong',
+      '        .const INITS = sid.init',
+      '        .const PLAYS = sid.play',
+      '        // a song of SidTracker\'s begins with two jumps, its init and its play, and its player\'s name (MSTRK). They are',
+      '        // used: the .sid of one with samples has another init, which starts interrupts of its own, and no play',
+      '        .var name = 0',
+      '        .for (var i = 6; i < 10 && i < sid.size; i++) .eval name = name * 256 + sid.getData(i)',
+      '        .const TRACKER = name == $4d535452',
+      '        // the second SID\'s address is in the header from its version 3 on: $42 is $d420',
+      '        .const SID = $d400',
+      '        .const SID2 = whole.uget(5) < 3 || whole.uget($7a) == 0 ? 0 : $d000 + whole.uget($7a) * 16',
+    ]),
+    ...[
+      '.const TUNE_INIT = TRACKER || INITS == 0 ? LOAD : INITS',
+      '.const TUNE_PLAY = TRACKER ? LOAD + 3 : PLAYS',
+      '.const LOOKS = SID2 != 0 && PLAYS != 0 && !(TRACKER && OVER > $a000)',
+      '// where this code goes: it takes less than ROOM',
+      '.const ROOM = LOOKS ? $b0 : $10',
+      '.const CODE = LOAD < $a000 && OVER + ROOM > $a000 ? LOAD - ROOM : OVER',
+    ].map(l => (tass ? l : `        ${l}`)),
+    '',
+    ...(tass ? ['* = LOAD', '        .binary \\file, music', '* = CODE'] : ['        * = LOAD "SID tune"', '        .fill sid.size, sid.getData(i)', '        * = CODE "SidTune"']),
+    '',
+    'start:  lda #(SONG == 0 ? 0 : SONG - 1)',
+    'init:',
+    when('!LOOKS'),
+    '        jmp TUNE_INIT',
+    end,
+    when('LOOKS'),
+    '        pha',
+    '        php',
+    '        sei',
+    '        lda #0',
+    '        sta two',
+    '        ldx #$18               // both quiet while the second is looked for',
+    'quiet:  sta SID,x',
+    '        sta SID2,x',
+    '        dex',
+    '        bpl quiet',
+    '        ldx #4                 // voice 3 held by its test bit is read as $ff with a pulse, and as something else with a',
+    'look:   lda #$48               // sawtooth. Each SID is given one of them, then the other\'s: where there is one SID, it',
+    '        sta SID + $12          // has what was written last at both addresses',
+    '        lda #$28',
+    '        sta SID2 + $12',
+    '        ldy SID + $1b',
+    '        iny',
+    '        bne looked',
+    '        ldy SID2 + $1b',
+    '        iny',
+    '        beq looked',
+    '        lda #$48',
+    '        sta SID2 + $12',
+    '        lda #$28',
+    '        sta SID + $12',
+    '        ldy SID2 + $1b',
+    '        iny',
+    '        bne looked',
+    '        ldy SID + $1b',
+    '        iny',
+    '        beq looked',
+    '        dex',
+    '        bne look',
+    '        inc two',
+    'looked: lda #0',
+    '        sta SID + $12',
+    '        sta SID2 + $12',
+    '        ldy two',
+    '        bne ready',
+    '        ldy $01                // one SID: the RAM under it is made ready, silent and at full volume',
+    '        tya',
+    '        and #%11111011',
+    '        sta $01',
+    '        lda #0',
+    '        ldx #$17',
+    'clear:  sta SID,x',
+    '        dex',
+    '        bpl clear',
+    '        lda #$0f',
+    '        sta SID + $18',
+    '        sty $01',
+    'ready:  plp',
+    '        pla',
+    '        jmp TUNE_INIT',
+    end,
+    '',
+    'play:',
+    when('TUNE_PLAY == 0'),
+    '        rts                    // (its init has started the interrupt that plays it)',
+    end,
+    when('TUNE_PLAY != 0 && !LOOKS'),
+    '        jmp TUNE_PLAY',
+    end,
+    when('LOOKS'),
+    '        lda two',
+    '        beq alone',
+    '        jmp TUNE_PLAY',
+    'alone:  php',
+    '        sei',
+    '        lda $01',
+    '        sta io + 1',
+    '        and #%11111011         // the I/O out: the player writes to the RAM under it',
+    '        sta $01',
+    '        jsr TUNE_PLAY',
+    'io:     ldy #$37',
+    '        tya',
+    '        and #%11111000',
+    '        sta ram + 1',
+    '        ldx #0',
+    'ram:    lda #$30               // a register from the RAM',
+    '        sta $01',
+    '        lda SID,x',
+    '        sty $01                // to the SID',
+    '        sta SID,x',
+    '        inx',
+    '        cpx #$19',
+    '        bne ram',
+    '        plp',
+    '        rts',
+    end,
+    '',
+    `two:    .byte SID2 == 0 ? 0 : 1`,
+    when('LOAD < $d000 && * > $d000'),
+    tass ? '        .error "SidTune: ", \\file, " leaves no room under $d000 for the code after it"' : '        .error "SidTune: " + file + " leaves no room under $d000 for the code after it"',
+    end,
+    ...(tass ? ['* = here', '        .endm'] : ['        * = here', '}']),
+  ].map(l => (tass && l.startsWith('//') ? `${rem}${l.slice(2)}` : l));
+}
+
 /** How a template's file names the hardware registers and KERNAL routines its code uses: as the project writes them
  *  (`hw`: names from include/c64-hardware.asm, names defined in the sources, or their addresses), and the names the
  *  program defines already (`have`), which the file must not define again (Kick Assembler and 64tass refuse a name
@@ -638,6 +833,11 @@ export function asmTemplateFile(id: AsmTemplateId, lang: ScriptLang, values: Rea
       lines = music(input, setting(t, values, 'song') as number).lines;
       break;
     }
+    case 'sidtune':
+      if (!input) throw new Error('Choose the SID it plays');
+      parsePsid(input.bytes);
+      lines = sidTune(input.file, lang === '64tass');
+      break;
     default:
       if (!input) throw new Error('Choose the picture it shows');
       lines = pictureTemplate(id, input.file, input.bytes, setting(t, values, 'border') as number, irqOn);

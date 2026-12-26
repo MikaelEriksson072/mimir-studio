@@ -56,6 +56,12 @@ export function psidTextOf(b: Uint8Array): string {
 /** whether a second or third SID can be at an address: $d420-$d7e0 and $de00-$dfe0, each $20 */
 export const isPsidAddress = (a: number): boolean => (a & 0x1f) === 0 && ((a >= 0xd420 && a <= 0xd7e0) || (a >= 0xde00 && a <= 0xdfe0));
 
+/** the SIDs besides the first that a file's header says its tune is for; none when it is no .sid */
+export function moreSidsOf(file: Uint8Array): Addr[] {
+  if (file.length < HEADER_1 || !(file[0] === 0x50 || file[0] === 0x52) || file[1] !== 0x53 || file[2] !== 0x49 || file[3] !== 0x44) return [];
+  try { return parsePsid(file).sids.slice(1).map(s => s.address); } catch { return []; }
+}
+
 export interface PsidFile {
   /** the tune's bytes and where they go */
   data: Uint8Array; load: Addr;

@@ -10,9 +10,12 @@
  * it is read sample by sample as it came. Sound that runs dry (the window was busy, the computer is too slow for the
  * C64) fades out and starts again, faded in, once LEAD has come again; far too much waiting is let go.
  *
+ * The stream has two sides, read at the same place: a C64 with a second SID has its first to the left and that one to
+ * the right. With one SID both are the same sound.
+ *
  * Plain JavaScript, loaded as it is (audioWorklet.addModule), and a module: C64Stream is the stream alone, for the
  * unit tests. The processor is given
- *   { samples } a block (-1 to 1, at the output's rate)
+ *   { samples, right } a block (-1 to 1, at the output's rate), `right` when the right side is another sound
  *   { rest }    nothing more comes for now: what waits is let go, and what comes next starts anew
  * and says { dry } each time the stream runs dry. */
 /* global AudioWorkletProcessor, registerProcessor, sampleRate */
@@ -37,6 +40,7 @@ export class C64Stream {
   constructor(rate) {
     this.rate = rate;
     this.buf = new Float32Array(1 << Math.ceil(Math.log2(rate * (AHEAD + 0.5))));
+    this.bufR = new Float32Array(this.buf.length);
     this.mask = this.buf.length - 1;
     // what has come (counted from the start), and the place read (with its fraction while the reading is bent)
     this.w = 0; this.r = 0;
@@ -45,8 +49,8 @@ export class C64Stream {
     this.came = 0;
     this.playing = false; this.bent = false;
     this.lead = Math.round(rate * LEAD);
-    // the level faded from as it ran dry, the fade in's place, the steps of both
-    this.tail = 0; this.fadeIn = 1; this.fadeStep = 1 / Math.max(1, Math.round(rate * FADE));
+    // the level faded from as it ran dry (each side's), the fade in's place, the steps of both
+    this.tail = 0; this.tailR = 0; this.fadeIn = 1; this.fadeStep = 1 / Math.max(1, Math.round(rate * FADE));
     this.tailMul = Math.exp(-5 / Math.max(1, rate * FADE));
     /** times it ran dry, and what was let go for coming too fast (blocks) */
     this.dry = 0; this.over = 0;
@@ -55,43 +59,43 @@ export class C64Stream {
   /** samples waiting to be played */
   get waiting() { return this.w - this.r; }
 
-  /** a block that came */
-  push(s) {
+  /** a block that came (`right`: the right side's, when it is another sound) */
+  push(s, right = s) {
     // (a block longer than all that may wait: its end)
-    if (s.length > this.rate * AHEAD) s = s.subarray(s.length - this.lead);
+    if (s.length > this.rate * AHEAD) { right = right.subarray(s.length - this.lead); s = s.subarray(s.length - this.lead); }
     const n = s.length;
     if (!n) return;
     // (far too much waiting: what is over LEAD is let go, the stream goes on from there)
     if (this.w + n - this.r > this.rate * AHEAD) { this.over++; this.r = Math.max(this.r, this.w + n - this.lead); }
-    const buf = this.buf, mask = this.mask;
+    const buf = this.buf, bufR = this.bufR, mask = this.mask;
     let w = this.w;
-    for (let i = 0; i < n; i++) buf[(w + i) & mask] = s[i];
+    for (let i = 0; i < n; i++) { const at = (w + i) & mask; buf[at] = s[i]; bufR[at] = right[i]; }
     this.w = w + n;
     this.came = this.w - this.r;
   }
 
   /** nothing more comes for now: what waits is let go (faded out), what comes next starts anew */
   rest() {
-    if (this.playing) this.tail = this.last();
+    if (this.playing) { this.tail = this.last(this.buf); this.tailR = this.last(this.bufR); }
     this.r = this.w; this.playing = false; this.bent = false;
   }
 
-  /** the sample the stream is at */
-  last() {
-    const i = Math.floor(this.r), f = this.r - i, buf = this.buf, mask = this.mask;
+  /** the sample the stream is at, of a side */
+  last(buf) {
+    const i = Math.floor(this.r), f = this.r - i, mask = this.mask;
     return f ? buf[(i - 1) & mask] * (1 - f) + buf[i & mask] * f : buf[(i - 1) & mask];
   }
 
-  /** `out` filled with what plays next; true when the stream ran dry in it */
-  fill(out) {
-    const n = out.length, buf = this.buf, mask = this.mask;
-    let dry = false, k = 0;
+  /** `out` filled with what plays next (`right`: with the right side's); true when the stream ran dry in it */
+  fill(out, right = null) {
+    const n = out.length, buf = this.buf, bufR = this.bufR, mask = this.mask;
+    let dry = false, k = 0, v = 0, u = 0;
     while (k < n) {
       if (!this.playing) {
         // (silent, the last level fading out, until LEAD has come)
         // (it starts LEAD behind what has come: what came before that is let go)
         if (this.waiting >= this.lead) { this.playing = true; this.fadeIn = 0; this.r = this.w - this.lead; this.came = this.lead; continue; }
-        for (; k < n; k++) { out[k] = this.tail; this.tail *= this.tailMul; }
+        for (; k < n; k++) { out[k] = this.tail; if (right) right[k] = this.tailR; this.tail *= this.tailMul; this.tailR *= this.tailMul; }
         break;
       }
       // how fast it is read: from what waits against LEAD
@@ -103,9 +107,11 @@ export class C64Stream {
       for (; k < n; k++) {
         const i = Math.floor(this.r), f = this.r - i;
         if (i + (f ? 1 : 0) >= this.w) break;
-        let v = f ? buf[i & mask] * (1 - f) + buf[(i + 1) & mask] * f : buf[i & mask];
-        if (this.fadeIn < 1) { v *= this.fadeIn; this.fadeIn = Math.min(1, this.fadeIn + this.fadeStep); }
+        v = f ? buf[i & mask] * (1 - f) + buf[(i + 1) & mask] * f : buf[i & mask];
+        u = f ? bufR[i & mask] * (1 - f) + bufR[(i + 1) & mask] * f : bufR[i & mask];
+        if (this.fadeIn < 1) { v *= this.fadeIn; u *= this.fadeIn; this.fadeIn = Math.min(1, this.fadeIn + this.fadeStep); }
         out[k] = v;
+        if (right) right[k] = u;
         // (the step is looked at again every 128 samples, as the output asks for them)
         if (this.bent || !f) this.r += step;
         else {
@@ -116,7 +122,7 @@ export class C64Stream {
       }
       if (k < n) {
         // run dry: from the last sample, faded out
-        this.tail = k ? out[k - 1] : this.last();
+        this.tail = k ? v : this.last(buf); this.tailR = k ? u : this.last(bufR);
         this.r = Math.min(this.r, this.w);
         this.playing = false; this.bent = false; this.dry++; dry = true;
       }
@@ -132,14 +138,14 @@ if (typeof registerProcessor === 'function') {
       this.stream = new C64Stream(sampleRate);
       this.port.onmessage = e => {
         const d = e.data;
-        if (d.samples) this.stream.push(d.samples);
+        if (d.samples) this.stream.push(d.samples, d.right || d.samples);
         if (d.rest) this.stream.rest();
       };
     }
 
     process(_inputs, outputs) {
-      const out = outputs[0][0];
-      if (out && this.stream.fill(out)) this.port.postMessage({ dry: true });
+      const [out, right] = outputs[0];
+      if (out && this.stream.fill(out, right)) this.port.postMessage({ dry: true });
       return true;
     }
   }

@@ -12,6 +12,7 @@ import { parseTassOutput } from '../verify/tass-output';
 import { TASS_FIXED_ARGS } from '../render/dialect';
 import { splitArgs } from '../util/args';
 import { DRIVE_INIT, startCode } from '../c64/debugger-start';
+import { viceSidArgs } from '../c64/program-sids';
 import type { StartIo } from '@mimir/sindri';
 
 export { splitArgs };
@@ -194,6 +195,9 @@ export interface ViceLaunch {
   tape?: string | null;
   /** `prgPath` is a cartridge image (.crt): VICE attaches it and resets, and the C64 starts it (no start, no autostart) */
   cart?: boolean;
+  /** the SIDs its C64 has besides the one at $d400, for a program whose music is for them (viceSidArgs: `args` that say
+   *  something of extra SIDs themselves decide instead) */
+  sids?: readonly number[];
 }
 
 /**
@@ -242,7 +246,7 @@ export function typedLines(statements: string[]): string {
 }
 
 export function viceArgv(o: Omit<ViceLaunch, 'vice'>): string[] {
-  const args = [...(o.args || [])];
+  const args = [...(o.args || []), ...viceSidArgs(o.sids ?? [], o.args)];
   // (a .tap or .t64 given as the program is autostarted: VICE loads its first file and presses PLAY itself). A T64
   // holds no pulses: VICE reads it only through its tape traps, which a default configuration has off
   const t64 = [o.tape, o.prgPath].some(p => !!p && /\.t64$/i.test(p)) ? ['-trapdevice1'] : [];

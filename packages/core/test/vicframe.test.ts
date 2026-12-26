@@ -24,7 +24,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
   /** the PRG run from RUN (BasicUpstart2's SYS 2062: $080e) for a while; its picture's pixels that are not VICE's */
   const differing = (name: string) => {
     const prg = fixture(`${name}.prg`);
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     m.runFor(100 * FRAME_CYCLES, null);
     const pic = m.picture(), vice = readPng(fixture(`${name}.png`));
@@ -53,7 +53,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
   it('sprite collisions as VICE has them: $D01E and $D01F read in each cycle round a sprite\'s pixel and what the read clears, their flags of $D019, the cycle their IRQ is taken in, and the borders', () => {
     // collisions.asm: its tables at $4000-$47ff as VICE left them (collisions.txt), $4f00 set when it is done
     const prg = fixture('collisions.prg');
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     for (let k = 0; k < 20 * 50 && m.peek(0x4f00) !== 1; k++) m.runFor(FRAME_CYCLES, null);
     expect(m.peek(0x4f00)).toBe(1);
@@ -78,7 +78,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     const vice = new TextDecoder().decode(fixture('openbus.txt')).split('\n').flatMap(l => l.slice(l.indexOf(':') + 1).trim().split(/\s+/).filter(Boolean).map(x => parseInt(x, 16)));
     expect(vice.length).toBe(0x200);
     const row = (v: ArrayLike<number>, from: number) => Array.from({ length: 63 }, (_, i) => v[from + i].toString(16).padStart(2, '0')).join(' ');
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     for (let k = 0; k < 20 * 50 && m.peek(0x4f00) !== 1; k++) m.runFor(FRAME_CYCLES, null);
     expect(m.peek(0x4f00)).toBe(1);
@@ -101,7 +101,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
 
   it('says where the raster beam is: the line $D012 and bit 7 of $D011 read, on either side of line 255', () => {
     const prg = fixture('fld.prg');
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     const seen = new Set<number>();
     for (let k = 0; k < 40; k++) {
@@ -118,7 +118,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
 
   it('runs on to a raster line: the first instruction on it, and from that line its next time round, a frame on', () => {
     const prg = fixture('fld.prg');
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     m.runFor(3 * FRAME_CYCLES, null);
     for (const line of [100, 300, 0, 299]) {
@@ -136,7 +136,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     // 10 SYS2062: sei, $D011 $9b (bit 7 set), $D012 $20: line $120 = 288; $D01A 1; jmp *
     const prg = new Uint8Array([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x32, 0x00, 0x00, 0x00, 0x00,
       0x78, 0xa9, 0x9b, 0x8d, 0x11, 0xd0, 0xa9, 0x20, 0x8d, 0x12, 0xd0, 0xa9, 0x01, 0x8d, 0x1a, 0xd0, 0x4c, 0x1e, 0x08]);
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     // (at READY the KERNAL's: line $137 (311) from its VIC table, the raster interrupt off)
     expect(m.beam()).toMatchObject({ compare: 0x137, irq: false });
@@ -147,7 +147,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
 
   it('says what the VIC takes of each raster line: bad lines, sprite fetches, the cycles the CPU waited', () => {
     const run = (prg: Uint8Array, frames: number) => {
-      const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+      const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
       const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
       m.runFor(frames * FRAME_CYCLES, null);
       return m;
@@ -187,7 +187,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
 
   it('says what the VIC showed on each raster line: the border, or the mode and where the line\'s graphics are in memory', () => {
     const run = (prg: Uint8Array, frames: number) => {
-      const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+      const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
       const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
       m.runFor(frames * FRAME_CYCLES, null);
       return m;
@@ -238,7 +238,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
 
   it('says where each write to the VIC was made in the frame, and by which instruction', () => {
     const run = (name: string) => {
-      const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg: fixture(`${name}.prg`), written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+      const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg: fixture(`${name}.prg`), written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
       const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
       m.runFor(60 * FRAME_CYCLES, null);
       return m;
@@ -274,7 +274,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     // 2) / lda #$3f / sta $dd02 / jmp $080e
     const prg = new Uint8Array([0x01, 0x08, 0x0b, 0x08, 0x0a, 0x00, 0x9e, 0x32, 0x30, 0x36, 0x32, 0x00, 0x00, 0x00, 0x00,
       0xa9, 0x94, 0x8d, 0x00, 0xdd, 0xee, 0x00, 0xdd, 0xa9, 0x3f, 0x8d, 0x02, 0xdd, 0x4c, 0x0e, 0x08]);
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     m.runFor(3 * FRAME_CYCLES, null);
     const banks = m.vicWrites().filter(w => w.reg === VIC_BANK).slice(0, 3);
@@ -289,7 +289,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
       0xa9, 0x64, 0xcd, 0x12, 0xd0, 0xd0, 0xfb, 0xa9, 0x02, 0x8d, 0x20, 0xd0,
       0xa9, 0x96, 0xcd, 0x12, 0xd0, 0xd0, 0xfb, 0xa9, 0x05, 0x8d, 0x20, 0xd0, 0xa9, 0x17, 0x8d, 0x18, 0xd0,
       0xa9, 0xc8, 0xcd, 0x12, 0xd0, 0xd0, 0xfb, 0xa9, 0x15, 0x8d, 0x18, 0xd0, 0x4c, 0x0f, 0x08]);
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     m.runFor(5 * FRAME_CYCLES, null);
     // running: the last frame drawn whole
@@ -322,7 +322,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
 
   it('shows the picture as the beam draws it: this frame down to the beam, the frame before after it', () => {
     const prg = fixture('fld.prg');
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     m.runFor(50 * FRAME_CYCLES, null);
     m.runUntil(m.untilLine(150), 100_000);
@@ -340,7 +340,7 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
 
   it('says where the sprites were drawn: sprites.asm\'s eight at Y 60, and again from Y 112 (a multiplexer)', () => {
     const prg = fixture('sprites.prg');
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     m.runFor(100 * FRAME_CYCLES, null);
     const shows = m.vicSprites();

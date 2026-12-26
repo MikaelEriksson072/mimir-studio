@@ -70,7 +70,8 @@ export { cc1541Script, cc1541Text, KRILL_EXOMIZER_PROTOCOLS, KRILL_PACKER, krill
 export { IFFL_ENTRIES, IFFL_PACKER, IFFL_TABLE, ifflPartName, ifflPieceName, ifflPiecePrg, readIffl, readIfflDisk, unpackIfflPart, type IfflDisk, type IfflFile, type IfflPacker, type IfflPart, type IfflPiece } from './c64/iffl-disk';
 export { c1541Name, DLOC_BASE, DLOC_ROUTINE, dlocCallText, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, unpackDlocBoot, unpackDlocFile, unpackZx0, type DlocBoot, type DlocCall, type DlocDisk, type DlocEntry, type DlocFile, type DlocName, type DlocRoutine, type DlocScript, type DlocUnpacked } from './c64/dloc-disk';
 export { BITFIRE_VERSION, bitfireFileName, d64writeScript, readBitfireDisk, unpackBitnax, unpackDali, type BitfireDisk, type BitfireFile, type BitfireFormat, type BitfireUnpacked } from './c64/bitfire-disk';
-export { makePsid, parsePsid } from './c64/psid';
+export { isPsidAddress, makePsid, moreSidsOf, parsePsid } from './c64/psid';
+export { filesSids, MORE_SIDS_MAX, pickedSids, prgSids, programSids, sidsPick, viceArgsWithSids, viceSidArgs, type SidsPick } from './c64/program-sids';
 export { TunePlayer, tuneLines, type TunePlayerOptions, type TunePlayTime } from './c64/tune-player';
 export { sidPlayer, musicPlayData, musicSidFile, type SidPlayer, type SidPlayerOptions, type MusicPlayData, type MusicPlayDigi } from './c64/sidplayer';
 export {

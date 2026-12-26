@@ -493,8 +493,9 @@ button.wl-addr:hover { color: var(--accent-hi); text-decoration: underline; text
 .c64s-vol .lbl, .c64s-sid .lbl { flex: none; width: 50px; color: var(--fg-2); }
 .c64s-vol input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
 .c64s-vol-n { flex: none; width: 3ch; text-align: right; color: var(--fg-2); font-variant-numeric: tabular-nums; }
-.c64s-sid { display: grid; grid-template-columns: 50px 1fr; align-items: center; column-gap: 9px; row-gap: 4px; padding: 5px 8px; }
+.c64s-sid { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: center; column-gap: 9px; row-gap: 4px; padding: 5px 8px; }
 .c64s-sid .c64s-view-note { grid-column: 2; min-height: 2.6em; }
+.c64s-sid select { width: 100%; min-width: 0; }
 .c64s-sid-pick { justify-self: start; display: inline-flex; border-radius: 5px; overflow: hidden; border: 1px solid var(--line-2); }
 .c64s-sid-pick button { border: 0; padding: 0 10px; background: var(--bg); color: var(--fg-3); font: 600 11.5px/22px var(--font-ui); cursor: pointer; }
 .c64s-sid-pick button:hover:not(:disabled) { color: var(--fg); }

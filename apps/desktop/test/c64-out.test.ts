@@ -122,6 +122,23 @@ describe('the C64\'s sound played as one stream', () => {
     expect(Math.max(...played.slice(3 * RATE).map(Math.abs))).toBeGreaterThan(0.5);
   });
 
+  it('has two sides, each sample for sample as it came, and one block for both where they are the same', () => {
+    const s = new C64Stream(RATE), n = RATE / 100, left: number[] = [], right: number[] = [], l = new Float32Array(QUANTUM), r = new Float32Array(QUANTUM);
+    // the tone to the left, half as loud and turned over to the right; after a second the same on both sides
+    for (let b = 0; b < 200; b++) {
+      const x = Float32Array.from({ length: n }, (_, i) => tone(b * n + i));
+      if (b < 100) s.push(x, x.map(v => -v / 2)); else s.push(x);
+      while (left.length < (b - 6) * n) { s.fill(l, r); left.push(...l); right.push(...r); }
+    }
+    expect(s.dry).toBe(0);
+    const mid = left.slice(0.3 * RATE, 0.8 * RATE), other = right.slice(0.3 * RATE, 0.8 * RATE);
+    expect(Math.max(...mid.map(Math.abs))).toBeGreaterThan(0.55);
+    expect(Math.max(...mid.map((v, i) => Math.abs(other[i] + v / 2)))).toBeLessThan(1e-6);
+    const end = left.slice(1.3 * RATE), same = right.slice(1.3 * RATE);
+    expect(Math.max(...end.map(Math.abs))).toBeGreaterThan(0.55);
+    expect(end).toEqual(same);
+  });
+
   it('lets go of what is over LEAD when far more than AHEAD has come at once', () => {
     const s = new C64Stream(RATE);
     s.push(new Float32Array(Math.round(RATE * AHEAD * 0.9)).fill(0.1));

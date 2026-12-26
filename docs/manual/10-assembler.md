@@ -521,8 +521,9 @@ or from the library is copied into a folder for its kind beside the source (`spr
 `screens/`, `music/`, `data/`); a file already in the project is read where it is.
 
 **Where:** **At the caret**, aligned as the VIC needs it, or **At** an address (`* =`). Music always goes where it is
-played from, with `<name>_init` and `<name>_play`. A picture gives up to four blocks: the bitmap, its screen
-(`<name>_screen`) and, in multicolour, its colours (`<name>_colors`) and background (`<name>_bg`).
+played from, with `<name>_init` and `<name>_play`. The dialog says when a tune is for two SIDs; see
+[Playing a .sid from your own code](#playing-a-sid-from-your-own-code). A picture gives up to four blocks: the bitmap,
+its screen (`<name>_screen`) and, in multicolour, its colours (`<name>_colors`) and background (`<name>_bg`).
 
 **Made by a script:** for Sprites, Charset, Bitmap and Screen, the dialog starts with **Script**, the same as the
 inspector's [Script](#graphics-from-a-script) of a block that is in the source already. What you can choose for a
@@ -1548,7 +1549,8 @@ moved back with **Move to the re-assembler code library**.
 ### Templates
 
 **Templates** is ready-made code, each a file of its own with its settings as constants at the top and an init routine
-to call once. All go through the KERNAL's IRQ vector at `$0314`, so the keyboard, the clock and BASIC go on working.
+to call once. Those with an interrupt go through the KERNAL's IRQ vector at `$0314`, so the keyboard, the clock and
+BASIC go on working.
 
 | Template | File | What it does |
 |---|---|---|
@@ -1557,6 +1559,7 @@ to call once. All go through the KERNAL's IRQ vector at `$0314`, so the keyboard
 | **Sprite multiplexer** | `sprite_mux.asm` | 9–32 virtual sprites, sorted by Y each frame and reused down the screen. |
 | **Scroller** | `scroller.asm` | A line of text scrolling in from the right, a pixel a frame. |
 | **Music in an IRQ** | `music.asm` | A SID from the library or the project, started and played once a frame. |
+| **SID tune macro** | `sid_tune.asm` | A macro that plays a `.sid` from your own code, also one for two SIDs. See [Playing a .sid from your own code](#playing-a-sid-from-your-own-code). |
 | **Hires picture** | `show_hires.asm` | Shows an Art Studio (`.art`) or Doodle! (`.dd`) picture. |
 | **Multicolour picture** | `show_multicolour.asm` | Shows a Koala Painter (`.kla`) or Advanced Art Studio (`.ocp`) picture. |
 | **FLI picture** | `show_fli.asm` | Shows a FLI Designer or FLI Graph (`.fli`, `.bml`) picture: new colours on every raster line. |
@@ -1569,6 +1572,57 @@ already) and the file it adds; **Copy** copies the file. **Add to the project** 
 beside the main file, imports it there and puts `jsr` to its init at the caret (first in the program when the caret is
 above all code). A template is written in the project's
 assembler and names the hardware as [the project's settings](#the-projects-settings) say.
+
+#### Playing a .sid from your own code
+
+**SID tune macro** is for a program that plays its music itself, once a frame, from an interrupt or a loop of its own.
+It plays the songs you make in [SidTracker](17-sidtracker.md), also those with samples, and other tunes. It also plays
+tunes for two SIDs.
+
+Choose the tune under **SID** and press **Add to the project**. The file `sid_tune.asm` has the macro `SidTune` and a line
+that uses it:
+
+```
+tune:   SidTune("music/mysong.sid")
+```
+
+In 64tass the line is `tune    .SidTune "music/mysong.sid"`. The tune is then yours to call:
+
+```
+start:  sei
+        jsr tune.start
+loop:   lda #$90
+wait:   cmp $d012
+        bne wait
+        jsr tune.play
+        jmp loop
+```
+
+| Name | What it is |
+|---|---|
+| `tune.start` | Starts the song the `.sid` begins with. |
+| `tune.init` | Starts the song whose number is in A. The first is 0. |
+| `tune.play` | Plays a frame. Call it once a frame. |
+| `tune.two` | A byte: 1 when the tune is played on two SIDs, 0 on one. |
+
+- **Where it goes.** The macro puts the tune at the address its `.sid` says, and up to 176 bytes of code after it. Where
+  that would be under BASIC's ROM, the code goes before the tune. Nothing is put where you write the line.
+- **Take away your own `LoadSid`** for the same tune, or it is in the program twice. You can also keep the names you have:
+  call the line what your variable is called, and `jsr mysong.init` and `jsr mysong.play` go on working.
+- **More tunes.** Write a line for each, with a name of its own: `intro:  SidTune("music/intro.sid")`.
+
+**A tune for two SIDs** is played on both where the C64 has them: `tune.start` looks for the second one. In a C64 with one
+SID, the first SID's three voices are played alone. Without the macro all six would be written to the same three, and the
+tune would sound broken. Playing it so takes about eleven raster lines more a frame.
+
+- If a C64 has a second SID the macro does not find, store 1 in `tune.two` after `tune.start`. Then both are played.
+- A SidTracker song **with samples** needs the KERNAL's ROM switched in (`$01` = `$37`), for the samples play from an
+  interrupt of their own.
+- For a song with samples, or one so long that it goes on over `$9FFF`, the macro does not look for the second SID. Made
+  for two SIDs, it needs a C64 that has both.
+
+Mimir's C64 and VICE get the second SID by themselves when you press **Run**. See
+[Tunes for two SIDs](08-debugger.md#tunes-for-two-sids).
 
 #### Showing a picture
 

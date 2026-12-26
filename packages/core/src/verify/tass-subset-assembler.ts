@@ -41,6 +41,7 @@ import type { AsmError, AsmMoved, AssembleResult, Vfs } from '../types';
 import { TASS_ENC } from '../cpu/opcodes';
 import { ACCU_IMM, alwaysBranch, CPU_MODE_LEN, cpuOp, INDEX_IMM, OPPOSITE, REG_FORMS, REL16_FROM, tassCpu, WIDE_CPUS, type CpuMode, type TassCpu } from './tass-cpu';
 import { h4 } from '../util/hex';
+import { moreSidsOf } from '../c64/psid';
 import { importPath, movedByte, type AssembleOptions } from './kick-subset-assembler';
 
 /** a statement: its label, its body and (`cmt`) the comment after it, which a `* =` line's names its block by */
@@ -186,6 +187,8 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   const errors: AsmError[] = [];
   /** 0 while the files are read, then the passes, and the final one */
   let pass: number | 'final' = 0;
+  /** the SIDs the .sid files taken in are for besides the first (AssembleResult.sids) */
+  const sids = new Set<number>(), tuneIn = (u: Uint8Array) => { if (pass === 'final') for (const a of moreSidsOf(u)) sids.add(a); };
   /** the macros being run, outermost first: a byte one writes is its outermost call's line's, and a problem in one says
    *  which call it was in */
   let calls: { name: string; st: Stmt }[] = [];
@@ -559,6 +562,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
     sign: each(x => Math.sign(fnum(x))), int: each(x => Math.trunc(fnum(x))), float: each(x => new Flt(fnum(x))),
     binary: (path: string, off?: number, len?: number) => {
       const u = vfs[importPath(vfs, curStmt?.file ?? entryPath, path)]; if (!(u instanceof Uint8Array)) throw new Error(`can't open file "${path}"`);
+      tuneIn(u);
       const o = off == null ? 0 : numberOf(off); return u.slice(o, len == null ? u.length : o + numberOf(len));
     },
     len: (x: Value) => { if (x instanceof Uint8Array || typeof x === 'string' || Array.isArray(x)) return x.length; throw new Error(`len() of a ${typeName(x)}`); },
@@ -1352,6 +1356,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
           } else {
             const path = ev(P(args[0])); const u = vfs[importPath(vfs, st.file, path)];
             if (!(u instanceof Uint8Array)) { E(`can't open file "${path}"`, st); continue; }
+            tuneIn(u);
             const o = args[1] ? evn(args[1]) ?? 0 : 0; const len = args[2] ? evn(args[2]) ?? 0 : u.length - o;
             for (let i = 0; i < len && o + i < u.length; i++) emit(u[o + i], st);
           }
@@ -1565,5 +1570,5 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   const once = errors.filter(e => { const k = `${e.file}:${e.line}:${e.msg}`; if (said.has(k)) return false; said.add(k); return true; });
   // the memory map: each `* =` with a name as its comment (`* = $0810 ; Code`), to the next one
   const blockList = blocks.filter(b => b.name).map((b, i, arr) => ({ start: b.start, name: b.name, end: i + 1 < arr.length ? arr[i + 1].start - 1 : max }));
-  return { mem, written, min, max, errors: once, prg, blocks: blockList, symbols: syms, prints, first, external, lines, starts, ops, linePcs, endPc, ...(fileOf ? { fileOf, fileNames } : {}), ...(macroLines && macroNames.length ? { macroLines, macroFileOf, macroOf, macroNames } : {}), ...(moved?.length ? { moved } : {}), warnings: [...warnings], ...(cpusUsed.length ? { cpus: [...cpusUsed] } : {}) };
+  return { mem, written, min, max, errors: once, prg, blocks: blockList, symbols: syms, prints, first, external, lines, starts, ops, linePcs, endPc, ...(fileOf ? { fileOf, fileNames } : {}), ...(macroLines && macroNames.length ? { macroLines, macroFileOf, macroOf, macroNames } : {}), ...(moved?.length ? { moved } : {}), warnings: [...warnings], ...(sids.size ? { sids: [...sids] } : {}), ...(cpusUsed.length ? { cpus: [...cpusUsed] } : {}) };
 }

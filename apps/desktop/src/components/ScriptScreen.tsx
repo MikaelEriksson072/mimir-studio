@@ -40,7 +40,9 @@ import type { ToastKind } from '../lib/types';
 import { cx, errorText } from '../lib/util';
 import { SCREEN_MAGS, SCREEN_ZOOMS, useScripts, type TimelineLanes } from '../store/scripts';
 import { c64Sound, soundNow } from '../lib/c64-sound';
-import { SID_MODELS, type SidModel } from '@mimir/core';
+import { SID_MODELS, sidsPick, type SidModel, type SidsPick } from '@mimir/core';
+import { sidsSay, type ScreenSids } from '../lib/c64-sids';
+import { SECOND_SIDS } from '../lib/tracker-bar';
 import { builtinLower } from './C64Screen';
 import { ALL_LANES, LoadTimeline, type LoadPlace } from './LoadTimeline';
 import { VicRegsBox } from './VicRegsBox';
@@ -137,6 +139,8 @@ export interface ScriptScreenProps {
    *  `onSound`, the head has the Sound button and its box (the switch, the volume, the model, and what is played now) */
   sound?: ScreenSound | null;
   onSound?: (p: Partial<ScreenSound>) => void;
+  /** the SIDs the C64 has besides its own (the Sound box says them, with the choice of others); null: not known */
+  sids?: ScreenSids | null;
   /** what the whole C64's disk drive and datasette did since the run started (AsmC64.media): with a drive or a tape
    *  and `loadsOn`, a timeline under the picture (LoadTimeline), the head's Loads switch turning it on and off; a
    *  click on a LOAD in it goes to where it loaded (`onLoadAddr`) */
@@ -244,7 +248,7 @@ function Squares({ squares, mark, scale, pw }: { squares: ScreenSquare[]; mark: 
 }
 
 /** the whole C64's sound as the head's Sound box has it (the C64 screen's settings of the same names) */
-export interface ScreenSound { sound: boolean; volume: number; sid: SidModel }
+export interface ScreenSound { sound: boolean; volume: number; sid: SidModel; sids: SidsPick }
 
 /** what each SID is, for the choice of them */
 const SID_NOTE: Record<SidModel, string> = {
@@ -706,7 +710,7 @@ function Picture({ base, n, cursor, scale, dpr, label, beam = null, lines = null
   return frameOn ? <div className="c64s-frame" style={{ padding: `${FRAME_T * scale + FRAME_RULER}px ${FRAME_R * scale}px ${FRAME_B * scale + FRAME_LEGEND}px ${FRAME_L * scale}px` }}>{pic}</div> : pic;
 }
 
-export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, cycles = null, cyclesOn = false, onCyclesOn, onCycleCode = null, onRasterLine = null, regsAt = null, speed = 1, onSpeed, rate = null, sound = null, onSound, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast, edit = null }: ScriptScreenProps) {
+export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, size, live, onExtended, onZoom, onMag, onSize, onCopy, onClose, picture = null, frame = 0, keys = null, tools = null, bar = null, cart = null, beam = null, lines: vicLines = null, writes = null, writesOn = true, onWritesOn, writeWhere = null, onWrite = null, raster = false, onRaster, sprites = null, spritesOn = false, onSpritesOn, cycles = null, cyclesOn = false, onCyclesOn, onCycleCode = null, onRasterLine = null, regsAt = null, speed = 1, onSpeed, rate = null, sound = null, onSound, sids = null, media = null, loadsOn = true, onLoadsOn, lanes = ALL_LANES, onLanes, onLoadAddr = null, onLoadMenu = null, backOn = true, onBackOn, onLoadGo = null, resetIdle = false, squares = null, onSquare = null, markReq = 0, toast, edit = null }: ScriptScreenProps) {
   // (a C64's picture is the VIC's: never extended)
   const extended = wantExtended && !picture;
   // the raster beam over the VIC's picture, while the Raster switch is on; debugging, a click on a line runs to it
@@ -1152,7 +1156,7 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
           onClick={openCart}><Icon name="cartridge" size={14} /></button>}
         {edit && <button className="icon-btn c64s-edit-btn" aria-label="Edit the screen" disabled={!!edit.why} onClick={edit.run} title={edit.why ?? edit.title}><Icon name="pencil" size={14} /></button>}
         {hasSound && <button ref={soundBtn} className={cx('icon-btn c64s-sound-btn', sound!.sound && 'on')} aria-label="Sound" aria-haspopup="dialog" aria-expanded={!!soundAt}
-          title={`Sound: the C64's SID heard as the whole C64 runs on in its time (Continue) at 100% CPU speed. It is ${sound!.sound ? `on, at volume ${sound!.volume}, as a ${sound!.sid} sounds` : 'off'}. The box has the switch, the volume, the SID's model and what is played now`}
+          title={`Sound: the C64's SID heard as the whole C64 runs on in its time (Continue) at 100% CPU speed. It is ${sound!.sound ? `on, at volume ${sound!.volume}, as a ${sound!.sid} sounds` : 'off'}. The box has the switch, the volume, the SID's model, how many SIDs the C64 has and what is played now`}
           onClick={openSound}><Icon name={sound!.sound ? 'speaker' : 'speaker-off'} size={14} /></button>}
         {hasViews && <button ref={viewsBtn} className={cx('icon-btn c64s-views-btn', overOn && 'on')} aria-label="Views" aria-haspopup="dialog" aria-expanded={!!views}
           title="Views: what is shown over the picture (Raster, Writes, Cycles, Sprites), a square to watch, and the timeline under it, its lanes each on its own (Disk drive, Disk map, Tape, Memory, Screen history), and Rewind"
@@ -1279,6 +1283,16 @@ export function ScriptScreenPanel({ screen, extended: wantExtended, zoom, mag, s
               {SID_MODELS.map(m => <button key={m} type="button" role="radio" aria-checked={sound!.sid === m} className={cx(sound!.sid === m && 'on')} disabled={!sound!.sound} title={SID_NOTE[m]} onClick={() => onSound!({ sid: m })}>{m}</button>)}
             </div>
             <span className="c64s-view-note">{SID_NOTE[sound!.sid]}</span>
+          </div>
+          <div className="c64s-sid">
+            <span className="lbl">SIDs</span>
+            <select className="c64s-zoom" aria-label="SIDs in the C64" value={String(sound!.sids)} onChange={e => { const v = e.target.value; onSound!({ sids: sidsPick(/^\d/.test(v) ? +v : v) }); }}
+              title="Which SIDs Mimir's C64 has. As its music says: a second (and a third) one where the program plays a tune for them, a .sid file whose header says so or a song of SidTracker's; else the one a C64 has. Picked here, the C64 has that whatever its music is for: One is how a tune for two sounds in most C64s, and a second one can be where a stereo cartridge or a changed C64 has it. It holds from the next start of Debug or Run">
+              <option value="music">As its music says</option>
+              <option value="one">One, at $D400</option>
+              {SECOND_SIDS.map(s => <option key={s.at} value={s.at}>{`Two, the second at $${h4(s.at).toUpperCase()}${s.what ? ` (${s.what})` : ''}`}</option>)}
+            </select>
+            {sids && <span className="c64s-view-note" role="note">{sidsSay(sids, sound!.sids)}</span>}
           </div>
           <SoundMeter why={soundWhy} />
         </div>,

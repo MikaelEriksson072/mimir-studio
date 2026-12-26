@@ -80,6 +80,20 @@ describe('Kick Assembler beyond the generated subset', () => {
     expect(asm(' .byte 1 == 1').errors[0]).toMatch(/Can't get a number from a value of type boolean/);
   });
 
+  it('has LoadBinary: a file\'s bytes, signed and not, and its parts by a template', () => {
+    // 40 bytes: 200, 201, … and round from 255 to 0
+    const file = Uint8Array.from({ length: 40 }, (_, i) => 200 + i), run = (src: string) => { const r = assemble({ 'a.asm': src, 'music/b.bin': file }, 'a.asm', { pc: 0x1000 }); return { errors: r.errors.map(e => `${e.line}: ${e.msg}`), prints: r.prints ?? [], bytes: [...r.mem.subarray(0x1000, r.max + 1)] }; };
+    const load = '.var b = LoadBinary("music/b.bin"';
+    expect(run(`${load})\n.print "size " + b.getSize() + " signed " + b.get(1) + " unsigned " + b.uget(1)\n .fill 3, b.get(i)`)).toEqual({ errors: [], prints: ['size 40 signed -55 unsigned 201'], bytes: [200, 201, 202] });
+    // (a part goes on to where the next one starts, the last to the end)
+    expect(run(`${load}, "Xcoord=0,Ycoord=$10, BounceData=$20")\n.print "x " + b.getXcoord(1) + " y " + b.ugetYcoord(0) + " sizes " + b.getXcoordSize() + " " + b.getYcoordSize() + " " + b.getBounceDataSize() + " whole " + b.getSize()\n nop`).prints).toEqual(['x -55 y 216 sizes 16 16 8 whole 40']);
+    // (C64FILE: without its load address)
+    expect(run(`${load}, "C64FILE, A=0")\n.print "a " + b.ugetA(0) + " " + b.getASize() + " whole " + b.getSize() + " " + b.uget(0)\n nop`).prints).toEqual(['a 202 38 whole 38 202']);
+    expect(run('.print BF_KOALA\n.print BF_FLI\n nop').prints).toEqual(['C64FILE, Bitmap=$0000, ScreenRam=$1f40, ColorRam=$2328, BackgroundColor = $2710', 'C64FILE, ColorRam=$0000, ScreenRam=$0400, Bitmap=$2400']);
+    expect(run('.var b = LoadBinary("none.bin")\n nop').errors[0]).toMatch(/LoadBinary: can't open "none\.bin"/);
+    expect(run(`${load})\n .byte b.get(40)`).errors[0]).toMatch(/byte 40 is past the end of the file: it is 40 bytes/);
+  });
+
   it('takes names from outside that the code\'s own override, and starts where it is told', () => {
     const names = new Map([['table', 0x2000], ['own', 0x3000]]);
     const r = assemble({ 'a.asm': ' lda table\n jmp own\nown: rts' }, 'a.asm', { names, pc: 0xc000 });

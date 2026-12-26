@@ -8003,7 +8003,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - Inte byggt: mallar per projekt, ett block som uppdateras (till exempel ett ändringsdatum), att exportera och
     importera mallar, fält som läses ur koden (parametrar ur ett `.macro`).
 - **Templates**: färdig kod (en raster-IRQ, en stabil raster-IRQ, en sprite-multiplexer, en scroller, musik i en IRQ,
-  visare för C64-bilder)
+  ett makro som spelar en `.sid`, visare för C64-bilder)
   är en flik i *Macros and code*, se 10.8.
 - **Debuggerns rad** (2026-11-25): raden programräknaren står på markeras i koden (▶ och bandet, rött på en brytpunkt),
   och editorns markör sätts på den (fokus stannar där det är), så att markörens radmarkering inte ser ut som en andra
@@ -9379,8 +9379,8 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
   Assembler-projekts *Macros and code* bredvid Macros, Code och Re-assembler (först en flik under koden bredvid Zero
   page; flyttad hit samma dag). Mallarna är inbyggda, inga filer i bibliotekets mapp.
   - **Hur en mall fungerar.** Varje mall är en egen fil med sina inställningar som konstanter överst och en
-    init-rutin att anropa en gång. Koden den kör varje bild ligger i en egen rutin för programmets egen kod. Alla går
-    genom KERNAL:s IRQ-vektor $0314, så tangentbordet, klockan och BASIC fortsätter att fungera. Var och en sätter
+    init-rutin att anropa en gång. Koden den kör varje bild ligger i en egen rutin för programmets egen kod. De som har
+    ett avbrott går genom KERNAL:s IRQ-vektor $0314, så tangentbordet, klockan och BASIC fortsätter att fungera. Var och en sätter
     raster-IRQ:n själv, så ett program använder en åt gången (`music_play` kan anropas från en annans kod).
   - **Mallarna:**
     - *Raster IRQ* (`raster_irq.asm`): ett avbrott på en valfri rad (0-311) varje bild; koden i `irq_frame`.
@@ -9395,7 +9395,30 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
       `$d016` (38 kolumner), en under sätter tillbaka. Var åttonde pixel flyttas raden ett tecken; texten slutar med 0.
     - *Music in an IRQ* (`music.asm`): en SID ur biblioteket eller projektet läggs bredvid och importeras på sin
       laddadress (`.import binary`, 64tass `.binary`). `music_init` startar vald låt och avbrottet; `music_play`.
+    - *SID tune macro* (`sid_tune.asm`): ett makro som spelar en `.sid` från egen kod, också en för två SID:ar (se nedan).
     - *Visare för C64-bilder*, en per grafikläge (se nedan).
+  - **SID-makrot** (2026-12-26; användarens ord står i 13.2m, *Flera SID:ar*) är för ett program som spelar sin musik
+    själv, från ett eget avbrott eller en slinga. Raden `tune: SidTune("music/låt.sid")` (64tass: `tune .SidTune
+    "music/låt.sid"`) ger `tune.start` (låten filen börjar med), `tune.init` (låten i A), `tune.play` (en bildruta) och
+    `tune.two` (1 när den spelas på två SID:ar). Fler låtar är fler rader. När mallen läggs till säger notisen att
+    `tune.play` ska anropas varje bildruta (`AsmTemplate.each`).
+    - Makrot läser filens huvud: adressen, init, play, startlåten och den andra SID:en. En låt från SidTracker känns igen
+      på spelarens namn (`MSTRK`) och spelas med spelarens egna två hopp. Så går också en med samplingar att spela från
+      egen kod, fast dess `.sid` är en RSID utan play.
+    - *Två SID:ar.* `start` letar efter den andra. Röst 3 hålls av testbiten och läses då som `$ff` med en puls och som
+      något annat med en sågtand. SID:arna får var sin vågform, sedan varandras; är de samma SID har den det som skrevs
+      sist på båda adresserna. Finns ingen andra spelas den förstas tre röster ensamma: spelaren körs med I/O ute och
+      skriver i RAM under SID:arna, och den första SID:ens 25 register kopieras därifrån. (Adressen går inte att byta i
+      spelaren, för samma instruktioner skriver till båda.) Det görs inte för en låt från SidTracker med samplingar, vars
+      avbrott behöver I/O, eller en som går över `$9fff`: de spelas som de är. En 1 i `tune.two` efter starten spelar
+      båda halvorna vad som än hittades, för en SID-ersättare som inte går att läsa.
+    - Makrots egen kod (167 byte, eller 9 för en låt för en SID) ligger efter musiken, eller före den där BASIC:s ROM
+      annars skulle ligga över koden. Når den `$d000` säger bygget det.
+    - Mätt på användarens låt: med två SID:ar är alla skrivningar låtens egna; med en har dess register i varje bildruta
+      det som den första SID:en har i låten, och ljudet i VICE ligger 2,3 dB från den första SID:en ensam (6,7 utan
+      makrot). `play` tar 34,9 rasterrader i medel och 57,5 som mest med två SID:ar, 45,9 och 69,0 med en. Letandet gav
+      rätt svar i VICE i alla 24 uppsättningar som provades: 6581 och 8580 med reSID:s fyra sätt att sampla, 8580 med
+      *digiboost*, NTSC, en andra SID på en annan adress än låtens och tre SID:ar.
   - **Visarna** (2026-12-23, `asm-picture-templates.ts`; användaren: "skapa code templets för att visa olika c64
     bildformat(låter användaren se konverterade bilder från file commander)"). En mall per läge i Convert picture
     (13.5w), och var och en tar lägets alla filformat, så att det som konverterats i Files syns på en C64:
@@ -9462,6 +9485,9 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
     - Visarna: alla tio filformaten punkt för punkt i Mimirs C64 och i VICE (skärmbilder av x64sc), båda bilderna i
       tur, samma bytes med riktiga KickAss och 64tass, textskärmen tillbaka efter en tangent, en egen bakgrund per
       rasterrad (`.bml`, `.gun`). e2e/picture-templates.spec.ts: konvertera i Files, välj, lägg till, kör, byt bild.
+    - SID-makrot mot SidTrackers egen motor, register för register i varje bildruta: två SID:ar på tre adresser, en SID,
+      båda halvorna tvingade, en låt för en SID, samplingar, en låt över och strax under `$9fff`, någon annans låt
+      (`sid-tune-macro.test.ts`), och samma bytes med riktiga KickAss och 64tass för sex slags låtar.
 
 ### 10.9 Skärmeditorn
 
@@ -9663,7 +9689,9 @@ Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fö
   livevyn, exporten, importen) är gjort för en eller två. *Double SID 1 on SID 2* (`TrkDouble.tsx`, core
   `trkDoubleSid`; i rutan för SID:arna och i *Song info…*) ger den andra samma stämmor, *Octave down*, *Same* eller
   *Octave up*, så att en låt för en SID blir bred utan att något skrivs. Det går bara medan röst 4–6 är tomma eller redan
-  en dubblering: annars skrevs det användaren gjort där över.
+  en dubblering: annars skrevs det användaren gjort där över. Ett program med den exporterade låten i får den andra
+  SID:en av sig självt i Mimirs C64 och i VICE (13.2m, *Flera SID:ar*), och mallen *SID tune macro* (10.8) spelar den
+  från egen kod, också i en C64 med en SID.
 
 **Fliken** har en rad överst, instrumenten och samplingarna till höger (eller till vänster, se *Instrumentlistan*),
 pianot nederst (tangenter, mus, MIDI) och **instrumentets ritbord** under de tre vyerna. Raden har *File*, låtens namn (en prick när den har ändringar som inte är
@@ -10190,7 +10218,8 @@ stund efter sista tangenttrycket och när man byter fil) och ångras med `Ctrl+Z
 (`projectScripts`), och det andra skriptet förblir genererat. Är texten åter lika med den genererade tas ändringen
 bort. *Restore generated* gör det direkt, och skriptet följer sedan inställningarna igen. Appens egen Build & Run
 använder alltid verktygsinställningarna, inte skripten. Skripten kan också göras från en byggmall (11.4b); en ändring i
-källvyn går då före mallens text, och knappen heter *Restore template*.
+källvyn går då före mallens text, och knappen heter *Restore template*. Har programmet SidTrackers spelare för två
+SID:ar i sig står den andra SID:en med bland VICE:s argument (13.2m, *Flera SID:ar*).
 
 **NOTES.html** (`notesDocument` i core) är ett självständigt dokument utan externa resurser, med ljust och mörkt tema och utskriftsläge. Det skrivs bara när projektet har bokmärken eller egna kommentarer. Huvudet visar projektnamn, filer, källfiler och exporttid, och README nämner filen. Därefter kommer två delar:
 
@@ -12573,12 +12602,42 @@ stänger):
 - växeln **Sound** (på från början),
 - **Volume** 0–100 (70 från början; kvadratisk, så att halva reglaget är en fjärdedel av effekten),
 - **SID** *6581* | *8580* (8580 från början, som VICE), med en rad om vad den valda är,
+- **SIDs** *As its music says* | *One, at $D400* | *Two, the second at …*: vilka SID:ar C64:an har från nästa start, med
+  en rad om vilka den har nu (se *Flera SID:ar* nedan),
 - en mätare (`role="meter"` *Sound level*) och en rad som säger vad som spelas nu: *Playing, 48 000 samples a
   second*, eller varför inget hörs (*Sound is off*, *The C64 stands still: it is heard as it runs on in its time
   (Continue)*, *Not heard at 50%: the sound is the C64's at its own speed, 100%*, *Muted while SidTracker plays*,
   *Muted by the SID player while its tune plays*).
-Valen sparas med skärmens inställningar (`ScreenPrefs.sound`, `volume`, `sid`), gemensamma för Assemblerns debugger
-och re-assemblerns, och kan ändras medan C64:an kör. Knappen finns där *CPU speed* finns: för hela C64:an.
+Valen sparas med skärmens inställningar (`ScreenPrefs.sound`, `volume`, `sid`, `sids`), gemensamma för Assemblerns
+debugger och re-assemblerns, och kan ändras medan C64:an kör (*SIDs* gäller från nästa start). Knappen finns där *CPU
+speed* finns: för hela C64:an.
+
+**Flera SID:ar** (2026-12-26). Användaren, med en låt för två SID:ar som är gjord i SidTracker (10.10) och laddas med
+`LoadSid` i ett Assembler-projekt: *Nu låter den inte alls bra och jag skulle gissa att den inte klarar 2 sid låtar. Om
+så är fallet, skulle du kunna skriva ett macro eller liknande för att kunna spela låtar gjorda i den inbyggda
+sidtrackern och dubbla sid's.*
+- *Felet.* `LoadSid` laddar låtens byte rätt, men säger inget om den andra SID:en (dess adress står i filens huvud, byte
+  `$7a`), och C64:an programmet kördes i hade bara en. Där är `$d420` en spegel av `$d400`: rösterna 4–6 skrivs över
+  rösterna 1–3. I användarens låt fick 14 av de 25 registren två värden i samma bildruta, och ljudet låg 5,1 dB från
+  låtens eget, lika i Mimirs C64 och i VICE.
+- *Vilka SID:ar musiken är för* (core `c64/program-sids.ts`, `programSids`) finns på två ställen: huvudet på de
+  `.sid`-filer källorna tar in (`AssembleResult.sids`, från `LoadSid`, `LoadBinary`, `.import binary` och 64tass
+  `binary()` och `.binary`), och SidTrackers egen spelare i programmets minne, som säger var dess andra SID är hur den
+  än kom dit: som `.sid`, som byte eller som källa. Högst två utöver den på `$d400`.
+- *Mimirs C64 har dem*, i båda debuggrarna (`AsmC64Options.sids`; utelämnad: de musiken är för). Varje SID har sitt eget
+  `SidChip`, och ljudet är i stereo (`takeStereo`, `c64/sid-mix.ts`) som i SID-spelaren och SidTracker: den första till
+  vänster, den andra till höger, en tredje i mitten. Valen *One* och *Two* i rutan ger något annat än det musiken är
+  för, till exempel för att höra programmet som i en vanlig C64.
+- *VICE startas med de SID:ar musiken är för* (`viceSidArgs`: `-sidextra 1 -sid2address 0xd420`; valet i rutan gäller
+  bara Mimirs C64): Run, Build & Run, Release, en packad fil och bibliotekets låtar. De står också i de byggskript och
+  makefiler Mimir skriver (`viceArgsWithSids`). Säger användarens egna VICE-argument något om extra SID:ar gäller de i
+  stället.
+- *För egen kod*, också i en C64 med en SID, finns mallen *SID tune macro* (10.8). *Insert block → Music* och mallarna
+  säger att en låt är för två SID:ar, och var den andra är.
+- Mätt på användarens låt med `main.asm` som den var: alla 119 681 skrivningar till SID:arna i 3 000 bildrutor är låtens
+  egna.
+- Inte byggt: en modell för varje SID i debuggern (alla är den valda), och den andra SID:ens register i en sparad
+  ögonblicksbild (de kommer tillbaka när spelaren skriver dem).
 
 Prövat: desktop `c64-out.test.ts` (strömmen: tyst tills LEAD kommit, sedan sampel för sampel som blocken kom i 50,
 60, 120 och 144 rutor i sekunden, ingen skarv; datorns klocka 1 % fortare eller långsammare och ojämna rutor: LEAD
@@ -12589,7 +12648,11 @@ sampel genom volymregistret starkt på 6581 och svagt på 8580, synk, ringmodula
 `asm-c64-sound.test.ts` (ett program som byter ton: inget ljud förrän det begärs, tonerna i rätt höjd en bildruta i
 taget, ljud begärt mitt i en melodi, tid som inte hörs, maskinen likadan med och utan ljud, ljudet efter att maskinen
 ställts tillbaka i tiden); e2e *the sound of the whole C64: …* (assembler.spec.ts: rutan, mätaren som rör sig medan
-C64:an kör, tyst stoppad och i 50 % och Turbo, modell och volym ändrade och sparade, av och på). E2e-körningarna
+C64:an kör, tyst stoppad och i 50 % och Turbo, modell och volym ändrade och sparade, av och på). Flera SID:ar: core
+`program-sids.test.ts` (var de finns i båda språken, VICE:s argument, byggskripten, rösterna till vänster och höger, en
+SID eller en på en annan adress, bakåt i tiden med båda), desktop `c64-sids.test.ts` (orden) och `c64-out.test.ts` (två
+sidor i strömmen), e2e *a song of SidTracker's for two SIDs …* (mallen tillagd, C64:an med båda, valet i rutan, VICE
+startad med dem). E2e-körningarna
 och manualens bilder (`docs:shots`) startar appen med `--mute-audio`: ljudet görs och spelas som alltid, men hörs
 inte på datorn de körs på. Manualen: *Sound* i 08-debugger.md med bilden `debugger-sound`, och knappen i bilden av
 skärmens huvud.

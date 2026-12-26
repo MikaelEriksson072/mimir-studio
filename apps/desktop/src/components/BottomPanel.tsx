@@ -4,8 +4,8 @@
  * on the mounted disk, the tape in the datasette, statistics, build output. */
 import {
   BITFIRE_VERSION, bitfireFileName, BOOZE_CRUNCHER, cc1541Script, COVERT_PACKER, COVERT_RAW_AT, IFFL_PACKER, ifflPartName, ifflPieceName, type IfflFile, type IfflPart, covertCallText, covertFileName, covertScript, covertScriptText, type CovertFile, DLOC_ROUTINE, dlocCallText, dlocFileName, dlocScript, dlocScriptText, dlocUnpackedName, type DlocFile, krillCallText, krillFileName, krillFileTs, krillLoads, krillPackerName, krillScriptText, type KrillFile, type KrillLoad, PIRATESLAYER_SIGNATURE, pirateSlayerFileList, pirateSlayerFileName, paraProtectFileList, diskSpeedFileList, tapeToolScript, boozeFileList, boozeFileName, boozeLine, boozeScript, d64writeScript, decode, goneCounts, h2, h4, hwSymbol, kickMnemonic, lineText, OPC, PROBLEM_CODES, sparkleChunkName, sparkleScript, spinChunkName, spindleCondition, spindleLabel, spindleName, spindleRoutines, spindleScript, spinScript,
-  ASSEMBLERS, assemblerOf, shownAddress, shownTarget, storePagesText, viewOffsetAt,
-  type Addr, type AnalysisResult, type BitfireFile, type BoozeFile, type BoozeStep, type CartBuild, type DeepReport, type DiskSpeedFile, type ParaProtectFile, type PirateSlayerFile, type RasterIrq, type Reloc, type RenderResult, type Settings, type SparkleBundle, type SparkleChunk, type SpindleChunk, type SpindleDriver, type SpindleJob, type TapeFile, type TapeUnknown,
+  ASSEMBLERS, assemblerOf, filesSids, viceArgsWithSids, shownAddress, shownTarget, storePagesText, viewOffsetAt,
+  type Addr, type AnalysisResult, type BitfireFile, type BoozeFile, type BoozeStep, type CartBuild, type DeepReport, type DiskSpeedFile, type FileInput, type ParaProtectFile, type PirateSlayerFile, type RasterIrq, type Reloc, type RenderResult, type Settings, type SparkleBundle, type SparkleChunk, type SpindleChunk, type SpindleDriver, type SpindleJob, type TapeFile, type TapeUnknown,
 } from '@mimir/core';
 import { useMemo } from 'react';
 import { Icon, LVL_ICON } from '../lib/icons';
@@ -1041,9 +1041,9 @@ export function StatsPanel({ A }: { A: AnalysisResult }) {
 }
 
 /** `cart`: the project's cartridge, whose own source is built last and whose image VICE attaches (spec 13.9) */
-interface BuildPanelProps { build: BuildState | null; S: Settings; names: string[]; cart: CartBuild | null; stale: boolean; busy: string | null; onVerify: () => void; onRun: () => void; onCopy: (s: string) => void }
+interface BuildPanelProps { build: BuildState | null; S: Settings; names: string[]; files: readonly FileInput[]; cart: CartBuild | null; stale: boolean; busy: string | null; onVerify: () => void; onRun: () => void; onCopy: (s: string) => void }
 
-export function BuildPanel({ build, S, names, cart, stale, busy, onVerify, onRun, onCopy }: BuildPanelProps) {
+export function BuildPanel({ build, S, names, files, cart, stale, busy, onVerify, onRun, onCopy }: BuildPanelProps) {
   const name = names[0] || 'main';
   const q = (s: string) => (/\s/.test(s) ? `"${s}"` : s);
   // the project's assembler (spec 11.8): KickAss.jar with Java, or 64tass as the main process runs it (run64tass)
@@ -1057,7 +1057,9 @@ export function BuildPanel({ build, S, names, cart, stale, busy, onVerify, onRun
   const kickCmd = cart?.one ? null : kick(`${name}.asm`);
   const cartCmd = cart ? kick(cart.entry) : null;
   const labels = cart?.one ? cart.entry.replace(/\.asm$/, '') : name;
-  const viceCmd = `${q(S.vicePath)} ${S.viceArgs} -moncommands ${S.outDir}/${labels}.vs ${cart ? `-cartcrt ${S.outDir}/${cart.output}` : `-autostart ${S.outDir}/${name}.prg`}`;
+  // (with the SIDs its music is for, as VICE is started: a song of SidTracker's for two)
+  const viceArgs = useMemo(() => viceArgsWithSids(S.viceArgs, filesSids(files)), [S.viceArgs, files]);
+  const viceCmd = `${q(S.vicePath)} ${viceArgs} -moncommands ${S.outDir}/${labels}.vs ${cart ? `-cartcrt ${S.outDir}/${cart.output}` : `-autostart ${S.outDir}/${name}.prg`}`;
   return (
     <div className="build">
       <div className="build-actions">

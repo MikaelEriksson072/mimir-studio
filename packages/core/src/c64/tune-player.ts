@@ -22,12 +22,11 @@ import { C64, POWER_ON, readyC64, standInRoms, type Roms } from '@mimir/sindri';
 import type { Addr } from '../types';
 import { h2, h4 } from '../util/hex';
 import { SidChip, type SidModel } from './sid-chip';
+import { mixSids, panSids } from './sid-mix';
 import { sidPlayer, type SidPlayer, type SidPlayerOptions } from './sidplayer';
 
 /** a C64's cycles a second, a raster line and a frame: PAL's, and an NTSC C64's */
 const PAL = { clock: 985_248, line: 63, frame: 312 * 63 }, NTSC = { clock: 1_022_727, line: 65, frame: 263 * 65 };
-/** how much of each SID the left and the right have, by how many there are: each side adds up to 1 */
-const PAN: readonly (readonly [number, number])[][] = [[[1, 1]], [[0.85, 0.15], [0.15, 0.85]], [[0.6, 0.1], [0.1, 0.6], [0.3, 0.3]]];
 /** the driver's own start may take this long (a block of 50 KB moved takes under a second) */
 const START_CYCLES = 3 * PAL.clock;
 
@@ -143,16 +142,12 @@ export class TunePlayer {
    */
   run(cycles: number): Float32Array {
     const s = this.sounds(cycles);
-    if (!s.length) return new Float32Array(0);
-    return s.length === 1 ? s[0] : mixed(s, s.map(() => 1 / s.length));
+    return s.length ? mixSids(s) : new Float32Array(0);
   }
 
   /** As run, for two sides. With one SID they are the same sound (the same array). */
   runStereo(cycles: number): { left: Float32Array; right: Float32Array } {
-    const s = this.sounds(cycles);
-    if (s.length === 1) return { left: s[0], right: s[0] };
-    const pan = PAN[s.length - 1];
-    return { left: mixed(s, pan.map(p => p[0])), right: mixed(s, pan.map(p => p[1])) };
+    return panSids(this.sounds(cycles));
   }
 
   /** the C64 run on: each SID's sound */
@@ -196,13 +191,6 @@ export class TunePlayer {
 
   /** a byte of the C64's memory as the CPU reads it now */
   peek(a: Addr): number { return this.m.peek(a & 0xffff); }
-}
-
-/** sounds put together, so much of each */
-function mixed(s: readonly Float32Array[], part: readonly number[]): Float32Array {
-  const out = new Float32Array(Math.min(...s.map(x => x.length)));
-  s.forEach((x, i) => { const k = part[i]; for (let j = 0; j < out.length; j++) out[j] += x[j] * k; });
-  return out;
 }
 
 /** raster lines of a count of cycles, to a tenth (`ntsc`: an NTSC C64's, of 65 cycles) */

@@ -5,6 +5,7 @@ import { sourceStem } from './util/names';
 import { assemblerOf, isTass } from './render/dialect';
 import { originalTemplate, renderTemplate, sfxEntry, templateText } from './build-template';
 import { makePrg } from './c64/prg';
+import { filesSids, viceArgsWithSids } from './c64/program-sids';
 import { cartridgeSource, chipFromPrg, crtBase, crtOutputName, crtSourceName, describeCrt, parseCrt, rebuildCrt, type Crt } from './c64/crt';
 import { projectFileName, serializeProject } from './project';
 import { NOTES_TEXT_FILE, notesExport, notesFor } from './notes-doc';
@@ -110,9 +111,9 @@ export const BUILD_SCRIPTS: readonly BuildScript[] = ['build.bat', 'build.sh'];
 type ScriptsOf = Partial<Pick<Project, 'scripts' | 'buildTemplate' | 'cart' | 'files' | 'settings' | 'entryPoint'>>;
 
 /** build.bat and build.sh before the user's edits: the project's build template filled in (spec 11.4b), else the
- *  generated ones */
-export function templateScripts(project: ScriptsOf, S: Settings, names: string[]): Record<BuildScript, string> {
-  const cart = cartBuild(project);
+ *  generated ones (VICE with the SIDs its music is for: a song of SidTracker's for two) */
+export function templateScripts(project: ScriptsOf, set: Settings, names: string[]): Record<BuildScript, string> {
+  const cart = cartBuild(project), sids = filesSids(project.files ?? []), S = sids.length ? { ...set, viceArgs: viceArgsWithSids(set.viceArgs, sids) } : set;
   if (!project.buildTemplate) return buildScripts(S, names, cart);
   return renderTemplate(templateText(project.buildTemplate, S, !!cart), S, { names, cart, entry: sfxEntry(project) });
 }

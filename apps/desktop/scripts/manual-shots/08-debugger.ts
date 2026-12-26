@@ -190,6 +190,7 @@ export const SHOTS: Shot[] = [
       page => page.getByRole('dialog', { name: 'Sound' }).getByRole('switch', { name: 'Sound' }),
       page => page.getByRole('dialog', { name: 'Sound' }).getByRole('slider', { name: 'Volume' }),
       page => page.getByRole('dialog', { name: 'Sound' }).getByRole('radiogroup', { name: 'SID model' }),
+      page => page.getByRole('dialog', { name: 'Sound' }).getByRole('combobox', { name: 'SIDs in the C64' }),
       page => page.getByRole('dialog', { name: 'Sound' }).getByRole('meter', { name: 'Sound level' }),
     ],
   },

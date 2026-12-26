@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { DiskEdit } from '../../../packages/core/src/c64/diskedit';
 import { makePrg } from '../../../packages/core/src/c64/prg';
+import { trkSidFile } from '../../../packages/core/src/tracker/player-6510';
+import { newInstrument, newPattern, newSong, rowOf, tidySong } from '../../../packages/core/src/tracker/song';
 import { expect, repoDir, test } from './fixtures';
 import { asmRunsIn, fromAsmRunMenu, fromFileMenu, openCodeLib, openScriptPicker, openSection, pickScript, screenView, scriptPicker, settledBox, statusBar, stubDialogs, templateFolder, toast } from './helpers';
 
@@ -843,7 +845,10 @@ test('the sound of the whole C64: heard as it runs on at 100%, the Sound box in 
     await models.getByRole('radio', { name: '6581' }).click();
     await expect(models.getByRole('radio', { name: '6581' })).toBeChecked();
     await expect(models.getByRole('radio', { name: '8580' })).not.toBeChecked();
-    await expect(box.locator('.c64s-sid .c64s-view-note')).toContainText('first SID');
+    await expect(box.locator('.c64s-sid .c64s-view-note').first()).toContainText('first SID');
+    // (a program with no music: the SID a C64 has)
+    await expect(box.getByRole('combobox', { name: 'SIDs in the C64' })).toHaveValue('music');
+    await expect(box.getByRole('note')).toHaveText('$D400 alone, as in a C64');
     await volume.fill('40');
     await expect(box.locator('.c64s-vol-n')).toHaveText('40');
     expect(await kept()).toEqual([true, 40, 6581]);
@@ -2213,9 +2218,9 @@ test('Templates in Macros and code: a raster IRQ with its line set and music wit
   await page.keyboard.press('Enter');
   await page.keyboard.press('Escape');
   await openCodeLib(page);
-  await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates\s*11/ }).click();
+  await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates\s*12/ }).click();
   const list = page.getByRole('list', { name: 'The templates' });
-  await expect(list.locator('.cl-name')).toHaveText(['Raster IRQ', 'Stable raster IRQ', 'Sprite multiplexer', 'Scroller', 'Music in an IRQ', 'Hires picture', 'Multicolour picture', 'FLI picture', 'AFLI picture (hires FLI)', 'IFLI picture (interlaced FLI)', 'Multicolour interlace picture']);
+  await expect(list.locator('.cl-name')).toHaveText(['Raster IRQ', 'Stable raster IRQ', 'Sprite multiplexer', 'Scroller', 'Music in an IRQ', 'SID tune macro', 'Hires picture', 'Multicolour picture', 'FLI picture', 'AFLI picture (hires FLI)', 'IFLI picture (interlaced FLI)', 'Multicolour interlace picture']);
   // the search finds them by what they do
   await page.getByRole('textbox', { name: 'Search the libraries' }).fill('sprites');
   await expect(list.locator('.cl-name')).toHaveText(['Sprite multiplexer']);
@@ -2257,6 +2262,94 @@ test('Templates in Macros and code: a raster IRQ with its line set and music wit
   await expect(page.locator('.scr-check')).toContainText('Ready', { timeout: 15_000 });
   await page.getByRole('tab', { name: /^Problems/ }).click();
   await expect(page.getByRole('tabpanel', { name: 'Problems' })).toContainText('The program assembles');
+});
+
+test('a song of SidTracker\'s for two SIDs, played by the SID tune macro of Templates: Mimir\'s C64 has both SIDs by itself, one or another when that is picked, and VICE is started with both', async ({ workDir: work, app, page }) => {
+  const vice = 'C:\\C64\\VICE';
+  const found = () => { try { return readdirSync(vice).some(d => existsSync(join(vice, d, 'C64'))); } catch { return false; } };
+  test.skip(!process.env.C64_ROMS && !found(), 'needs VICE\'s ROMs');
+  const kickJar = (await page.evaluate(() => (window as unknown as { kr: { getSettings(): Promise<{ kickJar: string }> } }).kr.getSettings())).kickJar;
+  test.skip(!kickJar || !existsSync(kickJar), 'needs KickAss.jar');
+  const standIn = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
+  test.skip(!existsSync(standIn), 'needs where.exe');
+  // a note in voice 1 and one in voice 4, the second SID's first
+  const low = newPattern(16), high = newPattern(16); low.rows[0] = rowOf('A-2 01 ...'); high.rows[0] = rowOf('A-4 01 ...');
+  const song = tidySong({ ...newSong(), title: 'Both sides', author: 'Mimir', sids: 2, instruments: [newInstrument()], patterns: [low, high], scenes: [{ name: '', rows: 16, cells: [{ pattern: 0, transpose: 0 }, null, null, { pattern: 1, transpose: 0 }, null, null, null] }] });
+  const dir = join(work, 'twosids');
+  mkdirSync(join(dir, 'music'), { recursive: true });
+  writeFileSync(join(dir, 'music', 'both.sid'), trkSidFile(song));
+  writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', '* = $0810', 'start:', '  sei', 'loop:', '  lda #$90', 'wait:', '  cmp $d012', '  bne wait', '  jsr tune.play', '  jmp loop', ''].join('\n'));
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  const editor = page.locator('.scr-editor'), check = page.locator('.scr-check');
+  // (tune.play is the macro's, which is not there yet)
+  await expect(check).toContainText('Unknown symbol "tune"', { timeout: 15_000 });
+
+  await test.step('the macro from Templates, its init called after the sei: the program assembles', async () => {
+    await editor.locator('.view-lines').click();
+    await page.keyboard.press('Control+f'); await page.keyboard.type('sei'); await page.keyboard.press('Enter'); await page.keyboard.press('Escape');
+    await openCodeLib(page);
+    await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates/ }).click();
+    const list = page.getByRole('list', { name: 'The templates' });
+    await page.getByRole('textbox', { name: 'Search the libraries' }).fill('tune.play');
+    await expect(list.locator('.cl-name')).toHaveText(['SID tune macro']);
+    await list.getByRole('button', { name: /^SID tune macro/ }).click();
+    await expect(list.getByRole('combobox', { name: 'SID' })).toHaveValue('p:music/both.sid');
+    await expect(list).toContainText('for two SIDs, $D400 and $D420');
+    await expect(list.getByLabel('The file it adds')).toContainText('SidTune("music/both.sid")');
+    await shot(page, '54-asm-template-sid-tune');
+    await list.getByRole('button', { name: 'Add to the project' }).click();
+    await expect(toast(page, /^SID tune macro: sid_tune\.asm added, main\.asm imports it, jsr tune\.start put in at the caret; jsr tune\.play once a frame plays it/)).toBeVisible();
+    await expect(editor.locator('.view-line', { hasText: /^\s+jsr\stune\.start$/ })).toHaveCount(1);
+    await expect(check).toContainText('Ready', { timeout: 15_000 });
+    // (Macros and code put away again)
+    await page.keyboard.press('Escape');
+  });
+
+  const bar = page.locator('.asm-toolbar'), tools = page.getByRole('group', { name: 'Debugging' }), stat = page.locator('.scr-run-stat');
+  const runKey = async () => { await editor.locator('.view-lines').click(); await page.keyboard.press('Control+Enter'); };
+  const screen = page.getByRole('region', { name: 'C64 screen' }), button = screen.getByRole('button', { name: 'Sound' }), box = page.getByRole('dialog', { name: 'Sound' });
+  const sids = box.getByRole('combobox', { name: 'SIDs in the C64' }), says = box.getByRole('note');
+  const level = async () => Number(await box.getByRole('meter', { name: 'Sound level' }).getAttribute('aria-valuenow'));
+  const started = async () => { await expect(stat).toContainText('Mimir\'s C64 runs it', { timeout: 60_000 }); await expect(tools.getByRole('button', { name: 'Pause' })).toBeVisible(); await button.click(); await expect(box).toBeVisible(); };
+  const stop = async () => { await page.keyboard.press('Escape'); await tools.getByRole('button', { name: 'Stop' }).click(); await expect(tools).toBeHidden(); };
+
+  await test.step('Run: Mimir\'s C64 has the second SID the music is for, and it is heard', async () => {
+    await runKey();
+    await started();
+    await expect(sids).toHaveValue('music');
+    await expect(says).toHaveText('$D400 and $D420: the first is heard to the left, the second to the right');
+    await expect.poll(level, { timeout: 15_000 }).toBeGreaterThan(5);
+    await shot(page, '55-asm-two-sids');
+  });
+
+  await test.step('One picked: it holds from the next start, and says what is lost; then as the music says again', async () => {
+    await sids.selectOption('one');
+    await expect(says).toHaveText('From the next start: $D400 alone. The C64 that runs has $D400 and $D420');
+    await stop();
+    await runKey();
+    await started();
+    await expect(says).toHaveText('$D400 alone: the music is for $D400 and $D420, and what it plays there is not heard as it was made');
+    await sids.selectOption({ label: 'Two, the second at $D500 (stereo C64s)' });
+    await expect(says).toHaveText('From the next start: $D400 and $D500. The C64 that runs has $D400 alone');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('kr.scriptScreen') ?? '{}').sids)).toBe(0xd500);
+    await sids.selectOption('music');
+    await stop();
+  });
+
+  await test.step('VICE is started with both (a Windows program that ends at once stands in)', async () => {
+    await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
+    await fromAsmRunMenu(page, /^VICE/);
+    await expect(stat).toContainText('VICE started it', { timeout: 60_000 });
+    await expect(stat).toContainText('its SIDs $D400 and $D420');
+    // (the user's own arguments win)
+    await page.evaluate(() => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ viceArgs: '-sidextra 0' }));
+    await editor.locator('.view-lines').click(); await page.keyboard.press('Control+Enter');
+    await expect(stat).not.toContainText('its SIDs', { timeout: 60_000 });
+    await expect(stat).toContainText('VICE started it', { timeout: 60_000 });
+  });
+  void bar;
 });
 
 test('an Assembler project in the project window: the program its sources make in the Explorer, Graphics and Memory, back to its line in the sources, no analysis', async ({ workDir: work, app, page }) => {
@@ -5402,7 +5495,7 @@ test('the templates write the registers and KERNAL routines as the project does:
     // (the view stays open from the project before)
     const tabs = page.getByRole('tablist', { name: 'Libraries' });
     if (!(await tabs.isVisible())) await openCodeLib(page);
-    await tabs.getByRole('tab', { name: /^Templates\s*11/ }).click();
+    await tabs.getByRole('tab', { name: /^Templates\s*12/ }).click();
   };
   const settings = page.getByRole('dialog', { name: 'Settings' });
   const choose = async (value: 'import' | 'inline' | 'none') => {

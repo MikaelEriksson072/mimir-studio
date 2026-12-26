@@ -1836,6 +1836,17 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     not `innerWidth`. A hook over two stores (`useInsOff`) makes its selector anew each time: zustand keeps what a
     selector that stays the same gave until its own store changes. The bar's widths in `tracker-files.css` are measured
     with the button in it: something more in the bar moves them.
+91. Tunes for several SIDs (spec 13.2m, Flera SID:ar): `c64/program-sids.ts` says which SIDs a program's music is for,
+    from what the assemblers took in (`AssembleResult.sids`) and from SidTracker's player in the memory. Whatever starts
+    a program hands them on: `AsmC64Options.sids` (left out: the music's; `[]`: one SID), `RunRequest.sids` for VICE,
+    `viceArgsWithSids` for a script. A new way to start VICE has to do so too, or the second half of such a tune is
+    played over the first. A program object a test makes up needs `check.mem` and `check.written`, which are searched for
+    the player. The player's head (`MSTRK`, its version, its list of tables) is read there, by the macro of
+    `asm-templates.ts` and by the import: change it in `export-source.ts` and all three follow.
+    The macro (`sidTune`) is one text for both assemblers but for its head. `sid-tune-macro.test.ts` plays it in a bare
+    C64 beside `TrkEngine`, and `asm-templates.integration.test.ts` has KickAss.jar and 64tass make the same bytes. To
+    try the search for a second SID in VICE, do not use `-sounddev dummy`: the SID is not clocked between writes there and
+    `$d41b` reads wrong. `-sounddev wav -soundarg x.wav` without `-warp` is right.
 
 ## Roadmap
 

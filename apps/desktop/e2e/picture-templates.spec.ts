@@ -55,7 +55,7 @@ test('a picture converted in Files is shown by the template of its mode: chosen,
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
   await openCodeLib(page);
-  await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates\s*11/ }).click();
+  await page.getByRole('tablist', { name: 'Libraries' }).getByRole('tab', { name: /^Templates\s*12/ }).click();
   const list = page.getByRole('list', { name: 'The templates' }), editor = page.locator('.scr-editor');
   const picture = list.getByRole('combobox', { name: 'Picture' });
   const chosen = picture.locator('option:checked');

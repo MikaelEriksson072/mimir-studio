@@ -58,6 +58,24 @@ describe.skipIf(!available)(`real Kick Assembler (${jar ?? 'not found'})`, () =>
     expect(assembled).toBeGreaterThanOrEqual(all.length);
   }, 300_000);
 
+  it('gives of a file by LoadBinary what Mimir\'s own assembler does', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mimir-binary-'));
+    try {
+      const bytes = Uint8Array.from({ length: 10010 }, (_, i) => (i * 7 + (i >> 8)) & 255);
+      const src = ['* = $1000', '.var a = LoadBinary("sub/b.bin")', '.print "size " + a.getSize() + " " + a.get(40) + " " + a.uget(40)', ' .fill 300, a.get(i)', ' .fill 300, a.uget(i)',
+        '.var b = LoadBinary("sub/b.bin", "Xs=0,Ys=$10, Rest=$20")', '.print "parts " + b.getXs(1) + " " + b.ugetYs(3) + " " + b.getXsSize() + " " + b.getYsSize() + " " + b.getRestSize() + " " + b.getSize()', ' .fill b.getYsSize(), b.getYs(i)',
+        '.var k = LoadBinary("sub/b.bin", BF_KOALA)', '.print "koala " + k.getBitmapSize() + " " + k.getScreenRamSize() + " " + k.getColorRamSize() + " " + k.getBackgroundColorSize() + " " + k.getSize()', ' .fill 40, k.getScreenRam(i)', ' .byte k.getBackgroundColor(0)', '.print BF_C64FILE + "; " + BF_BITMAP_SINGLECOLOR + "; " + BF_FLI + "; " + BF_DOODLE', ''].join('\n');
+      await writeVfs(dir, { 'main.asm': src, 'sub/b.bin': bytes });
+      const r = await runKickAssembler({ java, jar: jar!, cwd: dir, entry: 'main.asm', outDir: 'out' }), own = assemble({ 'main.asm': src, 'sub/b.bin': bytes }, 'main.asm');
+      expect(own.errors).toEqual([]);
+      const prg = new Uint8Array(readFileSync(join(dir, 'out', 'main.prg')));
+      expect(Buffer.compare(prg, own.prg!)).toBe(0);
+      const said = (r.output ?? '').split(/\r?\n/).map(l => l.trim());
+      expect(own.prints).toHaveLength(4);
+      for (const l of own.prints!) expect(said).toContain(l);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+
   it('assembles an exported patch (patches/<name>.asm) on its own to the bytes it writes', async () => {
     // fx_091e (lda SID_OSC3 / and #$0f / sta COLOR_RAM+999) patched with a hardware name and a label of the program
     const p = createProject({ name: 'raster-demo', files: demo().files });

@@ -1,7 +1,7 @@
 /* =====================================================================
  * Assembles the Kick Assembler subset that the generator emits
  * (#import, #define/#if/#else/#endif, .pc/*=, .pseudopc { }, .label/.const/.var, .byte/.word/.text/.encoding, `@"\$93"` strings,
- * .fill and .fillword with expressions, .import binary, LoadSid, BasicUpstart2, every
+ * .fill and .fillword with expressions, .import binary, LoadSid, LoadBinary, BasicUpstart2, every
  * addressing mode, .abs/.zp, multi-pass resolution), and what code the user writes in patches and scripts uses besides:
  * multi-labels (`!loop:`, `!:`, `bne !-`, `jmp !loop+`), scopes (`{ }`, `name: { }` read as `name.label`), .if/else,
  * .for, .while, .eval, .print, .error, comparisons, `&&` `||` `!` `~`, `? :`, `[ ]` as parentheses, char literals,
@@ -20,7 +20,7 @@
  * ===================================================================== */
 import type { AsmBlock, AsmError, AsmMoved, AssembleResult, Vfs } from '../types';
 import { BRANCHES, ENC, MODE_LEN, type AddrMode } from '../cpu/opcodes';
-import { parsePsid } from '../c64/psid';
+import { moreSidsOf, parsePsid } from '../c64/psid';
 import { h4 } from '../util/hex';
 import { KICK_DISK_TYPES, kickBytes, kickD64, type KickDiskFile, type KickDiskFormat } from './kick-d64';
 
@@ -66,6 +66,26 @@ const MATH: Record<string, Value> = {
   toBinaryString: (v: number, w?: number) => (Math.trunc(v) >>> 0).toString(2).padStart(w ?? 0, '0'), toOctalString: (v: number, w?: number) => (Math.trunc(v) >>> 0).toString(8).padStart(w ?? 0, '0'),
   PI: Math.PI, E: Math.E, true: true, false: false,
 };
+/** the templates Kick Assembler has for the C64's picture files (LoadBinary's second value), as 5.25 prints them */
+const BINARY_TEMPLATES: Record<string, string> = {
+  BF_C64FILE: 'C64FILE', BF_BITMAP_SINGLECOLOR: 'C64FILE, Bitmap=$0000, ScreenRam=$2000', BF_KOALA: 'C64FILE, Bitmap=$0000, ScreenRam=$1f40, ColorRam=$2328, BackgroundColor = $2710',
+  BF_FLI: 'C64FILE, ColorRam=$0000, ScreenRam=$0400, Bitmap=$2400', BF_DOODLE: 'C64FILE, ColorRam=$0000,Bitmap=$0400',
+};
+/** what LoadBinary gives of a file's bytes: get(i) and uget(i) (signed and not), getSize(), and with a template
+ *  (`"C64FILE, Bitmap=0, ScreenRam=$1f40"`: without its load address, its parts by name) getBitmap(i), ugetBitmap(i)
+ *  and getBitmapSize() of each part, up to where the next one starts */
+function binaryFile(all: Uint8Array, template?: Value): Value {
+  if (template !== undefined && typeof template !== 'string') throw new Error('LoadBinary() takes its template as a string: "C64FILE, Bitmap=0"');
+  const parts = listOf(template ?? ''), bytes = parts.includes('C64FILE') ? all.subarray(2) : all, out: Record<string, Value> = {};
+  const give = (name: string, at: number, end: number) => {
+    const u = (i: number) => { const n = numberOf(i), v = n < 0 ? undefined : bytes[at + n]; if (v === undefined) throw new Error(`byte ${n} is past the end of the file: ${name ? `${name} is` : 'it is'} ${end - at} bytes`); return v; };
+    out[`uget${name}`] = u; out[`get${name}`] = (i: number) => (u(i) << 24) >> 24; out[`get${name}Size`] = () => end - at;
+  };
+  give('', 0, bytes.length);
+  const named = parts.filter(p => p !== 'C64FILE').map(p => { const m = /^(\w+)\s*=\s*(\$[0-9a-fA-F]+|\d+)$/.exec(p); if (!m) throw new Error(`LoadBinary() cannot read "${p}" in its template: a part is Name=$0000`); return { name: m[1], at: Number(m[2].replace('$', '0x')) }; });
+  for (const p of named) give(p.name, p.at, Math.min(bytes.length, ...named.filter(x => x.at > p.at).map(x => x.at)));
+  return out;
+}
 /** a string's functions in Kick Assembler */
 const stringMember = (s: string, m: string): Value => {
   switch (m) {
@@ -479,11 +499,15 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
 
   const syms = new Map<string, Value>();
   let pc = 0, pass: number | 'final' = 0, unresolved: string[] = [];
+  /** the SIDs the .sid files taken in are for besides the first (AssembleResult.sids) */
+  const sids = new Set<number>(), tuneIn = (u: Uint8Array) => { if (pass === 'final') for (const a of moreSidsOf(u)) sids.add(a); };
   let enc = 'screencode_mixed';
   const builtins: Record<string, Value> = {
     ...MATH, ...AT,
     CmdArgument: (type: Value, value: Value) => cmdArg(num(type, 'CmdArgument'), value),
-    LoadSid: (path: string) => { const u = vfs[importPath(vfs, curStmt?.file ?? entryPath, path)]; if (!(u instanceof Uint8Array)) throw new Error(`LoadSid: can't open "${path}"`); const sid = parsePsid(u); return Object.assign({}, sid, { getData: (i: number) => sid.data[i] }); },
+    LoadSid: (path: string) => { const u = vfs[importPath(vfs, curStmt?.file ?? entryPath, path)]; if (!(u instanceof Uint8Array)) throw new Error(`LoadSid: can't open "${path}"`); tuneIn(u); const sid = parsePsid(u); return Object.assign({}, sid, { getData: (i: number) => sid.data[i] }); },
+    ...BINARY_TEMPLATES,
+    LoadBinary: (path: string, template?: string) => { const u = vfs[importPath(vfs, curStmt?.file ?? entryPath, path)]; if (!(u instanceof Uint8Array)) throw new Error(`LoadBinary: can't open "${path}"`); tuneIn(u); return binaryFile(u, template); },
   };
   const names = opts.names;
   /** the statement being assembled, and the names from outside (`names`) the code used, with the first line using each */
@@ -842,7 +866,7 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
         const u = vfs[importPath(vfs, st.file, f)];
         if (!(u instanceof Uint8Array)) { E(`Can't open file "${f}"`, st); continue; }
         let load: number, data: Uint8Array;
-        if (k === 'prgFiles') { load = u[0] | (u[1] << 8); data = u.subarray(2); } else { const sid = parsePsid(u); load = sid.location; data = sid.data; }
+        if (k === 'prgFiles') { load = u[0] | (u[1] << 8); data = u.subarray(2); } else { tuneIn(u); const sid = parsePsid(u); load = sid.location; data = sid.data; }
         const was = seg; useSeg(s); pc = load; blocks.push({ start: load, name: f.replace(/^.*[\\/]/, '') });
         for (const b of data) emit(b, st);
         useSeg(was);
@@ -1058,7 +1082,7 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
             for (let i = 0; i < n; i++) { sc.vars.set('i', i); const v = evn(node, sc) ?? 0; emit(v, st); if (dir === 'fillword') emit(v >> 8, st); }
           }
           else if (dir === 'align') { const n = evn(P(args[0])); if (n) while (pc % n) emit(0, st); }
-          else if (dir === 'import binary') { const path = ev(P(args[0])); const u = vfs[importPath(vfs, st.file, path)]; if (!(u instanceof Uint8Array)) { E(`Can't open binary file "${path}"`, st); return; } const o = args[1] ? evn(P(args[1])) ?? 0 : 0; const len = args[2] ? evn(P(args[2])) ?? 0 : u.length - o; for (let i = 0; i < len; i++) emit(u[o + i], st); }
+          else if (dir === 'import binary') { const path = ev(P(args[0])); const u = vfs[importPath(vfs, st.file, path)]; if (!(u instanceof Uint8Array)) { E(`Can't open binary file "${path}"`, st); return; } tuneIn(u); const o = args[1] ? evn(P(args[1])) ?? 0 : 0; const len = args[2] ? evn(P(args[2])) ?? 0 : u.length - o; for (let i = 0; i < len; i++) emit(u[o + i], st); }
           return;
         }
         // (the operand right after the mnemonic when it starts with # $ or %, as Kick Assembler takes it: lda#$35, sta$01)
@@ -1221,6 +1245,6 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
     lines: out.lines, starts: out.starts, ops: out.ops, ...(out.fileOf ? { fileOf: out.fileOf, fileNames } : {}),
     ...(macroLines && macroNames.length ? { macroLines, macroFileOf, macroOf, macroNames } : {}),
     ...(moved?.length ? { moved } : {}),
-    ...(warnings.length ? { warnings } : {}), ...(usesSegs ? { files, programFile } : {}),
+    ...(warnings.length ? { warnings } : {}), ...(sids.size ? { sids: [...sids] } : {}), ...(usesSegs ? { files, programFile } : {}),
   };
 }

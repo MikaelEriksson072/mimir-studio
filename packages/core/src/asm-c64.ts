@@ -23,6 +23,9 @@ import { c64TextScreen, type ScriptScreen } from './script-screen';
 import { VIC_SCREEN, type RasterBeam, type VicScreen, type VicSpriteShow, type VicWriteMark } from './c64/vicscreen';
 import { VicBeam, VIC_BANK, type VicCarry, type VicWrite } from './c64/vic-beam';
 import { SidChip, type SidModel } from './c64/sid-chip';
+import { mixSids, panSids } from './c64/sid-mix';
+import { MORE_SIDS_MAX, programSids } from './c64/program-sids';
+import { isPsidAddress } from './c64/psid';
 import { ScreenWatch } from './screen-watch';
 import { h2, h4 } from './util/hex';
 import { RasterLog, rasterSummary, type RasterSource, type RasterSummary } from './asm-raster';
@@ -274,6 +277,10 @@ export interface AsmC64Options {
   resume?: MachineState | null;
   /** with `resume`: the SID's registers as the snapshot has them last written (a snapshot's machine has none) */
   sid?: Uint8Array | null;
+  /** The SIDs it has besides the one at $d400, where each is ($d420-$d7e0, $de00-$dfe0; two at most). Missing: those
+   *  the program's music is for (programSids: a .sid's header, SidTracker's own player), so that a tune for two SIDs
+   *  has both. An empty list: only the one a C64 has, where such a tune's second SID is a mirror of the first. */
+  sids?: readonly Addr[] | null;
   /** with `resume`: the picture the screen had (a Mimir snapshot's, VIC_SCREEN's size, a colour a pixel), for the part
    *  of the frame the beam has drawn already: else it is black until the VIC draws it again */
   picture?: Uint8Array | null;
@@ -302,7 +309,7 @@ export interface AsmC64Program {
   ok: boolean;
   entry: Addr | null;
   entryFrom: AsmCheck['entryFrom'];
-  asm: Pick<AssembleResult, 'prg' | 'written'>;
+  asm: Pick<AssembleResult, 'prg' | 'written' | 'sids'>;
   check: ScriptCheck;
 }
 
@@ -469,10 +476,13 @@ export class AsmC64 {
    *  leaves them as they are (`foreign`). `quiet`: no stop holds, as the past is run again. */
   private readonly ds: { stops: Uint8Array; n: number; hit: DriveHit | null; quiet: boolean; stepping: boolean } = { stops: new Uint8Array(0x10000), n: 0, hit: null, quiet: false, stepping: false };
 
-  /** the SID that makes the sound (sound; null: none is made), and whether the time the machine runs is heard
-   *  (takeSound). Not the machine's own state: the chip only listens, and going back in time leaves it (`foreign`);
-   *  it then reads its registers from the machine's as they are there (quietly). */
-  private readonly snd: { sid: SidChip | null; heard: boolean } = { sid: null, heard: false };
+  /** the SIDs that make the sound, the one at $d400 first and one for each of `sids` (sound; none: no sound is made),
+   *  and whether the time the machine runs is heard (takeSound). Not the machine's own state: the chips only listen,
+   *  and going back in time leaves them (`foreign`); they then read their registers from the machine's as they are
+   *  there (quietly). */
+  private readonly snd: { chips: SidChip[]; heard: boolean } = { chips: [], heard: false };
+  /** the SIDs it has besides the one at $d400: where each is (AsmC64Options.sids), and those its program's music is for */
+  readonly sids: readonly Addr[]; readonly musicSids: readonly Addr[];
 
   constructor(c: AsmC64Program, o: AsmC64Options) {
     if (!c.ok || c.entry == null) throw new Error('The program does not assemble in Mimir, so it cannot run in the C64.');
@@ -508,6 +518,10 @@ export class AsmC64 {
     }
     // (a snapshot's machine: its RAM, registers, VIC and CIAs as they were saved)
     if (o.resume) { m.restore(o.resume); if (o.sid) m.sidRegs.set(o.sid.subarray(0, m.sidRegs.length)); }
+    // (more SIDs than the C64's own, for a tune made for them)
+    this.musicSids = programSids({ mem: c.check.mem, written: c.check.written, sids: c.asm.sids });
+    this.sids = (o.sids ?? this.musicSids).filter(isPsidAddress).slice(0, MORE_SIDS_MAX);
+    if (this.sids.length) m.setExtraSids(this.sids);
     this.m = m; this.cpu = m.cpu; this.check = c.check;
     this.driveRom = o.roms.drive ?? null;
     // (the disk the host mounted is the one it knows the drive's by, also when the drive has a copy with the file
@@ -536,10 +550,10 @@ export class AsmC64 {
     if (o.resume && o.picture?.length === drawer.pixels.length) drawer.pixels.set(o.picture);
     this.screens = new ScreenWatch({ ram: m.ram, color: m.color });
     m.onMemWrite = at => { drawer.touch(at); this.wrote = true; };
-    // the SID that makes the sound is given each write to its registers in the cycle it is made in. A machine run again
-    // quietly (set back in time) is not heard: the chip takes the registers as they then are
-    m.onSidWrite = (reg, value, at) => {
-      const snd = this.snd, sid = snd.sid;
+    // the SIDs that make the sound are given each write to their registers in the cycle it is made in. A machine run
+    // again quietly (set back in time) is not heard: the chips take the registers as they then are
+    m.onSidWrite = (reg, value, at, chip) => {
+      const snd = this.snd, sid = snd.chips[chip];
       if (!sid || this.ds.quiet) return;
       if (snd.heard) sid.write(reg, value, at); else sid.set(reg, value);
     };
@@ -809,25 +823,32 @@ export class AsmC64 {
     const ds = this.ds;
     ds.quiet = true;
     try { return f(); }
-    finally { ds.quiet = false; this.snd.sid?.sync(this.m.sidRegs, this.m.cycles); ds.hit = null; ds.stepping = false; this.screens.hit = null; const d = this.m.drive; if (d) { d.stopHit = -1; d.stopMissed = -1; d.stepIn = -1; } }
+    finally { ds.quiet = false; this.syncSids(); ds.hit = null; ds.stepping = false; this.screens.hit = null; const d = this.m.drive; if (d) { d.stopHit = -1; d.stopMissed = -1; d.stepIn = -1; } }
+  }
+
+  /** the chips that make the sound take their registers as the machine has them now */
+  private syncSids(): void {
+    const m = this.m;
+    this.snd.chips.forEach((c, i) => c.sync(i ? m.extraSids[i - 1].regs : m.sidRegs, m.cycles));
   }
 
   /**
    * The sound of the machine made from now on (spec 13.2m): a SID that is given the program's writes to $d400-$d418
-   * as they are made and makes `rate` samples a second of them, as the `model` sounds (SidChip). It starts from the
-   * registers as they are (a tune that is playing goes on at its next note). null: no sound is made, which costs
-   * nothing. The chip only listens: the machine runs the same with it and without.
+   * as they are made and makes `rate` samples a second of them, as the `model` sounds (SidChip), and one more for each
+   * of its other SIDs (`sids`). It starts from the registers as they are (a tune that is playing goes on at its next
+   * note). null: no sound is made, which costs nothing. The chips only listen: the machine runs the same with them
+   * and without.
    */
   sound(o: { rate: number; model?: SidModel } | null): void {
-    const snd = this.snd;
-    if (!o) { snd.sid = null; return; }
-    if (snd.sid && snd.sid.rate === o.rate) { if (o.model && snd.sid.model !== o.model) snd.sid.setModel(o.model); return; }
-    snd.sid = new SidChip({ rate: o.rate, model: o.model, at: this.m.cycles });
-    snd.sid.sync(this.m.sidRegs, this.m.cycles);
+    const snd = this.snd, one = snd.chips[0];
+    if (!o) { snd.chips = []; return; }
+    if (one && one.rate === o.rate) { if (o.model && one.model !== o.model) for (const c of snd.chips) c.setModel(o.model); return; }
+    snd.chips = [0, ...this.sids].map(() => new SidChip({ rate: o.rate, model: o.model, at: this.m.cycles }));
+    this.syncSids();
     snd.heard = false;
   }
-  /** the model of the SID that makes the sound (null: no sound is made) */
-  get soundModel(): SidModel | null { return this.snd.sid?.model ?? null; }
+  /** the model of the SIDs that make the sound (null: no sound is made) */
+  get soundModel(): SidModel | null { return this.snd.chips[0]?.model ?? null; }
 
   /**
    * The samples of the sound for the C64's time gone since they were last taken (-1 to 1, at sound()'s rate), and the
@@ -837,14 +858,23 @@ export class AsmC64 {
    * sound made.
    */
   takeSound(heard = true): Float32Array | null {
-    const snd = this.snd, sid = snd.sid;
-    if (!sid) return null;
-    const now = this.m.cycles;
-    const was = snd.heard;
+    const s = this.takeChips(heard);
+    return s && mixSids(s);
+  }
+  /** As takeSound, for two sides: the first SID to the left and the second to the right, as the SID player and SidTracker
+   *  play a tune for two (c64/sid-mix.ts). With one SID they are the same sound (the same array). */
+  takeStereo(heard = true): { left: Float32Array; right: Float32Array } | null {
+    const s = this.takeChips(heard);
+    return s && panSids(s);
+  }
+  /** each chip's samples for the time gone (takeSound) */
+  private takeChips(heard: boolean): Float32Array[] | null {
+    const snd = this.snd, chips = snd.chips;
+    if (!chips.length) return null;
+    const now = this.m.cycles, was = snd.heard;
     snd.heard = heard;
-    if (!heard || !was) { sid.skip(now); return heard ? new Float32Array(0) : null; }
-    sid.run(now);
-    return sid.take();
+    if (!heard || !was) { for (const c of chips) c.skip(now); return heard ? chips.map(() => new Float32Array(0)) : null; }
+    return chips.map(c => { c.run(now); return c.take(); });
   }
 
   /** a stop in the drive's code passed in the middle of the instruction step() just ran (the C64 read or wrote the
@@ -855,7 +885,7 @@ export class AsmC64 {
     if (p?.canStepBack) {
       ds.quiet = true;
       let back = 0;
-      try { back = p.stepBack(1); } finally { ds.quiet = false; this.snd.sid?.sync(this.m.sidRegs, this.m.cycles); }
+      try { back = p.stepBack(1); } finally { ds.quiet = false; this.syncSids(); }
       const d = this.m.drive;
       if (back && d) {
         // (the same instructions as it ran then, to the one the stop is at: the stops before it, in the same

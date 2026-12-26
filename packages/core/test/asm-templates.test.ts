@@ -30,11 +30,11 @@ function testSid(): Uint8Array {
   return out;
 }
 
-/** what a template takes in: the music's SID, a viewer's picture (of its mode's first format) */
+/** what a template takes in: a SID (the music's and the macro's), a viewer's picture (of its mode's first format) */
 const pictures = new Map<string, { file: string; bytes: Uint8Array }>();
 function inputOf(id: AsmTemplateId): { file: string; bytes: Uint8Array } | null {
   const mode = ASM_TEMPLATES.find(x => x.id === id)!.picture;
-  if (!mode) return id === 'music' ? { file: 'tune.sid', bytes: testSid() } : null;
+  if (!mode) return id === 'music' || id === 'sidtune' ? { file: 'tune.sid', bytes: testSid() } : null;
   if (!pictures.has(id)) { const format = convFormatsOf(mode)[0]; pictures.set(id, { file: `picture.${CONV_FORMATS[format].ext}`, bytes: convFile(convertPicture(colourfulPicture(), { format }).picture, format) }); }
   return pictures.get(id)!;
 }
@@ -69,7 +69,10 @@ describe('the Assembler\'s templates', () => {
         const files = Object.entries(p.vfs).filter(([, v]) => typeof v === 'string').map(([path, text]) => ({ path, text: text as string }));
         expect(asmLint(p.c, files, p === k ? 'kickass' : '64tass').filter(l => l.level === 'warning'), t.id).toEqual([]);
       }
-      expect(k.text).toMatch(new RegExp(`^${t.init}:`, 'm'));
+      // (the macro's labels are the call's: tune.start of tune: SidTune("…"))
+      if (t.id === 'sidtune') { expect(k.text).toMatch(/^tune: +SidTune\("tune\.sid"\)$/m); expect(s.text).toMatch(/^tune +\.SidTune "tune\.sid"$/m); }
+      else expect(k.text).toMatch(new RegExp(`^${t.init}:`, 'm'));
+      for (const name of [t.init, ...(t.each ? [t.each] : [])]) expect([k, s].map(p => Number(p.c.asm.symbols.get(name)) > 0), `${t.id} ${name}`).toEqual([true, true]);
       expect(s.text).not.toMatch(/\/\/|\.const|\.import/);
     }
   });
@@ -98,6 +101,8 @@ describe('the Assembler\'s templates', () => {
     expect(program('music', 'kickass').text).toMatch(/^\* = \$c000 "Music"\n {8}\.import binary "tune\.sid", \$7e$/m);
     expect(program('music', '64tass').text).toMatch(/^\* = \$c000\n {8}\.binary "tune\.sid", \$7e$/m);
     expect(() => asmTemplateText('music', 'kickass')).toThrow('Choose the SID');
+    expect(() => asmTemplateText('sidtune', 'kickass')).toThrow('Choose the SID');
+    expect(() => asmTemplateText('sidtune', '64tass', {}, { file: 'x.sid', bytes: Uint8Array.of(1, 2, 3) })).toThrow();
   });
 
   it('name the hardware registers and KERNAL routines as the project writes them, to the same bytes: from include/c64-hardware.asm, defined in the file, none again that the program has', () => {
@@ -107,6 +112,11 @@ describe('the Assembler\'s templates', () => {
     const ok = (p: ReturnType<typeof program>, tag: string) => expect(p.c.ok, `${tag}: ${p.c.problems.map(x => `${x.file}:${x.line} ${x.msg}`).join('; ')}`).toBe(true);
     for (const t of ASM_TEMPLATES) for (const lang of ['kickass', '64tass'] as const) {
       const tag = `${t.id} ${lang}`, kick = lang === 'kickass';
+      if (t.id === 'sidtune') {
+        // (its SIDs' addresses are the macro's own constants: the file is the same however the project names them)
+        for (const hw of ['import', 'inline'] as const) expect(asmTemplateFile(t.id, lang, {}, inputOf(t.id), { hw }), tag).toMatchObject({ text: program(t.id, lang).text, names: [], defined: [], include: false });
+        continue;
+      }
       const plain = program(t.id, lang), bytes = image(plain.c);
       ok(plain, tag);
       expect(plain.text, tag).toMatch(addressed);
@@ -214,6 +224,19 @@ describe('the Assembler\'s templates', () => {
       expect(m.m.vic.regs[0x16]).toBe(0xc8);
       const s = m.rasterTime(a => c.check.labels.get(a) ?? null);
       expect(s.routines.map(r => [c.check.labels.get(r.addr), r.lines, r.perFrame])).toEqual([['scroll_irq_top', [0xf2], 1], ['scroll_irq_below', [0xfb], 1]]);
+    });
+
+    it('the SID tune macro starts the .sid\'s first song, and plays a frame at each call', () => {
+      for (const lang of ['kickass', '64tass'] as const) {
+        // (the line has gone by before the next wait: this tune's play takes less than one)
+        const at = (name: string) => (lang === 'kickass' ? `${name}:` : name);
+        const { c } = program('sidtune', lang, {}, [`${at('loop')} lda #$90`, `${at('wait')} cmp $d012`, ' bne wait', `${at('gone')} cmp $d012`, ' beq gone', ' jsr tune.play', ' jmp loop']);
+        const m = new AsmC64(c, { roms: roms! });
+        m.runFor(FRAME_CYCLES * 10 + 100, null);
+        expect(m.m.ram[0xc010], lang).toBe(0);
+        expect(m.m.ram[0xc011], lang).toBeGreaterThanOrEqual(9);
+        expect(m.m.ram[0xc011], lang).toBeLessThanOrEqual(11);
+      }
     });
 
     it('the music is started with the song chosen and played once a frame', () => {

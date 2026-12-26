@@ -1533,6 +1533,9 @@ export interface AssembleResult {
   programFile?: string | null;
   /** (64tass) the processors other than the 6502 the code is written for (.cpu "65816", the command line's --m65816) */
   cpus?: string[];
+  /** the SIDs besides the one at $d400 that the .sid files it takes in (LoadSid, .import binary, 64tass's .binary) are
+   *  for, as their headers say; missing: none (c64/program-sids.ts) */
+  sids?: number[];
 }
 export interface VerifyDiff { addr: number; msg?: string; exp?: number; got?: number | null }
 export interface FileVerifyResult {

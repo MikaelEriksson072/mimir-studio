@@ -11,7 +11,7 @@
  * row of buttons, ReasmDebugSide the panel beside the listing. */
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
-import { CART_KEYS_TRIED, cheatRevert, cheatsApply, type Cheat } from '@mimir/core';
+import { CART_KEYS_TRIED, cheatRevert, cheatsApply, pickedSids, type Cheat } from '@mimir/core';
 import { cheatWrites } from '../lib/cheatrun';
 import { accessKey, compileCond, condStops, DebugNames, condText, type BreakInfo, disassembleBytes, entersWritten, kindInfo, readyConds, tidyCond, writtenAround, type BreakCond, type CondContext, type ReadyCond, type RunFinding, type RunTrace } from '@mimir/core';
 import { Modal } from './Modal';
@@ -741,7 +741,7 @@ export function useReasmDebug(host: ReasmDebugHost): ReasmDebugger {
         // (and the tape in the datasette, PLAY down, where the program's file ended on it)
         const forRun = roms.current.drive ? h.current.diskForRun(lib?.media) : null, inDrive = forRun?.bytes ?? null, tape = h.current.tapeForRun(lib?.media);
         tapePos.current = new Map();
-        m = reasmC64(p, { roms: roms.current, disk: inDrive, tape });
+        m = reasmC64(p, { roms: roms.current, disk: inDrive, tape, sids: pickedSids(useScripts.getState().c64.sids) });
         // (the disk's and the tape's names, for the timeline of loads)
         const media = h.current.media;
         m.media?.name(inDrive, forRun?.name ?? null);
@@ -1686,7 +1686,7 @@ export function ReasmDebugSide({ g, names: plain, rowWidth }: { g: ReasmDebugger
             onSquare={m instanceof AsmC64 ? g.host.onScreenMark : null} markReq={markReq}
             raster={c64.raster} onRaster={v => setC64({ raster: v })} onRasterLine={m instanceof AsmC64 && !g.busy ? g.runToLine : null} regsAt={m instanceof AsmC64 && !g.busy ? (l, c) => m.vicRegsAt(l, c, true) : null}
             speed={c64.speed} onSpeed={v => setC64({ speed: v })}
-            sound={!m || m instanceof AsmC64 ? c64 : null} onSound={p => setC64(p)}
+            sound={!m || m instanceof AsmC64 ? c64 : null} onSound={p => setC64(p)} sids={m instanceof AsmC64 ? { now: m.sids, music: m.musicSids } : null}
             bar={m instanceof AsmC64 && (g.host.media.disks.length > 1 || g.host.media.tapes.length > 1) ? <MediaBar media={g.host.media} /> : null}
             cart={m instanceof AsmC64 ? screenCart(cartState, { toast, own: d.p.cart && !d.p.cart.attached ? g.host.project.cart?.name ?? 'the project\'s cartridge' : null, canFreeze: g.canFreeze, onFreeze: g.freeze, canReset: true, onReset: g.reset }) : null}
             tools={m instanceof AsmC64 ? <select className="reasm-dbg-joy" aria-label="Keys on the C64 screen" value={g.joy} onChange={e => g.setJoy(Number(e.target.value) as ReasmJoy)}

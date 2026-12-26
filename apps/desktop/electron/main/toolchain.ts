@@ -3,9 +3,9 @@
 import { existsSync, statSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { join } from 'node:path';
-import type { BrokkrPack, KickProblem, Roms, ToolchainSettings, UnpackRun } from '@mimir/core';
+import { MORE_SIDS_MAX, prgSids, viceSidArgs, type BrokkrPack, type KickProblem, type Roms, type ToolchainSettings, type UnpackRun } from '@mimir/core';
 import { canIdentify, DEBUGGERS, editorName, findC64Roms, findEditors, identifyPacker, launchDebugger, launchEditor, launchTerminal, launchVice, run64tass, runExomizer, runKickAssembler, runUnpacker, splitArgs } from '@mimir/core/node';
-import { rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import type { BuildRequest, BuildResult, EditorInfo, EditorOpenResult, IdentifyResponse, PackRequest, PackResponse, RomsResponse, RunRequest, RunResult, TerminalOpenResult, UnpackRequest, UnpackResponse } from '../../shared/ipc';
 import { createBuildFolder } from './project-fs';
 import { assertEntryName, type PathPolicy } from './paths';
@@ -179,7 +179,12 @@ export async function runInVice(req: RunRequest, settings: ToolchainSettings, po
   if (!settings.vicePath || !existsSync(settings.vicePath)) throw new Error(`VICE (x64sc) not found at "${settings.vicePath}". Set the path in Settings → Toolchain.`);
   const disk = req.disk ? policy.assert(req.disk, 'Disk image') : null;
   const tape = req.tape ? policy.assert(req.tape, 'Tape image') : null;
-  return launchVice({ vice: settings.vicePath, args: splitArgs(settings.viceArgs), prgPath, labelsPath: labelsPath && existsSync(labelsPath) ? labelsPath : null, start: req.start, port: req.port, io: req.io, disk, tape, cart: req.cart });
+  // (a second SID where the program's music is for one: as the window says, and where SidTracker's player is in the PRG)
+  const args = splitArgs(settings.viceArgs);
+  const found = /\.prg$/i.test(prgPath) ? prgSids(await readFile(prgPath).catch(() => new Uint8Array(0))) : [];
+  const sids = [...new Set([...req.sids ?? [], ...found])].sort((a, b) => a - b).slice(0, MORE_SIDS_MAX);
+  const r = await launchVice({ vice: settings.vicePath, args, prgPath, labelsPath: labelsPath && existsSync(labelsPath) ? labelsPath : null, start: req.start, port: req.port, io: req.io, disk, tape, cart: req.cart, sids });
+  return { ...r, ...(viceSidArgs(sids, args).length ? { sids } : {}) };
 }
 
 /** Build & Run in a debugger (spec 13.2b): the program in the debugger Settings → Toolchain names, started as in VICE */

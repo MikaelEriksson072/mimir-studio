@@ -787,6 +787,9 @@ the second to the right; **Width** in **Sound** says how far apart.
   them back in their places.
 
 The exported song needs a C64 with a second SID at that address. The [C64 Ultimate](13-c64-ultimate.md) can have one.
+[Mimir's C64 and VICE](08-debugger.md#tunes-for-two-sids) get one by themselves when Mimir starts a program with the song
+in it. In a C64 with one SID, all six voices are written to the same three, and the song sounds broken. In a program of
+your own, the [SID tune macro](10-assembler.md#playing-a-sid-from-your-own-code) plays the first SID's voices alone there.
 
 ## Opening a .sid
 
@@ -855,6 +858,8 @@ callouts:
 | **Source** `.asm` | Your own program, in Kick Assembler | The player and the song as text. Call init once, then play each frame. **Copy** takes all of it. |
 | **Sound** `.wav` | Everything that is not a C64 | The song once, twice or three times, with a fade at the end if you like, 20 minutes at most. Mono with one SID, stereo with two. |
 
+- To play the `.sid` in a program of your own, use the Assembler's
+  [SID tune macro](10-assembler.md#playing-a-sid-from-your-own-code).
 - The volume and the width in the bar are for listening in Mimir, and are in none of them.
 - A `.sid` has room for 255 different patterns, and the song must fit in the C64's memory. The box says what is too
   much.

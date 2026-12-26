@@ -1,11 +1,12 @@
 /* The Assembler's templates (spec 10.8), a tab of Macros and code beside Macros, Code and Re-assembler: ready-made code
- * (asm-templates.ts) - a raster IRQ, a stable raster IRQ, a sprite multiplexer, a scroller, music in an IRQ, and a viewer
+ * (asm-templates.ts) - a raster IRQ, a stable raster IRQ, a sprite multiplexer, a scroller, music in an IRQ, a macro that plays a .sid, and a viewer
  * for the pictures of each graphics mode (those Convert picture in Files writes) - each a row as the libraries' items
  * are. A click opens one: what it does, its settings, what stops it, the file it adds as it will be; Add to the project
  * (or a double-click on its row) writes the file beside the main file, imports it there and puts the call of its init at
  * the caret. */
 import { useEffect, useMemo, useRef } from 'react';
 import { ASM_TEMPLATES, asmTemplateFile, asmTemplateSid, CONV_FORMATS, CONV_MODES, convRgba, LANG_TITLE, pictureFileMode, pictureFilesOf, readPictureFile, type ConvPicture, type AsmTemplate, type AsmTemplateFile, type AsmTemplateId, type ScriptLang } from '@mimir/core';
+import { tuneSidsText } from '../lib/c64-sids';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { useAsmLink, type AsmInputChoice } from '../store/asmlink';
@@ -55,7 +56,7 @@ export function templateState(t: AsmTemplate, own: Readonly<Record<string, strin
 /** the templates the search finds (in the title, what it does, its file, its routines) */
 export function templatesMatching(q: string): AsmTemplate[] {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  return ASM_TEMPLATES.filter(t => { const s = `${t.title} ${t.about} ${t.file} ${t.init} ${t.frame ?? ''}`.toLowerCase(); return words.every(w => s.includes(w)); });
+  return ASM_TEMPLATES.filter(t => { const s = `${t.title} ${t.about} ${t.file} ${t.init} ${t.frame ?? ''} ${t.each ?? ''}`.toLowerCase(); return words.every(w => s.includes(w)); });
 }
 
 /** the Templates in the list of Macros and code (its rows: the list is the view's): a row each, the one open with its
@@ -140,12 +141,12 @@ function TemplateBody({ t, lang, inputs, taken, own, onSet, onAdd, onCopy }: { t
               </span>
               : <input aria-label={s.label} title={s.help} className={cx(s.kind === 'number' && 'mono at-num')} value={raw(s.key)} onChange={e => onSet(s.key, e.target.value)} spellCheck={false} />}
           </label>))}
-        {info && <span className="muted small at-sid">{info.name || input!.file}{info.author ? ` · ${info.author}` : ''} · {info.songs} song{info.songs === 1 ? '' : 's'} · ${info.location.toString(16).padStart(4, '0')}-${(info.location + info.size - 1).toString(16).padStart(4, '0')}</span>}
+        {info && <span className="muted small at-sid">{info.name || input!.file}{info.author ? ` · ${info.author}` : ''} · {info.songs} song{info.songs === 1 ? '' : 's'} · ${info.location.toString(16).padStart(4, '0')}-${(info.location + info.size - 1).toString(16).padStart(4, '0')}{info.sids.length > 1 ? ` · ${tuneSidsText(info.sids)}` : ''}</span>}
         {pic && picture && <span className="at-shown"><Shown picture={picture} label={`${input!.file} as a C64 shows it`} />
           <span className="muted small">{CONV_FORMATS[pic.format].label} · {CONV_MODES[picture.mode].what}</span></span>}
       </div>
       {bad.length > 0 && <ul className="at-bad small" aria-label="What stops it">{bad.map((b, i) => <li key={i}><Icon name="warn" size={12} />{b}</li>)}</ul>}
-      <p className="muted small at-adds">{t.picture && there ? <>Writes <span className="mono">{t.file}</span> anew, for this picture: changes you have made in it go; its call stays where it is</> : <>Adds <span className="mono">{t.file}</span>{input ? <> (and <span className="mono">{input.file}</span>{t.picture ? '' : ' beside it'})</> : null}, imported by the main file; <span className="mono">jsr {t.init}</span> goes in at the caret</>}{t.frame ? <>; your code goes in <span className="mono">{t.frame}</span></> : null}.
+      <p className="muted small at-adds">{t.picture && there ? <>Writes <span className="mono">{t.file}</span> anew, for this picture: changes you have made in it go; its call stays where it is</> : <>Adds <span className="mono">{t.file}</span>{input ? <> (and <span className="mono">{input.file}</span>{t.picture ? '' : ' beside it'})</> : null}, imported by the main file; <span className="mono">jsr {t.init}</span> goes in at the caret</>}{t.frame ? <>; your code goes in <span className="mono">{t.frame}</span></> : null}{t.each ? <>; <span className="mono">jsr {t.each}</span> once a frame plays it</> : null}.
         {' '}Registers and KERNAL routines {named ?? 'as addresses ($d020, $ea31)'} (Settings → Assembler project).</p>
       <pre className="cl-code mono at-preview" aria-label="The file it adds">{preview}</pre>
       <div className="cl-meta small muted"><span>{LANG_TITLE[lang]}, as the project is · {t.file}</span></div>

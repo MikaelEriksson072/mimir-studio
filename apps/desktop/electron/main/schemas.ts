@@ -427,7 +427,7 @@ const debugInfo = z.object({
   watches: z.array(z.object({ addr, count: z.number().int().min(1).max(256).optional(), format: z.enum(['hex8', 'hex16', 'hex32', 'signed8', 'signed16', 'signed32', 'unsigned8', 'unsigned16', 'unsigned32', 'text']).optional() })).max(4096).optional(),
 });
 /** `cart`: prgPath is a cartridge image VICE attaches (-cartcrt) */
-export const runSchema = z.object({ prgPath: z.string().min(1).max(4096), labelsPath: z.string().max(4096).optional(), start: z.number().int().min(0).max(0xffff).optional(), port: z.number().int().min(0).max(0xff).optional(), io: startIo.optional(), disk: z.string().min(1).max(4096).optional(), tape: z.string().min(1).max(4096).optional(), cart: z.boolean().optional(), debugger: z.boolean().optional(), debug: debugInfo.optional() });
+export const runSchema = z.object({ prgPath: z.string().min(1).max(4096), labelsPath: z.string().max(4096).optional(), start: z.number().int().min(0).max(0xffff).optional(), port: z.number().int().min(0).max(0xff).optional(), io: startIo.optional(), disk: z.string().min(1).max(4096).optional(), tape: z.string().min(1).max(4096).optional(), cart: z.boolean().optional(), debugger: z.boolean().optional(), debug: debugInfo.optional(), sids: z.array(z.number().int().min(0xd420).max(0xdfe0)).max(2).optional() });
 const prg = z.instanceof(Uint8Array).refine(b => b.length >= 3 && b.length <= 0x10002, 'not a PRG');
 /** the built PRGs (one per project file, in order) and how to pack them */
 export const packSchema = z.object({ files: z.array(z.object({ name: fileName, prg })).min(1).max(64), prefs: packPrefsSchema });

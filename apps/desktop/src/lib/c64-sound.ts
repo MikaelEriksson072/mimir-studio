@@ -1,8 +1,9 @@
 /* The sound of Mimir's C64 played (spec 13.2m): the samples the whole C64's SID makes (core's SidChip, at the sound
- * output's own rate), a block for each animation frame the C64 ran in, handed to the sound output's thread
- * (workers/c64-out.worklet.js), which plays them as one stream a moment after they came (LEAD): the room an animation
- * frame that comes late has. There the stream is read a little faster or slower to keep LEAD (the C64 is paced by the
- * computer's clock, the output by its own), fades out where it runs dry and in as it starts again.
+ * output's own rate; with a second SID in it, the first's to the left and that one's to the right), a block for each
+ * animation frame the C64 ran in, handed to the sound output's thread (workers/c64-out.worklet.js), which plays them as
+ * one stream a moment after they came (LEAD): the room an animation frame that comes late has. There the stream is
+ * read a little faster or slower to keep LEAD (the C64 is paced by the computer's clock, the output by its own), fades
+ * out where it runs dry and in as it starts again.
  *
  * (The blocks were once played as an AudioBufferSource each, put one after the other at their times: the output put
  * each at the sample frame its time rounded to, and at one join in six or seven a sample was left out or one of
@@ -33,22 +34,24 @@ export class C64SoundOut {
   /** blocks are coming: a C64 that runs is heard */
   get playing(): boolean { return performance.now() - this.cameAt < 250; }
 
-  /** a block of samples (-1 to 1, at `rate`), played at the `volume` 0-100. The block is handed over (its buffer is
-   *  the output's from then on). Before the stream's player is there (the first moment after the output opens) it is
-   *  not played. */
-  push(samples: Float32Array, volume: number): void {
+  /** a block of samples (-1 to 1, at `rate`), played at the `volume` 0-100; `right`: the right side's, when it is
+   *  another sound (the samples are the left's then). The block is handed over (its buffer is the output's from then
+   *  on). Before the stream's player is there (the first moment after the output opens) it is not played. */
+  push(samples: Float32Array, volume: number, right: Float32Array = samples): void {
     const ctx = this.open(), gain = this.gain, n = samples.length;
     if (!ctx || !gain || !n) return;
     if (volume !== this.vol) { this.vol = volume; const v = Math.max(0, Math.min(100, volume)) / 100; gain.gain.value = v * v; }
     let peak = 0;
-    for (let i = 0; i < n; i += 8) { const a = Math.abs(samples[i]); if (a > peak) peak = a; }
+    for (let i = 0; i < n; i += 8) { const a = Math.max(Math.abs(samples[i]), Math.abs(right[i])); if (a > peak) peak = a; }
     this.peak = Math.max(peak, this.peak * 0.85); this.cameAt = performance.now();
     if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
     const node = this.node;
     if (!node) return;
     // (a block that is a part of a bigger buffer is copied: only its own buffer is handed over)
-    const own = samples.byteOffset === 0 && samples.byteLength === samples.buffer.byteLength ? samples : samples.slice();
-    node.port.postMessage({ samples: own }, [own.buffer as ArrayBuffer]);
+    const own = (s: Float32Array) => (s.byteOffset === 0 && s.byteLength === s.buffer.byteLength ? s : s.slice());
+    const left = own(samples);
+    if (right === samples) node.port.postMessage({ samples: left }, [left.buffer as ArrayBuffer]);
+    else { const r = own(right); node.port.postMessage({ samples: left, right: r }, [left.buffer as ArrayBuffer, r.buffer as ArrayBuffer]); }
     this.blocks++;
   }
 
@@ -68,7 +71,7 @@ export class C64SoundOut {
       if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
       this.ctx = ctx; this.gain = gain; this.vol = -1;
       ctx.audioWorklet.addModule(new URL('../workers/c64-out.worklet.js', import.meta.url)).then(() => {
-        const node = new AudioWorkletNode(ctx, 'mimir-c64-out', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+        const node = new AudioWorkletNode(ctx, 'mimir-c64-out', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
         node.port.onmessage = (e: MessageEvent<{ dry?: boolean }>) => { if (e.data.dry) this.dry++; };
         node.connect(gain);
         this.node = node;
@@ -115,8 +118,8 @@ export function soundRun(m: AsmC64): { frame: (speed: number) => void; end: () =
       const over = sidOverRun(), now = !over && speed === 1;
       if (over !== hushed) { hushed = over; if (over) c64Sound.rest(); }
       hear(now);
-      const s = m.takeSound(now);
-      if (s?.length) c64Sound.push(s, p.volume);
+      const s = m.takeStereo(now);
+      if (s?.left.length) c64Sound.push(s.left, p.volume, s.right);
     },
     end: () => { m.takeSound(false); c64Sound.rest(); hushed = null; hear(false); },
   };

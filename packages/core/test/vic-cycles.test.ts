@@ -10,7 +10,7 @@ import { CycleLog, CYCLE_KINDS, cpuCycleAt, cpuCycleRole, cycleKind, cycleLines,
 const roms = findC64Roms();
 const fixture = (p: string) => new Uint8Array(readFileSync(join(__dirname, '../../../fixtures/vic-frames', p)));
 const run = (prg: Uint8Array, frames: number) => {
-  const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+  const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
   const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
   m.cyclesOn = true;
   m.runFor(frames * FRAME_CYCLES, null);
@@ -144,7 +144,7 @@ describe.skipIf(!roms)('the cycles of a whole C64\'s frame', () => {
   });
 
   it('keeps the cycles only while it is told to: none with the switch off, from then on with it on, the same picture either way', () => {
-    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg: LOOP, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [] } };
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg: LOOP, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
     const make = () => new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
     const off = make(), on = make();
     expect(off.cyclesOn).toBe(false);

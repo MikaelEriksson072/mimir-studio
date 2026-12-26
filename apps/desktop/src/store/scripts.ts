@@ -2,7 +2,7 @@
  * (its scratchpads and its changes to the program are kept in the project, the rest of a run is not), the one running
  * and the output's height; and the library of scripts, which every project can take a copy of (kept by the app). */
 import { create } from 'zustand';
-import { c64Speed, sidModel, type SidModel, isBookmarkColor, readScriptFile, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptCode, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
+import { c64Speed, sidModel, sidsPick, type SidModel, type SidsPick, isBookmarkColor, readScriptFile, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptCode, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
 import { store } from '../lib/util';
 
 /** the output's tabs (spec 10.3): what the runs start with, the watch list, what the script changed in the program,
@@ -51,8 +51,9 @@ const SCREEN_KEY = 'kr.scriptScreen';
  *  bigger), the panel's width, the size extended mode last had (what a run gets), and whether a whole C64's picture
  *  shows its raster beam (`raster`: the Assembler's and the re-assembler's debugger's), and the speed a whole C64
  *  runs at when it goes on in its time (`speed`: a share of the C64's own, core's C64_SPEEDS; 0 is Turbo). The whole
- *  C64's sound (spec 13.2m): heard or not (`sound`), how loud (`volume`, 0-100) and which SID makes it (`sid`). */
-export interface ScreenPrefs { open: boolean; extended: boolean; zoom: number; mag: number; width: number; size: ScreenSize; raster: boolean; speed: number; /** with Raster on: the program's writes to the VIC as dots */ writes: boolean; /** the timeline of the disk drive's and the datasette's work under the picture */ loads: boolean; /** which of the timeline's lanes show, each on its own */ lanes: TimelineLanes; /** a box round each sprite shown on a whole C64's picture, its number in a corner */ sprites: boolean; /** the whole frame with each of its cycles in the colour of what the CPU did in it (raster time), the cycle under the pointer said */ cycles: boolean; /** the whole C64's past is kept, so that a click in the timeline sets it back in time (off: on a slow computer) */ back: boolean; sound: boolean; volume: number; sid: SidModel }
+ *  C64's sound (spec 13.2m): heard or not (`sound`), how loud (`volume`, 0-100), which SID makes it (`sid`), and which
+ *  SIDs the C64 has (`sids`: those its program's music is for, or what was picked instead). */
+export interface ScreenPrefs { open: boolean; extended: boolean; zoom: number; mag: number; width: number; size: ScreenSize; raster: boolean; speed: number; /** with Raster on: the program's writes to the VIC as dots */ writes: boolean; /** the timeline of the disk drive's and the datasette's work under the picture */ loads: boolean; /** which of the timeline's lanes show, each on its own */ lanes: TimelineLanes; /** a box round each sprite shown on a whole C64's picture, its number in a corner */ sprites: boolean; /** the whole frame with each of its cycles in the colour of what the CPU did in it (raster time), the cycle under the pointer said */ cycles: boolean; /** the whole C64's past is kept, so that a click in the timeline sets it back in time (off: on a slow computer) */ back: boolean; sound: boolean; volume: number; sid: SidModel; sids: SidsPick }
 /** The lanes of the timeline under a whole C64's picture (LoadTimeline), each shown or not on its own (the KERNAL's
  *  calls and the time axis always): drive 8's (its work and what its CPU ran), the datasette's, the memory the loads
  *  wrote, the screen's history (a picture a second), and the disk map under the timeline. */
@@ -70,7 +71,7 @@ export const SCREEN_MAGS = [1, 2, 3, 4, 5, 6, 8] as const;
 const readScreenPrefs = (): ScreenPrefs => {
   const v = store.get<Partial<ScreenPrefs> | null>(SCREEN_KEY, null) ?? {};
   const zoom = SCREEN_ZOOMS.includes(v.zoom as 1) ? v.zoom! : 1, mag = SCREEN_MAGS.includes(v.mag as 1) ? v.mag! : 0;
-  return { open: v.open === true, extended: v.extended === true, zoom, mag, width: Number.isFinite(v.width) ? Math.max(240, Math.min(2000, v.width!)) : 520, size: screenSize(v.size), raster: v.raster === true, speed: c64Speed(v.speed), writes: v.writes !== false, loads: v.loads !== false, lanes: readLanes(v.lanes), sprites: v.sprites === true, cycles: v.cycles === true, back: v.back !== false, sound: v.sound !== false, volume: Number.isFinite(v.volume) ? Math.max(0, Math.min(100, Math.round(v.volume!))) : 70, sid: sidModel(v.sid) };
+  return { open: v.open === true, extended: v.extended === true, zoom, mag, width: Number.isFinite(v.width) ? Math.max(240, Math.min(2000, v.width!)) : 520, size: screenSize(v.size), raster: v.raster === true, speed: c64Speed(v.speed), writes: v.writes !== false, loads: v.loads !== false, lanes: readLanes(v.lanes), sprites: v.sprites === true, cycles: v.cycles === true, back: v.back !== false, sound: v.sound !== false, volume: Number.isFinite(v.volume) ? Math.max(0, Math.min(100, Math.round(v.volume!))) : 70, sid: sidModel(v.sid), sids: sidsPick(v.sids) };
 };
 const GUIDE_KEY = 'kr.scriptGuide';
 /** The scripting guide beside a script's code (kept by the app): shown or not, and its width (the edge dragged). */
