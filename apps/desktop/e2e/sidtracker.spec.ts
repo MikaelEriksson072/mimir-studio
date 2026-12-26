@@ -108,6 +108,18 @@ test('the tracker has its keys with the focus outside it, and is stopped from an
   });
 });
 
+// (the unit tests have a MIDI of their own: only here is it the app that lets the page use it, or does not)
+test('MIDI may be used: it is on with the keyboards that are there, or says that none is', async ({ page }) => {
+  await openTracker(page);
+  const midi = page.getByRole('button', { name: /^MIDI: / });
+  await expect(midi).toHaveAccessibleName('MIDI: off');
+  await midi.click();
+  await expect(midi).toHaveAccessibleName(/^MIDI: (No MIDI keyboard is connected|Playing from )/);
+  await expect(midi).toHaveAttribute('aria-pressed', 'true');
+  await midi.click();
+  await expect(midi).toHaveAccessibleName('MIDI: off');
+});
+
 test('the song may get shorter than the scene that plays: scenes deleted, or another song', async ({ page }) => {
   await openTracker(page);
   const scenes = page.getByRole('option', { name: /^Scene \d+, / }), last = scenes.last(), list = page.getByRole('listbox', { name: /^Scenes: / });

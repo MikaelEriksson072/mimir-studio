@@ -122,7 +122,8 @@ Fyra designprinciper bär hela arkitekturen:
 - IPC-kanaler är en uttömmande allowlist (se 13.4). Sökvägar normaliseras och begränsas till användarvalda projektmappar; körbara filer (`java`, `x64sc`) anges explicit i inställningarna och startas med argumentlista, aldrig via shell-strängar.
 - Projektfiler är JSON med schema-validering (zod) vid inläsning.
 - Av webbsidans behörigheter har bara appens egen sida två: att skriva till urklipp och att höra MIDI-klaviaturer
-  (SidTracker, 10.10; inte deras systemmeddelanden). Kamera, plats, notiser och allt annat nekas.
+  (SidTracker, 10.10). Chromium frågar efter MIDI med systemmeddelanden (`midiSysex`) också när sidan bara vill ha
+  MIDI, så båda tillåts; sidan ber om MIDI utan dem och får inga. Kamera, plats, notiser och allt annat nekas.
 - **MCP-servern** (13.11) är det enda i appen som lyssnar på en port, och bara när den är påslagen i
   inställningarna (av som appen kommer). Den binder `127.0.0.1` (inget på nätverket når den), tar bara emot
   sökvägen `/mcp`, avvisar en `Host` eller `Origin` som inte är den här datorns (403: en webbsida i en webbläsare
@@ -10103,7 +10104,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   `sid-out.test.ts`; `e2e/sidtracker.spec.ts` (en ny låt och kortet; tangenterna med fokus utanför och stoppet från en
   annan flik; en låt skriven, spelad, formad med ett handtag, sparad, öppnad, exporterad som `.sid` och tagen tillbaka;
   pianorullen: noter ritade, gjorda längre, lagda på slaget och sedda bakom en annan röst; livevyn; en spelning
-  inspelad, dess `.wav` och dess scen; låten i biblioteket; en annans `.sid`). Mot VICE 3.10 (reSID, 8580): demolåtens
+  inspelad, dess `.wav` och dess scen; låten i biblioteket; en annans `.sid`; att MIDI får användas i den riktiga
+  appen, med eller utan ett klaviatur). Mot VICE 3.10 (reSID, 8580): demolåtens
   `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda med trackerns eget ljud: varje oktavband
   inom 0,2 dB. Tre nedskrivna låtar med tonhöjdskurvor som `.prg` (VICE:s `-sounddev dump`, varje skrivning till
   SID:en): samma register som motorn i alla 1 368 rutor, varav kurvorna ändrar upp till 604. Så också Rambo i 9 509

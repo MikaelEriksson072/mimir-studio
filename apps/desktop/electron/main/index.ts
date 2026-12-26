@@ -101,8 +101,11 @@ function buildMenu() {
 app.whenReady().then(() => {
   if (handedOver) return;
   // the app's own page may write to the clipboard ("Copy file", "Copy command") and hear MIDI keyboards (SidTracker);
-  // everything else (camera, notifications, geolocation, MIDI's own messages to an instrument …) is denied
-  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback((permission === 'clipboard-sanitized-write' || permission === 'midi') && isTrustedUrl(wc.getURL())));
+  // everything else (camera, notifications, geolocation …) is denied. Chromium asks for 'midiSysex' for any MIDI, also
+  // where the page wants no system messages (found with Electron 44: with 'midi' alone no keyboard was ever heard). The
+  // page asks for MIDI without them (lib/tracker-midi.ts), and is then given none.
+  const allowed = new Set<string>(['clipboard-sanitized-write', 'midi', 'midiSysex']);
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(allowed.has(permission) && isTrustedUrl(wc.getURL())));
   // told to the app's own windows (not DeepSID's) that are still there (tellWindows: one that is closing is left out)
   const tell = (channel: string, value: unknown) => tellWindows(BrowserWindow.getAllWindows(), isTrustedUrl, channel, value);
   app.on('second-instance', (_e, _argv, _cwd, data) => {
