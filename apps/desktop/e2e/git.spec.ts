@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, repoDir, test } from './fixtures';
-import { goTo, stubDialogs, toast, waitForListing } from './helpers';
+import { goTo, newProject, stubDialogs, toast, waitForListing } from './helpers';
 import { findGit } from '../electron/main/git';
 
 const GIT = findGit();
@@ -35,8 +35,7 @@ test.describe('git', () => {
       git(work, 'init', '--bare', '-q', bare);
 
       await test.step('New project with Create a git repository ticked makes the folder a repository', async () => {
-        await page.getByRole('button', { name: 'New project…' }).click();
-        const form = page.getByRole('form', { name: 'New project' });
+        const form = await newProject(page);
         await form.getByLabel('Name').fill('scroller');
         await stubDialogs(app, { open: [work] });
         await form.getByRole('button', { name: 'Change…' }).click();

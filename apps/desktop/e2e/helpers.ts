@@ -318,3 +318,10 @@ export async function pickScript(control: Locator, label: string): Promise<void>
   }
   throw new Error(`pickScript: the window has no "${label}"`);
 }
+
+/** New project… on the start screen, the kind of project chosen in its dialog: that kind's form */
+export async function newProject(page: Page, kind: 'Re-assembler' | 'Assembler' = 'Re-assembler'): Promise<Locator> {
+  await page.getByRole('button', { name: 'New project…' }).click();
+  await page.getByRole('dialog', { name: 'New project' }).getByRole('button', { name: `${kind} project`, exact: true }).click();
+  return page.getByRole('form', { name: kind === 'Assembler' ? 'New Assembler project' : 'New project' });
+}

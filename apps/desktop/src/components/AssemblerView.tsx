@@ -279,9 +279,10 @@ export function AssemblerHome({ onBack, onCreate, onOpen }: {
 
 /** A new Assembler project: its name, where its folder goes, the assembler its first source is written for, and a git
  *  repository or none (the box as it was ticked last, as in New project). Continue in the Assembler asks the same, with
- *  the name and language it starts with, its own label, what it makes and its button. */
-function NewFolderForm({ parent: parent0, onCreate, onCancel, name: name0 = '', lang: lang0 = 'kickass', label = 'New Assembler project', makes, submit: submitText = 'Create' }: {
-  parent: string; onCreate: (name: string, parent: string, lang: ScriptLang, git: boolean) => Promise<void>; onCancel: () => void;
+ *  the name and language it starts with, its own label, what it makes and its button; the start screen's New project
+ *  shows it with a way back to the kind of project (`onBack`). */
+export function NewFolderForm({ parent: parent0, onCreate, onCancel, onBack, name: name0 = '', lang: lang0 = 'kickass', label = 'New Assembler project', makes, submit: submitText = 'Create' }: {
+  parent: string; onCreate: (name: string, parent: string, lang: ScriptLang, git: boolean) => Promise<void>; onCancel: () => void; onBack?: () => void;
   name?: string; lang?: ScriptLang; label?: string; makes?: (where: string) => ReactNode; submit?: string;
 }) {
   const [name, setName] = useState(name0);
@@ -327,7 +328,7 @@ function NewFolderForm({ parent: parent0, onCreate, onCancel, name: name0 = '', 
         ? makes ? makes(where) : <>Creates <span className="mono">{where}</span> with its project file and <span className="mono">main.asm</span> in it: an empty program to start from (its BASIC line and a start that returns).</>
         : <span className={cx(n && 'bad')}>{problem}</span>}</div>
       {error && <div className="np-error" role="alert">{error}</div>}
-      <div className="np-foot"><span className="grow" /><button type="button" className="btn" onClick={onCancel}>Cancel</button><button type="submit" className="btn primary" disabled={!!problem || busy}>{busy ? 'Creating…' : submitText}</button></div>
+      <div className="np-foot">{onBack && <button type="button" className="btn ghost" onClick={onBack}><Icon name="left" size={14} />Back</button>}<span className="grow" /><button type="button" className="btn" onClick={onCancel}>Cancel</button><button type="submit" className="btn primary" disabled={!!problem || busy}>{busy ? 'Creating…' : submitText}</button></div>
     </form>
   );
 }

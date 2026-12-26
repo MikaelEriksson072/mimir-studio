@@ -2,7 +2,8 @@
  * before, start empty (Quick work), work with files, disks and tapes in the file manager (Disk tools: FileManager over
  * the start screen; a file opened in Mimir from it leaves the start screen), or write a program in the Assembler
  * (AssemblerView). A project is a folder of its own: its project file and what Mimir writes for it (the Kick Assembler source,
- * the build, the packed file) go there. The New project form is the one "Create a project from this work" shows too. */
+ * the build, the packed file) go there. New project asks first which kind it is to be, a Re-assembler or an Assembler
+ * project (NewProjectModal); its form for the first is the one "Create a project from this work" shows too. */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { asmTemplate, createProject, demoProject, deserializeProject, type Project, type ScriptLang, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { ASM_SETTINGS, asmProjectFile, joinPath, showInTabs, sourceElsewhere, sourceInNoProject, sourcesOpened } from '../lib/asmopen';
@@ -16,7 +17,7 @@ import { asmGitIgnore } from '../../shared/git';
 import type { GitVersion, ProjectCreateResult, ProjectStartInfo, RecentProject } from '../../shared/ipc';
 import { Logo } from './Logo';
 import { Modal } from './Modal';
-import { AssemblerHome } from './AssemblerView';
+import { AssemblerHome, NewFolderForm } from './AssemblerView';
 import { FileManager } from './FileManager';
 import { Toasts, useToasts } from './Toasts';
 import { UltimateModal } from './UltimateModal';
@@ -64,10 +65,12 @@ interface NewProjectProps {
   /** `git`: a git repository is made in the folder too */
   onCreate: (name: string, parent: string, git: boolean) => Promise<void>;
   onCancel: () => void;
+  /** back to what was asked before the form (New project: the kind of project) */
+  onBack?: () => void;
 }
 
 /** A project's name and the folder its own folder goes in. */
-export function NewProjectForm({ name: name0, parent: parent0, moving, submit, onCreate, onCancel }: NewProjectProps) {
+export function NewProjectForm({ name: name0, parent: parent0, moving, submit, onCreate, onCancel, onBack }: NewProjectProps) {
   const [name, setName] = useState(name0);
   const [parent, setParent] = useState(parent0);
   const [busy, setBusy] = useState(false);
@@ -112,13 +115,50 @@ export function NewProjectForm({ name: name0, parent: parent0, moving, submit, o
         </span>
       </label>
       {error && <div className="np-error" role="alert">{error}</div>}
-      <div className="np-foot"><span className="grow" /><button type="button" className="btn" onClick={onCancel}>Cancel</button><button type="submit" className="btn primary" disabled={!!problem || busy}>{busy ? 'Creating…' : submit}</button></div>
+      <div className="np-foot">{onBack && <button type="button" className="btn ghost" onClick={onBack}><Icon name="left" size={14} />Back</button>}<span className="grow" /><button type="button" className="btn" onClick={onCancel}>Cancel</button><button type="submit" className="btn primary" disabled={!!problem || busy}>{busy ? 'Creating…' : submit}</button></div>
     </form>
   );
 }
 
+interface NewProjectModalProps {
+  /** where the project's folder goes unless another is chosen */
+  parent: string;
+  onReassembler: (name: string, parent: string, git: boolean) => Promise<void>;
+  onAssembler: (name: string, parent: string, lang: ScriptLang, git: boolean) => Promise<void>;
+  onClose: () => void;
+}
+
+/** New project: which kind of project it is to be, a Re-assembler or an Assembler project (in their colours, as in the
+ *  list of recent projects), then that kind's form, with Back to the question */
+export function NewProjectModal({ parent, onReassembler, onAssembler, onClose }: NewProjectModalProps) {
+  const [step, setStep] = useState<'kind' | 'form'>('kind');
+  /** the kind chosen: after Back it has the focus */
+  const [kind, setKind] = useState<'reasm' | 'asm'>('reasm');
+  const choose = (k: 'reasm' | 'asm') => { setKind(k); setStep('form'); };
+  const form = { parent, submit: 'Create project', onCancel: onClose, onBack: () => setStep('kind') };
+  return (
+    <Modal title={step === 'kind' ? 'New project' : kind === 'asm' ? 'New Assembler project' : 'New Re-assembler project'} onClose={onClose} className="np-modal">
+      <div className="modal-body">
+        {step === 'kind' ? <>
+          <p className="np-lead">Which kind of project?</p>
+          <div className="start-cards np-kinds">
+            <button className="start-card" autoFocus={kind === 'reasm'} onClick={() => choose('reasm')} aria-label="Re-assembler project">
+              <Icon name="folder" size={22} />
+              <span className="sc-text"><span className="sc-name">Re-assembler</span><span className="sc-detail">Take an existing C64 program apart: open a PRG, a snapshot, a cartridge, a disk or a tape, and get source code that builds it again.</span></span>
+            </button>
+            <button className="start-card asm" autoFocus={kind === 'asm'} onClick={() => choose('asm')} aria-label="Assembler project">
+              <Icon name="code" size={22} />
+              <span className="sc-text"><span className="sc-name">Assembler</span><span className="sc-detail">Write a program of your own in Kick Assembler or 64tass: a folder of sources, checked as you type, built, run and debugged from Mimir.</span></span>
+            </button>
+          </div>
+        </> : kind === 'asm' ? <NewFolderForm {...form} onCreate={onAssembler} /> : <NewProjectForm {...form} name="" onCreate={onReassembler} />}
+      </div>
+    </Modal>
+  );
+}
+
 /** "Create a project from this work": the New project form in a dialog (`lead`: a line above it that says why it asks) */
-export function CreateProjectModal({ title = 'Create a project from this work', lead, ...p }: Omit<NewProjectProps, 'parent' | 'onCancel'> & { title?: string; lead?: string; onClose: () => void }) {
+export function CreateProjectModal({ title = 'Create a project from this work', lead, ...p }: Omit<NewProjectProps, 'parent' | 'onCancel' | 'onBack'> & { title?: string; lead?: string; onClose: () => void }) {
   const [parent, setParent] = useState<string | null>(null);
   useEffect(() => { kr?.projectStart().then(i => setParent(i.parent), () => setParent('')); }, []);
   return (
@@ -488,17 +528,15 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
             </button>}
           </div>}
           {last?.kind === 'project' && !last.exists && <div className="start-missing" role="status">The project you worked on last, {last.home.name}, is not in {last.home.dir} any more.</div>}
-          {creating
-            ? <NewProjectForm name="" parent={info.parent} submit="Create project" onCreate={(n, p, g) => create(n, p, g)} onCancel={() => setCreating(false)} />
-            : <div className="start-actions">
-              <button className={cx('btn', !lastProject && !unsaved && 'primary')} disabled={busy} onClick={() => setCreating(true)}><Icon name="plus" size={14} />New project…</button>
-              <button className="btn" disabled={busy} onClick={() => void run(() => openProject())}><Icon name="upload" size={14} />Open project…</button>
-              {!unsaved && <button className="btn ghost" disabled={busy} onClick={() => void run(withoutProject)} title="Work as before: open PRG files right away, and create a project from the work when you want to keep it">Without a project</button>}
-              <button className="btn ghost" disabled={busy} onClick={startQuickWork} title="An empty Mimir without a project: no files, no project folder, neither the demo nor the work kept from last time. It is the work without a project Mimir keeps from then on"><Icon name="play" size={14} />Quick work</button>
-              <button className="btn ghost" disabled={busy} onClick={() => void run(openTools)} title="Mimir's file manager (Files): this computer and the C64 Ultimate side by side, disk images and tapes gone into as folders, files copied and moved, new disks, directory art, programs packed and unpacked, pictures converted"><Icon name="files" size={14} />Disk tools…</button>
-              <button className="btn ghost start-asm" disabled={busy} onClick={() => setAssembling(true)} title="Write a C64 program in Kick Assembler or 64tass: an Assembler project, a folder of sources opened in Mimir's window with the files beside the code, checked as you type, built and started in VICE, debugged a step at a time in Mimir, the program shown in Graphics and Memory"><Icon name="code" size={14} />Assembler…</button>
-              <button className="btn ghost" disabled={busy} onClick={() => void run(() => sidTracker())} title="Write SID music and play it live: patterns and clips, instruments drawn as curves with handles that can be changed while the song plays. It needs no project, and the song you had last is there again"><Icon name="music" size={14} />SidTracker</button>
-            </div>}
+          <div className="start-actions">
+            <button className={cx('btn', !lastProject && !unsaved && 'primary')} disabled={busy} onClick={() => setCreating(true)} title="A project in a folder of its own: a Re-assembler project, to take a C64 program apart, or an Assembler project, to write one"><Icon name="plus" size={14} />New project…</button>
+            <button className="btn" disabled={busy} onClick={() => void run(() => openProject())}><Icon name="upload" size={14} />Open project…</button>
+            {!unsaved && <button className="btn ghost" disabled={busy} onClick={() => void run(withoutProject)} title="Work as before: open PRG files right away, and create a project from the work when you want to keep it">Without a project</button>}
+            <button className="btn ghost" disabled={busy} onClick={startQuickWork} title="An empty Mimir without a project: no files, no project folder, neither the demo nor the work kept from last time. It is the work without a project Mimir keeps from then on"><Icon name="play" size={14} />Quick work</button>
+            <button className="btn ghost" disabled={busy} onClick={() => void run(openTools)} title="Mimir's file manager (Files): this computer and the C64 Ultimate side by side, disk images and tapes gone into as folders, files copied and moved, new disks, directory art, programs packed and unpacked, pictures converted"><Icon name="files" size={14} />Disk tools…</button>
+            <button className="btn ghost start-asm" disabled={busy} onClick={() => setAssembling(true)} title="Write a C64 program in Kick Assembler or 64tass: an Assembler project, a folder of sources opened in Mimir's window with the files beside the code, checked as you type, built and started in VICE, debugged a step at a time in Mimir, the program shown in Graphics and Memory"><Icon name="code" size={14} />Assembler…</button>
+            <button className="btn ghost" disabled={busy} onClick={() => void run(() => sidTracker())} title="Write SID music and play it live: patterns and clips, instruments drawn as curves with handles that can be changed while the song plays. It needs no project, and the song you had last is there again"><Icon name="music" size={14} />SidTracker</button>
+          </div>
           {recent.length > 0 && <section className="start-recent" aria-label="Recent projects">
             <h2>Recent projects</h2>
             <ul>
@@ -518,6 +556,7 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
         </>}
         {error && <div className="np-error" role="alert">{error}</div>}
       </div>
+      {creating && info && <NewProjectModal parent={info.parent} onReassembler={create} onAssembler={asmCreate} onClose={() => setCreating(false)} />}
       {tools === 'files' && <FileManager host={toolchain?.ultimateHost ?? ''} password={toolchain?.ultimatePassword ?? ''} onAddress={saveUltimate} toast={toast}
         onOpen={openFiles} onUltimate={() => setTools('ultimate')} onClose={() => setTools(t => (t === 'files' ? null : t))} />}
       {tools === 'ultimate' && <UltimateModal host={toolchain?.ultimateHost ?? ''} password={toolchain?.ultimatePassword ?? ''} onAddress={saveUltimate} toast={toast}

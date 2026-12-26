@@ -43,6 +43,21 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'new-project',
+    start: 'start',
+    setup: async ({ page }) => {
+      await button(page, 'New project…').click();
+      await page.getByRole('dialog', { name: 'New project' }).waitFor();
+      await page.waitForTimeout(300);
+    },
+    area: page => page.getByRole('dialog', { name: 'New project' }),
+    pad: 14,
+    callouts: [
+      page => page.getByRole('button', { name: 'Re-assembler project', exact: true }),
+      page => page.getByRole('button', { name: 'Assembler project', exact: true }),
+    ],
+  },
+  {
     name: 'window-areas',
     callouts: [
       { at: page => button(page, 'File'), place: 'right', bare: true },

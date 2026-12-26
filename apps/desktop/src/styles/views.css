@@ -174,6 +174,17 @@
 .start-hint b { color: var(--fg-2); font-weight: 600; }
 .new-project { display: flex; flex-direction: column; padding: 14px 16px 12px; border-radius: 10px; border: 1px solid var(--line-2); background: var(--panel); }
 .modal .new-project { padding: 4px 0 6px; border: 0; background: none; }
+/* New project's question: which kind of project, a card each in its colour (as the recent projects), the text in full */
+.modal.np-modal { width: min(560px, 100%); }
+.np-kinds { padding-bottom: 10px; }
+.np-kinds .sc-detail { white-space: normal; font-size: 12px; line-height: 1.45; color: var(--fg-2); }
+.np-kinds .start-card:not(.asm) { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); background: linear-gradient(100deg, var(--sel), var(--panel) 75%); }
+.np-kinds .start-card:not(.asm):hover { border-color: var(--accent); }
+.np-kinds .start-card:not(.asm) > .icon { color: var(--accent); }
+/* (the one Enter chooses is marked also when the dialog was opened with the mouse) */
+.np-kinds .start-card:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.np-kinds .start-card.asm:focus { outline-color: var(--asm); }
+.np-git + .np-where { margin-top: 8px; }
 .np-parent { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .np-parent > span { flex: 1; min-width: 0; height: 28px; line-height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .np-where { font-size: 12px; color: var(--fg-3); line-height: 1.5; overflow-wrap: anywhere; }

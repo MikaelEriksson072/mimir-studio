@@ -5346,8 +5346,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 `store/asmlink.ts`).
 
 - **Projektet är en mapp med sin projektfil.** `Project.asm` (`{ lang, main }`, i `<namn>.mimir` som `asm`) gör ett
-  projekt till ett Assembler-projekt; dess `files` är tomma, inget laddas in i det. Startfönstrets **Assembler…** öppnar
-  Assemblerns sida: *New…* gör ett nytt projekt (namn, var mappen hamnar, Kick Assembler eller 64tass, git eller inte, som
+  projekt till ett Assembler-projekt; dess `files` är tomma, inget laddas in i det. Startfönstrets **New project…** gör
+  ett sådant när *Assembler* väljs i dess dialog (13.10), och **Assembler…** öppnar Assemblerns sida: *New…* gör ett nytt projekt (namn, var mappen hamnar, Kick Assembler eller 64tass, git eller inte, som
   *New project*) med projektfilen och `main.asm` i: ett tomt program att börja skriva i, bara BASIC-raden som RUN startar det med och
   en `start` som går tillbaka till BASIC med en gång (`asmTemplate`; Mimirs egen assembler, KickAss.jar och 64tass ger
   samma bytes, testat i `kickass.integration.test.ts`); med git lämnar `.gitignore` också `out` och `packed` utanför (`asmGitIgnore`; en `.gitignore` som finns sedan förut får `packed` när Pack skriver dit första gången, en gång: en rad man tagit bort läggs inte tillbaka). *Open folder…* öppnar en mapp med
@@ -16348,8 +16348,9 @@ släpps på fönstret lämnar projektet (som är sparat) och blir arbete utan pr
 project** gör sin mapp till projektets, också för filer sparade före projekten.
 
 **Startskärmen** visas när appen startar: **Continue** med det du arbetade med sist (projektet, med dess mapp, eller
-arbetet utan projekt; knappen har fokus så Enter fortsätter), **New project…** (namn och mappen det läggs i: först
-`Dokument\Mimir`, sedan där det senaste lades; `Change…` väljer en annan i en mappdialog), **Open project…**,
+arbetet utan projekt; knappen har fokus så Enter fortsätter), **New project…** (först vilken typ av projekt, nedan, sedan
+namn och mappen det läggs i: först `Dokument\Mimir`, sedan där det senaste lades; `Change…` väljer en annan i en
+mappdialog), **Open project…**,
 **Without a project**, **Quick work**, **Disk tools…** (nedan), **Assembler…** (10.7), **SidTracker** (10.10: rakt till dess flik, med låten som var där sist; arbetet utan projekt som fönstret höll är kvar bakom) och de senast öppnade projekten (högst 10; ett som inte finns kvar är överstruket, × stryker det
 ur listan). Namnet prövas som Windows prövar ett mappnamn (inga `<>:"/\|?*`, inte en enhet som `CON`, inte slut på
 punkt); finns redan ett projekt med namnet i mappen skapas inget. Ett nytt projekt är tomt: listningen visar **Open
@@ -16359,6 +16360,15 @@ fortsätter då direkt med det du arbetade med sist, projektet eller arbetet uta
 det projektet inte finns kvar. **Settings → General** (*Show the start screen when Mimir starts*) slår på den igen;
 valet sparas av fönstret (`localStorage`, `kr.startScreen`), inte i projektet. Projektknappen i titelraden (projektets namn, eller *No project*) har **Show the project folder**,
 **Save a copy of the project file…**, **Open project…** och **Close the project** (tillbaka till startskärmen).
+
+**New project… frågar efter typen** (2026-12-26, användaren: *"I start skärmen och New Project, visa en dialog vilken
+typ av projekt som vill skapas (Re-assembler/Assembler)"*): knappen öppnar dialogen *New project* med två kort,
+**Re-assembler** (accentfärgen, mappikonen) och **Assembler** (orange, `<>`), med en mening var om vad typen är till för.
+Re-assembler har fokus, så Enter väljer det; Tab går till det andra. Den valda typens formulär visas sedan i samma dialog
+(*New Re-assembler project*: `NewProjectForm`; *New Assembler project*: `NewFolderForm`, samma som Assemblerns sida har
+under *New…*, 10.7), med **Back** till frågan (kortet som valdes har då fokus) och **Cancel**, Esc eller × till
+startskärmen. Projekten blir desamma som förut; **Assembler…** och dess *New…* är kvar. *Create a project from this work*
+frågar inte: det arbetet är re-assemblerns. `NewProjectModal` i `components/Start.tsx`, `e2e/projects.spec.ts`.
 
 **Disk tools…** på startskärmen (2026-12-24, användaren: *"I start skärmen, ta bort pack a file, lägg till disk tools.
 När man trycker på den ska man hamna på mimirs disk commander."*) öppnar filhanteraren *Files* (13.5u) över

@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { closeApp, expect, launchApp, pressClose, repoDir, test } from './fixtures';
-import { dialogOptions, fromFileMenu, goTo, listing, listingRows, occurrences, statusBar, stubDialogs, toast, waitForListing } from './helpers';
+import { dialogOptions, fromFileMenu, goTo, listing, listingRows, newProject, occurrences, statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
 const OLD = 'var_092d';
 const NEW = 'sine_pos';
@@ -33,8 +33,7 @@ test.describe('the start screen', () => {
     });
 
     await test.step('New project makes its folder with the project file in it', async () => {
-      await page.getByRole('button', { name: 'New project…' }).click();
-      const form = page.getByRole('form', { name: 'New project' });
+      const form = await newProject(page);
       await expect(form.getByRole('button', { name: 'Create project' })).toBeDisabled();
       await form.getByLabel('Name').fill('a:b');
       await expect(form).toContainText('A folder name cannot have');
@@ -101,13 +100,57 @@ test.describe('the start screen', () => {
     });
   });
 
+  test('New project asks for the kind of project first: a Re-assembler or an Assembler project, each with its own form', async ({ workDir: work, app, page }) => {
+    const ask = page.getByRole('dialog', { name: 'New project' });
+    const reasm = ask.getByRole('button', { name: 'Re-assembler project', exact: true }), asm = ask.getByRole('button', { name: 'Assembler project', exact: true });
+
+    await test.step('the dialog has both kinds, and Escape leaves the start screen as it was', async () => {
+      await page.getByRole('button', { name: 'New project…' }).click();
+      await expect(reasm).toBeFocused();
+      await expect(asm).toBeVisible();
+      await expect(page.getByRole('form')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'New project…' })).toBeVisible();
+    });
+
+    await test.step('Enter chooses the kind that has the focus; Back asks again', async () => {
+      await page.getByRole('button', { name: 'New project…' }).click();
+      await expect(reasm).toBeFocused();
+      await page.keyboard.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'New Re-assembler project' });
+      await expect(dialog.getByRole('form', { name: 'New project' }).getByLabel('Name')).toBeFocused();
+      await expect(dialog.getByLabel('Assembler', { exact: true })).toHaveCount(0);
+      await dialog.getByRole('button', { name: 'Back' }).click();
+      await expect(reasm).toBeFocused();
+    });
+
+    await test.step('an Assembler project is made with its main.asm, for the assembler chosen, and opens in the Assembler', async () => {
+      await asm.click();
+      const form = page.getByRole('dialog', { name: 'New Assembler project' }).getByRole('form', { name: 'New Assembler project' });
+      await form.getByRole('button', { name: 'Back' }).click();
+      await expect(asm).toBeFocused();
+      await page.keyboard.press('Enter');
+      await form.getByLabel('Name').fill('intro');
+      await form.getByLabel('Assembler', { exact: true }).selectOption('64tass');
+      await stubDialogs(app, { open: [work] });
+      await form.getByRole('button', { name: 'Change…' }).click();
+      const dir = join(work, 'intro');
+      await expect(form).toContainText(`Creates ${dir}`);
+      await form.getByRole('button', { name: 'Create project' }).click();
+      await expect(toast(page, `Created the Assembler project intro in ${dir}`)).toBeVisible();
+      await expect(page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' })).toHaveAttribute('aria-selected', 'true');
+      expect(JSON.parse(readFileSync(join(dir, 'intro.mimir'), 'utf8')).asm).toEqual({ lang: '64tass', main: 'main.asm' });
+      expect(existsSync(join(dir, 'main.asm'))).toBe(true);
+    });
+  });
+
   test('the start screen turned off goes on with the project at the next start; Settings turns it on again', async ({ workDir: work, userData, app, page }) => {
     const toggle = page.getByRole('checkbox', { name: /^Show this window when Mimir starts/ });
     await expect(toggle).toBeChecked();
     await toggle.uncheck();
     await expect(page.locator('.start-toggle')).toContainText('Settings → General turns it on again');
-    await page.getByRole('button', { name: 'New project…' }).click();
-    const form = page.getByRole('form', { name: 'New project' });
+    const form = await newProject(page);
     await form.getByLabel('Name').fill('quiet');
     await stubDialogs(app, { open: [work] });
     await form.getByRole('button', { name: 'Change…' }).click();
@@ -179,11 +222,11 @@ test.describe('the start screen', () => {
       // a project opened from its file: the next start continues it, and offers the work without one beside it
       await page2.getByRole('button', { name: 'No project' }).click();
       await page2.getByRole('menuitem', { name: 'Start screen' }).click();
-      await page2.getByRole('button', { name: 'New project…' }).click();
+      const form = await newProject(page2);
       await stubDialogs(again, { open: [work] });
-      await page2.getByRole('form', { name: 'New project' }).getByRole('button', { name: 'Change…' }).click();
-      await page2.getByRole('form', { name: 'New project' }).getByLabel('Name').fill('other');
-      await page2.getByRole('form', { name: 'New project' }).getByRole('button', { name: 'Create project' }).click();
+      await form.getByRole('button', { name: 'Change…' }).click();
+      await form.getByLabel('Name').fill('other');
+      await form.getByRole('button', { name: 'Create project' }).click();
       await expect(page2.getByRole('button', { name: 'Project other' })).toBeVisible();
       await page2.getByRole('button', { name: 'Project other' }).click();
       await page2.getByRole('menuitem', { name: 'Close the project (start screen)' }).click();
@@ -544,8 +587,7 @@ test('work without a project kept by an older Mimir has no changes: a file opene
   await waitForListing(page);
   await page.getByRole('button', { name: 'No project' }).click();
   await page.getByRole('menuitem', { name: 'Start screen' }).click();
-  await page.getByRole('button', { name: 'New project…' }).click();
-  const form = page.getByRole('form', { name: 'New project' });
+  const form = await newProject(page);
   await form.getByLabel('Name').fill('bacchus');
   await stubDialogs(app, { open: [work] });
   await form.getByRole('button', { name: 'Change…' }).click();
@@ -611,8 +653,7 @@ test('a project made afterwards from the work without one: the work and its expo
   await test.step('a project of that name is not made twice', async () => {
     await page.getByRole('button', { name: 'Project raster' }).click();
     await page.getByRole('menuitem', { name: 'Close the project (start screen)' }).click();
-    await page.getByRole('button', { name: 'New project…' }).click();
-    const form = page.getByRole('form', { name: 'New project' });
+    const form = await newProject(page);
     await form.getByLabel('Name').fill('raster');
     await stubDialogs(app, { open: [parent] });
     await form.getByRole('button', { name: 'Change…' }).click();

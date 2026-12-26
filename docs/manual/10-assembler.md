@@ -17,13 +17,15 @@ plain folder you can build outside Mimir too.
 
 To make a new Assembler project:
 
-1. On the start screen, click **Assembler…**.
-2. Click **New…**.
+1. On the start screen, click **New project…**.
+2. Click **Assembler**.
 3. Type a **Name**. **Folder it goes in** shows where the project's folder is made; **Change…** picks another place.
 4. Choose what it is **Written for**: **Kick Assembler (KickAss.jar)** or **64tass**.
 5. Tick **Create a git repository (.git) in the folder** if you want one. Its `.gitignore` leaves out what builds and
    Pack write (`out`, `packed`, `build`). The box is greyed when Mimir finds no git on the PC.
-6. Click **Create**.
+6. Click **Create project**.
+
+**Assembler…** on the start screen, then **New…**, makes one in the same way.
 
 The folder gets its project file and `main.asm`: an empty program to start from, with the BASIC line that RUN starts it
 with and a `start` that returns to BASIC at once. The project opens in the window on the **Assembler** tab.
