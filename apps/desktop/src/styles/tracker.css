@@ -13,11 +13,21 @@
 .trk-problem { flex: none; display: flex; align-items: center; gap: 10px; margin: 0; padding: 6px 12px; color: var(--err); border-bottom: 1px solid var(--line); }
 /* (a low window: the instrument gives way first, so that some rows of the patterns are always seen) */
 .trk-body { flex: 1 0 236px; min-height: 0; display: flex; }
+/* (the instruments at the left, between the scenes and what is written in, in Live at the edge: by their order alone, so
+ * that nothing in the tab is made anew when they are moved; Tab goes as the eye does) */
+.trk-body.trk-ins-left { reading-flow: flex-visual; }
+.trk-body.trk-ins-left > * { order: 3; }
+.trk-body.trk-ins-left > :is(.trk-ar, .trk-ar-split) { order: 0; }
+.trk-body.trk-ins-left > .trk-ins { order: 1; }
+.trk-body.trk-ins-left > .trk-ins-split { order: 2; }
 .trk-foot { flex: 0 1 auto; min-height: 120px; display: flex; border-top: 1px solid var(--line); background: var(--panel); overflow: hidden; }
 .trk-todo { padding: 12px; color: var(--fg-3); }
 
+/* (over what came under the pointer as a part was folded or moved, the ready-made sounds too: lib/tracker-ui.ts, onePress) */
+.trk-shield { position: fixed; z-index: 46; width: 14px; height: 14px; margin: -7px; }
 /* the app's messages, while the tab is shown: at the foot of the instrument list (SidTracker.tsx has where that is) */
-.trk-shown .toasts { right: var(--trk-msg-r, 16px); bottom: var(--trk-msg-b, 36px); }
+.trk-shown .toasts { right: var(--trk-msg-x, 16px); bottom: var(--trk-msg-b, 36px); }
+.trk-shown.trk-msg-left .toasts { right: auto; left: var(--trk-msg-x, 16px); align-items: flex-start; }
 .trk-shown .toast { max-width: var(--trk-msg-w, 260px); }
 
 /* the sign on the tab while the song plays, as wide as the icon it stands for, and the box with Stop under it */

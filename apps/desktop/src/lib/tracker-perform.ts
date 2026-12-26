@@ -34,6 +34,8 @@ export const foldPiano = (off = !pianoOff(trk())): void => { const { view, sizes
 export const isNarrow = (): boolean => window.innerWidth < 1240;
 export const arrangeOff = (s: Folds, narrow = isNarrow()): boolean => !!(s.view === 'roll' ? s.sizes.rollArrangeOff ?? (narrow ? 1 : 0) : s.sizes.arrangeFolded);
 export const foldArrange = (off: boolean): void => { const { view, sizes } = trk(); setPref('sizes', { ...sizes, [view === 'roll' ? 'rollArrangeOff' : 'arrangeFolded']: off ? 1 : 0 }); };
+/** Whether the instruments stand at the left, beside the scenes: in all three views, as it is one list. */
+export const insLeft = (s: Pick<Folds, 'sizes'>): boolean => !!s.sizes.insLeft;
 
 // ---- which pads play ------------------------------------------------------------------------------------------------
 export const useTrkPads = create<TrkPads>(() => noPads(trkChannels(trk().song)));

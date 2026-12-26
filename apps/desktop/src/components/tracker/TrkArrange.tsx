@@ -13,7 +13,7 @@ import { edit, playSong, setPref, trk, useTracker, useTrkNow } from '../../store
 import { Icon } from '../../lib/icons';
 import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
-import { putAway, trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
+import { onePress, putAway, trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import { PIC_H, cloneInCell, goScene, letFree, notePicture, patternName, patternNo, sayMoved, sayRows, soundingAt, transposePattern, useTrkEdit, type PopAt, type SongPlace } from '../../lib/tracker-typing';
 import { rollLonger } from '../../lib/tracker-roll';
 import { lengthText, useSongLength } from '../../lib/tracker-length';
@@ -357,10 +357,10 @@ function Arrangement({ width }: { width: number }) {
     <section className={cx('trk-ar', drag?.what === 'scene' && 'moving')} style={{ width }} aria-label="Arrangement">
       <header className="trk-ar-head">
         <b>Scenes</b><span title="How long the song is, once through">{time}</span>
-        <button className="icon-btn" onClick={() => addScene(trk().scene)} title="A new scene after this one (Insert)" aria-label="New scene"><Icon name="plus" size={14} /></button>
-        <button className="icon-btn" onClick={() => duplicateScene(trk().scene)} title="This scene once more, after it (Ctrl+D)" aria-label="Duplicate the scene"><Icon name="copy" size={14} /></button>
-        <button className="icon-btn" disabled={scenes.length < 2} onClick={() => deleteScene(trk().scene)} title="Delete this scene; its patterns stay in the song (Ctrl+Delete)" aria-label="Delete the scene"><Icon name="trash" size={14} /></button>
-        <button className="icon-btn" onClick={() => foldArrange(true)} title="Fold the arrangement away: only the scenes' numbers stay" aria-label="Fold the arrangement"><Icon name="side-hide" size={14} /></button>
+        <button className="icon-btn" onClick={() => addScene(trk().scene)} title="A new scene after this one (Insert)" aria-label="New scene"><Icon name="plus" size={15} /></button>
+        <button className="icon-btn" onClick={() => duplicateScene(trk().scene)} title="This scene once more, after it (Ctrl+D)" aria-label="Duplicate the scene"><Icon name="copy" size={15} /></button>
+        <button className="icon-btn" disabled={scenes.length < 2} onClick={() => deleteScene(trk().scene)} title="Delete this scene; its patterns stay in the song (Ctrl+Delete)" aria-label="Delete the scene"><Icon name="trash" size={15} /></button>
+        <button className="icon-btn" onClick={e => { onePress(e); foldArrange(true); }} title="Fold the arrangement away: only the scenes' numbers stay" aria-label="Fold the arrangement"><Icon name="side-hide" size={15} /></button>
       </header>
       <div className={cx('trk-ar-cols', sids === 2 && 'two')} aria-hidden="true">{Array.from({ length: channels }, (_, k) => <span key={k} className={cx(k === ch && 'on')} style={{ '--c': trkColour(k, channels) } as React.CSSProperties}>{k === channels - 1 ? 'S' : k + 1}</span>)}</div>
       <div className="trk-ar-list" ref={list} tabIndex={0} role="listbox" aria-label="Scenes: the arrows choose, Enter a pattern, Shift+Enter plays" onKeyDown={key} onPointerDown={down} onContextMenu={menu}
@@ -413,7 +413,7 @@ function Folded() {
   const go = useCallback((i: number) => { goScene(i); letFree(); }, []);
   return (
     <section className="trk-ar folded" aria-label="Arrangement, folded">
-      <button className="icon-btn" onClick={() => foldArrange(false)} title="Show the arrangement" aria-label="Show the arrangement"><Icon name="side-show" size={14} /></button>
+      <button className="icon-btn" onClick={() => foldArrange(false)} title="Show the arrangement" aria-label="Show the arrangement"><Icon name="side-show" size={15} /></button>
       <div className="trk-ar-nums" ref={box}>
         {scenes.map((s, i) => <button key={i} data-scene={i} className={cx(i === sel && 'on')} aria-pressed={i === sel} onClick={() => go(i)} onDoubleClick={() => playFrom(i)} onContextMenu={e => { e.preventDefault(); go(i); trkUi.menu(e.clientX, e.clientY, sceneMenu(i)); }} title={`${s.name || `Scene ${i + 1}`}, ${sayRows(s.rows)} (double-click plays from it)`}>{i + 1}<i className="trk-ar-prog" /></button>)}
       </div>

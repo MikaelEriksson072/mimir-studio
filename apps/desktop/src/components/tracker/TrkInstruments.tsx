@@ -2,7 +2,8 @@
  * with its number as the pattern has it, its name and a small picture of what it sounds like. Its number is lit in the
  * colour of the voice it is heard on. A click picks it, held down it is heard, dragged it takes another place, and the
  * right button has the rest. The + of a list opens the ready-made sounds (TrkPresets.tsx); sound files and instruments
- * can be dropped on it, and an audio file anywhere in the tab. */
+ * can be dropped on it, and an audio file anywhere in the tab. It stands at the right, and with a press of its arrow at
+ * the left, between the scenes and the patterns (tracker.css puts it there). */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   INSTRUMENTS_MAX, NOTE_MAX, trkChannels, trkCopy, trkCountUses, trkDeleteInstrument, trkDeleteSample, trkDuplicateInstrument, trkDuplicateSample, trkFitRange, trkMoveInstrument, trkMoveSample, trkSetInstrument, SAMPLES_MAX,
@@ -11,9 +12,10 @@ import {
 import { edit, setPref, trk, useTracker, useTrkNow } from '../../store/tracker';
 import { bringFiles, openPresets, pickInstrument, pickSound as pick, pickSounds, playOwn, readAll, saveInstrument, takesFile, useRawSounds, useTrkPresets, type PresetsFor } from '../../lib/tracker-bring';
 import { instrumentPath, instrumentWords, samplePath, soundingInstruments } from '../../lib/tracker-instruments';
+import { insLeft } from '../../lib/tracker-perform';
 import { rollHere, rollInstrument, useRoll } from '../../lib/tracker-roll';
 import { bytesText, sampleSize } from '../../lib/tracker-samples';
-import { backToKeys, inField, trkColour, trkUi } from '../../lib/tracker-ui';
+import { backToKeys, inField, onePress, trkColour, trkUi } from '../../lib/tracker-ui';
 import type { MenuItem } from '../../lib/types';
 import { Icon } from '../../lib/icons';
 import { cx } from '../../lib/util';
@@ -194,7 +196,7 @@ function List({ kind, list, naming, onName, onNew, onReplace, empty }: { kind: K
     <section className={cx('trk-ins-sec', kind)} aria-label={title}>
       <header className="trk-ins-head">
         <h3>{title}</h3><span className="trk-ins-count">{list.length || ''}</span><span className="grow" />
-        {kind === 'sample' && <button className="icon-btn trk-ins-btn" aria-label="Bring in a sound file" title="Bring in a sound file: WAV, MP3, OGG, FLAC, AIFF or raw bytes. It can be dropped here too" disabled={full} onClick={() => void pickSounds()}><Icon name="folder" size={14} /></button>}
+        {kind === 'sample' && <button className="icon-btn trk-ins-btn" aria-label="Bring in a sound file" title="Bring in a sound file: WAV, MP3, OGG, FLAC, AIFF or raw bytes. It can be dropped here too" disabled={full} onClick={() => void pickSounds()}><Icon name="folder" size={15} /></button>}
         <button className="icon-btn trk-ins-btn" aria-label={kind === 'instrument' ? 'Add an instrument' : 'Add a ready-made sample'} disabled={full} title={full ? `A song has ${list.length} ${title.toLowerCase()} at the most` : kind === 'instrument' ? 'Add an instrument: the ready-made sounds, or an empty one' : 'Add a ready-made sample: a kick, a snare, a hat and a hit'} onClick={e => onNew(e.currentTarget.getBoundingClientRect())}><Icon name="plus" size={15} /></button>
       </header>
       {list.length
@@ -244,22 +246,26 @@ function useDrops(root: React.RefObject<HTMLElement>): boolean {
 
 export function TrkInstruments() {
   const instruments = useTracker(s => s.song.instruments), samples = useTracker(s => s.song.samples);
-  const width = useTracker(s => s.sizes.ins ?? WIDE), folded = useTracker(s => !!s.sizes.insFolded), raw = useRawSounds(s => s.waits[0]);
+  const width = useTracker(s => s.sizes.ins ?? WIDE), folded = useTracker(s => !!s.sizes.insFolded), left = useTracker(insLeft), raw = useRawSounds(s => s.waits[0]);
   const root = useRef<HTMLElement>(null), over = useDrops(root);
   const [naming, setNaming] = useState<Naming & { kind: Kind } | null>(null), presets = useTrkPresets(s => s.at), closePresets = useCallback(() => useTrkPresets.setState({ at: null }), []);
   useEffect(() => closePresets, [closePresets]);
   const size = (p: Record<string, number>) => setPref('sizes', { ...trk().sizes, ...p });
+  // (the button that was pressed is gone then: the keys are given back)
+  const fold = (e: React.MouseEvent, off: boolean) => { onePress(e); size({ insFolded: off ? 1 : 0 }); backToKeys(); };
+  const move = (e: React.MouseEvent) => { onePress(e); size({ insLeft: left ? 0 : 1 }); };
   const nameIns = useCallback<OnName>((n, byKeys = false) => setNaming(n ? { kind: 'instrument', n, byKeys } : null), []), nameSample = useCallback<OnName>((n, byKeys = false) => setNaming(n ? { kind: 'sample', n, byKeys } : null), []);
   const open = (group: PresetsFor['group'], at: DOMRect | undefined, replace = 0) => { const p = useTrkPresets.getState().at; if (p && !replace && p.group === group && !p.replace) closePresets(); else openPresets(group, at?.top, replace); };
   const onReplace = useCallback((n: number) => open('All', root.current?.getBoundingClientRect(), n), []);
   const none = useCallback(() => undefined, []);
 
-  // (F2 renames what was clicked last, when that was in the list: the keys are the patterns' otherwise)
+  // (F2 renames what was clicked last, when that was in the list: the keys are the patterns' otherwise, and after what
+  // moves and folds it)
   useEffect(() => {
     let last = false;
-    const down = (e: PointerEvent) => { last = !!root.current?.contains(e.target as Node); };
+    const down = (e: PointerEvent) => { const t = e.target as Element; last = !!root.current?.contains(t) && !t.closest('.trk-ins-acts, .trk-ins.folded'); };
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'F2' || !last || inField(e) || e.ctrlKey || e.altKey || e.shiftKey || !(e.target as Element | null)?.closest?.('.trk')) return;
+      if (e.key !== 'F2' || !last || trk().sizes.insFolded || inField(e) || e.ctrlKey || e.altKey || e.shiftKey || !(e.target as Element | null)?.closest?.('.trk')) return;
       e.preventDefault(); e.stopPropagation();
       const st = trk();
       setNaming(st.shows === 'sample' ? { kind: 'sample', n: st.sample, byKeys: false } : { kind: 'instrument', n: st.ins, byKeys: false });
@@ -268,21 +274,18 @@ export function TrkInstruments() {
     return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); };
   }, []);
 
-  const popups = <>
-    {presets && <TrkPresets {...presets} onClose={closePresets} />}
-    {raw && <TrkRawSound file={raw} key={raw.name} />}
-  </>;
-  if (folded) {
-    return <aside ref={root} className="trk-ins folded" aria-label="Instruments and samples, folded">
-      <button className="icon-btn trk-ins-btn" aria-label="Show the instruments and samples" title="Show the instruments and samples" aria-expanded={false} onClick={() => size({ insFolded: 0 })}><Icon name="insp-hide" size={15} className="trk-flip" /></button>
-      <span className="trk-ins-side">Instruments and samples</span>{popups}
-    </aside>;
-  }
-  return (
-    <>
-      <Splitter dir="v" className="trk-ins-split" label="The width of the instruments" title="Drag: the width of the instruments (double-click: as it was)" onDrag={d => size({ ins: Math.max(WIDE_MIN, Math.min(WIDE_MAX, (trk().sizes.ins ?? WIDE) - d)) })} onReset={() => size({ ins: WIDE })} />
+  const list = folded
+    ? <aside ref={root} className="trk-ins folded" aria-label="Instruments and samples, folded">
+      <button className="icon-btn trk-ins-btn" aria-label="Show the instruments and samples" title="Show the instruments and samples" aria-expanded={false} onClick={e => fold(e, false)}><Icon name={left ? 'side-show' : 'insp-hide'} size={15} className={left ? undefined : 'trk-flip'} /></button>
+      <span className="trk-ins-side">Instruments and samples</span>
+    </aside>
+    : <>
+      <Splitter dir="v" className="trk-ins-split" label="The width of the instruments" title="Drag: the width of the instruments (double-click: as it was)" onDrag={d => size({ ins: Math.max(WIDE_MIN, Math.min(WIDE_MAX, (trk().sizes.ins ?? WIDE) + (left ? d : -d))) })} onReset={() => size({ ins: WIDE })} />
       <aside ref={root} className={cx('trk-ins', over && 'over')} style={{ width }} aria-label="Instruments and samples">
-        <button className="icon-btn trk-ins-btn trk-ins-fold" aria-label="Fold the instruments and samples away" title="Fold the instruments and samples away" aria-expanded={true} onClick={() => size({ insFolded: 1 })}><Icon name="insp-hide" size={15} /></button>
+        <div className="trk-ins-acts">
+          <button className="icon-btn trk-ins-btn" aria-label={`Move the instruments and samples to the ${left ? 'right' : 'left'} side`} title={`Move the instruments and samples to the ${left ? 'right' : 'left'} side`} onClick={move}><Icon name={left ? 'to-right' : 'to-left'} size={15} /></button>
+          <button className="icon-btn trk-ins-btn" aria-label="Fold the instruments and samples away" title="Fold the instruments and samples away" aria-expanded={true} onClick={e => fold(e, true)}><Icon name={left ? 'side-hide' : 'insp-hide'} size={15} /></button>
+        </div>
         <div className="trk-ins-all">
           <List kind="instrument" list={instruments} naming={naming?.kind === 'instrument' ? naming : null} onName={nameIns} onNew={at => open('All', at)} onReplace={onReplace} empty={null} />
           <List kind="sample" list={samples} naming={naming?.kind === 'sample' ? naming : null} onName={nameSample} onNew={at => open('Samples', at)} onReplace={none}
@@ -290,7 +293,11 @@ export function TrkInstruments() {
         </div>
         {over && <div className="trk-ins-drop" aria-hidden="true"><Icon name="download" size={20} />Drop it here<small>a sound becomes a sample, a .mins an instrument</small></div>}
       </aside>
-      {popups}
-    </>
-  );
+    </>;
+  // (what is open beside the list is the same one when that is folded)
+  return <>
+    {list}
+    {presets && <TrkPresets {...presets} onClose={closePresets} />}
+    {raw && <TrkRawSound file={raw} key={raw.name} />}
+  </>;
 }

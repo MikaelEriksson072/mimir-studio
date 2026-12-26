@@ -395,6 +395,8 @@ The list at the right has the song's instruments, up to 255, and its samples, up
 - **Right-click** it for **Duplicate**, **Use this instrument in the marked rows**, **Replace with a ready-made
   sound…**, **Save as a file (.mins)…** and **Delete**.
 - The number lights in the voice's colour while the instrument sounds.
+- The arrow over the list moves it to the left side, next to the scenes, and back again. It is the same in all three
+  views. The button after the arrow folds the list to a strip.
 
 ### Ready-made sounds
 

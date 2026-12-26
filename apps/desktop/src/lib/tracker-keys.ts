@@ -8,6 +8,7 @@ import { trkChannels, trkSampleMs, trkVoices } from '@mimir/core';
 import { do_, edit, playSong, redo, setPref, solo, stopSong, trk, undo, useTracker, useTrkNow, writing } from '../store/tracker';
 import { exportTrk, openTrk, saveTrk, saveTrkAs } from './tracker-files';
 import { bits, HandVoices, keyNote, type HandDo, type HandNote } from './tracker-notes';
+import { useTrkPresets } from './tracker-bring';
 import { atWork } from './tracker-clips';
 import { bendTo, foldFoot, holdRows, makeClip, movePad, onHush, playOrEnd, pressAt, recordSet, stopAll, stopChannel, sweepOff, tap, toggleMute, transposeTo, useLive } from './tracker-perform';
 import { nextView, rollKey, rollType, withPattern } from './tracker-roll';
@@ -160,13 +161,15 @@ function liveKey(e: RKeyboardEvent): boolean {
  *  tracker itself, which is where the patterns have them. */
 const onControl = (e: RKeyboardEvent): boolean => {
   const c = (e.target as Element).closest('button, a, input, select, textarea, [tabindex], [role=dialog]');
-  return !!c && !c.matches('.trk') && !!c.closest('.trk');
+  return !!c && !c.matches('.trk') && !!c.closest('.trk, .trk-pre');
 };
 /** A key pressed in the tracker; what it is not for goes on to the app. */
 export function trackerKey(e: RKeyboardEvent): void {
   const done = () => { e.preventDefault(); e.stopPropagation(); };
   const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey, st = trk(), field = inField(e);
   if (field && !(ctrl && /^[so]$/i.test(e.key))) return;
+  // (the ready-made sounds, open beside the list though the keys are the tab's: an instrument in it was pressed)
+  if (e.key === 'Escape' && useTrkPresets.getState().at) { done(); useTrkPresets.setState({ at: null }); return; }
   // (a button the Tab key has come to is pressed with Space and Enter as anywhere)
   if ((e.key === ' ' || e.key === 'Enter') && !ctrl && !field && (e.target as HTMLElement).closest('button, [role=button], [role=menuitem], input:not([type=range])')) return;
   if (/^(Arrow|Home|End|Page)/.test(e.key) && (e.target as HTMLElement).closest('input[type=range], [role=slider], [role=spinbutton], [role=separator]')) return;

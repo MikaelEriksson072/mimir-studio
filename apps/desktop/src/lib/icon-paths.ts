@@ -42,6 +42,8 @@ export const ICONS = {
   menu: 'M4 6h16M4 12h16M4 18h16', panel: 'M4 4h16v16H4zM15 4v16', 'side-hide': 'M4 4h16v16H4zM9 4v16M16 9l-3 3 3 3', 'side-show': 'M4 4h16v16H4zM9 4v16M13 9l3 3-3 3',
   // the editor split in two: beside each other, one under the other
   split: 'M4 4h16v16H4zM12 4v16', 'split-down': 'M4 4h16v16H4zM4 12h16', 'insp-hide': 'M4 4h16v16H4zM15 4v16M8 9l3 3-3 3',
+  // a list and an arrow from it: it is taken to the other side of the tab (SidTracker's instruments)
+  'to-left': 'M15 4h5v16h-5zM11 12H3M7 8l-4 4 4 4', 'to-right': 'M4 4h5v16H4zM13 12h8M17 8l4 4-4 4',
   pin: 'M9 4h6M10 4v5l-3 4h10l-3-4V4M12 13v7', copy: 'M9 9h11v11H9zM15 9V4H4v11h5',
   // the tune before and the next one (a player's)
   prev: 'M19 5.5v13L9 12zM5.5 5.5v13', next: 'M5 5.5v13L15 12zM18.5 5.5v13',

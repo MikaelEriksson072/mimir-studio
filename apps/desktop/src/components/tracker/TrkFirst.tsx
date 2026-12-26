@@ -5,6 +5,7 @@ import React, { useEffect } from 'react';
 import { trkChannels, trkVoices } from '@mimir/core';
 import { playSong, trk, useTracker, useTrkNow } from '../../store/tracker';
 import { openPresets } from '../../lib/tracker-bring';
+import { onePress } from '../../lib/tracker-ui';
 import { openTrkDemo } from '../../lib/tracker-files';
 import { isUntouched, useTrkEdit } from '../../lib/tracker-typing';
 import { Icon } from '../../lib/icons';
@@ -27,7 +28,7 @@ export function TrkFirst() {
     <div className="trk-first" style={{ '--n': channels } as React.CSSProperties}>
       <section aria-label="Where to begin">
         <button className="trk-first-b primary" title="Opens the demo song and starts it. Everything in it can be changed" onClick={playDemo}><Icon name="play" size={16} /><span><b>Play the demo song</b><small>Listen, and change it while it plays</small></span></button>
-        <button className="trk-first-b" title="The ready-made sounds: basses, leads, chords, drums" onClick={() => openPresets('All')}><Icon name="music" size={16} /><span><b>Pick a sound</b><small>Hear the ready-made ones and take one</small></span></button>
+        <button className="trk-first-b" title="The ready-made sounds: basses, leads, chords, drums" onClick={e => { onePress(e); openPresets('All'); }}><Icon name="music" size={16} /><span><b>Pick a sound</b><small>Hear the ready-made ones and take one</small></span></button>
         {roll ? <p>or draw a note: click in the grid</p> : <p>or just play: {['Z', 'X', 'C', 'V', 'B', 'N', 'M'].map(k => <kbd key={k}>{k}</kbd>)}</p>}
         <button className="icon-btn trk-first-x" aria-label="Put this away" title="Put this away" onClick={away}><Icon name="x" size={13} /></button>
       </section>

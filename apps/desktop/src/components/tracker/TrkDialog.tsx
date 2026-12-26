@@ -2,6 +2,7 @@
  * opens (or gets them once it can be pressed), Tab goes round in it, no key of it reaches the tracker behind, where it
  * would play or write a note, and as it closes the tracker has the keys again. */
 import React, { useEffect, useRef, type ReactNode } from 'react';
+import { giveKeys } from '../../lib/tracker-ui';
 import { Modal } from '../Modal';
 
 const STOPS = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
@@ -18,7 +19,7 @@ export function TrkDialog({ title, onClose, className, step, children }: { title
   // (a question can be over another dialog: that one has the keys then, else the tracker, at once: the next key is its)
   useEffect(() => () => {
     const left = [...document.querySelectorAll<HTMLElement>('.trk-dialogs .modal')].pop(), a = document.activeElement;
-    if (left ? !left.contains(a) : !a || a === document.body) (left ?? document.querySelector<HTMLElement>('.trk'))?.focus({ preventScroll: true });
+    if (left) { if (!left.contains(a)) left.focus({ preventScroll: true }); } else if (!a || a === document.body) giveKeys();
   }, []);
   // (a button that was pressed and is off now leaves the keys on nothing: they are the dialog's all the same)
   const close = useRef(onClose);

@@ -9662,8 +9662,8 @@ Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fö
   *Octave up*, så att en låt för en SID blir bred utan att något skrivs. Det går bara medan röst 4–6 är tomma eller redan
   en dubblering: annars skrevs det användaren gjort där över.
 
-**Fliken** har en rad överst, instrumenten och samplingarna till höger, pianot nederst (tangenter, mus, MIDI) och
-**instrumentets ritbord** under de tre vyerna. Raden har *File*, låtens namn (en prick när den har ändringar som inte är
+**Fliken** har en rad överst, instrumenten och samplingarna till höger (eller till vänster, se *Instrumentlistan*),
+pianot nederst (tangenter, mus, MIDI) och **instrumentets ritbord** under de tre vyerna. Raden har *File*, låtens namn (en prick när den har ändringar som inte är
 sparade), Play, var låten är, farten, *Edit*/*Piano roll*/*Live*, oktav, steg, följ, ångra, SID:arna och ljudet
 (*Sound*: volym, bredd, fördröjning 10–200 ms); det som inte får plats i ett smalt fönster ligger under *More*.
 Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låten hör inte till projektet.
@@ -9695,6 +9695,22 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
   toner. Remsan har en prick när instrumentet har en kurva, och instrumentets lilla bild i listan följer den.
 - **Röstens huvud** har namnet på instrumentet den ljuder med (stoppad: det vid markören); ett klick väljer rösten och
   visar instrumentet på ritbordet. *M* och *S*, i Live *Mute* och *Only*, är tyst och solo, *Hear all* tar bort dem.
+- **Instrumentlistan** står till höger, eller till vänster (2026-12-26; användaren: "låt användaren klicka på en ikon som
+  gör att instrument fliken flytta till vänstra sidan, till höger av scenes"). Pilen i dess huvud flyttar den dit, mellan
+  scenerna och mönstren eller pianorullen, i Live till kanten, och tillbaka. Valet (`sizes.insLeft`) är ett för alla tre
+  vyerna och är kvar nästa gång. Den flyttas av sin ordning i CSS (`order`), så att inget i fliken görs om: det som
+  spelas, är rullat eller håller på att skrivas är som det var. Tabbtangenten går som ögat (`reading-flow`); Chromium
+  glömmer den ordningen så snart något i en av delarna har flyttats, som markören, och den sägs om vid varje tryck
+  (`tabOrder` i `SidTracker.tsx`). Det som hör till platsen följer med, vad det än är som flyttar listan (pilen, en annan
+  vy, scenerna, sidopanelen, fönstret; `watchParts`): kanten den dras bredare i, ikonen som fäller in den, rutan med de
+  färdiga ljuden och appens meddelanden vid dess fot. Rutan är smalare där det är ont om plats, som minst 480 px, och
+  ryms inte det heller bredvid listan står den under dess huvud, så att knapparna där går att nå. Den har tangenterna från
+  det den används tills ett instrument i listan trycks (`giveKeys`), också i en annan vy och när en dialog har stängts, och
+  Escape stänger den, vem som än har dem. Infälld till vänster, eller smalare än 236 px, har listan inte plats för
+  meddelanden, och de står till höger, för annars låge de över raden om markören (i Live till vänster, i en rad över
+  hjälpen om tangenterna). Andra trycket i ett dubbelklick på det som flyttar eller fäller in listan eller scenerna gör
+  ingenting: där de stod är då en rösts *Solo*, tempot eller Lives *Record*. En osynlig platta, 14 px, tar det
+  (`onePress`; till dess pekaren har rörts, som längst 0,5 s).
 - **Edit**: arrangemanget till vänster, mönstren i mitten (en kolumn per kanal, med tonerna ritade bredvid texten),
   och en rad under som säger i ord vad raden vid markören gör, med reglage för kommandot.
 - **Piano roll** (2026-12-26; användaren ville ha "ett till skapar läge ... piano roll ... varje voice har en egen piano

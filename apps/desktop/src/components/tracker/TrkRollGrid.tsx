@@ -110,7 +110,8 @@ export function RollGrid() {
     <>
       <Strip all={all} ch={ch} rows={rows} others={others} frame={frame} scroller={scroller} view={view} />
       <div className={cx('trk-rv', samples && 'samples')} style={css({ '--c': trkColour(ch, n) })}>
-        <div className="trk-rv-scroll" ref={scroller} onScroll={() => { rowSeen(); look(); again(); }} onWheel={e => { if (!e.ctrlKey) letFree(); }} onPointerDown={e => { if (e.target === scroller.current) letFree(); }}>
+        {/* (Tab stops here as long as there is something to scroll: the keys are the tab's then, or they would be lost with a scene that has room) */}
+        <div className="trk-rv-scroll" ref={scroller} onFocus={e => { if (e.target === e.currentTarget) e.currentTarget.closest<HTMLElement>('.trk')?.focus({ preventScroll: true }); }} onScroll={() => { rowSeen(); look(); again(); }} onWheel={e => { if (!e.ctrlKey) letFree(); }} onPointerDown={e => { if (e.target === scroller.current) letFree(); }}>
           <div className="trk-rv-in" style={css({ '--h': `${h}px`, '--px': `${px}px`, width: keys + rows * px, gridTemplateRows: `${RULER}px ${Math.max(lines * h, samples ? high : 0)}px` })}>
             <div className="trk-rv-corner" />
             <Ruler rows={rows} bar={bar} beat={beat} px={px} again={rest < rows ? rest : 0} />
@@ -155,7 +156,7 @@ const Ruler = memo(function Ruler({ rows, bar, beat, px, again }: { rows: number
   };
   return (
     <div className="trk-rv-ruler" title="Click: the line, where the notes you play are written. Double-click: play from here"
-      onPointerDown={e => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); at(e, true); } }} onPointerMove={e => { if (e.buttons & 1) at(e, false); }} onDoubleClick={() => playSong('cursor')}>
+      onPointerDown={e => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); at(e, true); } }} onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) at(e, false); }} onDoubleClick={() => playSong('cursor')}>
       {range(Math.ceil(rows / beat)).map(i => i * beat).filter(r => r % bar).map(r => <i key={r} style={{ left: r * px }} />)}
       {range(Math.ceil(rows / bar)).map(i => <span key={i} style={{ left: i * bar * px }}>{i + 1}</span>)}
       <Mark px={px} />
@@ -342,6 +343,8 @@ function useHand(grid: React.RefObject<HTMLDivElement | null>): void {
 }
 /** the row the pattern has a note of the voice in hand on, by its place among those heard (under 0: it began before) */
 const heardOf = (i: number): number => { const h = rollHere(); return heardIn(h.song, h.scene)[h.ch]?.[i]?.row ?? 0; };
+/** The right button, pressed in the grid, is let go outside it: the menu of what is under the pointer is not asked for. */
+const noMenu = () => { const no = (e: Event) => { e.preventDefault(); e.stopPropagation(); }; window.addEventListener('contextmenu', no, true); window.setTimeout(() => window.removeEventListener('contextmenu', no, true)); };
 /** how near an edge something is held for the view to go on, px, when it has gone as far that way since it was taken hold
  *  of; and how fast the view goes, px in a ms */
 const EDGE = 22, GO = 0.54;
@@ -363,7 +366,7 @@ function usePress(scroller: React.RefObject<HTMLDivElement | null>, grid: React.
       if ((e.button !== 0 && e.button !== 2) || held()) return;
       const x0 = e.clientX, y0 = e.clientY, p = point(x0, y0);
       // (what is open is put away, and nothing is drawn or taken away by it; but the menu of another free place is shown)
-      if (putsAway(e) && !(e.button === 2 && rollFree(p))) return;
+      if (putsAway(e) && !(e.button === 2 && rollFree(p))) { if (e.button) e.currentTarget.setPointerCapture(e.pointerId); return; }
       // (first of all, not as the browser does it, after this: what is typed in a field is taken as that is left)
       e.currentTarget.closest<HTMLElement>('.trk')?.focus({ preventScroll: true });
       if (e.button === 2) menu.current = p;
@@ -390,7 +393,7 @@ function usePress(scroller: React.RefObject<HTMLDivElement | null>, grid: React.
       last.current = { x: e.clientX, y: e.clientY, m: mods(e) };
       if (held()) rollMove(point(e.clientX, e.clientY), mods(e)); else rollOver(point(e.clientX, e.clientY), mods(e));
     },
-    onPointerUp: (e: React.PointerEvent) => { if (held() && e.pointerId !== by.current.id) return; end(e); if (e.pointerType !== 'touch') rollOver(point(e.clientX, e.clientY), mods(e)); },
+    onPointerUp: (e: React.PointerEvent) => { if (held() && e.pointerId !== by.current.id) return; if (e.button === 2 && !grid.current!.contains(document.elementFromPoint(e.clientX, e.clientY))) noMenu(); end(e); if (e.pointerType !== 'touch') rollOver(point(e.clientX, e.clientY), mods(e)); },
     onPointerCancel: (e: React.PointerEvent) => { end(e); if (!held()) rollOver(null); },
     onLostPointerCapture: end,
     onPointerLeave: () => { if (!held()) rollOver(null); },

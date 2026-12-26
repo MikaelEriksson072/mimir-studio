@@ -6,6 +6,7 @@ import { isSidAddress, trkBpm, trkSetSids, type TrkSong } from '@mimir/core';
 import { do_, edit, editDone, playSong, redo, setPref, stopSong, trk, undo, useTracker, useTrkNow, type TrkView } from '../../store/tracker';
 import { trkDry, trkScope } from '../../lib/tracker-audio';
 import { barBeat, bpmAt, bpmText, SECOND_SIDS, songName, speedOf, swingMax, swingPercent, TEMPO_FAST, TEMPO_SLOW, tempoOf, timeText } from '../../lib/tracker-bar';
+import { useTrkPresets } from '../../lib/tracker-bring';
 import { atWork } from '../../lib/tracker-clips';
 import { addTrkToLibrary, exportTrk, newTrk, openTrk, openTrkDemo, openTrkRecent, pickSid, saveTrk, saveTrkAs, showTrkInfo, trkDesktop, useTrkFiles } from '../../lib/tracker-files';
 import { Icon, type IconName } from '../../lib/icons';
@@ -60,6 +61,8 @@ function Pop({ label, title, className, button, right, children }: { label: stri
   const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), at = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
+    // (the ready-made sounds would be over it)
+    useTrkPresets.setState({ at: null });
     const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) { putAway(e); setOpen(false); } };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); at.current?.focus(); } };
     window.addEventListener('pointerdown', away, true); window.addEventListener('keydown', esc, true);

@@ -1218,6 +1218,7 @@ button.tpl-ph:disabled { cursor: default; color: var(--fg-2); }
 .toasts { position: fixed; right: 16px; bottom: 36px; z-index: 70; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; pointer-events: none; }
 .toast { display: flex; align-items: center; gap: 8px; max-width: min(440px, calc(100vw - 32px)); padding: 8px 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: var(--shadow); font-size: 12.5px; }
 /* the container lets clicks through to what is under it; only an error's dismiss button takes them */
+.toast-msg { min-width: 0; overflow-wrap: anywhere; }
 .toast-x { pointer-events: auto; flex: none; margin-right: -4px; }
 .t-ok .icon { color: var(--ok); } .t-err .icon { color: var(--err); } .t-warn .icon { color: var(--warn); } .t-info .icon { color: var(--hint); }
 .drop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(10, 8, 30, 0.6); color: #fff; text-align: center; }

@@ -92,13 +92,13 @@ export async function bringFiles(files: readonly BroughtFile[]): Promise<void> {
 export const pickSounds = async (): Promise<void> => bringFiles(await pick('Bring in a sound', 'Sounds', [...SOUND_EXT, ...RAW_EXT], true));
 
 // ---- the ready-made sounds ------------------------------------------------------------------------------------------
-/** what they are opened for: the group shown, the instrument one is to replace (0: none is said), and where they stand */
-export interface PresetsFor { group: 'All' | TrkPresetGroup | 'Samples'; replace: number; top: number; right: number }
+/** what they are opened for: the group shown, the instrument one is to replace (0: none is said), and how far down */
+export interface PresetsFor { group: 'All' | TrkPresetGroup | 'Samples'; replace: number; top: number }
 /** the ready-made sounds that are open (TrkPresets.tsx, drawn with the list of instruments) */
 export const useTrkPresets = create<{ at: PresetsFor | null }>(() => ({ at: null }));
 /** them opened beside the list: from its +, or from elsewhere */
 export function openPresets(group: PresetsFor['group'], top = 120, replace = 0): void {
-  useTrkPresets.setState({ at: { group, replace, top, right: window.innerWidth - (document.querySelector('.trk-ins')?.getBoundingClientRect().left ?? window.innerWidth) + 6 } });
+  useTrkPresets.setState({ at: { group, replace, top } });
 }
 /** the note a ready-made sound is tried at: a bass two octaves down, a chord and a lead where they are played */
 export const homeNote = (group: TrkPresetGroup | 'Samples'): number => (group === 'Bass' ? 25 : 49);

@@ -7,6 +7,7 @@ const { trkDo } = vi.hoisted(() => ({ trkDo: vi.fn() }));
 vi.mock('../src/lib/tracker-audio', async was => ({ ...await was<object>(), trkDo }));
 
 import { RUN_OVER_MS, sidHush, sidRunOver, useSidPlayer } from '../src/lib/sid-player';
+import { openPresets, useTrkPresets } from '../src/lib/tracker-bring';
 import { trackerKey, trackerKeyOutside } from '../src/lib/tracker-keys';
 import { edit, editRow, openTrkSong, setPref, trk } from '../src/store/tracker';
 
@@ -50,9 +51,10 @@ describe('a key pressed outside SidTracker while its tab is shown', () => {
 });
 
 describe('a key pressed on one of the tracker\'s controls in Edit', () => {
-  /** the tracker itself, and a button in it */
-  const root = { closest: (s: string) => (s.includes('[tabindex]') || s === '.trk' ? root : null), matches: (s: string) => s === '.trk' };
-  const button = { closest: (s: string) => (s === '.trk' ? root : s.includes('button') ? button : null), matches: () => false };
+  /** the tracker itself, a button in it, and the box of ready-made sounds, which is drawn outside it */
+  const root = { closest: (s: string) => (/\[tabindex\]|\.trk\b/.test(s) ? root : null), matches: (s: string) => s === '.trk' };
+  const button = { closest: (s: string) => (/\.trk\b/.test(s) ? root : s.includes('button') ? button : null), matches: () => false };
+  const sounds = { closest: (s: string) => (/\[tabindex\]|\.trk-pre\b/.test(s) ? sounds : null), matches: () => false };
   const on = (target: object, key: string) => {
     let took = false;
     trackerKey({ key, code: '', target, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, repeat: false, stopPropagation: () => undefined, preventDefault: () => { took = true; } } as unknown as Parameters<typeof trackerKey>[0]);
@@ -61,9 +63,13 @@ describe('a key pressed on one of the tracker\'s controls in Edit', () => {
   it('goes on from it with Tab, and moves and clears nothing in the patterns', () => {
     openTrkSong(newSong(), 'a.mtrk'); setPref('view', 'edit'); editRow(0, 0, r => ({ ...r, note: 49, ins: 1 }));
     const { song, cursor } = trk();
-    for (const k of ['Tab', 'ArrowDown', 'PageDown', 'Delete', 'Backspace', 'Insert', 'Enter']) expect(on(button, k)).toBe(false);
+    for (const k of ['Tab', 'ArrowDown', 'PageDown', 'Delete', 'Backspace', 'Insert', 'Enter']) for (const x of [button, sounds]) expect(on(x, k)).toBe(false);
     expect(trk().song).toBe(song); expect(trk().cursor).toBe(cursor);
     expect(on(root, 'Tab')).toBe(true); expect(trk().cursor.ch).toBe(1);
+  });
+  it('and Escape closes the ready-made sounds, also when the keys are the tracker\'s', () => {
+    openPresets('All');
+    expect(on(root, 'Escape')).toBe(true); expect(useTrkPresets.getState().at).toBeNull();
   });
 });
 

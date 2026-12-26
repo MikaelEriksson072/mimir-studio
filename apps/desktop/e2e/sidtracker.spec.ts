@@ -3,7 +3,7 @@
  * specialitet för live spelningar ... våg former som man kan ändra med handtag i våg formen ... Fullt stöd för .sid". */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { makePsid } from '@mimir/core';
 import { expect, test } from './fixtures';
 import { statusBar, stubDialogs, toast, waitForListing } from './helpers';
@@ -425,6 +425,90 @@ test('notes are drawn in the piano roll, put on the beat, and seen shaded behind
     await expect(grid(page)).toContainText('C-4 01');
     await expect(grid(page)).toContainText('E-4 01');
     await expect(grid(page)).toContainText('G-4 01');
+  });
+});
+
+test('the instruments are moved to the left side, beside the scenes, in all three views, and back', async ({ page }) => {
+  await openTracker(page);
+  await fromTrkFile(page, 'Open the demo song');
+  await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+  const list = page.getByRole('complementary', { name: 'Instruments and samples', exact: true }), scenes = page.locator('.trk-ar'), part = (name: string) => page.getByRole('region', { name, exact: true });
+  const toLeft = list.getByRole('button', { name: 'Move the instruments and samples to the left side' }), toRight = list.getByRole('button', { name: 'Move the instruments and samples to the right side' });
+  const box = async (x: Locator) => { const b = (await x.boundingBox())!; return { left: Math.round(b.x), right: Math.round(b.x + b.width), y: b.y + b.height / 2 }; };
+  /** the parts stand in this order from the left, and none over another */
+  const inOrder = (...parts: Locator[]) => expect(async () => { const at = await Promise.all(parts.map(box)); for (let i = 1; i < at.length; i++) expect(at[i].left).toBeGreaterThanOrEqual(at[i - 1].right); }).toPass({ timeout: 5_000 });
+
+  await test.step('one press, and it stands between the scenes and the patterns', async () => {
+    await inOrder(scenes, part('Patterns'), list);
+    // (a double-click moves it once: the second press would be the samples' Mute or Solo, which stand there then)
+    await toLeft.dblclick();
+    await inOrder(scenes, list, part('Patterns'));
+    for (const what of ['Mute', 'Solo']) await expect(part('Patterns').getByRole('button', { name: `${what} Samples` })).toHaveAttribute('aria-pressed', 'false');
+    // (the arrow is no instrument: F2 after it plays the scene, and does not ask for a name)
+    await page.keyboard.press('F2');
+    await plays(page);
+    await page.keyboard.press('Space');
+    await still(page);
+  });
+
+  await test.step('Tab goes there from the scenes, also when the cursor has moved', async () => {
+    await page.keyboard.press('ArrowRight');
+    await scenes.getByLabel('Rows of scene 10').focus();
+    await page.keyboard.press('Tab');
+    await expect(toRight).toBeFocused();
+  });
+
+  await test.step('it is drawn wider by its right edge there, and the ready-made sounds open at the right of it', async () => {
+    const was = await box(list), edge = await box(page.getByRole('separator', { name: 'The width of the instruments' })), sounds = page.getByRole('dialog', { name: 'Ready-made sounds' });
+    await page.mouse.move(edge.left + 2, edge.y);
+    await page.mouse.down();
+    await page.mouse.move(edge.left + 42, edge.y);
+    await page.mouse.up();
+    await expect.poll(async () => (await box(list)).right - was.right).toBe(40);
+    await list.getByRole('button', { name: 'Add an instrument' }).click();
+    await inOrder(list, sounds);
+    // (and go with it to another view, where it stands elsewhere)
+    await bar(page).getByRole('button', { name: 'Live', exact: true }).click();
+    await inOrder(list, sounds);
+    await bar(page).getByRole('button', { name: 'Edit', exact: true }).click();
+    await inOrder(scenes, list, sounds);
+    // (or to the other side; a double-click on the arrow presses nothing in them, and does not put them away)
+    await toRight.dblclick();
+    await inOrder(sounds, list);
+    await expect(sounds.getByRole('checkbox', { name: 'Play as I point' })).not.toBeChecked();
+    await toLeft.click();
+    await inOrder(scenes, list, sounds);
+    // (an instrument pressed beside them has the keys, and Escape puts them away all the same)
+    await list.getByRole('option').nth(4).click();
+    await expect(sounds).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sounds).toBeHidden();
+  });
+
+  await test.step('it is there in the piano roll and in Live too, and the next time', async () => {
+    await page.keyboard.press('F3');
+    await inOrder(scenes, list, part('Piano roll'));
+    await page.keyboard.press('F3');
+    await inOrder(list, part('Live'));
+    // (a double-click on the button that folds it does that alone: the tempo's Slower or Tap may come under the pointer)
+    const tempo = part('Live').locator('.trk-lv-bpm'), was = await tempo.textContent();
+    await list.getByRole('button', { name: 'Fold the instruments and samples away' }).dblclick();
+    const strip = page.getByRole('complementary', { name: 'Instruments and samples, folded' });
+    await inOrder(strip, part('Live'));
+    await expect(tempo).toHaveText(was!);
+    await strip.getByRole('button', { name: 'Show the instruments and samples' }).click();
+    await inOrder(list, part('Live'));
+    // (the tab that was shown is shown again)
+    await page.reload();
+    await expect(part('Live')).toBeVisible({ timeout: 30_000 });
+    await inOrder(list, part('Live'));
+  });
+
+  await test.step('and back to the right', async () => {
+    await toRight.click();
+    await inOrder(part('Live'), list);
+    await bar(page).getByRole('button', { name: 'Edit', exact: true }).click();
+    await inOrder(scenes, part('Patterns'), list);
   });
 });
 

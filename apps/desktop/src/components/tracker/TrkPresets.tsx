@@ -10,7 +10,8 @@ import { trk, useTracker } from '../../store/tracker';
 import { addInstrument, addSample, homeNote, homeOctave, pickInstrument, pickSounds, putInstrument, tryOver, trySound, type PresetsFor } from '../../lib/tracker-bring';
 import { instrumentPath, samplePath } from '../../lib/tracker-instruments';
 import { keyNote } from '../../lib/tracker-notes';
-import { backToKeys, inField, putAway } from '../../lib/tracker-ui';
+import { insLeft } from '../../lib/tracker-perform';
+import { backToKeys, inField, putAway, soundsHaveKeys, watchParts } from '../../lib/tracker-ui';
 import { Icon } from '../../lib/icons';
 import { cx, store } from '../../lib/util';
 
@@ -21,29 +22,48 @@ const SAMPLE_WORDS = ['A round bass drum.', 'A short snare with a knock in it.',
 let all: Sound[] | null = null;
 const sounds = (): Sound[] => all ??= [...TRK_PRESETS.map(p => ({ name: p.name, group: p.group, what: p.what, instrument: p.instrument })), ...trkPresetSamples().map((s, i) => ({ name: s.name, group: 'Samples' as const, what: SAMPLE_WORDS[i] ?? 'A sample.', sample: s }))];
 const PIC_W = 148, PIC_H = 30, HOVER = 'kr.tracker.hoverplay';
+/** px: how large the box is, and how narrow it is made to stand beside the list in a small window */
+const WIDE = 660, WIDE_MIN = 480, HIGH = 560;
 const hex2 = (n: number): string => n.toString(16).toUpperCase().padStart(2, '0');
 
-export function TrkPresets({ group: first, replace, top, right, onClose }: PresetsFor & { onClose: () => void }) {
+export function TrkPresets({ group: first, replace, top, onClose }: PresetsFor & { onClose: () => void }) {
   const [group, setGroup] = useState<Group>(first), [at, setAt] = useState<Sound | null>(null), [hover, setHover] = useState(() => store.get<boolean>(HOVER, false) === true);
   const box = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null), wait = useRef(0), down = useRef(new Map<string, number>());
-  const song = useTracker(s => s.song), ins = useTracker(s => s.ins), n = replace || ins;
+  const song = useTracker(s => s.song), ins = useTracker(s => s.ins), n = replace || ins, left = useTracker(insLeft), folded = useTracker(s => !!s.sizes.insFolded), view = useTracker(s => s.view);
   const shown = useMemo(() => sounds().filter(s => (group === 'All' ? !replace || !s.sample : s.group === group)), [group, replace]);
   const groups: Group[] = ['All', ...TRK_PRESET_GROUPS, ...(replace ? [] : ['Samples' as const])];
 
   useEffect(() => { setGroup(first); }, [first]);
-  useEffect(() => { box.current?.focus({ preventScroll: true }); return () => { window.clearTimeout(wait.current); tryOver(); backToKeys(); }; }, []);
+  useEffect(() => () => { window.clearTimeout(wait.current); tryOver(); backToKeys(); }, []);
+  // (the keys are theirs also when they were open and are asked for anew, for another instrument to replace)
+  useEffect(() => { box.current?.focus({ preventScroll: true }); }, [first, replace, top]);
+  // (a key let go is heard wherever the focus has gone meanwhile, but not when the window has been left)
   useEffect(() => {
-    const away = (e: PointerEvent) => { const t = e.target as Element; if (!box.current?.contains(t) && !t.closest('.trk-ins, .trk-bar, .toasts, .ctx, .modal-back')) { putAway(e); onClose(); } };
+    const up = (e: KeyboardEvent) => { if (down.current.delete(e.code) && !down.current.size) tryOver(); }, off = () => { if (down.current.size) tryOver(); down.current.clear(); };
+    window.addEventListener('keyup', up); window.addEventListener('blur', off);
+    return () => { window.removeEventListener('keyup', up); window.removeEventListener('blur', off); };
+  }, []);
+  useEffect(() => {
+    const away = (e: PointerEvent) => { const t = e.target as Element; if (!box.current?.contains(t) && !t.closest('.trk-ins, .trk-bar, .trk-shield, .toasts, .ctx, .modal-back')) { putAway(e); onClose(); } };
     window.addEventListener('pointerdown', away, true);
     return () => window.removeEventListener('pointerdown', away, true);
   }, [onClose]);
-  // (kept within the window, whatever it was opened from and however many sounds it shows)
-  const [pos, setPos] = useState({ top, right });
+  // (beside the list, to the left of it or to the right where the list is at the left, wherever that goes while they are
+  // open. They are kept within the window, whatever they were opened from and however many they are: with no room beside
+  // the list they stand under its head, whose buttons can be reached)
+  const [pos, setPos] = useState<{ top: number; left: number; width?: number; maxHeight?: number }>({ top, left: 8 });
   useLayoutEffect(() => {
-    const place = () => { const b = box.current; if (b) setPos({ top: Math.max(8, Math.min(top - 8, window.innerHeight - b.offsetHeight - 8)), right: Math.max(8, Math.min(right, window.innerWidth - b.offsetWidth - 8)) }); };
-    place(); window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
-  }, [top, right, group]);
+    const place = () => {
+      const b = box.current, list = document.querySelector('.trk-ins')?.getBoundingClientRect(), all = window.innerWidth, high = window.innerHeight;
+      if (!b || !list) return;
+      const width = Math.min(WIDE, Math.max(WIDE_MIN, (left ? all - list.right : list.left) - 14));
+      const beside = left ? list.right + 6 : list.left - 6 - width, x = Math.max(8, Math.min(beside, all - width - 8)), over = x === beside ? 8 : list.top + 40, maxHeight = Math.min(HIGH, high - 90, high - over - 8);
+      Object.assign(b.style, { width: `${width}px`, maxHeight: `${maxHeight}px` });
+      setPos({ width, maxHeight, left: x, top: Math.max(over, Math.min(top - 8, high - b.offsetHeight - 8)) });
+    };
+    place();
+    return watchParts(place);
+  }, [top, left, folded, view, group]);
 
   const play = (s: Sound, ms = s.sample ? 700 : 460, note = homeNote(s.group)) => trySound({ instrument: s.instrument, sample: s.sample }, note, ms);
   /** opened to replace an instrument: that is what comes first, and Add second */
@@ -82,7 +102,6 @@ export function TrkPresets({ group: first, replace, top, right, onClose }: Prese
     }
     e.preventDefault(); e.stopPropagation();
   };
-  const keyUp = (e: React.KeyboardEvent) => { if (down.current.delete(e.code)) { e.stopPropagation(); if (!down.current.size) tryOver(); } };
 
   const has = (s: Sound) => (s.instrument ? song.instruments : song.samples).flatMap((x, i) => (x.name === s.name ? [(i + 1).toString(16).toUpperCase().padStart(2, '0')] : []));
   const old = song.instruments[n - 1];
@@ -90,7 +109,7 @@ export function TrkPresets({ group: first, replace, top, right, onClose }: Prese
     const used = has(s);
     return (
       <button key={`${s.group}-${s.name}`} className={cx('trk-pre-card', at === s && 'on')} aria-pressed={at === s} title={`${s.what} Click: hear it. Double-click: ${swap && s.instrument ? 'put it in the place of the instrument' : 'put it in the song'}`} tabIndex={-1}
-        onPointerDown={e => { if (e.button) return; setAt(s); play(s, 0); const up = () => { window.removeEventListener('pointerup', up, true); tryOver(s.sample ? 700 : 300); }; window.addEventListener('pointerup', up, true); }}
+        onPointerDown={e => { if (e.button) return; setAt(s); play(s, 0); const ends = ['pointerup', 'pointercancel'], up = () => { ends.forEach(n => window.removeEventListener(n, up, true)); tryOver(s.sample ? 700 : 300); box.current?.focus({ preventScroll: true }); }; ends.forEach(n => window.addEventListener(n, up, true)); }}
         onPointerEnter={() => { if (!hover) return; window.clearTimeout(wait.current); wait.current = window.setTimeout(() => choose(s), 140); }} onPointerLeave={() => window.clearTimeout(wait.current)} onDoubleClick={() => { if (swap && s.instrument) put(s); else add(s); }}>
         <svg className={cx('trk-ins-pic', s.sample && 'full')} viewBox={`0 0 ${PIC_W} ${PIC_H}`} preserveAspectRatio="none" aria-hidden="true"><path d={s.instrument ? instrumentPath(s.instrument, PIC_W, PIC_H) : samplePath(s.sample!, PIC_W, PIC_H)} /></svg>
         <span className="trk-pre-name">{s.name}{used.length > 0 && <em title={`In the song already, as ${used.join(', ')}`}>{used[0]}</em>}</span>
@@ -99,7 +118,7 @@ export function TrkPresets({ group: first, replace, top, right, onClose }: Prese
     );
   };
   return createPortal(
-    <div ref={box} className="trk-pre" role="dialog" aria-label="Ready-made sounds" tabIndex={-1} style={pos} onKeyDown={keys} onKeyUp={keyUp} onPointerUp={e => e.stopPropagation()}>
+    <div ref={box} className="trk-pre" role="dialog" aria-label="Ready-made sounds" tabIndex={-1} style={pos} onFocus={() => soundsHaveKeys(true)} onKeyDown={keys} onPointerUp={e => e.stopPropagation()}>
       <header className="trk-pre-head">
         <h3>{swap ? `A sound in place of ${old?.name || 'the instrument'}` : 'Ready-made sounds'}</h3><span className="grow" />
         <label className="trk-check" title="A sound is heard as the pointer comes to it, with no click"><input type="checkbox" checked={hover} onChange={e => { setHover(e.target.checked); store.set(HOVER, e.target.checked); }} />Play as I point</label>
@@ -122,7 +141,7 @@ export function TrkPresets({ group: first, replace, top, right, onClose }: Prese
           {group !== 'Samples' && <button className="btn small ghost" title="An instrument to draw yourself: a plain pulse to start from" onClick={() => addInstrument(newInstrument())}>Empty instrument</button>}
           <button className="btn small ghost" title={group === 'Samples' ? 'A sound file as a sample: WAV, MP3, OGG, FLAC, AIFF or raw bytes' : 'An instrument saved from another song (.mins)'} onClick={() => void (group === 'Samples' ? pickSounds() : pickInstrument())}>From a file…</button>
           <span className="grow" />
-          {!at?.sample && group !== 'Samples' && <button className={cx('btn small', swap && 'primary trk-pre-first')} disabled={!at} title={`The sound in place of instrument ${n.toString(16).toUpperCase().padStart(2, '0')}: its notes stay, and get this sound (${swap ? 'Enter, or double-click it' : 'Shift+Enter'})`} onClick={() => put(at)}><span className="trk-pre-repl">Replace {old?.name || 'the instrument'}</span></button>}
+          {!at?.sample && group !== 'Samples' && <button className={cx('btn small trk-pre-put', swap && 'primary trk-pre-first')} disabled={!at} title={`The sound in place of instrument ${n.toString(16).toUpperCase().padStart(2, '0')}: its notes stay, and get this sound (${swap ? 'Enter, or double-click it' : 'Shift+Enter'})`} onClick={() => put(at)}><span className="trk-pre-repl">Replace {old?.name || 'the instrument'}</span></button>}
           <button className={cx('btn small', !swap && 'primary')} disabled={!at} title={`Put the sound in the song, as the last one (${swap ? 'Shift+Enter' : 'Enter, or double-click it'})`} onClick={() => add(at)}><Icon name="plus" size={13} />Add</button>
         </div>
       </footer>
