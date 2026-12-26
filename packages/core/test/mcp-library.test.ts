@@ -13,9 +13,9 @@ const add = (o: Partial<McpLibraryAdd>): McpLibraryAdd => ({ line: 1, kind: 'spr
 const plan = (o: Partial<McpLibraryPlan>): McpLibraryPlan => ({ reason: '', adds: [], there: [], refused: [], ...o });
 
 describe('library_add', () => {
-  it('is the last of the tools, one that changes: it writes files of the user\'s, and nothing of the project', () => {
+  it('is the eighteenth of the tools, one that changes: it writes files of the user\'s, and nothing of the project', () => {
     expect(MCP_LIBRARY_TOOLS.map(t => t.name)).toEqual(['library_add']);
-    expect(MCP_TOOLS).toHaveLength(20);
+    expect(MCP_TOOLS).toHaveLength(26);
     expect(MCP_TOOLS[17]).toBe(MCP_LIBRARY_TOOLS[0]);
     const t = mcpTool('library_add')!;
     expect(t.write).toBe(true);

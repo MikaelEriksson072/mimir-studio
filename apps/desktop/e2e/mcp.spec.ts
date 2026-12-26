@@ -76,7 +76,7 @@ test('MCP: an AI client reads the project, and its changes are made when the use
 
   await test.step('the client reads the project in the window', async () => {
     // (the seven after annotate run the program and write an Assembler project: mcp-live.spec.ts)
-    expect((await client.listTools()).tools.map(t => t.name)).toEqual(['project_overview', 'listing', 'blocks', 'xrefs', 'memory', 'search', 'problems', 'help', 'annotate', 'debugger_state', 'debug', 'screen', 'asm_read', 'asm_check', 'asm_write', 'build_run', 'run_script', 'library_add', 'script_blocks', 'script_block']);
+    expect((await client.listTools()).tools.map(t => t.name)).toEqual(['project_overview', 'listing', 'blocks', 'xrefs', 'memory', 'search', 'problems', 'help', 'annotate', 'debugger_state', 'debug', 'screen', 'asm_read', 'asm_check', 'asm_write', 'build_run', 'run_script', 'library_add', 'script_blocks', 'script_block', 'tracker_song', 'tracker_sounds', 'tracker_edit', 'tracker_listen', 'tracker_play', 'tracker_file']);
     const overview = await call('project_overview');
     expect(overview.isError).toBe(false);
     expect(overview.text).toContain('raster-demo.prg  $0801-$37ff  12287 bytes');
@@ -196,6 +196,10 @@ test.describe('the start screen', () => {
   const r = await client.callTool({ name: 'project_overview', arguments: {} });
   expect(r.isError).toBe(true);
   expect(textOf(r)).toContain('No project is open in Mimir: its start screen is shown');
+  // SidTracker needs none either, but is opened by the user
+  const song = await client.callTool({ name: 'tracker_song', arguments: {} });
+  expect(song.isError).toBe(true);
+  expect(textOf(song)).toContain('Ask the user to press SidTracker there (it needs no project)');
   // the manual needs no project
   expect(textOf(await client.callTool({ name: 'help', arguments: { query: 'start screen' } }))).toContain('User manual');
   await client.close();

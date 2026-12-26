@@ -24,7 +24,7 @@ const insert = <T>(a: readonly T[], i: number, v: T): T[] => [...a.slice(0, i), 
 const movedTo = (from: number, to: number) => (i: number): number => (i === from ? to : i > from && i <= to ? i - 1 : i < from && i >= to ? i + 1 : i);
 const move = <T>(a: readonly T[], from: number, to: number): T[] => insert(without(a, from), to, a[from]);
 /** a name like this one that is not among these: 'Bass' gives 'Bass 2', and that 'Bass 3' */
-function freeName(name: string, taken: readonly string[]): string {
+export function trkFreeName(name: string, taken: readonly string[]): string {
   const stem = name.replace(/ \d+$/, '');
   if (!stem) return name;
   for (let n = 2; ; n++) { const end = ` ${n}`, t = stem.slice(0, 40 - end.length) + end; if (!taken.includes(t)) return t; }
@@ -211,7 +211,7 @@ export function trkNewPatternIn(song: TrkSong, scene: number, ch: number): TrkSo
 export function trkClonePattern(song: TrkSong, pattern: number): TrkSong {
   const p = song.patterns[pattern];
   if (!p || song.patterns.length >= PATTERNS_MAX) return song;
-  return { ...song, patterns: [...song.patterns, { name: freeName(p.name, song.patterns.map(x => x.name)), rows: p.rows }] };
+  return { ...song, patterns: [...song.patterns, { name: trkFreeName(p.name, song.patterns.map(x => x.name)), rows: p.rows }] };
 }
 /** A cell's pattern made its own: when other cells have it too, the cell gets a copy. */
 export function trkUniquePattern(song: TrkSong, scene: number, ch: number): TrkSong {
@@ -238,14 +238,14 @@ export function trkTransposeCell(song: TrkSong, scene: number, ch: number, semit
 export function trkAddScene(song: TrkSong, at = song.scenes.length, rows = song.scenes[song.scenes.length - 1].rows): TrkSong {
   if (song.scenes.length >= SCENES_MAX) return song;
   const names = song.scenes.map(s => s.name), i = fit(at, 0, song.scenes.length), first = `Scene ${song.scenes.length + 1}`;
-  return withScene(song, i, newScene(song, fit(rows, 1, SCENE_ROWS_MAX), names.includes(first) ? freeName(first, names) : first));
+  return withScene(song, i, newScene(song, fit(rows, 1, SCENE_ROWS_MAX), names.includes(first) ? trkFreeName(first, names) : first));
 }
 const withScene = (song: TrkSong, i: number, s: TrkScene): TrkSong => ({ ...song, scenes: insert(song.scenes, i, s), loop: song.loop >= i ? song.loop + 1 : song.loop });
 /** The same scene again, after it; it has the same patterns. */
 export function trkDuplicateScene(song: TrkSong, scene: number): TrkSong {
   const s = song.scenes[scene];
   if (!s || song.scenes.length >= SCENES_MAX) return song;
-  return withScene(song, scene + 1, { ...s, name: freeName(s.name, song.scenes.map(x => x.name)) });
+  return withScene(song, scene + 1, { ...s, name: trkFreeName(s.name, song.scenes.map(x => x.name)) });
 }
 /** A scene taken out (its patterns stay). The last one there is stays. Where the song went round to it, it goes round to
  *  the one that takes its place. */
@@ -312,7 +312,7 @@ export const trkAddInstrument = (song: TrkSong, ins: TrkInstrument = newInstrume
 /** A copy of an instrument, as the last (so no row's number changes). */
 export function trkDuplicateInstrument(song: TrkSong, i: number): TrkSong {
   const x = song.instruments[i];
-  return x && song.instruments.length < INSTRUMENTS_MAX ? { ...song, instruments: [...song.instruments, { ...x, name: freeName(x.name, song.instruments.map(y => y.name)) }] } : song;
+  return x && song.instruments.length < INSTRUMENTS_MAX ? { ...song, instruments: [...song.instruments, { ...x, name: trkFreeName(x.name, song.instruments.map(y => y.name)) }] } : song;
 }
 /** An instrument taken out, the rows numbered after it. `used`: the notes that had it; they stay, without a number, and
  *  are played with the instrument their channel has. The last one there is stays. */
@@ -333,7 +333,7 @@ export const trkAddSample = (song: TrkSong, sample: TrkSample): TrkSong => (song
 /** A copy of a sample, as the last; the two share the sound itself. */
 export function trkDuplicateSample(song: TrkSong, i: number): TrkSong {
   const x = song.samples[i];
-  return x && song.samples.length < SAMPLES_MAX ? { ...song, samples: [...song.samples, { ...x, name: freeName(x.name, song.samples.map(y => y.name)) }] } : song;
+  return x && song.samples.length < SAMPLES_MAX ? { ...song, samples: [...song.samples, { ...x, name: trkFreeName(x.name, song.samples.map(y => y.name)) }] } : song;
 }
 /** A sample taken out, as an instrument is. */
 export function trkDeleteSample(song: TrkSong, i: number): { song: TrkSong; used: number } {
@@ -347,6 +347,20 @@ export function trkMoveSample(song: TrkSong, from: number, to: number): TrkSong 
   if (!song.samples[from] || t === from) return song;
   return { ...renumber(song, 'samples', n => movedTo(from, t)(n - 1) + 1), samples: move(song.samples, from, t) };
 }
+
+// ---- the tempo ------------------------------------------------------------------------------------------------------
+/** The frames of an even and an odd row whose sum is `total`, the even one made `swing` frames longer and the odd one as
+ *  much shorter. A C64 plays a row in whole frames, so an odd sum makes the even rows a frame longer by itself. */
+export function trkSpeedOf(total: number, swing: number): [number, number] {
+  const t = Math.max(SPEED_MIN * 2, Math.min(SPEED_MAX * 2, Math.round(total)));
+  const even = Math.min(SPEED_MAX, t - SPEED_MIN, Math.ceil(t / 2) + Math.max(0, Math.round(swing)));
+  return [even, t - even];
+}
+/** a speed taken apart again: the two rows' frames together, and the swing that was asked for (never below 0) */
+export const trkTempoOf = (speed: readonly [number, number]): { total: number; swing: number } => {
+  const total = speed[0] + speed[1];
+  return { total, swing: Math.max(0, speed[0] - Math.ceil(total / 2)) };
+};
 
 // ---- the whole song -------------------------------------------------------------------------------------------------
 /** One SID or two. The samples' channel stays the last. `dropped`: the second SID's cells that are gone with it (their

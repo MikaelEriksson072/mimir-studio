@@ -169,6 +169,8 @@ Playwright inspector).
 | clips are started live, and unsaved work is asked about before another song is opened (10.10, `sidtracker.spec.ts`) | *Live*: two pads started, the head of voice 2 shows its instrument (*Voice 2: shape Pluck*), *Space* stops all at the next bar and the large *Stop* at once; then a new song with changes that are not saved: *Cancel*, and without saving |
 | a set is recorded live: its sound is saved, and its clips become a scene (10.10, `sidtracker.spec.ts`) | `F4` records, *Space* starts the scene, `F4` ends the set and the music goes on; *The set you recorded* says its bars and its time; *Save the sound (.wav)…* writes 16 bits that are not silent; *Add it to the song as scenes* makes scene 11, *Take 1*, while the music goes on, and *Space* plays it once all is stopped |
 | Add to library in File puts the song among the library's SIDs, once (10.10, `sidtracker.spec.ts`) | a song without notes is not added, and it is said why; the demo song is an RSID in the library's *SIDs*, and added again it is said that it is there already; the *Library* tab shows it |
+| an AI client composes in SidTracker: shown first, made in one step, measured, played, saved and exported (13.11, `mcp-tracker.spec.ts`; core's `mcp-tracker.test.ts` for the notation, the plan and the measuring) | the six tools; a tune of three instruments, three patterns and three scenes declined with `Esc`, then applied, undone and made again; a scene measured; a loop with one voice, stopped; saved, saved over its file, exported as a `.sid`, added to the library; an unsaved song asked about even with *Change without asking*; *Read only* reads and measures, and refuses the rest |
+| SidTracker has the MCP tab's terminal beside the song, where one talks to the client and sees what it makes (10.10 and 13.11, `mcp-tab.spec.ts`) | *MCP* in the bar opens it at the right and the client of the settings starts; what is typed there, `F1` and `Esc` write no note and play nothing; a tune a client makes is applied and seen beside it, and the next words go to the terminal again, also after *Save the song first?*; its edge dragged 60 px and put back; the same text in the panel under the listing and back; at 1000 px the instruments and the scenes are folded, one is asked for, and closed both are as they were; closed with a double-click it stays closed, and *Space* plays |
 | a .sid by someone else is listened to and written down (10.10, `sidtracker.spec.ts`) | a `.sid` with a player of a few bytes opened in the tracker: the report, and its notes in the pattern |
 | colour tables and a sine go into the library from the listing, the Inspector, Memory and the live code of the debugger; the Assembler's tables from its lines and from its debugger, and they come back with Insert block or pasted (10.6, `library-table.spec.ts`) | on the raster demo, the colour table at `$0939` from the listing's menu with 8 colours a frame (16 bytes in `Colour tables`, `row: 8` in `library.json`), `sine_09b5` from the inspector, then with a Debug going on 8 bytes and 32 of the zero page from Memory; the tab's cards, a change of the colours a frame kept, no *Insert in the source…* without an Assembler project; in an Assembler project a block marked `colours=4`, two `.word` lines (kept as words) and a table the program has written to, taken as the debugged machine has it (`05 1e 28`); *Insert in the source…* gives `// @block table colours=4` and its rows, *From the library* words as `_lo` and `_hi` tables, *Copy as source* is pasted; the dialog's list keeps its height |
 | the library is in its tab alone: no choice of a place for it in Settings, the palette and a card's menu show the one picked; the side panel folded for the tab comes back after a restart (10.6, `library.spec.ts`) | a `.64c` and a `.spr` put in the library's folders by hand; Settings → General has *Library folder* and no *Show the library in*, the activity bar no *Library* button; the palette's *Show the library* shows the tab (2 cards) with the side panel folded in; a click on *my font* shows it beside the cards (*Multicolor*, 16 characters a row, `Chars\my font.64c`), the right-click *Show it beside the cards* shows *my sprites* (8 a row), *Close* takes it away, the Listing brings the Explorer back; after a reload on the Library tab the side panel is still folded and comes back on the Listing, also with `kr.libFolded` removed (as the version that kept no fold left it) and `kr.libraryIn` *panel* left from the version with the choice (the tab shown, 2 cards); folded by hand (Ctrl+Shift+B) on the Listing it stays folded after a reload and on Graphics |
@@ -1698,7 +1700,7 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `color-tables.test.ts`). A new template changes the counts in `script-templates-js/py.test.ts`,
     `app-build.spec.ts`, `app-scripts.spec.ts`, `assembler.spec.ts` and `script-series.spec.ts`.
 81. Script blocks over MCP (spec 13.11, Skriptblock): `script_blocks` (read) and `script_block` (write) in core's
-    `mcp-blocks.ts`, the last two of `MCP_TOOLS` (twenty). The tools are pure functions as the others; what only the
+    `mcp-blocks.ts`, two of `MCP_TOOLS`. The tools are pure functions as the others; what only the
     Assembler's view knows goes over `useAsmLink`: `blockInfo()` (the blocks with their states and the scripts a
     block can call: the project's, the library's, the templates as `McpBlockScript`) and `blockRun(ask)`, which
     makes the job (`mcpBlockJob`) and runs the scripts with `runBlockScript` and writes nothing. `App.tsx`
@@ -1709,8 +1711,8 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `blockChainMulticolor`, the labels kept when the last script changes (same name, or the only one of its kind:
     `outKind` is the dialog's `outClass`). A rule changed in one of the two is changed in the other. A new MCP tool
     changes the counts in core's `mcp.test.ts`, `mcp-script.test.ts`, `mcp-library.test.ts` and
-    `mcp-blocks.test.ts`, the list of write tools in `mcp-live.test.ts`, and e2e `mcp.spec.ts` (the names in
-    order), `mcp-script.spec.ts`, `mcp-library.spec.ts` and `mcp-blocks.spec.ts`.
+    `mcp-blocks.test.ts`, the lists of write and act tools in `mcp-live.test.ts`, and e2e `mcp.spec.ts` (the names in
+    order), `mcp-script.spec.ts`, `mcp-library.spec.ts`, `mcp-blocks.spec.ts` and `mcp-tracker.spec.ts`.
 82. Code colours (spec 13.1, Kodens färger): `lib/codecolors.ts` has the schemes (`CODE_PRESETS`, Mimir's `null` =
     the theme's; `MIMIR_DARK`/`MIMIR_LIGHT` must equal tokens.css, which `codecolors.test.ts` checks), the three own
     slots and `codeColorsOf`. The listing takes a scheme as CSS variables on `.listing` from a stylesheet `App.tsx`
@@ -1815,6 +1817,25 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     (`electron/main/save-parts.ts`): never gather it in one array, a long set is some hundred megabytes. What would be
     lost when Mimir closes is told to `askClosing`, and what only has to be written first to `beforeClosing`
     (`lib/closing.ts`), which the window waits for at most 1.5 s.
+89. SidTracker over MCP (spec 13.11, SidTracker): six tools in core's `mcp-tracker.ts`, with how notes and instruments
+    are written in `mcp-tracker-form.ts`. `mcpTrackerPlan` makes the song a call comes to and a line for each change,
+    or the list of all that is wrong, and touches nothing; `lib/mcp-tracker.ts` asks, makes it one step of the
+    tracker's Undo, plays and saves. What `tracker_song` writes has to be read by `tracker_edit` as the same rows and
+    the same instrument: a field added to `TrkInstrument` goes in `trkInstrumentForm` and `trkInstrumentOf` both, and
+    in the tool's schema, and the test that writes every instrument back finds the one that was forgotten. A new thing
+    in a song that a client could get wrong is refused with where it stands, never brought in range quietly. How
+    `tracker_listen` hears is `tracker/listen.ts`: the SID's sound is taken out 25 frames at a time, for `SidChip`
+    keeps only so much that is not taken, and a voice is measured above 100 Hz, for the click as a gate opens is as loud
+    as a weak note. `lib/mcp-tracker.ts` always waits for `loadKept` first, since the tab may never have been shown,
+    and imports nothing of the tab's components; `App.tsx` loads those beside it, for the sign that a song plays.
+90. The MCP terminal beside the song (spec 10.10): `TrkMcp.tsx` holds the terminal `App.tsx` hands to `SidTracker`, and
+    `lib/tracker-mcp.ts` whether it is open and what room it leaves. The terminal is inside `.trk`, whose keys are
+    notes: `lib/terminal.ts` stops its keys at its own element, and whatever takes the focus from it and closes again
+    (`TrkDialog`, `McpApprove`) has to give it back, else the next words are written as notes; a new dialog over the
+    tab does the same. What a part of the tab folds or measures by the window's width asks `trkRoom` or `trkTight`,
+    not `innerWidth`. A hook over two stores (`useInsOff`) makes its selector anew each time: zustand keeps what a
+    selector that stays the same gave until its own store changes. The bar's widths in `tracker-files.css` are measured
+    with the button in it: something more in the bar moves them.
 
 ## Roadmap
 

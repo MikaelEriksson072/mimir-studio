@@ -35,7 +35,7 @@ export function trkSampleMs(song: TrkSong, sample: number, note: number): number
 export const trkSampleRows = (song: TrkSong, sample: number, note: number, frames: number): number => trkSampleMs(song, sample, note) / 1000 * trkClock(song) / trkFrame(song) / frames;
 
 /** the frames each row of the scenes lasts, up to one of them, in a song that is played from its start */
-function rowFrames(song: TrkSong, upTo: number): number[][] {
+export function trkRowFrames(song: TrkSong, upTo: number): number[][] {
   const sets = song.patterns.map(p => p.rows.some(r => r.cmd === CMD.speed));
   let speed: readonly number[] = song.speed, parity = 0;
   return song.scenes.slice(0, upTo + 1).map(s => {
@@ -113,7 +113,7 @@ class Channel {
  *  start. One that a cut ends at once is there too, as long as nothing. */
 export function trkHeard(song: TrkSong, scene: number): TrkHeard[][] {
   if (!song.scenes[scene]) return [];
-  const frames = rowFrames(song, scene), starts: number[] = [0];
+  const frames = trkRowFrames(song, scene), starts: number[] = [0];
   for (const f of frames) starts.push(starts[starts.length - 1] + f.reduce((a, b) => a + b, 0));
   const from = starts[scene], to = starts[scene + 1], line: number[] = [];
   let t = from;
@@ -140,7 +140,7 @@ export function trkHeard(song: TrkSong, scene: number): TrkHeard[][] {
 /** The note that sounds on into a scene from what is played before it: the scenes before it, or as the song goes round its
  *  last ones (null: none does). */
 export function trkRingsInto(song: TrkSong, scene: number, ch: number): { note: number; ins: number; from: number } | null {
-  const frames = rowFrames(song, song.scenes.length - 1), c = new Channel(song, ch);
+  const frames = trkRowFrames(song, song.scenes.length - 1), c = new Channel(song, ch);
   let t = 0;
   const play = (from: number, to: number): void => { for (let q = from; q < to; q++) { c.scene(q, frames[q], t); t += frames[q].reduce((a, b) => a + b, 0); c.run(t); } };
   play(0, scene);
@@ -152,7 +152,7 @@ export function trkRingsInto(song: TrkSong, scene: number, ch: number): { note: 
  *  scene breaks it off (that of its own last note, as it goes round, is roll.ts's to know). A sample that is over by
  *  itself is not counted. */
 export function trkRingsIn(song: TrkSong, pattern: number): boolean {
-  const frames = rowFrames(song, song.scenes.length - 1), { scenes, patterns } = song;
+  const frames = trkRowFrames(song, song.scenes.length - 1), { scenes, patterns } = song;
   for (let ch = 0; ch <= song.sids * 3; ch++) {
     if (!scenes.some(s => s.cells[ch]?.pattern === pattern)) continue;
     const c = new Channel(song, ch), into = (q: number): boolean => scenes[q].cells[ch]?.pattern === pattern && !!c.now && c.now.end === Infinity && (c.now.pattern !== pattern || scenes[c.now.scene].rows % patterns[pattern].rows.length > 0);
@@ -179,7 +179,7 @@ function hadBefore(song: TrkSong, scene: number, ch: number, frames: readonly nu
 /** What the roll's edits have to know of the pattern a scene has for a channel (or is to have: none is there yet). */
 export function trkRollIn(song: TrkSong, scene: number, ch: number): TrkRollIn {
   const { instruments, scenes, patterns } = song, cell = scenes[scene]?.cells[ch] ?? null, played = scenes[scene]?.rows ?? 1, samples = ch === song.sids * 3;
-  const n = cell ? patterns[cell.pattern].rows.length : Math.min(PATTERN_ROWS_MAX, played), line = rowFrames(song, scenes.length - 1), here = line[scene]?.slice(0, n) ?? [6];
+  const n = cell ? patterns[cell.pattern].rows.length : Math.min(PATTERN_ROWS_MAX, played), line = trkRowFrames(song, scenes.length - 1), here = line[scene]?.slice(0, n) ?? [6];
   const of = (f: (i: TrkInstrument) => boolean): ReadonlySet<number> => new Set(instruments.flatMap((i, k) => (f(i) ? [k + 1] : [])));
   // the frames of the row the pattern ends with, or that a scene breaks it off at: the fewest there are anywhere
   let last = here[here.length - 1];

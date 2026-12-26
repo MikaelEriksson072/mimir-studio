@@ -84,7 +84,7 @@ test('MCP: an AI client reads the scripts a block can call, puts a script block 
 
   await test.step('the two tools are listed: one that reads, one that is not read-only', async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(20);
+    expect(tools).toHaveLength(26);
     expect(tools.find(t => t.name === 'script_blocks')!.annotations).toMatchObject({ readOnlyHint: true });
     expect(tools.find(t => t.name === 'script_block')!.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
   });

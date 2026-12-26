@@ -110,7 +110,7 @@ import { refreshMcp, useMcp } from './store/mcp';
 import type { McpCallEvent } from '../shared/mcp';
 import { isLibraryTable, libraryTableText, mcpLibraryAnswer, mcpLibraryAsk, type LibraryDigi } from '@mimir/core';
 import { applyActionsPlan, applyScriptPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, mcpScriptAnswer, mcpScriptAsk, mcpScriptCount, mcpScriptNotRun, mcpScriptOf, mcpScriptPlan, type McpAnswer, type McpContext } from '@mimir/core';
-import { MCP_BLOCK_TOOLS, mcpBlockAnswer, mcpBlockAsk, mcpBlockPlan, mcpScriptBlocks, MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
+import { MCP_BLOCK_TOOLS, MCP_TRACKER_TOOLS, mcpBlockAnswer, mcpBlockAsk, mcpBlockPlan, mcpScriptBlocks, MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
 import { asmMachineOf, useAssembler, type AsmOutTab } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
 import type { LibraryMedia } from '@mimir/core';
@@ -4299,6 +4299,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (MCP_BLOCK_TOOLS.some(t => t.name === e.tool)) return mcpBlocks(e);
     if (e.tool === 'run_script') return mcpScript(e);
     if (e.tool === 'library_add') return mcpLibrary(e);
+    if (MCP_TRACKER_TOOLS.some(t => t.name === e.tool)) return mcpSidTracker(e);
     await analysisSettled();
     const { A: a, R: r, project: p, S: st } = latest.current;
     const ctx: McpContext = { project: p, A: a, R: r, S: st, home: useProject.getState().home, asm: asmModeRef.current, liveMem: () => mcpDebuggerRef.current().info.live?.mem ?? null };
@@ -4402,6 +4403,27 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     const n = done.added.length;
     if (n) toast(`${e.client} added ${n} file${n === 1 ? '' : 's'} to the library over MCP: ${done.added.slice(0, 3).join(', ')}${n > 3 ? `, and ${n - 3} more` : ''}`, 'ok');
     return mcpLibraryAnswer(plan, 'done', { files: done.added, ...(done.error ? { error: done.error } : {}) });
+  };
+  /** SidTracker's tools (lib/mcp-tracker.ts, which comes with the tab): the song there is read, changed as annotate changes
+   *  the project, played and saved. What was done is seen in its tab, but not while the MCP terminal is in view in
+   *  another one: that is where the user is typing (beside the song the tab is shown already). */
+  const mcpSidTracker = async (e: McpCallEvent): Promise<McpAnswer> => {
+    // (the tab's own code is loaded too: its sign that a song plays, with how to stop it, is there from then on)
+    const [t, u] = await Promise.all([import('./lib/mcp-tracker'), import('./lib/tracker-ui'), import('./components/tracker/SidTracker')]);
+    u.trkUi.toast = toast;
+    return t.mcpTracker(e, {
+      access: latest.current.S.mcpAccess,
+      show: must => { if (!must && document.querySelector('.mcp-term')?.getClientRects().length) return; setUi({ tab: 'tracker' }); setDrawer(null); },
+      yes: async tracker => {
+        const log = useMcp.getState();
+        log.moved(e.id, 'asking');
+        const yes = await new Promise<boolean>(answer => { log.ask({ id: e.id, client: e.client, tracker, answer }); });
+        useMcp.getState().asked(e.id);
+        // (a call its client gave up is said so, not as declined; one that was allowed goes on)
+        if (useMcp.getState().calls.find(c => c.id === e.id)?.state === 'asking') useMcp.getState().moved(e.id, yes ? 'running' : 'declined');
+        return yes;
+      },
+    });
   };
   const mcpCallRef = useRef(mcpCall); mcpCallRef.current = mcpCall;
   useEffect(() => { setMcpHost(e => mcpCallRef.current(e)); return () => setMcpHost(null); }, []);
@@ -6731,6 +6753,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...(userScripts.length ? [{ id: 'script-full', label: scriptsFull ? 'Leave the script editor\'s full screen (the rest of the window comes back)' : 'Script editor in full screen: it gets the whole window until you leave it', key: 'Alt+Enter',
       run: () => { useScripts.getState().set({ full: !scriptsFull, ...(scriptsFull ? {} : { dash: false }) }); if (!scriptsFull) setUi({ tab: 'scripts' }); } }] : []),
     { id: 'tab-tracker', label: 'Open SidTracker: write SID music and play it live, with instruments drawn as curves', run: () => { setUi({ tab: 'tracker' }); setDrawer(null); } },
+    ...(kr ? [{ id: 'tracker-mcp', label: 'SidTracker: the AI client in a terminal beside the song (MCP)', run: () => { setUi({ tab: 'tracker' }); setDrawer(null); void import('./lib/tracker-mcp').then(t => t.showTrkMcp(true)); } }] : []),
     { id: 'tracker-stop', label: 'SidTracker: stop what plays', run: () => useTabSound.getState().stop?.() },
     { id: 'tracker-new', label: 'SidTracker: a new song', run: () => inTracker(t => t.newTrk()) },
     { id: 'tracker-open', label: 'SidTracker: open a song… (.mtrk)', run: () => inTracker(t => t.openTrk()) },
@@ -7902,7 +7925,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               {tab === 'guide' && <ScriptGuide wide onClose={closeGuideTab} onSwitch={guideBesideCode} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'manual' && <Manual onClose={closeManual} onSavePdf={kr ? saveManualPdf : null} ask={manualAsk} onGuide={(doc, anchor) => openGuideTab(anchor ? { anchor, doc } : null)} />}
-              {tab === 'tracker' && <SidTracker toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} />}
+              {tab === 'tracker' && <SidTracker toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} mcp={kr ? () => mcpTerminal(true) : undefined} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onInsert={asmMode ? insertLibrary : null} onCopySource={copyLibrarySource} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
               {tab === 'scripts' && <ScriptsView scripts={userScripts} checks={scriptChecks} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}

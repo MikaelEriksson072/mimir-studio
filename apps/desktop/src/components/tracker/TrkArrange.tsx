@@ -17,6 +17,7 @@ import { onePress, putAway, trkChannelName, trkColour, trkUi } from '../../lib/t
 import { PIC_H, cloneInCell, goScene, letFree, notePicture, patternName, patternNo, sayMoved, sayRows, soundingAt, transposePattern, useTrkEdit, type PopAt, type SongPlace } from '../../lib/tracker-typing';
 import { rollLonger } from '../../lib/tracker-roll';
 import { lengthText, useSongLength } from '../../lib/tracker-length';
+import { trkTight, useTrkMcp } from '../../lib/tracker-mcp';
 import { arrangeOff, foldArrange, isNarrow } from '../../lib/tracker-perform';
 import { Splitter } from '../Splitter';
 
@@ -257,8 +258,9 @@ function RowsField({ rows, set, label }: { rows: number; set: (n: number) => voi
   );
 }
 
-const resized = (f: () => void) => { window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); };
+const resized = (f: () => void) => { const end = useTrkMcp.subscribe(f); window.addEventListener('resize', f); return () => { end(); window.removeEventListener('resize', f); }; };
 export function TrkArrange() {
+  useTrkMcp(() => trkTight('arrange', trk()));
   const narrow = useSyncExternalStore(resized, isNarrow), folded = useTracker(s => arrangeOff(s, narrow)), own = useTracker(s => s.sizes.arrange), sids = useTracker(s => s.song.sids), width = useMemo(() => own ?? widthOf(), [own, sids]);
   const size = (d: number) => { const { sizes } = trk(); setPref('sizes', { ...sizes, arrange: Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, (sizes.arrange ?? widthOf()) + d)) }); };
   if (folded) return <Folded />;

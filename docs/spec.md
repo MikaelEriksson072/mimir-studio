@@ -202,6 +202,7 @@ mimir-studio/
 │     ├─ components/ScreenEdit.tsx       skärmeditorn: fönstret där en textskärm ritas och skrivs, i debugläget och i ett Assembler-projekt (10.9)
 │     ├─ components/tracker/              SidTracker: fliken, mönstren, arrangemanget, livevyn, instrumentets ritbord, samplingarna, den inspelade spelningen, MIDI-inlärningen, export och import (10.10)
 │     ├─ store/tracker.ts, lib/tracker-*.ts   SidTracker: låten och dess steg, tangenterna, MIDI, inspelningen, den hållna låten, filerna, det som ritas (10.10)
+│     ├─ lib/mcp-tracker.ts        SidTrackers MCP-verktyg i fönstret: låten ändrad, spelad, mätt och dess filer (13.11)
 │     ├─ components/TabSound.tsx, lib/tab-keys.ts   flikens tecken att SidTracker spelar, med Stop, och tangenterna som är trackerns var fokus än står (10.10)
 │     ├─ workers/{tracker, tracker-files}.worker.ts   SidTracker: ljudet och inspelningen av det, och export och import vid sidan av fönstret (10.10)
 │     ├─ store/asmlink.ts          Assembler-projektet i projektfönstret: programmet till vyerna, visa en rad, Run (10.7)
@@ -232,6 +233,7 @@ mimir-studio/
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
 │  ├─ src/screen-doc.ts            skärmeditorn: en textskärm som dokument, verktygen, stegen, källkoden, en skärm i källan och i en debuggad maskin (10.9)
 │  ├─ src/tracker/                 SidTracker: låten, motorn, ljudet, 6510-spelaren, export och import av .sid, tagningarna, de färdiga ljuden (10.10)
+│  ├─ src/mcp-tracker.ts, mcp-tracker-form.ts   SidTrackers MCP-verktyg: vad en klient ber om blir en låt; noterna och instrumenten som text (13.11)
 │  ├─ src/library-import.ts        bibliotekets Import: vilka sorter en fil kan vara, och filen som biblioteket har den (10.6)
 │  ├─ src/library-tables.ts        bibliotekets färgtabeller och tabeller: ramarna, värdena, som block och som rader i en källa (10.6)
 │  ├─ src/code-library.ts          makro- och kodbiblioteken: filformatet, makrona i en kod, kod gjord till makro, anropen, bokstavsgrupperna, sökningen (10.8)
@@ -9610,6 +9612,7 @@ skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Do
 En **SID-tracker** för levande spelningar (2026-12-24), i en egen flik efter *Library*. Den är ordnad som en vanlig
 tracker (mönster, noter, kommandon), men ljuden ritas som kurvor med handtag i stället för att skrivas i tabeller, och
 allt kan ändras medan låten spelar. Den skriver och läser `.sid`, är gjord för en eller två SID:ar och spelar samplingar.
+En AI-klient kan komponera i den över MCP: 13.11, *SidTracker*.
 
 Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fönster), gränssnittet
 `apps/desktop/src/components/tracker/` med `lib/tracker-*.ts` (det som går att prova utan fönster),
@@ -9665,7 +9668,8 @@ Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fö
 **Fliken** har en rad överst, instrumenten och samplingarna till höger (eller till vänster, se *Instrumentlistan*),
 pianot nederst (tangenter, mus, MIDI) och **instrumentets ritbord** under de tre vyerna. Raden har *File*, låtens namn (en prick när den har ändringar som inte är
 sparade), Play, var låten är, farten, *Edit*/*Piano roll*/*Live*, oktav, steg, följ, ångra, SID:arna och ljudet
-(*Sound*: volym, bredd, fördröjning 10–200 ms); det som inte får plats i ett smalt fönster ligger under *More*.
+(*Sound*: volym, bredd, fördröjning 10–200 ms) och sist *MCP* (AI-klienten bredvid låten, se nedan); det som inte får
+plats i ett smalt fönster ligger under *More*, utom *MCP*, som alltid syns.
 Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låten hör inte till projektet.
 
 - **Var man börjar** (`TrkFirst.tsx`): över en ny låt som inget gjorts med ligger kortet *Where to begin*, med
@@ -9711,6 +9715,20 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
   hjälpen om tangenterna). Andra trycket i ett dubbelklick på det som flyttar eller fäller in listan eller scenerna gör
   ingenting: där de stod är då en rösts *Solo*, tempot eller Lives *Record*. En osynlig platta, 14 px, tar det
   (`onePress`; till dess pekaren har rörts, som längst 0,5 s).
+- **AI-klienten bredvid låten** (2026-12-26; användaren: "kan du göra det möjligt att se mcp knappen direkt i Sid
+  tracker?"). *MCP* sist i raden öppnar MCP-flikens terminal (13.11) längst till höger under raden, bredvid allt annat i
+  alla tre vyerna (`TrkMcp.tsx`, `lib/tracker-mcp.ts`), och stänger den; kommandopaletten har den också. Det är samma
+  terminal som i bottenpanelen och i Assemblerns utdata: den flyttas hit med det som står i den, och klienten går vidare
+  när den stängs. Den är 34 % bred, 380–620 px, eller som kanten dras (`sizes.mcp`, sparad; dubbelklick: som från
+  början), minst 320 px och med minst 480 px kvar åt trackern. Att den är öppen sparas inte till nästa start, för den
+  startar ett program. Öppnad för hand har terminalen tangenterna, och det som skrivs där når aldrig trackern: ingen not
+  skrivs, inget spelas. Ett klick i trackern eller att stänga terminalen ger dem tillbaka. Frågar Mimir om en ändring
+  (13.11) eller trackern om en osparad låt medan terminalen har tangenterna, får den dem igen efter svaret, för annars
+  vore nästa ord noter. Lämnar terminalen mindre än 370 px åt mönstren, noterna eller Lives pads fälls instrumentlistan in,
+  och räcker inte det scenerna också (`trkTight`); pilen på var och en tar fram den ändå, och när terminalen stängs är
+  båda som förut. I webbläsaren finns knappen inte. **Mina val, inte användarens ord:** att knappen öppnar samtalet
+  bredvid låten och inte bara går till MCP-fliken; platsen till höger; bredderna; att listorna fälls in; att den är stängd
+  vid varje start.
 - **Edit**: arrangemanget till vänster, mönstren i mitten (en kolumn per kanal, med tonerna ritade bredvid texten),
   och en rad under som säger i ord vad raden vid markören gör, med reglage för kommandot.
 - **Piano roll** (2026-12-26; användaren ville ha "ett till skapar läge ... piano roll ... varje voice har en egen piano
@@ -16469,8 +16487,9 @@ skärmen, Assemblerns filer och bygget (*Steg 2* nedan; användaren skrev "Bygg 
 om steg 3: "`run_script`, och eventuellt `mimir mcp` på kommandoraden för analys utan att appen är öppen", och om
 verktyget: "ett JavaScript- eller Python-skript med hela skript-API:t", "Det körs i safe mode som standard och svarar
 med utskriften och listan över vad det skulle göra". Efter de tre stegen kom `library_add`, som lägger programmets
-musik och grafik i biblioteket (*Biblioteket* nedan, 2026-12-20), och `script_blocks` och `script_block`, som läser
-och skriver Assemblerns skriptblock (*Skriptblock* nedan, 2026-12-21).
+musik och grafik i biblioteket (*Biblioteket* nedan, 2026-12-20), `script_blocks` och `script_block`, som läser
+och skriver Assemblerns skriptblock (*Skriptblock* nedan, 2026-12-21), och sex verktyg för SidTracker, som låter en
+klient göra instrument och komponera (*SidTracker* nedan, 2026-12-26).
 
 **Servern** (`electron/main/mcp.ts`, `McpService`). HTTP på `127.0.0.1`, port 6464 om inget annat ställs in,
 sökvägen `/mcp` ("streamable HTTP"). Protokollet är det officiella SDK:t `@modelcontextprotocol/server` 2.6
@@ -16857,12 +16876,77 @@ tjugo), bara i ett Assembler-projekt.
   `mcp-live.test.ts` (verktygen som ändrar) och e2e `mcp.spec.ts`, `mcp-script.spec.ts`, `mcp-library.spec.ts`.
   Inte provat: ett anrop från den riktiga Claude Code.
 
+**SidTracker: `tracker_song`, `tracker_sounds`, `tracker_edit`, `tracker_listen`, `tracker_play` och `tracker_file`**
+(tillagt 2026-12-26; användarens ord: "integrera SidTracker med mcp alla grundläggande funktioner. Inklusive skapa
+music och instrument."). Sex verktyg till (`packages/core/src/mcp-tracker.ts`: `MCP_TRACKER_TOOLS`, sist i
+`MCP_TOOLS`, som är tjugosex) arbetar på låten som är öppen i SidTracker (10.10). Låten hör inte till projektet, så
+de fungerar med vilket projekt som helst öppet, också ett Assembler-projekt, och utan att fliken visas.
+- **`tracker_song` läser.** Utan argument: titeln, filen och om den är sparad, tempot, längden, vad som spelar,
+  scenerna i ordning med rösternas mönster, mönstren, instrumenten och samplingarna. Med `scene`, `patterns` eller
+  `instruments`: dem i sin helhet, skrivna som `tracker_edit` tar dem, och för en scen vad som låter ihop på varje
+  slag.
+- **`tracker_sounds`**: de färdiga instrumenten och samplingarna, en rad var, och hur musik för tre röster sätts ihop;
+  med `name` ett av dem i sin helhet.
+- **`tracker_edit` ändrar.** Klienten anger vad låten ska ha, inte vilka knappar som gör det: `song` (titel, tempo i
+  `bpm` eller rutor per rad, sväng, takt, volym, en eller två SID:ar och deras modell, slingan), `instruments`,
+  `samples` (ur de fyra färdiga, eller de som finns), `patterns`, `scenes`, `order` (hela arrangemanget på nytt; en
+  scen som nämns två gånger blir en till med samma mönster), `delete` och `clean_up`. En sak nämns med sitt nummer;
+  ett nummer mer än det sista, eller inget, gör en ny, och det som inte nämns står kvar. Ett helt stycke går i ett
+  anrop. Allt eller inget: är något fel görs inget, och svaret räknar upp allt som är fel, med var det står.
+  - *Noter* är text med ett ord per rad: `C-4`, `C-4:05` (instrumentet), `C-4:05:40F` (ett kommando också), `C-4::40F`,
+    `.` (inget), `=` (släpp), `.*12` (tolv sådana). `|` är bara för ögat, och en rad får börja med numret på sin
+    första rad (`16:`), som kontrolleras, så att en not för mycket i en takt sägs i stället för att flytta resten.
+    `at` lägger noterna från en rad och låter de andra stå.
+  - *Ett instrument* är ett objekt med allt ritbordet har: kuvertet, omstarten, stegen (vågform och tonhöjd per ruta),
+    pulsbredden, filtret, vibratot, stämningen och tonhöjdskurvan. `from` börjar från ett färdigt ljud eller ett
+    instrument i låten. Det `tracker_song` ger går att skicka tillbaka och blir samma instrument.
+- **`tracker_listen` mäter.** En klient hör inte. Låten spelas tyst i minnet på Mimirs egen SID
+  (`tracker/listen.ts`, i filernas worker) och svaret säger för en scen varje rösts nivå takt för takt, noterna som är
+  så gott som tysta och om ljudet slår i taket; för ett instrument vågform, tonhöjd, nivå och ljushet genom en not, och
+  när det tystnar; för hela låten nivån scen för scen. En nots nivå är den i de starkaste fönstren på 20 ms ovanför
+  100 Hz, så att knäppen när en not börjar inte räknas som en ton.
+- **`tracker_play`** spelar för användaren: hela låten eller från en scen, en scen runt, runt, eller en enda ton av ett
+  instrument eller ett färdigt ljud; `voices` låter bara vissa röster höras (trackerns egen Mute). `stop` tystnar.
+- **`tracker_file`**: `new`, `demo`, `open`, `save`, `save_as`, `export` (`.sid`, `.prg`, `.asm`, `.wav`, som
+  exportrutan gör dem när den öppnas) och `library`. En klient anger aldrig en sökväg: var en fil läses och skrivs
+  väljer användaren i Windows dialog, och bara `save` till låtens egen fil går utan den. En låt som inte är sparad
+  släpps aldrig utan trackerns egen fråga (*Save the song first?*), vad inställningen än säger.
+- **Livespelningen är användarens.** Medan ett set spelas in vägras `tracker_play` helt och `new`, `demo` och `open`;
+  medan clips spelar live utan inspelning får en klient bara stoppa dem.
+- **Rättigheten.** `tracker_edit` och `tracker_file` är verktyg som ändrar (`write`): med *Read only* vägras de, med
+  *Ask before each change* frågas användaren först, med *Change without asking* görs de direkt, med en notis.
+  `tracker_play` handlar utan att ändra (`act`) och vägras bara med *Read only*. Dialogen (`McpApproveTracker` i
+  `Mcp.tsx`, `McpAsk.tracker`) visar klienten, skälet och en rad per instrument, mönster och scen, med vad som var
+  förut; för filerna säger den vad som ska göras. Där Windows dialog eller trackerns egen fråga ändå kommer frågas inte
+  två gånger. Ändrades låten medan dialogen var uppe görs inget, och klienten får veta det.
+- **I fönstret** (`apps/desktop/src/lib/mcp-tracker.ts`, laddad med fliken; `mcpSidTracker` i `App.tsx`): en ändring
+  är ett steg i trackerns Undo (*MCP: 10 changes by …*). Efteråt visas SidTracker-fliken med scenen eller instrumentet
+  som gjordes, men inte när klientens egen terminal (MCP-fliken) syns i en annan vy: där skriver användaren.
+  Bredvid låten har man båda med *MCP* i SidTrackers rad (10.10). Låten som hölls sedan sist (`loadKept`) hämtas före varje anrop. Med startskärmen uppe säger
+  svaret att användaren kan välja SidTracker där.
+- **Mina val, inte användarens ord:** vad som är grundläggande: låten, instrumenten, mönstren, scenerna, tempot, de
+  färdiga ljuden, spela, filerna; att livevyn, spelningens inspelning, MIDI, egna samplingar ur ljudfiler och
+  `.mins`-filer inte är med; sex verktyg och deras namn; att klienten anger resultatet och inte stegen; notskriften;
+  allt eller inget; `tracker_listen` (användaren bad inte om det, men utan det vet en klient inte att en röst är tyst);
+  att uppspelning inte frågas om; att klienten aldrig anger en sökväg; att fliken visas efteråt men inte framför
+  terminalen; gränserna (64 instrument och 64 mönster i ett anrop); att `mimir mcp` inte har verktygen.
+- **Tester.** `packages/core/test/mcp-tracker.test.ts` (26: verktygen sist bland de tjugosex; noterna lästa, skrivna
+  och lästa igen på slumpade mönster, och allt som är fel i dem med var det står; varje färdigt instrument och slumpade
+  andra tillbaka som sig själva; ett helt stycke i ett anrop, tempot, två SID:ar, samplingarna, ordningen, det som tas
+  bort; 200 slumpade anrop som alltid lämnar en låt i ordning; mätningen av en scen, tysta noter och ett instrument).
+  `e2e/mcp-tracker.spec.ts` (1, den byggda appen och den officiella klienten: verktygen; låten läst utan att fliken
+  visats; allt som är fel i ett anrop utan att användaren frågas; ett stycke nekat med Esc, sedan gjort med **Apply**,
+  ångrat och gjort om; mätt; spelat runt med en röst och stoppat; sparat, sparat över sin fil, exporterat som `.sid`,
+  lagt i biblioteket; *Change without asking*, där en osparad låt ändå frågas om; ett set som spelas in får vara i fred; *Read only* vägrar men läser och
+  mäter). Räkningen av verktyg är ändrad i de andra MCP-testen. Inte provat: ett anrop från den riktiga Claude Code,
+  och ingen har lyssnat på det en klient gjort.
+
 **MCP-fliken: en AI-klient i en terminal** (tillagd 2026-12-19; användarens ord: "lägg till en mcp tab på både
 re-assembler och assembler. Det skall vara ett terminal fönster, I settings skall användaren kunna sätta vilken llm
 client som skall användas och då starta med rätt klient, claude skall vara standard. Om du inte vet hur man starta
 upp dom andra, låt användaren då skriva in i settings hur det skall starta upp."). Fliken **MCP** finns i
 återassemblerarens bottenpanel (efter de andra, `BottomTab` `'mcp'`) och i Assemblerns utdata (`AsmOutTab` `'mcp'`,
-sist). Den är en terminal i fönstret (`components/McpTerminal.tsx`, `lib/terminal.ts`: xterm.js 6 med
+sist); i SidTracker öppnar *MCP* i raden samma terminal bredvid låten (10.10, 2026-12-26). Den är en terminal i fönstret (`components/McpTerminal.tsx`, `lib/terminal.ts`: xterm.js 6 med
 `@xterm/addon-fit`) med den AI-klient Settings säger, startad i projektets mapp och redan kopplad till Mimirs
 MCP-server.
 - **Terminalen** (`electron/main/pty.ts`, `PtyService`): ett skal i en pseudoterminal (`node-pty` 1.1, ConPTY på
@@ -16907,7 +16991,7 @@ MCP-server.
   installationskommandot i terminalen och kör det; **Another client…**), inställningarna har ändrats sedan start,
   servern har slagits på eller av sedan dess, nyckeln har bytts (klienten avvisas tills den startas om), eller
   projektet som är öppet är ett annat än mappen den kör i. Terminalen är en för hela fönstret: den flyttas mellan
-  de två flikarna och kör vidare när fliken inte visas (en annan flik, ett annat projekt). Tangenterna i terminalen
+  de två flikarna och SidTracker och kör vidare när fliken inte visas (en annan flik, ett annat projekt). Tangenterna i terminalen
   stannar där (F1, Ctrl+P och appens andra kortkommandon gör inget när terminalen har fokus); Ctrl+C kopierar en
   markering och skickar annars Ctrl+C, Ctrl+Shift+C kopierar, Ctrl+V klistrar in. Färgerna följer temat.
 - **Paketeringen**: `node-pty` packas upp ur `app.asar` (`asarUnpack`, dess `.exe` och DLL:er kan inte köras inifrån
@@ -16930,11 +17014,14 @@ registrets `PATH` efter appens utan dubbletter, inloggningsskalet utanför Windo
 `.ps1`, `reg.exe`:s svar med variablerna satta).
 `apps/desktop/test/pty.test.ts` (5: fyra med en låtsad pty: filerna och kommandoraden, nyckeln aldrig på raden,
 servern av, en ny start som avslutar den förra, ägaren, utdata samlad, slut; och en med den riktiga `node-pty` och
-PowerShell). `e2e/mcp-tab.spec.ts` (2, den byggda appen: i återassembleraren servern av, **Switch the server on and
+PowerShell). `e2e/mcp-tab.spec.ts` (3, den byggda appen: i återassembleraren servern av, **Switch the server on and
 start Other**, ett eget kommando som anropar `project_overview` med `MIMIR_MCP_KEY` och får 200, nyckeln inte
 synlig, anropet i aktivitetslistan, skrivet i terminalen, F1 öppnar inte kommandopaletten, en annan flik och
 tillbaka med texten kvar, Stop och Restart, ändrade inställningar och Restart; i ett Assembler-projekt fliken i
-utdata som startar i projektets mapp, svaret och skrivet). Provat för hand med den riktiga Claude Code 2.1.353 i
+utdata som startar i projektets mapp, svaret och skrivet; i SidTracker *MCP* i raden, klienten som startar bredvid
+låten, skrivet utan att en not kommer till, en ändring som godkänns och ses bredvid, tangenterna som är terminalens
+efter Mimirs och trackerns frågor, kanten, samma terminal i bottenpanelen och tillbaka, listorna som fälls in i ett
+mindre fönster, stängd med *Space* som spelar). Provat för hand med den riktiga Claude Code 2.1.353 i
 den byggda appen: fliken startade den med `--mcp-config`, och `/mcp` visade `mimir` med 17 verktyg.
 
 ## 14. UI/UX-specifikation

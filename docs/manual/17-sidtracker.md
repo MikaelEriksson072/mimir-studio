@@ -9,6 +9,9 @@ It is the **SidTracker** tab, always there and in every kind of project; the sta
 song belongs to no project: it is a file of its own, and Mimir keeps the song you have open until the next start, saved
 or not.
 
+An AI assistant connected to Mimir can compose here too: it makes instruments, writes notes and puts scenes together,
+and you say yes to each change. **MCP** in the bar opens it [beside the song](#the-ai-client-beside-the-song).
+
 A few words that are used all through this part:
 
 | Word | What it is |
@@ -87,6 +90,7 @@ callouts:
 12. Undo and Redo
 13. the SIDs
 14. the volume
+15. MCP
 -->
 ![SidTracker's bar while the demo song plays](images/sidtracker-bar.png)
 
@@ -106,10 +110,43 @@ callouts:
 12. **Undo** and **Redo** — their tips say what they take back. The last 300 changes can be undone.
 13. **The SIDs** — one or two, the model of each, and PAL or NTSC. See [Two SIDs](#two-sids).
 14. **The volume** — the volume in Mimir and a level meter. It is not a part of the song.
+15. **MCP** — the AI client in a terminal beside the song. See [below](#the-ai-client-beside-the-song).
 
 The loudspeaker, **Sound**, has the same volume, the **Delay** from a key to its sound, and with two SIDs their
 **Width**. A short delay is best to play by hand. If the sound crackles, make it longer. In a narrow window some of the
 bar's parts are in **More**.
+
+### The AI client beside the song
+
+Click **MCP** at the end of the bar. A terminal opens at the right, in all three views, with the AI client chosen in
+Settings: Claude Code, as Mimir comes. Write to it as in a chat, "Make a dark bass and four bars in D minor", and see and
+hear what it makes in the song beside it. Click **MCP** again to close the terminal.
+
+<!-- shot: sidtracker-mcp
+setup: as sidtracker-window, then MCP in the bar, with the server off as Mimir comes
+area: the whole window
+callouts:
+1. MCP in the bar
+2. what runs in the terminal
+3. switch the server on and start the client
+4. the edge between the song and the terminal
+-->
+![SidTracker with the MCP terminal open beside the demo song, before the server is switched on](images/sidtracker-mcp.png)
+
+1. **MCP** — opens and closes the terminal.
+2. What runs in it: the client, and *connected to Mimir* when it has Mimir's tools.
+3. **Switch the server on and start …** — the first time only. From then on the client starts by itself when you open the
+   terminal.
+4. **The edge** — drag it to give the terminal more or less room. A double-click puts it back.
+
+It is the same terminal as in [Mimir's MCP tab](16-ai-clients.md#in-mimirs-mcp-tab): what you have said there is here too,
+and the client goes on when you close it or show another tab.
+
+What you type in the terminal goes to the client. Click in the song, or close the terminal, and the keys are SidTracker's
+again: notes, `Space` and the rest. In a small window the instruments and the scenes are folded while the terminal is
+open. The arrow at the top of each shows it again.
+
+What a client can do with a song is in [Music in SidTracker](16-ai-clients.md#music-in-sidtracker).
 
 ### Tempo
 

@@ -6,6 +6,7 @@ import { trkAddScene, trkChannels, trkNewPatternIn, trkVoices, type TrkSong } fr
 import { do_, edit, editDone, launchClip, launchScene, setMuted, setPref, stopSong, trk, useTracker, useTrkNow } from '../store/tracker';
 import { trkOpen, trkTell } from './tracker-audio';
 import { channelSounds, noPads, padsNow, padState, sceneBegan, somePlays, soundsMoved, speedFor, speedStep, tapped, type TrkPads } from './tracker-clips';
+import { keepSide, trkRoom, trkTight, useTrkMcp } from './tracker-mcp';
 import { trkUi } from './tracker-ui';
 
 export interface LiveState {
@@ -30,10 +31,17 @@ export const foldFoot = (off = !footOff(trk())): void => { const { view, sizes }
 export const pianoOff = (s: Folds): boolean => !!(s.view === 'edit' ? s.sizes.pianoOff : s.sizes[`${s.view}PianoOff`] ?? 1);
 export const foldPiano = (off = !pianoOff(trk())): void => { const { view, sizes } = trk(); setPref('sizes', { ...sizes, [view === 'edit' ? 'pianoOff' : `${view}PianoOff`]: off ? 1 : 0 }); };
 /** Whether the scenes at the left are folded to their numbers: the piano roll has a choice of its own, where they are in a
- *  narrow window until they are asked for. */
-export const isNarrow = (): boolean => window.innerWidth < 1240;
-export const arrangeOff = (s: Folds, narrow = isNarrow()): boolean => !!(s.view === 'roll' ? s.sizes.rollArrangeOff ?? (narrow ? 1 : 0) : s.sizes.arrangeFolded);
-export const foldArrange = (off: boolean): void => { const { view, sizes } = trk(); setPref('sizes', { ...sizes, [view === 'roll' ? 'rollArrangeOff' : 'arrangeFolded']: off ? 1 : 0 }); };
+ *  narrow window until they are asked for (the MCP terminal beside them makes it narrower, and folds them in all three
+ *  views where it leaves too little room). */
+export const isNarrow = (): boolean => trkRoom() < 1240;
+export const arrangeOff = (s: Folds, narrow = isNarrow()): boolean => trkTight('arrange', s) || !!(s.view === 'roll' ? s.sizes.rollArrangeOff ?? (narrow ? 1 : 0) : s.sizes.arrangeFolded);
+export const foldArrange = (off: boolean): void => { const { view, sizes } = trk(); keepSide('arrange', !off); if (off && trkTight('arrange', trk())) return; setPref('sizes', { ...sizes, [view === 'roll' ? 'rollArrangeOff' : 'arrangeFolded']: off ? 1 : 0 }); };
+/** Whether the list of instruments is folded: as it was left, and where the MCP terminal leaves too little room for it. */
+export const insOff = (s: Folds): boolean => trkTight('ins', s) || !!s.sizes.insFolded;
+/** the same in a part of the tab, which is drawn again as either changes (a selector made anew each time, for what one that
+ *  stays the same gave before is kept as long as the tracker's own state is the same) */
+export const useInsOff = (): boolean => { useTrkMcp(() => trkTight('ins', trk())); return useTracker(s => insOff(s)); };
+export const foldIns = (off: boolean): void => { keepSide('ins', !off); if (!off || !trkTight('ins', trk())) setPref('sizes', { ...trk().sizes, insFolded: off ? 1 : 0 }); };
 /** Whether the instruments stand at the left, beside the scenes: in all three views, as it is one list. */
 export const insLeft = (s: Pick<Folds, 'sizes'>): boolean => !!s.sizes.insLeft;
 

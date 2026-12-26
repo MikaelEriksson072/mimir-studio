@@ -10,7 +10,7 @@ import { trk, useTracker } from '../../store/tracker';
 import { addInstrument, addSample, homeNote, homeOctave, pickInstrument, pickSounds, putInstrument, tryOver, trySound, type PresetsFor } from '../../lib/tracker-bring';
 import { instrumentPath, samplePath } from '../../lib/tracker-instruments';
 import { keyNote } from '../../lib/tracker-notes';
-import { insLeft } from '../../lib/tracker-perform';
+import { insLeft, useInsOff } from '../../lib/tracker-perform';
 import { backToKeys, inField, putAway, soundsHaveKeys, watchParts } from '../../lib/tracker-ui';
 import { Icon } from '../../lib/icons';
 import { cx, store } from '../../lib/util';
@@ -29,7 +29,7 @@ const hex2 = (n: number): string => n.toString(16).toUpperCase().padStart(2, '0'
 export function TrkPresets({ group: first, replace, top, onClose }: PresetsFor & { onClose: () => void }) {
   const [group, setGroup] = useState<Group>(first), [at, setAt] = useState<Sound | null>(null), [hover, setHover] = useState(() => store.get<boolean>(HOVER, false) === true);
   const box = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null), wait = useRef(0), down = useRef(new Map<string, number>());
-  const song = useTracker(s => s.song), ins = useTracker(s => s.ins), n = replace || ins, left = useTracker(insLeft), folded = useTracker(s => !!s.sizes.insFolded), view = useTracker(s => s.view);
+  const song = useTracker(s => s.song), ins = useTracker(s => s.ins), n = replace || ins, left = useTracker(insLeft), folded = useInsOff(), view = useTracker(s => s.view);
   const shown = useMemo(() => sounds().filter(s => (group === 'All' ? !replace || !s.sample : s.group === group)), [group, replace]);
   const groups: Group[] = ['All', ...TRK_PRESET_GROUPS, ...(replace ? [] : ['Samples' as const])];
 

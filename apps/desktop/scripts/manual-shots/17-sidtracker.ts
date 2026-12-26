@@ -71,6 +71,25 @@ export const SHOTS: Shot[] = [
       { at: page => page.locator('.trk-undo'), place: 'bottom' },
       { at: page => page.locator('.trk-bar .trk-sidpop'), place: 'bottom' },
       { at: page => page.locator('.trk-vol'), place: 'bottom' },
+      { at: page => bar(page).getByRole('button', { name: 'MCP', exact: true }), place: 'bottom' },
+    ],
+  },
+  {
+    // (the server off, as the app comes: nothing is started)
+    name: 'sidtracker-mcp',
+    start: 'empty',
+    setup: async ({ page }) => {
+      await demoSong(page);
+      await playScene(page, 3, 2);
+      await bar(page).getByRole('button', { name: 'MCP', exact: true }).click();
+      await page.getByRole('region', { name: 'MCP terminal' }).getByRole('button', { name: /^Switch the server on and start/ }).waitFor();
+      await page.waitForTimeout(1500);
+    },
+    callouts: [
+      { at: page => bar(page).getByRole('button', { name: 'MCP', exact: true }), place: 'bottom' },
+      { at: page => page.getByRole('region', { name: 'MCP terminal' }).getByRole('status'), place: 'right' },
+      { at: page => page.getByRole('button', { name: /^Switch the server on and start/ }), place: 'bottom' },
+      { at: page => page.locator('.trk-mcp-split'), place: 'right' },
     ],
   },
   {

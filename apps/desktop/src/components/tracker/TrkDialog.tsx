@@ -1,7 +1,9 @@
 /* A dialog of SidTracker's files (spec 10.10): the app's own, with the keys kept in it. Its first button has them as it
  * opens (or gets them once it can be pressed), Tab goes round in it, no key of it reaches the tracker behind, where it
- * would play or write a note, and as it closes the tracker has the keys again. */
+ * would play or write a note, and as it closes the tracker has the keys again, or the MCP terminal beside it when that
+ * had them. */
 import React, { useEffect, useRef, type ReactNode } from 'react';
+import { focusTerminal } from '../../lib/terminal';
 import { giveKeys } from '../../lib/tracker-ui';
 import { Modal } from '../Modal';
 
@@ -9,7 +11,8 @@ const STOPS = 'button:not(:disabled), input:not(:disabled), select:not(:disabled
 
 /** `step`: what the dialog is at; as it changes, keys that are on nothing any more go to the button to press then */
 export function TrkDialog({ title, onClose, className, step, children }: { title: string; onClose: () => void; className?: string; step?: string; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), typing = useRef<boolean | null>(null);
+  typing.current ??= !!document.activeElement?.closest('.mcp-term-host');
   useEffect(() => {
     const modal = box.current?.querySelector<HTMLElement>('.modal'), a = document.activeElement;
     if (!modal || (a && a !== modal && modal.contains(a) && !a.matches(':disabled'))) return;
@@ -19,7 +22,7 @@ export function TrkDialog({ title, onClose, className, step, children }: { title
   // (a question can be over another dialog: that one has the keys then, else the tracker, at once: the next key is its)
   useEffect(() => () => {
     const left = [...document.querySelectorAll<HTMLElement>('.trk-dialogs .modal')].pop(), a = document.activeElement;
-    if (left) { if (!left.contains(a)) left.focus({ preventScroll: true }); } else if (!a || a === document.body) giveKeys();
+    if (left) { if (!left.contains(a)) left.focus({ preventScroll: true }); } else if (!a || a === document.body) { if (typing.current) focusTerminal(); else giveKeys(); }
   }, []);
   // (a button that was pressed and is off now leaves the keys on nothing: they are the dialog's all the same)
   const close = useRef(onClose);

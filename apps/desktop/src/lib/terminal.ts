@@ -1,6 +1,6 @@
 /* The MCP tab's terminal in the window (spec 13.11, MCP-fliken): one xterm.js terminal for the app, kept while the tab
  * is not shown (its element is taken out of the page and put back, with what it wrote), drawn in whichever MCP tab is
- * shown, the re-assembler's or the Assembler's. The shell and the AI client run in the main process
+ * shown, the re-assembler's or the Assembler's, or beside the song in SidTracker. The shell and the AI client run in the main process
  * (electron/main/pty.ts): what they write comes here, the keys typed go there. */
 import { Terminal, type ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';

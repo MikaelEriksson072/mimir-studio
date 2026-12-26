@@ -10,7 +10,7 @@ import { asideSaved, keepNow, loadKept, openTrkSong, savedTrkSong, trk, useTrkNo
 import type { TrkFilesAsk, TrkFilesDone, TrkFilesTold } from '../workers/tracker-files.worker';
 import { askClosing } from './closing';
 import { LIB_KIND, sameInLibrary } from './library';
-import { cleanStem, recentOf, recentWith, songFile, songName, stemOf, trkFileKind, type TrkRecent } from './tracker-bar';
+import { cleanStem, recentOf, recentWith, songFile, songName, songSeconds, stemOf, trkFileKind, type TrkRecent } from './tracker-bar';
 import { trkUi } from './tracker-ui';
 import { isQuiet } from './tracker-typing';
 import { errorText, store } from './util';
@@ -238,6 +238,21 @@ export function trkWork<A extends TrkFilesAsk>(ask: A, told?: (part: number) => 
     w.onerror = e => { over(); no(new Error(e.message || 'the worker stopped')); };
     w.postMessage(ask);
   });
+}
+/** the seconds of a .wav: the song once through, and some more to fade out over where it goes round */
+export const soundOf = (song: TrkSong): { seconds: number; fade: number } => { const fade = song.loop >= 0 ? 6 : 0; return { seconds: Math.min(1200, songSeconds(song, 600) + (fade || 1.5)), fade }; };
+/** The song exported where the user says, as the export dialog makes it with what stands in it as it opens (at $1000, a
+ *  .wav once through). Null: it was not, which has been said when it went wrong. */
+export async function exportTrkFile(kind: TrkExportKind): Promise<{ warnings: string[] } | null> {
+  try {
+    await loadKept(newSong);
+    const { song, name } = trk(), made = kind === 'wav' ? null : await trkWork({ op: 'make', song, at: 0x1000, kind });
+    const bytes = made?.file ?? await trkWork({ op: 'sound', song, ...soundOf(song), rate: 44_100 });
+    const r = await saveTrkFile(exportFile(song, name, `.${kind}`), bytes, `Export the song as .${kind}`);
+    if (!r) return null;
+    trkUi.toast(`Exported ${r.path ?? r.name}`, 'ok');
+    return { warnings: made?.warnings ?? [] };
+  } catch (e) { return failed('The song was not exported', e); }
 }
 /** the name an export is saved under: the title's, else the song file's */
 export const exportFile = (song: TrkSong, name: string | null, ext: string): string => `${cleanStem(song.title) || (name ? cleanStem(stemOf(name)) : '') || 'song'}${ext}`;

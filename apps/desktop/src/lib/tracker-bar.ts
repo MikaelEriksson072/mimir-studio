@@ -1,24 +1,14 @@
 /* What SidTracker's bar and its files work out (spec 10.10): the tempo as frames a row and as swing, where the song is in
  * bars and beats, how long it is, what its file is called, and the memory an exported song takes. Pure: the window's
  * part is lib/tracker-files.ts and components/tracker. */
-import { SPEED_MAX, SPEED_MIN, TRK_EXT, TrkEngine, trkBpm, trkClock, trkFrame, type TrkSong } from '@mimir/core';
+import { SPEED_MIN, TRK_EXT, TrkEngine, trkBpm, trkClock, trkFrame, trkSpeedOf, trkTempoOf, type TrkSong } from '@mimir/core';
 
 // ---- the tempo ------------------------------------------------------------------------------------------------------
 /** frames of two rows together: the least and the most the tempo's slider has (250 to 50 beats a minute at four rows a beat) */
 export const TEMPO_FAST = 6, TEMPO_SLOW = 30;
 
-/** The frames of an even and an odd row whose sum is `total`, the even one made `swing` frames longer and the odd one as
- *  much shorter. A C64 plays a row in whole frames, so an odd sum makes the even rows a frame longer by itself. */
-export function speedOf(total: number, swing: number): [number, number] {
-  const t = Math.max(SPEED_MIN * 2, Math.min(SPEED_MAX * 2, Math.round(total)));
-  const even = Math.min(SPEED_MAX, t - SPEED_MIN, Math.ceil(t / 2) + Math.max(0, Math.round(swing)));
-  return [even, t - even];
-}
-/** a speed taken apart again: the two rows' frames together, and the swing that was asked for (never below 0) */
-export const tempoOf = (speed: readonly [number, number]): { total: number; swing: number } => {
-  const total = speed[0] + speed[1];
-  return { total, swing: Math.max(0, speed[0] - Math.ceil(total / 2)) };
-};
+/** a tempo as the frames of its even and odd rows, and those taken apart again (core's: an AI client's tempo is made the same way) */
+export const speedOf = trkSpeedOf, tempoOf = trkTempoOf;
 /** the most swing a tempo has room for: the short row keeps the three frames a note needs */
 export const swingMax = (total: number): number => Math.max(0, Math.floor(total / 2) - SPEED_MIN);
 /** the long row's part of the two, in percent: 50 is straight, 67 a triplet's swing */

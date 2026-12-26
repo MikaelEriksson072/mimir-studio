@@ -12,7 +12,8 @@ import { addTrkToLibrary, exportTrk, newTrk, openTrk, openTrkDemo, openTrkRecent
 import { Icon, type IconName } from '../../lib/icons';
 import { sweepOff, transposeTo, useLive } from '../../lib/tracker-perform';
 import { goView } from '../../lib/tracker-roll';
-import { backToKeys, putAway, trkUi } from '../../lib/tracker-ui';
+import { showTrkMcp, useTrkMcp } from '../../lib/tracker-mcp';
+import { backToKeys, onePress, putAway, trkUi } from '../../lib/tracker-ui';
 import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { TrkDialog } from './TrkDialog';
@@ -23,7 +24,7 @@ import { TrkSongInfo } from './TrkSongInfo';
 
 const h4 = (a: number) => a.toString(16).toUpperCase().padStart(4, '0');
 
-export function TrkBar() {
+export function TrkBar({ mcp }: { mcp: boolean }) {
   // (live, what plays is started, timed and heard with the live view's own large buttons, and the piano has the octave:
   // here are those it does not have)
   const live = useTracker(s => s.view === 'live');
@@ -46,6 +47,7 @@ export function TrkBar() {
           <Sids />
           <Volume live={live} />
           {!live && <More />}
+          {mcp && <McpButton />}
         </div>
       </div>
       <Dialogs />
@@ -361,6 +363,14 @@ function Sound({ live }: { live: boolean }) {
       <p className={cx('trk-pop-note', dry > 0 && 'warn')}>{dry > 0 ? `The sound has run dry ${dry === 1 ? 'once' : `${dry} times`} since Mimir started: a longer delay helps.` : 'A short delay is best to play by hand. If the sound crackles, make it longer.'}</p>
     </>
   );
+}
+
+// ---- the AI client --------------------------------------------------------------------------------------------------
+/** the MCP terminal beside the song, open or not; it is at the row's end, over where it opens */
+function McpButton() {
+  const on = useTrkMcp(s => s.on);
+  return <button className={cx('trk-chip trk-mcp-b', on && 'on')} aria-pressed={on} title={on ? 'Close the terminal: the AI client in it goes on, and is there again when it is opened' : 'The AI client of Settings → MCP (Claude Code as the app comes) in a terminal beside the song: ask it for instruments, notes or a whole tune, and see and hear what it makes'}
+    onClick={e => { onePress(e); showTrkMcp(); }}><Icon name="prompt" size={14} />MCP</button>;
 }
 
 // ---- a narrow window ------------------------------------------------------------------------------------------------

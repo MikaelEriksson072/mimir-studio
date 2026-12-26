@@ -133,16 +133,19 @@
 .trk-more-in .trk-step-l { flex: 1; }
 
 /* what a narrower tab leaves out, first what is least needed (the numbers: the bar's own width) */
-@container trkbar (max-width: 1325px) {
+@container trkbar (max-width: 1470px) {
+  .trk-tempo .trk-chip small { display: none; }
+  .trk-vol-line { width: 60px; }
+}
+@container trkbar (max-width: 1380px) {
   .trk-bar-hand { display: none; }
   .trk-more { display: block; order: 9; }
-  .trk-tempo .trk-chip small { display: none; }
+  .trk-mcp-b { order: 10; }
 }
-@container trkbar (max-width: 1100px) {
-  .trk-vol-line { width: 60px; }
+@container trkbar (max-width: 1170px) {
   .trk-title { max-width: 140px; }
 }
-@container trkbar (max-width: 1070px) {
+@container trkbar (max-width: 1160px) {
   .trk-vol-line, .trk-bar-sep { display: none; }
   .trk-play-b { min-width: 0; }
   /* (the scene's name is marked in the arrangement and the clips) */
@@ -150,11 +153,14 @@
   .trk-place { flex: none; min-width: 0; }
   .trk-view button { min-width: 0; padding: 0 9px; }
 }
-@container trkbar (max-width: 920px) {
-  .trk-view .icon { display: none; }
+@container trkbar (max-width: 1025px) {
+  .trk-view .icon, .trk-mcp-b .icon { display: none; }
 }
-@container trkbar (max-width: 860px) {
+@container trkbar (max-width: 930px) {
   .trk-undo, .trk-play-b span, .trk-tempo .trk-chip span { display: none; }
+}
+@container trkbar (max-width: 835px) {
+  .trk-barbox .trk-bar { gap: 3px; }
 }
 
 /* ---------- song info ---------- */

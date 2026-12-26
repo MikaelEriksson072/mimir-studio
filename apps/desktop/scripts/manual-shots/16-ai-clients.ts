@@ -12,6 +12,7 @@ import { ready } from './10-assembler';
 const settings = (page: Page): Locator => page.getByRole('dialog', { name: 'Settings' });
 const approve = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to change the project' });
 const approveLibrary = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to add to the library' });
+const approveTracker = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to change the song in SidTracker' });
 const activity = (page: Page): Locator => page.getByRole('dialog', { name: 'MCP: what AI clients asked' });
 const panels = (page: Page): Locator => page.getByRole('region', { name: 'Panels' });
 const term = (page: Page): Locator => page.getByRole('region', { name: 'MCP terminal' });
@@ -57,6 +58,23 @@ const LIBRARY = {
     { address: '$4000' },
     { address: '$0810' },
   ],
+};
+/** tracker_edit's picture: a short tune with its sounds, asked for in the empty song */
+const MUSIC = {
+  reason: 'A short tune in D minor, as you asked: a bass, chords as an arpeggio, and a melody from the second scene on',
+  song: { title: 'Bifrost', author: 'Mimir', bpm: 125 },
+  instruments: [
+    { number: '01', from: 'Bass with kick', name: 'Bass' },
+    { number: '02', from: 'Minor chord' },
+    { number: '03', name: 'Melody', attack: 1, decay: 8, sustain: 10, release: 9, steps: [{ wave: 'pulse' }], pulse: { points: [[0, 1200], [60, 2800], [120, 1200]], loop: 1 }, vibrato: { speed: 3, depth: 4, delay: 16 } },
+  ],
+  patterns: [
+    { number: 1, name: 'Bass', instrument: '01', notes: '0: D-2 . . . | D-2 . . . | A-2 . . . | D-2 . . .\n16: C-2 . . . | C-2 . . . | G-2 . . . | C-2 . . .' },
+    { number: 2, name: 'Chords', instrument: '02', notes: '0: D-4 .*15\n16: C-4 .*15' },
+    { number: 3, name: 'Melody', instrument: '03', notes: '0: A-4 . . . | D-5 . . . | F-5 . E-5 . | D-5 . . .\n16: C-5 .*7 | = .*7' },
+  ],
+  scenes: [{ number: 1, name: 'Intro', voices: [1, 2], rows: 32 }, { number: 2, name: 'Verse', voices: [1, 2, 3] }],
+  order: [1, 2, 2],
 };
 const HELLO = [
   'BasicUpstart2(start)', '', 'start:  lda #$00', '        sta $d020', '        sta $d021', '        ldx #0', 'loop:   lda message,x', '        beq done', '        sta $0400,x',
@@ -232,6 +250,25 @@ export const SHOTS: Shot[] = [
       { at: page => approveLibrary(page).getByLabel('Not added'), place: 'left' },
       page => approveLibrary(page).getByRole('button', { name: 'Decline' }),
       page => approveLibrary(page).getByRole('button', { name: 'Add', exact: true }),
+    ],
+  },
+  {
+    name: 'mcp-approve-tracker',
+    // (a port of its own: a Mimir that is open on this computer has the usual one, and would be asked in its place)
+    settings: { mcpOn: true, mcpPort: 6474 },
+    setup: async ({ page }) => {
+      const client = await connect(page);
+      // (not waited for: the call is answered when the dialog is, and the app closes with it open)
+      void client.callTool({ name: 'tracker_edit', arguments: MUSIC }).catch(() => undefined);
+      await approveTracker(page).waitFor();
+    },
+    area: page => approveTracker(page),
+    callouts: [
+      { at: page => approveTracker(page).locator('.modal-head span').first(), place: 'left' },
+      { at: page => approveTracker(page).locator('.mcp-reason'), place: 'left' },
+      { at: page => approveTracker(page).getByLabel('Changes', { exact: true }), place: 'left' },
+      page => approveTracker(page).getByRole('button', { name: 'Decline' }),
+      page => approveTracker(page).getByRole('button', { name: 'Apply' }),
     ],
   },
   {

@@ -6,8 +6,9 @@ programs are given tools. Mimir's **MCP** tab starts one for you, in a terminal 
 of the program, searches them, and reads this manual. It can name what it finds, comment it and say what bytes are.
 It can run the program in Mimir's debugger, step through it and look at the C64's screen. In an
 [Assembler project](10-assembler.md) it can read the source files, check them, change them, and build and run the
-program. For what no tool does, it can write a [script](14-scripts.md) and run it in Mimir. Mimir asks you before
-anything in your project is changed.
+program. For what no tool does, it can write a [script](14-scripts.md) and run it in Mimir. It can also compose music
+in [SidTracker](17-sidtracker.md): make instruments, write the notes and put the song together. Mimir asks you before
+anything of yours is changed.
 
 Use this part when you want help taking a program apart: ask the assistant what a routine does, let it find where the
 lives are counted, or let it name and comment a loader while you look at something else. In an Assembler project,
@@ -18,7 +19,7 @@ ask it why the program does not do what you meant: it can run it, see the screen
 
 ## What a client can do
 
-Mimir gives a client twenty tools, in six groups.
+Mimir gives a client twenty-six tools, in seven groups.
 
 **Reading the program.** These nine work on the program as it is analysed. All but the last only read.
 
@@ -73,6 +74,18 @@ alike. See [Running and debugging](#running-and-debugging) below.
 |---|---|
 | `library_add` | Adds SID music, sprites, charsets and bitmaps of the open program to [the library](05-graphics-memory-library.md#the-library), as files. |
 
+**Making music.** These work on the song that is open in [SidTracker](17-sidtracker.md), with any project open. See
+[Music in SidTracker](#music-in-sidtracker) below.
+
+| Tool | What it gives or does |
+|---|---|
+| `tracker_song` | The song: its title, tempo and length, its scenes, patterns, instruments and samples. Asked for by number, a scene or a pattern with its notes, or an instrument with all its settings. |
+| `tracker_sounds` | The ready-made instruments and samples, and how music for three voices is put together. |
+| `tracker_edit` | Makes and changes instruments, patterns of notes, scenes and samples, and sets the tempo, the title and the order of the scenes. |
+| `tracker_listen` | Measures how a scene, an instrument or the whole song sounds: how loud each voice is, and which notes would not be heard. You hear nothing of it. |
+| `tracker_play` | Plays the song, one scene round and round, or a single note to you, and stops it. |
+| `tracker_file` | A new song, the demo song, open, save, export as `.sid`, `.prg`, `.asm` or `.wav`, and add to the library. |
+
 A client cannot delete or rename files, write outside the project's folder, take anything out of the library, start
 VICE or a real C64, run the scripts of your project or change settings.
 
@@ -117,7 +130,8 @@ Mimir. As Mimir comes, the client is Claude Code.
 <!-- shot: the MCP tab in the re-assembler's panel the first time it is shown, with the server off: what it starts, the row that offers to switch the server on, and the buttons -->
 ![The MCP tab, before the server is switched on](images/mcp-tab.png)
 
-1. The **MCP** tab. The Assembler has the same tab in its output, and both show the same terminal.
+1. The **MCP** tab. The Assembler has the same tab in its output, and SidTracker opens it beside the song with **MCP** in
+   [its bar](17-sidtracker.md#the-ai-client-beside-the-song). It is the same terminal in all three.
 2. What runs: the client, and *connected to Mimir* when it has Mimir's tools. Beside it, once it runs, the folder it
    runs in.
 3. **Switch the server on and start Claude Code**: the server is switched on (as in Settings) and the client starts.
@@ -227,17 +241,18 @@ the entry for it.
 Three tools change your project: `annotate` (names, comments and types in a re-assembled program), `asm_write`
 (the files of an Assembler project) and `script_block` (a script block in one of its sources). A fourth does when the client asks it to: `run_script`, with what its script's
 run changed. One more changes nothing in the project but writes files of yours: `library_add`, which adds to the
-library. Two tools run the program without changing the project: `debug` and `build_run`. What happens when a
-client calls them is set by **What clients may do**:
+library. Two work on the song in SidTracker, which is not part of the project: `tracker_edit` changes it, and
+`tracker_file` opens and saves it. Three tools run or play something and change nothing: `debug`, `build_run` and
+`tracker_play`. What happens when a client calls them is set by **What clients may do**:
 
-| Setting | `annotate`, `asm_write`, `script_block`, `library_add`, and the changes of `run_script` | `debug`, `build_run`, and a script's run |
+| Setting | `annotate`, `asm_write`, `script_block`, `library_add`, `tracker_edit`, `tracker_file`, and the changes of `run_script` | `debug`, `build_run`, `tracker_play`, and a script's run |
 |---|---|---|
 | **Read only** | Refused. The client is told that Mimir is set to read only. | Refused, with the same message. |
 | **Ask before each change** | Mimir shows you the changes and makes them when you choose **Apply**. This is how Mimir comes. | Done without asking. |
 | **Change without asking** | Made at once. A notice in the corner says so. | Done without asking. |
 
-> **Note:** With the last two settings a client starts the debugger, sets breakpoints, builds the project and runs
-> scripts it writes without asking you. That changes nothing in your project but its breakpoints. Choose **Read only**
+> **Note:** With the last two settings a client starts the debugger, sets breakpoints, builds the project, plays the
+> song in SidTracker and runs scripts it writes without asking you. That changes nothing in your project but its breakpoints. Choose **Read only**
 > when you want a client to look and do nothing.
 
 With **Ask before each change**, this dialog comes up over the window:
@@ -464,6 +479,53 @@ them at once.
 > out again, choose **Move to the Recycle Bin** on it in the **Library** tab. A client cannot remove, rename or change what is in the
 > library.
 
+## Music in SidTracker
+
+A client can make music with you in [SidTracker](17-sidtracker.md). Open it there with **MCP** at the end of the bar, to
+have it [beside the song](17-sidtracker.md#the-ai-client-beside-the-song). Tell it what you are after: "Write a slow tune in D
+minor with an arpeggio and a walking bass", "Make instrument 03 softer", "Add a break before the last scene". It works
+on the song that is open there, and the song need not be shown.
+
+**How it composes.** With `tracker_edit` the client says what the song is to have: instruments, patterns with their
+notes, scenes and the tempo, a whole tune in one call or a single note. An instrument can begin as one of the
+[ready-made sounds](17-sidtracker.md#ready-made-sounds) and be changed from there, or be made from nothing: its
+waveform, envelope, steps, pulse width, filter, vibrato and pitch curve, all that the
+[designer](17-sidtracker.md#the-designer) has.
+
+With **Ask before each change**, this dialog comes up over the window:
+
+<!-- shot: the dialog that asks before a client changes the song in SidTracker: who asks, its reason, a line for each instrument, pattern and scene, Decline and Apply -->
+![The dialog that asks before a client changes the song in SidTracker](images/mcp-approve-tracker.png)
+
+1. Who asks: the client, as it names itself.
+2. Its reason, in its own words.
+3. The changes: a line for the song's title and tempo, and one for each instrument, pattern and scene, with what it was
+   before when it is changed.
+4. **Decline** changes nothing and tells the client so. It has the focus, and `Esc` does the same.
+5. **Apply** makes them all.
+
+The changes of one call are one step, and `Ctrl+Z` in SidTracker takes them back. Afterwards the tab shows what was
+made. If you talk to the client in the MCP tab of another view, that view stays: choose **SidTracker**, and **MCP** in its
+bar, to have both the song and the conversation. If anything in a call is wrong, such as an instrument that is not there,
+nothing is made, and the client is told all that is wrong.
+
+**How it hears.** A client cannot listen. With `tracker_listen` Mimir plays the song silently on its own SID and
+measures it: how loud each voice is bar by bar, which notes are as good as silent, whether the sound is cut off, and
+how an instrument goes through its note. That finds a voice that is missing or too weak. Whether the tune is good is
+yours to say: `tracker_play` plays it to you, the whole song, a scene round and round, or some of its voices. The
+voices it leaves out are muted in SidTracker, as with **M** in a voice's head, until they are switched on again.
+
+**The song's files.** Where a song is opened from, saved and exported is always yours to choose, in Windows' own
+dialog; the client never names a file. Once the song has a file, the client can ask to save over it. When a new song is
+to take the place of one with changes that are not saved, SidTracker asks **Save the song first?**, also with **Change
+without asking**.
+
+**When you play live.** While you record a set in the [Live view](17-sidtracker.md#the-live-view), a client can neither
+play, stop nor open another song. While clips play without being recorded, it can only stop them.
+
+> **Tip:** Ask for a little at a time: first the bass and the drums of one scene, then the chords, then the melody. Play
+> it after each, and say what you want different.
+
 ## Seeing what clients asked
 
 Click **MCP** in the title bar. The dot is green while the server runs, blinks while a client is being answered, and
@@ -486,7 +548,8 @@ The list is kept while Mimir runs, the newest 200 calls.
 - The server listens on this computer only (`127.0.0.1`). Nothing on your network reaches it.
 - Every call must carry the key. A web page in a browser is refused even with it.
 - A client gets what the tools give: the program's listing, bytes, names and comments, the debugger's state, the
-  C64's screen as text and as a picture, an Assembler project's files, the project's name and folder, and this manual.
+  C64's screen as text and as a picture, an Assembler project's files, the project's name and folder, the song in
+  SidTracker with the place of its file, and this manual.
   A script it runs can also print what is on the mounted disk and tape, in the library and in the project's scripts.
   The client sends what it reads to its AI service, as it does with anything else you show it.
 - The MCP tab gives its client the key in a file in Mimir's settings folder (`mcp-client.json`) or in its
@@ -502,6 +565,7 @@ The list is kept while Mimir runs, the newest 200 calls.
 |---|---|
 | *Port … is taken (by another program, or by another Mimir Studio that is running): choose another port* | Something else listens there. Change **Port**, save, and give the clients the new address. |
 | *No project is open in Mimir: its start screen is shown* | The client called while the start screen was up. Open a project or a file. |
+| *Mimir shows its start screen, where SidTracker is not open* | The client asked for the song while the start screen was up. Choose **SidTracker** there; it needs no project. |
 | *The user declined the changes in Mimir: none was made* | What the client is told after **Decline**. |
 | *Mimir is set to let MCP clients read only* | What the client is told when **What clients may do** is **Read only**. |
 | *The project was changed in Mimir while the changes waited for the user* | The project changed between the question and your answer, so nothing was made. The client can ask again. |
@@ -516,6 +580,8 @@ The list is kept while Mimir runs, the newest 200 calls.
 | *A script is running in Mimir (one runs at a time)* | The client asked for a script while one of yours, or another of its own, was running. |
 | *… the library has these bytes already* | The client asked to add something that is in the library. Nothing is added twice unless the client asks for that. |
 | *… only a music, sprite, charset or bitmap block goes in the library as it is* | The client asked to add a block that is not music, sprites, a charset or a bitmap. |
+| *The song was changed in SidTracker while the user was asked* | You changed the song between the question and your answer, so nothing was made. The client can read it and ask again. |
+| *The user kept the song that is open* | You chose **Cancel** when a new song was to take the place of one that is not saved. |
 | *Mimir's MCP server is off: … would not reach the project* | Shown in the MCP tab. Choose **Switch the server on and start …**, or **Start without it**. |
 | *… is not on this computer* | The MCP tab's client is not installed, or not where PowerShell finds programs. Choose **Install …**, or another client in Settings. |
 | *Mimir's key has changed since … started* | You made a new key while the MCP tab's client ran. Choose **Restart**. |
@@ -526,10 +592,13 @@ The list is kept while Mimir runs, the newest 200 calls.
   which `asm_write` changes.
 - A client cannot delete or rename a file, write a data file, a batch file, a shell script, a makefile or a script,
   or write outside the project's folder.
-- A client cannot open another project or file, mount a disk, export, run a script of your project, or start VICE or
+- A client cannot open another project or file, mount a disk, export the program, run a script of your project, or start VICE or
   a real C64. A script it writes itself can ask for some of this, and it is not done.
 - A client's script block calls a script of your project, of the script library or a template. It cannot give a
   block a script it wrote itself, and it cannot change or remove a script of your project.
 - A client adds to the library only what is in the open program: not a file of your computer, and not bytes it
   made itself. It cannot remove, rename or change a file of the library, or its playlists and snapshots.
+- In SidTracker a client cannot start clips in the Live view, record a set, or bring in a sound file as a sample: it has
+  the four ready-made samples and those the song has. When it asks you to open somebody else's `.sid`, you choose in
+  the import's own dialog what is made of it.
 - A client cannot change watchpoints or a breakpoint's condition, only put breakpoints in and take them away.

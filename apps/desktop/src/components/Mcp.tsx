@@ -1,13 +1,14 @@
 /* What the window shows of the MCP server (spec 13.11): the title bar's chip (while the server is on), the activity
  * window with the calls AI clients made, the dialog that asks before a client's changes are made, and the box of
  * Settings → MCP with how a client is set up. The calls themselves are answered in lib/mcp-host.ts. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { mcpLibraryNot, mcpNotDone, mcpScriptChanges, mcpScriptNot, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpBlockPlan, type McpLibraryPlan, type McpScriptPlan } from '@mimir/core';
 import { CLAUDE_INSTALL, claudeCommand, mcpJson } from '../../shared/mcp';
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
-import { refreshMcp, useMcp, type McpAsk, type McpCall } from '../store/mcp';
+import { focusTerminal } from '../lib/terminal';
+import { refreshMcp, useMcp, type McpAsk, type McpCall, type McpTrackerAsk } from '../store/mcp';
 import { stopMcpScript } from '../lib/mcp-host';
 import { LIB_COLORS } from '../lib/library';
 import { LibraryThumb } from './LibraryThumb';
@@ -80,6 +81,12 @@ export function McpActivity({ onSettings }: { onSettings: () => void }) {
 export function McpApprove() {
   const ask = useMcp(s => s.asks[0]), more = useMcp(s => s.asks.length - 1);
   const id = ask?.id;
+  // (asked while the terminal had the keys, where one talks to the client: they are its again once all is answered. In
+  // SidTracker what is typed next would be played, and written, as notes)
+  const was = useRef(false), typing = useRef(false);
+  if (ask && !was.current) typing.current = !!document.activeElement?.closest('.mcp-term-host');
+  was.current = !!ask;
+  useEffect(() => { if (id == null && typing.current) { typing.current = false; focusTerminal(); } }, [id]);
   useEffect(() => {
     if (id == null) return undefined;
     const k = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; e.preventDefault(); e.stopPropagation(); useMcp.getState().asks.find(a => a.id === id)?.answer(false); };
@@ -91,6 +98,7 @@ export function McpApprove() {
   if (ask.block) return <McpApproveWrite ask={ask} plan={ask.block.write} more={more} block={ask.block} />;
   if (ask.script) return <McpApproveScript ask={ask} plan={ask.script} more={more} />;
   if (ask.library) return <McpApproveLibrary ask={ask} plan={ask.library} more={more} />;
+  if (ask.tracker) return <McpApproveTracker ask={ask} of={ask.tracker} more={more} />;
   const plan = ask.plan;
   if (!plan) return null;
   const made = plan.plan.done, not = mcpNotDone(plan);
@@ -191,6 +199,37 @@ function McpApproveLibrary({ ask, plan, more }: { ask: McpAsk; plan: McpLibraryP
           <span className="grow">Add {n === 1 ? 'this file' : `these ${n} files`} to the library?</span>
           <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
           <button className="btn primary" onClick={() => ask.answer(true)}>Add</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** the same dialog for SidTracker's song: what a client asks to make in it, a line for each instrument, pattern and scene,
+ *  or what it asks to do with its files */
+function McpApproveTracker({ ask, of, more }: { ask: McpAsk; of: McpTrackerAsk; more: number }) {
+  const lines = of.plan?.lines ?? [], n = lines.length;
+  return (
+    <div className="modal-back mcp-back">
+      <div className={cx('modal mcp-approve', n > 0 && 'wide')} role="alertdialog" aria-modal="true" aria-label="An AI client asks to change the song in SidTracker">
+        <div className="modal-head"><span><Icon name="music" size={14} /> {ask.client} asks {n ? 'to change the song in SidTracker' : 'something of SidTracker'}</span></div>
+        <div className="modal-body">
+          {n ? <p>An AI client connected to Mimir's MCP server asks for {plural(n, 'change')} to <b>{of.song}</b>. Nothing is changed until you apply {n === 1 ? 'it' : 'them'}, and Ctrl+Z in SidTracker undoes {n === 1 ? 'it' : 'them all in one step'}.</p>
+            : <p>An AI client connected to Mimir's MCP server asks to {of.text}</p>}
+          {of.reason && <p className="mcp-reason"><span className="muted">Its reason, in its own words:</span> <q>{of.reason}</q></p>}
+          {n > 0 && <>
+            <div className="mcp-sub">{plural(n, 'change')}</div>
+            <ul className="mcp-changes" aria-label="Changes">
+              {lines.slice(0, CHANGES_SHOWN).map((d, i) => <li key={i}>{d}</li>)}
+              {n > CHANGES_SHOWN && <li className="muted">… and {plural(n - CHANGES_SHOWN, 'more change')}</li>}
+            </ul>
+          </>}
+          {more > 0 && <p className="muted small" role="status">{plural(more, 'more request')} {more === 1 ? 'is' : 'are'} waiting after this one.</p>}
+        </div>
+        <div className="modal-foot">
+          <span className="grow">{n ? `Apply ${n === 1 ? 'this change' : `these ${n} changes`}?` : ''}</span>
+          <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
+          <button className="btn primary" onClick={() => ask.answer(true)}>{of.yes ?? 'Apply'}</button>
         </div>
       </div>
     </div>

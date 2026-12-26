@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { expect, test } from './fixtures';
 import { stubDialogs, waitForListing } from './helpers';
 
@@ -98,6 +99,27 @@ test('MCP tab: the re-assembler\'s panel has a terminal with the client of the s
     await expect(state).toHaveText('Other, connected to Mimir');
   });
 
+  await test.step('a client that makes music in SidTracker leaves the terminal it is talked to in where it is; with another tab shown the song is', async () => {
+    const s = await page.evaluate(() => (window as unknown as { kr: { mcpStatus(): Promise<{ url: string; token: string }> } }).kr.mcpStatus());
+    const client = new Client({ name: 'tab-client', version: '1.0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    await client.connect(new StreamableHTTPClientTransport(new URL(s.url), { requestInit: { headers: { Authorization: `Bearer ${s.token}` } } }));
+    const ask = page.getByRole('alertdialog', { name: 'An AI client asks to change the song in SidTracker' }), bar = page.getByRole('toolbar', { name: 'The song' });
+    const change = async (title: string) => {
+      const asked = client.callTool({ name: 'tracker_edit', arguments: { song: { title } } });
+      await ask.getByRole('button', { name: 'Apply' }).click();
+      expect((await asked).isError ?? false).toBe(false);
+    };
+    await change('One');
+    await expect(screen).toContainText('typed-in-tab');
+    await expect(bar).toHaveCount(0);
+    await panels.getByRole('tab', { name: /^Messages/ }).click();
+    await change('Two');
+    await expect(bar.getByRole('button', { name: /^Song info: Two/ })).toBeVisible({ timeout: 15_000 });
+    await client.close();
+    await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await panels.getByRole('tab', { name: 'MCP', exact: true }).click();
+  });
+
   await test.step('Stop ends it, Restart starts the client again; a change of the settings is said', async () => {
     await tab.getByRole('button', { name: 'Stop' }).click();
     await expect(state).toHaveText('Stopped');
@@ -115,6 +137,115 @@ test('MCP tab: the re-assembler\'s panel has a terminal with the client of the s
     await tab.getByRole('button', { name: 'Restart' }).click();
     await expect(screen).toContainText('second client');
     await expect(tab.getByRole('note')).toHaveCount(0);
+  });
+});
+
+test('MCP tab: SidTracker has the same terminal beside the song, where one talks to the client and sees what it makes', async ({ app, page }) => {
+  test.setTimeout(120_000);
+  await waitForListing(page);
+  await setUp(page, await freePort(), { on: true });
+  await page.getByRole('tab', { name: 'SidTracker', exact: true }).click();
+  const bar = page.getByRole('toolbar', { name: 'The song' }), button = bar.getByRole('button', { name: 'MCP', exact: true });
+  const tab = page.getByRole('region', { name: 'MCP terminal' }), screen = terminalOf(tab), grid = page.getByRole('group', { name: /^Scene 1, / });
+  const title = bar.getByRole('button', { name: /^Song info: / }), ask = page.getByRole('alertdialog', { name: 'An AI client asks to change the song in SidTracker' });
+
+  await test.step('MCP in the bar opens it at the right, and starts the client; all of the tracker is there beside it', async () => {
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await expect(tab).toHaveCount(0);
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(screen).toContainText('ANSWER 200 True', { timeout: 30_000 });
+    await expect(tab.getByRole('status')).toHaveText('Other, connected to Mimir');
+    const [t, g] = [(await tab.boundingBox())!, (await grid.boundingBox())!];
+    expect(t.x).toBeGreaterThanOrEqual(g.x + g.width);
+    expect(t.width).toBeGreaterThan(370);
+    await expect(page.getByRole('region', { name: 'Instruments' }).or(page.locator('.trk-ins')).first()).toBeInViewport();
+    await shot(page, 'mcp-tab-tracker');
+  });
+
+  await test.step('what is typed in it is the terminal\'s: no note is written or played, and nothing starts', async () => {
+    await typeIn(tab).click();
+    await page.keyboard.type('Write-Output ("zsxdc" + "-typed")');
+    await page.keyboard.press('Enter');
+    await expect(screen).toContainText('zsxdc-typed');
+    await page.keyboard.press('F1');
+    await page.keyboard.press('Escape');
+    await expect(bar.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  });
+
+  await test.step('a change of the client\'s is seen beside it, and the terminal has the keys again once it is answered', async () => {
+    const s = await page.evaluate(() => (window as unknown as { kr: { mcpStatus(): Promise<{ url: string; token: string }> } }).kr.mcpStatus());
+    const client = new Client({ name: 'tab-client', version: '1.0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    await client.connect(new StreamableHTTPClientTransport(new URL(s.url), { requestInit: { headers: { Authorization: `Bearer ${s.token}` } } }));
+    const asked = client.callTool({ name: 'tracker_edit', arguments: { song: { title: 'Beside' }, patterns: [{ number: 1, instrument: '01', notes: 'C-4 . . . E-4 . . .' }], scenes: [{ number: 1, rows: 8 }] } });
+    await ask.getByRole('button', { name: 'Apply' }).click();
+    expect((await asked).isError ?? false).toBe(false);
+    await expect(title).toHaveAccessibleName(/^Song info: Beside/);
+    await expect(grid).toContainText('E-4 01');
+    await page.keyboard.type('Write-Output ("next" + "-words")');
+    await page.keyboard.press('Enter');
+    await expect(screen).toContainText('next-words');
+    // (a song that is not saved: SidTracker asks, and gives the keys back to where they were too)
+    const fresh = client.callTool({ name: 'tracker_file', arguments: { do: 'new' } });
+    await page.getByRole('dialog', { name: 'Save the song first?' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect((await fresh).isError).toBe(true);
+    await page.keyboard.type('Write-Output ("and" + "-more")');
+    await page.keyboard.press('Enter');
+    await expect(screen).toContainText('and-more');
+    await expect(grid).toContainText('E-4 01');
+    await expect(bar.getByRole('button', { name: /^Undo: MCP: / })).toBeVisible();
+    await client.close();
+  });
+
+  await test.step('it is drawn wider by its edge, and as it was with a double-click', async () => {
+    const edge = page.getByRole('separator', { name: 'The width of the MCP terminal' }), was = (await tab.boundingBox())!.width, at = (await edge.boundingBox())!;
+    await page.mouse.move(at.x + 1, at.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(at.x - 59, at.y + 200, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => Math.round((await tab.boundingBox())!.width - was)).toBe(60);
+    await edge.dblclick();
+    await expect.poll(async () => Math.round((await tab.boundingBox())!.width - was)).toBe(0);
+  });
+
+  await test.step('it goes on in the panel under the listing, and is there again in SidTracker', async () => {
+    await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await expect(tab).toHaveCount(0);
+    await page.getByRole('region', { name: 'Panels' }).getByRole('tab', { name: 'MCP', exact: true }).click();
+    await expect(screen).toContainText('and-more');
+    await page.getByRole('tab', { name: 'SidTracker', exact: true }).click();
+    await expect(tab).toHaveCount(1);
+    await expect(screen).toContainText('and-more');
+  });
+
+  await test.step('in a smaller window the lists at the sides are folded while it is open, until they are asked for', async () => {
+    const size = (w: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 920), w);
+    const list = page.locator('.trk-ins'), scenes = page.getByRole('button', { name: 'Show the arrangement' });
+    await expect(list).not.toHaveClass(/folded/);
+    await size(1000);
+    await expect(list).toHaveClass(/folded/);
+    await expect(scenes).toBeVisible();
+    await expect.poll(async () => (await grid.boundingBox())!.width).toBeGreaterThan(380);
+    await list.getByRole('button').first().click();
+    await expect(list).not.toHaveClass(/folded/);
+    await expect(scenes).toBeVisible();
+    // (closed, both are as they were)
+    await button.click();
+    await expect(scenes).toHaveCount(0);
+    await size(1480);
+    await button.click();
+    await expect(screen).toContainText('and-more');
+    await expect(list).not.toHaveClass(/folded/);
+  });
+
+  await test.step('closed, the tracker has all of the tab and the keys', async () => {
+    await button.dblclick();
+    await expect(tab).toHaveCount(0);
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await page.keyboard.press('Space');
+    await expect(bar.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+    await page.keyboard.press('Space');
   });
 });
 

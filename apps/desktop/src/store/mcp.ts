@@ -2,7 +2,7 @@
  * made, and the changes that wait for the user's yes. The calls are answered in lib/mcp-host.ts; this is what is
  * shown of them: the title bar's chip, the activity window and the dialog that asks. */
 import { create } from 'zustand';
-import type { McpAnnotatePlan, McpAsmWritePlan, McpBlockPlan, McpLibraryPlan, McpScriptPlan } from '@mimir/core';
+import type { McpAnnotatePlan, McpAsmWritePlan, McpBlockPlan, McpLibraryPlan, McpScriptPlan, McpTrackerPlan } from '@mimir/core';
 import type { McpStatus } from '../../shared/mcp';
 
 /** how a call stands: being answered, waiting for the user, answered, answered with an error (the tool could not do
@@ -10,11 +10,14 @@ import type { McpStatus } from '../../shared/mcp';
 export type McpCallState = 'running' | 'asking' | 'done' | 'error' | 'declined' | 'gone';
 /** a call in the activity list */
 export interface McpCall { id: number; at: number; client: string; tool: string; text: string; state: McpCallState; /** the first line of its answer */ note: string; ms: number | null }
+/** what a client asks of SidTracker's song (`song`: what it is called): a change to it (`plan`), or something of its files
+ *  (`text`: what, after "asks to"; `yes`: what the button that does it says) */
+export interface McpTrackerAsk { song: string; reason: string; plan?: McpTrackerPlan; text?: string; yes?: string }
 /** changes that wait for the user's yes: `answer` says it (true: apply them). `plan`: annotate's, changes to the
  *  project; `write`: asm_write's, changes to an Assembler project's files; `script`: run_script's, what a script's
  *  run changes in the project; `library`: library_add's, the files the library would get; `block`: script_block's,
- *  the lines a script block's run would write (one of the five) */
-export interface McpAsk { id: number; client: string; plan?: McpAnnotatePlan; write?: McpAsmWritePlan; script?: McpScriptPlan; library?: McpLibraryPlan; block?: McpBlockPlan; answer: (apply: boolean) => void }
+ *  the lines a script block's run would write; `tracker`: SidTracker's (one of the six) */
+export interface McpAsk { id: number; client: string; plan?: McpAnnotatePlan; write?: McpAsmWritePlan; script?: McpScriptPlan; library?: McpLibraryPlan; block?: McpBlockPlan; tracker?: McpTrackerAsk; answer: (apply: boolean) => void }
 
 /** the calls kept in the list */
 export const MCP_LOG_MAX = 200;

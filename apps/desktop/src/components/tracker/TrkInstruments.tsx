@@ -12,7 +12,7 @@ import {
 import { edit, setPref, trk, useTracker, useTrkNow } from '../../store/tracker';
 import { bringFiles, openPresets, pickInstrument, pickSound as pick, pickSounds, playOwn, readAll, saveInstrument, takesFile, useRawSounds, useTrkPresets, type PresetsFor } from '../../lib/tracker-bring';
 import { instrumentPath, instrumentWords, samplePath, soundingInstruments } from '../../lib/tracker-instruments';
-import { insLeft } from '../../lib/tracker-perform';
+import { foldIns, insLeft, insOff, useInsOff } from '../../lib/tracker-perform';
 import { rollHere, rollInstrument, useRoll } from '../../lib/tracker-roll';
 import { bytesText, sampleSize } from '../../lib/tracker-samples';
 import { backToKeys, inField, onePress, trkColour, trkUi } from '../../lib/tracker-ui';
@@ -246,13 +246,13 @@ function useDrops(root: React.RefObject<HTMLElement>): boolean {
 
 export function TrkInstruments() {
   const instruments = useTracker(s => s.song.instruments), samples = useTracker(s => s.song.samples);
-  const width = useTracker(s => s.sizes.ins ?? WIDE), folded = useTracker(s => !!s.sizes.insFolded), left = useTracker(insLeft), raw = useRawSounds(s => s.waits[0]);
+  const width = useTracker(s => s.sizes.ins ?? WIDE), folded = useInsOff(), left = useTracker(insLeft), raw = useRawSounds(s => s.waits[0]);
   const root = useRef<HTMLElement>(null), over = useDrops(root);
   const [naming, setNaming] = useState<Naming & { kind: Kind } | null>(null), presets = useTrkPresets(s => s.at), closePresets = useCallback(() => useTrkPresets.setState({ at: null }), []);
   useEffect(() => closePresets, [closePresets]);
   const size = (p: Record<string, number>) => setPref('sizes', { ...trk().sizes, ...p });
   // (the button that was pressed is gone then: the keys are given back)
-  const fold = (e: React.MouseEvent, off: boolean) => { onePress(e); size({ insFolded: off ? 1 : 0 }); backToKeys(); };
+  const fold = (e: React.MouseEvent, off: boolean) => { onePress(e); foldIns(off); backToKeys(); };
   const move = (e: React.MouseEvent) => { onePress(e); size({ insLeft: left ? 0 : 1 }); };
   const nameIns = useCallback<OnName>((n, byKeys = false) => setNaming(n ? { kind: 'instrument', n, byKeys } : null), []), nameSample = useCallback<OnName>((n, byKeys = false) => setNaming(n ? { kind: 'sample', n, byKeys } : null), []);
   const open = (group: PresetsFor['group'], at: DOMRect | undefined, replace = 0) => { const p = useTrkPresets.getState().at; if (p && !replace && p.group === group && !p.replace) closePresets(); else openPresets(group, at?.top, replace); };
@@ -265,7 +265,7 @@ export function TrkInstruments() {
     let last = false;
     const down = (e: PointerEvent) => { const t = e.target as Element; last = !!root.current?.contains(t) && !t.closest('.trk-ins-acts, .trk-ins.folded'); };
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'F2' || !last || trk().sizes.insFolded || inField(e) || e.ctrlKey || e.altKey || e.shiftKey || !(e.target as Element | null)?.closest?.('.trk')) return;
+      if (e.key !== 'F2' || !last || insOff(trk()) || inField(e) || e.ctrlKey || e.altKey || e.shiftKey || !(e.target as Element | null)?.closest?.('.trk')) return;
       e.preventDefault(); e.stopPropagation();
       const st = trk();
       setNaming(st.shows === 'sample' ? { kind: 'sample', n: st.sample, byKeys: false } : { kind: 'instrument', n: st.ins, byKeys: false });
