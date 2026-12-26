@@ -4,7 +4,7 @@ import { trkAddScene, trkAssignPattern, trkCleanUp, trkDeleteInstrument, trkDele
 import { TrkEngine } from '../src/tracker/engine';
 import { trkPatch, trkPatched } from '../src/tracker/patch';
 import { TrkPlayer, songSound } from '../src/tracker/player';
-import { BEND_MAX, CMD, emptyRow, newInstrument, newPattern, newScene, newSong, NOTE_OFF, noteOf, noteName, readSong, rowOf, rowText, songText, tidySong, trkBends, trkBpm, trkFrequencies, type TrkCurve, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
+import { BEND_MAX, CMD, emptyRow, newInstrument, newPattern, newScene, newSong, NOTE_OFF, noteOf, noteName, readSong, rowOf, rowText, SECOND_SID, songText, tidySong, trkBends, trkBpm, trkFrequencies, type TrkCurve, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
 
 const F = trkFrequencies('pal');
 /** a song of one scene whose first voice plays these rows */
@@ -30,6 +30,13 @@ describe('a song and its file', () => {
     s.title = 'Å test';
     expect(readSong(songText(s))).toEqual(s);
     expect(() => readSong('{}')).toThrow(/not a SidTracker song/);
+    // the second SID: a new song has it where VICE has one ($de00), a song for two where it is said, and one for one SID
+    // has no say of it (the older files have $d420 there, which nobody picked)
+    const kept = (more: object) => readSong(JSON.stringify({ ...JSON.parse(songText(s)), ...more })).address2;
+    expect([newSong().address2, SECOND_SID]).toEqual([0xde00, 0xde00]);
+    expect([0xd420, 0xd500, 0xde00].map(a => kept({ sids: 2, address2: a }))).toEqual([0xd420, 0xd500, 0xde00]);
+    expect([0xd420, 0xd500, 0xde00].map(a => kept({ sids: 1, address2: a }))).toEqual([SECOND_SID, SECOND_SID, SECOND_SID]);
+    expect([kept({ sids: 2, address2: 0xd410 }), kept({ sids: 2, address2: undefined })]).toEqual([SECOND_SID, SECOND_SID]);
   });
   it('has no pitch curve where its file says nothing of one, and a curve between its limits', () => {
     const s = song({ 0: 'C-4 01 ...' }), old = JSON.parse(songText(s)) as { instruments: { bend?: unknown }[] };

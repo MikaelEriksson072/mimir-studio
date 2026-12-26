@@ -782,15 +782,26 @@ the second to the right; **Width** in **Sound** says how far apart.
 - **Double SID 1 on SID 2** gives voices 4 to 6 the same patterns as 1 to 3, an octave down, the same or an octave up.
   It is there while the new voices have nothing of their own. With two different models it makes a wide sound at once.
 - Each SID has a filter of its own. The samples go through the first.
-- **The second SID's address** is where the C64 has it, `$D420` if you do not know better.
+- **The second SID's address** is where the C64 has it. A new song has it at `$DE00`, where VICE puts an extra SID until
+  you say otherwise. Most other tunes for two SIDs use `$D420`. A song keeps the address it was saved with: to move an
+  older one, choose another here and export it again.
 - Back at **One SID**, the patterns of voices 4 to 6 are taken out of the scenes but stay in the song. `Ctrl+Z` puts
   them back in their places.
 
 The exported song needs a C64 with a second SID at that address. The [C64 Ultimate](13-c64-ultimate.md) can have one.
 [Mimir's C64 and VICE](08-debugger.md#tunes-for-two-sids) get one by themselves when Mimir starts a program with the song
-in it. A VICE you start yourself has to be set for it; the export box says how. In a C64 with one SID, all six voices
-are written to the same three, and the song sounds broken. In a program of your own, the
-[SID tune macro](10-assembler.md#playing-a-sid-from-your-own-code) plays the first SID's voices alone there.
+in it. In a VICE you start yourself, set **Extra SIDs** to `1`. For `$DE00` that is all; for another address, the export
+box says what more to set.
+
+What a C64 with one SID plays goes by the address:
+
+- `$DE00` and up: nothing is there, so you hear voices 1 to 3 as they are, and not 4 to 6.
+- `$D420` to `$D7E0`: the first SID is there again. All six voices are written to the same three, and the song sounds
+  broken. In a program of your own, the [SID tune macro](10-assembler.md#playing-a-sid-from-your-own-code) plays the
+  first SID's voices alone instead.
+
+Many cartridges have registers of their own at `$DE00`. [Release](10-assembler.md#release) says so when you make a
+cartridge of a program with such a song.
 
 ## Opening a .sid
 

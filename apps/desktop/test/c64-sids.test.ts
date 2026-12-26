@@ -1,6 +1,6 @@
 /* What the app says of the SIDs a whole C64 has and those its program's music is for (lib/c64-sids.ts, spec 13.2m). */
 import { describe, expect, it } from 'vitest';
-import { sidsNamed, sidsSay, tuneSidsText, viceSidSettings, viceStartSays, withoutSids } from '../src/lib/c64-sids';
+import { cartridgeSays, sidsNamed, sidsSay, tuneSidsText, viceSidSettings, viceStartSays, withoutSids } from '../src/lib/c64-sids';
 
 describe('the SIDs in words', () => {
   it('names them where they are', () => {
@@ -44,5 +44,10 @@ describe('the SIDs in words', () => {
     for (const args of ['', ' -warp ', '-sidenginemodel 256']) expect(viceStartSays([0xd420], args)).toBe('Started from here, VICE has them.');
     // the user's own arguments about extra SIDs decide
     for (const args of ['-sidextra 0', '-warp -sidextra 1 -sid2address 0xdf00']) expect(viceStartSays([0xd420], args)).toMatch(/your Extra VICE arguments say/);
+  });
+
+  it('says what a cartridge does with a SID where its register is, and nothing of one elsewhere', () => {
+    for (const more of [[], [0xd420], [0xd7e0], [0xdf00], [0xd420, 0xdf20]]) expect(cartridgeSays(more)).toBeNull();
+    for (const a of [0xde00, 0xde20, 0xdee0]) expect(cartridgeSays([0xd420, a])).toContain(`the music has a SID there ($${a.toString(16).toUpperCase()})`);
   });
 });

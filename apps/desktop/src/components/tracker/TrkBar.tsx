@@ -295,7 +295,7 @@ export function SidChoices() {
         { v: 2, text: 'Two SIDs', title: 'Six voices and the samples, the first SID to the left and the second to the right. The C64 needs a second SID, as a C64 Ultimate has' }]} />
       <div className="trk-sid"><span>SID 1</span><small>voices 1-3, $D400</small>{model(0)}</div>
       {sids === 2 && <div className="trk-sid"><span>SID 2</span><small>voices 4-6</small>
-        <select aria-label="The second SID's address" title="Where the second SID is in the C64's memory: it differs between machines, and $D420 is the usual place" value={address2} onChange={e => edit('The second SID\'s address', s => ({ ...s, address2: Number(e.target.value) }))}>
+        <select aria-label="The second SID's address" title="Where the C64 has its second SID: it differs between machines. VICE has it at $DE00 until it is told otherwise, and most tunes for two SIDs are for $D420" value={address2} onChange={e => edit('The second SID\'s address', s => ({ ...s, address2: Number(e.target.value) }))}>
           {(SECOND_SIDS.some(x => x.at === address2) || !isSidAddress(address2) ? SECOND_SIDS : [...SECOND_SIDS, { at: address2, what: '' }]).map(x => <option key={x.at} value={x.at}>{`$${h4(x.at)}${x.what ? ` (${x.what})` : ''}`}</option>)}
         </select>{model(1)}</div>}
       <div className="trk-sid"><span>C64</span><small>{clock === 'pal' ? '50 frames a second' : '60 frames a second'}</small>

@@ -9,7 +9,7 @@
 import { psidTextOf } from '../c64/psid';
 import { FILTER_JOIN, INS, LAST_HANDLE, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_BEND, TRK_PLAYER_MORE, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, TRK_SIGNATURE, trkLastHandle } from './export-tables';
 import {
-  BEND_MAX, newInstrument, NOTE_OFF, PATTERN_ROWS_MAX, PATTERNS_MAX, SCENE_ROWS_MAX, SCENES_MAX, tidySong, trkVoices,
+  BEND_MAX, newInstrument, NOTE_OFF, PATTERN_ROWS_MAX, PATTERNS_MAX, SCENE_ROWS_MAX, SCENES_MAX, SECOND_SID, tidySong, trkVoices,
   type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSample, type TrkScene, type TrkSong, type TrkStep,
 } from './song';
 
@@ -190,7 +190,7 @@ function decode(sid: Uint8Array): TrkSong | null {
   for (const s of scenes) for (const c of s.cells) if (c) c.pattern = used.indexOf(c.pattern);
   const text = (o: number) => psidTextOf(sid.subarray(o, o + 32));
   return tidySong({
-    title: text(0x16), author: text(0x36), released: text(0x56), sids, models: [flags & 64 ? 6581 : 8580, flags & 128 ? 6581 : 8580], address2, clock, speed, volume, beat, bar,
+    title: text(0x16), author: text(0x36), released: text(0x56), sids, models: [flags & 64 ? 6581 : 8580, flags & 128 ? 6581 : 8580], address2: sids === 2 ? address2 : SECOND_SID, clock, speed, volume, beat, bar,
     instruments, samples, patterns: used.map((k, i) => ({ name: `Pattern ${i + 1}`, rows: rowsOf[k] })), scenes, loop,
   });
 }

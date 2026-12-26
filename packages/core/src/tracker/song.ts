@@ -133,7 +133,7 @@ export interface TrkSong {
    *  samples' */
   sids: 1 | 2;
   models: [SidModel, SidModel];
-  /** where the second SID is ($d420-$dfe0) */
+  /** where the second SID is ($d420-$dfe0; SECOND_SID until another place is picked) */
   address2: number;
   clock: 'pal' | 'ntsc';
   /** frames of an even and of an odd row (the two the same: no swing) */
@@ -196,10 +196,16 @@ export function newInstrument(name = 'New instrument'): TrkInstrument {
     filter: { use: 'off', mode: 1, resonance: 8, cutoff: { points: [{ t: 0, v: 0x400 }], loop: -1 } },
   };
 }
+/** Where a song has its second SID until another place is picked: where VICE has an extra SID until it is told otherwise,
+ *  so that a VICE that is only given one more plays the song as it was made. A C64 with one SID has nothing there, and
+ *  plays the first SID's three voices as they are; at $d420-$d7e0 it has its only SID again, with voices 4 to 6 written
+ *  over voices 1 to 3. (Until 2026-12-26 it was $d420, where most tunes for two SIDs have it.) */
+export const SECOND_SID = 0xde00;
+
 export function newSong(): TrkSong {
   const s: TrkSong = {
     format: TRK_FORMAT, version: TRK_VERSION, title: '', author: '', released: '',
-    sids: 1, models: [8580, 8580], address2: 0xd420, clock: 'pal', speed: [6, 6], volume: 15, beat: 4, bar: 16,
+    sids: 1, models: [8580, 8580], address2: SECOND_SID, clock: 'pal', speed: [6, 6], volume: 15, beat: 4, bar: 16,
     instruments: [newInstrument('Lead')], samples: [], patterns: [newPattern(64)], scenes: [], loop: 0,
   };
   const first = newScene(s, 64, 'Scene 1');
@@ -321,11 +327,11 @@ export function tidySong(v: unknown): TrkSong {
     return { name: text(r.name, 40), rows: int(r.rows, 1, SCENE_ROWS_MAX, 64), cells: Array.from({ length: n }, (_, k) => cell(at(k))) };
   });
   if (!scenes.length) scenes.push(newScene({ sids }, 64, 'Scene 1'));
-  const sp = list(s.speed), a = int(sp[0], SPEED_MIN, SPEED_MAX, 6), models = list(s.models), address2 = int(s.address2, 0, 0xffff, 0xd420);
+  const sp = list(s.speed), a = int(sp[0], SPEED_MIN, SPEED_MAX, 6), models = list(s.models), address2 = int(s.address2, 0, 0xffff, SECOND_SID);
   const beat = int(s.beat, 1, 16, 4);
   return {
     format: TRK_FORMAT, version: TRK_VERSION, title: text(s.title, 32), author: text(s.author, 32), released: text(s.released, 32),
-    sids, models: [model(models[0]), model(models[1] ?? models[0])], address2: isSidAddress(address2) ? address2 : 0xd420,
+    sids, models: [model(models[0]), model(models[1] ?? models[0])], address2: isSidAddress(address2) ? address2 : SECOND_SID,
     clock: s.clock === 'ntsc' ? 'ntsc' : 'pal', speed: [a, int(sp[1], SPEED_MIN, SPEED_MAX, a)], volume: int(s.volume, 0, 15, 15),
     beat, bar: int(s.bar, beat, 64, beat * 4),
     instruments: instruments.length ? instruments : [newInstrument('Lead')], samples, patterns, scenes, loop: int(s.loop, -1, scenes.length - 1, 0),
@@ -369,6 +375,8 @@ export function readSong(t: string): TrkSong {
   if (typeof v.version === 'number' && v.version > TRK_VERSION) throw new Error(`the song is of a newer SidTracker (version ${v.version}): this Mimir reads up to ${TRK_VERSION}`);
   return tidySong({
     ...v,
+    // (a song for one SID says a place for the second that nobody picked: $d420 in the older files)
+    ...(v.sids === 2 ? {} : { address2: SECOND_SID }),
     samples: list(v.samples).map(x => ({ ...rec(x), pcm: from64(rec(x).pcm) })),
     patterns: list(v.patterns).map(rec).map(p => {
       const rows = list(p.rows).map(r => rowOf(String(r))), n = int(p.length, 1, PATTERN_ROWS_MAX, Math.max(1, rows.length));

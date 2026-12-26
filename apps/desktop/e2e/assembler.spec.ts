@@ -2272,9 +2272,9 @@ test('a song of SidTracker\'s for two SIDs, played by the SID tune macro of Temp
   test.skip(!kickJar || !existsSync(kickJar), 'needs KickAss.jar');
   const standIn = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe');
   test.skip(!existsSync(standIn), 'needs where.exe');
-  // a note in voice 1 and one in voice 4, the second SID's first
+  // a note in voice 1 and one in voice 4, the second SID's first, at $d420 as in most tunes for two
   const low = newPattern(16), high = newPattern(16); low.rows[0] = rowOf('A-2 01 ...'); high.rows[0] = rowOf('A-4 01 ...');
-  const song = tidySong({ ...newSong(), title: 'Both sides', author: 'Mimir', sids: 2, instruments: [newInstrument()], patterns: [low, high], scenes: [{ name: '', rows: 16, cells: [{ pattern: 0, transpose: 0 }, null, null, { pattern: 1, transpose: 0 }, null, null, null] }] });
+  const song = tidySong({ ...newSong(), title: 'Both sides', author: 'Mimir', sids: 2, address2: 0xd420, instruments: [newInstrument()], patterns: [low, high], scenes: [{ name: '', rows: 16, cells: [{ pattern: 0, transpose: 0 }, null, null, { pattern: 1, transpose: 0 }, null, null, null] }] });
   const dir = join(work, 'twosids');
   mkdirSync(join(dir, 'music'), { recursive: true });
   writeFileSync(join(dir, 'music', 'both.sid'), trkSidFile(song));
@@ -2352,6 +2352,9 @@ test('a song of SidTracker\'s for two SIDs, played by the SID tune macro of Temp
     await disk.getByRole('button', { name: 'Cancel' }).click();
     await fromAsmRunMenu(page, /^Release/);
     await expect(release.getByRole('note')).toContainText('SID #2 is $D420 (not $DE00)');
+    // (a cartridge does nothing with a SID there)
+    await release.getByRole('radio', { name: /^Cartridge/ }).check();
+    await expect(release.getByRole('note')).toHaveCount(1);
     await page.keyboard.press('Escape');
     await expect(release).toBeHidden();
   });
@@ -2383,6 +2386,27 @@ test('a song of SidTracker\'s for two SIDs, played by the SID tune macro of Temp
     await expect(stat).toContainText('VICE started it', { timeout: 60_000 });
     await fromAsmRunMenu(page, /^Release/);
     await expect(release.getByRole('note')).toContainText('Started from here, VICE has the SIDs your Extra VICE arguments say (Settings → Toolchain).');
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('the song exported again with its second SID where a new song has it, $DE00: VICE\'s own place for one, and a cartridge\'s register', async () => {
+    writeFileSync(join(dir, 'music', 'both.sid'), trkSidFile({ ...song, address2: newSong().address2 }));
+    // (the file is read again as it changes: the note is the new one's once the program is checked with it)
+    await expect(async () => {
+      await fromAsmRunMenu(page, /^Release/);
+      const text = await note.innerText();
+      if (!text.includes('$DE00.') && !text.includes('$DE00 (')) await page.keyboard.press('Escape');
+      expect(text).toContain('for two SIDs, $D400 and $DE00');
+    }).toPass({ timeout: 20_000 });
+    await expect(note).toContainText('Extra SIDs is 1 and SID #2 is $DE00 (VICE\'s default). Otherwise what the second SID plays is not heard.');
+    const clash = release.getByRole('note', { name: 'The cartridge and the second SID' });
+    await expect(clash).toHaveCount(0);
+    await release.getByRole('radio', { name: /^Cartridge/ }).check();
+    await expect(clash).toHaveText('The cartridge\'s own register is at $DE00–$DEFF, and the music has a SID there ($DE00): as it plays, the cartridge\'s ROM comes in at $8000–$9FFF. If the program has something there, turn BASIC\'s ROM off in it ($01 = $36), or give that SID another address.');
+    await expect(clash).toBeInViewport({ ratio: 1 });
+    await shot(page, '57-asm-release-cartridge-sid');
+    await release.getByRole('radio', { name: /^Tape image/ }).check();
+    await expect(clash).toHaveCount(0);
     await page.keyboard.press('Escape');
   });
   void bar;

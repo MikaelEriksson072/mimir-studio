@@ -1330,7 +1330,8 @@ export class C64 implements Bus {
   }
 
   /** More SIDs in the C64, each at an address of its own ($d420-$d7e0 or $de00-$dfe0, each $20): what is written there
-   *  is theirs, not the first SID's (whose mirrors are there else) nor a cartridge's. */
+   *  is theirs, not the first SID's (whose mirrors are there else). In the expansion port's I/O the cartridge gets it as
+   *  well, as in VICE: a Magic Desk that has turned itself off is in again after a value below $80. */
   setExtraSids(at: readonly number[]): void {
     this.extraSids = at.map(a => { const regs = new Uint8Array(0x20), osc3 = new Osc3(regs); osc3.at = this.cycles; return { at: a & 0xffe0, regs, osc3 }; });
   }
@@ -1343,7 +1344,7 @@ export class C64 implements Bus {
         if (r >= 0x07 && r <= 0x12) s.osc3.write(r, v, this.busCycle);
         else s.regs[r] = v;
         this.onSidWrite?.(r, v, this.busCycle, i + 1);
-        return;
+        if (a < 0xde00) return;
       }
     }
     if (a < 0xd400) { const at = this.writeCycle(a); this.vic.write(a & 0x3f, v, at - this.cycles); this.onVicWrite?.(a & 0x3f, v, at, this.cpu.pc); }

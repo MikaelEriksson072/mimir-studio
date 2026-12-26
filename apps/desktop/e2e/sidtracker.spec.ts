@@ -232,6 +232,12 @@ test('a song is typed, played, shaped with a handle, saved, opened, exported as 
     await expect(note).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Two SIDs' }).click();
     await expect(program).toContainText('For a C64 with two SIDs');
+    // a new song's second SID is where VICE has an extra one; most other tunes have it at $D420
+    const address = dialog.getByRole('combobox', { name: 'The second SID\'s address' });
+    await expect(address).toHaveValue(String(0xde00));
+    await expect(address.locator('option').first()).toHaveText('$DE00 (VICE)');
+    await expect(note).toHaveText(/^The music is for two SIDs, \$D400 and \$DE00\..*Extra SIDs is 1 and SID #2 is \$DE00 \(VICE's default\)\. Otherwise what the second SID plays is not heard\./);
+    await address.selectOption(String(0xd420));
     await expect(note).toHaveText(/^The music is for two SIDs, \$D400 and \$D420\..*Extra SIDs is 1 and SID #2 is \$D420 \(not \$DE00\)/);
     // (seen without scrolling)
     await expect(note).toBeInViewport({ ratio: 1 });

@@ -77,7 +77,7 @@ export const MCP_TRACKER_TOOLS: readonly McpTool[] = [
           rows_per_beat: { type: 'integer', minimum: 1, maximum: 16 }, rows_per_bar: { type: 'integer', minimum: 1, maximum: 64 },
           volume: { type: 'integer', minimum: 0, maximum: 15 }, clock: { type: 'string', enum: ['pal', 'ntsc'] },
           sids: { type: 'integer', enum: [1, 2], description: 'One SID (3 voices) or two (6)' }, models: { type: 'array', maxItems: 2, items: { type: 'integer', enum: [6581, 8580] }, description: 'The SID\'s model, for each' },
-          second_sid: { type: 'string', description: 'The second SID\'s address ("$d420")' },
+          second_sid: { type: 'string', description: 'The second SID\'s address: "$de00" in a new song, where VICE has an extra SID until it is told otherwise; "$d420" is where most stereo tunes have it' },
           loop: { type: 'integer', minimum: 0, description: 'The scene the song goes on from after its last (0: it ends)' },
         }), description: 'The song as a whole',
       },

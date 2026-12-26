@@ -108,6 +108,23 @@ describe('the kinds of cartridge', () => {
     expect(m.read(0x8000)).toBe(0xff);
   });
 
+  it('Magic Desk with a second SID at $de00: both get what is written there, so music brings its ROM in again, as in VICE', () => {
+    const m = machine({ hw: 19, exrom: 0, game: 1, chips: banks([0, 1, 2]) });
+    m.ram[0x8000] = 0x66;
+    m.setExtraSids([0xde00]);
+    m.write(0xde00, 0x80);
+    expect(m.read(0x8000)).toBe(0x66);
+    // a voice's frequency, and any other of its registers
+    m.write(0xde01, 0x02);
+    expect([m.read(0x8000), m.extraSids[0].regs[1]]).toEqual([0x42, 0x02]);
+    m.write(0xde04, 0x81);
+    expect([m.read(0x8000), m.extraSids[0].regs[4]]).toEqual([0x66, 0x81]);
+    // with BASIC's ROM out it is not seen; elsewhere it is not written to
+    m.write(0xde01, 0x02); m.write(1, 0x36);
+    expect(m.read(0x8000)).toBe(0x66);
+    for (const a of [0xd420, 0xdf00]) { m.setExtraSids([a]); m.write(1, 0x37); m.write(0xde00, 0x80); m.write(a + 1, 0x02); expect([m.read(0x8000), m.extraSids[0].regs[1]]).toEqual([0x66, 0x02]); }
+  });
+
   it('Ocean: a write to $de00 chooses the bank, which shows as ROML and as ROMH', () => {
     const m = machine({ hw: 5, exrom: 0, game: 0, chips: banks([0, 1]) });
     expect(m.read(0x8000)).toBe(0x40);

@@ -1842,9 +1842,13 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `viceArgsWithSids` for a script. A new way to start VICE has to do so too, or the second half of such a tune is
     played over the first. A box that makes a file for a VICE the user starts shows `ViceSids`
     (`components/ViceSids.tsx`), which says how VICE is set for them; for the files of a disk they are `asmDiskSids`
-    (core `asm-disk.ts`). A program object a test makes up needs `check.mem` and `check.written`, which are searched for
-    the player. The player's head (`MSTRK`, its version, its list of tables) is read there, by the macro of
-    `asm-templates.ts` and by the import: change it in `export-source.ts` and all three follow.
+    (core `asm-disk.ts`). A new song has its second SID at `SECOND_SID` (`tracker/song.ts`: `$de00`, where VICE has an
+    extra one), so a test about `$d420` says `address2` itself. Cartridges have their registers there too:
+    `C64.writeChip` hands what is written to a SID from `$de00` up on to the one attached, as VICE does, and
+    `cartridgeSays` (`lib/c64-sids.ts`) is what Release says of the one it makes.
+    A program object a test makes up needs `check.mem` and `check.written`, which are searched for the player. The
+    player's head (`MSTRK`, its version, its list of tables) is read there, by the macro of `asm-templates.ts` and by the
+    import: change it in `export-source.ts` and all three follow.
     The macro (`sidTune`) is one text for both assemblers but for its head. `sid-tune-macro.test.ts` plays it in a bare
     C64 beside `TrkEngine`, and `asm-templates.integration.test.ts` has KickAss.jar and 64tass make the same bytes. To
     try the search for a second SID in VICE, do not use `-sounddev dummy`: the SID is not clocked between writes there and

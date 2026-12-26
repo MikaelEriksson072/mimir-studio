@@ -26,6 +26,13 @@ export const viceSidSettings = (more: readonly number[]): { extra: number; at: {
  *  on that one; at $de00 and up there is nothing */
 export const withoutSids = (more: readonly number[]): string =>
   (more.some(a => a < 0xd800) ? 'all the voices play on one SID, and it sounds wrong' : `what ${more.length > 1 ? 'the other SIDs play' : 'the second SID plays'} is not heard`);
+/** what a release as a cartridge does with music for a SID at $de00-$deff, where the cartridge has its register too (core
+ *  programCartridge's Magic Desk; null: no SID is there, and all is well). Tried in VICE 3.10: silent with the music at
+ *  $8000, right with BASIC's ROM out, and right with the second SID at $d420 or $df00. */
+export const cartridgeSays = (more: readonly number[]): string | null => {
+  const a = more.find(x => x >= 0xde00 && x < 0xdf00);
+  return a == null ? null : `The cartridge's own register is at $DE00–$DEFF, and the music has a SID there (${upper(a)}): as it plays, the cartridge's ROM comes in at $8000–$9FFF. If the program has something there, turn BASIC's ROM off in it ($01 = $36), or give that SID another address.`;
+};
 /** which SIDs a VICE that Mimir starts has: those the music is for, or what the user's own arguments (Settings') say */
 export const viceStartSays = (more: readonly number[], viceArgs: string): string =>
   (viceArgsWithSids(viceArgs, more) !== viceArgs.trim() ? 'Started from here, VICE has them.' : 'Started from here, VICE has the SIDs your Extra VICE arguments say (Settings → Toolchain).');

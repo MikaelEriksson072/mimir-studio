@@ -739,7 +739,8 @@ If the sound crackles, the PC does not keep up with the C64: the pill beside **C
 
 A C64 has one SID, at `$D400`. Some tunes are made for two: voices 4 to 6 are on a second SID, most often at `$D420`.
 In a C64 without it, `$D420` is the first SID again. All six voices are then written to the same three, each over the
-other, and the tune sounds broken.
+other, and the tune sounds broken. A new song in [SidTracker](17-sidtracker.md#two-sids) has its second SID at `$DE00`,
+where a C64 without it has nothing: then voices 1 to 3 are heard as they are, and not 4 to 6.
 
 Mimir's C64 has the SIDs the program's music is for. You do not have to set anything. Mimir finds them in two places:
 
@@ -768,8 +769,8 @@ VICE for it (the names are those of VICE 3.10):
 
 1. Choose **Preferences → Settings…**, then **Audio → SID**.
 2. Set **Extra SIDs** to `1`.
-3. Set **SID #2** to the tune's second address, most often `$D420`. VICE has `$DE00` there until you change it, and with
-   that all six voices play on one SID.
+3. Set **SID #2** to the tune's second address. VICE has `$DE00` there until you change it, as a new song in SidTracker
+   has. For a tune at `$D420`, as most others are, change it, or all six voices play on one SID.
 
 **Preferences → Save settings** keeps it. For other programs, set **Extra SIDs** back to `0`: with two SIDs, VICE plays
 the first one only to the left. The boxes that export a program say the address and these settings.

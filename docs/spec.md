@@ -9421,7 +9421,8 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
       det som den första SID:en har i låten, och ljudet i VICE ligger 2,3 dB från den första SID:en ensam (6,7 utan
       makrot). `play` tar 34,9 rasterrader i medel och 57,5 som mest med två SID:ar, 45,9 och 69,0 med en. Letandet gav
       rätt svar i VICE i alla 24 uppsättningar som provades: 6581 och 8580 med reSID:s fyra sätt att sampla, 8580 med
-      *digiboost*, NTSC, en andra SID på en annan adress än låtens och tre SID:ar.
+      *digiboost*, NTSC, en andra SID på en annan adress än låtens och tre SID:ar. Med låten på `$de00` är svaret också
+      rätt: båda där den andra finns, den första ensam i en C64 med en SID och i en med den andra på `$d420`.
   - **Visarna** (2026-12-23, `asm-picture-templates.ts`; användaren: "skapa code templets för att visa olika c64
     bildformat(låter användaren se konverterade bilder från file commander)"). En mall per läge i Convert picture
     (13.5w), och var och en tar lägets alla filformat, så att det som konverterats i Files syns på en C64:
@@ -9688,13 +9689,13 @@ Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fö
   Ljudfiler tas in från `.wav`, `.aif`, det webbläsaren kan (MP3, OGG, FLAC) och råa bytes. På en 8580 är de svaga,
   som på maskinen; instrumentet *Sample boost* (en röst med testbiten) gör dem starkare. Kanalen tystad låter dem spela
   vidare ohörda, och de hörs igen där de är.
-- **Två SID:ar**: sex röster, var sin modell, den andra på `$d420`–`$dfe0`, i stereo med ställbar bredd. Allt (editorn,
-  livevyn, exporten, importen) är gjort för en eller två. *Double SID 1 on SID 2* (`TrkDouble.tsx`, core
-  `trkDoubleSid`; i rutan för SID:arna och i *Song info…*) ger den andra samma stämmor, *Octave down*, *Same* eller
-  *Octave up*, så att en låt för en SID blir bred utan att något skrivs. Det går bara medan röst 4–6 är tomma eller redan
-  en dubblering: annars skrevs det användaren gjort där över. Ett program med den exporterade låten i får den andra
-  SID:en av sig självt i Mimirs C64 och i VICE (13.2m, *Flera SID:ar*), och mallen *SID tune macro* (10.8) spelar den
-  från egen kod, också i en C64 med en SID.
+- **Två SID:ar**: sex röster, var sin modell, den andra på `$d420`–`$dfe0` (i en ny låt `$de00`, som i VICE: 13.2m,
+  *Flera SID:ar*), i stereo med ställbar bredd. Allt (editorn, livevyn, exporten, importen) är gjort för en eller två.
+  *Double SID 1 on SID 2* (`TrkDouble.tsx`, core `trkDoubleSid`; i rutan för SID:arna och i *Song info…*) ger den andra
+  samma stämmor, *Octave down*, *Same* eller *Octave up*, så att en låt för en SID blir bred utan att något skrivs. Det
+  går bara medan röst 4–6 är tomma eller redan en dubblering: annars skrevs det användaren gjort där över. Ett program
+  med den exporterade låten i får den andra SID:en av sig självt i Mimirs C64 och i VICE (13.2m, *Flera SID:ar*), och
+  mallen *SID tune macro* (10.8) spelar den från egen kod, också i en C64 med en SID.
 
 **Fliken** har en rad överst, instrumenten och samplingarna till höger (eller till vänster, se *Instrumentlistan*),
 pianot nederst (tangenter, mus, MIDI) och **instrumentets ritbord** under de tre vyerna. Raden har *File*, låtens namn (en prick när den har ändringar som inte är
@@ -12646,6 +12647,19 @@ sidtrackern och dubbla sid's.*
   självt eller får det användarens egna VICE-argument säger. För en disk gäller det som är bockat för den
   (`asmDiskSids`): programmets SID:ar, de i en `.sid`:s huvud och de i SidTrackers spelare i en fil; *Start it in VICE*
   ger VICE samma.
+- *En ny låt har sin andra SID på `$de00`* (samma dag, core `SECOND_SID`; förut `$d420`). Användaren: *kanske skall sätta
+  $DE00 som standard för andra sid chippet för mimirs spelare som standard, det verkar vara standard på vice. Efter som
+  jag inte ändrat den själv.* I VICE räcker det då att *Extra SIDs* är 1: användarens låt med användarens egna
+  inställningar ligger 1,6 dB från sitt eget ljud, mot 5,2 på `$d420`. I en C64 med en SID finns inget på `$de00`, och
+  rösterna 1–3 hörs som de är. Listorna med adresser (`SECOND_SIDS`, i SidTracker och i *Sound*) har den först. En låt för
+  två SID:ar behåller adressen den har. En för en SID har i filen en adress som ingen har valt (`$d420` i de äldre), och
+  får den nya när den läses (`readSong`, `trkFromSid`). Spelaren blir 88 byte större och tar tre rasterrader till i
+  medel, för på `$d420` skriver samma instruktioner båda SID:arna. En låt med samplingar är lika i VICE på båda adresserna.
+- *En cartridge har ofta sina register på `$de00`*, också den *Release…* gör (Magic Desk): ett värde under `$80` till den
+  andra SID:en kopplar in dess ROM på `$8000`–`$9fff` igen. I VICE 3.10 tystnade användarens program när musiken låg på
+  `$8000`; med BASIC:s ROM ur (`$01` = `$36` eller `$35`), eller med SID:en på `$d420` eller `$df00`, spelade det rätt.
+  *Release…* säger det när *Cartridge* är vald och en SID ligger på `$de00`–`$deff` (`cartridgeSays`), och i Mimirs C64
+  når det som skrivs till en SID där också cartridgen, som i VICE (`C64.writeChip`).
 - *För egen kod*, också i en C64 med en SID, finns mallen *SID tune macro* (10.8). *Insert block → Music* och mallarna
   säger att en låt är för två SID:ar, och var den andra är.
 - Mätt på användarens låt med `main.asm` som den var: alla 119 681 skrivningar till SID:arna i 3 000 bildrutor är låtens
@@ -12665,11 +12679,12 @@ ställts tillbaka i tiden); e2e *the sound of the whole C64: …* (assembler.spe
 C64:an kör, tyst stoppad och i 50 % och Turbo, modell och volym ändrade och sparade, av och på). Flera SID:ar: core
 `program-sids.test.ts` (var de finns i båda språken, VICE:s argument, byggskripten, rösterna till vänster och höger, en
 SID eller en på en annan adress, bakåt i tiden med båda) och `asm-disk.test.ts` (vilka SID:ar en disks filer är för),
-desktop `c64-sids.test.ts` (orden) och `c64-out.test.ts` (två sidor i strömmen), e2e *a song of SidTracker's for two SIDs
-…* (mallen tillagd, C64:an med båda, valet i rutan, vad *Export to a disk image* och *Release…* säger, VICE startad med
-dem, också med disken) och *a song is typed, played, …* (vad SidTrackers export säger). E2e-körningarna
-och manualens bilder (`docs:shots`) startar appen med `--mute-audio`: ljudet görs och spelas som alltid, men hörs
-inte på datorn de körs på. Manualen: *Sound* i 08-debugger.md med bilden `debugger-sound`, och knappen i bilden av
+`tracker-engine.test.ts` (adressen i en ny låt och i en läst), sindri `cart.test.ts` (en Magic Desk och en SID på
+`$de00`), desktop `c64-sids.test.ts` (orden) och `c64-out.test.ts` (två sidor i strömmen), e2e *a song of SidTracker's for
+two SIDs …* (mallen tillagd, C64:an med båda, valet i rutan, vad *Export to a disk image* och *Release…* säger, också om
+en cartridge, VICE startad med dem, också med disken) och *a song is typed, played, …* (vad SidTrackers export säger).
+E2e-körningarna och manualens bilder (`docs:shots`) startar appen med `--mute-audio`: ljudet görs och spelas som
+alltid, men hörs inte på datorn de körs på. Manualen: *Sound* i 08-debugger.md med bilden `debugger-sound`, och knappen i bilden av
 skärmens huvud.
 
 ### 13.5 Diskavbilder (.d64, .g64)

@@ -21,7 +21,7 @@ import { trkPulseHolds, trkPulseOf, trkPulseSplit } from './import-pulse';
 import { trkWriteSlide } from './import-slide';
 import { shared, trkAbove, trkByChance, trkDepth, trkEarly, trkLate, trkLevels, trkPlayedSteps, trkGates, trkSortNotes, trkTuning, trkVoiceNotes, type TrkHeardNote, type TrkKind, type TrkVoiceTrace } from './import-voice';
 import {
-  CMD, emptyRow, INSTRUMENTS_MAX, isEmptyRow, newInstrument, newSong, NOTE_MAX, NOTE_OFF, PATTERNS_MAX, SCENES_MAX, SPEED_MAX, SPEED_MIN, STEPS_MAX, tidySong, TUNE_MAX, trkClock, trkFrequencies, type TrkCell, type TrkInstrument, type TrkPattern, type TrkRow, type TrkScene, type TrkSong,
+  CMD, emptyRow, INSTRUMENTS_MAX, isEmptyRow, newInstrument, newSong, NOTE_MAX, NOTE_OFF, PATTERNS_MAX, SCENES_MAX, SECOND_SID, SPEED_MAX, SPEED_MIN, STEPS_MAX, tidySong, TUNE_MAX, trkClock, trkFrequencies, type TrkCell, type TrkInstrument, type TrkPattern, type TrkRow, type TrkScene, type TrkSong,
 } from './song';
 
 export { trkRecordSid, trkSidHeader, type TrkRecording, type TrkRecordOptions } from './import-record';
@@ -123,7 +123,7 @@ export function trkImportSid(sid: Uint8Array, opts: TrkImportOptions = {}): { so
     const song = newSong();
     Object.assign(song, {
       title: opts.title ?? rec.title, author: opts.author ?? rec.author, released: opts.released ?? rec.released, sids, clock: rec.clock, speed: grid.speed,
-      models: [rec.sids[0].model, rec.sids[1]?.model ?? rec.sids[0].model], address2: rec.sids[1]?.address ?? 0xd420, instruments: kinds.map(k => k.ins),
+      models: [rec.sids[0].model, rec.sids[1]?.model ?? rec.sids[0].model], address2: rec.sids[1]?.address ?? SECOND_SID, instruments: kinds.map(k => k.ins),
     });
     const work: Work = { rec, song, voices, kinds, notes: all, rows, count, filter, cells: Array.from({ length: nv + 1 }, () => Array.from({ length: count }, emptyRow)), ends: [], semi, tuning };
     write(work);

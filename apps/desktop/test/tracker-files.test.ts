@@ -100,5 +100,7 @@ describe('the exported song\'s address', () => {
       expect((at >= 0xd420 && at <= 0xd7e0) || (at >= 0xde00 && at <= 0xdfe0)).toBe(true);
     }
     expect(new Set(SECOND_SIDS.map(x => x.at)).size).toBe(SECOND_SIDS.length);
+    // the first of them is a new song's
+    expect(SECOND_SIDS[0].at).toBe(newSong().address2);
   });
 });

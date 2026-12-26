@@ -9,7 +9,7 @@ import { trkFromSid } from '../src/tracker/decode-sid';
 import { TrkEngine } from '../src/tracker/engine';
 import { trkCompile } from '../src/tracker/export-tables';
 import { trkBareCpu, trkExport, trkPrgFile, trkSidFile, type TrkExport } from '../src/tracker/player-6510';
-import { BEND_MAX, newInstrument, newPattern, newSong, rowOf, sampleNibbles, samplePeriod, tidySong, trkClock, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
+import { BEND_MAX, newInstrument, newPattern, newSong, rowOf, sampleNibbles, samplePeriod, SECOND_SID, tidySong, trkClock, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
 import { assemble } from '../src/verify/kick-subset-assembler';
 
 const h = (v: number) => v.toString(16).padStart(2, '0');
@@ -402,6 +402,8 @@ describe('the files', () => {
     expect([g[5], g[0x77], g[0x7a]]).toEqual([3, 0x98, 0xe4]);
     expect(String.fromCharCode(...d.subarray(0, 4))).toBe('RSID'); expect([d[0x0c], d[0x0d], d[0x77]]).toEqual([0, 0, 0x24]);
     const back = trkFromSid(f)!; expect([back.title, back.author, back.released, back.models, back.clock]).toEqual(['Vår', 'M', '2026 X', [6581, 8580], 'ntsc']);
+    // read back, a song for two has its second SID where it was, and one for one SID where a new song has it, whatever it said
+    expect(trkFromSid(g)!.address2).toBe(0xde40); expect(trkFromSid(trkSidFile(tidySong({ ...s, address2: 0xd420 })))!.address2).toBe(SECOND_SID);
   });
   it('are read back only when SidTracker made them', () => {
     const f = trkSidFile(song([{ 0: 'C-4 01 ...' }], [newInstrument()])), other = f.slice(); other[0x7e + 6]++;

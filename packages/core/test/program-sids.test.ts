@@ -11,14 +11,15 @@ import { templateScripts } from '../src/export';
 import { DEFAULT_SETTINGS } from '../src/model';
 import { findC64Roms, viceArgv } from '../src/node';
 import { trkExport, trkPrgFile, trkSidFile } from '../src/tracker/player-6510';
-import { newInstrument, newPattern, newSong, rowOf, tidySong, type TrkSong } from '../src/tracker/song';
+import { newInstrument, newPattern, newSong, rowOf, SECOND_SID, tidySong, type TrkSong } from '../src/tracker/song';
 import { assembleTass } from '../src/verify/tass-subset-assembler';
 import { assemble } from '../src/verify/kick-subset-assembler';
 
-/** a song of SidTracker's: a note in voice 1, and one an octave higher in voice 4 (the second SID's first) */
+/** a song of SidTracker's: a note in voice 1, and one an octave higher in voice 4 (the second SID's first, at $d420, where
+ *  most tunes have it) */
 function song(more: Partial<TrkSong> = {}): TrkSong {
   const p = newPattern(16), q = newPattern(16); p.rows[0] = rowOf('A-3 01 ...'); q.rows[0] = rowOf('A-4 01 ...');
-  return tidySong({ ...newSong(), title: 'Two', sids: 2, models: [8580, 8580], instruments: [newInstrument()], patterns: [p, q], scenes: [{ name: '', rows: 16, cells: [{ pattern: 0, transpose: 0 }, null, null, { pattern: 1, transpose: 0 }, null, null, null] }], ...more });
+  return tidySong({ ...newSong(), title: 'Two', sids: 2, models: [8580, 8580], address2: 0xd420, instruments: [newInstrument()], patterns: [p, q], scenes: [{ name: '', rows: 16, cells: [{ pattern: 0, transpose: 0 }, null, null, { pattern: 1, transpose: 0 }, null, null, null] }], ...more });
 }
 const none = new Uint8Array(0x10000);
 /** a memory with these bytes at an address, and which are the program's */
@@ -55,6 +56,8 @@ describe('the SIDs a program\'s music is for', () => {
     const hit = song({ samples: [drum] }); hit.scenes[0].cells[6] = { pattern: 0, transpose: 0 };
     const bent = song({ instruments: [{ ...newInstrument(), bend: { points: [{ t: 0, v: 64 }, { t: 9, v: 0 }], loop: -1 } }] });
     for (const s of [song(), hit, bent]) { expect(src(s)).toEqual([0xd420]); expect(prgSids(trkPrgFile(s))).toEqual([0xd420]); }
+    // (a new song has it where VICE has an extra SID until it is told otherwise)
+    expect(prgSids(trkPrgFile(song({ address2: newSong().address2 })))).toEqual([0xde00]);
     // a song for one SID, bytes that only look like the player, and those that are not the program's
     expect(prgSids(trkPrgFile(song({ sids: 1 })))).toEqual([]);
     const x = trkExport(song()), bad = x.data.slice(); bad[11] = 99; expect(programSids(at(x.load, bad))).toEqual([]);
@@ -114,7 +117,7 @@ const roms = findC64Roms();
 describe.skipIf(!roms)('the whole C64 with the SIDs its program\'s music is for', () => {
   const RATE = 48_000;
   const main = 'BasicUpstart2(start)\n.var m = LoadSid("two.sid")\n* = m.location\n.fill m.size, m.getData(i)\n* = $0810\nstart: sei\n lda #0\n jsr m.init\nloop: lda #$90\nwait: cmp $d012\n bne wait\n jsr m.play\n jmp loop\n';
-  const c = checkAsm({ 'main.asm': main, 'two.sid': trkSidFile(song()) }, 'main.asm', 'kickass');
+  const built = (s: TrkSong) => checkAsm({ 'main.asm': main, 'two.sid': trkSidFile(s) }, 'main.asm', 'kickass'), c = built(song());
   /** the pitch of a sound: the times a second it goes from under its middle to over it */
   const pitch = (x: Float32Array) => { let mean = 0; for (const v of x) mean += v; mean /= x.length; let n = 0; for (let i = 1; i < x.length; i++) if (x[i - 1] < mean && x[i] >= mean) n++; return n * RATE / x.length; };
   const loud = (x: Float32Array) => { let a = 0; for (const v of x) a = Math.max(a, Math.abs(v)); return a; };
@@ -124,7 +127,7 @@ describe.skipIf(!roms)('the whole C64 with the SIDs its program\'s music is for'
     for (const until = m.cycles + Math.round(seconds * PAL_CLOCK); m.cycles < until;) { m.runFor(Math.min(FRAME_CYCLES, until - m.cycles), null); const s = m.takeStereo(); if (s) { l.push(...s.left); r.push(...s.right); same &&= s.left === s.right; } }
     return { left: Float32Array.from(l), right: Float32Array.from(r), same };
   };
-  const hold = (sids?: readonly number[] | null) => { const m = new AsmC64(c, { roms: roms!, sids }); m.sound({ rate: RATE, model: 8580 }); m.takeSound(); return m; };
+  const hold = (sids?: readonly number[] | null, of = c) => { const m = new AsmC64(of, { roms: roms!, sids }); m.sound({ rate: RATE, model: 8580 }); m.takeSound(); return m; };
 
   it('has the second by itself: voices 4 to 6 are on it, heard to the right, and the first SID\'s to the left', () => {
     expect(c.problems).toEqual([]);
@@ -149,6 +152,16 @@ describe.skipIf(!roms)('the whole C64 with the SIDs its program\'s music is for'
     expect(far.sids).toEqual([0xd500]); expect(far.m.sidRegs[1]).toBe(one.m.sidRegs[1]); expect([...far.m.extraSids[0].regs].every(v => v === 0)).toBe(true);
     // (an address that is no SID's is left out, and no more than two are taken)
     expect(hold([0xd410, 0xd420, 0xd440, 0xd460]).sids).toEqual([0xd420, 0xd440]);
+  });
+
+  it('plays a new song\'s first three voices as they are when it has no second SID: at $de00 there is nothing to write over', () => {
+    const s = built(song({ address2: SECOND_SID })), both = hold(null, s), one = hold([], s);
+    expect([both.sids, one.sids, one.musicSids]).toEqual([[0xde00], [], [0xde00]]);
+    play(both, 0.4); play(one, 0.4);
+    expect(both.m.extraSids[0].regs[1]).toBeGreaterThan(both.m.sidRegs[1]); expect(both.m.sidRegs[1]).toBeGreaterThan(0);
+    expect([...one.m.sidRegs]).toEqual([...both.m.sidRegs]);
+    // (what is heard is the note of voice 1)
+    const x = play(one, 0.12); expect(x.same).toBe(true); expect(pitch(x.left)).toBeGreaterThan(190); expect(pitch(x.left)).toBeLessThan(260);
   });
 
   it('runs the same with the second\'s sound and without, and goes back in time with both as they were', () => {

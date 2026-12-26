@@ -88,9 +88,9 @@ export function addressOf(text: string): number | null {
   const m = /^\s*(?:\$|0x)?([0-9a-f]{1,4})\s*$/i.exec(text);
   return m ? parseInt(m[1], 16) : null;
 }
-/** where a second SID can be, for the choice of it, with where each is met */
+/** where a second SID can be, for the choice of it, with where each is met (a new song's first: core SECOND_SID) */
 export const SECOND_SIDS: readonly { at: number; what: string }[] = [
-  { at: 0xd420, what: 'usual' }, { at: 0xd500, what: 'stereo C64s' },
-  { at: 0xde00, what: 'cartridge' }, { at: 0xdf00, what: 'cartridge' },
+  { at: 0xde00, what: 'VICE' }, { at: 0xd420, what: 'usual' },
+  { at: 0xd500, what: 'stereo C64s' }, { at: 0xdf00, what: 'cartridge' },
   { at: 0xd440, what: '' }, { at: 0xd600, what: '' }, { at: 0xd700, what: '' }, { at: 0xde20, what: '' }, { at: 0xdf20, what: '' },
 ];

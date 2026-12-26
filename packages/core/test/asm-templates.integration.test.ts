@@ -86,11 +86,11 @@ for (const lang of ['kickass', '64tass'] as const) {
 
     it('SID tune macro: songs of SidTracker\'s for two SIDs and one, with samples, and by BASIC\'s ROM: the bytes Mimir\'s check gives', async () => {
       const p = newPattern(16); p.rows[0] = rowOf('C-4 01 ...');
-      const two = (more: Partial<TrkSong> = {}) => tidySong({ ...newSong(), sids: 2, instruments: [newInstrument()], patterns: [p], scenes: [{ name: '', rows: 16, cells: [0, 1, 2, 3, 4, 5, 6].map(v => (v === 1 || v === 4 || (v === 6 && more.samples) ? { pattern: 0, transpose: 0 } : null)) }], ...more });
+      const two = (more: Partial<TrkSong> = {}) => tidySong({ ...newSong(), sids: 2, address2: 0xd420, instruments: [newInstrument()], patterns: [p], scenes: [{ name: '', rows: 16, cells: [0, 1, 2, 3, 4, 5, 6].map(v => (v === 1 || v === 4 || (v === 6 && more.samples) ? { pattern: 0, transpose: 0 } : null)) }], ...more });
       const drum = { name: 'Drum', pcm: Int8Array.from({ length: 200 }, (_, i) => i - 100), pcmRate: 8000, rate: 6000, from: 0, to: 200, loop: -1, gain: 100, dither: false };
       const plain = two(), { size, codeSize } = trkExport(plain);
       const songs = {
-        'two SIDs': trkSidFile(plain), 'at $de00': trkSidFile(two({ address2: 0xde00 })), 'one SID': trkSidFile(two({ sids: 1 })), 'with samples': trkSidFile(two({ samples: [drum] })),
+        'two SIDs': trkSidFile(plain), 'at $de00': trkSidFile(two({ address2: 0xde00 })), 'one SID': trkSidFile(two({ sids: 1 })), 'with samples': trkSidFile(two({ samples: [drum] })), 'with samples at $de00': trkSidFile(two({ samples: [drum], address2: 0xde00 })),
         'over $9fff': trkSidFile(plain, { at: 0xa000 - codeSize - 0x40 }), 'up to $9fff': trkSidFile(plain, { at: 0xa000 - size }),
       };
       for (const [what, bytes] of Object.entries(songs)) {

@@ -79,10 +79,11 @@ describe('the SIDs the music on the disk is for', () => {
     expect(asmDiskSids([on('music/both.sid', both)], null)).toEqual([0xd420]);
     expect(asmDiskSids([prog, on('far.sid', sid(0xde00), 'music')], c)).toEqual([0xd420, 0xde00]);
     expect(asmDiskSids([on('far.sid', sid(0xde00), 'music'), on('x.sid', sid(0xd500, 0xd520), 'music'), prog], c)).toEqual([0xd420, 0xd500]);
-    // a program SidTracker made has no header: its player says it
+    // a program SidTracker made has no header: its player says it (a new song's second SID is where VICE has one)
     const p = newPattern(16); p.rows[0] = rowOf('A-3 01 ...');
     const song = tidySong({ ...newSong(), sids: 2, instruments: [newInstrument()], patterns: [p], scenes: [{ name: '', rows: 16, cells: [{ pattern: 0, transpose: 0 }, null, null, { pattern: 0, transpose: 0 }, null, null, null] }] });
-    expect(asmDiskSids([on('song.prg', trkPrgFile(song))], null)).toEqual([0xd420]);
+    expect(asmDiskSids([on('song.prg', trkPrgFile(song))], null)).toEqual([0xde00]);
+    expect(asmDiskSids([on('song.prg', trkPrgFile({ ...song, address2: 0xd420 }))], null)).toEqual([0xd420]);
     // (a file that is not read yet)
     expect(asmDiskSids([{ path: 'music/both.sid', file: null, bytes: null }], null)).toEqual([]);
   });

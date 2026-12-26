@@ -4,7 +4,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   CMD, emptyRow, INSTRUMENTS_MAX, MCP_INSTRUCTIONS, MCP_TOOLS, MCP_TRACKER_TOOLS, mcpCallText, mcpHeardInstrument, mcpHeardScene, mcpHeardSong, mcpTool, mcpTrackerAnswer, mcpTrackerPlan, mcpTrackerSong, mcpTrackerSound, mcpTrackerSounds, mcpTrackerWrong,
-  newInstrument, newPattern, newSong, NOTE_OFF, noteName, noteOf, rowText, songText, tidyInstrument, tidyRow, tidySong, trkBpm, trkDemoSong, trkHearInstrument, trkHearScene, trkHearSong, trkInstrumentForm, trkInstrumentOf, trkNoteOf, trkNotesText, trkPreset,
+  newInstrument, newPattern, newSong, NOTE_OFF, noteName, noteOf, rowText, SECOND_SID, songText, tidyInstrument, tidyRow, tidySong, trkBpm, trkDemoSong, trkHearInstrument, trkHearScene, trkHearSong, trkInstrumentForm, trkInstrumentOf, trkNoteOf, trkNotesText, trkPreset,
   TRK_PRESETS, trkRowsOf, trkToken, trkWaveOf, trkWaveText, type McpTrackerPlan, type TrkSong,
 } from '../src';
 
@@ -171,6 +171,8 @@ describe('tracker_edit', () => {
   it('makes two SIDs of one, and back', () => {
     const two = plan(newSong(), { song: { sids: 2, models: [6581, 8580], second_sid: '$d500' }, patterns: [{ notes: 'C-4:01' }], scenes: [{ number: 1, voices: [1, 0, 0, 2, 0, 2] }] });
     expect(two.song).toMatchObject({ sids: 2, models: [6581, 8580], address2: 0xd500 });
+    // (not said: where VICE has an extra SID until it is told otherwise)
+    expect(plan(newSong(), { song: { sids: 2 } }).song).toMatchObject({ sids: 2, address2: SECOND_SID });
     expect(two.song.scenes[0].cells.map(c => c && c.pattern + 1)).toEqual([1, null, null, 2, null, 2, null]);
     const one = plan(two.song, { song: { sids: 1 } });
     expect(one.song.scenes[0].cells).toHaveLength(4); expect(one.notes[0]).toContain('2 patterns of voices 4 to 6');

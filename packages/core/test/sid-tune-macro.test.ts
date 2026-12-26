@@ -7,7 +7,7 @@ import { asmTemplateText } from '../src/asm-templates';
 import { checkAsm } from '../src/asm-project';
 import { TrkEngine } from '../src/tracker/engine';
 import { trkExport, trkSidFile } from '../src/tracker/player-6510';
-import { newInstrument, newPattern, newSong, rowOf, sampleNibbles, tidySong, type TrkSample, type TrkSong } from '../src/tracker/song';
+import { newInstrument, newPattern, newSong, rowOf, sampleNibbles, SECOND_SID, tidySong, type TrkSample, type TrkSong } from '../src/tracker/song';
 import { assemble } from '../src/verify/kick-subset-assembler';
 
 type Lang = 'kickass' | '64tass';
@@ -57,7 +57,7 @@ function frame(m: C64): void {
 }
 const regsOf = (r: ArrayLike<number>) => Array.from({ length: 25 }, (_, i) => r[i].toString(16).padStart(2, '0')).join(' ');
 
-/** a song with notes, slides, a filter and a tempo of its own in each of its voices */
+/** a song with notes, slides, a filter and a tempo of its own in each of its voices, its second SID at $d420 */
 function song(more: Partial<TrkSong> = {}, sids: 1 | 2 = 2): TrkSong {
   const lead = { ...newInstrument('Lead'), pulse: { points: [{ t: 0, v: 0x200 }, { t: 40, v: 0xc00 }], loop: 0 }, vibrato: { speed: 4, depth: 3, delay: 4 } };
   const bass = { ...newInstrument('Bass'), ad: 0x09, sr: 0xa6, filter: { use: 'own' as const, mode: 1, resonance: 9, cutoff: { points: [{ t: 0, v: 0x600 }, { t: 30, v: 0x80 }], loop: -1 } } };
@@ -67,7 +67,7 @@ function song(more: Partial<TrkSong> = {}, sids: 1 | 2 = 2): TrkSong {
     return p;
   });
   const cells = [...Array.from({ length: sids * 3 }, (_, v) => ({ pattern: v, transpose: 0 })), null];
-  return tidySong({ ...newSong(), title: 'Both', author: 'Mimir', sids, instruments: [lead, bass], patterns, scenes: [{ name: '', rows: 16, cells }, { name: '', rows: 16, cells: [...cells].reverse().slice(1).concat(null) }], ...more });
+  return tidySong({ ...newSong(), title: 'Both', author: 'Mimir', sids, address2: 0xd420, instruments: [lead, bass], patterns, scenes: [{ name: '', rows: 16, cells }, { name: '', rows: 16, cells: [...cells].reverse().slice(1).concat(null) }], ...more });
 }
 /** the frames in which a machine's SIDs do not have what the engine leaves in them (`chips`: how many it has) */
 function unlike(m: C64, s: TrkSong, frames: number, chips: number): string {
@@ -97,10 +97,12 @@ describe('the SID tune macro', () => {
       // $01 and the interrupts are the program's again
       expect(m.ram[0x01] & 7).toBe(7); expect(m.cpu.i).toBe(1);
     }
-    // (without the macro voices 4 to 6 land in the same registers)
-    const s = song(), x = trkExport(s), plain = checkAsm({ 'main.asm': '* = $0900\n sei\n jsr $1000\nloop: jsr $1003\n inc $02f0\n jmp loop\n* = $1000\n.import binary "b.bin"\n', 'b.bin': x.data }, 'main.asm', 'kickass');
-    expect(plain.problems).toEqual([]);
-    expect(unlike(machine(plain, []), s, 60, 1)).not.toBe('');
+    // (without the macro voices 4 to 6 land in the same registers; at $de00, where a new song has them, nowhere)
+    for (const at of [0xd420, SECOND_SID]) {
+      const s = song({ address2: at }), x = trkExport(s), plain = checkAsm({ 'main.asm': '* = $0900\n sei\n jsr $1000\nloop: jsr $1003\n inc $02f0\n jmp loop\n* = $1000\n.import binary "b.bin"\n', 'b.bin': x.data }, 'main.asm', 'kickass');
+      expect(plain.problems).toEqual([]);
+      expect(unlike(machine(plain, []), s, 60, 1) === '', `$${at.toString(16)}`).toBe(at === SECOND_SID);
+    }
   });
 
   it('a second SID at another address than the tune\'s does not count; a 1 in two has both halves played all the same', () => {
@@ -129,29 +131,32 @@ describe('the SID tune macro', () => {
     const pcm = Int8Array.from({ length: 300 }, (_, i) => Math.round(110 * Math.sin(i * i / 60)));
     const drum: TrkSample = { name: 'Drum', pcm, pcmRate: 8000, rate: 6000, from: 0, to: 300, loop: -1, gain: 100, dither: false };
     const hits = newPattern(16); hits.rows[0] = rowOf('C-4 01 ...'); hits.rows[8] = rowOf('C-4 01 ...');
-    const base = song(), s = tidySong({ ...base, samples: [drum], patterns: [...base.patterns, hits], scenes: base.scenes.map(x => ({ ...x, cells: [...x.cells.slice(0, 6), { pattern: 6, transpose: 0 }] })) });
-    const file = trkSidFile(s);
-    expect(String.fromCharCode(...file.subarray(0, 4))).toBe('RSID');
-    const own = trkExport(s, { kind: 'asm' }), names = assemble({ 'a.asm': own.source }, 'a.asm').symbols, from = Number(names.get('nmiA')), to = Number(names.get('nmiEnd'));
-    for (const lang of LANGS) {
-      // (called once a frame of the screen, as the samples' pace is the clock's)
-      const text = asmTemplateText('sidtune', lang, {}, { file: 'music/song.sid', bytes: file }), colon = lang === 'kickass' ? ':' : '';
-      const main = ['* = $0900', '        sei', '        jsr tune.start', `loop${colon}`, '        lda #$90', `wait${colon}`, '        cmp $d012', '        bne wait', '        jsr tune.play', '        inc $02f0', '        jmp loop', lang === 'kickass' ? '#import "sid_tune.asm"' : '        .include "sid_tune.asm"', ''].join('\n');
-      const c = checkAsm({ 'main.asm': main, 'sid_tune.asm': text, 'music/song.sid': file }, 'main.asm', lang);
-      expect(c.problems.map(p => p.msg)).toEqual([]);
-      const m = machine(c, [0xd420]), values: number[] = [], e = new TrkEngine(s);
-      m.onSidWrite = (reg, v, _at, chip) => { if (reg === 0x18 && !chip && m.cpu.pc >= from && m.cpu.pc <= to) values.push(v & 15); };
-      e.play();
-      for (let f = 1; f <= 60; f++) {
-        e.tick(); frame(m);
-        // (the volume's register is the samples')
-        expect(regsOf(m.sidRegs).slice(0, -3), `${lang} frame ${f}`).toBe(regsOf(e.regs[0]).slice(0, -3));
-        expect(regsOf(m.extraSids[0].regs), `${lang} frame ${f}, SID 2`).toBe(regsOf(e.regs[1]));
+    // (its second SID at $d420, and at $de00, where a new song has it)
+    for (const second of [0xd420, SECOND_SID]) {
+      const base = song({ address2: second }), s = tidySong({ ...base, samples: [drum], patterns: [...base.patterns, hits], scenes: base.scenes.map(x => ({ ...x, cells: [...x.cells.slice(0, 6), { pattern: 6, transpose: 0 }] })) });
+      const file = trkSidFile(s);
+      expect(String.fromCharCode(...file.subarray(0, 4))).toBe('RSID');
+      const own = trkExport(s, { kind: 'asm' }), names = assemble({ 'a.asm': own.source }, 'a.asm').symbols, from = Number(names.get('nmiA')), to = Number(names.get('nmiEnd'));
+      for (const lang of LANGS) {
+        // (called once a frame of the screen, as the samples' pace is the clock's)
+        const text = asmTemplateText('sidtune', lang, {}, { file: 'music/song.sid', bytes: file }), colon = lang === 'kickass' ? ':' : '';
+        const main = ['* = $0900', '        sei', '        jsr tune.start', `loop${colon}`, '        lda #$90', `wait${colon}`, '        cmp $d012', '        bne wait', '        jsr tune.play', '        inc $02f0', '        jmp loop', lang === 'kickass' ? '#import "sid_tune.asm"' : '        .include "sid_tune.asm"', ''].join('\n');
+        const c = checkAsm({ 'main.asm': main, 'sid_tune.asm': text, 'music/song.sid': file }, 'main.asm', lang);
+        expect(c.problems.map(p => p.msg)).toEqual([]);
+        const m = machine(c, [second]), values: number[] = [], e = new TrkEngine(s);
+        m.onSidWrite = (reg, v, _at, chip) => { if (reg === 0x18 && !chip && m.cpu.pc >= from && m.cpu.pc <= to) values.push(v & 15); };
+        e.play();
+        for (let f = 1; f <= 60; f++) {
+          e.tick(); frame(m);
+          // (the volume's register is the samples')
+          expect(regsOf(m.sidRegs).slice(0, -3), `${lang} frame ${f}`).toBe(regsOf(e.regs[0]).slice(0, -3));
+          expect(regsOf(m.extraSids[0].regs), `${lang} frame ${f}, SID 2`).toBe(regsOf(e.regs[1]));
+        }
+        const want = [...sampleNibbles(drum).data];
+        expect(values.length, lang).toBeGreaterThanOrEqual(want.length);
+        expect(values.slice(0, want.length), lang).toEqual(want);
+        expect(m.ram[sym(c, 'two')]).toBe(1);
       }
-      const want = [...sampleNibbles(drum).data];
-      expect(values.length, lang).toBeGreaterThanOrEqual(want.length);
-      expect(values.slice(0, want.length), lang).toEqual(want);
-      expect(m.ram[sym(c, 'two')]).toBe(1);
     }
   });
 

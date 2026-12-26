@@ -1612,8 +1612,8 @@ wait:   cmp $d012
 - **More tunes.** Write a line for each, with a name of its own: `intro:  SidTune("music/intro.sid")`.
 
 **A tune for two SIDs** is played on both where the C64 has them: `tune.start` looks for the second one. In a C64 with one
-SID, the first SID's three voices are played alone. Without the macro all six would be written to the same three, and the
-tune would sound broken. Playing it so takes about eleven raster lines more a frame.
+SID, the first SID's three voices are played alone. Without the macro, a tune with its second SID at `$D420` would have
+all six written to the same three, and sound broken. Playing it so takes about eleven raster lines more a frame.
 
 - If a C64 has a second SID the macro does not find, store 1 in `tune.two` after `tune.start`. Then both are played.
 - A SidTracker song **with samples** needs the KERNAL's ROM switched in (`$01` = `$37`), for the samples play from an
@@ -1885,6 +1885,10 @@ says so before anything is made.
 
 With music for two SIDs in the program, the dialog says which SIDs, and how to set a VICE you start yourself for them.
 **Make and run in VICE** does that by itself. See [Tunes for two SIDs](08-debugger.md#tunes-for-two-sids).
+
+A cartridge has a register of its own at `$DE00`, where a new song in SidTracker has its second SID. As such a song plays,
+the cartridge's ROM comes in at `$8000`–`$9FFF`. That does no harm if the program has nothing there. Otherwise turn
+BASIC's ROM off in the program (`$01` = `$36`), or give the song another address. The dialog says this when it applies.
 
 ### Export
 
