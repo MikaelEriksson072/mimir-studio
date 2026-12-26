@@ -763,6 +763,17 @@ VICE is always started with the SIDs the music is for, also by the build scripts
 (`-sidextra 1 -sid2address 0xd420`). If your own **Extra VICE arguments** (Settings → Toolchain) say something of extra
 SIDs, those are used instead.
 
+A disk, a tape or a program cannot tell VICE which SIDs it needs. Before you open one in a VICE you started yourself, set
+VICE for it (the names are those of VICE 3.10):
+
+1. Choose **Preferences → Settings…**, then **Audio → SID**.
+2. Set **Extra SIDs** to `1`.
+3. Set **SID #2** to the tune's second address, most often `$D420`. VICE has `$DE00` there until you change it, and with
+   that all six voices play on one SID.
+
+**Preferences → Save settings** keeps it. For other programs, set **Extra SIDs** back to `0`: with two SIDs, VICE plays
+the first one only to the left. The boxes that export a program say the address and these settings.
+
 To play such a tune in a program of your own, also in a C64 with one SID, see
 [Playing a .sid from your own code](10-assembler.md#playing-a-sid-from-your-own-code).
 

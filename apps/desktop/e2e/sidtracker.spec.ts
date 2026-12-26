@@ -223,6 +223,27 @@ test('a song is typed, played, shaped with a handle, saved, opened, exported as 
     await expect(title(page)).toHaveAccessibleName('Song info: First steps');
   });
 
+  await test.step('a C64 program of a song for two SIDs: the dialog says how VICE is set for them', async () => {
+    await fromTrkFile(page, /^Export…/);
+    const dialog = page.getByRole('dialog', { name: 'Export the song' }), note = dialog.getByRole('note', { name: 'The SIDs its music is for' });
+    const program = dialog.getByRole('button', { name: /^C64 program/ });
+    await program.click();
+    await expect(program).toContainText('Starts on any C64');
+    await expect(note).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Two SIDs' }).click();
+    await expect(program).toContainText('For a C64 with two SIDs');
+    await expect(note).toHaveText(/^The music is for two SIDs, \$D400 and \$D420\..*Extra SIDs is 1 and SID #2 is \$D420 \(not \$DE00\)/);
+    // (seen without scrolling)
+    await expect(note).toBeInViewport({ ratio: 1 });
+    await dialog.getByRole('button', { name: 'One SID' }).click();
+    await expect(note).toHaveCount(0);
+    await dialog.getByRole('button', { name: /^SID file/ }).click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await page.keyboard.press('Control+s');
+    await expect(title(page)).toHaveAccessibleName('Song info: First steps');
+  });
+
   await test.step('exported as a .sid, which has the song\'s names and starts where the dialog says', async () => {
     await fromTrkFile(page, /^Export…/);
     const dialog = page.getByRole('dialog', { name: 'Export the song' });

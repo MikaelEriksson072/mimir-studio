@@ -1883,6 +1883,9 @@ file, which build and start it outside Mimir (those there already are left as th
 A program with no BASIC line that starts it (one at `$1000`, say) starts only from a cartridge, or packed: the dialog
 says so before anything is made.
 
+With music for two SIDs in the program, the dialog says which SIDs, and how to set a VICE you start yourself for them.
+**Make and run in VICE** does that by itself. See [Tunes for two SIDs](08-debugger.md#tunes-for-two-sids).
+
 ### Export
 
 **Export…** in the file list's header (and in a file's menu) exports:
@@ -1920,6 +1923,8 @@ blocks), with the **Disk name** and **ID**.
 - **List the sources and texts too** shows those files.
 - The box says the blocks used and free, or what is wrong (a name twice, a full disk).
 - **Where**: **In the project** (`out/<main>.d64`) or **A file you choose…**; **Start it in VICE** starts it after.
+- With music for two SIDs on the disk, the box says which SIDs, and how to set a VICE you start yourself for them.
+  **Start it in VICE** does that by itself. See [Tunes for two SIDs](08-debugger.md#tunes-for-two-sids).
 
 ### Import
 

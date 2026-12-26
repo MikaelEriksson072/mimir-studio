@@ -6229,7 +6229,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (!c.run) return;
     try {
       const r = await kr.run({ prgPath: full, ...(b.vsPath ? { labelsPath: b.vsPath } : {}), ...(c.kind === 'crt' ? { cart: true } : {}), ...musicSids() });
-      toast(`VICE started ${path}${r.via === 'cart' ? ' as a cartridge' : ''}`, 'ok');
+      toast(`VICE started ${path}${r.via === 'cart' ? ' as a cartridge' : ''}${r.sids?.length ? `, its SIDs ${sidsNamed(r.sids)}` : ''}`, 'ok');
     } catch (e) { toast(`VICE did not start: ${errorText(e)} (Settings → Toolchain)`, 'err'); }
   };
   /** build.bat and build.sh beside the main file: they build it into out\ and start it in VICE, as Run does */
@@ -8097,7 +8097,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {codeLibEditing && <CodeLibDialog key={codeLibKey} editing={codeLibEditing} toast={toast} onSaved={() => showCodeLib()} onClose={() => useCodeLib.getState().set({ editing: null })} />}
       {codeLibExporting && <CodeLibExportDialog refs={codeLibExporting} toast={toast} onClose={() => useCodeLib.getState().set({ exporting: null })} />}
       {asmRelease && asmMode && <AsmReleaseModal main={asmMain ?? stored.asm?.main ?? 'main.asm'} packer={packPrefs.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'} busy={buildBusy}
-        basic={(c => (c ? c.entryFrom === 'basic' : null))(useAsmLink.getState().check)}
+        basic={(c => (c ? c.entryFrom === 'basic' : null))(useAsmLink.getState().check)} sids={musicSids().sids ?? []} viceArgs={S.viceArgs}
         onRelease={c => void releaseAsm(c)} onScripts={() => void asmScripts()} onClose={() => setAsmRelease(false)} />}
       {asmContinue && <ContinueInAssemblerModal info={asmContinue} onCreate={continueInAssembler} onClose={() => setAsmContinue(null)} />}
       {modal === 'project' && <CreateProjectModal name={project.name} moving={movingText()} submit="Create project and move the work" onCreate={createFromWork} onClose={() => setModal(null)} />}

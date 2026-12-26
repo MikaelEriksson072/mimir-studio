@@ -11,7 +11,8 @@ import { ASM_TEXT } from './asm-project';
 import { asmDataAt } from './asm-export';
 import { DiskEdit, type DiskKind } from './c64/diskedit';
 import { makePrg } from './c64/prg';
-import { parsePsid } from './c64/psid';
+import { moreSidsOf, parsePsid } from './c64/psid';
+import { MORE_SIDS_MAX, prgSids, programSids } from './c64/program-sids';
 import { pictureFormatOf } from './c64/pictures';
 import { h4 } from './util/hex';
 
@@ -77,6 +78,15 @@ export function asmDiskBytes(f: Pick<AsmDiskFile, 'how' | 'at'>, bytes: Uint8Arr
     return makePrg(f.at, bytes);
   }
   return bytes;
+}
+
+/** The SIDs besides the C64's own that the music on a disk is for, the lowest address first (two at most): the program's
+ *  (`path` null: as `check` finds them, in what its sources take in and in its memory), those a .sid's header says, and
+ *  those of SidTracker's player in a file that has its load address. `file`: a file's own bytes, `bytes`: those it puts
+ *  on the disk (null: not read yet). */
+export function asmDiskSids(files: readonly { path: string | null; file: Uint8Array | null; bytes: Uint8Array | null }[], check: AsmCheck | null): Addr[] {
+  const of = (f: (typeof files)[number]): Addr[] => (f.path === null ? (check?.ok ? programSids(check.asm) : []) : [...(f.file ? moreSidsOf(f.file) : []), ...(f.bytes ? prgSids(f.bytes) : [])]);
+  return [...new Set(files.flatMap(of))].sort((a, b) => a - b).slice(0, MORE_SIDS_MAX);
 }
 
 /** A disk image with the files on it in their order, and how many blocks are used and free; or what does not fit. */

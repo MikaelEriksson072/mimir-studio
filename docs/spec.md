@@ -7349,6 +7349,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   BASIC-rad (t.ex. vid `$1000`) startar bara från en cartridge: disken, bandet och PRG:n LOADas och RUNas, vilket inte
   startar det. Det säger Release-rutan innan något görs (när Mimirs kontroll inte hittar någon SYS i programmet, och det
   inte packas) och en varning efteråt (`releaseStarts`); packat startar det (dekomprimeraren hoppar dit det börjar).
+  Är programmets musik för fler SID:ar än en säger rutan vilka, och hur VICE ställs in för dem (13.2m, *Flera SID:ar*).
   **Shift+F5 i riktiga debuggarna** (samma dag, med ett projekt med `#import` och ett makro): en brytpunkt satt i
   Assemblern stoppar Retro Debugger 1.0.0 och C64 Debugger 0.64.58.6 på radens adress (`PC = $0810`), och stegning
   går. Retro Debuggers *Source code*-fönster står tomt (bara segmentnamnet), lika tomt med KickAss egen `-debugdump`-fil:
@@ -7426,7 +7427,9 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   bockas för. Rutan säger blocken som används och är lediga, eller vad som inte går (ett namn två gånger, en full
   disk). Programmet byggs med projektets assembler (som Run) när disken görs; den hamnar i `out/<huvudfil>.d64` (eller
   `.d81`) i projektet eller där spardialogen säger, och *Start it in VICE* startar den (VICE autostartar den första
-  filen; en D81 tar VICE med en 1581). `asmDiskImage` (`asm-disk.ts`) gör avbilden med `DiskEdit`, som c1541 gör den.
+  filen; en D81 tar VICE med en 1581). Är musiken på disken för fler SID:ar än en säger rutan vilka, och hur VICE ställs
+  in för dem (`asmDiskSids`; 13.2m, *Flera SID:ar*).
+  `asmDiskImage` (`asm-disk.ts`) gör avbilden med `DiskEdit`, som c1541 gör den.
   **Prövat** (`asm-disk.test.ts`, `asm-disk.integration.test.ts`): c1541 listar avbilden (D64 och D81) och läser
   tillbaka filerna; i riktiga VICE (huvudlöst, debug-cartridgen) startar diskens program och LOADar den andra filen
   genom 1541:an och 1581:an till `$c000` och hittar dess bytes där (en disk med andra bytes säger det).
@@ -12632,6 +12635,17 @@ sidtrackern och dubbla sid's.*
   bara Mimirs C64): Run, Build & Run, Release, en packad fil och bibliotekets låtar. De står också i de byggskript och
   makefiler Mimir skriver (`viceArgsWithSids`). Säger användarens egna VICE-argument något om extra SID:ar gäller de i
   stället.
+- *Rutorna som exporterar säger hur VICE ställs in* (samma dag, `ViceSids.tsx`). Användaren: *när jag exporterar till en
+  .d64 fil med min låt med 2 sids och sedan laddar den i vice så låter det mono och konstigt även fast jag satt vice med 2
+  sids*, och av de lösningar som erbjöds *Tips vid exporten*. En disk kan inte säga till VICE vilka SID:ar den behöver, och
+  VICE lägger en extra SID på `$de00` (den tredje på `$df00`) tills man säger annat. Med låten på `$d420` spelar då alla
+  sex rösterna på den första: 5,2 dB från låtens eget ljud och helt tyst till höger, mot 1,6 dB och ljud på båda sidorna
+  när den andra SID:en står på `$d420`. *Export to a disk image*, *Release…* och SidTrackers *Export the song* (*C64
+  program*) har därför en ruta när musiken är för fler SID:ar än en: vilka de är, *Extra SIDs* och *SID #2* (och *SID #3*)
+  i VICE:s *Preferences → Settings… → Audio → SID*, vad som hörs annars, och om det VICE Mimir startar har dem av sig
+  självt eller får det användarens egna VICE-argument säger. För en disk gäller det som är bockat för den
+  (`asmDiskSids`): programmets SID:ar, de i en `.sid`:s huvud och de i SidTrackers spelare i en fil; *Start it in VICE*
+  ger VICE samma.
 - *För egen kod*, också i en C64 med en SID, finns mallen *SID tune macro* (10.8). *Insert block → Music* och mallarna
   säger att en låt är för två SID:ar, och var den andra är.
 - Mätt på användarens låt med `main.asm` som den var: alla 119 681 skrivningar till SID:arna i 3 000 bildrutor är låtens
@@ -12650,9 +12664,10 @@ taget, ljud begärt mitt i en melodi, tid som inte hörs, maskinen likadan med o
 ställts tillbaka i tiden); e2e *the sound of the whole C64: …* (assembler.spec.ts: rutan, mätaren som rör sig medan
 C64:an kör, tyst stoppad och i 50 % och Turbo, modell och volym ändrade och sparade, av och på). Flera SID:ar: core
 `program-sids.test.ts` (var de finns i båda språken, VICE:s argument, byggskripten, rösterna till vänster och höger, en
-SID eller en på en annan adress, bakåt i tiden med båda), desktop `c64-sids.test.ts` (orden) och `c64-out.test.ts` (två
-sidor i strömmen), e2e *a song of SidTracker's for two SIDs …* (mallen tillagd, C64:an med båda, valet i rutan, VICE
-startad med dem). E2e-körningarna
+SID eller en på en annan adress, bakåt i tiden med båda) och `asm-disk.test.ts` (vilka SID:ar en disks filer är för),
+desktop `c64-sids.test.ts` (orden) och `c64-out.test.ts` (två sidor i strömmen), e2e *a song of SidTracker's for two SIDs
+…* (mallen tillagd, C64:an med båda, valet i rutan, vad *Export to a disk image* och *Release…* säger, VICE startad med
+dem, också med disken) och *a song is typed, played, …* (vad SidTrackers export säger). E2e-körningarna
 och manualens bilder (`docs:shots`) startar appen med `--mute-audio`: ljudet görs och spelas som alltid, men hörs
 inte på datorn de körs på. Manualen: *Sound* i 08-debugger.md med bilden `debugger-sound`, och knappen i bilden av
 skärmens huvud.

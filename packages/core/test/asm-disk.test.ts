@@ -5,13 +5,15 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASM_DISK_INFO, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, asmOnProjectDisk, asmProjectDisk } from '../src/asm-disk';
+import { ASM_DISK_INFO, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, asmDiskSids, asmOnProjectDisk, asmProjectDisk } from '../src/asm-disk';
 import { checkAsm } from '../src/asm-project';
 import { DiskEdit } from '../src/c64/diskedit';
 import { parseD64, readD64File } from '../src/c64/d64';
 import { makePrg } from '../src/c64/prg';
-import { makePsid } from '../src/c64/psid';
+import { makePsid, psidFile } from '../src/c64/psid';
 import { writePicture, picture } from '../src/c64/pictures';
+import { trkPrgFile } from '../src/tracker/player-6510';
+import { newInstrument, newPattern, newSong, rowOf, tidySong } from '../src/tracker/song';
 
 const C1541 = 'C:/C64/VICE/GTK3VICE-3.10-win64/bin/c1541.exe';
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -53,6 +55,36 @@ describe('a file on the disk', () => {
     expect(asmDiskBytes({ how: 'load', at: 0xfffe }, b)).toEqual({ problem: '3 bytes from $fffe go past $ffff' });
     expect(asmDiskBytes({ how: 'music', at: null }, makePsid(Uint8Array.of(0x60, 0x60), 0x1000, 0x1000, 0x1003, 'Tune'))).toEqual(Uint8Array.of(0x00, 0x10, 0x60, 0x60));
     expect(asmDiskBytes({ how: 'music', at: null }, b)).toEqual({ problem: 'not a PSID or RSID file' });
+  });
+});
+
+describe('the SIDs the music on the disk is for', () => {
+  const sid = (...more: number[]) => psidFile({ data: Uint8Array.of(0x60, 0x60), load: 0x1000, init: 0x1000, play: 0x1001, title: 'T', author: '', released: '', sids: [0xd400, ...more].map(address => ({ address })) });
+  const both = sid(0xd420), files = { 'music/both.sid': both, 'music/one.sid': sid() };
+  const program = (name: string) => checkAsm({ 'main.asm': `BasicUpstart2(start)\nstart: rts\n* = $1000\n.var m = LoadSid("music/${name}.sid")\n.fill m.size, m.getData(i)\n`, ...files }, 'main.asm', 'kickass');
+  /** a file as the export has it: its own bytes, and those it puts on the disk */
+  const on = (path: string, file: Uint8Array, how: 'as' | 'music' = 'as') => { const b = asmDiskBytes({ how, at: null }, file); return { path, file, bytes: b instanceof Uint8Array ? b : null }; };
+  const prog = { path: null, file: null, bytes: null };
+  it('are those the program\'s sources take in, when the program is on it', () => {
+    const c = program('both');
+    expect(c.problems).toEqual([]);
+    expect(asmDiskSids([prog], c)).toEqual([0xd420]);
+    expect(asmDiskSids([on('readme.txt', enc('hi'))], c)).toEqual([]);
+    expect(asmDiskSids([prog], program('one'))).toEqual([]);
+    expect(asmDiskSids([prog], null)).toEqual([]);
+  });
+  it('and those of the music files on it, with their header or without, the two lowest of them all', () => {
+    const c = program('both');
+    expect(asmDiskSids([on('music/both.sid', both, 'music')], null)).toEqual([0xd420]);
+    expect(asmDiskSids([on('music/both.sid', both)], null)).toEqual([0xd420]);
+    expect(asmDiskSids([prog, on('far.sid', sid(0xde00), 'music')], c)).toEqual([0xd420, 0xde00]);
+    expect(asmDiskSids([on('far.sid', sid(0xde00), 'music'), on('x.sid', sid(0xd500, 0xd520), 'music'), prog], c)).toEqual([0xd420, 0xd500]);
+    // a program SidTracker made has no header: its player says it
+    const p = newPattern(16); p.rows[0] = rowOf('A-3 01 ...');
+    const song = tidySong({ ...newSong(), sids: 2, instruments: [newInstrument()], patterns: [p], scenes: [{ name: '', rows: 16, cells: [{ pattern: 0, transpose: 0 }, null, null, { pattern: 0, transpose: 0 }, null, null, null] }] });
+    expect(asmDiskSids([on('song.prg', trkPrgFile(song))], null)).toEqual([0xd420]);
+    // (a file that is not read yet)
+    expect(asmDiskSids([{ path: 'music/both.sid', file: null, bytes: null }], null)).toEqual([]);
   });
 });
 

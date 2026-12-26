@@ -3707,7 +3707,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     }
     setDiskAsk(null);
     if (!c.run) return;
-    try { await kr.run({ prgPath: full, ...(musicSids.length ? { sids: musicSids } : {}) }); toast(`VICE started ${fileName(full)}: it autostarts ${files[0].name}`, 'ok'); }
+    try { const r = await kr.run({ prgPath: full, ...(c.sids.length ? { sids: c.sids } : {}) }); toast(`VICE started ${fileName(full)}: it autostarts ${files[0].name}${r.sids?.length ? `, its SIDs ${sidsNamed(r.sids)}` : ''}`, 'ok'); }
     catch (e) { toast(`VICE did not start: ${errorText(e)} (Settings → Toolchain)`, 'err'); }
   };
 
@@ -5414,7 +5414,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       })()}
       {exporting && main && <AsmExportModal check={check} main={main} lang={lang} file={exporting.file} fileBytes={exporting.bytes} vfs={exportVfs} args={args} start={exporting.start}
         onSave={(n, b) => void saveExport(n, b)} onClose={() => setExporting(null)} />}
-      {diskAsk && main && <AsmDiskExport main={main} check={check} entries={folder.entries} read={diskRead} start={diskAsk.start} busy={diskBusy}
+      {diskAsk && main && <AsmDiskExport main={main} check={check} entries={folder.entries} read={diskRead} start={diskAsk.start} busy={diskBusy} viceArgs={tools.viceArgs}
         onMake={c => void makeDisk(c)} onClose={() => setDiskAsk(null)} />}
       {importAsk && <AsmImport lang={lang} hw={hw} dir={dir} paths={new Set(folder.entries.map(e => e.path))} folders={folder.entries.filter(e => e.dir).map(e => e.path)} main={main} names={new Set(check?.names.keys() ?? [])}
         folder={importAsk.folder} onImport={r => void importFiles(r)} onClose={() => setImportAsk(null)} />}

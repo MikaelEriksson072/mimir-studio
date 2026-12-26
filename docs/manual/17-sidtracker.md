@@ -788,8 +788,9 @@ the second to the right; **Width** in **Sound** says how far apart.
 
 The exported song needs a C64 with a second SID at that address. The [C64 Ultimate](13-c64-ultimate.md) can have one.
 [Mimir's C64 and VICE](08-debugger.md#tunes-for-two-sids) get one by themselves when Mimir starts a program with the song
-in it. In a C64 with one SID, all six voices are written to the same three, and the song sounds broken. In a program of
-your own, the [SID tune macro](10-assembler.md#playing-a-sid-from-your-own-code) plays the first SID's voices alone there.
+in it. A VICE you start yourself has to be set for it; the export box says how. In a C64 with one SID, all six voices
+are written to the same three, and the song sounds broken. In a program of your own, the
+[SID tune macro](10-assembler.md#playing-a-sid-from-your-own-code) plays the first SID's voices alone there.
 
 ## Opening a .sid
 

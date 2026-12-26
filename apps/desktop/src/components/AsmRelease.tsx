@@ -2,11 +2,13 @@
  * a disk image (a 1541's D64 or a 1581's D81) with the program as its first file, a tape image in the KERNAL's format, a Magic Desk cartridge that
  * starts it, or the PRG alone — packed with Brokkr or Exomizer as the Pack view is set, or as built; and started in
  * VICE. Also build.bat and build.sh beside the main file, which build it outside Mimir as Run does. App makes the
- * files (releaseAsm). */
+ * files (releaseAsm). With music for more SIDs than one, the box says how a VICE the user starts is set for them. */
 import { useState } from 'react';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
+import { viceStartSays } from '../lib/c64-sids';
 import { Modal } from './Modal';
+import { ViceSids } from './ViceSids';
 
 export type ReleaseKind = 'd64' | 'd81' | 'tap' | 'crt' | 'prg';
 export interface ReleaseChoice { kind: ReleaseKind; packed: boolean; name: string; disk: string; id: string; run: boolean }
@@ -21,7 +23,7 @@ const KINDS: { kind: ReleaseKind; label: string; what: string }[] = [
 /** a name as the C64 has it: PETSCII upper case, at most `n` characters */
 const petName = (s: string, n: number) => s.toUpperCase().replace(/[^\x20-\x5f]/g, '').slice(0, n);
 
-export function AsmReleaseModal({ main, packer, basic, busy, onRelease, onScripts, onClose }: {
+export function AsmReleaseModal({ main, packer, basic, busy, sids, viceArgs, onRelease, onScripts, onClose }: {
   /** the main file (a path in the project's folder) */
   main: string;
   /** the program starts with a BASIC line (Mimir's check found its SYS): LOAD and RUN start it (null: not known) */
@@ -29,6 +31,8 @@ export function AsmReleaseModal({ main, packer, basic, busy, onRelease, onScript
   /** what Pack packs with (the Pack view's choice) */
   packer: string;
   busy: string | null;
+  /** the SIDs the program's music is for besides the C64's own, and the user's own arguments for VICE (Settings) */
+  sids: readonly number[]; viceArgs: string;
   onRelease: (c: ReleaseChoice) => void;
   onScripts: () => void;
   onClose: () => void;
@@ -66,6 +70,7 @@ export function AsmReleaseModal({ main, packer, basic, busy, onRelease, onScript
         </div>}
         {basic === false && !packed && kind !== 'crt' && <p className="small rel-warn" role="note"><Icon name="warn" size={12} /> The program has no BASIC line that starts it: VICE (and a C64) LOADs and RUNs {isDisk ? 'a disk' : kind === 'tap' ? 'a tape' : 'a PRG'}, which does not start it. A cartridge starts it, and so does a packed file (its decruncher jumps to where it starts).</p>}
         <p className="small"><span className="muted">Writes</span> <span className="mono">{file}</span> <span className="muted">(over the one there)</span></p>
+        <ViceSids more={sids} started={viceStartSays(sids, viceArgs)} />
         {busy && <p className="small" role="status">{busy}…</p>}
       </div>
       <div className="modal-foot">

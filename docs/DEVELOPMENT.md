@@ -1840,7 +1840,9 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     from what the assemblers took in (`AssembleResult.sids`) and from SidTracker's player in the memory. Whatever starts
     a program hands them on: `AsmC64Options.sids` (left out: the music's; `[]`: one SID), `RunRequest.sids` for VICE,
     `viceArgsWithSids` for a script. A new way to start VICE has to do so too, or the second half of such a tune is
-    played over the first. A program object a test makes up needs `check.mem` and `check.written`, which are searched for
+    played over the first. A box that makes a file for a VICE the user starts shows `ViceSids`
+    (`components/ViceSids.tsx`), which says how VICE is set for them; for the files of a disk they are `asmDiskSids`
+    (core `asm-disk.ts`). A program object a test makes up needs `check.mem` and `check.written`, which are searched for
     the player. The player's head (`MSTRK`, its version, its list of tables) is read there, by the macro of
     `asm-templates.ts` and by the import: change it in `export-source.ts` and all three follow.
     The macro (`sidTune`) is one text for both assemblers but for its head. `sid-tune-macro.test.ts` plays it in a bare

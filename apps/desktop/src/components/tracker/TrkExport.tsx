@@ -14,6 +14,7 @@ import { trkUi } from '../../lib/tracker-ui';
 import { Icon, type IconName } from '../../lib/icons';
 import { cx, errorText, fmtBytes } from '../../lib/util';
 import type { TrkMade } from '../../workers/tracker-files.worker';
+import { ViceSids } from '../ViceSids';
 import { TrkDialog } from './TrkDialog';
 import { SidChoices } from './TrkBar';
 import { PlayTune } from './TrkImport';
@@ -63,7 +64,7 @@ export function TrkExport() {
     <TrkDialog title="Export the song" onClose={closeTrkDialog} className="trk-export" step={good ? 'made' : 'makes'}>
       <div className="trk-ex">
         <nav className="trk-kinds" aria-label="What to export">
-          {KINDS.map(x => <button key={x.k} className={cx(x.k === kind && 'on')} aria-pressed={x.k === kind} onClick={() => useTrkFiles.setState({ kind: x.k })}><Icon name={x.icon} size={18} /><span><b>{x.name}</b><small>{x.what}</small></span><code>{x.ext}</code></button>)}
+          {KINDS.map(x => <button key={x.k} className={cx(x.k === kind && 'on')} aria-pressed={x.k === kind} onClick={() => useTrkFiles.setState({ kind: x.k })}><Icon name={x.icon} size={18} /><span><b>{x.name}</b><small>{x.k === 'prg' && song.sids === 2 ? 'For a C64 with two SIDs' : x.what}</small></span><code>{x.ext}</code></button>)}
         </nav>
         {kind === 'wav' ? <Sound song={song} name={name} saving={saving} save={b => save(b, '.wav')} /> : (
           <div className="trk-ex-main">
@@ -79,6 +80,7 @@ export function TrkExport() {
               {wrong ? <p className="trk-warnings"><span><Icon name="warn" size={14} />{wrong}</span></p> : problem ? <p className="trk-warnings"><span><Icon name="err" size={14} />{problem}</span></p> : <Facts made={made} />}
               {kind === 'sid' && made?.samples && !wrong && <p className="trk-pop-note">The song has samples, so the file is an RSID: it starts its own interrupts, as a program on a C64 does. Players that are a whole C64 play it (Mimir&apos;s, VICE, sidplayfp, a C64 Ultimate), a few simple ones do not.</p>}
               {kind === 'prg' && !wrong && <p className="trk-pop-note">Load it and type RUN: the names above are on the screen while the song plays.</p>}
+              {kind === 'prg' && !wrong && <ViceSids more={song.sids === 2 ? [song.address2] : []} />}
               {made && !wrong && made.warnings.length > 0 && <div className="trk-warnings">{made.warnings.map((w, i) => <span key={i}><Icon name="warn" size={14} />{w}</span>)}</div>}
               {kind === 'asm' && made && <div className="trk-source"><button className="btn small" title="Copies all of the source" onClick={() => void navigator.clipboard.writeText(made.source).then(() => trkUi.toast('Copied the source', 'ok'), e => trkUi.toast(`It was not copied: ${errorText(e)}`, 'err'))}><Icon name="copy" size={12} />Copy</button><pre tabIndex={0} aria-label="The source">{made.source.split('\n', 400).join('\n')}</pre></div>}
             </div>

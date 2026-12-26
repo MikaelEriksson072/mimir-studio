@@ -2,25 +2,28 @@
  * D64 or a D81, in the order chosen, each with the name the disk lists it by, its type (PRG, SEQ, USR) and how its bytes
  * go on: as they are, after a load address (where the program has them, or one typed in), or a .sid's music at its
  * address. The disk is made in out\ beside the main file or saved where the user chooses, and can be started in VICE.
+ * With music for more SIDs than one on it, the box says which, and how a VICE the user starts is set for them.
  * The program is built with KickAss.jar or 64tass when the disk is made (AssemblerView); until then its size is the one
  * Mimir's check gives. Core asm-disk.ts names the files, says how each goes on at first and makes the image. */
 import { useEffect, useMemo, useState } from 'react';
 import {
-  ASM_DISK_INFO, ASM_TEXT, asmDiskBlocks, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, h4, isProjectFile,
+  ASM_DISK_INFO, ASM_TEXT, asmDiskBlocks, asmDiskBytes, asmDiskDefaults, asmDiskImage, asmDiskName, asmDiskNameProblem, asmDiskSids, h4, isProjectFile,
   type AsmCheck, type AsmDiskFile, type AsmDiskHow, type AsmDiskType,
 } from '@mimir/core';
 import type { AsmEntry } from '../../shared/ipc';
 import { Icon } from '../lib/icons';
 import { cx, fmtBytes } from '../lib/util';
+import { viceStartSays } from '../lib/c64-sids';
 import { Modal } from './Modal';
+import { ViceSids } from './ViceSids';
 
 type DiskKind = 'd64' | 'd81';
 /** what is made: the disk, its files in their order (the program's path null: built when the disk is made), where it
- *  goes and whether VICE starts it */
+ *  goes, whether VICE starts it, and the SIDs besides the C64's own that its music is for (VICE is started with them) */
 export interface AsmDiskChoice {
   kind: DiskKind; name: string; id: string;
   files: { path: string | null; name: string; type: AsmDiskType; bytes: Uint8Array | null }[];
-  where: 'out' | 'save'; run: boolean;
+  where: 'out' | 'save'; run: boolean; sids: number[];
 }
 
 export interface AsmDiskExportProps {
@@ -34,6 +37,8 @@ export interface AsmDiskExportProps {
   start: string | null;
   /** what is at work (building, making the disk) */
   busy: string | null;
+  /** the user's own arguments for VICE (Settings) */
+  viceArgs: string;
   onMake: (c: AsmDiskChoice) => void;
   onClose: () => void;
 }
@@ -104,6 +109,8 @@ export function AsmDiskExport(p: AsmDiskExportProps) {
     const others = on.filter(x => x.key !== r.key).map(x => x.file.name);
     return { r, bytes: b instanceof Uint8Array ? b : null, problem: b instanceof Uint8Array ? asmDiskNameProblem(r.file.name, others) : b.problem };
   }), [on]);
+  /** the SIDs the music on the disk is for, besides the C64's own */
+  const sids = useMemo(() => asmDiskSids(made.map(m => ({ path: m.r.path, file: m.r.bytes ?? null, bytes: m.bytes })), p.check), [made, p.check]);
   const problemOf = new Map(made.map(m => [m.r.key, m.problem]));
   const reading = made.some(m => m.problem === 'reading…');
   const diskProblem = !name.trim() ? 'the disk needs a name' : [...name].length > 16 ? 'the disk\'s name: at most 16 characters' : !/^[\x20-\x7e]{2}$/.test(id) ? 'the ID: two characters' : null;
@@ -116,7 +123,7 @@ export function AsmDiskExport(p: AsmDiskExportProps) {
   const out = `${p.main.includes('/') ? `${p.main.slice(0, p.main.lastIndexOf('/'))}/` : ''}out/${stem}.${kind}`;
   const make = () => {
     if (!ready) return;
-    p.onMake({ kind, name, id, where, run, files: made.map(m => ({ path: m.r.path, name: m.r.file.name, type: m.r.file.type, bytes: m.r.path ? m.bytes : null })) });
+    p.onMake({ kind, name, id, where, run, sids, files: made.map(m => ({ path: m.r.path, name: m.r.file.name, type: m.r.file.type, bytes: m.r.path ? m.bytes : null })) });
   };
   const shown = rows.filter(r => r.on || texts || !r.path || !ASM_TEXT.test(r.path));
   const info = ASM_DISK_INFO[kind];
@@ -182,6 +189,7 @@ export function AsmDiskExport(p: AsmDiskExportProps) {
           <label className="check"><input type="radio" name="ad-where" checked={where === 'save'} onChange={() => setWhere('save')} /><span>A file you choose…</span></label>
         </div>
         <label className="check"><input type="checkbox" checked={run} onChange={e => setRun(e.target.checked)} /><span>Start it in VICE (it autostarts the first file)</span></label>
+        <ViceSids more={sids} started={viceStartSays(sids, p.viceArgs)} />
       </div>
       <div className="modal-foot">
         <span className="muted small grow">{p.busy ?? (on.some(r => !r.path) ? `The program is built with the project's assembler when the disk is made.` : '')}</span>

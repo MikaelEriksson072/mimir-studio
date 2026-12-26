@@ -2338,16 +2338,52 @@ test('a song of SidTracker\'s for two SIDs, played by the SID tune macro of Temp
     await stop();
   });
 
+  const note = page.getByRole('note', { name: 'The SIDs its music is for' }), disk = page.getByRole('dialog', { name: 'Export to a disk image' }), release = page.getByRole('dialog', { name: 'Release' });
+  const openDisk = async () => { await page.getByRole('button', { name: 'Export to a disk image…' }).click(); await expect(disk).toBeVisible(); };
+  await test.step('Export to a disk image and Release say which SIDs, and how a VICE the user starts is set for them', async () => {
+    await openDisk();
+    await expect(note).toHaveText('The music is for two SIDs, $D400 and $D420. A VICE you start yourself has to be set for them: in Preferences → Settings… → Audio → SID, Extra SIDs is 1 and SID #2 is $D420 (not $DE00). Otherwise all the voices play on one SID, and it sounds wrong. Started from here, VICE has them.');
+    await shot(page, '56-asm-disk-two-sids');
+    // of what is on the disk: without the program none, with the tune itself its own
+    await disk.getByLabel('On the disk: the program').uncheck();
+    await expect(note).toHaveCount(0);
+    await disk.getByLabel('On the disk: music/both.sid').check();
+    await expect(note).toContainText('$D400 and $D420');
+    await disk.getByRole('button', { name: 'Cancel' }).click();
+    await fromAsmRunMenu(page, /^Release/);
+    await expect(release.getByRole('note')).toContainText('SID #2 is $D420 (not $DE00)');
+    await page.keyboard.press('Escape');
+    await expect(release).toBeHidden();
+  });
+
+  // typed in Settings as a user does: the window knows what is set then, and saves it again with the next
+  const setVice = async (field: 'vicePath' | 'viceArgs', value: string) => {
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await settings.getByRole('tab', { name: 'VICE & music' }).click();
+    await page.locator(`#set-${field}`).fill(value);
+    await settings.getByRole('button', { name: 'Save settings' }).click();
+    await expect(settings).toBeHidden();
+    expect(await page.evaluate(async f => ((await (window as unknown as { kr: { getSettings(): Promise<Record<string, unknown>> } }).kr.getSettings())[f]), field)).toBe(value);
+  };
   await test.step('VICE is started with both (a Windows program that ends at once stands in)', async () => {
-    await page.evaluate(v => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ vicePath: v }), standIn);
+    await setVice('vicePath', standIn);
     await fromAsmRunMenu(page, /^VICE/);
     await expect(stat).toContainText('VICE started it', { timeout: 60_000 });
     await expect(stat).toContainText('its SIDs $D400 and $D420');
+    // the disk, too
+    await openDisk();
+    await disk.getByRole('checkbox', { name: /^Start it in VICE/ }).check();
+    await disk.getByRole('button', { name: 'Make the disk' }).click();
+    await expect(toast(page, 'VICE started main.d64: it autostarts MAIN, its SIDs $D400 and $D420')).toBeVisible({ timeout: 60_000 });
     // (the user's own arguments win)
-    await page.evaluate(() => (window as unknown as { kr: { setSettings(p: object): Promise<unknown> } }).kr.setSettings({ viceArgs: '-sidextra 0' }));
+    await setVice('viceArgs', '-sidextra 0');
     await editor.locator('.view-lines').click(); await page.keyboard.press('Control+Enter');
     await expect(stat).not.toContainText('its SIDs', { timeout: 60_000 });
     await expect(stat).toContainText('VICE started it', { timeout: 60_000 });
+    await fromAsmRunMenu(page, /^Release/);
+    await expect(release.getByRole('note')).toContainText('Started from here, VICE has the SIDs your Extra VICE arguments say (Settings → Toolchain).');
+    await page.keyboard.press('Escape');
   });
   void bar;
 });
@@ -4469,6 +4505,8 @@ test('Export to a disk image in an Assembler project: the program built, a data 
   await dialog.getByLabel('Name of data/level.bin').fill('level 1');
   await dialog.getByLabel('On the disk: music/tune.sid').check();
   await expect(dialog.getByLabel('Bytes of music/tune.sid')).toHaveValue('music');
+  // (it is for one SID, which every C64 has: nothing is said)
+  await expect(dialog.getByRole('note')).toHaveCount(0);
   // (the tune before the level)
   await dialog.getByRole('button', { name: 'Up: music/tune.sid' }).click();
   // a name twice is said
