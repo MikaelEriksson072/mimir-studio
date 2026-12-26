@@ -2,7 +2,7 @@
  * is set, and (useTrkNow, a store of its own as it changes sixty times a second) how the song that plays stands. It
  * lives beside the tab: the song plays on while another tab is shown. */
 import { create } from 'zustand';
-import { CMD, NOTE_MAX, NOTE_OFF, newSong, tidyRow, trkChannels, trkVoices, type TrkRow, type TrkSong } from '@mimir/core';
+import { CMD, NOTE_MAX, NOTE_OFF, newSong, tidyRow, trkChannels, trkSetRows, trkVoices, type TrkRow, type TrkSong } from '@mimir/core';
 import { trkDo, trkHooks, trkLatency, trkOther, trkSong, trkTell, trkVolume, type TrkNow } from '../lib/tracker-audio';
 import { startRows, TRK_STARTS, type TrkStart } from '../lib/tracker-clips';
 import { beforeClosing } from '../lib/closing';
@@ -15,8 +15,9 @@ export type TrkCol = 0 | 1 | 2 | 3 | 4 | 5;
 export interface TrkCursor { ch: number; row: number; col: TrkCol }
 /** the rows and channels marked, from the corner the marking began in to the one it is drawn to */
 export interface TrkMark { ch0: number; row0: number; ch1: number; row1: number }
-/** what the tracker shows: writing the song, or playing it live */
-export type TrkView = 'edit' | 'live';
+/** what the tracker shows: writing the song in its rows, or as notes on a piano roll, or playing it live */
+export type TrkView = 'edit' | 'roll' | 'live';
+export const TRK_VIEWS: readonly TrkView[] = ['edit', 'roll', 'live'];
 
 interface TrkPrefs {
   view: TrkView; volume: number; latency: number; spread: number; octave: number; step: number;
@@ -37,7 +38,7 @@ const DEFAULTS: TrkPrefs = { view: 'edit', volume: 70, latency: 40, spread: 100,
 const readPrefs = (): TrkPrefs => {
   const v = store.get<Partial<TrkPrefs>>(PREFS, {}) ?? {}, num = (x: unknown, lo: number, hi: number, or: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : or);
   return {
-    view: v.view === 'live' ? 'live' : 'edit', volume: num(v.volume, 0, 100, 70), latency: num(v.latency, 10, 200, 40), spread: num(v.spread, 0, 100, 100), octave: num(v.octave, 0, 7, 4), step: num(v.step, 0, 16, 1),
+    view: TRK_VIEWS.find(x => x === v.view) ?? 'edit', volume: num(v.volume, 0, 100, 70), latency: num(v.latency, 10, 200, 40), spread: num(v.spread, 0, 100, 100), octave: num(v.octave, 0, 7, 4), step: num(v.step, 0, 16, 1),
     follow: v.follow !== false, quantize: TRK_STARTS.find(q => q === v.quantize) ?? 'bar', midi: v.midi === true, pairs: tidyPairs(v.pairs), goOn: v.goOn === true, sizes: v.sizes && typeof v.sizes === 'object' ? v.sizes : {},
   };
 };
@@ -109,7 +110,9 @@ const UNDO = 300;
 /** the song as it is in its file (or as it was when it was opened): undone back to it, it is saved again */
 let saved: TrkSong | null = null;
 interface Merging { key: string; at: number }
-let merging: Merging | null = null, holding = false, keeping = 0;
+let merging: Merging | null = null, holding = false, firm = false, keeping = 0;
+/** what could be done again before the step that is made while a handle is held: it can still when the step comes to nothing */
+let ahead: TrackerState['future'] = [];
 /** the `merge` of what is changed by the handle that is held, and the change just before it in what can be undone */
 let owner: string | null = null, under: Merging | null = null;
 /** changes that come while a handle is drawn, and are not the drag's: the notes that are played, and the tempo tapped */
@@ -123,25 +126,35 @@ export function edit(what: string, f: (s: TrkSong) => TrkSong, merge?: string, g
   const st = trk(), song = f(st.song), t = performance.now(), on = (m: Merging | null): boolean => !!merge && m?.key === merge && t - m.at < gap;
   if (song === st.song) { if (merging && on(merging)) merging.at = t; return; }
   if (holding && owner && merge && merge !== owner && BESIDE.has(merge) && st.past.length) {
-    // (a step of its own under the drag's, which is still the last one, and goes on as one)
-    const past = st.past.slice(), drag = past.pop()!, base = f(drag.song);
-    if (base !== drag.song && !on(under)) past.push({ song: drag.song, what });
-    under = { key: merge, at: t };
+    // (a step of its own under the drag's, which is still the last one, and goes on as one. But where the drag has made a
+    // pattern the numbers of the patterns are others without it: then it is a part of the drag's step)
+    const past = st.past.slice(), drag = past.pop()!, base = drag.song.patterns.length === st.song.patterns.length ? f(drag.song) : drag.song;
+    if (base !== drag.song) { if (!on(under)) past.push({ song: drag.song, what }); under = { key: merge, at: t }; }
     put({ song, dirty: true, future: [], past: [...past, { song: base, what: drag.what }].slice(-UNDO), ...within(song) });
     told(song, st.song); keepSoon();
     return;
   }
-  const same = !!merge && merging?.key === merge && (holding || t - merging.at < gap) && st.past.length > 0;
-  if (holding && merge && merge !== owner && !BESIDE.has(merge)) { owner = merge; under = same ? null : merging; }
+  // (what is held goes on as one step however long the hand rests; the notes that are played are never what is held)
+  const same = !!merge && merging?.key === merge && ((holding && merge !== 'played') || t - merging.at < gap) && st.past.length > 0;
+  if (holding && merge && merge !== owner && !BESIDE.has(merge)) { owner = merge; under = same ? null : merging; if (!same) ahead = st.future; }
   merging = merge ? { key: merge, at: t } : null;
   put({ song, dirty: true, future: [], ...(same ? {} : { past: [...st.past.slice(-UNDO + 1), { song: st.song, what }] }), ...within(song) });
   told(song, st.song); keepSoon();
 }
-/** a handle is taken hold of: until editDone what has the same `merge` is one change, however long the hand rests */
-export const editHeld = (): void => { holding = true; owner = null; };
+/** A handle is taken hold of: until editDone what has the same `merge` is one change, however long the hand rests. `f` true:
+ *  until editDone(true), whatever else ends meanwhile (a field that is left, a part of the page that goes away). */
+export const editHeld = (f?: unknown): void => { holding = true; firm = f === true; owner = null; };
 export const handleHeld = (): boolean => holding;
-/** the end of a drag: what comes next is undone by itself */
-export const editDone = (): void => { merging = owner = null; holding = false; };
+/** the same song, or one where patterns were written and have been put back as they were */
+const asBefore = (a: TrkSong, b: TrkSong): boolean => a === b || (a.patterns.length === b.patterns.length && (Object.keys(b) as (keyof TrkSong)[]).every(k => k === 'patterns' || a[k] === b[k]) && b.patterns.every((p, i) => p.name === a.patterns[i].name && trkSetRows(a, i, p.rows) === a));
+/** The end of a drag: what comes next is undone by itself. One that ended where it began has done nothing: there is no
+ *  step to undo. */
+export function editDone(f?: unknown): void {
+  if (firm && f !== true) return;
+  const { song, past, future } = trk(), step = past[past.length - 1];
+  if (holding && owner && step && asBefore(step.song, song)) put({ song: step.song, past: past.slice(0, -1), dirty: step.song !== saved, ...(future.length ? {} : { future: ahead }) });
+  merging = owner = null; holding = firm = false; ahead = [];
+}
 export function undo(): void {
   const st = trk(), p = st.past[st.past.length - 1];
   if (!p) return;

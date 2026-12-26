@@ -11,10 +11,10 @@ vi.stubGlobal('window', globalThis); vi.stubGlobal('addEventListener', () => und
 vi.stubGlobal('requestAnimationFrame', () => 0);
 const { edit, editDone, editHeld, keepNow, loadKept, openTrkSong, redo, savedTrkSong, setMuted, setPref, trk, undo, useTrkNow } = await import('../src/store/tracker');
 const { handOff, handOn, trackerSeen } = await import('../src/lib/tracker-keys');
-const { foldLiveFoot, foldPiano, holdRows, liveFootOff, pianoOff, playOrEnd, playStop, tap, useLive } = await import('../src/lib/tracker-perform');
+const { foldFoot, foldPiano, holdRows, footOff, pianoOff, playOrEnd, playStop, tap, useLive } = await import('../src/lib/tracker-perform');
 const { unkeptNow } = await import('../src/lib/closing');
 const { newTrk, openTrkDemo, openTrkMade, useTrkFiles } = await import('../src/lib/tracker-files');
-const { CMD, newSong, trkSetSids } = await import('@mimir/core');
+const { CMD, newSong, trkNewPatternIn, trkSetSids } = await import('@mimir/core');
 
 const name = (title: string) => edit('Name', s => ({ ...s, title }));
 beforeEach(() => openTrkSong(newSong(), 'a.mtrk'));
@@ -50,6 +50,24 @@ describe('a handle that is drawn', () => {
     undo(); expect(trk().song.volume).toBe(15); expect([1, 3, 5].map(note)).toEqual([49, 49, 49]);
     undo(); expect([1, 3, 5].map(note)).toEqual([0, 0, 0]);
     redo(); redo(); expect(trk().song.volume).toBe(4); expect(note(5)).toBe(49);
+  });
+  const cells = () => trk().song.scenes[0].cells.slice(0, 3).map(c => c?.pattern ?? null), first = (ch: number, merge: string) => edit(merge === 'played' ? 'Notes played' : 'Draw a note', s => trkNewPatternIn(s, 0, ch), merge);
+  it('that has made a pattern has what is played meanwhile as a part of its step: without it the patterns have other numbers', () => {
+    edit('No patterns', s => ({ ...s, scenes: s.scenes.map(x => ({ ...x, cells: x.cells.map(() => null) })) })); const was = trk().song, last = was.patterns.length;
+    editHeld(); first(0, 'drag'); first(1, 'played'); hooks.now!.played({ ch: 1, note: 60, ins: 1, place: { pattern: last + 1, row: 2 } }); edit('Draw a note', s => ({ ...s, volume: 3 }), 'drag'); editDone();
+    expect(steps()).toEqual(['No patterns', 'Draw a note']); expect(cells()).toEqual([last, last + 1, null]); const now = trk().song;
+    undo(); expect(trk().song).toBe(was); redo(); expect(trk().song).toBe(now); expect(trk().song.patterns[last + 1].rows[2].note).toBe(60);
+    // (and no step is laid under the next one for what was put into this one)
+    editHeld(); pulse(1); played(1); pulse(2); editDone(); expect(steps()).toEqual(['No patterns', 'Draw a note', 'Notes played', 'Pulse width']);
+  });
+  it('what is played while it rests is a step for each time, and a drag that ends where it began leaves none', () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    try {
+      editHeld(); pulse(1); played(1); vi.advanceTimersByTime(500); played(2); vi.advanceTimersByTime(3000); played(3); pulse(15); editDone(); expect(steps()).toEqual(['Notes played', 'Notes played']);
+      undo(); expect([1, 2, 3].map(note)).toEqual([49, 49, 0]); undo(); expect([1, 2, 3].map(note)).toEqual([0, 0, 0]);
+      // (held, but nothing is drawn yet: the same)
+      editHeld(); played(1); vi.advanceTimersByTime(3000); played(2); vi.advanceTimersByTime(500); played(3); editDone(); expect(steps()).toEqual(['Notes played', 'Notes played']);
+    } finally { vi.useRealTimers(); }
   });
   it('puts a note played where a late one was on its row, and leaves any other command', () => {
     const row = (r: number, cmd: number) => edit('Row', s => ({ ...s, patterns: s.patterns.map((p, i) => (i ? p : { ...p, rows: p.rows.map((x, k) => (k === r ? { note: 40, ins: 2, cmd, arg: 6 } : x)) })) }));
@@ -109,12 +127,12 @@ describe('live', () => {
   });
   it('the instrument is folded unless the window is high, the piano too, until they are asked for', () => {
     setPref('sizes', {}); setPref('view', 'live');
-    vi.stubGlobal('innerHeight', 920); expect(liveFootOff(trk())).toBe(true);
-    vi.stubGlobal('innerHeight', 1080); expect(liveFootOff(trk())).toBe(false);
-    foldLiveFoot(); expect(liveFootOff(trk())).toBe(true); foldLiveFoot(); expect(liveFootOff(trk())).toBe(false);
+    vi.stubGlobal('innerHeight', 920); expect(footOff(trk())).toBe(true);
+    vi.stubGlobal('innerHeight', 1080); expect(footOff(trk())).toBe(false);
+    foldFoot(); expect(footOff(trk())).toBe(true); foldFoot(); expect(footOff(trk())).toBe(false);
     expect(pianoOff(trk())).toBe(true); foldPiano(); expect(pianoOff(trk())).toBe(false); foldPiano();
     // (Edit has its own)
-    setPref('view', 'edit'); expect([liveFootOff(trk()), pianoOff(trk())]).toEqual([false, false]);
+    setPref('view', 'edit'); expect([footOff(trk()), pianoOff(trk())]).toEqual([false, false]);
     setPref('sizes', {});
   });
 });

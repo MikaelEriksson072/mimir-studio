@@ -1,0 +1,179 @@
+/* SidTracker's piano roll (spec 10.10): the voices' tabs, the tools, the notes on the lines of the keys, and the foot. The
+ * measures KEYS, RULER, LANE and those of a line are TrkRollGrid.tsx's and lib/tracker-roll-view.ts's too. */
+.trk-roll { --key: 46px; container: trkroll / inline-size; } .trk-roll:has(> .trk-rv.samples) { --key: 92px; }
+.trk-body:has(> .trk-roll) { flex-basis: 340px; }
+
+/* the voices */
+.trk-rt-menu { align-self: center; }
+.trk-rt { flex: none; display: flex; align-items: flex-end; gap: 2px; height: 34px; padding: 0 10px 0 46px; box-sizing: border-box; border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
+/* (all as wide as they are when they are picked, so that none moves) */
+.trk-rt-tab { flex: none; display: flex; align-items: center; gap: 1px; height: 33px; padding: 0 5px; box-sizing: border-box; border-radius: 6px 6px 0 0; }
+.trk-rt-tab:not(.on):hover { background: var(--row-hover); }
+.trk-rt-tab.on { height: 34px; background: var(--editor); box-shadow: inset 0 2px var(--c); }
+.trk-rt-name { height: 26px; padding: 0 4px; border: 0; border-radius: 5px; background: none; color: var(--c); font: 600 12px var(--font-ui); cursor: pointer; }
+.trk-rt-name .n { display: none; }
+.trk-rt-tab.muted .trk-rt-name { color: var(--fg-3); text-decoration: line-through; }
+.trk-rt-eye { color: var(--c); } .trk-rt-eye:hover { color: var(--c); } span.trk-rt-eye { display: inline-grid; place-items: center; width: 21px; height: 20px; }
+.trk-rt-eye.shut { color: var(--fg-3); }
+.trk-rt-grow, .trk-ro-grow { flex: 1; }
+.trk-rt-past, .trk-rt-uses { align-self: center; font-size: 11.5px; color: var(--fg-3); }
+.trk-rt-uses { padding: 0 6px; }
+.trk-rt-pat { flex: 0 1 auto; align-self: center; min-width: 0; max-width: 220px; margin-left: 2px; color: var(--fg); }
+.trk-rt-pat b { flex: none; font: 500 11.5px var(--font-code); color: var(--fg-2); }
+.trk-rt-pat span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trk-rt-pat .icon { flex: none; color: var(--fg-3); }
+.trk-rt-pat.none { color: var(--fg-3); }
+input.trk-rt-pat { width: 180px; height: 24px; padding: 0 7px; box-sizing: border-box; border: 1px solid var(--accent); border-radius: 6px; background: var(--panel-2); font: 12px var(--font-ui); outline: none; user-select: text; }
+
+/* the tools */
+.trk-ro { flex: none; display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; box-sizing: border-box; border-bottom: 1px solid var(--line); background: var(--editor); white-space: nowrap; }
+.trk-ro-tools { display: inline-flex; flex: none; gap: 3px; }
+.trk-ro .btn { flex: none; gap: 5px; } .trk-ro .btn .icon { flex: none; }
+.trk-ro .trk-bar-sep { margin: 0 3px; }
+.trk-ro-word, .trk-ro-gridb span { color: var(--fg-2); font-size: 12px; }
+.trk-ro-gridb { display: none !important; } .trk-ro-gridb .icon { color: var(--fg-3); }
+.trk-ro-q { display: inline-flex; flex: none; margin-left: 4px; }
+.trk-ro-q .btn:first-child { border-radius: 6px 0 0 6px; } .trk-ro-q .btn:last-child { padding: 0 5px; border-left: 0; border-radius: 0 6px 6px 0; }
+.trk-ro-q small { color: var(--fg-3); font-size: 11.5px; }
+.trk-ro-zoom { display: inline-flex; flex: none; } .trk-ro-zoom .icon-btn { width: 24px; height: 24px; }
+.trk-ro-side:disabled { opacity: 0.45; }
+
+/* what Quantize would do */
+.trk-rq { width: 292px; padding: 11px 12px 10px; gap: 0; }
+.trk-rq h5 { margin: 0; font-size: 12.5px; font-weight: 600; }
+.trk-rq p { margin: 3px 0 9px; color: var(--fg-2); line-height: 1.4; }
+.trk-rq p.low { margin: 9px 0 0; color: var(--fg-3); font-size: 11.5px; }
+.trk-rq [role=listbox] { display: flex; flex-direction: column; gap: 1px; margin: 0 -5px; }
+.trk-rq [role=option] { display: flex; align-items: baseline; gap: 10px; height: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fg); font: 12.5px/30px var(--font-ui); text-align: left; cursor: pointer; }
+.trk-rq [role=option] b { width: 58px; font-weight: 600; } .trk-rq [role=option] small { color: var(--fg-3); font-size: 11.5px; }
+.trk-rq [role=option].none span { color: var(--fg-3); }
+.trk-rq [role=option].hot:not(:disabled) { background: var(--sel); } .trk-rq [role=option]:disabled { opacity: 0.5; cursor: default; }
+
+/* the whole scene, small */
+.trk-rs { flex: none; position: relative; height: 16px; margin: 0 10px 0 var(--key); background: var(--panel); cursor: pointer; touch-action: none; }
+.trk-rs svg { display: block; width: 100%; height: 16px; } .trk-rs path { opacity: 0.55; } .trk-rs path.own { opacity: 1; }
+.trk-rs > i { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 1px solid var(--fg-2); border-radius: 3px; background: color-mix(in srgb, var(--fg) 8%, transparent); cursor: grab; }
+.trk-rs > i::before, .trk-rs > i::after { content: ''; position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; } .trk-rs > i::before { left: -3px; } .trk-rs > i::after { right: -3px; }
+
+/* the grid */
+.trk-rv { --ivory: #c9c8d4; --ebony: #1b1a24; --shade: 30%; --black: color-mix(in srgb, var(--fg) 4%, transparent); flex: 1; min-height: 0; position: relative; display: flex; }
+:root[data-theme="light"] .trk-rv { --ivory: #fff; --shade: 34%; --black: color-mix(in srgb, var(--fg) 5%, transparent); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .trk-rv { --ivory: #fff; --shade: 34%; --black: color-mix(in srgb, var(--fg) 5%, transparent); } }
+.trk-rv-scroll { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.trk-rv-scroll::-webkit-scrollbar { width: 10px; height: 0; }
+.trk-rv-in { display: grid; grid-template-columns: var(--key) 1fr; position: relative; min-height: 100%; }
+.trk-rv-corner { grid-area: 1 / 1; position: sticky; top: 0; left: 0; z-index: 9; border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); background: var(--panel); }
+.trk-rv-ruler { grid-area: 1 / 2; position: sticky; top: 0; z-index: 8; overflow: hidden; box-sizing: border-box; border-bottom: 1px solid var(--line-2); background: var(--panel); color: var(--fg-2); font: 11px/19px var(--font-code); cursor: pointer; touch-action: none; }
+.trk-rv-ruler span { position: absolute; top: 0; padding-left: 4px; } .trk-rv-ruler span::before { content: ''; position: absolute; left: 0; bottom: 0; width: 1px; height: 10px; background: var(--fg-3); }
+.trk-rv-ruler > i { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--fg-3); }
+.trk-rv-ruler > b { position: absolute; top: 0; display: flex; align-items: center; height: 19px; padding: 0 3px; border-left: 1px dashed var(--c); background: var(--panel); color: var(--c); transform: translateX(-100%); border-left: 0; border-right: 1px dashed var(--c); }
+
+/* (what is drawn over the notes' lines is over the names of the keys only where it is asked to be: the keys are over all) */
+.trk-rv-keys { grid-area: 2 / 1; position: sticky; left: 0; z-index: 7; box-sizing: border-box; border-right: 1px solid var(--line-2); background: var(--ivory); overflow: hidden; cursor: pointer; touch-action: none; }
+.trk-rv-keys i { position: absolute; left: 0; width: 46px; box-sizing: border-box; padding-right: 4px; border-bottom: 1px solid #8b899c; color: #23222d; font: 9.5px/1 var(--font-code); text-align: right; pointer-events: none; display: flex; align-items: center; justify-content: flex-end; }
+.trk-rv-keys i.black { width: 28px; border: 0; border-radius: 0 2px 2px 0; background: var(--ebony); }
+.trk-rv-keys span { position: absolute; left: 0; right: 0; box-sizing: border-box; padding: 0 5px 0 6px; overflow: hidden; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font: 11px/28px var(--font-ui); text-overflow: ellipsis; white-space: nowrap; } .trk-rv-keys span:hover { color: var(--fg); }
+.trk-rv-key { position: absolute; left: 0; width: 45px; display: flex; align-items: center; justify-content: flex-end; box-sizing: border-box; padding-right: 4px; background: var(--c); color: var(--editor); font: 600 10.5px/1 var(--font-code); pointer-events: none; }
+.trk-rv.samples .trk-rv-keys { background: var(--panel); }
+
+.trk-rv-grid { grid-area: 2 / 2; position: relative; isolation: isolate; overflow: hidden; touch-action: none; background-repeat: repeat-y;
+  background-image: linear-gradient(to bottom, transparent 0 8.3333%, var(--black) 8.3333% 16.6667%, transparent 16.6667% 25%, var(--black) 25% 33.3333%, transparent 33.3333% 41.6667%, var(--black) 41.6667% 50%, transparent 50% 66.6667%, var(--black) 66.6667% 75%, transparent 75% 83.3333%, var(--black) 83.3333% 91.6667%, transparent 91.6667% calc(100% - 1px), var(--line) calc(100% - 1px) 100%); }
+.trk-rv.samples .trk-rv-grid { background-image: repeating-linear-gradient(to bottom, transparent 0 27px, var(--line) 27px 28px); background-repeat: no-repeat; }
+.trk-rv-grid i { pointer-events: none; }
+.trk-rv-l { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--line) 45%, transparent); } .trk-rv-l.of-beat { background: var(--line); } .trk-rv-l.of-bar { background: color-mix(in srgb, var(--fg-3) 50%, var(--editor)); }
+
+.trk-rv-shades i { position: absolute; background: color-mix(in srgb, var(--c) var(--shade), var(--editor)); box-shadow: inset 2px 0 color-mix(in srgb, var(--c) 75%, var(--editor)); }
+.trk-rn { --b: var(--c); position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding-left: 4px; overflow: hidden; border-radius: 3px; background: var(--b); color: var(--editor); font: 600 10.5px/1 var(--font-code); white-space: nowrap; }
+.trk-rn.low { font-size: 9.5px; }
+.trk-rn b { font-weight: 600; } .trk-rn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 500; opacity: 0.72; }
+.trk-rn.tied { border-radius: 0 3px 3px 0; box-shadow: inset 1px 0 color-mix(in srgb, var(--editor) 55%, transparent); }
+/* (one that sounds on past the scene's end fades out there) */
+.trk-rn.open { border-right-width: 0 !important; border-top-right-radius: 0; border-bottom-right-radius: 0; background: linear-gradient(to left, color-mix(in srgb, var(--b) 15%, var(--editor)), var(--b) min(16px, 60%)); }
+.trk-rn.again { --b: color-mix(in srgb, var(--c) 15%, var(--editor)); border: 1px dashed color-mix(in srgb, var(--c) 70%, transparent); color: var(--c); padding-left: 3px; }
+.trk-rn.before { --b: color-mix(in srgb, var(--editor) 60%, transparent); border: 1px solid var(--c); border-left: 0; border-radius: 0 3px 3px 0; color: var(--c); }
+/* (what is marked is the one thing that is not in a voice's colour) */
+.trk-rn.on { --b: var(--fg); z-index: 1; color: var(--editor); box-shadow: 0 0 0 1px var(--c); }
+.trk-rn.on.again { --b: color-mix(in srgb, var(--fg) 34%, var(--editor)); color: var(--fg); }
+.trk-rn.now:not(.on) { --b: color-mix(in srgb, var(--c) 62%, var(--fg)); } .trk-rn.now.again:not(.on) { --b: color-mix(in srgb, var(--c) 40%, var(--editor)); color: var(--fg); }
+/* a command in one of its rows */
+.trk-rn > i { position: absolute; bottom: 1px; width: 5px; height: 2px; margin-left: 2px; background: currentColor; opacity: 0.8; } .trk-rn.low > i { bottom: 0; }
+
+.trk-rv-out { position: absolute; z-index: 2; box-sizing: border-box; display: flex; align-items: center; padding-left: 3px; border: 1px dashed var(--fg); border-radius: 3px; color: var(--fg); font: 600 10.5px/1 var(--font-code); font-style: normal; }
+.trk-rv-out.again { opacity: 0.35; } .trk-rv-out.ahead { border-style: solid; background: color-mix(in srgb, var(--fg) 16%, transparent); }
+.trk-rv-goes { position: absolute; z-index: 2; border-radius: 3px; background: repeating-linear-gradient(135deg, var(--editor) 0 3px, transparent 3px 6px); }
+.trk-rv-cut { position: absolute; z-index: 3; width: 0; margin: -3px 0 0 -1px; padding: 3px 0; border-left: 2px solid var(--fg); }
+.trk-rv-frame { position: absolute; z-index: 4; border: 1px solid var(--accent); border-radius: 2px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.trk-rv-line { position: absolute; z-index: 3; top: 0; bottom: 0; width: 1px; background: var(--accent-hi); } .trk-rv-line.idle { opacity: 0.4; }
+.trk-rv-ruler > em { position: absolute; bottom: 0; width: 0; margin-left: -4px; border: 4.5px solid transparent; border-top: 6px solid var(--accent-hi); border-bottom: 0; pointer-events: none; }
+.trk-rv-now { position: absolute; z-index: 5; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; opacity: 0; background: var(--live); }
+
+/* the channels without a pitch here */
+.trk-rv-under { grid-area: 3 / 1 / auto / 3; position: sticky; bottom: 0; z-index: 8; display: flex; background: var(--panel); }
+.trk-rv-unames { flex: none; position: sticky; left: 0; z-index: 1; width: var(--key); box-sizing: border-box; border-right: 1px solid var(--line-2); background: var(--panel); }
+.trk-rv-unames button { display: block; width: 100%; height: 16px; padding: 0 6px 0 0; box-sizing: border-box; border: 0; border-top: 1px solid var(--line); background: none; color: var(--c); font: 600 10.5px/15px var(--font-ui); text-align: right; cursor: pointer; } .trk-rv-unames button:hover { background: var(--row-hover); }
+.trk-rv-ulanes { flex: 1; min-width: 0; }
+.trk-rv-lane { position: relative; height: 16px; box-sizing: border-box; border-top: 1px solid var(--line); overflow: hidden; }
+.trk-rv-lane i { position: absolute; top: 3px; height: 9px; border-radius: 1px; background: color-mix(in srgb, var(--c) 55%, var(--panel)); }
+
+.trk-rv-chips { position: absolute; z-index: 6; left: calc(var(--key) + 8px); right: 18px; bottom: 5px; display: flex; flex-wrap: wrap; gap: 5px; pointer-events: none; } .trk-rv-chips.up { top: 25px; bottom: auto; }
+.trk-rv-chips button { height: 18px; padding: 0 8px; border: 1px solid var(--c); border-radius: 9px; background: var(--panel); color: var(--c); font: 11px/16px var(--font-ui); cursor: pointer; pointer-events: auto; } .trk-rv-chips button:hover { background: var(--panel-2); }
+.trk-rv-hint, .trk-rv-none { position: absolute; z-index: 5; left: var(--key); right: 10px; top: 50%; margin: -12px 0 0; color: var(--fg-2); font-size: 13px; text-align: center; pointer-events: none; }
+.trk-rv-none { display: flex; justify-content: center; align-items: center; gap: 8px; } .trk-rv-none p { margin: 0 6px 0 0; } .trk-rv-none .btn { pointer-events: auto; }
+
+/* the pointer: the tool in hand, and what it does with what it is on (TrkRollGrid.tsx says which) */
+.trk-rv-grid { cursor: default; }
+.trk-rv-grid[data-hand=draw] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19.5 8.5l-4-4L4 16z' stroke='%23fff' stroke-width='4.4'/%3E%3Cpath d='M4 20h4L19.5 8.5l-4-4L4 16z' stroke='%2315131d' stroke-width='1.8'/%3E%3C/svg%3E") 4 20, crosshair; }
+.trk-rv-grid[data-hand=paint] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4 10.5 13.5M20 4l-6 11-3.5-1.5L9 10zM10 14a3.2 3.2 0 0 0-3.4 3.2c0 1.6-1 2.3-2.6 2.3 1.2 1 5 1.4 6.8-.6A3 3 0 0 0 11 15z' stroke='%23fff' stroke-width='4.4'/%3E%3Cpath d='M20 4 10.5 13.5M20 4l-6 11-3.5-1.5L9 10zM10 14a3.2 3.2 0 0 0-3.4 3.2c0 1.6-1 2.3-2.6 2.3 1.2 1 5 1.4 6.8-.6A3 3 0 0 0 11 15z' stroke='%2315131d' stroke-width='1.8'/%3E%3C/svg%3E") 4 19, crosshair; }
+.trk-rv-grid[data-hand=split] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.5 8.5 20 17M8.5 15.5 20 7M9 6.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z' stroke='%23fff' stroke-width='4.4'/%3E%3Cpath d='M8.5 8.5 20 17M8.5 15.5 20 7M9 6.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z' stroke='%2315131d' stroke-width='1.8'/%3E%3C/svg%3E") 13 12, crosshair; }
+.trk-rv-grid[data-hand=erase] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 19.5 3.5 15a1.5 1.5 0 0 1 0-2.1L12.4 4a1.5 1.5 0 0 1 2.1 0l5.5 5.5a1.5 1.5 0 0 1 0 2.1L12 19.5zM8.5 8l7.5 7.5M8 19.5h12' stroke='%23fff' stroke-width='4.4'/%3E%3Cpath d='M8 19.5 3.5 15a1.5 1.5 0 0 1 0-2.1L12.4 4a1.5 1.5 0 0 1 2.1 0l5.5 5.5a1.5 1.5 0 0 1 0 2.1L12 19.5zM8.5 8l7.5 7.5M8 19.5h12' stroke='%2315131d' stroke-width='1.8'/%3E%3C/svg%3E") 5 18, crosshair; }
+.trk-rv-grid[data-hand=frame] { cursor: crosshair; } .trk-rv-grid[data-hand=go] { cursor: pointer; }
+.trk-rv-grid[data-hand=move] { cursor: grab; } .trk-rv-grid[data-hand=held] { cursor: grabbing; } .trk-rv-grid[data-hand=end] { cursor: ew-resize; }
+
+/* the foot */
+.trk-rf { gap: clamp(6px, 1.3cqi, 12px); }
+.trk-rf .trk-rl-do, .trk-rf .trk-rl-pair { flex: none; } .trk-rf .trk-rl-pair { margin: 0; gap: 2px; } .trk-rf .trk-rl-pair .icon-btn { width: 22px; height: 24px; } .trk-rf .trk-rl-pair .w { display: inline; margin-right: 3px; } .trk-rf .trk-rl-pair .n { display: none; } .trk-rf .trk-rl-pair b { min-width: 48px; font-weight: 500; text-align: center; color: var(--fg); }
+.trk-rf-snd { flex: 0 1 auto; min-width: 40px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); }
+.trk-rf-give { flex: 0 1 auto; min-width: 84px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; display: block; } .trk-rf-give .n { display: none; }
+.trk-rf-hint, .trk-rf-said { min-width: 0; max-height: 2.5em; overflow: hidden; line-height: 1.25; white-space: normal; text-wrap: balance; color: var(--fg); }
+/* (what a command comes to, on two lines. Where it has no room it is on the next line of its box, which is not seen) */
+.trk-rf .trk-rl-say { display: flex; flex-wrap: wrap; align-content: flex-start; height: 2.5em; font-size: 12px; line-height: 1.25; white-space: normal; } .trk-rf .trk-rl-say::before { content: ''; height: 100%; }
+.trk-rf .trk-rl-say > span { flex: 0 1 auto; align-self: center; display: -webkit-box; max-width: 96px; max-height: 2.5em; overflow: hidden; text-wrap: balance; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.trk-rf-hint { flex: 1 1 0; font-size: 12px; text-align: right; } .trk-rf-hint:not(.said) { color: var(--fg-3); }
+.trk-rf.tight :is(.trk-rf-hint, .trk-rf-said) { opacity: 0; }
+.trk-rsay { display: none; position: absolute; z-index: 9; right: 12px; bottom: 45px; max-width: min(440px, calc(100% - 24px)); padding: 6px 11px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--panel); box-shadow: 0 6px 18px rgb(0 0 0 / 0.3); font-size: 12.5px; line-height: 1.4; pointer-events: none; }
+.trk-rf.tight + .trk-rsay { display: block; }
+/* (over the way back to the song, when that is shown, and that over the lanes) */
+.trk-roll > .trk-refollow { z-index: 9; bottom: calc(50px + var(--under, 0px)); }
+.trk-roll > .trk-refollow ~ .trk-rsay { bottom: calc(82px + var(--under, 0px)); }
+/* (what is said takes the place of a command's sliders; those need more room than all the rest, and get it first) */
+.trk-rf:has(.said) :is(.trk-rl-parts, .trk-rl-say) { display: none; }
+@container (max-width: 1400px) { .trk-rf:has(.trk-rl-parts) .trk-rf-hint:not(.said) { display: none; } }
+@container (min-width: 1200px) { .trk-rf .trk-rl-say > span { max-width: 160px; } }
+@container (max-width: 1240px) { .trk-rf:has(.trk-rl-parts) :is(.trk-rl-do .w, .trk-rf-snd) { display: none; } }
+@container (max-width: 1010px) { .trk-rf:has(.trk-rl-parts) .trk-rf-give { flex: none; min-width: 0; } .trk-rf:has(.trk-rl-parts) .trk-rf-give .w { display: none; } .trk-rf:has(.trk-rl-parts) .trk-rf-give .n { display: inline; } .trk-rf .trk-rl-part input { width: 78px; } }
+@container (max-width: 860px) { .trk-rf .trk-rl-do .w { display: none; } }
+@container (max-width: 830px) { .trk-rf:has(.trk-rl-parts) .trk-rl-pair { display: none; } }
+@container (max-width: 800px) { .trk-rf-snd { display: none; } }
+@container (max-width: 640px) { .trk-rf-copy, .trk-rf .trk-rl-at small, .trk-rf .trk-rl-say { display: none; } .trk-rf .btn.small { padding: 0 6px; } .trk-rf .trk-rl-parts { margin: 0; } .trk-rf .trk-rl-part input { width: 52px; } .trk-rf-give .n { display: inline; } }
+@container (max-width: 540px) { .trk-rf:has(.trk-rl-parts) .trk-rf-give { display: none; } }
+
+/* where to begin: not over what is drawn on */
+.trk-roll > .trk-first { z-index: 10; left: auto; right: 14px; top: auto; bottom: 48px; width: 336px; height: 244px; }
+
+/* what a narrow window has no room for */
+@container trkroll (max-width: 1300px) { .trk-rt.many .trk-rt-name .w { display: none; } .trk-rt.many .trk-rt-name .n { display: inline; } }
+@container trkroll (max-width: 1045px) { .trk-ro-word, .trk-ro-grid { display: none; } .trk-ro-gridb { display: inline-flex !important; } .trk-rt-past { display: none; } }
+@container trkroll (max-width: 912px) { .trk-ro-side span { display: none; } .trk-rt.many .trk-rt-solo { display: none; } }
+@container trkroll (max-width: 775px) { .trk-ro-tools span, .trk-ro-q small, .trk-rt-solo { display: none; } .trk-rt.many .trk-rt-tab .trk-ph-b:not(.trk-rt-eye) { display: none; } }
+@container trkroll (max-width: 640px) { .trk-rt:not(.many) .trk-rt-uses { display: none; } }
+@container trkroll (max-width: 600px) { .trk-rt-uses, .trk-rt-name .w { display: none; } .trk-rt-name .n { display: inline; } .trk-ro-gridb span { display: none; } }
+@container trkroll (max-width: 540px) { .trk-ro-zoom, .trk-ro-q .btn > span { display: none; } }
+@container trkroll (max-width: 460px) { .trk-rt { padding: 0 4px; } .trk-rt.many .trk-rt-eye, .trk-ro .trk-bar-sep { display: none; } .trk-ro { gap: 3px; padding: 0 6px; } .trk-ro-tools { gap: 1px; } .trk-ro .btn { padding: 0 6px; } .trk-ro-q { margin-left: 0; } }
+/* (a command's sliders share what room there is, without their words) */
+@container trkroll (max-width: 480px) { .trk-rf .trk-rl-parts { flex: 1 1 0; } .trk-rf .trk-rl-part { flex: 1 1 0; min-width: 24px; gap: 0; font-size: 0; } .trk-rf .trk-rl-part input { flex: 1 1 0; width: 0; min-width: 0; } .trk-rf .trk-rl-bits { flex: 3 1 0; min-width: 0; } .trk-rf .trk-rl-bits button { flex: 1 1 auto; min-width: 0; padding: 0 2px; overflow: hidden; } }
+@container trkroll (min-width: 345px) and (max-width: 640px) { .trk-rf-give { min-width: 44px; } }
+/* (the notes' pitch and length: with short names, and in the end not at all: the keys and the mouse do that too) */
+@container trkroll (max-width: 460px) { .trk-rf .trk-rl-pair:has(.n) .w { display: none; } .trk-rf .trk-rl-pair .n { display: inline; } }
+@container trkroll (max-width: 396px) { .trk-rf .trk-rl-pair:has(.n) { display: none; } }
+/* (the scenes shown beside it in the smallest window: the tools and the tabs take two rows) */
+@container trkroll (max-width: 344px) { .trk-ro, .trk-rt { flex-wrap: wrap; height: auto; } .trk-ro { min-height: 36px; padding: 4px 6px; } .trk-ro-grow { flex: none; } .trk-rf { gap: 4px; padding: 0 6px; } .trk-rf .btn.small { padding: 0 4px; } .trk-rf-give { flex: none; min-width: 0; } .trk-rf:has(.trk-rl-parts) .trk-rl-do, .trk-rf .trk-rl-pair .w { display: none; } .trk-rf .trk-rl-pair b { min-width: 42px; } }

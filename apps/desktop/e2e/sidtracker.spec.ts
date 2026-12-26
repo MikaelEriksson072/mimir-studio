@@ -90,6 +90,8 @@ test('the tracker has its keys with the focus outside it, and is stopped from an
     await expect(page.locator('[aria-modal=true]')).toHaveCount(0);
     await outside();
     await page.keyboard.press('F3');
+    await expect(page.getByRole('region', { name: 'Piano roll', exact: true })).toBeVisible();
+    await page.keyboard.press('F3');
     await expect(page.getByRole('region', { name: 'Live', exact: true })).toBeVisible();
     await page.keyboard.press('F3');
     await expect(grid(page)).toBeVisible();
@@ -308,6 +310,124 @@ test('an instrument gets a pitch curve: a ready shape, moved by its handle, whic
   });
 });
 
+test('notes are drawn in the piano roll, put on the beat, and seen shaded behind another voice\'s', async ({ page }) => {
+  await openTracker(page);
+  const roll = page.getByRole('region', { name: 'Piano roll', exact: true }), tools = roll.getByRole('toolbar', { name: 'Tools of the piano roll' });
+  const notes = roll.getByRole('option'), said = roll.getByRole('status'), undo = bar(page).getByRole('button', { name: /^Undo/ }), C4 = 49;
+  /** a place on the line of a note, so many rows into the scene, in the window */
+  const place = (row: number, note: number) => roll.locator('.trk-rv-grid').evaluate((el, [r, n]) => {
+    const box = el.getBoundingClientRect(), s = getComputedStyle(el), px = parseFloat(s.getPropertyValue('--px')), h = parseFloat(s.getPropertyValue('--h'));
+    return { x: box.left + r * px, y: box.top + (96 - n + 0.5) * h };
+  }, [row, note]);
+  const click = async (row: number, note: number, how: { button?: 'right'; key?: string } = {}) => {
+    const at = await place(row + 0.5, note);
+    if (how.key) await page.keyboard.down(how.key);
+    await page.mouse.click(at.x, at.y, { button: how.button ?? 'left' });
+    if (how.key) await page.keyboard.up(how.key);
+  };
+
+  await test.step('a click draws a note of a beat, and its right end drawn on makes it two', async () => {
+    await page.keyboard.press('F3');
+    await expect(roll).toBeVisible();
+    await click(0, C4);
+    await expect(notes).toHaveAccessibleName(/^C4, .*, row 0, 1 beat$/);
+    const from = await place(3.9, C4), to = await place(7.9, C4);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, from.y);
+    await page.mouse.move(to.x, to.y);
+    await page.mouse.up();
+    await expect(notes).toHaveAccessibleName(/^C4, .*, row 0, 2 beats$/);
+    await expect(undo).toHaveAccessibleName('Undo: Length of a note');
+  });
+
+  await test.step('a note beside the beat: Quantize shows where it would go, and puts it there', async () => {
+    await click(9, C4 + 4, { key: 'Alt' });
+    await expect(notes.nth(1)).toHaveAccessibleName(/^E4, .*, row 9, 2 beats$/);
+    const quantize = tools.getByRole('button', { name: 'Quantize to ½ beat' });
+    await quantize.hover();
+    await expect(roll.locator('.trk-rv-out.ahead')).toHaveCount(1);
+    await quantize.click();
+    await expect(notes.nth(1)).toHaveAccessibleName(/^E4, .*, row 8, 2 beats$/);
+    await expect(said).toHaveText('1 note put on ½ beat');
+  });
+
+  await test.step('a voice plays one note at a time: what took another\'s place can go to a voice that is silent', async () => {
+    await click(0, C4 + 7);
+    await expect(said).toHaveText('Voice 1 plays one note at a time: G4 took the place of C4');
+    await expect(notes).toHaveCount(2);
+    await roll.getByRole('button', { name: 'G4 to Voice 2' }).click();
+    await expect(said).toHaveText('G4 is in Voice 2');
+    await expect(notes.first()).toHaveAccessibleName(/^C4, /);
+  });
+
+  await test.step('in voice 2 the notes of voice 1 are shaded behind, and the marked ones go by the keys', async () => {
+    await roll.getByRole('group', { name: 'Voices' }).getByRole('button', { name: /^Voice 2/ }).click();
+    await expect(roll.getByRole('listbox', { name: 'Notes of Voice 2, scene 1' })).toBeVisible();
+    await expect(roll.locator('.trk-rv-shades i')).toHaveCount(2);
+    await expect(notes).toHaveAccessibleName(/^G4, .*, row 0, /);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Shift+ArrowUp');
+    await page.keyboard.press('ArrowRight');
+    await expect(notes).toHaveAccessibleName(/^G5, .*, row 1, /);
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await expect(notes).toHaveAccessibleName(/^G4, .*, row 0, /);
+  });
+
+  await test.step('the right button takes a note away, and Ctrl+Z has it back', async () => {
+    await click(1, C4 + 7, { button: 'right' });
+    await expect(notes).toHaveCount(0);
+    await page.keyboard.press('Control+z');
+    await expect(notes).toHaveCount(1);
+  });
+
+  await test.step('a press that puts a box away draws no note', async () => {
+    const box = bar(page).getByRole('dialog', { name: 'Tempo' });
+    await bar(page).getByRole('button', { name: 'Tempo', exact: true }).click();
+    await expect(box).toBeVisible();
+    await click(16, C4);
+    await expect(box).toBeHidden();
+    await expect(notes).toHaveCount(1);
+    await click(16, C4);
+    await expect(notes).toHaveCount(2);
+    await page.keyboard.press('Control+z');
+    await expect(notes).toHaveCount(1);
+  });
+
+  await test.step('a name typed for a pattern is that pattern\'s, also when the field is left for another scene', async () => {
+    const list = page.getByRole('listbox', { name: /^Scenes: / }), name = roll.getByRole('textbox', { name: 'The pattern\'s name' });
+    const sceneAt = (n: number) => page.getByRole('option', { name: new RegExp(`^Scene ${n}, `) }).locator('.trk-ar-name');
+    if (!await list.isVisible()) await page.getByRole('button', { name: 'Show the arrangement' }).click();
+    await page.getByRole('button', { name: 'Duplicate the scene' }).click();
+    await expect(page.getByRole('option', { name: /^Scene \d+, / })).toHaveCount(2);
+    // (the new scene has the same patterns: here voice 2 gets one of its own, so that they can be told apart)
+    await roll.getByRole('button', { name: 'Menu of Voice 2' }).click();
+    await page.getByRole('menuitem', { name: /^Make its own copy here/ }).click();
+    await roll.getByRole('button', { name: 'Menu of Voice 2' }).click();
+    await page.getByRole('menuitem', { name: 'Rename the pattern…' }).click();
+    await name.fill('Answer');
+    await sceneAt(1).click();
+    await expect(name).toBeHidden();
+    await expect(roll.locator('.trk-rt-pat')).not.toContainText('Answer');
+    await sceneAt(2).click();
+    await expect(roll.locator('.trk-rt-pat')).toContainText('Answer');
+    await sceneAt(1).click();
+  });
+
+  await test.step('Space plays the scene, and the rows in Edit are the same song', async () => {
+    await page.keyboard.press('Space');
+    await plays(page);
+    await expect(page.locator('.trk-place')).toContainText('0:01', { timeout: 15_000 });
+    await page.keyboard.press('Space');
+    await still(page);
+    await page.keyboard.press('Shift+F3');
+    await expect(grid(page)).toContainText('C-4 01');
+    await expect(grid(page)).toContainText('E-4 01');
+    await expect(grid(page)).toContainText('G-4 01');
+  });
+});
+
 test('clips are started live, and unsaved work is asked about before another song is opened', async ({ page }) => {
   await openTracker(page);
   await fromTrkFile(page, 'Open the demo song');
@@ -356,7 +476,8 @@ test('a set is recorded live: its sound is saved, and its clips become a scene',
   await openTracker(page);
   await fromTrkFile(page, 'Open the demo song');
   await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
-  await page.keyboard.press('F3');
+  // (back from Edit is the last of the three views)
+  await page.keyboard.press('Shift+F3');
   const live = page.getByRole('region', { name: 'Live', exact: true }), set = live.getByRole('group', { name: 'The set you recorded' });
   const pad = live.getByRole('button', { name: /^Voice 1, scene 1: / }), taken = live.getByRole('button', { name: /^Scene 11, / });
 

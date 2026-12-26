@@ -9663,10 +9663,10 @@ Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fö
   en dubblering: annars skrevs det användaren gjort där över.
 
 **Fliken** har en rad överst, instrumenten och samplingarna till höger, pianot nederst (tangenter, mus, MIDI) och
-**instrumentets ritbord** under båda vyerna. Raden har *File*, låtens namn (en prick när den har ändringar som inte är
-sparade), Play, var låten är, farten, *Edit*/*Live*, oktav, steg, följ, ångra, SID:arna och ljudet (*Sound*: volym,
-bredd, fördröjning 10–200 ms); det som inte får plats i ett smalt fönster ligger under *More*. Projektets sidopanel och
-bottenpanel är infällda där, som på *Scripts*: låten hör inte till projektet.
+**instrumentets ritbord** under de tre vyerna. Raden har *File*, låtens namn (en prick när den har ändringar som inte är
+sparade), Play, var låten är, farten, *Edit*/*Piano roll*/*Live*, oktav, steg, följ, ångra, SID:arna och ljudet
+(*Sound*: volym, bredd, fördröjning 10–200 ms); det som inte får plats i ett smalt fönster ligger under *More*.
+Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låten hör inte till projektet.
 
 - **Var man börjar** (`TrkFirst.tsx`): över en ny låt som inget gjorts med ligger kortet *Where to begin*, med
   *Play the demo song*, *Pick a sound* och tangenterna att spela på. Det går bort med första ändringen eller med
@@ -9697,6 +9697,75 @@ bottenpanel är infällda där, som på *Scripts*: låten hör inte till projekt
   visar instrumentet på ritbordet. *M* och *S*, i Live *Mute* och *Only*, är tyst och solo, *Hear all* tar bort dem.
 - **Edit**: arrangemanget till vänster, mönstren i mitten (en kolumn per kanal, med tonerna ritade bredvid texten),
   och en rad under som säger i ord vad raden vid markören gör, med reglage för kommandot.
+- **Piano roll** (2026-12-26; användaren ville ha "ett till skapar läge ... piano roll ... varje voice har en egen piano
+  view, du skall se med skuggade block vad som redan lagts till av andra voice's ... ett litet verktygs sett ... en
+  funktion som rättar fel satta block ... lätt överskådligt och lätt att skapa med"): samma låt ritad, i mönstrens
+  ställe. En flik per röst och en för samplingarna, alla med `M` och `S` och på samma plats vilken som än är vald;
+  rösten som är vald ritas i sin färg och de andras noter skuggade bakom, tills ögat i deras flik stänger dem. Längst
+  till höger står mönstret som det ritas i, var mer det spelas (*in 3 places*) och dess meny. Överst en remsa med hela
+  scenen, sedan takterna och linjen (där noter från tangenterna skrivs), till vänster tangenterna, underst samplingarna
+  som streck, och en rad som säger vad som är markerat, vad som går att göra med det och vad musen gör där den pekar.
+  `TrkRoll.tsx` har flikarna, verktygen och foten, `TrkRollGrid.tsx` det som ritas, `lib/tracker-roll.ts` vad musen,
+  tangenterna och knapparna gör och `lib/tracker-roll-view.ts` måtten.
+  - **Noterna är mönstrets rader** (core `roll.ts`). En låt har inga längder: en not ljuder tills nästa, tills `===`
+    eller `Exx`, och annars vidare i det som spelas sedan. `trkBlocks` tar isär raderna i vad varje not har (instrument,
+    längd och de kommandon som bara gäller den) och resten (cutoff, filter, volym, fart), som står kvar på sina rader
+    vad noterna än gör; ihopsatt oförändrat är det samma rader. Varje ändring följer samma regler: en röst spelar en not
+    i taget, så en not som börjar i en annan slutar den där och en som börjar på samma rad tar dess plats; det som inte
+    är i handen låter som det gjorde, med samma instrument, och en not som tas bort lämnar tystnad; bundna noter hänger
+    ihop när en av dem flyttas; en not låter med det instrument den hördes med, också en glidning vars not före är
+    borta; och en not slutar där den ritats att sluta, vid mönstrets slut med `E04` på sista raden (har den ett annat
+    kommando står det på en rad före, högst tre, som `E0A`, och är också de upptagna är sista raden `===`). Bara en som
+    dras förbi slutet är öppen och ljuder vidare; en som flyttas dit slutar där.
+  - **Det som ritas är det som hörs** (core `heard.ts`, `trkHeard`): mönstrets varv i scenen (de efter det första
+    streckade), cellens halvtoner, sena noter där de börjar, och noten som ljuder in från scenen före, ihålig med *Go
+    there* och *End it here*. En röst som spelar samma mönster oflyttat ritas inte som skugga: den låge precis under.
+  - **Handen**: ett klick på en ledig plats är en not, lika lång som den senaste (först ett slag) och med det valda
+    instrumentet; dras den i sidled blir den längre, uppåt eller nedåt en annan ton (den väg handen tar först avgör). En
+    not flyttas där den tas i och görs längre i sin högra ände, `Shift` gör en kopia, `Alt` går en rad i taget,
+    högerknappen tar bort och `Ctrl`+drag ritar en ram. *Draw*, *Paint*, *Select*, *Split* och *Erase* är verktygen;
+    ingen av dem behövs för det vanligaste, och `Esc` går tillbaka till *Draw* (i *Select* tar det först bort
+    markeringen). Ett drag börjar efter fyra pixlar, så att en hand som darrar ritar noten den menade. Ett tryck som
+    stänger en meny eller en ruta ritar ingenting.
+  - **Ett steg med pilarna tas helt eller inte alls.** Får inte alla noterna plats händer inget, och foten säger varför.
+    Då tar steget tillbaka dem alltid hem. Står de vid sidan av linjerna går ett steg som inte får plats så långt som
+    till där alla står på en linje, om det finns ett sådant ställe. Med musen stannar de på den sista linje som alla har
+    plats till. Ett steg längre eller kortare begärs av var och en, och det som begärts finns kvar när det inte syns: en
+    som nästa not kortar av får sin längd igen.
+  - **Det en not går över kommer tillbaka när den gått vidare** (`Run`): varje steg av ett drag, och av flera drag och
+    piltryck efter varandra på samma noter, räknas från raderna som de var när noterna togs. Tryckena är ett steg att
+    ångra, varje drag sitt; ett drag som slutar där det började är inget. Ångra har markeringen med sig, i den röst och
+    den scen där den gjordes. Det som skrivs av någon annan under tiden (toner för hand medan låten går) står kvar.
+  - En not som ritas där en annan börjar säger det: *Voice 1 plays one note at a time: E4 took the place of C4*, med *E4
+    to Voice 2* (en röst som är tyst där; den gamla kommer tillbaka) och *Chord sounds…* (de färdiga ljud som är ackord
+    i en röst). Också kopior, det som klistras in och *Paint* tar platsen från det som börjar bland dem, och säger hur
+    många det var; bland samplingarna går *Paint* runt träffarna som finns, för där är det trummorna man vill ha kvar.
+    En not som flyttas eller skrivs dit där en annan börjar säger det också, så länge den står där.
+  - **Foten säger vad som hände** på högst två rader, och där det inte får plats visas det i stället över noterna. Det
+    går bort vid nästa tryck eller efter åtta sekunder, utom när det har en knapp.
+  - **Mer plats**: får en kopia inte plats har det en knapp. *Make it 8 bars* gör scenen dubbelt så lång, med mönstret
+    som ritas (skulle det höras längre på något annat ställe också får det en egen kopia), och ett mönster som går runt
+    i scenen dubblas (*Double the pattern*). Görs mönstret längre än scenen säger foten hur mycket av det som spelas,
+    med *Make the scene 8 bars*.
+  - ***Quantize*** (*Put notes on the beat*, `Ctrl+Q`; core `trkQuantize`) lägger noterna på närmaste linje i ett eget
+    rutnät (först halva slag), de markerade när de är två eller fler, annars röstens alla i scenen. Längderna är kvar.
+    Mitt emellan två linjer tas den tidigare; två noter får aldrig samma linje: den som ligger närmast får den, och den
+    andra stannar, vilket sägs. En not som gick till nästa gör det fortfarande. Pekaren på knappen visar som konturer
+    vart noterna skulle, och rutan säger vad varje rutnät skulle flytta. Står alla redan rätt erbjuds nästa grövre
+    rutnät som skulle göra något.
+  - **Det som syns** väljs när vyn, en scen eller en röst visas, aldrig medan man ritar: 1, 2, 4 eller 8 hela takter, så
+    många som ger tio pixlar per rad, och linjerna så höga (12–20 px) att alla toner syns när det går. Toner utanför
+    visas av brickor i kanten. Vyn går med linjen och med det som skrivs vid den, och till en markerad not bara när
+    ingen av de markerade syns. Instrumentets ritbord och pianot är infällda där tills man ber om dem (`F7`), och
+    scenerna i ett smalt fönster; valen är vyns egna.
+  - **Medan låten spelar** går vyn med en sida i taget, och släpps vid första trycket (*Back to the song*). Det som
+    spelas för hand skrivs på raden som ljuder. En röst utan mönster i scenen får ett med första noten (också i *Edit*,
+    2026-12-26; förut försvann de tonerna utan ett ord), och motorn går in i det mitt i, där de andra rösterna är i sina
+    (`TrkEngine.comeIn`). En not som tas bort eller görs kortare medan den ljuder släpps genast (`rewritten`).
+  - *Edit* och pianorullen har samma urklipp: det som kopierats i den ena läggs in i den andra, med samma toner och på
+    samma avstånd. Ett klipps *Edit* i *Live* öppnar den av de två som användes senast.
+  - **Valt bort**: styrka per not (SID:en har ingen; instrumentets envelop och kommandona 5 och 6 säger den), trioler,
+    och ackord i en röst.
 - **Live**: scenerna och klippen är plattor som startar på *Now*, *Beat*, *Bar* eller *2 bars* (*Start at*), en kanal för
   sig eller en hel scen; på det som väntar räknas slagen ned. En platta tas när musknappen trycks ned, inte när den
   släpps, för tajmingens skull. *Goes on by itself* går till nästa scen, *Scene goes round* stannar i den. Över plattorna
@@ -9715,12 +9784,12 @@ bottenpanel är infällda där, som på *Scripts*: låten hör inte till projekt
 
   | Tangent | *Edit* | *Live* |
   |---|---|---|
-  | `Space` | spelar från början, stoppar | startar scenen vid ramen när inget spelar; annars slutar allt på nästa *Start at*, och tryckt en gång till genast |
+  | `Space` | spelar från början (i pianorullen scenen runt), stoppar | startar scenen vid ramen när inget spelar; annars slutar allt på nästa *Start at*, och tryckt en gång till genast |
   | `Shift+Space` / `Ctrl+Space` | från markören / scenen runt | – / *Goes on by itself* |
   | `F1` / `F2` | låten / scenen från början | inget: ett feltryck ska inte börja om en spelning |
-  | `F3` | till *Live* | till *Edit* |
+  | `F3` / `Shift+F3` | till nästa vy (*Edit*, *Piano roll*, *Live*) / till den före | detsamma |
   | `F4` | skriv noter, av och på | *Record the set* |
-  | `F6` / `F7` | till raden överst / – | *Write what I play* / *Instrument* |
+  | `F6` / `F7` | till raden överst / – (i pianorullen instrumentet) | *Write what I play* / *Instrument* |
   | pilarna, `Enter` | markören i mönstret | ramen över plattorna; startar eller stoppar plattan, med `Shift` scenen |
   | `Delete` | tar bort det vid markören | stoppar kanalen, med `Shift` alla |
   | `Insert` | en rad in | ett klipp på den tomma plattan att spela i |
@@ -9730,6 +9799,12 @@ bottenpanel är infällda där, som på *Scripts*: låten hör inte till projekt
   | `Shift+1`–`7` / `Ctrl+1`–`7` | tyst / solo | detsamma |
   | `,` `.` (eller `−` `+` på siffertangenterna) | oktaven | detsamma |
   | `Esc` | tillbaka till mönstren | släpper filtret och tonhöjden |
+
+  I pianorullen flyttar pilarna de markerade noterna (ett steg i rutnätet, en halvton, med `Shift` längre och kortare
+  och en oktav); utan markering går de med linjen, nästa nots längd (delar av låtens slag, slag och takter) och vyn.
+  `Delete`, `Backspace`, `Tab`, `Enter` (kommandona), `1`/`=`/`CapsLock` (slutar noten vid linjen), `Ctrl+A/C/X/V/D/Q`
+  och `Ctrl+PageUp/Down` är där det de heter i manualen. Medan något hålls med musen väntar alla tangenter utom `Space`;
+  `Esc` och `Ctrl+Z` lägger tillbaka det.
 
   Allt som hålls (noter, rader, filtret utan *Stay*) släpps när fönstret eller fliken lämnas, så att inget fastnar.
 - **Från en annan flik**: låten spelar vidare när fliken lämnas. Tre staplar som rör sig står då i stället för flikens
@@ -9951,20 +10026,22 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   inget; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, låtar för
   två SID:ar och låtar med tonhöjdskurvor i flera röster kan ta över 30 rasterrader i 6510-spelaren (exporten säger hur
   många).
-- **Prövat**: core `tracker-engine.test.ts`, `tracker-edit.test.ts` (300 slumpade livespelningar som låt igen,
-  register för register), `tracker-set.test.ts` (en spelning medan låten ändras), `tracker-6510.test.ts` (slumpade
-  låtar, också med tonhöjdskurvor och glid under dem, 6510:an mot motorn, i Sindris C64 med samplingar),
-  `tracker-import.test.ts` (tonhöjden mätt i cent, pulsbredden som den låter, styrkan mot SID:ens egna nivåer),
-  `tracker-presets.test.ts`,
+- **Prövat**: core `tracker-engine.test.ts`, `tracker-roll.test.ts` (pianorullens ändringar på slumpade mönster: samma
+  rader ihopsatta igen, det som inte är i handen låter som förut), `tracker-heard.test.ts` (det som ritas mot vad motorn
+  spelar), `tracker-edit.test.ts` (300 slumpade livespelningar som låt igen, register för register),
+  `tracker-set.test.ts` (en spelning medan låten ändras), `tracker-6510.test.ts` (slumpade låtar, också med
+  tonhöjdskurvor och glid under dem, 6510:an mot motorn, i Sindris C64 med samplingar), `tracker-import.test.ts`
+  (tonhöjden mätt i cent, pulsbredden som den låter, styrkan mot SID:ens egna nivåer), `tracker-presets.test.ts`,
   `tracker-patch.test.ts`, `psid.test.ts`; appens `tracker-*.test.ts` (tangenterna, var fokus än är, workern och dess
   inspelning, spelningens ljud och scener, MIDI, det hållna, filerna, det som ritas), `save-parts.test.ts` och
   `sid-out.test.ts`; `e2e/sidtracker.spec.ts` (en ny låt och kortet; tangenterna med fokus utanför och stoppet från en
   annan flik; en låt skriven, spelad, formad med ett handtag, sparad, öppnad, exporterad som `.sid` och tagen tillbaka;
-  livevyn; en spelning inspelad, dess `.wav` och dess scen; låten i biblioteket; en annans `.sid`). Mot VICE 3.10 (reSID, 8580): demolåtens
-  `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda med trackerns eget ljud: varje oktavband inom
-  0,2 dB. Tre nedskrivna låtar med tonhöjdskurvor som `.prg` (VICE:s `-sounddev dump`, varje skrivning till SID:en): samma
-  register som motorn i alla 1 368 rutor, varav kurvorna ändrar upp till 604. Så också Rambo i 9 509 rutor och två
-  låtar till i 2 890 var (2026-12-26).
+  pianorullen: noter ritade, gjorda längre, lagda på slaget och sedda bakom en annan röst; livevyn; en spelning
+  inspelad, dess `.wav` och dess scen; låten i biblioteket; en annans `.sid`). Mot VICE 3.10 (reSID, 8580): demolåtens
+  `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda med trackerns eget ljud: varje oktavband
+  inom 0,2 dB. Tre nedskrivna låtar med tonhöjdskurvor som `.prg` (VICE:s `-sounddev dump`, varje skrivning till
+  SID:en): samma register som motorn i alla 1 368 rutor, varav kurvorna ändrar upp till 604. Så också Rambo i 9 509
+  rutor och två låtar till i 2 890 var (2026-12-26).
 
 ## 11. Kick Assembler-generatorn
 

@@ -26,6 +26,7 @@ import './styles/tracker-live.css';
 import './styles/tracker-learn.css';
 import './styles/tracker-instruments.css';
 import './styles/tracker-files.css';
+import './styles/tracker-roll.css';
 import './styles/tailwind.css';
 import { App } from './App';
 import { FilePickerHost } from './components/FilePicker';

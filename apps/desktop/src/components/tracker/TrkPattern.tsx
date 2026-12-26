@@ -9,16 +9,15 @@
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NOTE_OFF, TRK_COMMANDS, isEmptyRow, noteName, trkChannels, trkInterpolate, trkNewPatternIn, trkSetInstrument, type TrkPattern as Pattern, type TrkRow } from '@mimir/core';
 import { edit, editDone, editHeld, placeIn, playSong, setMuted, solo, trk, useTracker, useTrkNow, type TrkCursor } from '../../store/tracker';
-import type { TrkNow } from '../../lib/tracker-audio';
 import { Icon } from '../../lib/icons';
 import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import {
-  CMD_GROUPS, CMD_PARTS, CMD_WORDS, COL_AT, COL_WIDE, clearMarked, cmdOf, colAt, copyMarked, cursorPlace, cutMarked, duplicateMarked, following, goTo, hex, interpolateMarked, isQuiet, letFree, markAll, pasteHere, patternName, patternNo, picNotes, picSpan, pickInstrument, pickVoice,
-  rangeOf, sayArg, sayRows, setArg, setCommand, soundingAt, transposeMarked, useTrkEdit, voiceSound, type CmdPart, type PopAt, type SongPlace,
+  CMD_GROUPS, CMD_PARTS, CMD_WORDS, COL_AT, COL_WIDE, clearMarked, cmdOf, colAt, copyMarked, cursorPlace, cutMarked, duplicateMarked, following, goTo, hex, interpolateMarked, isCopied, isQuiet, letFree, markAll, pasteHere, patternName, patternNo, picNotes, picSpan, pickInstrument, pickVoice,
+  alongSong, rangeOf, sayArg, sayMoved, sayRows, setArg, setCommand, transposeMarked, useTrkEdit, voiceSound, type CmdPart, type CmdPlace, type PopAt,
 } from '../../lib/tracker-typing';
-import { PatternPicker, TrkPop, cellMenu, leave } from './TrkArrange';
+import { NamePattern, TrkPop, cellMenu } from './TrkArrange';
 import { playDemo, TrkFirst, useFirst } from './TrkFirst';
 
 /** a row's height (tracker.css: --trk-row), how many are drawn together, and where a channel's text begins */
@@ -97,8 +96,6 @@ function Head({ ch, channels }: { ch: number; channels: number }) {
   const cell = useTracker(s => s.song.scenes[s.scene].cells[ch]), scene = useTracker(s => s.scene), p = useTracker(s => (cell ? s.song.patterns[cell.pattern] : undefined)), here = useTracker(s => s.cursor.ch === ch);
   const muted = useTracker(s => !!(s.muted & (1 << ch))), all = (1 << channels) - 1, alone = useTracker(s => (s.muted & all) === (all & ~(1 << ch))), naming = useTrkEdit(s => s.naming === ch);
   const samples = ch === channels - 1, name = trkChannelName(ch, channels), bit = 1 << ch;
-  const gone = useRef(false);
-  const named = (t: string) => { const no = gone.current; gone.current = false; useTrkEdit.setState({ naming: null }); if (!no && cell) edit('Rename a pattern', s => { const x = s.patterns[cell.pattern], n = t.trim().slice(0, 40); return x.name === n ? s : { ...s, patterns: s.patterns.map((y, i) => (i === cell.pattern ? { ...x, name: n } : y)) }; }); };
   const menu = (e: React.MouseEvent) => { e.preventDefault(); const at = rectOf((e.currentTarget as HTMLElement).closest('.trk-ph')!); trkUi.menu(e.clientX || at.left, e.clientY || at.bottom, cellMenu(scene, ch, at)); };
   return (
     <div className={cx('trk-ph', here && 'on', muted && 'muted', ch === 3 && channels === 7 && 'second', samples && 'last')} style={{ '--c': trkColour(ch, channels) } as React.CSSProperties} onContextMenu={menu}>
@@ -108,9 +105,9 @@ function Head({ ch, channels }: { ch: number; channels: number }) {
         <button className={cx('trk-ph-b', alone && 'solo')} aria-pressed={alone} onClick={() => solo(ch)} title={alone ? 'Hear all channels again' : `Solo: ${name} alone`} aria-label={`Solo ${name}`}>S</button>
         <button className="trk-ph-b" onClick={menu} title="The pattern: new, a copy, its length, transpose, clear" aria-label={`Menu of ${name}`}><Icon name="more" size={13} /></button>
       </div>
-      {naming && p ? <input className="trk-ph-pat" defaultValue={p.name} autoFocus maxLength={40} aria-label="The pattern's name" onFocus={e => e.currentTarget.select()} onBlur={e => named(e.currentTarget.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') leave(e.currentTarget); else if (e.key === 'Escape') { gone.current = true; leave(e.currentTarget); } }} />
+      {naming && p ? <NamePattern pattern={cell!.pattern} className="trk-ph-pat" />
         : <button className={cx('trk-ph-pat', !p && 'none')} onClick={e => { const at = rectOf(e.currentTarget); useTrkEdit.setState({ picker: { scene, ch, at } }); }}
-          title={p && cell ? `${patternName(p, cell.pattern)}, ${sayRows(p.rows.length)}${cell.transpose ? `; its notes sound ${Math.abs(cell.transpose)} semitones ${cell.transpose > 0 ? 'higher' : 'lower'} in this scene` : ''}. Click: another pattern` : 'No pattern in this scene. Click: choose one'}>
+          title={p && cell ? `${patternName(p, cell.pattern)}, ${sayRows(p.rows.length)}${cell.transpose ? `; its notes sound ${sayMoved(cell.transpose)} in this scene` : ''}. Click: another pattern` : 'No pattern in this scene. Click: choose one'}>
           {p && cell ? <><b>{patternNo(cell.pattern)}</b><span>{patternName(p, cell.pattern)}</span>{cell.transpose !== 0 && <small>{cell.transpose > 0 ? '+' : '−'}{Math.abs(cell.transpose)}</small>}</> : <span>No pattern</span>}
           <Icon name="down" size={11} /></button>}
       <i className="trk-ph-meter"><i /></i>
@@ -155,12 +152,11 @@ export function TrkPattern() {
       <TrkFirst />
       <FreeChip />
       <Foot />
-      <PatternPicker /><CommandPicker />
     </section>
   );
 }
 /** the song plays on and the editor stays where it was put: the way back to it */
-function FreeChip() {
+export function FreeChip() {
   const free = useTrkEdit(s => s.free), on = useTrkNow(s => s.mode === 'song'), follow = useTracker(s => s.follow);
   return free && on && follow ? <button className="btn small trk-refollow" onClick={() => useTrkEdit.setState({ free: false })} title="The editor stays here while the song plays on. Click: go along with the song again"><Icon name="target" size={12} />Back to the song</button> : null;
 }
@@ -168,19 +164,13 @@ function FreeChip() {
 /** The row that sounds, the meters, and the editor going along with the song: drawn sixty times a second, without React. */
 function useFollow(scroller: React.RefObject<HTMLDivElement | null>, heads: React.RefObject<HTMLDivElement | null>, body: React.RefObject<HTMLDivElement | null>): void {
   useEffect(() => {
-    let last: SongPlace | null = null, was: TrkNow['mode'] = useTrkNow.getState().mode;
     const at: number[] = [], levels: number[] = [];
     let band: number | null = null, scrolled = '';
     const show = (el: HTMLElement | null | undefined, row: number) => { if (el) { el.style.opacity = row < 0 ? '0' : '1'; if (row >= 0) el.style.transform = `translateY(${row * ROW}px)`; } };
-    const draw = () => {
-      const n = useTrkNow.getState(), st = trk(), { song } = st, scene = song.scenes[st.scene], el = body.current, s = scroller.current;
+    // (the cursor goes with the row that sounds: that is where it is written next, and what a key is for)
+    const song = alongSong((n, last, go) => {
+      const st = trk(), scene = st.song.scenes[st.scene], el = body.current, s = scroller.current;
       if (!el || !s) return;
-      last = n.mode === 'song' ? soundingAt(n, song, last) : null;
-      if (n.mode !== was) { if (was === 'stop' || n.mode === 'stop') useTrkEdit.setState({ free: false }); was = n.mode; }
-      // (the cursor goes with the row that sounds: that is where it is written next, and what a key is for)
-      const go = last && following() ? last : null;
-      if (go && go.scene !== st.scene) { st.set({ scene: go.scene, mark: null, cursor: { ...st.cursor, row: go.row } }); return; }
-      if (go && go.row !== st.cursor.row) st.set({ cursor: { ...st.cursor, row: go.row } });
       const chs = el.querySelectorAll<HTMLElement>('.trk-now'), meters = heads.current!.querySelectorAll<HTMLElement>('.trk-ph-meter > i');
       chs.forEach((x, ch) => {
         const c = scene.cells[ch], p = n.places[ch];
@@ -194,12 +184,10 @@ function useFollow(scroller: React.RefObject<HTMLDivElement | null>, heads: Reac
         const key = `${go.scene} ${go.row} ${s.clientHeight}`;
         if (key !== scrolled) { scrolled = key; s.scrollTop = Math.round((go.row + 0.5) * ROW - (s.clientHeight - heads.current!.offsetHeight) / 2); }
       } else scrolled = '';
-    };
-    draw();
-    const a = useTrkNow.subscribe(draw);
+    });
     // (another scene, or another number of channels: the marks are put on what is there now)
-    const b = useTracker.subscribe((s, p) => { if (s.scene !== p.scene || s.song.scenes !== p.song.scenes || s.song.sids !== p.song.sids) requestAnimationFrame(() => { at.length = 0; levels.length = 0; band = null; scrolled = ''; draw(); }); });
-    return () => { a(); b(); };
+    const b = useTracker.subscribe((s, p) => { if (s.scene !== p.scene || s.song.scenes !== p.song.scenes || s.song.sids !== p.song.sids) requestAnimationFrame(() => { at.length = 0; levels.length = 0; band = null; scrolled = ''; song.again(); }); });
+    return () => { song.off(); b(); };
   }, [scroller, heads, body]);
 }
 /** Beside each channel's name the sound it has now, its number and name; the one the designer shows is marked. Written
@@ -300,7 +288,7 @@ function rowsMenu(at: PopAt): MenuItem[] {
   return [
     { label: 'Cut', key: 'Ctrl+X', run: cutMarked },
     { label: 'Copy', key: 'Ctrl+C', icon: 'copy', run: copyMarked },
-    ...(useTrkEdit.getState().clip ? [{ label: 'Paste', key: 'Ctrl+V', run: pasteHere } as MenuItem] : []),
+    ...(isCopied(useTrkEdit.getState()) ? [{ label: 'Paste', key: 'Ctrl+V', run: pasteHere } as MenuItem] : []),
     { label: m ? 'Duplicate right after' : 'Duplicate the row', key: 'Ctrl+D', run: duplicateMarked },
     { label: 'Clear', key: 'Delete', icon: 'x', run: clearMarked },
     { sep: true },
@@ -338,26 +326,36 @@ function FollowLine({ name }: { name: string }) {
 function RowLine() {
   const cursor = useTracker(s => s.cursor), song = useTracker(s => s.song), scene = useTracker(s => s.scene);
   const n = trkChannels(song), at = placeIn(song, scene, cursor.ch, cursor.row), r = at ? song.patterns[at.pattern].rows[at.row] : null, samples = cursor.ch === n - 1;
-  const list = samples ? song.samples : song.instruments, cmd = r ? cmdOf(r.cmd) : undefined;
+  const list = samples ? song.samples : song.instruments;
   const what = r?.note ? (r.note === NOTE_OFF ? 'Note off' : noteName(r.note).replace('-', '')) : '';
   return (
     <>
       <span className="trk-rl-at" aria-live="polite" title="Where the cursor is">{trkChannelName(cursor.ch, n)}<small>row {cursor.row}</small></span>
       <span className="trk-rl-note" aria-live="polite">{r && (what || r.ins) ? <>{what && <b>{what}</b>}{r.ins > 0 && <span title={`${samples ? 'Sample' : 'Instrument'} ${r.ins} (${hex(r.ins)}). Enter or a double-click on its number picks it`}>{list[r.ins - 1]?.name ?? `no ${samples ? 'sample' : 'instrument'} ${r.ins}`}</span>}</> : <em>{r ? 'Nothing here' : 'No pattern'}</em>}</span>
-      <button className={cx('btn small trk-rl-cmd', cmd && 'has')} aria-haspopup="dialog" onClick={e => useTrkEdit.setState({ commands: rectOf(e.currentTarget) })} title={cmd ? `${CMD_WORDS[cmd.cmd]}. Click: another command (Enter in its column)` : 'What the note does besides: slide, glide, vibrato, filter… (Enter in the command column)'}>
-        {cmd ? <><code>{hex(cmd.cmd, 1)}{hex(r!.arg)}</code>{cmd.name}</> : 'Command…'}<Icon name="down" size={11} />
-      </button>
-      {cmd && r && <><span className="trk-rl-parts" onPointerDown={editHeld} onPointerUp={editDone} onPointerCancel={editDone}>{CMD_PARTS[cmd.cmd].map((p, i) => <Part key={i} part={p} arg={r.arg} />)}</span><span className="trk-rl-say" title={`${CMD_WORDS[cmd.cmd]}: ${sayArg(cmd.cmd, r.arg, song)}`}>{sayArg(cmd.cmd, r.arg, song)}</span></>}
-      {!cmd && <span className="trk-rl-say dimmed">{samples ? 'The samples\' channel: volume, cut and speed work here' : ''}</span>}
+      <RowCommand r={r} />
+      {!cmdOf(r?.cmd ?? 0) && <span className="trk-rl-say dimmed">{samples ? 'The samples\' channel: volume, cut and speed work here' : ''}</span>}
     </>
   );
 }
-function Part({ part: p, arg }: { part: CmdPart; arg: number }) {
+/** The command of a row: chosen by its name, its values drawn, and what they are in words. `place`: another row than the
+ *  cursor's, that of a note in the piano roll. */
+export function RowCommand({ r, place }: { r: TrkRow | null; place?: CmdPlace }) {
+  const song = useTracker(s => s.song), cmd = r ? cmdOf(r.cmd) : undefined, key = place ? 'Enter' : 'Enter in its column';
+  return (
+    <>
+      <button className={cx('btn small trk-rl-cmd', cmd && 'has')} aria-haspopup="dialog" onClick={e => useTrkEdit.setState({ commands: { ...rectOf(e.currentTarget), place } })} title={cmd ? `${CMD_WORDS[cmd.cmd]}. Click: another command (${key})` : `What the note does besides: slide, glide, vibrato, filter… (${place ? key : 'Enter in the command column'})`}>
+        {cmd ? <><code>{hex(cmd.cmd, 1)}{hex(r!.arg)}</code>{cmd.name}</> : 'Command…'}<Icon name="down" size={11} />
+      </button>
+      {cmd && r && <><span className="trk-rl-parts" onPointerDown={editHeld} onPointerUp={editDone} onPointerCancel={editDone}>{CMD_PARTS[cmd.cmd].map((p, i) => <Part key={i} part={p} arg={r.arg} place={place} />)}</span><span className="trk-rl-say" title={`${CMD_WORDS[cmd.cmd]}: ${sayArg(cmd.cmd, r.arg, song)}`}><span>{sayArg(cmd.cmd, r.arg, song)}</span></span></>}
+    </>
+  );
+}
+function Part({ part: p, arg, place }: { part: CmdPart; arg: number; place?: CmdPlace }) {
   const v = p.get(arg);
-  if (p.bits) return <span className="trk-rl-bits" role="group" aria-label={p.label}>{p.bits.map(b => <button key={b.bit} className={cx(!!(v & b.bit) && 'on')} aria-pressed={!!(v & b.bit)} title={b.title} onClick={() => setArg(p.put(arg, v ^ b.bit))}>{b.label}</button>)}</span>;
+  if (p.bits) return <span className="trk-rl-bits" role="group" aria-label={p.label}>{p.bits.map(b => <button key={b.bit} className={cx(!!(v & b.bit) && 'on')} aria-pressed={!!(v & b.bit)} title={b.title} onClick={() => setArg(p.put(arg, v ^ b.bit), place)}>{b.label}</button>)}</span>;
   return (
     <label className="trk-rl-part" title={p.title}>{p.label}
-      <input type="range" min={p.min} max={p.max} value={Math.min(p.max, Math.max(p.min, v))} aria-label={p.label} style={{ '--at': `${(Math.min(p.max, Math.max(p.min, v)) - p.min) / (p.max - p.min) * 100}%` } as React.CSSProperties} onChange={e => setArg(p.put(arg, Number(e.target.value)))} onBlur={editDone}
+      <input type="range" min={p.min} max={p.max} value={Math.min(p.max, Math.max(p.min, v))} aria-label={p.label} style={{ '--at': `${(Math.min(p.max, Math.max(p.min, v)) - p.min) / (p.max - p.min) * 100}%` } as React.CSSProperties} onChange={e => setArg(p.put(arg, Number(e.target.value)), place)} onBlur={editDone}
         onKeyDown={e => { if (/^(Arrow|Home|End|Page)/.test(e.key) && !e.ctrlKey && !e.altKey) e.stopPropagation(); }} />
     </label>
   );
@@ -384,15 +382,16 @@ function MarkedLine() {
 const ORDER = [0, ...CMD_GROUPS.flatMap(g => g.cmds)];
 /** what the samples' channel does (engine.ts: beginSample) */
 const SAMPLE_CMDS = [0xd, 0xe, 0xf];
-function CommandPicker() {
+/** the list of commands, at what it was opened from: for the cursor's row, or a note's in the piano roll */
+export function CommandPicker() {
   const at = useTrkEdit(s => s.commands);
-  return at ? <Commands at={at} /> : null;
+  return at ? <Commands at={at} place={at.place} /> : null;
 }
-function Commands({ at }: { at: PopAt }) {
-  const st = trk(), p = placeIn(st.song, st.scene, st.cursor.ch, st.cursor.row), now = p ? st.song.patterns[p.pattern].rows[p.row].cmd : 0, samples = st.cursor.ch === trkChannels(st.song) - 1;
+function Commands({ at, place }: { at: PopAt; place?: CmdPlace }) {
+  const st = trk(), p = place ?? placeIn(st.song, st.scene, st.cursor.ch, st.cursor.row), now = p ? st.song.patterns[p.pattern]?.rows[p.row]?.cmd ?? 0 : 0, samples = st.cursor.ch === trkChannels(st.song) - 1;
   const order = samples ? ORDER.filter(c => !c || SAMPLE_CMDS.includes(c)) : ORDER, [hot, setHot] = useState(now);
   const close = () => useTrkEdit.setState({ commands: null });
-  const choose = (c: number) => { setCommand(c); const { cursor, set } = trk(); if (cursor.col < 3) set({ cursor: { ...cursor, col: 3 } }); close(); };
+  const choose = (c: number) => { setCommand(c, place); const { cursor, set } = trk(); if (!place && cursor.col < 3) set({ cursor: { ...cursor, col: 3 } }); close(); };
   const key = (e: React.KeyboardEvent) => {
     const i = order.indexOf(hot), d = /^[0-9a-f]$/i.test(e.key) ? parseInt(e.key, 16) : -1;
     if (e.key === 'ArrowDown') setHot(order[(i + 1) % order.length]); else if (e.key === 'ArrowUp') setHot(order[(i + order.length - 1) % order.length]);

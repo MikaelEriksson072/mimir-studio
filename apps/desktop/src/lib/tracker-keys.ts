@@ -1,14 +1,16 @@
 /* SidTracker's keys (spec 10.10): which key of the computer's keyboard does what in the tracker, and the notes played on
  * it, on a MIDI keyboard or on the piano drawn on screen. The pattern editor's own keys come first in Edit
- * (lib/tracker-typing.ts); the live view's are here, as are those that are the same in both. */
+ * (lib/tracker-typing.ts), the piano roll's in the roll (lib/tracker-roll.ts); the live view's are here, as are those
+ * that are the same in all three. */
 import type { KeyboardEvent as RKeyboardEvent } from 'react';
 import { create } from 'zustand';
-import { trkChannels, trkVoices } from '@mimir/core';
-import { do_, playSong, redo, setPref, solo, stopSong, trk, undo, useTracker, useTrkNow, writing } from '../store/tracker';
+import { trkChannels, trkSampleMs, trkVoices } from '@mimir/core';
+import { do_, edit, playSong, redo, setPref, solo, stopSong, trk, undo, useTracker, useTrkNow, writing } from '../store/tracker';
 import { exportTrk, openTrk, saveTrk, saveTrkAs } from './tracker-files';
 import { bits, HandVoices, keyNote, type HandDo, type HandNote } from './tracker-notes';
 import { atWork } from './tracker-clips';
-import { bendTo, foldLiveFoot, holdRows, makeClip, movePad, onHush, playOrEnd, pressAt, recordSet, stopAll, stopChannel, sweepOff, tap, toggleMute, transposeTo, useLive } from './tracker-perform';
+import { bendTo, foldFoot, holdRows, makeClip, movePad, onHush, playOrEnd, pressAt, recordSet, stopAll, stopChannel, sweepOff, tap, toggleMute, transposeTo, useLive } from './tracker-perform';
+import { nextView, rollKey, rollType, withPattern } from './tracker-roll';
 import { patternKey, typeNote } from './tracker-typing';
 import { inField, trkChannelName, trkUi } from './tracker-ui';
 
@@ -22,8 +24,8 @@ let tail = 0;
 const drumOff = (note: number): void => { clearTimeout(tail); tail = 0; do_({ t: 'off', ch: trkVoices(trk().song), note, write: false }); };
 /** the ms a sample goes on for after its key is let go: to its end, as a drum does; one that goes round stops at once */
 function drumTail(note: number): number {
-  const st = trk(), s = st.song.samples[st.sample - 1];
-  return !s || s.loop >= 0 ? 0 : 1000 * (s.to - s.from) / s.pcmRate / Math.pow(2, (note - 49) / 12);
+  const { song, sample } = trk(), ms = trkSampleMs(song, sample, note);
+  return ms < Infinity ? ms : 0;
 }
 
 /** the channels notes are played on now, a bit each: those chosen, or the cursor's */
@@ -39,6 +41,13 @@ function nowhere(ch: number): void {
   warned = t;
   trkUi.toast(`Nothing plays on ${trkChannelName(ch, trkChannels(trk().song)).toLowerCase()}, so the notes are not written: start a clip there first`, 'info');
 }
+/** What is played as the song goes on is written where that is: a voice with no pattern there gets one with the first note.
+ *  Not one in the scene that comes next when the note is still for the row that sounds, nor one after a song that ends. */
+function room(ch: number): void {
+  const { mode, scene, row, count, rowFrames, places, ended } = useTrkNow.getState();
+  if ((ended && row > 0) || (count * 2 > rowFrames && places[ch])) return;
+  if (mode === 'song' && trk().view !== 'live' && trk().song.scenes[scene]?.cells[ch] === null) edit('Notes played', s => withPattern(s, scene, ch), 'played');
+}
 /** the tracker is on screen: elsewhere in Mimir a MIDI keyboard sounds, but writes nothing in a song that is not seen */
 let seen = false;
 /** the tracker's tab is shown, or left (no key's letting go is heard after that) */
@@ -47,6 +56,7 @@ function play(what: readonly HandDo[]): void {
   if (!what.length) return;
   const st = trk(), write = seen && writing() && useTrkNow.getState().mode !== 'stop', first = what.find(d => d.on);
   if (first) nowhere(first.ch);
+  if (write) for (const d of what) if (d.on) room(d.ch);
   do_(...what.map(d => (d.on ? { t: 'on' as const, ch: d.ch, note: d.note, ins: st.ins, write } : { t: 'off' as const, ch: d.ch, note: d.note, write })));
 }
 const shown = (): void => { const n = trkVoices(trk().song); useHand.setState({ held: [...voices.held, ...[...drums].map(([src, note], i) => ({ src, note, ch: n, at: i }))] }); };
@@ -57,14 +67,17 @@ export function handOn(src: string, note: number): void {
   const st = trk(), n = trkVoices(st.song), armed = armedNow();
   play(voices.on(src, note, bits(armed, n)));
   if (armed & (1 << n)) {
+    const write = seen && writing() && useTrkNow.getState().mode !== 'stop';
     drums.set(src, note);
     clearTimeout(tail);
     nowhere(n);
-    do_({ t: 'on', ch: n, note, ins: st.sample, write: seen && writing() && useTrkNow.getState().mode !== 'stop' });
+    if (write) room(n);
+    do_({ t: 'on', ch: n, note, ins: st.sample, write });
   }
   shown();
-  // (with the song stopped the note is written at the cursor, by the editor)
-  if (seen && st.view === 'edit' && st.cursor.col === 0 && writing() && useTrkNow.getState().mode === 'stop') typeNote(note);
+  // (with the song stopped the note is written at the cursor, by the editor, or drawn at the piano roll's line)
+  if (!seen || !writing() || useTrkNow.getState().mode !== 'stop') return;
+  if (st.view === 'roll') rollType(note); else if (st.view === 'edit' && st.cursor.col === 0) typeNote(note);
 }
 export function handOff(src: string): void {
   play(voices.off(src, bits(armedNow(), trkVoices(trk().song))));
@@ -95,7 +108,7 @@ let holding: string[] = [];
 const octave = (by: number) => { const st = trk(), to = Math.max(0, Math.min(7, st.octave + by)); if (to !== st.octave) setPref('octave', to); };
 export const octaveBy = octave;
 
-/** the keys that are the same in Edit and Live, with Ctrl */
+/** the keys that are the same in the three views, with Ctrl */
 function withCtrl(e: RKeyboardEvent): boolean {
   switch (e.key.toLowerCase()) {
     case 'z': if (e.shiftKey) redo(); else undo(); return true;
@@ -137,7 +150,7 @@ function liveKey(e: RKeyboardEvent): boolean {
     case 'Escape': letGo(true); return true;
     case 'F4': if (!e.repeat) recordSet(); return true;
     case 'F6': if (!e.repeat) useTracker.setState({ overdub: !trk().overdub }); return true;
-    case 'F7': if (!e.repeat) foldLiveFoot(); return true;
+    case 'F7': if (!e.repeat) foldFoot(); return true;
   }
   if (e.code === 'Backquote') { if (!e.repeat) tap(); return true; }
   return false;
@@ -158,10 +171,13 @@ export function trackerKey(e: RKeyboardEvent): void {
   if ((e.key === ' ' || e.key === 'Enter') && !ctrl && !field && (e.target as HTMLElement).closest('button, [role=button], [role=menuitem], input:not([type=range])')) return;
   if (/^(Arrow|Home|End|Page)/.test(e.key) && (e.target as HTMLElement).closest('input[type=range], [role=slider], [role=spinbutton], [role=separator]')) return;
   // (Tab goes on from a control, and what moves and clears in the patterns is not for it; Escape gives them the keys back)
-  if (st.view === 'edit' && onControl(e)) {
+  const own = st.view === 'edit' ? patternKey : st.view === 'roll' ? rollKey : null;
+  // (held as notes are drawn: the window's menu bar does not come out as it is let go, and the page stays where it is)
+  if (e.key === 'Alt' && st.view === 'roll') { done(); return; }
+  if (own && onControl(e)) {
     if (e.key === 'Escape') { done(); document.querySelector<HTMLElement>('.trk')?.focus({ preventScroll: true }); return; }
-    if (ctrl && patternKey(e)) return;
-  } else if (st.view === 'edit' && patternKey(e)) return;
+    if (ctrl && own(e)) return;
+  } else if (own?.(e)) return;
   if (ctrl) { if (withCtrl(e)) done(); return; }
   if (e.altKey) return;
   if (e.key === ' ') {
@@ -169,17 +185,18 @@ export function trackerKey(e: RKeyboardEvent): void {
     if (e.repeat) return;
     if (st.view === 'live') playOrEnd();
     else if (e.shiftKey) playSong('cursor');
-    else if (atWork(useTrkNow.getState())) stopSong(); else playSong();
+    else if (atWork(useTrkNow.getState())) stopSong(); else playSong(st.view === 'roll' ? 'loop' : undefined);
     return;
   }
   // (as in GoatTracker; live they do nothing, as a slip would start the song over the clips)
-  if ((e.key === 'F1' || e.key === 'F2') && !e.shiftKey) { done(); if (st.view === 'edit' && !e.repeat) playSong(e.key === 'F1' ? 'start' : 'scene'); return; }
-  if (e.key === 'F3') { done(); setPref('view', st.view === 'live' ? 'edit' : 'live'); return; }
+  if ((e.key === 'F1' || e.key === 'F2') && !e.shiftKey) { done(); if (st.view !== 'live' && !e.repeat) playSong(e.key === 'F1' ? 'start' : 'scene'); return; }
+  if (e.key === 'F3') { done(); if (!e.repeat) nextView(e.shiftKey ? -1 : 1); return; }
+  if (e.key === 'F7' && st.view === 'roll') { done(); if (!e.repeat) foldFoot(); return; }
   // (Tab goes from channel to channel in the patterns: this is the way out of them)
-  if (e.key === 'F6' && st.view === 'edit') { done(); document.querySelector<HTMLElement>('.trk-bar button')?.focus(); return; }
+  if (e.key === 'F6' && st.view !== 'live') { done(); document.querySelector<HTMLElement>('.trk-bar button')?.focus(); return; }
   if (st.view === 'live' ? liveKey(e) : e.key === 'F4') {
     done();
-    if (st.view === 'edit' && !e.repeat) useTracker.setState({ record: !st.record });
+    if (st.view !== 'live' && !e.repeat) useTracker.setState({ record: !st.record });
     return;
   }
   const mute = /^Digit([1-7])$/.exec(e.code);

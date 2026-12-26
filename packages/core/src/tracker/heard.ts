@@ -1,0 +1,197 @@
+/* What is heard of a song's channels (spec 10.10), worked out from their rows as the engine reads them (engine.ts), for
+ * the piano roll: a scene's notes where they sound, with the pitch and the instrument that are heard, in every round of a
+ * pattern that is shorter than the scene, a note that sounds on from the scene before, and what a cut and a late start
+ * make of it. And what the roll's edits (roll.ts) have to know of the places their pattern is played in. */
+import { CMD, LATE_MAX, NOTE_MAX, NOTE_OFF, PATTERN_ROWS_MAX, samplePeriod, trkClock, trkFrame, type TrkInstrument, type TrkRow, type TrkSong } from './song';
+import { RESTART_FRAMES } from './engine';
+import type { TrkRollIn } from './roll';
+
+/** a note as it is heard in a scene */
+export interface TrkHeard {
+  /** where it starts and ends, in rows of the scene with a part of one */
+  at: number; to: number;
+  /** the pitch that is heard, with the semitones its cell is moved, and the instrument that sounds (or the sample) */
+  note: number; ins: number;
+  /** the row of its pattern it begins on, and the round of the pattern that is (0: the first) */
+  row: number; round: number;
+  /** it goes on from the one before it, with no attack of its own */
+  tied: boolean;
+  /** the scene before this one that it began in (-1: it begins here) */
+  from: number;
+  /** nothing in the scene ends it */
+  on: boolean;
+}
+
+/** a note as it is played, in frames from the song's start; `end`: when what is played of it is over by itself (a sample) */
+interface Sound { at: number; to: number; end: number; note: number; ins: number; row: number; round: number; tied: boolean; scene: number; pattern: number }
+
+/** How long a sample is heard at a note, ms (one that goes round never ends). A high note is no shorter than the player can
+ *  make it. */
+export function trkSampleMs(song: TrkSong, sample: number, note: number): number {
+  const s = song.samples[sample - 1];
+  return !s ? 0 : s.loop >= 0 ? Infinity : 1000 * (s.to - s.from) * s.rate / s.pcmRate * samplePeriod(s.rate, note, trkClock(song)) / trkClock(song);
+}
+/** the rows that is, when a row has so many frames */
+export const trkSampleRows = (song: TrkSong, sample: number, note: number, frames: number): number => trkSampleMs(song, sample, note) / 1000 * trkClock(song) / trkFrame(song) / frames;
+
+/** the frames each row of the scenes lasts, up to one of them, in a song that is played from its start */
+function rowFrames(song: TrkSong, upTo: number): number[][] {
+  const sets = song.patterns.map(p => p.rows.some(r => r.cmd === CMD.speed));
+  let speed: readonly number[] = song.speed, parity = 0;
+  return song.scenes.slice(0, upTo + 1).map(s => {
+    const by = s.cells.flatMap(c => (c && sets[c.pattern] ? [song.patterns[c.pattern].rows] : []));
+    return Array.from({ length: s.rows }, (_, k) => {
+      for (const rows of by) { const r = rows[k % rows.length]; if (r.cmd === CMD.speed) speed = [r.arg, r.arg]; }
+      const n = speed[parity];
+      parity ^= 1;
+      return n;
+    });
+  });
+}
+
+/** a channel, played row by row */
+class Channel {
+  readonly all: Sound[] = [];
+  /** the note that sounds */
+  now: Sound | null = null;
+  private cut = Infinity; private pick = 1; private cur = 1;
+  private readonly samples: boolean;
+  constructor(private readonly song: TrkSong, private readonly ch: number) { this.samples = ch === song.sids * 3; }
+
+  /** the instrument of the note that sounds, or of the next one that names none (in the samples' channel the sample) */
+  get has(): number { return this.now?.ins ?? (this.samples ? this.cur : this.pick); }
+  private close(t: number): void { if (this.now) { this.now.to = Math.min(t, this.now.end); this.now = null; } }
+  /** the time goes on to `t`: a cut that came before it has ended the note */
+  run(t: number): void { if (this.cut <= t) { this.close(this.cut); this.cut = Infinity; } if (this.now && this.now.end <= t) this.close(t); }
+  /** a scene, its rows' frames, from frame `t` on */
+  scene(q: number, frames: readonly number[], t: number): void {
+    const cell = this.song.scenes[q].cells[this.ch], rows = cell && this.song.patterns[cell.pattern].rows;
+    if (!cell || !rows) { this.run(t); this.close(t); return; }
+    for (let k = 0; k < frames.length; t += frames[k++]) {
+      const row = k % rows.length, r = rows[row], place = { row, round: Math.floor(k / rows.length), scene: q, pattern: cell.pattern, to: Infinity };
+      if (this.samples) this.hit(r, t, place); else this.read(r, t, frames[k], cell.transpose, place);
+      if (r.cmd === CMD.cut) { if (r.arg) this.cut = t + r.arg; else this.close(t); }
+    }
+  }
+  private start(s: Sound): void { this.all.push(this.now = s); }
+  private hit(r: TrkRow, t: number, place: Pick<Sound, 'row' | 'round' | 'scene' | 'pattern' | 'to'>): void {
+    this.run(t);
+    if (r.note === NOTE_OFF) this.close(t);
+    if (!r.note || r.note > NOTE_MAX) return;
+    if (r.ins) this.cur = r.ins;
+    if (!this.song.samples[this.cur - 1]) return;
+    this.close(t); this.cut = Infinity;
+    this.start({ ...place, at: t, end: t + trkSampleRows(this.song, this.cur, r.note, 1), note: r.note, ins: this.cur, tied: false });
+  }
+  private read(r: TrkRow, t: number, frames: number, moved: number, place: Pick<Sound, 'row' | 'round' | 'scene' | 'pattern' | 'to'>): void {
+    const { instruments } = this.song;
+    if (!r.note || r.note > NOTE_MAX) { this.run(t); if (r.ins) this.pick = r.ins; if (r.note === NOTE_OFF) this.close(t); return; }
+    // (the gate is let go two frames before a note, and no note starts later than two frames before the next row)
+    const at = t + (r.cmd === CMD.late && r.arg ? Math.min(LATE_MAX, r.arg, frames - RESTART_FRAMES) : 0), s = { ...place, at, end: Infinity, note: ((r.note - 1 + moved) & 0x7f) + 1 };
+    this.run(at - RESTART_FRAMES);
+    if (r.ins) this.pick = r.ins;
+    if (r.cmd === CMD.glide && this.now) {
+      this.run(at);
+      const on = this.now;
+      if (on) on.to = at;
+      this.start({ ...s, ins: this.cur, tied: true });
+      if (!on) this.close(at);
+      return;
+    }
+    const legato = (instruments[this.pick - 1] ?? instruments[0]).restart === 'legato';
+    // (one that a cut ends in the very frame another begins legato is not heard to end)
+    if (legato) this.run(at - 1);
+    const tied = legato && !!this.now;
+    this.close(at); this.cut = Infinity;
+    if (this.pick > instruments.length) this.pick = 1;
+    this.cur = this.pick;
+    this.start({ ...s, ins: this.cur, tied });
+  }
+}
+
+/** Every channel's notes in a scene as they are heard, in the order they are played, when the song comes to it from its
+ *  start. One that a cut ends at once is there too, as long as nothing. */
+export function trkHeard(song: TrkSong, scene: number): TrkHeard[][] {
+  if (!song.scenes[scene]) return [];
+  const frames = rowFrames(song, scene), starts: number[] = [0];
+  for (const f of frames) starts.push(starts[starts.length - 1] + f.reduce((a, b) => a + b, 0));
+  const from = starts[scene], to = starts[scene + 1], line: number[] = [];
+  let t = from;
+  for (const f of frames[scene]) { line.push(t); t += f; }
+  // a frame's place among the rows
+  const place = (x: number): number => {
+    if (x <= from) return 0;
+    if (x >= to) return line.length;
+    let k = Math.min(line.length - 1, Math.floor((x - from) / (to - from) * line.length));
+    while (line[k] > x) k--;
+    while (k + 1 < line.length && line[k + 1] <= x) k++;
+    return k + (x - line[k]) / frames[scene][k];
+  };
+  return song.scenes[scene].cells.map((_, ch) => {
+    const c = new Channel(song, ch);
+    for (let q = 0; q <= scene; q++) c.scene(q, frames[q], starts[q]);
+    c.run(to);
+    return c.all.filter(s => s.scene === scene || Math.min(s.to, s.end) > from).map(s => ({
+      at: place(s.at), to: place(Math.max(s.at, Math.min(s.to, s.end))), note: s.note, ins: s.ins, row: s.scene === scene ? s.row : -1, round: s.scene === scene ? s.round : 0, tied: s.tied, from: s.scene === scene ? -1 : s.scene, on: Math.min(s.to, s.end) > to,
+    }));
+  });
+}
+
+/** The note that sounds on into a scene from what is played before it: the scenes before it, or as the song goes round its
+ *  last ones (null: none does). */
+export function trkRingsInto(song: TrkSong, scene: number, ch: number): { note: number; ins: number; from: number } | null {
+  const frames = rowFrames(song, song.scenes.length - 1), c = new Channel(song, ch);
+  let t = 0;
+  const play = (from: number, to: number): void => { for (let q = from; q < to; q++) { c.scene(q, frames[q], t); t += frames[q].reduce((a, b) => a + b, 0); c.run(t); } };
+  play(0, scene);
+  if (!c.now && song.loop >= 0 && scene >= song.loop) { play(scene, song.scenes.length); play(song.loop, scene); }
+  return c.now && { note: c.now.note, ins: c.now.ins, from: c.now.scene };
+}
+
+/** Whether a note of what is played before a pattern sounds on into it anywhere: another pattern's, or its own where a
+ *  scene breaks it off (that of its own last note, as it goes round, is roll.ts's to know). A sample that is over by
+ *  itself is not counted. */
+export function trkRingsIn(song: TrkSong, pattern: number): boolean {
+  const frames = rowFrames(song, song.scenes.length - 1), { scenes, patterns } = song;
+  for (let ch = 0; ch <= song.sids * 3; ch++) {
+    if (!scenes.some(s => s.cells[ch]?.pattern === pattern)) continue;
+    const c = new Channel(song, ch), into = (q: number): boolean => scenes[q].cells[ch]?.pattern === pattern && !!c.now && c.now.end === Infinity && (c.now.pattern !== pattern || scenes[c.now.scene].rows % patterns[pattern].rows.length > 0);
+    let t = 0, end = Infinity;
+    // (as the song goes round once more too, for as long as a note from its end sounds)
+    for (let q = 0; q < scenes.length || (q = song.loop) >= 0; q++) {
+      if (into(q)) return true;
+      if (t >= end && !(c.now && c.now.at < end)) break;
+      c.scene(q, frames[q], t); t += frames[q].reduce((a, b) => a + b, 0); c.run(t);
+      if (q === scenes.length - 1) { if (end < Infinity) break; end = t; }
+    }
+  }
+  return false;
+}
+
+/** The instrument a voice has as a scene begins, when the song is played from its start (in the samples' channel the sample). */
+function hadBefore(song: TrkSong, scene: number, ch: number, frames: readonly number[][]): number {
+  const c = new Channel(song, ch);
+  let t = 0;
+  for (let q = 0; q < scene; q++) { c.scene(q, frames[q], t); t += frames[q].reduce((a, b) => a + b, 0); c.run(t); }
+  return c.has;
+}
+
+/** What the roll's edits have to know of the pattern a scene has for a channel (or is to have: none is there yet). */
+export function trkRollIn(song: TrkSong, scene: number, ch: number): TrkRollIn {
+  const { instruments, scenes, patterns } = song, cell = scenes[scene]?.cells[ch] ?? null, played = scenes[scene]?.rows ?? 1, samples = ch === song.sids * 3;
+  const n = cell ? patterns[cell.pattern].rows.length : Math.min(PATTERN_ROWS_MAX, played), line = rowFrames(song, scenes.length - 1), here = line[scene]?.slice(0, n) ?? [6];
+  const of = (f: (i: TrkInstrument) => boolean): ReadonlySet<number> => new Set(instruments.flatMap((i, k) => (f(i) ? [k + 1] : [])));
+  // the frames of the row the pattern ends with, or that a scene breaks it off at: the fewest there are anywhere
+  let last = here[here.length - 1];
+  scenes.forEach((s, q) => s.cells.forEach((c, k) => {
+    if (!(cell ? c?.pattern === cell.pattern : q === scene && k === ch)) return;
+    for (let r = n - 1; r < s.rows; r += n) last = Math.min(last, line[q][r]);
+    if (s.rows < n) last = Math.min(last, line[q][s.rows - 1]);
+  }));
+  const frames = here.reduce((a, b) => a + b, 0) / here.length;
+  return {
+    samples, frames, last, each: here.some(x => x !== here[0]) ? here : undefined, played, transpose: samples ? 0 : cell?.transpose ?? 0, rings: !!cell && trkRingsIn(song, cell.pattern), before: scene ? hadBefore(song, scene, ch, line) : undefined,
+    lasts: samples ? (sample, note) => trkSampleRows(song, sample, note, frames) : undefined,
+    legato: of(i => i.restart === 'legato'), own: of(i => i.filter.use === 'own'), off: of(i => i.filter.use === 'off'),
+  };
+}

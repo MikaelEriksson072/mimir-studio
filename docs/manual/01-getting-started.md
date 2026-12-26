@@ -360,7 +360,7 @@ The tabs above the listing are the main work areas:
 | **Git** | Stage, commit and push the project's folder. See [Export, build and run](07-export-build.md). |
 | The source | The `.asm` file the export writes, named after it. |
 | **Library** | Music, sprites, characters, bitmaps and snapshots you keep. See [Graphics, Memory and the Library](05-graphics-memory-library.md). |
-| **SidTracker** | SID music, written in patterns and played live. See [SidTracker](17-sidtracker.md). |
+| **SidTracker** | SID music, written in patterns or drawn in a piano roll, and played live. See [SidTracker](17-sidtracker.md). |
 
 When there is no room for every tab's name, some show only their picture: point at one to see its name.
 

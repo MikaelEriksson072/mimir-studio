@@ -3,7 +3,7 @@
  * the one that sounds is marked and how far it has come. At the left the way back from the end of the song, with an
  * arrow to drag to the scene it goes round to. A double click plays from a scene, the chevron of a cell (Enter) opens
  * the patterns to choose from; scenes are moved by their number or with Alt and the arrows. */
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   PATTERNS_MAX, PATTERN_ROWS_MAX, SCENES_MAX, SCENE_ROWS_MAX, trkAddScene, trkAssignPattern, trkChannels, trkCountUses, trkDeleteScene, trkDoublePattern, trkDuplicateScene, trkMoveScene, trkNewPatternIn, trkResizePattern,
@@ -13,9 +13,11 @@ import { edit, playSong, setPref, trk, useTracker, useTrkNow } from '../../store
 import { Icon } from '../../lib/icons';
 import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
-import { trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
-import { PIC_H, cloneInCell, goScene, letFree, notePicture, patternName, patternNo, sayRows, soundingAt, transposePattern, useTrkEdit, type PopAt, type SongPlace } from '../../lib/tracker-typing';
+import { putAway, trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
+import { PIC_H, cloneInCell, goScene, letFree, notePicture, patternName, patternNo, sayMoved, sayRows, soundingAt, transposePattern, useTrkEdit, type PopAt, type SongPlace } from '../../lib/tracker-typing';
+import { rollLonger } from '../../lib/tracker-roll';
 import { lengthText, useSongLength } from '../../lib/tracker-length';
+import { arrangeOff, foldArrange, isNarrow } from '../../lib/tracker-perform';
 import { Splitter } from '../Splitter';
 
 const WIDTH_MIN = 230, WIDTH_MAX = 420;
@@ -44,18 +46,31 @@ export const NotePicture = memo(function NotePicture({ pattern, rows, samples }:
   );
 });
 
+/** The field a pattern gets another name in, where the button is that says which one is played (Enter or a press elsewhere
+ *  gives it the name, Escape does not). It is that pattern's also when another one has come there meanwhile. */
+export function NamePattern({ pattern, className }: { pattern: number; className: string }) {
+  const [k] = useState(pattern), gone = useRef(false);
+  const named = (t: string) => {
+    useTrkEdit.setState({ naming: null });
+    if (!gone.current) edit('Rename a pattern', s => { const x = s.patterns[k], name = t.trim().slice(0, 40); return !x || x.name === name ? s : { ...s, patterns: s.patterns.map((y, i) => (i === k ? { ...x, name } : y)) }; });
+  };
+  return <input className={className} defaultValue={trk().song.patterns[k]?.name} autoFocus maxLength={40} aria-label="The pattern's name" onFocus={e => e.currentTarget.select()} onBlur={e => named(e.currentTarget.value)}
+    onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') gone.current = true; else if (e.key !== 'Enter') return; leave(e.currentTarget); }} />;
+}
+
 // ---- a popup --------------------------------------------------------------------------------------------------------
-/** A box that opens from something on screen and closes with Escape or a press beside it. Its keys stay in it. */
-export function TrkPop({ at, label, className, onClose, onKey, children }: { at: PopAt; label: string; className?: string; onClose: () => void; onKey?: (e: React.KeyboardEvent) => void; children: React.ReactNode }) {
+/** A box that opens from something on screen and closes with Escape or a press beside it (`from`: but not one on what it was
+ *  opened with, which closes it by itself). Its keys stay in it. */
+export function TrkPop({ at, from, label, className, onClose, onKey, children }: { at: PopAt; from?: React.RefObject<HTMLElement | null>; label: string; className?: string; onClose: () => void; onKey?: (e: React.KeyboardEvent) => void; children: React.ReactNode }) {
   const box = useRef<HTMLDivElement>(null), [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const close = useRef(onClose);
   close.current = onClose;
   useLayoutEffect(() => {
     const b = box.current!, was = document.activeElement as HTMLElement | null, h = b.offsetHeight, w = b.offsetWidth;
     const below = at.bottom + 4 + h <= window.innerHeight - 8;
-    setPlace({ left: Math.max(8, Math.min(window.innerWidth - w - 8, at.left)), top: below ? at.bottom + 4 : Math.max(8, Math.min(at.top - 4 - h, window.innerHeight - h - 8)) });
+    setPlace({ left: Math.max(8, Math.min(window.innerWidth - w - 8, at.left)), top: below ? Math.max(8, at.bottom + 4) : Math.max(8, Math.min(at.top - 4 - h, window.innerHeight - h - 8)) });
     if (!b.contains(document.activeElement)) b.focus({ preventScroll: true });
-    const out = (e: PointerEvent) => { if (!b.contains(e.target as Node)) close.current(); }, off = () => close.current();
+    const out = (e: PointerEvent) => { if (b.contains(e.target as Node) || from?.current?.contains(e.target as Node)) return; putAway(e); close.current(); }, off = () => close.current();
     window.addEventListener('pointerdown', out, true); window.addEventListener('blur', off);
     return () => { window.removeEventListener('pointerdown', out, true); window.removeEventListener('blur', off); if (b.contains(document.activeElement) || document.activeElement === document.body) was?.focus({ preventScroll: true }); };
   }, []);
@@ -132,19 +147,22 @@ export function cellMenu(scene: number, ch: number, at: PopAt): MenuItem[] {
   const k = cell.pattern, p = song.patterns[k], used = trkCountUses(song).patterns[k], len = p.rows.length;
   const by = (d: number, label: string): MenuItem => ({ label, run: () => edit('Transpose a pattern in a scene', s => trkTransposeCell(s, scene, ch, d)) });
   const notes = (d: number, label: string): MenuItem => ({ label, run: () => edit('Transpose a pattern', s => transposePattern(s, k, d)) });
-  const long = (r: number, label = sayRows(r)): MenuItem => ({ label, checked: len === r, run: () => edit('Length of a pattern', s => trkResizePattern(s, k, r)) });
+  // (in the piano roll it is said when the scene does not play all of it)
+  const size = (what: string, f: (s: TrkSong) => TrkSong) => { edit(what, f); if (scene === trk().scene && ch === trk().cursor.ch) rollLonger(); };
+  const long = (r: number, label = sayRows(r)): MenuItem => ({ label, checked: len === r, run: () => size('Length of a pattern', s => trkResizePattern(s, k, r)) });
   return [
     { header: `${patternNo(k)} ${patternName(p, k)}` },
     pick, fresh,
     // (used in one place only it is its own already: then a copy is for trying something else)
     used > 1 ? { label: `Make its own copy here (used ${used} times)`, icon: 'split', run: () => editMore('Make a pattern its own', s => trkUniquePattern(s, scene, ch)) }
       : { label: 'Go on with a copy of it', icon: 'copy', run: () => editMore('Copy a pattern', s => cloneInCell(s, scene, ch)) },
-    { label: 'Rename the pattern…', icon: 'pencil', run: () => { goScene(scene, ch); useTrkEdit.setState({ naming: ch }); } },
+    // (the view stays here, though it went along with the song: else it would be the next scene's pattern that gets the name)
+    { label: 'Rename the pattern…', icon: 'pencil', run: () => { goScene(scene, ch); letFree(); useTrkEdit.setState({ naming: ch }); } },
     { sep: true },
     { label: `Length: ${sayRows(len)}`, icon: 'rows', children: [
       ...LENGTHS.map(r => long(r)), ...(sc.rows <= PATTERN_ROWS_MAX && !LENGTHS.includes(sc.rows) ? [long(sc.rows, `${sayRows(sc.rows)}, as the scene`)] : []),
       ...(LENGTHS.includes(len) ? [] : [long(len)]), { sep: true },
-      ...(len * 2 <= PATTERN_ROWS_MAX ? [{ label: `Double: the same twice, ${len * 2} rows`, run: () => edit('Double a pattern', (s: TrkSong) => trkDoublePattern(s, k)) } as MenuItem] : []),
+      ...(len * 2 <= PATTERN_ROWS_MAX ? [{ label: `Double: the same twice, ${len * 2} rows`, run: () => size('Double a pattern', s => trkDoublePattern(s, k)) } as MenuItem] : []),
     ] },
     ...(samples ? [] : [
       { label: `Transpose in this scene: ${cell.transpose ? signed(cell.transpose) : 'none'}`, icon: 'up', children: [by(12, 'An octave up'), by(7, 'A fifth up (+7)'), by(5, 'A fourth up (+5)'), by(1, 'A semitone up'), by(-1, 'A semitone down'), by(-5, 'A fourth down (−5)'), by(-7, 'A fifth down (−7)'), by(-12, 'An octave down'), ...(cell.transpose ? [{ sep: true } as MenuItem, by(-cell.transpose, 'As it is written')] : [])] } as MenuItem,
@@ -181,7 +199,7 @@ function sceneMenu(i: number): MenuItem[] {
     { sep: true },
     { label: 'New scene after it', key: 'Insert', icon: 'plus', run: () => addScene(i) },
     { label: 'Duplicate', key: 'Ctrl+D', icon: 'copy', run: () => duplicateScene(i) },
-    { label: 'Rename…', key: 'F2', icon: 'pencil', run: () => { if (trk().sizes.arrangeFolded) fold(false); useTrkEdit.setState({ namingScene: i }); } },
+    { label: 'Rename…', key: 'F2', icon: 'pencil', run: () => { if (arrangeOff(trk())) foldArrange(false); useTrkEdit.setState({ namingScene: i }); } },
     { label: `Length: ${sayRows(sc.rows)}`, icon: 'rows', children: [...LENGTHS, 192, 256].map(r => ({ label: `${r} rows`, checked: sc.rows === r, run: () => setRows(i, r) })) },
     { label: 'Move up', key: 'Alt+↑', icon: 'up', run: () => moveScene(i, i - 1) },
     { label: 'Move down', key: 'Alt+↓', icon: 'down', run: () => moveScene(i, i + 1) },
@@ -199,7 +217,7 @@ const Cell = memo(function Cell({ cell, scene, rows, ch, channels, on }: { cell:
   const who = trkChannelName(ch, channels);
   return (
     <div className={cx('trk-ar-cell', on && 'on', !cell && 'none')} style={{ '--c': trkColour(ch, channels) } as React.CSSProperties} data-ch={ch}
-      title={cell && p ? `${who}: ${patternNo(cell.pattern)} ${patternName(p, cell.pattern)}, ${sayRows(p.rows.length)}${cell.transpose ? `, ${signed(cell.transpose)} semitones` : ''}. Its number typed or Enter: another one; + and −: transpose` : `${who}: no pattern here`}>
+      title={cell && p ? `${who}: ${patternNo(cell.pattern)} ${patternName(p, cell.pattern)}, ${sayRows(p.rows.length)}${cell.transpose ? `, ${sayMoved(cell.transpose)}` : ''}. Its number typed or Enter: another one; + and −: transpose` : `${who}: no pattern here`}>
       {cell && p ? <><span className="trk-ar-num">{patternNo(cell.pattern)}{cell.transpose !== 0 && <small>{signed(cell.transpose)}</small>}</span><NotePicture pattern={p} rows={rows} samples={samples} /></> : <span className="trk-ar-num">··</span>}
       <button className="trk-ar-pick" tabIndex={-1} onClick={open} onDoubleClick={e => e.stopPropagation()} aria-label={`Choose the pattern of ${who}`} title="Choose the pattern (Enter)"><Icon name={cell ? 'down' : 'plus'} size={11} /></button>
     </div>
@@ -239,13 +257,13 @@ function RowsField({ rows, set, label }: { rows: number; set: (n: number) => voi
   );
 }
 
+const resized = (f: () => void) => { window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); };
 export function TrkArrange() {
-  const folded = useTracker(s => !!s.sizes.arrangeFolded), own = useTracker(s => s.sizes.arrange), sids = useTracker(s => s.song.sids), width = useMemo(() => own ?? widthOf(), [own, sids]);
+  const narrow = useSyncExternalStore(resized, isNarrow), folded = useTracker(s => arrangeOff(s, narrow)), own = useTracker(s => s.sizes.arrange), sids = useTracker(s => s.song.sids), width = useMemo(() => own ?? widthOf(), [own, sids]);
   const size = (d: number) => { const { sizes } = trk(); setPref('sizes', { ...sizes, arrange: Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, (sizes.arrange ?? widthOf()) + d)) }); };
   if (folded) return <Folded />;
   return <><Arrangement width={width} /><Splitter dir="v" className="trk-ar-split" label="The width of the arrangement" title="Drag: the width of the arrangement (double-click: as it was)" onDrag={size} onReset={() => { const { arrange: _, ...rest } = trk().sizes; setPref('sizes', rest); }} /></>;
 }
-const fold = (on: boolean) => setPref('sizes', { ...trk().sizes, arrangeFolded: on ? 1 : 0 });
 
 function Arrangement({ width }: { width: number }) {
   const scenes = useTracker(s => s.song.scenes), loop = useTracker(s => s.song.loop), sel = useTracker(s => s.scene), ch = useTracker(s => s.cursor.ch), channels = useTracker(s => trkChannels(s.song)), sids = useTracker(s => s.song.sids);
@@ -264,6 +282,8 @@ function Arrangement({ width }: { width: number }) {
   const down = (e: React.PointerEvent) => {
     const t = e.target as HTMLElement, row = t.closest<HTMLElement>('[data-scene]'), handle = t.closest('.trk-ar-loop-grip');
     if (e.button !== 0 || t.closest('input')) return;
+    // (the name of a pattern that is typed is given while that pattern is the one that is shown)
+    list.current?.focus({ preventScroll: true });
     const top = () => inner.current!.getBoundingClientRect().top, n = trk().song.scenes.length;
     if (row) goScene(Number(row.dataset.scene), t.closest<HTMLElement>('[data-ch]')?.dataset.ch ? Number(t.closest<HTMLElement>('[data-ch]')!.dataset.ch) : undefined);
     const no = !!t.closest('.trk-ar-no'), from = row ? Number(row.dataset.scene) : 0;
@@ -340,7 +360,7 @@ function Arrangement({ width }: { width: number }) {
         <button className="icon-btn" onClick={() => addScene(trk().scene)} title="A new scene after this one (Insert)" aria-label="New scene"><Icon name="plus" size={14} /></button>
         <button className="icon-btn" onClick={() => duplicateScene(trk().scene)} title="This scene once more, after it (Ctrl+D)" aria-label="Duplicate the scene"><Icon name="copy" size={14} /></button>
         <button className="icon-btn" disabled={scenes.length < 2} onClick={() => deleteScene(trk().scene)} title="Delete this scene; its patterns stay in the song (Ctrl+Delete)" aria-label="Delete the scene"><Icon name="trash" size={14} /></button>
-        <button className="icon-btn" onClick={() => fold(true)} title="Fold the arrangement away: only the scenes' numbers stay" aria-label="Fold the arrangement"><Icon name="side-hide" size={14} /></button>
+        <button className="icon-btn" onClick={() => foldArrange(true)} title="Fold the arrangement away: only the scenes' numbers stay" aria-label="Fold the arrangement"><Icon name="side-hide" size={14} /></button>
       </header>
       <div className={cx('trk-ar-cols', sids === 2 && 'two')} aria-hidden="true">{Array.from({ length: channels }, (_, k) => <span key={k} className={cx(k === ch && 'on')} style={{ '--c': trkColour(k, channels) } as React.CSSProperties}>{k === channels - 1 ? 'S' : k + 1}</span>)}</div>
       <div className="trk-ar-list" ref={list} tabIndex={0} role="listbox" aria-label="Scenes: the arrows choose, Enter a pattern, Shift+Enter plays" onKeyDown={key} onPointerDown={down} onContextMenu={menu}
@@ -389,10 +409,11 @@ function usePlaying(list: React.RefObject<HTMLElement | null>, within: React.Ref
 function Folded() {
   const scenes = useTracker(s => s.song.scenes), sel = useTracker(s => s.scene), box = useRef<HTMLDivElement>(null);
   usePlaying(box, box);
+  useEffect(() => { box.current?.querySelector(`[data-scene="${sel}"]`)?.scrollIntoView({ block: 'nearest' }); }, [sel]);
   const go = useCallback((i: number) => { goScene(i); letFree(); }, []);
   return (
     <section className="trk-ar folded" aria-label="Arrangement, folded">
-      <button className="icon-btn" onClick={() => fold(false)} title="Show the arrangement" aria-label="Show the arrangement"><Icon name="side-show" size={14} /></button>
+      <button className="icon-btn" onClick={() => foldArrange(false)} title="Show the arrangement" aria-label="Show the arrangement"><Icon name="side-show" size={14} /></button>
       <div className="trk-ar-nums" ref={box}>
         {scenes.map((s, i) => <button key={i} data-scene={i} className={cx(i === sel && 'on')} aria-pressed={i === sel} onClick={() => go(i)} onDoubleClick={() => playFrom(i)} onContextMenu={e => { e.preventDefault(); go(i); trkUi.menu(e.clientX, e.clientY, sceneMenu(i)); }} title={`${s.name || `Scene ${i + 1}`}, ${sayRows(s.rows)} (double-click plays from it)`}>{i + 1}<i className="trk-ar-prog" /></button>)}
       </div>

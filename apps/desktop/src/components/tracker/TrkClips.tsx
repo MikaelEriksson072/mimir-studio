@@ -4,12 +4,13 @@
  * starts and the name of what sounds are written directly. */
 import React, { memo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { trkChannels, type TrkCell, type TrkPattern } from '@mimir/core';
-import { setMuted, setPref, solo, trk, useTracker, useTrkNow } from '../../store/tracker';
+import { setMuted, solo, trk, useTracker, useTrkNow } from '../../store/tracker';
 import { pickSound } from '../../lib/tracker-bring';
 import { beatsToStart, clockAt, padState, patternSounds, soundingRow, startRows, type PadState } from '../../lib/tracker-clips';
-import { addScene, foldLiveFoot, liveFootOff, makeClip, pressPad, pressScene, restartPad, sceneFrom, soundsNow, stopAll, stopChannel, toggleMute, useLive, useTrkPads } from '../../lib/tracker-perform';
+import { addScene, foldFoot, footOff, makeClip, pressPad, pressScene, restartPad, sceneFrom, soundsNow, stopAll, stopChannel, toggleMute, useLive, useTrkPads } from '../../lib/tracker-perform';
 import { openTrkDemo } from '../../lib/tracker-files';
-import { goScene, notePicture, patternName, PIC_H, sayRows } from '../../lib/tracker-typing';
+import { goView, writerView } from '../../lib/tracker-roll';
+import { goScene, notePicture, patternName, PIC_H, sayMoved, sayRows } from '../../lib/tracker-typing';
 import { trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import type { MenuItem } from '../../lib/types';
 import { Icon } from '../../lib/icons';
@@ -34,7 +35,7 @@ const sceneSays = (scene: number, name: string, on: boolean, wait: boolean) => `
 
 const hex2 = (n: number): string => n.toString(16).toUpperCase().padStart(2, '0');
 /** an instrument (on the samples' channel a sample) picked and shown at the foot, to be shaped while it plays */
-function shape(sample: boolean, n: number): void { pickSound(sample ? 'sample' : 'instrument', n); if (liveFootOff(trk())) foldLiveFoot(false); }
+function shape(sample: boolean, n: number): void { pickSound(sample ? 'sample' : 'instrument', n); if (footOff(trk())) foldFoot(false); }
 /** as many sounds as a pad's menu has beside its other lines; more are in a menu of their own */
 const SOUNDS_SHOWN = 6;
 /** a clip's instruments, to pick from */
@@ -44,7 +45,7 @@ function soundItems(scene: number, ch: number): MenuItem[] {
   if (!items.length) return [];
   return [...(items.length > SOUNDS_SHOWN ? [{ label: 'Shape a sound of it', icon: 'sliders' as const, children: items }] : [{ header: items.length > 1 ? 'Shape a sound of it' : 'Shape its sound' }, ...items]), { sep: true }];
 }
-function editClip(scene: number, ch: number): void { goScene(scene, Math.max(0, ch)); setPref('view', 'edit'); }
+function editClip(scene: number, ch: number): void { goScene(scene, Math.max(0, ch)); goView(writerView()); }
 function padMenu(e: React.MouseEvent, scene: number, ch: number, empty: boolean): void {
   e.preventDefault();
   trkUi.menu(e.clientX, e.clientY, empty ? [
@@ -66,7 +67,7 @@ const Pad = memo(function Pad({ ch, channels, scene, cell, pattern, reg }: { ch:
   const does = state === 'empty' ? 'press to stop the channel' : state === 'playing' ? 'press to stop it' : state === 'still' ? 'press to start it' : 'press to leave it as it was';
   return (
     <button ref={own} tabIndex={-1} className={cx('trk-pad', state, here && 'here', muted && 'muted')} style={css({ '--c': trkColour(ch, channels) })} data-pad={key}
-      title={cell ? `${name}${cell.transpose ? `, moved ${cell.transpose > 0 ? '+' : '−'}${Math.abs(cell.transpose)} semitones` : ''}: ${does} (Enter)` : 'Nothing here: press to stop the channel, right-click to make a clip, or Insert to make one and play into it'} aria-label={padSays(ch, channels, scene, name, state)} aria-current={here || undefined}
+      title={cell ? `${name}${cell.transpose ? `, ${sayMoved(cell.transpose)}` : ''}: ${does} (Enter)` : 'Nothing here: press to stop the channel, right-click to make a clip, or Insert to make one and play into it'} aria-label={padSays(ch, channels, scene, name, state)} aria-current={here || undefined}
       {...press(e => (e.shiftKey ? pressScene(scene) : pressPad(ch, scene)))} onClick={byKey(() => pressPad(ch, scene))} onContextMenu={e => padMenu(e, scene, ch, !cell)}>
       {cell && <>
         <i className="trk-pad-run" aria-hidden="true" />

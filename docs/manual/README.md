@@ -27,7 +27,7 @@ pictures, as one PDF where you choose; the command palette's "Save the user manu
 | [14. Scripts](14-scripts.md) | An overview of scripts; the [scripting guide](../scripting.md) has the rest |
 | [15. Keyboard shortcuts](15-keyboard.md) | Every key, by where it works |
 | [16. AI clients (MCP)](16-ai-clients.md) | Letting an AI assistant (Claude Code, Codex, Cursor) read the project and name and comment what it finds |
-| [17. SidTracker](17-sidtracker.md) | Writing SID music in patterns, shaping its sounds with handles, playing it live and making a `.sid` of it |
+| [17. SidTracker](17-sidtracker.md) | Writing SID music in patterns or drawing it in a piano roll, shaping its sounds with handles, playing it live and making a `.sid` of it |
 
 ## For those who change Mimir
 

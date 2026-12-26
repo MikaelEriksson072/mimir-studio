@@ -1,16 +1,17 @@
-/* SidTracker's bar (spec 10.10): the song's file and name, the transport and where the song is, the tempo, Edit or Live,
+/* SidTracker's bar (spec 10.10): the song's file and name, the transport and where the song is, the tempo, the three views,
  * what is typed with (octave and step), undo, the SIDs and the sound's volume. One row at any width: what a narrow
  * window has no room for is in the box of the last button. The dialogs of the song's file are drawn from here too. */
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isSidAddress, trkBpm, trkSetSids, type TrkSong } from '@mimir/core';
-import { do_, edit, editDone, playSong, redo, setPref, stopSong, trk, undo, useTracker, useTrkNow } from '../../store/tracker';
+import { do_, edit, editDone, playSong, redo, setPref, stopSong, trk, undo, useTracker, useTrkNow, type TrkView } from '../../store/tracker';
 import { trkDry, trkScope } from '../../lib/tracker-audio';
 import { barBeat, bpmAt, bpmText, SECOND_SIDS, songName, speedOf, swingMax, swingPercent, TEMPO_FAST, TEMPO_SLOW, tempoOf, timeText } from '../../lib/tracker-bar';
 import { atWork } from '../../lib/tracker-clips';
 import { addTrkToLibrary, exportTrk, newTrk, openTrk, openTrkDemo, openTrkRecent, pickSid, saveTrk, saveTrkAs, showTrkInfo, trkDesktop, useTrkFiles } from '../../lib/tracker-files';
 import { Icon, type IconName } from '../../lib/icons';
 import { sweepOff, transposeTo, useLive } from '../../lib/tracker-perform';
-import { backToKeys, trkUi } from '../../lib/tracker-ui';
+import { goView } from '../../lib/tracker-roll';
+import { backToKeys, putAway, trkUi } from '../../lib/tracker-ui';
 import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { TrkDialog } from './TrkDialog';
@@ -59,7 +60,7 @@ function Pop({ label, title, className, button, right, children }: { label: stri
   const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null), at = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
-    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) { putAway(e); setOpen(false); } };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); at.current?.focus(); } };
     window.addEventListener('pointerdown', away, true); window.addEventListener('keydown', esc, true);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc, true); };
@@ -140,21 +141,22 @@ function Title() {
 // ---- playing --------------------------------------------------------------------------------------------------------
 function Transport() {
   const on = useTrkNow(atWork), song = useTrkNow(s => s.mode === 'song'), loop = useTrkNow(s => s.mode === 'song' && s.loop);
-  const writes = useTracker(s => s.record);
+  // (in the piano roll what is worked on is the scene: that goes round and round)
+  const writes = useTracker(s => s.record), roll = useTracker(s => s.view === 'roll');
   const from = (e: React.MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.parentElement!.getBoundingClientRect();
     trkUi.menu(r.left, r.bottom + 4, [
       { label: 'Play from the start', key: 'F1', icon: 'play', run: () => playSong('start') },
       { label: 'Play from this scene', key: 'F2', run: () => playSong('scene') },
-      { label: 'Play from the cursor', key: 'Shift+Space', run: () => playSong('cursor') },
-      { label: 'Play this scene round and round', key: 'Ctrl+Space', icon: 'loop', run: () => playSong('loop') },
+      { label: roll ? 'Play from the line' : 'Play from the cursor', key: 'Shift+Space', run: () => playSong('cursor') },
+      { label: 'Play this scene round and round', key: roll ? 'Space' : 'Ctrl+Space', icon: 'loop', run: () => playSong('loop') },
     ]);
   };
   return (
     <div className="trk-transport">
       <span className={cx('trk-play', on && 'on')}>
-        <button className="trk-play-b" title={on ? 'Stop (Space)' : 'Play the song from its start (Space)'} onClick={() => (on ? stopSong() : playSong())}><Icon name={on ? 'stop' : 'play'} size={13} /><span>{on ? 'Stop' : 'Play'}</span></button>
-        <button className="trk-play-m" aria-label="Play from…" aria-haspopup="menu" title="Play from the start, this scene or the cursor" onClick={from}><Icon name="down" size={10} /></button>
+        <button className="trk-play-b" title={on ? 'Stop (Space)' : roll ? 'Play this scene round and round (Space)' : 'Play the song from its start (Space)'} onClick={() => (on ? stopSong() : playSong(roll ? 'loop' : undefined))}><Icon name={on ? 'stop' : 'play'} size={13} /><span>{on ? 'Stop' : 'Play'}</span></button>
+        <button className="trk-play-m" aria-label="Play from…" aria-haspopup="menu" title={`Play from the start, this scene or the ${roll ? 'line' : 'cursor'}`} onClick={from}><Icon name="down" size={10} /></button>
       </span>
       <button className={cx('trk-tool', loop && 'on')} aria-pressed={loop} aria-label="Loop the scene"
         title={song ? (loop ? 'The scene goes round: click to let the song go on after it' : 'Keep the scene that plays going round') : 'Play this scene round and round (Ctrl+Space)'}
@@ -224,7 +226,7 @@ function Tempo() {
   );
 }
 
-/** In Edit, what was left on by hand live and is heard here too: the pitch, and a filter that stays. Pressed, the song has its own again. */
+/** Outside Live, what was left on by hand there and is heard here too: the pitch, and a filter that stays. Pressed, the song has its own again. */
 function ByHand() {
   const live = useTracker(s => s.view === 'live'), by = useTracker(s => s.transpose), filter = useLive(s => s.sweeping);
   if (live || (!by && !filter)) return null;
@@ -232,26 +234,27 @@ function ByHand() {
   return <button className="trk-byhand" title={`Set by hand in Live, and heard here too: ${[by && `the notes moved ${Math.abs(by)} ${Math.abs(by) === 1 ? 'semitone' : 'semitones'} ${by > 0 ? 'up' : 'down'}`, filter && 'a filter that stays'].filter(Boolean).join(' and ')}. Click: as the song has it`} onClick={() => { sweepOff(true); transposeTo(0); backToKeys(); }}><span>{text}</span><Icon name="x" size={11} /></button>;
 }
 
-// ---- Edit or Live ---------------------------------------------------------------------------------------------------
+// ---- the three views ------------------------------------------------------------------------------------------------
 function ViewSwitch() {
   const view = useTracker(s => s.view);
-  const b = (v: 'edit' | 'live', text: string, icon: IconName, title: string) => <button className={cx(v, view === v && 'on')} aria-pressed={view === v} title={title} onClick={() => setPref('view', v)}><Icon name={icon} size={13} />{text}</button>;
+  const b = (v: TrkView, text: string, icon: IconName, title: string) => <button className={cx(v, view === v && 'on')} aria-pressed={view === v} title={`${title} (F3: the next view)`} onClick={() => goView(v)}><Icon name={icon} size={13} />{text}</button>;
   return (
-    <div className="trk-view" role="group" aria-label="Edit or Live">
-      {b('edit', 'Edit', 'pencil', 'Write the song: its scenes and patterns (F3)')}
-      {b('live', 'Live', 'grid', 'Play it live: every pattern a clip to start by hand, the sounds changed as they play (F3)')}
+    <div className="trk-view" role="group" aria-label="View">
+      {b('edit', 'Edit', 'pencil', 'Write the song in rows: its scenes and patterns')}
+      {b('roll', 'Piano roll', 'piano', 'Draw the song: the notes of a voice level with the keys of a piano, the other voices\' shaded behind them')}
+      {b('live', 'Live', 'grid', 'Play it live: every pattern a clip to start by hand, the sounds changed as they play')}
     </div>
   );
 }
 
 // ---- what the keys do -----------------------------------------------------------------------------------------------
 function Hand() {
-  const octave = useTracker(s => s.octave), step = useTracker(s => s.step), follow = useTracker(s => s.follow);
+  const octave = useTracker(s => s.octave), step = useTracker(s => s.step), follow = useTracker(s => s.follow), roll = useTracker(s => s.view === 'roll'), what = roll ? 'roll' : 'pattern', stays = roll ? 'where it is' : 'where the cursor is';
   return (
     <>
       <Stepper label="Octave" title="The octave the computer's keys play in (the , and . keys; the wheel turns it too)" value={octave} min={0} max={7} onSet={v => setPref('octave', v)} />
-      <Stepper label="Step" title="The rows the cursor goes down after a note is written; 0: it stays" value={step} min={0} max={16} onSet={v => setPref('step', v)} />
-      <button className={cx('trk-tool', follow && 'on')} aria-pressed={follow} aria-label="Follow the song" title={follow ? 'The pattern follows the song as it plays: click to stay where the cursor is' : 'The pattern stays where the cursor is: click to follow the song as it plays'} onClick={() => setPref('follow', !follow)}><Icon name="tocursor" size={15} /></button>
+      {!roll && <Stepper label="Step" title="The rows the cursor goes down after a note is written; 0: it stays" value={step} min={0} max={16} onSet={v => setPref('step', v)} />}
+      <button className={cx('trk-tool', follow && 'on')} aria-pressed={follow} aria-label="Follow the song" title={follow ? `The ${what} follows the song as it plays: click to stay ${stays}` : `The ${what} stays ${stays}: click to follow the song as it plays`} onClick={() => setPref('follow', !follow)}><Icon name="tocursor" size={15} /></button>
     </>
   );
 }

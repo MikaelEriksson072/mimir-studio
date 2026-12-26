@@ -11,6 +11,7 @@ import {
 import { edit, setPref, trk, useTracker, useTrkNow } from '../../store/tracker';
 import { bringFiles, openPresets, pickInstrument, pickSound as pick, pickSounds, playOwn, readAll, saveInstrument, takesFile, useRawSounds, useTrkPresets, type PresetsFor } from '../../lib/tracker-bring';
 import { instrumentPath, instrumentWords, samplePath, soundingInstruments } from '../../lib/tracker-instruments';
+import { rollHere, rollInstrument, useRoll } from '../../lib/tracker-roll';
 import { bytesText, sampleSize } from '../../lib/tracker-samples';
 import { backToKeys, inField, trkColour, trkUi } from '../../lib/tracker-ui';
 import type { MenuItem } from '../../lib/types';
@@ -38,6 +39,8 @@ function markedFor(kind: Kind): TrkRange | null {
   if (!r || (kind === 'sample' ? r.toCh < last : r.fromCh === last)) return null;
   return kind === 'sample' ? { ...r, fromCh: last } : { ...r, toCh: Math.min(last - 1, r.toCh) };
 }
+/** how many notes are marked in the piano roll that an instrument (a sample) can be given to */
+const rollMarked = (kind: Kind): number => (trk().view === 'roll' && rollHere().samples === (kind === 'sample') ? useRoll.getState().at.length : 0);
 function useInMarked(kind: Kind, n: number): void {
   const { song, scene } = trk(), range = markedFor(kind);
   if (!range) return;
@@ -76,10 +79,11 @@ function duplicate(kind: Kind, n: number): void {
 }
 
 function rowMenu(kind: Kind, n: number, onRename: () => void, onPresets: () => void): MenuItem[] {
-  const { song } = trk(), uses = trkCountUses(song), used = (kind === 'instrument' ? uses.instruments : uses.samples)[n - 1] ?? 0;
+  const { song } = trk(), uses = trkCountUses(song), used = (kind === 'instrument' ? uses.instruments : uses.samples)[n - 1] ?? 0, notes = rollMarked(kind);
   const x = kind === 'instrument' ? song.instruments[n - 1] : song.samples[n - 1];
   return [
     { header: `${x?.name || `${kind} ${hex2(n)}`}: ${used ? `${plural(used, 'note')} use${used === 1 ? 's' : ''} it` : 'no note uses it'}` },
+    ...(notes ? [{ label: `Use this ${kind} in the marked ${notes === 1 ? 'note' : 'notes'}`, icon: 'check' as const, run: () => rollInstrument(n) }, { sep: true as const }] : []),
     ...(markedFor(kind) ? [{ label: `Use this ${kind} in the marked rows`, icon: 'check' as const, run: () => useInMarked(kind, n) }, { sep: true as const }] : []),
     { label: 'Rename…', key: 'F2', icon: 'pencil', run: onRename },
     { label: 'Duplicate', icon: 'copy', run: () => duplicate(kind, n) },

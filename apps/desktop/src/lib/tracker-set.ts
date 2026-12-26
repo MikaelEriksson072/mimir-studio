@@ -63,7 +63,7 @@ trkSets({
     if (!rows && !t.sound.samples) { trkUi.toast('Nothing was played, so there is no set to keep', 'info'); told(null); return; }
     const take: Take = { ...t, id: ++ids, rows, bar: song.bar, added: false, saved: false, stem: cleanStem(name ? stemOf(name) : song.title) || 'song' };
     useTakes.setState(s => ({ list: [take, ...s.list.filter(x => !kept(x) || x.id === s.saving?.id)] }));
-    if (trk().view !== 'live') trkUi.toast(`The set is recorded: ${takeLength(take)}. It waits at the foot of the live view (F3)`, 'ok');
+    if (trk().view !== 'live') trkUi.toast(`The set is recorded: ${takeLength(take)}. It waits at the foot of the live view`, 'ok');
     told(take);
   },
   full: s => trkUi.toast(`The sound of the set is ${timeText(s)} long, the most that is kept: what you play now is not in it. The notes go on being recorded`, 'warn'),

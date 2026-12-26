@@ -31,9 +31,11 @@ A few words that are used all through this part:
    sound to hear it, and **Add** to have it in the song. Close the box with `Esc`.
 4. **Play it.** The computer's keys are a piano: `Z` `X` `C` `V` `B` `N` `M` are the white keys of one octave. Each note
    is written at the cursor too, which moves down a row. `Delete` clears a row.
-5. **Only try.** To play without writing, press `F4`: the red dot (**Write notes**) goes out. `F4` lights it again.
-6. **Hear it.** `F1` plays the song from the start. Notes you play while it goes are written where they sound.
-7. **Save it.** `Ctrl+S`.
+5. **Or draw it.** `F3` opens the [piano roll](#the-piano-roll). Click where a note is to be, and drag it to where it
+   sounds right. `Space` plays the scene round and round while you draw.
+6. **Only try.** To play without writing, press `F4`: the red dot (**Write notes**) goes out. `F4` lights it again.
+7. **Hear it.** `F1` plays the song from the start. Notes you play while it goes are written where they sound.
+8. **Save it.** `Ctrl+S`.
 
 ## The window
 
@@ -59,8 +61,8 @@ callouts:
 6. **The designer** — the instrument that is picked, as panels with handles.
 7. **The piano** — which channel the keys play, the octave and MIDI.
 
-There are two views, and `F3` goes between them: **Edit**, shown here, to write the song, and [Live](#the-live-view), to
-play it. The song goes on when you change view.
+There are three views, and `F3` goes round them: **Edit**, shown here, to write the song in rows; the
+[Piano roll](#the-piano-roll), to draw it; and [Live](#the-live-view), to play it. The song goes on when you change view.
 
 It also goes on when you show another tab of Mimir. To stop it from there, point at the **SidTracker** tab and press
 **Stop** in the box that opens. A program running in Mimir's C64 is silent while SidTracker plays.
@@ -78,7 +80,7 @@ callouts:
 5. Write notes
 6. the place in the song
 7. the tempo
-8. Edit and Live
+8. the three views
 9. Octave
 10. Step
 11. Follow the song
@@ -97,7 +99,7 @@ callouts:
 5. **Write notes** (`F4`) — what you play is written in the pattern.
 6. **The place** — the scene, the bar and the beat, and the time.
 7. **Tempo** — see [below](#tempo).
-8. **Edit** and **Live** (`F3`).
+8. **Edit**, **Piano roll** and **Live** — the three views (`F3`: the next one, `Shift+F3`: the one before).
 9. **Octave** — the octave of the lower row of keys, 0 to 7.
 10. **Step** — how many rows the cursor goes down after a note, 0 to 16.
 11. **Follow the song** — the patterns follow what plays. Click it off to work in one place while the song goes on.
@@ -227,6 +229,134 @@ foot has a slider for each value.
 | `Fxx` | Speed | `xx` frames a row, 3 or more |
 
 In the **Samples** channel only `D`, `E` and `F` work.
+
+## The piano roll
+
+`F3` from **Edit**, or **Piano roll** in the bar. Here the notes are blocks: higher up is a higher note, further to the
+right a later one, and a block is as long as its note sounds. Each voice has a piano roll of its own, and the notes of
+the other voices are shaded behind it. It is the same song as in **Edit**: what you draw here is in the rows there.
+
+<!-- shot: sidtracker-roll
+setup: window 1480 × 920; the demo song, scene 3, stopped; Piano roll; voice 3, one of its notes clicked
+area: the piano roll
+callouts:
+1. the voices
+2. the eye
+3. the tools
+4. the grid
+5. Quantize
+6. closer and further away
+7. the whole scene
+8. the bars and the line
+9. the keys
+10. a note that is marked
+11. a note of another voice
+12. the foot
+-->
+![The piano roll of voice 3 in the demo song, the notes of voices 1 and 2 shaded behind](images/sidtracker-roll.png)
+
+1. **The voices** — click one to draw in it. `Tab` goes to the next. **M** and **S** mute a voice, or play only it. At
+   the right end is the pattern that is drawn in, and three dots with its menu.
+2. **The eye** — hides the notes of a voice, or shows them again.
+3. **The tools** — see [below](#the-tools).
+4. **Grid** — the lines that notes are drawn, moved and cut on. Hold `Alt` to go by single rows.
+5. **Quantize** — puts notes [on the beat](#quantize).
+6. **Further away** and **Closer** — how much of the scene is seen; `Ctrl` and the wheel do the same. **Whole scene**
+   shows all of it. The last button shows the instrument's designer (`F7`), which is folded away here until you ask for
+   it.
+7. **The whole scene, small** — drag its frame to go to another place, or an end of the frame to see more or less.
+8. **The bars** — click to put the line there. Notes you play on the keys are written at the line. Double-click plays
+   from there.
+9. **The keys** — press them to hear a note, or slide over them. The wheel goes to higher and lower notes, with
+   `Shift` along the scene. A chip at the edge says when there are notes higher up or further down; click it to go
+   there.
+10. **A marked note** — what the foot, the arrow keys and `Delete` work on.
+11. **A note of another voice** — with **Select**, a click goes to that voice.
+12. **The foot** — what is marked and what can be done with it. With nothing marked: the voice, the sound of the next
+    note and how long it will be. At its right end it says what the mouse does where it points.
+
+### Drawing notes
+
+- **Click** where a note is to be. It has the instrument that is picked in the list, and is as long as the last one, at
+  first a beat. **Drag sideways** as you draw to make it longer, or **up and down** for another pitch.
+- **Drag a note** to move it, and **its right end** to make it longer or shorter. **`Shift`+drag** makes a copy.
+- **The right button** takes a note away. Drag it, and all the notes it goes over go.
+- **Click a note** to mark it and hear it. The next note you draw has its instrument and its length.
+- `Esc` while you drag puts everything back. `Ctrl+Z` takes back what is done.
+
+A voice plays one note at a time. A note that begins inside another one ends it there, and one that begins in the same
+place takes its place, which the foot says. When you have drawn it there, two buttons help: **to Voice 2** puts the new
+note in a voice that is silent there and brings the old one back, and **Chord sounds…** opens the ready-made sounds that
+play a chord with one voice. Notes you only drag over come back as you go on.
+
+A new song's scene is 64 rows, which is four bars, and a new scene is as long as the one it is put after. For eight bars,
+type 128 over the 64 at the scene's name in the list of scenes, or press **Make it 8 bars** when **Duplicate** has no
+room left. A pattern that is shorter than its scene goes round, and the rounds after the first are dashed. **Length** in
+the menu of the three dots makes it as long: **128 rows** with empty rows, **Double** with the same notes once more.
+
+### The tools
+
+| Tool | What it does |
+|---|---|
+| **Draw** | Draws, moves and makes longer, as above. |
+| **Paint** | Drag: a note on every line of the grid, all of the same pitch. Good for hi-hats and for a bass that pumps. |
+| **Select** | Drag a frame round notes to mark them. |
+| **Split** | Click a note to cut it in two. |
+| **Erase** | Click a note, or drag over several, to take them away. |
+
+You seldom need to change tool: with any of them `Ctrl`+drag draws a frame, `Ctrl`+click marks one more note, and the
+right button erases. `Esc` goes back to **Draw**; with **Select** it first takes the marking away.
+
+What is marked is moved, made longer and copied together, and the foot has more:
+
+- **Delete** and **Duplicate** (the notes once more right after, in the same place of the beat, instead of what is
+  there).
+- **Pitch** and **Length**, a step at a time. The arrow keys move the notes along the grid too. A step that one of them
+  has no room for is not taken, and the foot says why.
+- **Give it** or **Give them** another instrument: mark first, then pick it in the list, and the button has its name. (A
+  click on a note picks the note's own instrument there.)
+- For one note **Command…**: a slide, a vibrato and the other [commands](#commands).
+- For several **Join** (one note of them all), **Fill gaps** (each as long as to the next one, the voice's last one to
+  the pattern's end) and **Copy**.
+
+`Ctrl+V` puts the copy in with its first note at the line, or in **Edit** at the cursor. For a bar that begins with a
+rest use **Duplicate**: it keeps the place in the beat. Rows that are copied in **Edit** can be put in here too, as
+notes, with the empty rows they begin with.
+
+### Quantize
+
+Notes that are played by hand seldom stand right on the beat. **Quantize** moves each one to the nearest line of a grid
+of its own. They are as long as before, and one that went on to the next note still does.
+
+1. Point at **Quantize**: outlines show where the notes would go.
+2. Click. All the voice's notes in the scene are moved; with two or more marked, only those.
+3. The arrow beside it has the other grids, from single rows to whole bars, and says how many notes each would move.
+
+`Ctrl+Q` does the same again. A voice plays one note at a time, so where two notes would come to the same line, the
+nearer one gets it and the other stays where it is; the foot says so.
+
+### Play as you draw
+
+- `Space` plays the scene round and round, and the view goes along, a page at a time. As soon as you click in it, it
+  stays where you are. **Back to the song** lets it go along again.
+- With **Write notes** (`F4`) on, what you play on the keys while the song goes is written where it sounds. A voice with
+  no pattern gets one. With the song stopped a note is written at the line, which goes on by its length.
+- `1`, `=` or `CapsLock` ends the note at the line, and `Backspace` takes the one before the line away.
+
+### What the drawing tells
+
+- **Dashed notes**: the pattern is shorter than the scene and goes round. What you draw in one round is heard in all.
+- **A hollow note at the left edge** began in the scene before. Click it for **Go there** and **End it here**.
+- **A note with an open right end** sounds on into what comes after the pattern. Drag an end past the pattern's end for
+  that.
+- **A mark at a note's foot** is a command.
+- **in 3 places** beside the pattern's name: what you draw is heard in all of them. Click it for a copy of its own.
+- **The lane at the bottom** has the samples. In **Samples** itself each sample has a line of its own instead of the
+  keys, and the voices are in lanes under them. **Paint** goes round the hits that are there: samples are played one at
+  a time.
+
+The SID has no strength for single notes, so there is no lane for it. How loud a note is comes from its instrument's
+envelope, or from the commands `5` and `6`.
 
 ## Scenes
 
@@ -481,9 +611,10 @@ The strip at the foot has the keys that play and the channel they play on.
 
 - **Keys play** — choose a voice, or **S** for the samples. Click several, and a chord you play is shared out among
   them.
-- **Octave** — also `,` and `.` in the patterns and in Live.
+- **Octave** — also `,` and `.`, in all three views.
 - **MIDI** — turn it on, and your MIDI keyboard plays as the keys do. Middle C (key 60) is `C-4`.
-- The arrow folds the piano away. The computer's keys still play. In Live it is folded until you press the arrow.
+- The arrow folds the piano away. The computer's keys still play. In the piano roll and in Live it is folded until you
+  press the arrow.
 
 | On the MIDI device | What it does |
 |---|---|
@@ -509,8 +640,8 @@ kept for all your songs.
 
 ## The Live view
 
-`F3`, or **Live** in the bar. The song's scenes are now rows of pads: a pad is one channel's pattern, a *clip*. Clips
-from different scenes can play together, and each starts in time.
+**Live** in the bar, or `F3` until it is there. The song's scenes are now rows of pads: a pad is one channel's pattern,
+a *clip*. Clips from different scenes can play together, and each starts in time.
 
 <!-- shot: sidtracker-live
 setup: window 1480 × 990; the demo song, scene 3 played; Live; 2 bars; the pad of voice 1 in scene 5 clicked
@@ -569,8 +700,8 @@ frame's scene; while something plays it does as **Stop all**: in time, and press
 In a narrow window the head's buttons have shorter names (**Record**, **Write**), or a picture alone.
 
 What you do by hand is not written into the song, except the tempo and, with **Write what I play** on, the notes. Record
-the set to keep the rest. A pitch or a filter that you leave on is heard in Edit too: a button in the bar there says so,
-and a click puts it back.
+the set to keep the rest. A pitch or a filter that you leave on is heard in Edit and the piano roll too: a button in the
+bar there says so, and a click puts it back.
 
 ## Recording a set
 
@@ -714,12 +845,12 @@ callouts:
 In the SidTracker tab the keys are the tracker's, wherever the focus is. Of Mimir's own keys `Ctrl+Shift+P` (the command
 palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work as elsewhere. `F1` plays the song here.
 
-### In both views
+### In all views
 
 | Key | What it does |
 |---|---|
 | `Space` | play, stop |
-| `F3` | Edit or Live |
+| `F3` / `Shift+F3` | the next / previous view: Edit, Piano roll, Live |
 | `Z` … `M`, `Q` … `P` | play notes |
 | `,` / `.` | an octave down / up |
 | `Shift+1` … `Shift+4` | mute a channel (to `Shift+7` with two SIDs) |
@@ -753,6 +884,32 @@ palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work
 | `Ctrl+I` | even out the values between |
 | `Ctrl+↑` / `Ctrl+↓` | a semitone up / down (with `Shift`: an octave) |
 | `Esc` | take the marking away |
+
+### The piano roll
+
+`F1`, `F2`, `Shift+Space`, `F4` and `F6` are as in the patterns.
+
+| Key | What it does |
+|---|---|
+| `Space` | play the scene round and round, stop |
+| `←` `→` | the marked notes a line of the grid; none marked: the line |
+| `↑` `↓` | the marked notes a semitone (with `Shift`: an octave); none marked: scroll |
+| `Shift+←` / `Shift+→` | the marked notes shorter / longer; none marked: the next note |
+| `Delete` | take the marked notes away |
+| `Backspace` | the same; none marked: the note before the line |
+| `1`, `=` or `CapsLock` | end the note at the line |
+| `Enter` | the commands, for a marked note |
+| `Ctrl+A` | mark all the voice's notes |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste at the line |
+| `Ctrl+D` | the marked notes once more after themselves |
+| `Ctrl+Q` | Quantize, as the last time |
+| `Tab` / `Shift+Tab` | the next / previous voice |
+| `Home` / `End` | the line to the start / the end |
+| `PageUp` / `PageDown` | see an octave higher / lower |
+| `Ctrl+PageUp` / `Ctrl+PageDown` | the previous / next scene |
+| `F7` | the instrument |
+| `Alt`, held while you drag | single rows, not the grid |
+| `Esc` | what is dragged goes back; else nothing is marked, and the tool is Draw (from Select: pressed again) |
 
 ### The scenes
 

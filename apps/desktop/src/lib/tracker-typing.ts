@@ -6,22 +6,26 @@ import type { KeyboardEvent as RKeyboardEvent } from 'react';
 import { create } from 'zustand';
 import {
   CMD, LATE_MAX, NOTE_MAX, NOTE_OFF, RESTART_FRAMES, SPEED_MAX, SPEED_MIN, TRK_ATTACK_MS, TRK_COMMANDS, TRK_DECAY_MS, WAVE, emptyRow, isEmptyRow, trkBpm, trkChannels, trkClearSelection, trkClock, trkClonePattern, trkCopy, trkDeleteRow, trkFitRange,
-  trkFrame, trkInsertRow, trkInterpolate, trkAssignPattern, trkNewPatternIn, trkPaste, trkSetRow, trkTranspose, type TrkClip, type TrkPattern, type TrkRange, type TrkRow, type TrkSong,
+  trkFrame, trkInsertRow, trkInterpolate, trkAssignPattern, trkNewPatternIn, trkPaste, trkSetRow, trkTranspose, type TrkBlockClip, type TrkClip, type TrkPattern, type TrkRange, type TrkRow, type TrkSong,
 } from '@mimir/core';
-import { do_, edit, placeIn, trk, useTrkNow, writing, type TrackerState, type TrkCol, type TrkCursor, type TrkMark } from '../store/tracker';
+import { do_, edit, editRow, placeIn, trk, useTrkNow, writing, type TrackerState, type TrkCol, type TrkCursor, type TrkMark } from '../store/tracker';
 import type { TrkNow } from './tracker-audio';
 import { soundsNow, useLive } from './tracker-perform';
 import { trkUi } from './tracker-ui';
 
 /** where a popup opens from, on screen */
 export interface PopAt { left: number; top: number; right: number; bottom: number }
+/** a row of a pattern that a command is chosen for, when it is not the cursor's: a note's in the piano roll */
+export interface CmdPlace { pattern: number; row: number }
 interface TrkEdit {
   /** the song plays on, but the editor was moved by hand: it does not follow until it is asked to */
   free: boolean;
-  clip: TrkClip | null;
-  /** the popups: a pattern chosen for a scene's channel, a command chosen for the cursor's row */
+  /** What was copied: rows, with the instrument that was named before them; or notes, in the piano roll. And whether it is
+   *  the samples' channel's. */
+  clip: TrkClip | null; named: number; notes: TrkBlockClip | null; sampled: boolean;
+  /** the popups: a pattern chosen for a scene's channel, a command chosen for the cursor's row or another one */
   picker: { scene: number; ch: number; at: PopAt } | null;
-  commands: PopAt | null;
+  commands: PopAt & { place?: CmdPlace } | null;
   /** the channel whose pattern's name is being typed, and the scene whose name is */
   naming: number | null; namingScene: number | null;
   /** the designer keeps to the instrument the picked voice sounds with */
@@ -30,11 +34,15 @@ interface TrkEdit {
   begun: TrkSong | null;
 }
 /** what the pattern editor and the arrangement share while they are open */
-export const useTrkEdit = create<TrkEdit>(() => ({ free: false, clip: null, picker: null, commands: null, naming: null, namingScene: null, follows: false, begun: null }));
+export const useTrkEdit = create<TrkEdit>(() => ({ free: false, clip: null, named: 0, notes: null, sampled: false, picker: null, commands: null, naming: null, namingScene: null, follows: false, begun: null }));
+/** something is copied (`samples`: that a channel of that kind can have in the piano roll) */
+export const isCopied = ({ clip, notes, sampled }: TrkEdit, samples = sampled): boolean => !!(clip || notes) && sampled === samples;
 
 export const hex = (v: number, n = 2): string => v.toString(16).toUpperCase().padStart(n, '0');
 /** a length as it is said */
 export const sayRows = (n: number): string => `${n} ${n === 1 ? 'row' : 'rows'}`;
+/** `1 semitone higher`, `3 semitones lower` */
+export const sayMoved = (by: number): string => `${Math.abs(by)} ${Math.abs(by) === 1 ? 'semitone' : 'semitones'} ${by > 0 ? 'higher' : 'lower'}`;
 /** a pattern's number and name as they are shown (the numbers count from 1) */
 export const patternNo = (i: number): string => String(i + 1).padStart(2, '0');
 export const patternName = (p: TrkPattern | undefined, i: number): string => p?.name || `Pattern ${i + 1}`;
@@ -151,9 +159,16 @@ function typeDigit(digit: number): void {
   if (col === 1 || (col === 3 && digit) || col === 4) st.set({ cursor: { ...st.cursor, col: (col + 1) as TrkCol }, mark: null });
   else { st.set({ cursor: { ...st.cursor, col: col === 2 ? 1 : 3 }, mark: null }); onStep(); }
 }
-/** the cursor's row given a command, or its command another value (a drag in the row's line) */
-export const setCommand = (cmd: number): void => { write(cmd ? 'Choose a command' : 'Take out a command', (r, s) => withCmd(r, cmd, s)); };
-export const setArg = (arg: number): void => { write('Change a command', r => (r.cmd ? { ...r, arg } : null), `trk-arg ${Object.values(trk().cursor).slice(0, 2).join(' ')}`); };
+/** The cursor's row given a command, or its command another value (a drag in the row's line); `at`: another row than the
+ *  cursor's. */
+export function setCommand(cmd: number, at?: CmdPlace): void {
+  const what = cmd ? 'Choose a command' : 'Take out a command', { song } = trk();
+  if (at) editRow(at.pattern, at.row, r => withCmd(r, cmd, song), what); else write(what, (r, s) => withCmd(r, cmd, s));
+}
+export function setArg(arg: number, at?: CmdPlace): void {
+  if (at) editRow(at.pattern, at.row, r => (r.cmd ? { ...r, arg } : r), 'Change a command', `trk-arg at ${at.pattern} ${at.row}`);
+  else write('Change a command', r => (r.cmd ? { ...r, arg } : null), `trk-arg ${Object.values(trk().cursor).slice(0, 2).join(' ')}`);
+}
 
 // ---- what is marked, edited -----------------------------------------------------------------------------------------
 export function clearMarked(): void {
@@ -163,13 +178,22 @@ export function clearMarked(): void {
   write('Clear', r => (st.cursor.col === 0 ? { ...r, note: 0, ins: 0 } : st.cursor.col < 3 ? { ...r, ins: 0 } : { ...r, cmd: 0, arg: 0 }));
   onStep();
 }
-export function copyMarked(): void { const st = trk(); useTrkEdit.setState({ clip: trkCopy(st.song, st.scene, range()) }); }
+export function copyMarked(): void {
+  const st = trk(), r = range(), sampled = r.fromCh === trkChannels(st.song) - 1, at = placeIn(st.song, st.scene, r.fromCh, r.fromRow), rows = at ? st.song.patterns[at.pattern].rows : [];
+  // (the last one before them, going round; in the samples' channel only a note names one)
+  const named = [...rows.slice(at?.row ?? 0), ...rows.slice(0, at?.row ?? 0)].reduce((n, x) => (x.ins && (!sampled || (x.note > 0 && x.note <= NOTE_MAX)) ? x.ins : n), 0);
+  useTrkEdit.setState({ clip: trkCopy(st.song, st.scene, r), named, notes: null, sampled });
+}
 export function cutMarked(): void { copyMarked(); const st = trk(); edit('Cut', s => trkClearSelection(s, st.scene, range())); }
+/** how notes that were copied in the piano roll are put in at the cursor (tracker-roll.ts knows) */
+let pasteNotes = (): void => undefined;
+export const notesPasted = (f: () => void): void => { pasteNotes = f; };
 /** What was copied put at the cursor (a mark: at its corner), and the cursor under it, so that it can be put again. */
 export function pasteHere(): void {
-  const st = trk(), { clip } = useTrkEdit.getState(), n = clip?.channels[0]?.length ?? 0;
-  if (!clip || !n) { trkUi.toast('Nothing is copied yet: mark rows and press Ctrl+C.', 'info'); return; }
+  const st = trk(), { clip, notes } = useTrkEdit.getState(), n = clip?.channels[0]?.length ?? 0;
+  if (!notes && !n) { trkUi.toast('Nothing is copied yet: mark rows and press Ctrl+C.', 'info'); return; }
   const r = range(), rows = st.song.scenes[st.scene].rows;
+  if (!clip) { goTo({ ch: r.fromCh, row: r.fromRow, col: 0 }); pasteNotes(); return; }
   edit('Paste', s => trkPaste(s, st.scene, r.fromCh, r.fromRow, clip));
   goTo({ ch: r.fromCh, row: r.fromRow + n < rows ? r.fromRow + n : st.cursor.row, col: 0 });
 }
@@ -413,6 +437,23 @@ export function soundingAt(now: Parameters<typeof soundsAt>[0], song: Parameters
   if (!song.scenes[now.scene]) return null;
   const at = soundsAt(now, song, last && song.scenes[last.scene] ? last : null);
   return at && { scene: at.scene, row: Math.min(at.row, song.scenes[at.scene].rows - 1) };
+}
+/** Edit and the piano roll go along with the song: the scene that sounds is the one that is shown, and with `line` the
+ *  cursor is at the row that sounds. `draw` is told of each step, with where the song is (null: nothing of the arrangement
+ *  sounds) and the same again while the editor goes along with it. `again`: told once more, as something else is shown. */
+export function alongSong(draw: (now: TrkNow, last: SongPlace | null, go: SongPlace | null) => void, line = true): { again: () => void; off: () => void } {
+  let last: SongPlace | null = null, was = useTrkNow.getState().mode;
+  const step = () => {
+    const n = useTrkNow.getState(), st = trk();
+    last = n.mode === 'song' ? soundingAt(n, st.song, last) : null;
+    if (n.mode !== was) { if (was === 'stop' || n.mode === 'stop') useTrkEdit.setState({ free: false }); was = n.mode; }
+    const go = last && following() ? last : null;
+    if (go && go.scene !== st.scene) { st.set({ scene: go.scene, mark: null, cursor: { ...st.cursor, row: line ? go.row : Math.min(st.cursor.row, st.song.scenes[go.scene].rows - 1) } }); return; }
+    if (go && line && go.row !== st.cursor.row) st.set({ cursor: { ...st.cursor, row: go.row } });
+    draw(n, last, go);
+  };
+  step();
+  return { again: step, off: useTrkNow.subscribe(step) };
 }
 function soundsAt(now: Pick<TrkNow, 'mode' | 'scene' | 'row' | 'count' | 'loop' | 'ended'>, song: Pick<TrkSong, 'scenes' | 'loop'>, last: SongPlace | null): SongPlace | null {
   if (now.mode !== 'song') return null;

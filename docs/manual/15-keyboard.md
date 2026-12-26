@@ -379,21 +379,22 @@ With the SidTracker tab shown, the keys are the tracker's wherever the focus is.
 |---|---|
 | `Z` `S` `X` `D` `C` … `M`, `Q` `2` `W` `3` `E` … `P` | play notes, the second row an octave up |
 | `,` / `.` | an octave down / up |
-| `Space` | play, stop (in Live: where a clip would start; twice: at once) |
-| `F1` / `F2` | play from the start / from the scene (in Edit) |
-| `Shift+Space` | play from the cursor (in Edit) |
+| `Space` | play, stop (in the piano roll: the scene round and round; in Live: where a clip would start; twice: at once) |
+| `F1` / `F2` | play from the start / from the scene (in Edit and the piano roll) |
+| `Shift+Space` | play from the cursor (in Edit) or from the line (in the piano roll) |
 | `Ctrl+Space` | play the scene round and round; in Live, on or off that the song goes on by itself |
-| `F3` | Edit or Live |
+| `F3` / `Shift+F3` | the next / previous view: Edit, Piano roll, Live |
 | `F4` | Write notes, on or off; in Live, record the set |
 | `F6` | to the bar; in Live, write what you play |
-| `F7` | in Live, the instrument shown or folded |
+| `F7` | in the piano roll and in Live, the instrument shown or folded |
 | `Shift+1` … `Shift+4` | mute a channel (to `Shift+7` with two SIDs) |
 | `Ctrl+1` … `Ctrl+4` | hear only that channel |
 | `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | open / save / save the song as |
 | `Ctrl+E` | export the song |
 | `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` | undo / redo |
 
-The keys of the patterns, the scenes, the pads and the designer are in [SidTracker's own table](17-sidtracker.md#keys).
+The keys of the patterns, the piano roll, the scenes, the pads and the designer are in
+[SidTracker's own table](17-sidtracker.md#keys).
 
 ## Lists and dialogs
 

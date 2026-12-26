@@ -10,7 +10,7 @@ import { trk, useTracker } from '../../store/tracker';
 import { addInstrument, addSample, homeNote, homeOctave, pickInstrument, pickSounds, putInstrument, tryOver, trySound, type PresetsFor } from '../../lib/tracker-bring';
 import { instrumentPath, samplePath } from '../../lib/tracker-instruments';
 import { keyNote } from '../../lib/tracker-notes';
-import { backToKeys, inField } from '../../lib/tracker-ui';
+import { backToKeys, inField, putAway } from '../../lib/tracker-ui';
 import { Icon } from '../../lib/icons';
 import { cx, store } from '../../lib/util';
 
@@ -33,7 +33,7 @@ export function TrkPresets({ group: first, replace, top, right, onClose }: Prese
   useEffect(() => { setGroup(first); }, [first]);
   useEffect(() => { box.current?.focus({ preventScroll: true }); return () => { window.clearTimeout(wait.current); tryOver(); backToKeys(); }; }, []);
   useEffect(() => {
-    const away = (e: PointerEvent) => { const t = e.target as Element; if (!box.current?.contains(t) && !t.closest('.trk-ins, .trk-bar, .toasts, .ctx, .modal-back')) onClose(); };
+    const away = (e: PointerEvent) => { const t = e.target as Element; if (!box.current?.contains(t) && !t.closest('.trk-ins, .trk-bar, .toasts, .ctx, .modal-back')) { putAway(e); onClose(); } };
     window.addEventListener('pointerdown', away, true);
     return () => window.removeEventListener('pointerdown', away, true);
   }, [onClose]);

@@ -64,7 +64,7 @@ export const SHOTS: Shot[] = [
       { at: page => bar(page).getByRole('button', { name: 'Write notes' }), place: 'bottom' },
       { at: page => page.locator('.trk-place'), place: 'bottom' },
       { at: page => page.locator('.trk-tempo'), place: 'bottom' },
-      { at: page => bar(page).getByRole('group', { name: 'Edit or Live' }), place: 'bottom' },
+      { at: page => bar(page).getByRole('group', { name: 'View', exact: true }), place: 'bottom' },
       { at: page => page.locator('.trk-bar .trk-step').nth(0), place: 'bottom' },
       { at: page => page.locator('.trk-bar .trk-step').nth(1), place: 'bottom' },
       { at: page => bar(page).getByRole('button', { name: 'Follow the song' }), place: 'bottom' },
@@ -92,6 +92,36 @@ export const SHOTS: Shot[] = [
       { at: page => page.locator('.trk-lane').nth(0), place: 'top', bare: true },
       { at: page => page.locator('.trk-pch[data-ch="2"] .trk-pr').nth(6), place: 'right' },
       { at: page => page.locator('.trk-rl'), place: 'top' },
+    ],
+  },
+  {
+    name: 'sidtracker-roll',
+    start: 'empty',
+    setup: async ({ page }) => {
+      await demoSong(page);
+      await page.getByRole('option', { name: /^Scene 3, / }).click({ position: { x: 14, y: 30 } });
+      await bar(page).getByRole('button', { name: 'Piano roll', exact: true }).click();
+      await page.getByRole('group', { name: 'Voices' }).getByRole('button', { name: /^Voice 3/ }).click();
+      await page.waitForTimeout(300);
+      // (one of its notes: it is marked, and the foot says what can be done with it)
+      await page.locator('.trk-rn').nth(6).click();
+      await page.waitForTimeout(600);
+    },
+    area: page => page.locator('.trk-roll'),
+    pad: 28,
+    callouts: [
+      { at: page => page.locator('.trk-rt-tab.on'), place: 'top' },
+      { at: page => page.getByRole('button', { name: 'Show the notes of Voice 2' }), place: 'top' },
+      { at: page => page.locator('.trk-ro-tools'), place: 'left' },
+      { at: page => page.locator('.trk-ro-gridb'), place: 'bottom' },
+      { at: page => page.locator('.trk-ro-q'), place: 'bottom' },
+      { at: page => page.locator('.trk-ro-zoom'), place: 'bottom' },
+      { at: page => page.locator('.trk-rs > i'), place: 'right' },
+      { at: page => page.locator('.trk-rv-ruler span').nth(1), place: 'right', bare: true },
+      { at: page => page.locator('.trk-rv-keys i', { hasText: 'C4' }), place: 'left' },
+      { at: page => page.locator('.trk-rn.on'), place: 'top' },
+      { at: page => page.locator('.trk-rv-shades i').nth(9), place: 'top' },
+      { at: page => page.locator('.trk-rf'), place: 'top' },
     ],
   },
   {

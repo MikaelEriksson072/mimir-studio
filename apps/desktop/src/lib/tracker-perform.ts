@@ -21,14 +21,19 @@ export interface LiveState {
 export const useLive = create<LiveState>(() => ({ at: { scene: 0, ch: 0 }, x: 0.45, y: 0.5, sweeping: false, stays: false, mode: 1, voices: 0, hold: 0 }));
 const live = useLive.getState;
 type Folds = { view: string; sizes: Record<string, number> };
-/** Whether the instrument at the foot is folded away in the live view: as it was left, and unless the window is high
- *  until it is asked for, as the pads need the height. */
-export const liveFootOff = (s: Folds): boolean => s.view === 'live' && !!(s.sizes.liveFootOff ?? (window.innerHeight < 1000 ? 1 : 0));
-export const foldLiveFoot = (off = !liveFootOff(trk())): void => setPref('sizes', { ...trk().sizes, liveFootOff: off ? 1 : 0 });
-/** Whether the piano is folded away: the live view has a choice of its own, where it is until it is asked for (the
- *  computer's keys play all the same). */
-export const pianoOff = (s: Folds): boolean => !!(s.view === 'live' ? s.sizes.livePianoOff ?? 1 : s.sizes.pianoOff);
-export const foldPiano = (off = !pianoOff(trk())): void => setPref('sizes', { ...trk().sizes, [trk().view === 'live' ? 'livePianoOff' : 'pianoOff']: off ? 1 : 0 });
+/** Whether the instrument at the foot is folded away: in Edit never; live as it was left, and unless the window is high
+ *  until it is asked for, as the pads need the height; in the piano roll, whose notes need it more, until it is asked for. */
+export const footOff = (s: Folds): boolean => (s.view === 'live' ? !!(s.sizes.liveFootOff ?? (window.innerHeight < 1000 ? 1 : 0)) : s.view === 'roll' && !!(s.sizes.rollFootOff ?? 1));
+export const foldFoot = (off = !footOff(trk())): void => { const { view, sizes } = trk(); if (view !== 'edit') setPref('sizes', { ...sizes, [`${view}FootOff`]: off ? 1 : 0 }); };
+/** Whether the piano is folded away: the live view and the piano roll have choices of their own, where it is until it is
+ *  asked for (the computer's keys play all the same). */
+export const pianoOff = (s: Folds): boolean => !!(s.view === 'edit' ? s.sizes.pianoOff : s.sizes[`${s.view}PianoOff`] ?? 1);
+export const foldPiano = (off = !pianoOff(trk())): void => { const { view, sizes } = trk(); setPref('sizes', { ...sizes, [view === 'edit' ? 'pianoOff' : `${view}PianoOff`]: off ? 1 : 0 }); };
+/** Whether the scenes at the left are folded to their numbers: the piano roll has a choice of its own, where they are in a
+ *  narrow window until they are asked for. */
+export const isNarrow = (): boolean => window.innerWidth < 1240;
+export const arrangeOff = (s: Folds, narrow = isNarrow()): boolean => !!(s.view === 'roll' ? s.sizes.rollArrangeOff ?? (narrow ? 1 : 0) : s.sizes.arrangeFolded);
+export const foldArrange = (off: boolean): void => { const { view, sizes } = trk(); setPref('sizes', { ...sizes, [view === 'roll' ? 'rollArrangeOff' : 'arrangeFolded']: off ? 1 : 0 }); };
 
 // ---- which pads play ------------------------------------------------------------------------------------------------
 export const useTrkPads = create<TrkPads>(() => noPads(trkChannels(trk().song)));

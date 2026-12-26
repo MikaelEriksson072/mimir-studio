@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { editDone, setPref, trk, useTracker, useTrkNow } from '../../store/tracker';
 import { bpmAt, bpmText, timeText } from '../../lib/tracker-bar';
 import { clockAt, somePlays, type TrkStart } from '../../lib/tracker-clips';
-import { faster, foldLiveFoot, getReady, liveFootOff, playStop, recordSet, speedsNow, tap, useTrkPads } from '../../lib/tracker-perform';
+import { faster, foldFoot, getReady, footOff, playStop, recordSet, speedsNow, tap, useTrkPads } from '../../lib/tracker-perform';
 import { Icon } from '../../lib/icons';
 import { cx } from '../../lib/util';
 import { TrkClips } from './TrkClips';
@@ -98,8 +98,8 @@ function StartAt() {
 
 /** the instrument that is picked, shown at the foot to be shaped as it plays, or folded away for the pads */
 function Instrument() {
-  const off = useTracker(liveFootOff);
-  return <button className={cx('trk-lv-b wide', !off && 'on')} aria-pressed={!off} aria-label="Show the instrument" title={off ? 'Show the instrument that is picked, to shape it while it plays (F7)' : 'Fold the instrument away: more room for the pads (F7)'} onClick={() => foldLiveFoot(!off)}><Icon name="sliders" size={15} /><span className="trk-lv-name">Instrument</span></button>;
+  const off = useTracker(footOff);
+  return <button className={cx('trk-lv-b wide', !off && 'on')} aria-pressed={!off} aria-label="Show the instrument" title={off ? 'Show the instrument that is picked, to shape it while it plays (F7)' : 'Fold the instrument away: more room for the pads (F7)'} onClick={() => foldFoot(!off)}><Icon name="sliders" size={15} /><span className="trk-lv-name">Instrument</span></button>;
 }
 
 function Overdub() {

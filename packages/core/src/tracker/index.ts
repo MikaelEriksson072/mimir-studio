@@ -4,6 +4,8 @@ export { RESTART_FRAMES, TrkEngine, type TrkMode, type TrkPlace, type TrkSweep, 
 export { songSound, TrkPlayer, wavFile, wavHead, type TrkSound } from './player';
 export { trkPatch, trkPatched, type TrkPatch } from './patch';
 export * from './edit';
+export * from './heard';
+export * from './roll';
 export { trkSongFromTake, trkTakeResult, trkTakeRows, type TrkTakeOptions, type TrkTakeResult } from './take';
 export { newSet, trkSetMoved, trkSetResult, type TrkHand, type TrkSet } from './set';
 export { trkDemoSong } from './demo-song';
