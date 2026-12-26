@@ -389,7 +389,8 @@ Both are curves with handles, played from the start of each note.
 - The flag at the top is the handle the curve goes **round** from. Drag it past the last handle, and the last value
   **stays**.
 - **Shape** has ready-made curves: **Still**, **Rise**, **Fall**, **Up and down**, **Up again and again** and **Pluck**.
-- **Over notes** (pulse width) lets the curve go on from note to note instead of starting over.
+- **Over notes** (pulse width) lets the curve go on from note to note instead of starting over, as long as the notes have
+  the same instrument.
 
 ### Filter
 
@@ -642,7 +643,9 @@ same waveform and note as the original, and **What to know** lists what was left
 
 The patterns are Mimir's own division of the music, not those of the one who made it, and the instruments have made-up
 names. It is still a good way to see how a sound is made: a drum that falls or a swing in the tune's lead is the
-instrument's [pitch curve](#pitch-curve), with handles to go on with.
+instrument's [pitch curve](#pitch-curve), with handles to go on with, and a sound that opens slowly is its curve of pulse
+width, however long the note is. A long slide is written in the rows, as a glide to the note it ends at (`3xx`). A pulse
+width that goes on from one sound into another is lost: in the song each instrument starts its own.
 
 A `.sid` exported from SidTracker is recognised and opens at once, without the box. Its notes and instruments are as
 they were; the names of its patterns, scenes and instruments are not in the file.

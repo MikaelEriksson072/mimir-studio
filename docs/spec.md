@@ -9812,8 +9812,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   Dialogen säger storleken, rasterraderna och var i minnet låten ligger, och spelar filen som den blev.
 - **Import av .sid**: en fil från SidTracker blir låten den gjordes av (`decode-sid.ts`). En annans `.sid` **lyssnas
   av** (`import-*.ts`): registren antecknas ruta för ruta, och noter, rader, mönster, instrument och loopen söks i dem.
-  Rapporten säger hur stor del av rutorna som har rätt ton och vågform: på 243 låtar ur arkivet är medianen 99,3 %, och
-  147 av dem har 99 % eller mer (2026-12-25, med tonhöjdskurvorna; 97,2 % och 58 förut).
+  Rapporten säger hur stor del av rutorna som har rätt ton och vågform: på 243 låtar ur arkivet är medianen 99,5 %, och
+  174 av dem har 99 % eller mer (2026-12-26; 99,3 % och 147 med de första tonhöjdskurvorna, 97,2 % och 58 före dem).
   En ton med frekvensen 0 hörs inte: före röstens första riktiga ton blir den ingen not, efter en ton blir den tystnad,
   med ett eget instrument utan vågform och gate och med testbiten (*Silence*, så att en röst som är synkad till den låter
   rätt och inget dunkar på en 6581; `sounding`, `silence`). Toner som håller gaten en ruta eller mer längre än
@@ -9867,13 +9867,11 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   långsamt glid, också när ett glid redan är framme där dess rad börjar.
   Har en ton ett vibrato som instrumentets kurva inte har där skrivs det som tonens eget kommando (`trkSwayFrom`), i den
   rad där det passar bäst och som varken dess envelop, pulsbredd eller slut behöver; ett steg med en egen ton har inget.
-  Blir ett instrument flera får vart och ett pulsbredden och cutoffen hos sina egna toner, och var långa toners pulsbredd
-  går runt söks också utan det som bara den längsta har på slutet (`roundOf`); en helt annan bredd kostar mer än en strax
-  bredvid, så att bredden inte stannar mitt i de långa. Med kurvorna delar andra toner instrument än
-  förut, och sex regler håller styrkan rätt: en ensam lång ton får en egen gate; en ton som hålls får inget instrument vars
-  egna steg släpper gaten (`dropped`); en bunden nots gate räknas när ljuden
-  jämförs; ett byte av envelop som ingen rad har plats för är ett fel; ett enstaka slag vars instrument öppnar gaten igen
-  klipps; och en ton som slutar på sustain 0 eller 1 kan ha hård start.
+  Blir ett instrument flera får vart och ett pulsbredden och cutoffen hos sina egna toner. Med kurvorna delar andra
+  toner instrument än förut, och sex regler håller styrkan rätt: en ensam lång ton får en egen gate; en ton som hålls
+  får inget instrument vars egna steg släpper gaten (`dropped`); en bunden nots gate räknas när ljuden jämförs; ett
+  byte av envelop som ingen rad har plats för är ett fel; ett enstaka slag vars instrument öppnar gaten igen klipps;
+  och en ton som slutar på sustain 0 eller 1 kan ha hård start.
   På 243 låtar gick rutorna med rätt ton och vågform från 96,5 till 98,2 % (141 låtar bättre, ingen sämre), felen där
   tonhöjden rör sig från 1,24 till 0,38 % av rutorna och tonhöjdens medelfel från 3,6 till 1,6 cent. Av 8 887 toner med ett
   vibrato är 130 utan det i låten, 594 förut. Rutor över 6 dB för starka gick från 0,28 till 0,18 %, för svaga från 1,30 till
@@ -9882,6 +9880,72 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   snitt; låten själv med alla frekvenser ett enda steg högre, som inte hörs, ger redan 1,1. En låt har i snitt 44 instrument (41 förut), 17 av dem med en kurva,
   och importen tar en fjärdedel längre tid. Som `.sid` blev låtarna 7,5 kB i snitt (6,7 förut), och den tyngsta rutan tar 46
   rasterrader i snitt (28 förut) och högst 94, i en låt för två SID:ar.
+  **Pulsbredderna** (`import-pulse.ts`, kurvorna i `import-curve.ts`, 2026-12-25) jämförs efter hur de låter, inte som
+  tal: de fjorton första övertonerna och styrkan av varje bredd. En bredd och det som fattas den till en hel är samma
+  ljud, några hundradelar av en hel är nästan tystnad, och i mitten hörs också en stor skillnad knappt. Med triangeln
+  eller sågtanden bredvid släpper pulsen igenom det som kommer efter bredden, och då är de två olika ljud. Kurvan går
+  genom den mittersta av tonernas bredder i varje ruta, upp till 3000 rutor av en ton, med så få handtag som räcker:
+  ett handtag kostar som 0,3 rutor med ett helt annat ljud. En bredd som spelaren flyttar i små steg är en linje, och
+  var den går runt söks så att längden stämmer på rutan (`trkRounds`), för ett svep kan gå vidare genom hela låten.
+  Går tonerna i ett instrument olika vägar blir det flera instrument (`trkPulseSplit`) när det rättar tio rutor, också
+  för en lång ton ensam. Kommandot 8 håller en bredd bara där den knappt rör sig i tonen och det hörs, jämfört ruta
+  för ruta och över en sekund (`trkPulseHolds`). I Rambo (Ocean) öppnar sig alla tre stämmornas första toner ur
+  bredden 0 under 14 sekunder. De delade instrument med toner som börjar brett, och kommandot 8 höll bredden från
+  deras första rutor, så att de var nästan tysta i den nedskrivna låten, stämma 3 i 52 sekunder. Ett svep som går
+  vidare över tonerna (*Over notes*) gör det bara så länge de har samma instrument: ett som går vidare över flera kan
+  en låt inte säga.
+  **Långa glid** (`import-slide.ts`, 2026-12-25): en rak sträcka av en ton, minst tolv rutor, en och en halv rad och
+  en och en halv halvton, som låten utan den missar i minst åtta rutor, skrivs i raderna: glidets mål som not med
+  kommandot 3 i den fart som är rätt över flest rader (högst 0,12 halvtoner fel när raden är slut), eller kommandot 1
+  eller 2 i var rad där gaten är släppt. Ett glid som vänder är två. För resten av importen står tonen stilla i det.
+  Låten skrivs alltså ned en gång utan och en eller två gånger med (`withSlides`), och den som har minst fel tas: ton,
+  vågform, styrka och filter räknas. Tonens vibrato stannar i glidet (`400`) och går på efter det med ett djup för
+  tonen där: ett vibrato är lika mycket i frekvens, alltså fler halvtoner längre ned. En tonhöjd som är på väg redan
+  före raden, som en trumma som faller, börjar inget glid där. I Rambo var ett jämnt glid från E-0 till G-5 på fyra
+  sekunder förut tre noter med kurvor och språng mellan dem.
+  **Vad som hörs** räknas med SID:ens egna envelopar (2026-12-25). Medan låten spelas in läses deras nivåer på fyra
+  ställen i varje ruta (`TrkRecording.levels`), på de cykler där dess spelare skriver, och låten som skrivs ned räknas
+  som den spelas, med gaten före envelopen (`trkLoudness`). En ton räcker så länge den hörs. En oscillator som står
+  still (frekvensen 0 i minst tre rutor) är tyst också med gaten på, utom en triangel som ringmoduleras (`sings`), och
+  en röst som är tyst men som en annan är synkad till eller ringmoduleras med räknas ändå för sin tonhöjd. En ton som
+  spelaren släcker (ingen vågform, testbiten) medan låtens ännu klingar får releasen 0 (`600`) i raden där (`hushes`).
+  En som släcks av en envelop av ingenting med gaten på (`0000` i BROMANCE) behåller sin egen och är utan vågform från
+  den ruta där den är en fjärdedel så stark (`trace`). Ett kommando för styrkan (5 och 6) står bara kvar där rösten
+  kommer närmare av det, räknat till tonens slut, för `600` till slutet av nästa ton (`stays`). En not som SID:en
+  inget anslag har för är en not ändå, med sin egen tonhöjd. En sustain över nivån är noll för den, som på SID:en.
+  `SidEnvelopes` går över den tid då inget händer i ett steg: 160 000 slumpade skrivningar ger samma nivåer som
+  `SidChip`.
+  **Hur tonerna börjar** (`restarts`, 2026-12-25): de flesta spelare skriver envelopen före gaten, och efter en tömd
+  envelop kommer SID:ens anslag då 33 ms efter den. Låtens spelare skriver gaten först, och anslaget kommer genast.
+  Låten spelas därför på varje sätt som ett instrument kan börja, med de envelopar som dess toner har för sig själva,
+  och det som kommer närmast originalet i styrka tas: med eller utan hård start, med tyst första ruta (*Test bit*;
+  stegen flyttas en ruta) där den är tyst, och för den som har gaten på i en enda ruta med gaten på en ruta eller två
+  till, eller med full sustain och tonens release. Ett sådant anslag kommer när gaten redan är av: står envelopen på 0
+  räknar SID:en ned från 255, och tonen faller från full nivå med sin release (`flipped`); står den inte där hörs
+  tonen inte alls. Ett ljud som faller till intet med gaten på kan på samma sätt få sin decay som release. Ett sätt
+  som vilar på den slumpen tas bara om det inte tappar fler toner än det som annars tas, och en ton som inte hörs är
+  dyr (`LOST_NOTE`). Toner som är mycket närmare ett annat sätt får ett eget instrument, i högst tre omgångar, för en
+  ton börjar där den förra slutar. Instrument som ingen rad spelar följer inte med (`heardOnly`).
+  **Filtrets cutoff** (`import-cutoff.ts`) jämförs i oktaver som de hörs, med 6581:ans krokiga kurva (`cutoffHz`), så
+  att de låga blir lika noga som de höga; kurvan görs som pulsbreddens och kan gå runt, och ett instrument vars toner
+  har cutoff som hörs olika delas. Varje SID har sin egen modells kurva. Ett kommando 9 håller cutoffen till nästa ton
+  som leder filtret, och vägs därför mot alla rader dit. En röst som går genom filtret bara en del av en ton får
+  kommandot A där den går in, om det är rätt längre än det är fel. Ut ur filtret tas ingen av ett kommando: `Ax0`
+  lämnar filtret utan sort, och då är alla i det tysta. Raderna kan nu också gå i en takt där var fjärde är en ruta
+  längre eller kortare (5,25 rutor per rad, `candidates`), och var låten går runt prövas genom att spela den vidare så
+  länge inspelningen räcker: är den mer fel då än första gången, i ton, styrka eller filter, går den runt till en
+  senare rad, för en ton som hålls över stället kan ha mer kvar än raderna där säger.
+  På 243 låtar gick rutorna med rätt ton och vågform från 98,2 till 98,6 % i snitt (125 låtar bättre och 14 sämre,
+  mest *starfleet_academy*, från 94,1 till 92,6 %). Av 323 131 toner i låtarnas tre första minuter var 2 219 så gott
+  som borta i den nedskrivna låten, under 15 % så starka, och är nu 197, och de under 40 % gick från 4 510 till 1 478.
+  Rutorna med fel sorts filter gick från 5,2 till 3,8 %, de vars cutoff är mer än en halv oktav fel från 4,9 till
+  1,3 % och de med puls som låter som en annan bredd från 2,7 till 0,6 %. Själva ljudet genom samma SID, nu med låtens
+  egna skrivningar på sina cykler, kom närmare i 212 låtar och längre ifrån i ingen, från 2,90 till 2,32 dB i snitt. I
+  Rambo gick rutorna med fel pulsbredd på stämma 3, från sekund 14 till 52, från 45 till 1 %, och glidets medelfel på
+  stämma 1 från 0,19 till 0,02 halvtoner. En låt har i snitt 52 instrument (44 förut) och är 9,0 kB som `.sid` (7,5
+  förut), och den tyngsta rutan tar 46 rasterrader i snitt och högst 103. Rambo skrivs ned på 1,2 s (0,4 förut) och
+  The Last Ninja 1 på 4,1 (3,6 förut). Kvar är det som en låt inte kan säga: ett svep av pulsbredden över flera
+  instrument, två anslag i samma rad och en annan sorts filter i enstaka rutor.
   Det är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
 - **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
   inget; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, låtar för
@@ -9890,7 +9954,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
 - **Prövat**: core `tracker-engine.test.ts`, `tracker-edit.test.ts` (300 slumpade livespelningar som låt igen,
   register för register), `tracker-set.test.ts` (en spelning medan låten ändras), `tracker-6510.test.ts` (slumpade
   låtar, också med tonhöjdskurvor och glid under dem, 6510:an mot motorn, i Sindris C64 med samplingar),
-  `tracker-import.test.ts` (i *the pitch curves of a .sid* är tonhöjden mätt i cent), `tracker-presets.test.ts`,
+  `tracker-import.test.ts` (tonhöjden mätt i cent, pulsbredden som den låter, styrkan mot SID:ens egna nivåer),
+  `tracker-presets.test.ts`,
   `tracker-patch.test.ts`, `psid.test.ts`; appens `tracker-*.test.ts` (tangenterna, var fokus än är, workern och dess
   inspelning, spelningens ljud och scener, MIDI, det hållna, filerna, det som ritas), `save-parts.test.ts` och
   `sid-out.test.ts`; `e2e/sidtracker.spec.ts` (en ny låt och kortet; tangenterna med fokus utanför och stoppet från en
@@ -9898,7 +9963,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   livevyn; en spelning inspelad, dess `.wav` och dess scen; låten i biblioteket; en annans `.sid`). Mot VICE 3.10 (reSID, 8580): demolåtens
   `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda med trackerns eget ljud: varje oktavband inom
   0,2 dB. Tre nedskrivna låtar med tonhöjdskurvor som `.prg` (VICE:s `-sounddev dump`, varje skrivning till SID:en): samma
-  register som motorn i alla 1 368 rutor, varav kurvorna ändrar upp till 604.
+  register som motorn i alla 1 368 rutor, varav kurvorna ändrar upp till 604. Så också Rambo i 9 509 rutor och två
+  låtar till i 2 890 var (2026-12-26).
 
 ## 11. Kick Assembler-generatorn
 

@@ -7,8 +7,9 @@
  * A curve costs something for each of its handles, as a step does, and what is wrong in the notes costs more the further off
  * it is: the cheapest of a few ways is taken, so an instrument that is right without a curve has none.
  */
-import { BEND_MAX, curveAt, POINTS_MAX, SEGMENT_FRAMES_MAX, STEP_FRAMES_MAX, trkFrequencies, type TrkCurve, type TrkInstrument, type TrkStep } from './song';
-import type { TrkHeardNote, TrkKind, TrkVoiceTrace } from './import-voice';
+import { BEND_MAX, curveAt, STEP_FRAMES_MAX, trkFrequencies, type TrkCurve, type TrkInstrument, type TrkStep } from './song';
+import { trkFill as fill, trkFitted, trkLine, trkMiddle as middle, type TrkFitted, type TrkLine, type TrkMeasure, type TrkRound } from './import-curve';
+import { trkAbove, trkDepth, type TrkHeardNote, type TrkKind, type TrkVoiceTrace } from './import-voice';
 
 /** the frames of a note that are looked at */
 const LOOK = 500;
@@ -18,8 +19,6 @@ const EACH = 0.6, EACH_SHARE = 0.001;
 const STEP = 0.25;
 /** what an instrument more has to put right, in frames that are another note */
 const PRICE = 16;
-/** the frames a handle may be at that are weighed against each other */
-const PLACES_MAX = 72;
 
 /** How far off a pitch may be, in semitones, and cost nothing: more where it goes `by` more than half of one a frame, for
  *  how far a fast fall has come in a frame is not heard as a pitch. */
@@ -36,12 +35,7 @@ interface Track { note: TrkHeardNote; t: number[]; tied: number[]; own: number[]
 /** the pitches of an instrument's notes at a frame: over the note itself, over C-0; and what a vibrato is there, as a part
  *  of what it is at the note itself: the engine adds the same to the frequency whatever the pitch is */
 interface Seen { rel: number[]; own: number[]; gain: number[] }
-/** a line through them: the middle one at each frame, how many say so, and where it is noise */
-interface Line { y: Float64Array; w: Float64Array; noise: Uint8Array }
-interface Fitted { curve: TrkCurve; cost: number }
 interface Way { steps: TrkStep[]; loop: number; sway: boolean; curve: TrkCurve | null; loss: number; cost: number }
-
-const middle = (a: number[]): number => { const s = a.slice().sort((x, y) => x - y); return s.length & 1 ? s[s.length >> 1] : (s[s.length >> 1] + s[(s.length >> 1) - 1]) / 2; };
 
 /** which step each frame has, -1: the frame of the test bit */
 function stepsAt(test: boolean, steps: readonly TrkStep[], loop: number, n: number): Int16Array {
@@ -65,11 +59,12 @@ function trackOf(v: TrkVoiceTrace, n: TrkHeardNote, i: TrkInstrument, at: Int16A
   // (it is heard a little longer than its length says, where it is let go for the next one)
   for (let t = 0; t < Math.min(lengthOf(n), at.length); t++) {
     while (k < n.ties.length && n.ties[k].frame + n.ties[k].frames <= t) up = n.ties[k++].shift;
-    const late = t === 0 && !n.count[0] && v.level[n.from] > 0, step = i.steps[at[t]];
+    // (in a slide the instrument stands still)
+    const slides = k < n.ties.length && n.ties[k].slides && t >= n.ties[k].frame, late = (t === 0 && !n.count[0] && v.level[n.from] > 0) || slides, step = i.steps[at[t]];
     if (!(t < n.len ? n.count[t] || late : v.level[n.from + t]) || at[t] < 0 || (v.ctrl[n.from + t] ^ step.wave) & 0xf0) continue;
     let p = late ? step.pitch + (step.abs ? 0 : n.base + i.tune / 32) : v.pitch[n.from + t];
     if (!late && step.pitch + (step.abs ? 0 : n.base) >= 95) p += short;
-    x.t.push(t); x.tied.push(p - up); x.own.push(p);
+    x.t.push(t); x.tied.push(slides ? p : p - up); x.own.push(p);
   }
   return x;
 }
@@ -89,23 +84,16 @@ function swayOf(v: TrkInstrument['vibrato'], n: number): Float64Array {
 
 /** what the notes have over these steps (and the vibrato `sway`, which a step with a pitch of its own does not have), in semitones */
 const over = (s: Seen, j: number, step: TrkStep, tune: number, sway: number): number => (step.abs ? s.own[j] : s.rel[j] - tune - sway * s.gain[j]) - step.pitch;
-function lineOf(seen: readonly Seen[], steps: readonly TrkStep[], at: Int16Array, tune: number, sway: Float64Array | null): Line {
-  const n = at.length, l: Line = { y: new Float64Array(n), w: new Float64Array(n), noise: new Uint8Array(n) };
+function lineOf(seen: readonly Seen[], steps: readonly TrkStep[], at: Int16Array, tune: number, sway: Float64Array | null): TrkLine {
+  const n = at.length, l = trkLine(n);
   for (let t = 0; t < n; t++) {
     const s = seen[t];
     if (!s.rel.length) continue;
     const step = steps[at[t]];
-    l.w[t] = s.rel.length; l.noise[t] = step.wave & 0x80 ? 1 : 0;
+    l.w[t] = s.rel.length; l.how[t] = step.wave & 0x80 ? 1 : 0;
     l.y[t] = middle(s.rel.map((_, j) => over(s, j, step, tune, sway ? sway[t] : 0)));
   }
   return fill(l);
-}
-/** frames nothing is known of lie between those beside them */
-function fill(l: Line): Line {
-  let was = -1;
-  for (let t = 0; t < l.y.length; t++) if (l.w[t]) { for (let i = was + 1; i < t; i++) l.y[i] = was < 0 ? l.y[t] : l.y[was] + (l.y[t] - l.y[was]) * (i - was) / (t - was); was = t; }
-  for (let i = was + 1; i < l.y.length; i++) l.y[i] = was < 0 ? 0 : l.y[was];
-  return l;
 }
 /** what these steps and this curve cost in all the notes */
 function lossOf(seen: readonly Seen[], steps: readonly TrkStep[], at: Int16Array, tune: number, sway: Float64Array | null, curve: TrkCurve | null): number {
@@ -120,52 +108,18 @@ function lossOf(seen: readonly Seen[], steps: readonly TrkStep[], at: Int16Array
 }
 
 // ---- a line as a curve ----------------------------------------------------------------------------------------------
-/** The frames a handle may be at: those that stand out of the line between the ones beside them. In a long line with much
- *  in it they stand out more. */
-function places(l: Line, a: number, b: number, end: number): number[] {
-  const value = (t: number) => (t === b ? end : l.y[t]);
-  for (let near = 0.025; ; near *= 1.6) {
-    const keep = [a, b];
-    for (let i = 0; i + 1 < keep.length && keep.length <= PLACES_MAX;) {
-      const p = keep[i], q = keep[i + 1], u = value(p), v = value(q);
-      let far = 0, at = -1;
-      for (let t = p + 1; t < q; t++) { if (!l.w[t]) continue; const d = Math.abs(l.y[t] - (u + (v - u) * (t - p) / (q - p))) - (l.noise[t] ? Math.max(0.35, near) : near); if (d > far) { far = d; at = t; } }
-      if (at < 0 && q - p > SEGMENT_FRAMES_MAX) at = (p + q) >> 1;
-      if (at < 0) i++; else keep.splice(i + 1, 0, at);
-    }
-    if (keep.length <= PLACES_MAX) return keep;
-  }
-}
-/** The handles from frame `a` to `b` that cost the least with what is wrong between them; the last has the value `end`.
- *  `held`: the last may be before `b`, and the line stands still from there. */
-function through(l: Line, a: number, b: number, end: number, each: number, held: boolean): { at: number[]; cost: number } {
-  const k = places(l, a, b, end), m = k.length, best = new Float64Array(m).fill(Infinity), from = new Int16Array(m), value = (t: number) => (t === b ? end : l.y[t]);
-  best[0] = each;
-  for (let j = 1; j < m; j++) for (let i = j - 1; i >= 0; i--) {
-    const p = k[i], q = k[j], u = value(p), v = value(q), near = free((v - u) / (q - p));
-    if (q - p > SEGMENT_FRAMES_MAX) break;
-    let c = best[i] + each;
-    for (let t = p + 1; t < q && c < best[j]; t++) if (l.w[t]) c += l.w[t] * wrong(l.y[t] - (u + (v - u) * (t - p) / (q - p)), l.noise[t] > 0, near);
-    if (c < best[j]) { best[j] = c; from[j] = i; }
-  }
-  let last = m - 1, cost = best[last];
-  if (held) for (let j = 0; j < m; j++) {
-    let c = best[j];
-    for (let t = k[j] + 1; t <= b && c < cost; t++) if (l.w[t]) c += l.w[t] * wrong(l.y[t] - value(k[j]), l.noise[t] > 0);
-    if (c < cost) { cost = c; last = j; }
-  }
-  const at: number[] = [];
-  for (let j = last; ; j = from[j]) { at.unshift(k[j]); if (!j) break; }
-  return { at, cost };
-}
-/** Where a line may go round: from a frame, after so many, and the frame it is heard to do so to. (What comes after that,
- *  as when a tie starts the vibrato of the tune's player again, is heard in fewer and fewer notes.) */
-interface Round { from: number; length: number; to: number }
-function rounds(l: Line, last: number): Round[] {
-  const found: (Round & { good: number })[] = [], sum = new Float64Array(last + 2);
+/** a pitch in semitones: noise says less of where it is than a note does */
+const PITCH: TrkMeasure = {
+  slack: free, cost: (y, z, how, near) => wrong(y - z, how > 0, near), apart: (y, z, how) => wrong(y - z, how > 0), far: (y, z) => Math.abs(y - z), units: (_, near) => near, least: 0.025, out: (_, how, near) => (how ? Math.max(0.35, near) : near),
+  low: -BEND_MAX / 32, high: BEND_MAX / 32, value: y => Math.max(-BEND_MAX, Math.min(BEND_MAX, Math.round(y * 32))) || 0,
+};
+const fitted = (l: TrkLine, each: number): TrkFitted => trkFitted(l, each, PITCH, rounds);
+/** where a line may go round */
+function rounds(l: TrkLine, last: number): TrkRound[] {
+  const found: (TrkRound & { good: number })[] = [], sum = new Float64Array(last + 2);
   for (let t = 0; t <= last; t++) sum[t + 1] = sum[t] + l.w[t];
   for (let p = 2; p <= Math.min(160, last * 0.75); p++) {
-    let best: (Round & { good: number }) | null = null;
+    let best: (TrkRound & { good: number }) | null = null;
     for (let a = 0; a + p <= last;) {
       let lo = Infinity, hi = -Infinity;
       for (let t = a; t < a + p; t++) if (l.w[t]) { lo = Math.min(lo, l.y[t]); hi = Math.max(hi, l.y[t]); }
@@ -180,37 +134,6 @@ function rounds(l: Line, last: number): Round[] {
   }
   return found.sort((x, y) => y.good - x.good).slice(0, 5);
 }
-/** The curve through a line that costs the least, with a place it goes round from where that is cheaper. */
-function fitted(l: Line, each: number): Fitted {
-  let last = l.y.length - 1;
-  while (last > 0 && !l.w[last]) last--;
-  const v = (y: number) => Math.max(-BEND_MAX, Math.min(BEND_MAX, Math.round(y * 32))) || 0, found = rounds(l, last);
-  for (let price = each; ; price *= 1.5) {
-    const one = through(l, 0, last, l.y[last], price, true);
-    let best: Fitted = { curve: { points: one.at.map(t => ({ t, v: v(l.y[t]) })), loop: -1 }, cost: one.cost };
-    for (const r of found) {
-      // each frame of a round is the middle one of all rounds
-      const { from, length, to } = r, f: Line = { y: new Float64Array(length + 1), w: new Float64Array(length + 1), noise: new Uint8Array(length + 1) };
-      for (let i = 0; i < length; i++) {
-        const all: number[] = [];
-        for (let t = from + i; t < to; t += length) if (l.w[t]) { all.push(l.y[t]); f.w[i] += l.w[t]; if (l.noise[t]) f.noise[i] = 1; }
-        f.y[i] = all.length ? middle(all) : 0;
-      }
-      fill(f);
-      let cost = 0;
-      for (let t = from; t <= last; t++) if (l.w[t]) cost += l.w[t] * wrong(l.y[t] - f.y[(t - from) % length], l.noise[t] > 0);
-      if (cost >= best.cost) continue;
-      const head = from ? through({ ...l, y: Float64Array.from(l.y, (y, t) => (t === from ? f.y[0] : y)) }, 0, from, f.y[0], price, false) : { at: [0], cost: price };
-      // (the end of a round is its beginning, or goes on as it went and leaps back)
-      for (const end of new Set([f.y[0], length > 2 ? 2 * f.y[length - 1] - f.y[length - 2] : f.y[0]])) {
-        const tail = through(f, 0, length, end, price, false), all = cost + head.cost + tail.cost - price;
-        if (all < best.cost) best = { curve: { points: [...head.at.map(t => ({ t, v: v(t === from ? f.y[0] : l.y[t]) })), ...tail.at.slice(1).map(t => ({ t: from + t, v: v(t === length ? end : f.y[t]) }))], loop: head.at.length - 1 }, cost: all };
-      }
-    }
-    if (best.curve.points.length <= POINTS_MAX) return best;
-  }
-}
-
 // ---- steps that follow a pitch on its way ---------------------------------------------------------------------------
 /** The steps with each run of one waveform made one step where a curve says its pitches for less. */
 function joined(seen: readonly Seen[], i: TrkInstrument, at: Int16Array, sway: Float64Array | null, each: number): { steps: TrkStep[]; loop: number } | null {
@@ -239,9 +162,10 @@ function joined(seen: readonly Seen[], i: TrkInstrument, at: Int16Array, sway: F
     const size = end - from, held = b === steps.length && loop < 0, noise = (steps[a].wave & 0x80) !== 0;
     // (a step of a round is heard in each of them, one before it once)
     const again = loop >= 0 && a >= loop ? round : 0, frames = (t: number): Seen[] => { const all: Seen[] = []; for (let u = from + t; u < n; u += again || n) all.push(seen[u]); return all; };
-    const line = (step: (t: number) => TrkStep): { l: Line; loss: number } => {
-      const l: Line = { y: new Float64Array(size), w: new Float64Array(size), noise: new Uint8Array(size).fill(noise ? 1 : 0) };
+    const line = (step: (t: number) => TrkStep): { l: TrkLine; loss: number } => {
+      const l = trkLine(size);
       let loss = 0;
+      if (noise) l.how.fill(1);
       for (let t = 0; t < size; t++) {
         const s = step(t), all: number[] = [];
         frames(t).forEach((x, r) => x.rel.forEach((_, j) => all.push(over(x, j, s, tune, sway ? sway[from + t + r * again] : 0))));
@@ -310,7 +234,7 @@ function groupsOf(i: TrkInstrument, tracks: Track[], at: Int16Array, room: numbe
   for (let t = 0; t < n; t++) if (at[t] >= 0) { own[t] = i.steps[at[t]].abs ? 1 : 0; noise[t] = i.steps[at[t]].wave & 0x80 ? 1 : 0; }
   /** the middle one of these notes at each frame */
   const line = (some: readonly Track[]): Float64Array => {
-    const all: number[][] = Array.from({ length: n }, () => []), l: Line = { y: new Float64Array(n), w: new Float64Array(n), noise };
+    const all: number[][] = Array.from({ length: n }, () => []), l = trkLine(n);
     for (const x of some) for (let j = 0; j < x.t.length; j++) { const t = x.t[j]; all[t].push(own[t] ? x.own[j] : x.tied[j] - x.note.base - tune); }
     all.forEach((a, t) => { if (a.length) { l.w[t] = a.length; l.y[t] = middle(a); } });
     return fill(l).y;
@@ -341,11 +265,14 @@ function groupsOf(i: TrkInstrument, tracks: Track[], at: Int16Array, room: numbe
 }
 
 /** From which of these frames on a note's own vibrato is to be heard over the pitch curve of its instrument, which does not
- *  swing there and in the tune the pitch does (whatever way it goes in a frame). -1: from none of them. */
-export function trkSwayFrom(v: TrkVoiceTrace, n: TrkHeardNote, i: TrkInstrument, starts: readonly number[]): number {
+ *  swing there and in the tune the pitch does (whatever way it goes in a frame), as far as it is heard between its frames `from`
+ *  and `to`. -1: from none of them. */
+export function trkSwayFrom(v: TrkVoiceTrace, n: TrkHeardNote, i: TrkInstrument, starts: readonly number[], from: number, to: number): number {
   if (!n.vibrato || !starts.length) return -1;
-  const len = Math.min(LOOK, lengthOf(n)), turn = n.vibrato.speed * 2, at = stepsAt(i.test, i.steps, i.stepLoop, len), x = trackOf(v, n, i, at, 0), y = new Float64Array(len).fill(NaN);
-  const bend = Float64Array.from(y, (_, t) => curveAt(i.bend, t) / 32), sway = swayOf({ ...n.vibrato, delay: 0 }, len);
+  const len = Math.min(from + LOOK, lengthOf(n), to), turn = n.vibrato.speed * 2, at = stepsAt(i.test, i.steps, i.stepLoop, len), x = trackOf(v, n, i, at, 0), y = new Float64Array(len).fill(NaN);
+  const bend = Float64Array.from(y, (_, t) => curveAt(i.bend, t) / 32), deep = Float64Array.from(y, (_, t) => trkDepth(n, t));
+  /** what a command at frame `from` of the note adds at each frame: it goes on in slides, the same in the frequency */
+  const swayAt = (from: number): Float64Array => { const s = swayOf({ ...n.vibrato!, depth: deep[from], delay: 0 }, len - from), y = new Float64Array(len); s.forEach((x, t) => { y[from + t] = n.vibrato!.at === undefined ? x : x * Math.pow(2, (trkAbove(n, from, true) - trkAbove(n, from + t)) / 12); }); return y; };
   x.t.forEach((t, j) => { const s = i.steps[at[t]]; if (!s.abs && !(s.wave & 0x80)) y[t] = x.tied[j] - s.pitch; });
   /** how far a pitch goes in the frames of one turn from `a` on */
   const swing = (a: number, pitch: (t: number) => number): number => {
@@ -354,8 +281,8 @@ export function trkSwayFrom(v: TrkVoiceTrace, n: TrkHeardNote, i: TrkInstrument,
     return hi < lo ? 0 : hi - lo;
   };
   const turns: { a: number; is: number; has: number }[] = [];
-  for (let a = Math.min(starts[0], n.vibrato.delay); a + turn <= len; a += turn) if (!n.ties.some(t => t.frame < a + turn && t.frame + t.frames >= a)) turns.push({ a, is: swing(a, t => y[t]), has: swing(a, t => bend[t]) });
-  const off = (from: number) => turns.reduce((s, { a, is }) => s + Math.abs(is - swing(a, t => bend[t] + (t > from ? sway[t - from] : 0))), 0);
+  for (let a = Math.max(from, Math.min(starts[0], n.vibrato.delay)); a + turn <= len; a += turn) if (!n.ties.some(t => t.frame < a + turn && t.frame + t.frames >= a)) turns.push({ a, is: swing(a, t => y[t]), has: swing(a, t => bend[t]) });
+  const off = (from: number) => { const sway = from < len ? swayAt(from) : null; return turns.reduce((s, { a, is }) => s + Math.abs(is - swing(a, t => bend[t] + (sway ? sway[t] : 0))), 0); };
   let best = -1, least = off(Infinity) * 0.8;
   starts.forEach((from, k) => {
     let is = 0, has = 0;

@@ -44,6 +44,9 @@ export interface TrkRecording {
   gates: Uint8Array[];
   /** for each SID and row three bytes: how far each voice's envelope was taken up by attacks since the row before, 0-255 */
   rises: Uint8Array[];
+  /** for each SID and row three bytes: how loud each voice's envelope is, 0-255, by the cycles its registers are written in:
+   *  the mean of four places in the row */
+  levels: Uint8Array[];
   /** the most writes to the volume register in a second: more than a few hundred are samples */
   volumeWrites: number;
   /** the tune's memory was the same after row `to` as after `from`: it goes round */
@@ -99,28 +102,45 @@ export function trkRecordSid(sid: Uint8Array, o: TrkRecordOptions = {}): TrkReco
   }
   if (!r) throw new Error(`There is nothing to take from this .sid: ${why || 'song ' + song + ' writes nothing to the SID'}`);
   return {
-    frames: r.frames, rate: r.rate, callsPerFrame: r.callsPerFrame, clock: r.clock, hz: r.hz, sids: head.sids, regs: r.regs, gates: r.gates, rises: r.rises, volumeWrites: r.volumeWrites,
+    frames: r.frames, rate: r.rate, callsPerFrame: r.callsPerFrame, clock: r.clock, hz: r.hz, sids: head.sids, regs: r.regs, gates: r.gates, rises: r.rises, levels: r.levels, volumeWrites: r.volumeWrites,
     loop: r.loop, stop: r.stop, song, songs, title: info.name.trim(), author: info.author.trim(), released: info.released.trim(),
   };
 }
 
-interface Heard { frames: number; rate: number; callsPerFrame: number; clock: 'pal' | 'ntsc'; hz: number; regs: Uint8Array[]; gates: Uint8Array[]; rises: Uint8Array[]; volumeWrites: number; loop: { from: number; to: number } | null; stop: string | null; wrote: boolean }
+interface Heard { frames: number; rate: number; callsPerFrame: number; clock: 'pal' | 'ntsc'; hz: number; regs: Uint8Array[]; gates: Uint8Array[]; rises: Uint8Array[]; levels: Uint8Array[]; volumeWrites: number; loop: { from: number; to: number } | null; stop: string | null; wrote: boolean }
 type Head = ReturnType<typeof trkSidHeader>;
 
 /** the registers as they are written, and the rows kept of them */
 class Rows {
   readonly now: Uint8Array[]; readonly on: Uint8Array[];
-  readonly regs: Uint8Array[]; readonly gates: Uint8Array[]; readonly rises: Uint8Array[];
+  readonly regs: Uint8Array[]; readonly gates: Uint8Array[]; readonly rises: Uint8Array[]; readonly levels: Uint8Array[];
   private readonly env: SidEnvelopes[];
+  /** the places in which the levels are taken, four in a row: how many are done, and what they are together in this row */
+  private places = 0; private readonly sums: Uint16Array[];
   n = 0; wrote = false;
-  constructor(sids: number, rows: number) {
+  /** `frame`: the cycles of a row. `from`: the one from which the first row's writes come */
+  constructor(sids: number, private readonly rows: number, private readonly frame = 0, private readonly from = 0) {
     const make = (k: number) => Array.from({ length: sids }, () => new Uint8Array(k));
-    this.now = make(25); this.on = make(3); this.regs = make(25 * rows); this.gates = make(3 * rows); this.rises = make(3 * rows);
+    this.now = make(25); this.on = make(3); this.regs = make(25 * rows); this.gates = make(3 * rows); this.rises = make(3 * rows); this.levels = make(3 * rows);
     this.env = this.now.map(() => new SidEnvelopes());
+    this.sums = this.now.map(() => new Uint16Array(3));
+  }
+  /** the levels up to a cycle */
+  private hear(to: number): void {
+    for (; this.frame && this.places < this.rows * 4; this.places++) {
+      const at = this.from + (this.places + 1) * this.frame / 4, row = this.places >> 2;
+      if (at > to) return;
+      this.env.forEach((e, s) => {
+        const x = this.sums[s];
+        e.run(at);
+        for (let v = 0; v < 3; v++) { x[v] += e.level[v]; if ((this.places & 3) === 3) { this.levels[s][row * 3 + v] = Math.round(x[v] / 4); x[v] = 0; } }
+      });
+    }
   }
   /** `at`: the cycle it is made in, from the first row's start */
   write(s: number, r: number, v: number, at: number): void {
     if (r > 0x18) return;
+    this.hear(at);
     this.env[s].write(r, v, at);
     const now = this.now[s];
     if (r === 4 || r === 11 || r === 18) { const k = (r - 4) / 7; if (v & 1 && !(now[r] & 1) && this.on[s][k] < 255) this.on[s][k]++; }
@@ -130,6 +150,7 @@ class Rows {
   }
   /** a row is over, at this cycle */
   keep(at: number): void {
+    this.hear(at);
     this.now.forEach((x, s) => {
       const e = this.env[s];
       e.run(at);
@@ -138,7 +159,11 @@ class Rows {
     });
     this.n++;
   }
-  done(rows = this.n): { regs: Uint8Array[]; gates: Uint8Array[]; rises: Uint8Array[]; frames: number } { const three = (a: Uint8Array[]) => a.map(x => x.slice(0, rows * 3)); return { frames: rows, regs: this.regs.map(x => x.slice(0, rows * 25)), gates: three(this.gates), rises: three(this.rises) }; }
+  done(rows = this.n): { regs: Uint8Array[]; gates: Uint8Array[]; rises: Uint8Array[]; levels: Uint8Array[]; frames: number } {
+    const three = (a: Uint8Array[]) => a.map(x => x.slice(0, rows * 3));
+    this.hear(this.from + rows * this.frame);
+    return { frames: rows, regs: this.regs.map(x => x.slice(0, rows * 25)), gates: three(this.gates), rises: three(this.rises), levels: three(this.levels) };
+  }
 }
 
 /** which SID an address is a register of, -1: none. The first is mirrored through $d400-$d7ff where the second is not. */
@@ -220,7 +245,7 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
     }
     return null;
   };
-  const none = (stop: string): Heard => ({ frames: 0, rate: 0, callsPerFrame: 1, clock: 'pal', hz: PAL.clock, regs: [], gates: [], rises: [], volumeWrites: 0, loop: null, stop, wrote: false });
+  const none = (stop: string): Heard => ({ frames: 0, rate: 0, callsPerFrame: 1, clock: 'pal', hz: PAL.clock, regs: [], gates: [], rises: [], levels: [], volumeWrites: 0, loop: null, stop, wrote: false });
   let stop = call(info.init, song, INIT_CYCLES);
   if (stop) return none(`its init ${stop}`);
   // how often play is called: each frame, or as the timer has it that the file says it goes by
@@ -232,7 +257,7 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
   const perSecond = timing.clock / period, whole = framing(perSecond, ntsc), clock = whole?.clock ?? (ntsc ? 'ntsc' : 'pal');
   const rate = whole ? perSecond / whole.calls : timing.clock / timing.frame, perFrame = whole?.calls ?? perSecond / rate;
   const each = everyCall ? 1 : perFrame, frames = Math.ceil(seconds * (everyCall ? perSecond : rate));
-  const all = new Rows(sids.length, frames);
+  const all = new Rows(sids.length, frames, each * period);
   // (what init wrote stands before the first call)
   all.now.forEach((x, s) => x.set(rows.now[s])); all.on.forEach((x, s) => x.set(rows.on[s]));
   all.wrote = rows.wrote;
@@ -267,7 +292,7 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
 /** a tune that starts an interrupt of its own, in Sindri's C64 */
 function inC64(info: PsidInfo, head: Head, song: number, seconds: number): Heard {
   const m = new C64(standInRoms()), sids = head.sids, end = Math.min(0x10000, info.location + info.data.length);
-  const none = (stop: string): Heard => ({ frames: 0, rate: 0, callsPerFrame: 0, clock: 'pal', hz: PAL.clock, regs: [], gates: [], rises: [], volumeWrites: 0, loop: null, stop, wrote: false });
+  const none = (stop: string): Heard => ({ frames: 0, rate: 0, callsPerFrame: 0, clock: 'pal', hz: PAL.clock, regs: [], gates: [], rises: [], levels: [], volumeWrites: 0, loop: null, stop, wrote: false });
   // the C64 as it is at READY, as far as a tune looks: its vectors, and the KERNAL's timer interrupt sixty times a second
   m.ram.set(POWER_ON);
   m.ram.fill(0, 0x0002, 0x0100); m.ram.fill(0, 0x0200, 0x0400);
@@ -336,7 +361,8 @@ function inC64(info: PsidInfo, head: Head, song: number, seconds: number): Heard
   let best = 0, len = 0;
   for (let b = 0; b < 64; b++) { let k = 0; while (k < 64 && bins[(b + k) & 63] <= few) k++; if (k > len) { len = k; best = b; } }
   const cut = start + ((best + len / 2) % 64) * frame / 64, frames = Math.max(1, Math.floor((m.cycles - cut) / frame));
-  const rows = new Rows(sids.length, frames);
+  // (the row's first writes come when half of that pause is over)
+  const rows = new Rows(sids.length, frames, frame, cut - start + Math.max(0, len / 2 - 1) * frame / 64);
   let i = 0;
   for (let f = 0; f < frames; f++) {
     for (const to = cut + (f + 1) * frame; i < n && cyc[i] < to; i++) rows.write(what[i] >> 13, (what[i] >> 8) & 31, what[i] & 255, cyc[i] - start);

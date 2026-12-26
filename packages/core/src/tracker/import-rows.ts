@@ -20,7 +20,7 @@ export interface TrkRowGrid {
 /** what a row costs, what a change of the lengths costs, what a frame more in one row costs (a player that now and then
  *  leaves out a frame does that), and what rows of different lengths cost: in notes beside their row */
 const ROW = 0.04, CHANGE = 5, HOLD = 4, SWING = 0.012;
-/** the lengths of rows that go round: one, two or three */
+/** the lengths of rows that go round: one, two, three or four */
 type Lengths = readonly number[];
 const sum = (l: Lengths): number => l.reduce((a, b) => a + b, 0);
 /** what a row of these lengths costs */
@@ -146,6 +146,8 @@ function candidates(hits: Uint8Array, n: number): Lengths[] {
   for (let len = SPEED_MIN * 2; len <= 48; len++) for (let a = SPEED_MIN; a * 2 <= len; a++) if (len - a < 2 * a) all.push([a, len - a]);
   // (a row twice the other is left out: the short one alone says the same)
   for (let len = 10; len <= 26; len++) if (len % 3) { const a = Math.floor(len / 3); all.push(len % 3 === 1 ? [a, a, a + 1] : [a, a + 1, a + 1]); }
+  // (of four one is a frame longer or shorter than the others: a tempo of 5.25 frames, or 5.75)
+  for (let len = 13; len <= 35; len += 2) { const a = Math.floor(len / 4), b = len % 4 === 1 ? a : a + 1; all.push([a, b, b, a + 1]); }
   for (let from = 0; from === 0 || from + WINDOW / 2 < n; from += WINDOW / 2) {
     const ev: number[] = [];
     let notes = 0;
@@ -161,7 +163,7 @@ function candidates(hits: Uint8Array, n: number): Lengths[] {
         let s = -cost, at = p;
         for (const d of l) { s += h[at % len]; at += d; }
         s /= notes;
-        const id = len + (l.length === 3 ? 100 : 0), f = found.get(id);
+        const id = len + (l.length > 2 ? l.length * 100 : 0), f = found.get(id);
         if (!f || s > f.score) found.set(id, { key: (same ? [l[0]] : l).join(' '), score: s });
       }
     }

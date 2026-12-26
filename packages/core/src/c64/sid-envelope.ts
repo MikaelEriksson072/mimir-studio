@@ -50,6 +50,13 @@ export class SidEnvelopes {
         if (left < need) { c += left; if (c & 0x8000) c = (c + 1) & 0x7fff; break; }
         left -= need; c = 0;
         const st = this.state[i];
+        // (one that is at its end, silent or held, only counts on until a register is written: so many periods at once)
+        if (this.holdZero[i] ? st !== ATTACK : st === DECAY && this.level[i] === (this.regs[i * 7 + 6] >> 4) * 0x11) {
+          const p = this.period[i];
+          this.exp[i] = (this.exp[i] + 1 + Math.floor(left / p)) % this.expPeriod[i];
+          c = left % p;
+          break;
+        }
         if (st !== ATTACK && ++this.exp[i] !== this.expPeriod[i]) continue;
         this.exp[i] = 0;
         if (this.holdZero[i]) continue;

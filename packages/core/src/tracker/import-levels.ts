@@ -1,8 +1,8 @@
-/* Which notes of a .sid have an attack as Mimir's SID player plays it (spec 10.10). After a slow release a gate of one frame
- * gives an attack only when the SID's rate counter happens to stand right as it goes on, and that is a matter of a few
- * cycles: of how long the interrupt waited for the instruction before it, too. On the bare 6510 of import-record.ts
- * those cycles are not there, so other notes than the ones that are heard would have it. Here the tune runs in the
- * player's own C64 (c64/tune-player.ts), without its sound. */
+/* How loud the voices of a .sid that is written down are, by the SID's own envelopes (spec 10.10), and which of its notes
+ * have an attack as Mimir's SID player plays it. After a slow release a gate of one frame gives an attack only when the SID's
+ * rate counter happens to stand right as it goes on, and that is a matter of a few cycles: of how long the interrupt waited for
+ * the instruction before it, too. On the bare 6510 of import-record.ts those cycles are not there, so other notes than the ones
+ * that are heard would have it. Here the tune runs in the player's own C64 (c64/tune-player.ts), without its sound. */
 import type { Roms } from '@mimir/sindri';
 import { parsePsid } from '../c64/psid';
 import { SidEnvelopes } from '../c64/sid-envelope';
@@ -45,4 +45,26 @@ export function trkPlayedRises(sid: Uint8Array, rec: TrkRecording, roms: Roms | 
     if (calls() >= n) while (row < n) next(p.cycle);
   } catch { return null; }
   return row >= n && wrong <= all * 0.02 ? rises : null;
+}
+
+/** how loud a voice is with its envelope at this level, 0-1: without a waveform, or with the test bit, it is not heard */
+export const trkHeard = (level: number, ctrl: number): number => (level > 0.0196 && ctrl & 0xf0 && !(ctrl & 8) ? level : 0);
+/** a song's voice: its registers after each frame */
+export interface TrkEnvelopeRegs { ctrl: Uint8Array; ad: Uint8Array; sr: Uint8Array }
+/** How loud the voices of a song are in each frame, 0-1, three of them to a SID: the mean of four places in it, as the
+ *  recording has it of the tune (TrkRecording.levels). `frame`: its cycles. */
+export function trkLoudness(voices: readonly TrkEnvelopeRegs[], frame: number): Float32Array[] {
+  const out = voices.map(x => new Float32Array(x.ctrl.length));
+  for (let s = 0; s < voices.length; s += 3) {
+    const e = new SidEnvelopes(), of = voices.slice(s, s + 3), sum = [0, 0, 0];
+    for (let t = 0; t < of[0].ctrl.length; t++) {
+      const at = Math.round(t * frame);
+      // (as player.ts and the exported player write them, the gate before the envelope: after a hard restart a note has its
+      // attack at once then, and 33 ms late where they are written the other way)
+      of.forEach((x, v) => { const o = v * 7, a = at + v * 220; e.write(o + 4, x.ctrl[t], a); e.write(o + 5, x.ad[t], a + 9); e.write(o + 6, x.sr[t], a + 18); sum[v] = 0; });
+      for (let k = 1; k <= 4; k++) { e.run(at + 500 + (frame - 500) * k / 4); for (let v = 0; v < of.length; v++) sum[v] += e.level[v]; }
+      of.forEach((x, v) => { out[s + v][t] = trkHeard(sum[v] / 1020, x.ctrl[t]); });
+    }
+  }
+  return out;
 }

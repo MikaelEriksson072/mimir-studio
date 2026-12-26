@@ -3,14 +3,16 @@
  * looked at and played by the tracker's own engine. */
 import { describe, expect, it } from 'vitest';
 import { assemble, makePsid, parsePsid } from '../src';
+import { cutoffHz } from '../src/c64/sid-chip';
 import { TunePlayer } from '../src/c64/tune-player';
 import { findC64Roms } from '../src/node';
 import { TrkEngine } from '../src/tracker/engine';
-import { trkPlayedRises } from '../src/tracker/import-levels';
+import { trkHeard, trkLoudness, trkPlayedRises } from '../src/tracker/import-levels';
 import { trkRowGrid } from '../src/tracker/import-rows';
 import { trkImportSid, trkRecordSid, trkSidHeader } from '../src/tracker/import-sid';
+import { trkLevels, trkVoiceNotes } from '../src/tracker/import-voice';
 import { TrkPlayer } from '../src/tracker/player';
-import { CMD, INSTRUMENTS_MAX, NOTE_OFF, readSong, songText, tidySong, trkFrequencies, type TrkSong } from '../src/tracker/song';
+import { CMD, INSTRUMENTS_MAX, NOTE_OFF, readSong, songText, tidySong, trkFrame, trkFrequencies, type TrkSong } from '../src/tracker/song';
 
 const FREQ = trkFrequencies('pal'), roms = findC64Roms();
 /** what a note sounds like (a note under 0: frequency 0; `by` semitones beside it): its registers `age` frames after its start; `left` frames until the next one starts */
@@ -45,9 +47,10 @@ function registers(parts: Part[], lens: number[]): Uint8Array {
 
 /** The player and its table at $1000. `own`: it starts an interrupt of its own, the raster's or a timer's, and has no
  *  play routine. `second`: the registers of another SID, at $d420. `init`, `play`: more for these to do. `once`: it stays
- *  at the last frame. */
-function tune(regs: Uint8Array, o: { own?: 'raster' | number; second?: Uint8Array; init?: string; play?: string; once?: boolean } = {}): Uint8Array {
-  const from = 0x1100, size = o.second ? 50 : 25, frames = regs.length / 25, table = new Uint8Array(frames * size);
+ *  at the last frame. `round`: the frame it goes round to. `model`: the SID it is made for.
+ *  `upwards`: it writes the registers from the first to the last, a voice's gate before its envelope. */
+function tune(regs: Uint8Array, o: { own?: 'raster' | number; second?: Uint8Array; init?: string; play?: string; once?: boolean; round?: number; model?: 6581 | 8580; upwards?: boolean } = {}): Uint8Array {
+  const from = 0x1100, size = o.second ? 50 : 25, frames = regs.length / 25, table = new Uint8Array(frames * size), again = from + (o.once ? frames - 1 : o.round ?? 0) * size;
   for (let t = 0; t < frames; t++) { table.set(regs.subarray(t * 25, t * 25 + 25), t * size); if (o.second) table.set(o.second.subarray(t * 25, t * 25 + 25), t * size + 25); }
   const src = `.pc = $1000
  jmp init
@@ -79,11 +82,10 @@ irq: lda #$01
  pla
  rti
 play: ${o.play ?? ''}
- ldy #$18
+ ldy #${o.upwards ? '$00' : '$18'}
 copy: lda ($fb),y
  sta $d400,y
- dey
- bpl copy
+${o.upwards ? ' iny\n cpy #$19\n bne copy' : ' dey\n bpl copy'}
 ${o.second ? ` ldy #$31
 more: lda ($fb),y
  sta $d407,y
@@ -102,9 +104,9 @@ same: lda $fb
  lda $fc
  cmp #>${from + table.length}
  bne out
- lda #<${o.once ? from + table.length - size : from}
+ lda #<${again}
  sta $fb
- lda #>${o.once ? from + table.length - size : from}
+ lda #>${again}
  sta $fc
 out: rts
 `;
@@ -116,6 +118,7 @@ out: rts
   const sid = makePsid(data, 0x1000, 0x1000, o.own ? 0 : 0x1003, 'A tune of the test', !!o.own);
   // (a second SID is said by version 3 of the header, at $d420)
   if (o.second) { sid[5] = 3; sid[0x7a] = 0x42; }
+  if (o.model) sid[0x77] |= o.model === 6581 ? 0x10 : 0x20;
   return sid;
 }
 
@@ -144,6 +147,8 @@ function sound(song: TrkSong): void {
   const was = JSON.stringify(song);
   expect(JSON.stringify(tidySong(song))).toBe(was);
   expect(JSON.stringify(readSong(songText(song)))).toBe(was);
+  // (each of its instruments is played)
+  expect(song.instruments.filter((_, i) => !song.patterns.some(p => p.rows.some(r => r.ins === i + 1))).map(i => i.name)).toEqual([]);
 }
 
 /** a voice's registers and waveforms as the song plays them, from its first row's frame: its control register a frame */
@@ -160,13 +165,13 @@ function pitches(song: TrkSong, voice: number, frames: number): number[] {
   return Array.from({ length: frames }, () => { e.tick(); return 12 * Math.log2(Math.max(1, e.regs[0][o] | e.regs[0][o + 1] << 8) / FREQ[0]); });
 }
 
-/** the share of a voice's frames `from` to `to` whose pulse width the song has, within an eighth of the range */
-function inWidth(song: TrkSong, regs: Uint8Array, voice: number, from = 0, to = regs.length / 25): number {
+/** the share of a voice's frames `from` to `to` with a pulse whose width the song has, within an eighth of the range or `near` */
+function inWidth(song: TrkSong, regs: Uint8Array, voice: number, from = 0, to = regs.length / 25, near = 0x200): number {
   const e = new TrkEngine(song), o = voice * 7;
-  let right = 0;
+  let right = 0, all = 0;
   e.play(); e.tick(); e.tick();
-  for (let t = 0; t < to; t++) { e.tick(); if (t >= from && Math.abs((e.regs[0][o + 2] | e.regs[0][o + 3] << 8) - (regs[t * 25 + o + 2] | regs[t * 25 + o + 3] << 8)) < 0x200) right++; }
-  return right / (to - from);
+  for (let t = 0; t < to; t++) { e.tick(); if (t < from || !(regs[t * 25 + o + 4] & 0x40)) continue; all++; if (Math.abs((e.regs[0][o + 2] | e.regs[0][o + 3] << 8) - (regs[t * 25 + o + 2] | regs[t * 25 + o + 3] << 8)) < near) right++; }
+  return right / all;
 }
 
 /** the share of a voice's frames whose pitch the song has within so many cents */
@@ -174,15 +179,17 @@ function inTune(song: TrkSong, regs: Uint8Array, voice: number, cents: number): 
   const e = new TrkEngine(song), o = voice * 7, frames = regs.length / 25;
   let right = 0;
   e.play(); e.tick(); e.tick();
-  for (let t = 0; t < frames; t++) { e.tick(); if (Math.abs(12 * Math.log2(Math.max(1, e.regs[0][o] | e.regs[0][o + 1] << 8) / Math.max(1, regs[t * 25 + o] | regs[t * 25 + o + 1] << 8))) <= cents / 100) right++; }
+  // (a first frame that is kept silent has none)
+  for (let t = 0; t < frames; t++) { e.tick(); if ((e.regs[0][o + 4] & 0xf8) === 0x08 || Math.abs(12 * Math.log2(Math.max(1, e.regs[0][o] | e.regs[0][o + 1] << 8) / Math.max(1, regs[t * 25 + o] | regs[t * 25 + o + 1] << 8))) <= cents / 100) right++; }
   return right / frames;
 }
+
+/** up and down in a triangle from 0, `half` frames to its top */
+const swing = (t: number, half: number) => { const x = Math.max(0, t) % (4 * half); return x < half ? x / half : x < 3 * half ? 2 - x / half : x / half - 4; };
 
 describe('the pitch curves of a .sid', () => {
   const rows = Array.from({ length: 64 }, (_x, r) => (r % 4 ? null : 40 + (r * 5) % 17)), beat = Array.from({ length: 64 }, (_x, r) => (r % 8 ? null : 48));
   const moves = (song: TrkSong) => song.instruments.filter(i => i.bend.points.some(p => p.v));
-  /** up and down in a triangle from 0, `half` frames to its top */
-  const swing = (t: number, half: number) => { const x = Math.max(0, t) % (4 * half); return x < half ? x / half : x < 3 * half ? 2 - x / half : x / half - 4; };
 
   it('a drum that falls between the semitones has one, and no step for each pitch', () => {
     const kick: Sound = (age, _note, left) => ({ note: 24, by: 30 * Math.exp(-age / 3.3), wave: 0x40 | gate(left), ad: 0x07, sr: 0xa6 });
@@ -299,6 +306,587 @@ describe('the pitch curves of a .sid', () => {
     sound(song);
     const cmds = song.patterns.flatMap(p => p.rows).filter(r => r.cmd === CMD.glide).length;
     expect(cmds).toBeLessThan(3); expect(report.exactness).toBeGreaterThan(0.98); expect(inTune(song, regs, 0, 12)).toBeGreaterThan(0.95);
+  });
+});
+
+describe('the pulse widths of a .sid', () => {
+  const rows = Array.from({ length: 128 }, (_x, r) => (r % 4 ? null : 40 + (r * 5) % 17)), beat = Array.from({ length: 128 }, (_x, r) => (r % 8 ? null : 48));
+  const held = (song: TrkSong) => song.patterns.flatMap(p => p.rows).filter(r => r.cmd === CMD.pulse);
+  const pulse = (width: (age: number, note: number, left: number) => number, wave = 0x40): Sound => (age, note, left) => ({ note, pulse: width(age, note, left), wave: wave | gate(left), ad: 0x09, sr: 0xa8 });
+
+  it('a few long notes that open from no width at all are heard, though most of their sound begin wide', () => {
+    // (each voice's first note opens for some seconds, as Rambo begins; the short ones after it have no such start)
+    const opens = pulse((age, _note, left) => (age + left > 200 ? (age < 280 ? age * 6 : 0x690 + Math.round(0x100 * swing(age - 280, 20))) : 0x800 + 8 * Math.max(0, age - 4)));
+    const line = (first: number) => Array.from({ length: 128 }, (_x, r) => (r === first ? 40 : r >= 72 + first && (r - first) % 4 === 0 ? 48 + (r * 5) % 11 : null));
+    const regs = registers([{ sound: opens, rows: line(0) }, { sound: opens, rows: line(2) }, { sound: opens, rows: line(4) }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    for (const v of [0, 1, 2]) { expect(inWidth(song, regs, v, v * 12 + 1, 430, 0x40)).toBeGreaterThan(0.97); expect(inWidth(song, regs, v, 450, 760, 0x40)).toBeGreaterThan(0.95); }
+    expect(held(song)).toEqual([]);
+  });
+
+  it('a width and what it lacks of a full one are one sound of a pulse by itself, and two with the triangle beside it', () => {
+    const by = (wave: number) => pulse((_age, note) => (note % 2 ? 0x400 : 0xc00), wave), made = (wave: number) => { const regs = registers([{ sound: by(wave), rows }, { sound: chord, rows }, { sound: drum, rows: beat }], [6]), { song } = trkImportSid(tune(regs)); sound(song); return { song, right: inWidth(song, regs, 0) }; };
+    const alone = made(0x40), both = made(0x50);
+    expect(alone.song.instruments.filter(i => i.steps[0].wave === 0x41)).toHaveLength(1);
+    expect(both.song.instruments.filter(i => i.steps[0].wave === 0x51)).toHaveLength(2); expect(both.right).toBeGreaterThan(0.97);
+  });
+
+  it('a sweep that goes on over the notes comes round to the frame, and goes on so', () => {
+    const wide = (t: number) => Math.round(0x800 + 0x6c0 * swing(t, 67)), regs = registers([{ sound: pulse(() => 0x800), rows }, { sound: chord, rows }, { sound: drum, rows: beat }], [6]);
+    for (let t = 0; t < 768; t++) regs.set([wide(t) & 255, wide(t) >> 8], t * 25 + 2);
+    const { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    const i = song.instruments.find(x => x.steps[0].wave === 0x41)!, p = i.pulse.points;
+    expect(i.pulseGoesOn).toBe(true); expect(p[p.length - 1].t - p[i.pulse.loop].t).toBe(268); expect(p.length).toBeLessThan(6);
+    expect(inWidth(song, regs, 0, 1, 768, 0x60)).toBeGreaterThan(0.97);
+  });
+
+  it('a width that is moved in small steps is a line, with no handle for each of them', () => {
+    const { song } = trkImportSid(tune(registers([{ sound: pulse(age => 0x200 + 0x20 * Math.floor(age / 3)), rows: rows.map((n, r) => (r % 16 ? null : n)) }, { sound: chord, rows }, { sound: drum, rows: beat }], [6])));
+    sound(song);
+    const i = song.instruments.find(x => x.steps[0].wave === 0x41)!;
+    expect(i.pulse.points.length).toBeLessThan(4); expect(i.pulse.points[0].v).toBeLessThan(0x230); expect(i.pulse.points.at(-1)!.v).toBeGreaterThan(0x5a0);
+  });
+
+  it('one short note with a width of its own has it by a command, and no instrument more', () => {
+    const lead = pulse((age, note) => (note === 60 ? 0x480 : 0x200 + 0x10 * age)), line = rows.map((n, r) => (r === 64 ? 60 : n));
+    const regs = registers([{ sound: lead, rows: line }, { sound: chord, rows }, { sound: drum, rows: beat }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(song.instruments.filter(i => i.steps[0].wave === 0x41)).toHaveLength(1); expect(held(song)).toMatchObject([{ note: 61, arg: 0x48 }]);
+    expect(inWidth(song, regs, 0, 1, 768, 0x80)).toBeGreaterThan(0.97);
+  });
+
+  it('one long note with a width of its own stands beside those that sweep on together', () => {
+    // (the short ones have a sweep that goes on under them all; the last one opens slowly from no width)
+    const long = Array.from({ length: 184 }, (_x, r) => (r % 4 ? null : 40 + (r * 5) % 17)), wide = (t: number) => Math.round(0x800 + 0x6c0 * swing(t, 67)), line = long.map((n, r) => (r < 48 ? n : r === 48 ? 40 : null)), regs = registers([{ sound: pulse(age => age * 4), rows: line }, { sound: chord, rows: long }, { sound: chord, rows: long }], [6]);
+    for (let t = 0; t < 48 * 6; t++) regs.set([wide(t) & 255, wide(t) >> 8], t * 25 + 2);
+    const { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(inWidth(song, regs, 0, 1, 1104, 0x60)).toBeGreaterThan(0.97);
+  });
+
+  it('notes with a drum between them have no sweep that goes on: it would start anew at each of them', () => {
+    const wide = (t: number) => Math.round(0x780 + 0x700 * swing(t, 100)), turns: Sound = (...a) => (a[1] === 60 ? drum(...a) : pulse(() => 0x800)(...a)), regs = registers([{ sound: turns, rows: rows.map((_n, r) => (r % 2 ? null : r % 4 ? 60 : 40 + (r * 5) % 17)) }, { sound: chord, rows }, { sound: drum, rows: beat }], [6]);
+    for (let t = 0; t < 768; t++) if (t % 24 < 12) regs.set([wide(t) & 255, wide(t) >> 8], t * 25 + 2);
+    const { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(inWidth(song, regs, 0, 1, 768)).toBeGreaterThan(0.8);
+  });
+
+  it('two widths by turns are those two, though the line goes on from them to below no width', () => {
+    const regs = registers([{ sound: pulse(age => (age % 2 ? 0x200 : 0x800)), rows }, { sound: chord, rows }, { sound: drum, rows: beat }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(song.instruments.filter(i => i.steps[0].wave === 0x41)).toHaveLength(1); expect(inWidth(song, regs, 0, 1, 768, 0x20)).toBeGreaterThan(0.97);
+  });
+
+  it('a width that is moved in steps of five frames has them, and no line across', () => {
+    const regs = registers([{ sound: pulse(age => 0x400 + 0x80 * Math.floor(age / 5)), rows }, { sound: chord, rows }, { sound: drum, rows: beat }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(inWidth(song, regs, 0, 1, 768, 0x10)).toBeGreaterThan(0.97);
+  });
+
+  it('one that goes on over notes that take turns between two tunings does not go on in either: it would start anew at each of them', () => {
+    let t = -1;
+    const lead: Sound = (age, note, left) => { t++; const x = t % 800; return { note, by: ((t - age) / 12) % 2 ? 0.3 : 0, wave: 0x40 | gate(left), ad: 0x09, sr: 0xa9, pulse: Math.round(0x100 + 0x600 * (x < 400 ? x : 800 - x) / 400) }; };
+    const more = Array.from({ length: 256 }, (_x, r) => (r % 4 ? null : 40 + (r * 5) % 17)), regs = registers([{ sound: lead, rows: more.map((_n, r) => (r % 2 ? null : 40 + (r * 5) % 17)) }, { sound: chord, rows: more }, { sound: bass, rows: more }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(song.instruments.filter(i => i.pulseGoesOn)).toEqual([]); expect(inWidth(song, regs, 0, 0, 1536, 0x80)).toBeGreaterThan(0.95);
+  });
+});
+
+describe('the slides of a .sid', () => {
+  const rows = Array.from({ length: 64 }, (_x, r) => (r % 4 ? null : 40 + (r * 5) % 17)), every = (row: number, note: number, n = 64) => Array.from({ length: n }, (_x, r) => (r === row ? note : r < row && r % 4 === 0 ? 48 + (r * 5) % 13 : null));
+  /** how far over a note a frequency is that has gone up by so much */
+  const over = (note: number, by: number) => 12 * Math.log2(Math.max(1, FREQ[note] + by) / FREQ[note]);
+  const saw = (by: (age: number, note: number) => number, long = 64, off = 1e9): Sound => (age, note, left) => ({ note, by: age + left > long ? by(age, note) : 0, wave: 0x20 | (age < off ? gate(left) : 0), ad: 0x09, sr: 0xaf });
+  /** the rows of the first voice from its last note on */
+  const last = (song: TrkSong) => { const all = song.scenes.flatMap(sc => song.patterns[sc.cells[0]!.pattern].rows); return all.slice(all.map(r => r.ins > 0).lastIndexOf(true)); };
+
+  it('a long even one is a note and a glide, and no row of notes with leaps between them', () => {
+    // (as in Rambo: up by the same each frame for two seconds and a half, five octaves, and a vibrato where it ends; all of it a little low)
+    const siren = saw((age, note) => over(note, 67 * Math.min(age, 128)) - 0.26 + (age > 128 ? 0.3 * swing(age - 128, 5) : 0), 100);
+    const low: Sound = (...a) => { const s = chord(...a); return { ...s, by: -0.26 }; }, regs = registers([{ sound: siren, rows: every(16, 12) }, { sound: low, rows }, { sound: low, rows }], [8]), { song, report } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    const c = last(song);
+    // (the first glide has the note it goes to; the others say another speed, where it would get beside the tune)
+    expect(c[0].note).toBe(13); expect(c.filter(r => r.note && r.note !== NOTE_OFF)).toHaveLength(2); expect(c.filter(r => r.cmd === CMD.glide).length).toBeLessThan(8);
+    expect(inTune(song, regs, 0, 40)).toBeGreaterThan(0.97); expect(report.exactness).toBeGreaterThan(0.99);
+  });
+
+  it('one that goes on after its note is let go is a slide in each of its rows', () => {
+    const falls = saw((age, note) => over(note, -360 * Math.max(0, Math.min(age - 40, 134))), 100, 36), regs = registers([{ sound: falls, rows: every(16, 90) }, { sound: chord, rows }, { sound: chord, rows }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    const down = last(song).filter(r => r.cmd === CMD.down).slice(1, -1);
+    expect(down.length).toBeGreaterThan(12); expect(down.every(r => r.arg === 89 || r.arg === 90)).toBe(true);
+    expect(inTune(song, regs, 0, 40)).toBeGreaterThan(0.97);
+  });
+
+  it('those that turn into one another are glides of one note', () => {
+    // (a siren, down and up for ten seconds, in rows that are long and short by turns)
+    const siren = saw((age, note) => over(note, -102 * (age % 320 < 160 ? age % 320 : 320 - age % 320)), 100), more = [...rows, ...rows], regs = registers([{ sound: siren, rows: every(16, 77, 128) }, { sound: chord, rows: more }, { sound: chord, rows: more }], [7, 5]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    const c = last(song), notes = c.filter(r => r.cmd === CMD.glide && r.note).map(r => r.note - 1);
+    expect(c[0].note).toBe(78); expect(notes.slice(0, 4)).toEqual([57, 77, 57, 77]); expect(notes.length).toBeLessThan(6);
+    // (the speed that is right over the rows, not one for the long ones and one for the short ones)
+    expect(c.filter(r => r.cmd === CMD.glide).length).toBeLessThan(14);
+    expect(inTune(song, regs, 0, 40)).toBeGreaterThan(0.98);
+  });
+
+  it('a vibrato of a note\'s own is there before one and after it, and stands still in it', () => {
+    // (as in Rambo: a small one on a high note that falls by 29 semitones, as much in the frequency all the time, while another voice has a wide one)
+    const lead = (by: (age: number, note: number) => number): Sound => (age, note, left) => { const long = note > 62; return { note, by: long ? by(age, note) : 0, wave: (long ? 0x20 : 0x10) | gate(left), ad: long ? 0x29 : 0x09, sr: 0xfd }; };
+    const falls = lead((age, note) => over(note, age < 80 ? 120 * swing(age - 4, 3) : age < 120 ? -357 * (age - 80) : -357 * 40 + 120 * swing(age - 120, 3))), wide = lead(age => 0.5 * swing(age - 4, 3));
+    const line = (long: number, to: number) => Array.from({ length: 64 }, (_x, r) => (r === 16 ? long : (r < 16 || r > to) && r % 4 === 0 ? 48 + (r * 5) % 13 : null)), regs = registers([{ sound: falls, rows: line(72, 50) }, { sound: wide, rows: line(63, 25) }, { sound: chord, rows }], [8]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    const f = pitches(song, 0, 512).slice(128), size = (from: number, to: number) => Math.max(...f.slice(from, to)) - Math.min(...f.slice(from, to));
+    expect(size(8, 78)).toBeCloseTo(0.2, 1); expect(size(122, 280)).toBeCloseTo(1.1, 0); expect(f.slice(84, 118).every((p, i) => p < f[83 + i])).toBe(true);
+    expect(inTune(song, regs, 0, 40)).toBeGreaterThan(0.97);
+  });
+
+  it('a vibrato stands still in one, and goes on after it', () => {
+    // (all the notes of the sound swing; the last one slides up from its frame 60 to 150)
+    const lead: Sound = (age, note, left) => ({ note, by: note === 40 ? over(note, (FREQ[58] - FREQ[40]) / 90 * Math.max(0, Math.min(age - 60, 90))) + (age < 60 || age > 150 ? 0.35 * swing(age < 60 ? age : age - 150, 4) : 0) : 0.35 * swing(age, 4), wave: 0x20 | gate(left), ad: 0x09, sr: 0xaa });
+    const line = Array.from({ length: 64 }, (_x, r) => (r === 24 ? 40 : r < 24 && r % 6 === 0 ? 48 + (r * 5) % 13 : null)), regs = registers([{ sound: lead, rows: line }, { sound: chord, rows }, { sound: chord, rows }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    const f = pitches(song, 0, 384).slice(144), wide = (from: number, to: number) => Math.max(...f.slice(from, to)) - Math.min(...f.slice(from, to));
+    expect(wide(10, 50)).toBeGreaterThan(0.4); expect(wide(170, 220)).toBeGreaterThan(0.4); expect(f.slice(70, 146).every((p, i) => p > f[69 + i])).toBe(true);
+    expect(inTune(song, regs, 0, 40)).toBeGreaterThan(0.95);
+  });
+
+  it('one that bends little by little is one from its start', () => {
+    // (three octaves up from its frame 550 on, by as many cents each frame: the frequency goes faster and faster)
+    const long = Array.from({ length: 144 }, (_x, r) => (r % 4 ? null : 40 + (r * 5) % 17)), bends = saw(age => 36 * Math.max(0, Math.min(age - 550, 140)) / 140, 500), regs = registers([{ sound: bends, rows: every(16, 36, 144) }, { sound: chord, rows: long }, { sound: chord, rows: long }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(inTune(song, regs, 0, 40)).toBeGreaterThan(0.98);
+  });
+
+  it('one that turns within a row goes on from where the pitch is then', () => {
+    // (down for 99 frames and up again, long after its note began, in rows of 7: it turns three frames after one starts)
+    const long = Array.from({ length: 128 }, (_x, r) => (r % 3 ? null : 40 + (r * 5) % 17)), turns = saw((age, note) => over(note, -80 * (age < 541 ? 0 : age < 640 ? age - 541 : Math.max(0, 739 - age))), 500), regs = registers([{ sound: turns, rows: every(16, 74, 128) }, { sound: chord, rows: long }, { sound: chord, rows: long }], [7]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    const p = pitches(song, 0, 896), at = (t: number) => 12 * Math.log2((regs[t * 25] | regs[t * 25 + 1] << 8) / FREQ[0]);
+    expect(last(song).filter(r => r.cmd === CMD.glide && r.note)).toHaveLength(2);
+    expect(Math.max(...Array.from({ length: 100 }, (_x, i) => Math.abs(p[770 + i] - at(770 + i))))).toBeLessThan(0.25);
+  });
+
+  it('a note that slides from its own row on has its own envelope, and a tuned one its tuning', () => {
+    // (four notes, each let go in its own way and up by some octaves; the voice is tuned a little over the others)
+    const sr = [0xf8, 0xb8, 0x88, 0x58], line = Array.from({ length: 96 }, (_x, r) => (r % 24 ? null : 12 + r / 24)), more = Array.from({ length: 96 }, (_x, r) => (r % 4 ? null : 40 + (r * 5) % 17)), slid: Sound = (age, note, left) => ({ note, by: over(note, (FREQ[60] - FREQ[note]) / 100 * Math.min(age, 100)) + 0.3, wave: 0x20 | gate(left), ad: 0x09, sr: sr[note - 12] });
+    const regs = registers([{ sound: slid, rows: line }, { sound: bass, rows: more }, { sound: bass, rows: more }], [6]), { song } = trkImportSid(tune(regs, { once: true })), e = new TrkEngine(song);
+    let right = 0;
+    sound(song); e.play(); e.tick(); e.tick();
+    for (let t = 0; t < 576; t++) { e.tick(); if (e.regs[0][6] === regs[t * 25 + 6]) right++; }
+    // (beside the second voice: the song as a whole may be tuned to either)
+    const beside = (v: number) => pitches(song, v, 576).map((p, t) => p - 12 * Math.log2((regs[t * 25 + v * 7] | regs[t * 25 + v * 7 + 1] << 8) / FREQ[0])), other = beside(1);
+    expect(right / 576).toBeGreaterThan(0.97); expect(beside(0).filter((x, t) => Math.abs(x - other[t]) < 0.17).length / 576).toBeGreaterThan(0.95);
+  });
+
+  it('one that is under way where the tune goes round is so in each round of the song', () => {
+    // (a note that is held all through goes back to the middle of its slide: the rows the song goes round to must have what is still to come)
+    const from = 240, to = 768, line = (n: number) => Array.from({ length: 128 }, (_x, r) => (r % n ? null : 40 + (r * 5) % 17)), up = (t: number) => FREQ[30] + (FREQ[84] - FREQ[30]) * Math.max(0, Math.min(t - 216, 160)) / 160;
+    const regs = registers([{ sound: (_age, note) => ({ note, wave: 0x21, ad: 0x09, sr: 0xaf }), rows: line(128).map((_n, r) => (r ? null : 30)) }, { sound: bass, rows: line(4) }, { sound: chord, rows: line(4) }], [6]);
+    for (let t = 0; t < to; t++) regs.set([up(t) & 255, up(t) >> 8], t * 25);
+    const { song } = trkImportSid(tune(regs, { round: from }), { seconds: 40 }), p = pitches(song, 0, to + 2 * (to - from)), at = (t: number) => 12 * Math.log2(up(t < to ? t : from + (t - to) % (to - from)) / FREQ[0]);
+    sound(song);
+    expect(song.loop).toBeGreaterThan(0); expect(p.filter((x, t) => Math.abs(x - at(t)) < 0.6).length / p.length).toBeGreaterThan(0.95);
+  });
+
+  it('the volume and the tempo may change in a row from which all the voices slide', () => {
+    // (no channel has room for both: the volume is there a row later)
+    const siren = saw((age, note) => over(note, (FREQ[60] - FREQ[note]) / 100 * Math.min(age, 100)), 100), line = (n: number) => Array.from({ length: 88 }, (_x, r) => (r === 24 ? n : (r < 24 || r >= 48) && r % 4 === 0 ? 48 + (r * 5) % 13 : null)), from = 24 * 6;
+    const regs = registers([12, 17, 21].map(n => ({ sound: siren, rows: line(n) })), [...Array.from({ length: 24 }, () => 6), ...Array.from({ length: 64 }, (_x, r) => [5, 5, 5, 4][r % 4])]);
+    for (let t = from; t < regs.length / 25; t++) regs[t * 25 + 24] = 0x08;
+    const { song } = trkImportSid(tune(regs, { once: true })), e = new TrkEngine(song), volume: number[] = [], c = [0, 1, 2].map(v => song.scenes.flatMap(sc => song.patterns[sc.cells[v]!.pattern].rows));
+    sound(song); e.play(); e.tick(); e.tick();
+    for (let t = 0; t < 400; t++) { e.tick(); volume.push(e.regs[0][24] & 15); }
+    expect(c.every(rows => rows.some(r => r.ins && r.cmd === CMD.up))).toBe(true);
+    expect(volume.slice(0, from).every(x => x === 15)).toBe(true); expect(volume.slice(from + 20).every(x => x === 8)).toBe(true);
+  });
+
+  it('a drum that falls over two rows does not glide from the second one', () => {
+    const falls = [94, 40, 32, 24, 21, 19, 18, 17], drops: Sound = (age, note, left) => (note === 1 ? { note: falls[Math.min(age, 7)], wave: (age ? 0x10 : 0x80) | gate(left), ad: 0x00, sr: left > 2 ? 0xf8 : 0x00 } : { note, wave: 0x80 | (age < 2 ? 1 : 0), ad: 0x00, sr: 0xf3 });
+    const line = Array.from({ length: 96 }, (_x, r) => [1, null, 90, 90][r % 4]), more = line.map((_n, r) => (r % 4 ? null : 40 + (r * 5) % 17)), regs = registers([{ sound: drops, rows: line }, { sound: chord, rows: more }, { sound: bass, rows: more }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(song.patterns.flatMap(q => q.rows).filter(r => r.cmd === CMD.glide)).toHaveLength(0); expect(inTune(song, regs, 0, 40)).toBeGreaterThan(0.99);
+  });
+
+  it('one that is cut off as its note is let go is a pitch curve, and no glide to a note near where it stopped', () => {
+    // (two long notes among plain ones, which fall until the gate goes off, two frames before the next note: the player leaves the pitch alone then)
+    for (const [step, slow] of [[600, 4], [300, 0]]) {
+      const lead: Sound = (age, note, left) => ({ note, by: note < 70 ? 0 : 12 * Math.log2(Math.max(300, FREQ[note] - Math.max(0, Math.min(age, 45) - slow) * step) / FREQ[note]), wave: 0x20 | gate(left), ad: 0x09, sr: 0x6a });
+      const line = Array.from({ length: 128 }, (_x, r) => (r === 40 ? 91 : r === 88 ? 88 : r % 4 || r === 44 || r === 92 ? null : 50 + (r * 5) % 13)), more = Array.from({ length: 128 }, (_x, r) => (r % 4 ? null : 40 + (r * 5) % 17));
+      const regs = registers([{ sound: lead, rows: line }, { sound: chord, rows: more }, { sound: bass, rows: more }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+      sound(song);
+      expect(song.patterns.flatMap(q => q.rows).filter(r => r.cmd === CMD.glide)).toHaveLength(0); expect(inTune(song, regs, 0, 40)).toBeGreaterThan(0.99);
+    }
+  });
+});
+
+describe('how loud the notes of a .sid are, and its filter', () => {
+  const every = (n: number, k: number) => Array.from({ length: n }, (_x, r) => (r % k ? null : 40 + (r * 5) % 17)), low = every(128, 4);
+  /** a voice in the tune and in the song, frame by frame: how loud it is, by the SID's own envelopes, and the song's registers */
+  const both = (song: TrkSong, regs: Uint8Array, voice = 0) => {
+    const e = new TrkEngine(song), n = regs.length / 25, mine = new Uint8Array(n * 25), line = (of: Uint8Array, r: number) => Uint8Array.from({ length: n }, (_x, t) => of[t * 25 + voice * 7 + r]);
+    e.play(); e.tick(); e.tick();
+    for (let t = 0; t < n; t++) { e.tick(); mine.set(e.regs[0], t * 25); }
+    const { levels } = trkRecordSid(tune(regs, { once: true })), a = Float32Array.from({ length: n }, (_x, t) => trkHeard(levels[0][t * 3 + voice] / 255, regs[t * 25 + voice * 7 + 4])), [b] = trkLoudness([{ ctrl: line(mine, 4), ad: line(mine, 5), sr: line(mine, 6) }], 19656);
+    return { mine, tune: a, song: b, off: a.reduce((s, x, t) => s + Math.abs(Math.sqrt(x) - Math.sqrt(b[t])), 0) / n };
+  };
+  /** the share of the frames from `from` to `to` whose cutoff the song has within so much of an octave */
+  const inCutoff = (mine: Uint8Array, regs: Uint8Array, model: 6581 | 8580, near: number, from = 0, to = regs.length / 25) => {
+    const at = (of: Uint8Array, t: number) => Math.log2(Math.max(30, cutoffHz(of[t * 25 + 22] << 3 | of[t * 25 + 21] & 7, model)));
+    let right = 0;
+    for (let t = from; t < to; t++) if (Math.abs(at(regs, t) - at(mine, t)) < near) right++;
+    return right / (to - from);
+  };
+  /** a sawtooth through the filter, with these cutoffs */
+  const filtered = (rows: (number | null)[], cutoff: (t: number) => number, model: 6581 | 8580) => {
+    const regs = registers([{ sound: (_age, note, left) => ({ note, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 }), rows }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]);
+    for (let t = 0; t < 768; t++) { const c = Math.round(cutoff(t)); regs.set([c & 7, c >> 3, 0xf1, 0x1f], t * 25 + 21); }
+    const { song } = trkImportSid(tune(regs, { once: true, model }));
+    sound(song);
+    return { regs, song, mine: both(song, regs).mine, own: song.instruments.filter(i => i.filter.use === 'own') };
+  };
+
+  it('one that the player puts out is silent from then on, though it would be heard for long yet', () => {
+    // (a long one, let go after 300 frames with a release of twelve seconds, and put out 220 frames later)
+    const lead: Sound = (age, note, left) => { const long = age + left > 100; return { note, wave: long && age >= 520 ? 0 : 0x20 | (long ? (age < 300 ? 1 : 0) : gate(left)), ad: 0x09, sr: 0xad }; };
+    const rows = Array.from({ length: 160 }, (_x, r) => (r < 32 ? (r % 4 ? null : 40 + (r * 5) % 17) : r === 32 || r === 144 ? 45 : null)), regs = registers([{ sound: lead, rows }, { sound: chord, rows: every(160, 4) }, { sound: bass, rows: every(160, 4) }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs);
+    sound(song);
+    expect(x.song[192 + 510]).toBeGreaterThan(0.05); expect(Math.max(...x.song.slice(192 + 528, 192 + 670))).toBe(0); expect(x.off).toBeLessThan(0.01);
+  });
+
+  it('one that rests at frequency 0 with its gate on is silent there', () => {
+    const lead: Sound = (age, note, left) => ({ note: age < 14 ? note : -1, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 }), regs = registers([{ sound: lead, rows: low }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs);
+    sound(song);
+    expect(x.song.filter((l, t) => l > 0 && t % 24 >= 15).length).toBe(0); expect(x.song.filter((l, t) => l > 0.3 && t % 24 < 14).length).toBeGreaterThan(400);
+  });
+
+  it('one that is silent itself has its pitch where another voice is synced to it', () => {
+    // (the third voice has sustain 0 and starts with the test bit, so that nothing at all is heard of it but what it does with the first one)
+    const lead: Sound = (_age, note, left) => ({ note, wave: 0x22 | gate(left), ad: 0x09, sr: 0xa9 }), under: Sound = (age, note, left) => ({ note: age < 40 ? note : note + 7, wave: age ? 0x40 | gate(left) : 0x09, ad: 0x00, sr: 0x00 });
+    const regs = registers([{ sound: lead, rows: low }, { sound: bass, rows: low }, { sound: under, rows: every(128, 16) }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(inTune(song, regs, 2, 40)).toBeGreaterThan(0.97);
+  });
+
+  it('they begin as the tune\'s do: after an envelope that is emptied or not, and with a silent frame where the attack comes late', () => {
+    /** a player that empties the envelope for so many frames before a note */
+    const made = (gone: number) => {
+      const regs = registers([{ sound: (_age, note, left) => ({ note, wave: 0x20 | gate(left), ad: left <= gone ? 0x00 : 0x09, sr: left <= gone ? 0x00 : 0xa9 }), rows: low }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+      sound(song);
+      return { off: both(song, regs).off, ways: song.instruments.filter(i => i.ad === 0x09 && i.sr === 0xa9).map(i => [i.restart, i.test]) };
+    };
+    const [never, once, twice] = [0, 1, 2].map(made);
+    expect(never.ways).toEqual([['soft', false]]); expect(never.off).toBeLessThan(0.005);
+    expect(once.ways).toEqual([['hard', false]]); expect(once.off).toBeLessThan(0.025);
+    // (it writes the new envelope before the gate: the SID has the attack 33 ms late then)
+    expect(twice.ways.map(x => x[1])).toEqual([true]); expect(twice.off).toBeLessThan(0.02);
+  });
+
+  it('the first frame of a note is not taken away where it is heard: only some of the notes come late', () => {
+    // (the envelope is emptied before all but a few: at the end of each note but the 48s)
+    const lead: Sound = (_age, note, left) => ({ note, wave: 0x20 | gate(left), ad: left < 3 && note !== 48 ? 0x00 : 0x09, sr: left < 3 && note !== 48 ? 0x00 : 0xaa }), line = every(192, 4);
+    const regs = registers([{ sound: lead, rows: line }, { sound: chord, rows: every(192, 4) }, { sound: bass, rows: every(192, 4) }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs), starts = Array.from({ length: 47 }, (_x, i) => (i + 1) * 24);
+    sound(song);
+    expect(starts.filter(t => x.tune[t] > 0.3).length).toBeGreaterThan(1); expect(starts.filter(t => x.tune[t] > 0.3 && x.song[t] < 0.2)).toEqual([]);
+    expect(starts.filter(t => x.tune[t] < 0.02).length).toBeGreaterThan(40); expect(starts.filter(t => x.tune[t] < 0.02 && x.song[t] > 0.2).length).toBeLessThan(3);
+  });
+
+  it('a song is reckoned as loud as its player makes it, which writes the gate before the envelope', () => {
+    const regs = registers([{ sound: (_age, note, left) => ({ note, wave: 0x20 | gate(left), ad: left < 3 ? 0x00 : 0x09, sr: left < 3 ? 0x00 : 0xa9 }), rows: low }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    for (const i of song.instruments) { i.restart = 'hard'; i.test = false; }
+    const p = new TrkPlayer(song, 8000), n = 700, r = new Uint8Array(n * 25), is: number[] = [], line = (k: number) => Uint8Array.from({ length: n }, (_x, t) => r[t * 25 + k]);
+    p.engine.play(); p.run(2 * trkFrame(song));
+    for (let t = 0; t < n; t++) { let l = 0; for (let k = 0; k < 4; k++) { p.run(trkFrame(song) / 4); l += p.level(0) / 1020; } r.set(p.engine.regs[0], t * 25); is.push(trkHeard(l, r[t * 25 + 4])); }
+    const [said] = trkLoudness([{ ctrl: line(4), ad: line(5), sr: line(6) }], 19656);
+    expect(is.filter((l, t) => t % 24 === 0 && l > 0.8).length).toBeGreaterThan(20); expect(is.filter((l, t) => Math.abs(l - said[t]) > 0.1).length).toBeLessThan(7);
+  });
+
+  it('what follows a first frame that is silent stands where it did', () => {
+    // (a frame of noise, then an arpeggio that goes round; an arpeggio from the first frame on; one pitch for three frames, and then another)
+    const sounds: ((age: number, note: number) => [number, number])[] = [(age, note) => (age ? [note + [0, 4, 7][(age - 1) % 3], 0x20] : [90, 0x80]), (age, note) => [note + [0, 4, 7][age % 3], 0x20], (age, note) => [note + (age % 6 < 3 ? 0 : 12), 0x20]];
+    for (const x of sounds) {
+      const lead: Sound = (age, note, left) => { const [n, wave] = x(age, note), on = left > 2; return { note: n, wave: wave | (on ? 1 : 0), ad: on ? 0x09 : 0x00, sr: on ? 0xa9 : 0x00 }; };
+      const regs = registers([{ sound: lead, rows: low }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]), { song } = trkImportSid(tune(regs, { once: true })), { mine } = both(song, regs), f = (r: Uint8Array, t: number) => r[t * 25] | r[t * 25 + 1] << 8;
+      sound(song);
+      expect(song.instruments.some(i => i.test)).toBe(true);
+      expect(Array.from({ length: 700 }, (_x, t) => t).filter(t => t % 24 && ((regs[t * 25 + 4] ^ mine[t * 25 + 4]) & 0xf0 || Math.abs(12 * Math.log2(f(mine, t) / f(regs, t))) > 0.2))).toEqual([]);
+    }
+  });
+
+  it('their first frames are heard where the player writes the gate before the envelope', () => {
+    // (the envelope is emptied before each note, and every fourth one begins with two frames of noise)
+    const lead: Sound = (age, note, left) => (left <= 2 ? { note, wave: 0x40, ad: 0x00, sr: 0x00 } : note < 90 && note % 2 && age < 2 ? { note: 92, wave: 0x81, ad: 0x09, sr: 0x8a } : { note, wave: 0x41, ad: 0x09, sr: 0x8a });
+    const regs = registers([{ sound: lead, rows: Array.from({ length: 128 }, (_x, r) => (r % 4 ? null : [60, 62, 64, 65][(r / 4) % 4])) }, { sound: bass, rows: low }], [6]), sid = tune(regs, { once: true, upwards: true }), { song } = trkImportSid(sid);
+    sound(song);
+    expect(Array.from(trkRecordSid(sid).regs[0].slice(0, 768 * 25))).toEqual(Array.from(regs));
+    expect(controls(song, 0, 768).filter((c, t) => t % 96 >= 72 && t % 96 < 74 && !(c & 0x80))).toEqual([]);
+  });
+
+  it('one that the player puts out for some frames, and lets sound again, sounds again', () => {
+    for (const [wave, there] of [[0x01, true], [0x49, true], [0x41, false]] as const) {
+      // (the eleventh of notes of 36 frames, by no waveform, the test bit or frequency 0)
+      let k = -1;
+      const lead: Sound = (age, note, left) => { if (!age) k++; const out = k === 10 && age >= 12 && age < 18; return { note: out && !there ? -1 : note, wave: out ? wave : 0x40 | gate(left), ad: 0x09, sr: 0xa9 }; };
+      const regs = registers([{ sound: lead, rows: every(192, 6) }, { sound: bass, rows: every(192, 4) }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs);
+      sound(song);
+      expect(x.song.filter((l, t) => x.tune[t] > 0.2 && l < 0.05)).toHaveLength(0);
+    }
+    // (and every third of a row of long ones, which are one instrument with those that it does not put out)
+    const lead: Sound = (age, note, left) => ({ note, wave: note % 3 === 0 && age >= 40 && age < 50 ? 0x28 | gate(left) : 0x20 | gate(left), ad: 0x09, sr: 0xa4 }), rows = Array.from({ length: 128 }, (_x, r) => (r % 16 ? null : [52, 55, 60, 59, 57, 55, 52, 48][r / 16]));
+    const regs = registers([{ sound: bass, rows: BASS }, { sound: drum, rows: DRUMS }, { sound: lead, rows }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs, 2);
+    sound(song);
+    expect(x.song.filter((l, t) => x.tune[t] > 0.3 && l < 0.05).length).toBeLessThan(8);
+  });
+
+  it('a sustain that is raised over the level lets it fall to nothing, as on the SID', () => {
+    const at = (x: (t: number) => number) => Uint8Array.from({ length: 300 }, (_x, t) => x(t)), held = trkLevels(at(() => 0x41), at(() => 0x09), at(t => (t < 96 ? 0xa9 : 0xf9)), at(t => (t ? 0 : 1)));
+    expect(held[90]).toBeGreaterThan(0.6); expect(held[250]).toBe(0);
+    // (one note that is held all through: its sustain goes from a to f after 96 frames, with or without another note there)
+    for (const tied of [true, false]) {
+      const lead: Sound = (age, note) => ({ note, wave: 0x41, ad: 0x09, sr: (tied ? note < 55 : age < 96) ? 0xa9 : 0xf9 }), rows = Array.from({ length: 128 }, (_x, r) => (r === 0 ? 52 : r === 16 && tied ? 55 : null));
+      const regs = registers([{ sound: bass, rows: BASS }, { sound: drum, rows: DRUMS }, { sound: lead, rows }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs, 2);
+      sound(song);
+      expect(x.tune.filter(l => l < 0.02).length).toBeGreaterThan(500); expect(x.song.filter((l, t) => x.tune[t] < 0.02 && l > 0.1).length).toBeLessThan(4);
+    }
+  });
+
+  it('a triangle that is ring modulated is heard at frequency 0 too, at the pitch of the voice before it', () => {
+    const bell: Sound = (age, note, left) => ({ note: age ? -1 : note, wave: 0x14 | gate(left), ad: 0x09, sr: 0x89 }), regs = registers([{ sound: chord, rows: low }, { sound: (_age, note, left) => ({ note: note + 12, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 }), rows: low }, { sound: bell, rows: low }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs, 2);
+    sound(song);
+    expect(controls(song, 2, 768).filter((c, t) => x.tune[t] > 0.1 && (c & 0xf4) !== 0x14)).toEqual([]); expect(x.off).toBeLessThan(0.03);
+  });
+
+  it('notes of one sound whose envelope is emptied before some of them only are two instruments', () => {
+    // (its attack takes half a second: what it starts from is heard for as long. The low notes empty it at their end)
+    const lead: Sound = (_age, note, left) => ({ note, wave: 0x20 | gate(left), ad: left < 3 && note < 48 ? 0x0f : 0xa5, sr: left < 3 && note < 48 ? 0x00 : 0xaa }), regs = registers([{ sound: lead, rows: every(192, 8) }, { sound: chord, rows: every(192, 4) }, { sound: bass, rows: every(192, 4) }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(song.instruments.filter(i => i.ad === 0xa5).map(i => i.restart).sort()).toEqual(['hard', 'soft']); expect(both(song, regs).off).toBeLessThan(0.02);
+  });
+
+  it('what is heard of one after its gate is let go for the next has its own waveform', () => {
+    const lead: Sound = (_age, note, left) => ({ note, wave: left > 3 ? 0x41 : 0x80, ad: 0x09, sr: 0xaa }), regs = registers([{ sound: lead, rows: low }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]), { song } = trkImportSid(tune(regs, { once: true }));
+    sound(song);
+    expect(controls(song, 0, 760).filter((c, t) => (c ^ regs[t * 25 + 4]) & 0xf0)).toEqual([]);
+  });
+
+  it('a filter that swings through long notes goes round, and has no handle for each turn', () => {
+    const { regs, mine, own } = filtered(every(128, 32), t => 0x380 + 0x180 * Math.sin((t % 192) / 7), 6581);
+    expect(own).toHaveLength(1); expect(own[0].filter.cutoff.loop).toBeGreaterThanOrEqual(0); expect(own[0].filter.cutoff.points.length).toBeLessThan(16); expect(inCutoff(mine, regs, 6581, 0.25)).toBeGreaterThan(0.95);
+  });
+
+  it('low cutoffs are as near the tune\'s as they are heard to be: each step is much of an octave there', () => {
+    const falls = filtered(every(128, 16), t => 0x60 * 2 ** (-Math.min(t % 96, 40) / 13), 8580);
+    expect(inCutoff(falls.mine, falls.regs, 8580, 0.2)).toBeGreaterThan(0.97);
+    // (two notes an octave from each other, by thirty steps of the register)
+    const two = filtered(every(128, 8), t => (Math.floor(t / 48) % 2 ? 0x20 : 0x40), 8580);
+    expect(two.own).toHaveLength(2); expect(inCutoff(two.mine, two.regs, 8580, 0.2)).toBeGreaterThan(0.97);
+  });
+
+  it('a cutoff that is a little lower for a few frames of one note takes away nothing of what it does after them', () => {
+    // (a command there would hold it: the rest of the fall would go in stairs)
+    const { regs, mine } = filtered(every(128, 16), t => 0x700 * 2 ** (-(t % 96) / 48) * (t >= 488 && t < 496 ? 0.75 : 1), 8580);
+    expect(inCutoff(mine, regs, 8580, 0.08, 497, 574)).toBe(1);
+  });
+
+  it('a voice may go into the filter in the middle of a note, and no command takes one out, which would leave the filter with no kind', () => {
+    /** the frames in which the first voice goes the wrong way */
+    const wrong = (goes: (t: number) => boolean) => {
+      const regs = registers([{ sound: (_age, note, left) => ({ note, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 }), rows: every(128, 32) }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]);
+      for (let t = 0; t < 768; t++) regs.set([0, 0x30, 0xf0 | (goes(t) ? 1 : 0), 0x1f], t * 25 + 21);
+      const { song } = trkImportSid(tune(regs, { once: true })), { mine } = both(song, regs);
+      sound(song);
+      expect(song.patterns.flatMap(p => p.rows).filter(r => r.cmd === CMD.filter && !(r.arg & 7))).toEqual([]);
+      return Array.from({ length: 768 }, (_x, t) => (mine[t * 25 + 23] & 1 && mine[t * 25 + 24] & 0x70 ? 1 : 0)).filter((x, t) => x !== (goes(t) ? 1 : 0)).length;
+    };
+    expect(wrong(t => t % 192 >= 64)).toBeLessThan(8);
+    // (for a part of it only: through it to the note's end where that is right for longer, and else past it all through)
+    expect(wrong(t => t % 192 >= 64 && t % 192 < 168)).toBeLessThan(110); expect(wrong(t => t % 192 >= 64 && t % 192 < 88)).toBeLessThan(110);
+  });
+
+  it('the cutoffs of a second SID are held against each other as that one has them, also when the first is another model', () => {
+    // (a voice of an 8580 whose cutoff falls far down, beside a 6581, which has cutoffs as low as those at nearly one pitch)
+    const first = registers([{ sound: chord, rows: low }], [6]), second = registers([{ sound: (_age, note, left) => ({ note, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 }), rows: every(128, 16) }], [6]);
+    for (let t = 0; t < 768; t++) { const c = Math.round(0x90 * 2 ** (-Math.min(t % 96, 60) / 17)); second.set([c & 7, c >> 3, 0xf1, 0x1f], t * 25 + 21); }
+    const sid = tune(first, { once: true, second, model: 6581 }); sid[0x77] |= 0x80;
+    const { song } = trkImportSid(sid), e = new TrkEngine(song), mine = new Uint8Array(768 * 25);
+    e.play(); e.tick(); e.tick(); for (let t = 0; t < 768; t++) { e.tick(); mine.set(e.regs[1], t * 25); }
+    sound(song);
+    expect(inCutoff(mine, second, 8580, 0.2)).toBeGreaterThan(0.95);
+  });
+
+  it('a tune whose notes come again while its filter is still on its way goes round to where that has come', () => {
+    // (the notes are the same every 32 rows, and a counter in the player lets the memory never say that the tune goes round: a cutoff that falls for 500
+    // frames and then stands, and band pass from row 48 on)
+    const line = Array.from({ length: 256 }, (_x, r) => (r % 4 ? null : 40 + ((r % 32) * 5) % 17));
+    for (const [cutoff, kind] of [[(t: number) => 0x700 * 2 ** (-Math.min(t, 500) / 150), () => 1], [() => 0x400, (t: number) => (t < 288 ? 1 : 2)]]) {
+      const regs = registers([{ sound: (_age, note, left) => ({ note, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 }), rows: line }, { sound: chord, rows: line }, { sound: bass, rows: line }], [6]);
+      for (let t = 0; t < 1536; t++) { const c = Math.round(cutoff(t)); regs.set([c & 7, c >> 3, 0xf1, 0x0f | kind(t) << 4], t * 25 + 21); }
+      const { song } = trkImportSid(tune(regs, { model: 8580, play: ' inc $fd\n bne count\n inc $fe\ncount:' }), { seconds: 30 }), { mine } = both(song, regs.subarray(0, 1490 * 25));
+      sound(song);
+      expect(song.loop).toBeGreaterThan(0); expect(song.scenes.reduce((n, x) => n + Math.max(...x.cells.map(c => (c ? song.patterns[c.pattern].rows.length : 0))), 0)).toBeLessThan(200);
+      expect(inCutoff(mine, regs, 8580, 0.25, 0, 1490)).toBeGreaterThan(0.97); expect(Array.from({ length: 1490 }, (_x, t) => (mine[t * 25 + 24] ^ regs[t * 25 + 24]) & 0x70).filter(x => x).length).toBeLessThan(10);
+    }
+  });
+
+  it('it is the same in each round: where the song goes round to is a place from which it is', () => {
+    // (a lead through a filter that sweeps by itself, but not in the verse, from which the tune goes round, and with a long last note that leaves it)
+    const line = Array.from({ length: 320 }, (_x, r) => (r === 64 ? -1 : (r > 64 && r < 128) || r > 256 || r % 2 ? null : 40 + (r * 5) % 17)), from = 64 * 6;
+    const regs = registers([{ sound: (_age, note, left) => ({ note, wave: note < 0 ? 0 : 0x20 | gate(left), ad: note < 0 ? 0 : 0x09, sr: note < 0 ? 0 : 0xa9 }), rows: line }, { sound: chord, rows: every(320, 4) }, { sound: bass, rows: every(320, 4) }], [6]), n = regs.length / 25;
+    for (let t = 0; t < n; t++) { const c = Math.round(0x60 * 2 ** (2 + 2 * Math.sin(t / 31.7))); regs.set([c & 7, c >> 3, 0xf0 | (t < 272 * 6 ? 1 : 0), 0x1f], t * 25 + 21); }
+    const { song } = trkImportSid(tune(regs, { round: from })), e = new TrkEngine(song), kind = (r: Uint8Array, o: number) => (r[o + 23] & 1 ? (r[o + 24] >> 4) & 7 : -1);
+    let wrong = 0;
+    sound(song); e.play(); e.tick(); e.tick();
+    for (let t = 0; t < 5000; t++) { const at = t < n ? t : from + (t - n) % (n - from); e.tick(); if (at >= 128 * 6 && at < 256 * 6 && kind(e.regs[0], 0) !== kind(regs, at * 25)) wrong++; }
+    expect(wrong).toBeLessThan(20);
+  });
+
+  /** the notes of the tune that are not heard in the song, of those that start in these frames */
+  const lost = (x: { tune: Float32Array; song: Float32Array }, starts: number[]) => starts.filter((t, i) => { const s = (l: Float32Array) => l.slice(t, Math.min(t + 16, starts[i + 1] ?? l.length)).reduce((a, b) => a + b, 0); return s(x.tune) > 0.25 && s(x.song) < s(x.tune) * 0.15; });
+  /** noise whose gate is on for `open` frames, `cleared`: the player empties the envelope for so many before each note */
+  const hits = (ad: number, sr: number, open: number, cleared: number, line: (number | null)[]) => {
+    const hit: Sound = (age, note, left) => ({ note, wave: 0x80 | (age < open && left > 2 ? 1 : 0), ad: left <= cleared ? 0x00 : ad, sr: left <= cleared ? 0x00 : sr });
+    const regs = registers([{ sound: hit, rows: line }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs);
+    sound(song);
+    return { ...x, song: x.song, lost: lost(x, line.flatMap((n, r) => (n == null ? [] : [r * 6]))).length, used: song.instruments.filter(i => song.patterns.some(p => p.rows.some(r => r.ins && song.instruments[r.ins - 1] === i))) };
+  };
+
+  /** notes of one row to five */
+  const uneven = Array.from({ length: 128 }, (_x, r) => ([1, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, 0, 1, 1, 1][(r + (r >> 4)) % 16] ? 40 + (r * 5) % 17 : null));
+
+  it('a note whose gate is on for one frame is heard each time, whatever the one before it has left', () => {
+    // (its attack comes after the gate, 33 ms late, and only from an envelope that is at nothing; from full level it falls with its release then)
+    for (const [ad, sr, cleared, n, off] of [[0x00, 0x08, 2, 1, 0.13], [0x00, 0x04, 0, 1, 0.06], [0x00, 0x08, 0, 2, 0.07], [0x00, 0x08, 2, 4, 0.05], [0x09, 0xa6, 2, 1, 0.12], [0x04, 0x64, 2, 1, 0.05], [0x01, 0x04, 2, 0, 0.09], [0x02, 0x05, 3, 0, 0.1]]) {
+      const x = hits(ad, sr, 1, cleared, n ? every(128, n) : uneven);
+      expect([ad, sr, cleared, n, x.lost, x.off < off]).toEqual([ad, sr, cleared, n, 0, true]);
+    }
+  });
+
+  it('a short sound that falls to nothing with its gate on is as loud as in the tune, though the song\'s attacks come at once', () => {
+    for (const [ad, sr, open, cleared, n, off] of [[0x03, 0x02, 2, 2, 1, 0.12], [0x03, 0x02, 99, 0, 1, 0.1], [0x01, 0x04, 99, 0, 2, 0.03], [0x01, 0x04, 99, 2, 2, 0.05], [0x03, 0x02, 3, 0, 2, 0.04]]) {
+      const x = hits(ad, sr, open, cleared, every(128, n));
+      expect([ad, sr, open, cleared, n, x.lost, x.off < off]).toEqual([ad, sr, open, cleared, n, 0, true]);
+    }
+  });
+
+  /** Notes of one sound, some of them with another envelope: whether the song has them. `open`: the frames of gate, `cleared`: those before the next
+   *  note with an envelope of nothing, `each`: every so many is another one, `first`: the waveform of a note's first frame */
+  const mixed = ({ most, other, open, cleared, n = 2, each = 4, speed = 6, wave = 0x80, first = wave }: { most: number[]; other: number[]; open: number; cleared: number; n?: number; each?: number; speed?: number; wave?: number; first?: number }) => {
+    const line = every(128, n), starts = line.flatMap((x, r) => (x == null ? [] : [r * speed])), others = new Set(starts.filter((_t, i) => i % each === each - 1)), len = n * speed;
+    let t = 0;
+    const hit: Sound = (age, note, left) => { const [ad, sr] = left <= cleared ? [0, 0] : others.has(t - age) ? other : most; t++; return { note, wave: (age ? wave : first) | (age < open && left > 2 ? 1 : 0), ad, sr }; };
+    const regs = registers([{ sound: hit, rows: line }, { sound: chord, rows: low }, { sound: bass, rows: low }], [speed]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs), of = (l: Float32Array, from: number) => l.slice(from, from + len - 2).reduce((a, b) => a + b, 0);
+    sound(song);
+    return { lost: lost(x, starts).length, wrong: [...others].filter(f => Math.abs(of(x.song, f) / of(x.tune, f) - 1) > 0.25).length, off: x.off };
+  };
+
+  it('notes with an envelope of their own are heard too, where their instrument begins another way', () => {
+    // (another release, or another decay: a command gives it that after the ways to begin have been tried)
+    for (const x of [{ most: [0x00, 0x08], other: [0x00, 0x06], open: 1, cleared: 2 }, { most: [0x00, 0x08], other: [0x00, 0x0a], open: 1, cleared: 2 }, { most: [0x00, 0x04], other: [0x00, 0x08], open: 1, cleared: 0 }, { most: [0x03, 0x02], other: [0x0a, 0x02], open: 99, cleared: 2, n: 4 }]) {
+      const { lost, wrong } = mixed(x);
+      expect([x, lost, wrong]).toEqual([x, 0, 0]);
+    }
+    // (one that is held among some that die away at once: the ways are tried with the envelopes that the notes will have)
+    expect(mixed({ most: [0x04, 0x00], other: [0x04, 0xf9], open: 2, cleared: 2, speed: 7, wave: 0x10, first: 0x08 }).off).toBeLessThan(0.03);
+  });
+
+  it('a command that gives a note its own envelope, or lets one fall silent, stays only where the voice comes nearer by it', () => {
+    // (after a release of nothing the next note's attack comes at once, and the note is over sooner)
+    expect(mixed({ most: [0x01, 0xa6], other: [0x01, 0x08], open: 1, cleared: 1, speed: 5, wave: 0x20 }).off).toBeLessThan(0.08);
+  });
+
+  it('a way to begin that loses a note by chance is taken where the one that is kept loses no fewer', () => {
+    expect(mixed({ most: [0x00, 0x04], other: [0x02, 0x04], open: 1, cleared: 2, speed: 4, wave: 0x10, each: 2 }).off).toBeLessThan(0.05);
+  });
+
+  it('one that its player puts out by an envelope of nothing, with its gate on, has its own envelope and is silent from there', () => {
+    const lead: Sound = (age, note, left) => ({ note, wave: 0x40 | gate(left), ad: age < 8 ? 0x09 : 0x00, sr: age < 8 ? 0xa9 : 0x00 }), regs = registers([{ sound: lead, rows: low }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs);
+    sound(song);
+    expect(x.tune.filter((l, t) => t % 24 < 8 && l > 0.5).length).toBeGreaterThan(180); expect(x.song.filter((l, t) => t % 24 < 8 && l > 0.5).length).toBeGreaterThan(180);
+    expect(x.song.filter((l, t) => t % 24 > 11 && l > 0.02).length).toBe(0); expect(x.off).toBeLessThan(0.03);
+  });
+
+  /** a voice whose note is put out by `out` after `age` frames, its gate on, and let go two frames before the next one. `only`: of the notes that one is */
+  const putOut = (own: [number, number], out: [number, number], age: number, n: number, only = -1) => {
+    let t = 0;
+    const hit: Sound = (a, note, left) => { const cut = a >= age && (only < 0 || (t - a) / 6 / n === only); t++; return { note, wave: 0x20 | gate(left), ad: cut ? out[0] : own[0], sr: cut ? out[1] : own[1] }; };
+    // (the other voices' notes have the rows be six frames)
+    const line = every(128, n), at = (k: number, note: number) => Array.from({ length: 128 }, (_x, r) => (r % k ? null : note)), regs = registers([{ sound: hit, rows: line }, { sound: chord, rows: at(3, 48) }, { sound: bass, rows: at(2, 30) }], [6]), { song } = trkImportSid(tune(regs, { once: true })), x = both(song, regs);
+    sound(song);
+    return { ...x, lost: lost(x, line.flatMap((v, r) => (v == null ? [] : [r * 6]))).length };
+  };
+
+  it('one with sustain 0 that is put out while it is heard has its own envelope too, and a tick that is over long before', () => {
+    // (most of its frames have the envelope of nothing: with that the note would not be heard at all)
+    for (const [ad, sr, age, off] of [[0x0a, 0x00, 3, 0.02], [0x09, 0x0a, 2, 0.02], [0x03, 0x00, 9, 0.02], [0x05, 0x00, 6, 0.02]]) {
+      const x = putOut([ad, sr], [0x00, 0x00], age, 4);
+      expect([ad, sr, age, x.lost, x.off < off]).toEqual([ad, sr, age, 0, true]);
+    }
+  });
+
+  it('one that is put out is out at once, also with a long release: not where the SID has come to nothing, and not some frames later', () => {
+    // (EF is a release of 24 s, and 02 a decay that is at a third after a frame. Of the others only one note is put out, which
+    // has no instrument of its own for that)
+    const over = [[0x02, 0xef, 0x02, 0x00, 9, -1], [0x02, 0xef, 0x00, 0x00, 36, 7], [0x02, 0xef, 0x02, 0x00, 37, 7], [0x09, 0xac, 0x00, 0x00, 36, 7]].map(([ad, sr, ad2, sr2, age, only]) => {
+      const x = putOut([ad, sr], [ad2, sr2], age, 8, only);
+      let n = 0;
+      for (let t = 0; t + 48 <= x.tune.length; t += 48) if (only < 0 || t === only * 48) for (let k = age + 1; k < 46; k++) if (x.tune[t + k] < 0.4 && x.song[t + k] > x.tune[t + k] + 0.4) n++;
+      return [n, x.lost];
+    });
+    expect(over.join(" ")).toBe("0,0 0,0 0,0 0,0");
+  });
+
+  it('a player that puts its notes out a few frames before the next one is not one that lets the gate go there', () => {
+    // (it would be held on to the next note then)
+    for (const [ad, sr, ad2, sr2, age, off] of [[0x09, 0xa9, 0x01, 0x0f, 18, 0.04], [0x00, 0xf4, 0x00, 0x00, 20, 0.02]]) {
+      const x = putOut([ad, sr], [ad2, sr2], age, 4), late = (l: Float32Array) => l.filter((y, t) => t % 24 > age + 1 && t % 24 < 22 && y > 0.05).length;
+      expect([age, late(x.tune), late(x.song), x.off < off]).toEqual([age, 0, 0, true]);
+    }
+  });
+
+  it('a note that comes while the player puts the one before it out has its own envelope', () => {
+    // (the gate goes off and on within the note's first frame. Every other note is a rest: one of nothing itself)
+    const line = every(128, 2), hit: Sound = (age, note, left) => { const rest = left <= 2 || line.findIndex(x => x === note) < 0 || which(age) % 2 === 1; return { note, wave: 0x21, ad: rest ? 0x00 : 0x09, sr: rest ? 0x00 : 0xf9 }; };
+    let k = -1; const which = (age: number) => { if (!age) k++; return k; };
+    const regs = registers([{ sound: hit, rows: line }, { sound: chord, rows: low }, { sound: bass, rows: low }], [6]), n = regs.length / 25;
+    for (let r = 0; r < 128; r += 2) regs[r * 6 * 25 + 3] |= 0x80;
+    const { song } = trkImportSid(tune(regs, { once: true, play: ' ldy #$03\n lda ($fb),y\n bpl stay\n lda #$20\n sta $d404\nstay:' })), x = both(song, regs);
+    sound(song);
+    let loud = 0;
+    for (let t = 0; t < n; t++) if (Math.floor(t / 12) % 2 === 1 && t % 12 < 10 && x.song[t] > 0.3) loud++;
+    expect(loud).toBe(0); expect(x.song.filter((l, t) => Math.floor(t / 12) % 2 === 0 && l > 0.5).length).toBeGreaterThan(230);
+  });
+
+  it('a sound with a second attack in it has the envelope that is right after that one too', () => {
+    // (a drum that dies away for 8 frames, and in the same row the bass that is held: its envelope is that of most frames)
+    const n = 96, at = (x: (age: number) => number) => Uint8Array.from({ length: n }, (_x, t) => x(t % 24)), none = new Uint8Array(n);
+    const ctrl = at(a => (a < 8 ? 0x81 : a < 10 ? 0x80 : a < 22 ? 0x41 : 0x40)), ad = at(a => (a < 8 ? 0x07 : a < 10 ? 0xf0 : 0x00)), sr = at(a => (a < 8 ? 0x0f : a < 10 ? 0x03 : 0xef)), on = at(a => (a === 0 || a === 10 ? 1 : 0)), env = trkLevels(ctrl, ad, sr, on);
+    const { notes } = trkVoiceNotes({ n, ctrl, ad, sr, on, env, level: env, pitch: new Float32Array(n).fill(48), freq: new Uint16Array(n).fill(0x1000), pulse: new Uint16Array(n), route: none, still: none, out: none }, 0, [0, 24, 48, 72, 96]);
+    expect(notes.map(x => [x.from, x.ad, x.sr])).toEqual([0, 24, 48, 72].map(t => [t, 0x00, 0xef]));
+  });
+
+  it('a voice that is put out and goes on under one that is synced to it has its pitch followed', () => {
+    const lead: Sound = (_age, note, left) => ({ note, wave: 0x22 | gate(left), ad: 0x09, sr: 0xa9 });
+    for (const by of [0.25, -0.2]) {
+      const under: Sound = (age, note, left) => ({ note, by: by * age, wave: 0x20 | gate(left), ad: age < 8 ? 0x09 : 0x00, sr: age < 8 ? 0xa9 : 0x00 });
+      const regs = registers([{ sound: lead, rows: every(128, 16) }, { sound: bass, rows: low }, { sound: under, rows: every(128, 16) }], [6]), { song } = trkImportSid(tune(regs, { once: true })), e = new TrkEngine(song);
+      sound(song);
+      e.play(); e.tick(); e.tick();
+      let off = 0;
+      for (let t = 0; t < regs.length / 25; t++) { e.tick(); const is = e.regs[0][14] | (e.regs[0][15] << 8), was = regs[t * 25 + 14] | (regs[t * 25 + 15] << 8); if (regs[t * 25 + 4] & 1 && Math.abs(12 * Math.log2((is || 1) / was)) > 0.5) off++; }
+      expect([by, off]).toEqual([by, 0]);
+    }
+  });
+
+  it('the levels a note is held against are the SID\'s: an attack that is done within a frame, and one that comes when its gate is off again', () => {
+    const at = (x: (t: number) => number) => Uint8Array.from({ length: 40 }, (_x, t) => x(t)), level = (open: number, ad: number, sr: number, second = -1) => trkLevels(at(t => (t < open || t === second ? 0x41 : 0x40)), at(() => ad), at(() => sr), at(t => (t === 0 || t === second ? 1 : 0)));
+    // (sustain 0 and the quickest decay: gone within the frame, but for a gate of one frame, which falls from full level with its release)
+    expect(level(2, 0x00, 0x09)[0]).toBeLessThan(0.1); expect(level(1, 0x00, 0x09)[0]).toBe(1); expect(level(1, 0x00, 0x09)[8]).toBeGreaterThan(0.3);
+    // (and none where the envelope is not at nothing yet)
+    expect(level(1, 0x00, 0x09, 10)[10]).toBeLessThan(0.1); expect(level(1, 0x00, 0x04, 30)[30]).toBe(1);
+    // (an attack of 56 ms is under way in its second frame yet)
+    expect(level(20, 0x50, 0xf9)[1]).toBeLessThan(0.99); expect(level(20, 0x50, 0xf9)[4]).toBe(1);
   });
 });
 
@@ -493,7 +1081,8 @@ describe('a .sid as a song', () => {
   });
 
   it('a note has a hard start where the player empties the envelope before it, also when it ends with that envelope itself', () => {
-    const swell: Sound = (age, note, left) => (left === 1 ? { note, wave: 0x40, ad: 0xff, sr: 0x00 } : note >= 48 ? { note, wave: 0x40 | (age < 14 ? 1 : 0), ad: 0xa0, sr: age < 6 ? 0x6e : 0x00 } : { note, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 });
+    // (for two frames: in one the SID has no time for it)
+    const swell: Sound = (age, note, left) => (left < 3 ? { note, wave: 0x40, ad: 0xff, sr: 0x00 } : note >= 48 ? { note, wave: 0x40 | (age < 14 ? 1 : 0), ad: 0xa0, sr: age < 6 ? 0x6e : 0x00 } : { note, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 });
     const rows = Array.from({ length: 64 }, (_x, r) => (r % 4 ? null : r % 8 ? 50 + r % 5 : 30 + r % 7)), { song } = trkImportSid(tune(registers([{ sound: swell, rows }, { sound: bass, rows: BASS.slice(0, 64) }], [6])));
     sound(song);
     expect(song.instruments.filter(i => i.ad === 0xa0).map(i => i.restart)).toEqual(['hard']);
@@ -767,6 +1356,15 @@ describe('a .sid as a song', () => {
     expect(song.speed).toEqual([7, 5]);
     expect(played(song, 0).slice(0, 128)).toEqual(BASS);
     expect(report.exactness).toBeGreaterThan(0.95);
+  });
+
+  it('takes rows of which every fourth is a frame longer or shorter: a tempo of 5.25 frames, say', () => {
+    for (const lens of [[5, 5, 5, 6], [6, 5, 6, 6], [4, 4, 5, 4], [7, 6, 7, 7]]) {
+      const { song, report } = trkImportSid(tune(registers(BAND, lens)));
+      sound(song);
+      expect(played(song, 0).slice(0, 128)).toEqual(BASS); expect(report.exactness).toBeGreaterThan(0.95);
+      expect(song.patterns.flatMap(p => p.rows).filter(r => r.cmd === CMD.late)).toHaveLength(0);
+    }
   });
 
   it('hears a tune that starts an interrupt of its own', () => {

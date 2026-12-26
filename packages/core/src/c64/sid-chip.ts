@@ -54,6 +54,15 @@ const KEEP_S = 2;
 const CUTOFF_6581: readonly [number, number][] = [[0, 305], [64, 360], [128, 450], [256, 760], [384, 1470], [512, 2270], [640, 3480], [768, 4820], [896, 6380], [1024, 7420], [1152, 8960], [1280, 10360], [1536, 13100], [1792, 15000], [2047, 17300]];
 /** the 8580's cutoff: Hz a step of the register */
 const CUTOFF_8580 = 9.03;
+/** the cutoff's frequency in Hz */
+export function cutoffHz(fc: number, model: SidModel): number {
+  if (model !== 6581) return CUTOFF_8580 * fc;
+  const c = CUTOFF_6581;
+  let i = 1;
+  while (i < c.length - 1 && c[i][0] < fc) i++;
+  const [x0, y0] = c[i - 1], [x1, y1] = c[i];
+  return y0 + (y1 - y0) * (fc - x0) / (x1 - x0);
+}
 
 /** the exponential counter's period at an envelope level (0: no change there) */
 const expPeriodAt = (level: number): number => (level === 0xff ? 1 : level === 0x5d ? 2 : level === 0x36 ? 4 : level === 0x1a ? 8 : level === 0x0e ? 16 : level === 0x06 ? 30 : level === 0 ? 1 : 0);
@@ -154,19 +163,9 @@ export class SidChip {
 
   private filterIs(): void {
     const r = this.regs, fc = (r[0x15] & 7) | (r[0x16] << 3), res = r[0x17] >> 4;
-    let hz: number;
-    if (this.model === 6581) {
-      const c = CUTOFF_6581;
-      let i = 1;
-      while (i < c.length - 1 && c[i][0] < fc) i++;
-      const [x0, y0] = c[i - 1], [x1, y1] = c[i];
-      hz = y0 + (y1 - y0) * (fc - x0) / (x1 - x0);
-      this.qInv = 1.59 - 1.135 * Math.pow(res / 15, 1.13);
-    } else {
-      hz = CUTOFF_8580 * fc;
-      // (the loop a cycle late: less damped the higher the cutoff)
-      this.qInv = Math.pow(2, (4 - res) / 8) - 2 * Math.PI * hz / this.clock;
-    }
+    const hz = cutoffHz(fc, this.model);
+    // (the 8580's loop is a cycle late: less damped the higher the cutoff)
+    this.qInv = this.model === 6581 ? 1.59 - 1.135 * Math.pow(res / 15, 1.13) : Math.pow(2, (4 - res) / 8) - 2 * Math.PI * hz / this.clock;
     // (a cutoff the loop is stable at, at the rate it runs)
     this.w0 = Math.min(0.55, 2 * Math.PI * hz / this.inner);
   }
