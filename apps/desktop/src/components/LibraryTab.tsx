@@ -1,10 +1,10 @@
 /* The Library tab (spec 10.6): everything in the library as cards, a kind or all of them, and the item picked shown
  * whole beside them: a charset or sprites large, in multicolour or not and in colours of their own (kept for the item),
- * sprites played one after the other as an animation; a bitmap as its picture; a colour table played and a table
+ * sprites played one after the other as an animation; a bitmap as its picture, a click on it in its real size on a C64; a colour table played and a table
  * as its curve, put in an Assembler project's source or copied as source; a SID's texts and addresses, played in
  * Mimir's own SID player, VICE or DeepSID; a snapshot of the debugger's as the picture its screen had, with where its CPU stood, Debug from it
  * and Open as a project; where each was taken from, its file, rename and the Recycle Bin. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { h2, h4, isLibraryTable, MUSIC_PLAYERS, musicPlayerName, type MusicPlayer, CONV_FORMATS, CONV_MODES, LIBRARY_KINDS, libraryStem, pictureFormatOf, pictureFormatName, safeFileName, type LibraryColors, type LibraryItem, type LibraryKind } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx, errorText } from '../lib/util';
@@ -12,6 +12,7 @@ import { C64, C64_NAMES } from '../lib/palette';
 import { itemCount, itemFrom, itemWhat, LIB_COLORS, LIB_KIND, libraryMatches, libraryOrder, sidInfo, snapInfo, snapMediaText } from '../lib/library';
 import { addToPlaylist, itemOf, sameRef, useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
+import { LibraryPicture } from './LibraryPicture';
 import { LibraryTable, type TableLook } from './LibraryTable';
 import { LibraryPlaylists } from './LibraryPlaylists';
 import { LibraryImportModal } from './LibraryImport';
@@ -147,6 +148,8 @@ const tableHex = (d: Uint8Array, per: number): string => {
 const PER: Record<'sprites' | 'chars', number[]> = { sprites: [1, 2, 4, 8, 16], chars: [8, 16, 32, 40] };
 const FPS = [2, 4, 6, 8, 10, 12, 15, 20, 25, 50];
 
+const REAL_TIP = 'the picture in its real size, 320 × 200 pixels, as a C64 shows it (an interlaced one flickers)';
+
 /** the item picked, whole, beside the cards */
 function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopySource, onReveal, onClose, toast }: Pick<LibraryTabProps, 'onInsert' | 'onCopySource'> & { item: LibraryItem; player: MusicPlayer; onPlay: LibraryTabProps['onPlay']; onOpenSnapshot: LibraryTabProps['onOpenSnapshot']; onReveal: () => void; onClose: () => void; toast: LibraryTabProps['toast'] }) {
   const update = useLibrary(s => s.update), remove = useLibrary(s => s.remove);
@@ -161,6 +164,10 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopyS
   const [pick, setPick] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [trash, setTrash] = useState(false);
+  // a picture in its real size, over the window
+  const [real, setReal] = useState(false);
+  const realBtn = useRef<HTMLButtonElement>(null);
+  const closeReal = useCallback(() => { setReal(false); realBtn.current?.focus(); }, []);
   const [song, setSong] = useState<number | null>(null);
   const playlists = useLibrary(st => st.listing?.playlists) ?? [];
   /** the tune put in a playlist (null: a new one), with the song picked when that is not the one it starts with */
@@ -262,11 +269,15 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopyS
         <div className="lib-tools">
           <span className="small muted">{item.conv ? CONV_MODES[CONV_FORMATS[item.conv].mode].label : item.mc ? 'Multicolour' : 'Hires'}, in the colours its file has{item.conv && CONV_MODES[CONV_FORMATS[item.conv].mode].frames === 2 ? ', its two frames blended' : ''}</span>
           <span className="grow" />
+          <span className="lib-tools-end">
+          <button ref={realBtn} className="btn small" title={`${REAL_TIP}. A click on the picture does it too`} onClick={() => setReal(true)}><Icon name="screen" size={13} />Real size</button>
           <label className="gfxv-field small">Zoom <select aria-label="Zoom" value={zoom} onChange={e => setZoom(+e.target.value)}>{[0, 1, 2, 3].map(v => <option key={v} value={v}>{v ? `${v}×` : 'Fit'}</option>)}</select></label>
+          </span>
         </div>
         <div className="lib-big">
-          <LibraryThumb item={item} per={1} mc={!!item.mc} colors={LIB_COLORS} scale={zoom} className="lib-thumb lib-big-pic lib-big-bitmap" label={`${item.name}: ${itemWhat(item)}`} />
+          <LibraryThumb item={item} per={1} mc={!!item.mc} colors={LIB_COLORS} scale={zoom} className="lib-thumb lib-big-pic lib-big-bitmap opens" label={`${item.name}: ${itemWhat(item)}`} title={`Click: ${REAL_TIP}`} onOpen={() => setReal(true)} />
         </div>
+        {real && <LibraryPicture item={item} onClose={closeReal} />}
       </> : item.kind === 'snapshots' ? <>
         <div className="merge-row lib-play-row">
           <button className="btn primary small" onClick={() => onPlay(item)} title="Start Debug in the whole C64 as the snapshot has it: its memory, CPU, VIC, SID and CIAs. It takes the place of the Debug going on and of the program in the window (what is not saved is asked about first); one taken of the program in the window is debugged with its listing, names and breakpoints, and its disk in the drive; in an Assembler project, one of the program its sources build now is debugged in the Assembler with their lines"><Icon name="play" size={13} />Debug from it</button>

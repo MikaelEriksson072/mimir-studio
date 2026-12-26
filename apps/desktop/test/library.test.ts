@@ -1,9 +1,9 @@
 /* The library in the app (spec 10.6): which blocks go in it, how an item is described, found and drawn. */
 import { describe, expect, it } from 'vitest';
-import { AsmC64, checkAsm, CONV_DEFAULTS, convertPicture, convFile, convRgba, libraryHash, makePsid, picture, pictureData, sidWithTexts, writeSnapshot, type LibraryItem } from '@mimir/core';
+import { AsmC64, C64_RGB, checkAsm, CONV_DEFAULTS, convertPicture, convFile, convFrames, convRgba, libraryHash, makePsid, picture, pictureData, sidWithTexts, writeSnapshot, type LibraryItem } from '@mimir/core';
 import { findC64Roms } from '@mimir/core/node';
 import { AUTO_NEXT, AUTO_NEXT_DEFAULT, AUTO_OFF, AUTO_QUIET, autoNext, autoNextName, nextDue, playerPlace, playlistTunes, quietNow, QUIET_SECONDS, stepOf, tuneOfLibrary } from '../src/lib/player-tune';
-import { deepSidName, itemCount, itemFrom, itemImage, itemWhat, LIB_COLORS, LIB_KIND, libraryKindOf, libraryMatches, libraryOrder, sameInLibrary, sidInfo, snapInfo } from '../src/lib/library';
+import { deepSidName, itemCount, itemFrom, itemImage, itemWhat, LIB_COLORS, LIB_KIND, libraryKindOf, libraryMatches, libraryOrder, pictureFrames, sameInLibrary, sidInfo, snapInfo } from '../src/lib/library';
 
 const roms = findC64Roms();
 
@@ -82,7 +82,14 @@ describe('the library in the app', () => {
       const img = itemImage(it, 1, true, LIB_COLORS);
       expect([img.width, img.height]).toEqual([320, 200]);
       expect(Buffer.from(img.rgba).equals(Buffer.from(convRgba(p).data))).toBe(true);
+      // the frames as a C64 shows them: one, or the two it shows in turn, each of the C64's colours alone
+      const shown = pictureFrames(it), of = convFrames(p);
+      expect(shown.length).toBe(f === 'gun' ? 2 : 1);
+      shown.forEach((rgba, k) => expect(Buffer.from(rgba).equals(Buffer.from([...of[k]].flatMap(c => [...C64_RGB[c], 255]))), `${f} ${k}`).toBe(true));
+      if (f === 'gun') expect(Buffer.from(shown[0]).equals(Buffer.from(shown[1]))).toBe(false);
     }
+    // a file cut short has no frame to show
+    expect(pictureFrames({ kind: 'bitmaps', data: new Uint8Array(100), conv: 'gun', mc: true })).toEqual([]);
   });
 
   it('draws a bitmap as its picture, each cell in its own colours', () => {
@@ -95,6 +102,7 @@ describe('the library in the app', () => {
     expect([img.width, img.height]).toEqual([320, 200]);
     const at = (x: number, y: number) => [...img.rgba.subarray((y * 320 + x) * 4, (y * 320 + x) * 4 + 3)];
     expect([at(0, 0), at(8, 7), at(16, 0)]).toEqual([[255, 255, 255], [0x68, 0x37, 0x2b], [0x35, 0x28, 0x79]]);
+    expect(pictureFrames({ kind: 'bitmaps', data, mc: true })).toEqual([img.rgba]);
     // hires: set bits the high nibble, clear bits the low one
     const hi = itemImage({ kind: 'bitmaps', data: pictureData(picture({ mc: false, bitmap: new Uint8Array(8000).fill(0x80), screen: new Uint8Array(1000).fill(0x16), bg: 0 })) }, 1, false, LIB_COLORS);
     expect([[...hi.rgba.subarray(0, 3)], [...hi.rgba.subarray(4, 7)]]).toEqual([[255, 255, 255], [0x35, 0x28, 0x79]]);

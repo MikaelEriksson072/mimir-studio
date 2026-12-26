@@ -6,10 +6,12 @@ import { itemImage, type LibraryShown } from '../lib/library';
 
 /** `count`: only the first so many; `scale`: pixels for each of its pixels (0: as wide as its box), at most `max` wide
  *  (a narrower one shrinks it, never stretches it) */
-export function LibraryThumb({ item, per, mc, colors, count, scale = 2, max, className, label, onPick }: {
-  item: LibraryShown; per: number; mc: boolean; colors: LibraryColors; count?: number; scale?: number; max?: number; className?: string; label?: string;
+export function LibraryThumb({ item, per, mc, colors, count, scale = 2, max, className, label, title, onPick, onOpen }: {
+  item: LibraryShown; per: number; mc: boolean; colors: LibraryColors; count?: number; scale?: number; max?: number; className?: string; label?: string; title?: string;
   /** a click on a sprite or character: its number */
   onPick?: (i: number) => void;
+  /** a click anywhere on it */
+  onOpen?: () => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const img = useMemo(() => itemImage(item, per, mc, colors, count), [item, per, mc, colors, count]);
@@ -23,11 +25,11 @@ export function LibraryThumb({ item, per, mc, colors, count, scale = 2, max, cla
   const cell = item.kind === 'sprites' ? { w: 24, h: 21 } : { w: 8, h: 8 };
   const cols = Math.max(1, Math.round(img.width / cell.w));
   return <canvas ref={ref} width={img.width} height={img.height} className={className ?? 'lib-thumb'} role="img" aria-label={label ?? `${item.kind === 'sprites' ? 'Sprites' : item.kind === 'bitmaps' ? 'Picture' : item.kind === 'snapshots' ? 'Screen' : item.kind === 'colours' ? 'Colours' : item.kind === 'tables' ? 'Curve' : 'Characters'} drawn`}
-    style={{ width, aspectRatio: `${img.width} / ${img.height}` }}
+    title={title} style={{ width, aspectRatio: `${img.width} / ${img.height}` }}
     onClick={onPick && (item.kind === 'sprites' || item.kind === 'chars') ? (e => {
       const r = e.currentTarget.getBoundingClientRect();
       const x = Math.floor((e.clientX - r.left) / r.width * img.width / cell.w), y = Math.floor((e.clientY - r.top) / r.height * img.height / cell.h);
       const i = y * cols + x;
       if (x >= 0 && x < cols && i >= 0 && i * (item.kind === 'sprites' ? 64 : 8) < item.data.length) onPick(i);
-    }) : undefined} />;
+    }) : onOpen} />;
 }

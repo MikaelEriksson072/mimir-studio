@@ -349,7 +349,7 @@ const drawing = (scale: number, dpr: number, pw: number, ph: number): { k: numbe
 
 /** the room an element gives what is in it, in CSS pixels, and the display's pixels to one of them */
 type Room = { w: number; h: number; dpr: number };
-function useRoom(el: HTMLElement | null): Room {
+export function useRoom(el: HTMLElement | null): Room {
   const [room, setRoom] = useState<Room>({ w: 0, h: 0, dpr: window.devicePixelRatio || 1 });
   useEffect(() => {
     if (!el) return;

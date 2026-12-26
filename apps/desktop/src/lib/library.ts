@@ -1,6 +1,6 @@
 /* The library (spec 10.6) in the app: which blocks can go in it, what a file of it is called and holds, the search, and
  * its pictures. Pure, so the views and the tests share it. */
-import { CONV_FORMATS, CONV_MODES, convRgba, readPictureFile, libraryColourRows, libraryHash, libraryTableValues, parsePsid, parseVsf, PICTURE_INFO, pictureFormatOf, pictureFromData, readMimirSnapshot, snapshotVicState, vicScreen, type AsmDataAs, type Block, type BlockKind, type LibraryColors, type LibraryItem, type LibraryKind, type PsidInfo, type Snapshot, type SnapshotNote } from '@mimir/core';
+import { C64_RGB, CONV_FORMATS, CONV_MODES, convFrames, convRgba, readPictureFile, libraryColourRows, libraryHash, libraryTableValues, parsePsid, parseVsf, PICTURE_INFO, pictureFormatOf, pictureFromData, readMimirSnapshot, snapshotVicState, vicScreen, type AsmDataAs, type Block, type BlockKind, type LibraryColors, type LibraryItem, type LibraryKind, type PsidInfo, type Snapshot, type SnapshotNote } from '@mimir/core';
 import { builtinFont, gfxImage, pictureImage } from './gfxview';
 import { C64, hexRgb } from './palette';
 import { isColourBlock } from './colourlines';
@@ -177,6 +177,19 @@ export function itemImage(item: LibraryShown, per: number, mc: boolean, colors: 
   const unit = item.kind === 'sprites' ? 64 : 8;
   const end = count != null ? Math.min(item.data.length, count * unit) : item.data.length;
   return gfxImage(item.kind === 'sprites' ? 'sprites' : 'chars', item.data, 0, Math.max(end, 1), mc, colors, { per });
+}
+
+/** A picture's frames as a C64 shows them, 320 × 200 pixels each: one, or the two an interlaced picture shows in turn (the
+ *  second drawn a pixel to the right). Empty: its file is not read. */
+export function pictureFrames(item: LibraryShown): Uint8ClampedArray<ArrayBuffer>[] {
+  if (!item.conv) return [itemImage(item, 1, !!item.mc, LIB_COLORS).rgba];
+  const r = readPictureFile(`x.${CONV_FORMATS[item.conv].ext}`, item.data);
+  if ('problem' in r) return [];
+  return convFrames(r.picture).map((f) => {
+    const rgba = new Uint8ClampedArray(f.length * 4);
+    for (let i = 0; i < f.length; i++) { const c = C64_RGB[f[i]], o = i * 4; rgba[o] = c[0]; rgba[o + 1] = c[1]; rgba[o + 2] = c[2]; rgba[o + 3] = 255; }
+    return rgba;
+  });
 }
 
 /** how large a colour table's and a table's picture is at most, in pixels */

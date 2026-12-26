@@ -5112,10 +5112,27 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   (bildruta för bildruta, 2–50 per sekund, från och till), ett klick på ett tecken eller en sprite visar dess byte; en
   låts texter, adresser, init och play med *Play in Mimir*, *Play in VICE* och *Play in DeepSID* (den valda först) och, med flera låtar, vilken som startar;
   en bitmapp som bilden i de färger filen har (`pictureImage`: varje cell med sin skärmbyte och sitt färg-RAM), lika
-  bred som rutan (*Fit*) eller 1–3×, med formatet och bakgrunden.
+  bred som rutan (*Fit*) eller 1–3×, med formatet och bakgrunden (*Verklig storlek*, nedan, visar den som en C64 gör).
   VICE spelar en `.sid` ur biblioteket med Mimirs spelare (`sidPlayer`, 8.6): init med låten, sedan play varje
   bildruta, en RSID med de avbrott init startar. Högerklick spelar, visar filen, flyttar den till papperskorgen;
   på en låt öppnar *Open in SidTracker* den i trackern (10.10), vars export lägger sina `.sid` i biblioteket.
+- **Verklig storlek** (2026-12-26, användaren: "När man klickar på en bild i library, så öppnas en förhandsvisning av
+  bilden. Jag vill att om man klickar på den ska man se bilden i sin verkliga storlek på en c64. Jag vill också ha en
+  emulering av IFLI flimmer om det är en interlace fli."): ett klick på en bitmapps bild i detaljen, eller knappen
+  *Real size* bredvid *Zoom*, visar bilden ensam på svart över fönstret (`components/LibraryPicture.tsx`, gjord som
+  C64-skärmens stora visning): dess 320 × 200 punkter, en C64-punkt en punkt (1×). På en skärm med skalning tas det hela
+  antal skärmpunkter som ligger närmast, för ojämna punkter ger ränder i ett ditherat mönster. *2×*, *3×* och *Fill* (så
+  stor fönstret rymmer, också i hela skärmpunkter) finns bredvid; den öppnas alltid i 1×. `Esc`, *Back* eller ett klick
+  stänger. Ramen visas inte: posten har ingen färg för den (bara Art Studio-formatens filer har en).
+  - **Flimret.** En bild i ett läge med två bilder (IFLI: `.gun`, `.fp2`; multicolour interlace: `.drl`) visas som en
+    C64 visar den: de två bilderna (`pictureFrames`, konverterarens `convFrames`, den andra en punkt åt höger) i tur och
+    ordning. En PAL-C64 byter bild 50 gånger i sekunden (`PAL_FRAMES`), en skärm här ritar 60, 100, 120 eller 144. Byts
+    bilden på klockan (var 20:e ms) hålls den två skärmuppdateringar ibland och en ibland, och bilden pulserar ett par
+    gånger i sekunden, som den inte gör på en C64. Därför hålls varje bild lika många hela uppdateringar, det antal som
+    kommer närmast C64:ans takt (`lib/interlace.ts`: `refreshesPerFrame`; 60 Hz: 60 bilder i sekunden, 100: 50, 120:
+    60, 144: 48). Skärmens takt mäts medan bilden visas (medianen av de senaste uppdateringarna), och takten som blir
+    står vid rutan *Flicker*. Avslagen visas de två blandade, som i detaljen. Valet sparas (`kr.library.flicker`); från
+    början är det på, men av när Windows är inställt på färre rörelser. Kortet och detaljen visar alltid de blandade.
 - **Ändra.** *Rename* döper om både posten och filen (`Comaland side 1 - Title tune ($1000-$1fff).sid`, en låts egen
   text också); *Move to the Recycle Bin* frågar först och flyttar filen dit (`shell.trashItem`), så den kan tas
   tillbaka. Den som döper om eller tar bort filer i Utforskaren ser det när biblioteket läses igen (fliken läser det

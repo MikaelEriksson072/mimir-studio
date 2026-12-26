@@ -256,6 +256,7 @@
 .lib-song select, .lib-anim-tools select { height: 24px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); font-size: 12px; }
 .lib-kv { grid-template-columns: 92px minmax(0, 1fr); }
 .lib-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; font-size: 12px; color: var(--fg-2); }
+.lib-tools-end { display: inline-flex; align-items: center; gap: 10px; flex: none; }
 .lib-big { padding: 10px; border-radius: 6px; background: #161434; border: 1px solid var(--line); overflow: auto; margin-bottom: 8px; }
 .lib-big-pic { cursor: crosshair; max-width: none; }
 .lib-pick { margin: 0 0 10px; padding: 6px 8px; border-radius: 6px; background: var(--panel-2); color: var(--fg-2); }
@@ -301,3 +302,15 @@
 .lib-table .lib-table-curve .lib-thumb { padding: 6px; background: #161434; border-radius: 6px; box-sizing: border-box; }
 .lib-table-bytes { margin: 0 0 12px; padding: 6px 8px; max-height: 168px; overflow: auto; border-radius: 6px; background: var(--panel-2); color: var(--fg-2); }
 .lib-big-bitmap { cursor: default; }
+.lib-big-bitmap.opens { cursor: zoom-in; }
+/* a picture in its real size, over the window (made as the C64 screen shown large: .c64s-large) */
+.lib-real { background: #000; }
+.lib-real-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lib-real-sizes { display: inline-flex; align-items: center; gap: 4px; flex: none; margin-left: 8px; }
+.lib-real-sizes .btn { color: #c9c6dc; background: rgb(255 255 255 / 0.08); border-color: rgb(255 255 255 / 0.18); }
+.lib-real-sizes .btn:hover { background: rgb(255 255 255 / 0.16); }
+.lib-real-sizes .btn.on { color: #fff; background: rgb(255 255 255 / 0.24); border-color: rgb(255 255 255 / 0.5); }
+.lib-real-flicker { flex: none; margin: 0 0 0 10px; color: #c9c6dc; }
+.lib-real-rate { color: #8d8aa3; font-variant-numeric: tabular-nums; }
+.lib-real-body { overflow: auto; }
+.lib-real-body canvas { display: block; flex: none; margin: auto; image-rendering: pixelated; }

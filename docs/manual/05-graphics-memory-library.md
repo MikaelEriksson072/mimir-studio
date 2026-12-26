@@ -588,13 +588,27 @@ The detail view's head has the pencil, which renames the item, **Show its file**
 | **SIDs** | **Play in Mimir**, **Play in VICE**, **Play in DeepSID** and a song to start with; **Add to playlist**; name, author, release, kind, memory, init and play addresses, samples |
 | **Sprites** | the sprites with **Multicolor**, the **BG** and **FG** colours (and **MC1** and **MC2** with **Multicolor** on), how many **A row**, and **Zoom**; an animation of them with **Play**, the frames from and to, and frames a second |
 | **Chars** | the characters with the same colour options, 8 to 40 a row, and **Zoom** |
-| **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×). A FLI, AFLI or interlaced picture is drawn too, the two frames of an interlaced one blended |
+| **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×). A FLI, AFLI or interlaced picture is drawn too, the two frames of an interlaced one blended. A click on it, or **Real size**, shows it as a C64 does: see [below](#a-picture-in-its-real-size) |
 | **Colour tables** | the colours played as raster bars and a colour wash, with **Colours a frame**, and the bytes |
 | **Tables** | the values as a curve, read as **Bytes**, **Words** or **Low/high byte tables**, and the bytes |
 | **Snapshots** | the C64 screen, **Debug from it** and **Open as a project**, and the CPU, `$01`, raster line, C64 time, the disks and tapes it has mounted again, and what wrote it |
 
 Click a sprite or a character to see its bytes. Every kind also lists where it was taken from, when it was added, and
 its file.
+
+### A picture in its real size
+
+Click the picture of a bitmap, or **Real size** beside **Zoom**, to see it as a C64 shows it: its 320 × 200 pixels alone
+on black. **2×**, **3×** and **Fill** make it larger, with every pixel still the same size. `Esc`, **Back** or a click
+closes it.
+
+An interlaced picture (IFLI, multicolour interlace) is two pictures that a C64 shows in turn, 50 a second, so that the
+eye mixes their colours; and it flickers. It does so here too. The number beside **Flicker** is how many a second your
+display shows, as near 50 as it can come with each picture shown for as long: 60 on a display of 60 or 120 Hz. Turn
+**Flicker** off to see the two blended, without the flicker; Mimir remembers it. If Windows is set to show fewer
+animations, it is off until you turn it on.
+
+> **Note:** The flicker is a fast one over a large part of the picture. Leave it off if flickering light can make you ill.
 
 ### Using what you keep
 
