@@ -262,7 +262,7 @@ from `%APPDATA%\@kickreasm\desktop` (`settings.json`, `recent-folders.json` and 
 saved where they are, and are renamed from the project's menu (spec 13.10c).
 
 The e2e tests also run against a packaged app: set `MIMIR_E2E_EXE` to its exe, for example
-`release/0.16.1/win-unpacked/Mimir Studio.exe` (relative to `apps/desktop`) or an installed copy, and run
+`release/0.17.0/win-unpacked/Mimir Studio.exe` (relative to `apps/desktop`) or an installed copy, and run
 `pnpm --filter @mimir/desktop exec playwright test`.
 
 ## Layout
