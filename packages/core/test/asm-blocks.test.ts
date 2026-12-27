@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { ASM_TYPE_CHOICES, asmApplyLineEdits, asmBlockBytes, asmBlockCount, asmBlockCountEdits, asmBlockMarks, asmBlockText, asmCurve, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeChoiceOf, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, libraryLabel, type AsmBlockKind, type AsmCurve, type AsmDataAs } from '../src/asm-blocks';
 import { textBytes } from '../src/c64/text';
 import { asmLineSpans, asmProgram, checkAsm } from '../src/asm-project';
-import { makePsid } from '../src/c64/psid';
+import { makePsid, parsePsid } from '../src/c64/psid';
+import { trkSidFile } from '../src/tracker/player-6510';
+import { newPattern, newSong, rowOf, tidySong, type TrkSample } from '../src/tracker/song';
 import { pictureData, picture, writePicture } from '../src/c64/pictures';
 import type { ScriptLang } from '../src/types';
 
@@ -135,6 +137,34 @@ describe('a new block, written for its assembler', () => {
         // Kick Assembler reads the .sid with LoadSid: init and play are its variable's
         if (lang === 'kickass' && file) expect(t.text).toContain('.var tune = LoadSid("music/tune.sid")');
         else { expect(c.names.get('tune_init')).toBe(0x1000); expect(c.names.get('tune_play')).toBe(0x1003); }
+      }
+    });
+
+    it(`never says to call the play of a .sid that has none (${lang})`, () => {
+      // an RSID has play 0, and jsr tune.play would be jsr $0000. A SidTracker song with samples is one, and is called at
+      // the two jumps it begins with; another is played by the interrupts its init starts
+      const smp: TrkSample = { name: 'Drum', pcm: new Int8Array(300).fill(50), pcmRate: 8000, rate: 6000, from: 0, to: 300, loop: -1, gain: 100, dither: false };
+      const hits = newPattern(16); hits.rows[0] = rowOf('C-4 01 ...');
+      const song = trkSidFile(tidySong({ ...newSong(), samples: [smp], patterns: [hits], scenes: [{ name: '', rows: 16, cells: [null, null, null, { pattern: 0, transpose: 0 }] }] })), other = makePsid(bytes(40, i => i + 1), 0x1000, 0x1010, 0, 'Digi', true);
+      expect([parsePsid(song).play, parsePsid(song).init !== 0x1000, parsePsid(other).play]).toEqual([0, true, 0]);
+      const text = (sid: Uint8Array, file: { path: string } | null) => {
+        const t = asmBlockText({ kind: 'music', lang, name: 'tune', bytes: sid, at: null, file });
+        return { text: t.text, ...check(lang, t.text, file ? { 'music/tune.sid': sid } : {}) };
+      };
+      for (const file of [null, { path: 'music/tune.sid' }]) {
+        const a = text(song, file), b = text(other, file);
+        for (const x of [a, b]) expect(x.text).not.toMatch(/jsr tune\.play/);
+        expect(a.p.overrides.find(o => o.start === 0x1000)).toMatchObject({ type: 'music', props: { init: parsePsid(song).init } });
+        if (lang === 'kickass' && file) {
+          expect(a.text).toContain('jsr tune.location, jsr tune.location + 3 (it has samples: no .play)');
+          expect(b.text).toContain('jsr tune.init, whose interrupts play it (no .play)');
+        } else {
+          // (JMP init, JMP play)
+          expect([a.c.names.get('tune_init'), a.c.names.get('tune_play')]).toEqual([0x1000, 0x1003]);
+          expect([at(a.c, 0x1000, 1), at(a.c, 0x1003, 1)]).toEqual([[0x4c], [0x4c]]);
+          expect([b.c.names.get('tune_init'), b.c.names.get('tune_play')]).toEqual([0x1010, undefined]);
+          expect(b.text).toContain('and its interrupts play it');
+        }
       }
     });
 

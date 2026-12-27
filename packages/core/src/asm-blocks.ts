@@ -22,9 +22,10 @@ import { codeEnd, items } from './asm-write';
 import type { LibraryKind } from './library';
 import { OPC } from './cpu/opcodes';
 import { langIs } from './code-lang';
-import { parsePsid } from './c64/psid';
+import { parsePsid, type PsidInfo } from './c64/psid';
 import { pictureData, pictureFormatOf, readPicture } from './c64/pictures';
 import { petsciiControl, textBytes, textEncoding } from './c64/text';
+import { TRK_SIGNATURE } from './tracker/export-tables';
 import { h2, h4 } from './util/hex';
 import { MARK_AS, TYPE_BY_KEY, TYPE_INFO } from './model';
 
@@ -584,6 +585,10 @@ const bin8 = (v: number) => `%${v.toString(2).padStart(8, '0')}`;
 const hex = (v: number) => `$${h2(v)}`;
 const IN = '        ';
 
+/** Whether a .sid is a SidTracker song with samples: an RSID, whose header has the init that starts its interrupts and no
+ *  play. A program that plays it itself calls the two jumps the player begins with, where it is loaded and three bytes on. */
+const isTrkRsid = (s: PsidInfo): boolean => !s.play && [...TRK_SIGNATURE].every((c, i) => s.data[6 + i] === c.charCodeAt(0));
+
 /** Write a new block (AsmBlockRequest) for its assembler. */
 export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
   const tass = langIs(r.lang) === '64tass', cm = tass ? ';' : '//';
@@ -667,9 +672,11 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
     case 'music': {
       const s = parsePsid(b), at = `init=$${h4(s.init)}${s.play ? ` play=$${h4(s.play)}` : ''}`;
       const what = `${s.name || 'music'}${s.author && s.author !== '<?>' ? ` by ${s.author}` : ''}`.replace(/[^\x20-\x7e]/g, '?');
+      const trk = isTrkRsid(s);
       if (r.file && !tass) {
         // Kick Assembler reads the .sid itself: where it goes, init and play are the variable's
-        out.push(cmt(`${IN}.var ${name} = LoadSid("${r.file.path}")`, `${what}: jsr ${name}.init, jsr ${name}.play`));
+        // (of a .sid without a play, .play is 0: calling it would be jsr $0000)
+        out.push(cmt(`${IN}.var ${name} = LoadSid("${r.file.path}")`, `${what}: ${s.play ? `jsr ${name}.init, jsr ${name}.play` : trk ? `jsr ${name}.location, jsr ${name}.location + 3 (it has samples: no .play)` : `jsr ${name}.init, whose interrupts play it (no .play)`}`));
         out.push(`${IN}* = ${name}.location "${name}"`);
         mark('music', ` ${at}`);
         out.push(`${IN}.fill ${name}.size, ${name}.getData(i)`);
@@ -678,8 +685,9 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
         break;
       }
       const def = (n: string, v: Addr, note: string) => out.push(cmt(tass ? `${n} = $${h4(v)}` : `.label ${n} = $${h4(v)}`, note));
-      def(`${name}_init`, s.init, `${what}: jsr ${name}_init starts it (the song in A)`);
-      if (s.play) def(`${name}_play`, s.play, 'and jsr ' + `${name}_play once a frame plays it`);
+      const play = trk ? s.location + 3 : s.play;
+      def(`${name}_init`, trk ? s.location : s.init, `${what}: jsr ${name}_init starts it (the song in A)${play ? '' : ', and its interrupts play it'}`);
+      if (play) def(`${name}_play`, play, 'and jsr ' + `${name}_play once a frame plays it`);
       out.push(tass ? `${IN}* = $${h4(s.location)}` : `${IN}* = $${h4(s.location)} "${name}"`);
       mark('music', ` ${at}`); label(name);
       if (r.file) {

@@ -5480,7 +5480,10 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   (`sprites/`, `charsets/`, `bitmaps/`, `screens/`, `music/`, `data/`; en flerfärgsbild som Koala-fil), en fil som
   redan ligger i projektet läses där den är. Blocket hamnar **vid markören**, linjerat som VIC:en behöver det
   (`.align`: sprites $40, en teckenuppsättning $800, en bitmap $2000, en skärm $400), eller **på en adress** (`* =`);
-  musik alltid där den spelas från, med `<namn>_init` och `<namn>_play`. En bild ger tre block: bitmappen, skärmen
+  musik alltid där den spelas från, med `<namn>_init` och `<namn>_play`. En .sid utan play (en RSID, `LoadSid` ger
+  `.play` = 0) får aldrig en kommentar som säger `jsr <namn>.play`: en låt ur SidTracker med samplingar anropas vid sina
+  två hopp (`.location` och `.location + 3`; `_init` och `_play` är de), en annan spelas av avbrotten som init startar.
+  En bild ger tre block: bitmappen, skärmen
   (`<namn>_screen`) och, i flerfärg, färgerna till färg-RAM (`<namn>_colors`) och bakgrunden (`<namn>_bg`).
   Dialogen visar raderna innan de läggs in; insättningen är ett steg att ångra. KickAss.jar och 64tass bygger varje slag,
   som .byte-rader och som fil, till samma bytes som Mimirs assembler (`asm-blocks.integration.test.ts`); Mimirs

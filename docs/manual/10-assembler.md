@@ -524,7 +524,9 @@ or from the library is copied into a folder for its kind beside the source (`spr
 
 **Where:** **At the caret**, aligned as the VIC needs it, or **At** an address (`* =`). Music always goes where it is
 played from, with `<name>_init` and `<name>_play`. The dialog says when a tune is for two SIDs; see
-[Playing a .sid from your own code](#playing-a-sid-from-your-own-code). A picture gives up to four blocks: the bitmap,
+[Playing a .sid from your own code](#playing-a-sid-from-your-own-code). A `.sid` with samples often has no play, and
+`jsr mysong.play` would then crash the program; the comment on the `LoadSid` line says what to call. For a SidTracker song
+with samples it is `jsr mysong.location` and `jsr mysong.location + 3`. A picture gives up to four blocks: the bitmap,
 its screen (`<name>_screen`) and, in multicolour, its colours (`<name>_colors`) and background (`<name>_bg`).
 
 **Made by a script:** for Sprites, Charset, Bitmap and Screen, the dialog starts with **Script**, the same as the
