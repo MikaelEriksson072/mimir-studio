@@ -1,8 +1,11 @@
 /* The pictures of docs/manual/17-sidtracker.md (scripts/manual-shots.ts makes them, see its head). One entry a picture:
  * all of the demo song, in the work without a project. The app has no sound here (--mute-audio), and a song plays as it
  * does with one, so the lights and the curves are the song's own. */
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { button, tab, until, type Shot } from '../manual-shots';
+import { newPattern, newSong, noteOf, rowOf, songText, trkDemoSong, trkDrawSlides, trkFrequencies } from '@mimir/core';
+import { button, stubDialogs, tab, until, type Ctx, type Shot } from '../manual-shots';
 
 const bar = (page: Page) => page.getByRole('toolbar', { name: 'The song' });
 const live = (page: Page) => page.getByRole('region', { name: 'Live', exact: true });
@@ -27,6 +30,22 @@ async function playScene(page: Page, scene: number, seconds: number): Promise<vo
 async function liveSet(page: Page): Promise<void> {
   await bar(page).getByRole('button', { name: 'Live', exact: true }).click();
   await live(page).getByRole('button', { name: /^Voice 1, scene 3: / }).waitFor({ timeout: 10_000 });
+}
+
+/** a phrase of one voice with an effect of nearly every kind (the demo song has few), opened from its file */
+async function phrase({ app, page, work }: Ctx): Promise<void> {
+  const demo = trkDemoSong(), lead = demo.instruments.findIndex(i => i.name === 'Lead') + 1, p = newPattern(32), hz = trkFrequencies('pal'), f = (note: string) => hz[noteOf(note)! - 1];
+  const at: Record<number, string> = { 0: 'A-3 01 ...', 3: '--- .. 436', 8: 'C-4 01 ...', 16: 'G-4 01 320', 19: '--- .. 56B', 22: '--- .. 840', 24: 'E-4 01 ...', 25: '--- .. 948', 26: '--- .. A81', 28: '--- .. 721', 30: '--- .. E05' };
+  for (const [row, text] of Object.entries(at)) p.rows[+row] = rowOf(text);
+  const { rows } = trkDrawSlides(p.rows, [], f('C-4'), [{ from: 10, to: 13, f: f('F-4') }, { from: 13, to: 16, f: f('D-4') }]);
+  const file = join(work, 'Phrase.mtrk');
+  writeFileSync(file, songText({ ...newSong(), title: 'Phrase', instruments: [demo.instruments[lead - 1]], patterns: [{ ...p, name: 'lead', rows: [...rows] }], scenes: [{ name: 'Phrase', rows: 32, cells: [{ pattern: 0, transpose: 0 }, null, null, null] }] }));
+  await stubDialogs(app, { open: [file] });
+  await tab(page, 'SidTracker').click();
+  await page.getByRole('region', { name: 'Where to begin' }).waitFor({ timeout: 20_000 });
+  await bar(page).getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menu').getByRole('menuitem', { name: /^Open…/ }).click();
+  await bar(page).getByRole('button', { name: /^Song info: Phrase/ }).waitFor({ timeout: 20_000 });
 }
 
 export const SHOTS: Shot[] = [
@@ -134,13 +153,42 @@ export const SHOTS: Shot[] = [
       { at: page => page.locator('.trk-ro-tools'), place: 'left' },
       { at: page => page.locator('.trk-ro-gridb'), place: 'bottom' },
       { at: page => page.locator('.trk-ro-q'), place: 'bottom' },
+      { at: page => page.locator('.trk-ro-fx'), place: 'bottom' },
       { at: page => page.locator('.trk-ro-zoom'), place: 'bottom' },
       { at: page => page.locator('.trk-rs > i'), place: 'right' },
       { at: page => page.locator('.trk-rv-ruler span').nth(1), place: 'right', bare: true },
       { at: page => page.locator('.trk-rv-keys i', { hasText: 'C4' }), place: 'left' },
       { at: page => page.locator('.trk-rn.on'), place: 'top' },
       { at: page => page.locator('.trk-rv-shades i').nth(9), place: 'top' },
-      { at: page => page.locator('.trk-rf'), place: 'top' },
+      { at: page => page.locator('.trk-fx-name'), place: 'left' },
+      { at: page => page.locator('.trk-rf'), place: 'left' },
+    ],
+  },
+  {
+    name: 'sidtracker-effects',
+    start: 'empty',
+    setup: async ctx => {
+      const { page } = ctx;
+      await phrase(ctx);
+      await bar(page).getByRole('button', { name: 'Piano roll', exact: true }).click();
+      await page.waitForTimeout(400);
+      // (its sign, not the line beside it that says how long it holds)
+      const sign = (await page.locator('.trk-fxi[data-fx="19"] .back').boundingBox())!;
+      await page.mouse.click(sign.x + sign.width / 2, sign.y + sign.height / 2);
+      await page.getByRole('dialog', { name: 'Attack and decay' }).waitFor();
+      await page.waitForTimeout(400);
+    },
+    area: page => page.locator('.trk-roll'),
+    pad: 28,
+    callouts: [
+      { at: page => page.locator('.trk-ro-fx'), place: 'bottom' },
+      { at: page => page.locator('.trk-fw path.wave'), place: 'top', bare: true },
+      { at: page => page.locator('.trk-fw path:not(.u):not(.wave)').nth(0), place: 'left', bare: true },
+      { at: page => page.locator('.trk-fk.end circle').nth(0), place: 'top' },
+      { at: page => page.locator('.trk-fw path:not(.u):not(.wave)').nth(3), place: 'right', bare: true },
+      { at: page => page.locator('.trk-fx-lane'), place: 'right' },
+      { at: page => page.locator('.trk-fxb'), place: 'left' },
+      { at: page => page.locator('.trk-rf'), place: 'left' },
     ],
   },
   {

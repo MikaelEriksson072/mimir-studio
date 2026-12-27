@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { TrkEngine } from '../src/tracker/engine';
 import {
-  trkBlocks, trkBlocksInstrument, trkClipIn, trkCopyBlocks, trkDrawBlock, trkEraseBlocks, trkGrids, trkJoinBlocks, trkMoveBlocks, trkPaintBlocks, trkPasteBlocks, trkQuantize, trkSetRows, trkSizeBlocks, trkSpan, trkSplitBlock, type TrkRolled, type TrkRollIn,
+  trkBlocks, trkBlocksInstrument, trkClipIn, trkCopyBlocks, trkDrawBlock, trkEraseBlocks, trkGrids, trkJoinBlocks, trkMoveBlocks, trkPaintBlocks, trkPasteBlocks, trkPutEffects, trkQuantize, trkSetRows, trkSizeBlocks, trkSpan, trkSplitBlock, type TrkRolled, type TrkRollIn,
 } from '../src/tracker/roll';
 import { trkHeard, trkRingsIn, trkRingsInto, trkRollIn } from '../src/tracker/heard';
 import { CMD, emptyRow, newInstrument, newPattern, newSong, NOTE_MAX, NOTE_OFF, rowOf, rowText, TRK_COMMANDS, tidyRow, trkShared, type TrkRow, type TrkSong } from '../src/tracker/song';
@@ -95,10 +95,15 @@ describe('blocks drawn and taken away', () => {
   it('ends one there from a row before the last, when that has another command', () => {
     const r = rows(16, { 14: '--- .. A81', 15: '--- .. F06' }), b = { row: 12, rows: 4, note: 49, ins: 1 }, a = trkDrawBlock(r, b);
     expect(text(a.rows)).toEqual({ 12: 'C-4 01 ...', 13: '--- .. E10', 14: '--- .. A81', 15: '--- .. F06' });
-    expect(trkBlocks(a.rows).map(x => [x.rows, +x.heard.toFixed(2), x.open])).toEqual([[4, 3.67, false]]);
-    // (it goes with the note, and is gone when that gets another length)
-    expect(text(trkMoveBlocks(a.rows, [12], { by: -4 }).rows)).toEqual({ 8: 'C-4 01 ...', 9: '--- .. E10', 14: '--- .. A81', 15: '--- .. F06' });
+    // (it is known there as the note's end: that is where the pattern ends, and it is none of its commands)
+    expect(trkBlocks(a.rows).map(x => [x.rows, x.heard, x.open, x.cmds.map(c => c.cmd)])).toEqual([[4, 4, false, [CMD.filter, CMD.speed]]]);
+    expect(trkEraseBlocks(a.rows, []).rows).toBe(a.rows);
+    // (it is gone when the note is moved from there or gets another length, and in the last row when there is room for it)
+    expect(text(trkMoveBlocks(a.rows, [12], { by: -4 }).rows)).toEqual({ 8: 'C-4 01 ...', 12: '=== .. ...', 14: '--- .. A81', 15: '--- .. F06' });
     expect(text(trkSizeBlocks(a.rows, [12], 2).rows)).toEqual({ 12: 'C-4 01 ...', 14: '=== .. A81', 15: '--- .. F06' });
+    expect(text(trkPutEffects(a.rows, [{ row: 15, cmd: 0, arg: 0 }]).rows)).toEqual({ 12: 'C-4 01 ...', 14: '--- .. A81', 15: '--- .. E04' });
+    // (a cut there that comes sooner or later is one)
+    for (const [cut, heard] of [['E08', 2 + 2 / 6], ['E14', 4]] as [string, number][]) expect(trkBlocks(rows(16, { 12: 'C-4 01 ...', 13: `--- .. ${cut}`, 14: '--- .. A81', 15: '--- .. F06' })).map(x => [+x.heard.toFixed(3), x.open])).toEqual([[+heard.toFixed(3), cut === 'E14']]);
     // (on the note's own row where that is the only one, in rows of 7 and 8 frames too)
     expect(text(trkDrawBlock(r, { ...b, row: 13, rows: 3 }, { frames: 7.5, last: 7 }).rows)[13]).toBe('C-4 01 E14');
   });

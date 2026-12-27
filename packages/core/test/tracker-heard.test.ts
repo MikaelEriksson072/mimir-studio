@@ -5,55 +5,42 @@ import { TrkEngine } from '../src/tracker/engine';
 import { TrkPlayer } from '../src/tracker/player';
 import { trkHeard, trkRingsIn, trkRingsInto, trkRollIn, trkSampleRows, type TrkHeard } from '../src/tracker/heard';
 import {
-  trkBlocks, trkBlocksInstrument, trkCopyBlocks, trkDrawBlock, trkEraseBlocks, trkJoinBlocks, trkMoveBlocks, trkPaintBlocks, trkPasteBlocks, trkQuantize, trkSetRows, trkSizeBlocks, trkSplitBlock, type TrkRolled, type TrkRollIn,
+  trkBlocks, trkBlocksInstrument, trkCopyBlocks, trkDrawBlock, trkDrawSlides, trkEraseBlocks, trkJoinBlocks, trkMoveBlocks, trkPaintBlocks, trkPasteBlocks, trkPutEffects, trkQuantize, trkSetRows, trkSizeBlocks, trkSplitBlock, type TrkRolled, type TrkRollIn,
 } from '../src/tracker/roll';
 import { CMD, newInstrument, newPattern, newSong, noteName, NOTE_MAX, NOTE_OFF, rowOf, rowText, tidyRow, trkFrame, trkClock, type TrkInstrument, type TrkRow, type TrkSample, type TrkSong } from '../src/tracker/song';
 import { longer } from './helpers/roll-longer';
+import { dice, INSTRUMENTS, randomRows, randomSong, SAMPLES, type Dice, type Kind } from './helpers/roll-songs';
 
-/** numbers at random, the same for the same seed */
-function dice(seed: number) {
-  let x = (Math.imul(seed + 1, 0x9e3779b1) | 1) >>> 0;
-  const f = (): number => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
-  f(); f();
-  return { n: (k: number) => Math.floor(f() * k), of: <T>(a: readonly T[]): T => a[Math.floor(f() * a.length)], p: (q: number) => f() < q };
-}
-type Dice = ReturnType<typeof dice>;
-/** one of each way to begin a note, with a filter of its own, none, and the one there is */
-const INSTRUMENTS: TrkInstrument[] = (() => {
-  const a = newInstrument('hard'), filter = { use: 'own' as const, mode: 1, resonance: 9, cutoff: { points: [{ t: 0, v: 0x300 }], loop: -1 } };
-  return [a, { ...newInstrument('soft'), restart: 'soft', filter }, { ...newInstrument('legato'), restart: 'legato', filter: { ...a.filter, use: 'join' } }];
-})();
-/** a short sample, a long one and one that goes round */
-const SAMPLES: TrkSample[] = [[600, -1], [9000, -1], [500, 0]].map(([n, loop], i) => ({ name: `${i}`, pcm: new Int8Array(n), pcmRate: 8000, rate: 8000, from: 0, to: n, loop, gain: 100, dither: false }) as unknown as TrkSample);
-interface Kind { speeds?: boolean; ties?: boolean; dense?: number }
-function randomRows(d: Dice, n: number, { speeds, ties = true, dense = 0.35 }: Kind = {}): TrkRow[] {
-  const cmds = [CMD.up, CMD.down, CMD.vibrato, CMD.ad, CMD.sr, CMD.wave, CMD.pulse, CMD.cutoff, CMD.filter, CMD.late, CMD.late, CMD.volume, CMD.cut, CMD.cut, ...(ties ? [CMD.glide, CMD.glide] : []), ...(speeds ? [CMD.speed] : [])];
-  return Array.from({ length: n }, () => {
-    const r: TrkRow = { note: 0, ins: 0, cmd: 0, arg: 0 };
-    if (d.p(dense)) { r.note = 25 + d.n(36); r.ins = d.p(0.15) ? 0 : 1 + d.n(ties ? 3 : 2); } else if (d.p(0.15)) r.note = NOTE_OFF; else if (d.p(0.04)) r.ins = 1 + d.n(ties ? 3 : 2);
-    if (d.p(0.35)) { r.cmd = d.of(cmds); r.arg = r.cmd === CMD.speed ? 3 + d.n(8) : r.cmd === CMD.volume ? d.n(16) : r.cmd === CMD.cut || r.cmd === CMD.late ? d.n(14) : r.cmd === CMD.glide ? d.of([0, 8, 32]) : d.n(256); }
-    return tidyRow(r);
-  });
-}
-function randomSong(d: Dice, kind: Kind = {}): TrkSong {
-  const lens = [1, 2, 3, 6, 8, 8, 12, 16, 16], patterns = Array.from({ length: 5 }, () => ({ name: '', rows: randomRows(d, d.of(lens), kind) }));
-  const cell = () => (d.p(0.2) ? null : { pattern: d.n(5), transpose: d.p(0.3) ? d.of([-12, 5, 12]) : 0 });
-  const scenes = Array.from({ length: 2 + d.n(3) }, (_, i) => ({ name: `${i}`, rows: d.of([1, 4, 8, 16, 16, 20, 24]), cells: [cell(), cell(), null, d.p(0.5) ? { pattern: d.n(5), transpose: 0 } : null] }));
-  return { ...newSong(), instruments: INSTRUMENTS, samples: SAMPLES, patterns, scenes, loop: d.p(0.5) ? 0 : -1, speed: d.of([[6, 6], [6, 6], [4, 4], [3, 3], [8, 4]] as [number, number][]) };
-}
 const rows = (n: number, at: Record<number, string>): TrkRow[] => { const p = newPattern(n).rows; for (const [k, t] of Object.entries(at)) p[+k] = rowOf(t); return p; };
 /** a song of scenes: for each its rows and the first voice's pattern (null: none) */
 const songOf = (patterns: TrkRow[][], scenes: [number, number | null][], more: Partial<TrkSong> = {}): TrkSong => ({
   ...newSong(), instruments: INSTRUMENTS, patterns: patterns.map(r => ({ name: '', rows: r })), scenes: scenes.map(([n, p]) => ({ name: '', rows: n, cells: [p === null ? null : { pattern: p, transpose: 0 }, null, null, null] })), loop: -1, ...more,
 });
+/** the frequency register so many frames into the song by what is heard of a note there (`frame`: a place among the rows as
+ *  frames), null: a vibrato from before this note goes on, and where in its swing it is is not said */
+function pitchOf(h: TrkHeard, x: number, frame: (at: number) => number): number | null {
+  let f = h.f;
+  for (const b of h.bends) {
+    const way = b.way.map(([at, v]): [number, number] => [frame(at), v]);
+    if (way[0][0] > x) break;
+    f = way[way.length - 1][1];
+    for (let i = 1; i < way.length; i++) if (x < way[i][0]) { const [a, v] = way[i - 1], [c, w] = way[i]; f = v + (w - v) * (x - a) / (c - a); break; }
+  }
+  const s = h.swings.find(w => frame(w.at) <= x && x < frame(w.to));
+  if (s?.row === -1) return null;
+  let vib = 0;
+  if (s) for (let n = x - frame(s.at), left = Math.max(1, s.speed >> 1), up = 1; n > 0; n--) { vib += up * s.by; if (!--left) { left = s.speed; up = -up; } }
+  return (((f + vib) % 65536) + 65536) % 65536;
+}
 const brief = (h: readonly TrkHeard[]) => h.map(x => `${+x.at.toFixed(2)}-${+x.to.toFixed(2)} ${x.note} ${x.ins}${x.tied ? ' tied' : ''}${x.from >= 0 ? ` from ${x.from}` : ''}${x.on ? ' on' : ''}`);
 
 describe('what is heard of a scene', () => {
   it('is what the engine plays, frame by frame', () => {
     interface Inside { gate: Uint8Array; base: Uint8Array; cur: Uint8Array }
+    let said = 0, unsaid = 0, round = 0;
     for (let seed = 0; seed < 500; seed++) {
       const s = randomSong(dice(seed), { speeds: true }), e = new TrkEngine(s), x = e as unknown as Inside, nv = s.sids * 3, lines = s.scenes.reduce((n, q) => n + q.rows, 0), starts: number[] = [], heard = s.scenes.map((_, q) => trkHeard(s, q));
-      const gates: number[][] = [], bases: number[][] = [], curs: number[][] = [], hits: number[] = [];
+      const gates: number[][] = [], bases: number[][] = [], curs: number[][] = [], hits: number[] = [], freqs: number[][] = [];
       e.play();
       let over = Infinity, serial = -1;
       for (let f = 0; starts.length <= lines && f < 5000; f++) {
@@ -61,7 +48,7 @@ describe('what is heard of a scene', () => {
         if (over <= f) { e.sampleOver(serial); over = Infinity; }
         e.tick();
         if (e.digi.serial !== serial) { serial = e.digi.serial; over = e.digi.sample < 0 ? Infinity : f + trkSampleRows(s, e.digi.sample + 1, e.digi.note, 1); }
-        gates.push([...x.gate.slice(0, nv)]); bases.push([...x.base.slice(0, nv)]); curs.push([...x.cur.slice(0, nv)]); hits.push(over <= f + 1 ? -1 : e.digi.sample);
+        gates.push([...x.gate.slice(0, nv)]); bases.push([...x.base.slice(0, nv)]); curs.push([...x.cur.slice(0, nv)]); freqs.push(Array.from({ length: nv }, (_, v) => e.regs[0][v * 7] | (e.regs[0][v * 7 + 1] << 8))); hits.push(over <= f + 1 ? -1 : e.digi.sample);
       }
       const end = starts[lines];
       for (let ch = 0; ch <= nv; ch++) {
@@ -72,6 +59,13 @@ describe('what is heard of a scene', () => {
           for (const h of heard[i][ch]) {
             const from = frame(h.at), to = Math.min(frame(q.rows), frame(h.to));
             on.fill(1, from, to);
+            // (and its pitch goes where the rows take it, up to the next note)
+            if (ch < nv) {
+              // (a slide goes on from the one before it, and that is so where the register has gone round too)
+              let came = h.f; for (const { way, row, last } of h.bends) { if (last < row) throw new Error(`${say(from)}: a slide of ${row} to ${last}`); if (way[0][1] !== came) throw new Error(`${say(from)}: a slide from ${way[0][1]}, where ${came} was come to`); came = way[way.length - 1][1]; if (came !== (came & 0xffff)) round++; } expect(h.f).toBe(h.f & 0xffff);
+              const next = heard[i][ch][heard[i][ch].indexOf(h) + 1], until = next ? frame(next.at) : frame(q.rows);
+              for (let f = from; f < until; f++) { const p = pitchOf(h, f, frame); if (p === null) unsaid++; else if (p !== freqs[f][ch]) throw new Error(`${say(f)}: ${p} by the rows, ${freqs[f][ch]} played`); else said++; }
+            }
             if (h.from < 0 && !h.tied && (ch === nv || INSTRUMENTS[h.ins - 1].restart !== 'legato')) quiet.push(from);
             if (h.from >= 0 || to <= from) continue;
             if (ch < nv) expect([bases[from][ch] + 1, curs[from][ch]], say(from)).toEqual([h.note, h.ins]); else expect(hits[from], say(from)).toBe(h.ins - 1);
@@ -84,6 +78,7 @@ describe('what is heard of a scene', () => {
         for (let f = 0; f < end - 2; f++) if (ch < nv ? gates[f][ch] !== on[f] : hits[f] >= 0 !== !!on[f] && hits[f + 1] >= 0 !== !!on[f] && hits[f - 1] >= 0 !== !!on[f]) throw new Error(`${say(f)}: ${on[f]} by the rows`);
       }
     }
+    expect(said).toBeGreaterThan(20 * unsaid); expect(round).toBeGreaterThan(20);
   });
   it('goes round in a scene that is longer than the pattern, and is broken off in one that is shorter', () => {
     const a = rows(4, { 0: 'C-4 01 ...', 2: '=== .. ...', 3: 'E-4 01 ...' });
@@ -174,6 +169,15 @@ describe('an edit in the roll, heard in the whole song', () => {
     instrument: (d, r, at, how) => trkBlocksInstrument(r, at, 1 + d.n(3), how),
     paste: (d, r, at, how) => trkPasteBlocks(r, d.n(Math.min(r.length, how.played!)), trkCopyBlocks(r, at, how), how),
     quantize: (d, r, at, how) => trkQuantize(r, d.p(0.5) ? at : null, d.of([1, 2, 4]), how),
+    effect: (d, r, at, how) => {
+      // (a command on a row of each, or taken from it; a glide only as a note begins)
+      const rows = trkBlocks(r, how).filter(b => at.includes(b.row)), put = rows.map(b => { const row = b.row + d.n(b.rows), cmd = d.of([0, 0, CMD.up, CMD.down, CMD.vibrato, CMD.ad, CMD.sr, CMD.wave, CMD.pulse, CMD.late, CMD.cut, ...(row === b.row ? [CMD.glide, CMD.glide] : [])]); return { row, cmd, arg: cmd && d.n(12) }; });
+      return { ...trkPutEffects(r, put, how), at };
+    },
+    slide: (d, r, at, how) => {
+      const b = trkBlocks(r, how).find(x => x.row === at[0])!, f = how.freq!, from = b.row + d.n(b.rows), was = r.flatMap((x, i) => (i >= b.row && i < b.row + b.rows && (x.cmd === CMD.up || x.cmd === CMD.down) ? [i] : []));
+      return { ...trkDrawSlides(r, was, f[b.note - 1], [{ from, to: from + 1 + d.n(b.row + b.rows - from), f: f[b.note - 1 + d.n(15) - 7], late: d.p(0.5) }], how), at: [at[0]] };
+    },
   };
   /** the blocks and those they glide from: these have their instrument */
   const heads = (list: { row: number; tied: boolean }[], at: number[]) => at.flatMap(r => { let k = list.findIndex(b => b.row === r); const out = [r]; while (k > 0 && list[k].tied) out.push(list[--k].row); return out; });

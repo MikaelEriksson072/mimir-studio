@@ -9,13 +9,14 @@
 import type { KeyboardEvent as RKeyboardEvent } from 'react';
 import { create } from 'zustand';
 import {
-  CMD, NOTE_MAX, NOTE_OFF, PATTERN_ROWS_MAX, trkBlocks, trkBlocksInstrument, trkChannels, trkClipIn, trkCopyBlocks, trkDoublePattern, trkDrawBlock, trkEraseBlocks, trkHeard, trkJoinBlocks, trkMoveBlocks, trkNewPatternIn, trkPaintBlocks, trkPasteBlocks, trkQuantize, trkResizePattern, trkRingsInto, trkRollIn,
+  CMD, NOTE_MAX, NOTE_OFF, PATTERN_ROWS_MAX, trkBlocks, trkBlocksInstrument, trkChannels, trkClipIn, trkCopyBlocks, trkDoublePattern, trkDrawBlock, trkEffects, trkEraseBlocks, trkHeard, trkJoinBlocks, trkMoveBlocks, trkNewPatternIn, trkPaintBlocks, trkPasteBlocks, trkQuantize, trkResizePattern, trkRingsInto, trkRollIn,
   trkSampleMs, trkSetRows, trkSizeBlocks, trkSpan, trkSplitBlock, trkUniquePattern, trkVoices, type TrkBlock, type TrkBlockClip, type TrkClip, type TrkHeard, type TrkLong, type TrkQuantized, type TrkRolled, type TrkRollIn, type TrkRow, type TrkSong,
 } from '@mimir/core';
 import { do_, edit, editDone, editHeld, redo, setPref, trk, TRK_VIEWS, undo, useTracker, useTrkNow, writing, type TrackerState, type TrkView } from '../store/tracker';
 import { openPresets, trySound, tryOver } from './tracker-bring';
 import { cutAt, gridRows, hitNote, lineBefore, lineOf, noteAt, rollGrids, sayLength, sayNote, snap, type RollHit } from './tracker-roll-view';
-import { goScene, goTo, letFree, notesPasted, pickVoice, sayMoved, sayRows, useTrkEdit, type PopAt } from './tracker-typing';
+import type { FxGrip, FxPlace } from './tracker-roll-fx';
+import { cmdOf, goScene, goTo, letFree, notesPasted, pickVoice, sayMoved, sayRows, useTrkEdit, type PopAt } from './tracker-typing';
 import { trkChannelName, trkUi } from './tracker-ui';
 
 export type RollTool = 'draw' | 'paint' | 'select' | 'split' | 'erase';
@@ -38,18 +39,24 @@ export interface RollState {
   said: RollSaid | null;
   /** where Quantize would put the notes it moves, while its button is pointed at */
   ahead: readonly TrkBlock[] | null;
+  /** The effect that is picked (lib/tracker-roll-fx.ts): the pattern's row it begins on, -1: none. Its box, open from where it
+   *  is on screen; and what of the effects is under the pointer: on the notes, and in the lane under them. `by`: the note whose
+   *  knobs stay out though the pointer has left it, on its way to one of them (-1: none). */
+  fx: number; box: PopAt | null; grip: FxGrip | null; lane: FxPlace | null; by: number;
+  /** what is said beside something that is drawn: at a row of the scene and a note, with a part of one */
+  tip: { x: number; note: number; text: string } | null;
   /** counts the times another scene, voice or song was shown: what is seen of the keys is chosen anew then; and the songs
    *  that were opened */
   shown: number; opened: number;
   /** all of the scene is seen, or a bar of it: it can be seen from no further away, or no closer */
   whole: boolean; near: boolean;
 }
-export const useRoll = create<RollState>(() => ({ tool: 'draw', at: [], len: 0, hit: 0, held: false, over: null, frame: null, said: null, ahead: null, shown: 0, opened: 0, whole: true, near: false }));
+export const useRoll = create<RollState>(() => ({ tool: 'draw', at: [], len: 0, hit: 0, held: false, over: null, frame: null, said: null, ahead: null, fx: -1, box: null, grip: null, lane: null, by: -1, tip: null, shown: 0, opened: 0, whole: true, near: false }));
 const roll = useRoll.getState, put = (p: Partial<RollState>): void => useRoll.setState(p);
 /** Said at the foot until something else is done, and at most for this long, ms: then it tells again what the mouse does.
  *  What offers something to press stays. */
 const SAID = 8000;
-const say = (text: string, acts: RollSaid['acts'] = []): void => {
+export const say = (text: string, acts: RollSaid['acts'] = []): void => {
   const said = { text, acts };
   put({ said });
   if (!acts.length) setTimeout(() => { if (roll().said === said) put({ said: null }); }, SAID);
@@ -89,7 +96,7 @@ export function rollBlocks(h = rollHere()): TrkBlock[] {
   return now;
 }
 /** the voice's notes as they are heard, and the line one of them is on */
-const own = (h: RollHere): TrkHeard[] => heardIn(h.song, h.scene)[h.ch];
+export const own = (h: RollHere): TrkHeard[] => heardIn(h.song, h.scene)[h.ch];
 export const onLine = (samples: boolean) => (n: TrkHeard): number => (samples ? n.ins - 1 : lineOf(n.note));
 /** the grid the notes are drawn and moved on, and the one Quantize puts them on, in rows */
 export const rollGrid = ({ song: { beat, bar }, sizes }: Pick<TrackerState, 'song' | 'sizes'> = trk()): number => gridRows(beat, bar, sizes.rollGrid, 4);
@@ -100,18 +107,24 @@ const nextLen = (samples: boolean): number => (samples ? roll().hit || Infinity 
 const setLen = (rows: number, samples: boolean): void => put(samples ? { hit: rows === Infinity ? 0 : rows } : { len: rows });
 
 // ---- what is marked -------------------------------------------------------------------------------------------------
-/** what was marked in the song as it was, and in which channel of which scene: there Undo has it back */
-const marks = new WeakMap<TrkSong, { scene: number; ch: number; at: readonly number[] }>();
-const keepMarks = (at: readonly number[]): void => { const { song, scene, cursor: { ch } } = trk(); marks.set(song, { scene, ch, at }); };
-const marksIn = (h: RollHere): readonly number[] | null => { const k = marks.get(h.song); return k && k.scene === h.scene && k.ch === h.ch ? k.at : null; };
-function mark(at: readonly number[]): void { put({ at }); keepMarks(at); }
+/** what was marked in the song as it was, or the effect that was picked, and in which channel of which scene: there Undo has
+ *  it back */
+interface Marks { scene: number; ch: number; at: readonly number[]; fx: number }
+const marks = new WeakMap<TrkSong, Marks>();
+const keepMarks = (at: readonly number[]): void => { const { song, scene, cursor: { ch } } = trk(); marks.set(song, { scene, ch, at, fx: roll().fx }); };
+const marksIn = (h: RollHere): Marks | null => { const k = marks.get(h.song); return k && k.scene === h.scene && k.ch === h.ch ? k : null; };
+/** (an effect that is picked is let go as notes are marked) */
+export function mark(at: readonly number[]): void { put(at.length ? { at, fx: -1, box: null } : { at }); keepMarks(at); }
 /** What is marked by something that is held: when that has passed the song as it was, what was marked there before is what
  *  Undo has back (and what is let go in it is kept then: rollUp). */
 const markHeld = (t: Target, at: readonly number[]): void => { if (hold && trk().song === t.was) put({ at }); else mark(at); };
+/** An effect picked, by the row it begins on (-1: none): no note is marked then. */
+export function markFx(row: number): void { put(row < 0 ? { fx: -1, box: null } : { at: [], fx: row }); if (!hold || trk().song !== hold.t?.was) keepMarks(roll().at); }
 export const rollMark = (at: readonly number[]): void => { letFree(); put({ said: null }); mark([...at].sort((a, b) => a - b)); };
 /** all the notes that the scene plays of the pattern */
 export const rollMarkAll = (): void => { const h = rollHere(); rollMark(rollBlocks(h).filter(b => b.row < h.long).map(b => b.row)); };
 let mine = false;
+const NO_FX = { fx: -1, box: null, grip: null, lane: null, by: -1 } as const;
 useTracker.subscribe((s, p) => {
   if (s.song === p.song && s.scene === p.scene && s.cursor.ch === p.cursor.ch) return;
   const a = rollHere(s), b = rollHere(p), other = !s.past.length && !s.future.length && s.song !== p.song, had = marksIn(a), back = s.song === p.past[p.past.length - 1]?.song || s.song === p.future[p.future.length - 1]?.song;
@@ -119,18 +132,18 @@ useTracker.subscribe((s, p) => {
   // is not another pattern, nor is the first one a voice gets, but for one with notes that is chosen for it; and none is
   // that Undo took away or brought back)
   const pattern = a.pattern >= 0 && a.pattern !== b.pattern && (b.pattern >= 0 ? a.rows !== b.rows : !back && a.rows.some(isNote));
-  if (a.scene !== b.scene || a.ch !== b.ch || other || (!mine && !had && pattern)) { drop(); stood = new WeakMap(); put({ at: [], said: null, over: null, ahead: null, shown: roll().shown + 1, ...(other ? { opened: roll().opened + 1, len: 0, hit: 0 } : {}) }); return; }
+  if (a.scene !== b.scene || a.ch !== b.ch || other || (!mine && !had && pattern)) { drop(); stood = new WeakMap(); put({ at: [], ...NO_FX, said: null, over: null, ahead: null, shown: roll().shown + 1, ...(other ? { opened: roll().opened + 1, len: 0, hit: 0 } : {}) }); return; }
   if (mine || s.song === p.song) return;
   // (nor is one marked that the scene does not come to any more)
-  const at = (had ?? (a.pattern === b.pattern || a.rows === b.rows ? roll().at : [])).filter(r => r < a.long && isNote(a.rows[r]));
-  put({ said: null, over: null, ahead: null, ...(sameAt(at, roll().at) ? {} : { at }) });
+  const at = (had?.at ?? (a.pattern === b.pattern || a.rows === b.rows ? roll().at : [])).filter(r => r < a.long && isNote(a.rows[r])), was = roll().fx, fx = had?.fx ?? was;
+  put({ said: null, over: null, ahead: null, ...(sameAt(at, roll().at) ? {} : { at }), ...(fx >= 0 && !at.length && a.rows[fx]?.cmd ? { fx, grip: null, lane: null, ...(fx === was ? {} : { box: null }) } : was >= 0 ? NO_FX : { grip: null, lane: null, by: -1 }) });
 });
 
 // ---- the pattern given other rows -----------------------------------------------------------------------------------
 /** What an edit begins from: the song as it is, and as it is with a pattern for the channel when it had none. While the edit
  *  goes on: `last`, what was made of it, and `theirs`, the rows of the pattern that others have written since, if they have
  *  changed anything in the song. */
-interface Target { was: TrkSong; song: TrkSong; last: TrkSong; pattern: number; rows: readonly TrkRow[]; how: TrkRollIn; theirs?: Map<number, TrkRow> }
+export interface Target { was: TrkSong; song: TrkSong; last: TrkSong; pattern: number; rows: readonly TrkRow[]; how: TrkRollIn; theirs?: Map<number, TrkRow> }
 /** The song with a pattern for a channel that has none in a scene (the same song: there is no room for one). A note from the
  *  scene before was let go as this one began, where nothing was: it still is. */
 export function withPattern(song: TrkSong, scene: number, ch: number): TrkSong {
@@ -138,7 +151,7 @@ export function withPattern(song: TrkSong, scene: number, ch: number): TrkSong {
   return s === song || p === undefined || ch >= trkVoices(song) || !trkRingsInto(song, scene, ch) ? s : trkSetRows(s, p, s.patterns[p].rows.map((r, i) => (i ? r : { ...r, note: NOTE_OFF })));
 }
 const FULL = 'There is no room for another pattern: a song has 200 at the most.';
-function target(ch = trk().cursor.ch): Target | null {
+export function target(ch = trk().cursor.ch): Target | null {
   letFree();
   const { song, scene } = trk(), cell = song.scenes[scene].cells[ch], digi = trkVoices(song);
   let s = song;
@@ -151,7 +164,7 @@ function target(ch = trk().cursor.ch): Target | null {
 }
 /** The pattern's rows in the song (`at`: those the notes in hand begin on); when they are those the edit began from, so is
  *  the song. */
-function write(t: Target, { rows, at }: { rows: readonly TrkRow[]; at: readonly number[] }, what: string, merge?: string, gap?: number): void {
+export function write(t: Target, { rows, at }: { rows: readonly TrkRow[]; at: readonly number[] }, what: string, merge?: string, gap?: number): void {
   // (others have changed the song since something was marked in it: Undo has back what is marked now)
   if (!marksIn(rollHere())) keepMarks(roll().at);
   mine = true;
@@ -168,8 +181,10 @@ function write(t: Target, { rows, at }: { rows: readonly TrkRow[]; at: readonly 
   }, merge, gap);
   mine = false;
   t.last = trk().song;
+  // (and Redo what is marked in what it has become, if nothing else will be)
+  if (!marksIn(rollHere())) keepMarks(roll().at);
 }
-const sayLost = (n: number): string => (n ? `${n === 1 ? 'A command had' : `${n} commands had`} no room there and ${n === 1 ? 'is' : 'are'} gone` : '');
+export const sayLost = (n: number): string => (n ? `${n === 1 ? 'A command had' : `${n} commands had`} no room there and ${n === 1 ? 'is' : 'are'} gone` : '');
 /** the pattern changed at once, and what the edit was about marked (`marked`: that instead) */
 function change(what: string, f: (rows: readonly TrkRow[], how: TrkRollIn) => TrkRolled, marked?: readonly number[]): TrkRolled | null {
   const t = target();
@@ -368,7 +383,7 @@ function sayGone(t: Target, r: { rows: readonly TrkRow[]; at: readonly number[] 
 /** the same of notes that were moved or copied, where they are now */
 const sayOver = ({ from, made }: Run): string => sayGone(from, made, made.more);
 /** what is said of an edit, each thing in a sentence of its own (in Edit, where there is no foot that says it, beside the page) */
-function tell(...words: (string | false)[]): void {
+export function tell(...words: (string | false)[]): void {
   const text = words.filter(Boolean).join('. ');
   if (text) if (trk().view === 'roll') say(text); else trkUi.toast(text, 'info');
 }
@@ -385,7 +400,7 @@ export function rollCopy(): boolean {
  *  that no instrument is named before in them has `named`. */
 function rowsAsNotes({ channels: [rows] }: TrkClip, named: number, h: RollHere): TrkBlockClip {
   const first = rows.findIndex(isNote), said = rows.findIndex(r => r.ins && (!h.samples || isNote(r))), all = named && (said < 0 || said > first) ? rows.map((r, i) => (i === first ? { ...r, ins: named } : r)) : rows;
-  const c = trkCopyBlocks(all, all.flatMap((r, i) => (isNote(r) ? [i] : [])), { samples: h.samples });
+  const { freq, frames } = howIn(h.song, h.scene, h.ch), c = trkCopyBlocks(all, all.flatMap((r, i) => (isNote(r) ? [i] : [])), { samples: h.samples, freq, frames, transpose: h.moved });
   return { ...c, moved: h.moved, rows: rows.length, blocks: c.blocks.map(b => ({ ...b, row: b.row + first })) };
 }
 export const rollCut = (): void => { if (rollCopy()) rollErase(); };
@@ -535,14 +550,17 @@ function backOne(): void {
 export interface RollPoint { x: number; y: number; px: number; h: number }
 export interface RollMods { shift: boolean; ctrl: boolean; alt: boolean }
 /** What is held until the button is let go. `far`: the pointer has gone on from where it was pressed: until then it is a click.
- *  `stood`: the runs that stood in the pattern's rows as they were. */
-interface Hold { from: RollPoint; far: boolean; marks: readonly number[]; t: Target | null; stood: Stood | undefined; move: (p: RollPoint, m: RollMods) => void; end: (far: boolean) => void }
+ *  `stood`: the runs that stood in the pattern's rows as they were. `fixed`: it is worked out from what was heard as it was
+ *  pressed. `end` is told whether it went `far`, and whether nobody let it go (`off`): then no click is meant by it. */
+interface Hold { from: RollPoint; far: boolean; marks: readonly number[]; fx: number; t: Target | null; stood: Stood | undefined; fixed: boolean; move: (p: RollPoint, m: RollMods) => void; end: (far: boolean, off: boolean) => void }
 let hold: Hold | null = null, drags = 0, menu = false;
 /** px the pointer goes before something is dragged */
 const FAR = 4;
+/** the name of a drag: all that is written under it is one step to undo */
+export const dragKey = (): string => `roll drag ${++drags}`;
 /** something is taken hold of: before the first change that is made with it, so that it is one step to undo from there on */
-function take(from: RollPoint, t: Target | null, was: readonly number[], move: Hold['move'], end: Hold['end'] = () => undefined): void {
-  hold = { from, far: false, marks: was, t, stood: t ? stood.get(t.rows) : undefined, move, end };
+export function take(from: RollPoint, t: Target | null, was: readonly number[], move: Hold['move'], end: Hold['end'] = () => undefined, fx = roll().fx, fixed = false): void {
+  hold = { from, far: false, marks: was, fx, t, stood: t ? stood.get(t.rows) : undefined, fixed, move, end };
   editHeld(true); put({ held: true, over: null });
 }
 const hit = (h: RollHere, p: RollPoint): RollHit | null => hitNote(own(h), p.x * p.px, Math.floor(p.y), p.px, onLine(h.samples));
@@ -622,7 +640,13 @@ function holdEnd(h: RollHere, n: TrkHeard, from: RollPoint, beside?: () => void)
     go(t, r0, { ...start, long: grow!(len - was) }, `Length of ${sayNotes(at.length)}`, merge);
     const k = rollHere(), it = rollBlocks(k).find(y => y.row === r);
     if (it) lenOf(it, k, Math.min(len, end - r));
-  }, far => { if (far) { if (r0 && len !== was) tell(sayLost(r0.made.lost)); } else if (beside) beside(); else { mark([r]); hear(n.note, n.ins); } });
+  }, (far, off) => { if (far) { if (r0 && len !== was) tell(sayLost(r0.made.lost)); } else if (beside) { if (!off) beside(); } else { mark([r]); hear(n.note, n.ins); } });
+}
+/** The effects that went with what was in a place, as a note was put there: said where effects are seen. */
+function sayGoneFx(t: Target): string {
+  if (trk().sizes.rollFx === 0) return '';
+  const h = rollHere(), now = new Set(trkEffects(h.rows, howIn(h.song, h.scene, h.ch)).map(e => `${e.row} ${e.cmd}`)), gone = [...new Set(trkEffects(t.rows, t.how).filter(e => !now.has(`${e.row} ${e.cmd}`)).map(e => cmdOf(e.cmd)?.name))];
+  return gone.length ? `${gone.length === 1 ? 'An effect that was there is' : 'Effects that were there are'} gone: ${gone.join(', ')}` : '';
 }
 /** A press where nothing is: a note as long as the last one, longer or shorter as it is drawn sideways, or higher or lower. */
 function holdNew(h: RollHere, from: RollPoint, m0: RollMods): void {
@@ -652,7 +676,7 @@ function holdNew(h: RollHere, from: RollPoint, m0: RollMods): void {
     // (drawn out past the end it is as long as to there)
     if (way === 'long') setLen(Math.min(len, stopOf(t, row) - row), h.samples);
     goLine(s.from + row + rowsOf(rollBlocks().find(b => b.row === row) ?? { heard: 1 } as TrkBlock, {}));
-    if (!over) return;
+    if (!over || (!h.samples && over.note === note)) { tell(sayGoneFx(t)); return; }
     if (!h.samples) { if (over.note !== note) took(t, { row, note, ins, at: s.from + row }, over.note); } else if (over.ins !== ins) say(`Samples are played one at a time: ${sampleName(h, ins)} took the place of ${sampleName(h, over.ins)}`);
   });
   draw(); hear(note + moved, ins);
@@ -675,7 +699,7 @@ function holdPaint(h: RollHere, from: RollPoint, m0: RollMods): void {
     write(t, made, 'Paint notes', merge); markHeld(t, made.at);
   };
   take(from, t, before, p => paint(lineBefore(clamp(Math.floor(p.x) - s.from, 0, t.rows.length - 1), grid)), () => {
-    if (!h.samples) { tell(sayGone(t, made)); return; }
+    if (!h.samples) { tell(sayGone(t, made), sayGoneFx(t)); return; }
     const stay = trkBlocks(t.rows, t.how).filter(b => b.row < h.long && b.row >= Math.min(s.row, last) && b.row <= Math.max(s.row, last) && b.row % grid === 0).length;
     if (stay) say(`Samples are played one at a time, so ${stay === 1 ? 'the one that was there stays' : `the ${stay} that were there stay`}`);
   });
@@ -748,7 +772,7 @@ export const rollFree = (p: RollPoint): boolean => !hit(rollHere(), p);
 export function rollDown(p: RollPoint, button: number, m: RollMods): void {
   if (hold || (button !== 0 && button !== 2)) return;
   letFree();
-  put({ said: null });
+  put({ said: null, fx: -1 });
   press(p, button, m);
   // (nothing is held: what was under the pointer may have another place now)
   if (!hold) put({ over: null });
@@ -763,10 +787,21 @@ function press(p: RollPoint, button: number, m: RollMods): void {
   else if (tool === 'split') { if (n) split(h, n, p, m.alt ? 1 : rollGrid()); }
   else if (n) {
     // (just past a note a click is for the place it is at: a note is put there, or what is marked is let go)
-    if (at!.end && !m.shift) holdEnd(h, n, p, at!.past && (() => { if (tool === 'select') mark([]); else { holdNew(rollHere(), p, m); rollUp(); } })); else holdNotes(h, n, p, m);
+    if (at!.end && !m.shift) holdEnd(h, n, p, at!.past && (() => rollBeside(p, m))); else holdNotes(h, n, p, m);
   }
   else if (tool === 'select') { const o = otherAt(h, p); if (o && !m.shift) goOther(h, o); else holdFrame(h, p, m, null); }
   else holdNew(h, p, m);
+}
+/** A click for the place it is at, though something else could have been taken hold of there: a note is put, or (with Select)
+ *  what is marked is let go. */
+export function rollBeside(p: RollPoint, m: RollMods): void { if (roll().tool === 'select') mark([]); else { holdNew(rollHere(), p, m); rollUp(); } }
+/** What is held is none of it, but a new note from where it was pressed, drawn on to where the pointer is. */
+export function rollInstead(p: RollPoint, m: RollMods): void {
+  const h = hold;
+  if (!h) return;
+  hold = null;
+  settled(h); put({ grip: null });
+  holdNew(rollHere(), h.from, m); rollMove(p, m);
 }
 /** the pointer moved, or (`still`) the notes under it did: then what is only pressed stays where it is */
 export function rollMove(p: RollPoint, m: RollMods, still = false): void {
@@ -774,17 +809,18 @@ export function rollMove(p: RollPoint, m: RollMods, still = false): void {
   if (!hold.far && Math.hypot((p.x - hold.from.x) * p.px, (p.y - hold.from.y) * p.h) < FAR) return;
   // (the song was changed since the press, and nothing is written yet: it goes on from what there is now. Once it has begun
   // it does so only where the pattern it is for is still to be made: that has another number then)
+  if (hold.fixed && hold.t && hold.t.last === hold.t.was && trk().song !== hold.t.was) { rollCancel(); return; }
   if (hold.t && hold.t.last === hold.t.was && trk().song !== hold.t.was && (!hold.far || hold.t.song !== hold.t.was)) { Object.assign(hold.t, target()); hold.stood = stood.get(hold.t.rows); }
   hold.far = true; menu = false;
   hold.move(p, m);
 }
-/** the button let go */
-export function rollUp(): void {
+/** the button let go (`off`: nobody did, the pointer is another window's now) */
+export function rollUp(off = false): void {
   const h = hold;
   if (!h) return;
   hold = null;
   settled(h);
-  h.end(h.far);
+  h.end(h.far, off);
   mark(roll().at);
 }
 /** what is held put back where it was */
@@ -794,16 +830,17 @@ export function rollCancel(): void {
   hold = null;
   if (h.t && h.t.last !== h.t.was) write(h.t, { rows: h.t.rows, at: [] }, '', `roll drag ${drags}`);
   settled(h);
+  put({ fx: h.fx });
   mark(h.marks);
 }
 /** Nothing is held any more. In the rows as they were, to which Undo and Escape go, the runs stand where they did, whatever
  *  was passed on the way. */
 function settled(h: Hold): void {
-  editDone(true); put({ held: false, frame: null });
+  editDone(true); put({ held: false, frame: null, tip: null });
   if (h.t) if (h.stood) stood.set(h.t.rows, h.stood); else stood.delete(h.t.rows);
 }
 /** (another scene or voice is shown: what was held is left where it is) */
-function drop(): void { if (!hold) return; hold = null; editDone(true); put({ held: false, frame: null }); }
+function drop(): void { if (!hold) return; hold = null; editDone(true); put({ held: false, frame: null, tip: null }); }
 /** whether the right button was pressed where nothing is, and let go there: the menu is for that */
 export const rollMenu = (): boolean => { const on = menu; menu = false; if (on && hold) rollUp(); return on; };
 
@@ -886,7 +923,7 @@ export function rollCommands(at = noteAtPage()): void {
   const h = rollHere(), row = roll().at[0];
   if (at && row !== undefined && h.pattern >= 0) { letFree(); useTrkEdit.setState({ commands: { ...at, place: { pattern: h.pattern, row } } }); }
 }
-export const setTool = (tool: RollTool): void => put({ tool, over: null, said: null });
+export const setTool = (tool: RollTool): void => put({ tool, over: null, grip: null, said: null });
 /** A key pressed in the piano roll. True: it was for the roll, and is done. */
 export function rollKey(e: RKeyboardEvent): boolean {
   if (!act(e)) return false;
@@ -948,7 +985,7 @@ function act(e: RKeyboardEvent): boolean {
 export function goView(view: TrkView): void {
   if (hold) return;
   useTrkEdit.setState({ picker: null, commands: null, naming: null });
-  if (view === 'roll') put({ tool: 'draw', said: null, over: null, ahead: null });
+  if (view === 'roll') put({ tool: 'draw', said: null, over: null, ahead: null, ...NO_FX });
   // (where a clip is edited from the live view: in the one of the two that was used last)
   if (view !== 'live') rollSize('writer', view === 'roll' ? 1 : 0);
   setPref('view', view);

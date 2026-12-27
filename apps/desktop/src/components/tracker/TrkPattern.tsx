@@ -17,6 +17,9 @@ import {
   CMD_GROUPS, CMD_PARTS, CMD_WORDS, COL_AT, COL_WIDE, clearMarked, cmdOf, colAt, copyMarked, cursorPlace, cutMarked, duplicateMarked, following, goTo, hex, interpolateMarked, isCopied, isQuiet, letFree, markAll, pasteHere, patternName, patternNo, picNotes, picSpan, pickInstrument, pickVoice,
   alongSong, rangeOf, sayArg, sayMoved, sayRows, setArg, setCommand, transposeMarked, useTrkEdit, voiceSound, type CmdPart, type CmdPlace, type PopAt,
 } from '../../lib/tracker-typing';
+import { FX_WORDS } from '../../lib/tracker-fx';
+import { rollHere } from '../../lib/tracker-roll';
+import { fxChoose, fxFor, fxShown } from '../../lib/tracker-roll-fx';
 import { NamePattern, TrkPop, cellMenu } from './TrkArrange';
 import { playDemo, TrkFirst, useFirst } from './TrkFirst';
 
@@ -338,24 +341,24 @@ function RowLine() {
   );
 }
 /** The command of a row: chosen by its name, its values drawn, and what they are in words. `place`: another row than the
- *  cursor's, that of a note in the piano roll. */
-export function RowCommand({ r, place }: { r: TrkRow | null; place?: CmdPlace }) {
+ *  cursor's, that of a note or an effect in the piano roll, where `set` is what its sliders do. */
+export function RowCommand({ r, place, set }: { r: TrkRow | null; place?: CmdPlace; set?: (arg: number) => void }) {
   const song = useTracker(s => s.song), cmd = r ? cmdOf(r.cmd) : undefined, key = place ? 'Enter' : 'Enter in its column';
   return (
     <>
       <button className={cx('btn small trk-rl-cmd', cmd && 'has')} aria-haspopup="dialog" onClick={e => useTrkEdit.setState({ commands: { ...rectOf(e.currentTarget), place } })} title={cmd ? `${CMD_WORDS[cmd.cmd]}. Click: another command (${key})` : `What the note does besides: slide, glide, vibrato, filter… (${place ? key : 'Enter in the command column'})`}>
         {cmd ? <><code>{hex(cmd.cmd, 1)}{hex(r!.arg)}</code>{cmd.name}</> : 'Command…'}<Icon name="down" size={11} />
       </button>
-      {cmd && r && <><span className="trk-rl-parts" onPointerDown={editHeld} onPointerUp={editDone} onPointerCancel={editDone}>{CMD_PARTS[cmd.cmd].map((p, i) => <Part key={i} part={p} arg={r.arg} place={place} />)}</span><span className="trk-rl-say" title={`${CMD_WORDS[cmd.cmd]}: ${sayArg(cmd.cmd, r.arg, song)}`}><span>{sayArg(cmd.cmd, r.arg, song)}</span></span></>}
+      {cmd && r && <><span className="trk-rl-parts" onPointerDown={editHeld} onPointerUp={editDone} onPointerCancel={editDone}>{CMD_PARTS[cmd.cmd].map((p, i) => <Part key={i} part={p} arg={r.arg} set={set ?? (v => setArg(v, place))} />)}</span><span className="trk-rl-say" title={`${CMD_WORDS[cmd.cmd]}: ${sayArg(cmd.cmd, r.arg, song)}`}><span>{sayArg(cmd.cmd, r.arg, song)}</span></span></>}
     </>
   );
 }
-function Part({ part: p, arg, place }: { part: CmdPart; arg: number; place?: CmdPlace }) {
+function Part({ part: p, arg, set }: { part: CmdPart; arg: number; set: (arg: number) => void }) {
   const v = p.get(arg);
-  if (p.bits) return <span className="trk-rl-bits" role="group" aria-label={p.label}>{p.bits.map(b => <button key={b.bit} className={cx(!!(v & b.bit) && 'on')} aria-pressed={!!(v & b.bit)} title={b.title} onClick={() => setArg(p.put(arg, v ^ b.bit), place)}>{b.label}</button>)}</span>;
+  if (p.bits) return <span className="trk-rl-bits" role="group" aria-label={p.label}>{p.bits.map(b => <button key={b.bit} className={cx(!!(v & b.bit) && 'on')} aria-pressed={!!(v & b.bit)} title={b.title} onClick={() => set(p.put(arg, v ^ b.bit))}>{b.label}</button>)}</span>;
   return (
     <label className="trk-rl-part" title={p.title}>{p.label}
-      <input type="range" min={p.min} max={p.max} value={Math.min(p.max, Math.max(p.min, v))} aria-label={p.label} style={{ '--at': `${(Math.min(p.max, Math.max(p.min, v)) - p.min) / (p.max - p.min) * 100}%` } as React.CSSProperties} onChange={e => setArg(p.put(arg, Number(e.target.value)), place)} onBlur={editDone}
+      <input type="range" min={p.min} max={p.max} value={Math.min(p.max, Math.max(p.min, v))} aria-label={p.label} style={{ '--at': `${(Math.min(p.max, Math.max(p.min, v)) - p.min) / (p.max - p.min) * 100}%` } as React.CSSProperties} onChange={e => set(p.put(arg, Number(e.target.value)))} onBlur={editDone}
         onKeyDown={e => { if (/^(Arrow|Home|End|Page)/.test(e.key) && !e.ctrlKey && !e.altKey) e.stopPropagation(); }} />
     </label>
   );
@@ -382,16 +385,17 @@ function MarkedLine() {
 const ORDER = [0, ...CMD_GROUPS.flatMap(g => g.cmds)];
 /** what the samples' channel does (engine.ts: beginSample) */
 const SAMPLE_CMDS = [0xd, 0xe, 0xf];
-/** the list of commands, at what it was opened from: for the cursor's row, or a note's in the piano roll */
+/** The list of commands, at what it was opened from: for the cursor's row, or another in the piano roll. With the effects
+ *  shown there it has those that are something on that row, and what is chosen is drawn and picked. */
 export function CommandPicker() {
   const at = useTrkEdit(s => s.commands);
   return at ? <Commands at={at} place={at.place} /> : null;
 }
 function Commands({ at, place }: { at: PopAt; place?: CmdPlace }) {
   const st = trk(), p = place ?? placeIn(st.song, st.scene, st.cursor.ch, st.cursor.row), now = p ? st.song.patterns[p.pattern]?.rows[p.row]?.cmd ?? 0 : 0, samples = st.cursor.ch === trkChannels(st.song) - 1;
-  const order = samples ? ORDER.filter(c => !c || SAMPLE_CMDS.includes(c)) : ORDER, [hot, setHot] = useState(now);
+  const drawn = !!place && st.view === 'roll' && fxShown(st), can = drawn ? fxFor(rollHere(st), place.row) : samples ? SAMPLE_CMDS : null, none = !drawn || now > 0 || !place.pick, order = ORDER.filter(c => (c ? !can || can.includes(c) : none)), [hot, setHot] = useState(none ? now : order[0]);
   const close = () => useTrkEdit.setState({ commands: null });
-  const choose = (c: number) => { setCommand(c, place); const { cursor, set } = trk(); if (!place && cursor.col < 3) set({ cursor: { ...cursor, col: 3 } }); close(); };
+  const choose = (c: number) => { close(); if (drawn) { fxChoose(place.row, c, !!place.pick); return; } setCommand(c, place); const { cursor, set } = trk(); if (!place && cursor.col < 3) set({ cursor: { ...cursor, col: 3 } }); };
   const key = (e: React.KeyboardEvent) => {
     const i = order.indexOf(hot), d = /^[0-9a-f]$/i.test(e.key) ? parseInt(e.key, 16) : -1;
     if (e.key === 'ArrowDown') setHot(order[(i + 1) % order.length]); else if (e.key === 'ArrowUp') setHot(order[(i + order.length - 1) % order.length]);
@@ -399,12 +403,12 @@ function Commands({ at, place }: { at: PopAt; place?: CmdPlace }) {
     e.preventDefault();
   };
   const item = (c: number) => { const x = TRK_COMMANDS.find(y => y.cmd === c)!; return (
-    <button key={c} role="option" aria-selected={c === now} className={cx(c === hot && 'hot', c === now && 'on')} onPointerMove={() => { if (hot !== c) setHot(c); }} onClick={() => choose(c)}><code>{hex(c, 1)}</code><b>{x.name}</b><span>{CMD_WORDS[c]}</span></button>
+    <button key={c} role="option" aria-selected={c === now} className={cx(c === hot && 'hot', c === now && 'on')} onPointerMove={() => { if (hot !== c) setHot(c); }} onClick={() => choose(c)}><code>{hex(c, 1)}</code><b>{x.name}</b><span>{(drawn && FX_WORDS[c]) || CMD_WORDS[c]}</span></button>
   ); };
   return (
     <TrkPop at={at} label="Choose a command" className="trk-cmds" onClose={close} onKey={key}>
       <div role="listbox" aria-label="Commands">
-        <button role="option" aria-selected={!now} className={cx(hot === 0 && 'hot', !now && 'on')} onPointerMove={() => { if (hot) setHot(0); }} onClick={() => choose(0)}><code>·</code><b>None</b><span>Only the note</span></button>
+        {none && <button role="option" aria-selected={!now} className={cx(hot === 0 && 'hot', !now && 'on')} onPointerMove={() => { if (hot) setHot(0); }} onClick={() => choose(0)}><code>·</code><b>None</b><span>Only the note</span></button>}
         {CMD_GROUPS.map(g => { const c = g.cmds.filter(x => order.includes(x)); return c.length ? <React.Fragment key={g.name}><h6>{g.name}</h6>{c.map(item)}</React.Fragment> : null; })}
       </div>
       <p>The arrows and Enter, or the command's own digit</p>

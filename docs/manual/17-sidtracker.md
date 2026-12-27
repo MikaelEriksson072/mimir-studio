@@ -267,6 +267,8 @@ foot has a slider for each value.
 
 In the **Samples** channel only `D`, `E` and `F` work.
 
+In the piano roll the commands are drawn, and set by dragging: see [Effects](#effects).
+
 ## The piano roll
 
 `F3` from **Edit**, or **Piano roll** in the bar. Here the notes are blocks: higher up is a higher note, further to the
@@ -282,13 +284,15 @@ callouts:
 3. the tools
 4. the grid
 5. Quantize
-6. closer and further away
-7. the whole scene
-8. the bars and the line
-9. the keys
-10. a note that is marked
-11. a note of another voice
-12. the foot
+6. Effects
+7. closer and further away
+8. the whole scene
+9. the bars and the line
+10. the keys
+11. a note that is marked
+12. a note of another voice
+13. the lane of the effects
+14. the foot
 -->
 ![The piano roll of voice 3 in the demo song, the notes of voices 1 and 2 shaded behind](images/sidtracker-roll.png)
 
@@ -298,18 +302,20 @@ callouts:
 3. **The tools** — see [below](#the-tools).
 4. **Grid** — the lines that notes are drawn, moved and cut on. Hold `Alt` to go by single rows.
 5. **Quantize** — puts notes [on the beat](#quantize).
-6. **Further away** and **Closer** — how much of the scene is seen; `Ctrl` and the wheel do the same. **Whole scene**
+6. **Effects** — shows the [effects](#effects), or hides them.
+7. **Further away** and **Closer** — how much of the scene is seen; `Ctrl` and the wheel do the same. **Whole scene**
    shows all of it. The last button shows the instrument's designer (`F7`), which is folded away here until you ask for
    it.
-7. **The whole scene, small** — drag its frame to go to another place, or an end of the frame to see more or less.
-8. **The bars** — click to put the line there. Notes you play on the keys are written at the line. Double-click plays
+8. **The whole scene, small** — drag its frame to go to another place, or an end of the frame to see more or less.
+9. **The bars** — click to put the line there. Notes you play on the keys are written at the line. Double-click plays
    from there.
-9. **The keys** — press them to hear a note, or slide over them. The wheel goes to higher and lower notes, with
-   `Shift` along the scene. A chip at the edge says when there are notes higher up or further down; click it to go
-   there.
-10. **A marked note** — what the foot, the arrow keys and `Delete` work on.
-11. **A note of another voice** — with **Select**, a click goes to that voice.
-12. **The foot** — what is marked and what can be done with it. With nothing marked: the voice, the sound of the next
+10. **The keys** — press them to hear a note, or slide over them. The wheel goes to higher and lower notes, with
+    `Shift` along the scene. A chip at the edge says when there are notes higher up or further down; click it to go
+    there.
+11. **A marked note** — what the foot, the arrow keys and `Delete` work on.
+12. **A note of another voice** — with **Select**, a click goes to that voice.
+13. **The lane of the effects** — a sign for each effect of the voice. Click where it is empty to put one there.
+14. **The foot** — what is marked and what can be done with it. With nothing marked: the voice, the sound of the next
     note and how long it will be. At its right end it says what the mouse does where it points.
 
 ### Drawing notes
@@ -352,7 +358,7 @@ What is marked is moved, made longer and copied together, and the foot has more:
   has no room for is not taken, and the foot says why.
 - **Give it** or **Give them** another instrument: mark first, then pick it in the list, and the button has its name. (A
   click on a note picks the note's own instrument there.)
-- For one note **Command…**: a slide, a vibrato and the other [commands](#commands).
+- For one note **Command…**: one of the [effects](#effects) on the row where the note begins.
 - For several **Join** (one note of them all), **Fill gaps** (each as long as to the next one, the voice's last one to
   the pattern's end) and **Copy**.
 
@@ -372,6 +378,82 @@ of its own. They are as long as before, and one that went on to the next note st
 `Ctrl+Q` does the same again. A voice plays one note at a time, so where two notes would come to the same line, the
 nearer one gets it and the other stays where it is; the foot says so.
 
+### Effects
+
+Slides, glides and vibrato are drawn over the notes, as the pitch goes. All the effects of the voice have a sign in the
+lane **Effects** under the notes. They are the [commands](#commands) of the pattern: what you do here is in the rows in
+**Edit**, and a row has one of them.
+
+<!-- shot: sidtracker-effects
+setup: window 1480 × 920; a song of one voice made for the picture, with a slide up and one down, a glide, a vibrato and
+  five more effects; Piano roll; the box of the envelope's effect open
+area: the piano roll
+callouts:
+1. the button Effects
+2. a vibrato
+3. a slide
+4. the knob at its end
+5. a glide
+6. the lane
+7. the box of an effect
+8. the foot
+-->
+![Effects in the piano roll: a vibrato, two slides and a glide over the notes, the lane with a sign for each effect, and the box of one of them](images/sidtracker-effects.png)
+
+1. **Effects** — hides all of this, or shows it again. The effects are heard as before, and the choice is remembered.
+2. **A vibrato** — drag the knob on its first wave up for a deeper one, or sideways for a slower or a faster one.
+3. **A slide** — the line is the pitch. Drag the line to move all of the slide.
+4. **The knob at its end** — drag it up or down to the note that the slide goes to, and sideways for how long it takes.
+5. **A glide** — the note does not begin anew: the pitch goes there from the note before. Its knob says when the pitch
+   has come there; dragged to the far left it is there at once.
+6. **The lane** — a sign for each effect on its row, beside some of them their value, and a thin line for how long it
+   holds.
+7. **The box** — what the effect does, drawn, with knobs to drag.
+8. **The foot** — the effect that is picked, and its values.
+
+**To draw a slide**, click a note and drag the dashed knob that comes at its end, up or down. The next one of the same
+note goes on from there. A slide goes from note to note; hold `Alt` for a pitch between them. The little knob where a
+slide begins makes it begin sooner or later.
+
+When you change a slide, the others of the note still go to the pitch they went to. A note that is moved or copied takes
+its slides with it: they go as many semitones as before.
+
+**To draw a glide**, click a note that comes right after another one, and drag the dashed knob in it to the right. The
+note then has the sound of the note before; the foot says so.
+
+The dashed knobs are in the way of no notes: with **Draw**, a click on one draws a note there.
+
+**For any effect**, click where the lane is empty. A list comes up; what you choose is put on that row, and its box
+opens.
+
+- **Click a sign** for its box, or double-click a line or a knob over the notes. The word at the top of the box has the
+  list, for another effect in its place.
+- **Drag a sign** along to another row, or up and down for more or less.
+- **The right button** takes an effect away, in the lane, on a knob and on a line. Drag it along the lane to take away
+  several.
+- **The arrow keys** work on the effect that is picked: `←` `→` move it, `↑` `↓` change it, and `Shift` with `←` `→`
+  makes a slide or a glide shorter or longer.
+
+| Effect | What its box has |
+|---|---|
+| Slide up, Slide down | which way, how many semitones, how long |
+| Glide to the note | how long it takes, or at once |
+| Vibrato | the wave, with a knob for how deep and how fast |
+| Attack and decay, Sustain and release | the envelope, with its knobs |
+| Waveform | the four waves, ring, sync, and letting go |
+| Pulse width | the pulse, whose edge you drag |
+| Cutoff, Filter | the curve of what is let through |
+| Late note | the row's frames, and where in them the note begins |
+| Cut the note | how many frames the note lasts, up to 255 |
+| Volume | how loud the SID is |
+| Speed | the rows as they go by |
+
+Signs in the voice's colour are for this voice. The grey ones, the filter, the volume and the speed, are for more than
+this voice. **Glide** and **Late note** are only for a row where a note begins, and the samples have only volume, cut and
+speed.
+
+A slide can only go so far in a short time. When it does not come all the way, the foot says how far it comes.
+
 ### Play as you draw
 
 - `Space` plays the scene round and round, and the view goes along, a page at a time. As soon as you click in it, it
@@ -386,14 +468,14 @@ nearer one gets it and the other stays where it is; the foot says so.
 - **A hollow note at the left edge** began in the scene before. Click it for **Go there** and **End it here**.
 - **A note with an open right end** sounds on into what comes after the pattern. Drag an end past the pattern's end for
   that.
-- **A mark at a note's foot** is a command.
+- **A small mark at a note's foot** is an [effect](#effects), whose sign is in the lane. **Effects** hides the marks too.
 - **in 3 places** beside the pattern's name: what you draw is heard in all of them. Click it for a copy of its own.
-- **The lane at the bottom** has the samples. In **Samples** itself each sample has a line of its own instead of the
+- **The lane at the very bottom** has the samples. In **Samples** itself each sample has a line of its own instead of the
   keys, and the voices are in lanes under them. **Paint** goes round the hits that are there: samples are played one at
   a time.
 
 The SID has no strength for single notes, so there is no lane for it. How loud a note is comes from its instrument's
-envelope, or from the commands `5` and `6`.
+envelope, or from the effects **Attack and decay** and **Sustain and release**.
 
 ## Scenes
 
@@ -954,7 +1036,7 @@ palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work
 | `Delete` | take the marked notes away |
 | `Backspace` | the same; none marked: the note before the line |
 | `1`, `=` or `CapsLock` | end the note at the line |
-| `Enter` | the commands, for a marked note |
+| `Enter` | the effects, for a marked note; the box of a picked effect |
 | `Ctrl+A` | mark all the voice's notes |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste at the line |
 | `Ctrl+D` | the marked notes once more after themselves |
@@ -964,8 +1046,19 @@ palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work
 | `PageUp` / `PageDown` | see an octave higher / lower |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | the previous / next scene |
 | `F7` | the instrument |
-| `Alt`, held while you drag | single rows, not the grid |
+| `Alt`, held while you drag | single rows, not the grid; a slide: between the notes |
 | `Esc` | what is dragged goes back; else nothing is marked, and the tool is Draw (from Select: pressed again) |
+
+With an effect picked, by a click on its sign, its line or its knob:
+
+| Key | What it does |
+|---|---|
+| `←` `→` | to another row, a line of the grid at a time |
+| `↑` `↓` | more, less; a slide a semitone (with `Shift`: more at a time, a slide an octave) |
+| `Shift+←` / `Shift+→` | a slide or a glide shorter / longer |
+| `Enter` | its box |
+| `Delete` or `Backspace` | take it away |
+| `Esc` | let go of it |
 
 ### The scenes
 

@@ -3,20 +3,23 @@
  * the foot what is marked, what can be done with it, and what the mouse does with what it points at. The blocks are
  * TrkRollGrid.tsx, and what is done to them lib/tracker-roll.ts. */
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { trkChannels, trkCountUses, trkUniquePattern, trkVoices, type TrkSong } from '@mimir/core';
+import { trkChannels, trkCountUses, trkShared, trkUniquePattern, trkVoices, type TrkSong } from '@mimir/core';
 import { edit, setMuted, solo, trk, useTracker, useTrkNow } from '../../store/tracker';
 import { foldFoot, footOff } from '../../lib/tracker-perform';
 import {
   heardIn, howIn, rollAhead, rollBlocks, rollCopy, rollDuplicate, rollErase, rollFill, rollGrid, rollHere, rollHint, rollInstrument, rollJoin, rollMarkAll, rollNudge, rollPaste, rollQuant, rollQuantize, rollQuantized, rollSize, rowsOf, sayNotes, setTool, stepLen, useRoll, type RollTool,
 } from '../../lib/tracker-roll';
+import { sayBy, sayPitch } from '../../lib/tracker-fx';
+import { fxArg, fxAt, fxErase, fxHint, fxNudge, fxShown, fxSlide, showFx, type FxItem } from '../../lib/tracker-roll-fx';
 import { hideBit, rollGrids, sayLength, sayNote } from '../../lib/tracker-roll-view';
-import { hex, isCopied, isQuiet, letFree, patternName, patternNo, pickVoice, sayMoved, sayRows, useTrkEdit, type PopAt } from '../../lib/tracker-typing';
+import { cmdOf, hex, isCopied, isQuiet, letFree, patternName, patternNo, pickVoice, sayMoved, sayRows, useTrkEdit, type PopAt } from '../../lib/tracker-typing';
 import { trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import { Icon, type IconName } from '../../lib/icons';
 import { cx } from '../../lib/util';
 import { cellMenu, NamePattern, TrkPop } from './TrkArrange';
 import { playDemo, TrkFirst, useFirst } from './TrkFirst';
 import { FreeChip, RowCommand } from './TrkPattern';
+import { FxBox, Sign } from './TrkRollFx';
 import { RollGrid, useAlong, zoomers } from './TrkRollGrid';
 
 const rectOf = (el: Element): PopAt => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
@@ -32,6 +35,7 @@ export function TrkRoll() {
       <TrkFirst />
       {along && <FreeChip />}
       <Foot />
+      <FxBox />
     </section>
   );
 }
@@ -83,19 +87,20 @@ const TOOLS: readonly { tool: RollTool; icon: IconName; text: string; title: str
   { tool: 'erase', icon: 'eraser', text: 'Erase', title: 'Click a note, or drag over several, to take them away (with any tool: the right button)' },
 ];
 function Tools() {
-  const tool = useRoll(s => s.tool), off = useTracker(footOff), whole = useRoll(s => s.whole), near = useRoll(s => s.near), asked = useTracker(s => !!s.sizes.rollBars);
+  const tool = useRoll(s => s.tool), off = useTracker(footOff), whole = useRoll(s => s.whole), near = useRoll(s => s.near), asked = useTracker(s => !!s.sizes.rollBars), fx = useTracker(fxShown);
   return (
     <div className="trk-ro" role="toolbar" aria-label="Tools of the piano roll">
       <div className="trk-ro-tools" role="group" aria-label="Tool">{TOOLS.map(t => <button key={t.tool} className={cx('btn small', tool === t.tool && 'on')} aria-pressed={tool === t.tool} title={t.title} aria-label={t.text} onClick={() => setTool(t.tool)}><Icon name={t.icon} size={14} /><span>{t.text}</span></button>)}</div>
       <i className="trk-bar-sep" />
       <Grid />
       <Quantize />
+      <button className={cx('btn small trk-ro-fx', fx && 'on')} aria-pressed={fx} aria-label="Effects" title={fx ? 'Effects are shown: slides, glides and vibrato over the notes, and all of them in the lane under the notes. Click: hide them' : 'Show the effects: slides, glides and vibrato over the notes, and all of them in a lane under the notes'} onClick={() => showFx(!fx)}><Icon name="effects" size={14} /><span>Effects</span></button>
       <span className="trk-ro-grow" />
       <div className="trk-ro-zoom">
         <button className="icon-btn" title="Further away: more of the scene (Ctrl+wheel)" aria-label="Further away" disabled={whole} onClick={() => zoomers.by(-1)}><Icon name="minus" size={13} /></button>
         <button className="icon-btn" title="Closer (Ctrl+wheel)" aria-label="Closer" disabled={near} onClick={() => zoomers.by(1)}><Icon name="plus" size={13} /></button>
       </div>
-      <button className={cx('btn small trk-ro-side', whole && asked && 'on')} aria-pressed={whole} aria-label="Whole scene" disabled={whole && !asked} title={!whole ? 'See all of the scene at once' : asked ? 'All of the scene is seen: click for as much of it as is easy to draw in' : 'All of the scene is seen'} onClick={() => rollSize('rollBars', whole ? 0 : 1000)}><Icon name="wide" size={14} /><span>Whole scene</span></button>
+      <button className={cx('btn small trk-ro-side trk-ro-whole', whole && asked && 'on')} aria-pressed={whole} aria-label="Whole scene" disabled={whole && !asked} title={!whole ? 'See all of the scene at once' : asked ? 'All of the scene is seen: click for as much of it as is easy to draw in' : 'All of the scene is seen'} onClick={() => rollSize('rollBars', whole ? 0 : 1000)}><Icon name="wide" size={14} /><span>Whole scene</span></button>
       <button className={cx('btn small trk-ro-side', !off && 'on')} aria-pressed={!off} aria-label="Show the instrument" title={off ? 'Show the instrument that is picked, to shape its sound (F7)' : 'Fold the instrument away (F7)'} onClick={() => foldFoot(!off)}><Icon name="sliders" size={14} /><span>Instrument</span></button>
     </div>
   );
@@ -107,7 +112,7 @@ function Grid() {
   return (
     <>
       <span className="trk-ro-word">Grid</span>
-      <div className="trk-seg trk-ro-grid" role="group" aria-label="Grid">{of.map(g => <button key={g.rows} className={cx(g.rows === now && 'on')} aria-pressed={g.rows === now} title={`Notes are drawn, moved and cut on ${g.rows === 1 ? 'every row' : `every ${g.rows} rows`}. Held down while you draw, Alt goes by single rows`} onClick={() => pick(g.rows)}>{g.name}</button>)}</div>
+      <div className={cx('trk-seg trk-ro-grid', of.length > 4 && 'many')} role="group" aria-label="Grid">{of.map(g => <button key={g.rows} className={cx(g.rows === now && 'on')} aria-pressed={g.rows === now} title={`Notes are drawn, moved and cut on ${g.rows === 1 ? 'every row' : `every ${g.rows} rows`}. Held down while you draw, Alt goes by single rows`} onClick={() => pick(g.rows)}>{g.name}</button>)}</div>
       <button className="btn small trk-ro-gridb" aria-haspopup="menu" title="The grid: the lines notes are drawn, moved and cut on. Held down while you draw, Alt goes by single rows" onClick={e => { const r = rectOf(e.currentTarget); trkUi.menu(r.left, r.bottom + 4, of.map(g => ({ label: g.name, checked: g.rows === now, run: () => pick(g.rows) }))); }}><span>Grid</span>{name}<Icon name="down" size={11} /></button>
     </>
   );
@@ -159,14 +164,14 @@ function Pair({ label, short, down, up, onDown, onUp, text }: { label: string; s
 /** What is marked and what can be done with it, or how long the next note is; at the end what the mouse does with what is
  *  under it. Once something is done that wants saying, that is said here. */
 function Foot() {
-  const song = useTracker(s => s.song), scene = useTracker(s => s.scene), cursor = useTracker(s => s.cursor), at = useRoll(s => s.at), said = useRoll(s => s.said), h = rollHere({ song, scene, cursor }), n = trkChannels(song), first = useFirst();
+  const song = useTracker(s => s.song), scene = useTracker(s => s.scene), cursor = useTracker(s => s.cursor), at = useRoll(s => s.at), fx = useRoll(s => s.fx), said = useRoll(s => s.said), h = rollHere({ song, scene, cursor }), n = trkChannels(song), first = useFirst(), effect = at.length ? null : fxAt(fx, h);
   const plays = useTrkNow(s => s.mode === 'song'), demo = useTracker(s => !s.dirty), quiet = plays && isQuiet(song) && !first;
   return (
     <>
       <div className="trk-rl trk-rf" style={css({ '--c': trkColour(h.ch, n) })}>
         {quiet ? <><span className="trk-rl-note" role="status">No notes yet, so nothing is heard. Draw some as it plays</span>{demo && <button className="btn small" title="Opens the demo song and starts it" onClick={playDemo}>Play the demo song</button>}</>
           : said?.acts.length ? <><FootText className="trk-rf-said" text={said.text} said />{said.acts.map(a => <button key={a.label} className="btn small" title={a.title} onClick={a.run}>{a.label}</button>)}</>
-            : <>{at.length ? <Marked h={h} at={at} /> : <Next h={h} name={trkChannelName(h.ch, n)} />}{said ? <FootText className="trk-rf-hint said" text={said.text} said /> : <Hint />}</>}
+            : <>{at.length ? <Marked h={h} at={at} /> : effect ? <Picked h={h} e={effect} /> : <Next h={h} name={trkChannelName(h.ch, n)} />}{said ? <FootText className="trk-rf-hint said" text={said.text} said /> : <Hint />}</>}
       </div>
       {said && !quiet && <div className="trk-rsay" aria-hidden="true">{said.text}</div>}
     </>
@@ -184,7 +189,7 @@ function FootText({ text, className, said }: { text: string; className: string; 
   return <span ref={own} className={className} role={said ? 'status' : undefined} title={text}>{text}</span>;
 }
 function Hint() {
-  const tool = useRoll(s => s.tool), over = useRoll(s => s.over), len = useRoll(s => s.len), hit = useRoll(s => s.hit), at = useRoll(s => s.at), text = rollHint({ tool, over, len, hit, at }, rollHere());
+  const tool = useRoll(s => s.tool), over = useRoll(s => s.over), len = useRoll(s => s.len), hit = useRoll(s => s.hit), at = useRoll(s => s.at), grip = useRoll(s => s.grip), lane = useRoll(s => s.lane), text = fxHint({ grip, lane, tool }, rollHere()) || rollHint({ tool, over, len, hit, at }, rollHere());
   return <FootText className="trk-rf-hint" text={text} />;
 }
 /** nothing is marked: the next note's sound and how long it is, and what was copied */
@@ -201,11 +206,25 @@ function Next({ h, name }: { h: ReturnType<typeof rollHere>; name: string }) {
     </>
   );
 }
+/** An effect is picked: a slide's end and how long it is, or the command of its row. */
+function Picked({ h, e }: { h: ReturnType<typeof rollHere>; e: FxItem }) {
+  const { beat, bar } = h.song, slide = e.cmd <= 2 ? fxSlide(h, e) : null, grid = rollGrid(), step = sayLength(grid, beat, bar);
+  return (
+    <>
+      <span className={cx('trk-rl-at trk-rf-fx', trkShared(e.cmd) && 'all')} aria-live="polite"><Sign cmd={e.cmd} arg={e.arg} />{slide && <>{cmdOf(e.cmd)?.name}<small>{sayPitch(slide.from)} to {sayPitch(slide.to)}</small></>}</span>
+      {slide ? <>
+        <Pair label="Pitch" short="↕" text={sayBy(slide.by)} down="It ends a semitone lower (↓), an octave with Shift" up="It ends a semitone higher (↑), an octave with Shift" onDown={k => fxNudge({ up: -1, big: k.shiftKey })} onUp={k => fxNudge({ up: 1, big: k.shiftKey })} />
+        <Pair label="Length" short="↔" text={sayLength(e.last - e.row + 1, beat, bar)} down={`Shorter by ${step} (Shift+←)`} up={`Longer by ${step} (Shift+→)`} onDown={() => fxNudge({ longer: -grid })} onUp={() => fxNudge({ longer: grid })} />
+      </> : <RowCommand r={h.rows[e.row] ?? null} place={{ pattern: h.pattern, row: e.row }} set={v => fxArg(e.row, v)} />}
+      <span className="trk-rl-do"><button className="btn small" title="Take the effect away (Delete, or the right button)" aria-label="Delete" onClick={() => fxErase(e)}><Icon name="trash" size={13} /><span className="w">Delete</span></button></span>
+    </>
+  );
+}
 function Marked({ h, at }: { h: ReturnType<typeof rollHere>; at: readonly number[] }) {
   const picked = useTracker(s => (h.samples ? s.sample : s.ins)), of = h.samples ? h.song.samples : h.song.instruments, blocks = rollBlocks(h).filter(b => at.includes(b.row)), one = blocks.length === 1 ? blocks[0] : null, sounds = [...new Set(blocks.map(b => b.ins))], { beat, bar } = h.song, kind = h.samples ? 'sample' : 'instrument';
   if (!blocks.length) return null;
   const grid = rollGrid(), step = sayLength(grid, beat, bar), other = of[picked - 1] && (sounds.length > 1 || sounds[0] !== picked), n = blocks.length, them = n === 1 ? 'it' : 'them';
-  const rows = one ? rowsOf(one, howIn(h.song, h.scene, h.ch)) : 0;
+  const rows = one ? rowsOf(one, howIn(h.song, h.scene, h.ch)) : 0, fx = fxShown();
   return (
     <>
       <span className="trk-rl-at" aria-live="polite">{one ? (h.samples && one.note === 49 ? 'Sample' : sayNote(one.note + h.moved)) : `${n} notes`}{one && <small title={one.open ? 'It sounds on into what is played next. Pull its end back to end it here' : undefined}>{sayLength(rows, beat, bar)}{one.open && ' and on'}</small>}</span>
@@ -217,7 +236,7 @@ function Marked({ h, at }: { h: ReturnType<typeof rollHere>; at: readonly number
       </span>
       <Pair label={h.samples ? 'Note' : 'Pitch'} short="↕" down={h.samples ? 'Play it a semitone lower' : 'A semitone down (↓), an octave with Shift'} up={h.samples ? 'Play it a semitone higher' : 'A semitone up (↑), an octave with Shift'} onDown={e => rollNudge(h.samples ? { pitch: -1 } : { up: e.shiftKey ? -12 : -1 })} onUp={e => rollNudge(h.samples ? { pitch: 1 } : { up: e.shiftKey ? 12 : 1 })} />
       <Pair label="Length" short="↔" down={`Shorter by ${step} (Shift+←)`} up={`Longer by ${step} (Shift+→)`} onDown={() => rollNudge({ longer: -grid })} onUp={() => rollNudge({ longer: grid })} />
-      {one ? <RowCommand r={h.rows[one.row] ?? null} place={{ pattern: h.pattern, row: one.row }} />
+      {one ? <RowCommand r={h.rows[one.row] ?? null} place={{ pattern: h.pattern, row: one.row }} set={fx ? v => fxArg(one.row, v) : undefined} />
         : <span className="trk-rl-do"><button className="btn small" title="One note from where the first begins to where the last ends" onClick={rollJoin}>Join</button><button className="btn small" title="Each note as long as to the next one, the voice's last one to the end" onClick={rollFill}>Fill gaps</button><button className="btn small trk-rf-copy" title="Copy (Ctrl+C); Ctrl+V puts the first of them at the line" onClick={() => void rollCopy()}>Copy</button></span>}
     </>
   );

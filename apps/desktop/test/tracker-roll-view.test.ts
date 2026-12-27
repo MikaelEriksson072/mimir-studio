@@ -5,7 +5,7 @@ import { noteOf, type TrkHeard } from '@mimir/core';
 import { cutAt, fitLines, gridRows, hitNote, LINE_MAX, LINE_MIN, lineBefore, hideBit, lineOf, noteAt, NOTE_LEAST, pageFor, rollGrids, sayLength, sayNote, seenRows, snap, zooms } from '../src/lib/tracker-roll-view';
 
 const n = (s: string): number => noteOf(s)!;
-const heard = (at: number, to: number, note: number): TrkHeard => ({ at, to, note, ins: 1, row: at, round: 0, tied: false, from: 0, on: false });
+const heard = (at: number, to: number, note: number): TrkHeard => ({ at, to, note, ins: 1, row: at, round: 0, tied: false, from: 0, on: false, f: 0, bends: [], swings: [] });
 
 describe('what is seen of the scene', () => {
   it('is a bar, two, four …, and all of it', () => {

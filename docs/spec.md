@@ -9787,10 +9787,10 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
   ställe. En flik per röst och en för samplingarna, alla med `M` och `S` och på samma plats vilken som än är vald;
   rösten som är vald ritas i sin färg och de andras noter skuggade bakom, tills ögat i deras flik stänger dem. Längst
   till höger står mönstret som det ritas i, var mer det spelas (*in 3 places*) och dess meny. Överst en remsa med hela
-  scenen, sedan takterna och linjen (där noter från tangenterna skrivs), till vänster tangenterna, underst samplingarna
-  som streck, och en rad som säger vad som är markerat, vad som går att göra med det och vad musen gör där den pekar.
-  `TrkRoll.tsx` har flikarna, verktygen och foten, `TrkRollGrid.tsx` det som ritas, `lib/tracker-roll.ts` vad musen,
-  tangenterna och knapparna gör och `lib/tracker-roll-view.ts` måtten.
+  scenen, sedan takterna och linjen (där noter från tangenterna skrivs), till vänster tangenterna, underst effekterna
+  (nedan) och samplingarna som streck, och en rad som säger vad som är markerat, vad som går att göra med det och vad
+  musen gör där den pekar. `TrkRoll.tsx` har flikarna, verktygen och foten, `TrkRollGrid.tsx` det som ritas,
+  `lib/tracker-roll.ts` vad musen, tangenterna och knapparna gör och `lib/tracker-roll-view.ts` måtten.
   - **Noterna är mönstrets rader** (core `roll.ts`). En låt har inga längder: en not ljuder tills nästa, tills `===`
     eller `Exx`, och annars vidare i det som spelas sedan. `trkBlocks` tar isär raderna i vad varje not har (instrument,
     längd och de kommandon som bara gäller den) och resten (cutoff, filter, volym, fart), som står kvar på sina rader
@@ -9837,6 +9837,70 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
     andra stannar, vilket sägs. En not som gick till nästa gör det fortfarande. Pekaren på knappen visar som konturer
     vart noterna skulle, och rutan säger vad varje rutnät skulle flytta. Står alla redan rätt erbjuds nästa grövre
     rutnät som skulle göra något.
+  - **Effekterna** (2026-12-26; användaren: "låt användaren se effekterna i piano roll och editera dom. Slides skall
+    kunna dras i och dom andra effekterna har också olika symboler och interface som passar. Det skall vara möjligt att
+    slå av detta så man inte ser dom visuellt i piano rollen"): mönstrets kommandon, ritade och satta där noterna är.
+    `TrkRollFx.tsx` ritar, `lib/tracker-roll-fx.ts` är vad musen, tangenterna och rutorna gör, `lib/tracker-fx.ts`
+    tecknen, orden och vägarna.
+    - **Över noterna** ritas tonhöjdens väg där den inte är notens egen: en slide, en glidning och där den sedan står
+      still (streckat), och vibratot som en våg. Vägen är den motorn spelar, ruta för ruta (core `heard.ts`, `bends` och
+      `swings`; `pitch.ts` räknar mellan SID:ens frekvenser och toner), och går mönstret runt ritas varven svagare. Rader
+      som går åt samma håll efter varandra är en slide, också över en rad med ett annat kommando men inte över en ledig
+      eller över mönstrets början. Räknar en slide förbi registrets ände går den runt, och nästa går vidare därifrån.
+    - **En slide dras i sin ände** till den ton den ska komma till (hela halvtoner, med `Alt` också mellan dem) och i
+      sidled för hur länge den går; i sin början (en liten knopp) för när den börjar, då den ändå kommer till samma ton
+      vid samma tid; och i linjen med hela sig. En markerad not har en streckad knopp i sin ände: dras den blir det en
+      slide. Under draget står tonen den kommer till bredvid, och den hörs. Med *Draw* är de streckade knopparna inte i
+      vägen: ett klick på en ritar en not där, och en slide börjar först när den dras uppåt eller nedåt.
+    - **Farten räknas ut** (`trkDrawSlides`, `trkSlideSpeeds`). SID:en lägger samma tal till frekvensen varje ruta, så en
+      slide över flera rader är `1xx` eller `2xx` på var och en, med de farter som tillsammans kommer närmast tonen. En
+      rad har ett enda kommando: har en av raderna ett annat står tonhöjden still där, och resten går fortare. Räcker
+      tiden ändå inte säger foten hur långt den kommer (*It comes to E4: there is no time for more in so few rows*). Ett
+      drag tillbaka dit den var lämnar raderna precis som de stod.
+    - **De andra slidesen i noten går dit de gick**, vad som än görs med en av dem: den dras, flyttas, tas bort eller får
+      ge en rad åt en annan effekt. En som börjar vid samma ton som förut är orörd, en som börjar vid en annan har kvar sin
+      form, och en som inte har någonstans att gå längre är borta, vilket sägs (*A slide after it has nowhere to go now,
+      and is gone*). Bara reglaget i foten sätter talet på raderna och inget annat.
+    - **En not tar sina med sig** (`roll.ts`) när den flyttas, kopieras eller får en annan ton: slidesen går lika många
+      halvtoner därifrån, och glidningen tar lika lång tid.
+    - **Alla noter i scenen har knoppar**: också en som ljuder in från scenen före, en slide medan noten klingar ut, och en
+      i mönstrets nästa varv när noten går över dess slut. Bryter scenen av ett varv, eller är raderna olika långa i två
+      varv (`Fxx`), tas sliden i det första.
+    - **En glidning** (`3xx`) finns bara där en annan not går rakt in i noten: dess knopp står där tonhöjden är framme, och
+      längst till vänster är den där genast (`300`). Noten har då ljudet från den före, vilket foten säger; tas
+      glidningen bort har den sitt eget instrument igen. Hade noten före ett `Exx` som aldrig löpte ut, för att den här
+      började först, tas det bort: motorn räknar det vidare över en glidning, och det skulle klippa den här noten i
+      stället (*The cut before it is gone*). Så också när noten före är mönstrets sista och mönstret går runt. **Vibratots**
+      knopp sitter på första vågen: uppåt djupare, i sidled långsammare.
+    - **Filen *Effects*** under noterna har alla: ett tecken på effektens rad, ritat ur värdet (pulsens bredd, höljets
+      form, filtrets kurva, hur sent noten börjar), värdet bredvid där det finns plats och en tunn linje så länge det
+      håller i sig. En slide är ett enda tecken, så långt som den går. De som gäller mer än rösten (`9`, `A`, `D`, `F`)
+      är grå, de andra har röstens färg. Blir raderna smala blir tecknet ett streck.
+    - **Ett klick på en ledig rad** öppnar listan med det som betyder något just där: `3` och `C` bara där en not börjar,
+      hos samplingarna bara `D`, `E` och `F`. Det valda läggs på raden och dess ruta öppnas; en ny slide går två halvtoner
+      på ett slag, en glidning tar två rader. **Ett klick på ett tecken** öppnar rutan, ett drag i sidled flyttar det
+      (det det går över kommer tillbaka när det gått vidare, det det tar platsen från sägs), uppåt och nedåt ändrar
+      värdet, och högerknappen tar bort det, dragen över flera alla (den tar också bort en slide, en glidning eller ett
+      vibrato i dess linje eller knopp). En slide som flyttas till en annan not går lika många halvtoner där; en som
+      kommer att ligga över en nots början behåller sina farter. Rutan öppnas också när noter är markerade, och ett
+      dubbelklick lämnar den öppen.
+    - **Rutan** har för varje effekt en bild av vad den gör, med knoppar att dra i: höljet, vågen, pulsens kant, filtrets
+      kurva, radens rutor (där noten börjar; för ett klipp så många rader som det behöver, upp till 255 rutor), volymen
+      som en kil och raderna som går förbi. En slide väljs
+      också i steg (åt vilket håll, hur långt, hur länge), och namnet överst öppnar listan för en annan i dess ställe.
+      Knoppen har tangenterna så fort rutan öppnas.
+    - **En vald effekt** och markerade noter utesluter varandra: tangenterna gäller det som är valt. `←`/`→` flyttar den,
+      `↑`/`↓` ändrar värdet (en slide en halvton, med `Shift` en oktav), `Shift+←`/`→` gör en slide eller glidning kortare
+      eller längre, `Enter` öppnar rutan, `Delete` tar bort den och `Esc` släpper den. Ett drag är ett steg att ångra, och
+      Ångra och Gör om väljer samma effekt igen. Tryck efter varandra räknas från raderna före det första, så att det en
+      effekt gått över kommer tillbaka och en slide som inte räckte till går hela vägen när den blir längre.
+    - Ett `Exx` på mönstrets sista rader är notens slut och ingen effekt (ovan). Sätts eller dras en *Cut* dit säger foten
+      det (*The note ends here now, as the pattern does*), och den är kvar i handen så länge den är vald.
+    - **Knappen *Effects*** bland verktygen visar och döljer allt: filen, linjerna, knopparna och de små märkena vid
+      noternas fot. De hörs som förut, och valet sparas (`sizes.rollFx`).
+    - Mina val, inte användarens ord: att effekterna visas från början; en fil under noterna i stället för tecken på dem;
+      att en slide sätts med tonen den kommer till och inte med sin fart; att listan bara har det som gör något på raden;
+      rutorna och deras steg; att de delade är grå; att en flyttad slide behåller sina halvtoner; orden.
   - **Det som syns** väljs när vyn, en scen eller en röst visas, aldrig medan man ritar: 1, 2, 4 eller 8 hela takter, så
     många som ger tio pixlar per rad, och linjerna så höga (12–20 px) att alla toner syns när det går. Toner utanför
     visas av brickor i kanten. Vyn går med linjen och med det som skrivs vid den, och till en markerad not bara när
@@ -9887,8 +9951,9 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
   I pianorullen flyttar pilarna de markerade noterna (ett steg i rutnätet, en halvton, med `Shift` längre och kortare
   och en oktav); utan markering går de med linjen, nästa nots längd (delar av låtens slag, slag och takter) och vyn.
   `Delete`, `Backspace`, `Tab`, `Enter` (kommandona), `1`/`=`/`CapsLock` (slutar noten vid linjen), `Ctrl+A/C/X/V/D/Q`
-  och `Ctrl+PageUp/Down` är där det de heter i manualen. Medan något hålls med musen väntar alla tangenter utom `Space`;
-  `Esc` och `Ctrl+Z` lägger tillbaka det.
+  och `Ctrl+PageUp/Down` är där det de heter i manualen. Är en effekt vald gäller pilarna, `Delete`, `Backspace`,
+  `Enter` och `Esc` den. Medan något hålls med musen väntar alla tangenter utom `Space`; `Esc` och `Ctrl+Z` lägger
+  tillbaka det.
 
   Allt som hålls (noter, rader, filtret utan *Stay*) släpps när fönstret eller fliken lämnas, så att inget fastnar.
 - **Från en annan flik**: låten spelar vidare när fliken lämnas. Tre staplar som rör sig står då i stället för flikens
@@ -10112,15 +10177,18 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   många).
 - **Prövat**: core `tracker-engine.test.ts`, `tracker-roll.test.ts` (pianorullens ändringar på slumpade mönster: samma
   rader ihopsatta igen, det som inte är i handen låter som förut), `tracker-heard.test.ts` (det som ritas mot vad motorn
-  spelar), `tracker-edit.test.ts` (300 slumpade livespelningar som låt igen, register för register),
+  spelar, tonhöjdens väg ruta för ruta), `tracker-effects.test.ts` (slides och effekter i raderna: farterna, det som tar
+  platsen, det som inte är i handen), `tracker-edit.test.ts` (300 slumpade livespelningar som låt igen, register för register),
   `tracker-set.test.ts` (en spelning medan låten ändras), `tracker-6510.test.ts` (slumpade låtar, också med
   tonhöjdskurvor och glid under dem, 6510:an mot motorn, i Sindris C64 med samplingar), `tracker-import.test.ts`
   (tonhöjden mätt i cent, pulsbredden som den låter, styrkan mot SID:ens egna nivåer), `tracker-presets.test.ts`,
   `tracker-patch.test.ts`, `psid.test.ts`; appens `tracker-*.test.ts` (tangenterna, var fokus än är, workern och dess
-  inspelning, spelningens ljud och scener, MIDI, det hållna, filerna, det som ritas), `save-parts.test.ts` och
+  inspelning, spelningens ljud och scener, MIDI, det hållna, filerna, det som ritas, effekternas tecken och handen i
+  pianorullen, också på 220 slumpade låtar), `save-parts.test.ts` och
   `sid-out.test.ts`; `e2e/sidtracker.spec.ts` (en ny låt och kortet; tangenterna med fokus utanför och stoppet från en
   annan flik; en låt skriven, spelad, formad med ett handtag, sparad, öppnad, exporterad som `.sid` och tagen tillbaka;
-  pianorullen: noter ritade, gjorda längre, lagda på slaget och sedda bakom en annan röst; livevyn; en spelning
+  pianorullen: noter ritade, gjorda längre, lagda på slaget och sedda bakom en annan röst; effekterna i den: en slide
+  dragen, ett vibrato lagt, satt, flyttat och borttaget, en glidning, och knappen som döljer dem; livevyn; en spelning
   inspelad, dess `.wav` och dess scen; låten i biblioteket; en annans `.sid`; att MIDI får användas i den riktiga
   appen, med eller utan ett klaviatur). Mot VICE 3.10 (reSID, 8580): demolåtens
   `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda med trackerns eget ljud: varje oktavband

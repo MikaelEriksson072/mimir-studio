@@ -5,11 +5,13 @@
  * What the mouse does is lib/tracker-roll.ts: it is told rows and lines. Where the song is, the strip's frame and the note
  * that sounds are drawn past React. */
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { NOTE_MAX, trkBlocks, trkChannels, trkVoices, type TrkHeard, type TrkSong } from '@mimir/core';
+import { CMD, NOTE_MAX, trkBlocks, trkChannels, trkNoteAt, trkVoices, type TrkHeard, type TrkSong } from '@mimir/core';
 import { trk, playSong, useTracker, useTrkNow } from '../../store/tracker';
 import { openPresets, pickSounds, tryOver } from '../../lib/tracker-bring';
+import { clearOf, inRegister } from '../../lib/tracker-fx';
 import { isBlack } from '../../lib/tracker-notes';
 import { goLine, hear, heardIn, howIn, onLine, rollCopy, rollCut, rollDouble, rollDown, rollErase, rollFree, rollGrid, rollHere, rollMarkAll, rollMenu, rollMove, rollOver, rollPage, rollPaste, rollSize, rollUp, useRoll, type RollMods, type RollPoint, type RollState } from '../../lib/tracker-roll';
+import { fxDouble, fxDown, fxOver, fxShown, laneAt, laneDouble, laneDown, laneMenu, laneOver, newFx, showFx, type FxPlace } from '../../lib/tracker-roll-fx';
 import { fitLines, hideBit, LINE_SAMPLE, lineBefore, lineOf, NOTE_LEAST, noteAt, NOTHING, pageFor, sayLength, sayNote, seenRows, zooms } from '../../lib/tracker-roll-view';
 import { alongSong, following, isCopied, letFree, pickVoice, sayRows, useTrkEdit } from '../../lib/tracker-typing';
 import { putsAway, trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
@@ -17,6 +19,7 @@ import { Icon } from '../../lib/icons';
 import { cx } from '../../lib/util';
 import { cellMenu } from './TrkArrange';
 import { useFirst } from './TrkFirst';
+import { FX_LANE, FxTip, Knobs, Lane, Ways } from './TrkRollFx';
 
 /** px: the keys at the left, or the samples' names, the bars over the notes, and the line of a channel under them (tracker-roll.css) */
 const KEYS = 46, NAMES = 92, RULER = 20, LANE = 16;
@@ -25,7 +28,7 @@ const mods = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey
 
 /** the notes as they were, where the new ones are the same: they are not drawn again then */
 function useSame(all: TrkHeard[][]): TrkHeard[][] {
-  const had = useRef(all), alike = (a: TrkHeard, b: TrkHeard) => a.at === b.at && a.to === b.to && a.note === b.note && a.ins === b.ins && a.row === b.row && a.round === b.round && a.from === b.from && a.on === b.on && a.tied === b.tied;
+  const had = useRef(all), way = (n: TrkHeard) => (n.bends.length || n.swings.length ? JSON.stringify([n.f, n.bends, n.swings]) : ''), alike = (a: TrkHeard, b: TrkHeard) => a.at === b.at && a.to === b.to && a.note === b.note && a.ins === b.ins && a.row === b.row && a.round === b.round && a.from === b.from && a.on === b.on && a.tied === b.tied && way(a) === way(b);
   const now = all.map((l, i) => { const w = had.current[i]; return w && w.length === l.length && l.every((n, k) => alike(n, w[k])) ? w : l; });
   if (now.length !== had.current.length || now.some((l, i) => l !== had.current[i])) had.current = now;
   return had.current;
@@ -38,20 +41,24 @@ function behind(song: TrkSong, scene: number, ch: number, hide: number): number[
 
 export function RollGrid() {
   const song = useTracker(s => s.song), scene = useTracker(s => s.scene), ch = useTracker(s => s.cursor.ch), hide = useTracker(s => s.sizes.rollHide ?? 0), bars = useTracker(s => s.sizes.rollBars ?? 0);
-  const shown = useRoll(s => s.shown), opened = useRoll(s => s.opened), drawn = useRoll(s => s.tool === 'draw' || s.tool === 'paint'), first = useFirst();
+  const shown = useRoll(s => s.shown), opened = useRoll(s => s.opened), drawn = useRoll(s => s.tool === 'draw' || s.tool === 'paint'), first = useFirst(), fx = useTracker(fxShown);
   const { bar, beat } = song, { rows, cells } = song.scenes[scene], voices = trkVoices(song), samples = ch === voices, cell = cells[ch], pattern = cell ? song.patterns[cell.pattern].rows : null;
   const all = useSame(heardIn(song, scene)), others = useMemo(() => behind(song, scene, ch, hide), [song, scene, ch, hide]);
   /** the channels that are seen as strokes at the foot: the samples under a voice, the voices under the samples */
   const under = useMemo(() => all.map((_, k) => k).filter(k => (k === voices) !== samples && !(hide & hideBit(k, voices)) && all[k].length > 0), [all, voices, samples, hide]);
   const scroller = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null), frame = useRef<HTMLElement>(null);
   const [box, setBox] = useState({ w: 0, h: 0 });
-  const keys = samples ? NAMES : KEYS, wide = Math.max(60, box.w - keys), seen = seenRows(rows, bar, wide, bars), px = wide / seen, high = Math.max(40, box.h - RULER - under.length * LANE), lines = samples ? Math.max(1, song.samples.length) : NOTE_MAX;
+  /** px: the lanes at the foot, that of the effects over those of the channels without a pitch here */
+  const foot = under.length * LANE + (fx ? FX_LANE : 0);
+  const keys = samples ? NAMES : KEYS, wide = Math.max(60, box.w - keys), seen = seenRows(rows, bar, wide, bars), px = wide / seen, high = Math.max(40, box.h - RULER - foot), lines = samples ? Math.max(1, song.samples.length) : NOTE_MAX;
   // (what is seen of the keys is chosen as something else is shown, or in another room for it, and never while it is drawn on:
   // the lanes at the foot come and go without that)
   const fit = useMemo(() => {
     const st = trk(), a = heardIn(st.song, st.scene), notes = (k: number) => a[k].map(n => n.note), rest = behind(st.song, st.scene, ch, st.sizes.rollHide ?? 0).flatMap(notes);
+    // (where a voice's slides come to is seen too, unless that is far away)
+    const slides = samples || !fxShown(st) ? [] : a[ch].flatMap(n => n.bends.map(b => Math.round(trkNoteAt(inRegister(b.way[b.way.length - 1][1]), st.song.clock))).filter(x => Math.abs(x - n.note) <= 12));
     // (a voice with no notes has room for some, whatever little the others have)
-    return samples ? { h: LINE_SAMPLE, top: 0 } : fitLines(notes(ch), a[ch].length ? rest : [...rest, ...NOTHING], high);
+    return samples ? { h: LINE_SAMPLE, top: 0 } : fitLines([...notes(ch), ...slides], a[ch].length ? rest : [...rest, ...NOTHING], high);
   }, [scene, ch, shown, box.h, samples]);
   const { h } = fit;
   /** the notes out of sight, over it and under it, by voice */
@@ -87,7 +94,7 @@ export function RollGrid() {
   useLayoutEffect(() => { if (!ready) return; left.current = following() ? 0 : pageFor(trk().cursor.row, 0, seen, rows, bar); scroller.current!.scrollLeft = left.current * px; }, [scene, opened, ready]);
   useLayoutEffect(look);
   // (the way back to the song stands over the lanes at the foot, which is outside of this: tracker-roll.css)
-  useLayoutEffect(() => { scroller.current!.closest<HTMLElement>('.trk-roll')!.style.setProperty('--under', `${under.length * LANE}px`); }, [under.length]);
+  useLayoutEffect(() => { scroller.current!.closest<HTMLElement>('.trk-roll')!.style.setProperty('--under', `${foot}px`); }, [foot]);
   useLayoutEffect(() => useRoll.setState({ whole: seen >= rows, near: seen <= Math.min(bar, rows) }), [seen, rows, bar]);
 
   /** a step closer (1) or further away (-1), about a place of the window or the middle */
@@ -102,7 +109,7 @@ export function RollGrid() {
   zoomers.by = zoom;
   usePage(scroller, view);
   useSong(scroller, grid, view);
-  const { press, again } = usePress(scroller, grid, view);
+  const { press, lane, again } = usePress(scroller, grid, view);
   useHand(grid);
 
   const n = trkChannels(song), rest = pattern ? pattern.length : rows;
@@ -119,17 +126,18 @@ export function RollGrid() {
             <div className="trk-rv-grid" ref={grid} role="listbox" aria-multiselectable="true" aria-label={`Notes of ${trkChannelName(ch, n)}, scene ${scene + 1}`} style={{ backgroundSize: `100% ${(samples ? song.samples.length : 12) * h}px` }} {...press}>
               <Uprights rows={rows} bar={bar} beat={beat} px={px} />
               {others.map(k => <Shades key={k} list={all[k]} colour={trkColour(k, n)} px={px} h={h} />)}
-              <Own list={all[ch]} px={px} h={h} />
+              <Own list={all[ch]} px={px} h={h} fx={fx} />
+              {fx && !samples && <><Ways list={all[ch]} px={px} h={h} rows={rows} lines={lines} how={howIn(song, scene, ch)} /><Knobs px={px} h={h} rows={rows} lines={lines} /></>}
               <Ahead px={px} h={h} /><Outline list={all[ch]} px={px} h={h} /><FrameBox px={px} h={h} />
-              <Line px={px} /><i className="trk-rv-now" />
+              <Line px={px} /><i className="trk-rv-now" />{fx && <FxTip px={px} h={h} />}
             </div>
-            {under.length > 0 && <div className="trk-rv-under" style={{ height: under.length * LANE }}>
-              <div className="trk-rv-unames">{under.map(k => <button key={k} style={css({ '--c': trkColour(k, n) })} title={`${trkChannelName(k, n)}: click to go to it`} onClick={() => pickVoice(k)}>{k === voices ? 'S' : k + 1}</button>)}</div>
-              <div className="trk-rv-ulanes">{under.map(k => <Strokes key={k} list={all[k]} colour={trkColour(k, n)} px={px} />)}</div>
+            {foot > 0 && <div className="trk-rv-under" style={{ height: foot }}>
+              <div className="trk-rv-unames">{fx && <span className="trk-fx-name" title={`The effects of ${trkChannelName(ch, n)}, each on its row`}>Effects</span>}{under.map(k => <button key={k} style={css({ '--c': trkColour(k, n) })} title={`${trkChannelName(k, n)}: click to go to it`} onClick={() => pickVoice(k)}>{k === voices ? 'S' : k + 1}</button>)}</div>
+              <div className="trk-rv-ulanes">{fx && <Lane px={px} rows={rows} beat={beat} scroller={scroller} press={lane} />}{under.map(k => <Strokes key={k} list={all[k]} colour={trkColour(k, n)} px={px} />)}</div>
             </div>}
           </div>
         </div>
-        <Chips away={away} n={n} foot={under.length * LANE} go={(k, up) => {
+        <Chips away={away} n={n} foot={foot} go={(k, up) => {
           const s = scroller.current!, at = all[k].map(x => lineOf(x.note)).filter(l => l >= 0 && (up ? l + 0.6 < s.scrollTop / h : l + 0.4 > (s.scrollTop + high) / h));
           letFree(); s.scrollTo({ top: up ? (Math.min(...at) - 1) * h : (Math.max(...at) + 2) * h - high, behavior: 'smooth' });
         }} />
@@ -213,29 +221,29 @@ const Shades = memo(function Shades({ list, colour, px, h }: { list: TrkHeard[];
 const Strokes = memo(function Strokes({ list, colour, px }: { list: TrkHeard[]; colour: string; px: number }) {
   return <div className="trk-rv-lane" aria-hidden="true" style={css({ '--c': colour })}>{list.map((n, i) => <i key={i} style={{ left: n.at * px + 1, width: Math.max(3, (n.to - n.at) * px - 1) }} />)}</div>;
 });
-interface NoteProps { l: number; t: number; w: number; h: number; look: string; row: number; name: string; sound: string; says: string; cmds: string; px: number }
-const Note = memo(function Note({ l, t, w, h, look, row, name, sound, says, cmds, px }: NoteProps) {
+interface NoteProps { l: number; t: number; w: number; h: number; look: string; row: number; name: string; sound: string; says: string; cmds: string; px: number; pad: number }
+const Note = memo(function Note({ l, t, w, h, look, row, name, sound, says, cmds, px, pad }: NoteProps) {
   return (
     <div className={cx('trk-rn', look)} data-row={row} role="option" aria-selected={/\bon\b/.test(look)} aria-label={says} style={{ left: l, top: t, width: w, height: h }}>
-      {name && <b>{name}</b>}{sound && <span>{sound}</span>}
+      {name && <b style={pad ? { marginLeft: pad } : undefined}>{name}</b>}{sound && <span>{sound}</span>}
       {cmds && cmds.split(' ').map(c => <i key={c} style={{ left: `min(${Number(c) * px}px, 100% - 6px)` }} />)}
     </div>
   );
 });
-/** the notes of the voice that is picked */
-function Own({ list, px, h }: { list: TrkHeard[]; px: number; h: number }) {
+/** the notes of the voice that is picked; `fx`: with marks where their commands are, but for those that are drawn over them */
+function Own({ list, px, h, fx }: { list: TrkHeard[]; px: number; h: number; fx: boolean }) {
   const at = useRoll(s => s.at), song = useTracker(s => s.song), scene = useTracker(s => s.scene), ch = useTracker(s => s.cursor.ch);
   const samples = ch === trkVoices(song), line = onLine(samples), marked = new Set(at), how = howIn(song, scene, ch), cell = song.scenes[scene].cells[ch];
-  const cmds = useMemo(() => new Map((cell ? trkBlocks(song.patterns[cell.pattern].rows, how) : []).filter(b => b.cmds.length).map(b => [b.row, b.cmds.map(c => c.at).join(' ')])), [song, how, cell]);
+  const cmds = useMemo(() => new Map((cell && fx ? trkBlocks(song.patterns[cell.pattern].rows, how) : []).map(b => [b.row, b.cmds.filter(c => c.cmd > CMD.vibrato).map(c => c.at).join(' ')])), [song, how, cell, fx]);
   return (
     <div className="trk-rv-own">
       {list.map(n => {
-        const y = line(n), before = n.row < 0, w = Math.max(NOTE_LEAST, (n.to - n.at) * px - 1), sound = (samples ? song.samples : song.instruments)[n.ins - 1]?.name ?? '', on = marked.has(n.row), name = samples ? (n.note === 49 ? '' : sayNote(n.note)) : sayNote(n.note);
+        const y = line(n), before = n.row < 0, w = Math.max(NOTE_LEAST, (n.to - n.at) * px - 1), sound = (samples ? song.samples : song.instruments)[n.ins - 1]?.name ?? '', on = marked.has(n.row), clear = fx && !samples ? clearOf(n, song.clock, px) : 0, pad = w > clear + 26 ? clear : 0, name = samples ? (n.note === 49 ? '' : sayNote(n.note)) : sayNote(n.note);
         // (its place among the others is kept: useSong counts them)
         if (y < 0 || y >= (samples ? song.samples.length : NOTE_MAX)) return <div key={`${n.round} ${before ? 'before' : n.row}`} hidden />;
-        return <Note key={`${n.round} ${before ? 'before' : n.row}`} l={n.at * px + (n.tied ? 0 : 1)} t={y * h + 1} w={w + (n.tied ? 1 : 0)} h={h - 2} row={n.row} px={px} cmds={before ? '' : cmds.get(n.row) ?? ''}
+        return <Note key={`${n.round} ${before ? 'before' : n.row}`} l={n.at * px + (n.tied ? 0 : 1)} t={y * h + 1} w={w + (n.tied ? 1 : 0)} h={h - 2} row={n.row} px={px} pad={pad} cmds={before ? '' : cmds.get(n.row) ?? ''}
           look={cx(on && 'on', n.round > 0 && 'again', before && 'before', n.tied && 'tied', n.on && 'open', h <= 15 && 'low')}
-          name={w > 24 ? (before ? `${name} from scene ${n.from + 1}` : name) : ''} sound={!samples && !before && w > 90 ? sound : ''}
+          name={w > 24 ? (before ? `${name} from scene ${n.from + 1}` : name) : ''} sound={!samples && !before && w > 90 && !(fx && (n.bends.length || n.swings.length)) ? sound : ''}
           says={before ? `${name} from scene ${n.from + 1}` : `${name || 'C4'}, ${sound || 'no sound'}, row ${Math.floor(n.at)}, ${sayLength(Math.max(1, Math.round(n.to - n.at)), song.beat, song.bar)}${n.on ? ' and on' : ''}`} />;
       })}
     </div>
@@ -334,7 +342,8 @@ function useHand(grid: React.RefObject<HTMLDivElement | null>): void {
     const now = (s: RollState) => {
       const g = grid.current, o = s.over, { tool } = s;
       if (!g) return;
-      if (s.held) { if (g.dataset.hand === 'move') g.dataset.hand = 'held'; return; }
+      if (s.held) { if (g.dataset.hand === 'move' || g.dataset.hand === 'grip') g.dataset.hand = 'held'; return; }
+      if (s.grip) { g.dataset.hand = tool === 'erase' ? 'erase' : s.grip.kind === 'start' || s.grip.kind === 'glide' ? 'wide' : 'grip'; return; }
       const note = o?.on === 'note' || o?.on === 'end', before = note && heardOf(o.i) < 0;
       g.dataset.hand = !o ? '' : before ? 'go' : tool === 'paint' || tool === 'erase' || tool === 'split' ? tool : o.on === 'end' ? 'end' : note ? 'move' : tool === 'select' ? (o.on === 'other' ? 'go' : 'frame') : s.at.length > 1 ? '' : 'draw';
     };
@@ -353,26 +362,31 @@ function usePress(scroller: React.RefObject<HTMLDivElement | null>, grid: React.
   const by = useRef({ id: -1, button: 1 }), tick = useRef(0), last = useRef({ x: 0, y: 0, m: { shift: false, ctrl: false, alt: false } as RollMods }), menu = useRef<RollPoint | null>(null);
   const point = (x: number, y: number): RollPoint => { const r = grid.current!.getBoundingClientRect(), { px, h } = view.current!; return { x: (x - r.left) / px, y: (y - r.top) / h, px, h }; };
   const stop = () => { cancelAnimationFrame(tick.current); tick.current = 0; }, held = () => useRoll.getState().held;
-  const end = (e: React.PointerEvent) => { if (held() && e.pointerId === by.current.id) { stop(); rollUp(); } };
+  /** (`off`: nobody let it go, and no click is meant by it) */
+  const end = (e: React.PointerEvent, off = false) => { if (held() && e.pointerId === by.current.id) { stop(); rollUp(off); } };
+  /** (over what is drawn of an effect no note is pointed at) */
+  const over = (p: RollPoint | null, m?: RollMods) => rollOver(fxOver(p, m) ? null : p, m);
   /** the view was moved under a pointer that stands still */
-  const again = () => { const { x, y, m } = last.current; if (held()) rollMove(point(x, y), m, true); else if (useRoll.getState().over) rollOver(point(x, y), m); };
+  const again = () => { const { x, y, m } = last.current, s = useRoll.getState(); if (s.held) rollMove(point(x, y), m, true); else if (s.over || s.grip) over(point(x, y), m); else if (s.lane) laneOver(point(x, y)); };
   useEffect(() => {
-    const off = () => { stop(); rollUp(); };
+    const off = () => { stop(); rollUp(true); };
     window.addEventListener('blur', off);
-    return () => { window.removeEventListener('blur', off); off(); rollOver(null); };
+    return () => { window.removeEventListener('blur', off); off(); over(null); };
   }, []);
-  return { again, press: {
+  /** the same on the notes and in the lane of the effects under them */
+  const hands = (lane: boolean): React.HTMLAttributes<HTMLDivElement> => { const at = (e: React.PointerEvent) => { const p = point(e.clientX, e.clientY); if (lane) laneOver(p); else over(p, mods(e)); }, none = () => { if (lane) laneOver(null); else over(null); }; return {
     onPointerDown: (e: React.PointerEvent) => {
       if ((e.button !== 0 && e.button !== 2) || held()) return;
-      const x0 = e.clientX, y0 = e.clientY, p = point(x0, y0);
-      // (what is open is put away, and nothing is drawn or taken away by it; but the menu of another free place is shown)
-      if (putsAway(e) && !(e.button === 2 && rollFree(p))) { if (e.button) e.currentTarget.setPointerCapture(e.pointerId); return; }
+      const x0 = e.clientX, y0 = e.clientY, p = point(x0, y0), away = putsAway(e), item = lane ? laneAt(rollHere(), p).item : -1;
+      // (what is open is put away, and nothing is drawn or taken away by it; but the menu of another free place is shown, and
+      // from an effect's box one goes on to another effect)
+      if (away && !(e.button === 2 ? (lane ? item < 0 : rollFree(p)) : item >= 0)) { if (e.button) e.currentTarget.setPointerCapture(e.pointerId); return; }
       // (first of all, not as the browser does it, after this: what is typed in a field is taken as that is left)
       e.currentTarget.closest<HTMLElement>('.trk')?.focus({ preventScroll: true });
       if (e.button === 2) menu.current = p;
       e.currentTarget.setPointerCapture(e.pointerId);
       last.current = { x: x0, y: y0, m: mods(e) }; by.current = { id: e.pointerId, button: e.button ? 2 : 1 };
-      rollDown(p, e.button, mods(e));
+      if (lane) laneDown(p, e.button, away); else if (!fxDown(p, e.button, mods(e))) rollDown(p, e.button, mods(e));
       if (!held()) return;
       let then = performance.now();
       // (held at an edge the view goes on, if it was drawn that way: many a note is taken hold of near one)
@@ -380,7 +394,7 @@ function usePress(scroller: React.RefObject<HTMLDivElement | null>, grid: React.
         const s = scroller.current, { x, y, m } = last.current, go = GO * Math.max(0, Math.min(50, now - then));
         if (!s || !held()) { tick.current = 0; return; }
         then = now;
-        const r = s.getBoundingClientRect(), v = view.current!, dx = x > r.left + s.clientWidth - EDGE && x - x0 > EDGE ? go : x < r.left + v.keys + EDGE && x0 - x > EDGE ? -go : 0, dy = y > r.top + RULER + v.high - EDGE / 2 && y - y0 > EDGE ? go : y < r.top + RULER + EDGE / 2 && y0 - y > EDGE ? -go : 0;
+        const r = s.getBoundingClientRect(), v = view.current!, dx = x > r.left + s.clientWidth - EDGE && x - x0 > EDGE ? go : x < r.left + v.keys + EDGE && x0 - x > EDGE ? -go : 0, dy = lane ? 0 : y > r.top + RULER + v.high - EDGE / 2 && y - y0 > EDGE ? go : y < r.top + RULER + EDGE / 2 && y0 - y > EDGE ? -go : 0;
         if (dx || dy) { const a = s.scrollLeft, b = s.scrollTop; s.scrollLeft += dx; s.scrollTop += dy; if (s.scrollLeft !== a || s.scrollTop !== b) rollMove(point(x, y), m); }
         tick.current = requestAnimationFrame(on);
       };
@@ -389,21 +403,31 @@ function usePress(scroller: React.RefObject<HTMLDivElement | null>, grid: React.
     onPointerMove: (e: React.PointerEvent) => {
       if (held() && e.pointerId !== by.current.id) return;
       // (let go where the page was not told of it)
-      if (held() && !(e.buttons & by.current.button)) end(e);
+      if (held() && !(e.buttons & by.current.button)) end(e, true);
       last.current = { x: e.clientX, y: e.clientY, m: mods(e) };
-      if (held()) rollMove(point(e.clientX, e.clientY), mods(e)); else rollOver(point(e.clientX, e.clientY), mods(e));
+      if (held()) rollMove(point(e.clientX, e.clientY), mods(e)); else at(e);
     },
-    onPointerUp: (e: React.PointerEvent) => { if (held() && e.pointerId !== by.current.id) return; if (e.button === 2 && !grid.current!.contains(document.elementFromPoint(e.clientX, e.clientY))) noMenu(); end(e); if (e.pointerType !== 'touch') rollOver(point(e.clientX, e.clientY), mods(e)); },
-    onPointerCancel: (e: React.PointerEvent) => { end(e); if (!held()) rollOver(null); },
-    onLostPointerCapture: end,
-    onPointerLeave: () => { if (!held()) rollOver(null); },
-    onDoubleClick: (e: React.MouseEvent) => rollDouble(point(e.clientX, e.clientY)),
+    onPointerUp: (e: React.PointerEvent) => { if (held() && e.pointerId !== by.current.id) return; if (e.button === 2 && !e.currentTarget.contains(document.elementFromPoint(e.clientX, e.clientY))) noMenu(); end(e); if (e.pointerType !== 'touch') at(e); },
+    onPointerCancel: (e: React.PointerEvent) => { end(e, true); if (!held()) none(); },
+    onLostPointerCapture: (e: React.PointerEvent) => end(e, true),
+    onPointerLeave: () => { if (!held()) none(); },
+    onDoubleClick: (e: React.MouseEvent) => { const p = point(e.clientX, e.clientY); if (lane) laneDouble(p); else if (!fxDouble(p, { left: e.clientX, right: e.clientX, top: e.clientY - 8, bottom: e.clientY + 8 })) rollDouble(p); },
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
-      const p = menu.current;
-      if (rollMenu() && p) freeMenu(e.clientX, e.clientY, p);
+      const p = menu.current, free = lane ? laneMenu() : null;
+      if (free) fxMenu(e.clientX, e.clientY, free); else if (!lane && rollMenu() && p) freeMenu(e.clientX, e.clientY, p);
     },
-  } };
+  }; };
+  return { again, press: hands(false), lane: hands(true) };
+}
+/** the menu of a row in the lane with no effect */
+function fxMenu(x: number, y: number, { row, x: at }: FxPlace): void {
+  trkUi.menu(x, y, [
+    { label: 'Add an effect here…', icon: 'plus', run: () => newFx(row) },
+    { label: 'Play from here', key: 'Shift+Space', icon: 'play', run: () => { goLine(at); playSong('cursor'); } },
+    { sep: true },
+    { label: 'Hide the effects', icon: 'eye-off', run: () => showFx(false) },
+  ]);
 }
 /** the menu of a place with no note */
 function freeMenu(x: number, y: number, p: RollPoint): void {

@@ -5,6 +5,7 @@ export { songSound, TrkPlayer, wavFile, wavHead, type TrkSound } from './player'
 export { trkPatch, trkPatched, type TrkPatch } from './patch';
 export * from './edit';
 export * from './heard';
+export { trkGlideSpeed, trkNoteAt, TrkPitch, trkRegisterAt, trkSlideSpeeds } from './pitch';
 export * from './listen';
 export * from './roll';
 export { trkSongFromTake, trkTakeResult, trkTakeRows, type TrkTakeOptions, type TrkTakeResult } from './take';

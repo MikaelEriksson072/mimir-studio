@@ -11,7 +11,8 @@ import { bits, HandVoices, keyNote, type HandDo, type HandNote } from './tracker
 import { useTrkPresets } from './tracker-bring';
 import { atWork } from './tracker-clips';
 import { bendTo, foldFoot, holdRows, makeClip, movePad, onHush, playOrEnd, pressAt, recordSet, stopAll, stopChannel, sweepOff, tap, toggleMute, transposeTo, useLive } from './tracker-perform';
-import { nextView, rollKey, rollType, withPattern } from './tracker-roll';
+import { nextView, rollType, withPattern } from './tracker-roll';
+import { rollKeys } from './tracker-roll-fx';
 import { patternKey, typeNote } from './tracker-typing';
 import { inField, trkChannelName, trkUi } from './tracker-ui';
 
@@ -174,7 +175,7 @@ export function trackerKey(e: RKeyboardEvent): void {
   if ((e.key === ' ' || e.key === 'Enter') && !ctrl && !field && (e.target as HTMLElement).closest('button, [role=button], [role=menuitem], input:not([type=range])')) return;
   if (/^(Arrow|Home|End|Page)/.test(e.key) && (e.target as HTMLElement).closest('input[type=range], [role=slider], [role=spinbutton], [role=separator]')) return;
   // (Tab goes on from a control, and what moves and clears in the patterns is not for it; Escape gives them the keys back)
-  const own = st.view === 'edit' ? patternKey : st.view === 'roll' ? rollKey : null;
+  const own = st.view === 'edit' ? patternKey : st.view === 'roll' ? rollKeys : null;
   // (held as notes are drawn: the window's menu bar does not come out as it is let go, and the page stays where it is)
   if (e.key === 'Alt' && st.view === 'roll') { done(); return; }
   if (own && onControl(e)) {

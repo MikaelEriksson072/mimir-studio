@@ -16,7 +16,9 @@
  * - A block that goes on from the one before it, by a glide or an instrument played legato, still does when one of the two
  *   is moved: the one before it goes on to where it begins, for else it would start anew. Only the one before it made
  *   shorter, or taken away, parts them.
- * - A block's commands go with it. Where one lands on a row that has a command for more than the voice, that one stays.
+ * - A block's commands go with it. Where one lands on a row that has a command for more than the voice, that one stays. A
+ *   slide goes as many semitones when its block is moved up or down, and a glide takes as long: their speeds are other
+ *   numbers there.
  * - A block ends where it is drawn to end, at the pattern's end too: there is no row after it to let the note go on, so it
  *   is cut on the last one, two frames before that is over, just as a note after it would let it go. Where the last rows
  *   have other commands it is let go on the last one, a row early. Only one that is drawn out past the end is open, and
@@ -27,6 +29,7 @@
  */
 import { CMD, emptyRow, NOTE_MAX, NOTE_OFF, trkShared, type TrkRow, type TrkSong } from './song';
 import { RESTART_FRAMES } from './engine';
+import { trkGlideSpeed, trkShapedSpeeds, trkSlideSpeeds } from './pitch';
 
 /** a note as the piano roll edits it */
 export interface TrkBlock {
@@ -64,15 +67,25 @@ export interface TrkRollIn {
   before?: number;
   /** the instruments played legato, those with a filter of their own, and those that turn the voice's filter off */
   legato?: ReadonlySet<number>; own?: ReadonlySet<number>; off?: ReadonlySet<number>;
+  /** the song's frequencies (trkFrequencies): what a slide's speeds come to */
+  freq?: ArrayLike<number>;
 }
 /** the rows after an edit (the very same ones: nothing changed), the rows the blocks it was about begin on now, and how
  *  many of their commands had no room where they came */
 export interface TrkRolled { rows: readonly TrkRow[]; at: number[]; lost: number }
 /** blocks that were copied: `row` counts from the first of them, `rows` is how far they go, and `moved` the semitones that
  *  they were moved in their scene */
-export interface TrkBlockClip { samples: boolean; rows: number; moved: number; blocks: { row: number; rows: number; note: number; ins: number; free: boolean; tied: boolean; open: boolean; body: [number, Cmd][]; tail: [number, Cmd][] }[] }
+export interface TrkBlockClip { samples: boolean; rows: number; moved: number; blocks: { row: number; rows: number; note: number; ins: number; free: boolean; tied: boolean; open: boolean; body: [number, Cmd][]; tail: [number, Cmd][]; moving: Moving | null }[] }
 
 interface Cmd { cmd: number; arg: number }
+/** A slide of a block: the rows after its start that its commands stand on, with their frames, the frequency it goes from,
+ *  and where to: so many semitones from the note when its speeds are what trkSlideSpeeds makes of that, else (null) to a
+ *  frequency that is `times` the note's (0: it goes round the register, and has the speeds it has). `by`: how much of the
+ *  way is gone after each of its rows, when it was not drawn to a semitone. */
+interface Tune { on: number[]; frames: number[]; f: number; semis: number | null; times: number; by: number[] }
+/** how the commands of a block move its pitch: its slides, and the frames a glide takes to come to it (0: it has none, or
+ *  is there at once) */
+interface Moving { slides: Tune[]; glide: number }
 interface Part {
   row: number; rows: number; note: number;
   /** the instrument it is written with (0: none is named before it in the pattern), whether its own row names it, and the
@@ -85,6 +98,8 @@ interface Part {
   /** when it goes to the end, the scene's or the pattern's: the frames of the last row after which it is cut (0: it is
    *  open) */
   shut: number;
+  /** another cut lets it go before that: the one at the end is written all the same, and is its end again when the other goes */
+  spare: boolean;
   /** the one it goes on from */
   from: Part | null;
   /** its commands, by the rows after its start, and those after its end, which change how it dies away */
@@ -100,6 +115,10 @@ const within = (v: number, lo: number, hi: number): number => Math.max(lo, Math.
 /** how many rows before the last one the cut that ends a note can stand: further off it would come at another place as soon
  *  as the song is played faster or slower */
 const BACK = 3;
+
+const slides = (c: Cmd | undefined): boolean => c?.cmd === CMD.up || c?.cmd === CMD.down;
+/** the commands that hold until the next note with an attack of its own */
+const HOLDING: readonly number[] = [CMD.vibrato, CMD.ad, CMD.sr, CMD.wave, CMD.pulse];
 
 /** a pattern's rows taken apart, changed, and put together again */
 class Roll {
@@ -134,31 +153,42 @@ class Roll {
         if (before.off) before.free = false; else if (this.reaches(before, before.rows, r.cmd === CMD.glide)) from = before;
       } else if (r.note === NOTE_OFF) this.rest[i].note = NOTE_OFF;
       if (isNote(r)) {
-        const p: Part = { row: i, rows: n - i, note: r.note, ins, said: r.ins > 0, had: ins, free: false, off: false, shut: 0, from, body: new Map(), tail: new Map() };
+        const p: Part = { row: i, rows: n - i, note: r.note, ins, said: r.ins > 0, had: ins, free: false, off: false, shut: 0, spare: false, from, body: new Map(), tail: new Map() };
         p.free = this.plays(p);
         this.parts.push(p); on = true;
       } else this.rest[i].ins = r.ins;
       if (!r.cmd) return;
-      const c = { cmd: r.cmd, arg: r.arg }, p = this.parts[this.parts.length - 1], its = !!p && (samples ? r.cmd === CMD.cut : !trkShared(r.cmd) || (p.row === i && this.filters(p, r.cmd)));
-      if (!its) Object.assign(this.rest[i], c); else if (on) p.body.set(i - p.row, c); else p.tail.set(i - p.row - p.rows, c);
+      const c = { cmd: r.cmd, arg: r.arg }, p = this.parts[this.parts.length - 1];
+      if (!p || !this.its(p, i, r.cmd)) Object.assign(this.rest[i], c); else if (on) p.body.set(i - p.row, c); else p.tail.set(i - p.row - p.rows, c);
     });
     this.first = this.parts[0];
-    // (a cut as the end comes: the block goes to the end, and is not open)
+    // (a cut as the end comes: the block goes to the end, and is not open. It stands where `done` puts it: in the last row, or
+    // when that has another command in one just before it)
     for (const p of this.parts) {
-      const end = p.row + p.rows, c = end === n || end === this.stop ? p.body.get(p.rows - 1) : undefined, here = this.frame(end - 1);
-      if (c?.cmd !== CMD.cut || p.free || c.arg < Math.max(1, Math.min(here, last) - 3) || c.arg > Math.max(here, last)) continue;
-      // (if it is this one that ends it, and none before it)
-      p.body.delete(p.rows - 1);
-      if (this.heard(p) >= p.rows) p.shut = c.arg; else p.body.set(p.rows - 1, c);
+      const end = p.row + p.rows, here = this.frame(end - 1);
+      if (p.free || (end !== n && end !== this.stop)) continue;
+      let q = end - 1;
+      for (const least = this.least(p, end); q > least && was[q].cmd && was[q].cmd !== CMD.cut;) q--;
+      const c = p.body.get(q - p.row), arg = c ? c.arg - this.between(q, end - 1) : 0;
+      if (c?.cmd !== CMD.cut || arg < Math.max(1, Math.min(here, last) - 3) || arg > Math.max(here, last)) continue;
+      // (if it is this one that ends it, or would if there were none before it)
+      p.body.delete(q - p.row);
+      const heard = this.heard(p);
+      if (heard >= p.rows || heard <= q - p.row) { p.shut = arg; p.spare = heard < p.rows; } else p.body.set(q - p.row, c);
     }
     for (const p of this.parts) p.had = this.sound(p);
   }
+  /** a command on a row that a note was the last to begin before, or begins on, changes nothing but that one */
+  private its(p: Part, row: number, cmd: number): boolean { return this.samples ? cmd === CMD.cut : !trkShared(cmd) || (p.row === row && this.filters(p, cmd)); }
+  /** the first of the rows that the cut can stand on that ends one as the end comes. (Where the rows are shorter in another
+   *  place that plays them, only the last) */
+  private least(p: Part, end: number): number { return Math.max(p.row, this.shut < Math.floor(this.frame(end - 1)) - RESTART_FRAMES ? end - 1 : end - 1 - BACK); }
   /** the instrument that is named last in the rows (in the samples' channel a number without a note is none) */
   private named(rows: readonly TrkRow[]): number { return lastIns(this.samples ? rows.filter(isNote) : rows); }
   /** a filter command on a note's own row that is the note's: it says what the filter of its instrument is this time */
   private filters(p: Part, cmd: number): boolean { const k = p.ins || this.round; return cmd === CMD.filter ? !!this.how.own?.has(k) || !!this.how.off?.has(k) : cmd === CMD.cutoff && !!this.how.own?.has(k); }
   find(at: readonly number[]): Part[] { return this.parts.filter(p => at.includes(p.row)); }
-  private frame(row: number): number { return this.how.each?.[row] ?? this.frames; }
+  frame(row: number): number { return this.how.each?.[row] ?? this.frames; }
   /** the frames from one place of the pattern to a later one */
   between(from: number, to: number): number {
     if (!this.how.each) return (to - from) * this.frames;
@@ -175,7 +205,7 @@ class Roll {
   }
   /** a block with nothing of its own yet */
   fresh(b: TrkNewBlock): Part {
-    const p: Part = { ...b, said: b.ins > 0, had: b.ins, free: false, off: false, shut: this.shut, from: null, body: new Map(), tail: new Map() };
+    const p: Part = { ...b, said: b.ins > 0, had: b.ins, free: false, off: false, shut: this.shut, spare: false, from: null, body: new Map(), tail: new Map() };
     p.rows = within(b.rows, 1, this.brink(p) - p.row); p.free = this.plays(p) && (!this.how.lasts || b.rows >= this.lasts(p));
     return p;
   }
@@ -227,6 +257,109 @@ class Roll {
       const rows = this.end(p) - p.row, over = this.rest.slice(p.row, p.row + rows).flatMap((r, i) => (r.cmd ? [{ at: i, cmd: r.cmd, arg: r.arg }] : [])), late = p.body.get(0);
       return { row: p.row, rows, heard: this.heard(p), note: p.note, ins: this.sound(p) || this.round, late: late?.cmd === CMD.late ? late.arg : 0, tied: this.tied(p), open: this.open(p), cmds: [...[...p.body].filter(([d]) => d < rows).map(([at, c]) => ({ at, ...c })), ...over].sort((a, b) => a.at - b.at) };
     });
+  }
+  /** the commands of its rows, but the cut that ends one at the end: that is its length */
+  effects(): TrkEffect[] {
+    const out = this.rest.flatMap((r, row): TrkEffect[] => (r.cmd ? [{ row, cmd: r.cmd, arg: r.arg, of: -1, to: row + 1 }] : []));
+    this.parts.forEach((p, k) => {
+      let q = k + 1;
+      while (this.parts[q] && this.glides(this.parts[q]) && this.tied(this.parts[q])) q++;
+      for (const [d, c] of [...p.body, ...[...p.tail].map(([d, c]): [number, Cmd] => [d + p.rows, c])]) out.push({ row: p.row + d, ...c, of: p.row, to: HOLDING.includes(c.cmd) ? this.parts[q]?.row ?? this.length : p.row + d + 1 });
+    });
+    out.sort((a, b) => a.row - b.row);
+    return out.map((e, i) => ({ ...e, to: Math.min(e.to, out.slice(i + 1).find(x => x.cmd === e.cmd)?.row ?? this.length) }));
+  }
+  /** a row given another command, or none */
+  put(row: number, c: Cmd | null): void {
+    const r = this.rest[row], p = this.parts.filter(x => x.row <= row).pop(), glided = p?.row === row && this.glides(p);
+    r.cmd = r.arg = 0;
+    // (a note that glides no longer has the instrument that its own row names, or the rows before it)
+    if (p && glided && c?.cmd !== CMD.glide) p.had = p.ins;
+    if (p) {
+      // (a cut on one of the last rows, where the end would stand, is gone: the note ends as the pattern does, it does not sound on)
+      const end = this.end(p);
+      if (p.body.get(row - p.row)?.cmd === CMD.cut && c?.cmd !== CMD.cut && row < end && row >= this.least(p, end) && end === this.brink(p) && !p.shut && !p.free) p.shut = this.shut;
+      p.body.delete(row - p.row); p.tail.delete(row - p.row - p.rows);
+    }
+    if (!c) return;
+    const { cmd, arg } = c;
+    if (!p || !this.its(p, row, cmd)) { r.cmd = cmd; r.arg = arg; } else if (row < this.end(p)) p.body.set(row - p.row, { cmd, arg }); else p.tail.set(row - p.row - p.rows, { cmd, arg });
+    // (one that is let go here is not one that the next goes on from)
+    if (p && cmd === CMD.cut) this.part(p);
+    // (a cut that the one before it never came to, for this one began first: it goes, or it would end this one as they are tied)
+    if (p?.row === row && cmd === CMD.glide && !glided) {
+      const a = this.parts[this.parts.indexOf(p) - 1], z = this.parts[this.parts.length - 1];
+      if (a) { if (this.end(a) === row && this.reaches(a, row - a.row, true)) for (const [d, x] of a.body) if (x.cmd === CMD.cut) a.body.delete(d); } else if (this.how.rings || this.rings()) this.rest.forEach((x, i) => { if (i < row && x.cmd === CMD.cut && this.between(i, row) - x.arg < RESTART_FRAMES) x.cmd = x.arg = 0; });
+      // (and one of the last note, that comes as the pattern goes round)
+      if (!a && (this.how.played ?? 0) > this.length && !z.free && this.end(z) === this.length) {
+        const over = (r: number, arg: number): boolean => this.between(r, this.length) + this.between(0, row) - arg < RESTART_FRAMES;
+        for (const [d, x] of z.body) if (x.cmd === CMD.cut && over(z.row + d, x.arg)) z.body.delete(d);
+        if (z.shut && over(this.length - 1, z.shut)) z.shut = 0;
+      }
+    }
+    // (where that leaves no row for what ends one at the end, or is another end, it sounds on)
+    if (p?.shut && row < this.end(p) && (this.ends(p) < 0 || (cmd === CMD.cut && row === this.end(p) - 1))) p.shut = 0;
+    if (p && cmd === CMD.cut) p.spare = true;
+  }
+  /** the row the cut stands on that ends one as the end comes (-1: there is no room for it) */
+  private ends(p: Part): number {
+    const end = this.end(p), least = this.least(p, end);
+    let q = end - 1;
+    while (q >= least && (this.rest[q].cmd || p.body.has(q - p.row))) q--;
+    return q < least ? -1 : q;
+  }
+  /** the rows that a slide can be put on: those with no command, and not the one that a note's end needs */
+  free(from: number, to: number): number[] {
+    const taken = new Set(this.parts.flatMap(p => [...[...p.body.keys()].map(d => p.row + d), ...[...p.tail.keys()].map(d => p.row + p.rows + d), ...(p.shut && this.end(p) >= this.brink(p) ? [this.ends(p)] : [])]));
+    return this.rest.flatMap((r, i) => (i >= from && i < to && !r.cmd && !taken.has(i) ? [i] : []));
+  }
+  /** how a block's pitch is moved by its commands (null: they do not) */
+  moving(p: Part): Moving | null {
+    if (!this.how.freq || this.samples) return null;
+    const all: Tune[] = [], rows = this.end(p) - p.row, at = this.key(p), note = this.pitch(at), glide = this.takes(p);
+    let run: Tune | null = null, cmd = 0, f = note;
+    for (let d = 0; d < rows; d++) {
+      const c = p.body.get(d);
+      if (slides(c)) { if (!run || c!.cmd !== cmd) all.push(run = { on: [], frames: [], f: 0, semis: null, times: 0, by: [] }); run.on.push(d); cmd = c!.cmd; } else if (!c && !this.rest[p.row + d].cmd) run = null;
+    }
+    // (slides that start on the way of a glide: from where is not said by the note)
+    if (all.length && this.between(p.row, p.row + all[0].on[0]) < glide) return { slides: [], glide };
+    for (const t of all) {
+      const n = t.frames = t.on.map(d => this.frame(p.row + d)), was = t.on.map(d => p.body.get(d)!.arg), far = this.ways(p, t.on, n), to = f + far[far.length - 1], semis = Math.round(12 * Math.log2(Math.max(1, to) / note)), goal = this.pitch(at + semis);
+      if (goal && trkSlideSpeeds(goal - f, n).every((a, i) => a === was[i])) t.semis = semis;
+      else if (to > 0 && to <= 0xffff && to !== f) { t.times = to / note; t.by = far.map(x => x / (to - f)); }
+      t.f = f; f = to;
+    }
+    return all.length || glide ? { slides: all, glide } : null;
+  }
+  /** the place of a block's note in the frequencies, and a frequency there */
+  private key(p: Part): number { return p.note - 1 + (this.how.transpose ?? 0); }
+  private pitch(at: number): number { return at >= -16 && at < 112 ? this.how.freq![at & 0x7f] : 0; }
+  /** how far the slides on some rows of a block have gone after each of them */
+  private ways(p: Part, on: readonly number[], n = on.map(d => this.frame(p.row + d))): number[] { let far = 0; return on.map((d, i) => { const c = p.body.get(d); return far += slides(c) ? (c!.cmd === CMD.up ? 4 : -4) * n[i] * c!.arg : 0; }); }
+  /** how far a block's pitch is from the one it glides from */
+  private far(p: Part): number { const a = this.parts[this.parts.indexOf(p) - 1], on = [...a.body.keys()].filter(d => d < this.end(a) - a.row); return this.pitch(this.key(a)) + (this.ways(a, on).pop() ?? 0) - this.pitch(this.key(p)); }
+  /** the frames a glide takes to come to a block */
+  private takes(p: Part): number { const c = p.body.get(0); return this.glides(p) && c!.arg && this.tied(p) ? Math.ceil(Math.abs(this.far(p)) / 4 / c!.arg) : 0; }
+  /** a block that was moved, with the slides it had: they go as many semitones from where it is now */
+  retune(p: Part, { slides: all }: Moving): void {
+    const at = this.key(p), note = this.pitch(at);
+    let f = note;
+    for (const t of all) {
+      const on = t.on.filter(d => slides(p.body.get(d))), n = on.map(d => this.frame(p.row + d)), goal = t.semis !== null ? this.pitch(at + t.semis) : Math.min(0xffff, Math.round(t.times * note)), way = goal - f;
+      // (from the same frequency in as many frames it is as it was)
+      if (goal && on.length === t.on.length && !(f === t.f && n.every((k, i) => k === t.frames[i]))) {
+        if (t.semis !== null) trkSlideSpeeds(way, n).forEach((arg, i) => { if (arg) p.body.set(on[i], { cmd: way > 0 ? CMD.up : CMD.down, arg }); else p.body.delete(on[i]); });
+        // (one that was drawn to no semitone has a speed on each of its rows still, as much faster on one than on another)
+        else trkShapedSpeeds(way, n, t.by).forEach((arg, i) => p.body.set(on[i], { cmd: way > 0 ? CMD.up : CMD.down, arg }));
+      }
+      f += this.ways(p, on, n).pop() ?? 0;
+    }
+  }
+  /** and with the glide to it: that takes as long as it did, from where the one before it is now */
+  reglide(p: Part, { glide }: Moving): void {
+    const now = glide && this.takes(p);
+    if (now && now !== glide) p.body.set(0, { cmd: CMD.glide, arg: Math.max(1, trkGlideSpeed(this.far(p), glide)) });
   }
   /** the one after it no longer goes on from it */
   part(p: Part): void { for (const q of this.parts) if (q.from === p) q.from = null; }
@@ -286,15 +419,16 @@ class Roll {
       const give = (at: number, c: Cmd): boolean => { if (out[at].cmd) return false; Object.assign(out[at], c); return true; };
       for (const [d, c] of p.body) if (p.row + d < end && !give(p.row + d, c)) lost++;
       if (end === p.row + p.rows) for (const [d, c] of p.tail) if (end + d < next) give(end + d, c);
-      if (p.shut && sounds && (end === this.brink(p) || end === n)) {
+      if (p.shut && (sounds || p.spare) && (end === this.brink(p) || end === n)) {
         // (the last row has another command: from one of the rows just before it, so many frames later. Where they have one too,
         // or the rows are shorter in another place that plays them, the note is let go on the last row. One that has no other
         // gives up its own command for its end, but for a glide; when that is not its own it sounds on, and the pattern's
         // beginning lets it go)
-        const own = bare ? p.body.get(0)?.cmd : undefined, least = Math.max(p.row, this.shut < Math.floor(this.frame(end - 1)) - RESTART_FRAMES ? end - 1 : end - 1 - BACK), cut = (q: number): Cmd => ({ cmd: CMD.cut, arg: Math.round(p.shut + this.between(q, end - 1)) });
+        // (where another cut has let it go before that, only a row after it)
+        const own = bare ? p.body.get(0)?.cmd : undefined, least = Math.max(this.least(p, end), sounds ? 0 : p.row + Math.ceil(this.heard(p) - 1e-9)), cut = (q: number): Cmd => ({ cmd: CMD.cut, arg: Math.round(p.shut + this.between(q, end - 1)) });
         let q = end - 1;
         while (q >= least && !give(q, cut(q))) q--;
-        if (q >= least) return;
+        if (q >= least || !sounds) return;
         if (end - 1 > p.row) out[end - 1].note = NOTE_OFF; else if (own && own !== CMD.glide) { Object.assign(r, cut(p.row)); lost++; } else p.shut = 0;
       }
     });
@@ -318,6 +452,52 @@ class Roll {
 
 /** The blocks of a pattern, one after another. */
 export const trkBlocks = (rows: readonly TrkRow[], how?: TrkRollIn): TrkBlock[] => new Roll(rows, how).blocks();
+
+/** a command as the roll shows it, an effect */
+export interface TrkEffect {
+  /** the row it stands on */
+  row: number; cmd: number; arg: number;
+  /** the row that the note begins on it is for, also as that dies away (-1: it is for more than the voice, or for a note from
+   *  before the pattern) */
+  of: number;
+  /** the row it holds to: the next one, or where a note begins anew or another command says the same thing again */
+  to: number;
+}
+/** The effects of a pattern, one after another: the commands of its rows, but the cut that ends a note as the pattern does. */
+export const trkEffects = (rows: readonly TrkRow[], how?: TrkRollIn): TrkEffect[] => new Roll(rows, how).effects();
+/** Rows given other commands (`cmd` 0: none), one after another. A note that ends as the pattern does has its end on another
+ *  row then, or sounds on where there is none left for it. */
+export function trkPutEffects(rows: readonly TrkRow[], put: readonly { row: number; cmd: number; arg: number }[], how?: TrkRollIn): TrkRolled {
+  const s = new Roll(rows, how);
+  for (const c of put) if (rows[c.row]) s.put(c.row, c.cmd ? c : null);
+  return s.done();
+}
+/** a slide as it is drawn: from the row it begins on to the one it is over by, and the frequency register it comes to;
+ *  `late`: where even the slowest slide is too fast for so long a time it begins later, and is not over sooner. `was`: one that
+ *  there was, by its commands and the register it went from (null: wherever it begins now they stay as they are) */
+export interface TrkSlide { from: number; to: number; f: number; late?: boolean; was?: { f: number | null; cmds: readonly { row: number; cmd: number; arg: number }[] } }
+/** Slides drawn: the commands on the rows `off` go, and from the register `f` on one slide comes after the other, each to as
+ *  near its place as the rows can say. Rows with other commands are passed over: the pitch stands still there. One that there
+ *  was is as it was where it begins at the same register, and at another it goes to its place in the shape it had. `f` of what
+ *  comes back: the registers they come to. */
+export function trkDrawSlides(rows: readonly TrkRow[], off: readonly number[], f: number, draw: readonly TrkSlide[], how?: TrkRollIn): TrkRolled & { f: number[] } {
+  const s = new Roll(rows, how), came: number[] = [];
+  let at = f;
+  for (const row of off) if (rows[row]) s.put(row, null);
+  for (const { from, to, f: goal, late, was } of draw) {
+    const ways = (was?.cmds ?? []).map(c => (c.cmd === CMD.up ? 4 : -4) * s.frame(c.row) * c.arg), far = ways.reduce((a, b) => a + b, 0);
+    if (was && (was.f === null || was.f === at || !far)) { for (const { row, cmd, arg } of was.cmds) s.put(row, { cmd, arg }); at += far; came.push(at); continue; }
+    const way = goal - at, on = s.free(from, to), n = on.map(r => s.frame(r)), speeds = (rows: readonly number[], v: readonly number[], frames: readonly number[]): void => rows.forEach((row, i) => { if (v[i]) s.put(row, { cmd: way > 0 ? CMD.up : CMD.down, arg: v[i] }); at += (way > 0 ? 4 : -4) * frames[i] * v[i]; });
+    const straight = trkSlideSpeeds(way, n, late), n0 = was?.cmds.map(c => s.frame(c.row)) ?? [];
+    // (one that was straight is that still, and one that has nowhere to go any more is none; and with so short a way to go that
+    // the slowest on each of its rows are too much it is straight, on fewer rows)
+    let gone = 0;
+    const bent = was && straight.some(v => v) && trkSlideSpeeds(far, n0).some((v, i) => v !== was.cmds[i].arg) ? trkShapedSpeeds(way, n0, ways.map(w => (gone += w) / far)) : null, over = bent ? bent.reduce((a, v, i) => a + 4 * n0[i] * v, 0) - Math.abs(way) : 0;
+    if (was && bent && over <= 2 * Math.max(...n0)) speeds(was.cmds.map(c => c.row), bent, n0); else speeds(on, straight, n);
+    came.push(at);
+  }
+  return { ...s.done(), f: came };
+}
 
 /** a block that is drawn (in the samples' channel with `rows` Infinity: as long as there is of the sample) */
 export interface TrkNewBlock { row: number; rows: number; note: number; ins: number }
@@ -355,7 +535,7 @@ export interface TrkMoved { by?: number; up?: number; pitch?: number; lanes?: re
  *  most. One that comes to the end is let go there, but for one that sounded on past it, or was drawn out past it: it does
  *  so wherever it comes to the end again. */
 export function trkMoveBlocks(rows: readonly TrkRow[], at: readonly number[], m: TrkMoved, how?: TrkRollIn): TrkRolled {
-  const s = new Roll(rows, how), hand = s.find(at), { by = 0, up = 0, pitch = 0, lanes, long = [] } = m, moved = how?.transpose ?? 0;
+  const s = new Roll(rows, how), hand = s.find(at), { by = 0, up = 0, pitch = 0, lanes, long = [] } = m, moved = how?.transpose ?? 0, moving = hand.map(p => s.moving(p));
   if (!hand.length) return { rows, at: [], lost: 0 };
   const was = hand.map(p => ({ open: s.open(p), rows: Math.min(s.brink(p) - p.row, Math.ceil(s.heard(p) - 1e-9)) })), last = hand[hand.length - 1];
   /** so many steps, as far as all of them have room for between two heights */
@@ -371,7 +551,9 @@ export function trkMoveBlocks(rows: readonly TrkRow[], at: readonly number[], m:
     if (to.rows < w.rows) s.part(p);
     if (!to.open || to.rows < most) s.size(p, to.rows); else if (w.open) p.rows = Math.max(p.rows, most); else s.size(p, most, true);
   });
+  if (on || turn) hand.forEach((p, i) => { if (moving[i]) s.retune(p, moving[i]!); });
   s.lay(hand);
+  if (on || turn) hand.forEach((p, i) => { if (moving[i]) s.reglide(p, moving[i]!); });
   return s.done(hand);
 }
 /** Blocks made so many rows long, to the next one's beginning at the most (null: just as far as that). */
@@ -422,7 +604,7 @@ export function trkJoinBlocks(rows: readonly TrkRow[], at: readonly number[], ho
     for (const [d, c] of to.body) if (c.cmd === CMD.cut) to.body.delete(d);
     // (the commands inside the others go on where they were, but for those that say how a note begins)
     for (const [d, c] of p.body) if (c.cmd !== CMD.late && c.cmd !== CMD.glide) to.body.set(p.row + d - to.row, c);
-    to.rows = end - to.row; to.free = p.free && s.plays(to); to.off = p.off; to.shut = p.shut; to.tail = p.tail;
+    to.rows = end - to.row; to.free = p.free && s.plays(to); to.off = p.off; to.shut = p.shut; to.spare = p.spare; to.tail = p.tail;
     if (p.free && !to.free) s.close(to);
   }
   return s.done(left);
@@ -441,7 +623,7 @@ export function trkCopyBlocks(rows: readonly TrkRow[], at: readonly number[], ho
   const blocks = hand.map((p, i) => {
     // (as long as it is heard: what is written after a cut has ended it comes after its end, but for a sample's own end)
     const n = Math.max(1, Math.ceil(Math.min(s.brink(p) - p.row, s.heard(p)) - 1e-9)), cuts = (c: Cmd): boolean => p.free && c.cmd === CMD.cut, tail = [...[...p.body].map(([d, c]): [number, Cmd] => [d - n, c]), ...[...p.tail].map(([d, c]): [number, Cmd] => [d + p.rows - n, c])];
-    return { row: p.row - from, rows: n, note: p.note, ins: s.sound(p) || s.round, free: p.free, tied: i > 0 && p.from === hand[i - 1], open: s.open(p), body: [...p.body].filter(([d, c]) => d < n || (d === n && cuts(c))), tail: tail.filter(([d, c]) => d >= 0 && !(d === 0 && cuts(c))) };
+    return { row: p.row - from, rows: n, note: p.note, ins: s.sound(p) || s.round, free: p.free, tied: i > 0 && p.from === hand[i - 1], open: s.open(p), body: [...p.body].filter(([d, c]) => d < n || (d === n && cuts(c))), tail: tail.filter(([d, c]) => d >= 0 && !(d === 0 && cuts(c))), moving: s.moving(p) };
   });
   return { samples: !!how?.samples, rows: Math.max(0, ...blocks.map(b => b.row + b.rows)), moved: how?.transpose ?? 0, blocks };
 }
@@ -458,16 +640,18 @@ export function trkClipIn(clip: TrkBlockClip, how?: TrkRollIn): TrkBlockClip {
 export function trkPasteBlocks(rows: readonly TrkRow[], row: number, clip: TrkBlockClip, how?: TrkRollIn): TrkRolled {
   // (an instrument's number is another thing than a sample's)
   if (clip.samples !== !!how?.samples || !rows[row]) return { rows, at: [], lost: 0 };
-  const s = new Roll(rows, how), end = s.brink({ row }), hand: Part[] = [];
-  for (const { tied, open, ...b } of trkClipIn(clip, how).blocks) if (row + b.row < end) {
+  const s = new Roll(rows, how), end = s.brink({ row }), hand: Part[] = [], all: (Moving | null)[] = [];
+  for (const { tied, open, moving, ...b } of trkClipIn(clip, how).blocks) if (row + b.row < end) {
     const on = open && row + b.row + b.rows >= end;
-    const p: Part = { ...b, row: row + b.row, rows: Math.min(b.rows, end - row - b.row), said: true, had: b.ins, off: false, shut: 0, from: (tied && hand[hand.length - 1]) || null, body: new Map(b.body), tail: new Map(b.tail) };
+    const p: Part = { ...b, row: row + b.row, rows: Math.min(b.rows, end - row - b.row), said: true, had: b.ins, off: false, shut: 0, spare: false, from: (tied && hand[hand.length - 1]) || null, body: new Map(b.body), tail: new Map(b.tail) };
     p.free &&= s.plays(p);
-    hand.push(p);
+    hand.push(p); all.push(how?.freq ? moving : null);
     if (on) s.opened.add(p); else s.close(p);
   }
   s.parts = s.parts.filter(p => p.row < row || p.row >= Math.min(end, row + clip.rows));
+  hand.forEach((p, i) => { if (all[i]) s.retune(p, all[i]!); });
   s.lay(hand);
+  hand.forEach((p, i) => { if (all[i]) s.reglide(p, all[i]!); });
   return s.done(hand);
 }
 /** How far on a copy of something so long is put, so that it stands in the same place of the beat or the bar: a beat or
@@ -503,16 +687,17 @@ export function trkQuantize(rows: readonly TrkRow[], at: readonly number[] | nul
   })));
   const to: number[] = [];
   for (let i = all.length - 1, k = -1; i >= 0; i--) { if (k < 0) k = best[i].reduce((m, b, j) => (b.cost < best[i][m].cost ? j : m), 0); to[i] = ways[i][k].to; k = best[i][k].from; }
-  const was = all.map((p, i) => ({ on: s.end(p) === (all[i + 1]?.row ?? n), end: s.end(p) === s.brink(p), open: s.open(p), late: late(p) > 0 }));
+  const was = all.map((p, i) => ({ on: s.end(p) === (all[i + 1]?.row ?? n), end: s.end(p) === s.brink(p), open: s.open(p), late: late(p) > 0, moving: s.moving(p) }));
   let moved = 0, left = 0, past = 0;
   all.forEach((p, i) => {
     if (hand.includes(p)) {
       if (to[i] % grid) { left++; if (ways[i].length === 1) past++; } else { if (to[i] !== p.row || was[i].late) moved++; if (was[i].late) p.body.delete(0); }
       if (was[i].on) p.rows = (to[i + 1] ?? n) - to[i]; else if (was[i].end) p.rows = s.brink(p) - to[i];
     }
-    const goes = to[i] !== p.row && !was[i].open;
+    const goes = to[i] !== p.row;
     p.row = to[i];
-    if (goes) s.close(p);
+    if (goes && !was[i].open) s.close(p);
+    if (goes && was[i].moving) s.retune(p, was[i].moving!);
   });
   return { ...s.done(hand), moved, left, past };
 }

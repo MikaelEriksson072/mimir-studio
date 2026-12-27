@@ -349,15 +349,17 @@ test('an instrument gets a pitch curve: a ready shape, moved by its handle, whic
   });
 });
 
+/** where a place of the piano roll's grid is in the window: so many rows into the scene, on the line of a note */
+const rollPlace = (page: Page, row: number, note: number) => page.locator('.trk-rv-grid').evaluate((el, [r, n]) => {
+  const box = el.getBoundingClientRect(), s = getComputedStyle(el), px = parseFloat(s.getPropertyValue('--px')), h = parseFloat(s.getPropertyValue('--h'));
+  return { x: box.left + r * px, y: box.top + (96 - n + 0.5) * h };
+}, [row, note]);
+
 test('notes are drawn in the piano roll, put on the beat, and seen shaded behind another voice\'s', async ({ page }) => {
   await openTracker(page);
   const roll = page.getByRole('region', { name: 'Piano roll', exact: true }), tools = roll.getByRole('toolbar', { name: 'Tools of the piano roll' });
   const notes = roll.getByRole('option'), said = roll.getByRole('status'), undo = bar(page).getByRole('button', { name: /^Undo/ }), C4 = 49;
-  /** a place on the line of a note, so many rows into the scene, in the window */
-  const place = (row: number, note: number) => roll.locator('.trk-rv-grid').evaluate((el, [r, n]) => {
-    const box = el.getBoundingClientRect(), s = getComputedStyle(el), px = parseFloat(s.getPropertyValue('--px')), h = parseFloat(s.getPropertyValue('--h'));
-    return { x: box.left + r * px, y: box.top + (96 - n + 0.5) * h };
-  }, [row, note]);
+  const place = (row: number, note: number) => rollPlace(page, row, note);
   const click = async (row: number, note: number, how: { button?: 'right'; key?: string } = {}) => {
     const at = await place(row + 0.5, note);
     if (how.key) await page.keyboard.down(how.key);
@@ -464,6 +466,185 @@ test('notes are drawn in the piano roll, put on the beat, and seen shaded behind
     await expect(grid(page)).toContainText('C-4 01');
     await expect(grid(page)).toContainText('E-4 01');
     await expect(grid(page)).toContainText('G-4 01');
+  });
+});
+
+test('the effects are seen in the piano roll and set there: a slide is dragged, each has its sign and its box, and a button hides them', async ({ page }) => {
+  await openTracker(page);
+  const roll = page.getByRole('region', { name: 'Piano roll', exact: true }), tools = roll.getByRole('toolbar', { name: 'Tools of the piano roll' }), shown = tools.getByRole('button', { name: 'Effects', exact: true });
+  const lane = roll.getByRole('group', { name: 'Effects of Voice 1' }), signs = lane.getByRole('img'), notes = roll.getByRole('option'), undo = bar(page).getByRole('button', { name: /^Undo/ }), commands = page.getByRole('listbox', { name: 'Commands' }), C4 = 49;
+  const sign = (name: string, row: number) => lane.getByRole('img', { name: new RegExp(`^${name}, row ${row}: `) });
+  const middle = async (of: Locator) => { const b = (await of.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  /** the mouse pressed there and moved so many rows and lines, in steps, and let go */
+  const drag = async (from: { x: number; y: number }, rows: number, up: number) => {
+    const [a, b] = [await rollPlace(page, 0, C4), await rollPlace(page, rows, C4 + up)], to = { x: from.x + b.x - a.x, y: from.y + b.y - a.y };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (const k of [0.4, 0.8, 1]) await page.mouse.move(from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k);
+  };
+  const inLane = async (row: number) => { const b = (await lane.boundingBox())!, at = await rollPlace(page, row + 0.4, C4); return { x: at.x, y: b.y + b.height / 2 }; };
+
+  await test.step('a slide is drawn from the end of a note, over the notes, and says where it comes to', async () => {
+    await page.keyboard.press('F3');
+    await expect(lane).toContainText('Click for an effect');
+    const at = await rollPlace(page, 0.5, C4);
+    await page.mouse.click(at.x, at.y);
+    await expect(notes).toHaveAccessibleName(/^C4, .*, row 0, 1 beat$/);
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await expect(notes).toHaveAccessibleName(/^C4, .*, row 0, 2 beats$/);
+    await drag(await middle(roll.locator('.trk-fk.new circle')), 0, 4);
+    await expect(roll.locator('.trk-fx-tip')).toHaveText('E4 +4');
+    await page.mouse.up();
+    await expect(sign('Slide up', 4)).toHaveAccessibleName('Slide up, row 4: C4 to E4');
+    await expect(undo).toHaveAccessibleName('Undo: Draw a slide');
+    await expect(roll.locator('.trk-fw path.on:not(.after)')).toHaveCount(1);
+  });
+
+  await test.step('its end dragged down makes it a slide down, dragged to the left a shorter one; the keys go on from there', async () => {
+    await drag(await middle(roll.locator('.trk-fk.end circle')), -2, -7);
+    await page.mouse.up();
+    await expect(sign('Slide down', 4)).toHaveAccessibleName('Slide down, row 4: C4 to A3');
+    await expect(roll.locator('.trk-rf-fx')).toContainText('Slide down');
+    await expect(roll.locator('.trk-rl-pair').nth(1)).toHaveText('Length↔½ beat');
+    await page.keyboard.press('ArrowDown');
+    await expect(sign('Slide down', 4)).toHaveAccessibleName('Slide down, row 4: C4 to G#3');
+    await page.keyboard.press('ArrowLeft');
+    await expect(sign('Slide down', 3)).toHaveAccessibleName('Slide down, row 3: C4 to G#3');
+    await expect(notes).toHaveAccessibleName(/^C4, .*, row 0, 2 beats$/);
+  });
+
+  await test.step('a click in the lane has the list, and what is chosen has a sign and opens its box', async () => {
+    const at = await inLane(6);
+    await page.mouse.click(at.x, at.y);
+    await expect(commands.getByRole('option', { name: /^3/ })).toHaveCount(0);
+    await commands.getByRole('option', { name: /Vibrato/ }).click();
+    const box = page.getByRole('dialog', { name: 'Vibrato' }), wave = box.getByRole('slider', { name: 'Vibrato speed and depth' });
+    await expect(box).toBeVisible();
+    await expect(undo).toHaveAccessibleName('Undo: Put: vibrato');
+    const before = await wave.getAttribute('aria-valuetext');
+    await wave.press('ArrowUp');
+    await expect(wave).not.toHaveAttribute('aria-valuetext', before!);
+    await expect(roll.locator('.trk-fw path.wave')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+    await expect(signs).toHaveCount(2);
+  });
+
+  await test.step('a press beside an open box puts it away and draws nothing', async () => {
+    const at = await inLane(6), other = await rollPlace(page, 16.5, C4 + 3), box = page.getByRole('dialog', { name: 'Vibrato' });
+    await page.mouse.click(at.x, at.y);
+    await expect(box).toBeVisible();
+    await page.mouse.click(other.x, other.y);
+    await expect(box).toBeHidden();
+    await expect(notes).toHaveCount(1);
+  });
+
+  await test.step('a sign is dragged to another row, and the right button takes it away', async () => {
+    await drag(await inLane(6), -5, 0);
+    await page.mouse.up();
+    await expect(sign('Vibrato', 1)).toBeVisible();
+    await expect(undo).toHaveAccessibleName('Undo: Move an effect');
+    const at = await inLane(1);
+    await page.mouse.click(at.x, at.y, { button: 'right' });
+    await expect(sign('Vibrato', 1)).toHaveCount(0);
+    await expect(signs).toHaveCount(1);
+    await page.keyboard.press('Control+z');
+    await expect(sign('Vibrato', 1)).toBeVisible();
+  });
+
+  await test.step('Escape while a slide is dragged puts it back as it was', async () => {
+    const steps = await undo.getAttribute('aria-label');
+    await drag(await middle(roll.locator('.trk-fk.end circle')), 1, 6);
+    await expect(roll.locator('.trk-fx-tip')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(sign('Slide down', 3)).toHaveAccessibleName('Slide down, row 3: C4 to G#3');
+    expect(await undo.getAttribute('aria-label')).toBe(steps);
+  });
+
+  await test.step('a glide: the second of two notes that meet is slid to from the first', async () => {
+    const at = await rollPlace(page, 8.5, C4 + 7);
+    await page.mouse.click(at.x, at.y);
+    await expect(notes).toHaveCount(2);
+    await drag(await middle(roll.locator('.trk-fk.glide circle')), 2, 0);
+    await page.mouse.up();
+    await expect(sign('Glide to the note', 8)).toHaveAccessibleName(/^Glide to the note, row 8: G#3 to G4 in /);
+    await expect(undo).toHaveAccessibleName('Undo: Draw a glide');
+  });
+
+  await test.step('the button hides all of it, and the notes are drawn as without it; it is remembered', async () => {
+    await expect(shown).toHaveAttribute('aria-pressed', 'true');
+    await shown.click();
+    await expect(lane).toHaveCount(0);
+    await expect(roll.locator('.trk-fw')).toHaveCount(0);
+    await expect(notes).toHaveCount(2);
+    await page.keyboard.press('Shift+F3');
+    await expect(grid(page)).toContainText('G-4 01 3');
+    await page.keyboard.press('F3');
+    await expect(roll).toBeVisible();
+    await expect(shown).toHaveAttribute('aria-pressed', 'false');
+    await expect(lane).toHaveCount(0);
+    await shown.click();
+    await expect(signs).toHaveCount(3);
+  });
+});
+
+test('the knobs of the effects are in the way of no notes, and a sign opens its box by a click, with a note marked, and by a double click', async ({ page }) => {
+  await openTracker(page);
+  const roll = page.getByRole('region', { name: 'Piano roll', exact: true }), lane = roll.getByRole('group', { name: 'Effects of Voice 1' }), signs = lane.getByRole('img'), notes = roll.getByRole('option'), commands = page.getByRole('listbox', { name: 'Commands' }), C4 = 49;
+  const box = page.getByRole('dialog', { name: 'Vibrato' }), wave = box.getByRole('slider', { name: 'Vibrato speed and depth' }), inLane = async (row: number) => { const b = (await lane.boundingBox())!, at = await rollPlace(page, row + 0.4, C4); return { x: at.x, y: b.y + b.height / 2 }; };
+
+  await test.step('a scale is drawn by one click after another, each right by the knob for a slide of the note before', async () => {
+    await page.keyboard.press('F3');
+    for (let k = 0; k < 4; k++) {
+      const at = await rollPlace(page, 4 * k + 0.2, C4 + k);
+      await page.mouse.click(at.x, at.y);
+      await expect(notes).toHaveCount(k + 1);
+      await expect(roll.locator('.trk-fk.new')).toHaveCount(1);
+    }
+    await expect(signs).toHaveCount(0);
+  });
+
+  await test.step('an effect put in the lane has its box, and there its keys: Escape puts that away', async () => {
+    const at = await inLane(1);
+    await page.mouse.click(at.x, at.y);
+    await commands.getByRole('option', { name: /Vibrato/ }).click();
+    await expect(wave).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+    await expect(signs).toHaveCount(1);
+  });
+
+  await test.step('with a note marked a click on the sign picks the effect instead, and opens the box', async () => {
+    const on = await rollPlace(page, 9.5, C4 + 2), at = await inLane(1);
+    await page.mouse.click(on.x, on.y);
+    await expect(notes.nth(2)).toHaveAttribute('aria-selected', 'true');
+    await page.mouse.click(at.x, at.y);
+    await expect(box).toBeVisible();
+    await expect(notes.nth(2)).toHaveAttribute('aria-selected', 'false');
+  });
+
+  await test.step('its knob dragged away and back leaves what there was', async () => {
+    const was = (await wave.getAttribute('aria-valuetext'))!, b = (await wave.boundingBox())!, x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 20, y - 12, { steps: 4 });
+    await expect(wave).not.toHaveAttribute('aria-valuetext', was);
+    await page.mouse.move(x, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(wave).toHaveAttribute('aria-valuetext', was);
+    await page.keyboard.press('Escape');
+    await expect(box).toBeHidden();
+  });
+
+  await test.step('a double click has the box open too', async () => {
+    const at = await inLane(1);
+    await page.mouse.dblclick(at.x, at.y);
+    await expect(box).toBeVisible();
+    await expect(notes).toHaveCount(4);
   });
 });
 

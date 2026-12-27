@@ -15,8 +15,9 @@ import { trkUi } from './tracker-ui';
 
 /** where a popup opens from, on screen */
 export interface PopAt { left: number; top: number; right: number; bottom: number }
-/** a row of a pattern that a command is chosen for, when it is not the cursor's: a note's in the piano roll */
-export interface CmdPlace { pattern: number; row: number }
+/** A row of a pattern that a command is chosen for, when it is not the cursor's: a note's in the piano roll, or (`pick`) any
+ *  there, where the effect is what is worked with then. */
+export interface CmdPlace { pattern: number; row: number; pick?: boolean }
 interface TrkEdit {
   /** the song plays on, but the editor was moved by hand: it does not follow until it is asked to */
   free: boolean;

@@ -125,7 +125,7 @@ input.trk-rt-pat { width: 180px; height: 24px; padding: 0 7px; box-sizing: borde
 .trk-rv-grid[data-hand=draw] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19.5 8.5l-4-4L4 16z' stroke='%23fff' stroke-width='4.4'/%3E%3Cpath d='M4 20h4L19.5 8.5l-4-4L4 16z' stroke='%2315131d' stroke-width='1.8'/%3E%3C/svg%3E") 4 20, crosshair; }
 .trk-rv-grid[data-hand=paint] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4 10.5 13.5M20 4l-6 11-3.5-1.5L9 10zM10 14a3.2 3.2 0 0 0-3.4 3.2c0 1.6-1 2.3-2.6 2.3 1.2 1 5 1.4 6.8-.6A3 3 0 0 0 11 15z' stroke='%23fff' stroke-width='4.4'/%3E%3Cpath d='M20 4 10.5 13.5M20 4l-6 11-3.5-1.5L9 10zM10 14a3.2 3.2 0 0 0-3.4 3.2c0 1.6-1 2.3-2.6 2.3 1.2 1 5 1.4 6.8-.6A3 3 0 0 0 11 15z' stroke='%2315131d' stroke-width='1.8'/%3E%3C/svg%3E") 4 19, crosshair; }
 .trk-rv-grid[data-hand=split] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.5 8.5 20 17M8.5 15.5 20 7M9 6.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z' stroke='%23fff' stroke-width='4.4'/%3E%3Cpath d='M8.5 8.5 20 17M8.5 15.5 20 7M9 6.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z' stroke='%2315131d' stroke-width='1.8'/%3E%3C/svg%3E") 13 12, crosshair; }
-.trk-rv-grid[data-hand=erase] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 19.5 3.5 15a1.5 1.5 0 0 1 0-2.1L12.4 4a1.5 1.5 0 0 1 2.1 0l5.5 5.5a1.5 1.5 0 0 1 0 2.1L12 19.5zM8.5 8l7.5 7.5M8 19.5h12' stroke='%23fff' stroke-width='4.4'/%3E%3Cpath d='M8 19.5 3.5 15a1.5 1.5 0 0 1 0-2.1L12.4 4a1.5 1.5 0 0 1 2.1 0l5.5 5.5a1.5 1.5 0 0 1 0 2.1L12 19.5zM8.5 8l7.5 7.5M8 19.5h12' stroke='%2315131d' stroke-width='1.8'/%3E%3C/svg%3E") 5 18, crosshair; }
+:is(.trk-rv-grid, .trk-fx-lane)[data-hand=erase] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 19.5 3.5 15a1.5 1.5 0 0 1 0-2.1L12.4 4a1.5 1.5 0 0 1 2.1 0l5.5 5.5a1.5 1.5 0 0 1 0 2.1L12 19.5zM8.5 8l7.5 7.5M8 19.5h12' stroke='%23fff' stroke-width='4.4'/%3E%3Cpath d='M8 19.5 3.5 15a1.5 1.5 0 0 1 0-2.1L12.4 4a1.5 1.5 0 0 1 2.1 0l5.5 5.5a1.5 1.5 0 0 1 0 2.1L12 19.5zM8.5 8l7.5 7.5M8 19.5h12' stroke='%2315131d' stroke-width='1.8'/%3E%3C/svg%3E") 5 18, crosshair; }
 .trk-rv-grid[data-hand=frame] { cursor: crosshair; } .trk-rv-grid[data-hand=go] { cursor: pointer; }
 .trk-rv-grid[data-hand=move] { cursor: grab; } .trk-rv-grid[data-hand=held] { cursor: grabbing; } .trk-rv-grid[data-hand=end] { cursor: ew-resize; }
 
@@ -162,13 +162,26 @@ input.trk-rt-pat { width: 180px; height: 24px; padding: 0 7px; box-sizing: borde
 
 /* what a narrow window has no room for */
 @container trkroll (max-width: 1300px) { .trk-rt.many .trk-rt-name .w { display: none; } .trk-rt.many .trk-rt-name .n { display: inline; } }
-@container trkroll (max-width: 1045px) { .trk-ro-word, .trk-ro-grid { display: none; } .trk-ro-gridb { display: inline-flex !important; } .trk-rt-past { display: none; } }
-@container trkroll (max-width: 912px) { .trk-ro-side span { display: none; } .trk-rt.many .trk-rt-solo { display: none; } }
-@container trkroll (max-width: 775px) { .trk-ro-tools span, .trk-ro-q small, .trk-rt-solo { display: none; } .trk-rt.many .trk-rt-tab .trk-ph-b:not(.trk-rt-eye) { display: none; } }
+/* (the row of tools: each step comes where what is before it no longer fits, with the grid's longest names, 1/12 beat) */
+@container trkroll (max-width: 1218px) { .trk-ro:has(.trk-ro-grid.many) .trk-ro-word, .trk-ro-grid.many { display: none; } .trk-ro-grid.many + .trk-ro-gridb { display: inline-flex !important; } }
+@container trkroll (max-width: 1130px) { .trk-ro-word, .trk-ro-grid { display: none; } .trk-ro-gridb { display: inline-flex !important; } }
+@container trkroll (max-width: 1030px) { .trk-ro-side span { display: none; } }
+@container trkroll (max-width: 890px) { .trk-ro-fx span { display: none; } }
+@container trkroll (max-width: 848px) { .trk-ro-q small { display: none; } }
+@container trkroll (max-width: 800px) { .trk-ro-tools span { display: none; } }
+@container trkroll (max-width: 622px) { .trk-ro-gridb span { display: none; } }
+@container trkroll (max-width: 594px) { .trk-ro-q .btn > span { display: none; } }
+@container trkroll (max-width: 538px) { .trk-ro-zoom { display: none; } }
+@container trkroll (max-width: 486px) { .trk-ro .trk-bar-sep { display: none; } .trk-ro { gap: 3px; padding: 0 6px; } .trk-ro-tools { gap: 1px; } .trk-ro .btn { padding: 0 6px; } .trk-ro-q { margin-left: 0; } }
+@container trkroll (max-width: 396px) { .trk-ro-whole { display: none; } }
+@container trkroll (max-width: 360px) { .trk-ro { flex-wrap: wrap; height: auto; min-height: 36px; padding: 4px 6px; } .trk-ro-grow { flex: none; } }
+/* (the tabs and the foot) */
+@container trkroll (max-width: 1045px) { .trk-rt-past { display: none; } }
+@container trkroll (max-width: 912px) { .trk-rt.many .trk-rt-solo { display: none; } }
+@container trkroll (max-width: 775px) { .trk-rt-solo { display: none; } .trk-rt.many .trk-rt-tab .trk-ph-b:not(.trk-rt-eye) { display: none; } }
 @container trkroll (max-width: 640px) { .trk-rt:not(.many) .trk-rt-uses { display: none; } }
-@container trkroll (max-width: 600px) { .trk-rt-uses, .trk-rt-name .w { display: none; } .trk-rt-name .n { display: inline; } .trk-ro-gridb span { display: none; } }
-@container trkroll (max-width: 540px) { .trk-ro-zoom, .trk-ro-q .btn > span { display: none; } }
-@container trkroll (max-width: 460px) { .trk-rt { padding: 0 4px; } .trk-rt.many .trk-rt-eye, .trk-ro .trk-bar-sep { display: none; } .trk-ro { gap: 3px; padding: 0 6px; } .trk-ro-tools { gap: 1px; } .trk-ro .btn { padding: 0 6px; } .trk-ro-q { margin-left: 0; } }
+@container trkroll (max-width: 600px) { .trk-rt-uses, .trk-rt-name .w { display: none; } .trk-rt-name .n { display: inline; } }
+@container trkroll (max-width: 460px) { .trk-rt { padding: 0 4px; } .trk-rt.many .trk-rt-eye { display: none; } }
 /* (a command's sliders share what room there is, without their words) */
 @container trkroll (max-width: 480px) { .trk-rf .trk-rl-parts { flex: 1 1 0; } .trk-rf .trk-rl-part { flex: 1 1 0; min-width: 24px; gap: 0; font-size: 0; } .trk-rf .trk-rl-part input { flex: 1 1 0; width: 0; min-width: 0; } .trk-rf .trk-rl-bits { flex: 3 1 0; min-width: 0; } .trk-rf .trk-rl-bits button { flex: 1 1 auto; min-width: 0; padding: 0 2px; overflow: hidden; } }
 @container trkroll (min-width: 345px) and (max-width: 640px) { .trk-rf-give { min-width: 44px; } }
@@ -176,4 +189,4 @@ input.trk-rt-pat { width: 180px; height: 24px; padding: 0 7px; box-sizing: borde
 @container trkroll (max-width: 460px) { .trk-rf .trk-rl-pair:has(.n) .w { display: none; } .trk-rf .trk-rl-pair .n { display: inline; } }
 @container trkroll (max-width: 396px) { .trk-rf .trk-rl-pair:has(.n) { display: none; } }
 /* (the scenes shown beside it in the smallest window: the tools and the tabs take two rows) */
-@container trkroll (max-width: 344px) { .trk-ro, .trk-rt { flex-wrap: wrap; height: auto; } .trk-ro { min-height: 36px; padding: 4px 6px; } .trk-ro-grow { flex: none; } .trk-rf { gap: 4px; padding: 0 6px; } .trk-rf .btn.small { padding: 0 4px; } .trk-rf-give { flex: none; min-width: 0; } .trk-rf:has(.trk-rl-parts) .trk-rl-do, .trk-rf .trk-rl-pair .w { display: none; } .trk-rf .trk-rl-pair b { min-width: 42px; } }
+@container trkroll (max-width: 344px) { .trk-rt { flex-wrap: wrap; height: auto; } .trk-rf { gap: 4px; padding: 0 6px; } .trk-rf .btn.small { padding: 0 4px; } .trk-rf-give { flex: none; min-width: 0; } .trk-rf:has(.trk-rl-parts) .trk-rl-do, .trk-rf .trk-rl-pair .w { display: none; } .trk-rf .trk-rl-pair b { min-width: 42px; } }

@@ -1,11 +1,28 @@
 /* What is heard of a song's channels (spec 10.10), worked out from their rows as the engine reads them (engine.ts), for
  * the piano roll: a scene's notes where they sound, with the pitch and the instrument that are heard, in every round of a
  * pattern that is shorter than the scene, a note that sounds on from the scene before, and what a cut and a late start
- * make of it. And what the roll's edits (roll.ts) have to know of the places their pattern is played in. */
-import { CMD, LATE_MAX, NOTE_MAX, NOTE_OFF, PATTERN_ROWS_MAX, samplePeriod, trkClock, trkFrame, type TrkInstrument, type TrkRow, type TrkSong } from './song';
+ * make of it; and where the commands take its pitch (pitch.ts). And what the roll's edits (roll.ts) have to know of the
+ * places their pattern is played in. */
+import { CMD, LATE_MAX, NOTE_MAX, NOTE_OFF, PATTERN_ROWS_MAX, samplePeriod, trkClock, trkFrame, trkFrequencies, type TrkInstrument, type TrkRow, type TrkSong } from './song';
 import { RESTART_FRAMES } from './engine';
+import { TrkPitch } from './pitch';
 import type { TrkRollIn } from './roll';
 
+/** a slide or a glide on its way, as it is heard */
+export interface TrkBend {
+  /** its command: 1 up, 2 down, 3 to the note. Rows that slide the same way one after another are one, also over a row
+   *  between them that has another command, but not over the pattern's beginning, as it goes round */
+  cmd: number;
+  /** the rows of the pattern that its first and its last command stand on (-1: they are in the scene before), and the round */
+  row: number; last: number; round: number;
+  /** where it goes, straight from each place to the next: rows of the scene with a part of one, and the frequency register.
+   *  That goes round: what is more than it holds, or less than nothing, is so much from its other end, and the next slide of
+   *  the note goes on from there */
+  way: readonly (readonly [at: number, f: number])[];
+}
+/** a stretch of vibrato that a command gives: from its row (-1: it is another note's or in the scene before, and goes on
+ *  here), so many frames each way (the first time half as many), and what a frame of it adds to the register */
+export interface TrkSwing { row: number; round: number; at: number; to: number; speed: number; by: number }
 /** a note as it is heard in a scene */
 export interface TrkHeard {
   /** where it starts and ends, in rows of the scene with a part of one */
@@ -20,10 +37,19 @@ export interface TrkHeard {
   from: number;
   /** nothing in the scene ends it */
   on: boolean;
+  /** the frequency register it begins with here, before what its instrument does with the pitch (a sample has none), and how
+   *  the commands of its rows move that: also as it dies away, up to the next note */
+  f: number; bends: readonly TrkBend[]; swings: readonly TrkSwing[];
 }
 
+/** a slide and a vibrato as they are played, in frames, and the scene they are in */
+type Bend = Omit<TrkBend, 'way'> & { scene: number; way: [number, number][] };
+type Swing = TrkSwing & { scene: number };
+const endOf = (b: Bend): number => b.way[b.way.length - 1][1];
 /** a note as it is played, in frames from the song's start; `end`: when what is played of it is over by itself (a sample) */
-interface Sound { at: number; to: number; end: number; note: number; ins: number; row: number; round: number; tied: boolean; scene: number; pattern: number }
+interface Sound { at: number; to: number; end: number; note: number; ins: number; row: number; round: number; tied: boolean; scene: number; pattern: number; f: number; bends: Bend[]; swings: Swing[] }
+type Place = Pick<Sound, 'row' | 'round' | 'scene' | 'pattern' | 'to'>;
+const STILL: Pick<TrkRow, 'cmd' | 'arg'> = { cmd: 0, arg: 0 };
 
 /** How long a sample is heard at a note, ms (one that goes round never ends). A high note is no shorter than the player can
  *  make it. */
@@ -56,7 +82,10 @@ class Channel {
   now: Sound | null = null;
   private cut = Infinity; private pick = 1; private cur = 1;
   private readonly samples: boolean;
-  constructor(private readonly song: TrkSong, private readonly ch: number) { this.samples = ch === song.sids * 3; }
+  /** the note that was the last to begin, and the slide and the vibrato it is in */
+  private last: Sound | null = null; private bend: Bend | null = null; private swing: Swing | null = null;
+  /** `pitch`: where its pitch goes is wanted too */
+  constructor(private readonly song: TrkSong, private readonly ch: number, private readonly pitch?: TrkPitch) { this.samples = ch === song.sids * 3; }
 
   /** the instrument of the note that sounds, or of the next one that names none (in the samples' channel the sample) */
   get has(): number { return this.now?.ins ?? (this.samples ? this.cur : this.pick); }
@@ -66,15 +95,45 @@ class Channel {
   /** a scene, its rows' frames, from frame `t` on */
   scene(q: number, frames: readonly number[], t: number): void {
     const cell = this.song.scenes[q].cells[this.ch], rows = cell && this.song.patterns[cell.pattern].rows;
+    this.bend = null;
     if (!cell || !rows) { this.run(t); this.close(t); return; }
     for (let k = 0; k < frames.length; t += frames[k++]) {
       const row = k % rows.length, r = rows[row], place = { row, round: Math.floor(k / rows.length), scene: q, pattern: cell.pattern, to: Infinity };
-      if (this.samples) this.hit(r, t, place); else this.read(r, t, frames[k], cell.transpose, place);
+      if (this.samples) this.hit(r, t, place); else { const at = this.read(r, t, frames[k], cell.transpose, place); this.goes(r, at, t + frames[k] - at, place); }
       if (r.cmd === CMD.cut) { if (r.arg) this.cut = t + r.arg; else this.close(t); }
     }
   }
-  private start(s: Sound): void { this.all.push(this.now = s); }
-  private hit(r: TrkRow, t: number, place: Pick<Sound, 'row' | 'round' | 'scene' | 'pattern' | 'to'>): void {
+  private start(s: Omit<Sound, 'f' | 'bends' | 'swings'>, glide = -1): void {
+    const { pitch: p, swing: w } = this, n = { ...s, f: 0, bends: [], swings: [] } as Sound;
+    this.all.push(this.now = this.last = n); this.bend = this.swing = null;
+    if (!p || this.samples) return;
+    // (a glide goes on with the vibrato there is, and starts from the pitch there is)
+    if (w) w.to = n.at;
+    if (glide < 0) p.note(n.note - 1); else { p.glide(n.note - 1, glide); if (w) n.swings.push(this.swing = { ...w, row: -1, at: n.at, to: Infinity, scene: n.scene }); }
+    n.f = p.f;
+  }
+  /** the pitch goes on for so many frames from `t`, with the command of a row */
+  private goes({ cmd, arg }: Pick<TrkRow, 'cmd' | 'arg'>, t: number, frames: number, { row, round, scene }: Place): void {
+    const p = this.pitch, s = this.last;
+    if (!p) return;
+    const how = cmd === CMD.up || cmd === CMD.down ? cmd : CMD.glide;
+    p.row(cmd, arg);
+    const turns = p.run(frames);
+    if (!s) return;
+    if (cmd === CMD.vibrato) {
+      if (this.swing) this.swing.to = t;
+      this.swing = null;
+      if (arg >> 4 && arg & 15) s.swings.push(this.swing = { row, round, scene, at: t, to: Infinity, speed: arg >> 4, by: p.swing(arg & 15) });
+    }
+    if (!turns.length) { if (!cmd || !row) this.bend = null; return; }
+    let b = this.bend;
+    const f = s.bends.length ? endOf(s.bends[s.bends.length - 1]) : s.f;
+    if (b?.cmd !== how || (how !== CMD.glide && !row)) { const at = cmd === how ? row : -1; s.bends.push(this.bend = b = { cmd: how, row: at, last: at, round, scene, way: [[t, f]] }); } else if (cmd === how && round === b.round) b.last = row;
+    const [was, from] = b.way[b.way.length - 1];
+    if (was < t) b.way.push([t, from]);
+    for (const [n, way] of turns) b.way.push([t + n, from + way]);
+  }
+  private hit(r: TrkRow, t: number, place: Place): void {
     this.run(t);
     if (r.note === NOTE_OFF) this.close(t);
     if (!r.note || r.note > NOTE_MAX) return;
@@ -83,20 +142,22 @@ class Channel {
     this.close(t); this.cut = Infinity;
     this.start({ ...place, at: t, end: t + trkSampleRows(this.song, this.cur, r.note, 1), note: r.note, ins: this.cur, tied: false });
   }
-  private read(r: TrkRow, t: number, frames: number, moved: number, place: Pick<Sound, 'row' | 'round' | 'scene' | 'pattern' | 'to'>): void {
+  /** a row of a voice: the frame its note starts in, or its first one */
+  private read(r: TrkRow, t: number, frames: number, moved: number, place: Place): number {
     const { instruments } = this.song;
-    if (!r.note || r.note > NOTE_MAX) { this.run(t); if (r.ins) this.pick = r.ins; if (r.note === NOTE_OFF) this.close(t); return; }
+    if (!r.note || r.note > NOTE_MAX) { this.run(t); if (r.ins) this.pick = r.ins; if (r.note === NOTE_OFF) this.close(t); return t; }
     // (the gate is let go two frames before a note, and no note starts later than two frames before the next row)
     const at = t + (r.cmd === CMD.late && r.arg ? Math.min(LATE_MAX, r.arg, frames - RESTART_FRAMES) : 0), s = { ...place, at, end: Infinity, note: ((r.note - 1 + moved) & 0x7f) + 1 };
+    if (at > t) this.goes(STILL, t, at - t, place);
     this.run(at - RESTART_FRAMES);
     if (r.ins) this.pick = r.ins;
     if (r.cmd === CMD.glide && this.now) {
       this.run(at);
       const on = this.now;
       if (on) on.to = at;
-      this.start({ ...s, ins: this.cur, tied: true });
+      this.start({ ...s, ins: this.cur, tied: true }, r.arg);
       if (!on) this.close(at);
-      return;
+      return at;
     }
     const legato = (instruments[this.pick - 1] ?? instruments[0]).restart === 'legato';
     // (one that a cut ends in the very frame another begins legato is not heard to end)
@@ -106,6 +167,7 @@ class Channel {
     if (this.pick > instruments.length) this.pick = 1;
     this.cur = this.pick;
     this.start({ ...s, ins: this.cur, tied });
+    return at;
   }
 }
 
@@ -127,13 +189,19 @@ export function trkHeard(song: TrkSong, scene: number): TrkHeard[][] {
     while (k + 1 < line.length && line[k + 1] <= x) k++;
     return k + (x - line[k]) / frames[scene][k];
   };
+  const freq = trkFrequencies(song.clock);
   return song.scenes[scene].cells.map((_, ch) => {
-    const c = new Channel(song, ch);
+    const c = new Channel(song, ch, new TrkPitch(freq));
     for (let q = 0; q <= scene; q++) c.scene(q, frames[q], starts[q]);
     c.run(to);
-    return c.all.filter(s => s.scene === scene || Math.min(s.to, s.end) > from).map(s => ({
-      at: place(s.at), to: place(Math.max(s.at, Math.min(s.to, s.end))), note: s.note, ins: s.ins, row: s.scene === scene ? s.row : -1, round: s.scene === scene ? s.round : 0, tied: s.tied, from: s.scene === scene ? -1 : s.scene, on: Math.min(s.to, s.end) > to,
-    }));
+    return c.all.filter(s => s.scene === scene || Math.min(s.to, s.end) > from).map(s => {
+      const here = s.scene === scene, bends = s.bends.filter(b => b.scene === scene), was = s.bends[s.bends.length - bends.length - 1], came = was ? endOf(was) : s.f, begins = came & 0xffff;
+      return {
+        at: place(s.at), to: place(Math.max(s.at, Math.min(s.to, s.end))), note: s.note, ins: s.ins, row: here ? s.row : -1, round: here ? s.round : 0, tied: s.tied, from: here ? -1 : s.scene, on: Math.min(s.to, s.end) > to,
+        f: begins, bends: bends.map(({ cmd, row, last, round, way }) => ({ cmd, row, last, round, way: way.map(([t, f]) => [place(t), f - came + begins] as const) })),
+        swings: s.swings.filter(w => w.to > from && w.at < to).map(({ row, round, at, to: end, speed, by, scene: q }) => ({ ...(q === scene ? { row, round } : { row: -1, round: 0 }), at: place(at), to: place(end), speed, by })),
+      };
+    });
   });
 }
 
@@ -192,6 +260,6 @@ export function trkRollIn(song: TrkSong, scene: number, ch: number): TrkRollIn {
   return {
     samples, frames, last, each: here.some(x => x !== here[0]) ? here : undefined, played, transpose: samples ? 0 : cell?.transpose ?? 0, rings: !!cell && trkRingsIn(song, cell.pattern), before: scene ? hadBefore(song, scene, ch, line) : undefined,
     lasts: samples ? (sample, note) => trkSampleRows(song, sample, note, frames) : undefined,
-    legato: of(i => i.restart === 'legato'), own: of(i => i.filter.use === 'own'), off: of(i => i.filter.use === 'off'),
+    legato: of(i => i.restart === 'legato'), own: of(i => i.filter.use === 'own'), off: of(i => i.filter.use === 'off'), freq: trkFrequencies(song.clock),
   };
 }
