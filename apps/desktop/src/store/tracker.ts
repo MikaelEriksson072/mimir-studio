@@ -2,7 +2,7 @@
  * is set, and (useTrkNow, a store of its own as it changes sixty times a second) how the song that plays stands. It
  * lives beside the tab: the song plays on while another tab is shown. */
 import { create } from 'zustand';
-import { CMD, NOTE_MAX, NOTE_OFF, newSong, tidyRow, trkChannels, trkSetRows, trkVoices, type TrkRow, type TrkSong } from '@mimir/core';
+import { CMD, NOTE_MAX, NOTE_OFF, newSong, tidyRow, trkChannels, trkSetRows, trkSpanIn, trkVoices, type TrkRow, type TrkSong, type TrkSpan } from '@mimir/core';
 import { trkDo, trkHooks, trkLatency, trkOther, trkSong, trkTell, trkVolume, type TrkNow } from '../lib/tracker-audio';
 import { startRows, TRK_STARTS, type TrkStart } from '../lib/tracker-clips';
 import { beforeClosing } from '../lib/closing';
@@ -52,6 +52,9 @@ export interface TrackerState extends TrkPrefs {
   past: { song: TrkSong; what: string }[]; future: { song: TrkSong; what: string }[];
   /** the scene that is edited, the cursor in its patterns and what is marked */
   scene: number; cursor: TrkCursor; mark: TrkMark | null;
+  /** The rows of a scene, by its place, that go round when it is played in the piano roll, and are written in (none: all of
+   *  them). They are picked there (lib/tracker-range.ts), and are no part of the song. */
+  ranges: Readonly<Record<number, TrkSpan>>;
   /** the instrument and the sample picked (from 1), and which of the two the designer shows */
   ins: number; sample: number; shows: 'instrument' | 'sample';
   /** what is played by hand is written in the patterns: in the editor (at the cursor, or where the song plays), and live */
@@ -71,13 +74,13 @@ export interface TrackerState extends TrkPrefs {
 
 export const useTracker = create<TrackerState>(set => ({
   ...readPrefs(), song: newSong(), ready: false, name: null, path: null, dirty: false, past: [], future: [],
-  scene: 0, cursor: { ch: 0, row: 0, col: 0 }, mark: null, ins: 1, sample: 1, shows: 'instrument', record: true, overdub: false, armed: 0, muted: 0, transpose: 0, problem: null, unkept: null, aside: [],
+  scene: 0, cursor: { ch: 0, row: 0, col: 0 }, mark: null, ranges: {}, ins: 1, sample: 1, shows: 'instrument', record: true, overdub: false, armed: 0, muted: 0, transpose: 0, problem: null, unkept: null, aside: [],
   set: p => set(p),
 }));
 export const trk = useTracker.getState;
 const put = (p: Partial<TrackerState>) => useTracker.setState(p);
 
-const STOPPED: TrkNow = { mode: 'stop', scene: 0, row: 0, clock: 0, count: 0, rowFrames: 6, speeds: [6, 6], loop: false, ended: false, seconds: 0, places: [], playing: [], waiting: [], liveScene: -1, waitingScene: -1, hold: 0, levels: [], regs: [], voices: [], filters: [], sample: -1, sampleOf: -1, hand: [], tried: 0, triedPlace: -1, taken: -1 };
+const STOPPED: TrkNow = { mode: 'stop', scene: 0, row: 0, clock: 0, count: 0, rowFrames: 6, speeds: [6, 6], loop: false, ended: false, seconds: 0, sounds: -1, span: null, places: [], playing: [], waiting: [], liveScene: -1, waitingScene: -1, hold: 0, levels: [], regs: [], voices: [], filters: [], sample: -1, sampleOf: -1, hand: [], tried: 0, triedPlace: -1, taken: -1 };
 /** how the song that plays stands (read parts of it with a selector: all of it is new sixty times a second) */
 export const useTrkNow = create<TrkNow>(() => STOPPED);
 
@@ -183,11 +186,19 @@ function markWithin(m: TrkMark | null, rows: number): TrkMark | null {
   if (!m || Math.max(m.row0, m.row1) < rows) return m;
   return Math.min(m.row0, m.row1) >= rows ? null : { ...m, row0: Math.min(m.row0, rows - 1), row1: Math.min(m.row1, rows - 1) };
 }
+/** The rows that go round stay with their scenes, wherever these are now, as in what plays (core's TrkEngine): one that was
+ *  changed has its place, and what was deleted had them. */
+function rangesIn(ranges: TrackerState['ranges'], was: TrkSong['scenes'], now: TrkSong['scenes']): TrackerState['ranges'] {
+  if (was === now || !Object.keys(ranges).length) return ranges;
+  const out: Record<number, TrkSpan> = {};
+  for (const [k, s] of Object.entries(ranges)) { const i = now[+k] === was[+k] ? +k : now.indexOf(was[+k]); if (i >= 0) out[i] = s; else if (was.length === now.length) out[+k] = s; }
+  return out;
+}
 /** the cursor and what is picked, inside the song as it is now */
 function within(song: TrkSong): Partial<TrackerState> {
   const st = trk(), scene = Math.min(st.scene, song.scenes.length - 1), ch = Math.min(st.cursor.ch, trkChannels(song) - 1), row = Math.min(st.cursor.row, song.scenes[scene].rows - 1);
   return {
-    scene, cursor: ch === st.cursor.ch && row === st.cursor.row ? st.cursor : { ...st.cursor, ch, row }, mark: scene === st.scene && song.sids === st.song.sids ? markWithin(st.mark, song.scenes[scene].rows) : null,
+    scene, ranges: rangesIn(st.ranges, st.song.scenes, song.scenes), cursor: ch === st.cursor.ch && row === st.cursor.row ? st.cursor : { ...st.cursor, ch, row }, mark: scene === st.scene && song.sids === st.song.sids ? markWithin(st.mark, song.scenes[scene].rows) : null,
     ins: Math.max(1, Math.min(st.ins, song.instruments.length)), sample: Math.max(1, Math.min(st.sample, song.samples.length)),
     ...(st.shows === 'sample' && !song.samples.length ? { shows: 'instrument' as const } : {}),
     ...(song.sids !== st.song.sids ? { muted: channelBits(st.muted, st.song, song), armed: channelBits(st.armed, st.song, song) } : {}),
@@ -212,7 +223,7 @@ export function placeIn(s: TrkSong, scene: number, ch: number, row: number): { p
 /** Another song in the tracker (opened, new, made from a .sid): what plays stops, and there is nothing to undo. */
 export function openTrkSong(song: TrkSong, name: string | null = null, dirty = false, path: string | null = null): void {
   merging = owner = null; saved = dirty ? null : song;
-  put({ song, name, path, dirty, past: [], future: [], scene: 0, cursor: { ch: 0, row: 0, col: 0 }, mark: null, ins: 1, sample: 1, shows: 'instrument', muted: 0, armed: trk().song.sids === song.sids ? trk().armed : channelBits(trk().armed, trk().song, song), transpose: 0, problem: null });
+  put({ song, name, path, dirty, past: [], future: [], scene: 0, cursor: { ch: 0, row: 0, col: 0 }, mark: null, ranges: {}, ins: 1, sample: 1, shows: 'instrument', muted: 0, armed: trk().song.sids === song.sids ? trk().armed : channelBits(trk().armed, trk().song, song), transpose: 0, problem: null });
   waits = null; useTrkNow.setState(STOPPED, true);
   trkOther(song); trkTell({ t: 'quantize', rows: startRows(trk().quantize, song) }, { t: 'mute', mask: 0 }, { t: 'transpose', by: 0 }, { t: 'sweep', sweep: null }); keepSoon();
 }
@@ -284,11 +295,20 @@ export function solo(ch: number): void {
 
 // ---- the transport --------------------------------------------------------------------------------------------------
 const settings = () => { const st = trk(); return [{ t: 'quantize', rows: startRows(st.quantize, st.song) }, { t: 'spread', spread: st.spread / 100 }, { t: 'mute', mask: st.muted }, { t: 'transpose', by: st.transpose }, { t: 'follow', on: st.goOn }] as const; };
-/** the song from its beginning, from the scene that is edited, or that scene alone round and round */
-export function playSong(from: 'start' | 'scene' | 'cursor' | 'loop' = 'start'): void {
-  const st = trk();
-  do_(...settings(), { t: 'play', scene: from === 'start' ? 0 : st.scene, row: from === 'cursor' ? st.cursor.row : 0, loop: from === 'loop' });
+/** The song from its beginning, from the scene that is edited, or that scene alone round and round. `range`: only the rows of
+ *  it that were picked for that, if some were. */
+export function playSong(from: 'start' | 'scene' | 'cursor' | 'loop' | 'range' = 'start'): void {
+  const st = trk(), span = from === 'range' ? trkSpanIn(st.ranges[st.scene], st.song.scenes[st.scene].rows) : null;
+  do_(...settings(), { t: 'play', scene: from === 'start' ? 0 : st.scene, row: from === 'cursor' ? st.cursor.row : span?.from ?? 0, loop: from === 'loop' || from === 'range', span: span && st.ranges[st.scene] });
 }
+/** The rows of a scene that go round (null: all of them): in what plays too, if that is the scene that goes round there. */
+export function setRange(scene: number, span: TrkSpan | null): void {
+  const { [scene]: _, ...ranges } = trk().ranges;
+  put({ ranges: span ? { ...ranges, [scene]: span } : ranges });
+  trkTell({ t: 'span', scene, span });
+}
+/** the scene that plays goes round, or the song goes on after it (`range`: the rows of it go round that were picked) */
+export function loopSong(on: boolean, range = false): void { const { scene } = useTrkNow.getState(); do_({ t: 'loop', on }, { t: 'span', scene, span: on && range ? trk().ranges[scene] ?? null : null }); }
 export const stopSong = (): void => do_({ t: 'stop' });
 export function launchClip(ch: number, cell: TrkSong['scenes'][number]['cells'][number]): void { do_(...settings(), { t: 'launch', ch, cell }); }
 export function launchScene(scene: number): void { do_(...settings(), { t: 'scene', scene }); }

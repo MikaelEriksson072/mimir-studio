@@ -9,12 +9,12 @@ vi.mock('../src/lib/tracker-keep', () => ({ keptSong: async () => { throw new Er
   keepSong: async (k: { song: { title: string } }, unseen: boolean) => { if (disk.full) throw new Error('the disk is full'); kept.push(k.song.title); return unseen ? [{ name: 'old.mtrk', text: 'x', why: 'y' }] : null; } }));
 vi.stubGlobal('window', globalThis); vi.stubGlobal('addEventListener', () => undefined);
 vi.stubGlobal('requestAnimationFrame', () => 0);
-const { edit, editDone, editHeld, keepNow, loadKept, openTrkSong, redo, savedTrkSong, setMuted, setPref, trk, undo, useTrkNow } = await import('../src/store/tracker');
+const { edit, editDone, editHeld, keepNow, loadKept, loopSong, openTrkSong, playSong, redo, savedTrkSong, setMuted, setPref, setRange, trk, undo, useTrkNow } = await import('../src/store/tracker');
 const { handOff, handOn, trackerSeen } = await import('../src/lib/tracker-keys');
 const { foldFoot, foldPiano, holdRows, footOff, pianoOff, playOrEnd, playStop, tap, useLive } = await import('../src/lib/tracker-perform');
 const { unkeptNow } = await import('../src/lib/closing');
 const { newTrk, openTrkDemo, openTrkMade, useTrkFiles } = await import('../src/lib/tracker-files');
-const { CMD, newSong, trkNewPatternIn, trkSetSids } = await import('@mimir/core');
+const { CMD, newSong, trkAddScene, trkDeleteScene, trkMoveScene, trkNewPatternIn, trkSetRow, trkSetSids } = await import('@mimir/core');
 
 const name = (title: string) => edit('Name', s => ({ ...s, title }));
 beforeEach(() => openTrkSong(newSong(), 'a.mtrk'));
@@ -83,6 +83,32 @@ describe('a handle that is drawn', () => {
       editHeld(); pulse(1); vi.advanceTimersByTime(2500); pulse(2); vi.advanceTimersByTime(300); tap(at()); vi.advanceTimersByTime(300); tap(at()); pulse(3); vi.advanceTimersByTime(3000); pulse(4); editDone();
       expect(steps()).toEqual(['Tempo', 'Tempo', 'Pulse width']);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('the rows that go round', () => {
+  const part = { from: 4, to: 8 }, last = () => told[told.length - 1];
+  beforeEach(() => { edit('Scenes', s => trkAddScene(trkAddScene(s, 0), 1)); trk().set({ scene: 1 }); told.length = 0; });
+  it('are the scene\'s own, are told as they are set, and are no step to undo', () => {
+    const steps = trk().past.length;
+    setRange(1, part); expect(trk().ranges).toEqual({ 1: part }); expect(told).toEqual([{ t: 'span', scene: 1, span: part }]); expect(trk().past).toHaveLength(steps);
+    setRange(0, { from: 0, to: 2 }); setRange(1, null); expect(trk().ranges).toEqual({ 0: { from: 0, to: 2 } });
+  });
+  it('are played from the first of them where that is asked for, and all of the scene else', () => {
+    const rows = trk().song.scenes[1].rows;
+    setRange(1, part); playSong('range'); expect(last()).toEqual({ t: 'play', scene: 1, row: 4, loop: true, span: part });
+    for (const [from, x] of [['loop', { scene: 1, row: 0, loop: true }], ['scene', { scene: 1, row: 0, loop: false }], ['start', { scene: 0, row: 0, loop: false }]] as const) { playSong(from); expect(last()).toEqual({ t: 'play', ...x, span: null }); }
+    setRange(1, { from: 4, to: Infinity }); playSong('range'); expect(last()).toMatchObject({ row: 4, span: { from: 4, to: Infinity } });
+    for (const none of [null, { from: 0, to: rows + 5 }, { from: rows, to: Infinity }]) { setRange(1, none); playSong('range'); expect(last()).toEqual({ t: 'play', scene: 1, row: 0, loop: true, span: null }); }
+    // (the song goes on, and the scene that plays is to go round: the rows are those of that one)
+    setRange(1, part); useTrkNow.setState({ mode: 'song', scene: 1 }); trk().set({ scene: 0 });
+    loopSong(true, true); expect(told.slice(-2)).toEqual([{ t: 'loop', on: true }, { t: 'span', scene: 1, span: part }]); loopSong(true); expect(last()).toEqual({ t: 'span', scene: 1, span: null }); loopSong(false, true); expect(told.slice(-2)).toEqual([{ t: 'loop', on: false }, { t: 'span', scene: 1, span: null }]);
+  });
+  it('stay with their scene when it is moved or changed, go with one that is deleted, and another song has none', () => {
+    setRange(1, part); edit('Move', s => trkMoveScene(s, 1, 2)); expect(trk().ranges).toEqual({ 2: part }); undo(); expect(trk().ranges).toEqual({ 1: part });
+    edit('Rows', s => trkSetRow(s, s.scenes[1].cells.find(c => c)?.pattern ?? 0, 0, { note: 40, ins: 1, cmd: 0, arg: 0 })); edit('Name', s => ({ ...s, scenes: s.scenes.map((x, i) => (i === 1 ? { ...x, name: 'Other', rows: 6 } : x)) })); expect(trk().ranges).toEqual({ 1: part });
+    edit('Delete', s => trkDeleteScene(s, 0)); expect(trk().ranges).toEqual({ 0: part }); edit('Delete', s => trkDeleteScene(s, 0)); expect(trk().ranges).toEqual({});
+    setRange(0, part); openTrkSong(newSong()); expect(trk().ranges).toEqual({});
   });
 });
 

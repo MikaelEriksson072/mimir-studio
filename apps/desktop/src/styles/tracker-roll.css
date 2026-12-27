@@ -66,6 +66,12 @@ input.trk-rt-pat { width: 180px; height: 24px; padding: 0 7px; box-sizing: borde
 .trk-rv-ruler { grid-area: 1 / 2; position: sticky; top: 0; z-index: 8; overflow: hidden; box-sizing: border-box; border-bottom: 1px solid var(--line-2); background: var(--panel); color: var(--fg-2); font: 11px/19px var(--font-code); cursor: pointer; touch-action: none; }
 .trk-rv-ruler span { position: absolute; top: 0; padding-left: 4px; } .trk-rv-ruler span::before { content: ''; position: absolute; left: 0; bottom: 0; width: 1px; height: 10px; background: var(--fg-3); }
 .trk-rv-ruler > i { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--fg-3); }
+/* (the rows that go round: a band over the bars with an upright at each end, and the same small in the strip; the others are darker) */
+.trk-rv-ruler > u, .trk-rs > u { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: solid var(--ok); border-width: 0 2px; background: color-mix(in srgb, var(--ok) 26%, transparent); pointer-events: none; }
+.trk-rs > u { border-width: 0 1px; }
+.trk-rv-dim { position: absolute; z-index: 2; top: 0; bottom: 0; box-sizing: border-box; background: color-mix(in srgb, var(--editor) 45%, transparent); border-right: 1px solid var(--ok); pointer-events: none; } .trk-rv-dim.end { border-right: 0; border-left: 1px solid var(--ok); }
+.trk-rv-corner button { display: flex; align-items: center; justify-content: center; gap: 3px; width: 100%; height: 100%; padding: 0; border: 0; background: color-mix(in srgb, var(--ok) 26%, transparent); color: var(--fg); cursor: pointer; }
+.trk-rv-corner button:hover { background: color-mix(in srgb, var(--ok) 45%, transparent); }
 .trk-rv-ruler > b { position: absolute; top: 0; display: flex; align-items: center; height: 19px; padding: 0 3px; border-left: 1px dashed var(--c); background: var(--panel); color: var(--c); transform: translateX(-100%); border-left: 0; border-right: 1px dashed var(--c); }
 
 /* (what is drawn over the notes' lines is over the names of the keys only where it is asked to be: the keys are over all) */

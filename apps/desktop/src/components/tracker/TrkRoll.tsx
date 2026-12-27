@@ -188,8 +188,9 @@ function FootText({ text, className, said }: { text: string; className: string; 
   }, [text]);
   return <span ref={own} className={className} role={said ? 'status' : undefined} title={text}>{text}</span>;
 }
+const BARS_HINT = 'Click: play and write from here. Right button: to here. Double-click: play it';
 function Hint() {
-  const tool = useRoll(s => s.tool), over = useRoll(s => s.over), len = useRoll(s => s.len), hit = useRoll(s => s.hit), at = useRoll(s => s.at), grip = useRoll(s => s.grip), lane = useRoll(s => s.lane), text = fxHint({ grip, lane, tool }, rollHere()) || rollHint({ tool, over, len, hit, at }, rollHere());
+  const tool = useRoll(s => s.tool), over = useRoll(s => s.over), len = useRoll(s => s.len), hit = useRoll(s => s.hit), at = useRoll(s => s.at), grip = useRoll(s => s.grip), lane = useRoll(s => s.lane), bars = useRoll(s => s.bars), text = bars ? BARS_HINT : fxHint({ grip, lane, tool }, rollHere()) || rollHint({ tool, over, len, hit, at }, rollHere());
   return <FootText className="trk-rf-hint" text={text} />;
 }
 /** nothing is marked: the next note's sound and how long it is, and what was copied */

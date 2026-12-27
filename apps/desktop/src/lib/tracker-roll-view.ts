@@ -1,7 +1,7 @@
 /* How SidTracker's piano roll is laid out (spec 10.10), without a page: which pitch is on which line, how much of the
  * scene and of the keys is seen, where the grid's lines are, what is under the pointer, and lengths in plain words. What
  * is done to the notes is lib/tracker-roll.ts. */
-import { NOTE_MAX, noteName, trkGrids, type TrkHeard } from '@mimir/core';
+import { NOTE_MAX, noteName, trkGrids, type TrkHeard, type TrkSpan } from '@mimir/core';
 
 /** px: how high the line of a pitch is, at the least and at the most, and that of a sample; and the least a row is wide
  *  while the roll itself says how much of the scene is seen */
@@ -72,6 +72,11 @@ export function gridRows(beat: number, bar: number, kept: number | undefined, pa
 }
 /** the grid's line at a row or before it */
 export const lineBefore = (row: number, grid: number): number => Math.floor(row / grid + 1e-9) * grid;
+/** the row so many after one, where notes are written one after the other: round in the part that goes round, if it is in it */
+export function rowOn(row: number, by: number, rows: number, part: TrkSpan | null): number {
+  const { from, to } = part && row >= part.from && row < part.to ? part : { from: 0, to: rows };
+  return from + (row + by - from) % (to - from);
+}
 /** the place nearest to `x` of the grid's lines and of `own`, where it was */
 export function snap(x: number, grid: number, own?: number): number {
   const line = Math.round(x / grid) * grid;

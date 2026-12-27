@@ -3,12 +3,13 @@
  * output's clock paces the song; what is played, launched and turned by hand comes from the window as it is done, and
  * is heard with the next frame that is made. The window is told where the song is some sixty times a second. A set that is
  * recorded is kept here as it is played, the rows and the sound, and handed to the window some at a time. */
-import { newInstrument, NOTE_OFF, TrkPlayer, trkClock, trkPatched, type TrkCell, type TrkHand, type TrkInstrument, type TrkMode, type TrkPatch, type TrkPlace, type TrkSample, type TrkSong, type TrkSweep, type TrkTaken } from '@mimir/core';
+import { newInstrument, NOTE_OFF, TrkPlayer, trkClock, trkPatched, type TrkCell, type TrkHand, type TrkInstrument, type TrkMode, type TrkPatch, type TrkPlace, type TrkSample, type TrkSong, type TrkSpan, type TrkSweep, type TrkTaken } from '@mimir/core';
 import { SoundRecorder, type SoundBlock } from '../lib/tracker-record';
 import { takeRow } from '../lib/tracker-take';
 
 export type TrkDo =
-  | { t: 'play'; scene: number; row: number; loop: boolean }
+  /** `span`: with `loop`, the rows of the scene that go round (none said: all of them) */
+  | { t: 'play'; scene: number; row: number; loop: boolean; span?: TrkSpan | null }
   | { t: 'stop' }
   /** live, with every channel told to stop: what still sounds when the last clip has stopped is silent then */
   | { t: 'ends' }
@@ -18,6 +19,8 @@ export type TrkDo =
   | { t: 'scene'; scene: number }
   /** the scene the song plays goes round, or not */
   | { t: 'loop'; on: boolean }
+  /** the rows of a scene that go round while it does, if it is the one that plays (null: all of them) */
+  | { t: 'span'; scene: number; span: TrkSpan | null }
   | { t: 'quantize'; rows: number }
   | { t: 'follow'; on: boolean }
   /** the last rows held in a loop (0: let go) */
@@ -52,6 +55,8 @@ export interface SetHand { filter: boolean; tempo: boolean; bend: boolean }
 export interface TrkNow {
   mode: TrkMode; scene: number; row: number; clock: number; count: number; rowFrames: number; speeds: [number, number];
   loop: boolean; ended: boolean; seconds: number;
+  /** the scene's row that sounds (-1: none yet of this scene), and the rows that go round (null: all of the scene, or none) */
+  sounds: number; span: TrkSpan | null;
   /** for each channel: the pattern and row it plays, its clip, and the one that waits (undefined: none; null: a stop) */
   places: (TrkPlace | null)[]; playing: (TrkCell | null)[]; waiting: (TrkCell | null | undefined)[];
   liveScene: number; waitingScene: number; hold: number;
@@ -175,12 +180,17 @@ function setGoesOn(n: number): void {
  *  note off is for the row after it, and is told when the music has come nearer to that */
 const wrote: (TrkPlace | null)[] = [], touched = new Set<number>();
 const samePlace = (a: TrkPlace | null, b: TrkPlace | null | undefined): boolean => !!a && !!b && a.pattern === b.pattern && a.row === b.row;
+/** The round of the scene's part that goes round which each of those notes is in: the note is over with it, and where its
+ *  key is let go after that is not told. */
+const roundOf: number[] = [], overs = new Set<number>();
+const isOver = (ch: number): boolean => player!.engine.nearestRound(ch) > roundOf[ch];
 function lateOffs(): void {
+  const e = player!.engine, off = (ch: number, place: TrkPlace | null): void => { if (place) post({ t: 'played', ch, note: NOTE_OFF, ins: 0, place }); };
+  for (let ch = 0; ch <= e.voices; ch++) if (wrote[ch] && e.isHeld(ch) && isOver(ch) && !overs.has(ch)) { overs.add(ch); off(ch, e.pastEnd(ch)); }
   for (const ch of touched) {
-    const place = player!.engine.nearest(ch);
+    const place = isOver(ch) ? e.pastEnd(ch) : e.nearest(ch);
     if (samePlace(place, wrote[ch])) continue;
-    touched.delete(ch);
-    if (place) post({ t: 'played', ch, note: NOTE_OFF, ins: 0, place });
+    touched.delete(ch); off(ch, place);
   }
 }
 function post(m: TrkWorkerOut, t: Transferable[] = []): void { (self as unknown as { postMessage(m: unknown, t: Transferable[]): void }).postMessage(m, t); }
@@ -191,7 +201,7 @@ function tell(force = false): void {
   told = t;
   const e = p.engine, n = e.voices + 1, all = <T>(f: (ch: number) => T): T[] => Array.from({ length: n }, (_, i) => f(i));
   post({ t: 'now', now: {
-    mode: e.mode, scene: e.scene, row: e.row, clock: e.clock, count: e.count, rowFrames: e.rowFrames, speeds: e.speeds, loop: e.loopScene, ended: e.ended, seconds: p.seconds - from,
+    mode: e.mode, scene: e.scene, row: e.row, clock: e.clock, count: e.count, rowFrames: e.rowFrames, speeds: e.speeds, loop: e.loopScene, ended: e.ended, seconds: p.seconds - from, sounds: e.rowNow, span: e.span,
     places: all(c => e.place(c)), playing: all(c => e.playing(c)), waiting: all(c => e.waiting(c)), liveScene: e.liveScene, waitingScene: e.waitingScene, hold: e.held4,
     levels: Array.from({ length: e.voices }, (_, i) => p.level(i)), regs: e.regs.slice(0, e.song.sids).map(r => r.slice()),
     voices: Array.from({ length: e.voices }, (_, v) => e.voice(v)),
@@ -239,7 +249,7 @@ function again(x: unknown): void {
   const e = player!.engine, p = new TrkPlayer(e.song, rate), n = p.engine;
   n.transpose = e.transpose; n.quantize = e.quantize; n.follow = e.follow; n.sweep = e.sweep; n.take = e.take ?? []; n.bend(bent);
   p.setMuted(e.muted);
-  player = p; from = 0; hand = []; touched.clear(); trial = null; trialOn = trialHeld = false; trialRest = new Float32Array(0);
+  player = p; from = 0; hand = []; touched.clear(); overs.clear(); wrote.length = 0; trial = null; trialOn = trialHeld = false; trialRest = new Float32Array(0);
   post({ t: 'problem', text: `${x instanceof Error ? x.message : x}` });
   tell(true);
 }
@@ -298,7 +308,7 @@ function asked(d: TrkWorkerIn): void {
       p.run(trkClock(d.song) / 8);
       hand_(); tell(true); break;
     }
-    case 'play': p.ends = false; starts(); e.play(d.scene, d.row, d.loop); break;
+    case 'play': p.ends = false; starts(); e.play(d.scene, d.row, d.loop, d.span); break;
     case 'stop': { const was = sounding(p); e.stop(); still(p, was); break; }
     case 'ends': p.ends = e.mode === 'live'; break;
     case 'live': if (e.mode === 'stop') starts(); e.goLive(); break;
@@ -306,20 +316,21 @@ function asked(d: TrkWorkerIn): void {
     case 'unqueue': p.ends = false; e.unqueue(d.ch); break;
     case 'scene': p.ends = false; if (e.mode === 'stop') starts(); e.launchScene(d.scene); break;
     case 'loop': e.loopScene = d.on; break;
+    case 'span': e.setSpan(d.scene, d.span); break;
     case 'quantize': e.quantize = Math.max(1, d.rows); break;
     case 'follow': e.follow = d.on; break;
     case 'hold': e.loopRows(d.rows); break;
     case 'on': {
       // (the row is asked for first: a note nearer the next row is written there, and not played twice)
       const place = d.write ? e.nearest(d.ch, true) : null;
-      wrote[d.ch] = place; touched.delete(d.ch);
+      wrote[d.ch] = place; roundOf[d.ch] = e.nearestRound(d.ch); touched.delete(d.ch); overs.delete(d.ch);
       e.noteOn(d.ch, d.note, d.ins); hand[d.ch] = d.ins;
       if (!(e.muted & (1 << d.ch))) noteTaken(d.ch, d.ch === e.voices ? d.note : Math.max(1, Math.min(96, d.note + e.transpose)), d.ins);
       if (place) post({ t: 'played', ch: d.ch, note: d.note, ins: d.ins, place });
       break;
     }
     case 'off': {
-      const held = e['held'][d.ch], own = held !== 0 && (!d.note || d.note === held), place = d.write && own ? e.nearest(d.ch) : null;
+      const held = e['held'][d.ch], own = held !== 0 && (!d.note || d.note === held), place = !d.write || !own || overs.has(d.ch) ? null : wrote[d.ch] && isOver(d.ch) ? e.pastEnd(d.ch) : e.nearest(d.ch);
       // (a sample that is over has nothing to let go)
       if (own) noteTaken(d.ch, d.ch === e.voices && p.samplePlace < 0 ? 0 : NOTE_OFF, 0);
       e.noteOff(d.ch, d.note); hand[d.ch] = 0;

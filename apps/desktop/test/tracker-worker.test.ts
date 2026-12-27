@@ -37,6 +37,38 @@ describe('a note by hand', () => {
   });
 });
 
+describe('a note by hand as a part of the scene goes round', () => {
+  /** played till that row sounds, with so many frames of it left */
+  const until = (row: number, left: number) => { for (let i = 0; i < 2000; i++) { const n = now(); if (n.sounds === row && n.count <= left) return; run(0.5); } throw new Error(`never at ${row}`); };
+  const off = (row: number) => ({ ch: 0, note: NOTE_OFF, place: { pattern: 0, row } }), on = () => tell({ t: 'on', ch: 0, note: 49, ins: 1, write: true }), up = () => tell({ t: 'off', ch: 0, note: 49, write: true });
+  const begin = (to: number, from = 8) => { tell({ t: 'play', scene: 0, row: from, loop: true, span: { from, to } }); };
+  it('is over where the part ends, however long the key is held after that', () => {
+    begin(16); until(14, 4); said = []; on(); until(10, 3); expect(now().levels[0]).toBeGreaterThan(0);
+    expect(played()).toMatchObject([{ note: 49, place: { row: 14 } }, off(16)]);
+    up(); until(13, 4); expect(played()).toHaveLength(2);
+    // (and the next one is a note as any other)
+    on(); until(14, 4); until(15, 4); up(); run(2); expect(played().slice(2).map(p => p.place.row)).toEqual([13, 15]);
+  });
+  it('let go in its last row it is over after that, whenever in the row that is', () => {
+    for (let left = 5; left >= 0; left--) { begin(16); until(13, 4); said = []; on(); until(15, left); up(); until(9, 3); expect(played(), `${left}`).toMatchObject([{ note: 49, place: { row: 13 } }, off(left > 3 ? 15 : 16)]); }
+  });
+  it('as short as can be in its last row, too, and played just before the part begins it is where that begins', () => {
+    begin(16); until(15, 4); said = []; on(); run(0.5); up(); until(9, 3); expect(played()).toMatchObject([{ note: 49, place: { row: 15 } }, off(16)]);
+    begin(16); until(15, 2); said = []; on(); until(10, 4); up(); until(12, 3); expect(played()).toMatchObject([{ note: 49, place: { row: 8 } }, off(10)]);
+  });
+  it('that sounds to the scene\'s end has no end written', () => {
+    begin(Infinity, 60); until(62, 4); said = []; on(); until(61, 3); up(); run(12); expect(played()).toMatchObject([{ note: 49, place: { row: 62 } }]);
+  });
+  it('has the rows of the part, and the part can be changed or taken away as it plays', () => {
+    begin(12); const rows = new Set<number>(), look = (frames: number) => { rows.clear(); for (let i = 0; i < frames; i++) { run(1); rows.add(now().sounds); } return [...rows].filter(r => r >= 0).sort((a, b) => a - b); };
+    expect(look(6 * 10)).toEqual([8, 9, 10, 11]); expect(now().span).toEqual({ from: 8, to: 12 });
+    tell({ t: 'span', scene: 0, span: { from: 40, to: 42 } }); run(12); expect(look(6 * 6)).toEqual([40, 41]);
+    tell({ t: 'span', scene: 1, span: { from: 2, to: 4 } }); expect(look(6 * 6)).toEqual([40, 41]);
+    tell({ t: 'span', scene: 0, span: null }); run(6 * 4); expect(look(6 * 8).every(r => r > 41)).toBe(true); expect(now().span).toBeNull();
+    tell({ t: 'loop', on: false }); tell({ t: 'span', scene: 0, span: null }); expect(now().loop).toBe(false);
+  });
+});
+
 describe('stopped', () => {
   /** a song whose notes ring on for many seconds once they are let go, on every voice */
   const long = (): TrkSong => {

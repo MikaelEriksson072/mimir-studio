@@ -486,13 +486,15 @@ export function alongSong(draw: (now: TrkNow, last: SongPlace | null, go: SongPl
   step();
   return { again: step, off: useTrkNow.subscribe(step) };
 }
-function soundsAt(now: Pick<TrkNow, 'mode' | 'scene' | 'row' | 'count' | 'loop' | 'ended'>, song: Pick<TrkSong, 'scenes' | 'loop'>, last: SongPlace | null): SongPlace | null {
+function soundsAt(now: Pick<TrkNow, 'mode' | 'scene' | 'row' | 'count' | 'loop' | 'ended'> & Partial<Pick<TrkNow, 'sounds'>>, song: Pick<TrkSong, 'scenes' | 'loop'>, last: SongPlace | null): SongPlace | null {
   if (now.mode !== 'song') return null;
   const row = now.row - (now.count < 2 ? 2 : 1);
   // (a scene of one row that goes round: the row read next is always its first)
   if (song.scenes[now.scene]?.rows === 1 && !now.ended && (now.loop || (song.loop === now.scene && now.scene === song.scenes.length - 1))) return { scene: now.scene, row: 0 };
   // (the song is over once its last row is read: that one still sounds)
   if (now.ended) { const scene = song.scenes.length - 1; return !last ? null : now.row === 0 ? { scene, row: Math.max(0, song.scenes[scene].rows + row) } : now.count < 2 ? last : null; }
+  // (a part of a scene that goes round: the row before the one that is read next is not the one that sounds)
+  if (now.sounds !== undefined && now.sounds >= 0) return { scene: now.scene, row: now.sounds };
   if (row >= 0) return { scene: now.scene, row };
   const from = now.loop ? [now.scene] : [now.scene - 1, ...(song.loop === now.scene ? [song.scenes.length - 1] : [])].filter(i => i >= 0);
   if (!last || !from.length) return null;

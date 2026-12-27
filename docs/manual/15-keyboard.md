@@ -379,7 +379,7 @@ With the SidTracker tab shown, the keys are the tracker's wherever the focus is.
 |---|---|
 | `Z` `S` `X` `D` `C` … `M`, `Q` `2` `W` `3` `E` … `P` | play notes, the second row an octave up |
 | `,` / `.` | an octave down / up |
-| `Space` | play, stop (in the piano roll: the scene round and round; in Live: where a clip would start; twice: at once) |
+| `Space` | play, stop (in the piano roll: the scene, or the part of it you picked, round and round; in Live: where a clip would start; twice: at once) |
 | `F1` / `F2` | play from the start / from the scene (in Edit and the piano roll) |
 | `Shift+Space` | play from the cursor (in Edit) or from the line (in the piano roll) |
 | `Ctrl+Space` | play the scene round and round; in Live, on or off that the song goes on by itself |

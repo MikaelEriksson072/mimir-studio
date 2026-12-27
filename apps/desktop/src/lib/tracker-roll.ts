@@ -10,11 +10,11 @@ import type { KeyboardEvent as RKeyboardEvent } from 'react';
 import { create } from 'zustand';
 import {
   CMD, NOTE_MAX, NOTE_OFF, PATTERN_ROWS_MAX, trkBlocks, trkBlocksInstrument, trkChannels, trkClipIn, trkCopyBlocks, trkDoublePattern, trkDrawBlock, trkEffects, trkEraseBlocks, trkHeard, trkJoinBlocks, trkMoveBlocks, trkNewPatternIn, trkPaintBlocks, trkPasteBlocks, trkQuantize, trkResizePattern, trkRingsInto, trkRollIn,
-  trkSampleMs, trkSetRows, trkSizeBlocks, trkSpan, trkSplitBlock, trkUniquePattern, trkVoices, type TrkBlock, type TrkBlockClip, type TrkClip, type TrkHeard, type TrkLong, type TrkQuantized, type TrkRolled, type TrkRollIn, type TrkRow, type TrkSong,
+  trkSampleMs, trkSetRows, trkSizeBlocks, trkSpan, trkSpanIn, trkSplitBlock, trkUniquePattern, trkVoices, type TrkBlock, type TrkBlockClip, type TrkClip, type TrkHeard, type TrkLong, type TrkQuantized, type TrkRolled, type TrkRollIn, type TrkRow, type TrkSong,
 } from '@mimir/core';
 import { do_, edit, editDone, editHeld, redo, setPref, trk, TRK_VIEWS, undo, useTracker, useTrkNow, writing, type TrackerState, type TrkView } from '../store/tracker';
 import { openPresets, trySound, tryOver } from './tracker-bring';
-import { cutAt, gridRows, hitNote, lineBefore, lineOf, noteAt, rollGrids, sayLength, sayNote, snap, type RollHit } from './tracker-roll-view';
+import { cutAt, gridRows, hitNote, lineBefore, lineOf, noteAt, rollGrids, rowOn, sayLength, sayNote, snap, type RollHit } from './tracker-roll-view';
 import type { FxGrip, FxPlace } from './tracker-roll-fx';
 import { cmdOf, goScene, goTo, letFree, notesPasted, pickVoice, sayMoved, sayRows, useTrkEdit, type PopAt } from './tracker-typing';
 import { trkChannelName, trkUi } from './tracker-ui';
@@ -48,10 +48,12 @@ export interface RollState {
   /** counts the times another scene, voice or song was shown: what is seen of the keys is chosen anew then; and the songs
    *  that were opened */
   shown: number; opened: number;
+  /** the bars over the notes are pointed at */
+  bars: boolean;
   /** all of the scene is seen, or a bar of it: it can be seen from no further away, or no closer */
   whole: boolean; near: boolean;
 }
-export const useRoll = create<RollState>(() => ({ tool: 'draw', at: [], len: 0, hit: 0, held: false, over: null, frame: null, said: null, ahead: null, fx: -1, box: null, grip: null, lane: null, by: -1, tip: null, shown: 0, opened: 0, whole: true, near: false }));
+export const useRoll = create<RollState>(() => ({ tool: 'draw', at: [], len: 0, hit: 0, held: false, over: null, frame: null, said: null, ahead: null, fx: -1, box: null, grip: null, lane: null, by: -1, tip: null, shown: 0, opened: 0, bars: false, whole: true, near: false }));
 const roll = useRoll.getState, put = (p: Partial<RollState>): void => useRoll.setState(p);
 /** Said at the foot until something else is done, and at most for this long, ms: then it tells again what the mouse does.
  *  What offers something to press stays. */
@@ -523,7 +525,7 @@ export function rollType(note: number): void {
   write(t, r, 'Write a note'); editDone(); mark([]);
   if (over && (h.samples ? over.ins !== sample : over.note !== at)) say(sayGone(t, r));
   const step = len === Infinity ? song.beat : len;
-  goLine((cursor.row + step) % h.long); see([row]); seeLine();
+  goLine(rowOn(cursor.row, step, h.long, trkSpanIn(trk().ranges[h.scene], h.long))); see([row]); seeLine();
 }
 /** the note that sounds at the line ends there; while the song plays, where that is */
 function endNote(): void {

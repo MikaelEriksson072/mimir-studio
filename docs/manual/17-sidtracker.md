@@ -335,8 +335,8 @@ callouts:
    shows all of it. The last button shows the instrument's designer (`F7`), which is folded away here until you ask for
    it.
 8. **The whole scene, small** — drag its frame to go to another place, or an end of the frame to see more or less.
-9. **The bars** — click to put the line there. Notes you play on the keys are written at the line. Double-click plays
-   from there.
+9. **The bars** — click to put the line there. Notes you play on the keys are written at the line. The left button is
+   also where [a part of the scene](#play-a-part-of-the-scene) begins, and the right one where it ends.
 10. **The keys** — press them to hear a note, or slide over them. The wheel goes to higher and lower notes, with
     `Shift` along the scene. A chip at the edge says when there are notes higher up or further down; click it to go
     there.
@@ -484,11 +484,47 @@ A slide can only go so far in a short time. When it does not come all the way, t
 
 ### Play as you draw
 
-- `Space` plays the scene round and round, and the view goes along, a page at a time. As soon as you click in it, it
+- `Space` plays the scene round and round, or [a part of it](#play-a-part-of-the-scene), and the view goes along, a page
+  at a time. As soon as you click in it, it
   stays where you are. **Follow the song** (`F8`) lets it go along again.
 - With **Write notes** (`F4`) on, what you play on the keys while the song goes is written where it sounds. A voice with
   no pattern gets one. With the song stopped a note is written at the line, which goes on by its length.
 - `1`, `=` or `CapsLock` ends the note at the line, and `Backspace` takes the one before the line away.
+
+### Play a part of the scene
+
+Pick some bars, and they go round and round by themselves, to be heard again and again or played over until they are
+right.
+
+<!-- shot: sidtracker-range
+setup: window 1480 × 920; the demo song, scene 3, stopped; Piano roll; voice 3; the left button on bar 2, the right one on bar 4
+area: the upper half of the piano roll
+callouts:
+1. where it begins
+2. where it ends
+3. all of the scene again
+4. the same in the whole scene
+5. what does not go round
+-->
+![Bars 2 and 3 of a scene picked in the piano roll](images/sidtracker-range.png)
+
+1. **Where it begins** — click on the bars with the left button. The line goes there too.
+2. **Where it ends** — click with the right button. To move an end, click again or drag.
+3. **All of the scene again** — a click takes the part away.
+4. **The whole scene, small** — has the part in green too.
+5. **What does not go round** — is darker. You can draw there as before.
+
+- `Space` plays the part round and round, and so do **Play** and the loop button in the bar. A double-click on the bars
+  plays from there to the end of the part.
+- What you play on the keys is written in the part. A key you hold over its end makes a note to the end, and not one that
+  goes on at the beginning. With the song stopped, the line goes round in the part too.
+- Both ends go by the grid, and stop at a beat when you are near one. Hold `Alt` for any row, or click on a bar's number.
+- You can set it while it plays. If the song is outside of the new part, it goes to its beginning with the next row.
+- `Ctrl+Space` still plays all of the scene, and `F1`, `F2` and `Shift+Space` the song.
+- Each scene has a part of its own. It is not saved in the song.
+
+Every round sounds the same: notes that still sound at the end of the part are let go there, and the instruments, the
+speed and the volume are those that the scene has where the part begins.
 
 ### What the drawing tells
 
@@ -1089,7 +1125,8 @@ palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work
 
 | Key | What it does |
 |---|---|
-| `Space` | play the scene round and round, stop |
+| `Space` | play the scene round and round, or the part of it that is picked on the bars; stop |
+| `Ctrl+Space` | play all of the scene round and round |
 | `←` `→` | the marked notes a line of the grid; none marked: the line |
 | `↑` `↓` | the marked notes a semitone (with `Shift`: an octave); none marked: scroll |
 | `Shift+←` / `Shift+→` | the marked notes shorter / longer; none marked: the next note |

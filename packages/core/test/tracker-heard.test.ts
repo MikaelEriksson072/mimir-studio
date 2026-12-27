@@ -305,6 +305,25 @@ describe('an edit as the song plays', () => {
     }
     expect(sounding).toBeGreaterThan(1000); expect(hung).toBeLessThan(3);
   });
+  it('nor in a part of a scene that goes round', () => {
+    let sounding = 0, hung = 0;
+    for (let seed = 0; seed < 5000; seed++) {
+      const d = dice(seed * 17 + 3), s = randomSong(d), scene = d.n(s.scenes.length), { rows, cells } = s.scenes[scene], from = d.n(rows - 1), span = { from, to: Math.min(rows, from + 2 + d.n(6)) }, ch = d.n(2);
+      const play = (q: TrkSong, frames: number) => { const e = new TrkEngine(q); e.play(scene, from, true, span); for (let f = 0; f < frames; f++) e.tick(); return e as unknown as Omit<TrkEngine, 'x'> & { gate: Uint8Array; next: TrkRow[] }; };
+      const to = 3 + d.n((span.to - from) * 3 * s.speed[0]), e = play(s, to), cell = cells[ch];
+      if (!e.span || !cell || !e.gate[ch]) continue;
+      const how = trkRollIn(s, scene, ch), was = s.patterns[cell.pattern].rows, all = trkBlocks(was, how).filter(b => b.row < how.played!);
+      if (!all.length) continue;
+      const at = [d.of(all).row], did = [() => trkEraseBlocks(was, at, how), () => longer(was, at, -1 - d.n(6), how), () => trkMoveBlocks(was, at, { by: d.n(13) - 6 }, how)][d.n(3)](), now = trkSetRows(s, cell.pattern, did.rows);
+      if (now === s) continue;
+      const o = play(now, to);
+      e.setSong(now); sounding++;
+      let n = 0;
+      for (let f = 0; f < 300; f++) { e.tick(); o.tick(); if (e.count === e.rowFrames - 1 && e.next[ch].note) break; if (e.gate[ch] && !o.gate[ch]) n++; }
+      if (n > 2 * s.speed[0]) hung++;
+    }
+    expect(sounding).toBeGreaterThan(500); expect(hung).toBe(0);
+  });
   it('knows the pitches of a cell that is moved', () => {
     const s = songOf([rows(8, { 0: 'B-6 01 ...', 2: 'G-0 01 ...' })], [[8, 0]]);
     s.scenes[0].cells[0]!.transpose = 5;

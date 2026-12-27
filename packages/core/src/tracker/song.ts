@@ -125,6 +125,14 @@ export interface TrkSample {
 /** a channel's pattern in a scene: its number, and the semitones all its notes are moved */
 export interface TrkCell { pattern: number; transpose: number }
 export interface TrkScene { name: string; rows: number; cells: (TrkCell | null)[] }
+/** Rows of a scene that go round by themselves: from one up to another, which is not one of them (Infinity: to the scene's
+ *  end, wherever that is). No part of the song: it is how it is worked on. */
+export interface TrkSpan { from: number; to: number }
+/** what a span is in a scene of so many rows (null: all of the scene goes round) */
+export function trkSpanIn(s: TrkSpan | null | undefined, rows: number): TrkSpan | null {
+  const from = Math.max(0, s?.from ?? 0), to = Math.min(rows, s?.to ?? rows);
+  return from < to && (from > 0 || to < rows) ? { from, to } : null;
+}
 
 export interface TrkSong {
   format: typeof TRK_FORMAT; version: number;

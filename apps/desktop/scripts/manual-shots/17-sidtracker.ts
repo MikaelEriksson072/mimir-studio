@@ -209,6 +209,31 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'sidtracker-range',
+    start: 'empty',
+    setup: async ({ page }) => {
+      await demoSong(page);
+      await page.getByRole('option', { name: /^Scene 3, / }).click({ position: { x: 14, y: 30 } });
+      await bar(page).getByRole('button', { name: 'Piano roll', exact: true }).click();
+      await page.getByRole('group', { name: 'Voices' }).getByRole('button', { name: /^Voice 3/ }).click();
+      await page.waitForTimeout(300);
+      const number = page.locator('.trk-rv-ruler span');
+      await number.nth(1).click({ position: { x: 7, y: 8 } });
+      await number.nth(3).click({ position: { x: 7, y: 8 }, button: 'right' });
+      await page.locator('.trk-rf').hover();
+      await page.waitForTimeout(400);
+    },
+    area: page => [page.locator('.trk-rs'), page.locator('.trk-rv-ruler'), page.locator('.trk-rv-keys i', { hasText: 'C4' })],
+    pad: 28,
+    callouts: [
+      { at: page => page.locator('.trk-rv-ruler > em'), place: 'left', bare: true },
+      { at: page => page.locator('.trk-rv-ruler span').nth(3), place: 'right', bare: true },
+      { at: page => page.getByRole('button', { name: 'Play all of the scene again' }), place: 'left' },
+      { at: page => page.locator('.trk-rs > u'), place: 'right' },
+      { at: page => page.locator('.trk-rn').nth(1), place: 'top' },
+    ],
+  },
+  {
     name: 'sidtracker-scenes',
     start: 'empty',
     size: [1480, 1000],

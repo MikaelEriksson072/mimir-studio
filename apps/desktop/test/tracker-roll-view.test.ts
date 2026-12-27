@@ -2,7 +2,7 @@
  * grid's lines, what is under the pointer, and lengths in plain words. */
 import { describe, expect, it } from 'vitest';
 import { noteOf, type TrkHeard } from '@mimir/core';
-import { cutAt, fitLines, gridRows, hitNote, LINE_MAX, LINE_MIN, lineBefore, hideBit, lineOf, noteAt, NOTE_LEAST, pageFor, rollGrids, sayLength, sayNote, seenRows, snap, zooms } from '../src/lib/tracker-roll-view';
+import { cutAt, fitLines, gridRows, hitNote, LINE_MAX, LINE_MIN, lineBefore, hideBit, lineOf, noteAt, NOTE_LEAST, pageFor, rollGrids, rowOn, sayLength, sayNote, seenRows, snap, zooms } from '../src/lib/tracker-roll-view';
 
 const n = (s: string): number => noteOf(s)!;
 const heard = (at: number, to: number, note: number): TrkHeard => ({ at, to, note, ins: 1, row: at, round: 0, tied: false, from: 0, on: false, f: 0, bends: [], swings: [] });
@@ -20,6 +20,14 @@ describe('what is seen of the scene', () => {
     expect(pageFor(0, 64, 64, 128, 16)).toBe(0); expect(pageFor(90, 0, 64, 64, 16)).toBe(0);
   });
   it('has the samples hidden by the same bit however many voices there are', () => { expect([hideBit(0, 3), hideBit(3, 3), hideBit(3, 6), hideBit(6, 6)]).toEqual([1, 128, 8, 128]); });
+});
+
+describe('notes one after the other', () => {
+  it('go round in the scene, and in the part of it that goes round when they are in that', () => {
+    expect([0, 10, 62].map(r => rowOn(r, 4, 64, null))).toEqual([4, 14, 2]);
+    expect([16, 28, 31].map(r => rowOn(r, 4, 64, { from: 16, to: 32 }))).toEqual([20, 16, 19]); expect([4, 12, 32, 62].map(r => rowOn(r, 4, 64, { from: 16, to: 32 }))).toEqual([8, 16, 36, 2]);
+    expect(rowOn(2, 4, 64, { from: 0, to: 4 })).toBe(2); expect(rowOn(16, 40, 64, { from: 16, to: 32 })).toBe(24);
+  });
 });
 
 describe('what is seen of the keys', () => {

@@ -14,9 +14,11 @@
  * The song can be changed as it plays (setSong): the notes that sound go on where they are in the instrument's new
  * curves and steps, and one that is taken away, or ends before where the song is now, is let go. Beside the song's own
  * order it plays live: any pattern of the grid on any channel, started when the bar comes round, notes played by hand
- * over it, the last rows held in a loop, a filter swept by hand.
+ * over it, the last rows held in a loop, a filter swept by hand. And a scene that goes round can do so with a part of its
+ * rows (a span): each round of it sounds the same, so a note that is on at its end is let go there, and the instruments,
+ * the speed and the volume are those that the scene has where the part begins.
  */
-import { CMD, LATE_MAX, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkBends, trkFrequencies, trkShared, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkStep } from './song';
+import { CMD, LATE_MAX, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkBends, trkFrequencies, trkShared, trkSpanIn, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkSpan, type TrkStep } from './song';
 
 /** the frames before a row its notes are read, and the gate let go for a new one */
 export const RESTART_FRAMES = 2;
@@ -24,6 +26,8 @@ const NO_ROW: TrkRow = { note: 0, ins: 0, cmd: 0, arg: 0 };
 const OFF_ROW: TrkRow = { note: NOTE_OFF, ins: 0, cmd: 0, arg: 0 };
 /** what is left of a row whose note is not played: a command that is for more than its own voice */
 const shared = (r: TrkRow): TrkRow => (trkShared(r.cmd) ? { note: 0, ins: 0, cmd: r.cmd, arg: r.arg } : NO_ROW);
+/** a row that is come to from another place than the one before it: what sounds there is let go, if no note begins */
+const letGoAt = (r: TrkRow): TrkRow => (r.note ? r : { ...r, note: NOTE_OFF });
 /** the place a thing of a list has in the list as it is now: another one when it was moved, the same when it was changed */
 const placeNow = <T>(was: readonly T[], now: readonly T[], i: number): number => { const k = now[i] === was[i] ? i : now.indexOf(was[i]); return k < 0 ? i : k; };
 /** The number a pattern of the song before has now (-1: it is gone); `digi`: for the samples' channel. */
@@ -74,6 +78,17 @@ export class TrkEngine {
   clock = 0; count = RESTART_FRAMES;
   /** the clock as the scene was come to: the rows read since then are its own */
   private came = 0;
+  /** the rows of the scene that go round while it does (null: all of them) */
+  private part: TrkSpan | null = null;
+  /** the scene's rows that were read last, and before that (-1: none was) */
+  private went: [number, number] = [-1, -1];
+  /** The row read next is come to from another place than the one before it, the end of the part above all: so many rows on
+   *  from the one that would have come (null: that one comes). `turned`: the row read last was such a one */
+  private turn: number | null = null; private turned = false;
+  /** the times that was so, and the row of the scene that would have come the last time */
+  round = 0; private instead = 0;
+  /** a row has set the speed */
+  private sped = false;
   /** the clips start as the clock comes to a multiple of this many rows */
   quantize = 16;
   /** live: a scene that was started goes on to the next one after its rows */
@@ -191,6 +206,34 @@ export class TrkEngine {
   get waitingScene(): number { return this.liveNext; }
   /** whether the last rows are held in a loop, and how many */
   get held4(): number { return this.hold?.rows ?? 0; }
+  /** the part of the scene that goes round (null: all of it does, or the song goes on) */
+  get span(): TrkSpan | null { return this.mode === 'song' && this.loopScene && !this.ended ? trkSpanIn(this.part, this.s.scenes[this.scene].rows) : null; }
+  /** the scene's row that sounds, in the scene it plays now (-1: none yet) */
+  get rowNow(): number { const n = this.count < RESTART_FRAMES ? 1 : 0; return this.mode === 'song' && this.clock - this.came > n ? this.went[n] : -1; }
+  /** The part of a scene that goes round (null: all of it), if that is the scene that is played. Where that is outside of it
+   *  the part begins with the next row. */
+  setSpan(scene: number, span: TrkSpan | null): void { if (this.mode === 'song' && scene === this.scene) { this.part = span; this.intoSpan(); } }
+  /** the row read next is one of the part */
+  private intoSpan(): void {
+    const p = this.span;
+    if (!p || (this.row >= p.from && this.row < p.to)) return;
+    if (this.turn === null) this.instead = this.row;
+    this.turn = (this.turn ?? 0) + p.from - this.row; this.row = p.from;
+  }
+  /** What the scene's rows before this one have set: each channel's instrument, for a note that names none, the speed and
+   *  the volume. */
+  private asAt(row: number): void {
+    const { patterns, scenes, speed, volume } = this.s;
+    let frames = 0, loud = volume;
+    for (let k = 0; k < row; k++) scenes[this.scene].cells.forEach((c, ch) => {
+      const r = c && patterns[c.pattern].rows[k % patterns[c.pattern].rows.length];
+      if (!r) return;
+      if (r.ins) { if (ch < this.nv) this.pick[ch] = r.ins; else if (r.note && r.note <= NOTE_MAX) this.digiCur = r.ins; }
+      if (r.cmd === CMD.speed) frames = r.arg; else if (r.cmd === CMD.volume) loud = r.arg & 15;
+    });
+    if (frames) this.speed = [frames, frames]; else if (this.sped) this.speed = [speed[0], speed[1]];
+    this.volume = loud;
+  }
 
   // ---- the song ------------------------------------------------------------------------------------------------------
   /** The song as it is now: what sounds goes on in it. (`speed` and `volume` are taken when they were changed.) */
@@ -204,10 +247,13 @@ export class TrkEngine {
     const cells = was.scenes[this.scene].cells;
     if (song.scenes !== was.scenes) {
       const to = (i: number) => placeNow(was.scenes, song.scenes, i);
+      // (the scene that went round is gone, and another one has its place)
+      if (song.scenes.length !== was.scenes.length && !song.scenes.includes(was.scenes[this.scene])) this.part = null;
       this.scene = to(this.scene); this.liveScene = to(this.liveScene); this.liveNext = to(this.liveNext);
     }
     if (this.scene >= song.scenes.length) { this.scene = 0; this.row = 0; this.came = this.clock; }
     if (this.row >= song.scenes[this.scene].rows) { this.row = 0; this.came = this.clock; }
+    this.intoSpan();
     // (a channel whose pattern was taken away lets its note go)
     if (this.mode === 'song' && was.sids === song.sids) for (let ch = 0; ch <= this.nv; ch++) if (cells[ch] && !song.scenes[this.scene].cells[ch]) this.letGo[ch] = 1;
     const had = [this.now, this.coming, this.born].map(x => x.slice());
@@ -225,9 +271,9 @@ export class TrkEngine {
   /** A channel that had no pattern in the scene and has one now is in it where the others are in theirs: what the hand plays
    *  is written there, from the row that sounds. */
   private comeIn(ch: number): void {
-    const { cells, rows } = this.s.scenes[this.scene], cell = cells[ch], read = this.count < RESTART_FRAMES;
+    const cell = this.s.scenes[this.scene].cells[ch], read = this.count < RESTART_FRAMES;
     if (!cell) return;
-    const back = (n: number): TrkPlace | null => (n > this.clock - this.came ? null : { pattern: cell.pattern, row: this.inside({ cell, row: (this.row - n + 2 * rows) % rows }) });
+    const back = (n: 1 | 2): TrkPlace | null => (n > this.clock - this.came ? null : { pattern: cell.pattern, row: this.inside({ cell, row: this.went[n - 1] }) });
     this.now[ch] ??= back(read ? 2 : 1);
     if (read) this.coming[ch] ??= back(1);
   }
@@ -255,7 +301,9 @@ export class TrkEngine {
    *  one that is moved, but has begun by then, goes on. And a row that is read already is as it is now. `cells`: those of the
    *  scene before, `had`: the places (`now`, `coming`, `born`) as they were numbered then. */
   private rewritten(was: TrkSong, cells: readonly (TrkCell | null)[], had: readonly (readonly (TrkPlace | null)[])[]): void {
-    const { patterns, scenes } = this.s, read = this.count < RESTART_FRAMES;
+    const { patterns, scenes } = this.s, read = this.count < RESTART_FRAMES, { span, rowNow } = this;
+    /** the rows before the one that sounds that were played in this round of the part that goes round */
+    const since = span && rowNow >= span.from ? rowNow - span.from : Infinity;
     for (let ch = 0; ch <= this.nv; ch++) {
       const digi = ch === this.nv, own = this.mode === 'song' && this.row > 0 ? scenes[this.scene].cells[ch] : null;
       // (the scene can have been given a pattern of its own in the same edit)
@@ -266,14 +314,14 @@ export class TrkEngine {
         return { rows, row: Math.min(p.row, rows.length - 1), old, other: rows !== old };
       });
       // (a note the hand has played in its place, or a key is held over, is not there any more: it does not come back)
-      if (read && next?.other) { const r = next.rows[next.row]; if (this.next[ch].note || ((r.note === NOTE_OFF || (!r.note && r.cmd === CMD.cut)) && !this.held[ch])) this.next[ch] = r; }
+      if (read && next?.other) { const r = next.rows[next.row]; if (this.next[ch].note || ((r.note === NOTE_OFF || (!r.note && r.cmd === CMD.cut)) && !this.held[ch])) this.next[ch] = this.turned && !digi && !this.held[ch] ? letGoAt(r) : r; }
       const waits = !digi && this.lag[ch] > 0, late = read ? next : here;
       if (waits && late?.other) { const r = late.rows[late.row]; if (r.note && r.note <= NOTE_MAX) this.late[ch] = r; else this.lag[ch] = 0; }
       if (!(here?.other || from?.other) || this.held[ch] || !from || !(digi ? this.digi.sample >= 0 : this.gate[ch])) continue;
       // back from the row that is played: a note that begins there sounds, unless something ends it on the way
       const cut = (r: TrkRow): boolean => r.cmd === CMD.cut && !(digi ? this.digiCut : this.cut[ch]), ends = (r: TrkRow): boolean => cut(r) || r.note === NOTE_OFF;
       let on: boolean | null = here ? null : true;
-      for (let i = here ? here.row - (waits && this.lag[ch] && !read ? 1 : 0) : -1; i >= 0 && on === null; i--) { const r = here!.rows[i]; if (ends(r)) on = false; else if (r.note) on = true; }
+      for (let i = here ? here.row - (waits && this.lag[ch] && !read ? 1 : 0) : -1; i >= 0 && i >= here!.row - since && on === null; i--) { const r = here!.rows[i]; if (ends(r)) on = false; else if (r.note) on = true; }
       // (it began before that: in the pattern's round before this one, or in another pattern; what would have ended it there
       // was never come to, for a scene broke the pattern off)
       if (on === null) {
@@ -349,15 +397,18 @@ export class TrkEngine {
     this.digi = { sample: -1, note: 49, serial: this.digi.serial + 1 }; this.digiCut = 0; this.digiCur = 1;
     this.speed = [this.s.speed[0], this.s.speed[1]]; this.volume = this.s.volume;
     this.count = RESTART_FRAMES; this.parity = 0; this.clock = 0; this.hold = null; this.ended = false; this.phase = 0; this.came = 0;
+    this.went = [-1, -1]; this.turn = null; this.turned = this.sped = false;
   }
 
   // ---- playing -------------------------------------------------------------------------------------------------------
-  /** The song from a scene and a row of it. */
-  play(scene = 0, row = 0, loopScene = false): void {
+  /** The song from a scene and a row of it; `span`: with `loopScene`, the part of the scene that goes round. */
+  play(scene = 0, row = 0, loopScene = false, span: TrkSpan | null = null): void {
     this.reset();
     this.clip.fill(null); this.queued.fill(null); this.liveScene = this.liveNext = -1;
     this.scene = Math.max(0, Math.min(this.s.scenes.length - 1, scene)); this.row = Math.max(0, Math.min(this.s.scenes[this.scene].rows - 1, row));
-    this.phase = this.row; this.loopScene = loopScene; this.mode = 'song';
+    this.phase = this.row; this.loopScene = loopScene; this.part = span; this.mode = 'song';
+    // (from the middle of a scene the rows are as long as they are there, every other one with swing)
+    this.parity = this.row & 1; this.asAt(this.row);
   }
   /** Everything let go; the notes die away as their release has it. */
   stop(): void {
@@ -415,12 +466,24 @@ export class TrkEngine {
    *  `once`: the pattern's own note there is let by once, as the hand has just played it. */
   nearest(ch: number, once = false): TrkPlace | null {
     if (this.mode === 'stop') return null;
-    if (this.count * 2 > this.rowFrames && this.now[ch]) { if (once && ch < this.nv) this.lag[ch] = 0; return this.now[ch]; }
+    if (this.inRow(ch)) { if (once && ch < this.nv) this.lag[ch] = 0; return this.now[ch]; }
     // (a scene's last row is read and the channel has no pattern there: it may have one in the scene that comes)
     const read = this.count < RESTART_FRAMES && !!(this.coming[ch] || this.now[ch]), p = read ? this.coming[ch] : this.ahead(ch);
     // (a row that is read already is let by here, and the one after it is not)
     if (p && once) { if (!read) this.skip[ch] = 1; else if (this.next[ch].note) { this.next[ch] = shared(this.next[ch]); if (ch < this.nv) this.lag[ch] = 0; } }
     return p ?? this.now[ch];
+  }
+  /** the row that sounds is the nearest one */
+  private inRow(ch: number): boolean { return this.count * 2 > this.rowFrames && !!this.now[ch]; }
+  /** the nearest row is one that is not read yet, and is come to from the end of the part that goes round */
+  private overEnd(ch: number): boolean { return this.turn !== null && !this.inRow(ch) && !(this.count < RESTART_FRAMES && (this.coming[ch] || this.now[ch])); }
+  /** the round of the part that goes round which the nearest row (`nearest`) is in */
+  nearestRound(ch: number): number { return this.round + (this.overEnd(ch) ? 1 : 0); }
+  /** The row of a channel's pattern after the last one before the part went round, or goes round now: there a note is over
+   *  that was on till then (null: the scene ends with the part). */
+  pastEnd(ch: number): TrkPlace | null {
+    const { cells, rows } = this.s.scenes[this.scene], cell = this.mode === 'song' && this.instead < rows ? cells[ch] : null;
+    return cell && { pattern: cell.pattern, row: this.inside({ cell, row: this.instead }) };
   }
 
   /** the place a channel reads next */
@@ -438,7 +501,10 @@ export class TrkEngine {
 
   /** the rows of all channels that come next, and the place moved on past them */
   private readRows(): void {
-    const { patterns, scenes } = this.s, live = this.mode === 'live', last = this.nv;
+    const { patterns, scenes } = this.s, live = this.mode === 'live', last = this.nv, turned = this.turned = !live && this.turn !== null;
+    // (the row has the length and the place in the bar that it has in the scene)
+    if (turned) { const by = this.turn!; this.round++; this.phase += by; if (by & 1) this.parity ^= 1; this.asAt(this.row); }
+    this.turn = null;
     if (live) {
       const idle = this.clip.every(c => !c), bar = this.clock % this.quantize === 0;
       // (all that plays is told to stop: the scene after it does not begin in its place)
@@ -458,6 +524,9 @@ export class TrkEngine {
       let r = NO_ROW;
       if (p) r = patterns[p.pattern].rows[p.row];
       else if (again || this.letGo[ch] || (!live && this.row === 0)) r = OFF_ROW;
+      // (each round of a part of a scene is as the first: what sounds at its end is over there. A sample that does not go
+      // round has an end of its own)
+      if (turned && !again && (ch < last || this.s.samples[this.digi.sample]?.loop >= 0)) r = letGoAt(r);
       // (rows held over a channel that has no pattern any more: its note is let go after them)
       this.letGo[ch] = again && !under ? 1 : 0;
       this.coming[ch] = p; read.push(x && p && { cell: x.cell, row: p.row });
@@ -473,11 +542,13 @@ export class TrkEngine {
     if (this.hold && !again) this.hold.had[(this.clock - this.hold.from) % this.hold.rows] = read;
     if (live) { for (const c of this.clip) if (c) c.at = (c.at + 1) % (patterns[c.cell.pattern].rows.length * 256); this.liveRow++; }
     else if (!this.ended) {
-      if (++this.row >= scenes[this.scene].rows) {
+      this.went = [this.row++, this.went[0]];
+      if (this.span) this.intoSpan();
+      else if (this.row >= scenes[this.scene].rows) {
         this.row = 0;
         const from = this.scene;
         if (!this.loopScene) { if (this.scene + 1 < scenes.length) this.scene++; else if (this.s.loop >= 0) this.scene = this.s.loop; else this.ended = true; }
-        if (this.scene !== from) this.came = this.clock + 1;
+        if (this.scene !== from) { this.came = this.clock + 1; this.part = null; }
       }
     } else this.row = 1;
     this.clock++;
@@ -615,7 +686,7 @@ export class TrkEngine {
       case CMD.filter: this.res[s] = a >> 4; this.mod[s] = a & 7; if (a & 7) this.route[s] |= 1 << (v % 3); else this.route[s] &= ~(1 << (v % 3)); break;
       case CMD.volume: this.volume = a & 15; break;
       case CMD.cut: if (a) this.cut[v] = a; else this.gate[v] = 0; break;
-      case CMD.speed: this.speed = [a, a]; break;
+      case CMD.speed: this.speed = [a, a]; this.sped = true; break;
     }
   }
 
@@ -746,7 +817,7 @@ export class TrkEngine {
     if (r.note === NOTE_OFF) this.stopSample();
     else if (r.note) { this.startSample(r.note, r.ins); this.born[this.nv] = this.coming[this.nv]; }
     if (r.cmd === CMD.volume) this.volume = r.arg & 15;
-    else if (r.cmd === CMD.speed) this.speed = [r.arg, r.arg];
+    else if (r.cmd === CMD.speed) { this.speed = [r.arg, r.arg]; this.sped = true; }
     else if (r.cmd === CMD.cut) { if (r.arg) this.digiCut = r.arg; else this.stopSample(); }
   }
 }

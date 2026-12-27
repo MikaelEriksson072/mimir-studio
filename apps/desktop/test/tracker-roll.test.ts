@@ -7,7 +7,7 @@ vi.mock('../src/lib/tracker-audio', () => ({ trkDo: vi.fn(), trkHooks: vi.fn(), 
 
 import type { KeyboardEvent as RKeyboardEvent } from 'react';
 import { CMD, emptyRow, newInstrument, newPattern, newScene, newSong, NOTE_OFF, noteOf, trkAssignPattern, trkNewPatternIn, trkResizePattern, trkSetRows, trkUniquePattern, type TrkRow, type TrkSong } from '@mimir/core';
-import { edit, editDone, editRow, openTrkSong, redo, savedTrkSong, setPref, trk, undo, useTrkNow } from '../src/store/tracker';
+import { edit, editDone, editRow, openTrkSong, redo, savedTrkSong, setPref, setRange, trk, undo, useTrkNow } from '../src/store/tracker';
 import { trkDo } from '../src/lib/tracker-audio';
 import { handOff, handOn, trackerSeen } from '../src/lib/tracker-keys';
 import { goLine, goView, heardIn, howIn, longerScene, nextLengths, nextView, rollAhead, rollBlocks, rollCancel, rollCopy, rollDouble, rollDown, rollDuplicate, rollErase, rollFill, rollHere, rollHint, rollInstrument, rollJoin, rollKey, rollLonger, rollMark, rollMarkAll, rollMenu, rollMove, rollNudge, rollOver, rollPage, rollPaste, rollQuantize, rollSize, rollType, rollUp, setTool, stepLen, writerView, useRoll, type RollMods } from '../src/lib/tracker-roll';
@@ -423,6 +423,7 @@ describe('notes from the note keys', () => {
     scene(0, { cells: [{ pattern: 0, transpose: 24 }, null, null, null] }); const was = trk().song, why = 'C1 cannot be written here: the scene plays this pattern 24 semitones higher', low = n('C-1');
     goLine(8); rollType(low); expect([said(), trk().cursor.row]).toEqual([why, 8]); key('Escape'); click(4, low); expect(said()).toBe(why); setTool('paint'); drag([4, low], [12, low]); expect([said(), trk().song, st().held]).toEqual([why, was, false]);
   });
+  it('go round in the rows that are played, and not from outside of them', () => { setRange(0, { from: 8, to: 16 }); goLine(12); rollType(C4); expect(trk().cursor.row).toBe(8); goLine(4); rollType(C4); rollType(C4); expect(trk().cursor.row).toBe(12); setRange(0, null); goLine(12); rollType(C4); expect(trk().cursor.row).toBe(16); });
   it('not with recording off', () => { trk().set({ record: false }); rollType(C4); expect(text()).toBe(''); });
   it('Backspace takes the last one back, and 1 ends the one that sounds at the line', () => { rollType(C4); rollType(C4 + 2); key('Backspace'); expect([text(), trk().cursor.row]).toEqual(['0:0/1 4:=', 4]); goLine(2); key('1', { code: 'Digit1' }); expect(text()).toBe('0:0/1 2:='); });
   it('1 also ends a note from the scene before, and one that sounds on from the pattern’s round before', () => {

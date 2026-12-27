@@ -9981,6 +9981,26 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
     spelas för hand skrivs på raden som ljuder. En röst utan mönster i scenen får ett med första noten (också i *Edit*,
     2026-12-26; förut försvann de tonerna utan ett ord), och motorn går in i det mitt i, där de andra rösterna är i sina
     (`TrkEngine.comeIn`). En not som tas bort eller görs kortare medan den ljuder släpps genast (`rewritten`).
+  - **En del av scenen** (2026-12-27; användaren: "Låt användaren sätta en play/record range i den övre tids linjen(se
+    bild). Vänster mus knapp sätter start och höger sätter slutet"). Takterna över noterna: vänster knapp sätter var delen
+    börjar (och linjen, som förut), höger var den slutar; båda går med pekaren så länge knappen hålls. En ände utan den
+    andra är scenens egen. En start efter slutet ger slutet scenens slut, ett slut före starten ger starten scenens
+    början, och dras den tillbaka är allt som när den togs. En start på rad 0 utan slut är hela scenen.
+    - **Platsen** (`barsRow`) är rutnätets linje före pekaren för en start och den närmaste för ett slut, slagets eller
+      taktens linje när pekaren är inom sex pixlar från den, taktens första rad på dess siffra, och med `Alt` varje rad.
+    - **`Space`, *Play* och slingan i raden** spelar delen runt, ett dubbelklick på takterna därifrån. `Ctrl+Space`,
+      arrangemangets meny och MCP har hela scenen, och `F1`, `F2` och `Shift+Space` låten, som förut. Den kan sättas
+      medan det spelar: står låten utanför börjar delen med nästa rad.
+    - **Varje varv låter likadant** (`TrkEngine`, `span`): det som ljuder vid delens slut släpps där (en sampling som går
+      runt också, en annan har ett eget slut), och instrumenten, farten och volymen är de som scenens rader före delen har
+      satt (`asAt`), också när låten startas mitt i en scen. Raderna har den längd och den plats i takten som i scenen.
+    - **Det som spelas för hand** hamnar i delen, för bara dess rader spelas. En tangent som hålls över slutet ger en not
+      som slutar där delen slutar (`===` på raden efter; ingen när det är scenens slut), och den skrivs inte vidare från
+      början. En not som slås an strax före varvet hamnar på delens första rad. Stoppad går linjen runt i delen.
+    - **Det syns** som ett grönt band över takterna och i den lilla scenen, och noterna utanför är mörkare; de går att rita
+      i som vanligt. Hörnet till vänster om takterna har en knapp som tar bort den. Foten säger vad `Space` spelar.
+    - Mina val, inte användarens ord: att det är ett varv och inte en gång igenom; att varje scen har sin egen del; att den
+      inte sparas i låten och inte är ett steg att ångra; att vänster knapp fortfarande flyttar linjen; färgen.
   - *Edit* och pianorullen har samma urklipp: det som kopierats i den ena läggs in i den andra, med samma toner och på
     samma avstånd. Ett klipps *Edit* i *Live* öppnar den av de två som användes senast.
   - **Valt bort**: styrka per not (SID:en har ingen; instrumentets envelop och kommandona 5 och 6 säger den), trioler,
@@ -10003,7 +10023,7 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
 
   | Tangent | *Edit* | *Live* |
   |---|---|---|
-  | `Space` | spelar från början (i pianorullen scenen runt), stoppar | startar scenen vid ramen när inget spelar; annars slutar allt på nästa *Start at*, och tryckt en gång till genast |
+  | `Space` | spelar från början (i pianorullen scenen runt, eller delen av den), stoppar | startar scenen vid ramen när inget spelar; annars slutar allt på nästa *Start at*, och tryckt en gång till genast |
   | `Shift+Space` / `Ctrl+Space` | från markören / scenen runt | – / *Goes on by itself* |
   | `F1` / `F2` | låten / scenen från början | inget: ett feltryck ska inte börja om en spelning |
   | `F3` / `Shift+F3` | till nästa vy (*Edit*, *Piano roll*, *Live*) / till den före | detsamma |

@@ -3,7 +3,7 @@
  * window has no room for is in the box of the last button. The dialogs of the song's file are drawn from here too. */
 import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isSidAddress, trkBpm, trkSetSids, type TrkSong } from '@mimir/core';
-import { do_, edit, editDone, playSong, redo, setPref, stopSong, trk, undo, useTracker, useTrkNow, type TrkView } from '../../store/tracker';
+import { do_, edit, editDone, loopSong, playSong, redo, setPref, stopSong, trk, undo, useTracker, useTrkNow, type TrkView } from '../../store/tracker';
 import { trkDry, trkScope } from '../../lib/tracker-audio';
 import { barBeat, bpmAt, bpmText, SECOND_SIDS, songName, speedOf, swingMax, swingPercent, TEMPO_FAST, TEMPO_SLOW, tempoOf, timeText } from '../../lib/tracker-bar';
 import { useTrkPresets } from '../../lib/tracker-bring';
@@ -12,6 +12,7 @@ import { addTrkToLibrary, exportTrk, newTrk, openTrk, openTrkDemo, openTrkRecent
 import { addSongToLibrary } from '../../lib/tracker-library';
 import { Icon, type IconName } from '../../lib/icons';
 import { sweepOff, transposeTo, useLive } from '../../lib/tracker-perform';
+import { rangeNow, sayRange } from '../../lib/tracker-range';
 import { goView } from '../../lib/tracker-roll';
 import { showTrkMcp, useTrkMcp } from '../../lib/tracker-mcp';
 import { followSong, useAway } from '../../lib/tracker-typing';
@@ -150,24 +151,27 @@ function Transport() {
   const on = useTrkNow(atWork), song = useTrkNow(s => s.mode === 'song'), loop = useTrkNow(s => s.mode === 'song' && s.loop);
   // (in the piano roll what is worked on is the scene: that goes round and round)
   const writes = useTracker(s => s.record), roll = useTracker(s => s.view === 'roll');
+  /** what goes round there: the scene, or the rows of it that were picked on the bars */
+  const range = useTracker(s => { const r = s.view === 'roll' ? rangeNow(s) : null; return r && sayRange(r, s.song.scenes[s.scene].rows, s.song); }), what = range ?? 'this scene';
   const from = (e: React.MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.parentElement!.getBoundingClientRect();
     trkUi.menu(r.left, r.bottom + 4, [
       { label: 'Play from the start', key: 'F1', icon: 'play', run: () => playSong('start') },
       { label: 'Play from this scene', key: 'F2', run: () => playSong('scene') },
       { label: roll ? 'Play from the line' : 'Play from the cursor', key: 'Shift+Space', run: () => playSong('cursor') },
-      { label: 'Play this scene round and round', key: roll ? 'Space' : 'Ctrl+Space', icon: 'loop', run: () => playSong('loop') },
+      ...(range ? [{ label: `Play ${range} round and round`, key: 'Space', icon: 'loop', run: () => playSong('range') } as MenuItem] : []),
+      { label: 'Play this scene round and round', key: roll && !range ? 'Space' : 'Ctrl+Space', icon: range ? undefined : 'loop', run: () => playSong('loop') },
     ]);
   };
   return (
     <div className="trk-transport">
       <span className={cx('trk-play', on && 'on')}>
-        <button className="trk-play-b" title={on ? 'Stop (Space)' : roll ? 'Play this scene round and round (Space)' : 'Play the song from its start (Space)'} onClick={() => (on ? stopSong() : playSong(roll ? 'loop' : undefined))}><Icon name={on ? 'stop' : 'play'} size={13} /><span>{on ? 'Stop' : 'Play'}</span></button>
+        <button className="trk-play-b" title={on ? 'Stop (Space)' : roll ? `Play ${what} round and round (Space)` : 'Play the song from its start (Space)'} onClick={() => (on ? stopSong() : playSong(roll ? 'range' : undefined))}><Icon name={on ? 'stop' : 'play'} size={13} /><span>{on ? 'Stop' : 'Play'}</span></button>
         <button className="trk-play-m" aria-label="Play from…" aria-haspopup="menu" title={`Play from the start, this scene or the ${roll ? 'line' : 'cursor'}`} onClick={from}><Icon name="down" size={10} /></button>
       </span>
       <button className={cx('trk-tool', loop && 'on')} aria-pressed={loop} aria-label="Loop the scene"
-        title={song ? (loop ? 'The scene goes round: click to let the song go on after it' : 'Keep the scene that plays going round') : 'Play this scene round and round (Ctrl+Space)'}
-        onClick={() => (song ? do_({ t: 'loop', on: !loop }) : playSong('loop'))}><Icon name="loop" size={15} /></button>
+        title={song ? (loop ? 'The scene goes round: click to let the song go on after it' : `Keep ${range ? `${range} of ` : ''}the scene that plays going round`) : `Play ${what} round and round (${range ? 'Space' : 'Ctrl+Space'})`}
+        onClick={() => (song ? loopSong(!loop, roll) : playSong(roll ? 'range' : 'loop'))}><Icon name="loop" size={15} /></button>
       <button className={cx('trk-tool trk-rec', writes && 'on')} aria-pressed={writes} aria-label="Write notes"
         title={writes ? 'The keys write notes in the pattern: click to only try sounds out (F4)' : 'The keys only sound: click to write notes in the pattern (F4)'}
         onClick={() => trk().set({ record: !writes })}><i /></button>

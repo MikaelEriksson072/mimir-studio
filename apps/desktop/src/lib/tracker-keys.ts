@@ -189,7 +189,7 @@ export function trackerKey(e: RKeyboardEvent): void {
     if (e.repeat) return;
     if (st.view === 'live') playOrEnd();
     else if (e.shiftKey) playSong('cursor');
-    else if (atWork(useTrkNow.getState())) stopSong(); else playSong(st.view === 'roll' ? 'loop' : undefined);
+    else if (atWork(useTrkNow.getState())) stopSong(); else playSong(st.view === 'roll' ? 'range' : undefined);
     return;
   }
   // (as in GoatTracker; live they do nothing, as a slip would start the song over the clips)

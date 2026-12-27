@@ -4,7 +4,7 @@ import { trkAddScene, trkAssignPattern, trkCleanUp, trkDeleteInstrument, trkDele
 import { TrkEngine } from '../src/tracker/engine';
 import { trkPatch, trkPatched } from '../src/tracker/patch';
 import { TrkPlayer, songSound } from '../src/tracker/player';
-import { BEND_MAX, CMD, emptyRow, newInstrument, newPattern, newScene, newSong, NOTE_OFF, noteOf, noteName, readSong, rowOf, rowText, SECOND_SID, songText, tidySong, trkBends, trkBpm, trkFrequencies, type TrkCurve, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
+import { BEND_MAX, CMD, emptyRow, newInstrument, newPattern, newScene, newSong, NOTE_OFF, noteOf, noteName, readSong, rowOf, rowText, SECOND_SID, songText, tidySong, trkBends, trkBpm, trkFrequencies, trkSpanIn, type TrkCurve, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
 
 const F = trkFrequencies('pal');
 /** a song of one scene whose first voice plays these rows */
@@ -242,6 +242,104 @@ describe('the engine', () => {
   it('ends when the song does not go round', () => {
     const e = new TrkEngine(song({ 0: 'C-4 01 ...' }, 2, s => { s.loop = -1; }));
     e.play(); run(e, 14); expect(e.regs[0][4] & 1).toBe(1); run(e, 2); expect(e.ended).toBe(true); expect(e.regs[0][4] & 1).toBe(0);
+  });
+});
+
+describe('a part of a scene that goes round', () => {
+  const NAMES = 'C- C# D- D# E- F- F# G- G# A- A# B-'.split(' '), name = (n: number) => `${NAMES[n % 12]}${(n / 12) | 0}`;
+  /** the rows as they sound, a line each when it changes: the row, the frames it is heard, and the note whose gate is on */
+  const heard = (e: TrkEngine, frames: number) => {
+    const out: { row: number; frames: number; note: number }[] = [];
+    for (let i = 0; i < frames; i++) {
+      e.tick();
+      if (e.rowNow < 0) continue;
+      if (e.count === e.rowFrames - 1 || !out.length) out.push({ row: e.rowNow, frames: 0, note: e.regs[0][4] & 1 ? F.indexOf(freq(e)) + 1 : 0 });
+      out[out.length - 1].frames++;
+    }
+    return out;
+  };
+  it('is rows of the scene, from the first to the one before the end, or none when it is all of it', () => {
+    expect(trkSpanIn({ from: 4, to: 8 }, 16)).toEqual({ from: 4, to: 8 }); expect(trkSpanIn({ from: 4, to: Infinity }, 16)).toEqual({ from: 4, to: 16 }); expect(trkSpanIn({ from: 0, to: 8 }, 16)).toEqual({ from: 0, to: 8 });
+    for (const s of [null, undefined, { from: 0, to: Infinity }, { from: 0, to: 16 }, { from: 0, to: 40 }, { from: 16, to: 20 }, { from: 8, to: 8 }]) expect(trkSpanIn(s, 16)).toBeNull();
+  });
+  it('is played round and round, as long as the scene goes round', () => {
+    const e = new TrkEngine(song(Object.fromEntries(Array.from({ length: 16 }, (_, r) => [r, `${name(30 + r)} 01 ...`]))));
+    e.play(0, 5, true, { from: 4, to: 7 });
+    expect(heard(e, 2 + 6 * 9).map(x => [x.row, x.frames, x.note])).toEqual([5, 6, 4, 5, 6, 4, 5, 6, 4].map(r => [r, 6, 31 + r]));
+    e.loopScene = false; expect(e.span).toBeNull(); expect(heard(e, 6 * 12).map(x => x.row).slice(-3)).toEqual([14, 15, 0]);
+    // (the song that goes on, and another scene, have none)
+    e.play(0, 5, false, { from: 4, to: 7 }); expect(heard(e, 2 + 6 * 4).map(x => x.row)).toEqual([5, 6, 7, 8]);
+  });
+  it('sounds the same each round: the notes, the rows\' lengths, the instruments and the volume', () => {
+    let seed = 7;
+    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+    for (let n = 0; n < 200; n++) {
+      const s = song({}, 16, x => {
+        x.speed = [[6, 6], [7, 5], [4, 8]][rnd(3)] as [number, number]; x.instruments = [0, 1, 2].map(i => ({ ...newInstrument(`${i}`), test: false, steps: [{ frames: 1, wave: 0x11 << i, pitch: i, abs: false }] }));
+        x.patterns = [0, 1, 2].map(() => { const p = newPattern([16, 8, 6][rnd(3)]); p.rows = p.rows.map(() => rowOf(`${rnd(3) ? '---' : rnd(4) ? name(20 + rnd(50)) : '==='} ${rnd(3) ? '..' : `0${1 + rnd(3)}`} ${['...', '...', '...', '...', `F0${4 + rnd(5)}`, `D0${rnd(16).toString(16)}`, 'E02', `30${rnd(8)}`][rnd(8)]}`)); return p; });
+        x.scenes[0].cells = [0, 1, 2, null].map(p => (p === null || !rnd(6) ? null : { pattern: p, transpose: rnd(5) - 2 }));
+      });
+      const from = rnd(15), to = Math.min(16, from + 1 + rnd(8)), e = new TrkEngine(s), rounds: string[][] = [];
+      e.play(0, from, true, { from, to });
+      if (!e.span) continue;
+      while (rounds.length < 5) {
+        e.tick();
+        if (e.rowNow < 0) continue;
+        // (what is heard: a voice whose gate is off is only dying away, with what it had. The round is the next one's once its
+        // first row is read, two frames before that sounds)
+        (rounds[e.round - (e.count < 2 && e.rowNow === to - 1 ? 1 : 0)] ??= []).push(`${e.rowNow}/${e.count}/${e.rowFrames} ${[0, 1, 2].map(v => (e.regs[0][v * 7 + 4] & 1 ? `${freq(e, v)}:${e.regs[0][v * 7 + 4]}` : '-')).join(' ')} ${e.regs[0][24] & 15}`);
+      }
+      expect(rounds[3], `${n}: ${from}-${to}`).toEqual(rounds[1]);
+      expect(rounds[2], `${n}: ${from}-${to}`).toEqual(rounds[1]);
+      expect(rounds[1].length, `${n}: ${from}-${to}`).toBe(rounds[0].length);
+    }
+  });
+  it('lets the notes go that are on at its end, and a sample that goes round', () => {
+    const e = new TrkEngine(song({ 2: 'C-4 01 ...', 12: '=== .. ...' }));
+    e.play(0, 0, true, { from: 0, to: 4 });
+    expect(heard(e, 2 + 6 * 8).map(x => x.note)).toEqual([0, 0, 49, 49, 0, 0, 49, 49]);
+    for (const loop of [-1, 0]) {
+      const s = song({}, 16, x => { x.samples = [sound(80_000, { loop })]; x.patterns[0].rows[2] = rowOf('C-4 01 ...'); x.scenes[0].cells = [null, null, null, { pattern: 0, transpose: 0 }]; }), p = new TrkPlayer(s, 48_000);
+      p.engine.play(0, 0, true, { from: 0, to: 4 });
+      const on: boolean[] = [];
+      while (p.engine.round < 1 || p.engine.rowNow !== 1) { p.run(4000); on[p.engine.rowNow + (p.engine.round && p.engine.rowNow < 3 ? 4 : 0)] = p.samplePlace >= 0; }
+      expect(on.slice(2, 6)).toEqual(loop < 0 ? [true, true, true, true] : [true, true, false, false]);
+    }
+  });
+  it('has what the scene\'s rows before it have set, also where the song is played from there', () => {
+    const s = song({ 0: 'C-4 02 F09', 1: '--- .. D07', 2: '--- 03 ...', 5: 'D-4 .. ...' }, 16, x => { x.instruments = [1, 2, 3].map(i => ({ ...newInstrument(`${i}`), test: false, steps: [{ frames: 1, wave: 0x10 * i + 1, pitch: 0, abs: false }] })); });
+    for (const span of [null, { from: 4, to: 8 }]) {
+      const e = new TrkEngine(s);
+      e.play(0, 4, true, span); run(e, 2 + 9 + 1); expect([e.rowNow, e.regs[0][4], e.rowFrames, e.regs[0][24] & 15]).toEqual([5, 0x31, 9, 7]);
+    }
+    // (the speed goes back to the song's own where a row of the part has changed it, and one set by hand stays)
+    const slow = song({ 5: '--- .. F0C' }), e = new TrkEngine(slow);
+    e.play(0, 4, true, { from: 4, to: 8 }); expect(heard(e, 2 + 2 * (6 + 36)).map(x => [x.row, x.frames])).toEqual([4, 5, 6, 7, 4, 5, 6, 7].map(r => [r, r === 4 ? 6 : 12]));
+    const own = new TrkEngine(song({})); own.play(0, 4, true, { from: 4, to: 8 }); own.setSpeed(3, 3); run(own, 2 + 3 * 9); expect(own.speeds).toEqual([3, 3]);
+  });
+  it('can be changed as it plays: where the song is outside of it, it begins with the next row', () => {
+    const go = (at: number, span: { from: number; to: number } | null, scene = 0) => { const e = new TrkEngine(song({})); e.play(0, 0, true); while (e.rowNow !== at || e.count !== 4) e.tick(); e.setSpan(scene, span); return [at, ...heard(e, 6 * 5 + 1).map(x => x.row)].filter((r, i, a) => r !== a[i - 1]); };
+    expect(go(5, { from: 2, to: 4 })).toEqual([5, 2, 3, 2, 3, 2]); expect(go(1, { from: 8, to: 10 }).slice(0, 4)).toEqual([1, 8, 9, 8]); expect(go(8, { from: 8, to: 10 }).slice(0, 4)).toEqual([8, 9, 8, 9]);
+    expect(go(5, { from: 2, to: 4 }, 1).slice(0, 3)).toEqual([5, 6, 7]); expect(go(5, null).slice(0, 3)).toEqual([5, 6, 7]); expect(go(5, { from: 20, to: 30 }).slice(0, 3)).toEqual([5, 6, 7]);
+    // taken away the scene goes on to its end and round
+    const e = new TrkEngine(song({})); e.play(0, 2, true, { from: 2, to: 4 }); run(e, 6 * 5); e.setSpan(0, null); expect(heard(e, 6 * 16).map(x => x.row)).toEqual(expect.arrayContaining([4, 9, 15, 0]));
+  });
+  it('stays with its scene when the song is changed, and goes with one that is deleted', () => {
+    const one = song({}, 16), s = trkAddScene(trkAddScene(one, 0), 1), e = new TrkEngine(s);
+    e.play(1, 2, true, { from: 2, to: 4 }); run(e, 20);
+    const moved = trkMoveScene(s, 1, 2); e.setSong(moved); expect([e.scene, e.span]).toEqual([2, { from: 2, to: 4 }]);
+    const short = { ...moved, scenes: moved.scenes.map(x => ({ ...x, rows: 3 })) }; e.setSong(short); expect(e.span).toEqual({ from: 2, to: 3 }); expect(e.row).toBe(2);
+    e.setSong({ ...short, scenes: short.scenes.slice(0, 2) }); expect(e.span).toBeNull();
+  });
+  it('tells where a note by hand belongs, and where one that is on at the end is over', () => {
+    const e = new TrkEngine(song({})), to = (row: number, count: number) => { let n = 0; while ((e.rowNow !== row || e.count !== count) && n++ < 999) e.tick(); };
+    e.play(0, 4, true, { from: 4, to: 8 }); to(7, 5);
+    expect([e.nearest(0)?.row, e.nearestRound(0) - e.round]).toEqual([7, 0]);
+    // (the row that begins the part is as near: the note is in the round that comes, before that is read and after)
+    to(7, 2); expect([e.nearest(0)?.row, e.nearestRound(0) - e.round, e.pastEnd(0)]).toEqual([4, 1, { pattern: 0, row: 8 }]);
+    const r = e.round; to(7, 1); expect([e.nearest(0)?.row, e.nearestRound(0), e.round]).toEqual([4, r + 1, r + 1]);
+    to(5, 5); expect([e.nearest(0)?.row, e.nearestRound(0), e.pastEnd(0)?.row]).toEqual([5, r + 1, 8]);
+    e.play(0, 4, true, { from: 4, to: 16 }); to(15, 2); expect(e.nearest(0)?.row).toBe(4); expect(e.pastEnd(0)).toBeNull();
   });
 });
 

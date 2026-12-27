@@ -661,6 +661,86 @@ test('the effects are seen in the piano roll and set there: a slide is dragged, 
   });
 });
 
+test('rows of the scene are picked on the bars over the piano roll, the left button where they begin and the right one where they end: they go round, and are written in', async ({ page }) => {
+  await openTracker(page);
+  const roll = page.getByRole('region', { name: 'Piano roll', exact: true }), said = roll.getByRole('status'), notes = roll.getByRole('option'), all = roll.getByRole('button', { name: 'Play all of the scene again' }), at = page.locator('.trk-place b');
+  /** a press on the bars, a little into a row, let go over another one */
+  const bars = async (button: 'left' | 'right', row: number, to = row) => {
+    const b = (await roll.locator('.trk-rv-ruler').boundingBox())!, x = async (r: number) => (await rollPlace(page, r + 0.1, 49)).x;
+    await page.mouse.move(await x(row), b.y + b.height / 2);
+    await page.mouse.down({ button });
+    if (to !== row) for (const k of [0.5, 1]) await page.mouse.move(await x(row + (to - row) * k), b.y + b.height / 2);
+    await page.mouse.up({ button });
+  };
+  /** the bars the song is in for so long, ms */
+  const barsPlayed = async (ms: number) => {
+    const seen = new Set<string>();
+    for (const end = Date.now() + ms; Date.now() < end; await page.waitForTimeout(40)) seen.add((await at.innerText()).split('.')[0]);
+    return [...seen].sort();
+  };
+
+  await test.step('a click with each button, and what goes round is said and shown; no menu opens', async () => {
+    await page.keyboard.press('F3');
+    await expect(roll).toBeVisible();
+    await expect(all).toBeHidden();
+    await bars('left', 16);
+    await expect(said).toHaveText('Space plays bars 2 to 4 round and round');
+    await bars('right', 32);
+    await expect(said).toHaveText('Space plays bar 2 round and round');
+    await expect(page.getByRole('menu')).toBeHidden();
+    await expect(at).toHaveText('2.1');
+    const band = (await roll.locator('.trk-rv-ruler > u').boundingBox())!, a = await rollPlace(page, 16, 49), b = await rollPlace(page, 32, 49);
+    expect(Math.abs(band.x - a.x) + Math.abs(band.x + band.width - b.x)).toBeLessThan(3);
+  });
+
+  await test.step('Space plays those rows round and round, and a key held over their end is a note to there', async () => {
+    await page.keyboard.press('Space');
+    await plays(page);
+    await expect(at).toHaveText('2.4');
+    await page.keyboard.down('q');
+    await expect(at).toHaveText('2.2');
+    await page.keyboard.up('q');
+    expect(await barsPlayed(4500)).toEqual(['2']);
+    await page.keyboard.press('Space');
+    await still(page);
+    await expect(notes).toHaveCount(1);
+    const [, row, length] = /, row (\d+), (.*)$/.exec((await notes.getAttribute('aria-label'))!)!, end = (await notes.boundingBox())!, b = await rollPlace(page, 32, 49);
+    expect(Number(row)).toBeGreaterThan(26); expect(Number(row)).toBeLessThan(32); expect(length).not.toMatch(/bar/);
+    expect(Math.abs(end.x + end.width - b.x)).toBeLessThan(4);
+  });
+
+  await test.step('they are drawn along with the pointer as the song goes, which comes after', async () => {
+    await page.keyboard.press('Space');
+    await plays(page);
+    await bars('right', 48, 64);
+    await expect(said).toHaveText('Space plays bars 2 to 4 round and round');
+    await bars('left', 16, 48);
+    await expect(said).toHaveText('Space plays bar 4 round and round');
+    await expect(at).toHaveText(/^4\./);
+    expect(await barsPlayed(3000)).toEqual(['4']);
+  });
+
+  await test.step('the loop beside the bars has all of the scene again, and so has Ctrl+Space with the rows kept', async () => {
+    await all.click();
+    await expect(all).toBeHidden();
+    await expect(at).toHaveText(/^1\./, { timeout: 15_000 });
+    await page.keyboard.press('Space');
+    await still(page);
+    await bars('left', 32);
+    await page.keyboard.press('Control+Space');
+    await expect(at).toHaveText(/^1\./);
+    await expect(at).toHaveText(/^2\./);
+    await page.keyboard.press('Space');
+    await still(page);
+    await bar(page).getByRole('button', { name: 'Loop the scene' }).click();
+    await plays(page);
+    await expect(at).toHaveText(/^3\./);
+    expect(await barsPlayed(5000)).toEqual(['3', '4']);
+    await page.keyboard.press('Space');
+    await still(page);
+  });
+});
+
 test('the knobs of the effects are in the way of no notes, and a sign opens its box by a click, with a note marked, and by a double click', async ({ page }) => {
   await openTracker(page);
   const roll = page.getByRole('region', { name: 'Piano roll', exact: true }), lane = roll.getByRole('group', { name: 'Effects of Voice 1' }), signs = lane.getByRole('img'), notes = roll.getByRole('option'), commands = page.getByRole('listbox', { name: 'Commands' }), C4 = 49;

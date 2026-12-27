@@ -5,11 +5,12 @@
  * What the mouse does is lib/tracker-roll.ts: it is told rows and lines. Where the song is, the strip's frame and the note
  * that sounds are drawn past React. */
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { CMD, NOTE_MAX, trkBlocks, trkChannels, trkNoteAt, trkVoices, type TrkHeard, type TrkSong } from '@mimir/core';
+import { CMD, NOTE_MAX, trkBlocks, trkChannels, trkNoteAt, trkSpanIn, trkVoices, type TrkHeard, type TrkSong } from '@mimir/core';
 import { trk, playSong, useTracker, useTrkNow } from '../../store/tracker';
 import { openPresets, pickSounds, tryOver } from '../../lib/tracker-bring';
 import { clearOf, inRegister } from '../../lib/tracker-fx';
 import { isBlack } from '../../lib/tracker-notes';
+import { barsHeld, barsTo, noRange, sayRange, type BarsHeld } from '../../lib/tracker-range';
 import { goLine, hear, heardIn, howIn, onLine, rollCopy, rollCut, rollDouble, rollDown, rollErase, rollFree, rollGrid, rollHere, rollMarkAll, rollMenu, rollMove, rollOver, rollPage, rollPaste, rollSize, rollUp, useRoll, type RollMods, type RollPoint, type RollState } from '../../lib/tracker-roll';
 import { fxDouble, fxDown, fxOver, fxShown, laneAt, laneDouble, laneDown, laneMenu, laneOver, newFx, showFx, type FxPlace } from '../../lib/tracker-roll-fx';
 import { fitLines, hideBit, LINE_SAMPLE, lineBefore, lineOf, NOTE_LEAST, noteAt, NOTHING, pageFor, sayLength, sayNote, seenRows, zooms } from '../../lib/tracker-roll-view';
@@ -120,11 +121,11 @@ export function RollGrid() {
         {/* (Tab stops here as long as there is something to scroll: the keys are the tab's then, or they would be lost with a scene that has room) */}
         <div className="trk-rv-scroll" ref={scroller} onFocus={e => { if (e.target === e.currentTarget) e.currentTarget.closest<HTMLElement>('.trk')?.focus({ preventScroll: true }); }} onScroll={() => { rowSeen(); look(); again(); }} onWheel={e => { if (!e.ctrlKey) letFree(); }} onPointerDown={e => { if (e.target === scroller.current) letFree(); }}>
           <div className="trk-rv-in" style={css({ '--h': `${h}px`, '--px': `${px}px`, width: keys + rows * px, gridTemplateRows: `${RULER}px ${Math.max(lines * h, samples ? high : 0)}px` })}>
-            <div className="trk-rv-corner" />
+            <Corner />
             <Ruler rows={rows} bar={bar} beat={beat} px={px} again={rest < rows ? rest : 0} />
             <Keys h={h} samples={samples ? song.samples : null} />
             <div className="trk-rv-grid" ref={grid} role="listbox" aria-multiselectable="true" aria-label={`Notes of ${trkChannelName(ch, n)}, scene ${scene + 1}`} style={{ backgroundSize: `100% ${(samples ? song.samples.length : 12) * h}px` }} {...press}>
-              <Uprights rows={rows} bar={bar} beat={beat} px={px} />
+              <Uprights rows={rows} bar={bar} beat={beat} px={px} /><Range px={px} />
               {others.map(k => <Shades key={k} list={all[k]} colour={trkColour(k, n)} px={px} h={h} />)}
               <Own list={all[ch]} px={px} h={h} fx={fx} />
               {fx && !samples && <><Ways list={all[ch]} px={px} h={h} rows={rows} lines={lines} how={howIn(song, scene, ch)} /><Knobs px={px} h={h} rows={rows} lines={lines} /></>}
@@ -151,20 +152,28 @@ export const zoomers: { by: (by: number) => void } = { by: () => undefined };
 
 // ---- what stands still ----------------------------------------------------------------------------------------------
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
-/** the bars' numbers and the beats; a press puts the line there, and it goes along with the pointer */
+/** the rows of the scene that go round (null: all of them) */
+const useRange = () => { const own = useTracker(s => s.ranges[s.scene]), rows = useTracker(s => s.song.scenes[s.scene].rows); return useMemo(() => trkSpanIn(own, rows), [own, rows]); };
+/** The bars' numbers and the beats. The left button puts the line there, and the start of the rows that go round; the right
+ *  one their end. Both go along with the pointer. */
 const Ruler = memo(function Ruler({ rows, bar, beat, px, again }: { rows: number; bar: number; beat: number; px: number; again: number }) {
-  /** where it was pressed, until it is drawn along from there */
-  const from = useRef<number | null>(null);
-  const at = (e: React.PointerEvent, pressed: boolean) => {
-    const x = Math.max(0, e.clientX - e.currentTarget.getBoundingClientRect().left), i = Math.floor(x / px / bar);
-    if (!pressed && from.current !== null && Math.abs(e.clientX - from.current) < 4) return;
-    from.current = pressed ? e.clientX : null;
-    // (a bar's number is that bar's first row, over however many rows it is written)
-    goLine(pressed && x - i * bar * px < 5 + 7 * `${i + 1}`.length ? i * bar : lineBefore(x / px, e.altKey ? 1 : rollGrid()));
-  };
+  /** what is held, and where it was pressed until it is drawn along from there */
+  const held = useRef<BarsHeld & { id: number; x: number | null } | null>(null), part = useRange();
+  const at = (e: React.PointerEvent, number: boolean) => barsTo(held.current!, Math.max(0, e.clientX - e.currentTarget.getBoundingClientRect().left), px, number, e.altKey);
+  const point = (bars: boolean) => { if (useRoll.getState().bars !== bars) useRoll.setState({ bars }); };
+  useEffect(() => () => point(false), []);
   return (
-    <div className="trk-rv-ruler" title="Click: the line, where the notes you play are written. Double-click: play from here"
-      onPointerDown={e => { if (e.button === 0) { e.currentTarget.setPointerCapture(e.pointerId); at(e, true); } }} onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) at(e, false); }} onDoubleClick={() => playSong('cursor')}>
+    <div className="trk-rv-ruler" title="Click: play and write from here. Right button: to here. Double-click: play it round and round"
+      onPointerEnter={() => point(true)} onPointerLeave={() => point(false)} onContextMenu={e => e.preventDefault()}
+      onPointerDown={e => {
+        // (what is open is put away, and nothing else is done by that)
+        if ((e.button !== 0 && e.button !== 2) || held.current || putsAway(e)) return;
+        e.currentTarget.setPointerCapture(e.pointerId); held.current = { ...barsHeld(e.button === 2), id: e.pointerId, x: e.clientX }; at(e, true);
+      }}
+      onPointerMove={e => { const h = held.current; if (h?.id !== e.pointerId || (h.x !== null && Math.abs(e.clientX - h.x) < 4)) return; h.x = null; at(e, false); }}
+      onPointerUp={e => { if (e.button === 2 && !e.currentTarget.contains(document.elementFromPoint(e.clientX, e.clientY))) noMenu(); }}
+      onLostPointerCapture={() => { held.current = null; }} onDoubleClick={() => playSong('range')}>
+      {part && <u style={{ left: part.from * px, width: (part.to - part.from) * px }} />}
       {range(Math.ceil(rows / beat)).map(i => i * beat).filter(r => r % bar).map(r => <i key={r} style={{ left: r * px }} />)}
       {range(Math.ceil(rows / bar)).map(i => <span key={i} style={{ left: i * bar * px }}>{i + 1}</span>)}
       <Mark px={px} />
@@ -172,6 +181,16 @@ const Ruler = memo(function Ruler({ rows, bar, beat, px, again }: { rows: number
     </div>
   );
 });
+/** beside the bars: the way back to all of the scene */
+function Corner() {
+  const part = useRange(), song = useTracker(s => s.song), rows = useTracker(s => s.song.scenes[s.scene].rows), text = part && sayRange(part, rows, song);
+  return <div className="trk-rv-corner">{text && <button aria-label="Play all of the scene again" title={`Space plays ${text} round and round. Click: all of the scene again`} onClick={noRange}><Icon name="loop" size={11} /><Icon name="x" size={10} /></button>}</div>;
+}
+/** the rows that do not go round are darker, and where those that do begin and end is a line */
+function Range({ px }: { px: number }) {
+  const part = useRange();
+  return part && <>{part.from > 0 && <i className="trk-rv-dim" style={{ left: 0, width: part.from * px }} />}<i className="trk-rv-dim end" style={{ left: part.to * px, right: 0 }} /></>;
+}
 /** where the line is, as a mark on the bars */
 function Mark({ px }: { px: number }) {
   const row = useTracker(s => s.cursor.row), on = useTracker(s => s.record);
@@ -306,7 +325,7 @@ type View = React.RefObject<{ px: number; h: number; seen: number; rows: number;
 const END = 6;
 /** All of the scene, small. The frame is what is seen: drawn along it goes there, and drawn at an end it is seen closer. */
 const Strip = memo(function Strip({ all, ch, rows, others, frame, scroller, view }: { all: TrkHeard[][]; ch: number; rows: number; others: number[]; frame: React.RefObject<HTMLElement>; scroller: React.RefObject<HTMLDivElement | null>; view: View }) {
-  const n = all.length, voices = n - 1, seen = ch === voices ? [ch] : [...others, ch], notes = seen.flatMap(k => all[k].map(x => (ch === voices ? 97 - x.ins : x.note))), lo = Math.min(...notes, 96), hi = Math.max(...notes, 1);
+  const part = useRange(), n = all.length, voices = n - 1, seen = ch === voices ? [ch] : [...others, ch], notes = seen.flatMap(k => all[k].map(x => (ch === voices ? 97 - x.ins : x.note))), lo = Math.min(...notes, 96), hi = Math.max(...notes, 1);
   const y = (v: number) => (hi > lo ? 2 + (hi - v) / (hi - lo) * 10 : 7);
   const down = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -330,6 +349,7 @@ const Strip = memo(function Strip({ all, ch, rows, others, frame, scroller, view
       <svg viewBox={`0 0 ${rows} 16`} preserveAspectRatio="none" aria-hidden="true">
         {seen.map(k => <path key={k} className={k === ch ? 'own' : undefined} style={{ fill: trkColour(k, n) }} d={all[k].map(x => `M${x.at.toFixed(2)} ${y(ch === voices ? 97 - x.ins : x.note).toFixed(1)}h${Math.max(0.2, x.to - x.at - 0.1).toFixed(2)}v2h${(-Math.max(0.2, x.to - x.at - 0.1)).toFixed(2)}z`).join('')} />)}
       </svg>
+      {part && <u style={{ left: `${part.from / rows * 100}%`, width: `${(part.to - part.from) / rows * 100}%` }} />}
       <i ref={frame} />
     </div>
   );
