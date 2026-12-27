@@ -19,7 +19,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 const isNote = (r: TrkRow | undefined): boolean => !!r && r.note > 0 && r.note < NOTE_OFF;
 /** the effects are shown in the roll, or not: a choice that is kept */
 export const fxShown = ({ sizes }: Pick<TrackerState, 'sizes'> = trk()): boolean => sizes.rollFx !== 0;
-export function showFx(on: boolean): void { put({ fx: -1, box: null, grip: null, lane: null, by: -1 }); rollSize('rollFx', on ? 1 : 0); }
+export function showFx(on: boolean): void { put({ fx: -1, box: null, grip: null, lane: null, by: -1, moves: null }); rollSize('rollFx', on ? 1 : 0); }
 
 // ---- the effects of a pattern ---------------------------------------------------------------------------------------
 /** An effect as the lane has it: a command, or a slide that goes on over several rows, up to and with `last`. */
@@ -514,7 +514,7 @@ export function fxOver(p: RollPoint | null, m: RollMods = { shift: false, ctrl: 
   if (by !== had) put({ by });
   const away = roll().tool === 'erase', g = p && !m.ctrl && !m.shift && (able() || (away && fxShown())) ? gripAt(h, p, away) : null, was = roll().grip;
   if (g?.kind !== was?.kind || g?.i !== was?.i || g?.k !== was?.k) put({ grip: g });
-  if (roll().lane) put({ lane: null });
+  if (roll().lane || roll().moves) put({ lane: null, moves: null });
   return !!g;
 }
 /** a double click on a slide opens its box */
@@ -692,7 +692,7 @@ export function laneDouble(p: RollPoint): void {
 export function laneOver(p: RollPoint | null): void {
   if (roll().held) return;
   const now = p && laneAt(rollHere(), p), was = roll().lane;
-  if (now?.x !== was?.x || now?.item !== was?.item) put({ lane: now, grip: null, over: null });
+  if (now?.x !== was?.x || now?.item !== was?.item) put({ lane: now, grip: null, over: null, moves: null });
 }
 /** whether the right button was pressed where the lane is free, and let go there: the menu is for that row */
 export const laneMenu = (): FxPlace | null => { const at = freeAt; if (at && roll().held) rollUp(); freeAt = null; return at; };

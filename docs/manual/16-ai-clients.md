@@ -490,7 +490,9 @@ on the song that is open there, and the song need not be shown.
 notes, scenes and the tempo, a whole tune in one call or a single note. An instrument can begin as one of the
 [ready-made sounds](17-sidtracker.md#ready-made-sounds) and be changed from there, or be made from nothing: its
 waveform, envelope, steps, pulse width, filter, vibrato and pitch curve, all that the
-[designer](17-sidtracker.md#the-designer) has.
+[designer](17-sidtracker.md#the-designer) has. What you have [recorded with a wheel or a
+knob](17-sidtracker.md#record-what-you-turn) stays in a pattern when the client changes its notes. It can take that away
+if you ask for it, but cannot draw a new line.
 
 With **Ask before each change**, this dialog comes up over the window:
 

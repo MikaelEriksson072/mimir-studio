@@ -15,10 +15,10 @@ const { addTake, dropTake, saveTakeSound, takeLacks, takeLength, useTakes } = aw
 const { edit, openTrkSong, redo, trk, undo, useTrkNow } = await import('../src/store/tracker');
 const { unkeptNow } = await import('../src/lib/closing');
 const { trkUi } = await import('../src/lib/tracker-ui');
-const { newSet, trkDemoSong, TrkEngine } = await import('@mimir/core');
+const { newSet, ROW_PARTS, trkDemoSong, TrkEngine } = await import('@mimir/core');
 trkUi.toast = m => { said.push(m); };
 
-const NO = { filter: false, tempo: false, bend: false, vibrato: false, pulse: false };
+const NO = { tempo: false };
 const sound = (seconds: number) => { const s = newSound(1000); for (let i = 0; i < seconds; i += 4) soundPut(s, { data: new Int16Array(4000), n: 4000, stereo: false }); return s; };
 /** two bars of the demo song's first scene */
 const rows = () => { const e = new TrkEngine(trk().song); e.take = []; e.play(0, 0, true); while (e.take.length < 32) e.tick(); return e.take; };
@@ -27,9 +27,14 @@ beforeEach(() => { useTakes.setState({ list: [] }); openTrkSong(trkDemoSong(), '
 
 describe('a set', () => {
   it('says how long it is, and what its scenes do not have', () => {
-    taken({ by: { ...NO, filter: true, tempo: true } }); const t = useTakes.getState().list[0];
-    expect(takeLength(t)).toBe('2 bars, 0:08 of sound'); expect(takeLacks(t)).toBe('Not in the scenes: the filter and the tempo, moved by hand. The sound has them');
-    addTake(); expect(said.pop()).toMatch(/^The set is in the song: .*Not in them: the filter and the tempo, as moved by hand$/);
+    taken({ by: { tempo: true } }); const t = useTakes.getState().list[0];
+    expect(takeLength(t)).toBe('2 bars, 0:08 of sound'); expect(takeLacks(t)).toBe('Not in the scenes: the tempo, as you changed it. The sound has it');
+    addTake(); expect(said.pop()).toMatch(/^The set is in the song: .*Not in them: the tempo, as you changed it$/);
+  });
+  it('has what was turned in it in the scenes\' patterns, and is one step to undo', () => {
+    const was = trk().song, line = { points: [{ t: 4 * ROW_PARTS, v: 0 }, { t: 8 * ROW_PARTS, v: 32 }] };
+    taken({ set: { ...newSet(), rows: rows(), turned: [{ ch: 0, pattern: 0, kind: 'bend', from: 4 * ROW_PARTS, to: 8 * ROW_PARTS, move: line, hold: 1 }] } }); expect(takeLacks(useTakes.getState().list[0])).toBe('');
+    addTake(); const s = trk().song, first = s.scenes[was.scenes.length], p = s.patterns[first.cells[0]!.pattern]; expect(p.moves).toEqual({ bend: [line] }); expect(s.patterns.filter(x => x.moves)).toEqual([p]); undo(); expect(trk().song).toBe(was);
   });
   it('is both saved and made into scenes, and undone it can be made into them again', async () => {
     const n = trk().song.scenes.length; taken(); addTake(); expect(await saveTakeSound()).toBe(true);

@@ -55,11 +55,14 @@ let seen = false;
 export const trackerIsSeen = (): boolean => seen;
 /** a window over the song where a MIDI device is tried (lib/tracker-midi.ts): its notes sound, and are not written */
 let heardOnly = false;
-export const onlyHeard = (on: boolean): void => { heardOnly = on; };
+export const onlyHeard = (on: boolean): void => { heardOnly = on; asked(); };
 /** whether what is played by hand is written in the song now */
-const writes = (): boolean => seen && !heardOnly && writing();
+export const writes = (): boolean => seen && !heardOnly && writing();
+let asked: () => void = () => undefined;
+/** `f` runs as the tracker is shown or left, or the window opens where nothing is written (lib/tracker-turns.ts) */
+export const onSeen = (f: () => void): void => { asked = f; };
 /** the tracker's tab is shown, or left (no key's letting go is heard after that) */
-export function trackerSeen(on: boolean): void { if (!on) letGo(); seen = on; }
+export function trackerSeen(on: boolean): void { if (!on) letGo(); seen = on; asked(); }
 function play(what: readonly HandDo[]): void {
   if (!what.length) return;
   const st = trk(), write = writes() && useTrkNow.getState().mode !== 'stop', first = what.find(d => d.on);

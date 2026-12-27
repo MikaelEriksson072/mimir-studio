@@ -175,7 +175,7 @@ function Transport() {
         title={song ? (loop ? 'The scene goes round: click to let the song go on after it' : `Keep ${range ? `${range} of ` : ''}the scene that plays going round`) : `Play ${what} round and round (${range ? 'Space' : 'Ctrl+Space'})`}
         onClick={() => (song ? loopSong(!loop, roll) : playSong(roll ? 'range' : 'loop'))}><Icon name="loop" size={15} /></button>
       <button className={cx('trk-tool trk-rec', writes && 'on')} aria-pressed={writes} aria-label="Write notes"
-        title={writes ? 'The keys write notes in the pattern: click to only try sounds out (F4)' : 'The keys only sound: click to write notes in the pattern (F4)'}
+        title={writes ? 'What you play is written in the pattern, and what you turn as the song plays: click to only try sounds out (F4)' : 'What you play is only heard: click to write it in the pattern (F4)'}
         onClick={() => trk().set({ record: !writes })}><i /></button>
     </div>
   );
@@ -247,7 +247,7 @@ function ByHand() {
   const pitch = !live && by !== 0, held = !live && filter, short = [pitch && `Pitch ${by > 0 ? '+' : '−'}${Math.abs(by)}`, held && 'filter', ...turned].filter((x): x is string => !!x);
   if (!short.length) return null;
   const text = short.length > 1 ? short.join(', ') : held ? 'Filter held' : short[0], what = [pitch && `the notes moved ${Math.abs(by)} ${Math.abs(by) === 1 ? 'semitone' : 'semitones'} ${by > 0 ? 'up' : 'down'}`, held && 'a filter that stays', ...turned.map(t => `the ${t}`)].filter(Boolean);
-  return <button className="trk-byhand" title={`Set by hand, and not in the song: ${what.join(', ')}. Click: as the song has it`} onClick={() => { if (!live) { sweepOff(true); transposeTo(0); } knobsBack(); backToKeys(); }}><span>{text[0].toUpperCase() + text.slice(1)}</span><Icon name="x" size={11} /></button>;
+  return <button className="trk-byhand" title={`Set by hand: ${what.join(', ')}. Click: as the song has it`} onClick={() => { if (!live) { sweepOff(true); transposeTo(0); } knobsBack(); backToKeys(); }}><span>{text[0].toUpperCase() + text.slice(1)}</span><Icon name="x" size={11} /></button>;
 }
 
 // ---- the three views ------------------------------------------------------------------------------------------------

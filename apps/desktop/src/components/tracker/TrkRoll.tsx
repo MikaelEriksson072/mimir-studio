@@ -10,6 +10,7 @@ import {
   heardIn, howIn, rollAhead, rollBlocks, rollCopy, rollDuplicate, rollErase, rollFill, rollGrid, rollHere, rollHint, rollInstrument, rollJoin, rollMarkAll, rollNudge, rollPaste, rollQuant, rollQuantize, rollQuantized, rollSize, rowsOf, sayNotes, setTool, stepLen, useRoll, type RollTool,
 } from '../../lib/tracker-roll';
 import { sayBy, sayPitch } from '../../lib/tracker-fx';
+import { movesHint } from '../../lib/tracker-moves';
 import { fxArg, fxAt, fxErase, fxHint, fxNudge, fxShown, fxSlide, showFx, type FxItem } from '../../lib/tracker-roll-fx';
 import { hideBit, rollGrids, sayLength, sayNote } from '../../lib/tracker-roll-view';
 import { cmdOf, hex, isCopied, isQuiet, letFree, patternName, patternNo, pickVoice, sayMoved, sayRows, useTrkEdit, type PopAt } from '../../lib/tracker-typing';
@@ -94,7 +95,7 @@ function Tools() {
       <i className="trk-bar-sep" />
       <Grid />
       <Quantize />
-      <button className={cx('btn small trk-ro-fx', fx && 'on')} aria-pressed={fx} aria-label="Effects" title={fx ? 'Effects are shown: slides, glides and vibrato over the notes, and all of them in the lane under the notes. Click: hide them' : 'Show the effects: slides, glides and vibrato over the notes, and all of them in a lane under the notes'} onClick={() => showFx(!fx)}><Icon name="effects" size={14} /><span>Effects</span></button>
+      <button className={cx('btn small trk-ro-fx', fx && 'on')} aria-pressed={fx} aria-label="Effects" title={fx ? 'Effects are shown: slides, glides and vibrato over the notes, all of them in the lane under the notes, and what the wheels and knobs did. Click: hide them' : 'Show the effects: slides, glides and vibrato over the notes, all of them in a lane under the notes, and what the wheels and knobs did'} onClick={() => showFx(!fx)}><Icon name="effects" size={14} /><span>Effects</span></button>
       <span className="trk-ro-grow" />
       <div className="trk-ro-zoom">
         <button className="icon-btn" title="Further away: more of the scene (Ctrl+wheel)" aria-label="Further away" disabled={whole} onClick={() => zoomers.by(-1)}><Icon name="minus" size={13} /></button>
@@ -190,7 +191,7 @@ function FootText({ text, className, said }: { text: string; className: string; 
 }
 const BARS_HINT = 'Click: play and write from here. Right button: to here. Double-click: play it';
 function Hint() {
-  const tool = useRoll(s => s.tool), over = useRoll(s => s.over), len = useRoll(s => s.len), hit = useRoll(s => s.hit), at = useRoll(s => s.at), grip = useRoll(s => s.grip), lane = useRoll(s => s.lane), bars = useRoll(s => s.bars), text = bars ? BARS_HINT : fxHint({ grip, lane, tool }, rollHere()) || rollHint({ tool, over, len, hit, at }, rollHere());
+  const tool = useRoll(s => s.tool), over = useRoll(s => s.over), len = useRoll(s => s.len), hit = useRoll(s => s.hit), at = useRoll(s => s.at), grip = useRoll(s => s.grip), lane = useRoll(s => s.lane), moves = useRoll(s => s.moves), bars = useRoll(s => s.bars), text = bars ? BARS_HINT : movesHint(moves, tool) || fxHint({ grip, lane, tool }, rollHere()) || rollHint({ tool, over, len, hit, at }, rollHere());
   return <FootText className="trk-rf-hint" text={text} />;
 }
 /** nothing is marked: the next note's sound and how long it is, and what was copied */

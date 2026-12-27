@@ -5,7 +5,7 @@ import React, { useEffect, useRef } from 'react';
 import { useTracker } from '../../store/tracker';
 import { hasMiddle, isTurned, pairOn, springsBack, TURNS, turnedTo, turnText, type TrkPair, type TrkWheel } from '../../lib/tracker-learn';
 import { learning } from '../../lib/tracker-midi';
-import { turnControl, useTurns } from '../../lib/tracker-turns';
+import { pressed, turnControl, useTurns } from '../../lib/tracker-turns';
 import { cx } from '../../lib/util';
 
 export function TrkWheels() {
@@ -20,7 +20,7 @@ function Wheel({ on, name, short }: { on: TrkWheel; name: string; short: string 
   const p = useTracker(s => pairOn(s.pairs, on))!, x = useTurns(s => s.at[on] ?? 0), least = hasMiddle(on) ? -1 : 0, back = springsBack(on);
   /** where the pointer took hold of it, and where it was then */
   const held = useRef<{ y: number; x: number } | null>(null), box = useRef<HTMLDivElement>(null);
-  const to = (v: number) => turnControl(on, Math.max(least, Math.min(1, v))), letGo = () => { if (!held.current) return; held.current = null; if (back) to(0); };
+  const to = (v: number) => turnControl(on, Math.max(least, Math.min(1, v))), letGo = () => { if (!held.current) return; held.current = null; pressed(null); if (back) to(0); };
   // (folded away with it held)
   useEffect(() => () => letGo(), []);
   return (
@@ -28,7 +28,7 @@ function Wheel({ on, name, short }: { on: TrkWheel; name: string; short: string 
       aria-valuemin={least * 100} aria-valuemax={100} aria-valuenow={Math.round(x * 100)} aria-valuetext={gives(p, x)}
       title={`${name}: ${doing(p)}. Drag it up and down${back ? '; it goes back as you let go' : ''}. Right-click: what it does, and how far`}
       onContextMenu={e => { e.preventDefault(); letGo(); learning(true, 'turn'); }}
-      onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); held.current = { y: e.clientY, x }; }}
+      onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); held.current = { y: e.clientY, x }; pressed(on); }}
       onPointerMove={e => { const h = held.current; if (h) to(h.x + (h.y - e.clientY) / box.current!.clientHeight * (1 - least)); }} onPointerUp={letGo} onPointerCancel={letGo}
       onKeyDown={e => {
         const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];

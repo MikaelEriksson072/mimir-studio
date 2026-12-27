@@ -9,6 +9,7 @@ import { pickSound } from '../../lib/tracker-bring';
 import { beatsToStart, clockAt, padState, patternSounds, soundingRow, startRows, type PadState } from '../../lib/tracker-clips';
 import { addScene, foldFoot, footOff, makeClip, pressPad, pressScene, restartPad, sceneFrom, soundsNow, stopAll, stopChannel, toggleMute, useLive, useTrkPads } from '../../lib/tracker-perform';
 import { openTrkDemo } from '../../lib/tracker-files';
+import { movesItems, sayMoves } from '../../lib/tracker-moves';
 import { goView, writerView } from '../../lib/tracker-roll';
 import { goScene, notePicture, patternName, PIC_H, sayMoved, sayRows } from '../../lib/tracker-typing';
 import { trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
@@ -56,6 +57,7 @@ function padMenu(e: React.MouseEvent, scene: number, ch: number, empty: boolean)
     { label: 'Stop the channel', run: () => stopChannel(ch) },
     { sep: true },
     ...soundItems(scene, ch),
+    ...movesItems(scene, ch),
     { label: 'Edit this clip', run: () => editClip(scene, ch) },
   ]);
 }
@@ -67,13 +69,13 @@ const Pad = memo(function Pad({ ch, channels, scene, cell, pattern, reg }: { ch:
   const does = state === 'empty' ? 'press to stop the channel' : state === 'playing' ? 'press to stop it' : state === 'still' ? 'press to start it' : 'press to leave it as it was';
   return (
     <button ref={own} tabIndex={-1} className={cx('trk-pad', state, here && 'here', muted && 'muted')} style={css({ '--c': trkColour(ch, channels) })} data-pad={key}
-      title={cell ? `${name}${cell.transpose ? `, ${sayMoved(cell.transpose)}` : ''}: ${does} (Enter)` : 'Nothing here: press to stop the channel, right-click to make a clip, or Insert to make one and play into it'} aria-label={padSays(ch, channels, scene, name, state)} aria-current={here || undefined}
+      title={cell ? `${name}${cell.transpose ? `, ${sayMoved(cell.transpose)}` : ''}${pattern?.moves ? `, with movements of the wheels and knobs (${sayMoves(pattern)})` : ''}: ${does} (Enter)` : 'Nothing here: press to stop the channel, right-click to make a clip, or Insert to make one and play into it'} aria-label={padSays(ch, channels, scene, name, state)} aria-current={here || undefined}
       {...press(e => (e.shiftKey ? pressScene(scene) : pressPad(ch, scene)))} onClick={byKey(() => pressPad(ch, scene))} onContextMenu={e => padMenu(e, scene, ch, !cell)}>
       {cell && <>
         <i className="trk-pad-run" aria-hidden="true" />
         <span className="trk-pad-name">
           {state === 'playing' && <Icon name="play" size={10} />}{state === 'stopping' && <i className="trk-pad-sq" />}{(state === 'waiting' || state === 'again') && <i className="trk-pad-wait" />}
-          <b>{name}</b>{!!cell.transpose && <em title="Semitones it is moved">{cell.transpose > 0 ? '+' : '−'}{Math.abs(cell.transpose)}</em>}
+          <b>{name}</b>{pattern?.moves && <Icon name="moves" size={12} className="trk-pad-moves" />}{!!cell.transpose && <em title="Semitones it is moved">{cell.transpose > 0 ? '+' : '−'}{Math.abs(cell.transpose)}</em>}
           <span className="trk-pad-say" />
         </span>
         {pic && <svg viewBox={`0 0 ${pic.rows} ${PIC_H}`} preserveAspectRatio="none" aria-hidden="true"><path d={pic.d} /></svg>}

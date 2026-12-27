@@ -191,6 +191,18 @@ describe('a live set made into a song', () => {
       expect(new Set(r.song.patterns.slice(s.patterns.length).map(p => p.rows.map(rowText).join())).size).toBe(r.patterns);
     }), { numRuns: 300, seed: 1 });
   }, 60_000);
+  it('is made of notes that are too far apart for one pattern too, the highest of them some octaves lower', () => {
+    // from the lowest note to the highest within a bar, by clips that are moved up and down, in a set of whole bars: no
+    // pattern has room for that
+    const s = liveSong(), at = [0, 31, 62, 93, 124], bar = (r: number): TrkTaken[] => {
+      const n = at[(r % 16) >> 1] ?? -1, by = n > 95 ? 40 : 0;
+      return [{ cell: cell(0, by), row: r % 16, at: r % 16, played: n < 0 || r % 2 ? emptyRow() : { ...emptyRow(), note: n - by + 1, ins: 1 } }, ...[1, 2, 3].map((): TrkTaken => ({ cell: null, row: 0, at: r % 16, played: emptyRow() }))];
+    };
+    const r = trkTakeResult(s, Array.from({ length: 48 }, (_, k) => bar(k)), { bars: true }); tidy(r.song);
+    expect([r.rows, r.lost]).toEqual([48, 0]);
+    const { cells } = r.song.scenes[0], own = r.song.patterns[cells[0]!.pattern];
+    expect(own.rows.slice(0, 9).filter(x => x.note).map(x => x.note - 1 + cells[0]!.transpose)).toEqual([0, 31, 62, 93, 88]);
+  });
   it('makes a set of twenty minutes in good time', () => {
     const s = liveSong(), live = perform(s, 10_000, (e, r) => { if (r % 32 === 0) e.launch((r / 32) % 3, cell((r / 32) % 5, (r / 64 | 0) % 7)); if (r % 100 === 50) e.loopRows(4); if (r % 100 === 60) e.loopRows(0); });
     const at = Date.now(), r = trkTakeResult(s, live.take);

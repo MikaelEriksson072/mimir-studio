@@ -37,6 +37,7 @@
 .trk-ph-pat span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trk-ph-pat small { flex: none; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); font: 500 11px/16px var(--font-code); }
 .trk-ph-pat .icon { flex: none; color: var(--fg-3); }
+.trk-ph-moves { flex: none; display: flex; } .trk-ph-pat .trk-ph-moves .icon { color: var(--c); }
 .trk-ph-pat.none { color: var(--fg-3); }
 input.trk-ph-pat { width: calc(100% - 4px); background: var(--panel-2); border-color: var(--accent); cursor: text; outline: none; user-select: text; }
 .trk-ph-meter { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; overflow: hidden; }
@@ -45,7 +46,7 @@ input.trk-ph-pat { width: calc(100% - 4px); background: var(--panel-2); border-c
 .trk-ph-name .n { display: none; }
 @container (max-width: 200px) { .trk-ph-ins i { display: none; } }
 @container (max-width: 152px) { .trk-ph-name .w { display: none; } .trk-ph-name .n { display: inline; } }
-@container (max-width: 122px) { .trk-ph-pat .icon { display: none; } }
+@container (max-width: 122px) { .trk-ph-pat > .icon { display: none; } }
 
 .trk-rows { position: relative; cursor: default;
   background-image:

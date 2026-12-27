@@ -7,9 +7,9 @@ vi.hoisted(() => { const g = globalThis as unknown as Record<string, unknown>; g
 vi.mock('../src/lib/tracker-audio', () => ({ trkDo: vi.fn(), trkHooks: vi.fn(), trkLatency: vi.fn(), trkOther: vi.fn(), trkSong: vi.fn(), trkTell: vi.fn(), trkVolume: vi.fn(), trkDry: { count: 0 }, trkScope: () => false }));
 
 import type { KeyboardEvent as RKeyboardEvent } from 'react';
-import { CMD, newInstrument, newPattern, newSong, NOTE_MAX, NOTE_OFF, noteName, noteOf, rowOf, rowText, tidyRow, trkDrawSlides, trkFrequencies, trkNoteAt, type TrkRow, type TrkSong } from '@mimir/core';
+import { CMD, newInstrument, newPattern, newSong, NOTE_MAX, NOTE_OFF, noteName, noteOf, ROW_PARTS, rowOf, rowText, tidyRow, trkDrawSlides, trkFrequencies, trkNoteAt, trkWriteMove, type TrkRow, type TrkSong } from '@mimir/core';
 import { dice, randomSong } from '../../../packages/core/test/helpers/roll-songs';
-import { openTrkSong, redo, setPref, trk, undo } from '../src/store/tracker';
+import { edit, openTrkSong, redo, setPref, trk, undo } from '../src/store/tracker';
 import { fxLines, fxSign, fxStep, inRegister, swingWay } from '../src/lib/tracker-fx';
 import { howIn, own, rollBlocks, rollCancel, rollDown, rollHere, rollMark, rollMove, rollUp, setTool, useRoll, type RollMods, type RollPoint } from '../src/lib/tracker-roll';
 import { fxArg, fxAt, fxBeside, fxChoose, fxDouble, fxDown, fxFor, fxHint, fxItems, fxNudge, fxOver, fxPage, fxShown, fxSlide, glideNow, glideSet, gripAt, gripsNow, laneAt, laneDouble, laneDown, laneItems, laneMenu, laneOver, newFx, openFx, pickFx, rollKeys, sayFx, semisNow, showFx, slideSet, type FxGrip, type FxGripKind } from '../src/lib/tracker-roll-fx';
@@ -490,4 +490,17 @@ describe('whatever is pressed, dragged and chosen', () => {
     expect(drags).toBeGreaterThan(150); expect(others).toBeGreaterThan(200); expect(drawn).toBeGreaterThan(5); expect(beside).toBeGreaterThan(50);
   });
   it('none of the pattern’s own fields is anything but plain data', () => { open({ 0: 'C-4 01 ...', 8: '=== .. ...' }); rollMark([0]); drag(knob('new', 0), [[0, 2]]); expect(JSON.parse(JSON.stringify(trk().song.patterns))).toEqual(trk().song.patterns); fxNudge({ by: 1 }); expect(Object.keys(rowsAt()[4]).sort()).toEqual(['arg', 'cmd', 'ins', 'note']); });
+});
+
+describe('a wheel that is turned meanwhile, and written', () => {
+  const turned = (v: number) => edit('Wheels and knobs turned', s => trkWriteMove(s, 0, 'pulse', 0, ROW_PARTS, { points: [{ t: 0, v }, { t: ROW_PARTS, v }] }), 'played'), pulse = () => trk().song.patterns[0].moves?.pulse?.[0].points[0].v;
+  it('leaves what is pointed at, and the box of an effect', () => {
+    open({ 0: 'C-4 01 ...', 12: '=== .. ...' }); slides('C-4', [4, 8, 'D-4']); const g = knob('end', 0), p = { x: g.x / PX, y: g.y / H, px: PX, h: H }; fxOver(p, NO); expect(st().grip).not.toBeNull(); const { grip } = st(); turned(5); expect(st().grip).toBe(grip); expect(pulse()).toBe(5);
+    drag(g, []); expect(st().fx).toBeGreaterThanOrEqual(0); const { fx, box } = st(); turned(7); expect(st().fx).toBe(fx); expect(st().box).toBe(box);
+  });
+  it('and a slide that is pressed is drawn all the same, one step to undo that leaves what was turned', () => {
+    open({ 0: 'C-4 01 ...', 12: '=== .. ...' }); slides('C-4', [4, 8, 'D-4']); const was = ways(0); drag(knob('end', 0), [[2, 0], [4, 0]]); const want = ways(0); expect(want).not.toBe(was); undo(); expect(ways(0)).toBe(was);
+    const g = knob('end', 0), p = { x: g.x / PX, y: g.y / H, px: PX, h: H }; fxDown(p, 0, NO); turned(5); rollMove({ ...p, x: p.x + 2 }, NO); turned(9); rollMove({ ...p, x: p.x + 4 }, NO); rollUp();
+    expect(ways(0)).toBe(want); expect(pulse()).toBe(9); undo(); expect(ways(0)).toBe(was); expect(pulse()).toBe(9); redo(); expect(ways(0)).toBe(want);
+  });
 });

@@ -2,7 +2,7 @@
  * a loop, the tempo beaten, the set recorded; and what the view shows of it (useLive, useTrkPads). It lies beside the
  * components, as the keys (lib/tracker-keys.ts) and a MIDI keyboard (lib/tracker-midi.ts) do the same things. */
 import { create } from 'zustand';
-import { trkAddScene, trkChannels, trkNewPatternIn, trkVoices, type TrkSong } from '@mimir/core';
+import { trkAddScene, trkChannels, trkNewPatternIn, trkVoices, type TrkSong, type TrkSweep } from '@mimir/core';
 import { do_, edit, editDone, launchClip, launchScene, setMuted, setPref, stopSong, trk, useTracker, useTrkNow } from '../store/tracker';
 import { trkOpen, trkTell } from './tracker-audio';
 import { channelSounds, noPads, padsNow, padState, sceneBegan, somePlays, soundsMoved, speedFor, speedStep, tapped, type TrkPads } from './tracker-clips';
@@ -147,7 +147,10 @@ const CUT = 0x7ff;
 export const voicesFiltered = (): number => { const all = (1 << trkVoices(trk().song)) - 1; return live().voices & all || all; };
 export const cutoffAt = (x: number): number => Math.round(Math.max(0, Math.min(1, x)) * CUT);
 export const resonanceAt = (y: number): number => Math.round(Math.max(0, Math.min(1, y)) * 15);
-function sweepNow(): void { const l = live(); do_({ t: 'sweep', sweep: { cutoff: cutoffAt(l.x), resonance: resonanceAt(l.y), mode: l.mode, voices: voicesFiltered() } }); }
+const sweep = (): TrkSweep => { const l = live(); return { cutoff: cutoffAt(l.x), resonance: resonanceAt(l.y), mode: l.mode, voices: voicesFiltered() }; };
+/** the filter as the hand has it (null: the song has its own) */
+export const sweepIs = (): TrkSweep | null => (live().sweeping ? sweep() : null);
+function sweepNow(): void { do_({ t: 'sweep', sweep: sweep() }); }
 /** the filter taken by hand (`y` left out: the resonance as it was) */
 export function sweepTo(x: number, y = live().y): void { useLive.setState({ x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)), sweeping: true }); sweepNow(); }
 /** let go: the song has its own filter again, unless it is to stay (`now`: also then) */

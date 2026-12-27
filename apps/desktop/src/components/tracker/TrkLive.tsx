@@ -104,7 +104,7 @@ function Instrument() {
 
 function Overdub() {
   const on = useTracker(s => s.overdub);
-  return <button className={cx('trk-lv-b wide', on && 'rec')} aria-pressed={on} aria-label="Write what I play" title={on ? 'The notes you play are written into the clips that play. Press: they are only heard (F6)' : 'Write the notes you play into the clips that play (F6)'} onClick={() => useTracker.setState({ overdub: !on })}><Icon name="pencil" size={14} /><span className="trk-lv-name">Write<span className="trk-lv-word"> what I play</span></span></button>;
+  return <button className={cx('trk-lv-b wide', on && 'rec')} aria-pressed={on} aria-label="Write what I play" title={on ? 'What you play and turn is written into the clips that play. Press: it is only heard (F6)' : 'Write what you play and turn into the clips that play (F6)'} onClick={() => useTracker.setState({ overdub: !on })}><Icon name="pencil" size={14} /><span className="trk-lv-name">Write<span className="trk-lv-word"> what I play</span></span></button>;
 }
 
 /** the set recorded: a red time that runs while it is */

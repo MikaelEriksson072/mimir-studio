@@ -12,9 +12,10 @@ import {
   CMD, NOTE_MAX, NOTE_OFF, PATTERN_ROWS_MAX, trkBlocks, trkBlocksInstrument, trkChannels, trkClipIn, trkCopyBlocks, trkDoublePattern, trkDrawBlock, trkEffects, trkEraseBlocks, trkHeard, trkJoinBlocks, trkMoveBlocks, trkNewPatternIn, trkPaintBlocks, trkPasteBlocks, trkQuantize, trkResizePattern, trkRingsInto, trkRollIn,
   trkSampleMs, trkSetRows, trkSizeBlocks, trkSpan, trkSpanIn, trkSplitBlock, trkUniquePattern, trkVoices, type TrkBlock, type TrkBlockClip, type TrkClip, type TrkHeard, type TrkLong, type TrkQuantized, type TrkRolled, type TrkRollIn, type TrkRow, type TrkSong,
 } from '@mimir/core';
-import { do_, edit, editDone, editHeld, redo, setPref, trk, TRK_VIEWS, undo, useTracker, useTrkNow, writing, type TrackerState, type TrkView } from '../store/tracker';
+import { do_, edit, editDone, editHeld, firstOf, redo, setPref, trk, TRK_VIEWS, undo, useTracker, useTrkNow, writing, type TrackerState, type TrkView } from '../store/tracker';
 import { openPresets, trySound, tryOver } from './tracker-bring';
 import { cutAt, gridRows, hitNote, lineBefore, lineOf, noteAt, rollGrids, rowOn, sayLength, sayNote, snap, type RollHit } from './tracker-roll-view';
+import type { MovePlace } from './tracker-moves';
 import type { FxGrip, FxPlace } from './tracker-roll-fx';
 import { cmdOf, goScene, goTo, letFree, notesPasted, pickVoice, sayMoved, sayRows, useTrkEdit, type PopAt } from './tracker-typing';
 import { trkChannelName, trkUi } from './tracker-ui';
@@ -43,6 +44,8 @@ export interface RollState {
    *  is on screen; and what of the effects is under the pointer: on the notes, and in the lane under them. `by`: the note whose
    *  knobs stay out though the pointer has left it, on its way to one of them (-1: none). */
   fx: number; box: PopAt | null; grip: FxGrip | null; lane: FxPlace | null; by: number;
+  /** what is under the pointer in a lane of the wheels' and knobs' movements, or drawn there (lib/tracker-moves.ts) */
+  moves: MovePlace | null;
   /** what is said beside something that is drawn: at a row of the scene and a note, with a part of one */
   tip: { x: number; note: number; text: string } | null;
   /** counts the times another scene, voice or song was shown: what is seen of the keys is chosen anew then; and the songs
@@ -53,7 +56,7 @@ export interface RollState {
   /** all of the scene is seen, or a bar of it: it can be seen from no further away, or no closer */
   whole: boolean; near: boolean;
 }
-export const useRoll = create<RollState>(() => ({ tool: 'draw', at: [], len: 0, hit: 0, held: false, over: null, frame: null, said: null, ahead: null, fx: -1, box: null, grip: null, lane: null, by: -1, tip: null, shown: 0, opened: 0, bars: false, whole: true, near: false }));
+export const useRoll = create<RollState>(() => ({ tool: 'draw', at: [], len: 0, hit: 0, held: false, over: null, frame: null, said: null, ahead: null, fx: -1, box: null, grip: null, lane: null, by: -1, moves: null, tip: null, shown: 0, opened: 0, bars: false, whole: true, near: false }));
 const roll = useRoll.getState, put = (p: Partial<RollState>): void => useRoll.setState(p);
 /** Said at the foot until something else is done, and at most for this long, ms: then it tells again what the mouse does.
  *  What offers something to press stays. */
@@ -114,7 +117,7 @@ const setLen = (rows: number, samples: boolean): void => put(samples ? { hit: ro
 interface Marks { scene: number; ch: number; at: readonly number[]; fx: number }
 const marks = new WeakMap<TrkSong, Marks>();
 const keepMarks = (at: readonly number[]): void => { const { song, scene, cursor: { ch } } = trk(); marks.set(song, { scene, ch, at, fx: roll().fx }); };
-const marksIn = (h: RollHere): Marks | null => { const k = marks.get(h.song); return k && k.scene === h.scene && k.ch === h.ch ? k : null; };
+const marksIn = (h: RollHere): Marks | null => { const k = marks.get(h.song) ?? marks.get(firstOf(h.song)); return k && k.scene === h.scene && k.ch === h.ch ? k : null; };
 /** (an effect that is picked is let go as notes are marked) */
 export function mark(at: readonly number[]): void { put(at.length ? { at, fx: -1, box: null } : { at }); keepMarks(at); }
 /** What is marked by something that is held: when that has passed the song as it was, what was marked there before is what
@@ -125,8 +128,10 @@ export function markFx(row: number): void { put(row < 0 ? { fx: -1, box: null } 
 export const rollMark = (at: readonly number[]): void => { letFree(); put({ said: null }); mark([...at].sort((a, b) => a - b)); };
 /** all the notes that the scene plays of the pattern */
 export const rollMarkAll = (): void => { const h = rollHere(); rollMark(rollBlocks(h).filter(b => b.row < h.long).map(b => b.row)); };
+/** Nothing but what the patterns move is another: a wheel that is turned while the song plays does that ten times a second. */
+const onlyMoved = (a: TrkSong, b: TrkSong): boolean => a.patterns.length === b.patterns.length && (Object.keys(b) as (keyof TrkSong)[]).every(k => k === 'patterns' || a[k] === b[k]) && b.patterns.every((p, i) => p.rows === a.patterns[i].rows);
 let mine = false;
-const NO_FX = { fx: -1, box: null, grip: null, lane: null, by: -1 } as const;
+const NO_FX = { fx: -1, box: null, grip: null, lane: null, by: -1, moves: null } as const;
 useTracker.subscribe((s, p) => {
   if (s.song === p.song && s.scene === p.scene && s.cursor.ch === p.cursor.ch) return;
   const a = rollHere(s), b = rollHere(p), other = !s.past.length && !s.future.length && s.song !== p.song, had = marksIn(a), back = s.song === p.past[p.past.length - 1]?.song || s.song === p.future[p.future.length - 1]?.song;
@@ -135,7 +140,7 @@ useTracker.subscribe((s, p) => {
   // that Undo took away or brought back)
   const pattern = a.pattern >= 0 && a.pattern !== b.pattern && (b.pattern >= 0 ? a.rows !== b.rows : !back && a.rows.some(isNote));
   if (a.scene !== b.scene || a.ch !== b.ch || other || (!mine && !had && pattern)) { drop(); stood = new WeakMap(); put({ at: [], ...NO_FX, said: null, over: null, ahead: null, shown: roll().shown + 1, ...(other ? { opened: roll().opened + 1, len: 0, hit: 0 } : {}) }); return; }
-  if (mine || s.song === p.song) return;
+  if (mine || s.song === p.song || (!back && onlyMoved(s.song, p.song))) return;
   // (nor is one marked that the scene does not come to any more)
   const at = (had?.at ?? (a.pattern === b.pattern || a.rows === b.rows ? roll().at : [])).filter(r => r < a.long && isNote(a.rows[r])), was = roll().fx, fx = had?.fx ?? was;
   put({ said: null, over: null, ahead: null, ...(sameAt(at, roll().at) ? {} : { at }), ...(fx >= 0 && !at.length && a.rows[fx]?.cmd ? { fx, grip: null, lane: null, ...(fx === was ? {} : { box: null }) } : was >= 0 ? NO_FX : { grip: null, lane: null, by: -1 }) });
@@ -553,16 +558,17 @@ export interface RollPoint { x: number; y: number; px: number; h: number }
 export interface RollMods { shift: boolean; ctrl: boolean; alt: boolean }
 /** What is held until the button is let go. `far`: the pointer has gone on from where it was pressed: until then it is a click.
  *  `stood`: the runs that stood in the pattern's rows as they were. `fixed`: it is worked out from what was heard as it was
- *  pressed. `end` is told whether it went `far`, and whether nobody let it go (`off`): then no click is meant by it. */
-interface Hold { from: RollPoint; far: boolean; marks: readonly number[]; fx: number; t: Target | null; stood: Stood | undefined; fixed: boolean; move: (p: RollPoint, m: RollMods) => void; end: (far: boolean, off: boolean) => void }
+ *  pressed. `end` is told whether it went `far`, and whether nobody let it go (`off`): then no click is meant by it. `back`: what
+ *  is not in the rows of `t` is put back as it was. */
+interface Hold { from: RollPoint; far: boolean; marks: readonly number[]; fx: number; t: Target | null; stood: Stood | undefined; fixed: boolean; move: (p: RollPoint, m: RollMods) => void; end: (far: boolean, off: boolean) => void; back?: () => void }
 let hold: Hold | null = null, drags = 0, menu = false;
 /** px the pointer goes before something is dragged */
 const FAR = 4;
 /** the name of a drag: all that is written under it is one step to undo */
 export const dragKey = (): string => `roll drag ${++drags}`;
 /** something is taken hold of: before the first change that is made with it, so that it is one step to undo from there on */
-export function take(from: RollPoint, t: Target | null, was: readonly number[], move: Hold['move'], end: Hold['end'] = () => undefined, fx = roll().fx, fixed = false): void {
-  hold = { from, far: false, marks: was, fx, t, stood: t ? stood.get(t.rows) : undefined, fixed, move, end };
+export function take(from: RollPoint, t: Target | null, was: readonly number[], move: Hold['move'], end: Hold['end'] = () => undefined, fx = roll().fx, fixed = false, back?: Hold['back']): void {
+  hold = { from, far: false, marks: was, fx, t, stood: t ? stood.get(t.rows) : undefined, fixed, move, end, back };
   editHeld(true); put({ held: true, over: null });
 }
 const hit = (h: RollHere, p: RollPoint): RollHit | null => hitNote(own(h), p.x * p.px, Math.floor(p.y), p.px, onLine(h.samples));
@@ -811,6 +817,8 @@ export function rollMove(p: RollPoint, m: RollMods, still = false): void {
   if (!hold.far && Math.hypot((p.x - hold.from.x) * p.px, (p.y - hold.from.y) * p.h) < FAR) return;
   // (the song was changed since the press, and nothing is written yet: it goes on from what there is now. Once it has begun
   // it does so only where the pattern it is for is still to be made: that has another number then)
+  const { t } = hold, { song } = trk();
+  if (t && t.last === t.was && t.song === t.was && song !== t.was && onlyMoved(song, t.was)) t.was = t.song = t.last = song;
   if (hold.fixed && hold.t && hold.t.last === hold.t.was && trk().song !== hold.t.was) { rollCancel(); return; }
   if (hold.t && hold.t.last === hold.t.was && trk().song !== hold.t.was && (!hold.far || hold.t.song !== hold.t.was)) { Object.assign(hold.t, target()); hold.stood = stood.get(hold.t.rows); }
   hold.far = true; menu = false;
@@ -831,6 +839,7 @@ export function rollCancel(): void {
   if (!h) return;
   hold = null;
   if (h.t && h.t.last !== h.t.was) write(h.t, { rows: h.t.rows, at: [] }, '', `roll drag ${drags}`);
+  h.back?.();
   settled(h);
   put({ fx: h.fx });
   mark(h.marks);

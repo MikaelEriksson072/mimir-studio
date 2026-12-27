@@ -58,3 +58,16 @@
 
 /* the foot, with an effect in hand */
 .trk-rf-fx { display: inline-flex; align-items: center; gap: 7px; } .trk-rf-fx .trk-fxs { color: var(--c); } .trk-rf-fx.all .trk-fxs { color: var(--fg-2); }
+
+/* the lanes of the movements: what the wheels and the knobs did. --mv: their height (TrkRollGrid.tsx) */
+.trk-rv-unames .trk-mv-name { height: var(--mv); padding: 0 5px 0 0; border-top-color: var(--line-2); color: var(--c); font: 10.5px var(--font-ui); overflow: hidden; }
+.trk-rv-unames .trk-mv-name.all { color: var(--fg-2); }
+.trk-mv { position: relative; height: var(--mv); box-sizing: border-box; border-top: 1px solid var(--line-2); background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px var(--beat)) var(--editor); color: var(--c); touch-action: none; } .trk-mv.all { color: var(--fg-2); }
+.trk-mv > svg { position: absolute; left: 0; top: -1px; display: block; }
+.trk-mv path { fill: none; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.trk-mv path.area { fill: color-mix(in srgb, currentColor 22%, transparent); stroke: none; }
+.trk-mv path.second { stroke-width: 1; stroke-dasharray: 3 2.5; opacity: 0.6; }
+.trk-mv path.mid { stroke: var(--line-2); stroke-width: 1; }
+.trk-mv .again { opacity: 0.45; }
+.trk-mv ellipse { fill: var(--fg); stroke: var(--editor); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.trk-mv-tip { bottom: 100%; margin-bottom: 3px; }

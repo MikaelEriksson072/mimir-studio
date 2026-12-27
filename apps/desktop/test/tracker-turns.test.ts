@@ -1,16 +1,19 @@
 /* What the wheels and knobs of a MIDI device turn in SidTracker (spec 10.10): how far each goes, what is told to what
- * plays, the envelope they set in the song, and that it is all let go (lib/tracker-learn.ts, lib/tracker-turns.ts). */
+ * plays, what of it is written and let go of then, the envelope they set in the song, and that it is all let go
+ * (lib/tracker-learn.ts, lib/tracker-turns.ts). */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TrkSoundHooks } from '../src/lib/tracker-audio';
 const told: Record<string, unknown>[] = [];
-vi.mock('../src/lib/tracker-audio', () => ({ trkDo: (_s: unknown, ...d: Record<string, unknown>[]) => { told.push(...d); }, trkOpen: vi.fn(), trkHooks: vi.fn(), trkLatency: vi.fn(), trkOther: vi.fn(), trkSong: vi.fn(), trkTell: (...d: Record<string, unknown>[]) => { told.push(...d); }, trkVolume: vi.fn(), trkDry: { count: 0 }, trkSets: vi.fn(), trkTaking: () => false, trkScope: () => false }));
+let hooks: TrkSoundHooks | null = null;
+vi.mock('../src/lib/tracker-audio', () => ({ trkDo: (_s: unknown, ...d: Record<string, unknown>[]) => { told.push(...d); }, trkOpen: vi.fn(), trkHooks: (h: TrkSoundHooks) => { hooks = h; }, trkLatency: vi.fn(), trkOther: vi.fn(), trkSong: vi.fn(), trkTell: (...d: Record<string, unknown>[]) => { told.push(...d); }, trkVolume: vi.fn(), trkDry: { count: 0 }, trkSets: vi.fn(), trkTaking: () => false, trkScope: () => false }));
 vi.mock('../src/lib/tracker-keep', () => ({ keptSong: async () => null, dropAside: async () => undefined, keepSong: async () => null }));
 vi.stubGlobal('window', globalThis); vi.stubGlobal('addEventListener', () => undefined); vi.stubGlobal('requestAnimationFrame', () => 0);
 const { edit, editDone, editHeld, openTrkSong, setPref, trk, turnedNow, undo, useTracker } = await import('../src/store/tracker');
-const { letGo, trackerSeen } = await import('../src/lib/tracker-keys');
-const { panic, setSweep, setStays, sweepOff, useLive } = await import('../src/lib/tracker-perform');
+const { letGo, onlyHeard, trackerSeen } = await import('../src/lib/tracker-keys');
+const { panic, setSweep, setStays, sweepIs, sweepOff, sweepTo, useLive } = await import('../src/lib/tracker-perform');
 const { controlOf, endsOf, knobAt, movedBy, moves, pairOn, placeOf, tidyPairs, turnedTo, turnPairs, TURNS, turnsFor, turnText, valueAt, WHEELS } = await import('../src/lib/tracker-learn');
-const { knobsBack, setEnds, setTurn, springBack, turnControl, turnsAtFirst, useTurns } = await import('../src/lib/tracker-turns');
-const { NOT_TURNED, trkDemoSong } = await import('@mimir/core');
+const { knobsBack, PAD, performGone, pressed, setEnds, setTurn, springBack, turnControl, turnsAtFirst, useTurns } = await import('../src/lib/tracker-turns');
+const { NOT_TURNED, trkDemoSong, trkHandHas } = await import('@mimir/core');
 
 const PITCH = 'w|pitch', MOD = 'w|mod', TOUCH = 'w|touch', KNOB = controlOf('nano', 'c', 0, 74), OTHER = controlOf('nano', 'c', 0, 71);
 const turns = () => told.filter(x => x.t === 'turn').map(x => x.turned as typeof NOT_TURNED), last = () => turns().pop(), sweeps = () => told.filter(x => x.t === 'sweep');
@@ -131,6 +134,49 @@ describe('let go', () => {
   it('another song has nothing of it, and an edit of this one leaves it', () => {
     turnControl(PITCH, 1); edit('Title', s => ({ ...s, title: 'x' })); undo(); expect(turnedNow().bend).toBe(2); expect(at()).toEqual([PITCH]);
     openTrkSong(trkDemoSong(), 'b.mtrk'); expect(turnedNow()).toBe(NOT_TURNED); expect(last()).toBe(NOT_TURNED); expect(at()).toEqual([]);
+  });
+});
+
+describe('written as the song plays', () => {
+  const written = () => told.filter(x => x.t === 'writes').pop() as { on: boolean; ch: number; stays: string[] } | undefined;
+  const left = (kind: 'bend' | 'pulse' | 'filter' | 'cutoff') => hooks!.letGo(kind, trkHandHas(kind, turnedNow(), sweepIs()));
+  beforeEach(() => { pressed(null); onlyHeard(false); useTracker.setState({ view: 'edit', record: true, overdub: false }); told.length = 0; });
+  it('is told as the notes that are played are written: with Write notes, live with Write what I play, and not where nothing is seen of it', () => {
+    useTracker.setState({ record: false }); expect(written()!.on).toBe(false); useTracker.setState({ record: true }); expect(written()!.on).toBe(true); useTracker.setState({ view: 'live' }); expect(written()!.on).toBe(false); useTracker.setState({ overdub: true }); expect(written()!.on).toBe(true);
+    onlyHeard(true); expect(written()!.on).toBe(false); onlyHeard(false); expect(written()!.on).toBe(true); trackerSeen(false); expect(written()!.on).toBe(false); trackerSeen(true); expect(written()!.on).toBe(true);
+    // (the first voice the keys play has the filter)
+    useTracker.setState({ armed: 0b110 }); expect(written()!.ch).toBe(1); useTracker.setState({ armed: 0, cursor: { ch: 2, row: 0, col: 0 } }); expect(written()!.ch).toBe(2);
+    const n = told.length; useTracker.setState({ cursor: { ch: 2, row: 9, col: 0 } }); expect(told.length).toBe(n);
+  });
+  it('knows what stays where it is left: a knob that is away from where the song has it, and the modulation wheel, but not under the mouse', () => {
+    setPref('pairs', [{ on: KNOB, does: 'pulse' }]); turnControl(PITCH, 1); expect(written()?.stays ?? []).toEqual([]); turnControl(KNOB, 1); expect(written()!.stays).toEqual(['pulse']); turnControl(KNOB, 0.5); expect(written()!.stays).toEqual([]);
+    turnControl(MOD, 0.5); expect(written()!.stays).toEqual(['filter']); pressed(MOD); expect(written()!.stays).toEqual([]); pressed(null); expect(written()!.stays).toEqual(['filter']); turnControl(MOD, 0); expect(written()!.stays).toEqual([]);
+    // (two that turn the same thing: it is held as long as one of them is)
+    setPref('pairs', [{ on: KNOB, does: 'bend' }]); turnControl(PITCH, 0); turnControl(KNOB, 1); expect(written()!.stays).toEqual(['bend']); turnControl(PITCH, 0.5); expect(written()!.stays).toEqual([]);
+  });
+  it('the filter drawn on the live view\'s surface stays when it is told to', () => {
+    pressed(PAD); sweepTo(0.4, 0.4); expect(written()?.stays ?? []).toEqual([]); pressed(null); sweepOff(); expect(written()?.stays ?? []).toEqual([]);
+    setStays(true); pressed(PAD); sweepTo(0.4, 0.4); expect(written()?.stays ?? []).toEqual([]); pressed(null); expect(written()!.stays).toEqual(['filter']); expect(sweepIs()).toMatchObject({ mode: 1, voices: 7 });
+  });
+  it('and lets go of that when the song has it, unless it was turned further meanwhile', () => {
+    setPref('pairs', [{ on: KNOB, does: 'pulse' }, { on: OTHER, does: 'pulse' }]); turnControl(KNOB, 1); turnControl(OTHER, 1); turnControl(PITCH, 1); const was = trkHandHas('pulse', turnedNow(), null); turnControl(KNOB, 0.9); hooks!.letGo('pulse', was); expect(turnedNow().pulse).not.toBe(0);
+    left('pulse'); expect(turnedNow()).toMatchObject({ pulse: 0, bend: 2 }); expect(Object.keys(useTurns.getState().at)).toEqual([PITCH]);
+    turnControl(MOD, 0.7); setStays(true); left('filter'); expect(sweepIs()).toBeNull(); expect(useLive.getState().sweeping).toBe(false); expect(sweeps().pop()).toEqual({ t: 'sweep', sweep: null }); expect(Object.keys(useTurns.getState().at)).toEqual([PITCH]);
+    const n = told.length; left('cutoff'); expect(told.length).toBe(n);
+  });
+  it('is in the song as it is told, one step to undo for as long as the hand has it', () => {
+    const was = trk().song, line = (to: number, v: number, hold = 1) => ({ ch: 0, pattern: 0, kind: 'bend' as const, from: 0, to, move: { points: [{ t: 0, v: 0 }, { t: to, v }] }, hold }), t = vi.spyOn(performance, 'now').mockReturnValue(1e6);
+    hooks!.turned([line(5040, 9)]); expect(trk().song.patterns[0].moves).toEqual({ bend: [line(5040, 9).move] }); t.mockReturnValue(1e6 + 20_000); hooks!.turned([line(9000, 20)]); expect(trk().song.patterns[0].moves).toEqual({ bend: [line(9000, 20).move] });
+    expect(trk().past.map(p => p.what)).toEqual(['Wheels and knobs turned']); t.mockReturnValue(1e6 + 40_000); hooks!.turned([line(9000, 3, 2)]); expect(trk().past).toHaveLength(2); t.mockRestore(); undo(); undo(); expect(trk().song).toBe(was);
+    // (a pattern that is not there any more has none)
+    hooks!.turned([{ ...line(9, 9, 3), pattern: 99 }]); expect(trk().song).toBe(was);
+  });
+  it('the live view goes away with the mouse still on the filter\'s surface: that is let go of', () => {
+    pressed(PAD); sweepTo(0.4, 0.4); performGone(); expect(useTurns.getState().pressed).toBeNull(); expect(sweepIs()).toBeNull(); expect(useLive.getState().hold).toBe(0);
+    // (one that is to stay does, and is one that nobody holds: it is let go of when the song has it)
+    setStays(true); pressed(PAD); sweepTo(0.4, 0.4); performGone(); expect(sweepIs()).not.toBeNull(); expect(written()!.stays).toEqual(['filter']);
+    // (a wheel that the mouse has, in the view that comes, is held still)
+    pressed(MOD); performGone(); expect(useTurns.getState().pressed).toBe(MOD); pressed(null);
   });
 });
 

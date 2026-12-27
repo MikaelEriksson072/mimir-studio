@@ -15,6 +15,7 @@ import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { onePress, putAway, trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import { PIC_H, clickScene, cloneInCell, goScene, letFree, notePicture, patternName, patternNo, sayMoved, sayRows, songPlaces, transposePattern, useTrkEdit, type PopAt } from '../../lib/tracker-typing';
+import { movesItems } from '../../lib/tracker-moves';
 import { rollLonger } from '../../lib/tracker-roll';
 import { lengthText, useSongLength } from '../../lib/tracker-length';
 import { trkTight, useTrkMcp } from '../../lib/tracker-mcp';
@@ -170,6 +171,7 @@ export function cellMenu(scene: number, ch: number, at: PopAt): MenuItem[] {
       { label: 'Transpose it wherever it is used', icon: 'music', children: [notes(12, 'An octave up'), notes(1, 'A semitone up'), notes(-1, 'A semitone down'), notes(-12, 'An octave down')] } as MenuItem,
     ]),
     { sep: true },
+    ...movesItems(scene, ch),
     { label: 'Clear the pattern', icon: 'x', run: () => edit('Clear a pattern', s => trkClearRange(s, k, 0, len - 1)) },
     { label: 'No pattern here', icon: 'minus', run: () => edit('Take out a pattern', s => trkAssignPattern(s, scene, ch, null)) },
   ];

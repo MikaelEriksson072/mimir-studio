@@ -105,9 +105,10 @@
 :is(.trk-pad, .trk-sc):is(.playing, .stopping, .again) > .trk-pad-run { will-change: transform; }
 .trk-pad-name { position: relative; flex: none; display: flex; align-items: center; gap: 5px; height: 20px; margin: 2px 8px 0; }
 .trk-pad-name b { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk-pad-moves { opacity: 0.7; }
 .trk-pad-name em { font: 11px var(--font-code); color: var(--fg-2); }
 .trk-pad-name svg { flex: none; }
-.trk-pad-name svg path { fill: currentColor; }
+.trk-pad-name svg:not(.trk-pad-moves) path { fill: currentColor; }
 .trk-pad > svg { position: relative; flex: 1; min-height: 0; width: calc(100% - 16px); margin: 0 8px 5px; overflow: visible; }
 .trk-pad > svg path { fill: var(--c); opacity: 0.75; }
 .trk-pad-say { margin-left: auto; font: 600 13px var(--font-code); }

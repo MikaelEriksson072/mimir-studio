@@ -1,7 +1,8 @@
 /* SidTracker's worker (spec 10.10, workers/tracker.worker.ts), run here with a sound output of our own: the notes by hand
- * told with their rows, a set that is recorded handed over in parts, its rows and its sound, and an error in the player. */
+ * told with their rows, what is turned made into movements, a set that is recorded handed over in parts, its rows and its
+ * sound, and an error in the player. */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newSong, NOT_TURNED, NOTE_OFF, tidySong, TrkPlayer, trkPatch, type TrkSong } from '@mimir/core';
+import { newPattern, newSong, NOT_TURNED, NOTE_OFF, ROW_PARTS, tidySong, trkMoveAt, trkMoveValue, TrkPlayer, trkPatch, trkWriteMove, type TrkMoved, type TrkMoveKind, type TrkSong, type TrkSweep, type TrkTurned } from '@mimir/core';
 import type { TrkDo, TrkNow, TrkWorkerIn, TrkWorkerOut } from '../src/workers/tracker.worker';
 
 const RATE = 48_000, FRAME = RATE / 50;
@@ -158,11 +159,22 @@ describe('a set that is recorded', () => {
     const { still } = over()!.over!, all = sound().reduce((n, b) => n + b.n, 0);
     expect(still).toBeGreaterThan(3 * RATE); expect(still).toBeLessThan(all - 8 * FRAME);
   });
-  it('says what was moved by hand beside the notes', () => {
-    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(20);
-    tell({ t: 'sweep', sweep: { cutoff: 100, resonance: 3, mode: 1, voices: 7 } }); tell({ t: 'sweep', sweep: null }); tell({ t: 'turn', turned: { ...NOT_TURNED, bend: 1 } }); tell({ t: 'turn', turned: NOT_TURNED }); run(200);
+  /** what was turned in all of it, at the set's own rows */
+  const turnedIn = (kind: TrkMoveKind) => takes().flatMap(t => t.turned).filter(m => m.kind === kind);
+  it('has what was turned in it, where that was: the pitch of a voice, and the filter of the SID', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); toRow(8); const at = now().taken;
+    tell({ t: 'turn', turned: { ...NOT_TURNED, bend: 1, who: 7 } }); run(12); tell({ t: 'turn', turned: { ...NOT_TURNED, who: 7 } }); run(12); tell({ t: 'sweep', sweep: { cutoff: 100, resonance: 3, mode: 1, voices: 7 } }); run(12); tell({ t: 'sweep', sweep: null }); run(200);
     tell({ t: 'take', on: false }); run(100);
-    expect(over()!.over).toMatchObject({ filter: true, tempo: false, bend: true, vibrato: false, pulse: false });
+    expect(over()!.over).toMatchObject({ tempo: false });
+    const [bend, ...no] = turnedIn('bend'), [filter] = turnedIn('filter'); expect(no).toEqual([]); expect(bend).toMatchObject({ ch: 0, pattern: 0 });
+    // (the row that is told of is the one read last: what sounds then is the row before it)
+    expect(Math.abs(bend.from / ROW_PARTS - at)).toBeLessThan(1.2); expect(bend.move!.points[0].v).toBe(32);
+    // (the wheel is back after two rows; what was there before is taken away for the few frames more that the hand is thought to have it)
+    const end = bend.move!.points[bend.move!.points.length - 1]; expect((end.t - bend.from) / ROW_PARTS).toBeCloseTo(2, 1); expect(end.v).toBe(0); expect(bend.to - end.t).toBeLessThan(ROW_PARTS);
+    expect(filter.move).toMatchObject({ mode: 1, voices: 7 }); expect(filter.move!.points[0]).toMatchObject({ v: 100, r: 3 }); expect((filter.from - bend.from) / ROW_PARTS).toBeCloseTo(4, 1);
+  });
+  it('says that the tempo was changed: the scenes have the song\'s', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(100); tell({ t: 'speed', even: 5, odd: 5 }); run(100); tell({ t: 'take', on: false }); run(100); expect(over()!.over).toMatchObject({ tempo: true });
   });
   const ats = () => takes().flatMap(t => t.rows).map(r => r[0].at);
   const renumber = () => { const was = song(); tell({ t: 'song', patch: trkPatch(was, { ...was, instruments: [...was.instruments] }), moved: true }); };
@@ -188,20 +200,131 @@ describe('a set that is recorded', () => {
     toRow(0); run(2); expect(over()).toBeUndefined(); tell({ t: 'on', ch: 0, note: 60, ins: 1, write: false }); run(12);
     const last = over()!; expect(last.hand[0]).toMatchObject({ row: last.over!.rows - 1, note: 60 });
   });
-  it('says that the notes were bent when the wheel was turned already as it began', () => {
-    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'turn', turned: { ...NOT_TURNED, bend: 2 } }); tell({ t: 'take', on: true }); run(200); tell({ t: 'take', on: false }); run(100);
-    expect(over()!.over).toMatchObject({ bend: true, filter: false });
+  it('has a wheel that was turned already as it began so from its first row, up to its last (and in those that are not in it after all)', () => {
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); toRow(4); tell({ t: 'turn', turned: { ...NOT_TURNED, bend: 2, who: 1 } }); run(3); tell({ t: 'take', on: true }); run(200); tell({ t: 'take', on: false }); run(100);
+    const all = turnedIn('bend'), rows = over()!.over!.rows; expect(all[0].from).toBe(0); expect(all[all.length - 1].to / ROW_PARTS).toBeGreaterThanOrEqual(rows); expect(all.every((m, i) => !i || m.from <= all[i - 1].to)).toBe(true);
   });
-  it('says of the vibrato, the pulse width and a filter that is moved from where the song has it, too', () => {
-    const by = (turned: object) => { said = []; tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(20); tell({ t: 'turn', turned: { ...NOT_TURNED, ...turned } }); run(5); tell({ t: 'turn', turned: NOT_TURNED }); run(100); tell({ t: 'take', on: false }); run(100); return over()!.over; };
-    expect(by({ vibrato: 0.5 })).toMatchObject({ vibrato: true, bend: false, pulse: false, filter: false });
-    expect(by({ pulse: -100 })).toMatchObject({ vibrato: false, bend: false, pulse: true, filter: false });
-    expect(by({ cutoff: -100 })).toMatchObject({ filter: true, bend: false }); expect(by({ resonance: 3 })).toMatchObject({ filter: true, pulse: false });
+  it('has the vibrato, the pulse width and a filter that is moved from where the song has it, too, and what the hand turned under its own notes', () => {
+    const by = (turned: object, note = false) => { said = []; tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(20); if (note) tell({ t: 'on', ch: 2, note: 50, ins: 1, write: false }); run(4); tell({ t: 'turn', turned: { ...NOT_TURNED, ...turned } }); run(5); tell({ t: 'turn', turned: NOT_TURNED }); run(100); tell({ t: 'take', on: false }); run(100); return takes().flatMap(t => t.turned).map(m => `${m.kind} ${m.ch}`); };
+    expect(by({ vibrato: 0.5, who: 1 })).toEqual(['vibrato 0']); expect(by({ pulse: -100, who: 1 })).toEqual(['pulse 0']); expect(by({ cutoff: -100 })).toEqual(['cutoff 0']); expect(by({ resonance: 3 })).toEqual(['resonance 0']);
+    // (a voice with no pattern: its note is one of the set's, and so is what bends it; and nothing is for a voice that nobody plays)
+    expect(by({ bend: 1 }, true)).toEqual(['bend 2']); expect(by({ bend: 1 })).toEqual([]); expect(by({ bend: 1, who: 4 })).toEqual([]);
+  });
+  it('has a note that is played with the wheel held already at its pitch from its first frame, and nothing of one that is not in it', () => {
+    /** the wheel is up, a key is pressed: what bends the note begins with the row that the set has it on */
+    const played = (more: object = {}) => { const h = takes().flatMap(t => t.hand).filter(k => k.note < 97); return { rows: h.map(k => k.row), bends: turnedIn('bend').filter(m => m.move).map(m => [m.ch, m.from / ROW_PARTS, m.move!.points[0].v]), ...more }; };
+    for (const [frames, late] of [6, 14].flatMap(n => Array.from({ length: n }, (_, k) => [n, k]))) {
+      said = []; tell({ t: 'turn', turned: { ...NOT_TURNED, bend: 1 } }); tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'speed', even: frames, odd: frames }); tell({ t: 'take', on: true }); toRow(4); run(late); tell({ t: 'on', ch: 2, note: 50, ins: 1, write: false }); run(30); tell({ t: 'off', ch: 2, note: 50, write: false }); run(200); tell({ t: 'take', on: false }); run(100);
+      const { rows: [row], bends } = played(); expect(bends, `${frames} ${late}`).toEqual([[2, row, 32]]);
+    }
+    tell({ t: 'speed', even: 6, odd: 6 });
+    // (the key was down as the set began: from the row that it was pressed on, when that is in the set)
+    said = []; tell({ t: 'play', scene: 0, row: 0, loop: true }); toRow(3); tell({ t: 'on', ch: 2, note: 50, ins: 1, write: false }); run(8); tell({ t: 'take', on: true }); run(200); tell({ t: 'off', ch: 2, note: 50, write: false }); tell({ t: 'take', on: false }); run(200); { const { rows, bends } = played(); expect(bends[0]).toEqual([2, rows[0], 32]); }
+    // (a voice that is not heard has no notes in it, and one that was played with the song stopped is not there)
+    said = []; tell({ t: 'mute', mask: 4 }); tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); toRow(4); tell({ t: 'on', ch: 2, note: 50, ins: 1, write: false }); run(100); tell({ t: 'off', ch: 2, note: 50, write: false }); tell({ t: 'take', on: false }); run(200); expect(played()).toEqual({ rows: [], bends: [] }); tell({ t: 'mute', mask: 0 });
+    said = []; tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); toRow(4); tell({ t: 'on', ch: 2, note: 50, ins: 1, write: false }); run(12); tell({ t: 'mute', mask: 4 }); tell({ t: 'on', ch: 2, note: 52, ins: 1, write: false }); run(100); tell({ t: 'off', ch: 2, note: 52, write: false }); tell({ t: 'take', on: false }); run(200); { const { rows: [row, ...more], bends } = played(); expect(more).toEqual([]); expect(bends).toEqual([[2, row, 32]]); } tell({ t: 'mute', mask: 0 });
+    said = []; tell({ t: 'stop' }); run(5); tell({ t: 'on', ch: 2, note: 50, ins: 1, write: false }); tell({ t: 'take', on: true }); tell({ t: 'play', scene: 0, row: 0, loop: true }); run(100); tell({ t: 'off', ch: 2, note: 50, write: false }); tell({ t: 'take', on: false }); run(200); expect(played()).toEqual({ rows: [], bends: [] });
   });
   it('has the rows before a change of the song\'s numbers told before it', () => {
     tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(60);
     const was = song(); tell({ t: 'song', patch: trkPatch(was, { ...was, instruments: [...was.instruments] }), moved: true });
-    expect(said.filter(m => m.t === 'take' || m.t === 'moved').map(m => m.t)).toEqual(['take', 'moved']);
+    expect(said.filter(m => m.t === 'take' || m.t === 'moved').map(m => m.t)).toEqual(['take', 'moved']); expect(said.find(m => m.t === 'moved')).toEqual({ t: 'moved', set: true });
+  });
+});
+
+describe('what is turned while it is written', () => {
+  const SWEEP: TrkSweep = { cutoff: 800, resonance: 5, mode: 1, voices: 7 };
+  /** the window: it has the song, writes in it what it is told and tells of that, and says what is turned */
+  let has: TrkSong, hand: TrkTurned, sweep: TrkSweep | null, read = 0;
+  const gone: string[] = [], steps: number[][] = [];
+  const turn = (t: Partial<TrkTurned>) => { hand = { ...hand, ...t }; tell({ t: 'turn', turned: hand }); }, filter = (x: TrkSweep | null) => { sweep = x; tell({ t: 'sweep', sweep }); };
+  const writes = (stays: TrkMoveKind[] = [], on = true, ch = 0) => tell({ t: 'writes', on, ch, stays });
+  const listen = () => { for (const m of said.slice(read)) { read++; if (m.t === 'turned') { steps.push(m.moves.map(x => x.hold)); const was = has; has = m.moves.reduce((x: TrkSong, p: TrkMoved) => trkWriteMove(x, p.pattern, p.kind, p.from, p.to, p.move), has); if (has !== was) tell({ t: 'song', patch: trkPatch(was, has) }); } if (m.t === 'letgo') { gone.push(m.kind); if (m.kind === 'filter') filter(null); else turn({ [m.kind]: 0 }); } } };
+  const go = (frames: number) => { for (let i = 0; i < frames; i++) { run(1); listen(); } };
+  const begin = (make: (s: TrkSong) => TrkSong = x => x) => { has = make(song()); hand = { ...NOT_TURNED, who: 63 }; sweep = null; gone.length = steps.length = 0; tell({ t: 'open', song: has, rate: RATE, feed: feed as unknown as MessagePort }); said = []; read = 0; tell({ t: 'turn', turned: hand }); };
+  const at = (kind: TrkMoveKind, row: number, pattern = 0) => { const m = trkMoveAt(has.patterns[pattern].moves?.[kind], row * ROW_PARTS); return m && trkMoveValue(m, row * ROW_PARTS); };
+  /** to the first frame of that row */
+  const to = (row: number) => { for (let i = 0; i < 2000; i++) { const n = now(); if (n.sounds === row && n.count >= n.rowFrames - 1) return; go(1); } throw new Error(`never at ${row}`); };
+
+  it('is told some ten times a second, and is in the song where it was heard; nothing when it is not to be', () => {
+    begin(); writes(); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(4);
+    for (let i = 1; i <= 24; i++) { turn({ bend: i / 24 }); go(1); } expect(steps.length).toBeGreaterThan(3); expect(steps.length).toBeLessThan(7); expect(new Set(steps.flat()).size).toBe(1);
+    turn({ bend: 0 }); go(12); expect(at('bend', 4.3)).toBeLessThan(6); expect(at('bend', 3.9)).toBeNull(); expect(at('bend', 6)).toBeGreaterThan(13); expect(at('bend', 6)).toBeLessThan(20); expect(at('bend', 7.7)).toBeGreaterThan(27); expect(at('bend', 8.3)).toBeNull();
+    begin(); writes([], false); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(4); turn({ bend: 1 }); go(30); tell({ t: 'stop' }); listen(); expect(has.patterns[0].moves).toBeUndefined(); expect(said.some(m => m.t === 'turned')).toBe(false);
+  });
+  it('stopped, what is left of it is told, and the filter that stays where it is put is let go of', () => {
+    begin(); writes(['filter']); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(2); filter(SWEEP); go(20); tell({ t: 'stop' }); listen();
+    expect(at('filter', 2.5)).toBe(800); expect(at('filter', 5)).toBe(800); expect(at('filter', 6)).toBeNull(); expect(gone).toEqual(['filter']); expect(sweep).toBeNull();
+  });
+  it('a pad that is let go of says so itself, and so does a wheel that goes back: none is let go of for them', () => {
+    begin(); writes([]); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(2); filter(SWEEP); turn({ bend: 1 }); go(20); tell({ t: 'stop' }); listen(); expect(gone).toEqual([]); expect(at('filter', 4)).toBe(800); expect(at('bend', 4)).toBe(32);
+  });
+  it('what is turned for the notes that are played alone is left as it is', () => {
+    begin(); turn({ who: 0 }); writes(['bend']); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(2); turn({ bend: 1 }); go(6); expect(has.patterns[0].moves).toBeUndefined();
+    tell({ t: 'on', ch: 0, note: 40, ins: 1, write: true }); go(12); tell({ t: 'off', ch: 0, note: 40, write: true }); go(6); tell({ t: 'stop' }); listen(); expect(gone).toEqual([]);
+    // (with the row the note is written on, however late in it that was)
+    const row = (said.find(m => m.t === 'played') as Extract<TrkWorkerOut, { t: 'played' }>).place.row; expect(at('bend', row)).toBe(32); expect(at('bend', row - 0.1)).toBeNull();
+  });
+  it('a knob that is left where it is lets the song have it in the next round: that is what was done in this one', () => {
+    begin(s => ({ ...s, patterns: [newPattern(16)], scenes: [{ ...s.scenes[0], rows: 16 }] })); writes(['cutoff']); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(4);
+    for (let i = 1; i <= 12; i++) { turn({ cutoff: -50 * i }); go(2); } expect(gone).toEqual([]); go(6 * 9); expect(gone).toEqual(['cutoff']);
+    const line = JSON.stringify(has.patterns[0].moves); go(6 * 32); expect(JSON.stringify(has.patterns[0].moves)).toBe(line); expect(at('cutoff', 14)).toBe(-600); expect(at('cutoff', 1)).toBeNull();
+    // (turned again it is written again)
+    turn({ cutoff: 200 }); go(3); turn({ cutoff: 300 }); go(8); tell({ t: 'stop' }); listen(); expect(JSON.stringify(has.patterns[0].moves)).not.toBe(line);
+  });
+  it('that the window says is as it was, when it was let go of, stays let go of; anything else is turned anew', () => {
+    begin(); writes(['pulse']); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(2); turn({ pulse: 500 }); run(12); tell({ t: 'stop' }); expect(said.filter(m => m.t === 'letgo')).toHaveLength(1);
+    // (it has not heard of it yet, and turns the pitch)
+    turn({ bend: 1 }); said = []; writes(['pulse'], false); tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'on', ch: 0, note: 50, ins: 1, write: false }); run(4); const width = () => now().regs[0][2] | (now().regs[0][3] << 8), plain = width();
+    turn({ pulse: 501 }); run(1); expect(width()).not.toBe(plain);
+  });
+  it('is over with the song that is closed, and one that plays to its end', () => {
+    begin(); writes(['filter']); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(2); filter(SWEEP); go(3); said = []; read = 0; tell({ t: 'whole', song: song() }); expect(said.some(m => m.t === 'turned')).toBe(false);
+    begin(s => ({ ...s, loop: -1, scenes: [{ ...s.scenes[0], rows: 8 }] })); writes(['filter']); tell({ t: 'ends' }); tell({ t: 'play', scene: 0, row: 0, loop: false }); to(2); filter(SWEEP); go(6 * 10); tell({ t: 'stop' }); listen(); expect(at('filter', 7.9)).toBe(800); expect(at('filter', 8.1)).toBeNull(); expect(gone).toEqual(['filter']);
+  });
+  it('goes on in the patterns\' new numbers, in what is told after they were changed', () => {
+    begin(); writes(); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(2); turn({ bend: 1 }); go(4);
+    const was = has; has = { ...has, patterns: [newPattern(8), ...has.patterns], scenes: has.scenes.map(x => ({ ...x, cells: x.cells.map(c => c && { ...c, pattern: c.pattern + 1 }) })) }; tell({ t: 'song', patch: trkPatch(was, has), moved: true }); go(20); turn({ bend: 0 }); go(10);
+    expect(has.patterns[0].moves).toBeUndefined(); expect(at('bend', 2.5, 1)).toBe(32); expect(at('bend', 5, 1)).toBe(32); expect(at('bend', 7, 1)).toBeNull();
+  });
+  it('is written in the set, too, and in the song beside it', () => {
+    begin(); writes(['cutoff']); tell({ t: 'take', on: true }); tell({ t: 'play', scene: 0, row: 0, loop: true }); to(2); for (let i = 1; i < 20; i++) { turn({ cutoff: -i * 9 }); go(1); } tell({ t: 'stop' }); listen(); tell({ t: 'take', on: false }); run(100);
+    expect(at('cutoff', 4)).toBeLessThan(-80); const all = said.filter(m => m.t === 'take').flatMap(m => (m as Extract<TrkWorkerOut, { t: 'take' }>).turned); expect(all.map(m => [m.kind, m.ch, m.pattern])).toEqual([['cutoff', 0, 0]]);
+  });
+});
+
+describe('what is turned, undone while it is written', () => {
+  const SWEEP: TrkSweep = { cutoff: 800, resonance: 5, mode: 1, voices: 7 };
+  /** the window, as above, that can undo what it wrote and tells of it */
+  let has: TrkSong, hand: TrkTurned, sweep: TrkSweep | null, read = 0, holds = new Set<number>(), dropped = new Set<number>();
+  const gone: string[] = [];
+  const turn = (t: Partial<TrkTurned>) => { hand = { ...hand, ...t }; tell({ t: 'turn', turned: hand }); }, filter = (x: TrkSweep | null) => { sweep = x; tell({ t: 'sweep', sweep }); };
+  const put = (s: TrkSong) => { const was = has; has = s; if (has !== was) tell({ t: 'song', patch: trkPatch(was, has) }); };
+  const listen = () => { for (const m of said.slice(read)) { read++; if (m.t === 'turned') { const all = m.moves.filter(x => !dropped.has(x.hold)); for (const x of all) holds.add(x.hold); put(all.reduce((x: TrkSong, p: TrkMoved) => trkWriteMove(x, p.pattern, p.kind, p.from, p.to, p.move), has)); } if (m.t === 'letgo') { gone.push(m.kind); if (m.kind === 'filter') filter(null); else turn({ [m.kind]: 0 }); } } };
+  const go = (frames: number) => { for (let i = 0; i < frames; i++) { run(1); listen(); } };
+  /** Undo: the song as it was, and the holds that were in it are dropped */
+  const back = (s: TrkSong) => { put(s); dropped = new Set([...dropped, ...holds]); tell({ t: 'drop', holds: [...holds] }); holds = new Set(); };
+  const to = (row: number) => { for (let i = 0; i < 2000; i++) { const n = now(); if (n.sounds === row && n.count >= n.rowFrames - 1) return; go(1); } throw new Error(`never at ${row}`); };
+  const begin = (stays: TrkMoveKind[], who = 63) => { has = song(); hand = { ...NOT_TURNED, who }; sweep = null; gone.length = 0; holds = new Set(); dropped = new Set(); tell({ t: 'open', song: has, rate: RATE, feed: feed as unknown as MessagePort }); said = []; read = 0; tell({ t: 'turn', turned: hand }); tell({ t: 'writes', on: true, ch: 0, stays }); tell({ t: 'play', scene: 0, row: 0, loop: true }); };
+  const moves = () => has.patterns[0].moves;
+
+  it('does not come back, and a control that stays where it is left is let go of: the song is heard as it was', () => {
+    begin(['filter']); to(4); const before = has; filter(SWEEP); go(20); expect(moves()?.filter).toHaveLength(1);
+    back(before); expect(moves()).toBeUndefined(); listen(); expect(gone).toEqual(['filter']); expect(sweep).toBeNull(); go(400); tell({ t: 'stop' }); listen(); expect(moves()).toBeUndefined();
+    // (taken again it is written again)
+    begin(['cutoff']); to(4); const was = has; turn({ cutoff: 200 }); go(20); back(was); listen(); expect(gone).toEqual(['cutoff']); go(20); expect(moves()).toBeUndefined(); turn({ cutoff: 300 }); go(20); expect(moves()?.cutoff).toHaveLength(1);
+  });
+  it('is what the hand has still, where that is on it, and nothing more is written until it has let go', () => {
+    begin([]); to(4); const before = has; turn({ bend: 1 }); go(20); expect(moves()?.bend).toHaveLength(1); back(before); listen(); expect(gone).toEqual([]);
+    for (let i = 0; i < 30; i++) { turn({ bend: 1 + i / 30 }); go(1); } expect(moves()).toBeUndefined(); turn({ bend: 0 }); go(10); expect(moves()).toBeUndefined(); turn({ bend: -1 }); go(10); expect(moves()?.bend).toHaveLength(1); tell({ t: 'stop' }); listen(); expect(moves()?.bend).toHaveLength(1);
+  });
+  it('that nobody says is held any more after it was undone is let go of then', () => {
+    // (the mouse on a wheel that stays where it is put: let go of after Undo)
+    begin([]); to(4); const before = has; filter(SWEEP); go(20); back(before); listen(); expect(gone).toEqual([]); go(10); expect(moves()).toBeUndefined(); tell({ t: 'writes', on: true, ch: 0, stays: ['filter'] }); listen(); expect(gone).toEqual(['filter']); expect(sweep).toBeNull();
+  });
+  it('for the notes that are played alone is left as it is turned: the next note has it', () => {
+    begin(['bend'], 0); turn({ bend: 1 }); to(3); const before = has; tell({ t: 'on', ch: 0, note: 40, ins: 1, write: true }); go(20); expect(moves()?.bend).toHaveLength(1);
+    back(before); go(20); expect(moves()).toBeUndefined(); expect(gone).toEqual([]); tell({ t: 'off', ch: 0, note: 40, write: true }); go(6); tell({ t: 'on', ch: 0, note: 45, ins: 1, write: true }); go(20); expect(moves()?.bend).toHaveLength(1); expect(hand.bend).toBe(1);
   });
 });
 

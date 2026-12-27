@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { newPattern, newSong, noteOf, rowOf, songText, trkDemoSong, trkDrawSlides, trkFrequencies } from '@mimir/core';
+import { newPattern, newSong, noteOf, rowOf, ROW_PARTS, songText, trkDemoSong, trkDrawSlides, trkFrequencies, trkWriteMove, type TrkMove, type TrkMoveKind, type TrkSong } from '@mimir/core';
 import { button, stubDialogs, tab, until, type Ctx, type Shot } from '../manual-shots';
 
 const bar = (page: Page) => page.getByRole('toolbar', { name: 'The song' });
@@ -32,20 +32,34 @@ async function liveSet(page: Page): Promise<void> {
   await live(page).getByRole('button', { name: /^Voice 1, scene 3: / }).waitFor({ timeout: 10_000 });
 }
 
-/** a phrase of one voice with an effect of nearly every kind (the demo song has few), opened from its file */
-async function phrase({ app, page, work }: Ctx): Promise<void> {
-  const demo = trkDemoSong(), lead = demo.instruments.findIndex(i => i.name === 'Lead') + 1, p = newPattern(32), hz = trkFrequencies('pal'), f = (note: string) => hz[noteOf(note)! - 1];
-  const at: Record<number, string> = { 0: 'A-3 01 ...', 3: '--- .. 436', 8: 'C-4 01 ...', 16: 'G-4 01 320', 19: '--- .. 56B', 22: '--- .. 840', 24: 'E-4 01 ...', 25: '--- .. 948', 26: '--- .. A81', 28: '--- .. 721', 30: '--- .. E05' };
-  for (const [row, text] of Object.entries(at)) p.rows[+row] = rowOf(text);
-  const { rows } = trkDrawSlides(p.rows, [], f('C-4'), [{ from: 10, to: 13, f: f('F-4') }, { from: 13, to: 16, f: f('D-4') }]);
-  const file = join(work, 'Phrase.mtrk');
-  writeFileSync(file, songText({ ...newSong(), title: 'Phrase', instruments: [demo.instruments[lead - 1]], patterns: [{ ...p, name: 'lead', rows: [...rows] }], scenes: [{ name: 'Phrase', rows: 32, cells: [{ pattern: 0, transpose: 0 }, null, null, null] }] }));
+/** a song of our own, opened from its file */
+async function openSong({ app, page, work }: Ctx, song: TrkSong): Promise<void> {
+  const file = join(work, `${song.title}.mtrk`);
+  writeFileSync(file, songText(song));
   await stubDialogs(app, { open: [file] });
   await tab(page, 'SidTracker').click();
   await page.getByRole('region', { name: 'Where to begin' }).waitFor({ timeout: 20_000 });
   await bar(page).getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menu').getByRole('menuitem', { name: /^Open…/ }).click();
-  await bar(page).getByRole('button', { name: /^Song info: Phrase/ }).waitFor({ timeout: 20_000 });
+  await bar(page).getByRole('button', { name: new RegExp(`^Song info: ${song.title}`) }).waitFor({ timeout: 20_000 });
+}
+/** the demo song with movements in the pattern of voice 2 in its third scene, as if they had been recorded */
+async function moved(ctx: Ctx): Promise<void> {
+  const demo = trkDemoSong(), { pattern } = demo.scenes[2].cells[1]!, line = (...at: [row: number, v: number, r?: number][]) => at.map(([row, v, r]) => ({ t: row * ROW_PARTS, v, ...(r === undefined ? {} : { r }) }));
+  const all: [TrkMoveKind, TrkMove][] = [
+    ['bend', { points: line([10, 0], [12, 58], [13, 64], [14, 60], [16, 0]) }], ['bend', { points: line([42, 0], [45, -40], [47, -64], [48, 0]) }],
+    ['vibrato', { points: line([26, 0], [30, 9], [35, 14], [38, 13], [40, 0]) }],
+    ['filter', { mode: 1, voices: 7, points: line([0, 180, 12], [7, 460, 13], [16, 1350, 12], [22, 1120, 9], [32, 420, 6], [44, 1850, 3], [54, 1300, 5], [64, 180, 12]) }],
+  ];
+  await openSong(ctx, all.reduce<TrkSong>((s, [kind, m]) => trkWriteMove(s, pattern, kind, m.points[0].t, m.points[m.points.length - 1].t, m), demo));
+}
+/** a phrase of one voice with an effect of nearly every kind (the demo song has few) */
+async function phrase(ctx: Ctx): Promise<void> {
+  const demo = trkDemoSong(), lead = demo.instruments.findIndex(i => i.name === 'Lead') + 1, p = newPattern(32), hz = trkFrequencies('pal'), f = (note: string) => hz[noteOf(note)! - 1];
+  const at: Record<number, string> = { 0: 'A-3 01 ...', 3: '--- .. 436', 8: 'C-4 01 ...', 16: 'G-4 01 320', 19: '--- .. 56B', 22: '--- .. 840', 24: 'E-4 01 ...', 25: '--- .. 948', 26: '--- .. A81', 28: '--- .. 721', 30: '--- .. E05' };
+  for (const [row, text] of Object.entries(at)) p.rows[+row] = rowOf(text);
+  const { rows } = trkDrawSlides(p.rows, [], f('C-4'), [{ from: 10, to: 13, f: f('F-4') }, { from: 13, to: 16, f: f('D-4') }]);
+  await openSong(ctx, { ...newSong(), title: 'Phrase', instruments: [demo.instruments[lead - 1]], patterns: [{ ...p, name: 'lead', rows: [...rows] }], scenes: [{ name: 'Phrase', rows: 32, cells: [{ pattern: 0, transpose: 0 }, null, null, null] }] });
 }
 
 /** a MIDI keyboard of our own in place of a real one, connected and heard: what is sent by it */
@@ -217,6 +231,33 @@ export const SHOTS: Shot[] = [
       { at: page => page.locator('.trk-fx-lane'), place: 'right' },
       { at: page => page.locator('.trk-fxb'), place: 'left' },
       { at: page => page.locator('.trk-rf'), place: 'left' },
+    ],
+  },
+  {
+    name: 'sidtracker-movements',
+    start: 'empty',
+    keepPointer: true,
+    setup: async ctx => {
+      const { page } = ctx;
+      await moved(ctx);
+      await page.getByRole('option', { name: /^Scene 3, / }).click({ position: { x: 14, y: 30 } });
+      await bar(page).getByRole('button', { name: 'Piano roll', exact: true }).click();
+      await page.getByRole('group', { name: 'Voices' }).getByRole('button', { name: /^Voice 2/ }).click();
+      await page.waitForTimeout(400);
+      // (in the filter's lane, in the third bar, where the lane over it is free for the value)
+      const r = (await page.locator('.trk-mv[data-kind=filter]').boundingBox())!, view = (await page.locator('.trk-rv-scroll').boundingBox())!;
+      await page.mouse.move(r.x + 0.69 * view.width, r.y + r.height / 2);
+      await page.locator('.trk-mv-tip').waitFor();
+      await page.waitForTimeout(300);
+    },
+    area: page => [page.locator('.trk-rv-keys i', { hasText: 'C4' }), page.locator('.trk-rf')],
+    pad: 28,
+    callouts: [
+      { at: page => page.locator('.trk-mv[data-kind=bend] path:not([class])').nth(0), place: 'left', bare: true },
+      { at: page => page.locator('.trk-mv[data-kind=vibrato] path:not([class])').nth(0), place: 'left', bare: true },
+      { at: page => page.locator('.trk-mv-name.all'), place: 'left' },
+      { at: page => page.locator('.trk-mv[data-kind=filter] path.second').nth(0), place: 'right', bare: true },
+      { at: page => page.locator('.trk-mv-tip'), place: 'right' },
     ],
   },
   {

@@ -98,8 +98,9 @@ export const ICONS = {
   // a full square: what plays is stopped (SidTracker's bar)
   stop: 'M7 7h10v10H7z',
   // SidTracker's piano roll (spec 10.10): some keys of a piano, and its tools: a brush, a frame drawn round notes, scissors,
-  // an eraser, a magnet (the notes put on the beat), a pitch that slides and swings (the effects), two ends drawn apart (the
-  // whole scene seen); an eye open and shut (another voice's notes seen or not)
+  // an eraser, a magnet (the notes put on the beat), a pitch that slides and swings (the effects), a wheel or a knob
+  // that was turned (a pattern's movements), two ends drawn apart (the whole scene seen); an eye open and shut (another
+  // voice's notes seen or not)
   piano: 'M3.5 4.5h17v15h-17zM9 12.5v7M15 12.5v7M7.5 4.5v8h3v-8M13.5 4.5v8h3v-8',
   brush: 'M20 4 10.5 13.5M20 4l-6 11-3.5-1.5L9 10zM10 14a3.2 3.2 0 0 0-3.4 3.2c0 1.6-1 2.3-2.6 2.3 1.2 1 5 1.4 6.8-.6A3 3 0 0 0 11 15z',
   select: 'M4 8V4h4M11 4h2M16 4h4v4M20 11v2M20 16v4h-4M13 20h-2M8 20H4v-4M4 13v-2',
@@ -107,6 +108,7 @@ export const ICONS = {
   eraser: 'M8 19.5 3.5 15a1.5 1.5 0 0 1 0-2.1L12.4 4a1.5 1.5 0 0 1 2.1 0l5.5 5.5a1.5 1.5 0 0 1 0 2.1L12 19.5zM8.5 8l7.5 7.5M8 19.5h12',
   magnet: 'M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4',
   effects: 'M3 19c5 0 4-11 9-11M12 8c1-3 2.2-3 3 0s2 3 3 0 2-3 3 0M15 19h6M18 16v6',
+  moves: 'M3 18c4.5 0 3.5-11.5 8-11.5S15 14.5 21 12.5',
   wide: 'M4 5v14M20 5v14M7 12h10M9.5 9 6.8 12l2.7 3M14.5 9l2.7 3-2.7 3',
   eye: 'M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12zM12 9.3a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4z',
   'eye-off': 'M4.5 14.8C3.2 13.4 2.5 12 2.5 12S6 5.8 12 5.8c1.2 0 2.3.2 3.3.6M18.6 8.5c1.9 1.6 2.9 3.5 2.9 3.5S18 18.2 12 18.2c-1.3 0-2.4-.3-3.5-.7M4.5 19.5l15-15',

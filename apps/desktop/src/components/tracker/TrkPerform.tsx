@@ -6,7 +6,8 @@ import { setPref, trk, useTracker } from '../../store/tracker';
 import type { TrkNow } from '../../lib/tracker-audio';
 import { cutoffHz, filterDb, hzText } from '../../lib/tracker-draw';
 import { HOLD_KEYS } from '../../lib/tracker-keys';
-import { cutoffAt, holdRows, panic, resonanceAt, setStays, setSweep, sweepOff, sweepTo, transposeTo, useLive, voicesFiltered } from '../../lib/tracker-perform';
+import { cutoffAt, holdRows, panic, resonanceAt, setStays, setSweep, sweepTo, transposeTo, useLive, voicesFiltered } from '../../lib/tracker-perform';
+import { PAD, padUp, performGone, pressed } from '../../lib/tracker-turns';
 import { trkColour } from '../../lib/tracker-ui';
 import { Icon } from '../../lib/icons';
 import { cx } from '../../lib/util';
@@ -14,7 +15,7 @@ import { useTrkCanvas, type Picture } from './TrkScopes';
 
 export function TrkPerform() {
   // (Edit is shown with the filter or a loop still held: neither is let go there. A filter that is to stay does)
-  useEffect(() => () => { holdRows(0); sweepOff(); }, []);
+  useEffect(() => performGone, []);
   return (
     <div className="trk-pf" role="group" aria-label="By hand">
       <Filter /><Hold /><Transpose /><Out />
@@ -72,8 +73,8 @@ function Filter() {
       </div>
       <div ref={box} className={cx('trk-xy', sweeping && 'on')} tabIndex={0} role="slider" aria-label="Filter: cutoff across, resonance up" aria-valuenow={cut} aria-valuemin={0} aria-valuemax={CUTOFF_MAX} aria-valuetext={`Cutoff ${hzText(cutoffHz(cut, model))}, resonance ${res}`}
         title="Hold and draw: the cutoff across, the resonance up. It is the song's own again when you let go"
-        onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); at(e); }} onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) at(e); }}
-        onPointerUp={() => sweepOff()} onPointerCancel={() => sweepOff()} onKeyDown={keys}>
+        onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); pressed(PAD); at(e); }} onPointerMove={e => { if (e.currentTarget.hasPointerCapture(e.pointerId)) at(e); }}
+        onPointerUp={padUp} onPointerCancel={padUp} onKeyDown={keys}>
         <canvas ref={canvas} aria-hidden="true" />
         <span className="trk-xy-say" aria-hidden="true">{sweeping ? <><b>{hzText(cutoffHz(cut, model))}</b> <i>${cut.toString(16).toUpperCase().padStart(3, '0')}</i><b>resonance {res}</b></> : 'Draw here'}</span>
       </div>

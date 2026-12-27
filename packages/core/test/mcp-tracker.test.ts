@@ -4,8 +4,8 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   CMD, emptyRow, INSTRUMENTS_MAX, MCP_INSTRUCTIONS, MCP_TOOLS, MCP_TRACKER_TOOLS, mcpCallText, mcpHeardInstrument, mcpHeardScene, mcpHeardSong, mcpTool, mcpTrackerAnswer, mcpTrackerPlan, mcpTrackerSong, mcpTrackerSound, mcpTrackerSounds, mcpTrackerWrong,
-  newInstrument, newPattern, newSong, NOTE_OFF, noteName, noteOf, rowText, SECOND_SID, songText, tidyInstrument, tidyRow, tidySong, trkBpm, trkDemoSong, trkHearInstrument, trkHearScene, trkHearSong, trkInstrumentForm, trkInstrumentOf, trkNoteOf, trkNotesText, trkPreset,
-  TRK_PRESETS, trkRowsOf, trkToken, trkWaveOf, trkWaveText, type McpTrackerPlan, type TrkSong,
+  newInstrument, newPattern, newSong, NOTE_OFF, noteName, noteOf, ROW_PARTS, rowText, SECOND_SID, songText, tidyInstrument, tidyRow, tidySong, trkBpm, trkDemoSong, trkHearInstrument, trkHearScene, trkHearSong, trkInstrumentForm, trkInstrumentOf, trkMovesText, trkNoteOf, trkNotesText, trkPreset,
+  TRK_PRESETS, trkRowsOf, trkSetMoves, trkToken, trkWaveOf, trkWaveText, type McpTrackerPlan, type TrkSong,
 } from '../src';
 
 const rows = (text: unknown, from = 0) => { const wrong: string[] = []; return { rows: trkRowsOf(text, w => wrong.push(w), from), wrong }; };
@@ -155,6 +155,15 @@ describe('tracker_edit', () => {
     const same = plan(s, { patterns: notes.map((n, i) => ({ number: i + 1, notes: n })), instruments: forms });
     expect(same.lines).toEqual([]); expect(same.song).toBe(s);
     expect(mcpTrackerAnswer(same, 'done').text).toMatch(/^There was nothing to change/);
+  });
+  it('keeps what the wheels and knobs did, tells of it, and takes it away when it is asked to', () => {
+    const line = (...at: [number, number][]) => ({ points: at.map(([row, v]) => ({ t: row * ROW_PARTS, v })) }), d = trkDemoSong(), s = trkSetMoves(d, 0, { bend: [line([4, 0], [8.5, 64]), line([20, 9], [24, 9])], filter: [{ ...line([0, 100], [32, 900]), mode: 1, voices: 7 }] }), { moves } = s.patterns[0];
+    expect(mcpTrackerSong(s, idle, { patterns: [1] }).text.split('\n')[0]).toMatch(/^Pattern 1 ".*", \d+ rows, with movements of wheels and knobs \(pitch in rows 4-8, 20-23; filter in rows 0-31\):$/); expect(mcpTrackerSong(s, idle, {}).text).toContain(', movements of wheels and knobs (pitch; filter), in scene');
+    // (whatever is done to the notes, as far as the pattern has rows; and a copy has them too)
+    const other = plan(s, { patterns: [{ number: 1, notes: 'C-4:01 .*31' }, { copy: 1, name: 'Once more' }] }).song.patterns; expect(other[0].moves).toEqual(moves); expect(other[other.length - 1].moves).toEqual(moves);
+    const short = plan(s, { patterns: [{ number: 1, notes: 'C-4:01 .*5' }] }).song.patterns[0]; expect(short.rows).toHaveLength(6); expect(trkMovesText(short.moves!)).toEqual({ bend: ['4:0 6:28'], filter: ['mode=1 voices=7 0:100 6:250'] });
+    const p = plan(s, { patterns: [{ number: 1, movements: false }] }); expect(p.song.patterns[0]).toEqual(d.patterns[0]); expect(p.lines).toEqual([expect.stringMatching(/^Pattern 1 ".*": without what the wheels and knobs did$/)]);
+    expect(plan(s, { patterns: [{ number: 1, movements: true }] }).lines).toEqual([]); expect(wrongs(s, { patterns: [{ number: 1, movements: 'none' }] })).toEqual([expect.stringContaining('movements: false, to take them away')]);
   });
   it('finds the tempo that is nearest, with its swing, and says when it is another', () => {
     const tempo = (song: object) => plan(newSong(), { song: { title: 'x', ...song } });

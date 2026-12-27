@@ -30,6 +30,8 @@ export class TrkPlayer {
   private serial = -1; private pos = 0; private due = 0; private period = 0; private nibble = -1;
   /** live: all of it is silent once the last clip has stopped (Stop all) */
   ends = false;
+  /** done after each frame of the engine: what the hand turned in it is written down then */
+  after: (() => void) | null = null;
   private readonly made = new WeakMap<TrkSample, { data: Uint8Array; loop: number }>();
 
   constructor(song: TrkSong, private readonly rate: number) {
@@ -89,7 +91,7 @@ export class TrkPlayer {
 
   private frame(): void {
     const e = this.engine, t = this.at;
-    e.tick(); this.frames++;
+    e.tick(); this.frames++; this.after?.();
     const d = e.digi;
     if (d.serial !== this.serial) {
       this.serial = d.serial; this.pos = 0; this.nibble = -1;

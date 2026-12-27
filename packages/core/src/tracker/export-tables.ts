@@ -10,18 +10,23 @@
  *  - The steps of all instruments are in one table and the segments of their curves in another, each with the number of
  *    the one that comes after it. Two instruments with the same steps or the same curve have it once. A number is a
  *    byte: what is more than one table has room for goes in another, and the instrument says which is its own (`stepPart`, …).
+ *  - The movements of a pattern are a stream of what changes in them, frame by frame (export-moves.ts). Its first two bytes
+ *    say which one it has.
  *
  * What the song does not use is left out: patterns in no scene, instruments no row names, and the code of the player
  * for what no instrument and no row asks for (`uses`).
  */
+import { trkLaneFrames, trkMoveStream, trkSongTimes, type TrkLaneFrames } from './export-moves';
+import { TRK_MOVE_KINDS, trkIsFilterMove, type TrkMoveKind } from './moves';
 import { BEND_MAX, CMD, isEmptyRow, NOTE_MAX, NOTE_OFF, sampleNibbles, samplePeriod, SPEED_MIN, trkBends, trkClock, trkVoices, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong } from './song';
 
 /** the version of the player's tables, after its signature: the second when steps or curves are in more tables than one,
  *  the third when a song has late notes, instruments with fine tuning, or more than 63 of them (`MORE`: which), the fourth
- *  when instruments have a pitch curve (it may have all of that too) */
-export const TRK_PLAYER_VERSION = 1, TRK_PLAYER_PARTS = 2, TRK_PLAYER_MORE = 3, TRK_PLAYER_BEND = 4;
-/** what the third and the fourth version say they have: more tables than one, the instruments' fine tuning */
-export const MORE = { parts: 1, tune: 2 } as const;
+ *  when instruments have a pitch curve (it may have all of that too), the fifth when patterns have movements (and that) */
+export const TRK_PLAYER_VERSION = 1, TRK_PLAYER_PARTS = 2, TRK_PLAYER_MORE = 3, TRK_PLAYER_BEND = 4, TRK_PLAYER_MOVES = 5;
+/** what the versions from the third on say they have: more tables than one, the instruments' fine tuning, and (the fifth)
+ *  their pitch curves */
+export const MORE = { parts: 1, tune: 2, bend: 4 } as const;
 /** the steps, the pulse width's segments, the cutoff's and the pitch's that a table has room for: an instrument's filter is
  *  its segment and one, and two values of that are taken (its pitch curve too, and one) */
 export const STEPS_ROOM = 255, PULSES_ROOM = 255, CUTOFFS_ROOM = 253, BENDS_ROOM = 255;
@@ -29,7 +34,8 @@ export const STEPS_ROOM = 255, PULSES_ROOM = 255, CUTOFFS_ROOM = 253, BENDS_ROOM
 export const TRK_SIGNATURE = 'MSTRK';
 
 /** a packed pattern's bytes: 0-95 a note, 96 the gate let go, 97-126 so many rows with no note (1-30), 127 its end; from
- *  $80 an instrument ($80 itself: its number is in the byte after), from $c0 a command with its argument after it */
+ *  $80 an instrument ($80 itself: its number is in the byte after), from $c0 a command with its argument after it. $c0
+ *  itself is at the beginning of each voice's pattern in a song with movements: the byte after it says which it has, from 1 */
 export const PACK = { off: 96, run: 97, runMax: 30, end: 127, ins: 0x80, insMax: 63, cmd: 0xc0 } as const;
 /** an order list's end, with the address it goes on from after it */
 export const ORDER_LOOP = 0xff;
@@ -83,6 +89,8 @@ export interface TrkPlayerUses {
   late: boolean; tune: boolean; bend: boolean; manyIns: boolean;
   /** a row may be three frames long: the frame a pattern's end is looked for in is not there */
   quick: boolean;
+  /** what the patterns have moved: the player has a lane for each of these */
+  moves: TrkMoveKind[];
   /** the commands the voices' rows have, a bit each */
   commands: number;
   /** those of the samples' channel */
@@ -93,7 +101,7 @@ export interface TrkTables {
   voices: number;
   /** the song ends (its last two patterns are the silence it ends in) */
   ends: boolean;
-  /** rows until every pattern of it was played */
+  /** rows until every pattern of it was played, in all the ways it is played in as the song goes round */
   rows: number;
   uses: TrkPlayerUses;
   instruments: TrkTableInstrument[];
@@ -103,6 +111,8 @@ export interface TrkTables {
   cutoffs: TrkTableSegment[][];
   bends: TrkTableSegment[][];
   patterns: TrkTablePattern[];
+  /** the patterns' movements, each a stream (none when the song has no movements, else the first is that nothing is moved) */
+  moves: number[][];
   /** the voices' order lists, and the samples' last when the song has any */
   orders: TrkOrder[];
   hasSampleChannel: boolean;
@@ -158,7 +168,9 @@ const silence = (rows: number, off = true): TrkRow[] => Array.from({ length: row
 const END_ROWS = 60;
 
 /** a pattern before it is packed */
-interface Raw { name: string; rows: TrkRow[]; sample: boolean }
+interface Raw { name: string; rows: TrkRow[]; sample: boolean; moves: TrkLaneFrames | null }
+/** a pattern that is played so many times, one after the other */
+interface Played { pattern: number; transpose: number; times: number }
 
 /**
  * A song (put right: tidySong) as tables. Throws an Error that says in plain English what does not fit.
@@ -167,10 +179,11 @@ export function trkCompile(song: TrkSong): TrkTables {
   const nv = trkVoices(song), nInsSong = song.instruments.length;
   // ---- the channels' orders, over patterns as they are played
   const raws: Raw[] = [], known = new Map<string, number>();
-  const raw = (name: string, rows: TrkRow[], sample: boolean): number => {
-    const key = `${sample ? 's' : 'v'}${rows.map(r => `${r.note},${r.ins},${r.cmd},${r.arg}`).join(';')}`;
+  /** (`moves`: what is moved in its frames, with rows of `lens` frames) */
+  const raw = (name: string, rows: TrkRow[], sample: boolean, moves: TrkLaneFrames | null = null, lens: readonly number[] = []): number => {
+    const key = `${sample ? 's' : 'v'}${rows.map(r => `${r.note},${r.ins},${r.cmd},${r.arg}`).join(';')}${moves ? ` ${lens.join()} ${trkMoveStream(moves, TRK_MOVE_KINDS).join()}` : ''}`;
     let n = known.get(key);
-    if (n === undefined) { n = raws.length; known.set(key, n); raws.push({ name, rows, sample }); }
+    if (n === undefined) { n = raws.length; known.set(key, n); raws.push({ name, rows, sample, moves }); }
     return n;
   };
   // (an instrument that is not there is the first one; the samples' channel has three commands, and no use for the
@@ -180,34 +193,55 @@ export function trkCompile(song: TrkSong): TrkTables {
     const cmd = r.cmd === CMD.volume || r.cmd === CMD.speed || (r.cmd === CMD.cut && song.samples.length) ? r.cmd : 0;
     return song.samples.length ? { note: r.note, ins: r.ins, cmd, arg: cmd ? r.arg : 0 } : { note: 0, ins: 0, cmd, arg: cmd ? r.arg : 0 };
   };
-  const order = (ch: number): TrkOrder => {
-    const sample = ch === nv, entries: TrkOrderEntry[] = [];
+  // (what is moved goes by how long the rows are: those of each scene, in every way they are played in as the song goes round)
+  const nScenes = song.scenes.length, back = song.loop < 0 ? nScenes : song.loop, times = song.scenes.some(s => s.cells.some((c, ch) => c && ch < nv && song.patterns[c.pattern]?.moves)) ? trkSongTimes(song) : null;
+  const movedAs = new Map<string, number>();
+  /** what a channel plays of the scenes from one up to another, with rows of so many frames */
+  const play = (ch: number, from: number, to: number, lens?: readonly number[][]): Played[] => song.scenes.slice(from, to).flatMap((scene, i): Played[] => {
+    const sample = ch === nv, cell = scene.cells[ch], pattern = cell ? song.patterns[cell.pattern] : null;
+    if (!cell || !pattern) return [{ pattern: raw('no pattern', silence(scene.rows), sample), transpose: 0, times: 1 }];
+    const rows = pattern.rows.map(sample ? sampleRow : voiceRow), n = rows.length, whole = Math.floor(scene.rows / n), rest = scene.rows % n;
+    const name = pattern.name || `Pattern ${cell.pattern + 1}`, cut = `${name}, the first ${rest} row${rest === 1 ? '' : 's'}`, transpose = sample ? 0 : cell.transpose, { moves } = pattern;
+    if (sample || !moves || !lens) return [...(whole ? [{ pattern: raw(name, rows, sample), transpose, times: whole }] : []), ...(rest ? [{ pattern: raw(cut, rows.slice(0, rest), sample), transpose, times: 1 }] : [])];
+    // (each time by itself, for its rows can be longer than they were the time before)
+    return Array.from({ length: whole + (rest ? 1 : 0) }, (_, k) => {
+      const some = k < whole ? n : rest, frames = lens[i].slice(k * n, k * n + some), sid = Math.floor(ch / 3), key = `${cell.pattern} ${sid} ${frames.join()}`;
+      let p = movedAs.get(key);
+      if (p === undefined) movedAs.set(key, p = raw(k < whole ? name : cut, rows.slice(0, some), false, trkLaneFrames(moves, frames, sid), frames));
+      return { pattern: p, transpose, times: 1 };
+    });
+  });
+  const sampleRows = song.scenes.some(s => { const c = s.cells[nv]; return !!c && song.patterns[c.pattern].rows.some(r => !isEmptyRow(sampleRow(r))); });
+  const lists = Array.from({ length: nv + (sampleRows ? 1 : 0) }, (_, ch) => {
+    const sample = ch === nv, first = play(ch, 0, back, times?.first), rounds = song.loop < 0 ? [] : times ? times.rounds.map(r => play(ch, back, nScenes, r)) : [play(ch, back, nScenes)];
+    return { first, rounds, ends: song.loop < 0 ? [raw('the song\'s end', silence(END_ROWS), sample), raw('nothing', silence(END_ROWS, false), sample)] : null };
+  });
+  // (one round is all there is to it when nothing in the others is another)
+  const as = (x: Played[]) => x.map(p => `${p.pattern},${p.transpose},${p.times}`).join(' '), again = lists.some(l => l.rounds.some(r => as(r) !== as(l.rounds[0]))), nRounds = song.loop < 0 ? 0 : again ? times!.rounds.length : 1;
+  const orders = lists.map(({ first, rounds, ends }): TrkOrder => {
+    const entries: TrkOrderEntry[] = [];
     let loop = 0, fixed = 0;
-    const add = (pattern: number, transpose: number, times: number) => {
+    const add = ({ pattern, transpose, times }: Played) => {
       const last = entries[entries.length - 1];
       if (last && entries.length > fixed && last.pattern === pattern && last.transpose === transpose && last.repeat + times < 256) last.repeat += times;
       else entries.push({ pattern, transpose, repeat: times - 1 });
     };
-    song.scenes.forEach((scene, i) => {
-      if (i === song.loop) { loop = entries.length; fixed = entries.length; }
-      const cell = scene.cells[ch], pattern = cell ? song.patterns[cell.pattern] : null;
-      if (!cell || !pattern) { add(raw('no pattern', silence(scene.rows), sample), 0, 1); return; }
-      const rows = pattern.rows.map(sample ? sampleRow : voiceRow), whole = Math.floor(scene.rows / rows.length), rest = scene.rows % rows.length;
-      const name = pattern.name || `Pattern ${cell.pattern + 1}`, tr = sample ? 0 : cell.transpose;
-      if (whole) add(raw(name, rows, sample), tr, whole);
-      if (rest) add(raw(`${name}, the first ${rest} row${rest === 1 ? '' : 's'}`, rows.slice(0, rest), sample), tr, 1);
-    });
-    if (song.loop < 0) {
-      fixed = entries.length;
-      add(raw('the song\'s end', silence(END_ROWS), sample), 0, 1);
-      loop = entries.length;
-      add(raw('nothing', silence(END_ROWS, false), sample), 0, 1);
-    }
+    first.forEach(add);
+    rounds.slice(0, nRounds).forEach((r, k) => { if (k === (again ? times!.back : 0)) loop = fixed = entries.length; r.forEach(add); });
+    if (ends) { fixed = entries.length; add({ pattern: ends[0], transpose: 0, times: 1 }); loop = entries.length; add({ pattern: ends[1], transpose: 0, times: 1 }); }
     return { entries, loop };
+  });
+  if (raws.length > 255) throw new Error(`The song has ${raws.length} different patterns, with those that are cut by their scene${times ? ' or moved in another tempo' : ''}: the player has room for 255`);
+
+  // ---- what the patterns have moved: a stream each, and first that nothing is
+  const kinds = TRK_MOVE_KINDS.filter(k => raws.some(p => p.moves?.[k])), moves: number[][] = kinds.length ? [[0]] : [], streamOf = new Map<string, number>();
+  const stream = (m: TrkLaneFrames | null): number => {
+    if (!m) return 0;
+    const bytes = trkMoveStream(m, kinds), key = bytes.join();
+    let n = streamOf.get(key);
+    if (n === undefined) streamOf.set(key, n = moves.push(bytes) - 1);
+    return n;
   };
-  const sampleRows = song.scenes.some(s => { const c = s.cells[nv]; return !!c && song.patterns[c.pattern].rows.some(r => !isEmptyRow(sampleRow(r))); });
-  const orders = Array.from({ length: nv + (sampleRows ? 1 : 0) }, (_, ch) => order(ch));
-  if (raws.length > 255) throw new Error(`The song has ${raws.length} different patterns, with those that are cut by their scene: the player has room for 255`);
 
   // ---- which instruments and samples play, a channel's rows gone through as they are played
   const played = function* (o: TrkOrder): Generator<TrkRow> {
@@ -242,17 +276,18 @@ export function trkCompile(song: TrkSong): TrkTables {
   const smpOf = new Map([...usedSamples].sort((a, b) => a - b).map((n, i) => [n, i + 1]));
 
   // ---- the patterns
-  const uses: TrkPlayerUses = { vibrato: false, vibratoCmd: false, slide: false, updown: false, glide: false, filter: false, forced: false, cut: false, goesOn: false, legato: false, plainStart: false, late: false, tune: false, bend: false, manyIns: insOf.size > PACK.insMax, quick: song.speed.includes(SPEED_MIN), commands: 0, sampleCommands: 0 };
+  const uses: TrkPlayerUses = { vibrato: false, vibratoCmd: false, slide: false, updown: false, glide: false, filter: false, forced: false, cut: false, goesOn: false, legato: false, plainStart: false, late: false, tune: false, bend: false, manyIns: insOf.size > PACK.insMax, quick: song.speed.includes(SPEED_MIN), moves: kinds, commands: 0, sampleCommands: 0 };
   const patterns = raws.map(p => {
     for (const r of p.rows) if (r.cmd) {
       if (p.sample) uses.sampleCommands |= 1 << r.cmd; else uses.commands |= 1 << r.cmd;
       if (r.cmd === CMD.speed && r.arg === SPEED_MIN) uses.quick = true;
     }
-    return { name: p.name, rows: p.rows.length, data: packRows(p.rows, n => (p.sample ? smpOf.get(n) ?? smpOf.size + 1 : insOf.get(n)!)) };
+    return { name: p.name, rows: p.rows.length, data: [...(kinds.length && !p.sample ? [PACK.cmd, stream(p.moves) + 1] : []), ...packRows(p.rows, n => (p.sample ? smpOf.get(n) ?? smpOf.size + 1 : insOf.get(n)!))] };
   });
+  if (moves.length > 255) throw new Error(`The song has ${moves.length - 1} patterns with different movements, with those that are cut by their scene or in another tempo: the player has room for 254`);
   const has = (c: number) => (uses.commands & (1 << c)) !== 0;
   uses.vibratoCmd = has(CMD.vibrato); uses.updown = has(CMD.up) || has(CMD.down); uses.glide = has(CMD.glide); uses.slide = uses.updown || uses.glide;
-  uses.late = has(CMD.late); uses.forced = has(CMD.wave); uses.cut = has(CMD.cut); uses.filter = has(CMD.cutoff) || has(CMD.filter); uses.vibrato = uses.vibratoCmd;
+  uses.late = has(CMD.late); uses.forced = has(CMD.wave); uses.cut = has(CMD.cut); uses.filter = has(CMD.cutoff) || has(CMD.filter) || kinds.some(trkIsFilterMove); uses.vibrato = uses.vibratoCmd;
 
   // ---- the instruments, their steps and curves
   interface Place { part: number; at: number }
@@ -326,7 +361,7 @@ export function trkCompile(song: TrkSong): TrkTables {
     return { name: s.name, ...packNibbles(nib.data, nib.loop), rate: s.rate, periods };
   });
   return {
-    song, voices: nv, ends: song.loop < 0, rows: song.scenes.reduce((n, s) => n + s.rows, 0), uses, instruments, steps, pulses, cutoffs, bends, patterns, orders, hasSampleChannel: sampleRows,
+    song, voices: nv, ends: song.loop < 0, rows: song.scenes.reduce((n, s, i) => n + s.rows * (i < back ? 1 : nRounds), 0), uses, instruments, steps, pulses, cutoffs, bends, patterns, moves, orders, hasSampleChannel: sampleRows,
     samples, rates, firstNote: samples.length ? firstNote : 0,
   };
 }

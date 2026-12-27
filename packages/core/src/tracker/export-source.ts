@@ -16,6 +16,11 @@
  * is read first, it sounds then, before that. What was worked out for it keeps until there.
  * The envelope and the pulse width are written when they change, the pitch and the waveform each frame.
  *
+ * What a pattern has moved (export-moves.ts) goes on in `put`, when all else of the voice's frame is done: its lanes go on
+ * by what is added to them, its stream says what changes, and then the pitch and the pulse width are what they are with it.
+ * The filter's are put together after all voices. A pattern's stream is started in the frame its first row starts in, two
+ * after that row was read (`moveNew`).
+ *
  * A sample is played by CIA 2's timer A through the NMI. Each interrupt writes the value the one before it fetched,
  * so the time from the timer to the volume register is the same whichever way it goes on: to a byte's other half, over
  * a page, back to where the sample goes round.
@@ -24,7 +29,10 @@
  */
 import { h2, h4 } from '../util/hex';
 import { CMD, LATE_MAX, noteName, trkFrequencies } from './song';
-import { FILTER_JOIN, INS, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_BEND, TRK_PLAYER_MORE, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, trkBendBytes, trkCutoffBytes, trkPulseBytes, type TrkTables } from './export-tables';
+import { THIN, TRK_SWING } from './engine';
+import { LANE } from './export-moves';
+import { TRK_MOVE_KINDS, trkIsFilterMove, type TrkMoveKind } from './moves';
+import { FILTER_JOIN, INS, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_BEND, TRK_PLAYER_MORE, TRK_PLAYER_MOVES, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, trkBendBytes, trkCutoffBytes, trkPulseBytes, type TrkTables } from './export-tables';
 
 /** a program around the player: a .sid that starts its own interrupts, or a PRG with its text on the screen */
 export type TrkShell = 'none' | 'rsid' | 'prg';
@@ -48,7 +56,11 @@ const said = (s: string) => s.replace(/[^\x20-\x7e\xa0-\xff]/g, ' ').trim();
 /** the text of the player and the song */
 export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
   const { uses: u, song } = t, two = song.sids === 2, X2 = trkSecondIndex(song.address2), digi = t.samples.length > 0;
-  const lastVoice = two ? X2 + 14 : 14, voiceEnd = lastVoice + 7, DX = voiceEnd, tunes = u.tune || u.bend, offsets = u.vibrato || u.slide || tunes;
+  // the lanes of what the patterns have moved: a variable of theirs has a byte for each voice of the first lane, then of the
+  // second, … (`lane`: where a kind's are, -1: no pattern has it)
+  const moves = u.moves.length > 0, V = two ? 6 : 3, lane = (k: TrkMoveKind) => (u.moves.includes(k) ? u.moves.indexOf(k) * V : -1), firstFilter = u.moves.findIndex(trkIsFilterMove);
+  const pitches = lane('bend') >= 0 || lane('vibrato') >= 0, widths = lane('pulse') >= 0, sweeps = firstFilter >= 0;
+  const lastVoice = two ? X2 + 14 : 14, voiceEnd = lastVoice + 7, DX = voiceEnd, bends = u.bend || pitches, tunes = u.tune || bends, offsets = u.vibrato || u.slide || tunes;
   const voices = two ? [0, 7, 14, X2, X2 + 7, X2 + 14] : [0, 7, 14], channels = [...voices, ...(t.hasSampleChannel ? [DX] : [])];
   // (the second SID's address less its first index: what the voices' instructions have for a base)
   const base2 = (song.address2 - X2) & 0xffff, patch = two && base2 !== 0xd400;
@@ -82,15 +94,17 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
     ...(two && cutParts > 1 ? [['cutPart', 'the table the cutoff curve is in (one a SID)']] as [string, string][] : []),
     ...(u.cut ? [['cut', 'frames until the note is cut (0: it is not)']] as [string, string][] : []),
     ...(u.forced ? [['forced', 'a waveform in place of the steps\' (0: none)']] as [string, string][] : []),
-    ...(offsets ? [['offLo', `what the slide${u.bend ? `, the vibrato${u.tune ? ', the fine tuning' : ''} and the pitch curve` : u.tune ? ', the vibrato and the fine tuning' : ' and the vibrato'} add to the frequency`], ['offHi', '']] as [string, string][] : []),
+    ...(offsets ? [['offLo', `what the slide${u.bend ? `, the vibrato${u.tune ? ', the fine tuning' : ''} and the pitch curve` : u.tune ? ', the vibrato and the fine tuning' : ' and the vibrato'} add to the frequency${pitches ? ', and what is moved' : ''}`], ['offHi', '']] as [string, string][] : []),
     ...(u.late ? [['lag', 'frames until a late note starts (0: none waits)']] as [string, string][] : []),
     ...(u.tune ? [['tuneBy', 'the fine tuning, thirty-seconds of a semitone']] as [string, string][] : []),
-    ...(tunes ? [['tuneLo', `what ${u.bend ? `the pitch curve${u.tune ? ' and the fine tuning add' : ' adds'}` : 'it adds'} at the pitch that sounds`], ['tuneHi', '']] as [string, string][] : []),
+    ...(pitches ? [['byLo', 'the pitch as it is moved: eight a thirty-second of a semitone'], ['byHi', 'and whole semitones']] as [string, string][] : []),
+    ...(tunes ? [['tuneLo', `what ${u.bend ? `the pitch curve${u.tune ? ' and the fine tuning add' : ' adds'}` : u.tune ? 'it adds' : 'that adds'} at the pitch that sounds${pitches && (u.bend || u.tune) ? ', with what is moved' : ''}`], ['tuneHi', '']] as [string, string][] : []),
     ...(u.bend ? [['bendOf', 'its pitch curve\'s first segment + 1 (0: it has none)'], ['bendLeft', 'frames left of the curve\'s segment (0: held)'], ['bendNext', 'the segment after it'], ['bendLo', 'the curve, eleven bits under whole semitones'], ['bendMid', ''], ['bendHi', 'the whole semitones of it'], ['bendAddL', 'what is added to it each frame'], ['bendAddM', ''], ['bendAddH', '']] as [string, string][] : []),
     ...(bendParts > 1 ? [['bendPart', 'the table its pitch curve is in']] as [string, string][] : []),
     ...(u.vibrato ? [['vibSpeed', 'frames of vibrato each way (0: none)'], ['vibWait', 'frames before it starts'], ['vibLeft', 'frames left of this way'], ['vibLo', 'what it adds each frame'], ['vibHi', ''], ['newVibLo', 'the same for the row that comes'], ['newVibHi', '']] as [string, string][] : []),
     ...(u.slide ? [['slideHow', '0: no slide, 1: through the row, 2: down to the note, 3: up to it'], ['slideLo', 'how far the pitch is from the note'], ['slideHi', ''], ['slideByLo', 'what is added each frame'], ['slideByHi', '']] as [string, string][] : []),
     ...(two && u.filter ? [['cutLeft', 'frames left of the cutoff curve\'s segment (one a SID)'], ['cutNext', 'the segment after it'], ['cutLo', 'the cutoff, five bits under it'], ['cutHi', ''], ['cutAddL', 'what is added to it each frame'], ['cutAddH', ''], ['route', 'the resonance, and the voices through the filter'], ['mode', 'what the filter lets through']] as [string, string][] : []),
+    ...(moves ? [['voiceNo', 'the voice\'s number'], ['moveNew', 'the movements of the pattern that comes, from 1 (0: none comes)'], ['moveOn', 'the pattern has any'], ['moveLo', 'where they are read next'], ['moveHi', ''], ['moveWait', 'frames until that (0: no more comes)']] as [string, string][] : []),
   ];
   const vars: [string, number, string][] = [];
   let size = 0;
@@ -103,6 +117,17 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
   if (!two && u.filter) for (const [n, w] of [['cutLeft', 'frames left of the cutoff curve\'s segment'], ['cutNext', 'the segment after it'], ['cutLo', 'the cutoff, five bits under it'], ['cutHi', ''], ['cutAddL', 'what is added to it each frame'], ['cutAddH', ''], ['route', 'the resonance, and the voices through the filter'], ['mode', 'what the filter lets through']]) single(n, w);
   if (!two && cutParts > 1) single('cutPart', 'the table the cutoff curve is in');
   if (u.forced) single('first', 'the voice starts with the test bit in this frame');
+  if (lane('vibrato') >= 0) for (const [n, w] of [['beat', 'where a vibrato that is moved is in its swing'], ['swing', 'so many quarters of how far it goes'], ['swingBy', ''], ['swingHalf', '']]) single(n, w);
+  if (sweeps) for (const [n, w] of [['nowLo', 'the filter as it is with what is moved of it: its cutoff'], ['nowHi', ''], ['nowRoute', 'its resonance and voices'], ['nowMode', 'what it lets through']]) single(n, w);
+  if (lane('filter') >= 0 && (lane('cutoff') >= 0 || lane('resonance') >= 0)) single('held', 'it is held');
+  if (lane('cutoff') >= 0 || lane('resonance') >= 0) for (const [n, w] of [['turnRes', 'the resonance as it is moved'], ['turnRoute', 'where the song has no filter: the voices through it'], ['turnMode', 'and what it lets through']]) single(n, w);
+  // (one lane more is for the waits; the filter's lanes, which are the last, have two bytes that the others have not)
+  const array = (n: string, lanes: number, before: number, what: string) => { vars.push([n, size - before * V, what]); size += lanes * V; };
+  if (moves) {
+    array('laneOn', u.moves.length + 1, 0, `the lanes, ${V} bytes each: a byte for every voice. 0: the lane is over`);
+    for (const [n, w] of [['lane0', 'the lane\'s value, from the lowest byte on'], ['lane1', ''], ['lane2', ''], ['laneAdd0', 'what is added to it each frame'], ['laneAdd1', ''], ['laneAdd2', '']]) array(n, u.moves.length, 0, w);
+    if (sweeps) { array('laneRoute', u.moves.length - firstFilter, firstFilter, 'the filter\'s lanes: the resonance and the voices'); array('laneMode', u.moves.length - firstFilter, firstFilter, 'and what it lets through'); }
+  }
   if (digi) { single('digiOn', 'a sample plays'); single('digiCut', 'frames until it is cut'); single('digiNow', 'the value that is written next'); single('digiAfter', '$d418 when it is over'); }
 
   // the index of a SID's filter: none with one SID
@@ -116,6 +141,8 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
         ldx #X2
 !:` : '', fromFilter = two ? `
         ldx zp + 1` : '';
+  /** a write of the pulse width: with what is moved of it only `put` does it */
+  const width = (r: 2 | 3) => (widths ? '' : `\n${sid(r)}`);
   const pulseRegs = `
         and #$0f
         sta pulseHi,x`;
@@ -154,7 +181,7 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
 * = ${hex(o.at)} "SidTracker player"
         jmp init
         jmp ${o.port ? 'playBanked' : 'play'}
-        .byte $4d,$53,$54,$52,$4b,${u.bend ? TRK_PLAYER_BEND : more ? TRK_PLAYER_MORE : inParts ? TRK_PLAYER_PARTS : TRK_PLAYER_VERSION}     // MSTRK and the version: Mimir reads the song back from here
+        .byte $4d,$53,$54,$52,$4b,${moves ? TRK_PLAYER_MOVES : u.bend ? TRK_PLAYER_BEND : more ? TRK_PLAYER_MORE : inParts ? TRK_PLAYER_PARTS : TRK_PLAYER_VERSION}     // MSTRK and the version: Mimir reads the song back from here
         .word about
 `);
   if (digi) nmi();
@@ -213,7 +240,7 @@ init:`);
         ldx #0
         txa
 !:      sta vars,x`);
-    if (size > 512) add(`        sta vars + 256,x`);
+    for (let at = 256; at < size - 256; at += 256) add(`        sta vars + ${at},x`);
     if (size > 256) add(`        sta vars + VARS - 256,x`);
     add(`
         inx`, ...(size < 256 ? ['        cpx #VARS'] : []), `
@@ -240,6 +267,7 @@ init:`);
         lda #$fe`);
     for (const v of voices) add(`        sta gate + ${v}`);
     if (u.filter) for (const b of [0, 1, 2]) { add(`        lda #${1 << b}`); voices.forEach((v, k) => { if (k % 3 === b) add(`        sta bit + ${v}`); }); }
+    if (moves) voices.forEach((v, k) => { if (k) add(`        lda #${k}`, `        sta voiceNo + ${v}`); });
     add(`
         lda #2                          // the first row is read in the first frame
         sta count
@@ -271,6 +299,13 @@ channel:
     add(`
 // ---- a frame ---------------------------------------------------------------------------------------------------
 play:`);
+    if (lane('vibrato') >= 0) add(`
+        ldy beat                        // where a vibrato that is moved is in its swing
+        iny
+        cpy #${TRK_SWING[song.clock].length}
+        bcc !+
+        ldy #0
+!:      sty beat`);
     if (u.filter) {
       if (two) add(`
         ldx #X2                         // each SID's cutoff goes on
@@ -349,11 +384,9 @@ pulse:                                  // the pulse width goes on
         sta pulseFrac,x
         lda pulseLo,x
         adc pulseAddL,x
-        sta pulseLo,x
-${sid(2)}
+        sta pulseLo,x${width(2)}
         lda pulseHi,x
-        adc pulseAddH,x${pulseRegs}
-${sid(3)}
+        adc pulseAddH,x${pulseRegs}${width(3)}
 pulseDone:`);
     if (u.goesOn) add(starts, 'goOn:');
     add(`
@@ -457,7 +490,10 @@ slideThere:
         bcs put
         jmp phase
 
-put:                                    // the frequency
+`);
+    if (moves) moved();
+    add(`
+${moves ? '' : 'put:'}`.padEnd(41) + `// the frequency
         lda pitch,x
         bmi putAbs
         clc
@@ -535,20 +571,21 @@ bothDone:`, TO_FIRST);
     }
     if (t.hasSampleChannel) sampleChannel();
     const chip = (label: string, x: number) => {
-      const at = two && u.filter ? ` + ${x}` : '';
+      const at = two && u.filter ? ` + ${x}` : '', of = (n: string) => (sweeps ? `now${n}` : `${n === 'Lo' || n === 'Hi' ? `cut${n}` : n.toLowerCase()}${at}`);
+      if (sweeps) swept(at, x ? 3 : 0);
       if (u.filter) add(`
-        lda cutLo${at}
+        lda ${of('Lo')}
         lsr
         lsr
         lsr
         lsr
         lsr
         sta ${label} + $15
-        lda cutHi${at}
+        lda ${of('Hi')}
         sta ${label} + $16
-        lda route${at}
+        lda ${of('Route')}
         sta ${label} + $17
-        lda mode${at}`);
+        lda ${of('Mode')}`);
       if (digi && x === 0) {
         if (u.filter) add(`
         sta nmiModeA + 1                // a sample keeps the filter's bits as they are now
@@ -581,7 +618,376 @@ bothDone:`, TO_FIRST);
 `);
   }
 
+  /** what the pattern has moved of the voice, in `put` */
+  function moved(): void {
+    const at = (n: string, k: TrkMoveKind) => `${n} + ${lane(k)},y`, BEND = lane('bend') >= 0, VIB = lane('vibrato') >= 0;
+    add(`
+put:    lda count                       // a pattern starts: its movements from the beginning
+        bne moveGoes
+        ldy moveNew,x
+        beq moveGoes
+        lda streamLo - 1,y
+        sta zp
+        lda streamHi - 1,y
+        sta zp + 1
+        ldy voiceNo,x
+        lda #0
+        sta moveNew,x`, ...u.moves.map(k => `        sta ${at('laneOn', k)}`), `
+        tay
+        jsr moveFrames
+        lda moveWait,x
+        sta moveOn,x
+        jmp moveTime
+moveGoes:
+        lda moveOn,x
+        beq moveNone
+        ldy voiceNo,x                   // the lanes that are on go on`);
+    for (const k of u.moves) add(`
+        lda ${at('laneOn', k)}
+        beq !+
+        clc
+        lda ${at('lane0', k)}
+        adc ${at('laneAdd0', k)}
+        sta ${at('lane0', k)}
+        lda ${at('lane1', k)}
+        adc ${at('laneAdd1', k)}
+        sta ${at('lane1', k)}
+        lda ${at('lane2', k)}
+        adc ${at('laneAdd2', k)}
+        sta ${at('lane2', k)}
+!:`);
+    add(`
+moveTime:
+        lda moveWait,x
+        beq moveUse
+        dec moveWait,x
+        bne moveUse
+        jsr moveEvents
+moveUse:`);
+    if (pitches) add(`
+        ldy voiceNo,x                   // the pitch as it is moved
+        lda #0
+        sta zp
+        sta zp + 1`);
+    if (BEND) add(`
+        lda ${at('laneOn', 'bend')}
+        beq !+
+        lda ${at('lane1', 'bend')}
+        and #$f8
+        sta zp
+        lda ${at('lane2', 'bend')}
+        sta zp + 1
+!:`);
+    if (VIB) {
+      add(`
+        lda ${at('laneOn', 'vibrato')}              // with a vibrato that goes so far each way
+        beq moveTune
+        lda ${at('lane2', 'vibrato')}
+        sta swingBy`);
+      // (two swings beside each other would now and then put each other out)
+      if (u.vibrato) add(`
+        lda vibSpeed,x                  // it goes with the instrument's own where that swings
+        beq swingFree
+        lda vibWait,x
+        bne swingFree
+        lda vibLo,x
+        ora vibHi,x
+        beq swingFree
+        lda vibHi,x                     // which way
+        and #$80
+        sta swing
+        lda vibSpeed,x                  // and how far from the middle, in quarters
+        sec
+        sbc vibLeft,x
+        sbc vibLeft,x
+        bcs !+
+        eor #$ff
+        adc #1
+        tay
+        lda swing
+        eor #$80
+        sta swing
+        tya
+!:      ldy #4
+        cmp vibSpeed,x
+        beq swingOwn
+        ldy #0
+        asl
+        cmp vibSpeed,x
+        bcc !+
+        sbc vibSpeed,x
+        ldy #2
+!:      asl
+        cmp vibSpeed,x
+        bcc swingOwn
+        iny
+swingOwn:
+        tya
+        ora swing
+        jmp swingNow
+swingFree:`);
+      add(`
+        ldy beat
+        lda swings,y${u.vibrato ? '\nswingNow:' : ''}
+        sta swing
+        lda swingBy                     // a quarter of how far it goes, a half, both, or all of it
+        lsr
+        sta swingHalf
+        lsr
+        lsr swing
+        bcs !+
+        lda #0
+!:      lsr swing
+        bcc !+
+        clc
+        adc swingHalf
+!:      lsr swing
+        bcc !+
+        lda swingBy
+!:      ldy #0
+        sty swingHalf
+        asl
+        rol swingHalf
+        asl
+        rol swingHalf
+        asl
+        rol swingHalf
+        ldy swing
+        bne swingDown
+        clc
+        adc zp
+        sta zp
+        lda swingHalf
+        adc zp + 1
+        sta zp + 1
+        jmp moveTune
+swingDown:
+        sta swingBy
+        sec
+        lda zp
+        sbc swingBy
+        sta zp
+        lda zp + 1
+        sbc swingHalf
+        sta zp + 1
+moveTune:`);
+    }
+    if (pitches) add(`
+        lda zp
+        cmp byLo,x
+        bne !+
+        lda zp + 1
+        cmp byHi,x
+        beq moveNone
+!:      lda zp
+        sta byLo,x
+        lda zp + 1
+        sta byHi,x
+        jsr retune`);
+    add('moveNone:');
+    if (widths) add(`
+        ldy voiceNo,x                   // the pulse width as it is moved
+        lda ${at('laneOn', 'pulse')}
+        beq widthOwn
+        lda ${at('lane2', 'pulse')}
+        bmi widthLess
+        clc                             // more: to ${hex(0xfff - THIN)} at the most, or as it is
+        lda ${at('lane1', 'pulse')}
+        adc pulseLo,x
+        sta zp
+        lda ${at('lane2', 'pulse')}
+        adc pulseHi,x
+        cmp #${hex((0xfff - THIN) >> 8)}
+        bcc widthNow
+        bne !+
+        ldy zp
+        cpy #${hex(((0xfff - THIN) & 0xff) + 1)}
+        bcc widthNow
+!:      lda pulseHi,x
+        cmp #${hex((0xfff - THIN) >> 8)}
+        bne !+
+        lda pulseLo,x
+        cmp #${hex(((0xfff - THIN) & 0xff) + 1)}
+        bcs widthOwn
+!:      lda #${hex((0xfff - THIN) & 0xff)}
+        sta zp
+        lda #${hex((0xfff - THIN) >> 8)}
+        bne widthNow
+widthLess:
+        clc                             // less: to ${hex(THIN)} at the least
+        lda ${at('lane1', 'pulse')}
+        adc pulseLo,x
+        sta zp
+        lda ${at('lane2', 'pulse')}
+        adc pulseHi,x
+        bmi !+
+        bne widthNow
+        ldy zp
+        cpy #${hex(THIN)}
+        bcs widthNow
+!:      lda pulseHi,x
+        bne !+
+        lda pulseLo,x
+        cmp #${hex(THIN)}
+        bcc widthOwn
+!:      lda #${hex(THIN)}
+        sta zp
+        lda #0
+        beq widthNow
+widthOwn:
+        lda pulseLo,x
+        sta zp
+        lda pulseHi,x
+widthNow:
+${sid(3)}
+        lda zp
+${sid(2)}`);
+  }
+  /** the filter of a SID, whose first voice has the number `voice`: the song's, or held, and with what is moved of it */
+  function swept(at: string, voice: number): void {
+    const n = voice ? '2' : '', [F, C, R] = (['filter', 'cutoff', 'resonance'] as const).map(lane);
+    /** Y the last of its voices that has a lane on, or on after it */
+    const last = (k: number, found: string) => add(`
+        ldy #${voice + 2}
+!:      lda laneOn + ${k},y
+        bne ${found}
+        dey
+        ${voice ? `cpy #${voice}\n        bcs !-` : 'bpl !-'}`);
+    add(`
+        // the filter${voice ? ' of the second SID' : ''} with what is moved of it: the last voice that has any says it`);
+    if (F >= 0) last(F, `filterHeld${n}`);
+    add(`
+        lda cutLo${at}
+        sta nowLo
+        lda cutHi${at}
+        sta nowHi
+        lda route${at}
+        sta nowRoute
+        lda mode${at}
+        sta nowMode`);
+    if (F >= 0) add(...(C >= 0 || R >= 0 ? [`
+        lda #0
+        sta held`] : []), `
+        jmp filterTurn${n}
+filterHeld${n}:
+        lda lane1 + ${F},y
+        sta nowLo
+        lda lane2 + ${F},y
+        sta nowHi
+        lda laneRoute + ${F},y
+        sta nowRoute
+        lda laneMode + ${F},y
+        sta nowMode${C >= 0 || R >= 0 ? `
+        lda #1
+        sta held` : ''}
+filterTurn${n}:`);
+    if (C < 0 && R < 0) return;
+    add(`
+        lda #0                          // more or less of it
+        sta zp
+        sta zp + 1
+        sta turnRes`);
+    for (const [k, label, set] of [[R, 'filterRes', `        lda lane2 + ${R},y
+        sta turnRes`], [C, 'filterCut', `        lda lane1 + ${C},y
+        and #$f0
+        sta zp
+        lda lane2 + ${C},y
+        sta zp + 1`]] as const) if (k >= 0) {
+      last(k, `${label}${n}`);
+      add(`
+        ${voice ? 'bcc' : 'bmi'} ${label}Not${n}
+${label}${n}:
+${set}
+        lda laneRoute + ${k},y
+        sta turnRoute
+        lda laneMode + ${k},y
+        sta turnMode
+${label}Not${n}:`);
+    }
+    add(`
+        lda zp
+        ora zp + 1
+        ora turnRes
+        beq filterNow${n}${F >= 0 ? `
+        lda held
+        bne filterWay${n}` : ''}
+        lda nowRoute                    // the song has none here: one that is not heard until it is turned
+        and #$07
+        beq filterOwn${n}
+        lda nowMode
+        bne filterWay${n}
+filterOwn${n}:
+        lda turnRoute
+        sta nowRoute
+        ldy #$ff
+        lda turnMode
+        sta nowMode
+        and #$10
+        bne !+
+        iny
+        lda turnMode
+        and #$20
+        beq !+
+        sty nowLo
+        lda #$80
+        sta nowHi
+        bne filterWay${n}
+!:      sty nowLo
+        sty nowHi
+filterWay${n}:
+        asl zp
+        rol zp + 1
+        bcs filterDown${n}
+        lda nowLo
+        adc zp
+        sta nowLo
+        lda nowHi
+        adc zp + 1
+        sta nowHi
+        ldy #$ff                        // to its end at the most
+        bcs filterEnd${n}
+        bcc filterRose${n}
+filterDown${n}:
+        clc
+        lda nowLo
+        adc zp
+        sta nowLo
+        lda nowHi
+        adc zp + 1
+        sta nowHi
+        ldy #0
+        bcs filterRose${n}
+filterEnd${n}:
+        sty nowLo
+        sty nowHi
+filterRose${n}:
+        lda nowRoute
+        lsr
+        lsr
+        lsr
+        lsr
+        clc
+        adc turnRes
+        bpl !+
+        lda #0
+!:      cmp #16
+        bcc !+
+        lda #15
+!:      asl
+        asl
+        asl
+        asl
+        sta zp
+        lda nowRoute
+        and #$07
+        ora zp
+        sta nowRoute
+filterNow${n}:`);
+  }
+
   function phases(): void {
+    /** not 0 when a pitch curve or a movement counts */
+    const bent = [...(u.bend ? ['bendOf,x'] : []), ...(pitches ? ['byLo,x', 'byHi,x'] : [])].map((n, i) => `        ${i ? 'ora' : 'lda'} ${n}`).join('\n');
     add(`
 // ---- the frames before a row, and its start --------------------------------------------------------------------
 phase:  dey
@@ -619,11 +1025,11 @@ beginGate:
 beginGlide:`);
     if (u.glide) add(`
         cmp #GLIDE
-        bne beginSlide${u.bend ? `
+        bne beginSlide${bends ? `
         lda pitch,x                     // (the curve counts as it is at the note itself, whatever step sounds)
         pha
         beq !+
-        lda bendOf,x
+${bent}
         beq !+
         lda #0
         sta pitch,x
@@ -669,9 +1075,9 @@ beginGlide:`);
 !:      lda #3
         bcc !+
         lda #2
-!:      sta slideHow,x
+!:      sta slideHow,x${u.bend ? `
         lda bendLeft,x
-        bne glideMoves
+        bne glideMoves` : ''}
         clc                             // a curve that stands still: as if the notes were written so much higher or lower
         lda slideLo,x
         adc zp
@@ -679,7 +1085,7 @@ beginGlide:`);
         lda slideHi,x
         adc zp + 1
         sta slideHi,x${u.tune ? `
-        lda bendOf,x                    // (no curve: the fine tuning is a part of the way only)
+${bent}${' '.repeat(41 - bent.length + bent.lastIndexOf('\n'))}// (no curve: the fine tuning is a part of the way only)
         bne !+
         clc
         lda freqLo,y
@@ -702,7 +1108,7 @@ glideWay:
         lda #2
         adc #0
         sta slideHow,x
-        bne glideStep
+        bne glideStep${u.bend ? `
 glideMoves:
         clc                             // one that moves: from where it has the pitch, if that is the shorter way
         lda slideLo,x
@@ -724,7 +1130,7 @@ glideNear:
         tya
         sta slideLo,x
         lda zp
-        sta slideHi,x
+        sta slideHi,x` : ''}
 glideStep:
         pla                             // the step's pitch again
         beq !+
@@ -1190,15 +1596,13 @@ cmd8:   pha                             // the pulse width, held
         asl
         asl
         asl
-        sta pulseLo,x
-${sid(2)}
+        sta pulseLo,x${width(2)}
         pla
         lsr
         lsr
         lsr
         lsr
-        sta pulseHi,x
-${sid(3)}
+        sta pulseHi,x${width(3)}
         lda #0
         sta pulseLeft,x`, ...(u.goesOn ? ['        sta pulseOf,x'] : []), `        jmp put`);
     if (has(CMD.cutoff)) add(two ? `
@@ -1352,12 +1756,18 @@ rowByte:
         sta newIns,x
         bne rowByte
 rowCommand:
-        and #$0f
+        and #$0f${moves ? `
+        beq rowMoves` : ''}
         sta newCmd,x
         lda (zp),y
         iny
         sta newArg,x
-        bcs rowByte
+        bcs rowByte${moves ? `
+rowMoves:
+        lda (zp),y                      // a pattern's beginning: which movements it has
+        iny
+        sta moveNew,x
+        bcs rowByte` : ''}
 rowNote:
         sta rowIs + 1
         tya
@@ -1410,10 +1820,8 @@ stepLoad:                               // voice X: step Y of the instruments
         lda #0
         sta pulseFrac,x
         lda ${n('pulseSegLo')},y
-        sta pulseLo,x
-${sid(2)}
-        lda ${n('pulseSegHi')},y${pulseRegs}
-${sid(3)}
+        sta pulseLo,x${width(2)}
+        lda ${n('pulseSegHi')},y${pulseRegs}${width(3)}
         rts`);
     }
     add('');
@@ -1458,6 +1866,88 @@ cutMove:
         rts
 `);
     }
+    if (moves) add(`
+moveEvents:                             // voice X: what its movements say of this frame
+        lda moveLo,x
+        sta zp
+        lda moveHi,x
+        sta zp + 1
+        stx moveX + 1
+        ldy #0
+moveEvent:
+        lda (zp),y                      // which lane, and what of it
+        iny
+        sta moveWhat + 1
+        and #${hex(LANE.which)}
+        tax
+        lda laneAt,x
+moveX:  ldx #0
+        clc
+        adc voiceNo,x
+        tax
+moveWhat:
+        lda #0
+        and #${hex(LANE.off)}
+        eor #${hex(LANE.off)}
+        sta laneOn,x                    // (it is over)
+        beq moveMore
+        lda moveWhat + 1
+        and #${hex(LANE.value)}
+        beq !+
+        lda (zp),y                      // a value of its own
+        iny
+        sta lane0,x
+        lda (zp),y
+        iny
+        sta lane1,x
+        lda (zp),y
+        iny
+        sta lane2,x
+!:      bit moveWhat + 1
+        bvs moveAdd
+        lda #0                          // it stands still
+        sta laneAdd0,x
+        sta laneAdd1,x
+        sta laneAdd2,x
+        beq moveSet
+moveAdd:
+        lda (zp),y                      // or goes on by so much
+        iny
+        sta laneAdd0,x
+        lda (zp),y
+        iny
+        sta laneAdd1,x
+        lda (zp),y
+        iny
+        sta laneAdd2,x
+moveSet:${sweeps ? `
+        bit moveWhat + 1
+        bpl moveMore
+        lda (zp),y                      // the filter's resonance and voices, and what it lets through
+        iny
+        sta laneRoute,x
+        lda (zp),y
+        iny
+        sta laneMode,x` : ''}
+moveMore:
+        lda moveWhat + 1
+        and #${hex(LANE.more)}
+        bne moveEvent
+        ldx moveX + 1
+moveFrames:                             // the frames until the next, at zp + Y
+        lda (zp),y
+        sta moveWait,x
+        tya
+        sec
+        adc zp
+        sta moveLo,x
+        lda zp + 1
+        adc #0
+        sta moveHi,x
+        rts
+laneAt: .byte ${Array.from({ length: u.moves.length + 1 }, (_, k) => k * V).join(', ')}${lane('vibrato') >= 0 ? `
+swings: .byte ${TRK_SWING[song.clock].map(n => (n < 0 ? hex(0x80 - n) : String(n))).join(', ')}        // in quarters, $80: down` : ''}
+`);
     if (u.bend) {
       add('bendLoad:                               // voice X: segment Y of the pitch curves', ...byPart('bendLoad', 'bendPart,x', bendParts));
       for (let k = 0; k < bendParts; k++) {
@@ -1502,7 +1992,7 @@ semitone:                               // the semitone at note Y * A / 32: its 
         stx semitoneX + 1
         lda #0
         sta zp
-        ldx #${u.bend ? 5 : 4}
+        ldx #${bends ? 5 : 4}
 semitoneBit:
         lsr zp + 1
         bcc semitoneNot
@@ -1521,7 +2011,7 @@ semitoneNot:
         dex
         bne semitoneBit
 semitoneX:
-        ldx #0${u.bend ? '' : `
+        ldx #0${bends ? '' : `
         lsr zp
         ror
         pha
@@ -1531,14 +2021,26 @@ semitoneX:
         pla`}
         rts
 `);
-    if (u.bend) add(`
+    if (pitches) add(`
+retune:                                 // voice X: its pitch as it is moved${u.bend ? ', its pitch curve' : ''}${u.tune ? ' and its fine tuning' : ''}, at the pitch that sounds now
+        lda byLo,x
+        ora byHi,x${u.bend ? `
+        ora bendOf,x` : ''}
+        bne retuneBend
+        lda tuneLo,x                    // (nothing is added now, and nothing was)
+        ora tuneHi,x${u.tune ? `
+        ora tuneBy,x
+        beq retuneDone` : `
+        bne retuneBend
+        rts`}`);
+    else if (u.bend) add(`
 retune:                                 // voice X: its pitch curve${u.tune ? ' and its fine tuning' : ''}, at the pitch that sounds now
         lda bendOf,x
         bne retuneBend${u.tune ? '' : `
         rts`}`);
-    if (u.tune) add(...(u.bend ? [] : ['retune:                                 // voice X: its fine tuning, at the pitch that sounds now']), `
+    if (u.tune) add(...(bends ? [] : ['retune:                                 // voice X: its fine tuning, at the pitch that sounds now']), `${pitches ? '' : `
         lda tuneBy,x
-        beq retuneDone
+        beq retuneDone`}
         sec
         lda offLo,x
         sbc tuneLo,x
@@ -1586,7 +2088,7 @@ retuneHi:
 retuneDone:
         rts
 `);
-    if (u.bend) add(...(u.tune ? [] : ['']), `
+    if (bends) add(...(u.tune ? [] : ['']), `
 retuneBend:
         sec                             // what it added taken away
         lda offLo,x
@@ -1594,7 +2096,52 @@ retuneBend:
         sta offLo,x
         lda offHi,x
         sbc tuneHi,x
-        sta offHi,x
+        sta offHi,x${pitches ? `${u.bend ? `
+        ldy #0                          // the curve: whole semitones, and eight a thirty-second of one
+        lda bendOf,x
+        beq !+
+        ldy bendHi,x
+        lda bendMid,x
+        and #$f8
+!:      sta zp + 1
+        sty zp
+        lda pitch,x                     // with what is moved${u.tune ? ' and the fine tuning' : ''} (a pitch of the step's own has none)
+        bmi retunePitch
+        clc
+        lda byLo,x
+        adc zp + 1
+        sta zp + 1
+        lda byHi,x
+        adc zp
+        sta zp` : `
+        lda #0                          // whole semitones, and eight a thirty-second of one
+        sta zp
+        sta zp + 1
+        lda pitch,x                     // (a pitch of the step's own has none)
+        bmi retunePitch
+        lda byLo,x
+        sta zp + 1
+        lda byHi,x
+        sta zp`}${u.tune ? `
+        ldy #0
+        lda tuneBy,x
+        bpl !+
+        dey
+!:      asl
+        asl
+        asl
+        clc
+        adc zp + 1
+        sta zp + 1
+        tya
+        adc zp
+        sta zp` : ''}
+retunePitch:
+        lda zp + 1
+        lsr
+        lsr
+        lsr
+        sta zp + 1` : `
         ldy bendHi,x                    // the curve: whole semitones, and thirty-seconds of one
         lda bendMid,x
         lsr
@@ -1617,7 +2164,7 @@ retunePart:
         and #$1f
         sta zp + 1
 retunePitch:` : ''}
-        sty zp
+        sty zp`}
         lda pitch,x                     // the note of the table that sounds without it
         bmi !+
         clc
@@ -1634,10 +2181,13 @@ retunePitch:` : ''}
         cmp #240
         bcs retuneTo
         ldy #0
-        sty zp + 1
+        sty zp + 1${pitches ? `
+        lda #111
+        ldy zp
+        bpl retuneTo` : `
         cmp #176
         lda #111
-        bcc retuneTo
+        bcc retuneTo`}
         lda #112
 retuneTo:
         and #$7f
@@ -2141,17 +2691,25 @@ start:  sei
     });
     add(`
 // ---- the patterns: $c0 on a command and its argument, $80 on an instrument${u.manyIns ? ' ($80: its number is the byte after)' : ''}, then the row's note (0-95, $60: let go)
-//      or from $61 on so many rows with none; $7f: the end`);
+//      or from $61 on so many rows with none; $7f: the end${moves ? '. First $c0 itself, and which movements it has: 1 none' : ''}`);
     add('patternLo:'); for (let i = 0; i < t.patterns.length; i += 8) add(`        .byte ${t.patterns.slice(i, i + 8).map((_, k) => `<pattern${i + k}`).join(', ')}`);
     add('patternHi:'); for (let i = 0; i < t.patterns.length; i += 8) add(`        .byte ${t.patterns.slice(i, i + 8).map((_, k) => `>pattern${i + k}`).join(', ')}`);
     t.patterns.forEach((p, k) => rows(`pattern${k}`, p.data, `${said(p.name)}${p.name ? ': ' : ''}${p.rows} rows`));
+    if (moves) {
+      add(`
+// ---- the movements, as the wheels and the knobs were turned: the frames until something changes (0: nothing does any more),
+//      and then which lane: ${u.moves.map((k, i) => `${i} ${k}`).join(', ')}. With $08 more another one comes in the same frame, with $10
+//      it is over, with $20 its value comes, with $40 what is added to it each frame, with $80 the filter's $d417 and $d418`);
+      for (const [label, half] of [['streamLo', '<'], ['streamHi', '>']]) { add(`${label}:`); for (let i = 0; i < t.moves.length; i += 8) add(`        .byte ${t.moves.slice(i, i + 8).map((_, k) => `${half}stream${i + k}`).join(', ')}`); }
+      t.moves.forEach((m, k) => rows(`stream${k}`, m, k ? '' : 'nothing is moved'));
+    }
     add(`
 // ---- where all that is, for Mimir to read the song back --------------------------------------------------------
 about:  .byte ${(two ? 1 : 0) | (song.clock === 'ntsc' ? 2 : 0) | (u.vibrato ? 4 : 0) | (u.filter ? 8 : 0) | (t.hasSampleChannel ? 16 : 0) | (t.ends ? 32 : 0) | (song.models[0] === 6581 ? 64 : 0) | (song.models[1] === 6581 ? 128 : 0)}
         .byte ${song.speed[0]}, ${song.speed[1]}, ${song.volume}, ${song.beat}, ${song.bar}
         .byte ${I.length}, ${t.steps[0].length}, ${t.pulses[0].length}, ${t.cutoffs[0].length}, ${t.patterns.length}, ${t.samples.length}
         .word ${hex(song.address2)}, insAd, stepWave, pulseSegLo, ${u.filter ? 'cutSegLo' : '0'}, orderLo, patternLo, ${digi ? 'smpLo' : '0'}`);
-    if (more || u.bend) add(`        .byte ${(inParts ? MORE.parts : 0) | (u.tune ? MORE.tune : 0)}`);
+    if (more || u.bend || moves) add(`        .byte ${(inParts ? MORE.parts : 0) | (u.tune ? MORE.tune : 0) | (moves && u.bend ? MORE.bend : 0)}`);
     if (inParts) {
       // the tables after the first: how many, and the length and the place of each
       for (const [label, parts] of [['stepWave', t.steps], ['pulseSegLo', t.pulses], ['cutSegLo', t.cutoffs]] as const) {
@@ -2161,6 +2719,8 @@ about:  .byte ${(two ? 1 : 0) | (song.clock === 'ntsc' ? 2 : 0) | (u.vibrato ? 4
     }
     // the pitch curves' table: its length, its place, and the same of those after it
     if (u.bend) add(`        .byte ${t.bends[0].length}`, '        .word bendSegLo', `        .byte ${bendParts - 1}`, ...t.bends.flatMap((p, k) => (k ? [`        .byte ${p.length}`, `        .word ${part('bendSegLo', k)}`] : [])));
+    // the movements: which kinds the lanes have, a bit each, how many streams there are, and where
+    if (moves) add(`        .byte ${u.moves.reduce((n, k) => n | (1 << TRK_MOVE_KINDS.indexOf(k)), 0)}, ${t.moves.length}`, '        .word streamLo');
     add('playerEnd:');
   }
 }

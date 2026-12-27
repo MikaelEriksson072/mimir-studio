@@ -1,7 +1,7 @@
 /* A set that was recorded in SidTracker (spec 10.10), until it is kept or let go: what was played as rows, which are made
  * into scenes of the song, whole bars of them, and the sound as it was heard, which is saved as a .wav. Both can be done.
- * What was moved by hand beside the notes (the filter, the tempo, a wheel that bends them) is in the sound alone, and that is
- * said. A set that nothing was done with is not lost when the next one is recorded: it waits under it. */
+ * What was turned by hand, the filter, the pitch, is moved in the scenes' patterns; the tempo as it was changed is in the sound
+ * alone, and that is said. A set that nothing was done with is not lost when the next one is recorded: it waits under it. */
 import { create } from 'zustand';
 import { trkSetMoved, trkSetResult, trkTakeRows, type TrkSet, type TrkSong } from '@mimir/core';
 import { edit, editDone, trk, useTracker } from '../store/tracker';
@@ -21,8 +21,8 @@ export interface Take extends SetTaken {
   added: boolean; saved: boolean;
   /** the song's name as it was recorded, for its file */
   stem: string;
-  /** the song before and after its scenes were put there: they can be undone, and done again */
-  scenes?: { was: TrkSong; now: TrkSong };
+  /** the step its scenes were put there in: they can be undone, and done again */
+  step?: number;
 }
 /** the sets there are, the last recorded first; and the one whose sound is written now, with how much of it is */
 export const useTakes = create<{ list: Take[]; saving: { id: number; part: number } | null }>(() => ({ list: [], saving: null }));
@@ -34,9 +34,8 @@ const HOW = { keep: true, bars: true } as const, ADD = 'Add the set';
 
 // ---- in words -------------------------------------------------------------------------------------------------------
 const some = (k: number, what: string): string => `${k} ${what}${k === 1 ? '' : 's'}`;
-const listed = (a: readonly string[]): string => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] ?? '');
 /** what was done by hand that no scene has ('': nothing) */
-export const byHand = (by: SetTaken['by']): string => listed([by.filter && 'the filter', by.tempo && 'the tempo', by.bend && 'the pitch', by.vibrato && 'the vibrato', by.pulse && 'the pulse width'].filter((x): x is string => !!x));
+export const byHand = (by: SetTaken['by']): string => (by.tempo ? 'the tempo' : '');
 /** how long a set is: the bars of its scenes, and the time of its sound */
 export function takeLength(t: Pick<Take, 'rows' | 'bar' | 'sound'>): string {
   const time = t.sound.samples ? timeText(soundSeconds(t.sound)) : '';
@@ -46,7 +45,7 @@ export function takeLength(t: Pick<Take, 'rows' | 'bar' | 'sound'>): string {
 export function takeLacks(t: Pick<Take, 'rows' | 'other' | 'by' | 'sound'>): string {
   const hand = byHand(t.by);
   if (t.other) return 'Another song was opened, so there is only the sound';
-  if (t.rows && hand) return `Not in the scenes: ${hand}, moved by hand. The sound has ${hand.includes(' and ') ? 'them' : 'it'}`;
+  if (t.rows && hand) return `Not in the scenes: ${hand}, as you changed it. The sound has it`;
   return t.sound.full ? `The sound has the first ${timeText(soundSeconds(t.sound))}, the most that is kept` : '';
 }
 
@@ -73,7 +72,7 @@ useTracker.subscribe((s, was) => {
   if (s.song === was.song || !list().length) return;
   const other = !s.past.length && !s.future.length;
   /** whether its scenes are in the song: undone they can be made again, and with Redo they are there again */
-  const inSong = ({ added, scenes: x }: Take): boolean => (!x ? added : s.future.some(f => f.song === x.now) ? false : added || s.past.some(p => p.what === ADD && p.song === x.was));
+  const inSong = ({ added, step }: Take): boolean => (step === undefined ? added : s.future.some(f => f.n === step) ? false : added || s.past.some(p => p.n === step));
   useTakes.setState(x => ({ list: x.list.flatMap(t => {
     if (t.other) return [t];
     if (other) return kept(t) && x.saving?.id !== t.id ? [] : [{ ...t, other: true, rows: 0 }];
@@ -90,12 +89,12 @@ export function addTake(id = list()[0]?.id): void {
   if (!t || t.other) return;
   const r = addSet(song, t.set);
   if (!r.scenes) { trkUi.toast(r.lost ? 'The song is full: there is no room for the scenes of the set' : 'There are no notes in the set', r.lost ? 'warn' : 'info'); return; }
-  edit(ADD, () => r.song); editDone();
+  const step = edit(ADD, () => r.song); editDone();
   const scene = song.scenes.length, hand = byHand(t.by);
   useTracker.setState({ scene, cursor: { ch: trk().cursor.ch, row: 0, col: 0 }, mark: null });
   useLive.setState({ at: { scene, ch: -1 } });
-  change(t.id, { added: true, scenes: { was: song, now: r.song } });
-  const less = [r.lost ? `The last ${some(r.lost, 'row')} did not fit` : '', r.without ? `${some(r.without, 'instrument')} had no room and ${r.without === 1 ? 'is' : 'are'} the first one there` : '', hand ? `Not in them: ${hand}, as moved by hand` : ''].filter(Boolean);
+  change(t.id, { added: true, step });
+  const less = [r.lost ? `The last ${some(r.lost, 'row')} did not fit` : '', r.without ? `${some(r.without, 'instrument')} had no room and ${r.without === 1 ? 'is' : 'are'} the first one there` : '', hand ? `Not in them: ${hand}, as you changed it` : ''].filter(Boolean);
   trkUi.toast([`The set is in the song: ${some(r.scenes, 'new scene')} after the last${r.patterns ? `, ${some(r.patterns, 'new pattern')}` : ''}`, ...less].join('. '), r.lost || r.without ? 'warn' : 'ok');
 }
 const addSet = (song: TrkSong, set: TrkSet) => trkSetResult(song, set, HOW);

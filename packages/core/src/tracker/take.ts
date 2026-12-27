@@ -12,30 +12,85 @@
  * one and started again, has the rows that are missing of it, silent, and scenes begin at the bars alone. So a scene of
  * it started as a clip is in step with the others.
  *
+ * What the patterns move (moves.ts) is in the rows as it was then, and what was turned by hand comes beside them, at the
+ * take's own rows (`turned`): the new patterns have the one with the other over it. A pattern of the song is played as it
+ * is only where nothing was turned.
+ *
  * The engine's take has not the notes played by hand (the app puts them in: its lib/tracker-take.ts), and not what was
- * done by hand to the filter, the speed and the pitch wheel.
+ * done by hand to the speed.
  */
-import { emptyRow, isEmptyRow, NOTE_MAX, NOTE_OFF, PATTERN_ROWS_MAX, PATTERNS_MAX, SCENE_ROWS_MAX, SCENES_MAX, trkChannels, trkShared, type TrkCell, type TrkPattern, type TrkRow, type TrkScene, type TrkSong } from './song';
+import { ROW_PARTS, trkClearMoves, trkIsFilterMove, trkLaidMoves, TRK_MOVE_KINDS, trkMovesPart, trkMovesText, trkPutMoves, trkSameMoves, type TrkMoves } from './moves';
+import type { TrkMoved } from './moves-record';
+import { emptyRow, isEmptyRow, NOTE_MAX, NOTE_OFF, PATTERN_ROWS_MAX, PATTERNS_MAX, SCENE_ROWS_MAX, SCENES_MAX, trkChannels, trkShared, trkWithMoves, type TrkCell, type TrkPattern, type TrkRow, type TrkScene, type TrkSong } from './song';
 import type { TrkTaken } from './engine';
 
 /** `name`: what the scenes are called, with a number after it. `keep`: the song's scenes stay, and the set comes after
- *  them (else it is the whole arrangement; the song's patterns stay either way). `bars`: whole bars. */
-export interface TrkTakeOptions { name?: string; keep?: boolean; bars?: boolean }
+ *  them (else it is the whole arrangement; the song's patterns stay either way). `bars`: whole bars. `turned`: what was
+ *  turned by hand, in this order, each channel's rows of the take as one long pattern. */
+export interface TrkTakeOptions { name?: string; keep?: boolean; bars?: boolean; turned?: readonly TrkMoved[] }
 /** the song, how many scenes and patterns are new in it, the rows of the set that are in it, and those there was no
  *  room for (a song has at most 200 scenes and 200 patterns) */
 export interface TrkTakeResult { song: TrkSong; scenes: number; patterns: number; rows: number; lost: number }
 
-/** A row as it sounded: `base` the note with all it was moved by (0-127), NONE or OFF. */
-interface Heard { base: number; ins: number; cmd: number; arg: number }
+/** A row as it sounded: `base` the note with all it was moved by (0-127), NONE or OFF; `moves`: what was moved in it, in
+ *  words ('': nothing). */
+interface Heard { base: number; ins: number; cmd: number; arg: number; moves: string }
 const NONE = -1, OFF = -2;
-const SILENT: Heard = { base: NONE, ins: 0, cmd: 0, arg: 0 };
+const SILENT: Heard = { base: NONE, ins: 0, cmd: 0, arg: 0, moves: '' };
 
-const same = (a: Heard, b: Heard) => a.base === b.base && a.ins === b.ins && a.cmd === b.cmd && a.arg === b.arg;
+const same = (a: Heard, b: Heard) => a.base === b.base && a.ins === b.ins && a.cmd === b.cmd && a.arg === b.arg && a.moves === b.moves;
+/** nothing is played in it (it can be moved all the same) */
 const nothing = (h: Heard) => h.base === NONE && !h.ins && !h.cmd;
 const lone = (h: Heard) => h.base === OFF && !h.ins && !h.cmd;
 
-/** what a channel played, whether a note of it may sound before each row, and where it was */
-interface Track { heard: Heard[]; on: Uint8Array; cells: (TrkCell | null)[]; rows: number[]; moved: Int8Array }
+/** what a channel played, whether a note of it may sound before each row, where it was, and what was moved in all of it */
+interface Track { heard: Heard[]; on: Uint8Array; cells: (TrkCell | null)[]; rows: number[]; moved: Int8Array; moves: TrkMoves | undefined }
+
+// ---- what was moved ---------------------------------------------------------------------------------------------------
+const known = new WeakMap<TrkMoves, string[]>();
+/** what is moved in a row of a pattern, in words ('': nothing) */
+function movesIn(m: TrkMoves | undefined, row: number): string {
+  if (!m) return '';
+  let all = known.get(m);
+  if (!all) known.set(m, all = []);
+  if (all[row] !== undefined) return all[row];
+  const x = trkMovesPart(m, row * ROW_PARTS, (row + 1) * ROW_PARTS);
+  return all[row] = x ? JSON.stringify(trkMovesText(x)) : '';
+}
+const NOT_FILTER = TRK_MOVE_KINDS.filter(k => !trkIsFilterMove(k));
+const filters = new WeakMap<TrkMoves, TrkMoves | undefined>();
+/** a pattern's movements of the filter alone */
+function filterOnly(m: TrkMoves): TrkMoves | undefined { if (!filters.has(m)) filters.set(m, trkClearMoves(m, -Infinity, Infinity, NOT_FILTER)); return filters.get(m); }
+/** All that was moved on a voice, at the rows of the take as it is now (`from`: which row of it as it was each was, -1: none):
+ *  what its patterns had there, and over that what was turned by hand (`by`). In `heard` each row has its own of it. */
+function trackMoves(t: Track, row: (r: number) => TrkTaken | undefined, from: readonly number[], by: readonly TrkMoved[]): void {
+  const n = from.length, hand = new Uint8Array(n), pieces: { at: number; moves: TrkMoves | undefined }[] = [];
+  for (let r = 0; r < n;) {
+    const x = row(r), m = x?.moved, first = r++;
+    if (!x || !m) continue;
+    while (r < n) { const y = row(r), next = y?.moved; if (!next || next.row !== m.row + r - first || (next.of !== m.of && movesIn(next.of, next.row) !== movesIn(m.of, next.row)) || !!y!.quiet !== !!x.quiet) break; r++; }
+    // (a voice that was not heard moves the filter all the same)
+    pieces.push({ at: first * ROW_PARTS, moves: trkMovesPart(x.quiet ? filterOnly(m.of) : m.of, m.row * ROW_PARTS, (m.row + r - first) * ROW_PARTS) });
+  }
+  let all = trkLaidMoves(pieces);
+  if (by.length) for (let r = 0; r < n;) {
+    const first = r++;
+    if (from[first] < 0) continue;
+    while (r < n && from[r] === from[r - 1] + 1) r++;
+    const a = from[first] * ROW_PARTS, b = a + (r - first) * ROW_PARTS, on = first * ROW_PARTS - a;
+    for (const x of by) {
+      const lo = Math.max(a, x.from), hi = Math.min(b, x.to);
+      if (lo >= hi) continue;
+      all = trkPutMoves(all, lo + on, hi - lo, x.move ? trkMovesPart({ [x.kind]: [x.move] }, lo, hi) : undefined, [x.kind]);
+      hand.fill(1, Math.floor((lo + on) / ROW_PARTS), Math.ceil((hi + on) / ROW_PARTS));
+    }
+  }
+  t.moves = all;
+  for (let r = 0; r < n; r++) {
+    const x = row(r), has = hand[r] ? movesIn(all, r) : x?.moved ? movesIn(x.quiet ? filterOnly(x.moved.of) : x.moved.of, x.moved.row) : '';
+    if (has) t.heard[r] = { ...t.heard[r], moves: has };
+  }
+}
 
 /** what the song has where a channel was (an empty row: no pattern, or none that is still there) */
 const written = (song: TrkSong, x: TrkTaken | undefined): TrkRow => (x?.cell && song.patterns[x.cell.pattern]?.rows[x.row]) || emptyRow();
@@ -71,12 +126,13 @@ function barred(song: TrkSong, take: readonly (readonly TrkTaken[])[]): readonly
   return out;
 }
 
-/** `after`: something is played before the set, so the channel's instrument is not known where it begins. */
-function track(song: TrkSong, take: readonly (readonly TrkTaken[])[], ch: number, digi: boolean, after: boolean): Track {
+/** `after`: something is played before the set, so the channel's instrument is not known where it begins. `from`, `by`: as
+ *  trackMoves has them. */
+function track(song: TrkSong, take: readonly (readonly TrkTaken[])[], ch: number, digi: boolean, after: boolean, from: readonly number[], by: readonly TrkMoved[]): Track {
   const n = take.length, count = song.instruments.length;
   // (the samples' channel is a row's last, also when the song had another number of SIDs then)
   const row = (r: number): TrkTaken | undefined => { const t = take[r]; return digi ? t[t.length - 1] : ch < t.length - 1 ? t[ch] : undefined; };
-  const t: Track = { heard: [], on: new Uint8Array(n + 1), cells: [], rows: [], moved: new Int8Array(n) };
+  const t: Track = { heard: [], on: new Uint8Array(n + 1), cells: [], rows: [], moved: new Int8Array(n), moves: undefined };
   // the instrument the channel had, and the one it has when only what was heard is played
   let had = 1, has = after ? 0 : 1, on = 0;
   // (the set begins in the middle of a pattern: the rows of it that were played before the set gave the instrument)
@@ -91,7 +147,7 @@ function track(song: TrkSong, take: readonly (readonly TrkTaken[])[], ch: number
       const src = written(song, x), note = src.note > 0 && src.note <= NOTE_MAX;
       if (!digi) { if (src.ins) had = src.ins; if (note) had = real(had); }
       const cmd = trkShared(src.cmd) ? src.cmd : 0;
-      if (cmd || on) h = { base: on ? OFF : NONE, ins: 0, cmd, arg: cmd ? src.arg : 0 };
+      if (cmd || on) h = { base: on ? OFF : NONE, ins: 0, cmd, arg: cmd ? src.arg : 0, moves: '' };
       on = 0;
     } else if (p && !isEmptyRow(p)) {
       const note = p.note > 0 && p.note <= NOTE_MAX, off = p.note === NOTE_OFF;
@@ -102,12 +158,13 @@ function track(song: TrkSong, take: readonly (readonly TrkTaken[])[], ch: number
         if (had !== has) ins = has = had;
       }
       // (a channel with no pattern lets its note go once more at a scene's start: it says nothing)
-      if (!(off && !on && !cell && !ins && !p.cmd)) h = { base: note ? (p.note - 1 + by) & 0x7f : off ? OFF : NONE, ins, cmd: p.cmd, arg: p.cmd ? p.arg : 0 };
+      if (!(off && !on && !cell && !ins && !p.cmd)) h = { base: note ? (p.note - 1 + by) & 0x7f : off ? OFF : NONE, ins, cmd: p.cmd, arg: p.cmd ? p.arg : 0, moves: '' };
       if (note) on = 1; else if (off) on = 0;
     }
     t.heard.push(h);
   }
   t.on[n] = on;
+  if (!digi) trackMoves(t, row, from, by);
   return t;
 }
 
@@ -115,11 +172,11 @@ function track(song: TrkSong, take: readonly (readonly TrkTaken[])[], ch: number
 const between = (from: number, to: number): number | null => { const d = (to - from) & 0x7f, s = d > 63 ? d - 128 : d; return s >= -48 && s <= 48 ? s : null; };
 
 /** How many rows from `s` on a pattern going round plays what was heard (up to `max`), and moved by what. */
-function match(rows: readonly TrkRow[], t: Track, s: number, max: number, digi: boolean, or: number): { rows: number; by: number } {
+function match({ rows, moves }: TrkPattern, t: Track, s: number, max: number, digi: boolean, or: number): { rows: number; by: number } {
   let by: number | null = null, i = 0;
   for (; i < max; i++) {
     const a = rows[i % rows.length], h = t.heard[s + i];
-    if (a.ins !== h.ins || a.cmd !== h.cmd || (a.cmd && a.arg !== h.arg)) break;
+    if (a.ins !== h.ins || a.cmd !== h.cmd || (a.cmd && a.arg !== h.arg) || h.moves !== movesIn(moves, i % rows.length)) break;
     if (!a.note) { if (h.base !== NONE) break; continue; }
     if (a.note === NOTE_OFF) { if (h.base !== OFF) break; continue; }
     if (h.base < 0) break;
@@ -138,15 +195,18 @@ function moveFor(bases: readonly number[], like: number): number | null {
   return null;
 }
 
+/** a note as a pattern can have it: one above its highest is some octaves lower */
+const inPattern = (n: number): number => (n < NOTE_MAX ? n : n - 12 * Math.ceil((n - NOTE_MAX + 1) / 12));
+
 /** what a channel needs in a scene that begins at a row, for each length: nothing, or a new pattern of so many rows */
 interface Need { free: number; fits: number; round: Uint16Array }
 function need(song: TrkSong, t: Track, s: number, max: number, digi: boolean): Need {
   const h = t.heard;
-  // no pattern: nothing sounds, or what does is let go in the first row
+  // no pattern: nothing sounds, or what does is let go in the first row, and nothing is moved
   let none = 0;
-  if (!t.on[s] || lone(h[s])) { if (nothing(h[s]) || lone(h[s])) none = 1; while (none && none < max && nothing(h[s + none])) none++; }
+  if ((!t.on[s] || lone(h[s])) && !h[s].moves) { if (nothing(h[s]) || lone(h[s])) none = 1; while (none && none < max && nothing(h[s + none]) && !h[s + none].moves) none++; }
   const cell = t.cells[s], own = cell && song.patterns[cell.pattern];
-  const free = Math.max(none, own ? match(own.rows, t, s, max, digi, 0).rows : 0);
+  const free = Math.max(none, own ? match(own, t, s, max, digi, 0).rows : 0);
   // how long all the notes can be in one pattern
   const bases: number[] = [], seen = new Set<number>();
   let fits = max;
@@ -220,7 +280,9 @@ function places(song: TrkSong, tracks: readonly Track[], start: number, end: num
 /** the set read: its rows, each channel, and where it begins and ends (null: nothing is played in it) */
 function readTake(song: TrkSong, played: readonly (readonly TrkTaken[])[], opts: TrkTakeOptions): { take: readonly (readonly TrkTaken[])[]; tracks: Track[]; part: { start: number; end: number } | null } {
   const take = evened(song, opts.bars ? barred(song, played) : played), n = trkChannels(song), bar = song.bar;
-  const tracks = Array.from({ length: n }, (_, ch) => track(song, take, ch, ch === n - 1, !!opts.keep)), part = extent(song, tracks, take.length);
+  // (the rows that were put in had nothing before)
+  const was = new Map(played.map((r, i) => [r, i])), from = take.map(r => was.get(r) ?? -1);
+  const tracks = Array.from({ length: n }, (_, ch) => track(song, take, ch, ch === n - 1, !!opts.keep, from, opts.turned?.filter(x => x.ch === ch) ?? [])), part = extent(song, tracks, take.length);
   if (!part || !opts.bars) return { take, tracks, part };
   return { take, tracks, part: { start: Math.floor(part.start / bar) * bar, end: Math.min(take.length, Math.ceil(part.end / bar) * bar) } };
 }
@@ -248,7 +310,8 @@ export function trkTakeResult(song: TrkSong, played: readonly (readonly TrkTaken
       for (const x of needs[i]) {
         if (rows <= x.free) continue;
         const m = lengthFor(x.round[rows], rows, bar);
-        c += rows > x.fits || m > PATTERN_ROWS_MAX ? Infinity : 12 + m / 8;
+        // (notes too far apart for one pattern: the shortest scene there can be, for something has to be made of them)
+        c += rows > x.fits || m > PATTERN_ROWS_MAX ? (j === i + 1 ? 1e6 : Infinity) : 12 + m / 8;
       }
       // (of two as cheap the one with the longer scene first)
       if (c < Infinity && c <= cost[i]) { cost[i] = c; to[i] = j; }
@@ -265,14 +328,18 @@ export function trkTakeResult(song: TrkSong, played: readonly (readonly TrkTaken
       const s = at[cut[k]], rows = at[cut[k + 1]] - s, title = `${name} ${number + k + 1}`, before = patterns.length;
       const cells = tracks.map((t, ch): TrkCell | null | undefined => {
         const own = t.cells[s], x = needs[cut[k]][ch];
-        const has = (p: number, or: number): TrkCell | null => { const m = match(patterns[p].rows, t, s, rows, digi(ch), or); return m.rows === rows ? { pattern: p, transpose: m.by } : null; };
+        const has = (p: number, or: number): TrkCell | null => { const m = match(patterns[p], t, s, rows, digi(ch), or); return m.rows === rows ? { pattern: p, transpose: m.by } : null; };
         if (rows <= x.free) return own && patterns[own.pattern] ? has(own.pattern, own.transpose) : null;
         // (a pattern that is there already, not longer than the scene: the start of a longer one would be there by chance)
         for (let p = 0; p < patterns.length; p++) if (patterns[p].rows.length <= rows || p >= song.patterns.length) { const c = has(p, 0); if (c) return c; }
         if (patterns.length >= PATTERNS_MAX) return undefined;
-        const part = t.heard.slice(s, s + lengthFor(x.round[rows], rows, bar)), first = part.findIndex(h => h.base >= 0);
+        const long = lengthFor(x.round[rows], rows, bar), part = t.heard.slice(s, s + long), first = part.findIndex(h => h.base >= 0);
         const by = digi(ch) ? 0 : moveFor([...new Set(part.map(h => h.base).filter(b => b >= 0))], first < 0 ? 0 : t.moved[s + first]) ?? 0;
-        patterns.push({ name: `${title} ${digi(ch) ? 'samples' : `voice ${ch + 1}`}`, rows: part.map(h => ({ note: h.base === NONE ? 0 : h.base === OFF ? NOTE_OFF : ((h.base - by) & 0x7f) + 1, ins: h.ins, cmd: h.cmd, arg: h.arg })) });
+        const p = trkWithMoves({ name: `${title} ${digi(ch) ? 'samples' : `voice ${ch + 1}`}`, rows: part.map(h => ({ note: h.base === NONE ? 0 : h.base === OFF ? NOTE_OFF : inPattern((h.base - by) & 0x7f) + 1, ins: h.ins, cmd: h.cmd, arg: h.arg })) }, trkMovesPart(t.moves, s * ROW_PARTS, (s + long) * ROW_PARTS));
+        // (a line that is cut can be off by one from there on: the same rows with that are another pattern above, and are found here)
+        const twin = p.moves ? patterns.findIndex(x => trkSameMoves(x.moves, p.moves) && x.rows.length === long && x.rows.every((r, i) => { const q = p.rows[i]; return r.note === q.note && r.ins === q.ins && r.cmd === q.cmd && r.arg === q.arg; })) : -1;
+        if (twin >= 0) return { pattern: twin, transpose: by };
+        patterns.push(p);
         return { pattern: patterns.length - 1, transpose: by };
       });
       if (cells.includes(undefined)) { patterns.length = before; break; }

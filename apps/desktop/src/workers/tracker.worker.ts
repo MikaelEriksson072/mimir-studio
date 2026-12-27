@@ -1,9 +1,10 @@
 /* The worker SidTracker plays in (spec 10.10, lib/tracker-audio.ts): core's TrkPlayer off the UI thread. The sound
  * output's worklet (sid-out.worklet.js, the SID player's) asks it for samples over a port of their own, so the sound
  * output's clock paces the song; what is played, launched and turned by hand comes from the window as it is done, and
- * is heard with the next frame that is made. The window is told where the song is some sixty times a second. A set that is
- * recorded is kept here as it is played, the rows and the sound, and handed to the window some at a time. */
-import { newInstrument, NOTE_OFF, TrkPlayer, trkClock, trkPatched, type TrkCell, type TrkHand, type TrkInstrument, type TrkMode, type TrkPatch, type TrkPlace, type TrkSample, type TrkSong, type TrkSpan, type TrkSweep, type TrkTaken, type TrkTurned } from '@mimir/core';
+ * is heard with the next frame that is made. The window is told where the song is some sixty times a second. What is
+ * turned while the song plays is made into movements of its patterns here, and told to the window, which has the song. A set
+ * that is recorded is kept here as it is played, the rows and the sound, and handed to the window some at a time. */
+import { newInstrument, NOTE_OFF, patternNow, RESTART_FRAMES, ROW_PARTS, trkClock, trkHandHas, trkIsFilterMove, TrkMoveRecorder, trkPatched, TrkPlayer, type TrkCell, type TrkHand, type TrkInstrument, type TrkMode, type TrkMoved, type TrkMoveKind, type TrkPatch, type TrkPlace, type TrkSample, type TrkSong, type TrkSpan, type TrkSweep, type TrkTaken, type TrkTurned, type TrkTurning } from '@mimir/core';
 import { SoundRecorder, type SoundBlock } from '../lib/tracker-record';
 import { takeRow } from '../lib/tracker-take';
 
@@ -35,6 +36,11 @@ export type TrkDo =
   | { t: 'transpose'; by: number }
   /** what the wheels and knobs of a MIDI device have turned, all of it */
   | { t: 'turn'; turned: TrkTurned }
+  /** What is turned while the song plays is to be written in it (`turned` tells it), or is not. `ch`: the voice whose pattern
+   *  has the filter; `stays`: the things that are turned by what stays where it is left: nobody says as the hand leaves that */
+  | { t: 'writes'; on: boolean; ch: number; stays: readonly TrkMoveKind[] }
+  /** these holds (core's TrkMoved) are undone, or something else is written where they were: nothing more is told of them */
+  | { t: 'drop'; holds: readonly number[] }
   | { t: 'speed'; even: number; odd: number }
   | { t: 'mute'; mask: number }
   | { t: 'spread'; spread: number }
@@ -49,9 +55,8 @@ export type TrkWorkerIn =
   | { t: 'whole'; song: TrkSong }
   | TrkDo;
 
-/** what was moved by hand while a set was recorded, and is in its sound alone: the filter, the tempo, the notes bent, a
- *  vibrato put on them, the pulse width */
-export interface SetHand { filter: boolean; tempo: boolean; bend: boolean; vibrato: boolean; pulse: boolean }
+/** what was changed by hand while a set was recorded, and is in its sound alone: the tempo */
+export interface SetHand { tempo: boolean }
 /** how the song stands, as it was when the last sound was made */
 export interface TrkNow {
   mode: TrkMode; scene: number; row: number; clock: number; count: number; rowFrames: number; speeds: [number, number];
@@ -78,12 +83,17 @@ export type TrkWorkerOut =
   | { t: 'now'; now: TrkNow }
   /** a note played by hand while recording, and the row it is written at */
   | { t: 'played'; ch: number; note: number; ins: number; place: TrkPlace }
-  /** rows of the set that is recorded and the keys that were played: some at a time, as a long one all at once would keep
-   *  the sound waiting. `over`: they are the last (of so many: those over that are let go), its sound has come too, and this was done by hand beside
-   *  the notes */
-  | { t: 'take'; from: number; rows: TrkTaken[][]; hand: TrkHand[]; over?: SetHand & { rows: number; still: number } }
-  /** the rows that come from here on have the numbers of the song that was told as moved; those before them the old ones */
-  | { t: 'moved' }
+  /** what was turned while recording, to be written in the song */
+  | { t: 'turned'; moves: TrkMoved[] }
+  /** the hand is gone from what it turned, or what it did is written: the song has it again. `was`: what it had then (trkHandHas) */
+  | { t: 'letgo'; kind: TrkMoveKind; was: string }
+  /** rows of the set that is recorded, the keys that were played and what was turned: some at a time, as a long one all at once
+   *  would keep the sound waiting. `over`: they are the last (of so many: those over that are let go), its sound has come too, and
+   *  this was done by hand that is not in them */
+  | { t: 'take'; from: number; rows: TrkTaken[][]; hand: TrkHand[]; turned: TrkMoved[]; over?: SetHand & { rows: number; still: number } }
+  /** what is told from here on has the numbers of the song that was told as moved, what was told before the old ones (`set`: the
+   *  rows of a set, too) */
+  | { t: 'moved'; set: boolean }
   /** some seconds of the set's sound */
   | { t: 'sound'; block: SoundBlock }
   /** its sound is as long as can be kept: what comes is not in it */
@@ -106,12 +116,24 @@ let base = 0, keys: TrkHand[] = [];
 let began = 0, lastAt = 0;
 /** The set that is recorded: its first row, and the one after its last (Infinity: it goes on); its sound, once something
  *  has sounded. `quiet`: samples since it was ended, while the notes die away (-1: it is not ended, or the music goes on).
- *  `still`: the samples of its sound since something was heard. */
-let set: { from: number; to: number; sound: SoundRecorder; heard: boolean; told: boolean; quiet: number; still: number; hand: SetHand } | null = null;
+ *  `still`: the samples of its sound since something was heard. `turns`: what is turned in it (`begun`: some frames of it are
+ *  there). */
+let set: { from: number; to: number; sound: SoundRecorder; heard: boolean; told: boolean; quiet: number; still: number; turns: TrkMoveRecorder; begun: boolean; hand: SetHand } | null = null;
 /** the rows the window is handed at a time, those kept while nothing is recorded, and the seconds notes have to die away */
 const PART = 128, KEEP = 64, TAIL = 10;
 const rowsNow = (): number => base + (player?.engine.take?.length ?? 0);
-const noteTaken = (ch: number, note: number, ins: number): void => { const e = player!.engine; if (e.mode !== 'stop') keys.push({ row: takeRow(e, rowsNow()), ch, note, ins, ...(ch === e.voices ? { digi: true } : {}) }); };
+/** a key that was played is noted, with the row it is for (false: nothing plays, so there is none) */
+const noteTaken = (ch: number, note: number, ins: number): boolean => { const e = player!.engine, on = e.mode !== 'stop'; if (on) keys.push({ row: takeRow(e, rowsNow()), ch, note, ins, ...(ch === e.voices ? { digi: true } : {}) }); return on; };
+/** the last key on a voice, while the rows it was played on are kept */
+const lastKey = (ch: number): TrkHand | undefined => { for (let i = keys.length - 1; i >= 0; i--) if (keys[i].ch === ch && !keys[i].digi) return keys[i]; return undefined; };
+/** the row that sounds, as the take has it */
+const rowSounds = (): number => rowsNow() - (player!.engine.count < RESTART_FRAMES ? 2 : 1);
+/** The note that was played last on a voice, for what it is bent by in the set (it is in it, or is not: `taken`). */
+function setNote(ch: number, taken: boolean): void {
+  const e = player!.engine, k = taken ? lastKey(ch) : undefined;
+  if (!set || ch >= e.voices) return;
+  if (k && k.note > 0 && k.note !== NOTE_OFF && k.row >= set.from && k.row < set.to) set.turns.note(ch, 0, (k.row - set.from) * ROW_PARTS, k.row > rowSounds() ? e.count : 0); else set.turns.note(ch, -1);
+}
 const heard = (p: TrkPlayer): boolean => trialOn || p.samplePlace >= 0 || Array.from({ length: p.engine.voices }, (_, v) => p.level(v)).some(l => l > 0);
 const sounding = (p: TrkPlayer): boolean => p.engine.mode !== 'stop' || heard(p);
 
@@ -122,14 +144,14 @@ function hand_(over?: SetHand): void {
     const { from, to } = set, first = Math.max(from, base), rows = first < Math.min(n, to) ? all.slice(first - base, Math.min(n, to) - base) : [];
     // (a key can belong to a row that is not read yet: it is kept until that one goes)
     const mine = keys.filter(k => over || k.row < n).filter(k => k.row >= from).map(k => ({ ...k, row: k.row - from }));
-    post({ t: 'take', from: Math.max(0, first - from), rows, hand: mine, ...(over ? { over: { ...over, rows: Math.max(0, Math.min(n, to) - from), still: set.still } } : {}) });
+    post({ t: 'take', from: Math.max(0, first - from), rows, hand: mine, turned: set.turns.take(!!over), ...(over ? { over: { ...over, rows: Math.max(0, Math.min(n, to) - from), still: set.still } } : {}) });
   }
   keys = over || !set ? [] : keys.filter(k => k.row >= n);
   if (all.length) lastAt = placeOf(all[all.length - 1]);
   base = n; e.take = [];
 }
 /** the music starts from here: a set that waited for the bar's end of what was stopped has it from its first row */
-function starts(): void { began = rowsNow(); from = player!.seconds; if (set) set.from = Math.min(set.from, began); }
+function starts(): void { began = rowsNow(); from = player!.seconds; if (set) set.from = Math.min(set.from, began); if (player!.engine.mode === 'stop') turnsBegin(); }
 const placeOf = (row: readonly TrkTaken[]): number => row[0].at ?? 0;
 /** the place in its bar of the last row that was read */
 const atNow = (): number => { const t = player!.engine.take; return t?.length ? placeOf(t[t.length - 1]) : lastAt; };
@@ -142,16 +164,25 @@ function barStart(): number {
   while (placeOf(t[i]) > 0 && base + i > began) { if (!i) return -1; if (placeOf(t[i - 1]) !== placeOf(t[i]) - 1) break; i--; }
   return base + i;
 }
-function setOver(): void { if (!set) return; const { hand } = set; set.sound.end(set.quiet >= 0 && sounding(player!) ? 1 : 0); hand_(hand); set = null; }
-/** what is turned now is in the set's sound, and in none of its rows */
-function setTurned(t: Readonly<TrkTurned>): void { if (!set) return; const h = set.hand; h.filter ||= !!(t.cutoff || t.resonance); h.bend ||= !!t.bend; h.vibrato ||= !!t.vibrato; h.pulse ||= !!t.pulse; }
+function setOver(): void { if (!set) return; const { hand } = set; set.sound.end(set.quiet >= 0 && sounding(player!) ? 1 : 0); hand_(hand); set = null; listens(); }
+/** What was turned in a frame of the set, at the set's own rows. (What is turned as it begins has been so from its first row,
+ *  that can be one that was played before, or since the key that is down was pressed.) */
+function setTurned(all: readonly TrkTurning[], hand: ReturnType<TrkPlayer['engine']['inHand']>): void {
+  const s = set!, row = rowSounds() - s.from;
+  if (row < 0 || row >= s.to - s.from) return;
+  const since = (x: TrkTurning): number => (x.mine || x.off === x.ch ? Math.max(0, (lastKey(x.ch)?.row ?? s.from) - s.from) * ROW_PARTS : 0);
+  // (a voice that has no pattern and no note of the hand has nothing to turn)
+  s.turns.frame(all.filter(x => x.pattern >= 0 || x.mine || trkIsFilterMove(x.kind)).map(x => { const t = row * ROW_PARTS + x.t % ROW_PARTS; return { ...x, pattern: 0, t: s.begun ? t : Math.min(t, since(x)), to: t + x.to - x.t }; }), hand);
+  s.begun = true;
+}
 function setBegins(): void {
   setOver();
   const e = player!.engine, bar = e.song.bar, n = rowsNow(), at = atNow(), start = at * 2 < bar ? barStart() : -1;
   // (begun in the first half of a bar: that bar is in it, from its start. Later: from the next one on)
   const from = e.mode === 'stop' || n <= began ? n : start >= 0 ? start : n + bar - 1 - at;
-  set = { from, to: Infinity, heard: false, told: false, quiet: -1, still: 0, hand: { filter: !!e.sweep, tempo: false, bend: false, vibrato: false, pulse: false }, sound: new SoundRecorder(rate, block => post({ t: 'sound', block }, [block.data.buffer])) };
-  setTurned(e.knobs);
+  set = { from, to: Infinity, heard: false, told: false, quiet: -1, still: 0, turns: new TrkMoveRecorder(true), begun: false, hand: { tempo: false }, sound: new SoundRecorder(rate, block => post({ t: 'sound', block }, [block.data.buffer])) };
+  for (let ch = 0; ch < e.voices; ch++) if (e.isHeld(ch)) setNote(ch, true);
+  listens();
 }
 function setEnds(): void {
   if (!set || set.to < Infinity) return;
@@ -178,6 +209,54 @@ function setGoesOn(n: number): void {
   // over when the next is read, and has the notes played by hand in it till then)
   if (set.quiet >= 0 ? (set.quiet += n) > rate * TAIL || !sounding(player!) || player!.engine.mode !== 'stop' : rowsNow() > set.to || player!.engine.mode === 'stop') setOver();
 }
+// ---- what is turned, written in the song ------------------------------------------------------------------------------
+/** What the hand turns while the song plays is told to the window as movements, some ten times a second while it is turned and
+ *  when that is over, to be written in the song. The song has it then: what was turned by a control that stays where it is left
+ *  would lie over that, and is let go of (`gone`: what it was, until the window knows). */
+let writes: { on: boolean; stays: ReadonlySet<TrkMoveKind> } = { on: false, stays: new Set() }, turns: TrkMoveRecorder | null = null, turnsAt = 0;
+const gone = new Map<TrkMoveKind, string>(), TURNS_TOLD = 5;
+/** (the engine tells what is turned while somebody listens) */
+function listens(): void { const e = player!.engine; e.turning = turns || set ? e.turning ?? [] : null; }
+function turnsBegin(): void { turnsOver(); turns = writes.on ? new TrkMoveRecorder() : null; listens(); }
+/** after each frame of the engine */
+function turned(): void {
+  const e = player!.engine, all = e.turning?.splice(0);
+  if (!all || e.mode === 'stop') return;
+  const hand = e.inHand();
+  if (set) setTurned(all, hand);
+  if (turns) for (const k of turns.frame(all.filter(x => x.pattern >= 0), hand, writes.stays)) letGoOf(k);
+}
+/** What was undone, or drawn over in the song, is let go of where nobody else says that the hand has: the song is heard as it is
+ *  now. (What turns only the notes that are played does not lie over it.) */
+function letGoDropped(): void { if (turns) for (const k of turns.dropped) if (letsGo(k)) letGoOf(k); }
+const letsGo = (k: TrkMoveKind): boolean => writes.stays.has(k) && (player!.engine.knobs.who > 0 || trkIsFilterMove(k));
+function letGoOf(kind: TrkMoveKind): void {
+  const e = player!.engine, was = trkHandHas(kind, e.knobs, e.sweep);
+  if (!was) return;
+  gone.set(kind, was); e.letGoOf(kind); post({ t: 'letgo', kind, was });
+}
+/** (told by the song's time, not the clock's: it is the same however the sound is asked for) */
+function tellTurns(over = false): void {
+  if (!turns || (!over && player!.ticks - turnsAt < TURNS_TOLD)) return;
+  turnsAt = player!.ticks;
+  const moves = turns.take(over);
+  if (moves.length) post({ t: 'turned', moves });
+}
+/** Nothing more is written (the music has stopped, or came to its end before it was started again). What turns only the notes that are played by hand does not lie over the song, and stays. */
+function turnsOver(): void {
+  if (!turns) return;
+  const mine = [...turns.kinds].filter(letsGo);
+  tellTurns(true); turns = null; listens();
+  for (const k of mine) letGoOf(k);
+}
+/** what the window says is turned, but for what the hand was found to be gone from before the window knew */
+function stillHas(t: Readonly<TrkTurned>, sweep: TrkSweep | null, kinds: readonly TrkMoveKind[]): Set<TrkMoveKind> {
+  const off = new Set(kinds.filter(k => gone.has(k) && gone.get(k) === trkHandHas(k, t, sweep)));
+  for (const k of kinds) if (!off.has(k)) gone.delete(k);
+  return off;
+}
+const KNOBS = ['bend', 'vibrato', 'pulse', 'cutoff', 'resonance'] as const;
+
 /** the row each channel's last note by hand was written at, and the channels whose key was let go on that same row: the
  *  note off is for the row after it, and is told when the music has come nearer to that */
 const wrote: (TrkPlace | null)[] = [], touched = new Set<number>();
@@ -249,9 +328,10 @@ function need(n: number, gen: number): void {
 /** an error in the player: another one in its place, stopped, with the same song and as it was set; what was recorded is kept */
 function again(x: unknown): void {
   const e = player!.engine, p = new TrkPlayer(e.song, rate), n = p.engine;
-  n.transpose = e.transpose; n.quantize = e.quantize; n.follow = e.follow; n.sweep = e.sweep; n.knobs = e.knobs; n.take = e.take ?? [];
-  p.setMuted(e.muted);
-  player = p; from = 0; hand = []; touched.clear(); overs.clear(); wrote.length = 0; trial = null; trialOn = trialHeld = false; trialRest = new Float32Array(0);
+  n.transpose = e.transpose; n.quantize = e.quantize; n.follow = e.follow; n.sweep = e.sweep; n.knobs = e.knobs; n.take = e.take ?? []; n.filterTo = e.filterTo;
+  p.setMuted(e.muted); p.after = turned;
+  tellTurns(true); turns = null;
+  player = p; from = 0; turnsAt = 0; listens(); hand = []; touched.clear(); overs.clear(); wrote.length = 0; trial = null; trialOn = trialHeld = false; trialRest = new Float32Array(0);
   post({ t: 'problem', text: `${x instanceof Error ? x.message : x}` });
   tell(true);
 }
@@ -259,7 +339,7 @@ function again(x: unknown): void {
 function sound(p: TrkPlayer, n: number): { left: Float32Array; right: Float32Array } {
   const cycles = Math.min(n, rate) * trkClock(p.engine.song) / rate, s = p.run(cycles, spread);
   withTrial(s, cycles);
-  lateOffs();
+  lateOffs(); tellTurns();
   setSound(s); setGoesOn(s.left.length);
   const have = p.engine.take?.length ?? 0;
   if (set ? have >= PART : have >= KEEP * 2) { if (set) hand_(); else { p.engine.take!.splice(0, have - KEEP); base += have - KEEP; keys = keys.filter(k => k.row >= base); } }
@@ -288,6 +368,7 @@ function asked(d: TrkWorkerIn): void {
     if (d.feed) { feed = d.feed; feed.onmessage = (x: MessageEvent<{ need: number; gen: number }>) => need(x.data.need, x.data.gen); }
     rate = d.rate; player = new TrkPlayer(d.song, rate); from = 0;
     player.engine.take = []; base = began = lastAt = 0; keys = []; set = null;
+    player.after = turned; turns = null; turnsAt = 0; writes = { on: false, stays: new Set() }; gone.clear();
     tell(true);
     return;
   }
@@ -296,22 +377,23 @@ function asked(d: TrkWorkerIn): void {
   const e = p.engine;
   switch (d.t) {
     case 'song': {
-      if (d.moved) { hand_(); if (set) post({ t: 'moved' }); }
-      const was = e.speeds.join();
+      const was = e.speeds.join(), before = e.song;
+      if (d.moved) { hand_(); post({ t: 'moved', set: !!set }); }
       p.setSong(trkPatched(e.song, d.patch));
+      if (d.moved) turns?.renumbered(k => patternNow(before, e.song, k, false));
       if (set && was !== e.speeds.join()) set.hand.tempo = true;
       break;
     }
     // (another song: the set is what was played of the one before)
     case 'whole': {
       const was = sounding(p);
-      setOver(); e.stop(); still(p, was); hand = []; touched.clear(); post({ t: 'other' }); p.setSong(d.song);
+      setOver(); turns = null; listens(); e.stop(); still(p, was); hand = []; touched.clear(); post({ t: 'other' }); p.setSong(d.song);
       // (another filter and volume at rest are a thump: it is over before anything is heard of the song)
       p.run(trkClock(d.song) / 8);
       hand_(); tell(true); break;
     }
     case 'play': p.ends = false; starts(); e.play(d.scene, d.row, d.loop, d.span); break;
-    case 'stop': { const was = sounding(p); e.stop(); still(p, was); break; }
+    case 'stop': { const was = sounding(p); turnsOver(); e.stop(); still(p, was); break; }
     case 'ends': p.ends = e.mode === 'live'; break;
     case 'live': if (e.mode === 'stop') starts(); e.goLive(); break;
     case 'launch': if (d.cell) p.ends = false; if (e.mode === 'stop') starts(); e.launch(d.ch, d.cell); break;
@@ -327,7 +409,9 @@ function asked(d: TrkWorkerIn): void {
       const place = d.write ? e.nearest(d.ch, true) : null;
       wrote[d.ch] = place; roundOf[d.ch] = e.nearestRound(d.ch); touched.delete(d.ch); overs.delete(d.ch);
       e.noteOn(d.ch, d.note, d.ins); hand[d.ch] = d.ins;
-      if (!(e.muted & (1 << d.ch))) noteTaken(d.ch, d.ch === e.voices ? d.note : Math.max(1, Math.min(96, d.note + e.transpose)), d.ins);
+      // (what the note is bent by begins with its row, in the set and in the song, and is in neither when the note is not)
+      setNote(d.ch, !(e.muted & (1 << d.ch)) && noteTaken(d.ch, d.ch === e.voices ? d.note : Math.max(1, Math.min(96, d.note + e.transpose)), d.ins));
+      if (d.ch < e.voices) if (place) turns?.note(d.ch, place.pattern, place.row * ROW_PARTS, place === e.place(d.ch) ? 0 : e.count); else turns?.note(d.ch, -1);
       if (place) post({ t: 'played', ch: d.ch, note: d.note, ins: d.ins, place });
       break;
     }
@@ -342,9 +426,16 @@ function asked(d: TrkWorkerIn): void {
     }
     case 'try': tryOn(d.note, d.instrument, d.sample); break;
     case 'untry': tryOff(); break;
-    case 'sweep': e.sweep = d.sweep; if (set && d.sweep) set.hand.filter = true; break;
+    case 'sweep': e.sweep = stillHas(e.knobs, d.sweep, ['filter']).size ? null : d.sweep; break;
+    case 'writes':
+      e.filterTo = d.ch;
+      if (writes.on && !d.on) turnsOver();
+      { const was = writes.on; writes = { on: d.on, stays: new Set(d.stays) }; if (d.on && !was && e.mode !== 'stop') turnsBegin(); }
+      letGoDropped();
+      break;
+    case 'drop': turns?.drop(d.holds); letGoDropped(); break;
     case 'transpose': e.transpose = d.by; break;
-    case 'turn': e.knobs = d.turned; setTurned(d.turned); break;
+    case 'turn': { const off = stillHas(d.turned, null, KNOBS); e.knobs = off.size ? { ...d.turned, ...Object.fromEntries([...off].map(k => [k, 0])) } : d.turned; break; }
     case 'speed': if (set && e.speeds.join() !== [d.even, d.odd].join()) set.hand.tempo = true; e.setSpeed(d.even, d.odd); break;
     case 'mute': p.setMuted(d.mask); break;
     case 'spread': spread = d.spread; break;

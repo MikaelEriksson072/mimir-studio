@@ -100,7 +100,8 @@ callouts:
    (`F2`), **Play from the cursor** (`Shift+Space`) and **Play this scene round and round** (`Ctrl+Space`). **Stop** is
    silent at once: notes that would ring on are cut off.
 4. **Loop the scene** — the scene that plays goes round until you turn it off.
-5. **Write notes** (`F4`) — what you play is written in the pattern.
+5. **Write notes** (`F4`) — what you play is written in the pattern, and while the song plays what you turn as well: see
+   [Record what you turn](#record-what-you-turn).
 6. **The place** — the scene, the bar and the beat, and the time.
 7. **Tempo** — see [below](#tempo).
 8. **Edit**, **Piano roll** and **Live** — the three views (`F3`: the next one, `Shift+F3`: the one before).
@@ -215,7 +216,8 @@ callouts:
 2. **The head of a voice** — its name and the instrument it sounds with. Click it: the keys play that voice and the
    designer shows its instrument.
 3. **M** and **S** — mute the channel, or hear only it (solo).
-4. **The pattern** — click its name to choose another one for this channel. The three dots have the rest.
+4. **The pattern** — click its name to choose another one for this channel. The three dots have the rest. A small curve
+   beside the name says that it has [movements](#movements) of wheels and knobs.
 5. **The lane** — the same notes drawn by their pitch.
 6. **A row** — a note, an instrument and a command.
 7. **The foot** — what is at the cursor, in words, with a slider for a command's value. **Command…** opens the list of
@@ -259,6 +261,7 @@ With nothing marked, most of these work on the row at the cursor.
 - `Ctrl+C`, `Ctrl+X` and `Ctrl+V` copy, cut and paste. `Ctrl+D` puts a copy right after what is marked.
 - `Ctrl+↑` and `Ctrl+↓` move the notes a semitone, with `Shift` an octave.
 - `Ctrl+I` evens out: the values between the first and the last row marked become a straight line.
+- Rows that are copied, cut or moved take the [movements](#movements) in them along.
 - Right-click for these and more, such as **Give the notes** the instrument that is picked.
 
 ### Choosing a pattern
@@ -482,13 +485,51 @@ speed.
 
 A slide can only go so far in a short time. When it does not come all the way, the foot says how far it comes.
 
+### Movements
+
+What a wheel or a knob did while you recorded is a *movement*: a line, kept in the pattern beside its notes. See
+[Record what you turn](#record-what-you-turn) for how to make one. Each thing that was turned has a lane of its own under
+the effects, and **Effects** hides and shows them all.
+
+<!-- shot: sidtracker-movements
+setup: window 1480 × 920; the demo song, scene 3, with a pitch, a vibrato and a filter movement put in the pattern of voice
+  2 for the picture; Piano roll; the pointer in the filter's lane
+area: the lower half of the piano roll
+callouts:
+1. the lane of the pitch
+2. the vibrato
+3. the filter
+4. the resonance
+5. the value at the pointer
+-->
+![Three movements under the notes in the piano roll: the pitch, a vibrato and the filter](images/sidtracker-movements.png)
+
+1. **The pitch** — the line in the middle is the note's own pitch. Where there is no line, the song has its own.
+2. **The vibrato** — the higher the line, the deeper it is.
+3. **The filter** — the cutoff, low at the foot and high at the top. It is grey, for it is not for this voice alone.
+4. **The resonance** — the dashed line.
+5. **The value** — of the place you point at.
+
+- **To change a movement**, draw a new line over it with the left button. Draw on past the lane's edge to go further than it
+  is high. A click sets one row.
+- **To take one away**, click it with the right button. Drag, and only the part you draw over is taken away. **Erase** does
+  the same.
+- **Click a lane's name** for a menu that takes away all the movements of one thing, or all of them.
+- `Esc` while you draw puts everything back, and `Ctrl+Z` takes back what is done.
+
+A note that you move goes past the movement, which stays where it is.
+
+In **Edit** and in **Live** a small curve says which patterns have movements. Right-click the pattern there for
+**Movements**, to see them here or to take them away.
+
 ### Play as you draw
 
 - `Space` plays the scene round and round, or [a part of it](#play-a-part-of-the-scene), and the view goes along, a page
   at a time. As soon as you click in it, it
   stays where you are. **Follow the song** (`F8`) lets it go along again.
-- With **Write notes** (`F4`) on, what you play on the keys while the song goes is written where it sounds. A voice with
-  no pattern gets one. With the song stopped a note is written at the line, which goes on by its length.
+- With **Write notes** (`F4`) on, what you play on the keys while the song goes is written where it sounds, and
+  [what you turn](#record-what-you-turn) with it. A voice with no pattern gets one. With the song stopped a note is
+  written at the line, which goes on by its length.
 - `1`, `=` or `CapsLock` ends the note at the line, and `Backspace` takes the one before the line away.
 
 ### Play a part of the scene
@@ -873,8 +914,8 @@ callouts:
    that sounds on the voices at **Keys play**, or on all voices.
 7. **Reset** — the wheels as they were at first, and nothing for the knobs. The pads keep what they were taught.
 
-Everything works while the window is open. Play and turn as you set it: the notes you play are only heard then, not
-written.
+Everything works while the window is open. Play and turn as you set it: nothing is recorded meanwhile. Only **Attack**,
+**Decay**, **Sustain** and **Release** are changed for good, as they belong to the instrument.
 
 | What it does | |
 |---|---|
@@ -887,14 +928,43 @@ written.
 
 - The pitch wheel and the aftertouch go back by themselves, so they can only turn what has a place to go back to: the
   pitch, the vibrato, the pulse width and the filter, which they move from where the song has it.
-- The envelope is changed in the instrument itself, and `Ctrl+Z` takes it back. Nothing else that you turn is written in
-  the song. [Record the set](#recording-a-set) to have it in the sound.
+- The envelope is changed in the instrument itself, and `Ctrl+Z` takes it back. The pitch, the vibrato, the pulse width
+  and the filter are written in the song when you [record](#record-what-you-turn). The volume never is.
 - What a knob has turned stays. A button in the bar says so, such as **Pulse width**: click it, and the song has its own
   again. `Esc` in Live does the same.
 - A knob that is set to **Filter cutoff** turns **Stay** on in Live, so the filter is where the knob is until you let it
   go, as above.
 - What you set is kept for all your songs. The wheels are the same on every device; a knob belongs to the device it is
   on.
+
+### Record what you turn
+
+The pitch, the vibrato, the pulse width and the filter can be recorded into the song, with the notes or over notes
+that are there already. They are saved with it, and are in every file you export.
+
+1. Turn **Write notes** (`F4`) on, or **Write what I play** (`F6`) in Live.
+2. Play the song, and turn. It is written where it is heard, in the pattern that plays.
+3. Let the song come round, or play it again: you hear what you did.
+
+In the piano roll you see it as [movements](#movements), and can draw it anew or take it away.
+
+- **What you turn is written over what was there**, from where you begin to turn to where you let go. The rest stays.
+- **A knob stays where you leave it**, so it is written on, also in the patterns that come. When the song comes to where you
+  have been with it already, or to a pattern with a movement of its own, and you have not turned the knob for a second,
+  the song has it again, and you hear what you recorded. To end it before that, turn the knob back or click its button in
+  the bar.
+- **`Ctrl+Z` takes back all that you did with a wheel or a knob**, from when you took it until you let go, with the notes that
+  you played as you took it. Notes that you play later are steps of their own, also while you still turn. You can undo while
+  the song plays: the knob is let go of, and what you took back does not come again until you turn it.
+- **Only what you turn while the song plays is written.** A knob that was turned already when you pressed **Play** writes
+  nothing by itself; the notes you play by hand have it with them, for as long as you hear them.
+- With **The notes you play** picked under [Wheels and knobs](#wheels-and-knobs), the pitch, the vibrato and the pulse width
+  are written with the notes you play by hand. Pick **The voices the keys play** to turn the notes that are in the pattern
+  already.
+- **The filter** is written in the pattern of the voice that the keys play, or in another voice's when that one is longer: a
+  long sweep has room there. Which voices go through the filter is picked at **Voices** in [Live](#the-live-view), and is
+  written with it.
+- To turn something without writing it, switch **Write notes** off.
 
 ### Pads and keys
 
@@ -961,7 +1031,8 @@ callouts:
 - Right-click a clip for **Start from its beginning**, **Stop the channel** and **Edit this clip**, and to pick one of
   its instruments to shape.
 - `Shift+click` on a pad starts its scene.
-- **Write what I play** (`F6`) writes the notes you play into the clip that goes on that channel.
+- **Write what I play** (`F6`) writes the notes you play into the clip that goes on that channel, and
+  [what you turn](#record-what-you-turn): the wheels, the knobs, the filter's surface.
 - **Instrument** (`F7`) shows the designer under the pads, or folds it away to give them room.
 - **Silence** stops everything at once and puts the filter, the pitch and the holds back. The volume is beside it.
 
@@ -971,9 +1042,9 @@ frame's scene; while something plays it does as **Stop all**: in time, and press
 
 In a narrow window the head's buttons have shorter names (**Record**, **Write**), or a picture alone.
 
-What you do by hand is not written into the song, except the tempo and, with **Write what I play** on, the notes. Record
-the set to keep the rest. A pitch or a filter that you leave on is heard in Edit and the piano roll too: a button in the
-bar there says so, and a click puts it back.
+What you do by hand is not written into the song, except the tempo and, with **Write what I play** on, the notes and what
+you turn. Record the set to keep the rest. A pitch or a filter that you leave on is heard in Edit and the piano roll too: a
+button in the bar there says so, and a click puts it back.
 
 ## Recording a set
 
@@ -993,9 +1064,9 @@ You can do both of the first two. A set you have not kept waits under the next o
 |---|---|---|
 | The clips and the notes | yes | yes |
 | Mutes and pitch | yes | yes |
-| The filter, moved by hand | yes | no |
+| The filter, moved by hand | yes | yes |
+| The pitch, vibrato and pulse width, turned with a wheel or a knob | yes | yes |
 | The tempo, changed as you play | yes | no |
-| The pitch, vibrato and pulse width, turned with a wheel or a knob | yes | no |
 | Mimir's volume slider | no | no |
 
 The bar says so when there is something the scenes lack.

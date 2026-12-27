@@ -2,7 +2,7 @@
  * when something is first to be heard. What the window does goes to the worker as it is done (trkDo); a song that was
  * edited as what changed in it. The sound kept waiting is short, as the tracker is played by hand: `latency` ms, which
  * a slow computer may need more of. */
-import { newSet, trkPatch, trkSetMoved, type TrkPatch, type TrkPlace, type TrkSet, type TrkSong } from '@mimir/core';
+import { newSet, patternNow, trkPatch, trkSetMoved, type TrkMoved, type TrkMoveKind, type TrkPatch, type TrkPlace, type TrkSet, type TrkSong } from '@mimir/core';
 import type { SetHand, TrkDo, TrkNow, TrkWorkerIn, TrkWorkerOut } from '../workers/tracker.worker';
 import { sidHush, sidPause, useSidPlayer } from './sid-player';
 import { newSound, soundCut, soundPut, type SetSound } from './tracker-record';
@@ -16,6 +16,10 @@ export interface TrkSoundHooks {
   opened: () => void;
   now: (n: TrkNow) => void;
   played: (p: { ch: number; note: number; ins: number; place: TrkPlace }) => void;
+  /** what the wheels and knobs did, to be written in the song */
+  turned: (moves: readonly TrkMoved[]) => void;
+  /** the hand is gone from one of the things it turned, and the song has it again; `was`: what it was turned to then */
+  letGo: (kind: TrkMoveKind, was: string) => void;
   problem: (text: string) => void;
   /** the player is gone: nothing plays */
   gone: () => void;
@@ -49,6 +53,8 @@ function setOver(by: SetHand): void {
 /** whether a list of the song has its things at other places than before */
 const renumbers = (p: TrkPatch, was: TrkSong): boolean => (['instruments', 'samples', 'patterns'] as const).some(k => { const l = p.lists[k]; return !!l && (l.length !== was[k].length || l.some((x, i) => typeof x === 'number' && x !== i)); });
 
+/** the song before and after each change of its patterns' numbers the worker has not come to: what it tells has the old ones */
+let renumbered: [TrkSong, TrkSong][] = [];
 /** the output is still while nothing sounds */
 let asleep = false, silentAt = 0;
 /** the times the sound ran dry since it began (the computer was behind) */
@@ -95,9 +101,9 @@ export function trkOpen(song: TrkSong): Promise<boolean> {
 /** the output and the worker let go: the next thing done opens them again */
 function shut(): void {
   worker?.terminate(); void ctx?.close().catch(() => undefined);
-  ctx = null; node = null; gain = null; meter = null; worker = null; starting = null; sent = null; asleep = false; untaken = 0;
+  ctx = null; node = null; gain = null; meter = null; worker = null; starting = null; sent = null; asleep = false; untaken = 0; renumbered = [];
   // (the set that was recorded is there as far as it had come)
-  while (taking.length) setOver({ filter: false, tempo: false, bend: false, vibrato: false, pulse: false });
+  while (taking.length) setOver({ tempo: false });
   if (playing) { playing = false; sidHush(false); }
   hooks?.gone();
 }
@@ -107,19 +113,26 @@ let playing = false;
 let untaken = 0;
 function told(d: TrkWorkerOut): void {
   if (d.t === 'other') { untaken = Math.max(0, untaken - 1); return; }
-  if (untaken && (d.t === 'now' || d.t === 'played')) return;
+  if (untaken && (d.t === 'now' || d.t === 'played' || d.t === 'turned')) return;
   if (d.t === 'played') { hooks?.played(d); return; }
+  if (d.t === 'turned') {
+    const moves = d.moves.flatMap(m => { const pattern = renumbered.reduce((k, [was, now]) => (k < 0 ? k : patternNow(was, now, k, false)), m.pattern); return pattern < 0 ? [] : [{ ...m, pattern }]; });
+    if (moves.length) hooks?.turned(moves);
+    return;
+  }
+  if (d.t === 'letgo') { hooks?.letGo(d.kind, d.was); return; }
   if (d.t === 'take') {
     const s = taking[0]?.set;
     if (!s) return;
     for (const r of d.rows) s.rows.push(r);
     for (const h of d.hand) s.hand.push(h);
+    for (const m of d.turned) s.turned.push(m);
     if (d.over) { const { sound } = taking[0]; s.rows.length = Math.min(s.rows.length, d.over.rows); soundCut(sound, d.over.still - sound.rate); setOver(d.over); }
     return;
   }
   if (d.t === 'sound') { if (taking[0]) soundPut(taking[0].sound, d.block); return; }
   if (d.t === 'full') { if (taking[0]) { taking[0].sound.full = true; setHooks?.full(taking[0].sound.samples / taking[0].sound.rate); } return; }
-  if (d.t === 'moved') { const t = taking[0], m = t?.moves.shift(); if (m) t.set = trkSetMoved(t.set, m[0], m[1]); return; }
+  if (d.t === 'moved') { renumbered.shift(); const t = d.set ? taking[0] : undefined, m = t?.moves.shift(); if (m) t!.set = trkSetMoved(t!.set, m[0], m[1]); return; }
   if (d.t === 'problem') { hooks?.problem(`SidTracker's player had an error and stopped (${d.text}). Play starts it again`); return; }
   // (not a clock that goes on with every clip stopped)
   const on = atWork(d.now);
@@ -148,7 +161,7 @@ export function trkTell(...what: TrkDo[]): void { for (const d of what) send(d);
 export function trkSong(song: TrkSong): void {
   if (!worker || !sent || sent === song) return;
   const patch = trkPatch(sent, song), moved = renumbers(patch, sent);
-  if (moved) for (const t of taking) if (!t.other) t.moves.push([sent, song]);
+  if (moved) { renumbered.push([sent, song]); for (const t of taking) if (!t.other) t.moves.push([sent, song]); }
   send({ t: 'song', patch, ...(moved ? { moved } : {}) });
   sent = song;
 }

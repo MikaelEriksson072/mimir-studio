@@ -1,6 +1,8 @@
 /* SidTracker (spec 10.10): what the app and the command line use of it. */
 export * from './song';
-export { NOT_TURNED, RESTART_FRAMES, TrkEngine, type TrkMode, type TrkPlace, type TrkSweep, type TrkTaken, type TrkTurned } from './engine';
+export * from './moves';
+export { NOT_TURNED, patternNow, RESTART_FRAMES, TrkEngine, type TrkMode, type TrkPlace, type TrkSweep, type TrkTaken, type TrkTurned, type TrkTurnedTo, type TrkTurning } from './engine';
+export { trkHandHas, TrkMoveRecorder, type TrkMoved } from './moves-record';
 export { songSound, TrkPlayer, wavFile, wavHead, type TrkSound } from './player';
 export { trkPatch, trkPatched, type TrkPatch } from './patch';
 export * from './edit';

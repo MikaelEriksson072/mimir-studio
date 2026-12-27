@@ -7,7 +7,9 @@
  *  1. each filter curve goes on a frame
  *  2. each voice in turn: its curves, step, cut, vibrato and slide go on a frame; two frames before a row the row
  *     is read and, when it has a note, the gate is let go (the envelope's restart); at the row it starts. A late note has
- *     both so many frames later, and starts two frames before the next row at the latest, as that one is read then
+ *     both so many frames later, and starts two frames before the next row at the latest, as that one is read then. Last
+ *     its pattern's movements (moves.ts) are what they are at the place it is in, but for a note played by hand, which is
+ *     bent by the hand alone
  *  3. the samples' channel in the same way
  *  4. the registers are put together, and the frames left of the row are counted down
  *
@@ -15,10 +17,12 @@
  * curves and steps, and one that is taken away, or ends before where the song is now, is let go. Beside the song's own
  * order it plays live: any pattern of the grid on any channel, started when the bar comes round, notes played by hand
  * over it, the last rows held in a loop, a filter swept by hand, the pitch, the pulse width and more turned by the wheels
- * and knobs of a MIDI device (TrkTurned). And a scene that goes round can do so with a part of its
+ * and knobs of a MIDI device (TrkTurned). What the hand turns is over what the pattern has moved, one thing at a time, and
+ * is told to the one who writes it in the song (`turning`, moves-record.ts). And a scene that goes round can do so with a part of its
  * rows (a span): each round of it sounds the same, so a note that is on at its end is let go there, and the instruments,
  * the speed and the volume are those that the scene has where the part begins.
  */
+import { ROW_PARTS, TRK_MOVE_ENDS, trkMoveAt, trkMoveResonance, trkMoveValue, type TrkMove, type TrkMoveKind, type TrkMoves } from './moves';
 import { CMD, LATE_MAX, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkBends, trkFrequencies, trkShared, trkSpanIn, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkSpan, type TrkStep } from './song';
 
 /** the frames before a row its notes are read, and the gate let go for a new one */
@@ -57,11 +61,15 @@ const BEND = 8, CURVES = 14;
 export interface TrkPlace { pattern: number; row: number }
 /** A row as it was played, for a take: the pattern's cell it came from (null: none), its row, and what was played.
  *  `quiet`: the channel was muted; `odd`: the row has the second of the song's two speeds. */
-export interface TrkTaken { cell: TrkCell | null; row: number; played: TrkRow; quiet?: boolean; odd?: boolean; /** the row within the bar, from 0 */ at?: number }
+export interface TrkTaken {
+  cell: TrkCell | null; row: number; played: TrkRow; quiet?: boolean; odd?: boolean; /** the row within the bar, from 0 */ at?: number;
+  /** what was moved in it: a pattern's movements as they were then, and the row of theirs that it is */
+  moved?: { of: TrkMoves; row: number };
+}
 /** the filter as it is held by hand, over what the song does with it; `voices`: which go through it, a bit each */
 export interface TrkSweep { cutoff: number; resonance: number; mode: number; voices: number }
-/** What is turned by hand, from where the song has it: 0 is as the song has it. No part of the song, and the 6510 player
- *  has none of it. */
+/** What is turned by hand, from where the song has it: 0 is as the song has it. No part of the song until it is written
+ *  there as movements, and the 6510 player has none of it. */
 export interface TrkTurned {
   /** semitones up or down; those a vibrato goes each way; and the pulse width, -4095 to 4095 */
   bend: number; vibrato: number; pulse: number;
@@ -74,8 +82,26 @@ export interface TrkTurned {
   mode: number; voices: number;
 }
 export const NOT_TURNED: Readonly<TrkTurned> = { bend: 0, vibrato: 0, pulse: 0, who: 0, cutoff: 0, resonance: 0, mode: 1, voices: 63 };
+/** what a movement has in a frame: its value, and beside it what the filter's have */
+export interface TrkTurnedTo { v: number; r?: number; mode?: number; voices?: number }
+/** What the hand turned in a frame of a voice's pattern, to be written there: from `t` up to `to` (parts of a row; with no
+ *  pattern, -1, from the row's beginning). `off`: the pattern's own movement of it was not heard there: under a note played
+ *  by hand, which has none (`off` is the voice itself), or as the filter is written in the pattern of the voice `off`.
+ *  `mine`: the note that is turned is one played by hand; `over`: the pattern has a movement of its own there. */
+export interface TrkTurning extends TrkTurnedTo { ch: number; pattern: number; kind: TrkMoveKind; t: number; to: number; off?: number; mine?: true; over?: true }
+/** what can be turned from where the song has it, each a movement by the same name */
+const TURNABLE = ['bend', 'vibrato', 'pulse', 'cutoff', 'resonance'] as const;
+/** The frames a wheel has to be in its middle until it has let go: on its way from one side to the other it is there for a
+ *  moment too, and what the pattern has moved is not to be heard for that long. */
+const AT_REST = 5;
+/** the frames after which nothing is heard of a note that was let go, by its release (of the faster NTSC, a few more than PAL's) */
+const DIES: readonly number[] = [1, 2, 3, 5, 7, 10, 12, 15, 18, 44, 88, 141, 176, 527, 878, 1405];
+/** the swing of a vibrato that is moved, six times a second, in quarters of how far it goes */
+export const TRK_SWING: Readonly<Record<'pal' | 'ntsc', readonly number[]>> = { pal: [0, 3, 4, 3, 0, -3, -4, -3], ntsc: [0, 2, 4, 4, 2, 0, -2, -4, -4, -2] };
+/** so many quarters of a depth, as a 6510 shifts it */
+const quarters = (depth: number, n: number): number => { const q = Math.abs(n), v = q > 3 ? depth : (q & 2 ? depth >> 1 : 0) + (q & 1 ? depth >> 2 : 0); return n < 0 ? -v : v; };
 /** the pulse width by hand is not brought nearer to 0 or 4095 than this, where next to nothing is heard */
-const THIN = 0xa0;
+export const THIN = 0xa0;
 /** a way a register can go, no further than `lo` and `hi`, or than where it is already */
 const within = (at: number, by: number, lo: number, hi: number): number => Math.max(Math.min(at, lo), Math.min(Math.max(at, hi), at + by));
 export type TrkMode = 'stop' | 'song' | 'live';
@@ -116,6 +142,8 @@ export class TrkEngine {
   transpose = 0;
   sweep: TrkSweep | null = null;
   knobs: Readonly<TrkTurned> = NOT_TURNED;
+  /** what the hand turns, a frame at a time, when it is to be written; and the voice whose pattern has the filter then */
+  turning: TrkTurning[] | null = null; filterTo = 0;
   /** channels that are not heard, a bit each (their sound is taken out by the player: this is for a take) */
   muted = 0;
   /** the sample that plays: which (-1: none), its cycles between two samples' note, and a number that is new for each start */
@@ -201,9 +229,25 @@ export class TrkEngine {
   private readonly skip = new Uint8Array(7);
   /** the voices whose note is one played by hand, and the frames the vibrato by hand has gone on */
   private readonly mine = new Uint8Array(6);
+  /** the frames since each voice's note was let go */
+  private readonly rang = new Uint16Array(6);
   private swayed = 0;
   /** the row of its bar the song was started at */
   private phase = 0;
+  // the movements
+  /** the frames of the row that sounds, as it began, and those since the song did (as far as a swing goes) */
+  private long = 1; private beat = 0;
+  /** what they do to each voice in this frame: thirty-seconds of a semitone, and the pulse width */
+  private readonly by = new Int16Array(6);
+  private readonly wide = new Int16Array(6);
+  /** each SID's filter: held (`filter`), and its cutoff and resonance moved; and where in its pattern that is */
+  private readonly movedFilter: Record<'filter' | 'cutoff' | 'resonance', { m: TrkMove; t: number } | null>[] = [{ filter: null, cutoff: null, resonance: null }, { filter: null, cutoff: null, resonance: null }];
+  /** the voice of each SID in whose pattern the filter is written, for as long as the hand has it (-1: it has not) */
+  private readonly filterIn = [-1, -1];
+  /** the scene that voice was picked in (-1: in none, clips are played) */
+  private readonly filterScene = [-1, -1];
+  /** the frames since the hand had each thing turned */
+  private readonly still: Record<typeof TURNABLE[number], number> = { bend: AT_REST, vibrato: AT_REST, pulse: AT_REST, cutoff: AT_REST, resonance: AT_REST };
 
   constructor(song: TrkSong) {
     this.s = song; this.nv = song.sids * 3; this.freq = trkFrequencies(song.clock);
@@ -220,6 +264,22 @@ export class TrkEngine {
   setSpeed(even: number, odd = even): void { this.speed = [even, odd]; }
   /** where each channel is in its pattern (null: no pattern) */
   place(ch: number): TrkPlace | null { return this.mode === 'stop' ? null : this.now[ch]; }
+  /** the hand has this turned: the pattern's own movement of it is not heard */
+  isTurned(k: typeof TURNABLE[number]): boolean { return this.still[k] < AT_REST; }
+  /** what the hand has turned now, as movements have it */
+  inHand(): Partial<Record<TrkMoveKind, TrkTurnedTo>> {
+    const { knobs: t, sweep: sw } = this, filter = { mode: t.mode, voices: t.voices }, out: Partial<Record<TrkMoveKind, TrkTurnedTo>> = {};
+    const has = (k: typeof TURNABLE[number], v: number, more?: typeof filter) => { const [lo, hi] = TRK_MOVE_ENDS[k]; if (this.isTurned(k)) out[k] = { v: Math.max(lo, Math.min(hi, Math.round(v))) || 0, ...more }; };
+    has('bend', t.bend * 32); has('vibrato', t.vibrato * 32); has('pulse', t.pulse);
+    if (sw) out.filter = { v: sw.cutoff, r: sw.resonance, mode: sw.mode, voices: sw.voices };
+    has('cutoff', t.cutoff, filter); has('resonance', t.resonance, filter);
+    return out;
+  }
+  /** The hand lets go of one of the things it turns, where the wheel or the knob is still: the song has its own again. */
+  letGoOf(k: TrkMoveKind): void {
+    if (k === 'filter') this.sweep = null;
+    else { this.knobs = { ...this.knobs, [k]: 0 }; this.still[k] = AT_REST; }
+  }
   /** the clip a channel plays, and the one that waits for the bar (undefined: none waits; null: it is to stop) */
   playing(ch: number): TrkCell | null { return this.mode === 'live' ? this.clip[ch]?.cell ?? null : this.mode === 'song' ? this.s.scenes[this.scene]?.cells[ch] ?? null : null; }
   waiting(ch: number): TrkCell | null | undefined { return this.queued[ch]?.cell === undefined ? undefined : this.queued[ch]!.cell; }
@@ -412,12 +472,12 @@ export class TrkEngine {
   /** everything silent, the place kept */
   private reset(): void {
     for (const a of [this.base, this.gate, this.first, this.ad, this.sr, this.adsrSet, this.step, this.stepLeft, this.wave, this.pitch, this.abs, this.forced, this.slide, this.slideHow, this.slideBy,
-      this.vibBy, this.vib, this.vibSpeed, this.vibLeft, this.vibDown, this.vibWait, this.vibSet, this.cut, this.tune, this.lag, this.lateTr, this.val, this.add, this.left, this.seg, this.of, this.age, this.res, this.mod, this.route, this.nextTr, this.glides, this.held, this.skip, this.letGo, this.mine]) a.fill(0);
+      this.vibBy, this.vib, this.vibSpeed, this.vibLeft, this.vibDown, this.vibWait, this.vibSet, this.cut, this.tune, this.lag, this.lateTr, this.val, this.add, this.left, this.seg, this.of, this.age, this.res, this.mod, this.route, this.nextTr, this.glides, this.held, this.skip, this.letGo, this.mine, this.rang, this.by, this.wide]) a.fill(0);
     this.cur.fill(1); this.pick.fill(1); this.next.fill(NO_ROW); this.late.fill(NO_ROW); this.now.fill(null); this.coming.fill(null); this.born.fill(null); this.hand.length = 0; this.past = [];
     this.digi = { sample: -1, note: 49, serial: this.digi.serial + 1 }; this.digiCut = 0; this.digiCur = 1;
     this.speed = [this.s.speed[0], this.s.speed[1]]; this.volume = this.s.volume;
     this.count = RESTART_FRAMES; this.parity = 0; this.clock = 0; this.hold = null; this.ended = false; this.phase = 0; this.came = 0;
-    this.went = [-1, -1]; this.turn = null; this.turned = this.sped = false;
+    this.went = [-1, -1]; this.turn = null; this.turned = this.sped = false; this.long = 1; this.beat = 0; this.filterIn.fill(-1);
   }
 
   // ---- playing -------------------------------------------------------------------------------------------------------
@@ -552,7 +612,7 @@ export class TrkEngine {
       if (this.held[ch] || (this.skip[ch] && r.note)) r = shared(r);
       this.skip[ch] = 0;
       this.next[ch] = r; this.nextTr[ch] = ch === last ? 0 : (cell?.transpose ?? 0) + this.transpose;
-      if (taken) taken.push({ cell, row: p?.row ?? 0, played: this.muted & (1 << ch) ? NO_ROW : this.transpose && r.note && r.note <= NOTE_MAX && ch !== last ? { ...r, note: Math.max(1, Math.min(NOTE_MAX, r.note + this.transpose)) } : r, quiet: (this.muted & (1 << ch)) !== 0, odd: this.parity === 1, at });
+      if (taken) taken.push({ cell, row: p?.row ?? 0, played: this.muted & (1 << ch) ? NO_ROW : this.transpose && r.note && r.note <= NOTE_MAX && ch !== last ? { ...r, note: Math.max(1, Math.min(NOTE_MAX, r.note + this.transpose)) } : r, quiet: (this.muted & (1 << ch)) !== 0, odd: this.parity === 1, at, ...(p && ch < last && patterns[p.pattern].moves ? { moved: { of: patterns[p.pattern].moves!, row: p.row } } : {}) });
     }
     if (taken) this.take!.push(taken);
     this.past.push(read);
@@ -589,6 +649,9 @@ export class TrkEngine {
     const run = this.mode !== 'stop', read = run && this.count === RESTART_FRAMES, start = run && this.count === 0;
     for (let k = 6; k < 6 + this.s.sids; k++) this.curve(k);
     this.swayed = this.knobs.vibrato ? this.swayed + 1 : 0;
+    this.beat = (this.beat + 1) % TRK_SWING[this.s.clock].length;
+    for (const k of TURNABLE) this.still[k] = this.knobs[k] ? 0 : Math.min(AT_REST, this.still[k] + 1);
+    for (const x of this.movedFilter) x.filter = x.cutoff = x.resonance = null;
     if (read) this.readRows();
     for (let v = 0; v < this.nv; v++) {
       this.curve(v); this.steps(v); this.bends(v);
@@ -598,25 +661,31 @@ export class TrkEngine {
       if (read) this.wasRead(v);
       if (start) { if (this.lag[v]) this.rowOver(v); else this.begin(v, this.next[v], this.nextTr[v], this.coming[v]); }
       this.byHand(v);
+      this.moved(v, start);
       this.put(v);
+      this.rang[v] = this.gate[v] ? 0 : Math.min(this.rang[v] + 1, 0xffff);
     }
     if (this.digiCut && --this.digiCut === 0) this.stopSample();
     if (start) this.beginSample();
     this.byHand(this.nv);
     for (let s = 0; s < this.s.sids; s++) {
-      const r = this.regs[s], k = 6 + s, sw = this.sweep, t = this.knobs;
+      // (held by hand, or else by a movement; and then turned from there, each thing by the one or by the other)
+      const r = this.regs[s], k = 6 + s, { filter: f, cutoff: c, resonance: e } = this.movedFilter[s], t = this.knobs, sw: TrkSweep | null = this.sweep ?? (f && { cutoff: trkMoveValue(f.m, f.t), resonance: trkMoveResonance(f.m, f.t), mode: f.m.mode ?? 1, voices: f.m.voices ?? 63 });
       let cut = sw ? sw.cutoff << 5 : this.val[k], res = sw ? sw.resonance : this.res[s], mode = sw ? sw.mode : this.mod[s], route = sw ? (sw.voices >> (s * 3)) & 7 : this.route[s];
-      if (t.cutoff || t.resonance) {
-        if (!sw && !(route && mode)) { route = (t.voices >> (s * 3)) & 7; mode = t.mode; res = 0; cut = mode & 1 ? 0xffe0 : mode & 2 ? 0x8000 : 0; }
-        cut = within(cut, t.cutoff << 5, 0, 0xffe0); res = within(res, t.resonance, 0, 15);
+      const by = this.isTurned('cutoff') ? t.cutoff : c ? trkMoveValue(c.m, c.t) : 0, more = this.isTurned('resonance') ? t.resonance : e ? trkMoveValue(e.m, e.t) : 0;
+      if (by || more) {
+        const through = t.cutoff || t.resonance ? t : { mode: (c ?? e)!.m.mode ?? 1, voices: (c ?? e)!.m.voices ?? 63 };
+        if (!sw && !(route && mode)) { route = (through.voices >> (s * 3)) & 7; mode = through.mode; res = 0; cut = mode & 1 ? 0xffe0 : mode & 2 ? 0x8000 : 0; }
+        cut = within(cut, by << 5, 0, 0xffe0); res = within(res, more, 0, 15);
       }
       r[0x15] = (cut >> 5) & 7; r[0x16] = cut >> 8; r[0x17] = (res << 4) | route; r[0x18] = (mode << 4) | this.volume;
     }
     if (!run) return;
     if (start) {
       for (let ch = 0; ch <= this.nv; ch++) this.now[ch] = this.coming[ch];
-      this.count = this.speed[this.parity]; this.parity ^= 1;
+      this.count = this.long = this.speed[this.parity]; this.parity ^= 1;
     }
+    if (this.turning) this.tellTurned(this.turning);
     this.count--;
   }
 
@@ -663,9 +732,10 @@ export class TrkEngine {
         // leap. A curve that stands still gives the glide of notes written so much higher or lower. One that moves is a part of
         // the way only where that is the shorter one, down to none: from high above the note the way is much longer, and as the
         // curve came down the pitch would go far under both, or round the whole range)
-        const i = this.instrument(this.cur[v]), bent = trkBends(i), moves = bent && this.left[BEND + v] > 0, at = this.freq[this.base[v]] + this.slide[v], to = this.freq[base], was = bent ? this.tuned(v, i, this.base[v], i.tune) : this.tune[v];
+        // (what the pattern moves is as a curve that stands still)
+        const i = this.instrument(this.cur[v]), curved = trkBends(i), own = i.tune + this.by[v], bent = curved || this.by[v] !== 0, moves = curved && this.left[BEND + v] > 0, at = this.freq[this.base[v]] + this.slide[v], to = this.freq[base], was = bent ? this.tuned(v, i, this.base[v], own) : this.tune[v];
         this.base[v] = base; this.retune(v, i);
-        const now = bent ? this.tuned(v, i, base, i.tune) : this.tune[v], more = (was - now) & 0xffff, way = (at - to + (moves ? 0 : more)) & 0xffff, up = ((bent && !moves ? to + now : to) & 0xffff) + way > 0xffff;
+        const now = bent ? this.tuned(v, i, base, own) : this.tune[v], more = (was - now) & 0xffff, way = (at - to + (moves ? 0 : more)) & 0xffff, up = ((bent && !moves ? to + now : to) & 0xffff) + way > 0xffff;
         const sum = way + more, near = moves && (sum > 0xffff !== up || sum === 0x10000);
         this.slide[v] = near ? sum : way; this.slideHow[v] = up && this.slide[v] ? 4 : 3; this.slideBy[v] = r.arg << 2;
         if (!r.arg) { this.slide[v] = 0; this.slideHow[v] = 0; }
@@ -715,14 +785,15 @@ export class TrkEngine {
 
   /** what a frame of vibrato adds: `depth` thirty-seconds of the semitone at the note */
   private vibratoStep(base: number, depth: number): number { const f = this.freq; return (((f[(base + 1) & 0x7f] - f[base & 0x7f]) & 0xffff) * depth & 0xffff) >> 5; }
-  /** The fine tuning and the pitch curve at the pitch of the step that sounds; one with a pitch of its own has no fine tuning. */
-  private retune(v: number, i: TrkInstrument): void { this.tune[v] = this.abs[v] ? this.tuned(v, i, this.pitch[v], 0) : this.tuned(v, i, (this.base[v] + this.pitch[v]) & 0x7f, i.tune); }
+  /** The fine tuning, the pitch curve and what the pattern moves at the pitch of the step that sounds; one with a pitch of
+   *  its own has only the curve. (No note has sounded yet: no instrument has tuned the voice.) */
+  private retune(v: number, i: TrkInstrument): void { this.tune[v] = this.abs[v] ? this.tuned(v, i, this.pitch[v], 0) : this.tuned(v, i, (this.base[v] + this.pitch[v]) & 0x7f, (this.of[BEND + v] ? i.tune : 0) + this.by[v]); }
   /** What they add to the frequency of note `n` of the table: `own` thirty-seconds of the semitone there up or down, and with a
-   *  pitch curve, where that is now, so many semitones up or down the table, to its ends at the most, and from there so many
-   *  thirty-seconds of the way to the next note. */
+   *  pitch curve or a movement, where that is now, so many semitones up or down the table, to its ends at the most, and from
+   *  there so many thirty-seconds of the way to the next note. */
   private tuned(v: number, i: TrkInstrument, n: number, own: number): number {
     const f = this.freq;
-    if (!trkBends(i)) { const d = this.vibratoStep(n, Math.abs(own)); return own < 0 ? -d : d; }
+    if (!trkBends(i) && !this.by[v]) { const d = this.vibratoStep(n, Math.abs(own)); return own < 0 ? -d : d; }
     const by = (this.val[BEND + v] >> 6) + own;
     let to = (n < 112 ? n : n - 128) + (by >> 5), part = by & 31;
     if (to >= 111) { to = 111; part = 0; } else if (to < -16) { to = -16; part = 0; }
@@ -780,6 +851,67 @@ export class TrkEngine {
     if (i) this.load(k, k < 6 ? i.pulse : k < BEND ? i.filter.cutoff : i.bend, this.seg[k] + 1);
   }
 
+  /** What the pattern's movements do to a voice in this frame, and to its SID's filter (that of the last voice that has any),
+   *  where the hand does not have the same thing turned. A note played by hand is not bent by what the pattern has there: that
+   *  was made for the notes it had. */
+  private moved(v: number, start: boolean): void {
+    const p = this.mode === 'stop' ? null : start ? this.coming[v] : this.now[v], m = p ? this.s.patterns[p.pattern]?.moves : undefined;
+    let by = 0, wide = 0;
+    if (p && m) {
+      const t = p.row * ROW_PARTS + (start ? 0 : this.partsAt(this.long - this.count)), hand = this.mine[v] === 1 || ((this.knobs.who >> v) & 1) === 1;
+      const at = (k: 'bend' | 'vibrato' | 'pulse'): number => { const x = (hand && this.isTurned(k)) || (this.mine[v] && k !== 'pulse') ? null : trkMoveAt(m[k], t); return x ? trkMoveValue(x, t) : 0; };
+      const swing = at('vibrato'), all = this.movedFilter[(v / 3) | 0];
+      by = at('bend') + (swing && quarters(swing, this.swing(v))); wide = at('pulse');
+      for (const k of ['filter', 'cutoff', 'resonance'] as const) { const x = trkMoveAt(m[k], t); if (x) all[k] = { m: x, t }; }
+    }
+    this.wide[v] = wide;
+    if (by !== this.by[v]) { this.by[v] = by; this.retune(v, this.instrument(this.cur[v])); }
+  }
+  /** the place of a frame in the row that sounds, in parts of the row */
+  private partsAt(frame: number): number { return Math.floor(frame * ROW_PARTS / this.long); }
+  /** Where the swing of a vibrato that is moved is, in quarters, -4 to 4: with the instrument's own where that swings, for the
+   *  same reason as by hand (`sway`). */
+  private swing(v: number): number {
+    const n = this.vibSpeed[v], d = n - 2 * this.vibLeft[v];
+    if (!this.vibBy[v] || !n || this.vibWait[v]) return TRK_SWING[this.s.clock][this.beat];
+    const q = Math.floor(4 * Math.abs(d) / n);
+    return (d < 0) !== (this.vibDown[v] === 1) ? -q : q;
+  }
+  /** what the hand has turned in this frame, and where the song is */
+  private tellTurned(to: TrkTurning[]): void {
+    const { knobs: { who }, sweep: sw, now } = this, f = this.long - this.count, from = this.partsAt(f), end = this.partsAt(f + 1), hand = this.inHand(), { patterns } = this.s;
+    /** its pattern has this moved there */
+    const has = (ch: number, kind: TrkMoveKind): boolean => { const p = now[ch]; return !!p && !!trkMoveAt(patterns[p.pattern]?.moves?.[kind], p.row * ROW_PARTS + from); };
+    const tell = (ch: number, kind: TrkMoveKind, x: TrkTurnedTo, more: Pick<TrkTurning, 'off' | 'mine'> = {}): void => { const p = now[ch], at = p ? p.row * ROW_PARTS : 0; to.push({ ch, pattern: p?.pattern ?? -1, kind, t: at + from, to: at + end, ...x, ...more, ...(more.off === undefined && has(ch, kind) ? { over: true } : {}) }); };
+    for (let v = 0; v < this.nv; v++) {
+      // (a note is played until it has died away, and a row more: its end is written on the row that it is nearest to, and
+      // can come that much later there)
+      const mine = this.mine[v] === 1 && this.rang[v] <= DIES[this.regs[(v / 3) | 0][(v % 3) * 7 + 6] & 15] + this.long, all = ((who >> v) & 1) === 1;
+      for (const k of ['bend', 'vibrato', 'pulse'] as const) {
+        const x = mine || all ? hand[k] : undefined;
+        if (x) tell(v, k, x, mine ? { mine: true } : {}); else if (mine && k !== 'pulse' && has(v, k)) tell(v, k, { v: 0 }, { off: v });
+      }
+    }
+    // The filter is written in the pattern of one voice. Those after it have nothing of it there then, for the last one's is
+    // what is heard; one that plays the same pattern has what is written. (With none of the SID's voices going through the
+    // filter by hand it is told all the same when the song has one: that is not heard)
+    for (let s = 0; s < this.s.sids; s++) {
+      const kinds = (['filter', 'cutoff', 'resonance'] as const).filter(k => hand[k] && (k !== 'filter' || (sw!.voices >> (s * 3)) & 7 || this.route[s] || this.movedFilter[s].filter));
+      const own = this.filterIn[s] = kinds.length ? this.filterVoice(s) : -1;
+      for (const k of kinds) { tell(own, k, hand[k]!); for (let v = own + 1; v < s * 3 + 3; v++) if (has(v, k) && now[v]!.pattern !== now[own]?.pattern) tell(v, k, { v: 0 }, { off: own }); }
+    }
+  }
+  /** The voice of a SID whose pattern the filter by hand is written in: the one that is played (`filterTo`), or else the first
+   *  with a pattern. But one with a pattern that goes round while another voice plays a longer one has room for the last of its
+   *  rounds alone: then it is one that lasts. It is the same for as long as the filter is turned, in a scene. */
+  private filterVoice(s: number): number {
+    const { now, span, rowNow } = this, { patterns, scenes } = this.s, was = this.filterIn[s], scene = this.mode === 'song' && rowNow >= 0 ? this.scene : -1;
+    if (was >= 0 && now[was] && (scene < 0 || scene === this.filterScene[s])) return was;
+    const rows = scene < 0 ? Infinity : span ? span.to - span.from : scenes[scene].rows, long = (v: number): number => { const p = now[v]; return p ? Math.min(rows, patterns[p.pattern].rows.length) : 0; };
+    const mine = [s * 3, s * 3 + 1, s * 3 + 2], most = Math.max(...mine.map(long));
+    this.filterScene[s] = scene;
+    return [was, this.filterTo, ...mine].find(v => mine.includes(v) && long(v) === most)!;
+  }
   /** Where the vibrato by hand is in its swing, -1 to 1: six times a second, or with the instrument's own where that swings,
    *  as two beside each other would now and then put each other out. */
   private sway(v: number): number {
@@ -791,7 +923,7 @@ export class TrkEngine {
   private put(v: number): void {
     const r = this.regs[(v / 3) | 0], o = (v % 3) * 7, t = this.knobs, turned = this.mine[v] === 1 || ((t.who >> v) & 1) === 1;
     let f = (this.abs[v] ? this.freq[this.pitch[v] & 0x7f] + this.tune[v] : this.freq[(this.base[v] + this.pitch[v]) & 0x7f] + this.slide[v] + this.vib[v] + this.tune[v]) & 0xffff;
-    const by = turned && !this.abs[v] ? t.bend + (t.vibrato && t.vibrato * this.sway(v)) : 0, was = this.val[v] >> 4, w = turned && t.pulse ? within(was, t.pulse, THIN, 0xfff - THIN) : was;
+    const by = turned && !this.abs[v] ? t.bend + (t.vibrato && t.vibrato * this.sway(v)) : 0, was = this.val[v] >> 4, wide = turned && t.pulse ? t.pulse : this.wide[v], w = wide ? within(was, wide, THIN, 0xfff - THIN) : was;
     if (by) f = Math.min(0xffff, Math.round(f * Math.pow(2, by / 12)));
     r[o] = f & 0xff; r[o + 1] = f >> 8;
     r[o + 2] = w & 0xff; r[o + 3] = w >> 8;

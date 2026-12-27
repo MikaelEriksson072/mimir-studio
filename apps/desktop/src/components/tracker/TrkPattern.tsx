@@ -18,6 +18,7 @@ import {
   alongSong, rangeOf, sayArg, sayMoved, sayRows, setArg, setCommand, transposeMarked, useAway, useTrkEdit, voiceSound, type CmdPart, type CmdPlace, type PopAt,
 } from '../../lib/tracker-typing';
 import { FX_WORDS } from '../../lib/tracker-fx';
+import { sayMoves } from '../../lib/tracker-moves';
 import { rollHere } from '../../lib/tracker-roll';
 import { fxChoose, fxFor, fxShown } from '../../lib/tracker-roll-fx';
 import { NamePattern, TrkPop, cellMenu } from './TrkArrange';
@@ -110,8 +111,8 @@ function Head({ ch, channels }: { ch: number; channels: number }) {
       </div>
       {naming && p ? <NamePattern pattern={cell!.pattern} className="trk-ph-pat" />
         : <button className={cx('trk-ph-pat', !p && 'none')} onClick={e => { const at = rectOf(e.currentTarget); useTrkEdit.setState({ picker: { scene, ch, at } }); }}
-          title={p && cell ? `${patternName(p, cell.pattern)}, ${sayRows(p.rows.length)}${cell.transpose ? `; its notes sound ${sayMoved(cell.transpose)} in this scene` : ''}. Click: another pattern` : 'No pattern in this scene. Click: choose one'}>
-          {p && cell ? <><b>{patternNo(cell.pattern)}</b><span>{patternName(p, cell.pattern)}</span>{cell.transpose !== 0 && <small>{cell.transpose > 0 ? '+' : '−'}{Math.abs(cell.transpose)}</small>}</> : <span>No pattern</span>}
+          title={p && cell ? `${patternName(p, cell.pattern)}, ${sayRows(p.rows.length)}${cell.transpose ? `; its notes sound ${sayMoved(cell.transpose)} in this scene` : ''}${p.moves ? `; with movements of the wheels and knobs: ${sayMoves(p)}` : ''}. Click: another pattern` : 'No pattern in this scene. Click: choose one'}>
+          {p && cell ? <><b>{patternNo(cell.pattern)}</b><span>{patternName(p, cell.pattern)}</span>{p.moves && <i className="trk-ph-moves"><Icon name="moves" size={13} /></i>}{cell.transpose !== 0 && <small>{cell.transpose > 0 ? '+' : '−'}{Math.abs(cell.transpose)}</small>}</> : <span>No pattern</span>}
           <Icon name="down" size={11} /></button>}
       <i className="trk-ph-meter"><i /></i>
     </div>
@@ -330,7 +331,7 @@ function QuietLine() {
 /** (the row that sounds is another one eight times a second: its words would only flicker) */
 function FollowLine({ name }: { name: string }) {
   const rec = useTracker(s => s.record);
-  return <><span className="trk-rl-at">{name}</span><span className="trk-rl-note">{rec ? 'Notes you play are written here as they sound' : 'Notes you play are heard, not written'}</span><span className="trk-rl-say dimmed">↑ or ↓: stop here to edit</span></>;
+  return <><span className="trk-rl-at">{name}</span><span className="trk-rl-note">{rec ? 'What you play and turn is written here as it sounds' : 'What you play is heard, not written'}</span><span className="trk-rl-say dimmed">↑ or ↓: stop here to edit</span></>;
 }
 function RowLine() {
   const cursor = useTracker(s => s.cursor), song = useTracker(s => s.song), scene = useTracker(s => s.scene);

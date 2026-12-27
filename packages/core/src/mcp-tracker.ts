@@ -15,10 +15,11 @@ import { TRK_MODES, trkBlankInstrument, trkInstrumentOf, trkInstrumentText, trkL
 import { trkCleanUp, trkCountUses, trkDeleteInstrument, trkDeleteSample, trkDeleteScene, trkFreeName, trkResizePattern, trkSetSids, trkSpeedOf, trkTempoOf } from './tracker/edit';
 import { trkHeard, trkRowFrames } from './tracker/heard';
 import { TRK_FAINT_DB, TRK_SILENT_DB, type TrkInstrumentHeard, type TrkSceneHeard, type TrkSongHeard } from './tracker/listen';
+import { ROW_PARTS, TRK_MOVE_KINDS, trkClearMoves, trkSameMoves, type TrkMoveKind } from './tracker/moves';
 import { TRK_PRESET_GROUPS, TRK_PRESETS, trkPresetSamples } from './tracker/presets';
 import {
   BEND_MAX, CMD, CUTOFF_MAX, INSTRUMENTS_MAX, isSidAddress, newPattern, newScene, NOTE_MAX, NOTE_OFF, noteName, PATTERN_ROWS_MAX, PATTERNS_MAX, POINTS_MAX, PULSE_MAX, SAMPLES_MAX, SCENE_ROWS_MAX, SCENES_MAX, SPEED_MAX, SPEED_MIN,
-  STEP_FRAMES_MAX, STEPS_MAX, trkBends, trkBpm, trkClock, TRK_COMMANDS, trkFrame, trkVoices, TUNE_MAX, type TrkCell, type TrkInstrument, type TrkPattern, type TrkSample, type TrkScene, type TrkSong,
+  STEP_FRAMES_MAX, STEPS_MAX, trkBends, trkBpm, trkClock, TRK_COMMANDS, trkFrame, trkVoices, trkWithMoves, TUNE_MAX, type TrkCell, type TrkInstrument, type TrkPattern, type TrkSample, type TrkScene, type TrkSong,
 } from './tracker/song';
 
 /** the most of each in one call, and the most lines of each in an overview */
@@ -119,6 +120,7 @@ export const MCP_TRACKER_TOOLS: readonly McpTool[] = [
           at: { type: 'integer', minimum: 0, description: 'The row (from 0) the notes are put from; the pattern\'s other rows stay' },
           instrument: { ...NO, description: 'The instrument (or sample) of those notes that name none' },
           copy: { ...NUMBER, description: 'Begin as a copy of this pattern' }, transpose: { type: 'integer', description: 'All its notes moved so many semitones, last of all' },
+          movements: { type: 'boolean', description: 'false: what the user did with wheels and knobs as the pattern was recorded is taken away. It stays otherwise, whatever is done to the notes' },
         }),
       },
       scenes: {
@@ -202,7 +204,10 @@ const songSeconds = (s: TrkSong): number => trkRowFrames(s, s.scenes.length - 1)
 /** how the song stands in the window: its file (null: none yet), whether it has changes that are not in it, and what plays */
 export interface McpTrackerState { file: string | null; dirty: boolean; playing: { what: string; scene: number; row: number } | null }
 
-const patternText = (s: TrkSong, k: number): string => { const p = s.patterns[k]; return `Pattern ${k + 1}${quoted(p.name)}, ${count(p.rows.length, 'row')}:\n${trkNotesText(p.rows, s.beat, s.bar)}`; };
+const MOVED: Readonly<Record<TrkMoveKind, string>> = { bend: 'pitch', vibrato: 'vibrato', pulse: 'pulse width', filter: 'filter', cutoff: 'cutoff', resonance: 'resonance' };
+/** what the wheels and knobs did as a pattern was recorded, in words; `where`: with the rows it is on */
+const movesText = (p: TrkPattern, where = false): string => TRK_MOVE_KINDS.flatMap(k => { const all = p.moves?.[k]; return all?.length ? [`${MOVED[k]}${where ? ` in rows ${some(all.map(m => `${Math.floor(m.points[0].t / ROW_PARTS)}-${Math.ceil(m.points[m.points.length - 1].t / ROW_PARTS) - 1}`), 4)}` : ''}`] : []; }).join('; ');
+const patternText = (s: TrkSong, k: number): string => { const p = s.patterns[k]; return `Pattern ${k + 1}${quoted(p.name)}, ${count(p.rows.length, 'row')}${p.moves ? `, with movements of wheels and knobs (${movesText(p, true)})` : ''}:\n${trkNotesText(p.rows, s.beat, s.bar)}`; };
 /** the notes that sound together at each beat of a scene, as they are heard: moved by their cells, gone round, sounding on */
 function beatsText(s: TrkSong, scene: number): string[] {
   const x = s.scenes[scene], heard = trkHeard(s, scene), out: string[] = [], chs = x.cells.flatMap((c, ch) => (c && ch < trkVoices(s) ? [ch] : []));
@@ -248,7 +253,7 @@ export function mcpTrackerSong(s: TrkSong, state: McpTrackerState, input: unknow
     `${s.sids === 2 ? `Two SIDs (${s.models[0]} and ${s.models[1]} at $${s.address2.toString(16)}), six voices` : `One SID (${s.models[0]}), three voices`} and a channel of samples; ${s.clock.toUpperCase()}, volume ${s.volume}.`,
     p ? `Playing: ${p.what}, now in scene ${p.scene + 1}, row ${p.row}.` : 'Nothing is playing.',
     '', `Scenes (${s.scenes.length}), in the order they play:`, ...cut(s.scenes.map((x, k) => `${k + 1}${quoted(x.name)}: ${count(x.rows, 'row')}, ${cellsText(s, x)}`), 'scene gives one of them'),
-    '', `Patterns (${s.patterns.length}):`, ...cut(s.patterns.map((x, k) => { const ins = [...new Set(x.rows.filter(r => r.ins).map(r => r.ins))].sort((m, n) => m - n).map(trkNo); return `${k + 1}${quoted(x.name)}: ${count(x.rows.length, 'row')}, ${count(notesIn(x), 'note')}${ins.length ? ` with ${some(ins, 8)}` : ''}${where[k].length ? `, in ${where[k].length === 1 ? 'scene' : 'scenes'} ${some(where[k].map(String), 8)}` : ', in no scene'}`; }), 'patterns gives any of them'),
+    '', `Patterns (${s.patterns.length}):`, ...cut(s.patterns.map((x, k) => { const ins = [...new Set(x.rows.filter(r => r.ins).map(r => r.ins))].sort((m, n) => m - n).map(trkNo); return `${k + 1}${quoted(x.name)}: ${count(x.rows.length, 'row')}, ${count(notesIn(x), 'note')}${ins.length ? ` with ${some(ins, 8)}` : ''}${x.moves ? `, movements of wheels and knobs (${movesText(x)})` : ''}${where[k].length ? `, in ${where[k].length === 1 ? 'scene' : 'scenes'} ${some(where[k].map(String), 8)}` : ', in no scene'}`; }), 'patterns gives any of them'),
     '', `Instruments (${s.instruments.length}, numbered in hexadecimal):`, ...cut(s.instruments.map((x, k) => `${trkNo(k + 1)}${quoted(x.name)}: ${insText(x)}; ${uses.instruments[k] ? count(uses.instruments[k], 'note') : 'not used'}`), 'instruments gives any of them'),
     ...(s.samples.length ? ['', `Samples (${s.samples.length}):`, ...s.samples.map((x, k) => `${trkNo(k + 1)}${quoted(x.name)}: ${((x.to - x.from) / x.pcmRate).toFixed(2)} s, ${x.rate} samples a second${x.loop >= 0 ? ', goes round' : ''}; ${uses.samples[k] ? count(uses.samples[k], 'note') : 'not used'}`)] : []),
   ].join('\n') };
@@ -480,14 +485,15 @@ class Edit {
         if (out >= 0) wrong(`transpose: row ${out}'s ${noteName(filled[out].note)} would leave the notes there are (C-0 to B-7)`);
         else filled.forEach((r, j) => { if (r.note > 0 && r.note <= NOTE_MAX) filled[j] = { ...r, note: r.note + move }; });
       }
-      const now: TrkPattern = { name: this.title(o, 'name', base?.name ?? '', 40, wrong), rows: filled }, to = k ?? n;
+      if (o.movements !== undefined && o.movements !== null && typeof o.movements !== 'boolean') wrong('movements: false, to take them away');
+      const now: TrkPattern = trkWithMoves({ name: this.title(o, 'name', base?.name ?? '', 40, wrong), rows: filled }, o.movements === false ? undefined : trkClearMoves(base?.moves, size * ROW_PARTS, Infinity)), to = k ?? n;
       if (to >= PATTERNS_MAX) continue;
       const list = this.s.patterns.slice();
       list[to] = now; this.s = { ...this.s, patterns: list }; this.wrote.add(to);
       const no = `Pattern ${to + 1}`;
       if (!old) this.lines.push(`${no}: new${quoted(now.name)}${of ? `, ${of}` : ''}, ${count(size, 'row')} with ${count(notesIn(now), 'note')}`);
-      else if (sameRows(old, now) && old.name === now.name) this.notes.push(`${no} was already so.`);
-      else this.lines.push(`${no}${quoted(old.name)}: ${[...(of ? [of] : []), ...(now.name !== old.name ? [`called "${now.name}"`] : []), ...(old.rows.length !== size ? [`${count(size, 'row')} (${old.rows.length} before)`] : []), ...(put && part ? [`rows ${put[0]} to ${put[1]} written`] : []), ...(move ? [`moved ${signed(move)} semitones`] : []), ...(sameRows(old, now) ? [] : [`${count(notesIn(now), 'note')} (${notesIn(old)} before)`])].join(', ')}`);
+      else if (sameRows(old, now) && trkSameMoves(old.moves, now.moves) && old.name === now.name) this.notes.push(`${no} was already so.`);
+      else this.lines.push(`${no}${quoted(old.name)}: ${[...(of ? [of] : []), ...(now.name !== old.name ? [`called "${now.name}"`] : []), ...(old.rows.length !== size ? [`${count(size, 'row')} (${old.rows.length} before)`] : []), ...(put && part ? [`rows ${put[0]} to ${put[1]} written`] : []), ...(move ? [`moved ${signed(move)} semitones`] : []), ...(old.moves && !now.moves ? ['without what the wheels and knobs did'] : []), ...(sameRows(old, now) ? [] : [`${count(notesIn(now), 'note')} (${notesIn(old)} before)`])].join(', ')}`);
       if (size % this.s.beat) this.notes.push(`${no} has ${size} rows, which is not whole beats of ${this.s.beat}.`);
     }
   }

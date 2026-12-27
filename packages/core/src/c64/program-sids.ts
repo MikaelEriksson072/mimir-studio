@@ -5,7 +5,7 @@
  * own player in its memory, which says where its second SID is however it got there (a .sid, its bytes, its source).
  * The whole C64 of the debuggers then has those SIDs, and VICE is started with them. */
 import type { Addr, AssembleResult } from '../types';
-import { TRK_PLAYER_BEND, TRK_PLAYER_VERSION, TRK_SIGNATURE } from '../tracker/export-tables';
+import { TRK_PLAYER_MOVES, TRK_PLAYER_VERSION, TRK_SIGNATURE } from '../tracker/export-tables';
 import { splitArgs } from '../util/args';
 import { isPsidAddress } from './psid';
 
@@ -21,7 +21,7 @@ function trackerSids(mem: Uint8Array, written: Uint8Array): Addr[] {
     let same = true;
     for (let i = 1; i < TRK_SIGNATURE.length && same; i++) same = mem[at + i] === TRK_SIGNATURE.charCodeAt(i);
     const version = mem[at + 5];
-    if (!same || version < TRK_PLAYER_VERSION || version > TRK_PLAYER_BEND) continue;
+    if (!same || version < TRK_PLAYER_VERSION || version > TRK_PLAYER_MOVES) continue;
     // (the list: its flags, bit 0 for two SIDs, 11 bytes more, and the second one's address)
     const about = mem[at + 6] | (mem[at + 7] << 8), a = (mem[about + 12] ?? 0) | ((mem[about + 13] ?? 0) << 8);
     if (about + 13 < n && written[about] && mem[about] & 1 && isPsidAddress(a)) out.push(a);

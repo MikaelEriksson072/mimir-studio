@@ -8,12 +8,16 @@
  *
  * A selection (TrkRange) is of a scene's channels and rows. A pattern shorter than its scene goes round there, and one
  * pattern can be in several channels: a row that is selected more than once is changed once.
+ *
+ * What the wheels and the knobs did in a pattern (its movements, moves.ts) belongs to its rows: whole rows that are cleared,
+ * copied, moved down or up or cut off take theirs along. A single row that is written anew leaves them as they are.
  */
 import {
   CMD, curveAt, emptyRow, INSTRUMENTS_MAX, isEmptyRow, newInstrument, newPattern, newScene, NOTE_MAX, PATTERN_ROWS_MAX, PATTERNS_MAX, POINTS_MAX, PULSE_MAX, SAMPLES_MAX, SCENE_ROWS_MAX, SCENES_MAX,
-  SEGMENT_FRAMES_MAX, SPEED_MAX, SPEED_MIN, STEP_FRAMES_MAX, STEPS_MAX, tidyCurve, tidyInstrument, tidyRow, tidySong, trkChannels, trkClock, trkFrame,
+  SEGMENT_FRAMES_MAX, SPEED_MAX, SPEED_MIN, STEP_FRAMES_MAX, STEPS_MAX, tidyCurve, tidyInstrument, tidyRow, tidySong, trkChannels, trkClock, trkFrame, trkWithMoves,
   type TrkCell, type TrkCurve, type TrkInstrument, type TrkPattern, type TrkPoint, type TrkRow, type TrkSample, type TrkScene, type TrkSong, type TrkStep,
 } from './song';
+import { ROW_PARTS, TRK_MOVE_KINDS, trkClearMoves, trkCloseMoves, trkMovesPart, trkMovesText, trkOpenMoves, trkPutMoves, trkSameMoves, type TrkMove, type TrkMoveKind, type TrkMoves } from './moves';
 
 /** a number brought into its range, whole (`or`: what stands for no number) */
 const fit = (v: number, lo: number, hi: number, or = lo): number => { const n = Number.isFinite(v) ? Math.round(v) : or; return n <= lo ? lo : n > hi ? hi : n || 0; };
@@ -78,29 +82,49 @@ export function trkSetRowField(song: TrkSong, pattern: number, row: number, fiel
 }
 /** The rows `from` to `to` of a pattern emptied. */
 export function trkClearRange(song: TrkSong, pattern: number, from: number, to: number): TrkSong {
-  const p = song.patterns[pattern], w = new Rows(song);
-  if (p) for (let r = Math.max(0, Math.min(from, to)); r <= Math.min(p.rows.length - 1, Math.max(from, to)); r++) w.set(pattern, r, emptyRow());
-  return w.done();
+  const p = song.patterns[pattern], w = new Rows(song), a = Math.max(0, Math.min(from, to)), b = Math.max(from, to);
+  if (p) for (let r = a; r <= Math.min(p.rows.length - 1, b); r++) w.set(pattern, r, emptyRow());
+  return p ? trkSetMoves(w.done(), pattern, trkClearMoves(p.moves, a * ROW_PARTS, (b + 1) * ROW_PARTS)) : song;
 }
-const withRows = (song: TrkSong, pattern: number, rows: TrkRow[]): TrkSong => ({ ...song, patterns: put(song.patterns, pattern, { ...song.patterns[pattern], rows }) });
+/** the pattern with other rows and other movements; the very song when neither is another one */
+const withRows = (song: TrkSong, pattern: number, rows: TrkRow[], moves: TrkMoves | undefined): TrkSong => {
+  const p = song.patterns[pattern], same = rows.length === p.rows.length && rows.every((r, i) => sameRow(r, p.rows[i]));
+  return trkSetMoves(same ? song : { ...song, patterns: put(song.patterns, pattern, { ...p, rows }) }, pattern, moves);
+};
 /** An empty row at `row`: those from there move down, the last one is lost (the pattern keeps its length). */
 export function trkInsertRow(song: TrkSong, pattern: number, row: number): TrkSong {
-  const rows = song.patterns[pattern]?.rows;
-  if (!rows?.[row] || rows.slice(row).every(isEmptyRow)) return song;
-  return withRows(song, pattern, insert(rows, row, emptyRow()).slice(0, rows.length));
+  const p = song.patterns[pattern];
+  if (!p?.rows[row]) return song;
+  return withRows(song, pattern, insert(p.rows, row, emptyRow()).slice(0, p.rows.length), trkClearMoves(trkOpenMoves(p.moves, row * ROW_PARTS, ROW_PARTS), p.rows.length * ROW_PARTS, Infinity));
 }
 /** The row taken out: those after it move up, and the last is empty. */
 export function trkDeleteRow(song: TrkSong, pattern: number, row: number): TrkSong {
-  const rows = song.patterns[pattern]?.rows;
-  if (!rows?.[row] || rows.slice(row).every(isEmptyRow)) return song;
-  return withRows(song, pattern, [...without(rows, row), emptyRow()]);
+  const p = song.patterns[pattern];
+  if (!p?.rows[row]) return song;
+  return withRows(song, pattern, [...without(p.rows, row), emptyRow()], trkCloseMoves(p.moves, row * ROW_PARTS, ROW_PARTS));
 }
+
+// ---- the movements --------------------------------------------------------------------------------------------------
+/** A pattern given these movements in place of its own (undefined: none). */
+export function trkSetMoves(song: TrkSong, pattern: number, moves: TrkMoves | undefined): TrkSong {
+  const p = song.patterns[pattern];
+  return !p || trkSameMoves(p.moves, moves) ? song : { ...song, patterns: put(song.patterns, pattern, trkWithMoves(p, moves)) };
+}
+/** One thing's movement written between two places of a pattern (parts of a row, ROW_PARTS each), over what it had there:
+ *  `move` has its points at their places in the pattern (null: it does nothing there). */
+export function trkWriteMove(song: TrkSong, pattern: number, kind: TrkMoveKind, from: number, to: number, move: TrkMove | null): TrkSong {
+  const p = song.patterns[pattern], a = Math.max(0, from), b = p ? Math.min(p.rows.length * ROW_PARTS, to) : 0;
+  if (!p || a >= b) return song;
+  return trkSetMoves(song, pattern, trkPutMoves(p.moves, a, b - a, move ? trkMovesPart({ [kind]: [move] }, a, b) : undefined, [kind]));
+}
+/** A pattern's movements taken away: all of them, or those of these things. */
+export const trkDropMoves = (song: TrkSong, pattern: number, kinds: readonly TrkMoveKind[] = TRK_MOVE_KINDS): TrkSong => trkSetMoves(song, pattern, trkClearMoves(song.patterns[pattern]?.moves, -Infinity, Infinity, kinds));
 
 // ---- a selection ----------------------------------------------------------------------------------------------------
 /** A rectangle of a scene: channels and rows, the last ones with it. */
 export interface TrkRange { fromCh: number; toCh: number; fromRow: number; toRow: number }
-/** what was copied: the rows of each channel, all as many */
-export interface TrkClip { channels: TrkRow[][] }
+/** what was copied: the rows of each channel, all as many, and what was moved in them */
+export interface TrkClip { channels: TrkRow[][]; moves?: (TrkMoves | undefined)[] }
 
 /** a selection the right way round and inside its scene (null: there is no such scene) */
 export function trkFitRange(song: TrkSong, scene: number, r: TrkRange): TrkRange | null {
@@ -118,19 +142,33 @@ function* selected(song: TrkSong, scene: number, range: TrkRange): Generator<{ c
     if (cell) for (let at = r.fromRow; at <= r.toRow; at++) yield { ch, pattern: cell.pattern, row: at % song.patterns[cell.pattern].rows.length, at };
   }
 }
+/** the same as whole stretches: so many rows of a pattern from `row` on, none of them over its end */
+function* stretches(song: TrkSong, scene: number, range: TrkRange): Generator<{ ch: number; pattern: number; row: number; rows: number; at: number }> {
+  const r = trkFitRange(song, scene, range);
+  if (r) for (let ch = r.fromCh; ch <= r.toCh; ch++) {
+    const cell = song.scenes[scene].cells[ch], n = cell ? song.patterns[cell.pattern].rows.length : 0;
+    if (cell) for (let at = r.fromRow, rows = 0; at <= r.toRow; at += rows) { const row = at % n; rows = Math.min(n - row, r.toRow + 1 - at); yield { ch, pattern: cell.pattern, row, rows, at }; }
+  }
+}
 /** What is selected, to be pasted; a channel without a pattern gives empty rows. */
 export function trkCopy(song: TrkSong, scene: number, range: TrkRange): TrkClip {
   const r = trkFitRange(song, scene, range);
   if (!r) return { channels: [] };
-  const channels = Array.from({ length: r.toCh - r.fromCh + 1 }, () => Array.from({ length: r.toRow - r.fromRow + 1 }, emptyRow));
+  const channels = Array.from({ length: r.toCh - r.fromCh + 1 }, () => Array.from({ length: r.toRow - r.fromRow + 1 }, emptyRow)), moves: (TrkMoves | undefined)[] = channels.map(() => undefined);
   for (const x of selected(song, scene, r)) channels[x.ch - r.fromCh][x.at - r.fromRow] = song.patterns[x.pattern].rows[x.row];
-  return { channels };
+  for (const x of stretches(song, scene, r)) {
+    const k = x.ch - r.fromCh, own = song.patterns[x.pattern].moves;
+    if (own) moves[k] = trkPutMoves(moves[k], (x.at - r.fromRow) * ROW_PARTS, x.rows * ROW_PARTS, trkMovesPart(own, x.row * ROW_PARTS, (x.row + x.rows) * ROW_PARTS));
+  }
+  return moves.some(Boolean) ? { channels, moves } : { channels };
 }
 /** What is selected, emptied. */
 export function trkClearSelection(song: TrkSong, scene: number, range: TrkRange): TrkSong {
   const w = new Rows(song);
   for (const x of selected(song, scene, range)) w.set(x.pattern, x.row, emptyRow());
-  return w.done();
+  let s = w.done();
+  for (const x of stretches(song, scene, range)) s = trkSetMoves(s, x.pattern, trkClearMoves(s.patterns[x.pattern].moves, x.row * ROW_PARTS, (x.row + x.rows) * ROW_PARTS));
+  return s;
 }
 /** What is selected, copied and then emptied. */
 export const trkCut = (song: TrkSong, scene: number, range: TrkRange): { song: TrkSong; clip: TrkClip } => ({ song: trkClearSelection(song, scene, range), clip: trkCopy(song, scene, range) });
@@ -140,13 +178,30 @@ export function trkPaste(song: TrkSong, scene: number, ch: number, row: number, 
   const sc = song.scenes[scene];
   if (!sc || ch < 0 || row < 0) return song;
   let s = song;
-  clip.channels.forEach((rows, k) => { if (ch + k < trkChannels(song) && !sc.cells[ch + k] && rows.some((r, i) => row + i < sc.rows && !isEmptyRow(r))) s = trkNewPatternIn(s, scene, ch + k); });
+  const last = trkChannels(song) - 1, left = Math.max(0, sc.rows - row);
+  /** the movements copied from a channel, where they are to be put in one (the samples have no use for them) */
+  const moves = (k: number) => (ch + k < last ? trkMovesPart(clip.moves?.[k], 0, left * ROW_PARTS) : undefined);
+  clip.channels.forEach((rows, k) => { if (ch + k <= last && !sc.cells[ch + k] && (moves(k) || rows.some((r, i) => i < left && !isEmptyRow(r)))) s = trkNewPatternIn(s, scene, ch + k); });
   const w = new Rows(s);
   clip.channels.forEach((rows, k) => {
     const cell = s.scenes[scene].cells[ch + k];
     if (cell) rows.forEach((r, i) => { if (row + i < sc.rows) w.set(cell.pattern, (row + i) % s.patterns[cell.pattern].rows.length, r); });
   });
-  return w.done();
+  s = w.done();
+  const done = new Set<number>();
+  clip.channels.forEach((rows, k) => {
+    const cell = s.scenes[scene].cells[ch + k];
+    if (!cell || done.has(cell.pattern)) return;
+    done.add(cell.pattern);
+    // (once round the pattern: after that they are the same rows again, and the first are the ones that are kept)
+    const n = s.patterns[cell.pattern].rows.length, all = Math.min(rows.length, left, n), from = moves(k);
+    for (let i = 0, count = 0; i < all; i += count) {
+      const at = (row + i) % n;
+      count = Math.min(n - at, all - i);
+      s = trkSetMoves(s, cell.pattern, trkPutMoves(s.patterns[cell.pattern].moves, at * ROW_PARTS, count * ROW_PARTS, trkMovesPart(from, i * ROW_PARTS, (i + count) * ROW_PARTS)));
+    }
+  });
+  return s;
 }
 /** The selected notes moved by semitones; one that would leave the range stays at its end. */
 export function trkTranspose(song: TrkSong, scene: number, range: TrkRange, semitones: number): TrkSong {
@@ -192,9 +247,12 @@ export function trkSetInstrument(song: TrkSong, scene: number, range: TrkRange, 
 // ---- patterns -------------------------------------------------------------------------------------------------------
 /** A pattern of another length (1-128): cut off at its end, or longer with empty rows or with its own again. */
 export function trkResizePattern(song: TrkSong, pattern: number, length: number, fill: 'empty' | 'repeat' = 'empty'): TrkSong {
-  const rows = song.patterns[pattern]?.rows, n = fit(length, 1, PATTERN_ROWS_MAX);
-  if (!rows || n === rows.length) return song;
-  return withRows(song, pattern, n < rows.length ? rows.slice(0, n) : [...rows, ...Array.from({ length: n - rows.length }, (_, i) => (fill === 'repeat' ? rows[i % rows.length] : emptyRow()))]);
+  const p = song.patterns[pattern], n = fit(length, 1, PATTERN_ROWS_MAX);
+  if (!p || n === p.rows.length) return song;
+  const { rows } = p, own = rows.length * ROW_PARTS;
+  let moves = n < rows.length ? trkClearMoves(p.moves, n * ROW_PARTS, Infinity) : p.moves;
+  if (fill === 'repeat' && p.moves) for (let at = own; at < n * ROW_PARTS; at += own) moves = trkPutMoves(moves, at, Math.min(own, n * ROW_PARTS - at), p.moves);
+  return withRows(song, pattern, n < rows.length ? rows.slice(0, n) : [...rows, ...Array.from({ length: n - rows.length }, (_, i) => (fill === 'repeat' ? rows[i % rows.length] : emptyRow()))], moves);
 }
 /** A pattern twice as long, the same twice (up to 128 rows). */
 export const trkDoublePattern = (song: TrkSong, pattern: number): TrkSong => trkResizePattern(song, pattern, (song.patterns[pattern]?.rows.length ?? 0) * 2, 'repeat');
@@ -211,7 +269,7 @@ export function trkNewPatternIn(song: TrkSong, scene: number, ch: number): TrkSo
 export function trkClonePattern(song: TrkSong, pattern: number): TrkSong {
   const p = song.patterns[pattern];
   if (!p || song.patterns.length >= PATTERNS_MAX) return song;
-  return { ...song, patterns: [...song.patterns, { name: trkFreeName(p.name, song.patterns.map(x => x.name)), rows: p.rows }] };
+  return { ...song, patterns: [...song.patterns, { ...p, name: trkFreeName(p.name, song.patterns.map(x => x.name)) }] };
 }
 /** A cell's pattern made its own: when other cells have it too, the cell gets a copy. */
 export function trkUniquePattern(song: TrkSong, scene: number, ch: number): TrkSong {
@@ -415,7 +473,7 @@ export function trkCleanUp(song: TrkSong): TrkCleaned {
     // (a song has a pattern, if only an unused one)
     if (!used(k) && !(none && !k)) { unused++; return; }
     // (with numbers in it a pattern of the samples' channel is another one than a voice's)
-    const kind = p.rows.some(r => r.ins) && !by.voices.has(k) ? 's' : 'v', key = kind + p.rows.map(r => `${r.note},${r.ins},${r.cmd},${r.arg}`).join(' '), old = seen.get(key);
+    const kind = p.rows.some(r => r.ins) && !by.voices.has(k) ? 's' : 'v', key = kind + p.rows.map(r => `${r.note},${r.ins},${r.cmd},${r.arg}`).join(' ') + (p.moves ? JSON.stringify(trkMovesText(p.moves)) : ''), old = seen.get(key);
     if (old !== undefined) { duplicates++; to.set(k, old); return; }
     seen.set(key, patterns.length); to.set(k, patterns.length); patterns.push(p);
   });

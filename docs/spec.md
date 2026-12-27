@@ -10014,7 +10014,7 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
   4 eller 8 raderna runt så länge en knapp hålls (precis det som hördes, också förbi en scens slut), tonhöjden och
   *Silence*. Instrumentet är hopfällt vid foten av ett lågt fönster tills man ber om det (*Instrument*); valet sparas,
   liksom pianots. I *Edit* säger en bricka att tonhöjden eller filtret står kvar från Live, och ett klick lägger det
-  tillbaka. *Write what I play* skriver det som spelas i klippen.
+  tillbaka. *Write what I play* skriver det som spelas i klippen, och det som vrids (*Rörelserna* nedan).
 - **Tangenterna** (`lib/tracker-keys.ts`, `lib/tab-keys.ts`): den som spelar tittar inte efter var fokus är, så medan
   fliken visas är tangenterna trackerns var fokus än står, utom i en dialog, en meny eller ett fält (en knapp som
   `Tab` kommit till trycks också med `Space` och `Enter` som vanligt). F1, F2, F5, F7 och F9 är aldrig Mimirs där: en
@@ -10068,8 +10068,10 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
     Samplingar och steg med fast tonhöjd böjs inte, pulsen blir inte smalare än att den hörs, och ett instruments eget vibrato blir
     större i sin egen takt. Filtret flyttas från låtens; där låten inte använder något går livevyns röster genom ett som
     är vidöppet, så att det kommer in utan att höras.
-  - Bara höljet skrivs i låten (ett varv med ratten är ett steg för `Ctrl+Z`). Det som en ratt har lämnat vridet står i
-    raden högst upp (*Pulse width*); ett klick, eller `Esc` i livevyn, ger låten sitt eget igen.
+  - Höljet ändras i instrumentet (ett varv med ratten är ett steg för `Ctrl+Z`). Tonhöjden, vibratot, pulsbredden och
+    filtret skrivs i mönstren medan låten spelar (*Rörelserna*). Volymen är bara för den som lyssnar och skrivs aldrig.
+    Det som en ratt har lämnat vridet står i raden högst upp (*Pulse width*); ett klick, eller `Esc` i livevyn, ger låten
+    sitt eget igen.
   - *Pads and keys*: klippen, scenerna, tyst, *Play*, *Stop all*, *Tap tempo*, *Record* och *Hold 1/2/4/8* lärs genom att
     klicka på saken och trycka på plattan; nästa väljs av sig själv.
   - En kontroll gör en sak, och den som är lärd gör bara den. Paren sparas med enhetens namn, för en enhet har ett nytt
@@ -10077,8 +10079,75 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
 - **Hjulen på skärmen** (`TrkWheels.tsx`): bredvid pianots tangenter står tonhöjdshjulet och modhjulet, som dras med musen
   och gör det som enhetens gör, också utan MIDI och utan ett klaviatur inkopplat; de går med när enhetens egna rörs.
   Högerklick öppnar fönstret.
-- I motorn är det `TrkTurned` (`TrkEngine.knobs`), ett lager som livefiltret: det finns inte i låten och inte i
-  6510-spelaren, och med allt på noll är registren desamma som utan.
+- I motorn är det `TrkTurned` (`TrkEngine.knobs`), ett lager som livefiltret: det är inte en del av låten förrän det är
+  skrivet i den, och med allt på noll är registren desamma som utan.
+- **Rörelserna** (2026-12-27; användaren: "nu fungerar kontrollerna från midi i sidtracker, finns det möjlighet att när man
+  spelar in att dessa kontrollers också sparas med låten. Om det är möjligt, gör ett försök. :D"): det som hjulen och
+  rattarna gör medan låten spelar skrivs i mönstren där det hördes, spelas igen med dem och är med i allt som exporteras.
+  - **Vad som sparas** (`moves.ts`, `TrkPattern.moves`). En rörelse är en linje genom punkter, för en sak: `bend`
+    (tonhöjden, trettioandradelar av en halvton), `vibrato` (så många åt vardera hållet), `pulse` (pulsbredden upp eller
+    ned), `filter` (cutoffen som den hölls för hand, med resonansen bredvid, sorten och rösterna) och `cutoff` och
+    `resonance` (upp eller ned från där låten har dem). Den gäller från sin första punkt fram till sin sista; utanför den
+    har låten sitt eget. En punkts plats är en rad och 5040-delar av den (`ROW_PARTS`), så att den följer med farten, och
+    värdet i en ruta räknas ur platsen ensam: det blir detsamma hur man än kom dit, i ett varv av en del av scenen eller i
+    ett klipp som startas mitt i. Ingen linje går längre än saken kan. I filen är varje rörelse en rad text
+    (`0:0 1.5:24 3:0`). En låt med rörelser har filversion 2, en utan är skriven som förut; ett äldre Mimir säger att låten
+    är för ny i stället för att tappa dem.
+  - **När det skrivs**: i *Edit* och pianorullen med *Write notes* (`F4`) på, i *Live* med *Write what I play* (`F6`), och
+    bara medan låten spelar. Motorn säger för varje ruta vad handen vrider och var låten är (`TrkEngine.turning`),
+    `TrkMoveRecorder` (`moves-record.ts`) gör linjer av det i workern, och fönstret skriver dem i låten tio gånger i
+    sekunden (`trkWriteMove`), över det som fanns där. Linjen går genom varje värde som kontrollen stod still på, och är
+    annars som mest ett steg av kontrollen ifrån.
+  - **Ett grepp är ett steg för `Ctrl+Z`** (*Wheels and knobs turned*; `TrkMoved.hold`, ett nummer för vart och ett): allt en
+    hand gör med en kontroll från att den tar den tills den släpper, och allt som en not för hand böjs av. Det börjar i
+    samma steg som noterna som spelas just då och fortsätter i det hur länge det än varar: det som kommer senare läggs
+    också in i låtarna i stegen efter (`goesOn` i `store/tracker.ts`), så att noter, linjer och annat som kommer emellan
+    ångras för sig. Ångras greppet medan låten spelar, eller ritas eller tas det bort där, skrivs inget mer av det (`drop`
+    till workern): en kontroll som står kvar släpps, så att låten hörs som den är, och en som handen håller i hörs men
+    skrivs inte. Vrids den igen är det ett nytt grepp. *Gör om* har det som fanns. En linje som ritas i en fil medan ett hjul
+    rör samma sak vinner över hjulet.
+  - **Vems mönster**: tonhöjden, vibratot och pulsbredden i den röst som vrids. Filtret i den röst som tangenterna spelar, om
+    dess mönster är lika långt som det längsta bland SID:ens röster, annars i den första som har ett sådant: ett mönster som
+    går runt under ett längre har bara plats för sitt sista varv. Det är samma så länge filtret hålls i en scen
+    (`filterVoice`). Senare rösters filterrörelser där tas bort, för den sista rösten är den som skulle höras; spelar de
+    samma mönster står det där en gång.
+  - **En kontroll börjar skrivas när den rörs.** En som var vriden redan när låten startade skriver inget av sig själv, men
+    en not som spelas för hand har det med sig: det hörs i den.
+  - **Hjulet som går tillbaka** säger själv när handen är borta, och rörelsen slutar där. **En ratt står kvar** där den
+    lämnas och skrivs vidare, också i mönstren som kommer, för det är så det låter. När låten kommer dit det redan är
+    skrivet, eller till ett mönster med en egen rörelse, och ratten varit still i en sekund, räknas handen som borta:
+    låten har det då, rattens bricka i raden släcks, och varvet som spelades in skrivs inte över av en ratt som ingen
+    håller i. Rörs den igen skrivs den igen. Ett klick på brickan, *Stop* eller `Esc` i livevyn slutar det före. En ratt
+    som bara gäller *The notes you play* är inte i vägen för låten och står kvar. En not för hand har det som är vridet så
+    länge den hörs, med sin release och en rad till, för dess slut skrivs på närmaste rad.
+  - **En not som spelas för hand** böjs bara av handen: mönstrets egen böjning och vibrato där var gjorda för noterna som
+    stod där, hörs inte under den och tas bort så långt den hörs. Det den böjs med från början börjar med dess rad, också
+    när tangenten kom några rutor före eller efter.
+  - **Det som hörs av dem** (`TrkEngine.moved`): rörelserna är sist i en ruta, över kurvor, slides och kommandon, och det
+    handen vrider går före det mönstret rör, en sak i taget. Vibratot svänger i takt med instrumentets eget där det har ett,
+    annars sex gånger i sekunden (`TRK_SWING`). Ett filter som flyttas där låten inte har något är vidöppet, som för hand.
+  - **6510-spelaren** (`export-moves.ts`) har rörelserna ruta för ruta: `trkSongTimes` följer låten som den
+    spelas, för en rad är olika lång på olika ställen, och `trkMoveStream` skriver stegen mellan värdena, så att spelaren
+    bara lägger till. Den lämnar samma register som motorn i varje ruta, som
+    förut. Kod och tabeller finns bara i låtar som har rörelser, som får versionen 5 (`TRK_PLAYER_MOVES`); andra blir samma
+    fil som förut, byte för byte. En `.sid` från SidTracker som öppnas igen får rörelserna tillbaka, med samma
+    värde i varje ruta.
+  - **I pianorullen** (`TrkRollMoves.tsx`, `lib/tracker-moves.ts`) har de en fil var under filen *Effects*, och visas och
+    döljs med den: *Pitch*, *Vibrato*, *Pulse*, *Filter*, *Cutoff* och *Reson.*, bara de som mönstret har. De som går åt
+    båda hållen har en linje i mitten; filtrets är grå, för de gäller mer än rösten, och den streckade linjen i *Filter*
+    är resonansen. Senare varv av mönstret är svagare. Pekaren säger värdet (*713 Hz, resonance 8*). Vänster knapp ritar
+    en linje över det som finns, förbi kanten för mer än filen är hög; ett klick sätter raden, och nära mitten är det
+    noll. Höger knapp tar bort en rörelse, eller den del som dras över, och *Erase* gör detsamma; `Esc` lägger tillbaka.
+    Ett klick på filens namn har en meny där sakerna tas bort var för sig eller alla. En ritad linje i *Filter* har kvar
+    sorten, rösterna och resonansen. Filerna är 32 px höga och krymper till 14 när det är trångt, så att noterna behåller
+    sin plats. Noter som flyttas går förbi rörelserna; kopieras, klipps eller flyttas rader i *Edit* följer de med.
+  - **Tecknet** (en liten kurva) vid mönstrets namn i *Edit* och på plattan i *Live* säger att det har rörelser, och vilka i
+    rutan vid pekaren. Högerklick där har *Movements: pitch, filter*, med *See them in the piano roll* och att ta bort dem.
+  - **Över MCP** (13.11) säger `tracker_song` vilka rörelser ett mönster har och på vilka rader, `tracker_edit` låter dem
+    vara vad som än görs med noterna, och `movements: false` tar bort dem.
+  - Mina val, inte användarens ord: att det sparas i mönstren och inte som en egen fil för låten; att det skrivs med samma
+    knapp som noterna; att en ratt släpps när varvet är spelat; att ett grepp är ett steg att ångra; att filtret hör till
+    rösten som spelas; filerna under noterna och att de ritas om med musen; orden *movements* och *Take away*.
 
 **En spelning som spelas in** (*Record the set*; `tracker-record.ts`, `tracker-set.ts`, `TrkTaken.tsx`, core `set.ts`
 och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som scener i låten.
@@ -10096,8 +10165,9 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   spelningen.
 - Raden *The set you recorded* under plattorna säger hur lång den är och har *Save the sound (.wav)…*, *Add it to the
   song as scenes* och *Throw it away* (*Done* när något är gjort). Scenerna heter *Take 1* och så vidare, läggs efter
-  låtens egna som ett steg att ångra, och vyn och musiken lämnas som de är. Raden säger vad scenerna saknar: filtret,
-  farten och tonhöjdshjulet för hand, som ljudet har. Spelningar som inget är gjort med väntar under den nya, och när en
+  låtens egna som ett steg att ångra, och vyn och musiken lämnas som de är. Det som hjulen, rattarna och filterytan gjorde
+  är med i dem som rörelser (sedan 2026-12-27; förut bara i ljudet). Raden säger när scenerna saknar farten, om den ändrades
+  för hand. Spelningar som inget är gjort med väntar under den nya, och när en
   annan låt öppnas är bara ljudet kvar.
 - Filen skrivs i delar på 8 MB (`file:save` med `more`, sedan `file:save-more`, 13.4; `electron/main/save-parts.ts`), för
   några hundra megabyte ska inte ligga i både fönstret och huvudprocessen. Delarna går till `<namn>.part` bredvid, som
@@ -10287,19 +10357,31 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   instrument, två anslag i samma rad och en annan sorts filter i enstaka rutor.
   Det är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
 - **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
-  inget; det som hjul och rattar gör skrivs inte i mönstren som kommandon; rattar utan ändar och 14-bitars kontroller
-  läses inte som sådana; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, låtar för
-  två SID:ar och låtar med tonhöjdskurvor i flera röster kan ta över 30 rasterrader i 6510-spelaren (exporten säger hur
-  många).
+  inget; det som hjul och rattar gör blir rörelser, inte kommandon i raderna, och farten och volymen skrivs inte; en
+  rörelse hörs som den spelades på några få enheter när (en trettioandradels halvton är en enhet): den är en linje, en som
+  klipps kan bli en enhet fel efter klippet, under en slide räknas den från tonen sliden går till och inte från där tonen är,
+  och vibratot svänger efter låten och inte efter handen; en lång spelning där mycket vrids hela tiden (en på 40 minuter med
+  tonhöjden vriden var tredje sekund) får inte plats i låtens 200 mönster, för ett vridet mönster är sällan likt ett annat:
+  hur många rader som blev över sägs, och ljudet har dem; rattar utan ändar och 14-bitars kontroller läses inte som
+  sådana; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, låtar
+  för två SID:ar och låtar med tonhöjdskurvor i flera röster kan ta över 30 rasterrader i 6510-spelaren (exporten säger
+  hur många).
 - **Prövat**: core `tracker-engine.test.ts`, `tracker-roll.test.ts` (pianorullens ändringar på slumpade mönster: samma
   rader ihopsatta igen, det som inte är i handen låter som förut), `tracker-heard.test.ts` (det som ritas mot vad motorn
   spelar, tonhöjdens väg ruta för ruta), `tracker-effects.test.ts` (slides och effekter i raderna: farterna, det som tar
   platsen, det som inte är i handen), `tracker-edit.test.ts` (300 slumpade livespelningar som låt igen, register för register),
-  `tracker-set.test.ts` (en spelning medan låten ändras), `tracker-6510.test.ts` (slumpade låtar, också med
+  `tracker-set.test.ts` (en spelning medan låten ändras), `tracker-moves.test.ts`, `tracker-moves-record.test.ts` och
+  `tracker-engine-moves.test.ts` (rörelserna: klippta, flyttade och lästa; vad som blir av det handen vrider, och när en ratt
+  släpps; att det som skrivits låter som det gjorde, också i slumpade inspelningar med toner, hjul, rattar och filter),
+  `tracker-take-moves.test.ts` (150 slumpade spelningar där allt vrids, som
+  låt igen), `tracker-6510-moves.test.ts` (6510:an mot motorn med rörelser av alla slag, och `.sid`-filen läst tillbaka),
+  `tracker-6510.test.ts` (slumpade låtar, också med
   tonhöjdskurvor och glid under dem, 6510:an mot motorn, i Sindris C64 med samplingar), `tracker-import.test.ts`
   (tonhöjden mätt i cent, pulsbredden som den låter, styrkan mot SID:ens egna nivåer), `tracker-presets.test.ts`,
   `tracker-patch.test.ts`, `psid.test.ts`; appens `tracker-*.test.ts` (tangenterna, var fokus än är, workern och dess
-  inspelning, spelningens ljud och scener, MIDI, det som hjul och rattar vrider, det hållna, filerna, det som ritas, effekternas tecken och handen i
+  inspelning, spelningens ljud och scener, MIDI, det som hjul och rattar vrider, stegen att ångra medan det vrids
+  (`tracker-steps.test.ts`: 80 slumpade följder av grepp, toner, linjer, handtag, ångra och gör om, mot en modell som säger
+  vad varje steg gör), det hållna, filerna, det som ritas, effekternas tecken och handen i
   pianorullen, också på 220 slumpade låtar), `save-parts.test.ts` och
   `sid-out.test.ts`; `e2e/sidtracker.spec.ts` (en ny låt och kortet; tangenterna med fokus utanför och stoppet från en
   annan flik; en låt skriven, spelad, formad med ett handtag, sparad, öppnad, exporterad som `.sid` och tagen tillbaka;
@@ -10308,11 +10390,14 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   inspelad, dess `.wav` och dess scen; låten i biblioteket; en annans `.sid`; att MIDI får användas i den riktiga
   appen, med eller utan ett klaviatur); `e2e/sidtracker-midi.spec.ts` (hjulen på skärmen, och ett låtsasklaviatur i
   stället för ett riktigt: hjul och rattar satta till annat, plattor lärda, kvar efter en omstart; det som hörs läst ur
-  SID:ens register). Mot VICE 3.10 (reSID, 8580): demolåtens
-  `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda med trackerns eget ljud: varje oktavband
-  inom 0,2 dB. Tre nedskrivna låtar med tonhöjdskurvor som `.prg` (VICE:s `-sounddev dump`, varje skrivning till
-  SID:en): samma register som motorn i alla 1 368 rutor, varav kurvorna ändrar upp till 604. Så också Rambo i 9 509
-  rutor och två låtar till i 2 890 var (2026-12-26).
+  SID:ens register); `e2e/sidtracker-moves.spec.ts` (det som vrids medan låten spelar, inspelat, hört igen, ritat om,
+  borttaget och sparat; en ratt som lämnas vriden; ångrat medan låten spelar; *Live* och en spelning; med *Write notes*
+  av). Mot VICE 3.10 (reSID, 8580): demolåtens `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda
+  med trackerns eget ljud: varje oktavband inom 0,2 dB. Tre nedskrivna låtar med tonhöjdskurvor som `.prg` (VICE:s
+  `-sounddev dump`, varje skrivning till SID:en): samma register som motorn i alla 1 368 rutor, varav kurvorna ändrar upp
+  till 604. Så också Rambo i 9 509 rutor och två låtar till i 2 890 var (2026-12-26). Demolåten med rörelser i alla
+  mönster, en gång som en hand gör dem och en gång helt slumpade, gav samma register som motorn i 5 800 rutor var
+  (2026-12-27); 1 020 exporter av låtar utan rörelser var samma filer som före dem.
 
 ## 11. Kick Assembler-generatorn
 
@@ -17205,6 +17290,8 @@ de fungerar med vilket projekt som helst öppet, också ett Assembler-projekt, o
     `.` (inget), `=` (släpp), `.*12` (tolv sådana). `|` är bara för ögat, och en rad får börja med numret på sin
     första rad (`16:`), som kontrolleras, så att en not för mycket i en takt sägs i stället för att flytta resten.
     `at` lägger noterna från en rad och låter de andra stå.
+  - *Rörelserna* (10.10; 2026-12-27) följer med mönstret vad som än görs med noterna, och en kopia har dem också;
+    `movements: false` tar bort dem. Klienten ser i `tracker_song` vad som rörs och på vilka rader, men kan inte rita dem.
   - *Ett instrument* är ett objekt med allt ritbordet har: kuvertet, omstarten, stegen (vågform och tonhöjd per ruta),
     pulsbredden, filtret, vibratot, stämningen och tonhöjdskurvan. `from` börjar från ett färdigt ljud eller ett
     instrument i låten. Det `tracker_song` ger går att skicka tillbaka och blir samma instrument.
@@ -17238,16 +17325,16 @@ de fungerar med vilket projekt som helst öppet, också ett Assembler-projekt, o
   allt eller inget; `tracker_listen` (användaren bad inte om det, men utan det vet en klient inte att en röst är tyst);
   att uppspelning inte frågas om; att klienten aldrig anger en sökväg; att fliken visas efteråt men inte framför
   terminalen; gränserna (64 instrument och 64 mönster i ett anrop); att `mimir mcp` inte har verktygen.
-- **Tester.** `packages/core/test/mcp-tracker.test.ts` (26: verktygen sist bland de tjugosex; noterna lästa, skrivna
+- **Tester.** `packages/core/test/mcp-tracker.test.ts` (27: verktygen sist bland de tjugosex; noterna lästa, skrivna
   och lästa igen på slumpade mönster, och allt som är fel i dem med var det står; varje färdigt instrument och slumpade
-  andra tillbaka som sig själva; ett helt stycke i ett anrop, tempot, två SID:ar, samplingarna, ordningen, det som tas
-  bort; 200 slumpade anrop som alltid lämnar en låt i ordning; mätningen av en scen, tysta noter och ett instrument).
-  `e2e/mcp-tracker.spec.ts` (1, den byggda appen och den officiella klienten: verktygen; låten läst utan att fliken
-  visats; allt som är fel i ett anrop utan att användaren frågas; ett stycke nekat med Esc, sedan gjort med **Apply**,
-  ångrat och gjort om; mätt; spelat runt med en röst och stoppat; sparat, sparat över sin fil, exporterat som `.sid`,
-  lagt i biblioteket; *Change without asking*, där en osparad låt ändå frågas om; ett set som spelas in får vara i fred; *Read only* vägrar men läser och
-  mäter). Räkningen av verktyg är ändrad i de andra MCP-testen. Inte provat: ett anrop från den riktiga Claude Code,
-  och ingen har lyssnat på det en klient gjort.
+  andra tillbaka som sig själva; ett mönsters rörelser kvar när noterna ändras; ett helt stycke i ett anrop, tempot, två
+  SID:ar, samplingarna, ordningen, det som tas bort; 200 slumpade anrop som alltid lämnar en låt i ordning; mätningen av
+  en scen, tysta noter och ett instrument). `e2e/mcp-tracker.spec.ts` (1, den byggda appen och den officiella klienten:
+  verktygen; låten läst utan att fliken visats; allt som är fel i ett anrop utan att användaren frågas; ett stycke nekat
+  med Esc, sedan gjort med **Apply**, ångrat och gjort om; mätt; spelat runt med en röst och stoppat; sparat, sparat över
+  sin fil, exporterat som `.sid`, lagt i biblioteket; *Change without asking*, där en osparad låt ändå frågas om; ett set
+  som spelas in får vara i fred; *Read only* vägrar men läser och mäter). Räkningen av verktyg är ändrad i de andra
+  MCP-testen. Inte provat: ett anrop från den riktiga Claude Code, och ingen har lyssnat på det en klient gjort.
 
 **MCP-fliken: en AI-klient i en terminal** (tillagd 2026-12-19; användarens ord: "lägg till en mcp tab på både
 re-assembler och assembler. Det skall vara ett terminal fönster, I settings skall användaren kunna sätta vilken llm

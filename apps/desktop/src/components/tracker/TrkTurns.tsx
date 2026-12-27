@@ -27,7 +27,7 @@ export function TrkTurns() {
   return (
     <>
       <p className={cx('trk-learn-say', state === 'on' && 'on')} role="status">
-        {state === 'on' ? <>Turn a knob or move a slider on the device, and it comes in the list. <small>Play and turn as you set them: the notes are only heard here, not written.</small></>
+        {state === 'on' ? <>Turn a knob or move a slider on the device, and it comes in the list. <small>Play and turn as you set them: nothing is recorded while this is open. Attack, decay, sustain and release are the instrument&apos;s own, and are changed in it all the same.</small></>
           : <>{midi ? `${midiWords({ state, inputs: [] })}.` : 'MIDI is off.'}{!midi && <button className="btn small" onClick={() => setPref('midi', true)}>Turn it on</button>}
             <small>The wheels can be tried without a device: close this, hold a note key, such as Q, and drag one of those beside the piano&apos;s keys.</small></>}
       </p>

@@ -2,7 +2,7 @@
  * is set, and (useTrkNow, a store of its own as it changes sixty times a second) how the song that plays stands. It
  * lives beside the tab: the song plays on while another tab is shown. */
 import { create } from 'zustand';
-import { CMD, NOTE_MAX, NOTE_OFF, NOT_TURNED, newSong, tidyRow, trkChannels, trkSetRows, trkSpanIn, trkVoices, type TrkRow, type TrkSong, type TrkSpan, type TrkTurned } from '@mimir/core';
+import { CMD, NOTE_MAX, NOTE_OFF, NOT_TURNED, newSong, patternNow, tidyRow, trkChannels, trkSameMoves, trkSetRows, trkSpanIn, trkVoices, trkWriteMove, type TrkMoved, type TrkMoveKind, type TrkPattern, type TrkRow, type TrkSong, type TrkSpan, type TrkTurned } from '@mimir/core';
 import { trkDo, trkHooks, trkLatency, trkOther, trkSong, trkTell, trkVolume, type TrkNow } from '../lib/tracker-audio';
 import { startRows, TRK_STARTS, type TrkStart } from '../lib/tracker-clips';
 import { beforeClosing } from '../lib/closing';
@@ -43,13 +43,17 @@ const readPrefs = (): TrkPrefs => {
   };
 };
 
+/** A step to undo, with the song as it was before it (to do again: as it was after it), what it is called, and its number: that
+ *  is the same as long as the step is there. */
+export interface TrkStep { n: number; song: TrkSong; what: string }
+
 export interface TrackerState extends TrkPrefs {
   song: TrkSong;
   /** the kept song has been looked for (before that nothing is written over it) */
   ready: boolean;
   /** the song's file as it was opened or saved (its name; `path` when it is known), and whether it was changed since */
   name: string | null; path: string | null; dirty: boolean;
-  past: { song: TrkSong; what: string }[]; future: { song: TrkSong; what: string }[];
+  past: TrkStep[]; future: TrkStep[];
   /** the scene that is edited, the cursor in its patterns and what is marked */
   scene: number; cursor: TrkCursor; mark: TrkMark | null;
   /** The rows of a scene, by its place, that go round when it is played in the piano roll, and are written in (none: all of
@@ -98,18 +102,106 @@ trkHooks({
   played: p => {
     // (a clip that is moved some semitones is written so that it sounds as it was played)
     const at = p.place, note = p.note === NOTE_OFF ? NOTE_OFF : Math.max(1, Math.min(NOTE_MAX, p.note - (useTrkNow.getState().playing[p.ch]?.transpose ?? 0)));
+    // (its note was undone with the key still down: there is nothing to let go of)
+    if (note === NOTE_OFF) { const d = down.get(p.ch); down.delete(p.ch); if (d?.undone) return; }
     // (how late it is says only when the row's old note began)
-    editRow(at.pattern, at.row, r => (note === NOTE_OFF ? (r.note ? r : { ...r, note }) : { ...r, note, ins: p.ins, ...(r.cmd === CMD.late ? { cmd: 0, arg: 0 } : {}) }), 'Notes played', 'played');
+    const n = editRow(at.pattern, at.row, r => (note === NOTE_OFF ? (r.note ? r : { ...r, note }) : { ...r, note, ins: p.ins, ...(r.cmd === CMD.late ? { cmd: 0, arg: 0 } : {}) }), 'Notes played', 'played');
+    if (note !== NOTE_OFF) if (n) down.set(p.ch, { step: n, undone: false }); else down.delete(p.ch);
   },
+  turned: moves => writeTurned(moves),
+  letGo: (kind, was) => leaves(kind, was),
   problem: problem => put({ problem }),
-  gone: () => { waits = null; useTrkNow.setState(STOPPED, true); },
+  gone: () => { waits = null; holds.clear(); down.clear(); useTrkNow.setState(STOPPED, true); },
 });
 
 /** Something done to what plays (it starts the sound the first time). */
 export function do_(...what: Parameters<typeof trkDo> extends [TrkSong, ...infer A] ? A : never): void { trkDo(trk().song, ...what); }
 
+// ---- what is turned, written in the song ------------------------------------------------------------------------------
+/** The holds of the hand on what it turns that were written (core's TrkMoved), by number: the step to undo each is in, the
+ *  pattern it was last written in, by channel, and whether it is `undone`, or drawn over or taken away by somebody: what is
+ *  told of it after that is not written, as it is the whole of it once more. `told`: what plays knows. */
+const holds = new Map<number, { step: number; kind: TrkMoveKind; at: Map<number, number>; undone: boolean; told: boolean }>();
+/** the most of them that are known: those that were written last */
+const HOLDS = 64;
+/** the keys that are down, by channel, the step that their notes are in, and whether that is undone */
+const down = new Map<number, { step: number; undone: boolean }>();
+let writes = false;
+const written_ = (s: TrkSong, moves: readonly TrkMoved[]): TrkSong => moves.reduce((x, m) => trkWriteMove(x, m.pattern, m.kind, m.from, m.to, m.move), s);
+/** What the wheels and knobs did is written in the song. What begins is one step to undo with the notes that are played at that
+ *  time; from then on it goes on in that step, however long it lasts and whatever else is done meanwhile. */
+function writeTurned(moves: readonly TrkMoved[]): void {
+  const by = new Map<number, TrkMoved[]>(), fresh: TrkMoved[] = [];
+  for (const m of moves) { const h = holds.get(m.hold); if (!h) fresh.push(m); else if (!h.undone) by.set(h.step, [...(by.get(h.step) ?? []), m]); }
+  writes = true;
+  const has = (step: number, all: readonly TrkMoved[]) => { for (const m of all) { const h = holds.get(m.hold) ?? { step, kind: m.kind, at: new Map<number, number>(), undone: false, told: false }; h.step = step; h.at.set(m.ch, m.pattern); holds.delete(m.hold); holds.set(m.hold, h); } };
+  for (const [step, all] of by) if (goesOn(step, all)) has(step, all); else fresh.push(...all);
+  const step = fresh.length ? edit('Wheels and knobs turned', s => written_(s, fresh), 'played') : 0;
+  if (step) has(step, fresh);
+  writes = false;
+  for (const n of holds.keys()) if (holds.size > HOLDS) holds.delete(n); else break;
+}
+/** The song was changed by something else: where that changed what a hold has written nothing more is written of it, and what
+ *  plays is told so. */
+function dropHolds(song: TrkSong, was: TrkSong): void {
+  if (writes || !holds.size) return;
+  for (const h of holds.values()) if (song.patterns !== was.patterns) for (const [ch, k] of h.at) {
+    const now = patternNow(was, song, k, false);
+    if (now < 0) { h.at.delete(ch); continue; }
+    h.at.set(ch, now);
+    h.undone ||= !trkSameMoves(was.patterns[k]?.moves, song.patterns[now]?.moves, [h.kind]);
+  }
+  const over = [...holds].filter(([, h]) => h.undone && !h.told);
+  for (const [, h] of over) h.told = true;
+  if (over.length) trkTell({ t: 'drop', holds: over.map(([n]) => n) });
+}
+/** What goes on in a step, though others can have come after it: it is put into the songs that those have too, as if it had
+ *  been there as they were done, so that each is undone by itself. (Where the patterns have other numbers it is not: undone to
+ *  there, it is as long as it was then.) false: the step is not there any more. */
+function goesOn(n: number, moves: readonly TrkMoved[]): boolean {
+  const st = trk(), at = st.past.findIndex(p => p.n === n), patterns = [...new Set(moves.map(m => m.pattern))];
+  if (at < 0) return false;
+  // (a pattern that two of the songs have is one in both after this, too)
+  const made = new Map<TrkPattern, TrkPattern>();
+  const also = (s: TrkSong): TrkSong => {
+    let now = s;
+    for (const k of patterns) {
+      const p = s.patterns[k];
+      if (!p) continue;
+      let x = made.get(p);
+      if (!x) made.set(p, x = written_(s, moves.filter(m => m.pattern === k)).patterns[k]);
+      if (x !== p) now = { ...now, patterns: now.patterns.map((y, i) => (i === k ? x : y)) };
+    }
+    if (now !== s) firsts.set(now, firstOf(s));
+    return now;
+  };
+  /** the steps one after the other, from the one next to this song on, as far as the patterns have the same numbers */
+  const all = (steps: readonly TrkStep[], from: number, to: number, by: 1 | -1, song: TrkSong, back: boolean): TrkStep[] => {
+    const out = steps.slice();
+    for (let i = from, near = song; i !== to; i += by) {
+      const s = steps[i].song, [was, now] = back ? [s, near] : [near, s];
+      if (!patterns.every(k => patternNow(was, now, k, false) === k)) break;
+      out[i] = { ...steps[i], song: also(s) }; near = s;
+    }
+    return out;
+  };
+  const song = also(st.song);
+  if (song === st.song) return true;
+  const last = st.past.length - 1;
+  ahead = all(ahead, ahead.length - 1, -1, -1, st.past[last].song, false);
+  put({ song, dirty: true, past: all(st.past, last, at, -1, st.song, true), future: all(st.future, st.future.length - 1, -1, -1, st.song, false), ...within(song) });
+  told(song, st.song); keepSoon();
+  return true;
+}
+/** The songs of the steps that something was put into since: the ones they were made of. What was marked in those is marked in
+ *  these (lib/tracker-roll.ts). */
+const firsts = new WeakMap<TrkSong, TrkSong>();
+export const firstOf = (s: TrkSong): TrkSong => firsts.get(s) ?? s;
+
 // ---- the song edited ------------------------------------------------------------------------------------------------
 const UNDO = 300;
+/** the number of the last step */
+let steps = 0;
 /** the song as it is in its file (or as it was when it was opened): undone back to it, it is saved again */
 let saved: TrkSong | null = null;
 interface Merging { key: string; at: number }
@@ -127,32 +219,39 @@ const beside = (merge: string): boolean => merge === 'played' || merge === 'temp
 /**
  * The song changed: `f` gives the new one (the same object: nothing was done). `what` is what Undo says. Changes with
  * the same `merge` that follow within `gap` ms of each other (a handle dragged, a value turned) are undone as one.
+ * The number of the step it is in is given back (0: nothing was done).
  */
-export function edit(what: string, f: (s: TrkSong) => TrkSong, merge?: string, gap = 900): void {
+export function edit(what: string, f: (s: TrkSong) => TrkSong, merge?: string, gap = 900): number {
   const st = trk(), song = f(st.song), t = performance.now(), on = (m: Merging | null): boolean => !!merge && m?.key === merge && t - m.at < gap;
-  if (song === st.song) { if (merging && on(merging)) merging.at = t; return; }
+  if (song === st.song) { if (merging && on(merging)) merging.at = t; return 0; }
   if (holding && owner && merge && merge !== owner && beside(merge) && st.past.length) {
     // (a step of its own under the drag's, which is still the last one, and goes on as one. But where the drag has made a
     // pattern the numbers of the patterns are others without it: then it is a part of the drag's step)
     const past = st.past.slice(), drag = past.pop()!, base = drag.song.patterns.length === st.song.patterns.length ? f(drag.song) : drag.song;
-    if (base !== drag.song) { if (!on(under)) past.push({ song: drag.song, what }); under = { key: merge, at: t }; }
-    put({ song, dirty: true, future: [], past: [...past, { song: base, what: drag.what }].slice(-UNDO), ...within(song) });
+    const own = base !== drag.song;
+    if (own) { if (!on(under)) past.push({ n: ++steps, song: drag.song, what }); under = { key: merge, at: t }; }
+    // (what could be done again before the drag would do it without this)
+    ahead = [];
+    const n = own ? past[past.length - 1].n : drag.n;
+    put({ song, dirty: true, future: [], past: [...past, { ...drag, song: base }].slice(-UNDO), ...within(song) });
     told(song, st.song); keepSoon();
-    return;
+    return n;
   }
   // (what is held goes on as one step however long the hand rests; the notes that are played are never what is held)
   const same = !!merge && merging?.key === merge && ((holding && merge !== 'played') || t - merging.at < gap) && st.past.length > 0;
   if (holding && merge && merge !== owner && !beside(merge)) { owner = merge; under = same ? null : merging; if (!same) ahead = st.future; }
   merging = merge ? { key: merge, at: t } : null;
-  put({ song, dirty: true, future: [], ...(same ? {} : { past: [...st.past.slice(-UNDO + 1), { song: st.song, what }] }), ...within(song) });
+  const n = same ? st.past[st.past.length - 1].n : ++steps;
+  put({ song, dirty: true, future: [], ...(same ? {} : { past: [...st.past.slice(-UNDO + 1), { n, song: st.song, what }] }), ...within(song) });
   told(song, st.song); keepSoon();
+  return n;
 }
 /** A handle is taken hold of: until editDone what has the same `merge` is one change, however long the hand rests. `f` true:
  *  until editDone(true), whatever else ends meanwhile (a field that is left, a part of the page that goes away). */
 export const editHeld = (f?: unknown): void => { holding = true; firm = f === true; owner = null; };
 export const handleHeld = (): boolean => holding;
 /** the same song, or one where patterns were written and have been put back as they were */
-const asBefore = (a: TrkSong, b: TrkSong): boolean => a === b || (a.patterns.length === b.patterns.length && (Object.keys(b) as (keyof TrkSong)[]).every(k => k === 'patterns' || a[k] === b[k]) && b.patterns.every((p, i) => p.name === a.patterns[i].name && trkSetRows(a, i, p.rows) === a));
+const asBefore = (a: TrkSong, b: TrkSong): boolean => a === b || (a.patterns.length === b.patterns.length && (Object.keys(b) as (keyof TrkSong)[]).every(k => k === 'patterns' || a[k] === b[k]) && b.patterns.every((p, i) => p.name === a.patterns[i].name && trkSameMoves(p.moves, a.patterns[i].moves) && trkSetRows(a, i, p.rows) === a));
 /** The end of a drag: what comes next is undone by itself. One that ended where it began has done nothing: there is no
  *  step to undo. */
 export function editDone(f?: unknown): void {
@@ -165,19 +264,24 @@ export function undo(): void {
   const st = trk(), p = st.past[st.past.length - 1];
   if (!p) return;
   merging = owner = null;
-  put({ song: p.song, dirty: p.song !== saved, past: st.past.slice(0, -1), future: [...st.future, { song: st.song, what: p.what }], ...within(p.song) });
+  put({ song: p.song, dirty: p.song !== saved, past: st.past.slice(0, -1), future: [...st.future, { ...p, song: st.song }], ...within(p.song) });
+  // (what is still turned or held of it is not written any more: that would do some of it again)
+  for (const h of holds.values()) if (h.step === p.n) h.undone = true;
+  for (const d of down.values()) if (d.step === p.n) d.undone = true;
   told(p.song, st.song); keepSoon();
 }
 export function redo(): void {
   const st = trk(), p = st.future[st.future.length - 1];
   if (!p) return;
   merging = owner = null;
-  put({ song: p.song, dirty: p.song !== saved, future: st.future.slice(0, -1), past: [...st.past, { song: st.song, what: p.what }], ...within(p.song) });
+  put({ song: p.song, dirty: p.song !== saved, future: st.future.slice(0, -1), past: [...st.past, { ...p, song: st.song }], ...within(p.song) });
+  for (const d of down.values()) if (d.step === p.n) d.undone = false;
   told(p.song, st.song); keepSoon();
 }
 /** the song told to what plays, with another number of SIDs which channels are not heard now, and with another bar when a clip starts */
 function told(song: TrkSong, was: TrkSong): void {
   const { muted, quantize } = trk(), rows = startRows(quantize, song);
+  dropHolds(song, was);
   trkSong(song);
   if (song.sids !== was.sids) trkTell({ t: 'mute', mask: muted });
   if (rows !== startRows(quantize, was)) trkTell({ t: 'quantize', rows });
@@ -208,8 +312,8 @@ function within(song: TrkSong): Partial<TrackerState> {
   };
 }
 /** one row of a pattern changed */
-export function editRow(pattern: number, row: number, f: (r: TrkRow) => TrkRow, what = 'Edit a row', merge?: string): void {
-  edit(what, s => {
+export function editRow(pattern: number, row: number, f: (r: TrkRow) => TrkRow, what = 'Edit a row', merge?: string): number {
+  return edit(what, s => {
     const p = s.patterns[pattern], r = p?.rows[row];
     if (!r) return s;
     const n = tidyRow(f(r));
@@ -225,7 +329,7 @@ export function placeIn(s: TrkSong, scene: number, ch: number, row: number): { p
 
 /** Another song in the tracker (opened, new, made from a .sid): what plays stops, and there is nothing to undo. */
 export function openTrkSong(song: TrkSong, name: string | null = null, dirty = false, path: string | null = null): void {
-  merging = owner = null; saved = dirty ? null : song;
+  merging = owner = null; saved = dirty ? null : song; holds.clear(); down.clear();
   put({ song, name, path, dirty, past: [], future: [], scene: 0, cursor: { ch: 0, row: 0, col: 0 }, mark: null, ranges: {}, ins: 1, sample: 1, shows: 'instrument', muted: 0, armed: trk().song.sids === song.sids ? trk().armed : channelBits(trk().armed, trk().song, song), transpose: 0, problem: null });
   waits = null; useTrkNow.setState(STOPPED, true);
   trkOther(song); trkTell({ t: 'quantize', rows: startRows(trk().quantize, song) }, { t: 'mute', mask: 0 }, { t: 'transpose', by: 0 }, { t: 'sweep', sweep: null }); turn(NOT_TURNED); keepSoon();
@@ -292,6 +396,15 @@ let turned: Readonly<TrkTurned> = NOT_TURNED;
 export const turnedNow = (): Readonly<TrkTurned> => turned;
 export function turn(t: Readonly<TrkTurned>): void { if (t === turned) return; turned = t; trkTell({ t: 'turn', turned: t }); }
 
+/** Whether what is turned is written in the song as that plays, the voice whose pattern has the filter then, and the things that
+ *  are turned by what stays where it is left (lib/tracker-turns.ts says it). */
+export interface TurnsWritten { on: boolean; ch: number; stays: readonly TrkMoveKind[] }
+let written: TurnsWritten = { on: false, ch: 0, stays: [] };
+export function turnsWritten(w: TurnsWritten): void { if (w.on === written.on && w.ch === written.ch && w.stays.join() === written.stays.join()) return; written = w; trkTell({ t: 'writes', ...w }); }
+let leaves: (kind: TrkMoveKind, was: string) => void = () => undefined;
+/** `f` runs as the hand is thought to be gone from a thing it turned, or what it did is in the song */
+export const onLeft = (f: typeof leaves): void => { leaves = f; };
+
 /** whether what is played by hand is written now */
 export const writing = (): boolean => { const st = trk(); return st.view === 'live' ? st.overdub : st.record; };
 /** the channels not heard */
@@ -303,7 +416,7 @@ export function solo(ch: number): void {
 }
 
 // ---- the transport --------------------------------------------------------------------------------------------------
-const settings = () => { const st = trk(); return [{ t: 'quantize', rows: startRows(st.quantize, st.song) }, { t: 'spread', spread: st.spread / 100 }, { t: 'mute', mask: st.muted }, { t: 'transpose', by: st.transpose }, { t: 'turn', turned }, { t: 'follow', on: st.goOn }] as const; };
+const settings = () => { const st = trk(); return [{ t: 'quantize', rows: startRows(st.quantize, st.song) }, { t: 'spread', spread: st.spread / 100 }, { t: 'mute', mask: st.muted }, { t: 'transpose', by: st.transpose }, { t: 'turn', turned }, { t: 'writes', ...written }, { t: 'follow', on: st.goOn }] as const; };
 /** The song from its beginning, from the scene that is edited, or that scene alone round and round. `range`: only the rows of
  *  it that were picked for that, if some were. */
 export function playSong(from: 'start' | 'scene' | 'cursor' | 'loop' | 'range' = 'start'): void {

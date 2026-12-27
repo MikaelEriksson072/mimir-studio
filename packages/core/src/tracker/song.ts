@@ -11,9 +11,12 @@
  * the player, 50 a second on a PAL C64).
  */
 import type { SidModel } from '../c64/sid-chip';
+import { trkMovesText, trkReadMoves, trkTidyMoves, type TrkMoves } from './moves';
 
 export const TRK_FORMAT = 'mimir-sidtracker';
-export const TRK_VERSION = 1;
+/** the newest version of a song's file. The second has movements in its patterns (moves.ts); a song without any is written
+ *  as the first, which every SidTracker reads */
+export const TRK_VERSION = 2;
 /** the extension of a song's file, and of an instrument's */
 export const TRK_EXT = '.mtrk';
 export const TRK_INS_EXT = '.mins';
@@ -64,7 +67,8 @@ export const TRK_COMMANDS: readonly { cmd: number; name: string; arg: string; wh
 export const WAVE = { gate: 0x01, sync: 0x02, ring: 0x04, test: 0x08, tri: 0x10, saw: 0x20, pulse: 0x40, noise: 0x80 } as const;
 
 export interface TrkRow { note: number; ins: number; cmd: number; arg: number }
-export interface TrkPattern { name: string; rows: TrkRow[] }
+/** `moves`: what the wheels and the knobs did as it was played and written (moves.ts); not there when they did nothing */
+export interface TrkPattern { name: string; rows: TrkRow[]; moves?: TrkMoves }
 
 /** A part of an instrument's sound: a waveform and a pitch, for so many frames. `pitch`: semitones from the note, or
  *  with `abs` a note of its own (0-95, C-0 to B-7), as a drum has. */
@@ -193,6 +197,12 @@ export function trkFrequencies(clock: 'pal' | 'ntsc'): Uint16Array {
 // ---- new parts ------------------------------------------------------------------------------------------------------
 export const emptyRow = (): TrkRow => ({ note: 0, ins: 0, cmd: 0, arg: 0 });
 export const isEmptyRow = (r: TrkRow): boolean => !r.note && !r.ins && !r.cmd;
+/** a pattern with these movements (none: undefined) in place of its own */
+export function trkWithMoves(p: TrkPattern, moves: TrkMoves | undefined): TrkPattern {
+  if (p.moves === moves) return p;
+  const { moves: _, ...bare } = p;
+  return moves ? { ...bare, moves } : bare;
+}
 export const newPattern = (rows = 64, name = ''): TrkPattern => ({ name, rows: Array.from({ length: rows }, emptyRow) });
 export const newScene = (song: { sids: 1 | 2 }, rows = 64, name = ''): TrkScene => ({ name, rows, cells: Array.from({ length: trkChannels(song) }, () => null) });
 export function newInstrument(name = 'New instrument'): TrkInstrument {
@@ -323,7 +333,8 @@ export function tidySong(v: unknown): TrkSong {
   });
   const patterns = list(s.patterns).slice(0, PATTERNS_MAX).map(p => {
     const r = rec(p), rows = list(r.rows).slice(0, PATTERN_ROWS_MAX).map(tidyRow);
-    return { name: text(r.name, 40), rows: rows.length ? rows : [emptyRow()] };
+    if (!rows.length) rows.push(emptyRow());
+    return trkWithMoves({ name: text(r.name, 40), rows }, trkTidyMoves(r.moves, rows.length));
   });
   if (!patterns.length) patterns.push(newPattern(64));
   const n = trkChannels({ sids });
@@ -368,10 +379,10 @@ function from64(v: unknown): Int8Array {
 /** A song as its file's text: JSON, a pattern's rows as they are read in the editor, a sample's bytes in base64. */
 export function songText(s: TrkSong): string {
   const file = {
-    ...s,
+    ...s, version: s.patterns.some(p => p.moves) ? TRK_VERSION : 1,
     samples: s.samples.map(x => ({ ...x, pcm: to64(x.pcm) })),
     // (the empty rows at a pattern's end are its length alone)
-    patterns: s.patterns.map(p => { let n = p.rows.length; while (n && isEmptyRow(p.rows[n - 1])) n--; return { name: p.name, length: p.rows.length, rows: p.rows.slice(0, n).map(rowText) }; }),
+    patterns: s.patterns.map(p => { let n = p.rows.length; while (n && isEmptyRow(p.rows[n - 1])) n--; return { name: p.name, length: p.rows.length, rows: p.rows.slice(0, n).map(rowText), ...(p.moves ? { moves: trkMovesText(p.moves) } : {}) }; }),
   };
   return `${JSON.stringify(file, null, 1)}\n`;
 }
@@ -388,12 +399,12 @@ export function readSong(t: string): TrkSong {
     samples: list(v.samples).map(x => ({ ...rec(x), pcm: from64(rec(x).pcm) })),
     patterns: list(v.patterns).map(rec).map(p => {
       const rows = list(p.rows).map(r => rowOf(String(r))), n = int(p.length, 1, PATTERN_ROWS_MAX, Math.max(1, rows.length));
-      return { name: p.name, rows: Array.from({ length: n }, (_, i) => rows[i] ?? emptyRow()) };
+      return { name: p.name, rows: Array.from({ length: n }, (_, i) => rows[i] ?? emptyRow()), ...(p.moves ? { moves: trkReadMoves(p.moves) } : {}) };
     }),
   });
 }
 /** an instrument as a file of its own, and read again */
-export const instrumentText = (i: TrkInstrument): string => `${JSON.stringify({ format: `${TRK_FORMAT}-instrument`, version: TRK_VERSION, instrument: i }, null, 1)}\n`;
+export const instrumentText = (i: TrkInstrument): string => `${JSON.stringify({ format: `${TRK_FORMAT}-instrument`, version: 1, instrument: i }, null, 1)}\n`;
 export function readInstrument(t: string): TrkInstrument {
   let v: Record<string, unknown>;
   try { v = rec(JSON.parse(t)); } catch { throw new Error('not a SidTracker instrument: the file is not JSON'); }

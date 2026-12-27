@@ -2,17 +2,28 @@
  * beside the piano, which are the same ones; each does what the user has set it to (lib/tracker-learn.ts). Some move a
  * part of the sound from where the song has it: the pitch, a vibrato, the pulse width, and the filter by a control that
  * goes back by itself. All of that is told to what plays as one whole (core's TrkTurned). The others put it where the
- * control is: the filter held, the volume, and the envelope of the instrument that is picked, the one thing here that is
- * written in the song. */
+ * control is: the filter held, the volume, and the envelope of the instrument that is picked.
+ *
+ * What it does to the sound is written in the song as that plays, where the notes played by hand are: what is turned becomes
+ * movements of the patterns (core's moves-record.ts, in the worker), and the song has them then. A knob, or a wheel that stays
+ * where it is put, is let go of here when the hand is thought to be gone from it, or the recording is over: it would lie over
+ * what was recorded. The envelope is the instrument's, and is written there at once; the volume is not the song's at all. */
 import { create } from 'zustand';
-import { CUTOFF_MAX, NOT_TURNED, trkVoices, type TrkInstrument, type TrkTurned } from '@mimir/core';
-import { edit, setPref, trk, turn, turnedNow, TURNED, useTracker } from '../store/tracker';
-import { armedNow, onLetGo, trackerIsSeen } from './tracker-keys';
+import { CUTOFF_MAX, NOT_TURNED, trkHandHas, trkVoices, type TrkInstrument, type TrkMoveKind, type TrkTurned } from '@mimir/core';
+import { edit, onLeft, setPref, trk, turn, turnedNow, TURNED, turnsWritten, useTracker } from '../store/tracker';
+import { armedNow, onLetGo, onSeen, trackerIsSeen, writes } from './tracker-keys';
 import { isTurned, movedBy, moves, pairOn, paired, pressPairs, springsBack, turnedTo, WHEELS, type TrkPair, type TurnDoes } from './tracker-learn';
-import { setStays, sweepOff, sweepTo, useLive, voicesFiltered } from './tracker-perform';
+import { holdRows, setStays, sweepIs, sweepOff, sweepTo, useLive, voicesFiltered } from './tracker-perform';
 
-/** where the controls are that were moved, 0-1 from the foot up, the pitch wheel -1 to 1 (left out: where they rest) */
-export const useTurns = create<{ at: Readonly<Record<string, number>> }>(() => ({ at: {} }));
+/** `at`: where the controls are that were moved, 0-1 from the foot up, the pitch wheel -1 to 1 (left out: where they rest);
+ *  `pressed`: the one the mouse has hold of (PAD: the filter's) */
+export const useTurns = create<{ at: Readonly<Record<string, number>>; pressed: string | null }>(() => ({ at: {}, pressed: null }));
+export const PAD = 'pad';
+export const pressed = (on: string | null): void => { if (useTurns.getState().pressed !== on) useTurns.setState({ pressed: on }); };
+/** The filter's surface is let go of: the song has its own again, if it is not to stay. */
+export function padUp(): void { if (useTurns.getState().pressed === PAD) pressed(null); sweepOff(); }
+/** What is played by hand in the live view is not seen any more, though the button can be down: nobody says that it was let go. */
+export function performGone(): void { holdRows(0); padUp(); }
 const whereNow = () => useTurns.getState().at;
 /** only those of the controls stay where they are for which `f` says so */
 function keep(f: (on: string) => boolean): void {
@@ -46,6 +57,34 @@ export const springBack = (): void => keep(on => !springsBack(on));
 export const knobsBack = (): void => keep(on => { const p = pairOn(trk().pairs, on); return springsBack(on) || !p || !moves(on, p.does); });
 // (the filter that a wheel held is let go with the rest, unless it is to stay: the wheel drawn is back then too)
 onLetGo(also => keep(on => !also && !springsBack(on) && (useLive.getState().stays || !holdsFilter(pairOn(trk().pairs, on)))));
+
+// ---- written in the song ----------------------------------------------------------------------------------------------
+/** The things that are turned by what stays where it is left, and the mouse has not hold of: nobody says as the hand leaves
+ *  them. */
+function staying(): TrkMoveKind[] {
+  const { pairs } = trk(), { at, pressed: held } = useTurns.getState(), l = useLive.getState(), out = new Map<TrkMoveKind, boolean>();
+  const by = (k: TrkMoveKind, stays: boolean): void => { out.set(k, (out.get(k) ?? true) && stays); };
+  if (held === PAD) by('filter', false); else if (l.sweeping && l.stays) by('filter', true);
+  for (const [on, x] of Object.entries(at)) {
+    const p = pairOn(pairs, on);
+    if (holdsFilter(p)) { if (l.sweeping) by('filter', on !== held); }
+    else if (p && isTurned(p.does) && moves(on, p.does) && turnedTo(p, x)) by(p.does as TrkMoveKind, on !== held && !springsBack(on));
+  }
+  return [...out].flatMap(([k, stays]) => (stays ? [k] : []));
+}
+/** the first voice the keys play: its pattern has the filter */
+const played = (): number => { const all = armedNow(); return all ? 31 - Math.clz32(all & -all) : 0; };
+const tellWritten = (): void => turnsWritten({ on: writes(), ch: played(), stays: staying() });
+onSeen(tellWritten);
+useTurns.subscribe(tellWritten);
+useLive.subscribe((l, was) => { if (l.sweeping !== was.sweeping || l.stays !== was.stays) tellWritten(); });
+useTracker.subscribe((s, was) => { if (s.view !== was.view || s.record !== was.record || s.overdub !== was.overdub || s.armed !== was.armed || s.cursor.ch !== was.cursor.ch || s.pairs !== was.pairs || s.song.sids !== was.song.sids) tellWritten(); });
+onLeft((kind, was) => {
+  // (it was turned further meanwhile: the hand has it still)
+  if (trkHandHas(kind, turnedNow(), sweepIs()) !== was) return;
+  if (kind === 'filter') { keep(on => !holdsFilter(pairOn(trk().pairs, on))); sweepOff(true); }
+  else keep(on => { const p = pairOn(trk().pairs, on); return p?.does !== kind || !moves(on, kind); });
+});
 
 /** the envelope of the instrument that is picked, a sixteenth at a time: what is turned in one go is one step to undo */
 const PARTS = { attack: ['ad', 4, 'Attack'], decay: ['ad', 0, 'Decay'], sustain: ['sr', 4, 'Sustain'], release: ['sr', 0, 'Release'] } as const;

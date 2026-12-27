@@ -30,7 +30,9 @@ function kept<T>(was: T, now: T): T {
 export function trkPatched(was: TrkSong, p: TrkPatch): TrkSong {
   const s: TrkSong = { ...was, ...p.set };
   for (const k of LISTS) { const l = p.lists[k]; if (l) (s as unknown as Record<string, unknown>)[k] = l.map(x => (typeof x === 'number' ? (was[k] as readonly unknown[])[x] : x.v)); }
-  // (an instrument is changed by its handles while it sounds: only the curve that was drawn is new)
+  // (an instrument is changed by its handles while it sounds: only the curve that was drawn is new. And the movements of a
+  // pattern are written while its notes sound: its rows are the same ones still)
   if (p.lists.instruments) s.instruments = s.instruments.map((x, i) => (typeof p.lists.instruments![i] === 'number' || !was.instruments[i] ? x : kept(was.instruments[i], x)));
+  if (p.lists.patterns) s.patterns = s.patterns.map((x, i) => (typeof p.lists.patterns![i] === 'number' || !was.patterns[i] || !(x.moves || was.patterns[i].moves) ? x : kept(was.patterns[i], x)));
   return s;
 }

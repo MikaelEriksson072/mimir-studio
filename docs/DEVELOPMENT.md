@@ -177,6 +177,11 @@ Playwright inspector).
 | a set is recorded live: its sound is saved, and its clips become a scene (10.10, `sidtracker.spec.ts`) | `F4` records, *Space* starts the scene, `F4` ends the set and the music goes on; *The set you recorded* says its bars and its time; *Save the sound (.wav)…* writes 16 bits that are not silent; *Add it to the song as scenes* makes scene 11, *Take 1*, while the music goes on, and *Space* plays it once all is stopped |
 | the wheels beside the piano bend and sweep what the keys play, and what they do can be changed, without a MIDI device (10.10, `sidtracker-midi.spec.ts`; core's `tracker-engine.test.ts` for the sound, the app's `tracker-turns.test.ts` and `tracker-midi.test.ts` for the controls) | read off the SID's registers with `Q` held: the *Pitch wheel* drawn up is two semitones, and none as it is let go; the *Modulation wheel* sweeps the filter, stays where it is put, and all the way back lets it go; the right button opens *MIDI controls*, where the pitch wheel is given *Filter cutoff*: drawn down it closes the filter from wide open and leaves the pitch |
 | a MIDI keyboard's wheels and knobs do what they are set to, its pads what they are taught, also after a restart (10.10, `sidtracker-midi.spec.ts`) | a keyboard of our own in place of a real one; the pitch wheel set to an octave with the arrow keys is heard as that at once, and the note played in the window is not written; a knob comes in the list as it is turned and is given the attack, and all of its turning is one step to undo; one given the pulse width is said in the bar as it is left turned, and a click there has the song's own again; a pad is taught *Mute voice 2* and does it; all of it is there after a restart, and *Reset* leaves the pad |
+| what the wheels and the knobs do as a scene is recorded is written in the song: seen in the piano roll, heard again, drawn over, taken away, and there the next time (10.10, `sidtracker-moves.spec.ts`; core's `tracker-moves.test.ts`, `tracker-moves-record.test.ts`, `tracker-engine-moves.test.ts`, `tracker-take-moves.test.ts` and `tracker-6510-moves.test.ts` for the lines, what is made of the hand, the sound, the recorded sets and the 6510 player, the app's `tracker-moves.test.ts` for the lanes and the mouse and `tracker-worker.test.ts` for what is told as it plays) | a keyboard of our own in place of a real one; a new song's scene goes round in the *Piano roll*, a note is held, the pitch wheel goes up and back and the modulation wheel opens and closes the filter: the lanes *Pitch* and *Filter* come as it is done, and played again with the wheels at rest the SID's registers have the bend of two semitones and the sweep; the filter's lane says its value at the pointer, a line drawn over it is one step to undo, and `Esc` as it is drawn puts the old one back; the right button takes the pitch away, the menu of the lane's name all of them; the signs in *Edit* and in *Live*, whose menu goes back to the lanes; saved, and the same lines after the window is loaded again |
+| a knob that is left turned is written on to the end of the scene, and is let go of as the song comes round to it (10.10, `sidtracker-moves.spec.ts`) | CC 71 set to *Pulse width* for *The voices the keys play*, turned as a note is held and left there: *Pulse width* in the bar is there until the scene comes round and goes out by itself, the lane has one line to the pattern's end, and one *Undo* takes it away |
+| undone as the song plays, what a wheel has turned is over, and the notes have steps of their own (10.10, `sidtracker-moves.spec.ts`; the app's `tracker-steps.test.ts` for the steps) | the modulation wheel opens the filter and is left there: `Ctrl+Z` takes the lane away while the song plays, the SID's registers have no filter a second later, nothing is written and there is nothing to undo; the wheel moved again writes again, a note is a step of its own over that, and the wheel, moved on after it, is still in the step before |
+| what is turned in *Live* is written in the clip that plays, and a recorded set has it in its scenes (10.10, `sidtracker-moves.spec.ts`) | a clip of the demo song: the modulation wheel leaves no sign on its pad until *Write what I play* (`F6`) is on; a set recorded with the wheel and added as a scene has the filter in the clip of the voice the keys play, and the song's own scenes are as they were |
+| with *Write notes* off, what is turned is heard and not written (10.10, `sidtracker-moves.spec.ts`) | *Write notes* pressed off in the bar: the filter is heard with the modulation wheel, and there is nothing to undo |
 | Add to library as a .sid in File puts the song among the library's SIDs, once (10.10, `sidtracker.spec.ts`) | a song without notes is not added, and it is said why; the demo song is an RSID in the library's *SIDs*, and added again it is said that it is there already; the *Library* tab shows it |
 | an AI client composes in SidTracker: shown first, made in one step, measured, played, saved and exported (13.11, `mcp-tracker.spec.ts`; core's `mcp-tracker.test.ts` for the notation, the plan and the measuring) | the six tools; a tune of three instruments, three patterns and three scenes declined with `Esc`, then applied, undone and made again; a scene measured; a loop with one voice, stopped; saved, saved over its file, exported as a `.sid`, added to the library; an unsaved song asked about even with *Change without asking*; *Read only* reads and measures, and refuses the rest |
 | SidTracker has the MCP tab's terminal beside the song, where one talks to the client and sees what it makes (10.10 and 13.11, `mcp-tab.spec.ts`) | *MCP* in the bar opens it at the right and the client of the settings starts; what is typed there, `F1` and `Esc` write no note and play nothing; a tune a client makes is applied and seen beside it, and the next words go to the terminal again, also after *Save the song first?*; its edge dragged 60 px and put back; the same text in the panel under the listing and back; at 1000 px the instruments and the scenes are folded, one is asked for, and closed both are as they were; closed with a double-click it stays closed, and *Space* plays |
@@ -1836,27 +1841,42 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `rowNow` (`sounds` in what the worker tells) and never counts back from `row`. A round is as the first one, which
     `tracker-engine.test.ts` holds 200 random songs to: a command that lasts past its row has to be put back in `asAt`,
     or let go. The worker counts rounds (`nearestRound`) to end a note by hand where the part ends.
-    What a wheel or a knob turns (`TrkTurned`, the engine's `knobs`) is a layer over the song, as the filter of Live is: it
-    is not in the song and not in the 6510 player, and with all of it at nothing (`NOT_TURNED`) the registers are the song's
-    own, which `tracker-engine.test.ts` checks. A new thing to turn goes in `TURNS` (`lib/tracker-learn.ts`): one with
-    `move` is added to what the song has, and has its place in `TrkTurned`, in the engine and in `tell`
-    (`lib/tracker-turns.ts`); the others are put where the control is, in `turnControl`. A wheel says where it is a hundred
-    times a second, so that is no part of the tracker's state (`turnedNow`), and the worker is told only what is another
-    than before. A computer without a MIDI device has no MIDI port, and Windows makes none: the tests give the page a
-    keyboard of their own (`navigator.requestMIDIAccess` in `e2e/sidtracker-midi.spec.ts`), and the wheels drawn beside
-    the piano go the same way as a device's, from `turnControl` on.
-    In the app, `atWork` (`lib/tracker-clips.ts`) is the one place that says whether the tracker plays: the sign on its
-    tab, the Play button, the sound output's rest and the silence of Mimir's C64 ask it, and a clock that goes on with no
-    clip is not playing unless a set is recorded. A key goes in `lib/tracker-keys.ts`: `App.tsx` hands the tab's keys
-    over through `lib/tab-keys.ts` wherever the focus is, and takes only a few back, so a new shortcut of the window
-    does nothing on that tab until it is let through there. What is held (a note, the last rows, the filter) has to
-    be let go in `letGo`, or it stays on when the window loses the focus.
-    A recorded set is rows and sound. The rows have the numbers of the song they were played in: whatever moves or
-    removes an instrument, a sample or a pattern is followed by `trkSetMoved` (core `set.ts`), and `trkSetResult`
-    makes the scenes, with whole bars (`bars`). The sound comes from the worker in blocks of four seconds
-    (`tracker-record.ts`) and is written 8 MB at a time through `file:save` with `more` and `file:save-more`
-    (`electron/main/save-parts.ts`): never gather it in one array, a long set is some hundred megabytes. What would be
-    lost when Mimir closes is told to `askClosing`, and what only has to be written first to `beforeClosing`
+    What a wheel or a knob turns (`TrkTurned`, the engine's `knobs`) is a layer over the song, as the filter of Live is:
+    with all of it at nothing (`NOT_TURNED`) the registers are the song's own, which `tracker-engine.test.ts` checks. It
+    comes in the song as movements (below), and only there has the 6510 player it. A new thing to turn goes in `TURNS`
+    (`lib/tracker-learn.ts`): one with `move` is added to what the song has, and has its place in `TrkTurned`, in the
+    engine and in `tell` (`lib/tracker-turns.ts`); the others are put where the control is, in `turnControl`. A wheel
+    says where it is a hundred times a second, so that is no part of the tracker's state (`turnedNow`), and the worker is
+    told only what is another than before. A computer without a MIDI device has no MIDI port, and Windows makes none: the
+    tests give the page a keyboard of their own (`navigator.requestMIDIAccess` in `e2e/sidtracker-midi.spec.ts`), and the
+    wheels drawn beside the piano go the same way as a device's, from `turnControl` on.
+    What was turned is kept as movements (`moves.ts`): lines in a pattern, their places in parts of a row, so that a frame's
+    value comes of its place alone. The engine says each frame what the hand has (`turning`, only while somebody listens),
+    `TrkMoveRecorder` makes lines of that in the worker, and the window writes them (`trkWriteMove`) and sends the song
+    back. The song has them a little later than the hand did them, so a knob that stays where it is would then lie over
+    itself: the recorder says when the hand is thought to be gone (`letgo`), and that rule has most of the cases in
+    `tracker-moves-record.test.ts`. Each line is of a *hold*, one hand on one control for as long as it is there, and a hold
+    is one step to undo: `goesOn` in `store/tracker.ts` puts what comes later in that step and in the songs of those after
+    it, and the worker is told of the holds that were undone or drawn over (`drop`), for each is told whole as it goes on.
+    `tracker-steps.test.ts` has a model of the steps, which says what every song there is to be. A set is recorded the
+    same way, `take.ts` puts the lines in its scenes, and 150 random ones are played back against what was heard.
+    Whatever moves, copies, cuts or joins rows has to say what becomes of the movements: `trkOpenMoves`, `trkCloseMoves`,
+    `trkClearMoves`, `trkMovesPart` and `trkPutMoves` are for that. A new kind goes in `TRK_MOVE_KINDS`, last (its place
+    there is a bit in the 6510 player's data), in `TrkEngine.moved`, in `export-moves.ts` and `export-source.ts`, and in
+    `MOVES` of `lib/tracker-moves.ts`. In a `.sid` they are the values of every frame, for the 6510 has no time to work
+    out lines: `export-moves.ts` writes them as steps, `decode-sid.ts` makes lines of them again. A song without
+    movements must be the same file as before there were any, byte for byte. In the app, `atWork`
+    (`lib/tracker-clips.ts`) is the one place that says whether the tracker plays: the sign on its tab, the Play button,
+    the sound output's rest and the silence of Mimir's C64 ask it, and a clock that goes on with no clip is not playing
+    unless a set is recorded. A key goes in `lib/tracker-keys.ts`: `App.tsx` hands the tab's keys over through
+    `lib/tab-keys.ts` wherever the focus is, and takes only a few back, so a new shortcut of the window does nothing on
+    that tab until it is let through there. What is held (a note, the last rows, the filter) has to be let go in `letGo`,
+    or it stays on when the window loses the focus. A recorded set is rows and sound. The rows have the numbers of the
+    song they were played in: whatever moves or removes an instrument, a sample or a pattern is followed by `trkSetMoved`
+    (core `set.ts`), and `trkSetResult` makes the scenes, with whole bars (`bars`). The sound comes from the worker in
+    blocks of four seconds (`tracker-record.ts`) and is written 8 MB at a time through `file:save` with `more` and
+    `file:save-more` (`electron/main/save-parts.ts`): never gather it in one array, a long set is some hundred megabytes.
+    What would be lost when Mimir closes is told to `askClosing`, and what only has to be written first to `beforeClosing`
     (`lib/closing.ts`), which the window waits for at most 1.5 s.
 89. SidTracker over MCP (spec 13.11, SidTracker): six tools in core's `mcp-tracker.ts`, with how notes and instruments
     are written in `mcp-tracker-form.ts`. `mcpTrackerPlan` makes the song a call comes to and a line for each change,
