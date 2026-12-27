@@ -10,7 +10,7 @@ import { exportTrk, openTrk, saveTrk, saveTrkAs } from './tracker-files';
 import { bits, HandVoices, keyNote, type HandDo, type HandNote } from './tracker-notes';
 import { useTrkPresets } from './tracker-bring';
 import { atWork } from './tracker-clips';
-import { bendTo, foldFoot, holdRows, makeClip, movePad, onHush, playOrEnd, pressAt, recordSet, stopAll, stopChannel, sweepOff, tap, toggleMute, transposeTo, useLive } from './tracker-perform';
+import { foldFoot, holdRows, makeClip, movePad, onHush, playOrEnd, pressAt, recordSet, stopAll, stopChannel, sweepOff, tap, toggleMute, transposeTo, useLive } from './tracker-perform';
 import { nextView, rollType, withPattern } from './tracker-roll';
 import { rollKeys } from './tracker-roll-fx';
 import { followSong, patternKey, typeNote } from './tracker-typing';
@@ -39,7 +39,7 @@ let warned = -1e9;
 /** live, with what is played to be written: a channel with no clip has nothing to write it in, and that is said */
 function nowhere(ch: number): void {
   const n = useTrkNow.getState(), t = performance.now();
-  if (!seen || trk().view !== 'live' || !trk().overdub || (n.mode !== 'stop' && n.playing[ch]) || t - warned < 8000) return;
+  if (!writes() || trk().view !== 'live' || (n.mode !== 'stop' && n.playing[ch]) || t - warned < 8000) return;
   warned = t;
   trkUi.toast(`Nothing plays on ${trkChannelName(ch, trkChannels(trk().song)).toLowerCase()}, so the notes are not written: start a clip there first`, 'info');
 }
@@ -52,11 +52,17 @@ function room(ch: number): void {
 }
 /** the tracker is on screen: elsewhere in Mimir a MIDI keyboard sounds, but writes nothing in a song that is not seen */
 let seen = false;
+export const trackerIsSeen = (): boolean => seen;
+/** a window over the song where a MIDI device is tried (lib/tracker-midi.ts): its notes sound, and are not written */
+let heardOnly = false;
+export const onlyHeard = (on: boolean): void => { heardOnly = on; };
+/** whether what is played by hand is written in the song now */
+const writes = (): boolean => seen && !heardOnly && writing();
 /** the tracker's tab is shown, or left (no key's letting go is heard after that) */
 export function trackerSeen(on: boolean): void { if (!on) letGo(); seen = on; }
 function play(what: readonly HandDo[]): void {
   if (!what.length) return;
-  const st = trk(), write = seen && writing() && useTrkNow.getState().mode !== 'stop', first = what.find(d => d.on);
+  const st = trk(), write = writes() && useTrkNow.getState().mode !== 'stop', first = what.find(d => d.on);
   if (first) nowhere(first.ch);
   if (write) for (const d of what) if (d.on) room(d.ch);
   do_(...what.map(d => (d.on ? { t: 'on' as const, ch: d.ch, note: d.note, ins: st.ins, write } : { t: 'off' as const, ch: d.ch, note: d.note, write })));
@@ -69,7 +75,7 @@ export function handOn(src: string, note: number): void {
   const st = trk(), n = trkVoices(st.song), armed = armedNow();
   play(voices.on(src, note, bits(armed, n)));
   if (armed & (1 << n)) {
-    const write = seen && writing() && useTrkNow.getState().mode !== 'stop';
+    const write = writes() && useTrkNow.getState().mode !== 'stop';
     drums.set(src, note);
     clearTimeout(tail);
     nowhere(n);
@@ -78,7 +84,7 @@ export function handOn(src: string, note: number): void {
   }
   shown();
   // (with the song stopped the note is written at the cursor, by the editor, or drawn at the piano roll's line)
-  if (!seen || !writing() || useTrkNow.getState().mode !== 'stop') return;
+  if (!writes() || useTrkNow.getState().mode !== 'stop') return;
   if (st.view === 'roll') rollType(note); else if (st.view === 'edit' && st.cursor.col === 0) typeNote(note);
 }
 export function handOff(src: string): void {
@@ -98,7 +104,11 @@ export function handsOff(): void {
   if (drums.size || tail) { drums.clear(); drumOff(0); }
   shown();
 }
-onHush(handsOff);
+const others: ((also: boolean) => void)[] = [];
+/** `f` runs as all is let go, `also` as letGo has it: the pedal and the wheels of a MIDI keyboard (lib/tracker-midi.ts,
+ *  lib/tracker-turns.ts) */
+export const onLetGo = (f: (also: boolean) => void): void => { others.push(f); };
+onHush(() => { handsOff(); for (const f of others) f(true); });
 
 // ---- the keys -------------------------------------------------------------------------------------------------------
 /** live: the keys the last rows are held in a loop with */
@@ -158,6 +168,12 @@ function liveKey(e: RKeyboardEvent): boolean {
   return false;
 }
 
+/** Space, and what a MIDI button for it does: live as playOrEnd has it; else the song is stopped, or started: in the piano
+ *  roll the scene, or the part of it that is picked. */
+export function playKey(): void {
+  const { view } = trk();
+  if (view === 'live') playOrEnd(); else if (atWork(useTrkNow.getState())) stopSong(); else playSong(view === 'roll' ? 'range' : undefined);
+}
 /** Whether the keys are on one of the tracker's controls (a button, a list, a handle, a box that is open), not on the
  *  tracker itself, which is where the patterns have them. */
 const onControl = (e: RKeyboardEvent): boolean => {
@@ -187,9 +203,7 @@ export function trackerKey(e: RKeyboardEvent): void {
   if (e.key === ' ') {
     done();
     if (e.repeat) return;
-    if (st.view === 'live') playOrEnd();
-    else if (e.shiftKey) playSong('cursor');
-    else if (atWork(useTrkNow.getState())) stopSong(); else playSong(st.view === 'roll' ? 'range' : undefined);
+    if (e.shiftKey && st.view !== 'live') playSong('cursor'); else playKey();
     return;
   }
   // (as in GoatTracker; live they do nothing, as a slip would start the song over the clips)
@@ -227,11 +241,8 @@ export function trackerKeyUp(e: KeyboardEvent): void {
   holding = holding.filter(c => c !== e.code);
   holdRows(HOLD_KEYS.find(k => k.code === holding[holding.length - 1])?.rows ?? 0);
 }
-let others: () => void = () => undefined;
-/** `f` runs as all is let go (a MIDI keyboard's pedal: lib/tracker-midi.ts) */
-export const onLetGo = (f: () => void): void => { others = f; };
-/** All that is held by hand let go, while the music goes on; `also`: what stays without being held too, the filter and
- *  the pitch. */
-export function letGo(also = false): void { handsOff(); others(); bendTo(0); holding = []; holdRows(0); sweepOff(also); if (also) transposeTo(0); }
+/** All that is held by hand let go, while the music goes on; `also`: what stays without being held too, the filter, the
+ *  pitch and what a knob has turned. */
+export function letGo(also = false): void { handsOff(); for (const f of others) f(also); holding = []; holdRows(0); sweepOff(also); if (also) transposeTo(0); }
 // (the window is left: no key's letting go is heard after that)
 if (typeof window !== 'undefined') window.addEventListener('blur', () => letGo());

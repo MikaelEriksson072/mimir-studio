@@ -1,6 +1,6 @@
 /* A set that was recorded in SidTracker (spec 10.10), until it is kept or let go: what was played as rows, which are made
  * into scenes of the song, whole bars of them, and the sound as it was heard, which is saved as a .wav. Both can be done.
- * What was moved by hand beside the notes (the filter, the tempo, the pitch wheel) is in the sound alone, and that is
+ * What was moved by hand beside the notes (the filter, the tempo, a wheel that bends them) is in the sound alone, and that is
  * said. A set that nothing was done with is not lost when the next one is recorded: it waits under it. */
 import { create } from 'zustand';
 import { trkSetMoved, trkSetResult, trkTakeRows, type TrkSet, type TrkSong } from '@mimir/core';
@@ -36,7 +36,7 @@ const HOW = { keep: true, bars: true } as const, ADD = 'Add the set';
 const some = (k: number, what: string): string => `${k} ${what}${k === 1 ? '' : 's'}`;
 const listed = (a: readonly string[]): string => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] ?? '');
 /** what was done by hand that no scene has ('': nothing) */
-export const byHand = (by: SetTaken['by']): string => listed([by.filter && 'the filter', by.tempo && 'the tempo', by.bend && 'the pitch wheel'].filter((x): x is string => !!x));
+export const byHand = (by: SetTaken['by']): string => listed([by.filter && 'the filter', by.tempo && 'the tempo', by.bend && 'the pitch', by.vibrato && 'the vibrato', by.pulse && 'the pulse width'].filter((x): x is string => !!x));
 /** how long a set is: the bars of its scenes, and the time of its sound */
 export function takeLength(t: Pick<Take, 'rows' | 'bar' | 'sound'>): string {
   const time = t.sound.samples ? timeText(soundSeconds(t.sound)) : '';

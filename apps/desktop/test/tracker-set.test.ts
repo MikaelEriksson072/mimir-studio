@@ -18,7 +18,7 @@ const { trkUi } = await import('../src/lib/tracker-ui');
 const { newSet, trkDemoSong, TrkEngine } = await import('@mimir/core');
 trkUi.toast = m => { said.push(m); };
 
-const NO = { filter: false, tempo: false, bend: false };
+const NO = { filter: false, tempo: false, bend: false, vibrato: false, pulse: false };
 const sound = (seconds: number) => { const s = newSound(1000); for (let i = 0; i < seconds; i += 4) soundPut(s, { data: new Int16Array(4000), n: 4000, stereo: false }); return s; };
 /** two bars of the demo song's first scene */
 const rows = () => { const e = new TrkEngine(trk().song); e.take = []; e.play(0, 0, true); while (e.take.length < 32) e.tick(); return e.take; };
@@ -27,7 +27,7 @@ beforeEach(() => { useTakes.setState({ list: [] }); openTrkSong(trkDemoSong(), '
 
 describe('a set', () => {
   it('says how long it is, and what its scenes do not have', () => {
-    taken({ by: { filter: true, tempo: true, bend: false } }); const t = useTakes.getState().list[0];
+    taken({ by: { ...NO, filter: true, tempo: true } }); const t = useTakes.getState().list[0];
     expect(takeLength(t)).toBe('2 bars, 0:08 of sound'); expect(takeLacks(t)).toBe('Not in the scenes: the filter and the tempo, moved by hand. The sound has them');
     addTake(); expect(said.pop()).toMatch(/^The set is in the song: .*Not in them: the filter and the tempo, as moved by hand$/);
   });

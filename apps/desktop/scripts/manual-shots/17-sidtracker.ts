@@ -48,6 +48,17 @@ async function phrase({ app, page, work }: Ctx): Promise<void> {
   await bar(page).getByRole('button', { name: /^Song info: Phrase/ }).waitFor({ timeout: 20_000 });
 }
 
+/** a MIDI keyboard of our own in place of a real one, connected and heard: what is sent by it */
+async function keyboard(page: Page): Promise<(...d: number[]) => Promise<void>> {
+  await page.evaluate(() => {
+    const dev = { id: 'in-1', name: 'MIDI keyboard', state: 'connected', onmidimessage: null };
+    (window as unknown as { midi: unknown }).midi = dev;
+    navigator.requestMIDIAccess = async () => ({ inputs: new Map([['in-1', dev]]), outputs: new Map(), onstatechange: null, sysexEnabled: false }) as unknown as MIDIAccess;
+  });
+  await button(page, 'MIDI: off').click();
+  return (...d) => page.evaluate(x => (window as unknown as { midi: { onmidimessage(e: { data: Uint8Array }): void } }).midi.onmidimessage({ data: Uint8Array.from(x) }), d);
+}
+
 export const SHOTS: Shot[] = [
   {
     name: 'sidtracker-window',
@@ -330,6 +341,35 @@ export const SHOTS: Shot[] = [
       { at: page => page.getByRole('slider', { name: 'Level', exact: true }), place: 'center' },
       { at: page => page.getByRole('slider', { name: 'Rate', exact: true }), place: 'left' },
       { at: page => page.locator('.trk-smp-mem'), place: 'left' },
+    ],
+  },
+  {
+    name: 'sidtracker-midi',
+    start: 'empty',
+    setup: async ({ page }) => {
+      await demoSong(page);
+      const send = await keyboard(page), box = page.getByRole('dialog', { name: 'MIDI controls' }), does = (name: string) => box.getByRole('combobox', { name: `What it does: ${name}`, exact: true });
+      await button(page, 'Controls…').click();
+      await does('Aftertouch').selectOption({ label: 'Vibrato' });
+      await send(0xb0, 74, 1);
+      await does('CC 74').selectOption({ label: 'Pulse width' });
+      await send(0xb0, 71, 1);
+      await does('CC 71').selectOption({ label: 'Attack' });
+      // (the wheel a bit up, the first knob past its middle, the other near its foot)
+      await send(0xb0, 74, 96);
+      await send(0xb0, 71, 34);
+      await send(0xe0, 0, 100);
+      await page.waitForTimeout(1200);
+    },
+    area: page => page.getByRole('dialog', { name: 'MIDI controls' }),
+    callouts: [
+      { at: page => page.getByRole('group', { name: 'What is set' }), place: 'right' },
+      { at: page => page.locator('.trk-turn[data-on="w|pitch"] .trk-turn-n'), place: 'left' },
+      { at: page => page.getByRole('combobox', { name: 'What it does: Modulation wheel', exact: true }), place: 'right' },
+      { at: page => page.getByRole('slider', { name: 'CC 74, all the way down', exact: true }), place: 'bottom' },
+      { at: page => page.locator('.trk-turn[data-on*="|71|"] .trk-ends .now'), place: 'bottom' },
+      { at: page => page.getByRole('group', { name: 'The voices that are turned' }), place: 'right' },
+      { at: page => page.getByRole('dialog', { name: 'MIDI controls' }).getByRole('button', { name: 'Reset' }), place: 'right' },
     ],
   },
   {

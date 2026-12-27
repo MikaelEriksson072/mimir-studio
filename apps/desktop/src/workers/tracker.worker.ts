@@ -3,7 +3,7 @@
  * output's clock paces the song; what is played, launched and turned by hand comes from the window as it is done, and
  * is heard with the next frame that is made. The window is told where the song is some sixty times a second. A set that is
  * recorded is kept here as it is played, the rows and the sound, and handed to the window some at a time. */
-import { newInstrument, NOTE_OFF, TrkPlayer, trkClock, trkPatched, type TrkCell, type TrkHand, type TrkInstrument, type TrkMode, type TrkPatch, type TrkPlace, type TrkSample, type TrkSong, type TrkSpan, type TrkSweep, type TrkTaken } from '@mimir/core';
+import { newInstrument, NOTE_OFF, TrkPlayer, trkClock, trkPatched, type TrkCell, type TrkHand, type TrkInstrument, type TrkMode, type TrkPatch, type TrkPlace, type TrkSample, type TrkSong, type TrkSpan, type TrkSweep, type TrkTaken, type TrkTurned } from '@mimir/core';
 import { SoundRecorder, type SoundBlock } from '../lib/tracker-record';
 import { takeRow } from '../lib/tracker-take';
 
@@ -33,8 +33,8 @@ export type TrkDo =
   | { t: 'untry' }
   | { t: 'sweep'; sweep: TrkSweep | null }
   | { t: 'transpose'; by: number }
-  /** the notes played by hand bent so many semitones */
-  | { t: 'bend'; by: number }
+  /** what the wheels and knobs of a MIDI device have turned, all of it */
+  | { t: 'turn'; turned: TrkTurned }
   | { t: 'speed'; even: number; odd: number }
   | { t: 'mute'; mask: number }
   | { t: 'spread'; spread: number }
@@ -49,8 +49,9 @@ export type TrkWorkerIn =
   | { t: 'whole'; song: TrkSong }
   | TrkDo;
 
-/** what was moved by hand while a set was recorded, and is in its sound alone: the filter, the tempo, the pitch wheel */
-export interface SetHand { filter: boolean; tempo: boolean; bend: boolean }
+/** what was moved by hand while a set was recorded, and is in its sound alone: the filter, the tempo, the notes bent, a
+ *  vibrato put on them, the pulse width */
+export interface SetHand { filter: boolean; tempo: boolean; bend: boolean; vibrato: boolean; pulse: boolean }
 /** how the song stands, as it was when the last sound was made */
 export interface TrkNow {
   mode: TrkMode; scene: number; row: number; clock: number; count: number; rowFrames: number; speeds: [number, number];
@@ -96,8 +97,6 @@ let player: TrkPlayer | null = null;
 let feed: MessagePort | null = null;
 let rate = 48_000, spread = 1, told = 0, from = 0;
 let hand: number[] = [];
-/** the semitones the pitch wheel bends the notes by hand now */
-let bent = 0;
 // ---- the set recorded -----------------------------------------------------------------------------------------------
 /** The rows the engine has played (its take is always made: a set begins with the bar that is played already), the number
  *  of the first of them counted since the start, and the keys that were played, which the engine does not note
@@ -144,12 +143,15 @@ function barStart(): number {
   return base + i;
 }
 function setOver(): void { if (!set) return; const { hand } = set; set.sound.end(set.quiet >= 0 && sounding(player!) ? 1 : 0); hand_(hand); set = null; }
+/** what is turned now is in the set's sound, and in none of its rows */
+function setTurned(t: Readonly<TrkTurned>): void { if (!set) return; const h = set.hand; h.filter ||= !!(t.cutoff || t.resonance); h.bend ||= !!t.bend; h.vibrato ||= !!t.vibrato; h.pulse ||= !!t.pulse; }
 function setBegins(): void {
   setOver();
   const e = player!.engine, bar = e.song.bar, n = rowsNow(), at = atNow(), start = at * 2 < bar ? barStart() : -1;
   // (begun in the first half of a bar: that bar is in it, from its start. Later: from the next one on)
   const from = e.mode === 'stop' || n <= began ? n : start >= 0 ? start : n + bar - 1 - at;
-  set = { from, to: Infinity, heard: false, told: false, quiet: -1, still: 0, hand: { filter: !!e.sweep, tempo: false, bend: bent !== 0 }, sound: new SoundRecorder(rate, block => post({ t: 'sound', block }, [block.data.buffer])) };
+  set = { from, to: Infinity, heard: false, told: false, quiet: -1, still: 0, hand: { filter: !!e.sweep, tempo: false, bend: false, vibrato: false, pulse: false }, sound: new SoundRecorder(rate, block => post({ t: 'sound', block }, [block.data.buffer])) };
+  setTurned(e.knobs);
 }
 function setEnds(): void {
   if (!set || set.to < Infinity) return;
@@ -247,7 +249,7 @@ function need(n: number, gen: number): void {
 /** an error in the player: another one in its place, stopped, with the same song and as it was set; what was recorded is kept */
 function again(x: unknown): void {
   const e = player!.engine, p = new TrkPlayer(e.song, rate), n = p.engine;
-  n.transpose = e.transpose; n.quantize = e.quantize; n.follow = e.follow; n.sweep = e.sweep; n.take = e.take ?? []; n.bend(bent);
+  n.transpose = e.transpose; n.quantize = e.quantize; n.follow = e.follow; n.sweep = e.sweep; n.knobs = e.knobs; n.take = e.take ?? [];
   p.setMuted(e.muted);
   player = p; from = 0; hand = []; touched.clear(); overs.clear(); wrote.length = 0; trial = null; trialOn = trialHeld = false; trialRest = new Float32Array(0);
   post({ t: 'problem', text: `${x instanceof Error ? x.message : x}` });
@@ -285,7 +287,7 @@ function asked(d: TrkWorkerIn): void {
   if (d.t === 'open') {
     if (d.feed) { feed = d.feed; feed.onmessage = (x: MessageEvent<{ need: number; gen: number }>) => need(x.data.need, x.data.gen); }
     rate = d.rate; player = new TrkPlayer(d.song, rate); from = 0;
-    player.engine.take = []; base = began = lastAt = 0; keys = []; set = null; bent = 0;
+    player.engine.take = []; base = began = lastAt = 0; keys = []; set = null;
     tell(true);
     return;
   }
@@ -342,7 +344,7 @@ function asked(d: TrkWorkerIn): void {
     case 'untry': tryOff(); break;
     case 'sweep': e.sweep = d.sweep; if (set && d.sweep) set.hand.filter = true; break;
     case 'transpose': e.transpose = d.by; break;
-    case 'bend': bent = d.by; e.bend(bent); if (set && bent) set.hand.bend = true; break;
+    case 'turn': e.knobs = d.turned; setTurned(d.turned); break;
     case 'speed': if (set && e.speeds.join() !== [d.even, d.odd].join()) set.hand.tempo = true; e.setSpeed(d.even, d.odd); break;
     case 'mute': p.setMuted(d.mask); break;
     case 'spread': spread = d.spread; break;

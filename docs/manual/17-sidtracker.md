@@ -62,7 +62,7 @@ callouts:
 4. **Patterns** — the notes of the scene that is picked.
 5. **Instruments** and **Samples** — the song's sounds.
 6. **The designer** — the instrument that is picked, as panels with handles.
-7. **The piano** — which channel the keys play, the octave and MIDI.
+7. **The piano** — which channel the keys play, the octave, MIDI and the two wheels.
 
 There are three views, and `F3` goes round them: **Edit**, shown here, to write the song in rows; the
 [Piano roll](#the-piano-roll), to draw it; and [Live](#the-live-view), to play it. The song goes on when you change view.
@@ -819,7 +819,7 @@ kick, a snare, a hat and an orchestra hit.
 > it a 6581**. For an 8580, **Boost…** adds the instrument *Sample boost*: a held note of it on a free voice of the
 > first SID makes the samples about three times as loud.
 
-## The piano, MIDI and Learn
+## The piano and MIDI
 
 The strip at the foot has the keys that play and the channel they play on.
 
@@ -827,30 +827,88 @@ The strip at the foot has the keys that play and the channel they play on.
   them.
 - **Octave** — also `,` and `.`, in all three views.
 - **MIDI** — turn it on, and your MIDI keyboard plays as the keys do. Middle C (key 60) is `C-4`.
-- The arrow folds the piano away. The computer's keys still play. In the piano roll and in Live it is folded until you
-  press the arrow.
+- **Pitch** and **Mod** — the two wheels of a MIDI keyboard, to drag up and down with the mouse. You can use them
+  without a keyboard: hold a note key, such as `Q`, or press **Hold** in the designer, and drag a wheel. The pitch wheel
+  goes back to its middle when you let go of it, the other one stays where you put it.
+- The arrow folds the piano away, and the wheels with it. The computer's keys still play. In the piano roll and in Live
+  it is folded until you press the arrow.
 
-| On the MIDI device | What it does |
+| On the MIDI device | What it does at first |
 |---|---|
-| The pitch wheel | Bends the notes you play, two semitones each way. It is heard, but not written. |
+| The pitch wheel | Bends the notes you play, two semitones each way. |
 | The modulation wheel | Moves the filter. All the way back lets it go. |
 | The sustain pedal | Holds the notes. |
 
-### Teaching a device its pads and knobs
+What the wheels do can be changed, and knobs, sliders, pads and keys can be given something to do as well.
 
-**Learn…** is beside **MIDI** when a device is connected. It opens **Teach your MIDI device**:
+### Wheels and knobs
 
-1. Click a thing in the window: a pad, a scene, a mute, **Stop all**, **Record**, **Cutoff**, **Resonance** or one of
-   the holds.
-2. Press the pad, or turn the knob, that is to do it.
-3. After a pad, a scene, a mute or a hold the next one is picked by itself, so a row of pads is taught by pressing them
+**Controls…**, beside **MIDI** when that is on, opens **MIDI controls**. A right-click on one of the wheels on the screen
+opens it too, also with MIDI off.
+
+<!-- shot: sidtracker-midi
+setup: the demo song; a MIDI keyboard connected (a made-up one); Controls…; Aftertouch set to Vibrato, CC 74 to Pulse
+  width and CC 71 to Attack; the pitch wheel a bit up, both knobs turned
+area: the window MIDI controls
+callouts:
+1. the two parts
+2. a control
+3. what it does
+4. its two ends
+5. where the control is now
+6. the voices
+7. Reset
+-->
+![The window MIDI controls, with what the wheels and two knobs do](images/sidtracker-midi.png)
+
+1. **The two parts** — the wheels and knobs, and the [pads and keys](#pads-and-keys).
+2. **A control** — the wheels and the aftertouch, a key that is pressed harder, are always there. Turn a knob or move a
+   slider on your device, and it comes in the list under them. The cross takes it away.
+3. **What it does** — pick a thing in the list. Several controls can turn the same one.
+4. **How far** — the ring is what you get with the control all the way down, the filled one with it all the way up. Drag
+   them, or use the arrow keys. Dragged past each other, they make the control go the other way, and a double-click puts
+   one back. The mark in the middle of a line is where the song has it.
+5. **The dot** — where the control is now.
+6. **The voices** — whether the pitch, the vibrato and the pulse width are turned on the notes you play alone, on all
+   that sounds on the voices at **Keys play**, or on all voices.
+7. **Reset** — the wheels as they were at first, and nothing for the knobs. The pads keep what they were taught.
+
+Everything works while the window is open. Play and turn as you set it: the notes you play are only heard then, not
+written.
+
+| What it does | |
+|---|---|
+| **Pitch bend** | Up to 24 semitones each way. The samples are not bent. |
+| **Vibrato** | Up to 200 hundredths of a semitone (cents). An instrument with a vibrato of its own gets more of it. |
+| **Pulse width** | Wider or narrower than the instrument has it. It is heard where the wave is a pulse. |
+| **Filter cutoff**, **Filter resonance** | The filter, with the kind and the voices picked in [Live](#the-live-view). |
+| **Volume** | The slider in the bar. |
+| **Attack**, **Decay**, **Sustain**, **Release** | The envelope of the instrument that is picked. |
+
+- The pitch wheel and the aftertouch go back by themselves, so they can only turn what has a place to go back to: the
+  pitch, the vibrato, the pulse width and the filter, which they move from where the song has it.
+- The envelope is changed in the instrument itself, and `Ctrl+Z` takes it back. Nothing else that you turn is written in
+  the song. [Record the set](#recording-a-set) to have it in the sound.
+- What a knob has turned stays. A button in the bar says so, such as **Pulse width**: click it, and the song has its own
+  again. `Esc` in Live does the same.
+- A knob that is set to **Filter cutoff** turns **Stay** on in Live, so the filter is where the knob is until you let it
+  go, as above.
+- What you set is kept for all your songs. The wheels are the same on every device; a knob belongs to the device it is
+  on.
+
+### Pads and keys
+
+In the other part of the window you teach the pads, keys and buttons of the device what to do:
+
+1. Click a thing in the window: a clip, a scene, a mute, **Play**, **Stop all**, **Tap tempo**, **Record** or one of the
+   holds.
+2. Press the pad, the key or the button that is to do it.
+3. After a clip, a scene, a mute or a hold the next one is picked by itself, so a row of pads is taught by pressing them
    in turn.
 4. **Done**.
 
-A control that is taught does that alone: its pad plays no note any more. **Cutoff** and **Resonance** need a knob or a
-slider. A taught **Cutoff** knob turns **Stay** on in Live, so the filter is where the knob is until you press `Esc`.
-**What is taught** lists the pairs, each with a cross that takes it away; **Take all away** empties the list. They are
-kept for all your songs.
+A control that is taught does that alone: its pad plays no note any more. **What is taught** lists the pairs, each with a
+cross that takes it away; **Take all away** empties the list.
 
 ## The Live view
 
@@ -937,7 +995,7 @@ You can do both of the first two. A set you have not kept waits under the next o
 | Mutes and pitch | yes | yes |
 | The filter, moved by hand | yes | no |
 | The tempo, changed as you play | yes | no |
-| The pitch wheel | yes | no |
+| The pitch, vibrato and pulse width, turned with a wheel or a knob | yes | no |
 | Mimir's volume slider | no | no |
 
 The bar says so when there is something the scenes lack.

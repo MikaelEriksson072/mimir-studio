@@ -1,7 +1,7 @@
 /* SidTracker's song and engine (spec 10.10): what the registers are frame by frame. */
 import { describe, expect, it } from 'vitest';
 import { trkAddScene, trkAssignPattern, trkCleanUp, trkDeleteInstrument, trkDeleteSample, trkDeleteScene, trkDuplicateScene, trkMoveInstrument, trkMoveScene, trkNewPatternIn, trkSetRow } from '../src/tracker/edit';
-import { TrkEngine } from '../src/tracker/engine';
+import { NOT_TURNED, TrkEngine, type TrkTurned } from '../src/tracker/engine';
 import { trkPatch, trkPatched } from '../src/tracker/patch';
 import { TrkPlayer, songSound } from '../src/tracker/player';
 import { BEND_MAX, CMD, emptyRow, newInstrument, newPattern, newScene, newSong, NOTE_OFF, noteOf, noteName, readSong, rowOf, rowText, SECOND_SID, songText, tidySong, trkBends, trkBpm, trkFrequencies, trkSpanIn, type TrkCurve, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
@@ -572,3 +572,66 @@ describe('the sound', () => {
   });
 });
 void CMD; void newInstrument;
+
+describe('what is turned by hand', () => {
+  const turn = (e: TrkEngine, t: Partial<TrkTurned>) => { e.knobs = { ...NOT_TURNED, ...t }; }, one = { frames: 1, wave: 0x41, pitch: 0, abs: false };
+  /** a song of one voice whose instrument is plain: a pulse, no vibrato, no filter */
+  const plain = (i: Partial<TrkInstrument> = {}, rows: Record<number, string> = { 0: 'A-4 01 ...' }) => new TrkEngine(song(rows, 64, s => Object.assign(s.instruments[0], { test: false, steps: [one], stepLoop: 0, pulse: { points: [{ t: 0, v: 0x800 }], loop: -1 } }, i)));
+  const width = (e: TrkEngine) => e.regs[0][2] | (e.regs[0][3] << 8), semitones = (f: number, of: number) => 12 * Math.log2(f / of);
+  /** the registers of so many frames */
+  const heard = (e: TrkEngine, n: number) => Array.from({ length: n }, () => { e.tick(); return [...e.regs[0]]; });
+  const filter = (e: TrkEngine) => { const r = e.regs[0]; return { cut: (r[0x16] << 3) | (r[0x15] & 7), res: r[0x17] >> 4, route: r[0x17] & 7, mode: (r[0x18] >> 4) & 7 }; };
+
+  it('is nothing in the song: all of it at nothing, the registers are those of a song nobody touches', () => {
+    const a = plain({ vibrato: { delay: 3, speed: 6, depth: 5 } }), b = plain({ vibrato: { delay: 3, speed: 6, depth: 5 } });
+    a.play(); b.play(); turn(b, { who: 63, voices: 7, mode: 4 }); expect(heard(b, 90)).toEqual(heard(a, 90));
+    // (and turned and put back it is as if it had not been)
+    turn(b, { who: 63, bend: 7, vibrato: 1, pulse: 900, cutoff: -900, resonance: 9 }); heard(b, 20); heard(a, 20); turn(b, {}); expect(heard(b, 60)).toEqual(heard(a, 60));
+  });
+  it('bends the voices it is for, whatever plays on them, and no pitch that is fixed', () => {
+    const e = plain(); e.play(); run(e, 6); const f = freq(e); turn(e, { bend: 12 }); run(e, 1); expect(freq(e)).toBe(f);
+    turn(e, { bend: 12, who: 1 }); run(e, 1); expect(freq(e)).toBe(f * 2); turn(e, { bend: 12, who: 6 }); run(e, 1); expect(freq(e)).toBe(f); turn(e, { bend: -12, who: 63 }); run(e, 1); expect(Math.abs(freq(e) - f / 2)).toBeLessThanOrEqual(1);
+    const d = plain({ steps: [{ ...one, pitch: 40, abs: true }] }); d.play(); run(d, 6); const g = freq(d); turn(d, { bend: 12, vibrato: 1, who: 63 }); run(d, 3); expect(freq(d)).toBe(g);
+    // (not over the highest the chip has)
+    turn(e, { bend: 48, who: 63 }); run(e, 1); expect(freq(e)).toBe(0xffff);
+  });
+  it('sways the pitch as far up as down, six times a second', () => {
+    for (const depth of [0.25, 1, 2]) {
+      const e = plain(); e.play(); run(e, 6); const f = freq(e); turn(e, { vibrato: depth, who: 1 });
+      const at = Array.from({ length: 48 }, () => { run(e, 1); return semitones(freq(e), f); });
+      expect(Math.max(...at)).toBeCloseTo(depth, 1); expect(Math.min(...at)).toBeCloseTo(-depth, 1); expect(Math.abs(at.reduce((n, x) => n + x, 0) / 48)).toBeLessThan(0.02);
+      // (round in eight frames, and the other way after four)
+      expect(at.slice(8).every((x, i) => Math.abs(x - at[i]) < 0.001)).toBe(true); expect(at.slice(4).every((x, i) => Math.abs(x + at[i]) < 0.02)).toBe(true);
+    }
+  });
+  it('makes the instrument\'s own vibrato larger, in time with it', () => {
+    const own = { vibrato: { delay: 0, speed: 5, depth: 8 } }, a = plain(own), b = plain(own); a.play(); b.play(); run(a, 6); run(b, 6); turn(b, { vibrato: 0.5, who: 1 });
+    const f = F[58], x = heard(a, 80).map(r => semitones(r[0] | (r[1] << 8), f)), y = heard(b, 80).map(r => semitones(r[0] | (r[1] << 8), f)), top = (v: number[]) => Math.max(...v) - Math.min(...v);
+    expect(top(x)).toBeGreaterThan(0.3); expect(top(y)).toBeCloseTo(top(x) + 1, 1);
+    // (each frame is as far from the middle or farther, never pulled back)
+    const mid = (Math.max(...x) + Math.min(...x)) / 2; expect(x.every((v, i) => Math.abs(y[i] - mid) >= Math.abs(v - mid) - 0.03)).toBe(true);
+  });
+  it('makes the pulse wider and narrower, to where it is hardly heard, and not past where the instrument has it', () => {
+    const e = plain(); e.play(); run(e, 6); expect(width(e)).toBe(0x800); turn(e, { pulse: 0x300, who: 1 }); run(e, 1); expect(width(e)).toBe(0xb00); turn(e, { pulse: -0x300, who: 1 }); run(e, 1); expect(width(e)).toBe(0x500);
+    turn(e, { pulse: 4095, who: 1 }); run(e, 1); expect(width(e)).toBe(0xf5f); turn(e, { pulse: -4095, who: 1 }); run(e, 1); expect(width(e)).toBe(0xa0);
+    const thin = plain({ pulse: { points: [{ t: 0, v: 0x40 }], loop: -1 } }); thin.play(); run(thin, 6); turn(thin, { pulse: -4095, who: 1 }); run(thin, 1); expect(width(thin)).toBe(0x40); turn(thin, { pulse: 0x20, who: 1 }); run(thin, 1); expect(width(thin)).toBe(0x60);
+  });
+  it('moves the filter the song uses, and no voices in it', () => {
+    const e = plain({ filter: { use: 'own', mode: 1, resonance: 6, cutoff: { points: [{ t: 0, v: 0x300 }], loop: -1 } } }); e.play(); run(e, 6); const was = filter(e);
+    expect(was).toMatchObject({ route: 1, mode: 1 }); turn(e, { cutoff: 0x200, resonance: 4, mode: 4, voices: 6 }); run(e, 1); expect(filter(e)).toEqual({ ...was, cut: was.cut + 0x200, res: was.res + 4 });
+    turn(e, { cutoff: -2047, resonance: -15 }); run(e, 1); expect(filter(e)).toEqual({ ...was, cut: 0, res: 0 }); turn(e, { cutoff: 2047, resonance: 15 }); run(e, 1); expect(filter(e)).toEqual({ ...was, cut: 0x7ff, res: 15 });
+    // (held by the hand it is moved from there)
+    e.sweep = { cutoff: 0x400, resonance: 3, mode: 2, voices: 5 }; turn(e, { cutoff: 0x100, resonance: 1 }); run(e, 1); expect(filter(e)).toEqual({ cut: 0x500, res: 4, route: 5, mode: 2 });
+  });
+  it('comes unheard where the song uses no filter: wide open, with the voices it is for', () => {
+    const e = plain(); e.play(); run(e, 6); expect(filter(e).route).toBe(0);
+    turn(e, { cutoff: -1, voices: 5 }); run(e, 1); expect(filter(e)).toEqual({ cut: 0x7fe, res: 0, route: 5, mode: 1 }); turn(e, { cutoff: -0x700, voices: 5 }); run(e, 1); expect(filter(e).cut).toBe(0xff);
+    turn(e, { cutoff: 1, mode: 4, voices: 2 }); run(e, 1); expect(filter(e)).toEqual({ cut: 1, res: 0, route: 2, mode: 4 }); turn(e, {}); run(e, 1); expect(filter(e).route).toBe(0);
+  });
+  it('of two SIDs each has what is for its own voices', () => {
+    const one = plain().song, cell = one.scenes[0].cells[0], e = new TrkEngine(tidySong({ ...one, sids: 2, scenes: [{ ...one.scenes[0], cells: [cell, null, null, null, cell, null, null] }] })); e.play(); run(e, 6);
+    const at = () => [e.regs[0][0] | (e.regs[0][1] << 8), e.regs[1][7] | (e.regs[1][8] << 8)], [f, g] = at(); expect(g).toBe(f);
+    turn(e, { bend: 12, who: 16 }); run(e, 1); expect(at()).toEqual([f, f * 2]); turn(e, { bend: 12, who: 1 }); run(e, 1); expect(at()).toEqual([f * 2, f]);
+    turn(e, { cutoff: -0x100, voices: 0b010001 }); run(e, 1); expect(e.regs.map(r => [r[0x17] & 7, (r[0x18] >> 4) & 7])).toEqual([[1, 1], [2, 1]]);
+  });
+});

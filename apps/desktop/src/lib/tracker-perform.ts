@@ -169,9 +169,6 @@ export function transposeTo(by: number): void {
   if (to === trk().transpose) return;
   useTracker.setState({ transpose: to }); trkTell({ t: 'transpose', by: to });
 }
-let bent = 0;
-/** the notes played by hand bent, in semitones (the pitch wheel): in what is heard alone, no pattern has it */
-export function bendTo(by: number): void { if (by === bent) return; bent = by; trkTell({ t: 'bend', by }); }
 /** the frames of an even and an odd row as they are now: those that play, or the song's */
 export const speedsNow = (song: TrkSong, now = useTrkNow.getState()): readonly [number, number] => (now.mode === 'stop' ? song.speed : now.speeds);
 function setSpeeds(s: [number, number], gap?: number): void {
@@ -192,10 +189,11 @@ export function tap(at = performance.now()): number {
 
 // ---- hush, and the set recorded -------------------------------------------------------------------------------------
 let hush: () => void = () => undefined;
-/** how the notes held by hand are let go (lib/tracker-keys.ts) */
+/** how the notes held by hand are let go, and all that is turned (lib/tracker-keys.ts) */
 export const onHush = (f: () => void): void => { hush = f; };
-/** Everything still, at once, and nothing left as the hand had it: the notes held, the filter, the loop, the pitch. */
-export function panic(): void { hush(); holdRows(0); sweepOff(true); transposeTo(0); bendTo(0); stopSong(); editDone(); }
+/** Everything still, at once, and nothing left as the hand had it: the notes held, the filter, the loop, the pitch, and
+ *  what the wheels and knobs have turned. */
+export function panic(): void { hush(); holdRows(0); sweepOff(true); transposeTo(0); stopSong(); editDone(); }
 export function toggleMute(ch: number): void { if (ch < trkChannels(trk().song)) setMuted(trk().muted ^ (1 << ch)); }
 
 /** The set is recorded from here, or is over (what becomes of it then: lib/tracker-set.ts). */

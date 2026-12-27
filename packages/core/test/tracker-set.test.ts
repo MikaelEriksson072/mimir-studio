@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { newSet, trkSetMoved, trkSetResult, type TrkSet } from '../src/tracker/set';
-import { TrkEngine } from '../src/tracker/engine';
+import { NOT_TURNED, TrkEngine } from '../src/tracker/engine';
 import { trkCleanUp } from '../src/tracker/edit';
 import { trkTakeResult, trkTakeRows } from '../src/tracker/take';
 import { newInstrument, newPattern, newSong, rowOf, trkFrequencies, type TrkCell, type TrkSong } from '../src/tracker/song';
@@ -97,17 +97,17 @@ describe('the song changed while a set is recorded', () => {
 
 describe('the pitch wheel', () => {
   const f = trkFrequencies('pal'), hz = (e: TrkEngine, v: number) => e.regs[0][v * 7] | (e.regs[0][v * 7 + 1] << 8);
-  const run = (e: TrkEngine, n: number) => { for (let i = 0; i < n; i++) e.tick(); };
+  const run = (e: TrkEngine, n: number) => { for (let i = 0; i < n; i++) e.tick(); }, bend = (e: TrkEngine, by: number) => { e.knobs = { ...NOT_TURNED, bend: by }; };
   it('bends the notes played by hand, not the clips\'', () => {
     const e = new TrkEngine(song()); e.launchScene(0); run(e, 6);
-    e.noteOn(2, 49, 1); run(e, 2); e.bend(2); run(e, 1);
+    e.noteOn(2, 49, 1); run(e, 2); bend(e, 2); run(e, 1);
     expect(hz(e, 2)).toBeGreaterThan(f[50] - 3); expect(Math.abs(hz(e, 2) - f[50])).toBeLessThanOrEqual(3); expect(hz(e, 0)).toBe(f[36]);
-    e.bend(-2); run(e, 1); expect(Math.abs(hz(e, 2) - f[46])).toBeLessThanOrEqual(3);
-    e.bend(0); run(e, 1); expect(hz(e, 2)).toBe(f[48]);
+    bend(e, -2); run(e, 1); expect(Math.abs(hz(e, 2) - f[46])).toBeLessThanOrEqual(3);
+    bend(e, 0); run(e, 1); expect(hz(e, 2)).toBe(f[48]);
   });
   it('lets go of a voice as the clip plays on it again', () => {
     const e = new TrkEngine(song()); e.launchScene(0); run(e, 4);
-    e.bend(1); e.noteOn(0, 60, 1); run(e, 2); e.noteOff(0); expect(hz(e, 0)).not.toBe(f[59]);
+    bend(e, 1); e.noteOn(0, 60, 1); run(e, 2); e.noteOff(0); expect(hz(e, 0)).not.toBe(f[59]);
     run(e, 6 * 8); expect(hz(e, 0)).toBe(f[48]);
   });
 });

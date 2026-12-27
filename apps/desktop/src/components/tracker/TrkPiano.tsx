@@ -1,6 +1,6 @@
 /* A keyboard at the foot of SidTracker (spec 10.10), to play on with the mouse and to see on: the letters of the
  * computer's keys that play its notes, and what sounds in the colours of the voices. Beside it which voices the keys
- * play, the octave, and MIDI. Folded away (as it is in the live view until it is asked for) its settings stay, as the
+ * play, the octave, MIDI, and the two wheels. Folded away (as it is in the live view until it is asked for) its settings stay, as the
  * computer's keys play all the same. */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { noteName, NOTE_MAX, trkChannels } from '@mimir/core';
@@ -14,6 +14,7 @@ import { trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import { Icon } from '../../lib/icons';
 import { cx } from '../../lib/util';
 import { Learn } from './TrkLearn';
+import { TrkWheels } from './TrkWheels';
 
 export function TrkPiano() {
   const folded = useTracker(pianoOff), live = useTracker(s => s.view === 'live'), two = useTracker(s => s.song.sids === 2), midi = useTracker(s => s.midi);
@@ -27,7 +28,7 @@ export function TrkPiano() {
         <div className="trk-pno-row"><Octave /><Midi /><Learn /></div>
         <button className="icon-btn trk-pno-fold" aria-expanded={!folded} aria-label="Keyboard" title={folded ? 'Show the keyboard' : 'Fold the keyboard away (the computer\'s keys play all the same)'} onClick={() => foldPiano(!folded)}><Icon name={folded ? 'up' : 'down'} size={14} /></button>
       </div>
-      {!folded && <Keys />}
+      {!folded && <><TrkWheels /><Keys /></>}
     </section>
   );
 }

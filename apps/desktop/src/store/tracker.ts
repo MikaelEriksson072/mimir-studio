@@ -2,12 +2,12 @@
  * is set, and (useTrkNow, a store of its own as it changes sixty times a second) how the song that plays stands. It
  * lives beside the tab: the song plays on while another tab is shown. */
 import { create } from 'zustand';
-import { CMD, NOTE_MAX, NOTE_OFF, newSong, tidyRow, trkChannels, trkSetRows, trkSpanIn, trkVoices, type TrkRow, type TrkSong, type TrkSpan } from '@mimir/core';
+import { CMD, NOTE_MAX, NOTE_OFF, NOT_TURNED, newSong, tidyRow, trkChannels, trkSetRows, trkSpanIn, trkVoices, type TrkRow, type TrkSong, type TrkSpan, type TrkTurned } from '@mimir/core';
 import { trkDo, trkHooks, trkLatency, trkOther, trkSong, trkTell, trkVolume, type TrkNow } from '../lib/tracker-audio';
 import { startRows, TRK_STARTS, type TrkStart } from '../lib/tracker-clips';
 import { beforeClosing } from '../lib/closing';
 import { dropAside, keepSong, keptSong, type TrkAside } from '../lib/tracker-keep';
-import { tidyPairs, type TrkPair } from '../lib/tracker-learn';
+import { tidyPairs, TURN_WHO, type TrkPair, type TurnWho } from '../lib/tracker-learn';
 import { errorText, store } from '../lib/util';
 
 /** the columns of a channel's row: the note, the instrument's two digits, the command, its two digits */
@@ -26,20 +26,20 @@ interface TrkPrefs {
   /** live: when a clip starts */
   quantize: TrkStart;
   midi: boolean;
-  /** what the pads and knobs of a MIDI device were taught to do (lib/tracker-learn.ts) */
-  pairs: readonly TrkPair[];
+  /** what the wheels, knobs, pads and keys of a MIDI device do, and the voices that are bent by them (lib/tracker-learn.ts) */
+  pairs: readonly TrkPair[]; turnWho: TurnWho;
   /** live: a scene goes on to the next one by itself after its rows */
   goOn: boolean;
   /** the instrument's and the arrangement's height or width as they were drawn, px */
   sizes: Record<string, number>;
 }
 const PREFS = 'kr.tracker';
-const DEFAULTS: TrkPrefs = { view: 'edit', volume: 70, latency: 40, spread: 100, octave: 4, step: 1, follow: true, quantize: 'bar', midi: false, pairs: [], goOn: false, sizes: {} };
+const DEFAULTS: TrkPrefs = { view: 'edit', volume: 70, latency: 40, spread: 100, octave: 4, step: 1, follow: true, quantize: 'bar', midi: false, pairs: [], turnWho: 'mine', goOn: false, sizes: {} };
 const readPrefs = (): TrkPrefs => {
   const v = store.get<Partial<TrkPrefs>>(PREFS, {}) ?? {}, num = (x: unknown, lo: number, hi: number, or: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : or);
   return {
     view: TRK_VIEWS.find(x => x === v.view) ?? 'edit', volume: num(v.volume, 0, 100, 70), latency: num(v.latency, 10, 200, 40), spread: num(v.spread, 0, 100, 100), octave: num(v.octave, 0, 7, 4), step: num(v.step, 0, 16, 1),
-    follow: v.follow !== false, quantize: TRK_STARTS.find(q => q === v.quantize) ?? 'bar', midi: v.midi === true, pairs: tidyPairs(v.pairs), goOn: v.goOn === true, sizes: v.sizes && typeof v.sizes === 'object' ? v.sizes : {},
+    follow: v.follow !== false, quantize: TRK_STARTS.find(q => q === v.quantize) ?? 'bar', midi: v.midi === true, pairs: tidyPairs(v.pairs), turnWho: TURN_WHO.find(w => w === v.turnWho) ?? 'mine', goOn: v.goOn === true, sizes: v.sizes && typeof v.sizes === 'object' ? v.sizes : {},
   };
 };
 
@@ -118,8 +118,11 @@ let merging: Merging | null = null, holding = false, firm = false, keeping = 0;
 let ahead: TrackerState['future'] = [];
 /** the `merge` of what is changed by the handle that is held, and the change just before it in what can be undone */
 let owner: string | null = null, under: Merging | null = null;
-/** changes that come while a handle is drawn, and are not the drag's: the notes that are played, and the tempo tapped */
-const BESIDE = new Set(['played', 'tempo']);
+/** the end of the `merge` of what a knob of a MIDI device writes in the song (lib/tracker-turns.ts) */
+export const TURNED = ' turned';
+/** changes that come while a handle is drawn, and are not the drag's: the notes that are played, the tempo tapped, and what
+ *  a knob turns: the other hand is on it */
+const beside = (merge: string): boolean => merge === 'played' || merge === 'tempo' || merge.endsWith(TURNED);
 
 /**
  * The song changed: `f` gives the new one (the same object: nothing was done). `what` is what Undo says. Changes with
@@ -128,7 +131,7 @@ const BESIDE = new Set(['played', 'tempo']);
 export function edit(what: string, f: (s: TrkSong) => TrkSong, merge?: string, gap = 900): void {
   const st = trk(), song = f(st.song), t = performance.now(), on = (m: Merging | null): boolean => !!merge && m?.key === merge && t - m.at < gap;
   if (song === st.song) { if (merging && on(merging)) merging.at = t; return; }
-  if (holding && owner && merge && merge !== owner && BESIDE.has(merge) && st.past.length) {
+  if (holding && owner && merge && merge !== owner && beside(merge) && st.past.length) {
     // (a step of its own under the drag's, which is still the last one, and goes on as one. But where the drag has made a
     // pattern the numbers of the patterns are others without it: then it is a part of the drag's step)
     const past = st.past.slice(), drag = past.pop()!, base = drag.song.patterns.length === st.song.patterns.length ? f(drag.song) : drag.song;
@@ -139,7 +142,7 @@ export function edit(what: string, f: (s: TrkSong) => TrkSong, merge?: string, g
   }
   // (what is held goes on as one step however long the hand rests; the notes that are played are never what is held)
   const same = !!merge && merging?.key === merge && ((holding && merge !== 'played') || t - merging.at < gap) && st.past.length > 0;
-  if (holding && merge && merge !== owner && !BESIDE.has(merge)) { owner = merge; under = same ? null : merging; if (!same) ahead = st.future; }
+  if (holding && merge && merge !== owner && !beside(merge)) { owner = merge; under = same ? null : merging; if (!same) ahead = st.future; }
   merging = merge ? { key: merge, at: t } : null;
   put({ song, dirty: true, future: [], ...(same ? {} : { past: [...st.past.slice(-UNDO + 1), { song: st.song, what }] }), ...within(song) });
   told(song, st.song); keepSoon();
@@ -225,7 +228,7 @@ export function openTrkSong(song: TrkSong, name: string | null = null, dirty = f
   merging = owner = null; saved = dirty ? null : song;
   put({ song, name, path, dirty, past: [], future: [], scene: 0, cursor: { ch: 0, row: 0, col: 0 }, mark: null, ranges: {}, ins: 1, sample: 1, shows: 'instrument', muted: 0, armed: trk().song.sids === song.sids ? trk().armed : channelBits(trk().armed, trk().song, song), transpose: 0, problem: null });
   waits = null; useTrkNow.setState(STOPPED, true);
-  trkOther(song); trkTell({ t: 'quantize', rows: startRows(trk().quantize, song) }, { t: 'mute', mask: 0 }, { t: 'transpose', by: 0 }, { t: 'sweep', sweep: null }); keepSoon();
+  trkOther(song); trkTell({ t: 'quantize', rows: startRows(trk().quantize, song) }, { t: 'mute', mask: 0 }, { t: 'transpose', by: 0 }, { t: 'sweep', sweep: null }); turn(NOT_TURNED); keepSoon();
 }
 /** the song is in its file (`song`: as it was written; it can have been changed meanwhile) */
 export function savedTrkSong(name: string, path: string | null, song: TrkSong = trk().song): void { saved = song; put({ name, path, dirty: trk().song !== song }); keepSoon(); }
@@ -283,6 +286,12 @@ export function setPref<K extends keyof TrkPrefs>(key: K, value: TrkPrefs[K]): v
 }
 trkVolume(trk().volume); trkLatency(trk().latency);
 
+/** What the wheels and knobs of a MIDI device have turned (lib/tracker-turns.ts). It is no part of the state: a wheel says
+ *  where it is a hundred times a second, and nothing is drawn by this. */
+let turned: Readonly<TrkTurned> = NOT_TURNED;
+export const turnedNow = (): Readonly<TrkTurned> => turned;
+export function turn(t: Readonly<TrkTurned>): void { if (t === turned) return; turned = t; trkTell({ t: 'turn', turned: t }); }
+
 /** whether what is played by hand is written now */
 export const writing = (): boolean => { const st = trk(); return st.view === 'live' ? st.overdub : st.record; };
 /** the channels not heard */
@@ -294,7 +303,7 @@ export function solo(ch: number): void {
 }
 
 // ---- the transport --------------------------------------------------------------------------------------------------
-const settings = () => { const st = trk(); return [{ t: 'quantize', rows: startRows(st.quantize, st.song) }, { t: 'spread', spread: st.spread / 100 }, { t: 'mute', mask: st.muted }, { t: 'transpose', by: st.transpose }, { t: 'follow', on: st.goOn }] as const; };
+const settings = () => { const st = trk(); return [{ t: 'quantize', rows: startRows(st.quantize, st.song) }, { t: 'spread', spread: st.spread / 100 }, { t: 'mute', mask: st.muted }, { t: 'transpose', by: st.transpose }, { t: 'turn', turned }, { t: 'follow', on: st.goOn }] as const; };
 /** The song from its beginning, from the scene that is edited, or that scene alone round and round. `range`: only the rows of
  *  it that were picked for that, if some were. */
 export function playSong(from: 'start' | 'scene' | 'cursor' | 'loop' | 'range' = 'start'): void {

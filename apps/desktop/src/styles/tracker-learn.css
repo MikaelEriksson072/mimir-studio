@@ -1,4 +1,5 @@
-/* SidTracker's window for teaching a MIDI device (components/tracker/TrkLearn.tsx, spec 10.10): see tracker.css. */
+/* SidTracker's window for what a MIDI device does (components/tracker/TrkLearn.tsx and TrkTurns.tsx, spec 10.10): see
+ * tracker.css. */
 .trk-pno-learn { flex: none; height: 24px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 6px; background: transparent; color: var(--fg-2); font-size: 11.5px; cursor: pointer; white-space: nowrap; }
 .trk-pno-learn:hover { border-color: var(--fg-3); color: var(--fg); }
 .trk-pno.live .trk-pno-learn { height: 36px; border-radius: 8px; }
@@ -8,10 +9,38 @@
 .trk-pno:not(.folded) .trk-pno-row:has(.trk-pno-learn) .trk-pno-midi small { display: none; }
 .trk-pno:not(.folded) .trk-pno-learn { padding: 0 7px; }
 .modal.trk-learn { width: min(860px, 100%); }
+.trk-learn-parts { align-self: flex-start; }
+.trk-learn-parts button { height: 26px; padding: 0 14px; }
 .trk-learn .modal-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: hidden; }
 .trk-learn-say { flex: none; box-sizing: border-box; min-height: 54px; margin: 0; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel-2); line-height: 17px; }
 .trk-learn-say.on { border-color: var(--accent); }
 .trk-learn-say small { display: block; font-size: 11.5px; color: var(--fg-2); }
+.trk-learn-say .btn { margin-left: 10px; }
+
+/* its wheels and knobs: a row each, with a line from the least to the most, a hollow grip for all the way down and a full
+   one for all the way up */
+.trk-turns { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 0; }
+.trk-turns ul { margin: 0; padding: 0; list-style: none; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.trk-turn { display: grid; grid-template-columns: 190px 138px 98px minmax(110px, 1fr) 98px 24px; align-items: center; gap: 10px; min-height: 48px; padding: 0 2px 0 6px; }
+li.trk-turn + li.trk-turn { border-top: 1px solid var(--line); }
+.trk-turn.head { flex: none; min-height: 24px; padding-right: 12px; color: var(--fg-3); font-size: 11px; }
+.trk-turn.head span:nth-child(3), .trk-turn output.from { text-align: right; }
+.trk-turn-n { min-width: 0; line-height: 16px; }
+.trk-turn-n b, .trk-turn-n small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trk-turn-n b { font-size: 12.5px; font-weight: 600; }
+.trk-turn-n small { font-size: 11px; color: var(--fg-3); }
+.trk-turn output { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.trk-ends { position: relative; height: 32px; margin: 0 7px; cursor: pointer; touch-action: none; }
+.trk-ends::before { content: ''; position: absolute; left: -7px; right: -7px; top: 14px; height: 4px; border-radius: 2px; background: var(--line-2); }
+.trk-ends > i { position: absolute; pointer-events: none; }
+.trk-ends > .to-from { top: 14px; height: 4px; background: color-mix(in srgb, var(--accent) 65%, transparent); }
+.trk-ends > .song { top: 7px; bottom: 7px; width: 1px; background: var(--fg-3); }
+.trk-ends > .now { top: 12px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 2px var(--panel); }
+.trk-end { position: absolute; top: 9px; width: 14px; height: 14px; margin-left: -7px; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 50%; background: var(--panel); }
+.trk-end.to { background: var(--accent); }
+.trk-end:hover { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
+.trk-turn-who { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-left: 6px; font-size: 12px; color: var(--fg-2); }
+
 .trk-learn-main { display: flex; gap: 16px; min-height: 0; flex: 1; }
 .trk-learn-things { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
 .trk-learn-pads { display: grid; grid-template-columns: minmax(90px, 1.6fr) repeat(var(--n), minmax(0, 1fr)); gap: 4px; flex: none; }

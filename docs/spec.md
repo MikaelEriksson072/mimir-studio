@@ -201,8 +201,8 @@ mimir-studio/
 │     ├─ components/HwRegisterTip.tsx    rutan med ett I/O-registers bitar, en vektor eller en ROM-rutins parametrar i listningen (14.3)
 │     ├─ components/AsmEditorZones.tsx   bilderna av sprites/tecken och makrolistan i varje editor (den första och den delade) (10.7)
 │     ├─ components/ScreenEdit.tsx       skärmeditorn: fönstret där en textskärm ritas och skrivs, i debugläget och i ett Assembler-projekt (10.9)
-│     ├─ components/tracker/              SidTracker: fliken, mönstren, arrangemanget, livevyn, instrumentets ritbord, samplingarna, den inspelade spelningen, MIDI-inlärningen, export och import (10.10)
-│     ├─ store/tracker.ts, lib/tracker-*.ts   SidTracker: låten och dess steg, tangenterna, MIDI, inspelningen, den hållna låten, filerna, det som ritas (10.10)
+│     ├─ components/tracker/              SidTracker: fliken, mönstren, arrangemanget, livevyn, instrumentets ritbord, samplingarna, den inspelade spelningen, hjulen och MIDI-kontrollerna, export och import (10.10)
+│     ├─ store/tracker.ts, lib/tracker-*.ts   SidTracker: låten och dess steg, tangenterna, MIDI, det som vrids, inspelningen, den hållna låten, filerna, det som ritas (10.10)
 │     ├─ components/LibraryTracker.tsx, lib/tracker-library.ts   SidTracker i biblioteket: låtarna, instrumenten i sina mappar, hörda med ett tryck; markerade instrument till biblioteket (10.6)
 │     ├─ lib/mcp-tracker.ts        SidTrackers MCP-verktyg i fönstret: låten ändrad, spelad, mätt och dess filer (13.11)
 │     ├─ components/TabSound.tsx, lib/tab-keys.ts   flikens tecken att SidTracker spelar, med Stop, och tangenterna som är trackerns var fokus än står (10.10)
@@ -10050,12 +10050,35 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
 - **Från en annan flik**: låten spelar vidare när fliken lämnas. Tre staplar som rör sig står då i stället för flikens
   ikon (`TabSound.tsx`); pekaren på den visar rutan *SidTracker plays* med *Stop*, högerklick har *Stop SidTracker* och
   paletten *SidTracker: stop what plays*.
-- **MIDI** (`tracker-midi.ts`): ett klaviatur spelar det valda instrumentet, tonhöjdshjulet böjer det som spelas för hand
-  två halvtoner upp och ned (inte klippen, inte samplingarna, och det skrivs inte i låten), modhjulet är filtret tills det
-  är nere igen, och pedalen håller. *Learn…* (*Teach your MIDI device*, `TrkLearn.tsx`, `tracker-learn.ts`) lär en
-  kontrollers plattor och rattar vad de gör: klippen, scenerna, tyst, *Stop all*, *Record*, *Hold 1/2/4/8*, *Cutoff* och
-  *Resonance*. En kontroll gör en sak, och den som är lärd gör bara den; paren sparas med enhetens namn, för en enhet
-  har ett nytt nummer varje gång den sätts i. Noter skrivs bara medan fliken visas.
+- **MIDI** (`tracker-midi.ts`): ett klaviatur spelar det valda instrumentet och pedalen håller. Från början böjer
+  tonhöjdshjulet det som spelas för hand två halvtoner upp och ned, och modhjulet är filtret tills det är nere igen.
+  Noter skrivs bara medan fliken visas, och inte medan fönstret nedan är öppet.
+- **Vad hjul, rattar och plattor gör** bestäms i *Controls…* (*MIDI controls*, `TrkLearn.tsx`, `TrkTurns.tsx`,
+  `tracker-learn.ts`), två delar:
+  - *Wheels and knobs*: tonhöjdshjulet, modhjulet och efteranslaget (*Aftertouch*, för alla tangenter eller var för sig:
+    den som trycks hårdast gäller) står alltid där; en ratt eller ett reglage kommer i listan när det rörs. Var och en
+    vrider en sak: *Pitch bend* (±24 halvtoner), *Vibrato* (0–200 cent), *Pulse width* (±50 %), *Filter cutoff*, *Filter
+    resonance*, *Volume*, eller *Attack*, *Decay*, *Sustain*, *Release* på det valda instrumentet. Två grepp på en linje
+    sätter värdet längst ned och längst upp (förbi varandra: baklänges), och en prick går med kontrollen. Linjen ger små
+    böjningar mer plats (kvadratrot), annars ligger ±2 halvtoner på varandra.
+  - Tonhöjdshjulet och efteranslaget går tillbaka av sig själva, så de får bara det som **flyttas från där låten har
+    det**: böjning, vibrato, pulsbredd och filtret. Flera kontroller på samma sak läggs ihop. Det som i stället **ställs**
+    (filtret av modhjul eller ratt, volymen, höljet) är där kontrollen rördes sist.
+  - Böjning, vibrato och pulsbredd gäller *The notes you play* (först), *The voices the keys play* eller *All voices*.
+    Samplingar och steg med fast tonhöjd böjs inte, pulsen blir inte smalare än att den hörs, och ett instruments eget vibrato blir
+    större i sin egen takt. Filtret flyttas från låtens; där låten inte använder något går livevyns röster genom ett som
+    är vidöppet, så att det kommer in utan att höras.
+  - Bara höljet skrivs i låten (ett varv med ratten är ett steg för `Ctrl+Z`). Det som en ratt har lämnat vridet står i
+    raden högst upp (*Pulse width*); ett klick, eller `Esc` i livevyn, ger låten sitt eget igen.
+  - *Pads and keys*: klippen, scenerna, tyst, *Play*, *Stop all*, *Tap tempo*, *Record* och *Hold 1/2/4/8* lärs genom att
+    klicka på saken och trycka på plattan; nästa väljs av sig själv.
+  - En kontroll gör en sak, och den som är lärd gör bara den. Paren sparas med enhetens namn, för en enhet har ett nytt
+    nummer varje gång den sätts i; hjulen är desamma på alla enheter.
+- **Hjulen på skärmen** (`TrkWheels.tsx`): bredvid pianots tangenter står tonhöjdshjulet och modhjulet, som dras med musen
+  och gör det som enhetens gör, också utan MIDI och utan ett klaviatur inkopplat; de går med när enhetens egna rörs.
+  Högerklick öppnar fönstret.
+- I motorn är det `TrkTurned` (`TrkEngine.knobs`), ett lager som livefiltret: det finns inte i låten och inte i
+  6510-spelaren, och med allt på noll är registren desamma som utan.
 
 **En spelning som spelas in** (*Record the set*; `tracker-record.ts`, `tracker-set.ts`, `TrkTaken.tsx`, core `set.ts`
 och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som scener i låten.
@@ -10264,7 +10287,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   instrument, två anslag i samma rad och en annan sorts filter i enstaka rutor.
   Det är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
 - **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
-  inget; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, låtar för
+  inget; det som hjul och rattar gör skrivs inte i mönstren som kommandon; rattar utan ändar och 14-bitars kontroller
+  läses inte som sådana; kopierade rader stannar i trackern; importen visar bara hur länge den hållit på; täta rader med fart 3, låtar för
   två SID:ar och låtar med tonhöjdskurvor i flera röster kan ta över 30 rasterrader i 6510-spelaren (exporten säger hur
   många).
 - **Prövat**: core `tracker-engine.test.ts`, `tracker-roll.test.ts` (pianorullens ändringar på slumpade mönster: samma
@@ -10275,14 +10299,16 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   tonhöjdskurvor och glid under dem, 6510:an mot motorn, i Sindris C64 med samplingar), `tracker-import.test.ts`
   (tonhöjden mätt i cent, pulsbredden som den låter, styrkan mot SID:ens egna nivåer), `tracker-presets.test.ts`,
   `tracker-patch.test.ts`, `psid.test.ts`; appens `tracker-*.test.ts` (tangenterna, var fokus än är, workern och dess
-  inspelning, spelningens ljud och scener, MIDI, det hållna, filerna, det som ritas, effekternas tecken och handen i
+  inspelning, spelningens ljud och scener, MIDI, det som hjul och rattar vrider, det hållna, filerna, det som ritas, effekternas tecken och handen i
   pianorullen, också på 220 slumpade låtar), `save-parts.test.ts` och
   `sid-out.test.ts`; `e2e/sidtracker.spec.ts` (en ny låt och kortet; tangenterna med fokus utanför och stoppet från en
   annan flik; en låt skriven, spelad, formad med ett handtag, sparad, öppnad, exporterad som `.sid` och tagen tillbaka;
   pianorullen: noter ritade, gjorda längre, lagda på slaget och sedda bakom en annan röst; effekterna i den: en slide
   dragen, ett vibrato lagt, satt, flyttat och borttaget, en glidning, och knappen som döljer dem; livevyn; en spelning
   inspelad, dess `.wav` och dess scen; låten i biblioteket; en annans `.sid`; att MIDI får användas i den riktiga
-  appen, med eller utan ett klaviatur). Mot VICE 3.10 (reSID, 8580): demolåtens
+  appen, med eller utan ett klaviatur); `e2e/sidtracker-midi.spec.ts` (hjulen på skärmen, och ett låtsasklaviatur i
+  stället för ett riktigt: hjul och rattar satta till annat, plattor lärda, kvar efter en omstart; det som hörs läst ur
+  SID:ens register). Mot VICE 3.10 (reSID, 8580): demolåtens
   `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda med trackerns eget ljud: varje oktavband
   inom 0,2 dB. Tre nedskrivna låtar med tonhöjdskurvor som `.prg` (VICE:s `-sounddev dump`, varje skrivning till
   SID:en): samma register som motorn i alla 1 368 rutor, varav kurvorna ändrar upp till 604. Så också Rambo i 9 509

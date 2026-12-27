@@ -1,7 +1,7 @@
 /* SidTracker's bar (spec 10.10): the song's file and name, the transport and where the song is, the tempo, the three views,
  * what is typed with (octave and step), undo, the SIDs and the sound's volume. One row at any width: what a narrow
  * window has no room for is in the box of the last button. The dialogs of the song's file are drawn from here too. */
-import React, { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isSidAddress, trkBpm, trkSetSids, type TrkSong } from '@mimir/core';
 import { do_, edit, editDone, loopSong, playSong, redo, setPref, stopSong, trk, undo, useTracker, useTrkNow, type TrkView } from '../../store/tracker';
 import { trkDry, trkScope } from '../../lib/tracker-audio';
@@ -11,10 +11,12 @@ import { atWork } from '../../lib/tracker-clips';
 import { addTrkToLibrary, exportTrk, newTrk, openTrk, openTrkDemo, openTrkRecent, pickSid, saveTrk, saveTrkAs, showTrkInfo, trkDesktop, useTrkFiles } from '../../lib/tracker-files';
 import { addSongToLibrary } from '../../lib/tracker-library';
 import { Icon, type IconName } from '../../lib/icons';
+import { movedBy, TURNS } from '../../lib/tracker-learn';
 import { sweepOff, transposeTo, useLive } from '../../lib/tracker-perform';
 import { rangeNow, sayRange } from '../../lib/tracker-range';
 import { goView } from '../../lib/tracker-roll';
 import { showTrkMcp, useTrkMcp } from '../../lib/tracker-mcp';
+import { knobsBack, useTurns } from '../../lib/tracker-turns';
 import { followSong, useAway } from '../../lib/tracker-typing';
 import { backToKeys, onePress, putAway, trkUi } from '../../lib/tracker-ui';
 import type { MenuItem } from '../../lib/types';
@@ -237,12 +239,15 @@ function Tempo() {
   );
 }
 
-/** Outside Live, what was left on by hand there and is heard here too: the pitch, and a filter that stays. Pressed, the song has its own again. */
+/** What was left on by hand and is heard: what a knob of a MIDI device has turned (a wheel is not left: it is moved as one
+ *  plays), and outside Live the pitch and a filter that stays, which are seen there. Pressed, the song has its own again. */
 function ByHand() {
-  const live = useTracker(s => s.view === 'live'), by = useTracker(s => s.transpose), filter = useLive(s => s.sweeping);
-  if (live || (!by && !filter)) return null;
-  const pitch = by ? `Pitch ${by > 0 ? '+' : '−'}${Math.abs(by)}` : '', text = pitch && filter ? `${pitch}, filter` : pitch || 'Filter held';
-  return <button className="trk-byhand" title={`Set by hand in Live, and heard here too: ${[by && `the notes moved ${Math.abs(by)} ${Math.abs(by) === 1 ? 'semitone' : 'semitones'} ${by > 0 ? 'up' : 'down'}`, filter && 'a filter that stays'].filter(Boolean).join(' and ')}. Click: as the song has it`} onClick={() => { sweepOff(true); transposeTo(0); backToKeys(); }}><span>{text}</span><Icon name="x" size={11} /></button>;
+  const live = useTracker(s => s.view === 'live'), by = useTracker(s => s.transpose), filter = useLive(s => s.sweeping), at = useTurns(s => s.at), pairs = useTracker(s => s.pairs);
+  const turned = useMemo(() => Object.keys(movedBy(pairs, at, true)).map(d => TURNS.find(t => t.does === d)!.name.toLowerCase()), [pairs, at]);
+  const pitch = !live && by !== 0, held = !live && filter, short = [pitch && `Pitch ${by > 0 ? '+' : '−'}${Math.abs(by)}`, held && 'filter', ...turned].filter((x): x is string => !!x);
+  if (!short.length) return null;
+  const text = short.length > 1 ? short.join(', ') : held ? 'Filter held' : short[0], what = [pitch && `the notes moved ${Math.abs(by)} ${Math.abs(by) === 1 ? 'semitone' : 'semitones'} ${by > 0 ? 'up' : 'down'}`, held && 'a filter that stays', ...turned.map(t => `the ${t}`)].filter(Boolean);
+  return <button className="trk-byhand" title={`Set by hand, and not in the song: ${what.join(', ')}. Click: as the song has it`} onClick={() => { if (!live) { sweepOff(true); transposeTo(0); } knobsBack(); backToKeys(); }}><span>{text[0].toUpperCase() + text.slice(1)}</span><Icon name="x" size={11} /></button>;
 }
 
 // ---- the three views ------------------------------------------------------------------------------------------------

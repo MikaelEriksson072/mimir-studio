@@ -97,7 +97,7 @@ function shut(): void {
   worker?.terminate(); void ctx?.close().catch(() => undefined);
   ctx = null; node = null; gain = null; meter = null; worker = null; starting = null; sent = null; asleep = false; untaken = 0;
   // (the set that was recorded is there as far as it had come)
-  while (taking.length) setOver({ filter: false, tempo: false, bend: false });
+  while (taking.length) setOver({ filter: false, tempo: false, bend: false, vibrato: false, pulse: false });
   if (playing) { playing = false; sidHush(false); }
   hooks?.gone();
 }

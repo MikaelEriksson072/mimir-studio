@@ -63,8 +63,8 @@ the title bar, and it saves as one PDF.
   are typed in rows or drawn in a piano roll, where the other voices are shaded behind and *Quantize* puts them on the
   beat, and the song's scenes are clips to start, mute and loop on stage, with the filter and the pitch under your
   hands. A set is recorded as it was heard, to save as a `.wav`, and as scenes of the song. One SID or two, samples
-  through the volume register, a MIDI keyboard whose pads and knobs you teach what to do, and `.sid` files written and
-  read, also other people's.
+  through the volume register, a MIDI keyboard whose wheels, knobs and pads do what you set them to, and `.sid` files
+  written and read, also other people's.
 - **A screen editor** for the C64's text screen: draw and type 40 × 25 characters with the character set and the 16
   colours. In an Assembler project the screen is source (`.byte` rows under a label, written back as you apply);
   while debugging it is the machine's own screen, written as you draw, and the colours the program changes with the

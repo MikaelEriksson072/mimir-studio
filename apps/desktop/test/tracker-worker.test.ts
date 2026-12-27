@@ -1,7 +1,7 @@
 /* SidTracker's worker (spec 10.10, workers/tracker.worker.ts), run here with a sound output of our own: the notes by hand
  * told with their rows, a set that is recorded handed over in parts, its rows and its sound, and an error in the player. */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { newSong, NOTE_OFF, tidySong, TrkPlayer, trkPatch, type TrkSong } from '@mimir/core';
+import { newSong, NOT_TURNED, NOTE_OFF, tidySong, TrkPlayer, trkPatch, type TrkSong } from '@mimir/core';
 import type { TrkDo, TrkNow, TrkWorkerIn, TrkWorkerOut } from '../src/workers/tracker.worker';
 
 const RATE = 48_000, FRAME = RATE / 50;
@@ -160,9 +160,9 @@ describe('a set that is recorded', () => {
   });
   it('says what was moved by hand beside the notes', () => {
     tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(20);
-    tell({ t: 'sweep', sweep: { cutoff: 100, resonance: 3, mode: 1, voices: 7 } }); tell({ t: 'sweep', sweep: null }); tell({ t: 'bend', by: 1 }); tell({ t: 'bend', by: 0 }); run(200);
+    tell({ t: 'sweep', sweep: { cutoff: 100, resonance: 3, mode: 1, voices: 7 } }); tell({ t: 'sweep', sweep: null }); tell({ t: 'turn', turned: { ...NOT_TURNED, bend: 1 } }); tell({ t: 'turn', turned: NOT_TURNED }); run(200);
     tell({ t: 'take', on: false }); run(100);
-    expect(over()!.over).toMatchObject({ filter: true, tempo: false, bend: true });
+    expect(over()!.over).toMatchObject({ filter: true, tempo: false, bend: true, vibrato: false, pulse: false });
   });
   const ats = () => takes().flatMap(t => t.rows).map(r => r[0].at);
   const renumber = () => { const was = song(); tell({ t: 'song', patch: trkPatch(was, { ...was, instruments: [...was.instruments] }), moved: true }); };
@@ -189,8 +189,14 @@ describe('a set that is recorded', () => {
     const last = over()!; expect(last.hand[0]).toMatchObject({ row: last.over!.rows - 1, note: 60 });
   });
   it('says that the notes were bent when the wheel was turned already as it began', () => {
-    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'bend', by: 2 }); tell({ t: 'take', on: true }); run(200); tell({ t: 'take', on: false }); run(100);
-    expect(over()!.over).toMatchObject({ bend: true });
+    tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'turn', turned: { ...NOT_TURNED, bend: 2 } }); tell({ t: 'take', on: true }); run(200); tell({ t: 'take', on: false }); run(100);
+    expect(over()!.over).toMatchObject({ bend: true, filter: false });
+  });
+  it('says of the vibrato, the pulse width and a filter that is moved from where the song has it, too', () => {
+    const by = (turned: object) => { said = []; tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(20); tell({ t: 'turn', turned: { ...NOT_TURNED, ...turned } }); run(5); tell({ t: 'turn', turned: NOT_TURNED }); run(100); tell({ t: 'take', on: false }); run(100); return over()!.over; };
+    expect(by({ vibrato: 0.5 })).toMatchObject({ vibrato: true, bend: false, pulse: false, filter: false });
+    expect(by({ pulse: -100 })).toMatchObject({ vibrato: false, bend: false, pulse: true, filter: false });
+    expect(by({ cutoff: -100 })).toMatchObject({ filter: true, bend: false }); expect(by({ resonance: 3 })).toMatchObject({ filter: true, pulse: false });
   });
   it('has the rows before a change of the song\'s numbers told before it', () => {
     tell({ t: 'play', scene: 0, row: 0, loop: true }); tell({ t: 'take', on: true }); run(60);
