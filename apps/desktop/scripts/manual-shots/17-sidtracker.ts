@@ -94,6 +94,23 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'sidtracker-follow',
+    start: 'empty',
+    setup: async ({ page }) => {
+      await demoSong(page);
+      await playScene(page, 1, 1);
+      await page.locator('.trk-ar-scene[data-scene="4"]').click({ position: { x: 60, y: 14 } });
+      await page.locator('.trk-refollow').waitFor({ timeout: 5000 });
+      await page.waitForTimeout(700);
+    },
+    area: page => [page.locator('.trk-ar'), page.locator('.trk-pat')],
+    callouts: [
+      { at: page => page.locator('.trk-ar-scene[data-scene="0"] .trk-ar-name').first(), place: 'right' },
+      { at: page => page.locator('.trk-ar-scene[data-scene="4"] .trk-ar-name').first(), place: 'right' },
+      { at: page => page.locator('.trk-refollow'), place: 'left' },
+    ],
+  },
+  {
     // (the server off, as the app comes: nothing is started)
     name: 'sidtracker-mcp',
     start: 'empty',
@@ -229,6 +246,28 @@ export const SHOTS: Shot[] = [
       page => page.locator('.trk-panel.p-filter'),
       page => page.locator('.trk-panel.p-bend'),
       page => page.locator('.trk-panel.p-vib'),
+    ],
+  },
+  {
+    name: 'sidtracker-marked',
+    start: 'empty',
+    setup: async ({ page }) => {
+      await demoSong(page);
+      const row = (n: string) => page.getByRole('listbox', { name: 'Instruments' }).getByRole('option', { name: new RegExp(`^${n} `) });
+      await row('01').click();
+      for (const n of ['04', '05', '08']) await row(n).click({ modifiers: ['Control'] });
+      await page.locator('.toast').first().waitFor({ state: 'detached', timeout: 20_000 }).catch(() => undefined);
+      await row('01').scrollIntoViewIfNeeded();
+      await page.mouse.move(700, 20);
+      await page.waitForTimeout(700);
+    },
+    area: page => page.locator('.trk-ins'),
+    pad: 28,
+    callouts: [
+      { at: page => page.locator('.trk-ins-row.marked').nth(1), place: 'left' },
+      { at: page => page.locator('.trk-ins-marked [role=status]'), place: 'bottom' },
+      { at: page => page.locator('.trk-ins-marked').getByRole('button', { name: 'Add to library' }), place: 'top' },
+      { at: page => page.locator('.trk-ins-marked').getByRole('button', { name: 'Unmark the instruments' }), place: 'right' },
     ],
   },
   {

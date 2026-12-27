@@ -106,7 +106,8 @@ callouts:
 8. **Edit**, **Piano roll** and **Live** — the three views (`F3`: the next one, `Shift+F3`: the one before).
 9. **Octave** — the octave of the lower row of keys, 0 to 7.
 10. **Step** — how many rows the cursor goes down after a note, 0 to 16.
-11. **Follow the song** — the patterns follow what plays. Click it off to work in one place while the song goes on.
+11. **Follow the song** (`F8`) — lit, the view goes along with what plays. In orange, it stays while the song plays on:
+    click it to go along again. See [Follow the song](#follow-the-song).
 12. **Undo** and **Redo** — their tips say what they take back. The last 300 changes can be undone.
 13. **The SIDs** — one or two, the model of each, and PAL or NTSC. See [Two SIDs](#two-sids).
 14. **The volume** — the volume in Mimir and a level meter. It is not a part of the song.
@@ -115,6 +116,33 @@ callouts:
 The loudspeaker, **Sound**, has the same volume, the **Delay** from a key to its sound, and with two SIDs their
 **Width**. A short delay is best to play by hand. If the sound crackles, make it longer. In a narrow window some of the
 bar's parts are in **More**.
+
+### Follow the song
+
+As the song plays, **Edit** and the **Piano roll** go along with it, from scene to scene. When you click another scene, or
+a row or a note, the view stays there so that you can work in it, and the song plays on. An orange button at the foot then
+says where the song is.
+
+<!-- shot: sidtracker-follow
+setup: as sidtracker-window, scene 1 played, then a click on scene 5
+area: the scenes and the patterns
+callouts:
+1. the scene that plays
+2. the scene that is shown
+3. back to the song
+-->
+![Scene 5 is shown while scene 1 plays, and the button Follow the song says so](images/sidtracker-follow.png)
+
+1. **The scene that plays** — its number is orange. Click the scene, and the view goes along with the song again.
+2. **The scene that is shown** — it has the frame.
+3. **Follow the song** — click it, or press `F8`, to go along again.
+
+**Follow the song** in the bar does the same. It is lit as long as the view goes along; press it then, or `F8`, to stay
+where you are. It also goes along again when you play from somewhere: from the start (`F1`), from a scene or from the
+cursor.
+
+In the piano roll `Space` plays the scene that is shown round and round, so the song does not go on to the next one.
+Press `F1` or `F2` to hear the song go on, or turn **Loop the scene** off in the bar.
 
 ### The AI client beside the song
 
@@ -457,7 +485,7 @@ A slide can only go so far in a short time. When it does not come all the way, t
 ### Play as you draw
 
 - `Space` plays the scene round and round, and the view goes along, a page at a time. As soon as you click in it, it
-  stays where you are. **Back to the song** lets it go along again.
+  stays where you are. **Follow the song** (`F8`) lets it go along again.
 - With **Write notes** (`F4`) on, what you play on the keys while the song goes is written where it sounds. A voice with
   no pattern gets one. With the song stopped a note is written at the line, which goes on by its length.
 - `1`, `=` or `CapsLock` ends the note at the line, and `Backspace` takes the one before the line away.
@@ -499,7 +527,8 @@ callouts:
 5. **The way round** — where the song goes on after its last scene. Drag the arrow to another scene, or past the last
    one to let the song end.
 
-A click on a scene shows it in the patterns. With the scenes focused, `Insert` makes a new scene, `Ctrl+D` duplicates
+A click on a scene shows it in the patterns. While the song plays the view then stays at that scene, until you click the
+scene that plays or press `F8`: see [Follow the song](#follow-the-song). With the scenes focused, `Insert` makes a new scene, `Ctrl+D` duplicates
 the scene, `Alt+↑` and `Alt+↓` move it, and `+` and `−` move the picked pattern a semitone.
 
 A quick way to build a song: make one scene that sounds good, duplicate it, and give the copy other patterns for one or
@@ -512,10 +541,38 @@ The list at the right has the song's instruments, up to 255, and its samples, up
 - **Click** an instrument to play and write with it, and to show it in the designer. **Hold it down** to hear it.
 - **Double-click** its name (or `F2`) to rename it. Drag it to move it; the song is changed to match.
 - **Right-click** it for **Duplicate**, **Use this instrument in the marked rows**, **Replace with a ready-made
-  sound…**, **Save as a file (.mins)…** and **Delete**.
+  sound…**, **Add to library**, **Save as a file (.mins)…** and **Delete**.
 - The number lights in the voice's colour while the instrument sounds.
 - The arrow over the list moves it to the left side, next to the scenes, and back again. It is the same in all three
   views. The button after the arrow folds the list to a strip.
+
+### Several instruments at once
+
+You can mark several instruments, to put them in Mimir's [library](05-graphics-memory-library.md#sidtrackers-songs-and-instruments)
+in one go and use them in other songs.
+
+<!-- shot: sidtracker-marked
+setup: as sidtracker-window, stopped; the bass clicked, the kick, the snare and the minor stab marked with Ctrl+click
+area: the instruments
+callouts:
+1. a marked instrument
+2. how many are marked
+3. Add to library
+4. Unmark
+-->
+![The list of instruments with four of them marked, and the row under it with Add to library](images/sidtracker-marked.png)
+
+1. **Mark them** — `Ctrl`+click marks one more, or takes a mark away. `Shift`+click marks all from the last one to
+   the one you click. `Ctrl+A` in the list marks all of them.
+2. **How many** are marked.
+3. **Add to library** — puts them there, each in the folder of its kind of sound: **Bass**, **Lead**, **Drums** and so
+   on. A message says how many went where. One whose kind Mimir cannot tell goes in **Unsorted**; you can move it in the
+   library.
+4. **×** (`Esc`, or a click on an instrument) — takes the marks away.
+
+Right-click a marked instrument to add or delete all that are marked. `Delete` deletes them; `Ctrl+Z` brings them back.
+
+To use an instrument of the library in the song that is open, double-click it in the **Library** tab.
 
 ### Ready-made sounds
 
@@ -971,10 +1028,12 @@ callouts:
 - Drop any of them on the SidTracker tab. A `.mtrk` or a `.mins` can be dropped anywhere in Mimir, or opened from the
   [file manager](12-file-manager.md).
 - **File → Open recent** has the songs you had open last.
-- **File → Add to library** puts the song, as it is now, among the SIDs of the
-  [library](05-graphics-memory-library.md#the-library), as a `.sid`. There it can be played, and opened here again with
-  **Open in SidTracker**. Save it as a `.mtrk` too: a `.sid` does not have the names of the patterns, scenes and
-  instruments.
+- **File → Add to library** puts the song in the
+  [library](05-graphics-memory-library.md#sidtrackers-songs-and-instruments), among SidTracker's songs, and **Save** writes
+  it there from then on. A song that has a file of its own keeps it: the library gets a copy.
+- **File → Add to library as a .sid** puts the song, as it is now, among the library's SIDs, where it can be in a
+  playlist and in programs of the Assembler. It can be opened here again, but a `.sid` does not have the names of the
+  patterns, scenes and instruments.
 - Mimir keeps the song that is open, changes and all, so it is there at the next start even if you never saved it. It
   keeps one song: before another takes its place, it asks **Save the song first?**
 
@@ -989,6 +1048,7 @@ palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work
 |---|---|
 | `Space` | play, stop |
 | `F3` / `Shift+F3` | the next / previous view: Edit, Piano roll, Live |
+| `F8` | in Edit and the piano roll: follow the song as it plays, or stay |
 | `Z` … `M`, `Q` … `P` | play notes |
 | `,` / `.` | an octave down / up |
 | `Shift+1` … `Shift+4` | mute a channel (to `Shift+7` with two SIDs) |

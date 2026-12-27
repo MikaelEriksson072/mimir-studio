@@ -1,7 +1,7 @@
 /* The library (spec 10.6) as the window has it: what the main process read from its folder, the item shown, and the
- * Library tab's kind and search. The files are the main process's; this asks it again after each change. */
+ * Library tab's kind, folder and search. The files are the main process's; this asks it again after each change. */
 import { create } from 'zustand';
-import { addPlaylist, addPlaylistTunes, newPlaylistName, type LibraryItem, type LibraryKind, type LibraryPlaylist } from '@mimir/core';
+import { addPlaylist, addPlaylistTunes, libraryFolderOf, libraryPlace, newPlaylistName, type LibraryItem, type LibraryKind, type LibraryPlaylist } from '@mimir/core';
 import type { LibraryAddRequest, LibraryChangeResult, LibraryFileRequest, LibraryImportResult, LibraryListing, LibraryUpdateRequest } from '../../shared/ipc';
 
 const kr = typeof window !== 'undefined' ? window.kr : undefined;
@@ -19,10 +19,12 @@ interface LibraryState {
   selected: LibraryRef | null;
   /** the kind the Library tab lists (all: every kind; playlists: the playlists of its SIDs) */
   kind: LibraryKind | 'all' | 'playlists';
+  /** the folder of the instruments listed (null: all of them) */
+  folder: string | null;
   /** the playlist the tab shows the tunes of, by its name */
   playlist: string | null;
   q: string;
-  set: (s: Partial<Pick<LibraryState, 'selected' | 'kind' | 'q' | 'playlist'>>) => void;
+  set: (s: Partial<Pick<LibraryState, 'selected' | 'kind' | 'q' | 'folder' | 'playlist'>>) => void;
   /** the folder read again */
   load: () => Promise<void>;
   add: (req: LibraryAddRequest) => Promise<LibraryChangeResult>;
@@ -39,7 +41,7 @@ interface LibraryState {
 let editing: Promise<void> = Promise.resolve();
 
 export const useLibrary = create<LibraryState>((set, get) => ({
-  listing: null, loading: false, error: null, selected: null, kind: 'all', q: '', playlist: null,
+  listing: null, loading: false, error: null, selected: null, kind: 'all', q: '', folder: null, playlist: null,
   set: s => set(s),
   load: async () => {
     if (!kr) return;
@@ -101,6 +103,14 @@ export async function addToPlaylist(item: LibraryItem, name: string | null, song
   });
   if (!added) return { text: `${item.name} is in the playlist ${to} already`, added: false, playlist: to };
   return { text: made ? `${item.name} is in the new playlist ${to}: the Library tab's Playlists renames it` : `${item.name} is in the playlist ${to} (${n === 1 ? 'its first tune' : `${n} tunes`})`, added: true, playlist: to };
+}
+
+/** An instrument of the library moved to the folder of another kind of sound (Lead, Drums …). What to say of it; null: it
+ *  is there already. Throws what the library says when it cannot be moved. */
+export async function moveInstrument(item: Pick<LibraryItem, 'kind' | 'file' | 'name'>, folder: string): Promise<string | null> {
+  if (libraryFolderOf(item.file) === folder && item.file.includes('/')) return null;
+  const r = await useLibrary.getState().update({ kind: item.kind, file: item.file, folder });
+  return `${item.name} is among the library's ${folder} now: ${libraryPlace(r.item.kind, r.item.file)}`;
 }
 
 /** the item `ref` names, when the library has it */

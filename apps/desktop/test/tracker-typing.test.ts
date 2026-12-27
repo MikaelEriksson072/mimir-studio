@@ -9,7 +9,7 @@ import type { KeyboardEvent as RKeyboardEvent } from 'react';
 import { CMD, NOTE_OFF, TRK_COMMANDS, TrkEngine, emptyRow, isEmptyRow, newPattern, newScene, newSong, noteOf, type TrkRow, type TrkSong } from '@mimir/core';
 import { edit, openTrkSong, placeIn, trk, undo, useTrkNow } from '../src/store/tracker';
 import { songLength } from '../src/lib/tracker-length';
-import { CMD_GROUPS, CMD_PARTS, CMD_WORDS, cmdDefault, colAt, followSound, insAt, isQuiet, isUntouched, leavesVoice, notePicture, patternKey, picNotes, picSpan, pickVoice, sayArg, soundingAt, stepCol, stepRow, transposePattern, typeNote, useTrkEdit, voiceSound, withCmd, withDigit, type SongPlace } from '../src/lib/tracker-typing';
+import { CMD_GROUPS, CMD_PARTS, CMD_WORDS, alongSong, clickScene, cmdDefault, colAt, followSong, followSound, following, goScene, insAt, isQuiet, isUntouched, leavesVoice, notePicture, patternKey, picNotes, picSpan, pickVoice, sayArg, songPlaces, soundingAt, stepCol, stepRow, transposePattern, typeNote, useTrkEdit, voiceSound, withCmd, withDigit, type SongPlace } from '../src/lib/tracker-typing';
 
 const C4 = noteOf('C-4')!;
 const key = (k: string, o: Partial<{ ctrl: boolean; shift: boolean; alt: boolean; code: string; repeat: boolean }> = {}) => patternKey({ key: k, code: o.code ?? '', ctrlKey: !!o.ctrl, metaKey: false, shiftKey: !!o.shift, altKey: !!o.alt, repeat: !!o.repeat, preventDefault: () => undefined, stopPropagation: () => undefined } as unknown as RKeyboardEvent);
@@ -138,6 +138,50 @@ describe('while the song plays', () => {
     for (const k of [() => key('4'), () => key('Delete'), () => key('Insert'), () => key('Backspace'), () => key('ArrowUp', { ctrl: true }), () => key('d', { ctrl: true })]) { useTrkEdit.setState({ free: false }); cursor(0, 4, 3); k(); expect(free()).toBe(true); }
   });
   it('goes on when what is marked is changed', () => { cursor(0, 4); key('a', { ctrl: true }); key('ArrowUp', { ctrl: true }); key('c', { ctrl: true }); expect(free()).toBe(false); expect(at(0, 0).note).toBe(C4 + 1); });
+
+  /** the song is heard at a row, so many seconds after it was started */
+  const heard = (scene: number, row: number, seconds: number) => useTrkNow.setState({ mode: 'song', scene, row: row + 1, count: 6, seconds, ended: false, loop: false });
+  const shown = () => [trk().scene, trk().cursor.row];
+  it('one press is enough for the way back, let go of by hand or with Follow off', () => {
+    heard(0, 3, 1);
+    const along = alongSong(() => undefined);
+    expect(shown()).toEqual([0, 3]);
+    goScene(1); expect(following()).toBe(false); heard(0, 4, 1.1); expect(shown()).toEqual([1, 3]);
+    followSong(); expect(following()).toBe(true); heard(0, 5, 1.2); expect(shown()).toEqual([0, 5]);
+    // (pressed as it goes along it is turned off, and pressed once more it goes along: it was let go of meanwhile, too)
+    followSong(); expect([following(), trk().follow]).toEqual([false, false]); goScene(1); heard(0, 6, 1.3); expect(shown()).toEqual([1, 5]);
+    followSong(); expect([following(), trk().follow]).toEqual([true, true]); heard(0, 7, 1.4); expect(shown()).toEqual([0, 7]);
+    goScene(1); trk().set({ follow: false }); followSong(true); expect(following()).toBe(true);
+    along.off();
+  });
+  it('stopped, Follow is turned off and on', () => { useTrkNow.setState({ mode: 'stop' }); followSong(); expect(trk().follow).toBe(false); followSong(); expect(trk().follow).toBe(true); });
+  it('the scene that plays is the way back when it is clicked, but not a scene that is only passed', () => {
+    heard(0, 3, 1);
+    clickScene(1, false); expect(following()).toBe(false);
+    clickScene(1, true); expect(following()).toBe(false);
+    clickScene(0, true); expect(following()).toBe(true);
+    clickScene(0, true); expect(following()).toBe(true);
+    goScene(1); goScene(0); expect(following()).toBe(false);
+    trk().set({ follow: false }); clickScene(1, false); clickScene(0, true); expect(following()).toBe(false);
+  });
+  it('played from somewhere else it takes the editor along, once that is heard and not before', () => {
+    heard(0, 20, 4);
+    const along = alongSong(() => undefined), was: number[][] = [];
+    goScene(1); expect(free()).toBe(true);
+    // (what was made before is heard for a moment more)
+    heard(0, 21, 4.1); was.push(shown());
+    useTrkNow.setState({ scene: 1, row: 1, count: 6, seconds: 0.02 }); was.push(shown());
+    expect(was).toEqual([[1, 15], [1, 0]]); expect(free()).toBe(false);
+    goScene(0); heard(1, 5, 0.5); expect(shown()[0]).toBe(0);
+    along.off();
+  });
+  it('the scene before the one it is played from has not sounded', () => {
+    const place = songPlaces(), n = useTrkNow.getState(), s = trk().song, now = (scene: number, row: number, count: number, seconds: number) => place({ ...n, mode: 'song', scene, row, count, seconds, loop: false, ended: false }, s);
+    expect(now(1, 9, 6, 5)).toEqual({ scene: 1, row: 8 });
+    expect(now(1, 0, 6, 0)).toBeNull(); expect(now(1, 1, 6, 0.02)).toEqual({ scene: 1, row: 0 });
+    // (gone on to by itself, the one before sounds until its first row does)
+    expect(now(0, 31, 6, 1)).toEqual({ scene: 0, row: 30 }); expect(now(1, 0, 6, 1.1)).toEqual({ scene: 0, row: 31 });
+  });
 });
 
 it('a pattern is transposed whole, also where its scene is shorter, and what is not a note is left', () => {

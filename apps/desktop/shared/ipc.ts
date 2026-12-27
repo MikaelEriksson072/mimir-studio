@@ -692,9 +692,9 @@ export interface GitCompareResult { range: GitRange; files: GitRangeFile[] }
 export interface GitInitOutcome { ok: boolean; root: string; nested: string | null; message: string }
 
 /* ---------------------------------------------------------------------
- * The library (spec 10.6): the SID music, sprites and charsets the user added, in the library's folder (Settings →
- * General → Library folder; a folder for each kind and library.json). The renderer names a file by its kind and its
- * plain name in that kind's folder, never by a path.
+ * The library (spec 10.6): the SID music, sprites, charsets and the rest the user added, in the library's folder
+ * (Settings → General → Library folder; a folder for each kind and library.json). The renderer names a file by its kind
+ * and its plain name in that kind's folder, never by a path; an instrument's with the folder it is sorted in, "Lead/Acid.mins".
  * --------------------------------------------------------------------- */
 
 /** the library's folder of scripts (spec 10.3) and its files: each a script, its name and its text (script-file.ts) */
@@ -703,8 +703,8 @@ export interface ScriptsListing { dir: string; files: { file: string; text: stri
 export interface LibraryListing { dir: string; exists: boolean; items: LibraryItem[]; /** the playlists of its SIDs (playlists.json) */ playlists: LibraryPlaylist[] }
 /** a file for the library: its kind, the name its file gets without the extension (made unique in the folder), its
  *  bytes as the file has them (a .sid, raw sprites, a charset with its load address, a picture in `format`) and what
- *  library.json keeps */
-export interface LibraryAddRequest { kind: LibraryKind; stem: string; format?: ConvFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from' | 'mc' | 'colors' | 'digi' | 'busy' | 'row' | 'as' | 'media'> }
+ *  library.json keeps; `folder`: the one an instrument is sorted in (Lead, Drums …; not given: Unsorted) */
+export interface LibraryAddRequest { kind: LibraryKind; stem: string; folder?: string; format?: ConvFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from' | 'mc' | 'colors' | 'digi' | 'busy' | 'row' | 'as' | 'media'> }
 /** files put in the library in one go (the Library tab's Import): the most of them, the files added (as the listing
  *  names them), those that could not be written with why, and the library after them */
 export const LIBRARY_IMPORT_MAX = 256;
@@ -714,8 +714,8 @@ export interface LibraryImportResult { added: LibraryFileRequest[]; failed: { na
 export interface LibraryFileRequest { kind: LibraryKind; file: string }
 /** a file of the library changed: `name` its name (a .sid's too), `stem` the file renamed to it (made unique in the
  *  folder), `mc` and `colors` how it is drawn; a colour table's `row`, its colours a row (null: it is one row), and a
- *  table's `as`, how its values are written */
-export interface LibraryUpdateRequest extends LibraryFileRequest { name?: string; stem?: string; mc?: boolean; colors?: LibraryColors; row?: number | null; as?: AsmDataAs }
+ *  table's `as`, how its values are written; `folder`: an instrument moved to the folder of another kind of sound */
+export interface LibraryUpdateRequest extends LibraryFileRequest { name?: string; stem?: string; folder?: string; mc?: boolean; colors?: LibraryColors; row?: number | null; as?: AsmDataAs }
 /** the file added or changed, and the library after it */
 export interface LibraryChangeResult { item: LibraryItem; listing: LibraryListing }
 /** the file manager at a file of the library, or at its folder (a kind's, or the library's) */

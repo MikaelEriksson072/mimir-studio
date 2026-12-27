@@ -138,6 +138,75 @@ test('the song may get shorter than the scene that plays: scenes deleted, or ano
   });
 });
 
+/* The user: "om man spelar en låt och råkar klicka på en scene, så slutar edit/piano roll följa låten. Dom fastnar på den
+ * scenen. Jag lyckas inte få edit/piano roll view följa vad som spelas igen." */
+test('a scene clicked as the song plays is shown, and there are many ways back to the song: a button that says so, Follow, F8, the scene that plays, and playing from somewhere', async ({ page }) => {
+  await openTracker(page);
+  await fromTrkFile(page, 'Open the demo song');
+  await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+  const scene = (n: number) => page.getByRole('option', { name: new RegExp(`^Scene ${n}, `) }), back = page.getByRole('button', { name: /^Follow the song now in \d+ / }), follow = bar(page).getByRole('button', { name: 'Follow the song', exact: true });
+  /** the scene that plays is the one that is shown, and that is said */
+  const along = async (n: number) => { await expect(scene(n)).toHaveClass(/playing/); await expect(scene(n)).toHaveAttribute('aria-selected', 'true'); await expect(follow).toHaveAttribute('aria-pressed', 'true'); await expect(back).toHaveCount(0); };
+  const slip = async (n: number) => { await scene(n).click({ position: { x: 60, y: 14 } }); await expect(scene(n)).toHaveAttribute('aria-selected', 'true'); await expect(back).toContainText('now in 1 Intro'); await expect(follow).toHaveAttribute('aria-pressed', 'false'); };
+  // (the first scene again and again, so that the song is still there however long it takes)
+  await page.keyboard.press('Control+Space');
+  await along(1);
+
+  for (const view of ['Edit', 'Piano roll']) await test.step(view, async () => {
+    if (view !== 'Edit') { await page.keyboard.press('F3'); await expect(page.getByRole('region', { name: view, exact: true })).toBeVisible(); }
+    await slip(5);
+    await back.click();
+    await along(1);
+    await slip(3);
+    await follow.click();
+    await along(1);
+    await slip(4);
+    await page.keyboard.press('F8');
+    await along(1);
+    await slip(2);
+    await scene(1).click({ position: { x: 60, y: 14 } });
+    await along(1);
+  });
+
+  await test.step('turned off, the button is there all the same, also after the song was stopped and played', async () => {
+    await page.keyboard.press('F3'); await page.keyboard.press('F3');
+    await follow.click();
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+    await slip(5);
+    await page.keyboard.press('Space');
+    await still(page);
+    await expect(back).toHaveCount(0);
+    await page.keyboard.press('F1');
+    await expect(back).toContainText('now in 1 Intro');
+    await back.click();
+    await along(1);
+  });
+
+  await test.step('played from a scene by its number, by a double click and from the start, the song takes the editor along', async () => {
+    await scene(5).hover();
+    await page.getByRole('button', { name: 'Play from scene 5' }).click();
+    await along(5);
+    await scene(3).dblclick({ position: { x: 180, y: 14 } });
+    await along(3);
+    await scene(5).click({ position: { x: 60, y: 14 } });
+    await expect(back).toContainText('now in 3 Verse');
+    await page.keyboard.press('F1');
+    await along(1);
+  });
+
+  await test.step('folded, the scenes\' numbers do the same', async () => {
+    await page.getByRole('button', { name: 'Fold the arrangement' }).click();
+    const number = (n: number) => page.locator(`.trk-ar-nums [data-scene="${n - 1}"]`);
+    await page.keyboard.press('Control+Space');
+    await number(5).click();
+    await expect(back).toBeVisible();
+    await page.locator('.trk-ar-nums .playing').click();
+    await expect(back).toHaveCount(0);
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.trk-ar-nums .playing')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
 test('a song is typed, played, shaped with a handle, saved, opened, exported as a .sid and taken back from it', async ({ workDir, app, page }) => {
   await openTracker(page);
   const song = join(workDir, 'first.mtrk'), sid = join(workDir, 'first.sid');
@@ -834,18 +903,18 @@ test('a set is recorded live: its sound is saved, and its clips become a scene',
   });
 });
 
-test('Add to library in File puts the song among the library\'s SIDs, once', async ({ page, userData }) => {
+test('Add to library as a .sid in File puts the song among the library\'s SIDs, once', async ({ page, userData }) => {
   await openTracker(page);
-  await fromTrkFile(page, 'Add to library');
+  await fromTrkFile(page, 'Add to library as a .sid');
   await expect(toast(page, 'The song has no notes yet')).toBeVisible();
   await fromTrkFile(page, 'Open the demo song');
   await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
-  await fromTrkFile(page, 'Add to library');
+  await fromTrkFile(page, 'Add to library as a .sid');
   await expect(toast(page, /^Added to the library: SIDs\\.*Ratatosk.*\.sid/)).toBeVisible();
   const dir = join(userData, 'library', 'SIDs'), [file, ...more] = readdirSync(dir);
   expect(more).toEqual([]);
   expect(readFileSync(join(dir, file)).subarray(0, 4).toString('latin1')).toBe('RSID');
-  await fromTrkFile(page, 'Add to library');
+  await fromTrkFile(page, 'Add to library as a .sid');
   await expect(toast(page, 'This song is in the library already, as Ratatosk')).toBeVisible();
   expect(readdirSync(dir)).toHaveLength(1);
   // (the song is as it was: it is in no file of its own yet, and nothing is changed)

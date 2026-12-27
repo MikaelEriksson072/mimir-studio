@@ -83,8 +83,12 @@ input.trk-ph-pat { width: calc(100% - 4px); background: var(--panel-2); border-c
 .trk-marked.l { border-left: 1px solid var(--accent); } .trk-marked.r { border-right: 1px solid var(--accent); }
 .trk-cursor { position: absolute; height: 19px; border: 1.5px solid var(--accent); border-radius: 3px; background: var(--cur); pointer-events: none; z-index: 2; }
 .trk-cursor.off { border-color: var(--fg-3); background: none; }
-.trk-refollow { position: absolute; right: 24px; bottom: 50px; z-index: 6; border-color: var(--live); box-shadow: var(--shadow); }
-.trk-refollow .icon { color: var(--live); }
+/* (in the colour of the scene that plays: a click on that one is the same) */
+.trk-refollow { position: absolute; right: 24px; bottom: 50px; z-index: 6; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 48px); height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--live); color: var(--bg); box-shadow: var(--shadow); font: 13px var(--font-ui); white-space: nowrap; cursor: pointer; }
+.trk-refollow:hover { background: color-mix(in srgb, var(--live) 86%, white); }
+.trk-refollow:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.trk-refollow b { font-weight: 600; } .trk-refollow span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.trk-refollow kbd { border-color: color-mix(in srgb, var(--bg) 45%, transparent); background: none; color: inherit; }
 
 /* the line at the foot */
 .trk-rl { container-type: inline-size; flex: none; display: flex; align-items: center; gap: clamp(8px, 1.6cqi, 14px); min-height: 38px; padding: 0 10px 0 12px; border-top: 1px solid var(--line); background: var(--panel); white-space: nowrap; overflow: hidden; }

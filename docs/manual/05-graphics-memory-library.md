@@ -453,7 +453,7 @@ player can play. **Add to library** in the inspector keeps the tune in your libr
 ## The library
 
 The library is a folder of things you want to keep across projects: SID tunes, sprites, charsets, bitmaps, colour
-tables, tables of values (a sine, a curve) and snapshots. Everything you add is named after where it was found, so you can always tell where it came from. Open it
+tables, tables of values (a sine, a curve), snapshots, and [SidTracker](17-sidtracker.md)'s songs and instruments. Everything you add is named after where it was found, so you can always tell where it came from. Open it
 with the **Library** tab in the row of editor tabs (or the palette's "Show the library…"). While it is shown, the side
 panel folds away to give it room.
 
@@ -464,8 +464,8 @@ area: the Library tab
 -->
 ![The Library tab with a tune, sprites, a charset and a bitmap, the sprites shown in detail](images/lib-tab.png)
 
-1. **Kinds** — show everything or one kind, with the number of each. **Playlists**, last, shows your
-   [playlists](#playlists).
+1. **Kinds** — show everything or one kind, with the number of each. **SidTracker** has its
+   [songs and instruments](#sidtrackers-songs-and-instruments). **Playlists**, last, shows your [playlists](#playlists).
 2. **Filter** — by name, source or author.
 3. **Import…** — puts files you have already in the library ([below](#importing-files)).
 4. **Folder** — opens the library's folder.
@@ -487,7 +487,8 @@ You can add the block at the cursor from several places:
 A picture of your computer's goes in as a C64 picture from the Files window, with **Add to library** in
 [Convert picture](12-file-manager.md#keeping-a-picture-in-the-library).
 
-Colour tables and sine tables have [more places to add them from](#colour-tables-and-sine-tables).
+Colour tables and sine tables have [more places to add them from](#colour-tables-and-sine-tables). SidTracker's songs and
+instruments are [added in SidTracker](#sidtrackers-songs-and-instruments).
 
 The **Add to library** dialog shows what will be kept and asks for:
 
@@ -516,6 +517,7 @@ Debugger snapshots are added from the debugger's **Snapshots** box (see [the deb
 | **Bitmaps** | `.kla`, `.koa`, `.ocp`, `.mpic`, `.art`, `.dd`, `.ddl`, `.fli`, `.bml`, `.afl`, `.gun`, `.ifl`, `.fp2`, `.fun`, `.drl` |
 | **Colour tables**, **Tables** | `.bin`, `.raw`, `.prg` |
 | **Snapshots** | `.vsf` |
+| **SidTracker** | `.mtrk` songs, `.mins` instruments |
 
 Most files say what they are and go straight in. A `.bin`, `.raw` or `.prg` does not: Mimir shows each one drawn as its
 best guess, and you pick another kind or **Leave it out**, then click **Import**. When the tab lists only sprites,
@@ -571,6 +573,8 @@ The cards are newest first. Click a card to show it in detail beside the cards. 
 | **Open in SidTracker** | (SIDs) listens to the tune and writes it down as a song you can change (see [Opening a .sid](17-sidtracker.md#opening-a-sid)) |
 | **Add to playlist** | (SIDs) puts the tune last in one of your playlists, or in **A new playlist** |
 | **Debug from it**, **Open as a project** | (snapshots) see below |
+| **Open in SidTracker**, **Play** | (SidTracker's songs) opens the song, or plays it here |
+| **Put it in SidTracker's song**, **Move to folder** | (instruments) see [below](#sidtrackers-songs-and-instruments) |
 | **Insert in the source as a block…** | (Assembler projects) puts the item into your source as a block |
 | **Copy as source (to paste in the Assembler)** | (colour tables and tables) copies its lines |
 | **Show it beside the cards** | shows its details |
@@ -592,6 +596,8 @@ The detail view's head has the pencil, which renames the item, **Show its file**
 | **Colour tables** | the colours played as raster bars and a colour wash, with **Colours a frame**, and the bytes |
 | **Tables** | the values as a curve, read as **Bytes**, **Words** or **Low/high byte tables**, and the bytes |
 | **Snapshots** | the C64 screen, **Debug from it** and **Open as a project**, and the CPU, `$01`, raster line, C64 time, the disks and tapes it has mounted again, and what wrote it |
+| **SidTracker** songs | **Open in SidTracker**, **Play**; title, author, release, length, how many scenes, patterns, instruments and samples it has |
+| **SidTracker** instruments | the sound's shape: press it to hear the instrument; **Hear it at** six notes, **Folder**, **Put it in SidTracker's song**; its waveforms, envelope and steps |
 
 Click a sprite or a character to see its bytes. Every kind also lists where it was taken from, when it was added, and
 its file.
@@ -636,11 +642,49 @@ animations, it is off until you turn it on.
 - **The files themselves** are ordinary C64 files that other tools open too: `.sid` tunes, `.spr` sprites (64 bytes
   each), `.64c` charsets, Koala, Advanced Art Studio, Art Studio or Doodle! pictures (and FLI,
   AFLI and interlaced ones, `.fli`, `.bml`, `.afl`, `.gun`, `.fp2` and `.drl`), `.bin` tables (the bytes alone) and `.vsf`
-  snapshots, each kind in a folder of its own. **Folder** opens the library's folder.
+  snapshots, each kind in a folder of its own. SidTracker's `.mtrk` and `.mins` are Mimir's own. **Folder** opens the library's folder.
 
 > **Note:** A snapshot in the library holds the C64 alone: its memory, CPU and chips. Its disks and tapes are
 > mounted again, but the drive is one just switched on, so a snapshot taken in the middle of a fast loader's work may not
 > go on loading. A cartridge is not in it.
+
+### SidTracker's songs and instruments
+
+**SidTracker** among the kinds has two parts: **Songs**, and **Instruments** in a folder for each kind of sound.
+
+<!-- shot: lib-sidtracker
+setup: the demo song of SidTracker added to the library, and all its instruments marked and added; the Library tab,
+SidTracker, Instruments; the bass clicked
+area: the Library tab
+-->
+![The library's SidTracker instruments in their folders, a bass picked and shown beside the cards](images/lib-sidtracker.png)
+
+1. **Songs** and **Instruments** — which of the two is listed.
+2. **The folders** — click one to see its instruments alone, and again (or **All**) to see all of them.
+3. **An instrument** — **press it to hear it**, for as long as you hold it down. A double-click puts it in the song that is
+   open in SidTracker.
+4. **Its folder** — click it to move the instrument to another.
+5. **The sound** — press it to hear the instrument again.
+6. **Hear it at** — the same, at a low note or a high one.
+7. **Folder** — the folders again: click one to move the instrument there.
+8. **Put it in SidTracker's song** — opens SidTracker, with the instrument last in its list.
+
+**To add a song**, choose **File → Add to library** in SidTracker. The song is a file of the library from then on:
+**Save** writes it there. If the song has a file of its own already, the library gets a copy of it.
+
+**To add instruments**, right-click one in SidTracker's list and choose **Add to library**, or
+[mark several](17-sidtracker.md#several-instruments-at-once) and add them at once. A sound the library has already is not
+added again, whatever it is called.
+
+**The folders** are **Bass**, **Lead**, **Chords**, **Pads**, **Drums**, **Effects** and **Unsorted**. Mimir picks one from
+the instrument's name (*Slap bass*, *Kick 2*), from how it sounds and from how low or high the song plays it. An
+instrument it cannot tell the kind of goes in **Unsorted**. To move one, click its folder on the card, pick another
+beside the cards, or right-click the card and choose **Move to folder**.
+
+You can make folders of your own too: make one in `SidTracker\Instruments` in the library's folder, put a `.mins` in it,
+and click the refresh button. It is then listed after the others.
+
+You hear an instrument with the volume and the SID model that SidTracker has, and nothing in its song is changed.
 
 ### Playlists
 

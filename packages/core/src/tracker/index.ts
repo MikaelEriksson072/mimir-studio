@@ -12,6 +12,7 @@ export { trkSongFromTake, trkTakeResult, trkTakeRows, type TrkTakeOptions, type 
 export { newSet, trkSetMoved, trkSetResult, type TrkHand, type TrkSet } from './set';
 export { trkDemoSong } from './demo-song';
 export { TRK_PRESET_GROUPS, TRK_PRESETS, trkPreset, trkPresetSamples, type TrkPreset, type TrkPresetGroup } from './presets';
+export { TRK_INS_KINDS, trkInstrumentKind, trkNotesOf, type TrkInsKind } from './kinds';
 export { trkImportSid, trkRecordSid, trkSidHeader, type TrkImportOptions, type TrkImportReport, type TrkRecording, type TrkRecordOptions } from './import-sid';
 export { trkExport, trkPrgFile, trkSidFile, type TrkExport, type TrkExportKind, type TrkExportOptions, type TrkPlayTime } from './player-6510';
 export { trkFromSid } from './decode-sid';

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
+import { instrumentText, newInstrument, newSong, readInstrument, readSong, songText, analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { findC64Roms, findKickAssJar, writeVfs } from '@mimir/core/node';
 import { CHANNELS } from '../shared/ipc';
 import { assertEntryName, PathPolicy } from '../electron/main/paths';
@@ -1424,6 +1424,43 @@ describe('the library (spec 10.6)', () => {
     expect(chars.listing.items.map(i => i.file)).toEqual(['Game - music_1000 ($1000-$1002) (2).sid', 'Game - music_1000 ($1000-$1002).sid', 'a_b.64c']);
     // not of its kind
     await expect(lib.add({ kind: 'sid', stem: 'x', bytes: new Uint8Array(200), entry: { name: 'x' } })).rejects.toThrow(/not a PSID/);
+  });
+
+  it('sorts SidTracker\'s instruments in folders, moves them between those, and has its songs beside them', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir), enc = (s: string) => new TextEncoder().encode(s), at = (...p: string[]) => join(dir, 'SidTracker', ...p);
+    const ins = (name: string, folder?: string) => ({ kind: 'instruments' as const, stem: name, ...(folder ? { folder } : {}), bytes: enc(instrumentText(newInstrument(name))), entry: { name } });
+    const file = (p: string) => readInstrument(readFileSync(p, 'utf8'));
+    expect(libraryImportSchema.safeParse({ items: [ins('Acid', 'Bass')] }).success).toBe(true);
+    const r = await lib.import([ins('Acid', 'Bass'), ins('Acid', 'Lead'), ins('Acid', 'Bass'), ins('What')]);
+    expect(r).toMatchObject({ failed: [], added: [{ file: 'Bass/Acid.mins' }, { file: 'Lead/Acid.mins' }, { file: 'Bass/Acid (2).mins' }, { file: 'Unsorted/What.mins' }] });
+    expect(existsSync(at('Instruments', 'Bass', 'Acid (2).mins'))).toBe(true);
+    // moved: a name of its own there, its entry with it, and nothing left behind
+    const moved = await lib.update({ kind: 'instruments', file: 'Lead/Acid.mins', folder: 'Bass' });
+    expect(moved.item).toMatchObject({ file: 'Bass/Acid (3).mins', name: 'Acid', hash: r.listing.items[0].hash });
+    expect(readdirSync(at('Instruments', 'Lead'))).toEqual([]);
+    expect((await lib.update({ kind: 'instruments', file: 'Bass/Acid.mins', folder: 'Bass' })).item.file).toBe('Bass/Acid.mins');
+    expect((await lib.update({ kind: 'instruments', file: 'Unsorted/What.mins', folder: 'Effects' })).item.file).toBe('Effects/What.mins');
+    // renamed: in its folder, and in the file
+    expect((await lib.update({ kind: 'instruments', file: 'Bass/Acid (3).mins', name: 'Squelch', stem: 'Squelch' })).item).toMatchObject({ file: 'Bass/Squelch.mins', name: 'Squelch' });
+    expect(file(at('Instruments', 'Bass', 'Squelch.mins')).name).toBe('Squelch');
+    // a folder made by hand, and one of the library's written in another way; one put beside the folders is moved into one
+    mkdirSync(at('Instruments', 'Bells')); mkdirSync(at('Instruments', 'pads'));
+    writeFileSync(at('Instruments', 'pads', 'Glass.mins'), instrumentText(newInstrument('Glass'))); writeFileSync(at('Instruments', 'loose.mins'), instrumentText(newInstrument('Loose')));
+    writeFileSync(at('Instruments', 'Bells', 'no.mins'), 'not one');
+    expect((await lib.list()).items.filter(i => i.own).map(i => [i.file, i.name])).toEqual([['loose.mins', 'Loose'], ['Pads/Glass.mins', 'Glass']]);
+    expect((await lib.update({ kind: 'instruments', file: 'loose.mins', folder: 'bells' })).item).toMatchObject({ file: 'Bells/loose.mins', name: 'Loose' });
+    expect((await lib.add(ins('Swell', 'Pads'))).item.file).toBe('Pads/Swell.mins');
+    // the songs are in the folder over them, and take a new title with a new name
+    const s = await lib.add({ kind: 'songs', stem: 'One', bytes: enc(songText({ ...newSong(), title: 'One' })), entry: { name: 'One' } });
+    expect(s.item).toMatchObject({ kind: 'songs', file: 'One.mtrk', name: 'One' });
+    expect((await lib.update({ kind: 'songs', file: 'One.mtrk', name: 'Two', stem: 'Two' })).item).toMatchObject({ file: 'Two.mtrk', name: 'Two' });
+    expect(readSong(readFileSync(at('Two.mtrk'), 'utf8')).title).toBe('Two');
+    expect(readdirSync(at()).sort()).toEqual(['Instruments', 'Two.mtrk']);
+    // taken away, and nothing that is not one goes in, or anywhere else than its folder
+    expect((await lib.remove({ kind: 'instruments', file: 'Bass/Squelch.mins' })).items.map(i => i.file)).not.toContain('Bass/Squelch.mins');
+    await expect(lib.add({ ...ins('x', 'Bass'), bytes: enc('{}') })).rejects.toThrow('Not a SidTracker instrument');
+    await expect(lib.add(ins('x', '../..'))).rejects.toThrow(/folder's name/);
+    expect(() => lib.path('instruments', '../../x.mins')).toThrow();
   });
 
   it('renames a file and its .sid name, keeps how a charset is drawn', async () => {

@@ -3,7 +3,7 @@
  * user is asked about, put in the library, and what came of it is said. */
 import { LIBRARY_IMPORT_EXT, LIBRARY_KINDS, LIBRARY_READS, libraryImport, libraryImportKinds, type LibraryImport, type LibraryItem, type LibraryKind } from '@mimir/core';
 import { LIBRARY_IMPORT_MAX, type FilePickRequest, type LibraryAddRequest, type LibraryFileRequest, type LibraryImportResult } from '../../shared/ipc';
-import { LIB_KIND, sameInLibrary } from './library';
+import { insBody, LIB_KIND, sameInLibrary } from './library';
 
 /** a file picked: the kinds it can be, the likeliest first, and the one it goes in as (null: it is left out) */
 export interface ImportFile { name: string; bytes: Uint8Array; kinds: LibraryKind[]; kind: LibraryKind | null }
@@ -37,11 +37,11 @@ export async function importRun(files: readonly ImportFile[], items: readonly Li
     if (!f.kind) continue;
     const r = libraryImport(f.kind, f.name, f.bytes);
     if ('problem' in r) out.problems.push({ name: f.name, problem: r.problem });
-    else if (sameInLibrary(items, r.kind, r.data) || todo.some(t => t.kind === r.kind && t.data.length === r.data.length && t.data.every((v, i) => v === r.data[i]))) out.same.push(f.name);
+    else if (sameInLibrary(items, r.kind, r.data) || todo.some(t => t.kind === r.kind && (r.kind === 'instruments' ? insBody(t.data) === insBody(r.data) : t.data.length === r.data.length && t.data.every((v, i) => v === r.data[i])))) out.same.push(f.name);
     else todo.push(r);
   }
   for (let i = 0; i < todo.length; i += LIBRARY_IMPORT_MAX) {
-    const r = await send(todo.slice(i, i + LIBRARY_IMPORT_MAX).map(({ kind, stem, format, bytes, entry }) => ({ kind, stem, bytes, entry, ...(format ? { format } : {}) })));
+    const r = await send(todo.slice(i, i + LIBRARY_IMPORT_MAX).map(({ kind, stem, folder, format, bytes, entry }) => ({ kind, stem, bytes, entry, ...(folder ? { folder } : {}), ...(format ? { format } : {}) })));
     out.added.push(...r.added);
     out.problems.push(...r.failed);
   }

@@ -153,6 +153,45 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'lib-sidtracker',
+    storage: roomy,
+    setup: async ({ page }) => {
+      await tab(page, 'SidTracker').click();
+      const bar = page.getByRole('toolbar', { name: 'The song' });
+      await bar.waitFor({ timeout: 20_000 });
+      for (const item of ['Open the demo song', 'Add to library']) {
+        await bar.getByRole('button', { name: 'File', exact: true }).click();
+        await page.getByRole('menuitem', { name: item, exact: true }).click();
+        await page.waitForTimeout(900);
+      }
+      const list = page.getByRole('listbox', { name: 'Instruments' });
+      await list.press('Control+a');
+      await page.getByRole('group', { name: 'The marked instruments' }).getByRole('button', { name: 'Add to library' }).click();
+      await page.waitForTimeout(900);
+      await tab(page, 'Library').click();
+      const lib = page.locator('.lib-tab');
+      await lib.getByRole('tab', { name: /^SidTracker/ }).click();
+      await lib.getByRole('tab', { name: /^Instruments/ }).click();
+      await lib.locator('.lib-card').filter({ hasText: 'Acid bass' }).click();
+      await page.mouse.move(4, 400);
+      // (the messages of what was added are gone)
+      await page.locator('.toast').first().waitFor({ state: 'detached', timeout: 20_000 }).catch(() => undefined);
+      await page.waitForTimeout(800);
+    },
+    area: page => main(page),
+    pad: 0,
+    callouts: [
+      { at: page => page.getByRole('tablist', { name: 'SidTracker\'s songs and instruments' }), place: 'bottom' },
+      { at: page => page.getByRole('group', { name: 'The instruments\' folders' }), place: 'bottom' },
+      { at: page => page.locator('.lib-card.on .lib-ins-pic'), place: 'left' },
+      { at: page => page.locator('.lib-card.on .lib-card-folder'), place: 'right' },
+      { at: page => page.locator('.lib-ins-big'), place: 'left' },
+      { at: page => page.getByRole('group', { name: 'Hear it at a note' }), place: 'left' },
+      { at: page => page.getByRole('radiogroup', { name: 'Its folder' }), place: 'left' },
+      { at: page => page.getByRole('button', { name: 'Put it in SidTracker\'s song' }), place: 'right' },
+    ],
+  },
+  {
     name: 'lib-playlists',
     storage: roomy,
     prepare: ({ profile }) => {

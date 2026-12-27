@@ -144,7 +144,7 @@ input.trk-rt-pat { width: 180px; height: 24px; padding: 0 7px; box-sizing: borde
 .trk-rf.tight + .trk-rsay { display: block; }
 /* (over the way back to the song, when that is shown, and that over the lanes) */
 .trk-roll > .trk-refollow { z-index: 9; bottom: calc(50px + var(--under, 0px)); }
-.trk-roll > .trk-refollow ~ .trk-rsay { bottom: calc(82px + var(--under, 0px)); }
+.trk-roll > .trk-refollow ~ .trk-rsay { bottom: calc(90px + var(--under, 0px)); }
 /* (what is said takes the place of a command's sliders; those need more room than all the rest, and get it first) */
 .trk-rf:has(.said) :is(.trk-rl-parts, .trk-rl-say) { display: none; }
 @container (max-width: 1400px) { .trk-rf:has(.trk-rl-parts) .trk-rf-hint:not(.said) { display: none; } }

@@ -203,6 +203,7 @@ mimir-studio/
 │     ├─ components/ScreenEdit.tsx       skärmeditorn: fönstret där en textskärm ritas och skrivs, i debugläget och i ett Assembler-projekt (10.9)
 │     ├─ components/tracker/              SidTracker: fliken, mönstren, arrangemanget, livevyn, instrumentets ritbord, samplingarna, den inspelade spelningen, MIDI-inlärningen, export och import (10.10)
 │     ├─ store/tracker.ts, lib/tracker-*.ts   SidTracker: låten och dess steg, tangenterna, MIDI, inspelningen, den hållna låten, filerna, det som ritas (10.10)
+│     ├─ components/LibraryTracker.tsx, lib/tracker-library.ts   SidTracker i biblioteket: låtarna, instrumenten i sina mappar, hörda med ett tryck; markerade instrument till biblioteket (10.6)
 │     ├─ lib/mcp-tracker.ts        SidTrackers MCP-verktyg i fönstret: låten ändrad, spelad, mätt och dess filer (13.11)
 │     ├─ components/TabSound.tsx, lib/tab-keys.ts   flikens tecken att SidTracker spelar, med Stop, och tangenterna som är trackerns var fokus än står (10.10)
 │     ├─ workers/{tracker, tracker-files}.worker.ts   SidTracker: ljudet och inspelningen av det, och export och import vid sidan av fönstret (10.10)
@@ -5016,13 +5017,14 @@ inställningen).
 
 Det man hittar i ett program, en låt, en sprite-animation, ett teckenset, en bild, ska man kunna spara undan och titta på och
 lyssna på igen, oavsett vilket projekt som är öppet. Biblioteket är därför en mapp på datorn, inte en del av projektet:
-en mapp för varje sort med filer som andra verktyg också läser, och namn som säger var de hittades. Det rena (namn,
+en mapp för varje sort med filer som andra verktyg också läser, och namn som säger var de hittades. SidTrackers låtar
+och instrument (10.10) ligger där också, som trackerns egna filer (*SidTrackers låtar och instrument*, nedan). Det rena (namn,
 filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och skrivs bara av huvudprocessen
 (`apps/desktop/electron/main/library.ts`), och appen visar den (`store/library.ts`, `lib/library.ts`,
 `components/Library*.tsx`).
 
 - **Mappen.** Settings → General → *Library folder* (`libraryDir` bland verktygsinställningarna; tom: `Mimir\Library` i
-  dokumentmappen, bredvid projekten). I den finns `SIDs`, `Sprites`, `Chars`, `Bitmaps`, `Colour tables`, `Tables` och `Snapshots`,
+  dokumentmappen, bredvid projekten). I den finns `SIDs`, `Sprites`, `Chars`, `Bitmaps`, `Colour tables`, `Tables`, `Snapshots` och `SidTracker`,
   och `library.json`. Mappen skapas först när något läggs till. Testerna har biblioteket i sin egen profil (`e2e/fixtures.ts`), aldrig i dokumentmappen.
 - **Filerna.** En låt är en PSID (en samplingsspelare utan play en RSID), samma `.sid` som DeepSID får (`musicSidFile`,
   8.6): blockets byte med init och play, och för en snapshots spelare rutinen som lägger tillbaka det den läser utanför
@@ -5337,6 +5339,49 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     ett namn direkt i stället för en fråga.
   - **Inte gjort**: dra och släpp för ordningen, flera låtar tillagda på en gång, importera eller exportera en lista
     (`.m3u`), spellistor i skriptens `library`, blanda och upprepa.
+- **SidTrackers låtar och instrument** (2026-12-27). Användaren: "Låt användaren lägga till sidtracks till library.
+  Library skall ha en ny flik för sidtracker. I library/sidtracks skall det finnas en under mapp för instrument.
+  Instrumenten ska också kunnas sparas i library. Instrumenten skall sparas I typ mappar, lead, drums och så vidare, I
+  sidtracker/instrument listan skall man kunna markera flera instrument från en låt på en gång för att föra över till
+  Library. Går det inte avgöra vilken mapp ett instrument skall tillhöra, ha då en mapp för detta. Det skall finnas en
+  funktion i library/tracks/instruments som lätt omkatigoriserar ett instrument. I library ska du kunna trycka på en
+  instrument för att höra det direkt från library."
+  - **Två sorter till**: `songs` (mappen `SidTracker`, `.mtrk`) och `instruments` (`SidTracker\Instruments`, `.mins`),
+    båda trackerns egna filer som de är (`isLibraryTracker`). En låt får vara 16 MB med sina samplingar
+    (`LIBRARY_SONG_MAX_BYTES`). Namnet står i filen: det skrivs dit vid *Rename* (`trackerFileNamed`) och läses därifrån
+    när filen lagts i mappen för hand eller sparats om av SidTracker (`libraryItems`).
+  - **Instrumentens mappar**: *Bass, Lead, Chords, Pads, Drums, Effects* (de färdiga ljudens grupper) och *Unsorted*.
+    Mappen är sorten, och inget annat säger den: ett instruments `file` i `library.json` är `Lead/Acid.mins`, det enda
+    filnamnet i biblioteket med en mapp i (`isLibraryFileName`, `libraryFolderOf`), och att byta mapp är att flytta
+    filen (`library:update` med `folder`). Mappar som användaren gjort själv läses och står efter de andra; en fil bredvid
+    mapparna räknas till *Unsorted*. En mapp görs när något läggs i den.
+  - **Vilken mapp** (`trkInstrumentKind`, `tracker/kinds.ts`): först namnet, ord för ord (*Slap bass*, *Kick2*, *stråkar*),
+    men inte ett som Mimir satt vid en import (*Lead 4*, *Noise*): de säger inget mer än tonerna. Sedan ljudet: brus och en
+    ton som faller är trummor, steg som är ett ackord är ackord, en långsam attack en stråkmatta, ett svep en effekt.
+    Sedan tonerna som låten spelar det med (`trkNotesOf`, medianen: till och med G#2 bas, från D-3 lead). Annars `null`:
+    *Unsorted*. Mätt på de 40 färdiga ljuden: alla rätt med sina namn, och utan namn alla ackord, mattor, trummor
+    och (utom *Coin*) effekter.
+  - **Från SidTracker**: *File* → *Add to library* lägger låten där. En som inte har någon fil har den filen från och med då
+    (*Save* skriver den); en som har en egen fil kopieras; en som redan är bibliotekets sparas. *Add to library as a .sid* är
+    det som *Add to library* var förut: låten bland SID:arna. Instrument: högerklick på ett, eller på flera som är markerade
+    (10.10), och knappen under listan. Ett ljud som finns redan läggs inte till igen vad det än heter (`insBody`), och
+    meddelandet säger hur många som gick till vilken mapp.
+  - **I Library-fliken** (`LibraryTracker.tsx`): *SidTracker* bland sorterna, före *Playlists*, med *Songs* och *Instruments* i en rad
+    under och instrumentens mappar som knappar. Instrumenten står under sin mapps rubrik; en knapp visar bara den mappen.
+    Ett kort har ljudets kurva. **Att höra**: ett tryck på kortet spelar instrumentet så länge det hålls ner, minst tills
+    attacken är över (`leastOf`), på C-4, en bas på C-2 (`homeOf`); Enter och mellanslag som ett klick; i detaljvyn på sex
+    toner. Ljudet är SidTrackers (`trySound`, bredvid det som spelas), med dess volym och SID, och låten rörs inte.
+    **Att flytta**: knappen med mappens namn på kortet, *Folder* i detaljvyn, *Move to folder* i högerklicksmenyn.
+    Dubbelklick på en låt öppnar den i SidTracker som den fil den är, på ett instrument lägger det sist i låten som är öppen.
+    En låt spelas i Mimirs SID-spelare, som exporten hade gjort den. Döps den öppna låten om i biblioteket är den den filen
+    fortfarande, med det nya namnet (`songRenamed`).
+  - **Import…** tar `.mtrk` och `.mins`; ett instrument sorteras av namnet och ljudet.
+  - **Ett fel som testerna hittade**: ljudet släpptes genast när något annat hade haft fokus, för `blur` på fönstret
+    fångade också det elementets. Bara fönstrets eget räknas.
+  - **Mina val, inte användarens ord**: engelska namn på mapparna (gränssnittet är på engelska); att mappen på disken är
+    sorten; att ett ljud finns en gång; att *Add to library* ger låten sin fil; knappen på kortet; att ett klick hörs en stund.
+  - **Inte gjort**: flera instrument flyttade på en gång i biblioteket, dra och släpp till en mapp, samplingar i biblioteket,
+    låtarna och instrumenten i skriptens `library` och för MCP-klienter (där lägger *library* till en `.sid` som förut).
 - **IPC.** `library:list`, `library:add`, `library:update`, `library:remove`, `library:playlists`, `library:reveal`, `library:pick` (13.4);
   sidan anger alltid en fil med sort och rent filnamn i sortens mapp, aldrig en sökväg, och huvudprocessen kontrollerar
   det (`isLibraryFileName`).
@@ -5349,7 +5394,11 @@ format, döpa om, papperskorgen, IPC-scheman; `playlists.json` genom omdöpning,
 samma byte, bilderna, en bitmapps celler) och `apps/desktop/e2e/library.spec.ts` (också: formatet i Settings, loggan
 från listningen och Graphics-fliken med skärmen $6000 och färg-RAM från `logo_colors`; spellistorna: *playlists of
 the library's SIDs are made in the Library tab and play in Mimir's SID player, whose arrows play the next tune and the
-one before*, med remsans pilar, PageUp/PageDown och en fil borttagen för hand).
+one before*, med remsans pilar, PageUp/PageDown och en fil borttagen för hand). SidTrackers: `tracker-kinds.test.ts` och
+`library-tracker.test.ts` i core (mappen för varje färdigt ljud, tonerna, filnamnen, namnet i filen, Import),
+`apps/desktop/test/tracker-library.test.ts` (filerna av de markerade, markeringarna när listan ändras), `main.test.ts`
+(mapparna på disken) och `apps/desktop/e2e/library-tracker.spec.ts` (allt i den riktiga appen, också att ljudet hörs så
+länge det hålls ner och att *Delete* efter en markering tar instrumenten och inte en rad).
 
 ### 10.7 Assemblern
 
@@ -9731,6 +9780,19 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
   färdiga ljud i sex grupper och fyra samplingar (`presets.ts`); de hörs på en SID för sig medan man väljer, och *Add*
   ställer tangentbordet i den oktav ljudet hördes i. Demolåten är *Ratatosk* (`demo-song.ts`; *File* → *Open the demo
   song*).
+- **Följa låten** (2026-12-27, användarens ord: "om man spelar en låt och råkar klicka på en scene, så slutar edit/piano
+  roll följa låten. Dom fastnar på den scenen. Jag lyckas inte få edit/piano roll view följa vad som spelas igen"). *Edit*
+  och pianorullen går med det som ljuder, och stannar där användaren klickar eller skriver (`useTrkEdit.free`). Förut lyste
+  *Follow the song* i raden också då. Ett tryck på den stängde av följandet och tog bort knappen tillbaka, och ett till
+  tände den men lät vyn stå. Nu är den tänd bara när vyn går med (`following`), orange när låten spelar och vyn står
+  (`useAway`), och ett tryck räcker alltid (`followSong`; `F8` gör samma sak, inte i *Live*). Vägarna tillbaka:
+  - den orange knappen över vyns fot, *Follow the song · now in 1 Intro* (`FollowChip`). Den finns också när följandet är
+    avstängt, annars vore det kvar avstängt utan att det syns. I pianorullen finns den bara när låten kan vara utom synhåll;
+  - ett klick på scenen som spelar, när en annan visas (`clickScene`; också i den infällda listan). Piltangenterna gör det
+    inte: de går förbi den på väg till en annan;
+  - att spela från början, en scen eller markören, också medan låten redan spelar: då börjar den spelade tiden om, och
+    det är tecknet (`n.seconds < was.seconds`). Vyn går med först när det hörs, annars visades den förra scenen en stund,
+    och scenen före den som spelas från räknas inte som en som ljudit (`songPlaces`).
 - **Ritbordet** har sju rutor: *Waveform*, *Envelope*, *Steps*, *Pulse width*, *Filter*, *Pitch curve* och *Pitch*
   (finstämningen och vibratot). Varje form ändras med
   handtag, med musen eller piltangenterna, envelopens tal också genom att dra i dem, och det som ljuder ritas i sin rösts
@@ -9765,7 +9827,13 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
   det den används tills ett instrument i listan trycks (`giveKeys`), också i en annan vy och när en dialog har stängts, och
   Escape stänger den, vem som än har dem. Infälld till vänster, eller smalare än 236 px, har listan inte plats för
   meddelanden, och de står till höger, för annars låge de över raden om markören (i Live till vänster, i en rad över
-  hjälpen om tangenterna). Andra trycket i ett dubbelklick på det som flyttar eller fäller in listan eller scenerna gör
+  hjälpen om tangenterna). **Flera markerade** (2026-12-27; användaren: "skall man kunna markera flera instrument från en låt
+  på en gång för att föra över till Library"): Ctrl+klick och Skift+klick som i en fillista, Skift med piltangenterna och
+  Ctrl+A när listan har fokus. Det valda instrumentet, det som tangenterna spelar, är kvar som det var. En rad under listan,
+  så att ingen rad flyttar sig, säger hur många och har *Add to library*; högerklick på en av dem har det också och
+  *Delete* för alla i ett steg att ångra. Markeringarna följer sina instrument när listan ändras (`marksIn`). Ett klick
+  som markerar ger listan tangenterna, för annars tömde *Delete* en rad i mönstret (`keysHere`); ett vanligt klick tar
+  bort markeringarna och ger dem till noterna igen. Andra trycket i ett dubbelklick på det som flyttar eller fäller in listan eller scenerna gör
   ingenting: där de stod är då en rösts *Solo*, tempot eller Lives *Record*. En osynlig platta, 14 px, tar det
   (`onePress`; till dess pekaren har rörts, som längst 0,5 s).
 - **AI-klienten bredvid låten** (2026-12-26; användaren: "kan du göra det möjligt att se mcp knappen direkt i Sid
@@ -9909,7 +9977,7 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
     visas av brickor i kanten. Vyn går med linjen och med det som skrivs vid den, och till en markerad not bara när
     ingen av de markerade syns. Instrumentets ritbord och pianot är infällda där tills man ber om dem (`F7`), och
     scenerna i ett smalt fönster; valen är vyns egna.
-  - **Medan låten spelar** går vyn med en sida i taget, och släpps vid första trycket (*Back to the song*). Det som
+  - **Medan låten spelar** går vyn med en sida i taget, och släpps vid första trycket (*Följa låten* nedan). Det som
     spelas för hand skrivs på raden som ljuder. En röst utan mönster i scenen får ett med första noten (också i *Edit*,
     2026-12-26; förut försvann de tonerna utan ett ord), och motorn går in i det mitt i, där de andra rösterna är i sina
     (`TrkEngine.comeIn`). En not som tas bort eller görs kortare medan den ljuder släpps genast (`rewritten`).
@@ -10033,7 +10101,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
 - **.sid** (`c64/psid.ts`): skrivs som PSID version 2, version 3 med två SID:ar, och som RSID med samplingar, med
   klocka och modeller. Läses i version 1–4 med upp till tre SID:ar, NTSC och CIA-fart; det gäller också SID-spelaren
   (8.6). Exporten finns också som `.prg`, `.asm`, `.wav`, till biblioteket (10.6) och till en C64 Ultimate (13.2i).
-  *File* → *Add to library* (`addTrkToLibrary`, också i paletten) lägger låten som den är bland bibliotekets SID:ar utan
+  *File* → *Add to library* lägger låten själv, som `.mtrk`, i biblioteket (`addSongToLibrary`, 10.6).
+  *Add to library as a .sid* (`addTrkToLibrary`, också i paletten) lägger låten som den är bland bibliotekets SID:ar utan
   dialog, på `$1000`. Finns samma `.sid` där redan sägs det, och den läggs inte till igen; en ändrad låt blir en egen
   fil. Låtens egen fil är `.mtrk`, så låten räknas inte som sparad av det.
   Dialogen säger storleken, rasterraderna och var i minnet låten ligger, och spelar filen som den blev.
@@ -12545,9 +12614,9 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `git:diff` | renderer → main | `{ path, from?, staged?, range? }` → `{ text, truncated, binary }`: en fils ändringar, stagade eller inte, eller mellan `range`:s två punkter; en ospårad fil visas hel |
 | `git:compare` | renderer → main | `{ from, to }` → `{ range, files }`: filerna som inte är lika mellan två punkter, med ändring och rader (`from` en commits hash eller `null`: ingenting; `to` en commits hash eller `null`: mappen nu, med ospårade filer) |
 | `library:list` | renderer → main | → `{ dir, exists, items }`: bibliotekets mapp och dess filer med deras poster i `library.json` (10.6) |
-| `library:add` | renderer → main | `{ kind, stem, format?, bytes, entry }` → `{ item, listing }`: filen skriven i sortens mapp under ett säkert, unikt namn (en bitmapp med `format`s ändelse) |
+| `library:add` | renderer → main | `{ kind, stem, format?, folder?, bytes, entry }` → `{ item, listing }`: filen skriven i sortens mapp under ett säkert, unikt namn (en bitmapp med `format`s ändelse, ett instrument i mappen `folder`) |
 | `library:import` | renderer → main | `{ items }` (högst 256, var och en som `library:add`:s) → `{ added, failed, listing }`: filerna skrivna i ett svep; en som inte går stoppar ingen annan |
-| `library:update` | renderer → main | `{ kind, file, name?, stem?, mc?, colors? }` → `{ item, listing }`: namnet (filen döps om till `stem`), hur den ritas |
+| `library:update` | renderer → main | `{ kind, file, name?, stem?, folder?, mc?, colors? }` → `{ item, listing }`: namnet (filen döps om till `stem`), mappen (ett instrument flyttas dit), hur den ritas |
 | `library:remove` | renderer → main | `{ kind, file }` → bibliotekets innehåll: filen till papperskorgen, posten ut ur `library.json` |
 | `library:playlists` | renderer → main | `{ playlists }` → bibliotekets innehåll: spellistorna skrivna som de ges i `playlists.json` (namn och låtar kontrolleras: rena `.sid`-namn, en lista per namn) |
 | `library:reveal` | renderer → main | `{ kind?, file? }`: filhanteraren vid filen, eller vid sortens eller bibliotekets mapp |

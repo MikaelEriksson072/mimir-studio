@@ -1,5 +1,5 @@
 /* Files put in the library (spec 10.6, Import): which of its kinds a file from anywhere can be, and the file as the
- * library keeps it. A .sid, a snapshot and a paint program's picture say what they are; plain bytes (.bin, .raw, .prg)
+ * library keeps it. A .sid, a snapshot, a paint program's picture and SidTracker's files say what they are; plain bytes (.bin, .raw, .prg)
  * can be sprites, a charset, colours or a table: they are guessed at, and the app asks. Pure. */
 import type { Addr } from './types';
 import { CONV_FORMATS, type ConvFormat } from './c64/picture-convert';
@@ -7,7 +7,9 @@ import { parsePsid } from './c64/psid';
 import { isVsf } from './c64/vsf';
 import { snapshotNoteOf } from './c64/vsf-mimir';
 import { isPictureFile, pictureFileFormat } from './asm-picture-templates';
-import { charsetFile, fileStem, LIBRARY_KINDS, LIBRARY_READS, libraryMaxBytes, readLibraryFile, safeFileName, spriteFile, type LibraryEntry, type LibraryKind } from './library';
+import { readInstrument } from './tracker/song';
+import { trkInstrumentKind } from './tracker/kinds';
+import { charsetFile, fileStem, isLibraryTracker, LIBRARY_KINDS, LIBRARY_READS, LIBRARY_UNSORTED, libraryMaxBytes, readLibraryFile, safeFileName, spriteFile, type LibraryEntry, type LibraryKind } from './library';
 import { looksLikeColours } from './library-tables';
 
 /** the extensions the library's kinds are read from, once each */
@@ -15,8 +17,9 @@ export const LIBRARY_IMPORT_EXT: readonly string[] = [...new Set(LIBRARY_KINDS.f
 /** where a charset whose file has no load address is said to load (a .64c has one always), as scripts have it */
 const CHARS_LOAD = 0x2000;
 
-/** a file for the library: the kind, the name its file gets, its bytes as the library writes them, and its entry */
-export interface LibraryImport { kind: LibraryKind; stem: string; format?: ConvFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from'>; /** its bytes as LibraryItem.data has them, to find the same in the library */ data: Uint8Array; mc?: boolean; conv?: ConvFormat }
+/** a file for the library: the kind, the name its file gets (an instrument's with the `folder` it is sorted in), its bytes as
+ *  the library writes them, and its entry */
+export interface LibraryImport { kind: LibraryKind; stem: string; folder?: string; format?: ConvFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from'>; /** its bytes as LibraryItem.data has them, to find the same in the library */ data: Uint8Array; mc?: boolean; conv?: ConvFormat }
 
 const extOf = (file: string) => /\.([^.\\/]+)$/.exec(file)?.[1].toLowerCase() ?? '';
 const PLAIN: readonly LibraryKind[] = ['sprites', 'chars', 'colours', 'tables'];
@@ -50,6 +53,8 @@ export function libraryImportKinds(file: string, bytes: Uint8Array, want?: Libra
   if (isVsf(bytes) || ext === 'vsf') return only('snapshots');
   if (isSid(bytes) || ext === 'sid') return only('sid');
   if (isPictureFile(file)) return only('bitmaps');
+  if (ext === 'mtrk') return only('songs');
+  if (ext === 'mins') return only('instruments');
   if (!LIBRARY_IMPORT_EXT.includes(ext)) return { problem: 'not a kind of file the library keeps' };
   if (ext === 'spr') return only('sprites');
   if (ext === '64c' || ext === 'chr') return only('chars');
@@ -63,11 +68,11 @@ export function libraryImportKinds(file: string, bytes: Uint8Array, want?: Libra
   return { kinds: [first, ...can.filter(k => k !== first)] };
 }
 
-/** The file as the library keeps it when it is taken as `kind`: named as the file is (a tune and a snapshot by the name
- *  in them), sprites and a table without a load address, a charset with one, a picture in the format it has. */
+/** The file as the library keeps it when it is taken as `kind`: named as the file is (a tune, a snapshot, a song and an
+ *  instrument by the name in them; the instrument in the folder its name and its sound say), sprites and a table without a load address, a charset with one, a picture in the format it has. */
 export function libraryImport(kind: LibraryKind, file: string, bytes: Uint8Array): LibraryImport | { problem: string } {
   const base = file.replace(/^.*[\\/]/, '');
-  const made = (o: Pick<LibraryImport, 'bytes' | 'data' | 'format' | 'mc' | 'conv'>, name = '', load?: Addr): LibraryImport | { problem: string } => {
+  const made = (o: Pick<LibraryImport, 'bytes' | 'data' | 'format' | 'mc' | 'conv' | 'folder'>, name = '', load?: Addr): LibraryImport | { problem: string } => {
     if (o.bytes.length > libraryMaxBytes(kind)) return { problem: `${o.bytes.length} bytes, more than a C64 holds` };
     const end = (load ?? 0) + o.data.length;
     // (`text`: nothing said of where it was taken from, so that a new name is the file's whole name)
@@ -83,6 +88,11 @@ export function libraryImport(kind: LibraryKind, file: string, bytes: Uint8Array
   if (kind === 'sid' || kind === 'snapshots') {
     const r = readLibraryFile(kind, base, bytes);
     return 'problem' in r ? r : made({ bytes, data: r.data }, kind === 'sid' ? sidName(bytes) : snapshotNoteOf(bytes).name);
+  }
+  if (isLibraryTracker(kind)) {
+    const r = readLibraryFile(kind, base, bytes);
+    if ('problem' in r) return r;
+    return made({ bytes, data: r.data, ...(kind === 'instruments' ? { folder: trkInstrumentKind(readInstrument(new TextDecoder().decode(bytes))) ?? LIBRARY_UNSORTED } : {}) }, r.name);
   }
   const r = plain(kind, base, bytes);
   if ('problem' in r) return r;

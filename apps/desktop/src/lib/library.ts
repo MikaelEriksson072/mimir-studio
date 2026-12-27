@@ -1,13 +1,14 @@
 /* The library (spec 10.6) in the app: which blocks can go in it, what a file of it is called and holds, the search, and
  * its pictures. Pure, so the views and the tests share it. */
-import { C64_RGB, CONV_FORMATS, CONV_MODES, convFrames, convRgba, readPictureFile, libraryColourRows, libraryHash, libraryTableValues, parsePsid, parseVsf, PICTURE_INFO, pictureFormatOf, pictureFromData, readMimirSnapshot, snapshotVicState, vicScreen, type AsmDataAs, type Block, type BlockKind, type LibraryColors, type LibraryItem, type LibraryKind, type PsidInfo, type Snapshot, type SnapshotNote } from '@mimir/core';
+import { C64_RGB, CONV_FORMATS, CONV_MODES, convFrames, convRgba, instrumentText, libraryFolderOf, libraryFolderOrder, libraryPlace, LIBRARY_INS_FOLDERS, readInstrument, readSong, type TrkInstrument, type TrkSong, readPictureFile, libraryColourRows, libraryHash, libraryTableValues, parsePsid, parseVsf, PICTURE_INFO, pictureFormatOf, pictureFromData, readMimirSnapshot, snapshotVicState, vicScreen, type AsmDataAs, type Block, type BlockKind, type LibraryColors, type LibraryItem, type LibraryKind, type PsidInfo, type Snapshot, type SnapshotNote } from '@mimir/core';
 import { builtinFont, gfxImage, pictureImage } from './gfxview';
 import { C64, hexRgb } from './palette';
 import { isColourBlock } from './colourlines';
 import { graphY, seriesOf, type Series } from './datagraph';
+import { instrumentWords } from './tracker-instruments';
 
 /** each kind as the library names it: a folder, one of it, and many */
-export const LIB_KIND: Record<LibraryKind, { folder: string; one: string; many: string; icon: 'music' | 'sprite' | 'grid' | 'image' | 'palette' | 'graph' | 'flag' }> = {
+export const LIB_KIND: Record<LibraryKind, { folder: string; one: string; many: string; icon: 'music' | 'sprite' | 'grid' | 'image' | 'palette' | 'graph' | 'flag' | 'piano' | 'sliders' }> = {
   sid: { folder: 'SIDs', one: 'SID tune', many: 'SID tunes', icon: 'music' },
   sprites: { folder: 'Sprites', one: 'sprite set', many: 'sprite sets', icon: 'sprite' },
   chars: { folder: 'Chars', one: 'charset', many: 'charsets', icon: 'grid' },
@@ -15,7 +16,36 @@ export const LIB_KIND: Record<LibraryKind, { folder: string; one: string; many: 
   colours: { folder: 'Colour tables', one: 'colour table', many: 'colour tables', icon: 'palette' },
   tables: { folder: 'Tables', one: 'table', many: 'tables', icon: 'graph' },
   snapshots: { folder: 'Snapshots', one: 'snapshot', many: 'snapshots', icon: 'flag' },
+  // (their folders are SidTracker and SidTracker\Instruments: core's libraryPlace says where a file is)
+  songs: { folder: 'SidTracker songs', one: 'SidTracker song', many: 'SidTracker songs', icon: 'piano' },
+  instruments: { folder: 'SidTracker instruments', one: 'instrument', many: 'instruments', icon: 'sliders' },
 };
+
+/** what is read of a file of SidTracker's, once for its bytes (null: it is not one) */
+const once = <T>(read: (text: string) => T): ((data: Uint8Array) => T | null) => {
+  const got = new WeakMap<Uint8Array, T | null>();
+  return data => {
+    let v = got.get(data);
+    if (v === undefined) { try { v = read(new TextDecoder().decode(data)); } catch { v = null; } got.set(data, v); }
+    return v;
+  };
+};
+const song = once<TrkSong>(readSong), instrument = once<TrkInstrument>(readInstrument);
+/** a song of SidTracker's in the library; null: another kind of item */
+export const songInfo = (item: Pick<LibraryItem, 'kind' | 'data'>): TrkSong | null => (item.kind === 'songs' ? song(item.data) : null);
+/** an instrument of the library; null: another kind of item */
+export const instrumentInfo = (item: Pick<LibraryItem, 'kind' | 'data'>): TrkInstrument | null => (item.kind === 'instruments' ? instrument(item.data) : null);
+/** The folders the instruments are sorted in with those in each, in their order: the library's own, also with nothing in
+ *  them, and those made by hand. */
+export function instrumentFolders(items: readonly LibraryItem[]): { folder: string; list: LibraryItem[] }[] {
+  const by = new Map<string, LibraryItem[]>(LIBRARY_INS_FOLDERS.map(f => [f, []]));
+  for (const i of items) if (i.kind === 'instruments') { const f = libraryFolderOf(i.file); by.set(f, [...by.get(f) ?? [], i]); }
+  return [...by].map(([folder, list]) => ({ folder, list })).sort((a, b) => libraryFolderOrder(a.folder, b.folder));
+}
+/** where a song of the library is on this computer (`dir`: the library's folder) */
+export const songPath = (dir: string, file: string): string => `${dir.replace(/[\\/]+$/, '')}\\${libraryPlace('songs', file)}`;
+/** "3 scenes" */
+export const many = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** What a snapshot of the library is (a .vsf: one the debugger's Snapshots saved, or one of VICE's put in the folder):
  *  where its CPU and its raster beam stood, $01, what it says of itself (`note`; a snapshot of VICE's: nothing), the
@@ -72,7 +102,7 @@ export function sidInfo(item: Pick<LibraryItem, 'kind' | 'data'>): PsidInfo | nu
   try { return parsePsid(item.data); } catch { return null; }
 }
 
-/** how many sprites or characters an item has (a SID, a bitmap, a snapshot: 1) */
+/** how many sprites or characters an item has (anything else: 1) */
 export const itemCount = (item: Pick<LibraryItem, 'kind' | 'data'>): number => (item.kind === 'chars' ? Math.ceil(item.data.length / 8) : item.kind === 'sprites' ? Math.ceil(item.data.length / 64) : 1);
 
 /** the paint program a picture's file is from: "Koala Painter" (null: not a picture, or no file yet) */
@@ -90,6 +120,8 @@ export function itemWhat(item: LibraryShown): string {
     const time = s.note.seconds != null ? `${s.note.seconds.toFixed(2)} s` : '';
     return [s.mimir ? 'snapshot' : `VICE${s.vice ? ` ${s.vice}` : ''} snapshot`, at, time].filter(Boolean).join(', ');
   }
+  if (item.kind === 'songs') { const t = songInfo(item); return t ? `${many(t.scenes.length, 'scene')}, ${many(t.instruments.length, 'instrument')}` : 'song'; }
+  if (item.kind === 'instruments') { const i = instrumentInfo(item); return i ? instrumentWords(i) : 'instrument'; }
   if (item.kind === 'colours') {
     const rows = libraryColourRows(item), c = rows[0]?.length ?? 0, word = `${c} colour${c === 1 ? '' : 's'}`;
     return rows.length > 1 ? `${rows.length} frames of ${word}` : word;
@@ -133,7 +165,7 @@ export function snapMediaText(m: LibraryItem['media']): string {
 export function libraryMatches(item: LibraryItem, q: string): boolean {
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const s = sidInfo(item);
+  const s = sidInfo(item) ?? songInfo(item);
   const all = [item.name, item.file, item.from?.text, item.from?.project, item.from?.file, item.from?.disk, s?.author, s?.released, LIB_KIND[item.kind].folder, snapInfo(item)?.note.where, snapMediaText(item.media)].filter(Boolean).join(' ').toLowerCase();
   return words.every(w => all.includes(w));
 }
@@ -142,11 +174,19 @@ export function libraryMatches(item: LibraryItem, q: string): boolean {
 export const libraryOrder = (items: readonly LibraryItem[]): LibraryItem[] => [...items].sort((a, b) => b.added - a.added || a.file.localeCompare(b.file));
 
 /** the item of the library with these bytes (sprites and a charset without a load address, a .sid without its texts,
- *  which the dialog writes), when there is one */
+ *  which the dialog writes, an instrument without its name: the same sound), when there is one */
 export function sameInLibrary(items: readonly LibraryItem[], kind: LibraryKind, data: Uint8Array): LibraryItem | null {
-  const hash = libraryHash(kind === 'sid' ? sidBody(data) : data);
-  return items.find(i => i.kind === kind && (kind === 'sid' ? libraryHash(sidBody(i.data)) : i.hash) === hash) ?? null;
+  const of = kind === 'sid' ? (d: Uint8Array) => libraryHash(sidBody(d)) : kind === 'instruments' ? (d: Uint8Array) => insBody(d) : null, hash = of ? of(data) : libraryHash(data);
+  return items.find(i => i.kind === kind && (of ? of(i.data) : i.hash) === hash) ?? null;
 }
+/** an instrument's sound as text, whatever it is called */
+export function insBody(data: Uint8Array): string {
+  let b = bodies.get(data);
+  if (b === undefined) { const i = instrument(data); b = i ? instrumentText({ ...i, name: '' }) : libraryHash(data); bodies.set(data, b); }
+  return b;
+}
+/** (worked out once: every instrument that is marked is compared with every one the library has) */
+const bodies = new WeakMap<Uint8Array, string>();
 /** a .sid without its three texts (the name, author and released the user may change) */
 const sidBody = (sid: Uint8Array) => { const b = sid.slice(); b.fill(0, 0x16, 0x76); return b; };
 

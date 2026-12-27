@@ -8,7 +8,7 @@ import {
   CMD, LATE_MAX, NOTE_MAX, NOTE_OFF, RESTART_FRAMES, SPEED_MAX, SPEED_MIN, TRK_ATTACK_MS, TRK_COMMANDS, TRK_DECAY_MS, WAVE, emptyRow, isEmptyRow, trkBpm, trkChannels, trkClearSelection, trkClock, trkClonePattern, trkCopy, trkDeleteRow, trkFitRange,
   trkFrame, trkInsertRow, trkInterpolate, trkAssignPattern, trkNewPatternIn, trkPaste, trkSetRow, trkTranspose, type TrkBlockClip, type TrkClip, type TrkPattern, type TrkRange, type TrkRow, type TrkSong,
 } from '@mimir/core';
-import { do_, edit, editRow, placeIn, trk, useTrkNow, writing, type TrackerState, type TrkCol, type TrkCursor, type TrkMark } from '../store/tracker';
+import { do_, edit, editRow, placeIn, setPref, trk, useTracker, useTrkNow, writing, type TrackerState, type TrkCol, type TrkCursor, type TrkMark } from '../store/tracker';
 import type { TrkNow } from './tracker-audio';
 import { soundsNow, useLive } from './tracker-perform';
 import { trkUi } from './tracker-ui';
@@ -78,12 +78,33 @@ export function goTo(c: TrkCursor, mark: TrkMark | null = null): void {
 export const following = (): boolean => trk().follow && useTrkNow.getState().mode === 'song' && !useTrkEdit.getState().free;
 /** the editor moved, or something written at the cursor by hand: it stays there while the song plays on */
 export function letFree(): void { if (following()) useTrkEdit.setState({ free: true }); }
+/** The editor goes along with the song (`on`), also when Follow was turned off or it was moved by hand; or it stays where it
+ *  is. Without `on`: the other one of what it does now, or with the song stopped of what it will do. */
+export function followSong(on = !(following() || (trk().follow && useTrkNow.getState().mode !== 'song'))): void {
+  if (on !== trk().follow) setPref('follow', on);
+  useTrkEdit.setState({ free: false });
+}
+/** the song plays, and the editor stays somewhere: let go of by hand, or with Follow off */
+export function useAway(): boolean {
+  const free = useTrkEdit(s => s.free), song = useTrkNow(s => s.mode === 'song'), follow = useTracker(s => s.follow);
+  return song && (free || !follow);
+}
+// (Played from its start, a scene or the cursor, the song takes the editor along, also when it played already: the time it has
+// played then begins anew. Not before that is heard, or the scene that sounded until then would be shown for a moment.)
+useTrkNow.subscribe((n, was) => { if (useTrkEdit.getState().free && (n.mode !== 'song' || was.mode !== 'song' || n.seconds < was.seconds)) useTrkEdit.setState({ free: false }); });
 /** the scene that is edited, chosen by hand */
 export function goScene(scene: number, ch?: number): void {
   const st = trk(), s = Math.max(0, Math.min(st.song.scenes.length - 1, scene));
   const cursor = { ...st.cursor, ch: ch ?? st.cursor.ch, row: Math.min(st.cursor.row, st.song.scenes[s].rows - 1) };
   if (s !== st.scene) letFree();
   st.set({ scene: s, cursor, mark: s === st.scene ? st.mark : null });
+}
+/** A scene clicked in the arrangement: it is shown, and the editor stays there. The one that sounds (`plays`), clicked as
+ *  another one is shown, is the way back to the song: the editor goes along with it again. */
+export function clickScene(scene: number, plays: boolean, ch?: number): void {
+  const other = scene !== trk().scene;
+  goScene(scene, ch);
+  if (plays && other) useTrkEdit.setState({ free: false });
 }
 
 // ---- a row typed ----------------------------------------------------------------------------------------------------
@@ -439,15 +460,24 @@ export function soundingAt(now: Parameters<typeof soundsAt>[0], song: Parameters
   const at = soundsAt(now, song, last && song.scenes[last.scene] ? last : null);
   return at && { scene: at.scene, row: Math.min(at.row, song.scenes[at.scene].rows - 1) };
 }
+/** Where the song is, step by step (null: nothing of the arrangement sounds). Played from another place while it plays, it
+ *  has nothing before that: the scene before the one it begins in has not sounded. */
+export function songPlaces(): (now: TrkNow, song: TrkSong) => SongPlace | null {
+  let last: SongPlace | null = null, seconds = 0;
+  return (now, song) => {
+    if (now.seconds < seconds) last = null;
+    seconds = now.seconds;
+    return last = now.mode === 'song' ? soundingAt(now, song, last) : null;
+  };
+}
 /** Edit and the piano roll go along with the song: the scene that sounds is the one that is shown, and with `line` the
  *  cursor is at the row that sounds. `draw` is told of each step, with where the song is (null: nothing of the arrangement
  *  sounds) and the same again while the editor goes along with it. `again`: told once more, as something else is shown. */
 export function alongSong(draw: (now: TrkNow, last: SongPlace | null, go: SongPlace | null) => void, line = true): { again: () => void; off: () => void } {
-  let last: SongPlace | null = null, was = useTrkNow.getState().mode;
-  const step = () => {
+  let last: SongPlace | null = null;
+  const place = songPlaces(), step = () => {
     const n = useTrkNow.getState(), st = trk();
-    last = n.mode === 'song' ? soundingAt(n, st.song, last) : null;
-    if (n.mode !== was) { if (was === 'stop' || n.mode === 'stop') useTrkEdit.setState({ free: false }); was = n.mode; }
+    last = place(n, st.song);
     const go = last && following() ? last : null;
     if (go && go.scene !== st.scene) { st.set({ scene: go.scene, mark: null, cursor: { ...st.cursor, row: line ? go.row : Math.min(st.cursor.row, st.song.scenes[go.scene].rows - 1) } }); return; }
     if (go && line && go.row !== st.cursor.row) st.set({ cursor: { ...st.cursor, row: go.row } });

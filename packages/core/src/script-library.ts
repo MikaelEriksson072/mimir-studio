@@ -42,7 +42,7 @@
  * ===================================================================== */
 import { parsePsid } from './c64/psid';
 import { PICTURE_FORMATS, PICTURE_INFO, picture, pictureData, pictureFromData, writePicture, type PictureFormat } from './c64/pictures';
-import { charsetFile, LIBRARY_KINDS, libraryHash, sidWithTexts, spriteFile, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource } from './library';
+import { charsetFile, isLibraryTracker, LIBRARY_KINDS, libraryHash, sidWithTexts, spriteFile, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource } from './library';
 
 /** what the app hands a script's run of the library */
 export interface ScriptLibraryData {
@@ -69,11 +69,12 @@ export interface ScriptLibraryRequest {
 /** the most a script asks to be added in one run */
 export const LIBRARY_REQUESTS = 32;
 
-const KIND_TEXT: Record<LibraryKind, string> = { sid: 'SID', sprites: 'sprites', chars: 'charset', bitmaps: 'bitmap', colours: 'colour table', tables: 'table', snapshots: 'snapshot' };
+const KIND_TEXT: Record<LibraryKind, string> = { sid: 'SID', sprites: 'sprites', chars: 'charset', bitmaps: 'bitmap', colours: 'colour table', tables: 'table', snapshots: 'snapshot', songs: 'SidTracker song', instruments: 'instrument' };
 /** a script's pictures are a bitmap with its screen and colour RAM: those in a FLI or interlace mode are not given either */
 const scriptItem = (i: LibraryItem) => (SCRIPT_KINDS as readonly LibraryKind[]).includes(i.kind) && !i.conv;
-/** the kinds a script has (the snapshots of the debugger, the colour tables and the tables are not given to scripts) */
-const SCRIPT_KINDS = LIBRARY_KINDS.filter(k => k !== 'snapshots' && k !== 'colours' && k !== 'tables');
+/** the kinds a script has (the snapshots of the debugger, the colour tables, the tables and what is SidTracker's are not
+ *  given to scripts) */
+const SCRIPT_KINDS = LIBRARY_KINDS.filter(k => k !== 'snapshots' && k !== 'colours' && k !== 'tables' && !isLibraryTracker(k));
 
 /** What a request does, in words: for Last run and the messages. */
 export function libraryRequestText(r: ScriptLibraryRequest): string {

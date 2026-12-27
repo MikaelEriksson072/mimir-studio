@@ -9,10 +9,12 @@ import { barBeat, bpmAt, bpmText, SECOND_SIDS, songName, speedOf, swingMax, swin
 import { useTrkPresets } from '../../lib/tracker-bring';
 import { atWork } from '../../lib/tracker-clips';
 import { addTrkToLibrary, exportTrk, newTrk, openTrk, openTrkDemo, openTrkRecent, pickSid, saveTrk, saveTrkAs, showTrkInfo, trkDesktop, useTrkFiles } from '../../lib/tracker-files';
+import { addSongToLibrary } from '../../lib/tracker-library';
 import { Icon, type IconName } from '../../lib/icons';
 import { sweepOff, transposeTo, useLive } from '../../lib/tracker-perform';
 import { goView } from '../../lib/tracker-roll';
 import { showTrkMcp, useTrkMcp } from '../../lib/tracker-mcp';
+import { followSong, useAway } from '../../lib/tracker-typing';
 import { backToKeys, onePress, putAway, trkUi } from '../../lib/tracker-ui';
 import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
@@ -120,7 +122,7 @@ function FileButton() {
       { sep: true },
       { label: 'Save', key: 'Ctrl+S', icon: 'disk', run: () => void saveTrk() },
       { label: 'Save as…', key: 'Ctrl+Shift+S', run: () => void saveTrkAs() },
-      ...(trkDesktop() ? [{ label: 'Add to library', icon: 'library', run: () => void addTrkToLibrary() } as MenuItem] : []),
+      ...(trkDesktop() ? [{ label: 'Add to library', icon: 'library', run: () => void addSongToLibrary() } as MenuItem, { label: 'Add to library as a .sid', run: () => void addTrkToLibrary() } as MenuItem] : []),
       { sep: true },
       { label: 'Import a .sid…', icon: 'import', run: () => void pickSid() },
       { label: 'Export…', key: 'Ctrl+E', icon: 'upload', run: () => exportTrk() },
@@ -254,12 +256,12 @@ function ViewSwitch() {
 
 // ---- what the keys do -----------------------------------------------------------------------------------------------
 function Hand() {
-  const octave = useTracker(s => s.octave), step = useTracker(s => s.step), follow = useTracker(s => s.follow), roll = useTracker(s => s.view === 'roll'), what = roll ? 'roll' : 'pattern', stays = roll ? 'where it is' : 'where the cursor is';
+  const octave = useTracker(s => s.octave), step = useTracker(s => s.step), away = useAway(), follow = useTracker(s => s.follow) && !away, roll = useTracker(s => s.view === 'roll'), what = roll ? 'roll' : 'pattern', stays = roll ? 'where it is' : 'where the cursor is';
   return (
     <>
       <Stepper label="Octave" title="The octave the computer's keys play in (the , and . keys; the wheel turns it too)" value={octave} min={0} max={7} onSet={v => setPref('octave', v)} />
       {!roll && <Stepper label="Step" title="The rows the cursor goes down after a note is written; 0: it stays" value={step} min={0} max={16} onSet={v => setPref('step', v)} />}
-      <button className={cx('trk-tool', follow && 'on')} aria-pressed={follow} aria-label="Follow the song" title={follow ? `The ${what} follows the song as it plays: click to stay ${stays}` : `The ${what} stays ${stays}: click to follow the song as it plays`} onClick={() => setPref('follow', !follow)}><Icon name="tocursor" size={15} /></button>
+      <button className={cx('trk-tool', follow && 'on', away && 'away')} aria-pressed={follow} aria-label="Follow the song" title={follow ? `The ${what} follows the song as it plays: click to stay ${stays} (F8)` : `The ${what} stays ${stays}${away ? ' while the song plays on' : ''}: click to follow the song${away ? ' again' : ' as it plays'} (F8)`} onClick={() => followSong()}><Icon name="tocursor" size={15} /></button>
     </>
   );
 }

@@ -14,8 +14,8 @@ import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import {
-  CMD_GROUPS, CMD_PARTS, CMD_WORDS, COL_AT, COL_WIDE, clearMarked, cmdOf, colAt, copyMarked, cursorPlace, cutMarked, duplicateMarked, following, goTo, hex, interpolateMarked, isCopied, isQuiet, letFree, markAll, pasteHere, patternName, patternNo, picNotes, picSpan, pickInstrument, pickVoice,
-  alongSong, rangeOf, sayArg, sayMoved, sayRows, setArg, setCommand, transposeMarked, useTrkEdit, voiceSound, type CmdPart, type CmdPlace, type PopAt,
+  CMD_GROUPS, CMD_PARTS, CMD_WORDS, COL_AT, COL_WIDE, clearMarked, cmdOf, colAt, copyMarked, cursorPlace, cutMarked, duplicateMarked, following, followSong, goTo, hex, interpolateMarked, isCopied, isQuiet, letFree, markAll, pasteHere, patternName, patternNo, picNotes, picSpan, pickInstrument, pickVoice,
+  alongSong, rangeOf, sayArg, sayMoved, sayRows, setArg, setCommand, transposeMarked, useAway, useTrkEdit, voiceSound, type CmdPart, type CmdPlace, type PopAt,
 } from '../../lib/tracker-typing';
 import { FX_WORDS } from '../../lib/tracker-fx';
 import { rollHere } from '../../lib/tracker-roll';
@@ -153,15 +153,21 @@ export function TrkPattern() {
         </div>
       </div>
       <TrkFirst />
-      <FreeChip />
+      <FollowChip />
       <Foot />
     </section>
   );
 }
-/** the song plays on and the editor stays where it was put: the way back to it */
-export function FreeChip() {
-  const free = useTrkEdit(s => s.free), on = useTrkNow(s => s.mode === 'song'), follow = useTracker(s => s.follow);
-  return free && on && follow ? <button className="btn small trk-refollow" onClick={() => useTrkEdit.setState({ free: false })} title="The editor stays here while the song plays on. Click: go along with the song again"><Icon name="target" size={12} />Back to the song</button> : null;
+/** The song plays on and the editor stays where it was put, or where it was as Follow was turned off: where the song is, and
+ *  the way there. In the colour of the scene that plays, which is the other way. */
+export function FollowChip() {
+  const away = useAway(), shown = useTracker(s => s.scene), at = useTrkNow(s => (s.mode === 'song' ? s.scene : -1)), name = useTracker(s => s.song.scenes[at]?.name);
+  if (!away) return null;
+  return (
+    <button className="trk-refollow" onClick={() => followSong(true)} title="This stays where it is while the song plays on. Click, or F8: go along with the song again. So does a click on the scene that plays">
+      <Icon name="tocursor" size={15} /><b>Follow the song</b>{at !== shown && at >= 0 && <span>now in {at + 1}{name ? ` ${name}` : ''}</span>}<kbd aria-hidden="true">F8</kbd>
+    </button>
+  );
 }
 
 /** The row that sounds, the meters, and the editor going along with the song: drawn sixty times a second, without React. */

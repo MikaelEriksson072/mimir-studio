@@ -82,3 +82,22 @@ export function soundingInstruments(song: TrkSong, now: Heard): Map<number, numb
   }
   return out;
 }
+
+// ---- several marked --------------------------------------------------------------------------------------------------
+/** the numbers from `a` to `b`, whichever is the first */
+export const numbersTo = (a: number, b: number): number[] => Array.from({ length: Math.abs(b - a) + 1 }, (_, i) => Math.min(a, b) + i);
+/** `marks` with `n` put in it or taken out. The first one is marked with the one that is picked, as a list of files has
+ *  it; what is left alone, or nothing, is no mark. */
+export function markToggled(marks: readonly number[], picked: number, n: number): number[] {
+  const was = marks.length ? marks : [picked], to = was.includes(n) ? was.filter(x => x !== n) : [...was, n];
+  return to.length > 1 ? to.sort((a, b) => a - b) : [];
+}
+/** The marks (numbers from 1) after the list has changed: each goes with its instrument where that has moved, one that
+ *  was only changed keeps its number, and one that is gone has none. */
+export function marksIn<T>(was: readonly T[], now: readonly T[], marks: readonly number[]): readonly number[] {
+  if (was === now || !marks.length) return marks;
+  // (another song has none of them, however many it has)
+  const same = was.length === now.length && now.some(x => was.includes(x));
+  const to = marks.map(n => { const at = now.indexOf(was[n - 1]); return at >= 0 ? at + 1 : same && !was.includes(now[n - 1]) ? n : 0; }).filter(n => n > 0);
+  return to.length > 1 ? to.sort((a, b) => a - b) : [];
+}

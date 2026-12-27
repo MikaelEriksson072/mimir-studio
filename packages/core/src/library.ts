@@ -1,6 +1,8 @@
 /* The library (spec 10.6): the SID music, sprites, charsets, bitmaps, colour tables and tables of values (a sine, a curve)
- * the user found, and the snapshots taken in the debugger, kept by the app in a folder of
- * their own (a folder for each kind) for every project. Each is a file other tools read too (.sid, .spr, .64c, a paint
+ * the user found, the snapshots taken in the debugger, and SidTracker's songs (.mtrk) and instruments (.mins), kept by
+ * the app in a folder of their own (a folder for each kind) for every project. The instruments are in SidTracker's own
+ * folder, Instruments, in a folder for each kind of sound (Bass, Lead, Drums …): such a file is named with its folder,
+ * "Lead/Acid.mins". Each is a file other tools read too (.sid, .spr, .64c, a paint
  * program's picture: .kla, .ocp, .art, .dd, or one of the modes only a picture's viewer shows, FLI and interlace; a table's plain bytes, .bin: library-tables.ts; a snapshot in VICE's format, .vsf: c64/vsf-mimir.ts) with a name that
  * says where it was found ("Comaland side 1 - file25 - music_1000 ($1000-$1fff).sid"); the folder's library.json
  * keeps what the file cannot say: where it was taken from, when, how it is drawn. Files put in the folders by hand are
@@ -14,16 +16,32 @@ import { CONV_FORMATS, type ConvFormat } from './c64/picture-convert';
 import { PICTURE_FILE_EXT, readPictureFile } from './asm-picture-templates';
 import { isVsf, parseVsf } from './c64/vsf';
 import type { AsmDataAs } from './asm-blocks';
+import { instrumentText, readInstrument, readSong, songText } from './tracker/song';
+import { TRK_INS_KINDS } from './tracker/kinds';
 
-export type LibraryKind = 'sid' | 'sprites' | 'chars' | 'bitmaps' | 'colours' | 'tables' | 'snapshots';
-export const LIBRARY_KINDS: readonly LibraryKind[] = ['sid', 'sprites', 'chars', 'bitmaps', 'colours', 'tables', 'snapshots'];
-/** each kind's folder in the library */
-export const LIBRARY_FOLDERS: Record<LibraryKind, string> = { sid: 'SIDs', sprites: 'Sprites', chars: 'Chars', bitmaps: 'Bitmaps', colours: 'Colour tables', tables: 'Tables', snapshots: 'Snapshots' };
+export type LibraryKind = 'sid' | 'sprites' | 'chars' | 'bitmaps' | 'colours' | 'tables' | 'snapshots' | 'songs' | 'instruments';
+export const LIBRARY_KINDS: readonly LibraryKind[] = ['sid', 'sprites', 'chars', 'bitmaps', 'colours', 'tables', 'snapshots', 'songs', 'instruments'];
+/** each kind's folder in the library (SidTracker's instruments are in its songs' one) */
+export const LIBRARY_FOLDERS: Record<LibraryKind, string> = { sid: 'SIDs', sprites: 'Sprites', chars: 'Chars', bitmaps: 'Bitmaps', colours: 'Colour tables', tables: 'Tables', snapshots: 'Snapshots', songs: 'SidTracker', instruments: 'SidTracker/Instruments' };
+/** SidTracker's songs and instruments: the two kinds of the library's SidTracker tab */
+export const isLibraryTracker = (k: string): k is 'songs' | 'instruments' => k === 'songs' || k === 'instruments';
+/** the folder of the instruments whose kind cannot be told */
+export const LIBRARY_UNSORTED = 'Unsorted';
+/** the folders the instruments are sorted in, in the order they are shown; one made there by hand is shown after them */
+export const LIBRARY_INS_FOLDERS: readonly string[] = [...TRK_INS_KINDS, LIBRARY_UNSORTED];
+/** the folder an instrument's file is in; one put beside the folders by hand is not sorted */
+export const libraryFolderOf = (file: string): string => { const i = file.indexOf('/'); return i < 0 ? LIBRARY_UNSORTED : file.slice(0, i); };
+/** a folder by its name as the library writes it, whatever the case it has on the disk ("lead" is Lead) */
+export const libraryFolderName = (name: string): string => LIBRARY_INS_FOLDERS.find(f => f.toLowerCase() === name.toLowerCase()) ?? name;
+/** the folders' names in their order, those made by hand last, by name */
+export const libraryFolderOrder = (a: string, b: string): number => { const at = (f: string) => { const i = LIBRARY_INS_FOLDERS.indexOf(f); return i < 0 ? LIBRARY_INS_FOLDERS.length : i; }; return at(a) - at(b) || a.localeCompare(b); };
+/** where a file is in the library's folder, as Windows writes it: "SidTracker\Instruments\Lead\Acid.mins" */
+export const libraryPlace = (kind: LibraryKind, file: string): string => `${LIBRARY_FOLDERS[kind]}/${file}`.replace(/\//g, '\\');
 /** the extension a file is written with: a PSID/RSID, raw sprites (64 bytes each), a charset with its load address, a
  *  picture in the format chosen (Settings → General → Library; Koala Painter's here), a table's bytes as they are */
-export const LIBRARY_EXT: Record<LibraryKind, string> = { sid: 'sid', sprites: 'spr', chars: '64c', bitmaps: 'kla', colours: 'bin', tables: 'bin', snapshots: 'vsf' };
+export const LIBRARY_EXT: Record<LibraryKind, string> = { sid: 'sid', sprites: 'spr', chars: '64c', bitmaps: 'kla', colours: 'bin', tables: 'bin', snapshots: 'vsf', songs: 'mtrk', instruments: 'mins' };
 /** the extensions read in each folder (also files put there by hand) */
-export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', 'bin', 'raw'], chars: ['64c', 'chr', 'bin', 'raw'], bitmaps: Object.values(PICTURE_FILE_EXT).flat(), colours: ['bin', 'raw', 'prg'], tables: ['bin', 'raw', 'prg'], snapshots: ['vsf'] };
+export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', 'bin', 'raw'], chars: ['64c', 'chr', 'bin', 'raw'], bitmaps: Object.values(PICTURE_FILE_EXT).flat(), colours: ['bin', 'raw', 'prg'], tables: ['bin', 'raw', 'prg'], snapshots: ['vsf'], songs: ['mtrk'], instruments: ['mins'] };
 /** the extension a file of the kind is written with: a bitmap's is its format's */
 export const libraryExt = (kind: LibraryKind, format?: ConvFormat): string => (kind === 'bitmaps' && format ? CONV_FORMATS[format].ext : LIBRARY_EXT[kind]);
 /** the index in the library's folder */
@@ -33,8 +51,10 @@ export const LIBRARY_MAX_BYTES = 0x10000 + 0x7c + 2;
 /** the largest snapshot read: the C64 and the picture Mimir writes are some 120 KB; one of VICE's can have its ROMs,
  *  its drives and the disks in them too */
 export const LIBRARY_SNAPSHOT_MAX_BYTES = 4 * 1024 * 1024;
+/** the largest song of SidTracker's read, as large as a file it opens: its samples are in it as they were recorded */
+export const LIBRARY_SONG_MAX_BYTES = 16 * 1024 * 1024;
 /** the largest file of a kind */
-export const libraryMaxBytes = (kind: LibraryKind): number => (kind === 'snapshots' ? LIBRARY_SNAPSHOT_MAX_BYTES : LIBRARY_MAX_BYTES);
+export const libraryMaxBytes = (kind: LibraryKind): number => (kind === 'snapshots' ? LIBRARY_SNAPSHOT_MAX_BYTES : kind === 'songs' ? LIBRARY_SONG_MAX_BYTES : LIBRARY_MAX_BYTES);
 /** the most colours a row (a frame) of a colour table has */
 export const LIBRARY_ROW_MAX = 4096;
 /** the longest name a file gets (without its extension and a " (2)"): the folder's path comes in front of it */
@@ -68,7 +88,7 @@ export interface LibraryMedia extends ProjectMedia { tapePos?: number }
  *  hand is found again by it), where it was taken from, and how it is drawn or played */
 export interface LibraryEntry {
   kind: LibraryKind;
-  /** the file's name in its kind's folder */
+  /** the file's name in its kind's folder; an instrument's with the folder it is sorted in ("Lead/Acid.mins") */
   file: string;
   name: string;
   added: number;
@@ -173,8 +193,13 @@ export function uniqueLibraryName(stem: string, ext: string, taken: Iterable<str
   return name;
 }
 
-/** whether `file` is a plain file name the kind's folder reads (no folder in it) */
+/** whether a name can be that of a folder the instruments are sorted in */
+export const isLibraryFolderName = (name: string): boolean => name.length <= 60 && safeFileName(name, 60) === name;
+
+/** whether `file` is a plain file name the kind's folder reads (no folder in it, but the one an instrument is sorted in) */
 export function isLibraryFileName(kind: LibraryKind, file: string): boolean {
+  const cut = kind === 'instruments' ? file.indexOf('/') : -1;
+  if (cut >= 0) return isLibraryFolderName(file.slice(0, cut)) && !file.includes('/', cut + 1) && isLibraryFileName(kind, file.slice(cut + 1));
   if (!file || file.length > 255 || /[\\/:*?"<>|]/.test(file) || file === '.' || file === '..' || /^[.\s]/.test(file)) return false;
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f]/.test(file)) return false;
@@ -214,10 +239,14 @@ const isSid = (u8: Uint8Array) => u8.length >= 0x7e && ((u8[0] === 0x50 || u8[0]
 /** What a file of the library holds: a .sid whole (a PSID or RSID), sprites and a charset without the load address a
  *  file has (a .64c always; another when its length is 2 more than whole sprites or characters), a picture as
  *  pictureData has it (`mc` as its format is, by its extension) or, in a FLI or interlace mode, whole with its format
- *  (`conv`), a snapshot whole (a C64's, in VICE's format); or why
- *  it is not one. */
-export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Array): { data: Uint8Array; load?: Addr; mc?: boolean; conv?: ConvFormat } | { problem: string } {
+ *  (`conv`), a snapshot whole (a C64's, in VICE's format), a song and an instrument of SidTracker's whole, with the
+ *  `name` they have in them; or why it is not one. */
+export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Array): { data: Uint8Array; load?: Addr; mc?: boolean; conv?: ConvFormat; name?: string } | { problem: string } {
   if (!bytes.length) return { problem: 'empty' };
+  if (isLibraryTracker(kind)) {
+    if (bytes.length > libraryMaxBytes(kind)) return { problem: `${bytes.length} bytes, more than ${kind === 'songs' ? 'SidTracker opens' : 'an instrument has'}` };
+    try { const t = new TextDecoder().decode(bytes); return { data: bytes, name: (kind === 'songs' ? readSong(t).title : readInstrument(t).name).trim() }; } catch (e) { return { problem: e instanceof Error ? e.message : String(e) }; }
+  }
   if (kind === 'snapshots') {
     if (bytes.length > LIBRARY_SNAPSHOT_MAX_BYTES) return { problem: `${bytes.length} bytes, more than a snapshot of a C64 is` };
     if (!isVsf(bytes)) return { problem: 'not a VICE snapshot' };
@@ -247,6 +276,12 @@ export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Arr
     return { data: bytes.slice(2), load: bytes[0] | (bytes[1] << 8) };
   }
   return { data: bytes };
+}
+
+/** a song's or an instrument's file with another name in it (a song's title) */
+export function trackerFileNamed(kind: 'songs' | 'instruments', data: Uint8Array, name: string): Uint8Array {
+  const t = new TextDecoder().decode(data);
+  return new TextEncoder().encode(kind === 'songs' ? songText({ ...readSong(t), title: name.slice(0, 32).trim() }) : instrumentText({ ...readInstrument(t), name: name.slice(0, 40).trim() }));
 }
 
 const isByte = (v: unknown, max = 0xff): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
@@ -312,8 +347,9 @@ const key = (kind: LibraryKind, file: string) => `${kind}/${file.toLowerCase()}`
 /**
  * The library as the folders hold it: each file with its entry, found by its name, or (a file renamed by hand) by its
  * bytes' hash among the entries whose file is gone; a file with no entry is one put there by hand (`own`), named after
- * the file, added when it was last written. Entries whose file is gone are dropped from the index. Files that are not
- * of their kind (a .bin that is no charset) are left out. `changed`: the index is not as it was read.
+ * the file (a song and an instrument by the name in them), added when it was last written. Entries whose file is gone
+ * are dropped from the index. Files that are not of their kind (a .bin that is no charset) are left out. `changed`: the
+ * index is not as it was read.
  */
 export function libraryItems(index: readonly LibraryEntry[], files: readonly LibraryFile[]): { items: LibraryItem[]; index: LibraryEntry[]; changed: boolean } {
   const byFile = new Map(index.map(e => [key(e.kind, e.file), e]));
@@ -331,13 +367,14 @@ export function libraryItems(index: readonly LibraryEntry[], files: readonly Lib
       const i = lost.findIndex(x => x.kind === f.kind && x.hash === hash);
       if (i >= 0) { e = { ...lost[i], file: f.file }; lost.splice(i, 1); changed = true; }
     }
-    if (e && e.hash !== hash) { e = { ...e, hash }; changed = true; }
+    // (a song SidTracker has saved there again, or an instrument written anew: it is called what it is called now)
+    if (e && e.hash !== hash) { e = { ...e, hash, ...(r.name ? { name: r.name } : {}) }; changed = true; }
     // (a picture is multicolour as its format is)
     const mc = { ...(r.mc != null ? { mc: r.mc } : {}), ...(r.conv ? { conv: r.conv } : {}) };
     if (e) {
       next.push(e);
       items.push({ ...e, data: r.data, ...(r.load != null ? { load: r.load } : {}), ...mc });
-    } else items.push({ kind: f.kind, file: f.file, name: fileStem(f.file), added: f.mtime, hash, data: r.data, ...(r.load != null ? { load: r.load } : {}), ...mc, own: true });
+    } else items.push({ kind: f.kind, file: f.file, name: r.name || fileStem(f.file), added: f.mtime, hash, data: r.data, ...(r.load != null ? { load: r.load } : {}), ...mc, own: true });
   }
   if (next.length !== index.length) changed = true;
   return { items, index: next, changed };

@@ -13,7 +13,7 @@ import { atWork } from './tracker-clips';
 import { bendTo, foldFoot, holdRows, makeClip, movePad, onHush, playOrEnd, pressAt, recordSet, stopAll, stopChannel, sweepOff, tap, toggleMute, transposeTo, useLive } from './tracker-perform';
 import { nextView, rollType, withPattern } from './tracker-roll';
 import { rollKeys } from './tracker-roll-fx';
-import { patternKey, typeNote } from './tracker-typing';
+import { followSong, patternKey, typeNote } from './tracker-typing';
 import { inField, trkChannelName, trkUi } from './tracker-ui';
 
 // ---- notes by hand --------------------------------------------------------------------------------------------------
@@ -196,6 +196,7 @@ export function trackerKey(e: RKeyboardEvent): void {
   if ((e.key === 'F1' || e.key === 'F2') && !e.shiftKey) { done(); if (st.view !== 'live' && !e.repeat) playSong(e.key === 'F1' ? 'start' : 'scene'); return; }
   if (e.key === 'F3') { done(); if (!e.repeat) nextView(e.shiftKey ? -1 : 1); return; }
   if (e.key === 'F7' && st.view === 'roll') { done(); if (!e.repeat) foldFoot(); return; }
+  if (e.key === 'F8' && st.view !== 'live') { done(); if (!e.repeat) followSong(); return; }
   // (Tab goes from channel to channel in the patterns: this is the way out of them)
   if (e.key === 'F6' && st.view !== 'live') { done(); document.querySelector<HTMLElement>('.trk-bar button')?.focus(); return; }
   if (st.view === 'live' ? liveKey(e) : e.key === 'F4') {

@@ -218,6 +218,8 @@ export function openTrkSong(song: TrkSong, name: string | null = null, dirty = f
 }
 /** the song is in its file (`song`: as it was written; it can have been changed meanwhile) */
 export function savedTrkSong(name: string, path: string | null, song: TrkSong = trk().song): void { saved = song; put({ name, path, dirty: trk().song !== song }); keepSoon(); }
+/** the song's file has another name or place now, and the song is as it was */
+export function trkFileIs(name: string, path: string): void { put({ name, path }); keepSoon(); }
 
 function keepSoon(): void {
   clearTimeout(keeping);

@@ -10,7 +10,7 @@ import {
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
   formatOverride, openC64File, reasmTapeLoad, reasmDiskLoad, startsAsItLoads, repairKeyTrack, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
   patchAt, patchEnd, patchesOn, patchFileName, patchPrg, planPatch, switchPatch, withoutPatch, withPatch, cheatName, cheatRuns, type Cheat, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
-  charsetFile, libraryStem, parsePsid, readPc64, sidWithTexts, spriteFile, writeSnapshot, asmSnapshotStart, findPictureColors, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource,
+  charsetFile, isLibraryTracker, libraryFolderOf, libraryStem, parsePsid, readPc64, sidWithTexts, spriteFile, writeSnapshot, asmSnapshotStart, findPictureColors, type LibraryColors, type LibraryItem, type LibraryKind, type LibrarySource,
   addReloc, loadAddress, loadRange, moveReloc, relocAt, relocLoadedAt, removeReloc, type Reloc,
   addJunk, junkPlan, removeJunk, type JunkArea,
   removeViewOffset, setViewOffset, shiftText, shownAddress, shownTarget, viewOffsetAt, type ViewOffset,
@@ -131,12 +131,12 @@ import { LibraryTab } from './components/LibraryTab';
 import { LibraryAddModal, type LibraryAnswer } from './components/LibraryAdd';
 import { asmScriptDrafts, asmTableDraft, libraryDraft, tableDraft, type DraftEnv, type DraftGfx, type LibraryDraft } from './lib/library-draft';
 import { mcpLibraryPlan } from './lib/mcp-library';
-import { addToPlaylist, useLibrary, type LibraryRef } from './store/library';
+import { addToPlaylist, moveInstrument, useLibrary, type LibraryRef } from './store/library';
 import { useCodeLib } from './store/codelib';
 import { CODE_LIB_TITLE, CodeLibView, focusCodeLibSearch, itemMacro, type CodeLibInsert, type CodeLibViewProps } from './components/CodeLibView';
 import { CodeLibExportDialog } from './components/CodeLibExportDialog';
 import { CodeLibDialog } from './components/CodeLibDialog';
-import { deepSidName, LIB_COLORS, LIB_KIND, libraryKindOf, libraryTableKindOf, libraryOrder, sameInLibrary } from './lib/library';
+import { deepSidName, instrumentFolders, LIB_COLORS, LIB_KIND, libraryKindOf, libraryTableKindOf, libraryOrder, sameInLibrary, songPath } from './lib/library';
 import type { BankChoice } from './components/ViewModes';
 import { bookmarkList, bookmarkSpan } from './components/Bookmarks';
 import { BreakpointsPanel, breakWhat, type BreakAddKind } from './components/Breakpoints';
@@ -5227,7 +5227,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  button, "flytta library från vänster panelen upp till tab menyn") */
   const showLibrary = (ref?: LibraryRef) => {
     // (an item is shown beside the cards of its kind, not beside the playlists)
-    if (ref) libState().set({ selected: ref, ...(libState().kind !== 'all' && libState().kind !== ref.kind ? { kind: ref.kind } : {}) });
+    if (ref) libState().set({ selected: ref, folder: null, ...(libState().kind !== 'all' && libState().kind !== ref.kind ? { kind: ref.kind } : {}) });
     setUi({ tab: 'library' });
     setDrawer(null);
   };
@@ -5264,6 +5264,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const playLibrary = async (item: LibraryItem, o: { player?: MusicPlayer; song?: number } = {}) => {
     if (!kr) return needDesktop();
     if (item.kind === 'snapshots') { debugLibrarySnapshot(item); return; }
+    // (a song of SidTracker's, in Mimir's own player: made into a .sid first)
+    if (item.kind === 'songs') {
+      try { await sidPlay(await (await import('./lib/tracker-library')).tuneOfSong(item)); } catch (e) { toast(`Could not play ${item.name}: ${errorText(e)}`, 'err'); }
+      return;
+    }
     if (item.kind !== 'sid') { showLibrary({ kind: item.kind, file: item.file }); return; }
     let s: ReturnType<typeof parsePsid>;
     try { s = parsePsid(item.data); } catch (e) { toast(`${item.file} is not a .sid Mimir can play: ${errorText(e)}`, 'err'); return; }
@@ -5412,10 +5417,27 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (!kr) return needDesktop();
     kr.libraryReveal(ref ?? {}).catch(e => toast(`Could not open the library's folder: ${errorText(e)}`, 'err'));
   };
+  /** a song of the library opened in SidTracker as the file it is there (Save writes it there), or an instrument put in the song that is open */
+  const libraryInTracker = (item: LibraryItem) => openInTracker(item.file.replace(/^.*\//, ''), item.data, item.kind === 'songs' && libState().listing ? songPath(libState().listing!.dir, item.file) : null);
+  /** the folders of the library's instruments as a menu, for one to be moved to another */
+  const folderItems = (item: LibraryItem): MenuItem[] => instrumentFolders(libState().listing?.items ?? [item]).map(({ folder }) => ({
+    label: folder, checked: libraryFolderOf(item.file) === folder,
+    run: () => { moveInstrument(item, folder).then(said => { if (said) toast(said, 'ok'); }, e => toast(`Could not move it: ${errorText(e)}`, 'err')); },
+  }));
+  const libraryFolderMenu = (item: LibraryItem, x: number, y: number) => setMenu({ x, y, items: [{ header: `${item.name}: move it to` }, ...folderItems(item)] });
   /** an item's right-click menu (a card of the Library tab) */
   const libraryMenu = (item: LibraryItem, x: number, y: number) => {
     setMenu({ x, y, items: [
       { header: item.name },
+      ...(item.kind === 'songs' ? [
+        { label: 'Open in SidTracker', icon: 'piano', run: () => libraryInTracker(item) },
+        { label: 'Play', icon: 'play', run: () => void playLibrary(item) },
+        { sep: true },
+      ] satisfies MenuItem[] : item.kind === 'instruments' ? [
+        { label: 'Put it in SidTracker\'s song', icon: 'plus', run: () => libraryInTracker(item) },
+        { label: 'Move to folder', icon: 'folder', children: folderItems(item) },
+        { sep: true },
+      ] satisfies MenuItem[] : []),
       ...(item.kind === 'sid' ? [
         { label: `Play in ${musicPlayerName}`, icon: 'play', run: () => void playLibrary(item) },
         ...MUSIC_PLAYERS.filter(p => p !== toolchain.musicPlayer).map(p => ({ label: `Play in ${playerName(p)}`, run: () => void playLibrary(item, { player: p }) })),
@@ -5435,12 +5457,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: 'Open as a project', icon: 'folder', run: () => openLibrarySnapshot(item) },
         { sep: true },
       ] satisfies MenuItem[] : []),
-      ...(asmMode && item.kind !== 'snapshots' && !item.conv ? [{ label: 'Insert in the source as a block…', icon: 'blocks', run: () => insertLibrary(item) }] satisfies MenuItem[] : []),
+      ...(asmMode && item.kind !== 'snapshots' && !isLibraryTracker(item.kind) && !item.conv ? [{ label: 'Insert in the source as a block…', icon: 'blocks', run: () => insertLibrary(item) }] satisfies MenuItem[] : []),
       ...(isLibraryTable(item.kind) ? [{ label: 'Copy as source (to paste in the Assembler)', icon: 'copy', run: () => copyLibrarySource(item) }] satisfies MenuItem[] : []),
       { label: 'Show it beside the cards', icon: 'library', run: () => showLibrary({ kind: item.kind, file: item.file }) },
       { label: 'Show its file', icon: 'folder', run: () => revealLibrary({ kind: item.kind, file: item.file }) },
       { sep: true },
-      { label: 'Move to the Recycle Bin', icon: 'trash', run: () => { libState().remove({ kind: item.kind, file: item.file }).then(() => toast(`${item.file} is in the Recycle Bin`, 'ok'), e => toast(`Could not move it to the Recycle Bin: ${errorText(e)}`, 'err')); } },
+      { label: 'Move to the Recycle Bin', icon: 'trash', run: () => { libState().remove({ kind: item.kind, file: item.file }).then(() => toast(`${item.file.replace(/^.*\//, '')} is in the Recycle Bin`, 'ok'), e => toast(`Could not move it to the Recycle Bin: ${errorText(e)}`, 'err')); } },
     ] });
   };
   const goPatch = (p: Patch) => { navigate(p.start, { center: true, listing: true }); setSel({ start: p.start, end: patchEnd(p), multi: true, anchor: p.start, anchorEnd: patchEnd(p) }); setTimeout(() => listRef.current?.focus(), 0); };
@@ -6761,7 +6783,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'tracker-stop', label: 'SidTracker: stop what plays', run: () => useTabSound.getState().stop?.() },
     { id: 'tracker-new', label: 'SidTracker: a new song', run: () => inTracker(t => t.newTrk()) },
     { id: 'tracker-open', label: 'SidTracker: open a song… (.mtrk)', run: () => inTracker(t => t.openTrk()) },
-    ...(kr ? [{ id: 'tracker-library', label: 'SidTracker: add the song to the library, as a .sid', run: () => inTracker(t => t.addTrkToLibrary()) }] : []),
+    ...(kr ? [{ id: 'tracker-library-song', label: 'SidTracker: add the song to the library', run: () => inTracker(async () => (await import('./lib/tracker-library')).addSongToLibrary()) },
+      { id: 'tracker-library', label: 'SidTracker: add the song to the library, as a .sid', run: () => inTracker(t => t.addTrkToLibrary()) },
+      { id: 'library-tracker', label: 'Library: SidTracker\'s songs and instruments', run: () => { libState().set({ kind: 'songs', q: '' }); showLibrary(); } }] : []),
     { id: 'tracker-import', label: 'SidTracker: import a .sid… (Mimir listens to the tune and writes it down as patterns and instruments)', run: () => inTracker(t => t.pickSid()) },
     { id: 'tab-git', label: 'Git: stage, commit and push the project (the Git tab)', run: () => setUi({ tab: 'git' }) },
     ...userScripts.map((s): Command => ({ id: `script-run-${s.id}`, label: `Run the script "${s.name}"${s.safe ? ' (safe mode: nothing goes into the program)' : ''}`, ...(s.key ? { key: s.key } : {}), run: () => void runUserScript(s.id) })),
@@ -7931,7 +7955,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               {tab === 'manual' && <Manual onClose={closeManual} onSavePdf={kr ? saveManualPdf : null} ask={manualAsk} onGuide={(doc, anchor) => openGuideTab(anchor ? { anchor, doc } : null)} />}
               {tab === 'tracker' && <SidTracker toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} mcp={kr ? () => mcpTerminal(true) : undefined} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
-              {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onInsert={asmMode ? insertLibrary : null} onCopySource={copyLibrarySource} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} toast={toast} />}
+              {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onInsert={asmMode ? insertLibrary : null} onCopySource={copyLibrarySource} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} onFolderMenu={libraryFolderMenu} onTracker={libraryInTracker} toast={toast} />}
               {tab === 'scripts' && <ScriptsView scripts={userScripts} checks={scriptChecks} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
                 onEdit={editUserScript} onRemove={removeUserScript} onRun={runUserScript} onWrite={(id, text) => runUserScript(id, text, true)} onSafe={setScriptSafe} onFav={setScriptFav} onFinish={finishScriptRun} onTakeOut={takeOutScript} onSwitchPatch={switchOnePatch}
                 onShow={(s, e) => { if (asmMode) { navigate(s, { listing: true }); return; } setUi({ tab: 'listing' }); selectRange(s, e); }} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}

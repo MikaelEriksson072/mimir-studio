@@ -35,7 +35,10 @@
 .trk-ins-row:hover { background: var(--row-hover); }
 .trk-ins-row.on { background: color-mix(in srgb, var(--fg) 6%, transparent); }
 .trk-ins-row.on.shown { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
+.trk-ins-row.marked, .trk-ins-row.marked.on.shown { background: color-mix(in srgb, var(--accent) 34%, transparent); }
 .trk-ins-row.dragged { opacity: 0.45; }
+/* (under the list, so that no row moves as the first ones are marked) */
+.trk-ins-marked { flex: none; display: flex; align-items: center; gap: 4px; height: 34px; padding: 0 5px 0 10px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12px; color: var(--fg); white-space: nowrap; }
 .trk-ins-row.over::before, .trk-ins-row.under::before { content: ''; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: var(--accent-hi); }
 .trk-ins-row.over::before { top: -1px; }
 .trk-ins-row.under::before { bottom: -1px; }
@@ -70,7 +73,9 @@
   .trk-ins-list { overflow: visible; }
   .trk-ins-sec .trk-ins-head { position: sticky; top: 0; z-index: 1; padding-right: 57px; background: var(--panel); }
   .trk-ins-left > .trk-ins .sample > .trk-ins-head { height: 36px; }
+  .trk-ins-marked { position: sticky; bottom: 0; z-index: 1; }
 }
+@container (max-width: 224px) { .trk-ins-marked .w { display: none; } }
 
 /* ---- the ready-made sounds ---- */
 .trk-pre { container: trk-pre / inline-size; position: fixed; z-index: 45; display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); color: var(--fg); box-shadow: var(--shadow); font-size: 12.5px; outline: none; user-select: none; }

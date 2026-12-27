@@ -387,6 +387,7 @@ With the SidTracker tab shown, the keys are the tracker's wherever the focus is.
 | `F4` | Write notes, on or off; in Live, record the set |
 | `F6` | to the bar; in Live, write what you play |
 | `F7` | in the piano roll and in Live, the instrument shown or folded |
+| `F8` | in Edit and the piano roll, follow the song as it plays, or stay |
 | `Shift+1` … `Shift+4` | mute a channel (to `Shift+7` with two SIDs) |
 | `Ctrl+1` … `Ctrl+4` | hear only that channel |
 | `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | open / save / save the song as |

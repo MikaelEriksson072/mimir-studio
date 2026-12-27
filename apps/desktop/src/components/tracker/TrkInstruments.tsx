@@ -1,7 +1,8 @@
 /* The song's instruments and samples to pick from (SidTracker, spec 10.10), beside the patterns and the clips: each
  * with its number as the pattern has it, its name and a small picture of what it sounds like. Its number is lit in the
  * colour of the voice it is heard on. A click picks it, held down it is heard, dragged it takes another place, and the
- * right button has the rest. The + of a list opens the ready-made sounds (TrkPresets.tsx); sound files and instruments
+ * right button has the rest. Ctrl+click and Shift+click mark several instruments, as in a list of files, to be put in
+ * the library in one go (lib/tracker-library.ts). The + of a list opens the ready-made sounds (TrkPresets.tsx); sound files and instruments
  * can be dropped on it, and an audio file anywhere in the tab. It stands at the right, and with a press of its arrow at
  * the left, between the scenes and the patterns (tracker.css puts it there). */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,7 +12,9 @@ import {
 } from '@mimir/core';
 import { edit, setPref, trk, useTracker, useTrkNow } from '../../store/tracker';
 import { bringFiles, openPresets, pickInstrument, pickSound as pick, pickSounds, playOwn, readAll, saveInstrument, takesFile, useRawSounds, useTrkPresets, type PresetsFor } from '../../lib/tracker-bring';
-import { instrumentPath, instrumentWords, samplePath, soundingInstruments } from '../../lib/tracker-instruments';
+import { instrumentPath, instrumentWords, marksIn, markToggled, numbersTo, samplePath, soundingInstruments } from '../../lib/tracker-instruments';
+import { trkDesktop } from '../../lib/tracker-files';
+import { addInstrumentsToLibrary } from '../../lib/tracker-library';
 import { foldIns, insLeft, insOff, useInsOff } from '../../lib/tracker-perform';
 import { rollHere, rollInstrument, useRoll } from '../../lib/tracker-roll';
 import { bytesText, sampleSize } from '../../lib/tracker-samples';
@@ -67,6 +70,23 @@ function remove(kind: Kind, n: number): void {
   edit(`Delete ${x.name || kind}`, () => r.song);
   trkUi.toast(`Deleted ${x.name || `${kind} ${hex2(n)}`}${r.used ? `. ${plural(r.used, 'note')} had it: ${kind === 'sample' && !r.song.samples.length ? `${r.used === 1 ? 'it is' : 'they are'} silent now` : `${r.used === 1 ? 'it goes' : 'they go'} on with the ${kind} before it`}` : ''}. Undo (Ctrl+Z) brings it back`, 'info');
 }
+/** the marked instruments deleted, as one step to undo; one is left in a song that would have none */
+function removeAll(numbers: readonly number[]): void {
+  const { song } = trk(), all = [...numbers].sort((a, b) => b - a).slice(0, song.instruments.length - 1);
+  let s = song, used = 0;
+  for (const n of all) { const r = trkDeleteInstrument(s, n - 1); s = r.song; used += r.used; }
+  if (s === song) return;
+  edit(`Delete ${plural(all.length, 'instrument')}`, () => s);
+  trkUi.toast(`Deleted ${plural(all.length, 'instrument')}${used ? `. ${plural(used, 'note')} had them: they go on with the instrument before it` : ''}. Undo (Ctrl+Z) brings them back`, 'info');
+}
+/** the menu over instruments that are marked */
+const marksMenu = (marks: readonly number[], onUnmark: () => void): MenuItem[] => [
+  { header: `${marks.length} instruments are marked` },
+  ...(trkDesktop() ? [{ label: `Add ${marks.length} instruments to library`, icon: 'library' as const, run: () => void addInstrumentsToLibrary(marks) }] : []),
+  { label: 'Unmark them', key: 'Esc', run: onUnmark },
+  { sep: true },
+  { label: `Delete ${marks.length} instruments`, icon: 'trash', run: () => removeAll(marks) },
+];
 function moveTo(kind: Kind, from: number, to: number): void {
   if (from === to) return;
   edit(kind === 'instrument' ? 'Move an instrument' : 'Move a sample', s => (kind === 'instrument' ? trkMoveInstrument(s, from, to) : trkMoveSample(s, from, to)));
@@ -80,7 +100,7 @@ function duplicate(kind: Kind, n: number): void {
   else trkUi.toast(`There is no room for another ${kind}: a song has ${kind === 'instrument' ? INSTRUMENTS_MAX : SAMPLES_MAX} at the most.`, 'err');
 }
 
-function rowMenu(kind: Kind, n: number, onRename: () => void, onPresets: () => void): MenuItem[] {
+function rowMenu(kind: Kind, n: number, onRename: () => void, onPresets: () => void, onAll: () => void): MenuItem[] {
   const { song } = trk(), uses = trkCountUses(song), used = (kind === 'instrument' ? uses.instruments : uses.samples)[n - 1] ?? 0, notes = rollMarked(kind);
   const x = kind === 'instrument' ? song.instruments[n - 1] : song.samples[n - 1];
   return [
@@ -92,6 +112,8 @@ function rowMenu(kind: Kind, n: number, onRename: () => void, onPresets: () => v
     ...(kind === 'instrument' ? [
       { label: 'Replace with a ready-made sound…', icon: 'grid' as const, run: onPresets },
       { sep: true as const },
+      ...(trkDesktop() ? [{ label: 'Add to library', icon: 'library' as const, run: () => void addInstrumentsToLibrary([n]) }] : []),
+      ...(song.instruments.length > 1 ? [{ label: 'Mark all instruments', key: 'Ctrl+A', run: onAll }] : []),
       { label: 'Save as a file (.mins)…', icon: 'download' as const, run: () => void saveInstrument(song.instruments[n - 1]) },
       { label: 'Load from a file in its place…', icon: 'upload' as const, run: () => void pickInstrument(n) },
     ] : [{ sep: true as const }, { label: 'Bring in a sound…', icon: 'upload' as const, run: () => void pickSounds() }]),
@@ -103,8 +125,8 @@ function rowMenu(kind: Kind, n: number, onRename: () => void, onPresets: () => v
 /** what is renamed; `byKeys`: from the list by its keys, which has them back after it */
 interface Naming { n: number; byKeys: boolean }
 type OnName = (n: number | null, byKeys?: boolean) => void;
-interface RowProps { kind: Kind; n: number; x: TrkInstrument | TrkSample; on: boolean; shown: boolean; naming: boolean; byKeys: boolean; mark: 'over' | 'under' | null; dragged: boolean; onName: OnName; onDown: (n: number, e: React.PointerEvent) => void; onMenu: (n: number, x: number, y: number) => void }
-const Row = memo(({ kind, n, x, on, shown, naming, byKeys, mark, dragged, onName, onDown, onMenu }: RowProps) => {
+interface RowProps { kind: Kind; n: number; x: TrkInstrument | TrkSample; on: boolean; shown: boolean; marked: boolean; naming: boolean; byKeys: boolean; mark: 'over' | 'under' | null; dragged: boolean; onName: OnName; onDown: (n: number, e: React.PointerEvent) => void; onMenu: (n: number, x: number, y: number) => void }
+const Row = memo(({ kind, n, x, on, shown, marked, naming, byKeys, mark, dragged, onName, onDown, onMenu }: RowProps) => {
   const stop = useRef<(() => void) | null>(null);
   const what = useMemo(() => {
     if (kind === 'instrument') return instrumentWords(x as TrkInstrument);
@@ -115,9 +137,9 @@ const Row = memo(({ kind, n, x, on, shown, naming, byKeys, mark, dragged, onName
   useEffect(() => end, []);
   const name = x.name || (kind === 'instrument' ? 'Instrument' : 'Sample');
   return (
-    <li className={cx('trk-ins-row', on && 'on', shown && 'shown', mark, dragged && 'dragged')} role="option" aria-selected={on} aria-label={`${hex2(n)} ${name}`} id={`trk-${kind}-${n}`} data-n={n}
-      title={`${name}: ${what}. Click: picked, and the keys play${kind === 'sample' ? ' it (the cursor goes to the Samples column)' : ' and write it'}. Hold down: heard. Drag: another place in the list. Double-click or F2: rename. Right-click: more`}
-      onPointerDown={e => onDown(n, e)} onDoubleClick={() => onName(n)} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); pick(kind, n); onMenu(n, e.clientX, e.clientY); }}>
+    <li className={cx('trk-ins-row', on && 'on', shown && 'shown', marked && 'marked', mark, dragged && 'dragged')} role="option" aria-selected={on || marked} aria-label={`${hex2(n)} ${name}`} id={`trk-${kind}-${n}`} data-n={n}
+      title={`${name}: ${what}. Click: picked, and the keys play${kind === 'sample' ? ' it (the cursor goes to the Samples column)' : ' and write it'}. Hold down: heard. Drag: another place in the list. Double-click or F2: rename. ${kind === 'instrument' ? 'Ctrl+click or Shift+click: mark several, for the library. ' : ''}Right-click: more`}
+      onPointerDown={e => onDown(n, e)} onDoubleClick={e => { if (!e.ctrlKey && !e.shiftKey && !e.metaKey) onName(n); }} onContextMenu={e => { e.preventDefault(); e.stopPropagation(); if (!marked) pick(kind, n); onMenu(n, e.clientX, e.clientY); }}>
       <span className="trk-ins-no">{hex2(n)}</span>
       {naming
         ? <input className="trk-ins-name-in" defaultValue={x.name} maxLength={40} aria-label={`The ${kind}'s name`} autoFocus spellCheck={false} onFocus={e => e.currentTarget.select()} onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
@@ -136,13 +158,35 @@ function List({ kind, list, naming, onName, onNew, onReplace, empty }: { kind: K
   const at = useTracker(s => (kind === 'instrument' ? s.ins : s.sample)), shown = useTracker(s => s.shows === kind);
   const ul = useRef<HTMLUListElement>(null), drag = useRef<{ stop: () => void } | null>(null);
   const [move, setMove] = useState<{ from: number; to: number } | null>(null);
+  // the instruments that are marked, by their numbers, and the row Shift counts from and to
+  const [marked, setMarks] = useState<{ of: typeof list; marks: readonly number[] }>({ of: list, marks: [] }), span = useRef({ from: at, to: at });
+  // (they go with their instruments as the list changes: worked out as it is drawn, so that no row is marked wrongly)
+  const marks = useMemo(() => marksIn(marked.of, list, marked.marks), [marked, list]);
+  useEffect(() => { setMarks(m => (m.of === list ? m : { of: list, marks: marksIn(m.of, list, m.marks) })); }, [list]);
+  const now = useRef({ list, marks }); now.current = { list, marks };
+  // (a click in the tab gives its keys to the notes, SidTracker.tsx. One that marks gives them to the list: Delete and
+  // Escape are for what is marked, and would clear a row of the pattern otherwise)
+  const marking = useRef(false);
+  const keysHere = (e: React.PointerEvent) => { if (!marking.current && !(e.currentTarget as HTMLElement).matches('.trk-ins-marked')) return; marking.current = false; e.stopPropagation(); ul.current?.focus({ preventScroll: true }); };
+  const mark = useCallback((m: readonly number[]) => setMarks({ of: now.current.list, marks: m }), []), unmark = useCallback(() => mark([]), [mark]);
+  const all = useCallback(() => mark(numbersTo(1, now.current.list.length)), [mark]);
   useEffect(() => { if (shown) ul.current?.querySelector(`[data-n="${at}"]`)?.scrollIntoView({ block: 'nearest' }); }, [at, shown, list.length]);
   useEffect(() => () => drag.current?.stop(), []);
 
   /** a row pressed: picked at once, heard when it is held, moved when it is dragged */
   const onDown = useCallback((n: number, e: React.PointerEvent) => {
     if (e.button) return;
+    if (kind === 'instrument' && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+      // (the one that is picked stays picked: what the keys play, and what is shown at the foot, are as they were)
+      const { marks } = now.current;
+      marking.current = true;
+      if (e.shiftKey) { const from = marks.length ? span.current.from : trk().ins, to = numbersTo(from, n); mark(to.length > 1 ? to : []); span.current = { from, to: n }; }
+      else { mark(markToggled(marks, trk().ins, n)); span.current = { from: n, to: n }; }
+      return;
+    }
+    marking.current = false;
     pick(kind, n);
+    if (now.current.marks.length) unmark();
     const x0 = e.clientX, y0 = e.clientY;
     let off: (() => void) | null = null, to = -1;
     const hold = window.setTimeout(() => { off = playOwn(kind, n); }, HOLD);
@@ -163,8 +207,13 @@ function List({ kind, list, naming, onName, onNew, onReplace, empty }: { kind: K
     const esc = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && to >= 0) { ev.stopPropagation(); stop(); } };
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', stop); window.addEventListener('keydown', esc, true);
     drag.current = { stop };
-  }, [kind]);
-  const onMenu = useCallback((n: number, x: number, y: number) => trkUi.menu(x, y, rowMenu(kind, n, () => onName(n), () => onReplace(n))), [kind, onName, onReplace]);
+  }, [kind, mark, unmark]);
+  const onMenu = useCallback((n: number, x: number, y: number) => {
+    const { marks } = now.current;
+    if (marks.includes(n)) { trkUi.menu(x, y, marksMenu(marks, unmark)); return; }
+    if (marks.length) unmark();
+    trkUi.menu(x, y, rowMenu(kind, n, () => onName(n), () => onReplace(n), all));
+  }, [kind, onName, onReplace, all, unmark]);
 
   // the numbers lit, straight into the page: this is told sixty times a second
   useEffect(() => {
@@ -184,8 +233,17 @@ function List({ kind, list, naming, onName, onNew, onReplace, empty }: { kind: K
 
   const keys = (e: React.KeyboardEvent) => {
     if (inField(e)) return;
-    const go = (n: number) => pick(kind, Math.max(1, Math.min(list.length, n)));
-    if (e.key === 'ArrowDown') go(at + 1); else if (e.key === 'ArrowUp') go(at - 1); else if (e.key === 'Home') go(1); else if (e.key === 'End') go(list.length);
+    const inside = (n: number) => Math.max(1, Math.min(list.length, n)), go = (n: number) => { pick(kind, inside(n)); if (marks.length) unmark(); };
+    // (Shift with an arrow key marks on from the one that is picked, as in a list of files)
+    const by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : e.key === 'End' ? list.length : e.key === 'Home' ? -list.length : 0;
+    if (kind === 'instrument' && e.shiftKey && by) {
+      const from = marks.length ? span.current.from : at, to = inside((marks.length ? span.current.to : at) + by), m = numbersTo(from, to);
+      span.current = { from, to }; mark(m.length > 1 ? m : []);
+      ul.current?.querySelector(`[data-n="${to}"]`)?.scrollIntoView({ block: 'nearest' });
+    } else if (kind === 'instrument' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { if (list.length > 1) all(); }
+    else if (e.key === 'Escape' && marks.length) unmark();
+    else if (e.key === 'Delete' && marks.length) { removeAll(marks); backToKeys(); }
+    else if (e.key === 'ArrowDown') go(at + 1); else if (e.key === 'ArrowUp') go(at - 1); else if (e.key === 'Home') go(1); else if (e.key === 'End') go(list.length);
     else if (e.key === 'F2') onName(at, true); else if (e.key === 'Delete') { remove(kind, at); backToKeys(); }
     else if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) { const b = ul.current?.querySelector(`[data-n="${at}"]`)?.getBoundingClientRect(); if (b) onMenu(at, b.left + 40, b.bottom); }
     else return;
@@ -200,10 +258,15 @@ function List({ kind, list, naming, onName, onNew, onReplace, empty }: { kind: K
         <button className="icon-btn trk-ins-btn" aria-label={kind === 'instrument' ? 'Add an instrument' : 'Add a ready-made sample'} disabled={full} title={full ? `A song has ${list.length} ${title.toLowerCase()} at the most` : kind === 'instrument' ? 'Add an instrument: the ready-made sounds, or an empty one' : 'Add a ready-made sample: a kick, a snare, a hat and a hit'} onClick={e => onNew(e.currentTarget.getBoundingClientRect())}><Icon name="plus" size={15} /></button>
       </header>
       {list.length
-        ? <ul ref={ul} className="trk-ins-list" role="listbox" tabIndex={0} aria-label={title} aria-activedescendant={`trk-${kind}-${at}`} onKeyDown={keys}>
-          {list.map((x, i) => <Row key={i} kind={kind} n={i + 1} x={x} on={i + 1 === at} shown={shown} naming={naming?.n === i + 1} byKeys={!!naming?.byKeys} dragged={move?.from === i} mark={move && move.to !== move.from && move.to === i ? (move.to > move.from ? 'under' : 'over') : null} onName={onName} onDown={onDown} onMenu={onMenu} />)}
+        ? <ul ref={ul} className="trk-ins-list" role="listbox" tabIndex={0} aria-multiselectable={kind === 'instrument' || undefined} aria-label={title} aria-activedescendant={`trk-${kind}-${at}`} onKeyDown={keys} onPointerUp={keysHere}>
+          {list.map((x, i) => <Row key={i} kind={kind} n={i + 1} x={x} on={i + 1 === at} shown={shown} marked={marks.includes(i + 1)} naming={naming?.n === i + 1} byKeys={!!naming?.byKeys} dragged={move?.from === i} mark={move && move.to !== move.from && move.to === i ? (move.to > move.from ? 'under' : 'over') : null} onName={onName} onDown={onDown} onMenu={onMenu} />)}
         </ul>
         : empty}
+      {marks.length > 0 && <div className="trk-ins-marked" role="group" aria-label="The marked instruments" onPointerUp={keysHere}>
+        <span role="status">{marks.length}<span className="w"> marked</span></span><span className="grow" />
+        {trkDesktop() && <button className="btn small primary" title={`Put the ${marks.length} marked instruments in the library, each in the folder of its kind of sound`} onClick={() => void addInstrumentsToLibrary(marks)}><Icon name="library" size={13} />Add to library</button>}
+        <button className="icon-btn trk-ins-btn" aria-label="Unmark the instruments" title="Unmark them (Escape)" onClick={() => { unmark(); backToKeys(); }}><Icon name="x" size={13} /></button>
+      </div>}
     </section>
   );
 }

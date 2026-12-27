@@ -18,7 +18,7 @@ import { Icon, type IconName } from '../../lib/icons';
 import { cx } from '../../lib/util';
 import { cellMenu, NamePattern, TrkPop } from './TrkArrange';
 import { playDemo, TrkFirst, useFirst } from './TrkFirst';
-import { FreeChip, RowCommand } from './TrkPattern';
+import { FollowChip, RowCommand } from './TrkPattern';
 import { FxBox, Sign } from './TrkRollFx';
 import { RollGrid, useAlong, zoomers } from './TrkRollGrid';
 
@@ -33,7 +33,7 @@ export function TrkRoll() {
       <Tools />
       <RollGrid />
       <TrkFirst />
-      {along && <FreeChip />}
+      {along && <FollowChip />}
       <Foot />
       <FxBox />
     </section>

@@ -3,7 +3,7 @@
  * the one that sounds is marked and how far it has come. At the left the way back from the end of the song, with an
  * arrow to drag to the scene it goes round to. A double click plays from a scene, the chevron of a cell (Enter) opens
  * the patterns to choose from; scenes are moved by their number or with Alt and the arrows. */
-import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   PATTERNS_MAX, PATTERN_ROWS_MAX, SCENES_MAX, SCENE_ROWS_MAX, trkAddScene, trkAssignPattern, trkChannels, trkCountUses, trkDeleteScene, trkDoublePattern, trkDuplicateScene, trkMoveScene, trkNewPatternIn, trkResizePattern,
@@ -14,7 +14,7 @@ import { Icon } from '../../lib/icons';
 import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { onePress, putAway, trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
-import { PIC_H, cloneInCell, goScene, letFree, notePicture, patternName, patternNo, sayMoved, sayRows, soundingAt, transposePattern, useTrkEdit, type PopAt, type SongPlace } from '../../lib/tracker-typing';
+import { PIC_H, clickScene, cloneInCell, goScene, letFree, notePicture, patternName, patternNo, sayMoved, sayRows, songPlaces, transposePattern, useTrkEdit, type PopAt } from '../../lib/tracker-typing';
 import { rollLonger } from '../../lib/tracker-roll';
 import { lengthText, useSongLength } from '../../lib/tracker-length';
 import { trkTight, useTrkMcp } from '../../lib/tracker-mcp';
@@ -287,7 +287,7 @@ function Arrangement({ width }: { width: number }) {
     // (the name of a pattern that is typed is given while that pattern is the one that is shown)
     list.current?.focus({ preventScroll: true });
     const top = () => inner.current!.getBoundingClientRect().top, n = trk().song.scenes.length;
-    if (row) goScene(Number(row.dataset.scene), t.closest<HTMLElement>('[data-ch]')?.dataset.ch ? Number(t.closest<HTMLElement>('[data-ch]')!.dataset.ch) : undefined);
+    if (row) clickScene(Number(row.dataset.scene), row.classList.contains('playing'), t.closest<HTMLElement>('[data-ch]')?.dataset.ch ? Number(t.closest<HTMLElement>('[data-ch]')!.dataset.ch) : undefined);
     const no = !!t.closest('.trk-ar-no'), from = row ? Number(row.dataset.scene) : 0;
     if (!handle && !row || t.closest('.trk-ar-pick')) return;
     const y0 = e.clientY;
@@ -386,10 +386,9 @@ function Arrangement({ width }: { width: number }) {
 /** The scene that sounds and how far it has come, drawn without React. */
 function usePlaying(list: React.RefObject<HTMLElement | null>, within: React.RefObject<HTMLElement | null>): void {
   useEffect(() => {
-    let last: SongPlace | null = null, was = '';
-    const draw = () => {
-      const n = useTrkNow.getState(), { song } = trk();
-      if (n.mode === 'song') last = soundingAt(n, song, last); else last = null;
+    let was = '';
+    const place = songPlaces(), draw = () => {
+      const n = useTrkNow.getState(), { song } = trk(), last = place(n, song);
       const scene = n.mode === 'live' ? n.liveScene : last?.scene ?? -1, at = last ? (last.row + 1) / song.scenes[last.scene].rows : 0, key = `${scene} ${last?.row}`;
       if (key === was) return;
       was = key;
@@ -412,12 +411,11 @@ function Folded() {
   const scenes = useTracker(s => s.song.scenes), sel = useTracker(s => s.scene), box = useRef<HTMLDivElement>(null);
   usePlaying(box, box);
   useEffect(() => { box.current?.querySelector(`[data-scene="${sel}"]`)?.scrollIntoView({ block: 'nearest' }); }, [sel]);
-  const go = useCallback((i: number) => { goScene(i); letFree(); }, []);
   return (
     <section className="trk-ar folded" aria-label="Arrangement, folded">
       <button className="icon-btn" onClick={() => foldArrange(false)} title="Show the arrangement" aria-label="Show the arrangement"><Icon name="side-show" size={15} /></button>
       <div className="trk-ar-nums" ref={box}>
-        {scenes.map((s, i) => <button key={i} data-scene={i} className={cx(i === sel && 'on')} aria-pressed={i === sel} onClick={() => go(i)} onDoubleClick={() => playFrom(i)} onContextMenu={e => { e.preventDefault(); go(i); trkUi.menu(e.clientX, e.clientY, sceneMenu(i)); }} title={`${s.name || `Scene ${i + 1}`}, ${sayRows(s.rows)} (double-click plays from it)`}>{i + 1}<i className="trk-ar-prog" /></button>)}
+        {scenes.map((s, i) => <button key={i} data-scene={i} className={cx(i === sel && 'on')} aria-pressed={i === sel} onClick={e => clickScene(i, e.currentTarget.classList.contains('playing'))} onDoubleClick={() => playFrom(i)} onContextMenu={e => { e.preventDefault(); goScene(i); trkUi.menu(e.clientX, e.clientY, sceneMenu(i)); }} title={`${s.name || `Scene ${i + 1}`}, ${sayRows(s.rows)} (double-click plays from it)`}>{i + 1}<i className="trk-ar-prog" /></button>)}
       </div>
     </section>
   );
