@@ -88,7 +88,7 @@ import { Icon } from './lib/icons';
 import type { BuildState, CartCheck, Changed, Command, ContextMenuState, DiskSide, Editing, KickBuild, MediaImage, MenuItem, Message, MountedDisk, MountedTape, NavOptions, ScrollReq, Sel, Toast, ToastKind, UiProblem, ViewAt } from './lib/types';
 import { TitleBar, TITLE_MENUS, type TitleMenu } from './components/TitleBar';
 import { ActivityBar, ACTIVITY_ITEMS } from './components/ActivityBar';
-import { MANUAL_CONTENTS, partId } from './lib/manual';
+import { MANUAL_CONTENTS, manualId, partId } from './lib/manual';
 import { StatusBar } from './components/StatusBar';
 import { Sidebar, tapeOpens } from './components/Sidebar';
 import { Listing, type ListingFind, type ScriptMark, type XrefBox } from './components/Listing';
@@ -169,6 +169,7 @@ import { GFX_KIND, snapshotPc } from './lib/overview';
 const SourceView = lazy(() => import('./components/SourceView').then(m => ({ default: m.SourceView })));
 const SpecView = lazy(() => import('./components/SpecView').then(m => ({ default: m.SpecView })));
 const SidTracker = lazy(() => import('./components/tracker/SidTracker').then(m => ({ default: m.SidTracker })));
+const TrkShortcuts = lazy(() => import('./components/tracker/TrkShortcuts').then(m => ({ default: m.TrkShortcuts })));
 const GitView = lazy(() => import('./components/GitView').then(m => ({ default: m.GitView })));
 const DriveView = lazy(() => import('./components/DriveView').then(m => ({ default: m.DriveView })));
 const ScriptsView = lazy(() => import('./components/ScriptsView').then(m => ({ default: m.ScriptsView })));
@@ -6524,14 +6525,17 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // the focus does not stay in the hidden panel
     if (!open && document.activeElement?.closest('.sidebar, .side-collapse')) listRef.current?.focus();
   };
+  /** In the SidTracker tab the inspector's panel has the shortcuts instead (spec 10.10), open or a strip by a choice of its
+   *  own: `inspector` is folded in there, and back with the next tab (scriptsFold, below) */
+  const trkKeysHere = tab === 'tracker';
   /** folds in the inspector opened over the editor from its strip (the drawer `insp`, as on a narrow window) */
   const closeInspector = () => {
     setDrawer(d => (d === 'insp' ? null : d));
     // the focus does not stay in the hidden inspector
-    if (document.activeElement?.closest('.insp-col')) listRef.current?.focus();
+    if (document.activeElement?.closest('.insp-col')) (trkKeysHere ? document.querySelector<HTMLElement>('.trk') : listRef.current)?.focus();
   };
   /** the inspector always open beside the editor, or folded in until it is needed (also Settings → General) */
-  const setInspector = (m: InspectorMode) => { closeInspector(); setUi({ inspector: m }); };
+  const setInspector = (m: InspectorMode) => { closeInspector(); setUi(trkKeysHere ? { trkKeys: m } : { inspector: m }); };
   // The window tidied while the program is debugged (spec 13.2c): the notes over the listing (the keys, packed,
   // unpacked, animation data) are left out and the inspector folds into its strip, so the listing and the debugger's
   // panel get the room; all of it is back as it was when debugging stops. `dbgInsp`: the inspector was pinned open in
@@ -6580,9 +6584,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // debugger's panel (the newest of them; the Messages tab keeps all). A warning and an error are boxes as ever
   const cornerToasts = reasmDbg.on ? toasts.filter(t => t.kind === 'err' || t.kind === 'warn') : toasts;
   const dbgNotice = reasmDbg.on ? toasts.filter(t => t.kind !== 'err' && t.kind !== 'warn').pop() ?? null : null;
-  const dbgFolds = dbgTidy && !dbgInsp && inspector === 'open';
+  const dbgFolds = dbgTidy && !dbgInsp && inspector === 'open' && !trkKeysHere;
   /** how the inspector is shown now: as set, or folded in by the debugger */
-  const inspMode: InspectorMode = dbgFolds ? 'auto' : inspector;
+  const inspMode: InspectorMode = trkKeysHere ? ui.trkKeys : dbgFolds ? 'auto' : inspector;
   // (debugging over: the inspector opened from its strip meanwhile is beside the editor again, not a drawer)
   useEffect(() => { if (!reasmDbg.on) { setDbgInsp(false); if (inspector === 'open') setDrawer(d => (d === 'insp' ? null : d)); } }, [reasmDbg.on]); // eslint-disable-line react-hooks/exhaustive-deps
   // The Scripts tab gets the window (spec 10.3): opening it folds in the side panel (Explorer, …), the inspector and the
@@ -6777,8 +6781,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'codelib', label: 'Show the re-assembler code library (pieces of code taken from listings, apart from your own Macros and Code)', run: () => showCodeLib() },
     { id: 'codelib-search', label: 'Search the re-assembler code library', key: 'Ctrl+Shift+M', run: () => showCodeLib(true) },
     { id: 'side-panel', label: 'Toggle side panel (Explorer, Blocks, Symbols, Bookmarks, Pack)', key: 'Ctrl+Shift+B', run: () => toggleSide() },
-    ...(inspMode === 'auto' ? [{ id: 'inspector-show', label: 'Show the inspector (the memory map, the block at the cursor, its preview)', run: () => setDrawer('insp') }] : []),
-    { id: 'inspector-mode', label: inspector === 'auto' ? 'Keep the inspector open beside the editor' : 'Fold in the inspector (a strip at the right edge opens it when you need it)', run: () => setInspector(inspector === 'auto' ? 'open' : 'auto') },
+    ...(inspMode === 'auto' ? [{ id: 'inspector-show', label: trkKeysHere ? 'SidTracker: show the shortcuts' : 'Show the inspector (the memory map, the block at the cursor, its preview)', run: () => setDrawer('insp') }] : []),
+    { id: 'inspector-mode', label: trkKeysHere ? (inspMode === 'auto' ? 'SidTracker: keep the shortcuts open beside the song' : 'SidTracker: fold in the shortcuts') : inspector === 'auto' ? 'Keep the inspector open beside the editor' : 'Fold in the inspector (a strip at the right edge opens it when you need it)', run: () => setInspector((trkKeysHere ? inspMode : inspector) === 'auto' ? 'open' : 'auto') },
     // (on an Assembler project's Assembler tab the panel under the code is its output: spec 10.7, En panel under)
     { id: 'panel', label: 'Toggle bottom panel', key: 'Ctrl+J', run: () => { if (asmMode && useUi.getState().tab === 'asm') { const a = useAssembler.getState(); a.set({ outFolded: !a.outFolded, outOpen: a.outFolded }); } else setUi({ panelOpen: !useUi.getState().panelOpen }); } },
     { id: 'verify', label: 'Verify round-trip (re-assemble and compare)', key: 'F7', run: () => void runVerify() },
@@ -6887,7 +6891,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'asm-screen-editor', label: 'Screen editor: draw a screen of 40 × 25 characters and its colours (the screen block the caret is in, or a new one put in the source); debugging, the C64\'s screen as it stands', run: () => { setUi({ tab: 'asm' }); asmAsk('screen'); } },
     { id: 'asm-comment', label: 'Insert a comment block above the caret\'s line: a routine\'s, a file\'s header, a section … from a template, or one of your own design', run: () => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { comment: true }); } },
     ...allCommands.filter(c => ASM_COMMANDS.has(c.id) || c.id.startsWith('script-run-')),
-  ] : trkMode ? [...allCommands.filter(c => TRK_COMMANDS.has(c.id)), ...ultimateCommands] : allCommands;
+  ] : trkMode ? [...allCommands.filter(c => TRK_COMMANDS.has(c.id) || (trkKeysHere && (c.id === 'inspector-show' || c.id === 'inspector-mode'))), ...ultimateCommands] : allCommands;
   // the dialogs of "The work is not saved" hold the keys too
   const dialog = modal ?? (unsavedAsk || saveFirst || closeAsk || songProject != null ? 'project' : condAsk != null || watchCondAsk != null ? 'project' : null);
   /** Pack a file over the work (Smart attach gave it a source): the work's keys wait until it goes back */
@@ -7643,16 +7647,18 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         const under: MenuItem[] = asmMode
           ? [{ header: 'Under the Assembler\'s code' }, ...outs.map(([k, l]): MenuItem => ({ label: l, ...(k === 'breaks' ? { key: 'Ctrl+Alt+B' } : {}), checked: onAsm && !a.outFolded && a.outTab === k, run: () => { setUi({ tab: 'asm' }); useAssembler.getState().set({ outTab: k, outFolded: false }); } }))]
           : bottomTabs.length ? [{ header: 'Bottom panel' }, ...bottomTabs.map(([k, l]): MenuItem => ({ label: l, ...(k === 'breaks' ? { key: 'Ctrl+Alt+B' } : {}), checked: panelOpen && shownBottom === k, run: () => (k === 'breaks' ? showBreakList() : setUi({ bottom: k, panelOpen: true })) }))] : [];
+        const keepInsp: MenuItem = trkKeysHere ? { label: 'Keep the shortcuts open beside the song', checked: inspMode !== 'auto', run: () => setInspector(inspMode === 'auto' ? 'open' : 'auto') }
+          : { label: 'Keep the inspector open beside the editor', checked: inspector !== 'auto', run: () => setInspector(inspector === 'auto' ? 'open' : 'auto') };
         return [
           { header: 'Tabs' }, ...shownTabs,
-          ...(trkMode ? [{ sep: true }, { label: 'Light theme', checked: theme === 'light', run: () => setUi({ theme: theme === 'dark' ? 'light' : 'dark' }) }] as MenuItem[] : [
+          ...(trkMode ? [{ sep: true }, ...(trkKeysHere ? [keepInsp] : []), { label: 'Light theme', checked: theme === 'light', run: () => setUi({ theme: theme === 'dark' ? 'light' : 'dark' }) }] as MenuItem[] : [
           { sep: true }, { header: 'Side panel' }, ...views,
           { sep: true }, ...under,
           { sep: true },
           { label: 'Show the side panel', key: 'Ctrl+Shift+B', checked: sidePanel, run: () => toggleSide() },
           { label: onAsm ? 'Show the Assembler\'s output' : 'Show the bottom panel', key: 'Ctrl+J', checked: onAsm ? !a.outFolded : panelOpen,
             run: () => { if (onAsm) { const s = useAssembler.getState(); s.set({ outFolded: !s.outFolded, outOpen: s.outFolded }); } else setUi({ panelOpen: !useUi.getState().panelOpen }); } },
-          { label: 'Keep the inspector open beside the editor', checked: inspector !== 'auto', run: () => setInspector(inspector === 'auto' ? 'open' : 'auto') },
+          keepInsp,
           { sep: true },
           { label: 'Light theme', checked: theme === 'light', run: () => setUi({ theme: theme === 'dark' ? 'light' : 'dark' }) },
           ] as MenuItem[]),
@@ -7805,14 +7811,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onChange: (label, m) => update(label, d => { if (d.asm) d.asm.macros = m; }), onOpen: file => asmAsk2('line', { at: file, line: 1 }), onDropImport: key => asmAsk2('dropImport', { at: key }) } };
   return (
     <AssemblerContext.Provider value={asm}>
-    <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full', trkMode && 'songs')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
+    <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full', trkMode && 'songs', trkKeysHere && 'trk-tab')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
       <TitleBar mcp={<McpChip />} asm={asmMode} tracker={trkMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart} runIn={ui.runIn}
         onMenu={(m, e, hover) => void openTitleMenu(m, e.currentTarget, !hover)} openMenu={menu?.owner ?? null} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
         onBuild={() => void runBuild()} onBuildMenu={buildMenu} buildOpen={menu?.owner === 'build'} onTerminal={() => void openTerminal()}
         editor={editors?.current?.name ?? null} onEditor={() => void openEditor()}
         onSettings={() => setModal('settings')} onManual={() => openManual()} onFiles={() => setModal('files')} onUltimate={() => setModal('ultimate')} ultimate={toolchain.ultimateHost.trim() ? (ultimateInfo ? 'on' : 'set') : 'none'}
         onOverview={() => setModal('overview')} canOverview={project.files.length > 0 || !!project.cart}
-        onToggleSide={() => setDrawer(d => d === 'side' ? null : 'side')} onToggleInspector={() => setDrawer(d => d === 'insp' ? null : 'insp')} />
+        onToggleSide={() => setDrawer(d => d === 'side' ? null : 'side')} onToggleInspector={() => setDrawer(d => d === 'insp' ? null : 'insp')} keysPanel={trkKeysHere} />
 
       <ActivityBar hide={asmMode ? ASM_HIDDEN_VIEWS : ASM_ONLY_VIEWS} labels={asmMode ? undefined : REASM_LABELS} activity={sidePanel || narrow ? activity : null} counts={{ bookmarks: asmMode ? Object.keys(asmBms).length : Object.keys(project.bookmarks).length, pack: project.pack?.ranges?.length ?? 0, codelib: codeLibCount }} busy={{ pack: !!packRun }}
         onActivity={(a: Activity) => {
@@ -8104,7 +8110,16 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       </main>
 
       <Splitter dir="v" className="insp-split" onDrag={d => setUi({ sizes: { ...useUi.getState().sizes, insp: Math.max(260, Math.min(520, useUi.getState().sizes.insp - d)) } })} />
-      <aside className="insp-col">
+      {trkKeysHere ? <aside className="insp-col" aria-label="SidTracker's shortcuts">
+        <div className="insp-head"><span>Shortcuts</span><span className="grow" />
+          {/* (the focus stays with the song, where Space is Play) */}
+          <button className="icon-btn insp-mode" onMouseDown={e => e.preventDefault()} onClick={() => setInspector(inspMode === 'auto' ? 'open' : 'auto')} aria-label={inspMode === 'auto' ? 'Keep the shortcuts open' : 'Fold in the shortcuts'}
+            title={inspMode === 'auto' ? 'Keep the shortcuts open beside the song' : 'Fold the shortcuts into a strip at the right edge: a click on it opens them over the song'}><Icon name={inspMode === 'auto' ? 'pin' : 'insp-hide'} size={inspMode === 'auto' ? 15 : 16} /></button>
+        </div>
+        <ErrorBoundary><Suspense fallback={null}>
+          {(inspMode === 'open' || drawer === 'insp') && <TrkShortcuts over={drawer === 'insp'} onClose={closeInspector} onManual={() => { setDrawer(null); openManual(manualId('17', 'keys')); }} />}
+        </Suspense></ErrorBoundary>
+      </aside> : <aside className="insp-col">
         <div className="insp-head"><span>Inspector</span><span className="grow" />
           {inspMode === 'auto'
             ? <button className="icon-btn insp-mode" onClick={() => { if (dbgFolds) { closeInspector(); setDbgInsp(true); } else setInspector('open'); }} aria-label="Keep the inspector open" title={dbgFolds ? 'Keep the inspector open beside the editor for the rest of this debugging: it is folded in while the program is debugged (the arrow beside Debug has the choice)' : 'Keep the inspector open beside the editor (Settings → General)'}><Icon name="pin" size={15} /></button>
@@ -8117,9 +8132,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           onMark={mark} onMerge={mergeBlock} onMergeRange={() => setModal('merge')} onBlockSize={openBlockSize} onRelocate={r => startRelocate(r)} onUnrelocate={unrelocate} onViewOffset={r => startViewOffset(r)} onRemoveOffset={removeOffset} onToggleExcluded={toggleExcluded} onToggleBinary={toggleBinary} onJunk={openJunkRange} onFormat={setFormat} onSprites={setSprites} onSpriteColors={setSpriteColors} onBankZone={setBankZone} onRename={(a, n) => rename(a, n)} onBlockComment={setBlockComment} onPlayMusic={a => void playMusic(a)} musicPlayer={toolchain.musicPlayer} onAddToLibrary={a => startLibraryAdd(a)}
           zpVar={pickedDef?.zp && pickedDef.at === cursor ? pickedDef.addr : null} onZpNote={(a, t) => setNote(a, t, !!project.notes[a]?.block)} onZpPair={pairZp} onZpComment={(a, t) => { if ((project.comments[a] || '') !== t) setComment(a, t); }} onClearOverride={b => clearOverride({ start: b.start, end: b.end })}
           cycles={cycles && path ? { path, onToggle: toggleTaken } : null} onRan={project.ran && !asmMode ? { leaveOut: leaveOutRan, remove: removeRan } : null} />
-      </ErrorBoundary></aside>
-      {inspMode === 'auto' && <button className={cx('insp-rail', drawer === 'insp' && 'on')} onClick={() => (drawer === 'insp' ? closeInspector() : setDrawer('insp'))} aria-label="Inspector" aria-expanded={drawer === 'insp'}
-        title={drawer === 'insp' ? 'Fold in the inspector (a click outside it or Esc does too)' : 'Open the inspector: the memory map, the block at the cursor and its preview'}><Icon name="panel" size={16} /><span>Inspector</span></button>}
+      </ErrorBoundary></aside>}
+      {inspMode === 'auto' && <button className={cx('insp-rail', drawer === 'insp' && 'on')} onClick={() => (drawer === 'insp' ? closeInspector() : setDrawer('insp'))} onMouseDown={e => { if (trkKeysHere) e.preventDefault(); }} aria-label={trkKeysHere ? 'Shortcuts' : 'Inspector'} aria-expanded={drawer === 'insp'}
+        title={trkKeysHere ? (drawer === 'insp' ? 'Fold in the shortcuts (a click outside them or Esc does too)' : 'Open the shortcuts: SidTracker\'s keys in the view that is shown') : drawer === 'insp' ? 'Fold in the inspector (a click outside it or Esc does too)' : 'Open the inspector: the memory map, the block at the cursor and its preview'}><Icon name="panel" size={16} /><span>{trkKeysHere ? 'Shortcuts' : 'Inspector'}</span></button>}
 
       <StatusBar asm={asmMode ? stored.asm?.lang ?? null : null} song={trkMode ? stored.tracker?.song ?? 'a new song' : null} A={A} fileCount={project.files.length} cursor={cursor} shown={cursor != null ? shownAddress(R.viewOffsets, cursor) : null} bank={bankAt(cursor)} curLabel={curLabel} blk={blk} sel={sel} renderMs={renderMs} busy={busy} deepBusy={deepBusy} cycles={path && path.instructions ? path.total : null}
         verify={build && !stale ? { ok: build.ok, kick: build.kick ? build.kick.ok : null } : null}

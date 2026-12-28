@@ -286,6 +286,8 @@ Folded in, the inspector opens over the editor when you click the **Inspector** 
 header in the listing. A click outside it, or `Esc`, folds it in again. Drag the inspector's edge to make it wider or
 narrower. In a narrow window it is always a drawer.
 
+In the SidTracker tab the panel has the [shortcuts](17-sidtracker.md#the-shortcuts-beside-the-song) instead.
+
 ### The memory map
 
 The map at the top shows memory as rows of 256-byte pages, with the cursor and the selection marked. When the program

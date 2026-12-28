@@ -35,6 +35,8 @@ interface TitleBarProps {
   /** the external editor the export opens in (null: none is set and none was found) */
   editor: string | null; onEditor: () => void;
   onToggleSide: () => void; onToggleInspector: () => void;
+  /** the panel at the right has SidTracker's shortcuts, not the inspector */
+  keysPanel?: boolean;
   /** the Analysis overview (14.1b) opened again, as after a load; without files to analyse there is none */
   onOverview: () => void; canOverview: boolean;
   /** the C64 Ultimate window (spec 13.2i), and whether a device is set: none, an address is set, or it has answered */
@@ -123,7 +125,7 @@ export function TitleBar(p: TitleBarProps) {
         <button className="icon-btn" onClick={p.onTerminal} aria-label="Terminal" title={TERMINAL}><Icon name="prompt" /></button>
         <button className="icon-btn" onClick={p.onManual} aria-label="User manual" title="User manual: every part of Mimir explained, with pictures, in a tab of its own (its PDF button saves it as one PDF)"><Icon name="help" /></button>
         <button className="icon-btn" onClick={p.onSettings} aria-label="Settings" title="Settings (Ctrl+,): the theme is on its General page"><Icon name="sliders" /></button>
-        <button className="icon-btn only-narrow" aria-label="Toggle inspector" onClick={p.onToggleInspector}><Icon name="panel" /></button>
+        <button className="icon-btn only-narrow insp-toggle" aria-label={p.keysPanel ? 'Toggle the shortcuts' : 'Toggle inspector'} onClick={p.onToggleInspector}><Icon name="panel" /></button>
       </div> : <div className="tb-group">
         <button className="icon-btn" onClick={p.onOverview} disabled={!p.canOverview} aria-label="Analysis overview"
           title={p.canOverview ? 'Analysis overview: what the analysis found, with links to each part (the window that opens after a load)' : 'Analysis overview: open a file first'}><Icon name="overview" /></button>
@@ -139,7 +141,7 @@ export function TitleBar(p: TitleBarProps) {
         </span>
         <button className="icon-btn" onClick={p.onManual} aria-label="User manual" title="User manual: every part of Mimir explained, with pictures, in a tab of its own (its PDF button saves it as one PDF)"><Icon name="help" /></button>
         <button className="icon-btn" onClick={p.onSettings} aria-label="Settings" title="Settings (Ctrl+,): the theme is on its General page"><Icon name="sliders" /></button>
-        <button className="icon-btn only-narrow" aria-label="Toggle inspector" onClick={p.onToggleInspector}><Icon name="panel" /></button>
+        <button className="icon-btn only-narrow insp-toggle" aria-label={p.keysPanel ? 'Toggle the shortcuts' : 'Toggle inspector'} onClick={p.onToggleInspector}><Icon name="panel" /></button>
       </div>}
     </header>
   );

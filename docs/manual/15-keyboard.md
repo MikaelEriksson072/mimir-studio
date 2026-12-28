@@ -373,7 +373,8 @@ Scratchpads window. See [Scripts](14-scripts.md) and [the scripting guide](../sc
 
 With the SidTracker tab shown, the keys are the tracker's wherever the focus is. Of the window's own,
 `Ctrl+Shift+P` (the command palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work there.
-`F5` and `F9` do nothing.
+`F5` and `F9` do nothing. The strip **Shortcuts** at the right edge shows the keys
+[beside the song](17-sidtracker.md#the-shortcuts-beside-the-song).
 
 | Key | What it does |
 |---|---|

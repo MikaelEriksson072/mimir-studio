@@ -9832,7 +9832,8 @@ pianot nederst (tangenter, mus, MIDI) och **instrumentets ritbord** under de tre
 sparade), Play, var låten är, farten, *Edit*/*Piano roll*/*Live*, oktav, steg, följ, ångra, SID:arna och ljudet
 (*Sound*: volym, bredd, fördröjning 10–200 ms) och sist *MCP* (AI-klienten bredvid låten, se nedan); det som inte får
 plats i ett smalt fönster ligger under *More*, utom *MCP*, som alltid syns.
-Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låten hör inte till projektet.
+Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låten hör inte till projektet. Inspektorns plats har
+genvägarna (*Genvägarna* nedan).
 
 - **Var man börjar** (`TrkFirst.tsx`): över en ny låt som inget gjorts med ligger kortet *Where to begin*, med
   *Play the demo song*, *Pick a sound* och tangenterna att spela på. Det går bort med första ändringen eller med
@@ -10107,6 +10108,16 @@ Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låt
   tillbaka det.
 
   Allt som hålls (noter, rader, filtret utan *Stay*) släpps när fönstret eller fliken lämnas, så att inget fastnar.
+- **Genvägarna** (`TrkShortcuts.tsx`, `lib/tracker-shortcuts.ts`, 2026-12-28). Användaren: "I sidtracker läget används
+  inte sidopanelen inspector. Tänkte att vi kunde ha lite short cuts tillhörande sidtracker. Lägg lämpliga shortcuts
+  där." På fliken heter panelen till höger *Shortcuts* och har tangenterna i vyn som visas (*Edit*, pianorullen, *Live*),
+  i grupper efter vad de är till för, och sist kanalerna och låten, som är lika i alla tre. Ett klick på en tangent trycker
+  den: händelsen skickas till trackern (eller till scenlistan, som har egna tangenter), så att raden gör just det tangenten
+  gör. Fokus flyttas dit först, så att ett fält man skriver i behåller det skrivna. Nottangenterna, de som hålls och de som
+  gäller en vald effekt visas bara. Panelen är en remsa från början, eftersom fliken har fönstret, och kan hållas öppen
+  bredvid låten; valet är sitt eget (`trkKeys` i `store/ui.ts`) och rör inte inspektorns. Öppnad från remsan ligger den över
+  låten och `Esc` fäller in den före allt annat. Test: `test/tracker-shortcuts.test.ts` (tangenterna finns i manualen),
+  `e2e/tracker-shortcuts.spec.ts` (varje tangent klickad i varje vy är en som trackern tar).
 - **Från en annan flik**: låten spelar vidare när fliken lämnas. Tre staplar som rör sig står då i stället för flikens
   ikon (`TabSound.tsx`); pekaren på den visar rutan *SidTracker plays* med *Stop*, högerklick har *Stop SidTracker* och
   paletten *SidTracker: stop what plays*.
@@ -10489,7 +10500,7 @@ allt annat relevant sparas i projektet. Låt användaren skapa en git för proje
   den andra sparas som `<namn> (other).mtrk`. En fil som inte går att läsa (en konflikt i git) lämnas som den är, och nästa
   låt öppnas.
 - **Fönstret** (`trkMode` i `App.tsx`): flikarna *SidTracker*, *Library* och *Git* (och handböckerna när de är öppna),
-  ingen sidopanel, ingen inspektor och inget av det som hör till ett program. Titelradens File-meny har låten och
+  ingen sidopanel, ingen inspektor (på *SidTracker* har dess plats genvägarna, 10.10) och inget av det som hör till ett program. Titelradens File-meny har låten och
   projektet, statusraden låtens fil. Ett program som öppnas lämnar projektet, sparat, för ett arbete utan projekt.
 - **MCP** (13.11): `project_overview` säger att det är ett SidTracker-projekt och vilken låt som är öppen, `annotate` nekar,
   och `tracker_file` gör nya låtar som filer i projektet.

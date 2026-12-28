@@ -1272,6 +1272,29 @@ the song again. If you changed it in SidTracker at the same time, both are kept:
 In the SidTracker tab the keys are the tracker's, wherever the focus is. Of Mimir's own keys `Ctrl+Shift+P` (the command
 palette), `Shift+F1`, `Ctrl+Shift+M`, `Ctrl+B`, `Ctrl+Shift+B` and `Ctrl+,` work as elsewhere. `F1` plays the song here.
 
+### The shortcuts beside the song
+
+The strip **Shortcuts** at the right edge opens a panel with the keys of the view you are in. It is where the other tabs
+have the inspector.
+
+<!-- shot: sidtracker-shortcuts
+setup: as sidtracker-window, the strip Shortcuts clicked and the panel kept open
+area: the panel
+callouts:
+1. Fold in the shortcuts
+2. a key
+3. keys that are only shown
+-->
+![SidTracker's shortcuts in Edit: the keys in groups, from Play to Song](images/sidtracker-shortcuts.png)
+
+1. **Fold in the shortcuts** — makes the panel a strip again. Before it is kept open this is a pin, **Keep the shortcuts
+   open**, which puts the panel beside the song. Mimir remembers which you chose.
+2. **A key** — click it, and it is pressed. The keys under **Scenes** are pressed in the list of scenes.
+3. **Keys without a click** — the note keys, and those you hold or that need something picked first, are only shown.
+
+Opened from the strip, the panel lies over the song. A click outside it or `Esc` folds it in. **Every key, in the manual**
+at its foot opens this chapter.
+
 ### In all views
 
 | Key | What it does |

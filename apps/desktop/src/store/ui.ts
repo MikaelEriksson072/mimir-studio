@@ -83,6 +83,8 @@ interface UiState {
    *  Kept under a key of its own since it was open by default, so that a panel left open then starts folded once */
   panelOpen: boolean;
   inspector: InspectorMode;
+  /** the same panel in SidTracker, where it has the shortcuts (spec 10.10): always open, or its strip */
+  trkKeys: InspectorMode;
   welcome: boolean;
   heatFit: boolean;
   gutter: Gutter;
@@ -176,7 +178,7 @@ function libFoldedAtStart(): boolean {
   return store.get<unknown>('kr.tab', 'listing') === 'library' && store.get<unknown>('kr.sidePanel', true) === false;
 }
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'codeColors', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'codeLibDock', 'codeLibPart', 'scriptsDock', 'scriptsPart', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'trkKeys', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'codeColors', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'codeLibDock', 'codeLibPart', 'scriptsDock', 'scriptsPart', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -186,6 +188,7 @@ export const useUi = create<UiState>((set) => ({
   sidePanel: store.get('kr.sidePanel', true),
   panelOpen: store.get('kr.bottomPanel', false),
   inspector: store.get<InspectorMode>('kr.inspector', 'open') === 'auto' ? 'auto' : 'open',
+  trkKeys: store.get<InspectorMode>('kr.trkKeys', 'auto') === 'open' ? 'open' : 'auto',
   welcome: store.get('kr.welcome', true),
   heatFit: store.get('kr.fit', true),
   gutter: store.get<Gutter>('kr.gutter', 'addr'),

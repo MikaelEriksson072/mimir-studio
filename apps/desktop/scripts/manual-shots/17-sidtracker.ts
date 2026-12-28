@@ -92,6 +92,21 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'sidtracker-shortcuts',
+    start: 'empty',
+    setup: async ({ page }) => {
+      await demoSong(page);
+      await button(page, 'Shortcuts').click();
+      await button(page, 'Keep the shortcuts open').click();
+    },
+    area: page => page.locator('.insp-col'),
+    callouts: [
+      { at: page => button(page, 'Fold in the shortcuts'), place: 'left' },
+      { at: page => button(page, 'F1: from the start'), place: 'left' },
+      { at: page => page.locator('.trk-keys li', { hasText: 'play notes' }).locator('.trk-keys-caps'), place: 'left' },
+    ],
+  },
+  {
     name: 'sidtracker-bar',
     start: 'empty',
     setup: async ({ page }) => {
