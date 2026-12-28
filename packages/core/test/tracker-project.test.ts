@@ -15,7 +15,7 @@ describe('a SidTracker project', () => {
     expect(round({}).tracker).toEqual({}); expect(round().tracker ?? null).toBeNull();
   });
   it('is said to be one to an AI client, which has nothing to annotate in it', () => {
-    const project = createProject({ name: 'music', files: [], tracker }), A = analyze(project), ctx: McpContext = { project, A, R: render(A, project), S: A.S, home: { dir: 'C:\\music', file: 'C:\\music\\music.mimir', name: 'music' } };
+    const project = createProject({ name: 'music', files: [], tracker }), A = analyze(project), ctx: McpContext = { project, A, R: render(A, project), S: A.S, home: { dir: 'C:\\music', name: 'music' } };
     expect(mcpRead(ctx, 'project_overview', {}).text).toMatch(/Kind: a SidTracker project[^]*Song that is open: intro\.mtrk/);
     expect(mcpAnnotatePlan(ctx, { changes: [{}] })).toMatchObject({ error: expect.stringContaining('SidTracker project') });
   });
