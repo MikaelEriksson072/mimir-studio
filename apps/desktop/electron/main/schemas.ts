@@ -214,6 +214,18 @@ const projectMedia = z.object({ disks: z.array(mediaPath).max(MEDIA_MAX).optiona
 /** an Assembler project's (Project.asm, spec 10.7): the assembler its sources are written for, and the source Run builds
  *  (a path inside the project's folder, with /) */
 const inFolder = z.string().max(1024).refine(p => !/^[\\/]|(^|[\\/])\.\.([\\/]|$)|:/.test(p), 'a path inside the project\'s folder');
+/** a SidTracker project's (Project.tracker, spec 10.11): the song that is open, how SidTracker is set (SidTracker reads
+ *  that itself, and leaves out what it does not know: here only that it is not larger than it can be), and by song what is
+ *  no part of it */
+const trackerInfoSchema = z.object({
+  song: inFolder.nullable().optional().catch(undefined),
+  settings: z.record(z.string().max(64), z.unknown()).refine(s => JSON.stringify(s).length <= 200_000, 'the settings of SidTracker are too many').optional().catch(undefined),
+  songs: z.record(inFolder, z.object({
+    ranges: z.record(z.string().regex(/^\d{1,4}$/), z.object({ from: z.number().int().min(0).max(4096), to: z.number().int().min(0).max(4096) })).optional().catch(undefined),
+    muted: z.number().int().min(0).max(255).optional().catch(undefined), armed: z.number().int().min(0).max(255).optional().catch(undefined),
+    transpose: z.number().int().min(-96).max(96).optional().catch(undefined),
+  })).optional().catch(undefined),
+});
 const asmInfo = z.object({
   lang: z.enum(['kickass', '64tass']),
   main: inFolder.nullable().optional(),
@@ -321,6 +333,8 @@ export const serializedProjectSchema = z.object({
   cart: z.object({ name: fileName, data: z.string(), repaired: z.string().max(2000).optional() }).optional(),
   // an Assembler project's (spec 10.7); the others have none
   asm: asmInfo.optional(),
+  // a SidTracker project's (spec 10.11); the others have none
+  tracker: trackerInfoSchema.optional(),
   // what runs of the program showed (spec 8.11j); project files from before it, and those without one, have none
   ran: serializedRan.optional().catch(undefined),
   settings: settingsSchema.default({}),
@@ -372,6 +386,7 @@ export const projectSchema = z.object({
   cheats: cheats.optional(),
   cart: z.object({ name: fileName, crt: crtBytes, repaired: z.string().max(2000).optional() }).nullable().optional(),
   asm: asmInfo.nullable().optional(),
+  tracker: trackerInfoSchema.nullable().optional(),
   ran: ran.nullable().optional(),
   settings: settingsSchema,
 });

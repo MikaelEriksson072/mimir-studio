@@ -159,16 +159,18 @@
 .sr-dir { font-size: 11px; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sr-when { font-size: 11.5px; color: var(--fg-3); white-space: nowrap; }
 .start-row.gone .sr-name, .start-row.gone .sr-dir { text-decoration: line-through; color: var(--fg-3); }
-/* Assembler projects (spec 10.7) in orange, the re-assembler's in the accent: the card to continue with, the rows of the
- * list and the icon of the Assembler… button */
-.start-card.asm { border-color: color-mix(in srgb, var(--asm) 55%, var(--line-2)); background: linear-gradient(100deg, color-mix(in srgb, var(--asm) 16%, transparent), var(--panel) 75%); }
-.start-card.asm.primary, .start-card.asm:hover:not(:disabled) { border-color: var(--asm); }
-.start-card.asm:focus-visible { outline-color: var(--asm); }
-.start-card.asm > .icon, .start-card.asm .sc-kind { color: var(--asm); }
-.start-row.asm { background: color-mix(in srgb, var(--asm) 11%, transparent); box-shadow: inset 2px 0 var(--asm); }
-.start-row.asm:hover { background: color-mix(in srgb, var(--asm) 18%, transparent); }
-.start-row.asm .sr-open > .icon { color: var(--asm); }
-.start-row.asm.gone { background: color-mix(in srgb, var(--asm) 5%, transparent); box-shadow: inset 2px 0 color-mix(in srgb, var(--asm) 45%, transparent); }
+/* Assembler projects (spec 10.7) in orange, SidTracker projects (10.11) in violet, the re-assembler's in the accent: the
+ * card to continue with, the rows of the list and the icon of the Assembler… button */
+.start-card.asm, .start-row.asm { --kind: var(--asm); }
+.start-card.tracker, .start-row.tracker { --kind: var(--song); }
+.start-card:is(.asm, .tracker) { border-color: color-mix(in srgb, var(--kind) 55%, var(--line-2)); background: linear-gradient(100deg, color-mix(in srgb, var(--kind) 16%, transparent), var(--panel) 75%); }
+.start-card:is(.asm, .tracker).primary, .start-card:is(.asm, .tracker):hover:not(:disabled) { border-color: var(--kind); }
+.start-card:is(.asm, .tracker):focus-visible { outline-color: var(--kind); }
+.start-card:is(.asm, .tracker) > .icon, .start-card:is(.asm, .tracker) .sc-kind { color: var(--kind); }
+.start-row:is(.asm, .tracker) { background: color-mix(in srgb, var(--kind) 11%, transparent); box-shadow: inset 2px 0 var(--kind); }
+.start-row:is(.asm, .tracker):hover { background: color-mix(in srgb, var(--kind) 18%, transparent); }
+.start-row:is(.asm, .tracker) .sr-open > .icon { color: var(--kind); }
+.start-row:is(.asm, .tracker).gone { background: color-mix(in srgb, var(--kind) 5%, transparent); box-shadow: inset 2px 0 color-mix(in srgb, var(--kind) 45%, transparent); }
 .start-asm > .icon { color: var(--asm); }
 .start-hint { margin: 4px 0 0; font-size: 12px; color: var(--fg-3); }
 .start-hint b { color: var(--fg-2); font-weight: 600; }
@@ -178,12 +180,12 @@
 .modal.np-modal { width: min(560px, 100%); }
 .np-kinds { padding-bottom: 10px; }
 .np-kinds .sc-detail { white-space: normal; font-size: 12px; line-height: 1.45; color: var(--fg-2); }
-.np-kinds .start-card:not(.asm) { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); background: linear-gradient(100deg, var(--sel), var(--panel) 75%); }
-.np-kinds .start-card:not(.asm):hover { border-color: var(--accent); }
-.np-kinds .start-card:not(.asm) > .icon { color: var(--accent); }
+.np-kinds .start-card:not(.asm, .tracker) { border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2)); background: linear-gradient(100deg, var(--sel), var(--panel) 75%); }
+.np-kinds .start-card:not(.asm, .tracker):hover { border-color: var(--accent); }
+.np-kinds .start-card:not(.asm, .tracker) > .icon { color: var(--accent); }
 /* (the one Enter chooses is marked also when the dialog was opened with the mouse) */
 .np-kinds .start-card:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-.np-kinds .start-card.asm:focus { outline-color: var(--asm); }
+.np-kinds .start-card:is(.asm, .tracker):focus { outline-color: var(--kind); }
 .np-git + .np-where { margin-top: 8px; }
 .np-parent { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .np-parent > span { flex: 1; min-width: 0; height: 28px; line-height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

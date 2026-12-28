@@ -2,13 +2,15 @@
  * before, start empty (Quick work), work with files, disks and tapes in the file manager (Disk tools: FileManager over
  * the start screen; a file opened in Mimir from it leaves the start screen), or write a program in the Assembler
  * (AssemblerView). A project is a folder of its own: its project file and what Mimir writes for it (the Kick Assembler source,
- * the build, the packed file) go there. New project asks first which kind it is to be, a Re-assembler or an Assembler
- * project (NewProjectModal); its form for the first is the one "Create a project from this work" shows too. */
+ * the build, the packed file) go there. New project asks first which kind it is to be, a Re-assembler, an Assembler
+ * or a SidTracker project (NewProjectModal); its form for the first is the one "Create a project from this work" shows
+ * too, and with other words the last one's. */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { asmTemplate, createProject, demoProject, deserializeProject, type Project, type ScriptLang, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { ASM_SETTINGS, asmProjectFile, joinPath, showInTabs, sourceElsewhere, sourceInNoProject, sourcesOpened } from '../lib/asmopen';
-import { Icon } from '../lib/icons';
+import { Icon, type IconName } from '../lib/icons';
 import { mimirOpenGroups, mimirOpenText, pathsInFolder, type MimirOpenFile } from '../lib/openkind';
+import { createTrackerProject } from '../lib/tracker-new';
 import { cx, errorText } from '../lib/util';
 import { forgetUnsavedWork, unsavedWork, unsavedWorkChanged, useProject, workChanged } from '../store/project';
 import { useUi } from '../store/ui';
@@ -61,6 +63,8 @@ interface NewProjectProps {
   parent: string;
   /** what moves into it (creating a project from the work without one) */
   moving?: string[];
+  /** a SidTracker project (spec 10.11): what goes in the folder, in its words */
+  tracker?: boolean;
   submit: string;
   /** `git`: a git repository is made in the folder too */
   onCreate: (name: string, parent: string, git: boolean) => Promise<void>;
@@ -70,7 +74,7 @@ interface NewProjectProps {
 }
 
 /** A project's name and the folder its own folder goes in. */
-export function NewProjectForm({ name: name0, parent: parent0, moving, submit, onCreate, onCancel, onBack }: NewProjectProps) {
+export function NewProjectForm({ name: name0, parent: parent0, moving, tracker, submit, onCreate, onCancel, onBack }: NewProjectProps) {
   const [name, setName] = useState(name0);
   const [parent, setParent] = useState(parent0);
   const [busy, setBusy] = useState(false);
@@ -93,15 +97,17 @@ export function NewProjectForm({ name: name0, parent: parent0, moving, submit, o
     try { await onCreate(n, parent, withGit); } catch (err) { setError(errorText(err)); setBusy(false); }
   };
   return (
-    <form className="new-project" onSubmit={create} aria-label="New project">
+    <form className="new-project" onSubmit={create} aria-label={tracker ? 'New SidTracker project' : 'New project'}>
       <label className="field"><span>Name</span>
-        <input autoFocus value={name} onChange={e => { setName(e.target.value); setError(null); }} placeholder="my-demo" spellCheck={false} className={cx(!!n && problem && 'bad')} aria-invalid={!!n && !!problem} />
+        <input autoFocus value={name} onChange={e => { setName(e.target.value); setError(null); }} placeholder={tracker ? 'my-songs' : 'my-demo'} spellCheck={false} className={cx(!!n && problem && 'bad')} aria-invalid={!!n && !!problem} />
       </label>
       <div className="field"><span>Folder it goes in</span>
         <div className="np-parent"><span className="mono" title={parent}>{parent}</span><button type="button" className="btn small" onClick={() => void change()}><Icon name="folder" size={13} />Change…</button></div>
       </div>
       <div className="np-where">
-        {n && !problem
+        {n && !problem && tracker
+          ? <>Creates <span className="mono">{joinPath(parent, n)}</span> with <span className="mono">{projectFileName(n)}</span> in it, which has SidTracker&apos;s settings for this project. Each song is a file there (<span className="mono">.mtrk</span>), with its instruments and samples in it, and what you export starts there. Mimir saves it all as you work.</>
+          : n && !problem
           ? <>Creates <span className="mono">{joinPath(parent, n)}</span> with <span className="mono">{projectFileName(n)}</span> in it. The Kick Assembler source, the build and the packed file go in <span className="mono">source</span>, <span className="mono">build</span> and <span className="mono">packed</span> there, and files you save start there. Mimir saves the project as you work.</>
           : <span className={cx(n && 'bad')}>{problem}</span>}
         {moving && moving.length > 0 && <div className="np-moving">Moves there: {moving.join(', ')}.</div>}
@@ -111,6 +117,7 @@ export function NewProjectForm({ name: name0, parent: parent0, moving, submit, o
         <span>Create a git repository (.git) in the folder
           <small className="muted">{gitFound === null
             ? ' — git is not installed: Mimir found no git.exe on PATH or in Program Files (Git for Windows, git-scm.com)'
+            : tracker ? <> — every version of the songs and the settings can be kept in it: a song is text, so what was changed can be read. The Git tab stages, commits and pushes.</>
             : <> — with a <span className="mono">.gitignore</span> that leaves out <span className="mono">build</span> and a <span className="mono">.gitattributes</span> that keeps C64 files binary. The Git tab stages, commits and pushes.</>}</small>
         </span>
       </label>
@@ -125,19 +132,26 @@ interface NewProjectModalProps {
   parent: string;
   onReassembler: (name: string, parent: string, git: boolean) => Promise<void>;
   onAssembler: (name: string, parent: string, lang: ScriptLang, git: boolean) => Promise<void>;
+  onTracker: (name: string, parent: string, git: boolean) => Promise<void>;
   onClose: () => void;
 }
 
-/** New project: which kind of project it is to be, a Re-assembler or an Assembler project (in their colours, as in the
- *  list of recent projects), then that kind's form, with Back to the question */
-export function NewProjectModal({ parent, onReassembler, onAssembler, onClose }: NewProjectModalProps) {
+/** the kinds of project: a Re-assembler, an Assembler and a SidTracker project */
+type ProjectKind = 'reasm' | 'asm' | 'tracker';
+const kindOf = (r: { asm: boolean; tracker: boolean }): ProjectKind => (r.asm ? 'asm' : r.tracker ? 'tracker' : 'reasm');
+/** a kind's icon, the class with its colour, and what a project of it is called */
+const KINDS: Record<ProjectKind, { icon: IconName; css?: string; called?: string }> = { reasm: { icon: 'folder' }, asm: { icon: 'code', css: 'asm', called: 'Assembler project' }, tracker: { icon: 'music', css: 'tracker', called: 'SidTracker project' } };
+
+/** New project: which kind of project it is to be, a Re-assembler, an Assembler or a SidTracker project (in their
+ *  colours, as in the list of recent projects), then that kind's form, with Back to the question */
+export function NewProjectModal({ parent, onReassembler, onAssembler, onTracker, onClose }: NewProjectModalProps) {
   const [step, setStep] = useState<'kind' | 'form'>('kind');
   /** the kind chosen: after Back it has the focus */
-  const [kind, setKind] = useState<'reasm' | 'asm'>('reasm');
-  const choose = (k: 'reasm' | 'asm') => { setKind(k); setStep('form'); };
+  const [kind, setKind] = useState<ProjectKind>('reasm');
+  const choose = (k: ProjectKind) => { setKind(k); setStep('form'); };
   const form = { parent, submit: 'Create project', onCancel: onClose, onBack: () => setStep('kind') };
   return (
-    <Modal title={step === 'kind' ? 'New project' : kind === 'asm' ? 'New Assembler project' : 'New Re-assembler project'} onClose={onClose} className="np-modal">
+    <Modal title={step === 'kind' ? 'New project' : `New ${KINDS[kind].called ?? 'Re-assembler project'}`} onClose={onClose} className="np-modal">
       <div className="modal-body">
         {step === 'kind' ? <>
           <p className="np-lead">Which kind of project?</p>
@@ -150,8 +164,12 @@ export function NewProjectModal({ parent, onReassembler, onAssembler, onClose }:
               <Icon name="code" size={22} />
               <span className="sc-text"><span className="sc-name">Assembler</span><span className="sc-detail">Write a program of your own in Kick Assembler or 64tass: a folder of sources, checked as you type, built, run and debugged from Mimir.</span></span>
             </button>
+            <button className="start-card tracker" autoFocus={kind === 'tracker'} onClick={() => choose('tracker')} aria-label="SidTracker project">
+              <Icon name="music" size={22} />
+              <span className="sc-text"><span className="sc-name">SidTracker</span><span className="sc-detail">Write SID music and play it live: a folder of songs, with their instruments and with SidTracker set as you have it for them.</span></span>
+            </button>
           </div>
-        </> : kind === 'asm' ? <NewFolderForm {...form} onCreate={onAssembler} /> : <NewProjectForm {...form} name="" onCreate={onReassembler} />}
+        </> : kind === 'asm' ? <NewFolderForm {...form} onCreate={onAssembler} /> : <NewProjectForm key={kind} {...form} name="" tracker={kind === 'tracker'} onCreate={kind === 'tracker' ? onTracker : onReassembler} />}
       </div>
     </Modal>
   );
@@ -446,6 +464,14 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     enter(project, r.home);
     onStarted(`Created the Assembler project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: its main.asm is an empty program to write in, Run (F5) builds it and starts it in ${useUi.getState().runIn === 'vice' ? 'VICE' : 'Mimir\'s C64'}`);
   };
+  /** a new SidTracker project (spec 10.11): its folder with the project file and a first song, in SidTracker's tab */
+  const trackerCreate = async (name: string, parent: string, git: boolean) => {
+    if (!kr) return;
+    const { project, made, file } = await createTrackerProject(name, parent, git);
+    useUi.getState().set({ tab: 'tracker' });
+    enter(project, made.home);
+    onStarted(`Created the SidTracker project ${made.home.name} in ${made.home.dir}${gitNote(made).text}: ${file} is its first song, and SidTracker's File menu makes more`);
+  };
   /** a folder of sources opened as an Assembler project: the project in it (its project file), or one made of it, its
    *  project file written into the folder (written for the assembler its main file looks written for) */
   const asmOpen = async (path?: string) => {
@@ -501,8 +527,9 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
   // the first card has the focus: Enter goes on with it
   const last = info?.last;
   const lastProject = last?.kind === 'project' && last.exists ? last.home : null;
-  /** the project to continue with is an Assembler project: it is orange, as those in the list (the re-assembler's keep the accent) */
-  const lastAsm = last?.kind === 'project' && last.exists && last.asm;
+  /** the kind of the project to continue with: an Assembler project is orange and a SidTracker project violet, as those in
+   *  the list (the re-assembler's keep the accent) */
+  const lastKind = KINDS[last?.kind === 'project' && last.exists ? kindOf(last) : 'reasm'];
   const unsavedFirst = !lastProject && !!unsaved;
   const recent = (info?.recent ?? []).filter(r => r.file !== lastProject?.file);
   const unsavedText = unsaved ? (unsaved.files.length ? unsaved.files.map(f => f.name).slice(0, 3).join(', ') + (unsaved.files.length > 3 ? ` and ${unsaved.files.length - 3} more` : '') : 'no files') : '';
@@ -516,9 +543,9 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
         <div className="start-brand"><Logo size={44} /><div><h1>Mimir <span>Studio</span></h1><p>Re-assemble C64 programs into Kick Assembler projects</p></div></div>
         {info && <>
           {(lastProject || unsaved) && <div className="start-cards">
-            {lastProject && <button className={cx('start-card primary', lastAsm && 'asm')} autoFocus disabled={busy} onClick={() => void run(() => openProject(lastProject.file))} aria-label={`Continue with the project ${lastProject.name}`}>
-              <Icon name={lastAsm ? 'code' : 'folder'} size={22} />
-              <span className="sc-text"><span className="sc-kind">{lastAsm ? 'Continue · Assembler project' : 'Continue'}</span><span className="sc-name">{lastProject.name}</span><span className="sc-detail mono" title={lastProject.dir}>{lastProject.dir}</span></span>
+            {lastProject && <button className={cx('start-card primary', lastKind.css)} autoFocus disabled={busy} onClick={() => void run(() => openProject(lastProject.file))} aria-label={`Continue with the project ${lastProject.name}`}>
+              <Icon name={lastKind.icon} size={22} />
+              <span className="sc-text"><span className="sc-kind">{lastKind.called ? `Continue · ${lastKind.called}` : 'Continue'}</span><span className="sc-name">{lastProject.name}</span><span className="sc-detail mono" title={lastProject.dir}>{lastProject.dir}</span></span>
               <kbd>Enter</kbd>
             </button>}
             {unsaved && <button className={cx('start-card', unsavedFirst && 'primary')} autoFocus={unsavedFirst} disabled={busy} onClick={() => void run(withoutProject)} aria-label={unsavedFirst ? 'Continue with the work without a project' : 'Go on with the work without a project'}>
@@ -529,20 +556,20 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
           </div>}
           {last?.kind === 'project' && !last.exists && <div className="start-missing" role="status">The project you worked on last, {last.home.name}, is not in {last.home.dir} any more.</div>}
           <div className="start-actions">
-            <button className={cx('btn', !lastProject && !unsaved && 'primary')} disabled={busy} onClick={() => setCreating(true)} title="A project in a folder of its own: a Re-assembler project, to take a C64 program apart, or an Assembler project, to write one"><Icon name="plus" size={14} />New project…</button>
+            <button className={cx('btn', !lastProject && !unsaved && 'primary')} disabled={busy} onClick={() => setCreating(true)} title="A project in a folder of its own: a Re-assembler project, to take a C64 program apart, an Assembler project, to write one, or a SidTracker project, for songs"><Icon name="plus" size={14} />New project…</button>
             <button className="btn" disabled={busy} onClick={() => void run(() => openProject())}><Icon name="upload" size={14} />Open project…</button>
             {!unsaved && <button className="btn ghost" disabled={busy} onClick={() => void run(withoutProject)} title="Work as before: open PRG files right away, and create a project from the work when you want to keep it">Without a project</button>}
             <button className="btn ghost" disabled={busy} onClick={startQuickWork} title="An empty Mimir without a project: no files, no project folder, neither the demo nor the work kept from last time. It is the work without a project Mimir keeps from then on"><Icon name="play" size={14} />Quick work</button>
             <button className="btn ghost" disabled={busy} onClick={() => void run(openTools)} title="Mimir's file manager (Files): this computer and the C64 Ultimate side by side, disk images and tapes gone into as folders, files copied and moved, new disks, directory art, programs packed and unpacked, pictures converted"><Icon name="files" size={14} />Disk tools…</button>
             <button className="btn ghost start-asm" disabled={busy} onClick={() => setAssembling(true)} title="Write a C64 program in Kick Assembler or 64tass: an Assembler project, a folder of sources opened in Mimir's window with the files beside the code, checked as you type, built and started in VICE, debugged a step at a time in Mimir, the program shown in Graphics and Memory"><Icon name="code" size={14} />Assembler…</button>
-            <button className="btn ghost" disabled={busy} onClick={() => void run(() => sidTracker())} title="Write SID music and play it live: patterns and clips, instruments drawn as curves with handles that can be changed while the song plays. It needs no project, and the song you had last is there again"><Icon name="music" size={14} />SidTracker</button>
+            <button className="btn ghost" disabled={busy} onClick={() => void run(() => sidTracker())} title="Write SID music and play it live: patterns and clips, instruments drawn as curves with handles that can be changed while the song plays. It needs no project (New project… makes one for songs), and the song you had last is there again"><Icon name="music" size={14} />SidTracker</button>
           </div>
           {recent.length > 0 && <section className="start-recent" aria-label="Recent projects">
             <h2>Recent projects</h2>
             <ul>
-              {recent.map(r => <li key={r.file} className={cx('start-row', !r.exists && 'gone', r.asm && 'asm')}>
-                <button className="sr-open" disabled={busy || !r.exists} onClick={() => void run(() => openProject(r.file))} title={r.exists ? (r.asm ? `An Assembler project: ${r.file}` : r.file) : `${r.file} is not there any more`}>
-                  <Icon name={r.asm ? 'code' : 'folder'} size={15} /><span className="sr-name">{r.name}</span><span className="sr-dir mono">{r.exists ? r.dir : 'not found'}</span><span className="sr-when">{when(r.opened)}</span>
+              {recent.map(r => <li key={r.file} className={cx('start-row', !r.exists && 'gone', KINDS[kindOf(r)].css)}>
+                <button className="sr-open" disabled={busy || !r.exists} onClick={() => void run(() => openProject(r.file))} title={r.exists ? (KINDS[kindOf(r)].called ? `${r.asm ? 'An' : 'A'} ${KINDS[kindOf(r)].called}: ${r.file}` : r.file) : `${r.file} is not there any more`}>
+                  <Icon name={KINDS[kindOf(r)].icon} size={15} /><span className="sr-name">{r.name}</span><span className="sr-dir mono">{r.exists ? r.dir : 'not found'}</span><span className="sr-when">{when(r.opened)}</span>
                 </button>
                 <button className="icon-btn" aria-label={`Take ${r.name} off the list`} title="Take it off the list (the folder stays as it is)" onClick={() => void forget(r)}><Icon name="x" size={13} /></button>
               </li>)}
@@ -556,7 +583,7 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
         </>}
         {error && <div className="np-error" role="alert">{error}</div>}
       </div>
-      {creating && info && <NewProjectModal parent={info.parent} onReassembler={create} onAssembler={asmCreate} onClose={() => setCreating(false)} />}
+      {creating && info && <NewProjectModal parent={info.parent} onReassembler={create} onAssembler={asmCreate} onTracker={trackerCreate} onClose={() => setCreating(false)} />}
       {tools === 'files' && <FileManager host={toolchain?.ultimateHost ?? ''} password={toolchain?.ultimatePassword ?? ''} onAddress={saveUltimate} toast={toast}
         onOpen={openFiles} onUltimate={() => setTools('ultimate')} onClose={() => setTools(t => (t === 'files' ? null : t))} />}
       {tools === 'ultimate' && <UltimateModal host={toolchain?.ultimateHost ?? ''} password={toolchain?.ultimatePassword ?? ''} onAddress={saveUltimate} toast={toast}

@@ -587,6 +587,9 @@ export interface Project {
    *  assembler makes of them is what its views show (`files` stays empty: nothing is loaded into it). Missing or null:
    *  a project of a program to re-assemble */
   asm?: AsmProjectInfo | null;
+  /** a project of songs written in SidTracker (spec 10.11): each song is a file of its own in the folder (.mtrk, with its
+   *  instruments and samples), and this is how SidTracker is set in it (`files` stays empty). Missing or null: another kind */
+  tracker?: TrackerProjectInfo | null;
   /** what runs of the program showed (spec 8.11j, runseed.ts): the instruction starts they ran in the bytes as loaded,
    *  which the analysis traces as code ahead of its guesses, and the bytes they only read, which it keeps as data.
    *  Missing or null: the analysis goes by the bytes alone */
@@ -621,6 +624,20 @@ export interface RunSeed {
   starts: number[];
   read: [Addr, Addr][];
 }
+
+/** A SidTracker project's (Project.tracker): what is kept in the project file, beside the songs in their own. */
+export interface TrackerProjectInfo {
+  /** the song that is open: its path in the project's folder (with `/`); missing or null: the first one there is */
+  song?: string | null;
+  /** how SidTracker is set in this project, by name: its view, volume, octave, what the MIDI controls do, how large its
+   *  parts are drawn. SidTracker reads them as it reads its own (store/tracker.ts): one it does not know is nothing */
+  settings?: Record<string, unknown>;
+  /** what is no part of a song but is of the work with it, by the song's path */
+  songs?: Record<string, TrackerSongPlace>;
+}
+/** `ranges`: the rows of a scene that go round in the piano roll, by the scene's place; `muted`, `armed`: the channels not
+ *  heard and those the keys play, a bit each; `transpose`: semitones the notes are moved by hand, live */
+export interface TrackerSongPlace { ranges?: Record<string, { from: number; to: number }>; muted?: number; armed?: number; transpose?: number }
 
 /** What an Assembler project (Project.asm) is written for and builds. */
 export interface AsmProjectInfo {
@@ -794,6 +811,8 @@ export interface SerializedProject {
   cart?: { name: string; data: string; repaired?: string };
   /** an Assembler project's (Project.asm); missing in the others */
   asm?: AsmProjectInfo;
+  /** a SidTracker project's (Project.tracker); missing in the others */
+  tracker?: TrackerProjectInfo;
   /** Project.ran with its starts and stretches as base64 (runseed.ts); missing in project files from before seeds,
    *  and in those without one */
   ran?: { from: RunSeedSource[]; starts: string; read: string };

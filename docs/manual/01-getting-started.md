@@ -62,28 +62,28 @@ When Mimir starts, it shows the start screen. From here you go on with what you 
 or start without one.
 
 <!-- shot: start-screen
-setup: a profile with four projects opened before, Raster demo last and Bouncing balls an Assembler project
+setup: a profile with four projects opened before, Raster demo last, Bouncing balls an Assembler project and My tunes a SidTracker project
 area: the start screen
 -->
 ![The start screen: the project worked on last, the buttons, and the projects opened before it](images/start-screen.png)
 
 1. **Continue** — the project you worked on last, with its folder. Click it, or press `Enter`, to go on with it.
-2. **New project…** — creates a project in a folder of its own, a Re-assembler or an Assembler project.
+2. **New project…** — creates a project in a folder of its own: a Re-assembler, an Assembler or a SidTracker project.
 3. **Open project…** — opens a project file (`.mimir`) from anywhere.
 4. **Without a project** — work without a project folder, starting with the showcase demo. Once Mimir keeps such
    work, a card shows it here instead.
 5. **Quick work** — an empty Mimir without a project, ready for a file.
 6. **Disk tools…** — Mimir's file manager, for files, disk images and tapes, without a project.
 7. **Assembler…** — starts or opens an Assembler project, for writing a program of your own.
-8. **SidTracker** — writes and plays SID music. It needs no project. See [SidTracker](17-sidtracker.md).
+8. **SidTracker** — writes and plays SID music. It needs no project, but can have one. See [SidTracker](17-sidtracker.md).
 9. **Recent projects** — the projects you opened before, the newest first. An Assembler project is orange, with a
-   code icon.
+   code icon, and a SidTracker project violet, with a note.
 10. **Show this window when Mimir starts** — turn it off to go straight on with what you worked on last.
 
 ### Going on with what you did
 
 The **Continue** card shows the project you worked on last, with its folder. An Assembler project says
-**Continue · Assembler project**. If the project's folder has gone, the start screen says so.
+**Continue · Assembler project**, and a SidTracker project **Continue · SidTracker project**. If the project's folder has gone, the start screen says so.
 
 If you have work without a project (see [Work without a project](#work-without-a-project)), a second card shows it,
 with its files. Click the card to go on with it.
@@ -102,10 +102,12 @@ takes the project off the list; the folder stays as it is.
 setup: New project… clicked on the start screen
 area: the dialog
 -->
-![New project: the two kinds of project](images/new-project.png)
+![New project: the three kinds of project](images/new-project.png)
 
 1. **Re-assembler** — takes an existing C64 program apart and gives you source code that builds it again.
 2. **Assembler** — for writing a program of your own in Kick Assembler or 64tass. See [The Assembler](10-assembler.md).
+3. **SidTracker** — for writing SID music: songs, their instruments and SidTracker's settings in one folder. See
+   [A project for your songs](17-sidtracker.md#a-project-for-your-songs).
 
 Click one of them, or press `Enter` for the one that is marked. Then:
 
@@ -115,11 +117,12 @@ Click one of them, or press `Enter` for the one that is marked. Then:
 3. For an Assembler project, choose under **Written for** whether its first source is for Kick Assembler or 64tass.
 4. Tick **Create a git repository (.git) in the folder** if you want one. The repository leaves out what the builds
    write and keeps C64 files binary. The box is greyed out when Mimir finds no Git on your computer.
-5. Click **Create project**. **Back** goes back to the two kinds instead, and **Cancel** to the start screen.
+5. Click **Create project**. **Back** goes back to the three kinds instead, and **Cancel** to the start screen.
 
 Mimir creates the folder with the project file in it, and opens the new project. A Re-assembler project is empty: open
 a PRG, a snapshot or a cartridge, or mount a disk, to start (see
-[Opening programs, disks and tapes](02-opening-files.md)). An Assembler project opens with a `main.asm` to write in.
+[Opening programs, disks and tapes](02-opening-files.md)). An Assembler project opens with a `main.asm` to write in, and a
+SidTracker project with an empty song.
 
 If a project of the same name is already in that folder, nothing is created, and Mimir says why.
 
@@ -237,7 +240,8 @@ The **Build & Run** arrow menu chooses where `F5` runs the program (Mimir's C64 
 **Verify the round-trip** (`F7`) and the export (`Ctrl+E`). See [Export, build and run](07-export-build.md).
 
 In an Assembler project, the title bar has only **Files**, **Ultimate**, **Terminal**, **User manual** and **Settings**
-on its right, and its menus have what an Assembler project has (see each menu below).
+on its right, and its menus have what an Assembler project has (see each menu below). In a SidTracker project it is the same, and the window has only
+the tabs that music needs: **SidTracker**, **Library** and **Git**. The side panel and the inspector are not there.
 
 #### The menus
 
@@ -276,7 +280,7 @@ Click the project button at the left of the title bar:
 | Item | What it does |
 | --- | --- |
 | **Show the project folder** | Opens the project's folder in Windows Explorer. Not there without a project. |
-| **Projects opened last** | The projects you opened last, up to eight: click one to open it. An Assembler project has the code icon. |
+| **Projects opened last** | The projects you opened last, up to eight: click one to open it. An Assembler project has the code icon, a SidTracker project the note. |
 | **Open project…** | Opens another project. |
 | **Close the project (start screen)** | Saves and goes back to the start screen. Without a project it says **Start screen**. |
 

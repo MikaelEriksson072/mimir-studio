@@ -6,11 +6,12 @@
 import { create } from 'zustand';
 import { libraryStem, newSong, readSong, songText, trkDemoSong, TRK_EXT, type TrkSong } from '@mimir/core';
 import { useLibrary } from '../store/library';
-import { asideSaved, keepNow, loadKept, openTrkSong, savedTrkSong, trk, useTrkNow } from '../store/tracker';
+import { asideSaved, keepNow, loadKept, openTrkSong, outsideSong, savedTrkSong, trk, useTrkNow } from '../store/tracker';
 import type { TrkFilesAsk, TrkFilesDone, TrkFilesTold } from '../workers/tracker-files.worker';
 import { askClosing } from './closing';
 import { LIB_KIND, sameInLibrary } from './library';
 import { cleanStem, recentOf, recentWith, songFile, songName, songSeconds, stemOf, trkFileKind, type TrkRecent } from './tracker-bar';
+import { bringSong, inProject, openProjectSong, removeSong, renameSong, saveProjectSong, songIsNow, trkProjectDir, useTrkProject } from './tracker-project';
 import { trkUi } from './tracker-ui';
 import { isQuiet } from './tracker-typing';
 import { errorText, store } from './util';
@@ -22,7 +23,9 @@ export const trkDesktop = (): boolean => !!kr;
 export type TrkExportKind = 'sid' | 'prg' | 'asm' | 'wav';
 interface TrkFilesState {
   /** the dialog that is open over the tracker */
-  dialog: 'info' | 'export' | 'import' | null;
+  dialog: 'info' | 'export' | 'import' | 'name' | 'remove' | null;
+  /** in a SidTracker project the dialog 'name' asks what a new song's file is called, or what the open one's is to be */
+  naming: 'new' | 'rename';
   /** the kind the export dialog shows */
   kind: TrkExportKind;
   /** the .sid the import dialog has */
@@ -32,7 +35,7 @@ interface TrkFilesState {
   recent: TrkRecent[];
 }
 const RECENT = 'kr.tracker.recent';
-export const useTrkFiles = create<TrkFilesState>(() => ({ dialog: null, kind: 'sid', sid: null, ask: null, recent: recentOf(store.get<unknown>(RECENT, [])) }));
+export const useTrkFiles = create<TrkFilesState>(() => ({ dialog: null, naming: 'new', kind: 'sid', sid: null, ask: null, recent: recentOf(store.get<unknown>(RECENT, [])) }));
 const put = (p: Partial<TrkFilesState>) => useTrkFiles.setState(p);
 export const closeTrkDialog = (): void => put({ dialog: null, sid: null });
 export const showTrkInfo = (): void => put({ dialog: 'info' });
@@ -83,6 +86,8 @@ export async function saveTrkFile(name: string, bytes: Uint8Array, title: string
 /** Whether another song may take this one's place: at once when it is saved, else as the question is answered. */
 async function mayLeave(what: string): Promise<boolean> {
   await loadKept(newSong);
+  // (in a project it is in its file a moment after each change: nothing is asked, but when it could not be written)
+  if (trk().dirty && trkProjectDir()) await saveProjectSong();
   if (!trk().dirty) return true;
   useTrkFiles.getState().ask?.answer('cancel');
   const a = await new Promise<'save' | 'drop' | 'cancel'>(done => {
@@ -95,13 +100,28 @@ async function mayLeave(what: string): Promise<boolean> {
 /** a song in place of the one that is there, after asking; true: it is there now */
 async function instead(what: string, song: () => TrkSong, name: string | null, dirty: boolean, path: string | null): Promise<boolean> {
   if (!await mayLeave(what)) return false;
-  openTrkSong(song(), name, dirty, path);
+  // (in a project: one of its songs, or one that is made its own, in a file of its own)
+  const mine = inProject(path);
+  if (mine) await openProjectSong(mine);
+  else if (trkProjectDir()) { const s = song(); await bringSong(s, name ? stemOf(name) : s.title); } else openTrkSong(song(), name, dirty, path);
   // (the time that was played was the other song's)
   useTrkNow.setState({ seconds: 0 });
-  closeTrkDialog(); seen(name ?? '', path);
+  closeTrkDialog(); if (!mine) seen(name ?? '', path);
   return true;
 }
-export const newTrk = (): Promise<boolean> => instead('a new song', newSong, null, false, null);
+/** `name`: what its file is called, in a project */
+export const newTrk = (name: string | null = null): Promise<boolean> => instead('a new song', newSong, name && `${name}${TRK_EXT}`, false, null).catch(e => !!failed('The song was not made', e));
+/** New song as the user asks for it: in a project what it is called is asked first */
+export const askNewTrk = async (): Promise<void> => { await loadKept(newSong); if (trkProjectDir()) put({ dialog: 'name', naming: 'new' }); else await newTrk(); };
+/** a song of the project that is open */
+export const openTrkOfProject = (file: string): Promise<boolean> => (file === useTrkProject.getState().file ? Promise.resolve(true) : instead(file, newSong, file, false, `${trkProjectDir()}\\${file.replace(/\//g, '\\')}`).catch(e => !!failed(`${file} was not opened`, e)));
+export async function renameTrk(stem: string): Promise<boolean> {
+  try { const was = trk().name, now = await renameSong(stem); trkUi.toast(`${was} is ${now} now`, 'ok'); return true; } catch (e) { return !!failed('The file was not renamed', e); }
+}
+export async function removeTrk(): Promise<void> {
+  try { trkUi.toast(`${await removeSong()} is in the Recycle Bin`, 'ok'); } catch (e) { failed('The song was not deleted', e); }
+  closeTrkDialog();
+}
 /** The demo song, with the keys on its second voice and the instrument that plays most there in the first scene shown: what
  *  is heard first is what the handles change. */
 export async function openTrkDemo(): Promise<boolean> {
@@ -112,7 +132,7 @@ export async function openTrkDemo(): Promise<boolean> {
   return true;
 }
 /** a song made elsewhere in the tracker (taken from a .sid): it is in no file yet */
-export const openTrkMade = (song: TrkSong, what: string): Promise<boolean> => instead(what, () => song, null, true, null);
+export const openTrkMade = (song: TrkSong, what: string): Promise<boolean> => instead(what, () => song, trkProjectDir() ? what : null, true, null).catch(e => !!failed(`${what} was not opened`, e));
 
 export async function openTrk(): Promise<boolean> {
   try {
@@ -129,8 +149,9 @@ export async function openTrkBytes(name: string, bytes: Uint8Array, path: string
     if (!kind) throw new Error('it is neither a SidTracker song nor a .sid');
     song = readSong(new TextDecoder().decode(bytes));
   } catch (e) { return !!failed(`${name} was not opened`, e); }
-  if (!await instead(name, () => song, name, false, path)) return false;
-  trkUi.toast(`Opened ${songName(song, name)}${song.author ? ` by ${song.author}` : ''}`, 'ok');
+  const copied = !!trkProjectDir() && !inProject(path);
+  if (!await instead(name, () => song, name, false, path).catch(e => !!failed(`${name} was not opened`, e))) return false;
+  trkUi.toast(`Opened ${songName(song, name)}${song.author ? ` by ${song.author}` : ''}${copied ? `: a copy of it is in the project, as ${trk().name}` : ''}`, 'ok');
   return true;
 }
 /** a song of the list of those opened last */
@@ -144,10 +165,23 @@ export async function openTrkRecent(r: TrkRecent): Promise<boolean> {
 }
 
 async function save(as: boolean): Promise<boolean> {
-  const { song, name, path } = trk();
+  await loadKept(newSong);
+  const { song, name, path } = trk(), project = trkProjectDir();
   try {
+    if (project && !as) {
+      if (!await saveProjectSong()) throw new Error(trk().unkept ?? 'it was changed meanwhile');
+      trkUi.toast(`Saved ${trk().path ?? trk().name}`, 'ok');
+      return true;
+    }
     const r = await saveTrkFile(songFile(song, name), new TextEncoder().encode(songText(song)), 'Save the song', as ? null : path);
     if (!r) return false;
+    // (a project's song is the one in its folder: elsewhere it is a copy of it)
+    if (project) {
+      const file = inProject(r.path);
+      if (file) await songIsNow(file, song);
+      trkUi.toast(`Saved ${file ? '' : 'a copy as '}${r.path ?? r.name}${file ? '' : '. The project goes on with its own'}`, 'ok');
+      return true;
+    }
     // (edited while the dialog was open: the file has the song as it was then)
     savedTrkSong(r.name, r.path, song);
     seen(r.name, r.path);
@@ -168,7 +202,14 @@ export async function saveAside(): Promise<void> {
 // (the window closes: a song that is in no file and that Mimir could not keep would be gone)
 askClosing(async () => {
   const slow = await Promise.race([keepNow().then(() => false), new Promise<boolean>(r => { setTimeout(() => r(true), 1500); })]), { dirty, unkept, song, name } = trk();
-  return dirty && (slow || unkept) ? { what: songName(song, name), why: unkept ?? 'its storage does not answer', save: saveTrk } : null;
+  if (dirty && (slow || unkept)) return { what: songName(song, name), why: unkept ?? 'its storage does not answer', save: saveTrk };
+  // (a project is open: the song that waits outside of it)
+  const o = outsideSong();
+  return o?.dirty && o.unkept ? { what: songName(o.song, o.name), why: o.unkept, save: async () => {
+    const r = await saveTrkFile(songFile(o.song, o.name), new TextEncoder().encode(songText(o.song)), 'Save the song', o.path).catch((e: unknown) => failed('The song was not saved', e));
+    if (r) o.dirty = false;
+    return !!r;
+  } } : null;
 });
 
 // ---- the library ----------------------------------------------------------------------------------------------------

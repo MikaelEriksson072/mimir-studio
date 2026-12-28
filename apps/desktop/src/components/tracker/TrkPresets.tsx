@@ -6,14 +6,14 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { newInstrument, noteName, TRK_PRESET_GROUPS, TRK_PRESETS, trkPresetSamples, type TrkInstrument, type TrkPresetGroup, type TrkSample } from '@mimir/core';
-import { trk, useTracker } from '../../store/tracker';
+import { setPref, trk, useTracker } from '../../store/tracker';
 import { addInstrument, addSample, homeNote, homeOctave, pickInstrument, pickSounds, putInstrument, tryOver, trySound, type PresetsFor } from '../../lib/tracker-bring';
 import { instrumentPath, samplePath } from '../../lib/tracker-instruments';
 import { keyNote } from '../../lib/tracker-notes';
 import { insLeft, useInsOff } from '../../lib/tracker-perform';
 import { backToKeys, inField, putAway, soundsHaveKeys, watchParts } from '../../lib/tracker-ui';
 import { Icon } from '../../lib/icons';
-import { cx, store } from '../../lib/util';
+import { cx } from '../../lib/util';
 
 type Group = PresetsFor['group'];
 interface Sound { name: string; group: TrkPresetGroup | 'Samples'; what: string; instrument?: TrkInstrument; sample?: TrkSample }
@@ -21,13 +21,13 @@ interface Sound { name: string; group: TrkPresetGroup | 'Samples'; what: string;
 const SAMPLE_WORDS = ['A round bass drum.', 'A short snare with a knock in it.', 'A tick of a hi-hat.', 'A whole orchestra, once.'];
 let all: Sound[] | null = null;
 const sounds = (): Sound[] => all ??= [...TRK_PRESETS.map(p => ({ name: p.name, group: p.group, what: p.what, instrument: p.instrument })), ...trkPresetSamples().map((s, i) => ({ name: s.name, group: 'Samples' as const, what: SAMPLE_WORDS[i] ?? 'A sample.', sample: s }))];
-const PIC_W = 148, PIC_H = 30, HOVER = 'kr.tracker.hoverplay';
+const PIC_W = 148, PIC_H = 30;
 /** px: how large the box is, and how narrow it is made to stand beside the list in a small window */
 const WIDE = 660, WIDE_MIN = 480, HIGH = 560;
 const hex2 = (n: number): string => n.toString(16).toUpperCase().padStart(2, '0');
 
 export function TrkPresets({ group: first, replace, top, onClose }: PresetsFor & { onClose: () => void }) {
-  const [group, setGroup] = useState<Group>(first), [at, setAt] = useState<Sound | null>(null), [hover, setHover] = useState(() => store.get<boolean>(HOVER, false) === true);
+  const [group, setGroup] = useState<Group>(first), [at, setAt] = useState<Sound | null>(null), hover = useTracker(s => s.hover);
   const box = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null), wait = useRef(0), down = useRef(new Map<string, number>());
   const song = useTracker(s => s.song), ins = useTracker(s => s.ins), n = replace || ins, left = useTracker(insLeft), folded = useInsOff(), view = useTracker(s => s.view);
   const shown = useMemo(() => sounds().filter(s => (group === 'All' ? !replace || !s.sample : s.group === group)), [group, replace]);
@@ -121,7 +121,7 @@ export function TrkPresets({ group: first, replace, top, onClose }: PresetsFor &
     <div ref={box} className="trk-pre" role="dialog" aria-label="Ready-made sounds" tabIndex={-1} style={pos} onFocus={() => soundsHaveKeys(true)} onKeyDown={keys} onPointerUp={e => e.stopPropagation()}>
       <header className="trk-pre-head">
         <h3>{swap ? `A sound in place of ${old?.name || 'the instrument'}` : 'Ready-made sounds'}</h3><span className="grow" />
-        <label className="trk-check" title="A sound is heard as the pointer comes to it, with no click"><input type="checkbox" checked={hover} onChange={e => { setHover(e.target.checked); store.set(HOVER, e.target.checked); }} />Play as I point</label>
+        <label className="trk-check" title="A sound is heard as the pointer comes to it, with no click"><input type="checkbox" checked={hover} onChange={e => { setPref('hover', e.target.checked); }} />Play as I point</label>
         <button className="icon-btn trk-ins-btn" aria-label="Close the ready-made sounds" title="Close (Escape)" onClick={onClose}><Icon name="x" size={14} /></button>
       </header>
       <div className="trk-pre-groups" role="tablist" aria-label="Kinds of sound">

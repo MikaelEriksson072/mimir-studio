@@ -19,7 +19,7 @@ export interface TrkMark { ch0: number; row0: number; ch1: number; row1: number 
 export type TrkView = 'edit' | 'roll' | 'live';
 export const TRK_VIEWS: readonly TrkView[] = ['edit', 'roll', 'live'];
 
-interface TrkPrefs {
+export interface TrkPrefs {
   view: TrkView; volume: number; latency: number; spread: number; octave: number; step: number;
   /** the pattern follows the song as it plays */
   follow: boolean;
@@ -30,18 +30,26 @@ interface TrkPrefs {
   pairs: readonly TrkPair[]; turnWho: TurnWho;
   /** live: a scene goes on to the next one by itself after its rows */
   goOn: boolean;
+  /** a ready-made sound is heard as the pointer comes to it */
+  hover: boolean;
   /** the instrument's and the arrangement's height or width as they were drawn, px */
   sizes: Record<string, number>;
 }
 const PREFS = 'kr.tracker';
-const DEFAULTS: TrkPrefs = { view: 'edit', volume: 70, latency: 40, spread: 100, octave: 4, step: 1, follow: true, quantize: 'bar', midi: false, pairs: [], turnWho: 'mine', goOn: false, sizes: {} };
-const readPrefs = (): TrkPrefs => {
-  const v = store.get<Partial<TrkPrefs>>(PREFS, {}) ?? {}, num = (x: unknown, lo: number, hi: number, or: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : or);
+const DEFAULTS: TrkPrefs = { view: 'edit', volume: 70, latency: 40, spread: 100, octave: 4, step: 1, follow: true, quantize: 'bar', midi: false, pairs: [], turnWho: 'mine', goOn: false, hover: false, sizes: {} };
+/** settings as they were kept, here or in a project: what is none, or out of its bounds, is as Mimir comes */
+export const tidyPrefs = (v: Partial<Record<keyof TrkPrefs, unknown>>): TrkPrefs => {
+  const num = (x: unknown, lo: number, hi: number, or: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : or);
   return {
     view: TRK_VIEWS.find(x => x === v.view) ?? 'edit', volume: num(v.volume, 0, 100, 70), latency: num(v.latency, 10, 200, 40), spread: num(v.spread, 0, 100, 100), octave: num(v.octave, 0, 7, 4), step: num(v.step, 0, 16, 1),
-    follow: v.follow !== false, quantize: TRK_STARTS.find(q => q === v.quantize) ?? 'bar', midi: v.midi === true, pairs: tidyPairs(v.pairs), turnWho: TURN_WHO.find(w => w === v.turnWho) ?? 'mine', goOn: v.goOn === true, sizes: v.sizes && typeof v.sizes === 'object' ? v.sizes : {},
+    follow: v.follow !== false, quantize: TRK_STARTS.find(q => q === v.quantize) ?? 'bar', midi: v.midi === true, pairs: tidyPairs(v.pairs), turnWho: TURN_WHO.find(w => w === v.turnWho) ?? 'mine', goOn: v.goOn === true, hover: v.hover === true,
+    sizes: v.sizes && typeof v.sizes === 'object' ? Object.fromEntries(Object.entries(v.sizes).filter(([, x]) => typeof x === 'number' && Number.isFinite(x))) as Record<string, number> : {},
   };
 };
+/** Mimir's own: those outside of a SidTracker project. (Whether sounds are heard under the pointer had a place of its own) */
+const readPrefs = (): TrkPrefs => tidyPrefs({ hover: store.get<unknown>('kr.tracker.hoverplay', false), ...store.get<Partial<TrkPrefs>>(PREFS, {}) });
+/** the settings as they are now */
+export const prefsNow = (): TrkPrefs => { const st = trk(); return Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, st[k as keyof TrkPrefs]])) as unknown as TrkPrefs; };
 
 /** A step to undo, with the song as it was before it (to do again: as it was after it), what it is called, and its number: that
  *  is the same as long as the step is there. */
@@ -345,13 +353,20 @@ function keepSoon(): void {
 }
 /** the writing that goes on: the next waits for it, so that the last change is what is kept */
 let kept: Promise<void> = Promise.resolve();
+/** Where the song and the settings are kept while a SidTracker project is open (lib/tracker-project.ts), in place of
+ *  Mimir's own storage. `song` puts the song in its file; `prefs` is told that a setting is another. */
+export interface TrkKeeper { song: () => Promise<void>; prefs: () => void }
+let keeper: TrkKeeper | null = null;
+/** the kept song has been looked for: before that nothing is written over it */
+let found = false;
 /** the song kept as it is now, when it was changed since it was kept (at once: the window closes) */
 export function keepNow(): Promise<void> {
   if (!keeping) return kept;
   clearTimeout(keeping); keeping = 0;
   return kept = kept.then(() => {
     const st = trk();
-    return st.ready ? keepSong({ song: st.song, name: st.name, dirty: st.dirty, path: st.path }, !seen).then(aside => {
+    if (keeper) return keeper.song().then(() => { if (trk().unkept) put({ unkept: null }); }, (e: unknown) => notKept(`This song is not saved in the project: ${errorText(e)}`, e));
+    return found ? keepSong({ song: st.song, name: st.name, dirty: st.dirty, path: st.path }, !seen).then(aside => {
       seen = true;
       put({ unkept: null, ...(aside ? { aside } : {}) });
     }, (e: unknown) => notKept(`This song is not kept for the next start: ${errorText(e)}. Save it to a file`, e)) : undefined;
@@ -362,17 +377,63 @@ beforeClosing(keepNow);
 function notKept(text: string, e: unknown): void { put({ ...(trk().unkept ? {} : { problem: text }), unkept: errorText(e) }); }
 /** what was kept the last time has been looked at (not: it is put aside when this one is kept, not written over) */
 let seen = true, looked: Promise<void> | null = null;
-/** the song that was open the last time, looked for once */
-export const loadKept = (first: () => TrkSong): Promise<void> => looked ??= keptSong().then(({ kept: k, aside, problem }) => {
+/** the song that was open the last time, looked for once; and a project that is opened or left, waited for */
+export const loadKept = async (first: () => TrkSong): Promise<void> => { await lookKept(first); await going; };
+const lookKept = (first: () => TrkSong): Promise<void> => looked ??= keptSong().then(({ kept: k, aside, problem }) => {
   const song = k?.song ?? first();
   if (!trk().past.length) { saved = k?.dirty ? null : song; put({ song, name: k?.name ?? null, dirty: k?.dirty ?? false, path: k?.path ?? null }); }
-  put({ ready: true, aside, ...(problem ? { problem } : {}) });
+  found = true;
+  put({ ready: !turning, aside, ...(problem ? { problem } : {}) });
 }, (e: unknown) => {
-  seen = false;
+  seen = false; found = true;
   if (!trk().past.length) { saved = first(); put({ song: saved }); }
-  put({ ready: true });
+  put({ ready: !turning });
   notKept(`The song that was open the last time could not be looked for: ${errorText(e)}. Until that works Mimir keeps no song for the next start: save yours to a file`, e);
 });
+/** the song kept once more, though nothing was changed since it was, or since that went wrong */
+export const trkSaveNow = (): Promise<void> => { keepSoon(); return keepNow(); };
+
+// ---- a project ------------------------------------------------------------------------------------------------------
+/** What is in SidTracker outside of projects, while one is open: as it was, with what can be undone. It is there again when
+ *  the project is left. */
+type Outside = Pick<TrackerState, 'song' | 'name' | 'path' | 'dirty' | 'past' | 'future' | 'scene' | 'cursor' | 'ranges' | 'ins' | 'sample' | 'shows' | 'muted' | 'armed' | 'transpose' | 'record' | 'overdub' | 'unkept'> & { saved: TrkSong | null };
+let outside: Outside | null = null;
+/** the song outside of the project that is open (null: no project is), for the question before the window closes */
+export const outsideSong = (): Outside | null => outside;
+/** how many projects are being opened or left now, one after the other, and the last of them */
+let turning = 0, going: Promise<unknown> = Promise.resolve();
+/** One after the other: `f` finds what the project has, and gives what puts it here. What is here until then is kept where it
+ *  belongs, and nothing is changed meanwhile (the tab shows nothing: `ready`). */
+export function trkTurnTo(f: () => Promise<() => void>): Promise<void> {
+  turning++; put({ ready: false });
+  const p = going.catch(() => undefined).then(async () => {
+    await lookKept(newSong);
+    try { const go = await f(); while (keeping) await keepNow(); await kept; go(); } finally { turning--; put({ ready: !turning && found }); }
+  });
+  going = p.catch(() => undefined);
+  return p;
+}
+/** What is kept goes to a project from now on, with its settings, or to Mimir's own storage again (null), with the song and the
+ *  settings that were here. A project's song is put here after it (openTrkSong). */
+export function trkKeptIn(k: TrkKeeper | null, prefs?: Partial<Record<keyof TrkPrefs, unknown>>): void {
+  if (k && !outside) { const { song, name, path, dirty, past, future, scene, cursor, ranges, ins, sample, shows, muted, armed, transpose, record, overdub, unkept } = trk(); outside = { song, name, path, dirty, past, future, scene, cursor, ranges, ins, sample, shows, muted, armed, transpose, record, overdub, unkept, saved }; }
+  keeper = k;
+  putPrefs(k ? tidyPrefs(prefs ?? {}) : readPrefs());
+  if (k || !outside) return;
+  const { saved: was, ...o } = outside;
+  outside = null;
+  openTrkSong(o.song, o.name, o.dirty, o.path); saved = was; put(o);
+  trkTell({ t: 'mute', mask: o.muted }, { t: 'transpose', by: o.transpose });
+}
+/** what is no part of the song that was put here, as it was the last time it was worked with */
+export function trkPlaced(p: Pick<TrackerState, 'ranges' | 'muted' | 'armed' | 'transpose'>): void {
+  put(p); trkTell({ t: 'mute', mask: p.muted }, { t: 'transpose', by: p.transpose });
+}
+function putPrefs(p: TrkPrefs): void {
+  put(p);
+  trkVolume(p.volume); trkLatency(p.latency);
+  trkTell({ t: 'spread', spread: p.spread / 100 }, { t: 'quantize', rows: startRows(p.quantize, trk().song) }, { t: 'follow', on: p.goOn });
+}
 /** the first song that was put aside is in a file now */
 export async function asideSaved(): Promise<void> { put({ aside: trk().aside.slice(1) }); await dropAside().catch(() => undefined); }
 
@@ -381,7 +442,7 @@ export async function asideSaved(): Promise<void> { put({ aside: trk().aside.sli
 export function setPref<K extends keyof TrkPrefs>(key: K, value: TrkPrefs[K]): void {
   put({ [key]: value } as Partial<TrackerState>);
   const st = trk();
-  store.set(PREFS, Object.fromEntries(Object.keys(DEFAULTS).map(k => [k, st[k as keyof TrkPrefs]])));
+  if (keeper) keeper.prefs(); else store.set(PREFS, prefsNow());
   if (key === 'volume') trkVolume(st.volume);
   else if (key === 'latency') trkLatency(st.latency);
   else if (key === 'spread') trkTell({ t: 'spread', spread: st.spread / 100 });

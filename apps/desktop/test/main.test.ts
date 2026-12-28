@@ -939,6 +939,22 @@ describe('projects', () => {
     expect(isAsmProjectFile(join(c, 'nothing.mimir'))).toBe(false);
   });
 
+  it('keep whether each project is a SidTracker project, whose songs\' folder the dialogs begin in while it is open', () => {
+    const store = tmp(), docs = tmp(), a = tmp(), b = tmp();
+    const ha = homeOf(join(a, 'a.mimir')), hb = homeOf(join(b, 'b.mimir'));
+    writeFileSync(ha.file, JSON.stringify({ name: 'a', tracker: { song: 'a.mtrk' } }));
+    writeFileSync(hb.file, JSON.stringify({ name: 'b', files: [] }));
+    writeFileSync(join(store, 'projects.json'), JSON.stringify({ last: { kind: 'project', file: ha.file }, recent: [ha, hb].map((h, i) => ({ file: h.file, opened: i })) }));
+    const p = new ProjectStore(store, docs);
+    expect(p.start()).toMatchObject({ last: { home: ha, exists: true, asm: false, tracker: true } });
+    expect(p.recent().map(r => [r.name, !!r.asm, !!r.tracker])).toEqual([['a', false, true], ['b', false, false]]);
+    p.enter(ha, false, true);
+    expect(p.songs).toBe(ha.dir);
+    p.enter(hb, false, false);
+    expect(p.songs).toBeNull();
+    expect(new ProjectStore(store, docs).start()).toMatchObject({ last: { home: hb, tracker: false } });
+  });
+
   it('open the folder dialog where a folder is: the suggested one, or the nearest above it before it is made', () => {
     const docs = tmp();
     expect(nearestFolder(docs)).toBe(docs);

@@ -100,7 +100,7 @@ test.describe('the start screen', () => {
     });
   });
 
-  test('New project asks for the kind of project first: a Re-assembler or an Assembler project, each with its own form', async ({ workDir: work, app, page }) => {
+  test('New project asks for the kind of project first: a Re-assembler, an Assembler or a SidTracker project, each with its own form', async ({ workDir: work, app, page }) => {
     const ask = page.getByRole('dialog', { name: 'New project' });
     const reasm = ask.getByRole('button', { name: 'Re-assembler project', exact: true }), asm = ask.getByRole('button', { name: 'Assembler project', exact: true });
 
@@ -108,6 +108,7 @@ test.describe('the start screen', () => {
       await page.getByRole('button', { name: 'New project…' }).click();
       await expect(reasm).toBeFocused();
       await expect(asm).toBeVisible();
+      await expect(ask.getByRole('button', { name: 'SidTracker project', exact: true })).toBeVisible();
       await expect(page.getByRole('form')).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);

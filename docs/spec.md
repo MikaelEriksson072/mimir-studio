@@ -10399,6 +10399,45 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   mönster, en gång som en hand gör dem och en gång helt slumpade, gav samma register som motorn i 5 800 rutor var
   (2026-12-27); 1 020 exporter av låtar utan rörelser var samma filer som före dem.
 
+### 10.11 SidTracker-projekt
+
+Användaren (2026-12-28): *"Låt användaren skapa ett sid tracker projekt, alla SidTracker inställningar, instruments och
+allt annat relevant sparas i projektet. Låt användaren skapa en git för projektet."*
+
+- **Vad det är**: en mapp med projektfilen `<namn>.mimir` och en `.mtrk` för varje låt. Låten har sina instrument och
+  samplingar i sig (10.10). Projektet har `tracker` (`TrackerProjectInfo`): `song` (låten som är öppen), `settings`
+  (allt `TrkPrefs` har: vyn, oktaven, steget, volymen, fördröjningen, MIDI och vad rattarna och plattorna gör, storlekarna,
+  *Play as I point* …, samt *Write notes* och *over notes*) och `songs` (för varje låt det som inte är en del av den: raderna
+  som spelas runt, tystade röster, rösterna tangenterna spelar, transponeringen). `trackerInfo` tar bort det som inget säger.
+- **Det skapas** på startskärmen (13.10) eller med *File → Create a project from this song…* i SidTracker, som lägger
+  låten i det nya projektet. En låt utan egen fil är projektets från och med då; en med en fil kopieras. Rutan för ett
+  git-förråd är den samma som för andra projekt (13.10b). Inställningarna börjar som de är utanför projekt.
+  `lib/tracker-new.ts`.
+- **Sparandet** (`lib/tracker-project.ts`): modulen följer projektlagret. Med ett SidTracker-projekt öppet får trackerns
+  lager en `TrkKeeper`: låten skrivs i sin fil 0,4 s efter en ändring i stället för i Mimirs egen databas, och
+  inställningarna läggs i projektet (`amend`, inget steg att ångra), som sparas som andra projekt. Markören och scenen som
+  visas skrivs inte: annars hade git alltid visat en ändring. Ett nytt projekt utan låt får sin fil vid första ändringen.
+- **Det som är utanför projekt** (låten med det som kan ångras, och inställningarna) väntar orört medan projektet är
+  öppet och är där igen när det lämnas (`trkKeptIn`, `trkTurnTo` gör ett byte i taget). När Mimir stängs frågas det om den
+  låten också, om den inte kunde hållas.
+- **File-menyn** har i ett projekt *New song…* (frågar efter namnet), *Songs of the project*, *Rename the file…* och
+  *Delete this song…* (papperskorgen). *Open…*, *Import a .sid…*, demolåten och en låt ur biblioteket blir en egen fil i
+  projektet; originalet rörs inte. Inget frågas innan en annan låt öppnas, utom när den som är där inte kunde skrivas.
+  *Save as…* i mappen byter fil, utanför den blir det en kopia.
+- **Ändrad av något annat** (git, ett annat program): när fönstret får fokus och när en annan flik visas jämförs filens tid
+  (`lookAgain`), och en ändrad låt läses om. Är den ändrad på båda hållen är Mimirs den som ligger kvar under namnet, och
+  den andra sparas som `<namn> (other).mtrk`. En fil som inte går att läsa (en konflikt i git) lämnas som den är, och nästa
+  låt öppnas.
+- **Fönstret** (`trkMode` i `App.tsx`): flikarna *SidTracker*, *Library* och *Git* (och handböckerna när de är öppna),
+  ingen sidopanel, ingen inspektor och inget av det som hör till ett program. Titelradens File-meny har låten och
+  projektet, statusraden låtens fil. Ett program som öppnas lämnar projektet, sparat, för ett arbete utan projekt.
+- **MCP** (13.11): `project_overview` säger att det är ett SidTracker-projekt och vilken låt som är öppen, `annotate` nekar,
+  och `tracker_file` gör nya låtar som filer i projektet.
+
+**Test:** `packages/core/test/tracker-project.test.ts` (projektfilen, MCP), `test/tracker-project.test.ts` (sparandet,
+inställningarna, låtarna, bytet in och ut, en låt ändrad på båda hållen, en full disk), `test/main.test.ts` (sorten i listan),
+`e2e/tracker-project.spec.ts` (hela vägen i appen, med git och en omstart).
+
 ## 11. Kick Assembler-generatorn
 
 ### 11.1 Filens struktur
@@ -16739,6 +16778,12 @@ sidan tillfrågas, väntar så länge den frågar, fönstret stängs ändå när
 `test/history.test.ts`: vilka steg som är ändringar, efter Ctrl+Z, med inställningar och när historiken
 blir för lång.
 
+**SidTracker-projekt** (2026-12-28, användaren: *"I start skärmen/New Project, lägg till möjligheten att skapa SidTracker
+project tillsammans med re-assembler/Assembler projekt som redan finns där."*): *New project…* har ett tredje kort,
+**SidTracker** (violett, `--song` i `tokens.css`, med noten), med formuläret *New SidTracker project* (`NewProjectForm` med
+`tracker`). Kortet *Continue* säger *Continue · SidTracker project*, och raden i listan är violett. Sorten hålls med varje
+projekt som `asm` gör (`tracker` i `projects.json`, `kindOfProjectFile`). Vad ett sådant projekt är: 10.11.
+
 ### 13.10b Git
 
 Ett projekts mapp kan vara ett **git-förråd**. Formuläret **New project** (startskärmen, och *Create a project from
@@ -16749,7 +16794,8 @@ användarens git säger något annat med `init.defaultBranch`), och skriver där
 
 ```
 .gitignore       build/          KickAss.jar:s bygge, som görs om vid varje verifiering
-.gitattributes   *.prg binary …  .prg .bin .d64 .g64 .crt .tap .t64 .vsf .sid .kla .art .64c .png
+.gitattributes   *.prg binary …  .prg .bin .d64 .g64 .crt .tap .t64 .vsf .sid .kla .art .64c .png .wav
+                 *.mtrk text eol=lf, *.mins text eol=lf   SidTrackers filer, med de radslut de skrivs med
 ```
 
 `.gitattributes` behövs: git för Windows (`core.autocrlf`) tar en fil utan nollbyte för text, och en `.prg` som råkar

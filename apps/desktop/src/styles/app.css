@@ -42,6 +42,9 @@ main.main { grid-area: main; }
 .statusbar { grid-area: status; }
 .side-split { grid-area: side-split; }
 .insp-split { grid-area: insp-split; }
+/* a SidTracker project (spec 10.11): the side panel's views and the inspector are of a program, and it has none */
+.app.songs { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "main" "status"; }
+.app.songs > :is(.activity, .sidebar, .side-collapse, .side-split, .insp-split, .insp-col, .insp-rail), .app.songs .only-narrow { display: none !important; }
 /* the side panel collapsed (Ctrl+Shift+B, its button, its view's button): its column and splitter go and the editor
  * gets the room; a view's button in the activity bar brings it back. On a narrow window the side panel is a drawer. */
 @media not all and (max-width: 900px) {

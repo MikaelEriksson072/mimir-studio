@@ -249,9 +249,9 @@ export function createFiles(deps: FilesDeps): Files {
       const names = await fs.readdir(dir).catch(() => [] as string[]);
       const file = projectFileIn(np.basename(dir), names);
       if (file) {
-        const j = await fs.readFile(np.join(dir, file), 'utf8').then(t => JSON.parse(t) as { asm?: unknown; name?: unknown }, () => null);
+        const j = await fs.readFile(np.join(dir, file), 'utf8').then(t => JSON.parse(t) as { asm?: unknown; tracker?: unknown; name?: unknown }, () => null);
         if (j && j.asm && typeof j.asm === 'object') { deps.allow?.(dir); return { ok: true, path, asm: { dir, file: np.join(dir, file) } }; }
-        if (dir === here) return { ok: false, error: `${name} is in the folder of the project ${typeof j?.name === 'string' && j.name ? j.name : file} (${file}), which is a project of the re-assembler, not of the Assembler: open that project (Open in Mimir on ${file}), or put ${name} in a folder of its own to open it in the Assembler` };
+        if (dir === here) return { ok: false, error: `${name} is in the folder of the project ${typeof j?.name === 'string' && j.name ? j.name : file} (${file}), which is a project of ${j?.tracker ? 'SidTracker' : 'the re-assembler'}, not of the Assembler: open that project (Open in Mimir on ${file}), or put ${name} in a folder of its own to open it in the Assembler` };
         break;
       }
       const above = np.dirname(dir);

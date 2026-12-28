@@ -224,6 +224,8 @@ const isDiskScriptTab = (k: BottomTab): k is (typeof DISK_SCRIPT_TABS)[number] =
 /** the tabs of an Assembler project (spec 10.7): its Assembler first, and the views that are not of the analysis, the
  *  re-assembly or the listing */
 const ASM_TABS: readonly EditorTab[] = ['asm', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library', 'tracker', 'guide', 'manual'];
+/** the tabs of a SidTracker project (spec 10.11): SidTracker first, and what is not of a program */
+const TRK_TABS: readonly EditorTab[] = ['tracker', 'library', 'git', 'guide', 'manual', 'spec'];
 /** the side panel's views an Assembler project has not: the libraries' view, its Macros and code being at the foot of the
  *  Assembler's file list (spec 10.8). (Its bookmarks are on lines of the sources, moving with them, and the Pack view packs
  *  what the Assembler builds) */
@@ -247,6 +249,13 @@ const NO_BREAK_INFO: Readonly<Record<string, BreakInfo>> = {};
 /** an Assembler project's commands: those that are not of the analysis, the re-assembly or the listing (its own Run,
  *  Build and Debug come first) */
 const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'project-rename', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'tab-tracker', 'tracker-new', 'tracker-open', 'tracker-library', 'tracker-stop', 'tracker-import', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
+
+/** a SidTracker project's commands: SidTracker's, the library's and the project's */
+const TRK_COMMANDS = new Set(['library-show', 'library-add', 'library-tracker', 'save', 'save-copy', 'openproj', 'reveal', 'start-screen', 'settings', 'theme', 'panel', 'tab-git', 'tab-tracker', 'tracker-mcp', 'tracker-new', 'tracker-open', 'tracker-library-song', 'tracker-library', 'tracker-stop', 'tracker-import', 'tab-spec', 'manual', 'manual-pdf']);
+/** puts what SidTracker has not saved yet in the project that is open (lib/tracker-project.ts, there with such a project) */
+let flushTrk: (() => Promise<void>) | null = null;
+/** looks whether its song was changed by something else, and reads it again then */
+let lookTrk: (() => Promise<void>) | null = null;
 
 /** what the workspace says when it opens (from the start screen); `n` tells two of the same apart */
 type Note = { text: string; n: number };
@@ -328,6 +337,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /** an Assembler project: its Assembler tab, Graphics, Memory, Scripts and Git, none of the analysis, the re-assembly
    *  and the listing */
   const asmMode = !!asmProject;
+  /** a SidTracker project (spec 10.11): its songs in SidTracker, the library and Git, and nothing of a program */
+  const trkMode = useProject(s => !!s.home && !!s.present.tracker) && !asmMode;
   const asmMain = useAsmLink(s => s.main);
   // the memory of the program being debugged in the Assembler: Memory and Graphics show it (all of it, loaded or not)
   const asmLive = useAsmLink(s => s.live);
@@ -588,20 +599,24 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
 
   /* ---- a project's work is saved to its project file as it changes (the work without a project: the store keeps it) ---- */
   const pending = useRef<{ timer?: ReturnType<typeof setTimeout>; project?: Project; home?: ProjectHome }>({});
+  const seen = useRef({ project: stored, home });
   /** the change waiting to be saved, saved now; when it could not be, the project and why (it waits to be saved again:
    *  with the next change, or when the window closes) */
   const saveNow = useCallback(async (): Promise<{ home: ProjectHome; error: string } | null> => {
+    // (a SidTracker project: how SidTracker is set now is put in it first, and its song is written to its file. The project
+    // is taken as it is at once all the same: it can be left right after this)
+    const songs = flushTrk?.(), now = useProject.getState();
+    if (songs && now.home && now.home === seen.current.home && now.present !== seen.current.project) pending.current = { timer: pending.current.timer, project: now.present, home: now.home };
     const w = pending.current;
     clearTimeout(w.timer);
     pending.current = {};
-    if (!kr || !w.project || !w.home) return null;
-    try { await kr.saveProject({ project: w.project, path: w.home.file }); return null; } catch (e) {
+    if (!kr || !w.project || !w.home) { await songs; return null; }
+    try { await Promise.all([kr.saveProject({ project: w.project, path: w.home.file }), songs]); return null; } catch (e) {
       if (!pending.current.project) pending.current = { project: w.project, home: w.home };
       toast(`The project was not saved: ${errorText(e)}`, 'err');
       return { home: w.home, error: errorText(e) };
     }
   }, [toast]);
-  const seen = useRef({ project: stored, home });
   useEffect(() => {
     // an edit in the same project (not the project opened, nor the work just moved into one: that is on disk)
     const was = seen.current;
@@ -829,16 +844,19 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
    *  snapshot was taken with, mounted again */
   const addFiles = (opened: OpenedPrg[], add: boolean, opts: { undoLabel?: string; note?: string; what?: string; asked?: boolean; show?: boolean; gfx?: boolean; overview?: boolean; debug?: LibDebug; media?: LibraryMedia; run?: string } = {}) => {
     if (!opened.length) return;
+    // a SidTracker project has songs and no program: it is left, as it is saved, for the files (spec 10.11)
+    if (trkMode) add = false;
     // an Assembler project's program is what its sources make: nothing is loaded into it (spec 10.7)
     if (asmMode) { toast(`${opened.map(f => f.name).slice(0, 3).join(', ')} ${opened.length === 1 ? 'was' : 'were'} not opened: an Assembler project's program is what its sources make. Open ${opened.length === 1 ? 'it' : 'them'} in another project (Close the project, then Without a project or a project of its own)`, 'warn'); return; }
     // a cartridge's chips open as a project of their own, with the image (13.9): a project holds one cartridge
     const cart = opened.find(f => f.cart)?.cart;
     const ownCart = !!cart && !(add && project.cart && project.cart.name === cart.name && project.cart.crt.length === cart.crt.length);
     if ((ownCart || !add) && !opts.asked
-      && askFirst(opts.what ?? (cart && ownCart ? cart.name : opened.map(f => f.name).join(', ')), !!home && project.files.length > 0, () => later.current.addFiles(opened, add, { ...opts, asked: true }))) return;
+      && askFirst(opts.what ?? (cart && ownCart ? cart.name : opened.map(f => f.name).join(', ')), !!home && (project.files.length > 0 || trkMode), () => later.current.addFiles(opened, add, { ...opts, asked: true }))) return;
     // files that take the place of a project's are work without a project: the project stays as it was saved (an empty
     // project, just made, takes them)
-    const left = (ownCart || !add) && home && project.files.length ? leaveProject() : null;
+    const left = (ownCart || !add) && home && (project.files.length || trkMode) ? leaveProject() : null;
+    if (left && trkMode) setUi({ tab: 'listing' });
     const undoLabel = left ? undefined : opts.undoLabel ?? (home ? `Open ${cart && ownCart ? cart.name : opened.map(f => f.name).join(', ')}` : undefined);
     const leftNote = left ? `; without a project (${left.name} is saved as it was; Save makes a project of this)` : '';
     const note = opts.note && `${opts.note}${left ? leftNote : opts.undoLabel ? '. Ctrl+Z goes back to the project before' : ''}`;
@@ -2238,7 +2256,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     toast(`${r.home.name} is an Assembler project of the program${gitNote(r).text}: ${s.main} is its main file, ${s.blocks === 1 ? 'a block' : `${s.blocks} blocks`} marked in its source; Run (F5) builds it and starts it in ${useUi.getState().runIn === 'vice' ? 'VICE' : 'Mimir\'s C64'}`, 'ok');
   };
   /** a project file dropped on the window: its folder is not known, so it is work without a project */
-  const openDroppedProject = (p: Project, name: string) => { setMediaReady(false); leaveProject(); replace(p); resetView(); void restoreMedia(p); toast(`Opened project ${name} as work without a project: Save creates a project from it`, 'ok'); };
+  const openDroppedProject = (p: Project, name: string) => {
+    // (a SidTracker project's songs are files beside it)
+    if (p.tracker) { toast(`${name} is a SidTracker project: its songs are in its folder, which a dropped file does not tell. Open it with Open project…`, 'warn'); return; }
+    setMediaReady(false); leaveProject(); replace(p); resetView(); void restoreMedia(p); toast(`Opened project ${name} as work without a project: Save creates a project from it`, 'ok'); };
   const readDropped = async (list: FileList, add: boolean, at: string | null = null) => {
     const prgs: OpenedPrg[] = [];
     const disks: DiskSide[] = [], tapes: DiskSide[] = [];
@@ -2247,6 +2268,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // an Assembler project: the files are copied into its folder (a disk or a tape is put in the drive, as before)
     const copied: AsmDropped[] = [];
     for (const f of Array.from(list)) {
+      if (trkMode && /\.([dg]64|t(ap|64))$/i.test(f.name)) { toast(`${f.name} was not mounted: a SidTracker project has songs, and no drive. Close the project first`, 'warn'); continue; }
       if (asmMode && !/\.([dg]64|t(ap|64))$/i.test(f.name)) {
         try { copied.push({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }); }
         catch { toast(`${f.name} was not copied: it is a folder (drop the files in it) or it could not be read`, 'warn'); }
@@ -2290,6 +2312,31 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       u.trkUi.toast = toast;
       await f(t);
     })().catch(e => toast(errorText(e), 'err'));
+  };
+  // a SidTracker project (spec 10.11): SidTracker has its songs and its settings while it is open, and its tab is shown
+  // first; when it is left the tab is not, for SidTracker has the song outside of projects then
+  useEffect(() => {
+    if (!trkMode) return;
+    setUi({ tab: 'tracker' });
+    void import('./lib/tracker-ui').then(async u => { u.trkUi.toast = toast; const p = await import('./lib/tracker-project'); flushTrk = p.flushTrkProject; lookTrk = p.lookAgain; }).catch(e => toast(errorText(e), 'err'));
+    return () => { if (useUi.getState().tab === 'tracker') setUi({ tab: 'listing' }); };
+  }, [trkMode, home?.dir]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (the Git tab takes changes back and gets others': the song is looked at again when another tab is shown)
+  useEffect(() => { if (trkMode) void lookTrk?.().catch(() => undefined); }, [trkMode, tab]);
+  /** File → Create a project from this song… in SidTracker: the name it begins with (null: not asked for) */
+  const [songProject, setSongProject] = useState<string | null>(null);
+  const askSongProject = () => void Promise.all([import('./store/tracker'), import('./lib/tracker-bar')]).then(([s, b]) => { const { song, name } = s.trk(); setSongProject(song.title || name ? b.cleanStem(b.songName(song, name)) : ''); });
+  /** a SidTracker project made of the song that is open: it goes on there. One with no file of its own is the project's from
+   *  then on; one with a file is copied */
+  const createFromSong = async (name: string, parent: string, git: boolean) => {
+    const [s, n, core] = await Promise.all([import('./store/tracker'), import('./lib/tracker-new'), import('@mimir/core')]);
+    await useAsmLink.getState().flush().catch(() => null);
+    await saveNow();
+    const { song, path } = s.trk(), { project: p, made, file } = await n.createTrackerProject(name, parent, git, song), g = gitNote(made);
+    if (!path && s.trk().song === song) { s.openTrkSong(core.newSong()); await s.keepNow(); }
+    setSongProject(null);
+    setMediaReady(false); enter(p, made.home); resetView(); setExportDir(null); void restoreMedia(p);
+    toast(`Created the SidTracker project ${made.home.name} in ${made.home.dir}${g.text}: the song is there, as ${file}${path ? `, and ${path} stays as it is` : ''}`, g.bad ? 'warn' : 'ok');
   };
   /** a song (.mtrk) or a .sid opened in SidTracker, or an instrument (.mins) put in its song; `path`: where it is on this computer, to save the song there again */
   const openInTracker = (name: string, bytes: Uint8Array, path: string | null = null) => inTracker(async t => (/\.mins$/i.test(name) ? (await import('./lib/tracker-bring')).bringFiles([{ name, bytes }]) : t.openTrkBytes(name, bytes, path)));
@@ -2396,24 +2443,25 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       } catch (e) { toast(`${f.name}: ${errorText(e)}`, 'err'); }
     }
     const read: ReadOpened = { prgs, disks, tapes, ...(note && prgs.length === 1 ? { note } : {}), ...(onDisk.length ? { onDisk: { disk: onDisk[0].disk!, files: onDisk } } : {}) };
-    if (!(asmMode && home && prgs.length + onDisk.length)) { putInOpened(read, null); return; }
+    if (!(home && (asmMode ? prgs.length + onDisk.length : trkMode && prgs.length + onDisk.length + disks.length + tapes.length))) { putInOpened(read, null); return; }
     const go = () => void (async () => {
       await useAsmLink.getState().flush().catch(() => null);
       const was = leaveProject();
-      // (after the render without the Assembler project: the programs open in the re-assembler)
-      setAfterSave({ go: () => later.current.putInOpened(read, was) });
+      // (after the render without that project: the programs open in the re-assembler)
+      setAfterSave({ go: () => later.current.putInOpened(read, was && { name: was.name, kind: trkMode ? 'SidTracker' : 'Assembler' }) });
     })();
-    if (!askFirst([...prgs, ...onDisk].map(f => f.name).join(', '), true, go)) go();
+    if (!askFirst([...prgs, ...onDisk, ...(trkMode ? [...disks, ...tapes] : [])].map(f => f.name).join(', '), true, go)) go();
   };
   /** what Open in Mimir read put in: the disks and tapes, then the programs, with the overview of the analysis; `left`:
-   *  the Assembler project closed for them */
-  const putInOpened = (o: ReadOpened, left: ProjectHome | null) => {
+   *  the Assembler or SidTracker project closed for them */
+  const putInOpened = (o: ReadOpened, left: { name: string; kind: string } | null) => {
     const both = o.disks.length > 0 && o.tapes.length > 0;
     const inOrder = (l: DiskSide[]) => releaseOrder(l.map(d => d.name)).map(n => l.find(d => d.name === n)!);
     if (o.tapes.length) { const [t, ...more] = inOrder(o.tapes); try { insertTapeBytes(t.name, null, t.bytes, both, false, more); } catch (e) { toast(`${t.name}: ${errorText(e)}`, 'err'); } }
     if (o.disks.length) { const [d, ...sides] = inOrder(o.disks); try { mountBytes(d.name, null, d.bytes, sides, both, false); } catch (e) { toast(`${d.name}: ${errorText(e)}`, 'err'); } }
     const prgs = [...(o.onDisk ? diskPrograms(o.onDisk.disk, o.onDisk.files, o.tapes.length > 0) : []), ...o.prgs];
-    if (left) toast(`The Assembler project ${left.name} is closed, saved as it was: ${prgs.length === 1 ? 'the program opens' : 'the programs open'} in the re-assembler without a project (Save makes a project of ${prgs.length === 1 ? 'it' : 'them'})`, 'info');
+    if (left && !prgs.length) toast(`The ${left.kind} project ${left.name} is closed, saved as it was`, 'info');
+    else if (left) toast(`The ${left.kind} project ${left.name} is closed, saved as it was: ${prgs.length === 1 ? 'the program opens' : 'the programs open'} in the re-assembler without a project (Save makes a project of ${prgs.length === 1 ? 'it' : 'them'})`, 'info');
     addFiles(prgs, false, { overview: true, ...(left ? { asked: true } : {}), ...(o.note ? { note: o.note } : {}) });
   };
   // (opened from the start screen's Disk tools: once, as the workspace starts)
@@ -2470,7 +2518,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop); };
   });
   // (an Assembler project's folder is watched for its Assembler tab, which reads what changed: nothing to say)
-  useEffect(() => kr?.onFsChanged(e => { if (!useProject.getState().present.asm) toast(`Changed outside the app: ${e.path}`, 'info'); }), [toast]);
+  useEffect(() => kr?.onFsChanged(e => { const p = useProject.getState().present; if (!p.asm && !p.tracker) toast(`Changed outside the app: ${e.path}`, 'info'); }), [toast]);
 
   /* ---- edits ---- */
   const curLine: ListingLine | null = cursor != null && lineOf[cursor] >= 0 ? view.lines[lineOf[cursor]] : null;
@@ -6307,6 +6355,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const saveProject = async () => {
     if (!kr) return needDesktop();
     if (!home) { setModal('project'); return; }
+    if (trkMode) { if (!await saveNow()) toast(`Project saved to ${home.file}, and its song`, 'ok'); return; }
     clearTimeout(pending.current.timer);
     pending.current = {};
     try { await kr.saveProject({ project: stored, path: home.file }); toast(`Project saved to ${home.file}`, 'ok'); } catch (e) { toast(`Save failed: ${errorText(e)}`, 'err'); }
@@ -6556,11 +6605,12 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
 
   // an Assembler project shows its own tabs (the Assembler first) and views; another project not the Assembler
   useEffect(() => {
-    if (asmMode && !ASM_TABS.includes(tab)) setUi({ tab: 'asm' });
+    if (trkMode && !TRK_TABS.includes(tab)) setUi({ tab: 'tracker' });
+    else if (asmMode && !ASM_TABS.includes(tab)) setUi({ tab: 'asm' });
     else if (!asmMode && tab === 'asm') setUi({ tab: 'listing' });
     if (asmMode && ASM_HIDDEN_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
     else if (!asmMode && ASM_ONLY_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
-  }, [asmMode, tab, activity]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [asmMode, trkMode, tab, activity]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- commands & keys ---- */
   const undoLabel = past.length ? past[past.length - 1].label : null;
@@ -6836,9 +6886,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'asm-screen-editor', label: 'Screen editor: draw a screen of 40 × 25 characters and its colours (the screen block the caret is in, or a new one put in the source); debugging, the C64\'s screen as it stands', run: () => { setUi({ tab: 'asm' }); asmAsk('screen'); } },
     { id: 'asm-comment', label: 'Insert a comment block above the caret\'s line: a routine\'s, a file\'s header, a section … from a template, or one of your own design', run: () => { setUi({ tab: 'asm' }); useAsmLink.getState().request('block', { comment: true }); } },
     ...allCommands.filter(c => ASM_COMMANDS.has(c.id) || c.id.startsWith('script-run-')),
-  ] : allCommands;
+  ] : trkMode ? [...allCommands.filter(c => TRK_COMMANDS.has(c.id)), ...ultimateCommands] : allCommands;
   // the dialogs of "The work is not saved" hold the keys too
-  const dialog = modal ?? (unsavedAsk || saveFirst || closeAsk ? 'project' : condAsk != null || watchCondAsk != null ? 'project' : null);
+  const dialog = modal ?? (unsavedAsk || saveFirst || closeAsk || songProject != null ? 'project' : condAsk != null || watchCondAsk != null ? 'project' : null);
   /** Pack a file over the work (Smart attach gave it a source): the work's keys wait until it goes back */
   const overWork = !!packSource;
   /* ---- the overview of the analysis (14.1b): it opens once the analysis of the files just loaded is in (the deep one
@@ -7393,8 +7443,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // the Spindle script tab is there when the analysis found Spindle's drivers
   // (an Assembler project: Messages and the tape; on the Assembler tab its output panel has Messages, so the panel under
   // is there only for a tape: spec 10.7, En panel under)
-  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!asmMode || ((k === 'messages' || k === 'mcp') && tab !== 'asm') || k === 'tape') && (k !== 'debug' || !!runSeen) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
-  const shownBottom = bottomTabs.some(([k]) => k === bottom) ? bottom : asmMode ? (tab === 'asm' ? 'tape' : 'messages') : 'log';
+  const bottomTabs = BOTTOM_TABS.filter(([k]) => (!trkMode || k === 'messages' || k === 'mcp') && (!asmMode || ((k === 'messages' || k === 'mcp') && tab !== 'asm') || k === 'tape') && (k !== 'debug' || !!runSeen) && (k !== 'spindle' || A.spindle.length > 0 || !!disk?.spindle) && (k !== 'bitfire' || !!disk?.bitfire) && (k !== 'booze' || !!A.booze?.steps.length || !!disk?.booze) && (k !== 'sparkle' || !!disk?.sparkle) && (k !== 'krill' || !!disk?.krill || !!A.krill?.steps.length) && (k !== 'covert' || !!disk?.covert) && (k !== 'dloc' || !!disk?.dloc) && (k !== 'iffl' || !!disk?.iffl) && (k !== 'pirateslayer' || !!disk?.pirateslayer) && (k !== 'paraprotect' || !!disk?.paraprotect) && (k !== 'diskspeed' || !!disk?.diskspeed) && (k !== 'tape' || !!tape));
+  const shownBottom = bottomTabs.some(([k]) => k === bottom) ? bottom : asmMode ? (tab === 'asm' ? 'tape' : 'messages') : trkMode ? 'messages' : 'log';
   /** a tab the mounted disk's own load script fills is marked, and comes in anew (it pulses) with each disk mounted:
    *  the disk's number is in its key */
   const diskScriptTab = (k: BottomTab) => !!disk && isDiskScriptTab(k) && !!disk[k];
@@ -7542,13 +7592,20 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         return [
           ...(home ? [{ label: 'Show the project folder', icon: 'folder', run: () => void kr?.revealProject().catch((err: unknown) => toast(errorText(err), 'err')) } as MenuItem,
             ...(oldProjectFile ? [{ label: oldProjectFile, run: () => void renameProjectFile() } as MenuItem] : []), { sep: true } as MenuItem] : []),
-          ...(others.length ? [{ header: 'Projects opened last' } as MenuItem, ...others.map((r): MenuItem => ({ label: twice(r.name) ? `${r.name} (${r.dir})` : r.name, icon: r.asm ? 'code' : 'folder', run: () => void openProject(r.file) }))] : []),
+          ...(others.length ? [{ header: 'Projects opened last' } as MenuItem, ...others.map((r): MenuItem => ({ label: twice(r.name) ? `${r.name} (${r.dir})` : r.name, icon: r.asm ? 'code' : r.tracker ? 'music' : 'folder', run: () => void openProject(r.file) }))] : []),
           { label: 'Open project…', run: () => void openProject() },
           { sep: true },
           { label: home ? 'Close the project (start screen)' : 'Start screen', run: () => void toStartScreen() },
         ];
       }
-      case 'file': return asmMode ? [
+      // (what is of the song is in SidTracker's own File menu)
+      case 'file': return trkMode ? [
+        { label: 'New song…', icon: 'doc', run: () => inTracker(t => t.askNewTrk()) },
+        { label: 'Open a song or a .sid… (a copy of it goes in the project)', icon: 'music', run: () => inTracker(t => t.openTrk()) },
+        { label: 'Export the song…', icon: 'upload', run: () => inTracker(async t => t.exportTrk()) },
+        { sep: true },
+        ...save,
+      ] : asmMode ? [
         ...media,
         { sep: true },
         { label: 'Export to a disk image: the program and the project\'s files on a D64 or D81…', run: () => asmAsk2('disk') },
@@ -7576,7 +7633,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         // (the guide's, the manual's and the specification's tabs are Help's)
         const shownTabs: MenuItem[] = tabs.filter(([k]) => k !== 'guide' && k !== 'manual' && k !== 'spec')
           .map(([k, , l]) => ({ label: l, checked: tab === k, run: () => (k === 'library' ? showLibrary() : k === 'cheats' ? openCheats() : setUi({ tab: k })) }));
-        const views: MenuItem[] = ACTIVITY_ITEMS.filter(([k]) => !(asmMode ? ASM_HIDDEN_VIEWS : ASM_ONLY_VIEWS).includes(k)).map(([k, , own]) => {
+        const views: MenuItem[] = ACTIVITY_ITEMS.filter(([k]) => !trkMode && !(asmMode ? ASM_HIDDEN_VIEWS : ASM_ONLY_VIEWS).includes(k)).map(([k, , own]) => {
           const l = (!asmMode && REASM_LABELS[k]) || own, keyed = /^(.*) \((Ctrl\+[^)]*)\)$/.exec(l);
           return { label: keyed ? keyed[1] : l, ...(keyed ? { key: keyed[2] } : {}), checked: sidePanel && activity === k, run: () => setUi({ activity: k, sidePanel: true }) };
         });
@@ -7587,6 +7644,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           : bottomTabs.length ? [{ header: 'Bottom panel' }, ...bottomTabs.map(([k, l]): MenuItem => ({ label: l, ...(k === 'breaks' ? { key: 'Ctrl+Alt+B' } : {}), checked: panelOpen && shownBottom === k, run: () => (k === 'breaks' ? showBreakList() : setUi({ bottom: k, panelOpen: true })) }))] : [];
         return [
           { header: 'Tabs' }, ...shownTabs,
+          ...(trkMode ? [{ sep: true }, { label: 'Light theme', checked: theme === 'light', run: () => setUi({ theme: theme === 'dark' ? 'light' : 'dark' }) }] as MenuItem[] : [
           { sep: true }, { header: 'Side panel' }, ...views,
           { sep: true }, ...under,
           { sep: true },
@@ -7596,6 +7654,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
           { label: 'Keep the inspector open beside the editor', checked: inspector !== 'auto', run: () => setInspector(inspector === 'auto' ? 'open' : 'auto') },
           { sep: true },
           { label: 'Light theme', checked: theme === 'light', run: () => setUi({ theme: theme === 'dark' ? 'light' : 'dark' }) },
+          ] as MenuItem[]),
         ];
       }
       case 'tools': return [
@@ -7609,9 +7668,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: 'C64 Ultimate…', icon: 'ultimate', run: () => setModal('ultimate') },
         { label: 'SidTracker: SID music, written and played live', icon: 'music', run: () => { setUi({ tab: 'tracker' }); setDrawer(null); } },
         { label: 'Terminal in the project folder', icon: 'prompt', run: () => void openTerminal() },
-        ...(asmMode ? [] : [{ label: `Open the export in ${editors?.current?.name ?? 'an external editor'}`, icon: 'code', run: () => void openEditor() } as MenuItem]),
-        { sep: true },
-        ...(asmMode ? [
+        ...(asmMode || trkMode ? [] : [{ label: `Open the export in ${editors?.current?.name ?? 'an external editor'}`, icon: 'code', run: () => void openEditor() } as MenuItem]),
+        ...(trkMode ? [] : [{ sep: true } as MenuItem]),
+        ...(trkMode ? [] : asmMode ? [
           { label: 'Templates: ready-made code to add to the project…', run: showAsmTemplates },
           { label: 'Macro and code libraries', key: 'Ctrl+Shift+M', icon: 'codelib', run: () => showCodeLib() },
         ] as MenuItem[] : [
@@ -7629,7 +7688,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: 'Scripting guide in a tab of its own', run: () => openGuideTab() },
         { label: 'Save the scripting guide as a PDF…', run: () => void saveScriptGuidePdf() },
         { sep: true },
-        ...(asmMode ? [] : [
+        ...(asmMode || trkMode ? [] : [
           { label: 'The listing\'s keys', key: '?', run: () => { if (useUi.getState().tab !== 'listing') { setUi({ tab: 'listing' }); requestAnimationFrame(() => useListingKeys.getState().toggle(null)); } else useListingKeys.getState().toggle(document.querySelector('.welcome-keys-btn')); } },
           { label: 'Load the showcase demo (every block type, with a guided tour)', run: () => loadDemo() },
         ] as MenuItem[]),
@@ -7733,6 +7792,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ...(tab === 'manual' || manualTabSeen ? [['manual', 'help', 'User manual']] as [typeof tab, 'help', string][] : [])];
   // an Assembler project's: the Assembler in place of the listing, the drive code and the generated source
   if (asmMode) tabs.splice(0, tabs.length, ['asm', 'code', 'Assembler'], ...tabs.filter(([k]) => k !== 'listing' && k !== 'drive' && k !== 'source'));
+  // a SidTracker project's: SidTracker first
+  if (trkMode) tabs.splice(0, tabs.length, ...TRK_TABS.flatMap(k => tabs.filter(([t]) => t === k)));
 
   /** an Assembler project's macro and code libraries: at the foot of the Assembler's file list (spec 10.8) */
   const asmCodeLib: CodeLibViewProps | null = !asmMode ? null : { desktop: !!kr, libs: ASM_CODE_LIBS, lang: stored.asm?.lang ?? 'kickass', onInsert: insertCodeLib, onNew: (kind, into) => asmAsk2('codeLib', { libKind: kind, ...(into ? { libInto: into } : {}) }), onMenu: (x, y, items) => setMenu({ x, y, items }), onCopy: (t, what) => void copyText(t, what), toast,
@@ -7743,8 +7804,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         onChange: (label, m) => update(label, d => { if (d.asm) d.asm.macros = m; }), onOpen: file => asmAsk2('line', { at: file, line: 1 }), onDropImport: key => asmAsk2('dropImport', { at: key }) } };
   return (
     <AssemblerContext.Provider value={asm}>
-    <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
-      <TitleBar mcp={<McpChip />} asm={asmMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart} runIn={ui.runIn}
+    <div className={cx('app', drawer && `drawer-${drawer}`, !sidePanel && 'side-closed', inspMode === 'auto' && 'insp-auto', scriptsFull && 'scripts-full', trkMode && 'songs')} style={{ '--side-w': sizes.side + 'px', '--insp-w': sizes.insp + 'px', '--bottom-h': sizes.bottom + 'px' } as React.CSSProperties}>
+      <TitleBar mcp={<McpChip />} asm={asmMode} tracker={trkMode} asmTool={asmTool} projectName={project.name} home={home?.name ?? null} changed={unsavedChanges} undoLabel={undoLabel} canRedo={!!future.length} busy={!!buildBusy} snapshot={project.files.some(f => f.vsf)} cartridge={!!project.cart} runIn={ui.runIn}
         onMenu={(m, e, hover) => void openTitleMenu(m, e.currentTarget, !hover)} openMenu={menu?.owner ?? null} onUndo={undo} onRedo={redo} onPalette={() => setModal('palette')}
         onBuild={() => void runBuild()} onBuildMenu={buildMenu} buildOpen={menu?.owner === 'build'} onTerminal={() => void openTerminal()}
         editor={editors?.current?.name ?? null} onEditor={() => void openEditor()}
@@ -7953,7 +8014,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               {tab === 'guide' && <ScriptGuide wide onClose={closeGuideTab} onSwitch={guideBesideCode} onCopy={(t, what) => void copyText(t, what ? `Copied ${what}` : undefined)}
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'manual' && <Manual onClose={closeManual} onSavePdf={kr ? saveManualPdf : null} ask={manualAsk} onGuide={(doc, anchor) => openGuideTab(anchor ? { anchor, doc } : null)} />}
-              {tab === 'tracker' && <SidTracker toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} mcp={kr ? () => mcpTerminal(true) : undefined} />}
+              {tab === 'tracker' && <SidTracker toast={toast} onMenu={(x, y, items) => setMenu({ x, y, items })} mcp={kr ? () => mcpTerminal(true) : undefined} onProject={kr && !trkMode ? askSongProject : undefined} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onInsert={asmMode ? insertLibrary : null} onCopySource={copyLibrarySource} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} onFolderMenu={libraryFolderMenu} onTracker={libraryInTracker} toast={toast} />}
               {tab === 'scripts' && <ScriptsView scripts={userScripts} checks={scriptChecks} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
@@ -8059,11 +8120,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
       {inspMode === 'auto' && <button className={cx('insp-rail', drawer === 'insp' && 'on')} onClick={() => (drawer === 'insp' ? closeInspector() : setDrawer('insp'))} aria-label="Inspector" aria-expanded={drawer === 'insp'}
         title={drawer === 'insp' ? 'Fold in the inspector (a click outside it or Esc does too)' : 'Open the inspector: the memory map, the block at the cursor and its preview'}><Icon name="panel" size={16} /><span>Inspector</span></button>}
 
-      <StatusBar asm={asmMode ? stored.asm?.lang ?? null : null} A={A} fileCount={project.files.length} cursor={cursor} shown={cursor != null ? shownAddress(R.viewOffsets, cursor) : null} bank={bankAt(cursor)} curLabel={curLabel} blk={blk} sel={sel} renderMs={renderMs} busy={busy} deepBusy={deepBusy} cycles={path && path.instructions ? path.total : null}
+      <StatusBar asm={asmMode ? stored.asm?.lang ?? null : null} song={trkMode ? stored.tracker?.song ?? 'a new song' : null} A={A} fileCount={project.files.length} cursor={cursor} shown={cursor != null ? shownAddress(R.viewOffsets, cursor) : null} bank={bankAt(cursor)} curLabel={curLabel} blk={blk} sel={sel} renderMs={renderMs} busy={busy} deepBusy={deepBusy} cycles={path && path.instructions ? path.total : null}
         verify={build && !stale ? { ok: build.ok, kick: build.kick ? build.kick.ok : null } : null}
         messages={{ count: messages.length, errors: messages.filter(m => m.kind === 'err').length }} notice={dbgNotice}
         actions={{ onFiles: () => showSection('files'), onGoto: () => setModal('goto'), onLog: () => setUi({ bottom: 'log', panelOpen: true }),
-          onMessages: () => { if (asmMode && tab === 'asm') useAssembler.getState().set({ outTab: 'messages', outFolded: false }); else setUi({ bottom: 'messages', panelOpen: true }); }, onVerify: () => void runVerify(), onSettings: asmMode ? asmSettings : () => setModal('settings') }} />
+          onMessages: () => { if (asmMode && tab === 'asm') useAssembler.getState().set({ outTab: 'messages', outFolded: false }); else setUi({ bottom: 'messages', panelOpen: true }); }, onVerify: () => void runVerify(), onSettings: asmMode ? asmSettings : () => setModal('settings'), onSong: () => setUi({ tab: 'tracker' }) }} />
 
       {drawer && <div className="drawer-back" onClick={() => setDrawer(null)} />}
       {dropping && (tab === 'tracker'
@@ -8124,6 +8185,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         basic={(c => (c ? c.entryFrom === 'basic' : null))(useAsmLink.getState().check)} sids={musicSids().sids ?? []} viceArgs={S.viceArgs}
         onRelease={c => void releaseAsm(c)} onScripts={() => void asmScripts()} onClose={() => setAsmRelease(false)} />}
       {asmContinue && <ContinueInAssemblerModal info={asmContinue} onCreate={continueInAssembler} onClose={() => setAsmContinue(null)} />}
+      {songProject != null && <CreateProjectModal title="Create a SidTracker project from this song" tracker name={songProject} submit="Create project" onCreate={createFromSong} onClose={() => setSongProject(null)} />}
       {modal === 'project' && <CreateProjectModal name={project.name} moving={movingText()} submit="Create project and move the work" onCreate={createFromWork} onClose={() => setModal(null)} />}
       {valuesScript && <RunValuesModal script={valuesScript} busy={filesBusy} onRun={(text, rows, then) => void runWithValues(text, rows, then)} onStop={stopScript} onClose={() => setValuesRun(null)} />}
       {filesRun && filesRunScript && <RunOnFilesModal script={filesRunScript} files={filesRun.files} first={filesRun.first} busy={filesBusy} onRun={(f, then) => void runOnFiles(f, then)} onStop={stopScript} onClose={() => setFilesRun(null)} />}

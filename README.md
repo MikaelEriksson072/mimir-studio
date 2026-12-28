@@ -58,7 +58,8 @@ the title bar, and it saves as one PDF.
   window, with Graphics, Memory, the library and Git: checks as you type, templates and macro libraries, sprites and
   charsets drawn in the source, the raster time and a profile of each run, tests of routines, and Run and Debug in
   Mimir's own C64.
-- **SidTracker**, a SID tracker made for playing live: an instrument is drawn, not typed into tables (waveform,
+- **SidTracker**, a SID tracker made for playing live, with projects of its own (songs, instruments and settings in one
+  folder, in git if you like): an instrument is drawn, not typed into tables (waveform,
   envelope, steps, pulse width, filter, pitch and vibrato, each with handles to drag, also while the song plays). Notes
   are typed in rows or drawn in a piano roll, where the other voices are shaded behind and *Quantize* puts them on the
   beat, and the song's scenes are clips to start, mute and loop on stage, with the filter and the pitch under your

@@ -13,7 +13,7 @@ import { useAsmLink } from '../store/asmlink';
 
 /** what the status bar's items do when clicked */
 export interface StatusActions {
-  onFiles: () => void; onGoto: () => void; onLog: () => void; onMessages: () => void; onVerify: () => void; onSettings: () => void;
+  onFiles: () => void; onGoto: () => void; onLog: () => void; onMessages: () => void; onVerify: () => void; onSettings: () => void; onSong?: () => void;
 }
 
 interface StatusBarProps {
@@ -24,6 +24,8 @@ interface StatusBarProps {
   verify: { ok: boolean; kick: boolean | null } | null;
   /** an Assembler project (spec 10.7): what its sources are written for; it has no round-trip to verify. Null: another */
   asm?: 'kickass' | '64tass' | null;
+  /** a SidTracker project (spec 10.11): the file of the song that is open, in place of all that is of a program. Null: another */
+  song?: string | null;
   /** cycle counting on: the cycles of the counted range on its path */
   cycles?: number | null;
   /** the cartridge bank the cursor is in (13.9b); null without banks */
@@ -42,13 +44,21 @@ interface StatusBarProps {
 const Item = ({ onClick, title, className, children }: { onClick: () => void; title: string; className?: string; children: ReactNode }) =>
   <button type="button" className={cx('sb-item sb-btn', className)} title={title} onClick={onClick}>{children}</button>;
 
-export function StatusBar({ A, fileCount, cursor, curLabel, blk, sel, renderMs, busy, deepBusy, verify, cycles, bank, shown, messages, notice = null, actions, asm }: StatusBarProps) {
+export function StatusBar({ A, fileCount, cursor, curLabel, blk, sel, renderMs, busy, deepBusy, verify, cycles, bank, shown, messages, notice = null, actions, asm, song }: StatusBarProps) {
   // the project's assembler (spec 11.8; an Assembler project's own, 10.7)
   const own = useAssembler() === '64tass', tass = asm ? asm === '64tass' : own;
   // an Assembler project's: the caret (its file and line, the lines selected) and the program the last check that
   // assembled made (its bytes and where they are)
   const caret = useAsmLink(s => s.caret), lines = useAsmLink(s => s.selection), prog = useAsmLink(s => s.check);
   const span = (r: { start: Addr; end: Addr }) => r.end - r.start > 1 ? `$${h4(r.start)}–$${h4(r.end - 1)}` : `$${h4(r.start)}`;
+  if (song != null) return (
+    <footer className="statusbar">
+      <Item title="The song that is open in the project: show SidTracker" onClick={() => actions.onSong?.()}><Icon name="music" size={12} />{song}</Item>
+      <span className="grow" />
+      {messages.count > 0 && <Item className={cx('hide-narrow', messages.errors > 0 && 'sb-err')} title={`Show the messages of this run (${messages.count}) in the Messages tab`} onClick={actions.onMessages}>
+        <Icon name={messages.errors ? 'err' : 'info'} size={12} />{messages.count}</Item>}
+    </footer>
+  );
   // the memory configuration the instruction at the cursor runs with
   const port = cursor != null && A.mcfg ? A.mcfg.port[A.codeOwner[cursor] >= 0 ? A.codeOwner[cursor] : cursor] : 0;
   return (

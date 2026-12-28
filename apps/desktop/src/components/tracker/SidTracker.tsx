@@ -42,8 +42,8 @@ const tabOrder = (e: React.KeyboardEvent<HTMLElement>): void => {
 };
 
 /** `mcp`: the terminal with the AI client, drawn by the window that knows its settings (none in a browser) */
-export function SidTracker({ toast, onMenu, mcp }: { toast: (msg: string, kind?: ToastKind) => void; onMenu: (x: number, y: number, items: MenuItem[]) => void; mcp?: () => React.ReactNode }) {
-  trkUi.toast = toast; trkUi.menu = onMenu;
+export function SidTracker({ toast, onMenu, mcp, onProject }: { /** asks for a project made of the song */ onProject?: () => void; toast: (msg: string, kind?: ToastKind) => void; onMenu: (x: number, y: number, items: MenuItem[]) => void; mcp?: () => React.ReactNode }) {
+  trkUi.toast = toast; trkUi.menu = onMenu; trkUi.project = onProject;
   const view = useTracker(s => s.view), shows = useTracker(s => s.shows), ready = useTracker(s => s.ready), problem = useTracker(s => s.problem), aside = useTracker(s => s.aside), foot = useTracker(s => s.sizes.foot ?? FOOT);
   const off = useTracker(footOff), folded = useInsOff(), left = useTracker(insLeft);
   const root = useRef<HTMLDivElement>(null), beside = useTrkMcp(s => s.on) && !!mcp;

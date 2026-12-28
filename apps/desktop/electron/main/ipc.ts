@@ -220,9 +220,9 @@ export function registerIpc(deps: IpcDeps): void {
     });
   };
 
-  /** work on the project `home` from now on: its folder may be written to, and it is the one opened last (`asm`: an
-   *  Assembler project's, kept for the start screen) */
-  const enter = (home: ProjectHome, asm: boolean) => { policy.allow(home.dir); projects.enter(home, asm); return home; };
+  /** work on the project `home` from now on: its folder may be written to, and it is the one opened last (the kind of the
+   *  project `p` is kept for the start screen) */
+  const enter = (home: ProjectHome, p: { asm?: unknown; tracker?: unknown }) => { policy.allow(home.dir); projects.enter(home, !!p.asm, !p.asm && !!p.tracker); return home; };
 
   handle(CHANNELS.projectOpen, projectOpenSchema, async (req, e): Promise<ProjectOpenResult | null> => {
     // a project opened before needs no dialog: the start screen lists those (from this store, never from the renderer)
@@ -234,7 +234,7 @@ export function registerIpc(deps: IpcDeps): void {
       chose(dirname(path), 'project');
     }
     const project = await readProjectFile(path);
-    return { path, project, home: enter(homeOf(path), !!project.asm) };
+    return { path, project, home: enter(homeOf(path), project) };
   });
 
   handle(CHANNELS.projectStart, z.undefined().or(z.object({}).strict()), () => projects.start());
@@ -267,7 +267,7 @@ export function registerIpc(deps: IpcDeps): void {
     await writeProjectFile(home.file, { ...req.project, name: req.project.name || home.name });
     const moved = await gatherWork(home, gather);
     projects.rememberParent(parent);
-    enter(home, !!req.project.asm);
+    enter(home, req.project);
     if (moved.source) watcher.watch(moved.source);
     // a repository asked for: the project is made whatever happens to it, and the result says how it went
     if (!req.git) return { home, moved };
@@ -428,9 +428,10 @@ export function registerIpc(deps: IpcDeps): void {
   handle(CHANNELS.fileSave, fileSaveSchema, async (req, e): Promise<FileSaveResult | null> => {
     // (SidTracker's song in the file it has: no dialog, when that file is a song of its own)
     if (req.to && isAbsolute(req.to) && isTrackerSong(req.to)) { await writeFileSafe(req.to, req.bytes); return { path: req.to }; }
-    // a project's files are saved in its folder unless the user goes elsewhere; SidTracker's in its own last one
+    // a project's files are saved in its folder unless the user goes elsewhere; SidTracker's in its own last one, and in
+    // the folder of a SidTracker project
     const near = req.to && isAbsolute(req.to) && existsSync(dirname(req.to)) ? dirname(req.to) : null;
-    const start = req.from ? near ?? recent.folder(req.from) : projects.current?.dir ?? recent.folder('pack') ?? recent.folder('export');
+    const start = req.from ? near ?? (req.from === 'tracker' ? projects.songs : null) ?? recent.folder(req.from) : projects.current?.dir ?? recent.folder('pack') ?? recent.folder('export');
     const ext = /\.(\w+)$/.exec(req.name)?.[1].toLowerCase() ?? 'prg';
     const options = { title: req.title ?? 'Save packed file', defaultPath: start ? join(start, req.name) : req.name, filters: [{ name: SAVE_KINDS[ext] ?? 'C64 file', extensions: [ext] }, { name: 'All files', extensions: ['*'] }] };
     const r = await saveDialog(e, options);
@@ -447,6 +448,8 @@ export function registerIpc(deps: IpcDeps): void {
     // (`near`: the folder of a file the window has, as the disk mounted: only where the dialog opens)
     let near: string | null = null;
     try { const d = req.near ? dirname(req.near) : null; if (d && statSync(d).isDirectory()) near = d; } catch { /* gone: the kind's last folder */ }
+    // (a SidTracker project's songs and what goes in them: from its folder)
+    if (kind === 'tracker') near ??= projects.songs;
     const paths = near ? await pickPaths(e, { ...options, defaultPath: near }) : await pick(e, kind, options);
     if (!paths.length) return null;
     recent.remember(kind, dirname(paths[0]));

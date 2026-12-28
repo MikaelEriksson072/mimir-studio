@@ -5,9 +5,10 @@ handles you drag, also while the song plays, and play the song live: start its p
 and record what you did. The result can be a `.sid` file, a program that starts on any C64, source for Kick Assembler or
 a sound file.
 
-It is the **SidTracker** tab, always there and in every kind of project; the start screen has a button for it too. The
-song belongs to no project: it is a file of its own, and Mimir keeps the song you have open until the next start, saved
-or not.
+It is the **SidTracker** tab, always there and in every kind of project; the start screen has a button for it too. A
+song needs no project: it is a file of its own, and Mimir keeps the song you have open until the next start, saved or
+not. If you want your songs, instruments and settings together in one folder, make
+[a project for them](#a-project-for-your-songs).
 
 An AI assistant connected to Mimir can compose here too: it makes instruments, writes notes and puts scenes together,
 and you say yes to each change. **MCP** in the bar opens it [beside the song](#the-ai-client-beside-the-song).
@@ -1201,6 +1202,50 @@ callouts:
   patterns, scenes and instruments.
 - Mimir keeps the song that is open, changes and all, so it is there at the next start even if you never saved it. It
   keeps one song: before another takes its place, it asks **Save the song first?**
+
+## A project for your songs
+
+A SidTracker project is a folder with everything that belongs to a piece of work: its songs, with their instruments and
+samples, and how SidTracker is set.
+
+1. On the start screen, click **New project…** and then **SidTracker**.
+2. Type a **Name**, and check the folder it goes in.
+3. Tick **Create a git repository (.git) in the folder** if you want to keep the history of your songs.
+4. Click **Create project**.
+
+If you have begun a song already, choose **File → Create a project from this song…** in SidTracker instead. The song is
+in the new project then. A song that has a file of its own keeps that file, and the project gets a copy.
+
+In a project nothing has to be saved by hand. This is what is kept in its folder:
+
+| What | Where |
+|---|---|
+| The songs, with their instruments and samples | A `.mtrk` file each |
+| The song that is open | The project file (`.mimir`) |
+| The view, the octave, the step, the volume, the latency and the other settings of SidTracker | The project file |
+| What the wheels, knobs and pads of a MIDI keyboard do | The project file |
+| For each song: the part played round and round, muted voices, the voices the keys play, and the transposing | The project file |
+
+The settings are the project's own. Those you have outside of projects stay as they are, and so does the song you had
+open there: both are back when you close the project.
+
+SidTracker's **File** menu has a few more choices in a project:
+
+| Item | What it does |
+|---|---|
+| **New song…** | Asks for a name and makes one more song in the project. |
+| **Songs of the project** | The songs in the folder. Click one to open it. |
+| **Open…** | Opens a song, or a `.sid`, from anywhere. A copy of it goes in the project; the file you opened is not changed. |
+| **Save as…** | In the project's folder, the song goes on in the new file. Anywhere else, it is a copy. |
+| **Rename the file…** | Gives the song's file another name. |
+| **Delete this song…** | Moves the song's file to the Recycle Bin. |
+
+### Songs in git
+
+The **Git** tab shows which songs you have changed, commits them and pushes them. A `.mtrk` is a text file, so git can
+keep every version of it. If you take a change back there, or another program changes the song's file, SidTracker reads
+the song again. If you changed it in SidTracker at the same time, both are kept: the other one gets the name
+`<song> (other).mtrk`.
 
 ## Keys
 

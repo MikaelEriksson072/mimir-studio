@@ -8,7 +8,7 @@ import {
   CMD, LATE_MAX, NOTE_MAX, NOTE_OFF, RESTART_FRAMES, SPEED_MAX, SPEED_MIN, TRK_ATTACK_MS, TRK_COMMANDS, TRK_DECAY_MS, WAVE, emptyRow, isEmptyRow, trkBpm, trkChannels, trkClearSelection, trkClock, trkClonePattern, trkCopy, trkDeleteRow, trkFitRange,
   trkFrame, trkInsertRow, trkInterpolate, trkAssignPattern, trkNewPatternIn, trkPaste, trkSetRow, trkTranspose, type TrkBlockClip, type TrkClip, type TrkPattern, type TrkRange, type TrkRow, type TrkSong,
 } from '@mimir/core';
-import { do_, edit, editRow, placeIn, setPref, trk, useTracker, useTrkNow, writing, type TrackerState, type TrkCol, type TrkCursor, type TrkMark } from '../store/tracker';
+import { do_, edit, editRow, outsideSong, placeIn, setPref, trk, useTracker, useTrkNow, writing, type TrackerState, type TrkCol, type TrkCursor, type TrkMark } from '../store/tracker';
 import type { TrkNow } from './tracker-audio';
 import { soundsNow, useLive } from './tracker-perform';
 import { trkUi } from './tracker-ui';
@@ -510,9 +510,10 @@ export function isQuiet(s: Pick<TrkSong, 'patterns'>): boolean {
   if (q === undefined) quiet.set(s.patterns, q = !s.patterns.some(p => p.rows.some(r => r.note > 0 && r.note <= NOTE_MAX)));
   return q;
 }
-/** A new song nothing has been done to yet, not even something that was undone: where to begin is said over it. */
+/** A new song nothing has been done to yet, not even something that was undone: where to begin is said over it. (In a project
+ *  it has a file from the start.) */
 export const isUntouched = (st: Pick<TrackerState, 'song' | 'past' | 'future' | 'name' | 'dirty'>): boolean =>
-  !st.name && !st.dirty && !st.past.length && !st.future.length && isQuiet(st.song) && st.song.scenes.length === 1 && st.song.instruments.length === 1 && !st.song.samples.length && !st.song.title && !st.song.author;
+  (!st.name || !!outsideSong()) && !st.dirty && !st.past.length && !st.future.length && isQuiet(st.song) && st.song.scenes.length === 1 && st.song.instruments.length === 1 && !st.song.samples.length && !st.song.title && !st.song.author;
 
 // ---- the sound of a voice -------------------------------------------------------------------------------------------
 /** the instrument (in the samples' channel the sample) a pattern has at a row: its own, or the last one before it, going round */

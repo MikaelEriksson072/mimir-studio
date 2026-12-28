@@ -1,5 +1,5 @@
 /* Project creation and the on-disk `.mimir` format: JSON, file bytes as base64 (`.mimir.json` until 0.15.1). */
-import { LEGACY_PROJECT_FORMAT, type AsmBookmark, type AsmMacroFile, type AsmProjectInfo, type Cartridge, type Cheat, type FileInput, type FileOrigin, type LoadedFile, type Project, type ProjectMedia, type SerializedProject, type Settings } from './types';
+import { LEGACY_PROJECT_FORMAT, type AsmBookmark, type AsmMacroFile, type AsmProjectInfo, type Cartridge, type Cheat, type FileInput, type FileOrigin, type LoadedFile, type Project, type ProjectMedia, type SerializedProject, type Settings, type TrackerProjectInfo } from './types';
 import { DEFAULT_SETTINGS } from './model';
 import { makeDemo } from './demo';
 import { parsePrg } from './c64/prg';
@@ -58,7 +58,7 @@ export function tidyMedia(v: unknown): ProjectMedia | undefined {
 export const sameMedia = (a: ProjectMedia | null | undefined, b: ProjectMedia | null | undefined): boolean => JSON.stringify(tidyMedia(a) ?? null) === JSON.stringify(tidyMedia(b) ?? null);
 
 /** `cart`: the cartridge image the files are chips of (spec 13.9) */
-export function createProject(init: { name?: string; files: FileInput[]; settings?: Partial<Settings>; cart?: Cartridge | null; asm?: AsmProjectInfo | null }): Project {
+export function createProject(init: { name?: string; files: FileInput[]; settings?: Partial<Settings>; cart?: Cartridge | null; asm?: AsmProjectInfo | null; tracker?: TrackerProjectInfo | null }): Project {
   return {
     format: 'mimir-project', version: 1,
     name: init.name || (init.cart ? projectNameFor(init.cart.name) : init.files[0] ? projectNameFor(init.files[0].name) : 'project'),
@@ -66,9 +66,20 @@ export function createProject(init: { name?: string; files: FileInput[]; setting
     overrides: [], entries: [], entryPoint: null, labels: {}, comments: {}, blockComments: {}, notes: {}, bankZones: [], relocs: [], excluded: [], binary: [], bookmarks: {}, scripts: {}, patches: [],
     cart: init.cart ?? null,
     ...(init.asm ? { asm: asmInfo(init.asm) } : {}),
+    ...(init.tracker ? { tracker: trackerInfo(init.tracker) } : {}),
     settings: Object.assign({}, DEFAULT_SETTINGS, init.settings || {}),
   };
 }
+
+/** what a SidTracker project keeps, with nothing in it that says nothing */
+export function trackerInfo(t: TrackerProjectInfo): TrackerProjectInfo {
+  const songs = Object.entries(t.songs ?? {}).map(([file, p]) => [file, {
+    ...(p.ranges && Object.keys(p.ranges).length ? { ranges: Object.fromEntries(Object.entries(p.ranges).map(([k, r]) => [k, { from: r.from, to: r.to }])) } : {}),
+    ...(p.muted ? { muted: p.muted } : {}), ...(p.armed ? { armed: p.armed } : {}), ...(p.transpose ? { transpose: p.transpose } : {}),
+  }] as const).filter(([, p]) => Object.keys(p).length);
+  return { ...(t.song ? { song: t.song } : {}), ...(t.settings && Object.keys(t.settings).length ? { settings: { ...t.settings } } : {}), ...(songs.length ? { songs: Object.fromEntries(songs) } : {}) };
+}
+
 /** an Assembler project's info as it is kept: the language one of the two, the main file a path or nothing, its own
  *  arguments for the assembler and its bookmarks if it has any */
 function asmInfo(a: AsmProjectInfo): AsmProjectInfo {
@@ -155,6 +166,7 @@ export function serializeProject(p: Project): SerializedProject {
     ...(p.patches?.length ? { patches: p.patches.map(({ id: _, bytes, old, ...q }) => ({ ...q, bytes: b64enc(bytes), old: b64enc(old) })) } : {}),
     ...(p.userScripts?.length ? { userScripts: p.userScripts.map(({ pads, ...u }) => ({ ...u, pads: pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes ? { bytes: b64enc(bytes) } : {}), ...(data ? { data: b64enc(data) } : {}) })) })) } : {}),
     ...(p.cart ? { cart: { name: p.cart.name, data: b64enc(p.cart.crt), ...(p.cart.repaired ? { repaired: p.cart.repaired } : {}) } } : {}),
+    ...(p.tracker ? { tracker: trackerInfo(p.tracker) } : {}),
     ...(p.asm ? { asm: (({ lang, main, args, bookmarks, macros, breakpoints, watchpoints, screenStops, driveBreaks }) => ({ lang, ...(main ? { main } : {}), ...(args ? { args } : {}), ...(bookmarks ? { bookmarks } : {}), ...(macros ? { macros } : {}), ...(breakpoints ? { breakpoints } : {}), ...(watchpoints ? { watchpoints } : {}), ...(screenStops ? { screenStops } : {}), ...(driveBreaks ? { driveBreaks } : {}) }))(asmInfo(p.asm)) } : {}),
     ...(p.ran && (p.ran.starts.length || p.ran.read.length) ? { ran: (({ from, starts, read }) => ({ from, starts: b64enc(starts), read: b64enc(read) }))(packRunSeed(p.ran)) } : {}),
     settings: p.settings,
@@ -186,6 +198,7 @@ export function deserializeProject(o: SerializedProject): Project {
     ...(o.userScripts?.length ? { userScripts: o.userScripts.map(u => ({ ...u, id: u.id || newId(), pads: u.pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes != null ? { bytes: b64dec(bytes) } : {}), ...(data != null ? { data: b64dec(data) } : {}) })) })) } : {}),
     cart: o.cart ? { name: o.cart.name, crt: b64dec(o.cart.data), ...(o.cart.repaired ? { repaired: o.cart.repaired } : {}) } : null,
     ...(o.asm ? { asm: asmInfo(o.asm) } : {}),
+    ...(o.tracker ? { tracker: trackerInfo(o.tracker) } : {}),
     ...(ranRead(o.ran) ? { ran: ranRead(o.ran) } : {}),
     settings: Object.assign({}, DEFAULT_SETTINGS, o.settings || {}),
   };

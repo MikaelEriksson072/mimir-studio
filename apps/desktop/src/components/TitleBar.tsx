@@ -46,6 +46,8 @@ interface TitleBarProps {
   /** an Assembler project (spec 10.7): no overview, verify, export, external editor or Run here (the Assembler tab has
    *  its own Run, F5 and Ctrl+Enter); false: another project */
   asm?: boolean;
+  /** a SidTracker project (spec 10.11): none of those either, and no undo here (SidTracker has the song's own) */
+  tracker?: boolean;
 }
 
 /** the menus of the title bar's row, left to right (the project's button first): ← and → in one open the next */
@@ -58,6 +60,11 @@ const MENU_TIPS: Record<Exclude<TitleMenu, 'project'>, (asm: boolean) => string>
   view: asm => `View: the tabs, the side panel's views, ${asm ? 'the Assembler\'s output under the code' : 'the bottom panel\'s tabs'}, which panels show, and the theme`,
   tools: asm => `Tools: Settings and each of its pages, the command palette, the file manager, the C64 Ultimate, the terminal${asm ? ', the templates and the macro and code libraries' : ', the external editor, the Analysis overview and the build templates'}`,
   help: () => 'Help: the user manual and each of its parts, the keyboard shortcuts, the scripting guide, and the PDFs of both',
+};
+/** and in a SidTracker project */
+const TRACKER_TIPS: Record<Exclude<TitleMenu, 'project' | 'help'>, string> = {
+  file: 'File: a new song, opening and exporting one, and saving the project (Ctrl+S)', view: 'View: the tabs, and the theme',
+  tools: 'Tools: Settings and each of its pages, the command palette, the file manager, the C64 Ultimate and the terminal',
 };
 const MENU_NAMES: Record<Exclude<TitleMenu, 'project'>, string> = { file: 'File', view: 'View', tools: 'Tools', help: 'Help' };
 
@@ -101,16 +108,16 @@ export function TitleBar(p: TitleBarProps) {
         {(['file', 'view', 'tools', 'help'] as const).map(m => (
           <button key={m} className={cx('tb-menu', p.openMenu === m && 'open')} data-tb-menu={m} onMouseDown={e => e.stopPropagation()} onClick={e => p.onMenu(m, e)}
             onMouseEnter={e => { if (p.openMenu && p.openMenu !== m && (TITLE_MENUS as readonly string[]).includes(p.openMenu)) p.onMenu(m, e, true); }}
-            aria-haspopup="menu" aria-expanded={p.openMenu === m} title={MENU_TIPS[m](!!p.asm)}>{MENU_NAMES[m]}</button>))}
+            aria-haspopup="menu" aria-expanded={p.openMenu === m} title={p.tracker && m !== 'help' ? TRACKER_TIPS[m] : MENU_TIPS[m](!!p.asm)}>{MENU_NAMES[m]}</button>))}
       </nav>
-      <div className="tb-group hide-narrow">
+      {!p.tracker && <div className="tb-group hide-narrow">
         <button className="icon-btn" onClick={p.onUndo} disabled={!p.undoLabel} title={p.undoLabel ? `Undo: ${p.undoLabel} (Ctrl+Z)` : 'Nothing to undo'} aria-label="Undo"><Icon name="undo" /></button>
         <button className="icon-btn" onClick={p.onRedo} disabled={!p.canRedo} title="Redo (Ctrl+Y)" aria-label="Redo"><Icon name="redo" /></button>
-      </div>
+      </div>}
       <button className="cmd-search hide-narrow" onClick={p.onPalette}><Icon name="search" size={14} /><span>{p.projectName}</span><kbd>Ctrl+Shift+P</kbd></button>
       <span className="grow" />
       {p.mcp}
-      {p.asm ? <div className="tb-group">
+      {p.asm || p.tracker ? <div className="tb-group">
         {filesButton(p)}
         {ultimateButton(p)}
         <button className="icon-btn" onClick={p.onTerminal} aria-label="Terminal" title={TERMINAL}><Icon name="prompt" /></button>

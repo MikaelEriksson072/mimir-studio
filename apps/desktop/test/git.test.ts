@@ -273,7 +273,7 @@ describe.skipIf(!GIT)('the GitService with the real git', () => {
 
       // the first commit: from nothing, everything in it is new
       const all = await svc.compare({ from: null, to: first.hash });
-      expect(all.files.map(f => `${f.change} ${f.path} +${f.added}`)).toEqual(['A .gitattributes +15', 'A .gitignore +2', 'A main.asm +2', 'A old.asm +5']);
+      expect(all.files.map(f => `${f.change} ${f.path} +${f.added}`)).toEqual(['A .gitattributes +19', 'A .gitignore +2', 'A main.asm +2', 'A old.asm +5']);
 
       // the second commit compared with the folder: a change not staged, one staged and a file git does not track yet
       writeFileSync(join(dir, 'main.asm'), 'lda #2\nrts\n');

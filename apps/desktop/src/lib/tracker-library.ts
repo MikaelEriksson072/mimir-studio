@@ -10,6 +10,7 @@ import { tuneOfLibrary, type PlayerTune } from './player-tune';
 import { songName } from './tracker-bar';
 import { homeNote, tryOver, trySound } from './tracker-bring';
 import { saveTrk, trkWork } from './tracker-files';
+import { trkProjectDir } from './tracker-project';
 import { isQuiet } from './tracker-typing';
 import { trkUi } from './tracker-ui';
 import { errorText } from './util';
@@ -47,9 +48,10 @@ export const addSongToLibrary = (): Promise<void> => alone('The song was not add
   const bytes = text(songText(song));
   if (bytes.length > LIBRARY_SONG_MAX_BYTES) throw new Error(`with its samples it is ${Math.ceil(bytes.length / 1048576)} MB, and the library keeps songs of ${LIBRARY_SONG_MAX_BYTES / 1048576} MB at the most`);
   const same = sameInLibrary(listing.items, 'songs', bytes), at = same ?? (await useLibrary.getState().add({ kind: 'songs', stem: safeFileName(name), bytes, entry: { name, from: { text: 'SidTracker' } } })).item;
-  if (!path && !trk().path) savedTrkSong(at.file, songPath(listing.dir, at.file), song);
+  // (a project's song has its file there, or gets one with the next change)
+  if (!path && !trk().path && !trkProjectDir()) savedTrkSong(at.file, songPath(listing.dir, at.file), song);
   trkUi.toast(same ? `This song is in the library already, as ${same.name}`
-    : `Added to the library: ${libraryPlace('songs', at.file)}. ${path ? `It is a copy: Save goes on writing ${file ?? path}` : 'Save (Ctrl+S) writes it there from now on'}`, same ? 'info' : 'ok');
+    : `Added to the library: ${libraryPlace('songs', at.file)}. ${path || trkProjectDir() ? `It is a copy: Save goes on writing ${file ?? path ?? 'the project\'s own'}` : 'Save (Ctrl+S) writes it there from now on'}`, same ? 'info' : 'ok');
 });
 
 /** A song of the library was renamed there: the one that is open in SidTracker is that file still, with its title. */

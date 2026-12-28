@@ -38,6 +38,10 @@ export const GIT_ATTRIBUTES = `# Mimir: C64 files are binary, whatever bytes the
 *.art binary
 *.64c binary
 *.png binary
+*.wav binary
+# SidTracker writes its songs and instruments with these line ends
+*.mtrk text eol=lf
+*.mins text eol=lf
 `;
 
 /** what `git status --porcelain=v2 --branch -z` says */

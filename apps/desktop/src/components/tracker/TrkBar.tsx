@@ -5,11 +5,12 @@ import React, { useEffect, useId, useMemo, useRef, useState, type ReactNode } fr
 import { isSidAddress, trkBpm, trkSetSids, type TrkSong } from '@mimir/core';
 import { do_, edit, editDone, loopSong, playSong, redo, setPref, stopSong, trk, undo, useTracker, useTrkNow, type TrkView } from '../../store/tracker';
 import { trkDry, trkScope } from '../../lib/tracker-audio';
-import { barBeat, bpmAt, bpmText, SECOND_SIDS, songName, speedOf, swingMax, swingPercent, TEMPO_FAST, TEMPO_SLOW, tempoOf, timeText } from '../../lib/tracker-bar';
+import { barBeat, bpmAt, bpmText, cleanStem, SECOND_SIDS, songName, speedOf, swingMax, swingPercent, TEMPO_FAST, TEMPO_SLOW, tempoOf, timeText } from '../../lib/tracker-bar';
 import { useTrkPresets } from '../../lib/tracker-bring';
 import { atWork } from '../../lib/tracker-clips';
-import { addTrkToLibrary, exportTrk, newTrk, openTrk, openTrkDemo, openTrkRecent, pickSid, saveTrk, saveTrkAs, showTrkInfo, trkDesktop, useTrkFiles } from '../../lib/tracker-files';
+import { addTrkToLibrary, askNewTrk, closeTrkDialog, exportTrk, newTrk, openTrk, openTrkDemo, openTrkOfProject, openTrkRecent, removeTrk, renameTrk, pickSid, saveTrk, saveTrkAs, showTrkInfo, trkDesktop, useTrkFiles } from '../../lib/tracker-files';
 import { addSongToLibrary } from '../../lib/tracker-library';
+import { freeSongFile, useTrkProject } from '../../lib/tracker-project';
 import { Icon, type IconName } from '../../lib/icons';
 import { movedBy, TURNS } from '../../lib/tracker-learn';
 import { sweepOff, transposeTo, useLive } from '../../lib/tracker-perform';
@@ -115,16 +116,20 @@ function Slide({ label, title, value, min, max, step = 1, text, off, onSet, onDo
 
 // ---- the song's file ------------------------------------------------------------------------------------------------
 function FileButton() {
+  const inProject = useTrkProject(s => !!s.dir);
   const open = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const r = e.currentTarget.getBoundingClientRect(), recent = useTrkFiles.getState().recent;
+    const r = e.currentTarget.getBoundingClientRect(), recent = useTrkFiles.getState().recent, { dir: project, songs, file } = useTrkProject.getState();
     const items: MenuItem[] = [
-      { label: 'New song', icon: 'doc', run: () => void newTrk() },
+      { label: project ? 'New song…' : 'New song', icon: 'doc', run: () => void askNewTrk() },
+      ...(project ? [{ label: 'Songs of the project', icon: 'folder', children: songs.map((x): MenuItem => ({ label: x.replace(/\.mtrk$/i, ''), checked: x === file, run: () => void openTrkOfProject(x) })) } as MenuItem] : []),
       { label: 'Open…', key: 'Ctrl+O', icon: 'folder', run: () => void openTrk() },
       ...(recent.length ? [{ label: 'Open recent', icon: 'clock', children: recent.map((x): MenuItem => ({ label: x.name, run: () => void openTrkRecent(x) })) } as MenuItem] : []),
       { label: 'Open the demo song', icon: 'music', run: () => void openTrkDemo() },
       { sep: true },
       { label: 'Save', key: 'Ctrl+S', icon: 'disk', run: () => void saveTrk() },
       { label: 'Save as…', key: 'Ctrl+Shift+S', run: () => void saveTrkAs() },
+      ...(project && file ? [{ label: 'Rename the file…', run: () => useTrkFiles.setState({ dialog: 'name', naming: 'rename' }) } as MenuItem, { label: 'Delete this song…', icon: 'trash', run: () => useTrkFiles.setState({ dialog: 'remove' }) } as MenuItem] : []),
+      ...(!project && trkUi.project ? [{ label: 'Create a project from this song…', icon: 'folder', run: trkUi.project } as MenuItem] : []),
       ...(trkDesktop() ? [{ label: 'Add to library', icon: 'library', run: () => void addSongToLibrary() } as MenuItem, { label: 'Add to library as a .sid', run: () => void addTrkToLibrary() } as MenuItem] : []),
       { sep: true },
       { label: 'Import a .sid…', icon: 'import', run: () => void pickSid() },
@@ -134,16 +139,18 @@ function FileButton() {
     ];
     trkUi.menu(r.left, r.bottom + 4, items);
   };
-  return <button className="trk-chip trk-file" aria-haspopup="menu" title="The song's file: new, open, save, take in a .sid, export" onClick={open}>File<Icon name="down" size={11} /></button>;
+  return <button className="trk-chip trk-file" aria-haspopup="menu" title={inProject ? 'The song\'s file, and the project\'s other songs: new, open, save, take in a .sid, export' : 'The song\'s file: new, open, save, take in a .sid, export'} onClick={open}>File<Icon name="down" size={11} /></button>;
 }
 function Title() {
-  const title = useTracker(s => s.song.title), author = useTracker(s => s.song.author), name = useTracker(s => s.name), path = useTracker(s => s.path), dirty = useTracker(s => s.dirty), unkept = useTracker(s => s.unkept);
+  const title = useTracker(s => s.song.title), author = useTracker(s => s.song.author), name = useTracker(s => s.name), path = useTracker(s => s.path), dirty = useTracker(s => s.dirty), unkept = useTracker(s => s.unkept), project = useTrkProject(s => (s.dir ? s.name : null));
+  // (in a project it is written a moment after each change: the dot is for what could not be)
+  const unsaved = dirty && (!project || !!unkept);
   const text = songName({ title }, name);
   return (
-    <button className="trk-title" onClick={showTrkInfo} aria-label={`Song info: ${text}${dirty ? ', not saved' : ''}`}
-      title={`${text}${author ? ` by ${author}` : ''}\n${path ?? name ?? 'In no file yet'}${dirty ? `\nChanged since it was saved. ${unkept ? `Mimir cannot keep it for the next start: ${unkept}` : 'Mimir keeps it as it is all the same, for the next start too'}` : ''}\nClick: the song's name, author and SIDs`}>
+    <button className="trk-title" onClick={showTrkInfo} aria-label={`Song info: ${text}${unsaved ? ', not saved' : ''}`}
+      title={`${text}${author ? ` by ${author}` : ''}\n${path ?? name ?? 'In no file yet'}${project ? `\n${unkept ? `It could not be saved: ${unkept}` : `A song of the project ${project}: it is saved as you work`}` : dirty ? `\nChanged since it was saved. ${unkept ? `Mimir cannot keep it for the next start: ${unkept}` : 'Mimir keeps it as it is all the same, for the next start too'}` : ''}\nClick: the song's name, author and SIDs`}>
       <span className={cx(!title && !name && 'none')}>{text}</span>
-      <i className={cx('trk-unsaved', dirty && 'on')} aria-hidden="true" />
+      <i className={cx('trk-unsaved', unsaved && 'on')} aria-hidden="true" />
     </button>
   );
 }
@@ -391,13 +398,37 @@ function More() {
 }
 
 // ---- the dialogs ----------------------------------------------------------------------------------------------------
+/** In a project: what a new song's file is called, or what the open one's is to be. */
+function TrkSongName({ rename }: { rename: boolean }) {
+  const { songs, name: project } = useTrkProject.getState(), now = trk().name ?? '';
+  const [text, setText] = useState(() => (rename ? now : freeSongFile('song', songs)).replace(/\.mtrk$/i, '')), [busy, setBusy] = useState(false);
+  const stem = cleanStem(text), file = `${stem}.mtrk`, there = songs.some(s => s.toLowerCase() === file.toLowerCase()) && !(rename && now.toLowerCase() === file.toLowerCase());
+  const wrong = there ? `There is a song called ${stem} in the project already` : null, good = !!stem && !wrong && !busy;
+  const go = async (e: React.FormEvent) => { e.preventDefault(); if (!good) return; setBusy(true); if (await (rename ? renameTrk(stem) : newTrk(stem))) closeTrkDialog(); else setBusy(false); };
+  return (
+    <TrkDialog title={rename ? 'Rename the song\'s file' : 'New song'} onClose={closeTrkDialog}>
+      <form onSubmit={e => void go(e)}>
+        <div className="modal-body unsaved-work">
+          <label className="field"><span>Name</span><input className="input" autoFocus spellCheck={false} value={text} onFocus={e => e.target.select()} onChange={e => setText(e.target.value)} /></label>
+          <p>{wrong ?? (stem ? <>The song is <b>{file}</b> in the project {project}{rename ? '' : ', with instruments of its own'}.</> : 'What is the song\'s file called?')}</p>
+        </div>
+        <div className="modal-foot"><span className="grow" /><button type="button" className="btn" onClick={closeTrkDialog}>Cancel</button><button className="btn primary" disabled={!good}>{rename ? 'Rename' : 'Create'}</button></div>
+      </form>
+    </TrkDialog>
+  );
+}
 function Dialogs() {
-  const dialog = useTrkFiles(s => s.dialog), ask = useTrkFiles(s => s.ask), sid = useTrkFiles(s => s.sid), song = useTracker(s => s.song), name = useTracker(s => s.name);
+  const dialog = useTrkFiles(s => s.dialog), ask = useTrkFiles(s => s.ask), sid = useTrkFiles(s => s.sid), naming = useTrkFiles(s => s.naming), song = useTracker(s => s.song), name = useTracker(s => s.name);
   return (
     <div className="trk-dialogs" onPointerUp={e => e.stopPropagation()}>
       {dialog === 'info' && <TrkSongInfo />}
       {dialog === 'export' && <TrkExport />}
       {dialog === 'import' && sid && <TrkImport key={sid.name} name={sid.name} bytes={sid.bytes} />}
+      {dialog === 'name' && <TrkSongName key={naming} rename={naming === 'rename'} />}
+      {dialog === 'remove' && <TrkDialog title="Delete this song?" onClose={closeTrkDialog}>
+        <div className="modal-body unsaved-work"><p><b>{name}</b> goes to the Recycle Bin, with its instruments and samples. The other songs of the project stay as they are.</p></div>
+        <div className="modal-foot"><span className="grow" /><button className="btn" onClick={closeTrkDialog}>Cancel</button><button className="btn primary" onClick={() => void removeTrk()}>Delete</button></div>
+      </TrkDialog>}
       {ask && <TrkDialog title="Save the song first?" onClose={() => ask.answer('cancel')}>
         <div className="modal-body unsaved-work">
           <p><b>{songName(song, name)}</b> has changes that are not saved in a file. Opening {ask.what} takes its place in SidTracker: the changes would be gone.</p>

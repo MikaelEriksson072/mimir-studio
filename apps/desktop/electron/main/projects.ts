@@ -18,8 +18,9 @@ export const RECENT_PROJECTS = 10;
 const path = z.string().min(1).max(4096);
 const fileSchema = z.object({
   last: z.union([z.object({ kind: z.literal('project'), file: path }), z.object({ kind: z.literal('unsaved') })]).optional(),
-  // asm: an Assembler project's (spec 10.7); missing in entries kept before the kind was kept (read once from the file)
-  recent: z.array(z.object({ file: path, opened: z.number(), asm: z.boolean().optional() })).max(100).default([]),
+  // asm: an Assembler project's (spec 10.7); missing in entries kept before the kind was kept (read once from the file);
+  // tracker: a SidTracker project's (spec 10.11), only with those
+  recent: z.array(z.object({ file: path, opened: z.number(), asm: z.boolean().optional(), tracker: z.boolean().optional() })).max(100).default([]),
   parent: path.optional(),
 });
 type Stored = z.output<typeof fileSchema>;
@@ -39,14 +40,18 @@ export function nearestFolder(dir: string): string {
   return d;
 }
 
-/** the project file `file` is an Assembler project's (spec 10.7: its project has `asm`); false when it cannot be read */
-export function isAsmProjectFile(file: string): boolean {
+/** the kind of a project: neither is the re-assembler's */
+export interface ProjectKind { asm: boolean; tracker: boolean }
+/** the kind of the project whose project file is `file` (spec 10.7: an Assembler project has `asm`, 10.11: a SidTracker
+ *  project `tracker`); neither when it cannot be read */
+export function kindOfProjectFile(file: string): ProjectKind {
   try {
-    const json: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    const asm = json && typeof json === 'object' ? (json as { asm?: unknown }).asm : null;
-    return !!asm && typeof asm === 'object';
-  } catch { return false; }
+    const json: unknown = JSON.parse(readFileSync(file, 'utf8')), o = (json && typeof json === 'object' ? json : {}) as { asm?: unknown; tracker?: unknown };
+    const is = (v: unknown) => !!v && typeof v === 'object';
+    return { asm: is(o.asm), tracker: !is(o.asm) && is(o.tracker) };
+  } catch { return { asm: false, tracker: false }; }
 }
+export const isAsmProjectFile = (file: string): boolean => kindOfProjectFile(file).asm;
 
 /** the project whose project file is `file` */
 export const homeOf = (file: string): ProjectHome => ({ name: projectNameOf(file), dir: dirname(resolve(file)), file: resolve(file) });
@@ -73,6 +78,9 @@ export class ProjectStore {
   private value: Stored = { recent: [] };
   /** the project this run works on (null: work without a project) */
   current: ProjectHome | null = null;
+  /** the folder of the SidTracker project it works on (null: another kind, or none): its songs are opened and saved there */
+  get songs(): string | null { return this.tracker ? this.current?.dir ?? null : null; }
+  private tracker = false;
   /** chosen in this run: a reloaded window goes on with it instead of showing the start screen again */
   private chosen = false;
 
@@ -88,9 +96,9 @@ export class ProjectStore {
 
   start(): ProjectStartInfo {
     const last = this.value.last, recent = this.recent();
-    const asm = (file: string) => recent.find(r => same(r.file, file))?.asm ?? isAsmProjectFile(file);
+    const kind = (file: string): ProjectKind => { const r = recent.find(x => same(x.file, file)) ?? kindOfProjectFile(file); return { asm: r.asm, tracker: r.tracker }; };
     return {
-      last: last?.kind === 'project' ? { kind: 'project', home: homeOf(last.file), exists: existsSync(last.file), asm: asm(last.file) } : last ? { kind: 'unsaved' } : null,
+      last: last?.kind === 'project' ? { kind: 'project', home: homeOf(last.file), exists: existsSync(last.file), ...kind(last.file) } : last ? { kind: 'unsaved' } : null,
       resume: !this.chosen ? null : this.current ? { kind: 'project', home: this.current } : { kind: 'unsaved' },
       recent,
       parent: this.parent(),
@@ -99,23 +107,25 @@ export class ProjectStore {
 
   recent(): RecentProject[] {
     this.learnKinds();
-    return this.value.recent.map(r => ({ ...homeOf(r.file), opened: r.opened, exists: existsSync(r.file), asm: !!r.asm }));
+    return this.value.recent.map(r => ({ ...homeOf(r.file), opened: r.opened, exists: existsSync(r.file), asm: !!r.asm, tracker: !!r.tracker }));
   }
 
   /** the kind of the projects kept before it was kept with them: read from their project files once (those that are
    *  there), then kept */
   private learnKinds(): void {
     if (this.value.recent.every(r => r.asm !== undefined || !existsSync(r.file))) return;
-    this.value = { ...this.value, recent: this.value.recent.map(r => r.asm !== undefined || !existsSync(r.file) ? r : { ...r, asm: isAsmProjectFile(r.file) }) };
+    this.value = { ...this.value, recent: this.value.recent.map(r => r.asm !== undefined || !existsSync(r.file) ? r : { ...r, ...kindOfProjectFile(r.file) }) };
     this.write();
   }
 
   /** work on `home` from now on: it is what was worked on last, at the top of the projects opened last; `asm`: it is
-   *  an Assembler project (the start screen shows those in orange), unknown when left out (read from its file then) */
-  enter(home: ProjectHome, asm?: boolean): void {
+   *  an Assembler project (the start screen shows those in orange), unknown when left out (read from its file then);
+   *  `tracker`: a SidTracker project */
+  enter(home: ProjectHome, asm?: boolean, tracker = false): void {
     this.current = home;
+    this.tracker = tracker;
     this.chosen = true;
-    const entry = { file: home.file, opened: Date.now(), ...(asm !== undefined ? { asm } : {}) };
+    const entry = { file: home.file, opened: Date.now(), ...(asm !== undefined ? { asm } : {}), ...(tracker ? { tracker } : {}) };
     this.value = { ...this.value, last: { kind: 'project', file: home.file }, recent: [entry, ...this.value.recent.filter(r => !same(r.file, home.file))].slice(0, RECENT_PROJECTS) };
     this.write();
   }
@@ -123,6 +133,7 @@ export class ProjectStore {
   /** work without a project from now on */
   unsaved(): void {
     this.current = null;
+    this.tracker = false;
     this.chosen = true;
     this.value = { ...this.value, last: { kind: 'unsaved' } };
     this.write();

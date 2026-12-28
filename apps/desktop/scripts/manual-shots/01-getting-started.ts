@@ -9,12 +9,12 @@ import { button, fixture, listing, maskPaths, openThrough, type Shot } from '../
 /** projects made "before": their folders in the work folder, the first worked on last (projects.json in the profile) */
 function recentProjects(profile: string, work: string): void {
   const hour = 3600_000, now = Date.now();
-  const made = [['Raster demo', 2 * hour, false], ['Bouncing balls', 26 * hour, true], ['Turn disk', 4 * 24 * hour, false], ['Bomb Jack', 9 * 24 * hour, false]] as const;
-  const recent = made.map(([name, ago, asm]) => {
+  const made = [['Raster demo', 2 * hour, ''], ['Bouncing balls', 26 * hour, 'asm'], ['My tunes', 4 * 24 * hour, 'tracker'], ['Bomb Jack', 9 * 24 * hour, '']] as const;
+  const recent = made.map(([name, ago, kind]) => {
     const dir = join(work, name), file = join(dir, `${name}.mimir`);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(file, JSON.stringify(asm ? { asm: { lang: 'kickass', main: 'main.asm' } } : { name }));
-    return { file, opened: now - ago, asm };
+    writeFileSync(file, JSON.stringify(kind === 'asm' ? { asm: { lang: 'kickass', main: 'main.asm' } } : kind ? { name, tracker: {} } : { name }));
+    return { file, opened: now - ago, asm: kind === 'asm', tracker: kind === 'tracker' };
   });
   writeFileSync(join(profile, 'projects.json'), JSON.stringify({ last: { kind: 'project', file: recent[0].file }, recent }));
 }
@@ -55,6 +55,7 @@ export const SHOTS: Shot[] = [
     callouts: [
       page => page.getByRole('button', { name: 'Re-assembler project', exact: true }),
       page => page.getByRole('button', { name: 'Assembler project', exact: true }),
+      page => page.getByRole('button', { name: 'SidTracker project', exact: true }),
     ],
   },
   {
