@@ -29,7 +29,7 @@ interface TrkFilesState {
   /** the kind the export dialog shows */
   kind: TrkExportKind;
   /** the .sid the import dialog has */
-  sid: { name: string; bytes: Uint8Array } | null;
+  sid: { name: string; bytes: Uint8Array; song?: number } | null;
   /** the song is not saved, and `what` is to take its place: the question, until it is answered */
   ask: { what: string; answer: (a: 'save' | 'drop' | 'cancel') => void } | null;
   recent: TrkRecent[];
@@ -140,10 +140,11 @@ export async function openTrk(): Promise<boolean> {
     return f ? await openTrkBytes(f.name, f.bytes, f.path) : false;
   } catch (e) { return !!failed('The song was not opened', e); }
 }
-/** A file's bytes opened as what they are: a song, or a .sid (`path`: where it is, to save the song there again). */
-export async function openTrkBytes(name: string, bytes: Uint8Array, path: string | null = null): Promise<boolean> {
+/** A file's bytes opened as what they are: a song, or a .sid (`path`: where it is, to save the song there again; `tune`:
+ *  which of a .sid's songs, from 0). */
+export async function openTrkBytes(name: string, bytes: Uint8Array, path: string | null = null, tune?: number): Promise<boolean> {
   const kind = trkFileKind(bytes);
-  if (kind === 'sid') return importSid(bytes, name);
+  if (kind === 'sid') return importSid(bytes, name, tune);
   let song: TrkSong;
   try {
     if (!kind) throw new Error('it is neither a SidTracker song nor a .sid');
@@ -247,8 +248,8 @@ export async function pickSid(): Promise<boolean> {
   } catch (e) { return !!failed('The .sid was not opened', e); }
 }
 /** A .sid in SidTracker: one of its own is opened as the song it was made from; any other is listened to, in the import
- *  dialog, which this opens. */
-export async function importSid(bytes: Uint8Array, name: string): Promise<boolean> {
+ *  dialog, which this opens (with the song picked before, `song` from 0; else the one the tune starts with). */
+export async function importSid(bytes: Uint8Array, name: string, song?: number): Promise<boolean> {
   await loadKept(newSong);
   let own: TrkSong | null = null;
   try { own = (await trkWork({ op: 'own', bytes })).song; } catch (e) { return !!failed(`${name} was not opened`, e); }
@@ -258,7 +259,7 @@ export async function importSid(bytes: Uint8Array, name: string): Promise<boolea
     trkUi.toast(`${name} was made with SidTracker: its notes and instruments are as they were. The names of its scenes, patterns and instruments are not in a .sid`, 'ok');
     return true;
   }
-  put({ dialog: 'import', sid: { name, bytes } });
+  put({ dialog: 'import', sid: { name, bytes, song } });
   return false;
 }
 

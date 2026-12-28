@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { makePsid } from '@mimir/core';
 import { expect, test } from './fixtures';
 import { stubDialogs, toast } from './helpers';
 
@@ -251,4 +252,44 @@ test('Import takes .mtrk and .mins files, and the empty tabs say how something c
   expect(readdirSync(join(userData, 'library', 'SidTracker', 'Instruments', 'Drums'))).toEqual(['a.mins']);
   await tab(page, /^SidTracker 2$/).click();
   await expect(page.locator('.lib-card-name')).toHaveText('Tune');
+});
+
+test('Open in SidTracker beside a SID\'s play buttons: one by someone else is taken in with the song picked, one of SidTracker\'s own opens as it was', async ({ app, page, userData }) => {
+  const from = join(userData, 'from'); mkdirSync(from);
+  writeFileSync(join(from, 'Three.sid'), makePsid(Uint8Array.of(0x60, 0x60, 0x60), 0x1000, 0x1000, 0x1001, 'Three songs', false, 1, 3));
+  await tab(page, 'SidTracker').click();
+  await fromFile(page, 'Open the demo song');
+  await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+  await fromFile(page, 'Add to library as a .sid');
+  await expect(toast(page, /^Added to the library: SIDs\\/)).toBeVisible();
+  await fromFile(page, 'New song');
+  await expect(title(page)).not.toHaveAccessibleName('Song info: Ratatosk');
+  const card = (name: string) => page.locator('.lib-card').filter({ hasText: name }), open = (name: string) => page.getByLabel(`${name} in the library`).getByRole('button', { name: 'Open in SidTracker' });
+  const dialog = page.getByRole('dialog', { name: 'Import a .sid' });
+
+  await test.step('the dialog starts at the song the tune does, and at the one picked in the library', async () => {
+    await tab(page, 'Library').click();
+    await stubDialogs(app, { open: [join(from, 'Three.sid')] });
+    await page.getByRole('button', { name: 'Import…' }).click();
+    await card('Three songs').click();
+    await open('Three songs').click();
+    await expect(dialog.getByRole('combobox')).toHaveValue('2');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await tab(page, 'Library').click();
+    await page.getByLabel('Three songs in the library').getByLabel('Song', { exact: true }).selectOption('2');
+    if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, 'library-sid-tracker.png') });
+    await open('Three songs').click();
+    await expect(dialog.getByRole('combobox')).toHaveValue('3');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  await test.step('SidTracker\'s own opens with its notes at once', async () => {
+    await tab(page, 'Library').click();
+    await card('Ratatosk').click();
+    await open('Ratatosk').click();
+    await expect(toast(page, /was made with SidTracker: its notes and instruments are as they were/)).toBeVisible();
+    // (it is in no file of its own yet)
+    await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk, not saved');
+    await expect(dialog).toBeHidden();
+  });
 });

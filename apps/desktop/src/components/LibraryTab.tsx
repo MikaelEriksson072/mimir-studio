@@ -34,8 +34,8 @@ export interface LibraryTabProps {
   onMenu: (item: LibraryItem, x: number, y: number) => void;
   /** the folders an instrument can be moved to, as a menu there */
   onFolderMenu: (item: LibraryItem, x: number, y: number) => void;
-  /** a song opened in SidTracker, an instrument put in its song */
-  onTracker: (item: LibraryItem) => void;
+  /** a song opened in SidTracker, an instrument put in its song, a .sid taken in (`song`: which of its songs, from 0) */
+  onTracker: (item: LibraryItem, song?: number) => void;
   toast: (msg: string, kind?: 'info' | 'ok' | 'warn' | 'err') => void;
 }
 
@@ -130,7 +130,7 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onInsert, 
         </div>}
       </div>
       {item && <div className="lib-detail">
-        <LibraryDetail key={`${item.kind}/${item.file}`} item={item} player={player} onPlay={onPlay} onOpenSnapshot={onOpenSnapshot} onInsert={onInsert} onCopySource={onCopySource} onTracker={() => onTracker(item)} onReveal={() => onReveal({ kind: item.kind, file: item.file })} onClose={() => set({ selected: null })} toast={toast} />
+        <LibraryDetail key={`${item.kind}/${item.file}`} item={item} player={player} onPlay={onPlay} onOpenSnapshot={onOpenSnapshot} onInsert={onInsert} onCopySource={onCopySource} onTracker={song => onTracker(item, song)} onReveal={() => onReveal({ kind: item.kind, file: item.file })} onClose={() => set({ selected: null })} toast={toast} />
       </div>}
     </div>
   );
@@ -169,7 +169,7 @@ const FPS = [2, 4, 6, 8, 10, 12, 15, 20, 25, 50];
 const REAL_TIP = 'the picture in its real size, 320 × 200 pixels, as a C64 shows it (an interlaced one flickers)';
 
 /** the item picked, whole, beside the cards */
-function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopySource, onTracker, onReveal, onClose, toast }: Pick<LibraryTabProps, 'onInsert' | 'onCopySource'> & { onTracker: () => void } & { item: LibraryItem; player: MusicPlayer; onPlay: LibraryTabProps['onPlay']; onOpenSnapshot: LibraryTabProps['onOpenSnapshot']; onReveal: () => void; onClose: () => void; toast: LibraryTabProps['toast'] }) {
+function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopySource, onTracker, onReveal, onClose, toast }: Pick<LibraryTabProps, 'onInsert' | 'onCopySource'> & { onTracker: (song?: number) => void } & { item: LibraryItem; player: MusicPlayer; onPlay: LibraryTabProps['onPlay']; onOpenSnapshot: LibraryTabProps['onOpenSnapshot']; onReveal: () => void; onClose: () => void; toast: LibraryTabProps['toast'] }) {
   const update = useLibrary(s => s.update), remove = useLibrary(s => s.remove);
   const gfx = item.kind === 'sprites' || item.kind === 'chars';
   const table = isLibraryTable(item.kind) ? item.kind : null;
@@ -255,10 +255,11 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopyS
         <button className="btn small primary" onClick={() => void del()}>Move it</button><button className="btn small" onClick={() => setTrash(false)}>Cancel</button>
       </div>}
 
-      {isLibraryTracker(item.kind) ? <LibraryTrackerDetail item={item} onTracker={onTracker} onPlay={() => onPlay(item)} toast={toast} /> : s ? <>
+      {isLibraryTracker(item.kind) ? <LibraryTrackerDetail item={item} onTracker={() => onTracker()} onPlay={() => onPlay(item)} toast={toast} /> : s ? <>
         <div className="merge-row lib-play-row">
           <button className="btn primary small" onClick={() => onPlay(item, { player, ...(song != null ? { song } : {}) })}><Icon name="play" size={13} />Play in {musicPlayerName(player)}</button>
           {MUSIC_PLAYERS.filter(p => p !== player).map(p => <button key={p} className="btn small" onClick={() => onPlay(item, { player: p, ...(song != null ? { song } : {}) })}>Play in {musicPlayerName(p)}</button>)}
+          <button className="btn small" title="SidTracker listens to the tune and writes it down as a song you can change; one made with SidTracker opens with its notes and instruments as they were" onClick={() => onTracker(song ?? undefined)}><Icon name="piano" size={13} />Open in SidTracker</button>
           {s.songs > 1 && <label className="lib-song small">Song <select aria-label="Song" value={song ?? s.startSong - 1} onChange={e => setSong(+e.target.value)}>
             {Array.from({ length: Math.min(s.songs, 256) }, (_, i) => <option key={i} value={i}>{i + 1}{i === s.startSong - 1 ? ' (its first)' : ''}</option>)}</select></label>}
         </div>

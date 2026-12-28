@@ -589,7 +589,7 @@ The detail view's head has the pencil, which renames the item, **Show its file**
 
 | Kind | In detail |
 |---|---|
-| **SIDs** | **Play in Mimir**, **Play in VICE**, **Play in DeepSID** and a song to start with; **Add to playlist**; name, author, release, kind, memory, init and play addresses, samples |
+| **SIDs** | **Play in Mimir**, **Play in VICE**, **Play in DeepSID**, **Open in SidTracker** (see [Opening a .sid](17-sidtracker.md#opening-a-sid)) and a song to start with; **Add to playlist**; name, author, release, kind, memory, init and play addresses, samples |
 | **Sprites** | the sprites with **Multicolor**, the **BG** and **FG** colours (and **MC1** and **MC2** with **Multicolor** on), how many **A row**, and **Zoom**; an animation of them with **Play**, the frames from and to, and frames a second |
 | **Chars** | the characters with the same colour options, 8 to 40 a row, and **Zoom** |
 | **Bitmaps** | the picture, with **Zoom** (**Fit** or 1× to 3×). A FLI, AFLI or interlaced picture is drawn too, the two frames of an interlaced one blended. A click on it, or **Real size**, shows it as a C64 does: see [below](#a-picture-in-its-real-size) |

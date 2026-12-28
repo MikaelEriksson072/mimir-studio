@@ -2339,7 +2339,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     toast(`Created the SidTracker project ${made.home.name} in ${made.home.dir}${g.text}: the song is there, as ${file}${path ? `, and ${path} stays as it is` : ''}`, g.bad ? 'warn' : 'ok');
   };
   /** a song (.mtrk) or a .sid opened in SidTracker, or an instrument (.mins) put in its song; `path`: where it is on this computer, to save the song there again */
-  const openInTracker = (name: string, bytes: Uint8Array, path: string | null = null) => inTracker(async t => (/\.mins$/i.test(name) ? (await import('./lib/tracker-bring')).bringFiles([{ name, bytes }]) : t.openTrkBytes(name, bytes, path)));
+  const openInTracker = (name: string, bytes: Uint8Array, path: string | null = null, song?: number) => inTracker(async t => (/\.mins$/i.test(name) ? (await import('./lib/tracker-bring')).bringFiles([{ name, bytes }]) : t.openTrkBytes(name, bytes, path, song)));
   /* ---- Open in Mimir (the file manager, 13.5u): each file opened as what it is (lib/openkind.ts). Programs (a .prg, a
      PC64 file's, a picture's file, a .sid's music, a snapshot, a cartridge) are analysed in the re-assembler and the
      overview of the analysis opens, an Assembler project open being closed first; disks and tapes go in; a source opens
@@ -5465,8 +5465,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (!kr) return needDesktop();
     kr.libraryReveal(ref ?? {}).catch(e => toast(`Could not open the library's folder: ${errorText(e)}`, 'err'));
   };
-  /** a song of the library opened in SidTracker as the file it is there (Save writes it there), or an instrument put in the song that is open */
-  const libraryInTracker = (item: LibraryItem) => openInTracker(item.file.replace(/^.*\//, ''), item.data, item.kind === 'songs' && libState().listing ? songPath(libState().listing!.dir, item.file) : null);
+  /** a song of the library opened in SidTracker as the file it is there (Save writes it there), an instrument put in the
+   *  song that is open, or a .sid taken in (`song`: the one of its songs that is picked, from 0) */
+  const libraryInTracker = (item: LibraryItem, song?: number) => openInTracker(item.file.replace(/^.*\//, ''), item.data, item.kind === 'songs' && libState().listing ? songPath(libState().listing!.dir, item.file) : null, song);
   /** the folders of the library's instruments as a menu, for one to be moved to another */
   const folderItems = (item: LibraryItem): MenuItem[] => instrumentFolders(libState().listing?.items ?? [item]).map(({ folder }) => ({
     label: folder, checked: libraryFolderOf(item.file) === folder,
@@ -5490,7 +5491,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         { label: `Play in ${musicPlayerName}`, icon: 'play', run: () => void playLibrary(item) },
         ...MUSIC_PLAYERS.filter(p => p !== toolchain.musicPlayer).map(p => ({ label: `Play in ${playerName(p)}`, run: () => void playLibrary(item, { player: p }) })),
         { label: 'Play on the C64 Ultimate (its own SID)', icon: 'ultimate', run: () => void playOnUltimate(item.name, item.data) },
-        { label: 'Open in SidTracker', icon: 'music', run: () => openInTracker(item.file, item.data) },
+        { label: 'Open in SidTracker', icon: 'piano', run: () => libraryInTracker(item) },
         // a playlist of the library's SIDs (the Library tab's Playlists): this tune put last in one, or in a new one
         { label: 'Add to playlist', icon: 'plus', children: [
           ...(libState().listing?.playlists ?? []).map(l => ({ label: `${l.name} (${l.tunes.length})`, run: () => { addToPlaylist(item, l.name).then(r => toast(r.text, r.added ? 'ok' : 'info'), e => toast(`Could not add it to the playlist: ${errorText(e)}`, 'err')); } })),

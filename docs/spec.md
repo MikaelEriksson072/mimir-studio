@@ -5117,7 +5117,9 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   bred som rutan (*Fit*) eller 1–3×, med formatet och bakgrunden (*Verklig storlek*, nedan, visar den som en C64 gör).
   VICE spelar en `.sid` ur biblioteket med Mimirs spelare (`sidPlayer`, 8.6): init med låten, sedan play varje
   bildruta, en RSID med de avbrott init startar. Högerklick spelar, visar filen, flyttar den till papperskorgen;
-  på en låt öppnar *Open in SidTracker* den i trackern (10.10), vars export lägger sina `.sid` i biblioteket.
+  på en låt öppnar *Open in SidTracker*, också en knapp bredvid spelknapparna (2026-12-28, användaren: "I library/sids
+  lägg till 'open in sidtracker' bland dom andra spel varianterna."), den i trackern (10.10), vars export lägger sina
+  `.sid` i biblioteket. Knappen tar med låten som är vald där: importrutan börjar på den.
 - **Verklig storlek** (2026-12-26, användaren: "När man klickar på en bild i library, så öppnas en förhandsvisning av
   bilden. Jag vill att om man klickar på den ska man se bilden i sin verkliga storlek på en c64. Jag vill också ha en
   emulering av IFLI flimmer om det är en interlace fli."): ett klick på en bitmapps bild i detaljen, eller knappen

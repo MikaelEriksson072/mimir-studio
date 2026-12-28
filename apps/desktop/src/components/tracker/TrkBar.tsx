@@ -423,7 +423,7 @@ function Dialogs() {
     <div className="trk-dialogs" onPointerUp={e => e.stopPropagation()}>
       {dialog === 'info' && <TrkSongInfo />}
       {dialog === 'export' && <TrkExport />}
-      {dialog === 'import' && sid && <TrkImport key={sid.name} name={sid.name} bytes={sid.bytes} />}
+      {dialog === 'import' && sid && <TrkImport key={sid.name} name={sid.name} bytes={sid.bytes} first={sid.song} />}
       {dialog === 'name' && <TrkSongName key={naming} rename={naming === 'rename'} />}
       {dialog === 'remove' && <TrkDialog title="Delete this song?" onClose={closeTrkDialog}>
         <div className="modal-body unsaved-work"><p><b>{name}</b> goes to the Recycle Bin, with its instruments and samples. The other songs of the project stay as they are.</p></div>

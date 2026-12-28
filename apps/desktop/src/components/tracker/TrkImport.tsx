@@ -30,9 +30,10 @@ export function PlayTune({ sid, name, from, song, label, stop }: { sid: Uint8Arr
 /** how exact it came out, in a word that promises no more than the number does */
 const verdict = (e: number): string => (e >= 0.97 ? 'Very close to the original' : e >= 0.9 ? 'Close to the original' : e >= 0.75 ? 'The tune is there, some sounds differ' : e >= 0.5 ? 'Parts of the tune are there' : 'Little of the tune came over');
 
-export function TrkImport({ name, bytes }: { name: string; bytes: Uint8Array }) {
+/** `first`: the song picked before the dialog opened, from 0 (none: the one the tune starts with) */
+export function TrkImport({ name, bytes, first }: { name: string; bytes: Uint8Array; first?: number }) {
   const info = useMemo((): PsidInfo | string => { try { return parsePsid(bytes); } catch (e) { return errorText(e); } }, [bytes]);
-  const [song, setSong] = useState(typeof info === 'string' ? 1 : Math.max(1, info.startSong)), [seconds, setSeconds] = useState(180);
+  const [song, setSong] = useState(typeof info === 'string' ? 1 : first != null && first < info.songs ? first + 1 : Math.max(1, info.startSong)), [seconds, setSeconds] = useState(180);
   const [state, setState] = useState<'ask' | 'work'>('ask'), [made, setMade] = useState<{ song: TrkSong; report: TrkImportReport } | null>(null), [problem, setProblem] = useState<string | null>(null);
   const stop = useRef<AbortController | null>(null), [from, setFrom] = useState(0), [, tick] = useState(0);
   useEffect(() => () => stop.current?.abort(), []);
