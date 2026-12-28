@@ -522,10 +522,11 @@ callouts:
 or from the library is copied into a folder for its kind beside the source (`sprites/`, `charsets/`, `bitmaps/`,
 `screens/`, `music/`, `data/`); a file already in the project is read where it is.
 
-**Where:** **At the caret**, aligned as the VIC needs it, or **At** an address (`* =`); for graphics it is chosen in a map (see
-[Moving graphics in memory](#moving-graphics-in-memory)). Music goes where it is
-made for, or is **moved to another place in memory**, chosen in a map (see [Moving music in memory](#moving-music-in-memory)),
-with `<name>_init` and `<name>_play`. The dialog says when a tune is for two SIDs; see
+**Where:** **Insert** puts graphics at the caret, aligned as the VIC needs it, and music where it is made for. For another
+place, click **Insert at…** beside it (see [Insert at…](#insert-at)). Data, tables, text and fills go **At the caret** or
+**At** an address (`* =`).
+
+Music gets the labels `<name>_init` and `<name>_play`. The dialog says when a tune is for two SIDs; see
 [Playing a .sid from your own code](#playing-a-sid-from-your-own-code). A `.sid` with samples often has no play, and
 `jsr mysong.play` would then crash the program; the comment on the `LoadSid` line says what to call. For a SidTracker song
 with samples it is `jsr mysong.location` and `jsr mysong.location + 3`. A picture gives up to four blocks: the bitmap,
@@ -748,7 +749,7 @@ To insert one: **Insert block** → **Script**, or + on **Scripts in the code**.
 3. Tick the **Outputs** to write and give each its label.
 4. **Where the block goes** says the file and line, and what that line is inside.
 5. **Try it** runs the script and shows the lines it would write without changing the source; **Run and insert** writes
-   them.
+   them. **Insert at…** is there when the script makes graphics first: see [Insert at…](#insert-at).
 
 #### Choosing a script
 
@@ -923,11 +924,31 @@ its script block.
 - **Delete…** takes the block with its label and its `.align` or `* =` line. The `* =` line stays when what follows the
   block is placed by it. When a script block takes its values from the block, the dialog says which.
 
+### Insert at…
+
+Sprites, a charset, a bitmap, a screen and music can be put at a place of your choice as they go in. **Insert at…** at the foot
+of Insert block opens the same window as **⇄ Move…**: the map of the memory as the program has it now, the free places, and
+for graphics how the VIC and `$01` are set there. It is described under [Moving music in memory](#moving-music-in-memory) and
+[Moving graphics in memory](#moving-graphics-in-memory).
+
+1. Choose the kind and its bytes in Insert block, then click **Insert at…**. The map starts at a free place in a bank the program
+   shows now, or for music where the tune is made for.
+2. Pick the place: click or drag in the map, use the arrow keys, type an address, or click a free place.
+3. Click **Insert**. **Back** or Escape returns to Insert block as you left it.
+
+- The block may go in the middle of your code. What comes after it stays where it was, with a `* =` of its own when it needs one.
+  The program is assembled with the block before anything is written, and Ctrl+Z takes it out.
+- Graphics made by a script have as many bytes as the script makes, so it is run first. When it moves graphics you gave it,
+  those are kept right after the block, as `<name>_base`.
+- The kind **Script** has **Insert at…** too, when the first thing the script writes is graphics.
+- When the program does not assemble as it is, the block still goes in at the address, but Mimir cannot keep what follows in its
+  place. The window says so.
+
 ### Moving music in memory
 
 A tune plays only at the address it was made for, and that may be where your graphics or your code are. **⇄ Move…** on the
-line over a block of music, or **Move in memory…** under the inspector's **Type**, moves the player and its data. **Insert
-block** → **Music** → **Moved to another place in memory…** does it as the tune goes in.
+line over a block of music, or **Move in memory…** under the inspector's **Type**, moves the player and its data. [**Insert
+at…**](#insert-at) in Insert block does it as the tune goes in.
 
 <!-- shot: asm-move-music
 setup: an Assembler project with a SidTracker song at $1000, code, a charset, sprites and a screen; Move… over the music, and
@@ -963,7 +984,7 @@ callouts:
 ### Moving graphics in memory
 
 Sprites, a charset, a bitmap and a screen are moved in the same way: **⇄ Move…** on the line over the block, or **Move in
-memory…** under the inspector's **Type**. **Insert block** has the same map when **Where** is **At**. The VIC sees 16 KB at a
+memory…** under the inspector's **Type**. Insert block has the same map under [**Insert at…**](#insert-at). The VIC sees 16 KB at a
 time, a **bank**, and each kind must start at a certain step, so Mimir offers only the places the VIC can show it from.
 
 <!-- shot: asm-move-gfx

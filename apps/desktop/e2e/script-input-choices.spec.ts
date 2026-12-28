@@ -202,7 +202,7 @@ test('the Inspector\'s Script and Insert block show a script\'s bool and its nam
     await expect(dialog.getByRole('group', { name: 'What the script makes' }).getByRole('status', { name: 'The preview' })).toContainText('It makes 4 frames', { timeout: 15_000 });
     await shot(page, 'input-choices-insert');
     await expect(dialog.getByLabel('Name')).toHaveValue('star');
-    await dialog.getByRole('button', { name: 'Insert' }).click();
+    await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(flat, { timeout: 15_000 }).toMatch(/\n\/\/ @script anim_star\d*\n\/\/ @in frames = 4\n\/\/ @in filled = false\n\/\/ @out sprites = star\n/);
   });

@@ -84,6 +84,24 @@ export function asmVicBanks(writes: readonly AsmVicWrite[]): number[] {
   return b.length ? b : [0];
 }
 
+/** the part of a block of `size` bytes at `at` that a line's value shows in the bank `k`: how far into it (null: none) */
+function partShown(w: AsmVicWrite, kind: AsmGfxKind, size: number, k: number, at: Addr): number | null {
+  if (w.value == null || at >> 14 !== k || w.reg === 'dd00') return null;
+  if (kind === 'sprite') { const a = k * 0x4000 + w.value * 64; return w.reg === 'pointer' && w.at >> 14 === k && a >= at && a < at + size ? a - at : null; }
+  if (w.reg !== 'd018') return null;
+  // (bit 3 is the bitmap's; bits 1 and 2 are left 0 with one, and say a charset without)
+  if (kind === 'bitmap' && w.value & 6) return null;
+  const a = k * 0x4000 + (kind === 'screen' ? (w.value >> 4) * 0x400 : kind === 'charset' ? ((w.value >> 1) & 7) * 0x800 : ((w.value >> 3) & 1) * 0x2000);
+  return a >= at && a < at + Math.max(size, 1) ? a - at : null;
+}
+/** Whether the program's lines that set the VIC show graphics at `span`, in a bank it selects. */
+export function asmGfxShown(vfs: Vfs, check: AsmCheck, lang: ScriptLang, kind: AsmGfxKind, span: SidSpan): boolean {
+  const src = check.files.filter(f => typeof vfs[f] === 'string').map(path => ({ path, text: vfs[path] as string })), spans = asmLineSpans(check);
+  const screens = asmBlockMarks(src).marks.flatMap(m => { if (m.kind !== 'screen') return []; let at = 0x10000; for (let l = m.line + 1; l < m.end; l++) at = Math.min(at, spans.get(m.file)?.get(l)?.start ?? 0x10000); return at < 0x10000 ? [at] : []; });
+  const writes = asmVicWrites(check, src, lang, screens), bank = span.start >> 14;
+  return asmVicBanks(writes).includes(bank) && writes.some(w => partShown(w, kind, span.end - span.start, bank, span.start) != null);
+}
+
 /* ---- the move ---- */
 
 /** A block of graphics to move: its lines, its mark, where its bytes are */
@@ -176,16 +194,7 @@ export function asmGfxMove(o: AsmGfxMoveJob): AsmGfxMove {
   });
   const before = asmVicWrites(check, src, lang, [...gfx.filter(g => g.kind === 'screen').map(g => g.at), ...(kind === 'screen' ? [start] : [])]);
   const oldBank = start >> 14, bank = to >> 14, was = asmVicBanks(before);
-  /** the block's part a line's value shows in the bank `k`, when the block is at `at`: how far into it (null: none) */
-  const shows = (w: AsmVicWrite, k: number, at: Addr): number | null => {
-    if (w.value == null || at >> 14 !== k || w.reg === 'dd00') return null;
-    if (kind === 'sprite') { const a = k * 0x4000 + w.value * 64; return w.reg === 'pointer' && w.at >> 14 === k && a >= at && a < at + size ? a - at : null; }
-    if (w.reg !== 'd018') return null;
-    // (bit 3 is the bitmap's; bits 1 and 2 are left 0 with one, and say a charset without)
-    if (kind === 'bitmap' && w.value & 6) return null;
-    const a = k * 0x4000 + (kind === 'screen' ? (w.value >> 4) * 0x400 : kind === 'charset' ? ((w.value >> 1) & 7) * 0x800 : ((w.value >> 3) & 1) * 0x2000);
-    return a >= at && a < at + Math.max(size, 1) ? a - at : null;
-  };
+  const shows = (w: AsmVicWrite, k: number, at: Addr) => partShown(w, kind, size, k, at);
   const wasFor = new Map<AsmVicWrite, number>();
   if (was.includes(oldBank)) for (const w of before) { const off = shows(w, oldBank, start); if (off != null) wasFor.set(w, off); }
 

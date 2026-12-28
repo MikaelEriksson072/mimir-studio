@@ -124,7 +124,9 @@ export const SHOTS: Shot[] = [
         await w.waitFor();
         await w.getByRole('tab', { name: /^Templates/ }).click();
         await w.getByRole('radiogroup', { name: 'Templates in' }).getByRole('radio', { name: 'JavaScript', exact: true }).click();
-        await w.getByRole('radiogroup', { name: 'Category' }).getByRole('radio', { name: /^All/ }).click();
+        // (a short list of one kind has no categories)
+        const all = w.getByRole('radiogroup', { name: 'Category' }).getByRole('radio', { name: /^All/ });
+        if (await all.count()) await all.click();
         await w.locator(`[role="option"][data-name="${name}"]`).dblclick();
         await w.waitFor({ state: 'detached' });
       };
@@ -198,7 +200,7 @@ export const SHOTS: Shot[] = [
       await d.getByLabel('Each colour so many times').fill('2');
       await d.getByRole('radiogroup', { name: 'Effect' }).getByRole('radio', { name: 'Cycle' }).check();
       await d.getByLabel('Name').fill('bar');
-      await d.getByRole('button', { name: 'Insert' }).click();
+      await d.getByRole('button', { name: 'Insert', exact: true }).click();
       await page.getByRole('group', { name: /^Colours / }).waitFor({ timeout: 15_000 });
       // (the caret on the file's last line: the block's lines hidden, its mark and its picture in view)
       await page.locator('.scr-editor .view-lines').first().click();
@@ -231,7 +233,7 @@ export const SHOTS: Shot[] = [
       await d.getByLabel('Each colour so many times').fill('2');
       await d.getByRole('radiogroup', { name: 'Effect' }).getByRole('radio', { name: 'Cycle' }).check();
       await d.getByLabel('Name').fill('bar');
-      await d.getByRole('button', { name: 'Insert' }).click();
+      await d.getByRole('button', { name: 'Insert', exact: true }).click();
       await page.getByRole('group', { name: /^Colours / }).waitFor({ timeout: 15_000 });
       // (the caret on the block's mark: the Inspector has the block and plays it; paused on the fourth frame)
       const player = page.locator('.inspector').getByRole('group', { name: 'The colours played' });
@@ -377,7 +379,7 @@ export const SHOTS: Shot[] = [
       await d.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'Blue bar' }).click();
       await d.getByRole('radiogroup', { name: 'Effect' }).getByRole('radio', { name: 'Cycle' }).check();
       await d.getByLabel('Name').fill('bar');
-      await d.getByRole('button', { name: 'Insert' }).click();
+      await d.getByRole('button', { name: 'Insert', exact: true }).click();
       await page.getByRole('group', { name: /^Colours / }).waitFor({ timeout: 15_000 });
       // (two lines of code that read the table, before the rts)
       await page.locator('.scr-editor .view-line', { hasText: /^\s*rts\s*$/ }).first().click();

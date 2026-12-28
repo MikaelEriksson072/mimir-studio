@@ -2504,7 +2504,7 @@ test('Insert block in the Assembler: sprites from the library as .byte lines, mu
   await expect(dialog.getByLabel('The lines')).toContainText('// @block sprite');
   await expect(dialog.getByLabel('The lines')).toContainText('.byte %00000000, %01111110, %00000000');
   await shot(page, '13-insert-sprite');
-  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(disk, { timeout: 5000 }).toContain('// @block sprite');
   expect(disk()).toContain('        .align $40\n// @block sprite hires\nspr_2000:\n');
@@ -2521,7 +2521,7 @@ test('Insert block in the Assembler: sprites from the library as .byte lines, mu
   await expect(dialog).toContainText('$1000-$103f');
   await expect(dialog.getByRole('radio', { name: /A file of the project, LoadSid/ })).toBeChecked();
   await expect(dialog).toContainText('A copy goes in music/tune.sid');
-  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect.poll(disk, { timeout: 5000 }).toContain('.var tune = LoadSid("music/tune.sid")');
   expect(readFileSync(join(dir, 'music', 'tune.sid'))).toEqual(readFileSync(tune));
   await expect(tree(page).getByRole('treeitem', { name: 'music' })).toBeVisible();
@@ -2535,7 +2535,7 @@ test('Insert block in the Assembler: sprites from the library as .byte lines, mu
   await dialog.getByLabel('How many').fill('64');
   await dialog.getByLabel('Name').fill('table');
   await dialog.getByLabel('Address').fill('$3000');
-  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect.poll(disk, { timeout: 5000 }).toContain('        * = $3000 "table"\n// @block data\ntable:\n        .byte $00, $00, $00, $00, $00, $00, $00, $00\n');
   expect(disk().match(/^ +\.byte \$00, \$00, \$00, \$00, \$00, \$00, \$00, \$00$/gm)).toHaveLength(8);
   await expect(page.locator('.scr-check')).toContainText('Ready');
@@ -2585,7 +2585,7 @@ test('Insert block in the Assembler: data as words and as low/high byte tables (
     await dialog.getByRole('radio', { name: kind, exact: true }).click();
   };
   const insert = async () => {
-    await dialog.getByRole('button', { name: 'Insert' }).click();
+    await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
     await expect(dialog).toHaveCount(0);
   };
   await code.click();
@@ -2596,7 +2596,7 @@ test('Insert block in the Assembler: data as words and as low/high byte tables (
   await expect(dialog.getByRole('radio', { name: 'Empty .word lines to fill in' })).toBeChecked();
   await expect(lines).toContainText('.word $0000, $0000, $0000, $0000, $0000, $0000, $0000, $0000');
   await dialog.getByRole('radio', { name: 'Values typed here' }).check();
-  await expect(dialog.getByRole('button', { name: 'Insert' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Insert', exact: true })).toBeDisabled();
   await dialog.getByRole('textbox', { name: 'Values', exact: true }).fill('start, $1234 70000');
   await expect(dialog.getByRole('alert')).toContainText('"$1234 70000" is not a value');
   await dialog.getByRole('textbox', { name: 'Values', exact: true }).fill('start, $1234\n4096');
@@ -2640,7 +2640,7 @@ test('Insert block in the Assembler: data as words and as low/high byte tables (
   await code.click();
   await open('Text');
   await expect(dialog.getByRole('textbox', { name: 'Text', exact: true })).toBeFocused();
-  await expect(dialog.getByRole('button', { name: 'Insert' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Insert', exact: true })).toBeDisabled();
   await expect(dialog.getByRole('radio', { name: 'Screen codes' })).toBeChecked();
   await expect(dialog.getByRole('radio', { name: 'A 0', exact: true })).toBeChecked();
   await dialog.getByRole('textbox', { name: 'Text', exact: true }).fill('Hello World');
@@ -2724,7 +2724,7 @@ test('Insert block in the Assembler: a table of a curve (drawn as it is chosen, 
     await dialog.getByRole('radio', { name: kind, exact: true }).click();
   };
   const insert = async () => {
-    await dialog.getByRole('button', { name: 'Insert' }).click();
+    await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
     await expect(dialog).toHaveCount(0);
   };
   await code.click();
@@ -4946,7 +4946,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   // a value it cannot read keeps it out, and nothing is run
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('300');
   await expect(dialog.getByRole('alert')).toContainText('the input frames');
-  await expect(dialog.getByRole('button', { name: 'Insert' })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Insert', exact: true })).toBeDisabled();
   await expect(made.getByRole('status', { name: 'The preview' })).toHaveText('Its frames are shown here once its inputs can be read.');
   // the player stays, with no frame (a black picture, its buttons off), as high as with them: nothing under it moves
   await expect(frames.getByRole('status', { name: 'The frame shown' })).toHaveText('Frame –');
@@ -4964,7 +4964,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await frames.getByRole('button', { name: 'Next frame' }).click();
   await expect(frames.getByRole('status', { name: 'The frame shown' })).toHaveText(`Frame ${at % 6 + 1} of 6`);
   await shot(page, '13b-insert-sprite-animation');
-  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(disk, { timeout: 15_000 }).toContain('\n// @script anim_star\n// @in  frames  = 2*3\n// @in  points  = 7\n// @out sprites = star\n// @out count   = star_count\n// @generated ');
   expect(disk()).toContain('        // sprite 5 of 6: 24×21\n');
@@ -5002,7 +5002,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   // Insert while the preview runs again: it is stopped, and the block's own run follows
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('3');
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('4');
-  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect.poll(disk, { timeout: 15_000 }).toContain('\n// @block sprite hires\narrow_base:\n');
   expect(disk()).toContain('\n// @script anim_rotate\n// @in  source  = arrow_base\n// @in  frames  = 4\n// @in  turn    = 180\n// @out sprites = arrow\n// @out count   = arrow_count\n// @generated ');
   expect(disk()).toMatch(/\n\.const arrow_count = \$04 /);
@@ -5030,7 +5030,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await pickScript(pick, 'dice · JavaScript');
   await expect(made.getByRole('status', { name: 'The preview' })).toContainText('The script says: roll ', { timeout: 15_000 });
   const roll = (await made.getByRole('status', { name: 'The preview' }).textContent())!.match(/roll (\d+)/)![1];
-  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect(toast(page, `The script printed: roll ${roll}`)).toBeVisible({ timeout: 15_000 });
   await expect.poll(disk).toContain('\n// @script dice\n');
   await openInspector();
@@ -5042,7 +5042,7 @@ test('Insert block in the Assembler: sprites made by an animation as they go in 
   await expect(made.getByRole('status', { name: 'The preview' })).toContainText('The script says: roll ', { timeout: 15_000 });
   const before = (await made.getByRole('status', { name: 'The preview' }).textContent())!.match(/roll (\d+)/)![1];
   await ins.getByRole('textbox', { name: 'Input frames' }).fill('3');
-  await dialog.getByRole('button', { name: 'Insert' }).click();
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(toast(page, /The script printed: roll \d+/).filter({ hasNotText: `roll ${roll}` })).toBeVisible({ timeout: 15_000 });
   await expect(toast(page, `The script printed: roll ${before}`)).toHaveCount(0);

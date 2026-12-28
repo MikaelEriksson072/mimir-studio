@@ -1,6 +1,6 @@
 /* The place in memory a tune is moved to (spec 10.7, Flytta musiken): the map of the C64's memory (MemoryMap) with the
  * address, the free places it fits in and how it plays where it would be. In the dialog that moves a block of music
- * (AsmMoveMusic) and in Insert block. */
+ * (AsmMoveMusic) and in Insert block's Insert at… (AsmInsertAt). */
 import { h4, type AsmMemoryPart, type SidSpan } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { MemoryMap } from './MemoryMap';
@@ -35,7 +35,7 @@ export function AsmMusicPlace({ place: p, parts, now }: { place: MusicPlace; par
           : typo ? <p className="amp-say warn"><Icon name="warn" size={14} />{typo}.</p>
           : !moving && now ? <p className="amp-say muted">It is at ${h4(p.from)} now. Choose where it is to be.</p>
           : spot?.problem ? <p className="amp-say warn"><Icon name="warn" size={14} />{spot.problem}.</p>
-          : !moving ? null
+          : !moving ? <p className="amp-say ok"><Icon name="check" size={14} />It is made for ${h4(p.from)}, and nothing of the program is there: it plays there as it is.</p>
           : p.moved ? <p className={cx('amp-say', p.moved.check.same ? 'ok' : 'warn')}><Icon name={p.moved.check.same ? 'check' : 'warn'} size={14} />{movedText(p.moved, m.songs.length)}</p>
           : <p className="amp-say"><span className="spinner" aria-hidden />It is played at ${h4(p.to!)} and compared…{pct}</p>}
         {spot && !spot.problem && moving && spot.notes.map(n => <p key={n} className="amp-say warn"><Icon name="warn" size={14} />{n}</p>)}

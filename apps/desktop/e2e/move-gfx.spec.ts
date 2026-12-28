@@ -168,20 +168,24 @@ test('graphics moved in memory: where the VIC can show them, its registers, the 
     await page.keyboard.press('Escape');
     await expect(b).toBeHidden();
   });
-  await test.step('Insert block: At shows the same map', async () => {
+  await test.step('Insert block: Insert at… is the same window', async () => {
     await page.locator('.scr-editor .inputarea').focus();
     await page.keyboard.press('Control+End');
     await page.getByRole('button', { name: 'Insert block' }).click();
     const i = page.getByRole('dialog', { name: 'Insert block' });
     await i.getByRole('radio', { name: 'Sprites', exact: true }).click();
     await i.getByRole('radio', { name: 'Empty .byte lines to fill in' }).check();
-    await i.getByRole('radio', { name: 'At', exact: true }).check();
-    await i.getByRole('group', { name: 'Free places the VIC can show it from' }).getByRole('button', { name: /bank 1/ }).first().click();
-    await expect(i.getByRole('textbox', { name: 'Address' })).toHaveValue('$4040');
-    await expect(i.getByRole('status', { name: 'What the place is' })).toContainText('VIC bank 1');
-    await expect(i.getByLabel('The lines', { exact: true })).toContainText('* = $4040');
+    await i.getByRole('button', { name: 'Insert at…' }).click();
+    const w = page.getByRole('dialog', { name: 'Insert the sprites sprite at…' });
+    // (the first free place in the bank the program shows; the VIC shows sprites there once their pointers say so)
+    await expect(at(w)).toHaveValue('$0840');
+    await w.getByRole('group', { name: 'Free places the VIC can show it from' }).getByRole('button', { name: /bank 1/ }).first().click();
+    await expect(at(w)).toHaveValue('$4040');
+    await expect(status(w)).toContainText('VIC bank 1');
+    await expect(w.getByLabel('What changes')).toContainText('The block goes in with a * = $4040');
     await shot(page, 'insert-gfx-at');
-    await i.getByRole('button', { name: 'Insert', exact: true }).click();
+    await w.getByRole('button', { name: 'Insert', exact: true }).click();
+    await expect(i).toBeHidden();
     await expect.poll(disk).toContain('* = $4040');
     await expect(page.locator('.scr-check')).toContainText('Ready');
   });

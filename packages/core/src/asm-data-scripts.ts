@@ -181,7 +181,7 @@ export function asmDataWrap(text: string, file: string, markLine: number, script
   if (data?.lines.length) next.splice(data.at - 1 + head.length + 1, 0, ...data.lines);
   const wrapped = next.join(nl), block = asmScriptBlocks([{ path: file, text: wrapped }]).blocks.find(b => b.line === own.from);
   if (!block) return { problem: 'the script block could not be read back' };
-  return { text: wrapped, from: own.from, to: mark.end, block, output: output.name, label, outs, base: [], kept: data?.label ?? null, ins, data };
+  return { text: wrapped, from: own.from, to: mark.end, block, output: output.name, label, outs, base: [], after: null, kept: data?.label ?? null, ins, data };
 }
 
 /**

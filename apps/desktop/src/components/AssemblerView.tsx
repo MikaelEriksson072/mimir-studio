@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProp
 import { create } from 'zustand';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
-import { type ScriptBlockRemoval, asmGfxBlock, asmGfxMove, asmVicBanks, asmVicWrites, isAsmGfxKind, type AsmGfxBlock, asmMemoryParts, asmMusicMove, asmMusicSource, type AsmMemoryPart, type AsmMusicMove, asmBlockCopy, asmBlockCopyName, asmStartCall, isPictureFile, PICTURE_INFO, pictureFileFormat, pictureFileMode, pictureFromData, writePicture, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockLines, attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { type ScriptBlockRemoval, asmGfxBlock, asmGfxMove, isAsmGfxKind, type AsmGfxBlock, asmMusicMove, asmMusicSource, type AsmMemoryPart, type AsmMusicMove, asmBlockCopy, asmBlockCopyName, asmStartCall, isPictureFile, PICTURE_INFO, pictureFileFormat, pictureFileMode, pictureFromData, writePicture, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockLines, attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
 import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockCopy, scriptBlockCopyName, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockChainRetake, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_MADE_KINDS, ASM_MADE_OF, asmDataShape, asmDataSwitch, asmDataWrap, asmGfxSeries, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, blockTakesFrom, dataScriptStarter, dataSource, gfxScriptStarter, isBlockGfx, madeSpecFits, madeSpecMoves, madeWords, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockPrepare, scriptBlockScripts, type AsmDataKept, type AsmDataKind, type AsmGfxStep, type AsmMadeKind, type BlockInputInfo, type ScriptBlockJob, type ScriptBlockSpec } from '@mimir/core';
@@ -25,6 +25,7 @@ import { AsmDeleteBlock } from './AsmDeleteBlock';
 import { AsmMoveMusic } from './AsmMoveMusic';
 import { AsmMoveGfx } from './AsmMoveGfx';
 import { GFX_THE } from '../lib/gfx-place';
+import { programMemory } from '../lib/program-memory';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { asmSnapshotStart, buildHash, pickedSids, programSids, viceArgsWithSids, type AsmSnapshotStart } from '@mimir/core';
 import { sidsNamed } from '../lib/c64-sids';
@@ -4058,23 +4059,20 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (!mark && !byScript) { toast('There is no block to move on that line any more', 'info'); return; }
     if (mark?.kind === 'music' && asmScriptBlockAt(asmScriptBlocks(world.files).blocks, file, line)) { toast('A script writes this music: take the script away (the Inspector\'s Script → No script) to move it', 'warn'); return; }
     if (!c?.ok) { const p = c?.problems[0]; toast(`The program has to assemble for its memory to be known${p ? `: ${p.msg} (${p.file} line ${p.line})` : ''}`, 'warn'); return; }
-    // (the memory the code uses as it runs, and the VIC banks it shows, are known when the window's analysis is of this program)
-    const A = useAsmLink.getState().analysis, same = !!A && c.asm.written.every((w, a) => !w || A.mem[a] === c.asm.mem[a]);
     if (mark?.kind !== 'music') {
       const g = asmGfxBlock(vfs, c, lang, file, line);
       openFile(file, { line, soft: true });
       if ('problem' in g) { toast(`The block cannot be moved: ${g.problem[0].toLowerCase()}${g.problem.slice(1)}`, 'warn'); return; }
       let label = '';
       for (const [n, a] of c.names) if (a === g.span.start && (!label || n.length < label.length)) label = n;
-      setGfxMoveAsk({ world, vfs, check: c, g, name: `${GFX_THE[g.kind].slice(4)}${label ? ` ${label}` : ''}`, parts: asmMemoryParts(c, world.files, same ? A : null, { file, from: g.b.from, to: g.b.to }),
-        shown: same && A.vic.banks.size ? [...A.vic.banks].sort() : asmVicBanks(asmVicWrites(c, world.files, lang)) });
+      setGfxMoveAsk({ world, vfs, check: c, g, name: `${GFX_THE[g.kind].slice(4)}${label ? ` ${label}` : ''}`, ...programMemory(world, lang, { file, from: g.b.from, to: g.b.to }) });
       return;
     }
     const b = asmBlockLines(now[file], mark, lang);
     openFile(file, { line, soft: true });
     if ('problem' in b) { toast(b.problem, 'warn'); return; }
     const called = asmBlockCopy(world, b, asmBlockCopyName(world, b)).names[0]?.from;
-    setMoveAsk({ world, vfs, check: c, b, name: `music${called ? ` ${called.replace(/_(?:init|play)$/, '')}` : ''}`, parts: asmMemoryParts(c, world.files, same ? A : null, { file, from: b.from, to: b.to }) });
+    setMoveAsk({ world, vfs, check: c, b, name: `music${called ? ` ${called.replace(/_(?:init|play)$/, '')}` : ''}`, parts: programMemory(world, lang, { file, from: b.from, to: b.to }).parts });
   };
   const moveBlock = async (r: { texts: Record<string, string>; file?: AsmMusicMove['file'] }, to: Addr) => {
     const k = moveAsk ? { world: moveAsk.world, name: moveAsk.name, own: moveAsk.b.mark.file, many: false } : gfxMoveAsk ? { world: gfxMoveAsk.world, name: gfxMoveAsk.name, own: gfxMoveAsk.g.b.mark.file, many: gfxMoveAsk.g.kind === 'sprite' } : null, monaco = monacoRef.current;
@@ -4363,10 +4361,10 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
    *  block's run when its key (blockRunKey: the script, the inputs as the block reads them, block.room) is the same;
    *  `more`: the scripts that go on with what it made, in series, each with the inputs typed for it there (Insert
    *  block's Then): the block goes in calling them all, wired as the Inspector's Then wires them (asmGfxSeries).
-   *  `reads`: the file it imports, not read yet maybe.
+   *  `reads`: the file it imports, not read yet maybe; `placed`: it was put at an address just now (Insert at…).
    *  A block that is no graphics: what it has goes to the script, and is kept after it as <label>_base (asmDataWrap),
    *  also when the script it had took nothing in and this one does (asmDataSwitch). */
-  const attachGfxScript = async (file: string, markLine: number, gfx: AsmMadeKind, s: BlockScript, what: string, inserted = false, given: Readonly<Record<string, string>> = {}, ran: AsmPreviewRan | null = null, more: readonly AsmGfxStep[] = [], reads: Vfs = {}) => {
+  const attachGfxScript = async (file: string, markLine: number, gfx: AsmMadeKind, s: BlockScript, what: string, inserted = false, given: Readonly<Record<string, string>> = {}, ran: AsmPreviewRan | null = null, more: readonly AsmGfxStep[] = [], reads: Vfs = {}, placed = false) => {
     if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
     if (!main) { toast('There is no main file yet: what the script makes cannot be checked in the program', 'warn'); return; }
     const n = blockNow(reads), text0 = n.texts[file] ?? '', m = models.current[file], cm = lang === '64tass' ? ';' : '//', many = madeWords(gfx).many;
@@ -4380,7 +4378,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     };
     if (!m || m.isDisposed()) return;
     const inside = asmScriptBlockAt(asmScriptBlocks(n.files).blocks, file, markLine);
-    let job: ScriptBlockJob, vfs = n.vfs, made = n.check, label: string, swap: { from: number; to: number; before?: string[] } | undefined, wrap: AsmLineEdit[] | null = null, kept: string | null = null, data: AsmDataKept | null = null;
+    let job: ScriptBlockJob, vfs = n.vfs, made = n.check, label: string, swap: { from: number; to: number; before?: string[] } | undefined, wrap: AsmLineEdit[] | null = null, kept: string | null = null, data: Pick<AsmDataKept, 'at' | 'lines'> & Partial<AsmDataKept> | null = null;
     if (inside) {
       const r = isBlockGfx(gfx) ? { data: null, text: text0, ...asmGfxSwitch(inside, n.world, s, gfx, findScript(inside.script)) } : asmDataSwitch(text0, inside, markLine, gfx, s, findScript(inside.script), n.world, sources);
       if ('problem' in r) { toast(upFirst(r.problem), 'warn'); return; }
@@ -4402,11 +4400,12 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
         label = c.label;
       }
     } else {
-      const w = isBlockGfx(gfx) ? { data: null, ...asmGfxWrap(text0, file, markLine, s, n.world, given) } : asmDataWrap(text0, file, markLine, s, n.world, sources, given);
+      const w = isBlockGfx(gfx) ? { data: null, ...asmGfxWrap(text0, file, markLine, s, n.world, given, placed) } : asmDataWrap(text0, file, markLine, s, n.world, sources, given);
       if ('problem' in w) { toast(`The block was not given ${what}: ${w.problem}`, 'warn'); return; }
       // (the program as it is with the script block's comments around the block: its lines are where they will be)
       job = scriptBlockJob(withText(w.text).world, w.block, s);
-      data = w.data;
+      // (the graphics it moves, of a block at an address of its own: after it, as data is)
+      data = w.data ?? w.after;
       label = w.label; swap = { from: w.from, to: w.to, before: w.base }; kept = w.kept;
       let head = w.text.split(/\r?\n/).slice(w.from - 1, w.block.head);
       if (more.length) {
@@ -4506,13 +4505,15 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   };
   /** A block Insert block made put in above the caret's line, its file (of the project) written first. A block
    *  a script makes (`b.script`) goes above the script block the caret is in, when it is in one (`into.sb.at`),
+   *  as one Insert at… has a place for does (`placed`: the program was assembled with it there),
    *  and is given the script and run as the Inspector's Script does it: the block and the script's lines one step to
    *  undo, the caret on its graphics (the Inspector shows its inputs and frames). */
-  const insertBlock = async (b: AsmBlockInsert, into: { path: string; side: boolean; sb?: { at: number } | null }): Promise<boolean> => {
+  const insertBlock = async (b: AsmBlockInsert, into: { path: string; side: boolean; sb?: { at: number; text: string } | null }): Promise<boolean> => {
     const p = into.path, e = into.side ? ed2.current : ed.current, monaco = monacoRef.current, m = p ? models.current[p] : null;
     if (!p || !e || !monaco || !m || e.getModel() !== m) { toast('The source is not open any more', 'warn'); return false; }
     if (b.script && dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return false; }
     if (b.script && blockRunning.current) { toast('A script block is running: wait for it', 'info'); return false; }
+    if (b.placed && into.sb && m.getValue() !== into.sb.text) { toast('The source has changed since: nothing was put in. Try again', 'warn'); return false; }
     setBlockAsk(null);
     // its file first (the check reads it), then the lines
     if (b.file) {
@@ -4521,7 +4522,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       catch (err) { toast(`${f.path} was not written: ${errorText(err)}`, 'err'); return false; }
       await relist();
     }
-    const line = Math.min(b.script && into.sb ? into.sb.at : e.getPosition()?.lineNumber ?? m.getLineCount(), m.getLineCount());
+    const line = Math.min((b.script || b.placed) && into.sb ? into.sb.at : e.getPosition()?.lineNumber ?? m.getLineCount(), m.getLineCount());
     // an empty line before it and after it, where the lines next to it have text
     const before = line > 1 && m.getLineContent(line - 1).trim() ? '\n' : '', after = m.getLineContent(line).trim() ? '\n' : '';
     e.pushUndoStop();
@@ -4538,7 +4539,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       const g = of(b.script.pick), then = (b.script.then ?? []).map(x => ({ g: of(x.pick), ins: x.ins }));
       const all = g && then.every(x => x.g);
       const what = g ? (then.length ? `the scripts ${[g.script.name, ...then.map(x => x.g?.script.name ?? '')].join(' → ')}` : g.what) : '';
-      try { if (g && all && k >= 0) await attachGfxScript(p, line + (before ? 1 : 0) + k, sgfx, g.script, what, true, b.script.ins, then.length ? null : b.script.ran ?? null, then.map(x => ({ script: x.g!.script, ins: x.ins })), b.script.reads); }
+      try { if (g && all && k >= 0) await attachGfxScript(p, line + (before ? 1 : 0) + k, sgfx, g.script, what, true, b.script.ins, then.length ? null : b.script.ran ?? null, then.map(x => ({ script: x.g!.script, ins: x.ins })), b.script.reads, b.placed); }
       finally { if (!m.isDisposed()) m.pushStackElement(); }
       return true;
     }

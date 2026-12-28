@@ -48,6 +48,8 @@ export interface AsmGfxWrap {
   /** the lines that go before the script block (empty: none): the graphics drawn in the block, kept as `kept` for a
    *  script that moves graphics it is given, and an empty line */
   base: string[];
+  /** (`placed`: they go after the script block instead, so that what it makes is at the block's address) */
+  after: { at: number; lines: string[] } | null;
   kept: string | null;
   /** the inputs the head gives (those given, the kept graphics, and multicolor when the block's mark says it) */
   ins: Record<string, string>;
@@ -76,9 +78,11 @@ const alignOf = (t: string): number | null => { const m = ALIGN.exec(t); if (!m)
  * block's lines are still the hand's, not the script's (scriptBlockRun with the block writes the script's in their
  * place). `given`: inputs the head gives besides (Insert block's fields: frames = 8), those the script declares and
  * that are not empty; the graphics kept for a script that moves them, and their multicolor, are the block's own and
- * go before them. `problem`: the block cannot have a script (what to do is said).
+ * go before them. `placed`: the block was given its address just now (Insert at…), and
+ * what the script makes is to be there: the graphics kept go after it. `problem`: the block cannot have a script (what to
+ * do is said).
  */
-export function asmGfxWrap(text: string, file: string, markLine: number, script: BlockScript, world: BlockWorld, given: Readonly<Record<string, string>> = {}): AsmGfxWrap | { problem: string } {
+export function asmGfxWrap(text: string, file: string, markLine: number, script: BlockScript, world: BlockWorld, given: Readonly<Record<string, string>> = {}, placed = false): AsmGfxWrap | { problem: string } {
   const lines = text.split(/\r?\n/), nl = /\r\n/.test(text) ? '\r\n' : '\n', cm = langIs(world.lang) === '64tass' ? ';' : '//';
   const mark = asmBlockMarks([{ path: file, text }]).marks.find(m => m.line === markLine);
   const gfx = mark ? ASM_GFX_OF[mark.kind] : undefined;
@@ -124,11 +128,13 @@ export function asmGfxWrap(text: string, file: string, markLine: number, script:
     if (mc && mark.props.mc === true) ins[mc.name] = 'true';
   }
   const head = scriptBlockHeadLines({ world, script, ins, outs: ordered });
-  const next = [...lines.slice(0, from - 1), ...base, ...head, ...lines.slice(from - 1, mark.end), `${cm} @endscript`, ...lines.slice(mark.end)];
+  const after = placed && base.length ? { at: mark.end + 1, lines: ['', ...base.slice(0, -1)] } : null;
+  if (after) base = [];
+  const next = [...lines.slice(0, from - 1), ...base, ...head, ...lines.slice(from - 1, mark.end), `${cm} @endscript`, ...(after?.lines ?? []), ...lines.slice(mark.end)];
   const wrapped = next.join(nl);
   const block = asmScriptBlocks([{ path: file, text: wrapped }]).blocks.find(b => b.line === from + base.length);
   if (!block) return { problem: 'the script block could not be read back' };
-  return { text: wrapped, from, to: mark.end, block, output: output.name, label, outs: ordered, base, kept, ins };
+  return { text: wrapped, from, to: mark.end, block, output: output.name, label, outs: ordered, base, after, kept, ins };
 }
 
 /** The input a script takes graphics of a kind in, to move them (a sprite turned round): its first input of that

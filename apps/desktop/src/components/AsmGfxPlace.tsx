@@ -1,7 +1,7 @@
 /* The place in memory sprites, a charset, a bitmap or a screen are put at (spec 10.7, Flytta grafiken): the map of the C64's
  * memory (MemoryMap) with the VIC's banks and where it can show them from, the address, the free places, and how $dd00,
  * $d018, the sprites' pointers and $01 are set for the place chosen, as a table and as lines to copy. In the dialog that
- * moves a block (AsmMoveGfx) and in Insert block, which has the address in a field of its own (`field` false). */
+ * moves a block (AsmMoveGfx) and in Insert block's Insert at… (AsmInsertAt). */
 import { useEffect, useMemo, useState } from 'react';
 import { ASM_GFX_RULE, asmGfxRooms, asmVicCode, asmVicSetup, h4, type Addr, type AsmGfxKind, type AsmMemoryPart, type ScriptLang, type SidSpan } from '@mimir/core';
 import { GFX_KEYS, GFX_THE, gfxPlaceAt, gfxSpot, gfxStep, UNDER_SAID, vicRows, vicWithText } from '../lib/gfx-place';
@@ -19,10 +19,9 @@ export interface AsmGfxPlaceProps {
   parts: readonly AsmMemoryPart[]; shown: readonly number[];
   /** where the block is now (null: it is not in the program yet) */
   now: SidSpan | null;
-  field?: boolean;
 }
 
-export function AsmGfxPlace({ kind, size, mc, lang, text, onText, parts, shown, now, field = true }: AsmGfxPlaceProps) {
+export function AsmGfxPlace({ kind, size, mc, lang, text, onText, parts, shown, now }: AsmGfxPlaceProps) {
   const to = placeOf(text), rooms = useMemo(() => asmGfxRooms(kind, size, parts), [kind, size, parts]);
   const spot = useMemo(() => (to != null ? gfxSpot(kind, size, to, parts) : null), [kind, size, to, parts]), moving = !now || to !== now.start, bad = !!spot?.problem;
   const put = (a: Addr) => onText(`$${h4(a)}`), the = GFX_THE[kind], many = kind === 'sprite', the1 = the.replace('the ', '');
@@ -32,7 +31,7 @@ export function AsmGfxPlace({ kind, size, mc, lang, text, onText, parts, shown, 
       <MemoryMap what={the} kind={kind} grid={ASM_GFX_RULE[kind].align} parts={parts} now={now} spot={spot && moving ? spot.area : null} bad={bad} value={to} keys={GFX_KEYS[kind]}
         vic={{ bank: to == null ? null : to >> 14, shown, can: rooms }} onPick={a => put(gfxPlaceAt(kind, size, a))} onStep={(x, y) => { put(gfxStep(kind, size, to ?? now?.start ?? 0x2000, x, y)); }} />
       <div className="amp-choose">
-        {field && <label className="field"><span>Begin{many ? '' : 's'} at</span><input className={cx('mono', (to == null || (bad && moving)) && 'bad')} aria-label="Begins at" value={text} spellCheck={false} onChange={e => onText(e.target.value)} /></label>}
+        <label className="field"><span>Begin{many ? '' : 's'} at</span><input className={cx('mono', (to == null || (bad && moving)) && 'bad')} aria-label="Begins at" value={text} spellCheck={false} onChange={e => onText(e.target.value)} /></label>
         <div className="amp-rooms" role="group" aria-label="Free places the VIC can show it from">
           <span className="amp-rooms-head">{rooms.length ? `Free places the VIC can show ${many ? 'them' : 'it'} from` : `The program leaves no free place the VIC can show ${many ? 'them' : 'it'} from`}</span>
           {rooms.map(r => <button key={r.start} type="button" className={cx('amp-room', moving && !bad && spot && spot.area.start >= r.start && spot.area.start < r.end && 'on')} onClick={() => put(r.to)}

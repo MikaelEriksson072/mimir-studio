@@ -6394,8 +6394,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - **Flytta musiken** (2026-12-28). Användaren: "I assembler/music block, låt användaren re-allocate musiken. musike
     spelaren och data ändrar minnesområde. Samtidigt som man väjer ett ny minnes område, så ska användaren se en
     minneskarta hur datan ligger i minnet just nu. Så man ser vad det är ledigt just nu." Linsen över ett markerat
-    musikblock utan skript har **⇄ Move…** före Copy…, Inspektorns Type har **Move in memory…**, och Insert block → Music
-    har **Where**: där låten är gjord för, eller flyttad. Alla tre har samma karta (`AsmMusicPlace`).
+    musikblock utan skript har **⇄ Move…** före Copy…, Inspektorns Type har **Move in memory…**, och Insert block
+    har **Insert at…** (se *Insert at…* nedan). Alla tre har samma karta (`AsmMusicPlace`).
     - **Kartan** är C64:ans 64 KB, 4 KB per rad och en ruta per sida (256 bytes): blocken i sina sorters färger, övrig kod,
       minne som koden läser eller skriver när den kör fast programmet inte har bytes där (ur fönstrets analys, när den är av samma program;
       en indexerad operand räknas som 256 bytes), ROM:arna, I/O och $0000–$07ff skrafferade, musiken nu streckad och den nya platsen
@@ -6419,7 +6419,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   - **Flytta grafiken** (2026-12-28). Användaren, med en bild av musikens karta: "skapa samma minnes hantering till sprite, char,bitmap och
     screens. Samma minnes bild, och du skall kunna välja en placering i minnet. En kontroll görs vart i minnet som är ledigt/möjligt att
     placera respektive. Du skall även visa hur vic/bank adresser/$01 skall vara satta för varje val." Block av sprites, charset, bitmap och
-    screen har **⇄ Move…** i linsen, **Move in memory…** i Inspektorn och kartan i Insert block när **Where** är **At**. Kartan är musikens (`MemoryMap`).
+    screen har **⇄ Move…** i linsen, **Move in memory…** i Inspektorn och kartan i Insert block under **Insert at…**. Kartan är musikens (`MemoryMap`).
     - **Kartan** visar även VIC:ens fyra banker till höger med sina $dd00-bitar, vilken bank programmet visar nu, var VIC:en ser teckenrommet
       ($1000–$1fff, $9000–$9fff), och de platser som både är lediga och möjliga tonade i sortens färg.
     - **Kontrollen** (core `asm-gfx-place.ts`): sprites på jämna $40, screen $400, charset $800, bitmap $2000; inte i teckenrommet, inte över
@@ -6435,6 +6435,20 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Mina val, inte användarens ord: skriptens block, raderna som ändras och de som bara listas, en knapp per bitmapplats, och att Insert block varnar men inte
     hindrar. Test: core `asm-gfx-move.test.ts` (registren för varje plats mot Mimirs VIC), `asm-gfx-move.integration.test.ts` (alla fyra
     sorter i alla fyra banker, under ROM och I/O: Kick Assembler och 64tass bygger samma bytes, och VICE visar samma bild som före flytten), desktop `gfx-place.test.ts`, e2e `move-gfx.spec.ts`.
+  - **Insert at…** (2026-12-28). Användaren: "Jag vill ha samma minnes val funktion när man väljer insert block från början(inte bara som move),
+    du ska kunna välja 'insert at..' och samma dialog som öppnas när man väljer Move. (detta på alla block som har move)." Insert block har
+    knappen **Insert at…** bredvid **Insert** för sprites, charset, bitmap, screen och musik, och slaget Script har den när det första skriptet
+    skriver är grafik (de block som har Move…). Den öppnar Moves fönster (`AsmInsertAt.tsx` med `AsmGfxPlace` och `AsmMusicPlace`) över
+    Insert block; **Back** och Escape går tillbaka till Insert block som det var.
+    - Kartan börjar på den första lediga platsen i en bank som programmet visar, annars den första lediga; för musik där låten är gjord för.
+    - **Källan** (core `asm-insert-at.ts`): blocket får sitt `* =` ovanför markörens rad. Det som följer får ett eget `* =` bara när det annars
+      hade flyttat sig. Programmet assembleras med blocket innan något skrivs, och resten av bytesen ska vara desamma på samma adresser. Går raden inte
+      att placera (i ett makro, i en del som inte assembleras) sägs det. Ett program som inte assemblerar får blocket på adressen utan den kontrollen, och det sägs.
+    - Grafik som ett skript gör: storleken är den som förhandsvisningens körning gav. Grafiken som ett skript flyttar läggs då efter blocket
+      (`<namn>_base`), inte före, så att det skriptet gör hamnar på adressen. Slaget Script körs, och körs om på platsen när den är vald.
+    - *At* med adressfält finns kvar för data, tabell, text och fill, som inte har Move….
+    Mina val, inte användarens ord: att kartorna som låg i Insert blocks *Where* ersattes av fönstret, startplatsen, att det som följer ligger kvar, och var
+    skriptets original läggs. Test: core `asm-insert-at.test.ts`, e2e `insert-at.spec.ts`, `move-gfx.spec.ts`, `move-music.spec.ts`.
   - **Till biblioteket** (2026-12-22). Användaren, med bilder av linsen och *Scripts in the code*: "I bild 1, lägg till
     add to library mellan copy och delete. Bild 2, om man höger klickar kommer en meny upp, lägg till add to library
     där." Och när båda sparade resultatet: "vi kan göra så att höger klicka i vänstra panelen, där sparar man skriptet i

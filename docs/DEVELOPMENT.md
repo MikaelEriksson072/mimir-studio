@@ -1953,8 +1953,13 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     (which places each kind can have, `asmVicSetup` for the registers, `asmVicCode` for the lines to copy); `asm-gfx-move.ts` finds
     the lines that set the VIC (`asmVicWrites`) and changes the block, with the helpers it shares with `asm-music-move.ts`.
     `MemoryMap.tsx` is the map for both, `AsmGfxPlace.tsx` the choice of a place with the registers beside it (Move and Insert
-    block). A line with a number is changed only within a bank: over to another one, $dd00 and all else shown change too, and those
+    at…). A line with a number is changed only within a bank: over to another one, $dd00 and all else shown change too, and those
     lines are listed. `asm-gfx-move.integration.test.ts` compares VICE's picture before and after for every bank.
+96. Insert at… (spec 10.7): `AsmInsertAt.tsx` is Move's window for a block that is not in the program yet, opened over Insert block by
+    `AsmBlockDialog.tsx` and `AsmScriptBlock.tsx`. `asm-insert-at.ts` tries the block's lines bare first, and only when the rest of the program
+    moves does it add a `* =` after them, with the address a probe label there has. `lib/program-memory.ts` reads the memory and the VIC banks
+    for both windows. `AsmBlockInsert.placed` makes `insertBlock` use the line the program was checked with, and `asmGfxWrap`'s `placed`
+    puts the graphics a script moves after its block; the Inspector's Script still puts them before it.
 
 ## Roadmap
 

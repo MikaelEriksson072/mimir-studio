@@ -101,7 +101,7 @@ test('Insert block in the Assembler: a colour table made by sight (a ramp, the p
     await dialog.getByRole('radio', { name: 'A block of the script colortable' }).check();
     await dialog.getByLabel('Name').fill('bar');
     await shot(page, 'color-table-insert');
-    await dialog.getByRole('button', { name: 'Insert' }).click();
+    await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(toast(page, /^Inserted the colour table of the script colortable/)).toBeVisible();
     await expect.poll(disk, { timeout: 5000 }).toContain('// @script colortable\n// @in  colors  = [6, 14, 3, 1, 3, 14, 6]\n// @in  effect  = "cycle"\n// @in  stretch = 2\n// @out frames  = bar\n// @out size    = bar_size\n// @out count   = bar_count\n');

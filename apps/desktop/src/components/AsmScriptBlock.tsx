@@ -10,19 +10,24 @@
  * goes on with what the one before it gave: each of its inputs takes an output of a script before it (or an input of
  * one, as it was given), or is given a value of its own. The outputs are the last script's. The scripts are drawn as
  * the Inspector draws a block's (Färg och steg; AsmGfxScript.tsx): a framed step each, numbered, in a colour of its own,
- * with what goes from one to the next on the line between them; the outputs are framed in the last script's colour. */
+ * with what goes from one to the next on the line between them; the outputs are framed in the last script's colour.
+ * A new block whose script makes graphics first has Insert at…, as Insert block's own kinds have (AsmInsertAt.tsx): the
+ * script is run, for how many bytes it makes, and is run again with the block at the place that is chosen. */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BLOCK_NUMBER_FUNCS, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, blockChainMulticolor, blockChainSources, blockChainFeeds, blockChainRetake, blockChainTakes, blockChoiceOf, blockChoices, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
+  asmBlockMarks, asmInsertAt, asmInsertOpen, BLOCK_NUMBER_FUNCS, isAsmGfxKind, type AsmGfxKind, type AsmInsertAt as Placed, COLORTABLE_JS, COLORTABLE_PY, COLOR_EFFECTS, COLOR_TABLE_DEFAULTS, JS_TEMPLATES, PY_TEMPLATES, asmWithin, blockChainMulticolor, blockChainSources, blockChainFeeds, blockChainRetake, blockChainTakes, blockChoiceOf, blockChoices, colorTableFrames, colortableFits, type ColorTable, h4, scriptBlockEdited, scriptBlockLabel, scriptBlockPrepare, scriptBlockRun, scriptBlockSpec,
   type AsmScriptBlock, type BlockInputInfo, type BlockPort, type BlockScript, type BlockStep, type BlockWorld, type ScriptBlockJob, type ScriptBlockPlan, type ScriptBlockPrepared, type ScriptBlockRan, type ScriptBlockSpec, type ScriptLang, type ScriptTemplate, type Vfs, madeWords,
 } from '@mimir/core';
 import type { ReactNode } from 'react';
 import { Icon } from '../lib/icons';
 import { ColorFramesPreview, ColorTableEditor } from './AsmColorTable';
+import { AsmInsertAt } from './AsmInsertAt';
 import { StepHead, StepLink, TypeWord, hue, hueFrom } from './AsmGfxScript';
 import { InputChoice } from './InputChoice';
 import { ScriptPickButton, ScriptPicker } from './ScriptPicker';
 import { codeWord, ownPick, scriptPickInfo, templatePick, type ScriptPick } from '../lib/scriptpick';
+import { GFX_THE } from '../lib/gfx-place';
+import { programMemory } from '../lib/program-memory';
 import { cx, errorText } from '../lib/util';
 
 /** a script a block can call: the project's own, or the library's */
@@ -245,18 +250,19 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
   useEffect(() => () => { alive.current = false; }, []);
   const fresh = ran && ran.key === key ? ran : null;
   const edited = !!block && scriptBlockEdited(host.text, block);
+  /** the job's scripts run (in series: each in its turn; what they print is said with whose it is) */
+  const runJob = (j: ScriptBlockJob, sources: AsmScriptBlockHost['sources'], prints: string[], notes: string[]) => scriptBlockRun(j, sources, async (inputs, prep, step) => {
+    const x = await host.run(step.script, inputs, step.outputs, prep.room?.bytes ?? null);
+    if (step.index === 0) { prints.length = 0; notes.length = 0; }
+    prints.push(...(x.prints ?? []).map(l => (step.of > 1 ? `${step.script.name}: ${l}` : l))); notes.push(...(x.notes ?? []));
+    return x;
+  });
   const runIt = async (): Promise<ScriptBlockPlan | null> => {
     if (!job || !script || busy) return null;
     setBusy(true);
     const prints: string[] = [], notes: string[] = [];
     try {
-      // (scripts in series: each in its turn; what they print is said with whose it is)
-      const r = await scriptBlockRun(job, host.sources, async (inputs, prep, step) => {
-        const x = await host.run(step.script, inputs, step.outputs, prep.room?.bytes ?? null);
-        if (step.index === 0) { prints.length = 0; notes.length = 0; }
-        prints.push(...(x.prints ?? []).map(l => (step.of > 1 ? `${step.script.name}: ${l}` : l))); notes.push(...(x.notes ?? []));
-        return x;
-      });
+      const r = await runJob(job, host.sources, prints, notes);
       if (!alive.current) return null;
       setRan({ key, plan: r.plan, prints, notes, runs: r.runs });
       return r.plan;
@@ -270,6 +276,34 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     if (edited && !over) return;
     const plan = fresh?.plan.ok ? fresh.plan : await runIt();
     if (plan?.ok && alive.current) onApply(plan, what());
+  };
+
+  // Insert at…: a new block that has graphics first, at a place chosen in the map (Move… moves such a block too)
+  const firstOut = lastSpec?.outputs.find(o => !off.has(o.name) && o.type.kind !== 'num') ?? null, givesGfx = !block && !!firstOut && outClass(firstOut).startsWith('gfx:');
+  const [placing, setPlacing] = useState<{ plan: ScriptBlockPlan; kind: AsmGfxKind; mc: boolean | null; memory: ReturnType<typeof programMemory>; failed: string | null } | null>(null);
+  const atButton = useRef<HTMLButtonElement>(null);
+  const askPlace = async () => {
+    const plan = fresh?.plan.ok ? fresh.plan : await runIt(), mark = plan?.ok ? asmBlockMarks([{ path: host.file, text: plan.text }]).marks[0] : null;
+    if (!plan?.ok || !alive.current || !mark || !isAsmGfxKind(mark.kind)) return;
+    setPlacing({ plan, kind: mark.kind, mc: mark.props.mc ?? null, memory: programMemory(world, host.lang), failed: null });
+  };
+  const orgOf = (to: number) => `        * = $${to.toString(16).padStart(4, '0')}`;
+  const placedAt = (plan: ScriptBlockPlan, kind: AsmGfxKind, to: number): Placed => asmInsertAt({ ...host.sources, lang: host.lang, check: world.check!, file: host.file, at: host.at, text: `${orgOf(to)}\n${plan.text}`, kind, to, size: plan.bytes + plan.code });
+  /** the block run where it is to be (the rest of the program is where it was, and its inputs read what they read), and
+   *  put in with the lines that place it */
+  const applyAt = async (seen: Placed, to: number) => {
+    if (!job || !placing || busy) return;
+    const k = placing;
+    setBusy(true); setPlacing({ ...k, failed: null });
+    try {
+      const tail = seen.kept == null ? '' : seen.text.trimEnd().split('\n').pop()!, open = asmInsertOpen({ ...host.sources, lang: host.lang, file: host.file, at: host.at }, orgOf(to), tail);
+      const { plan } = await runJob({ ...job, text: open.text, at: open.at }, { ...host.sources, vfs: { ...host.sources.vfs, [host.file]: open.text } }, [], []);
+      if (!alive.current) return;
+      const r = plan.ok ? placedAt(plan, k.kind, to) : null, problem = plan.problems[0] ?? r?.problem ?? null;
+      if (!r || problem) { setPlacing({ ...k, failed: problem ?? 'The block could not be made there' }); return; }
+      onApply({ ...plan, text: r.text, at: host.at }, what());
+    } catch (e) { if (alive.current) setPlacing({ ...k, failed: `The block could not be run: ${errorText(e)}` }); }
+    finally { if (alive.current) setBusy(false); }
   };
 
   // a colour table: its colours by sight, each change in its input's field (the script's own value: the field empty)
@@ -506,11 +540,16 @@ export function AsmScriptBlockPane({ host, kinds, onApply, onClose }: { host: As
     </div>
     {picker && <ScriptPicker title={picker.title} hint={picker.hint} items={picker.items} current={picker.current} onClose={() => setPicking(null)} onPick={p => { setPicking(null); picker.pick(p.key); }}
       noOwn={<>No script of the project or the library {picking?.what === 'first' ? 'declares an output yet' : 'can go on with it'}. A script for a block says what it takes and gives in comments (<span className="mono">@in count: word = 256</span>, <span className="mono">@out sine: byte[count]</span>): the tab Templates has ready ones.</>} />}
+    {placing && <AsmInsertAt name={`${GFX_THE[placing.kind].slice(4)} ${placing.plan.outputs.find(o => o.name === firstOut?.name)?.label ?? ''}`.trim()} file={host.file} line={host.at} lang={host.lang} parts={placing.memory.parts} shown={placing.memory.shown}
+      gfx={{ kind: placing.kind, size: placing.plan.bytes + placing.plan.code, mc: placing.mc }} music={null} about={<>All of the block of the script <span className="mono">{[script?.name ?? '', ...then.map(x => x.name)].join(' → ')}</span> goes there, and it can run again there.</>}
+      plan={to => placedAt(placing.plan, placing.kind, to)} dep={placing.plan} busy={busy ? 'The script is run with the block there…' : null} failed={placing.failed} onInsert={(r, to) => void applyAt(r, to)}
+      onClose={() => { if (busy) host.stop(); setPlacing(null); requestAnimationFrame(() => atButton.current?.focus()); }} />}
     <div className="modal-foot">
       <span className="muted small grow">{busy ? 'The script is running…' : 'Nothing goes in the source until the script\'s values fit their types and the sources assemble with the block in them.'}</span>
       {busy && <button className="btn" onClick={host.stop}><Icon name="x" size={13} />Stop</button>}
       <button className="btn" onClick={onClose}>Cancel</button>
       <button className="btn" disabled={!canRun} onClick={() => void runIt()} title="Run the script with these inputs and show the lines it makes; the source is not changed"><Icon name="play" size={13} />Try it</button>
+      {givesGfx && <button ref={atButton} className="btn" disabled={!canRun || !world.check || (!!fresh && !fresh.plan.ok)} onClick={() => void askPlace()} title="Run the script, and choose where in memory what it makes is to be, in a map of what is free (as Move… has)">Insert at…</button>}
       <button className="btn primary" disabled={!canRun || (edited && !over) || (!!fresh && !fresh.plan.ok)} onClick={() => void apply()}>{block ? 'Run and update' : 'Run and insert'}</button>
     </div>
   </>);
