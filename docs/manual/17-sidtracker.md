@@ -214,8 +214,8 @@ callouts:
 ![The patterns of the demo song's first scene, the cursor on a command of voice 1](images/sidtracker-patterns.png)
 
 1. **The row numbers** — drag in them to mark rows in every channel.
-2. **The head of a voice** — its name and the instrument it sounds with. Click it: the keys play that voice and the
-   designer shows its instrument.
+2. **The head of a voice** — its name and the instrument it sounds with. Click it: the designer shows its instrument, and
+   the keys play that voice, unless you have [chosen another](#choose-what-the-keys-play).
 3. **M** and **S** — mute the channel, or hear only it (solo).
 4. **The pattern** — click its name to choose another one for this channel. The three dots have the rest. A small curve
    beside the name says that it has [movements](#movements) of wheels and knobs.
@@ -865,8 +865,8 @@ kick, a snare, a hat and an orchestra hit.
 
 The strip at the foot has the keys that play and the channel they play on.
 
-- **Keys play** — choose a voice, or **S** for the samples. Click several, and a chord you play is shared out among
-  them.
+- **Keys play** — the voice you hear when you play, or **S** for the samples: see [Choose what the keys
+  play](#choose-what-the-keys-play).
 - **Octave** — also `,` and `.`, in all three views.
 - **MIDI** — turn it on, and your MIDI keyboard plays as the keys do. Middle C (key 60) is `C-4`.
 - **Pitch** and **Mod** — the two wheels of a MIDI keyboard, to drag up and down with the mouse. You can use them
@@ -882,6 +882,26 @@ The strip at the foot has the keys that play and the channel they play on.
 | The sustain pedal | Holds the notes. |
 
 What the wheels do can be changed, and knobs, sliders, pads and keys can be given something to do as well.
+
+### Choose what the keys play
+
+The buttons at **Keys play** are the song's channels: `1` to `3` are the voices of the first SID, `4` to `6` those of the
+second when the song has one, and **S** is the samples. They choose for the computer's keys, the piano on the screen and
+a MIDI keyboard alike.
+
+| The button | What it means |
+|---|---|
+| A dashed frame | No voice is chosen, and the keys play the one the cursor is in. Go to another voice, and they play that one. |
+| Filled | The voice is chosen, and the keys stay on it wherever the cursor is. Click the button again to let it go. |
+| Several filled | Each note gets a voice of its own, so that you can play chords. |
+
+- A voice of the SID plays one note at a time. Hold more notes than you have chosen voices, and the new one takes the
+  voice of the oldest.
+- With **S** chosen beside a voice, each key plays the picked sample as well as the note.
+- While the song plays, with **Write notes** (`F4`) on, a note is written in the voice that plays it. With the song stopped
+  it is written where the cursor is, whatever is chosen here.
+- Live shows no cursor, so choose the voice here before you play. **Make a clip here, start it and write what I play**
+  chooses the clip's own channel for you.
 
 ### Wheels and knobs
 
