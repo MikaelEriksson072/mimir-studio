@@ -238,7 +238,7 @@ The command row, from left to right:
 | **Info** | | what the row under the cursor is; in a disk image with nothing under the cursor, what the image is |
 | **Pack…** | `Alt+F5` | packs programs with Brokkr ([Packing and unpacking](#packing-and-unpacking)) |
 | **Unpack…** | `Alt+F9` | unpacks programs with Sindri |
-| **Convert…** | `Alt+F6` | converts pictures of this computer's to C64 pictures ([Converting pictures to C64 pictures](#converting-pictures-to-c64-pictures)) |
+| **Convert…** | `Alt+F6` | makes pictures of this computer's C64 pictures, sprites or characters ([Converting pictures](#converting-pictures)) |
 | **Open in Mimir** | | opens the files in Mimir, each as what it is ([Opening files in Mimir](#opening-files-in-mimir)) |
 | the C64 Ultimate's button | | runs, starts, plays or mounts the file on the C64 Ultimate ([The C64 Ultimate](#the-c64-ultimate)) |
 | **Out of an image as** | | how C64 files are written into a folder: *name.prg* or *PC64 (.p00)* |
@@ -551,63 +551,226 @@ why nothing was written (not a program, not packed, no room for the decruncher, 
 **Stop** takes effect between two files: what is done is written, and the rest is reported as not done. For the Pack
 view's other settings and Exomizer itself, use [the Pack view](06-unpack-pack.md).
 
-## Converting pictures to C64 pictures
+## Converting pictures
 
-**Convert…** (`Alt+F6`) makes a C64 picture of a picture of this computer's: a PNG, a JPEG, a GIF, a BMP, a WebP, an
-AVIF, an ICO or an SVG, and also a TIFF, an Amiga IFF (ILBM, with HAM and extra half-brite), a Targa, a PCX and the
-portable maps (`.ppm`, `.pgm`, `.pbm`). The picture is shown as a C64 would show it, and drawn again each time you
-move a setting, until you write it as a file.
+**Convert…** (`Alt+F6`) makes something a C64 can show of a picture of this computer's, or of a part of it:
+
+- a **picture**: a bitmap in one of the C64's graphics modes, as a file its editors know;
+- **sprites**: as many of them as the part needs, edge to edge, and several on top of each other for more colours;
+- **chars**: a charset, and the screen of characters that shows the picture.
+
+It takes a PNG, a JPEG, a GIF, a BMP, a WebP, an AVIF, an ICO or an SVG, and also a TIFF, an Amiga IFF (ILBM, with HAM
+and extra half-brite), a Targa, a PCX and the portable maps (`.ppm`, `.pgm`, `.pbm`). What is made is shown as a C64
+would show it, and drawn again each time you move a setting, until you write it as a file.
 
 To find your pictures, choose **Convert…** in the title bar's **Tools** menu. It opens this window with only folders and
 the pictures that can be converted shown on one side: the left one, or the right one when the left side is on the C64
-Ultimate or in a disk image. The other side shows every file, as the place to write the C64 pictures to. Press the lit
+Ultimate or in a disk image. The other side shows every file, as the place to write what is made to. Press the lit
 **Pictures** button beside the filter to see every file again.
 
 To convert a picture:
 
 1. Put the cursor on it and press `Enter` (or double-click it), right-click it and choose **Convert picture…**, or
    press **Convert…** (`Alt+F6`). With several pictures marked, all of them are taken.
-2. Pick the **Mode** and the **File**.
-3. Move the settings until the picture looks right.
-4. Press **Convert**. The file is written beside the picture, or on the other side.
+2. Choose what to make of it at the top: **Picture**, **Sprites** or **Chars**.
+3. To convert a part of it only, drag over that part in the picture to the left.
+4. Choose the first settings to the right: the mode and the file, or how many sprites or characters.
+5. Move the other settings until it looks right.
+6. Press **Convert**. The file is written beside the picture, or on the other side.
 
 <!-- shot: files-convert
 setup: Files; the left side in a folder with sunset.png, the right side inside mimir-demo.d64; Enter on sunset.png
 area: the Files window, showing Convert picture
 callouts:
-1. the picture as a C64 shows it
-2. the picture it aims at
-3. the facts list (file, mode, colours, off by)
-4. Graphics mode
-5. File format
+1. what is made: Picture, Sprites, Chars
+2. the picture itself
+3. the picture as a C64 shows it
+4. the facts list (file, mode, colours, off by)
+5. the group C64 picture (mode and file)
 6. the group The picture (fit and adjustments)
 7. Dither, with Compare
 8. the group Colours
 9. The file's name, and where it is written
 10. Convert
 -->
-![Convert picture: a photograph as a multicolour picture, with the settings beside it](images/files-convert.png)
+![Convert picture: a sunset as a multicolour picture, with the settings beside it](images/files-convert.png)
 
-1. **As a C64 shows it** — the converted picture, two or three times its size (**×1**, **×2**, **×3** at the top).
-   Hold the mouse button down on it to see the picture it aims at in its place.
-2. **The picture it aims at** — your picture fitted to the C64's screen and adjusted, before any of the C64's limits.
-3. **The facts** — the file that is written (its format, size and load address), what the mode can draw, how many of
+1. **Convert to** — what is made of the picture. Each of the three has a first group of settings of its own.
+2. **The picture itself** — drag over a part of it to convert that part ([below](#a-part-of-a-picture)).
+3. **As a C64 shows it** — what is made, as large as there is room for (**Fit**), or one, two or three times its size
+   (**×1**, **×2**, **×3**). Hold the mouse button down on it to see the picture it aims at in its place: yours, fitted
+   and adjusted, before any of the C64's limits.
+4. **The facts** — the file that is written (its format, size and load address), what the mode can draw, how many of
    the 16 colours are used, the background, and **Off by**: how far the C64's picture is from the one aimed at, as
    seen from a little away. 0 is the same picture; lower is nearer.
-4. **Mode** — the C64's graphics mode (see below).
-5. **File** — the file format, of those that keep pictures of the mode.
+5. **Mode** and **File** — the C64's graphics mode, and the file format, of those that keep pictures of the mode
+   ([below](#modes-and-files)).
 6. **The picture** — how it is fitted, and its adjustments.
 7. **Dither** — how colours the C64 does not have are mixed from those it has.
 8. **Colours** — the palette, how colours are compared, the background, and the colours the picture may use.
 9. **Name** and **Written** — the file's name, and *Beside the picture* or *On the other side*. Into a disk image the
-   picture goes as a program (PRG), its name cut to 16 characters.
+   file goes as a program (PRG), its name cut to 16 characters.
 10. **Convert** — writes the file. If one of that name is there, Mimir asks before it writes over it.
-    **Add to library**, beside it, puts the picture in your library instead ([below](#keeping-a-picture-in-the-library)).
+    **Add to library**, beside it, puts what is made in your library instead ([below](#keeping-it-in-the-library)).
 
 **Close** (or `Esc`, or **Files** at the top left) goes back to the two sides, with the cursor on the file that was
-written. The settings are kept until next time.
+written. The settings are kept until next time; **Reset** puts them back as they were at first. A click on the name of a
+group of settings folds it away.
+
+### A part of a picture
+
+Drag over the part you want in the picture to the left. Only that part is converted, and the rest of the picture is
+dark. Everything to the right is drawn anew while you drag.
+
+| To | Do this |
+|---|---|
+| mark a part | drag over it; drag beside it to mark another |
+| move it | drag it, or press the arrow keys (with `Shift`, 8 pixels at a time) |
+| change its size | drag a corner or an edge, or press `Ctrl` and an arrow key |
+| set it exactly | type in **X**, **Y**, **W** and **H** under the picture: its left edge, its top edge, its width and its height, in pixels |
+| convert all of the picture again | double-click it, press **Whole picture**, or press `Ctrl+A` |
+| see the picture larger | turn the wheel over it, or press **+** and **−**; drag with the middle button to move it; **See all** shows all of it again |
+| undo a drag | press `Esc` before you let go of the mouse button |
+
+With **Keep the shape of the C64's screen** ticked, a part is always as wide to its height as the C64's screen, so that
+all of the screen is used. Sprites and characters have the same box when you have set how many there are yourself.
+
+With several pictures marked, each has a part of its own. **The same in all n** marks this part in every one of them.
+
+### Sprites
+
+**Sprites** makes the part a mat of sprites: side by side and in rows under each other, edge to edge.
+
+<!-- shot: files-convert-sprites
+setup: balloons.png, Sprites; one hires layer added; the sky picked as see-through; the large balloon marked with the numbers
+area: the Files window, showing Convert picture
+callouts:
+1. the part marked, with the sprites' edges
+2. X, Y, W, H
+3. See-through colour
+4. which layer is shown
+5. the facts (top right corner)
+6. the small picture of the sprites, Columns and Rows
+7. Hires layers
+8. Written as
+9. the group Shared colours
+-->
+![Convert picture: a balloon made 56 sprites, four across and seven down in two layers](images/files-convert-sprites.png)
+
+1. **The part marked** — the lines are where one sprite ends and the next begins. **Grid** takes them away.
+2. **X**, **Y**, **W**, **H** — the part in numbers.
+3. **See-through colour** — press it and click a colour in the picture, here the sky: nothing is drawn where the picture
+   has it. **Nearness** is how much other colours may differ from it and be see-through too, and **None** lets the
+   colour be drawn again. What is transparent in the picture itself is never drawn.
+4. **All**, **1**, **2** — all the layers, or one of them alone. 1 is the front one.
+5. **The facts** — how many sprites there are and the memory they take, and how many times over the C64's own eight are
+   used.
+6. **Columns** and **Rows** — how many sprites: click in the small picture of them, or use the numbers. With **Follow
+   the part marked** there are as many as the part needs, for its shape and its size.
+7. **Hires layers** and **Multicolour layers** — how many sprites are on top of each other.
+8. **Written as** — a program that shows the sprites, its source, or the sprites alone.
+9. **Shared colours** — the background, and the two colours every multicolour sprite has.
+
+#### How many sprites there can be
+
+A C64 has eight sprites, and so no more than eight on a raster line. Several rows are the same eight used again: as soon
+as one row is drawn they get new pictures and new colours for the next. That is called a **multiplexer**, and the
+program Mimir writes does it. Eight columns and ten rows, 80 sprites, are 192 × 210 pixels.
+
+**Twice as wide** and **Twice as high** make each pixel of the sprites two pixels wide or high. Seven columns then cover
+all of the screen's width, and five rows its height.
+
+#### More colours with several layers
+
+A hires sprite has one colour, in 24 × 21 pixels. A multicolour one has three, in 12 × 21 pixels that are twice as wide,
+and two of the three are the same in all the sprites. Sprites on top of each other give more colours in the same place,
+but the layers share the eight sprites of a raster line, so there is room for fewer columns:
+
+| Layers | Columns at most | Colours in each place, with one multicolour layer or more |
+|---|---|---|
+| 1 | 8 | 3 |
+| 2 | 4 | 4 |
+| 3 | 2 | 5 |
+| 4 | 2 | 6 |
+| 5 to 8 | 1 | 7 to 10 |
+
+The background is one colour more. The hires layers are in front, where they draw single pixels, outlines and detail
+over the wide pixels of the multicolour ones. One of each is a good beginning.
+
+#### The shared colours
+
+- **Background** — the colour behind the sprites. *The one it is drawn best with* lets Mimir choose. The background is the
+  screen around the sprites too, so black is taken for a dark picture, and else the colour the picture's edge has most
+  of, when the sprites are drawn nearly as well with it.
+- **Seen through the sprites where it is the nearest colour** — the background is a colour more for the picture. Take the
+  tick away for a figure that moves over other things: it is then drawn whole.
+- **First** and **Second** — the two colours of the multicolour sprites, `$D025` and `$D026`.
+- **Two of its own for each row of sprites** — the two are changed between the rows, for more colours in all. With seven
+  or eight layers, and with four layers in two columns, a C64 has no time for that, and all the sprites share one pair.
+
+#### What is written
+
+| Written as | What it is |
+|---|---|
+| **Program that shows them (.prg)** | `RUN` shows the sprites in the middle of the screen until you press a key |
+| **Source for Kick Assembler (.asm)**, **Source for 64tass (.asm)** | the same program as source code, with the sprites in it. `mat_on` shows them while your own code goes on, and `mat_off` gives the text screen back |
+| **The sprites alone (.spr)** | 64 bytes a sprite: the front layer first, in each layer its rows from the top, in each row the sprites from the left. The 64th byte has the sprite's colour, and its bit 7 is set in a multicolour one |
+
+With more than one row the program is timed for a PAL C64. A source is a text for this computer, and is not written into
+a disk image.
+
+### Chars
+
+**Chars** makes the part a charset and a screen of its characters: at most 40 × 25 cells, 8 × 8 pixels each.
+
+<!-- shot: files-convert-chars
+setup: balloons.png, Chars, the settings as they are at first
+area: the Files window, showing Convert picture
+callouts:
+1. Screen and Charset
+2. the fact Chars (top right corner)
+3. Mode
+4. Columns and Rows
+5. Chars at most
+6. Written as
+7. the group Shared colours
+-->
+![Convert picture: two balloons as a screen of 34 × 25 characters](images/files-convert-chars.png)
+
+1. **Screen** and **Charset** — the screen as the characters make it, or the characters themselves, 32 in a row.
+2. **Chars** — how many different characters there are. When the picture asks for more than there is room for, it says for
+   how many.
+3. **Mode** — which of the C64's character modes.
+4. **Columns** and **Rows** — how many cells. With **Follow the part marked** there are as many as the part needs;
+   **Whole screen** is 40 × 25.
+5. **Chars at most** — fewer than a charset holds, to leave room in it for characters of your own, such as letters.
+6. **Written as** — a program that shows the characters, its source, or the charset, the screen and the colours.
+7. **Shared colours** — the background, and the other colours that all the cells share.
+
+| Mode | What a cell can have | Different characters |
+|---|---|---|
+| **Hires** | 8 × 8 pixels: the background and a colour of its own | 256 |
+| **Multicolour** | 4 × 8 pixels: the background, two colours that all the cells share, and one of its own, of the first eight colours. A cell with fine detail is a hires one, with one of the first eight | 256 |
+| **Extended colour (ECM)** | 8 × 8 pixels: one of four backgrounds and a colour of its own | 64 |
+
+A screen has 1000 cells and a charset 256 characters, so a picture that fills the screen often asks for more than there
+are. Then the characters that are missed least are left out, one after another, and each of the others is drawn anew to
+suit all the cells it is in. A picture with even areas asks for fewer, and so does an ordered dither: an even area is
+then one character used again and again. That is why **Ordered 4×4** is chosen at first. **Floyd–Steinberg** and the
+others of its kind make nearly every cell different.
+
+The background is chosen as for sprites, and **See-through colour** works the same: where the picture is see-through the
+background is seen.
+
+| Written as | What it is |
+|---|---|
+| **Program that shows them (.prg)** | `RUN` shows the characters in the middle of the screen until you press a key |
+| **Source for Kick Assembler (.asm)**, **Source for 64tass (.asm)** | the same program as source code, with the charset and the screen in it. `chars_on` shows them while your own code goes on, and `chars_off` gives the text screen back |
+| **Charset, screen and colours (.64c .scr .col)** | three files: the charset with its load address, the screen's codes, and the bytes for colour RAM, a byte for each cell, row by row |
 
 ### Modes and files
+
+**Mode** and **File** are for a C64 picture.
 
 | Mode | What it draws | Files |
 |---|---|---|
@@ -632,6 +795,12 @@ pictures itself ([Opening files in Mimir](#opening-files-in-mimir)).
 *Fill: cut to the screen* (its shape kept, what does not fit cut off at both ends), *Stretch* (all of it over the
 whole screen), or *Pixel for pixel* (a pixel of the picture is a pixel of the C64: for a picture that is drawn for the
 C64 already).
+
+Sprites and characters are fitted to the room there is for them in the same ways, and in two more. *Fit: its size, or
+smaller*, which they have at first, keeps a small part pixel for pixel and makes a larger one smaller, but never makes
+a part larger; *Fit: as large as it can be* does. *Pixel for pixel, two wide* is for multicolour drawings: each pixel of
+the picture is two of the C64's, side by side. A drawing taken pixel for pixel begins at the edge of a sprite or a cell,
+so a drawing made for sprites becomes the same sprites again.
 
 The sliders change the picture before it is converted. Double-click a slider to put it back.
 
@@ -671,30 +840,35 @@ mixed colours, and more flicker.
 - **Compare as** — how two colours are compared: *Oklab* or *CIELAB* (as the eye sees them), *YUV* or *RGB*.
 - **Brightness first** — how much brightness counts beside colour. More keeps the picture's shapes, less its colours.
 - **Background** — the background colour of the modes that have one. *The one it is drawn best with* lets Mimir
-  choose. FLI Designer's and Funpaint 2's files have no place for it: their background is black.
+  choose. FLI Designer's and Funpaint 2's files have no place for it: their background is black. Sprites and characters
+  have it among the **Shared colours**.
 - **The 16 colours** — click a colour to leave it out of the picture, click it again to let it back in. A dot marks
   the colours the picture uses. **All** lets them all in; **Greys** leaves black, white and the three greys.
 
 ### Several pictures at once
 
 With several pictures marked, the arrows at the top step through them (*1 of 3*), each shown with the same
-settings. **Convert all** converts every one of them with the settings as they are and writes each under its own
-name.
+settings. The part marked is each picture's own. **Convert all n** converts every one of them with the settings as they
+are and writes each under its own name.
 
-### Keeping a picture in the library
+### Keeping it in the library
 
-**Add to library** puts the picture you see in [the library](05-graphics-memory-library.md#the-library), under
-**Bitmaps**, in the file format chosen. Nothing is written beside the picture. It gets the name in **Name**, and the
-library remembers which picture it was made from. A picture the library has already is not added again; Mimir says
-which one it is.
+**Add to library** puts what you see in [the library](05-graphics-memory-library.md#the-library), and nothing is written
+beside the picture. A C64 picture goes under **Bitmaps**, in the file format chosen; sprites under **Sprites**, a layer in
+each item; a charset under **Chars**. It gets the name in **Name**, and the library remembers which picture it was made
+from. What the library has already is not added again; Mimir says which one it is.
 
 With several pictures marked, **Add all n to library** converts every one of them with the settings as they are and
 adds each under its own name.
 
-### Seeing the picture on a C64
+### Seeing it on a C64
 
-In an Assembler project, **Macros and code → Templates** has code that shows each of these formats, with the picture
-you just converted, or added to the library, chosen. See [Showing a picture](10-assembler.md#showing-a-picture).
+Sprites and characters written as a program are shown with `RUN`: double-click the `.prg` in Files to open it in Mimir, or
+press the C64 Ultimate's button to run it there.
+
+For the C64 pictures, an Assembler project's **Macros and code → Templates** has code that shows each of the formats, with
+the picture you just converted, or added to the library, chosen. See
+[Showing a picture](10-assembler.md#showing-a-picture).
 
 ## Keys
 

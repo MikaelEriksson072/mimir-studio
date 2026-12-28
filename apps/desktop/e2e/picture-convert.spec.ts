@@ -2,7 +2,11 @@
  * picture. A picture that is a C64 picture already (bars of the C64's colours) comes out the same, pixel for pixel,
  * and its Koala file holds it; the mode, the file's format, the dither and the colours are chosen while the picture
  * is shown; the file is written beside the picture, on the other side, and into a disk image; several pictures marked
- * are converted at once; Add to library puts them in the library, a FLI picture too; a picture the core decodes itself (a PPM) is read too. */
+ * are converted at once; Add to library puts them in the library, a FLI picture too; a picture the core decodes itself (a PPM) is read too.
+ * A part of a picture is marked with the mouse, the keys and as numbers, and only that is converted. The user: "Låt användaren
+ * markera en del av bilden som skall konverteras. Lägg också till convert till sprites/chars. Arbeta då efter sprites/chars
+ * begränsningar. Sprites skall även arbeta efter tesen multiplex(sprite matta) och flera lager sprites för att uppnå flera
+ * färger." Drawings of a sheet come out as sprites and as characters, pixel for pixel, in the files too. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
@@ -399,5 +403,365 @@ test('Convert… in the Tools menu opens Files with only the pictures it convert
     await convert();
     await expect(only('Left')).toHaveAttribute('aria-pressed', 'true');
     await expect(names(page, 'Left')).toHaveText(['..', 'more', 'bars.png', 'old.pcx', 'SCAN.TIF']);
+  });
+});
+
+/* ---- a part of a picture; sprites and characters ---- */
+
+/** the part marked, as its four numbers say */
+const numbers = (page: Page) => conv(page).getByRole('group', { name: 'The part in numbers' });
+const number = (page: Page, name: string) => numbers(page).getByRole('textbox', { name: `${name} of the part`, exact: true });
+const PART = ['Left edge', 'Top edge', 'Width', 'Height'] as const;
+const marked = async (page: Page): Promise<number[]> => { const out: number[] = []; for (const n of PART) out.push(Number(await number(page, n).inputValue())); return out; };
+async function typePart(page: Page, at: readonly number[]): Promise<void> {
+  for (const [i, n] of PART.entries()) { await number(page, n).fill(String(at[i])); await number(page, n).press('Enter'); }
+  expect(await marked(page)).toEqual(at);
+}
+/** the mouse pressed on one pixel of the picture itself, and let go on another (`up` false: it is held down there) */
+async function dragOver(page: Page, from: readonly [number, number], to: readonly [number, number], size: readonly [number, number], up = true): Promise<void> {
+  const b = (await conv(page).locator('.pca-stage').boundingBox())!, at = ([x, y]: readonly [number, number]) => [b.x + ((x + 0.5) * b.width) / size[0], b.y + ((y + 0.5) * b.height) / size[1]] as const;
+  await page.mouse.move(...at(from));
+  await page.mouse.down();
+  await page.mouse.move(...at([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]));
+  await page.mouse.move(...at(to));
+  if (up) await page.mouse.up();
+}
+/** what is made, as it is shown: its size, and each pixel's C64 colour (-1: nothing is drawn there, or it is not one of them) */
+async function pixels(page: Page): Promise<{ w: number; h: number; at: (x: number, y: number) => number }> {
+  await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+  const got = await c64(page).evaluate((cv: HTMLCanvasElement) => ({ w: cv.width, h: cv.height, data: Array.from(cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data) }));
+  return { w: got.w, h: got.h, at: (x, y) => { const o = (y * got.w + x) * 4; return got.data[o + 3] ? C64_RGB.findIndex(c => c[0] === got.data[o] && c[1] === got.data[o + 1] && c[2] === got.data[o + 2]) : -1; } };
+}
+
+/** A sheet of drawings on a colour of its own, 200 × 120. One is at (70, 40), 48 × 42: four sprites' worth, each of them
+ *  white, a colour of its own and black, with three lines over it where the sheet is seen. Another is at (140, 60), a
+ *  sprite's worth of the same with thin yellow lines on it: a fourth colour, and pixels finer than a multicolour sprite's. */
+const SHEET_KEY = [255, 0, 255] as const, OWN = [2, 5, 6, 7];
+type Drawing = (x: number, y: number) => number | null;
+const drawing: Drawing = (x, y) => (y % 21 < 3 ? null : x % 24 < 8 ? 1 : x % 24 < 16 ? OWN[(y / 21 | 0) * 2 + (x / 24 | 0)] : 0);
+const outlined: Drawing = (x, y) => (y > 2 && (x === 3 || x === 12) ? 7 : drawing(x, y));
+const SHEET = png(200, 120, (x, y) => {
+  const on = (x0: number, y0: number, w: number, h: number) => x >= x0 && x < x0 + w && y >= y0 && y < y0 + h;
+  const c = on(70, 40, 48, 42) ? drawing(x - 70, y - 40) : on(140, 60, 24, 21) ? outlined(x - 140, y - 60) : on(0, 0, 40, 30) ? 8 : null;
+  return c == null ? SHEET_KEY : C64_RGB[c];
+});
+/** a drawing as it is shown: every pixel of it, and the background around it and where the sheet is seen */
+async function same(page: Page, want: Drawing, w: number, h: number, bg: number): Promise<void> {
+  const px = await pixels(page), wrong: string[] = [];
+  for (let y = 0; y < px.h; y++) for (let x = 0; x < px.w; x++) if (px.at(x, y) !== ((x < w && y < h ? want(x, y) : null) ?? bg)) wrong.push(`${x},${y}: ${px.at(x, y)}`);
+  expect(wrong.slice(0, 5), `${wrong.length} pixels`).toEqual([]);
+}
+/** the sheet's own colour picked with the pipette */
+async function pickSheet(page: Page): Promise<void> {
+  await conv(page).getByRole('button', { name: 'See-through colour' }).click();
+  await expect(conv(page)).toContainText('Click the see-through colour');
+  const b = (await conv(page).locator('.pca-stage').boundingBox())!;
+  await page.mouse.click(b.x + b.width * 0.9, b.y + b.height * 0.9);
+  await expect(conv(page).getByRole('img', { name: 'The colour that is see-through' })).toHaveAttribute('title', 'Red 255, green 0, blue 255');
+}
+
+test('a part of a picture marked in Convert picture, with the mouse, the keys and as numbers: only that is converted, and each picture has its own', async ({ page, workDir }) => {
+  writeFileSync(join(workDir, 'bars.png'), BARS);
+  writeFileSync(join(workDir, 'more.png'), BARS);
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  await row(files(page, 'Left'), 'bars.png').click();
+  await row(files(page, 'Left'), 'more.png').click({ modifiers: ['Control'] });
+  await row(files(page, 'Left'), 'bars.png').click({ modifiers: ['Control'] });
+  await files(page, 'Left').press('Alt+F6');
+  const size = [320, 200] as const, stage = conv(page).locator('.pca-stage');
+  /** the bars that are seen, from the left */
+  const bars = async () => { const px = await pixels(page), out: number[] = []; for (let x = 0; x < px.w; x++) if (px.at(x, 100) !== out[out.length - 1]) out.push(px.at(x, 100)); return out; };
+
+  await test.step('drawn with the mouse: it keeps the shape of the screen, and fills it', async () => {
+    expect(await bars()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    await expect(conv(page).getByRole('button', { name: 'Whole picture' })).toBeDisabled();
+    await dragOver(page, [80, 40], [159, 50], size);
+    expect(await marked(page)).toEqual([80, 40, 80, 50]);
+    expect(await bars()).toEqual([2, 3]);
+    await expect(facts(page).locator('[data-diff]')).toHaveText('0.00');
+    await shot(page, 'convert-9-part');
+  });
+
+  await test.step('moved by dragging it, and with the arrow keys; Esc during a drag puts it back, and the window stays', async () => {
+    await dragOver(page, [100, 60], [140, 60], size);
+    expect(await marked(page)).toEqual([120, 40, 80, 50]);
+    expect(await bars()).toEqual([3, 4]);
+    await stage.press('Shift+ArrowRight');
+    await stage.press('ArrowDown');
+    expect(await marked(page)).toEqual([128, 41, 80, 50]);
+    await dragOver(page, [150, 60], [20, 60], size, false);
+    expect((await marked(page))[0]).toBeLessThan(20);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await marked(page)).toEqual([128, 41, 80, 50]);
+    await expect(conv(page)).toBeVisible();
+  });
+
+  await test.step('pulled at a corner, the corner across staying where it is; without the shape kept, any part', async () => {
+    await typePart(page, [80, 40, 80, 50]);
+    await dragOver(page, [160, 90], [240, 100], size);
+    expect(await marked(page)).toEqual([80, 40, 160, 100]);
+    expect(await bars()).toEqual([2, 3, 4, 5]);
+    await conv(page).getByLabel('Keep the shape of the C64\'s screen').uncheck();
+    await typePart(page, [40, 20, 200, 10]);
+    // (all of it fitted: black over and under it)
+    const px = await pixels(page);
+    expect([px.at(20, 10), px.at(20, 100), px.at(300, 100), px.at(300, 190)]).toEqual([0, 1, 5, 0]);
+    await conv(page).getByLabel('Keep the shape of the C64\'s screen').check();
+    const at = await marked(page);
+    expect(at[2] / at[3]).toBeCloseTo(1.6, 1);
+  });
+
+  await test.step('the wheel makes the picture larger, and a part is marked there too', async () => {
+    const zoom = conv(page).getByRole('group', { name: 'Size of the picture itself' }).locator('output'), was = Number.parseInt((await zoom.textContent())!, 10);
+    await conv(page).getByRole('button', { name: 'Whole picture' }).click();
+    const b = (await conv(page).locator('.pca-view').boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.wheel(0, -120);
+    await expect.poll(async () => Number.parseInt((await zoom.textContent())!, 10)).toBeGreaterThan(was);
+    await dragOver(page, [120, 80], [199, 90], size);
+    expect(await marked(page)).toEqual([120, 80, 80, 50]);
+    expect(await bars()).toEqual([3, 4]);
+    await conv(page).getByRole('button', { name: 'See all' }).click();
+    await expect.poll(async () => Number.parseInt((await zoom.textContent())!, 10)).toBe(was);
+  });
+
+  await test.step('the next picture has none until it is given one; the same in both, and both written', async () => {
+    await conv(page).getByRole('button', { name: 'The next picture' }).click();
+    await expect(conv(page).locator('.pcv-sub')).toHaveText('more.png · 320 × 200');
+    expect(await marked(page)).toEqual([0, 0, 320, 200]);
+    await conv(page).getByRole('button', { name: 'The picture before' }).click();
+    await expect(conv(page).locator('.pcv-sub')).toHaveText('bars.png · 320 × 200');
+    expect(await marked(page)).toEqual([120, 80, 80, 50]);
+    await conv(page).getByRole('button', { name: 'The same in all 2' }).click();
+    await pixels(page);
+    await conv(page).getByRole('button', { name: 'Convert all 2' }).click();
+    await expect(toast(page, /2 pictures are written in .* as Koala Painter/)).toBeVisible({ timeout: 30_000 });
+    for (const f of ['bars.kla', 'more.kla']) { const k = new Uint8Array(readFileSync(join(workDir, f))); expect([koalaAt(k, 10, 100), koalaAt(k, 150, 100)], f).toEqual([3, 4]); }
+    // (a double-click takes all of the picture)
+    await stage.dblclick({ position: { x: 5, y: 5 } });
+    expect(await marked(page)).toEqual([0, 0, 320, 200]);
+    expect(await bars()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+});
+
+test('Convert picture to sprites: a drawing of a sheet marked, its background see-through; as many sprites as it needs, in layers, written as a program, a source and the sprites alone, on a disk image and in the library', async ({ page, workDir, userData }) => {
+  mkdirSync(join(workDir, 'out'));
+  writeFileSync(join(workDir, 'sheet.png'), SHEET);
+  writeFileSync(join(workDir, 'photo.png'), PHOTO);
+  writeFileSync(join(workDir, 'out', 'gfx.d64'), containerNew('d64', 'GRAPHICS', 'GF'));
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  await goTo(page, 'Right', join(workDir, 'out'));
+  await row(files(page, 'Right'), 'gfx.d64').dblclick();
+  await expect(side(page, 'Right').locator('.fm-crumb.last')).toHaveText('gfx.d64');
+  await row(files(page, 'Left'), 'sheet.png').dblclick();
+  const field = (name: string) => conv(page).getByRole('textbox', { name, exact: true }), count = () => facts(page).locator('[data-count]');
+  const write = conv(page).getByRole('button', { name: 'Convert', exact: true });
+  const written = (name: string) => new Uint8Array(readFileSync(join(workDir, name)));
+
+  await test.step('as many sprites as the part needs, a pixel of it a pixel of theirs', async () => {
+    await conv(page).getByRole('radio', { name: 'Sprites' }).click();
+    // (the whole sheet: 200 pixels are more than eight sprites, so it is made smaller)
+    await expect(field('Columns')).toHaveValue('8');
+    await typePart(page, [70, 40, 48, 42]);
+    await expect(field('Columns')).toHaveValue('2');
+    await expect(field('Rows')).toHaveValue('2');
+    await pickSheet(page);
+    await expect(facts(page)).toContainText('4: 2 × 2, 48 × 42 pixels, 256 bytes');
+    await expect(facts(page).locator('[data-diff]')).toHaveText('0.00');
+    await conv(page).getByLabel('Background colour').selectOption('14');
+    await expect(facts(page)).toContainText('7 of the 16 used, background 14 (light blue)');
+    await same(page, drawing, 48, 42, 14);
+    await shot(page, 'convert-10-sprites');
+  });
+
+  await test.step('the sprites alone: 64 bytes each, white, black and their own colour where they are', async () => {
+    await expect(field('The file\'s name')).toHaveValue('sheet.prg');
+    await conv(page).getByLabel('What is written').selectOption('spr');
+    await expect(field('The file\'s name')).toHaveValue('sheet.spr');
+    await write.click();
+    await expect(toast(page, /sheet\.spr is written in .*: 4 sprites \(2 × 2\)/)).toBeVisible();
+    const f = written('sheet.spr');
+    expect(f.length).toBe(256);
+    for (let s = 0; s < 4; s++) {
+      expect([...f.slice(s * 64, s * 64 + 9)], `sprite ${s}: nothing where the sheet is seen`).toEqual(new Array(9).fill(0));
+      const [white, own, black] = f.slice(s * 64 + 9, s * 64 + 12);
+      expect([own, new Set([white, black])], `sprite ${s}`).toEqual([0xaa, new Set([0x55, 0xff])]);
+      expect([f[s * 64 + 63] & 0x80, f[s * 64 + 63] & 15], `sprite ${s}: multicolour, in its colour`).toEqual([0x80, OWN[s]]);
+    }
+  });
+
+  await test.step('the program and its source', async () => {
+    await conv(page).getByLabel('What is written').selectOption('prg');
+    await write.click();
+    await expect(toast(page, /sheet\.prg is written in .*: 4 sprites \(2 × 2\)\. RUN shows them/)).toBeVisible();
+    expect([...written('sheet.prg').slice(0, 2)]).toEqual([0x01, 0x08]);
+    await conv(page).getByLabel('What is written').selectOption('kickass');
+    await write.click();
+    await expect(toast(page, /sheet\.asm is written in/)).toBeVisible();
+    const text = readFileSync(join(workDir, 'sheet.asm'), 'utf8');
+    expect(text).toContain('sheet.png: 4 sprites');
+    expect(text).toMatch(/^mat_show:/m);
+  });
+
+  await test.step('a fourth colour, in thin lines: one layer cannot draw it, a hires one on top of it can; each layer shown alone', async () => {
+    await typePart(page, [140, 60, 24, 21]);
+    await expect(count()).toHaveText('1');
+    await expect(facts(page)).toContainText('nothing has to be multiplexed');
+    await pixels(page);
+    expect(Number(await facts(page).locator('[data-diff]').textContent())).toBeGreaterThan(0.2);
+    await conv(page).getByRole('button', { name: 'Hires layers: one more' }).click();
+    await expect(count()).toHaveText('2');
+    await expect(facts(page)).toContainText('2: 1 × 1, 2 on top of each other, 24 × 21 pixels');
+    await expect(facts(page).locator('[data-diff]')).toHaveText('0.00');
+    await same(page, outlined, 24, 21, 14);
+    const look = conv(page).getByRole('radiogroup', { name: 'Which layer is shown' });
+    await expect(look.getByRole('radio')).toHaveText(['All', '1', '2']);
+    // (the one in front: the two lines, and nothing else)
+    await look.getByRole('radio', { name: 'Layer 1' }).click();
+    const front = await pixels(page), seen = new Set<string>();
+    for (let y = 0; y < 21; y++) for (let x = 0; x < 24; x++) if (front.at(x, y) >= 0) seen.add(`${x}: ${front.at(x, y)}`);
+    expect([...seen].sort()).toEqual(['12: 7', '3: 7']);
+    await look.getByRole('radio', { name: 'All' }).click();
+    await shot(page, 'convert-11-sprite-layers');
+  });
+
+  await test.step('eight on a line: with four layers there is room for two columns; a number of one\'s own does not follow the part, until it is asked to', async () => {
+    await typePart(page, [70, 40, 48, 42]);
+    for (let i = 0; i < 2; i++) await conv(page).getByRole('button', { name: 'Multicolour layers: one more' }).click();
+    await expect(count()).toHaveText('16');
+    await expect(conv(page)).toContainText('8 of 8 on each line');
+    await expect(conv(page).getByRole('button', { name: 'Columns: one more' })).toBeDisabled();
+    for (let i = 0; i < 2; i++) await conv(page).getByRole('button', { name: 'Multicolour layers: one less' }).click();
+    await conv(page).locator('.pcv-mat [data-c="4"][data-r="3"]').click();
+    await expect(field('Columns')).toHaveValue('4');
+    await expect(field('Rows')).toHaveValue('3');
+    await expect(conv(page).getByLabel('Follow the part marked')).not.toBeChecked();
+    await expect(facts(page)).toContainText('24: 4 × 3, 2 on top of each other, 96 × 63 pixels');
+    // (the drawing on the edges of the sprites, two by two of them, in both layers at most)
+    await expect(facts(page)).toContainText(/(16|20) of them draw nothing/);
+    await conv(page).getByLabel('Follow the part marked').check();
+    await expect(field('Columns')).toHaveValue('2');
+    await expect(field('Rows')).toHaveValue('2');
+  });
+
+  await test.step('in the library: a file for each layer, in its colours', async () => {
+    await typePart(page, [140, 60, 24, 21]);
+    await expect(count()).toHaveText('2');
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
+    await expect(toast(page, '2 files of sprites, one for each layer, are added to the library\'s Sprites')).toBeVisible();
+    const items = JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')).items as { kind: string; file: string; name: string; mc: boolean; colors: { bg: number; fg: number; mc1: number; mc2: number } }[];
+    expect(items.map(i => [i.kind, i.name, i.mc, i.colors.bg]).sort()).toEqual([['sprites', 'sheet layer 1', false, 14], ['sprites', 'sheet layer 2', true, 14]]);
+    const [front, back] = ['sheet layer 1', 'sheet layer 2'].map(n => items.find(i => i.name === n)!.colors);
+    expect([front.fg, new Set([back.fg, back.mc1, back.mc2])]).toEqual([7, new Set([0, 1, OWN[0]])]);
+    for (const i of items) expect(readFileSync(join(userData, 'library', 'Sprites', i.file)).length).toBe(64);
+  });
+
+  await test.step('into a disk image: the sprites with a load address; a source cannot go there', async () => {
+    await conv(page).getByLabel('Where it is written').selectOption('other');
+    await expect(conv(page)).toContainText('it cannot go into a disk image');
+    await expect(write).toBeDisabled();
+    await conv(page).getByLabel('What is written').selectOption('spr');
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    await write.click();
+    await expect(toast(page, /SHEET\.SPR is written in gfx\.d64/i)).toBeVisible();
+    const disk = new Uint8Array(readFileSync(join(workDir, 'out', 'gfx.d64')));
+    expect(containerList(disk, 'd64').items.map(i => [i.name, i.type, i.load])).toEqual([['SHEET.SPR', 'PRG', 0x2000]]);
+    expect(containerRead(disk, 'd64', 0).data.length).toBe(2 + 2 * 64);
+  });
+
+  await test.step('a photograph: a mat of ten rows; what it is made is remembered', async () => {
+    await conv(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await row(files(page, 'Left'), 'photo.png').dblclick();
+    await expect(conv(page).getByRole('radio', { name: 'Sprites' })).toHaveAttribute('aria-checked', 'true');
+    await expect(count()).toHaveText('24');
+    await conv(page).getByRole('button', { name: 'Hires layers: one less' }).click();
+    // (640 × 400 in 192 pixels' width: six rows of eight)
+    await expect(count()).toHaveText('48');
+    await expect(facts(page)).toContainText('8 sprites used 6 times over');
+    await conv(page).getByRole('textbox', { name: 'Rows', exact: true }).fill('10');
+    await conv(page).getByRole('textbox', { name: 'Rows', exact: true }).press('Enter');
+    await conv(page).getByLabel('How the picture is fitted').selectOption('fill');
+    await expect(count()).toHaveText('80');
+    const px = await pixels(page);
+    expect([px.w, px.h]).toEqual([192, 210]);
+    await shot(page, 'convert-12-sprite-mat');
+  });
+});
+
+test('Convert picture to characters: a drawing of a sheet as a charset and its screen, the charset shown, three files written and the charset in the library; a photograph keeps to the characters there may be', async ({ page, workDir, userData }) => {
+  writeFileSync(join(workDir, 'sheet.png'), SHEET);
+  writeFileSync(join(workDir, 'photo.png'), PHOTO);
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  await row(files(page, 'Left'), 'sheet.png').dblclick();
+  const field = (name: string) => conv(page).getByRole('textbox', { name, exact: true }), count = () => facts(page).locator('[data-count]');
+
+  await test.step('the drawing: six by six cells, the same pixel for pixel', async () => {
+    await conv(page).getByRole('radio', { name: 'Chars' }).click();
+    await typePart(page, [70, 40, 48, 42]);
+    await expect(field('Columns')).toHaveValue('6');
+    await expect(field('Rows')).toHaveValue('6');
+    await pickSheet(page);
+    await conv(page).getByLabel('Background colour').selectOption('14');
+    await expect(facts(page)).toContainText('6 × 6 cells, 48 × 48 pixels');
+    await expect(facts(page).locator('[data-diff]')).toHaveText('0.00');
+    // (from the edge of a cell: its 42 lines are the first of the 48)
+    await same(page, drawing, 48, 42, 14);
+    await shot(page, 'convert-13-chars');
+  });
+
+  await test.step('the charset itself, and its three files', async () => {
+    const n = Number(await count().textContent());
+    expect(n).toBeGreaterThan(3);
+    expect(n).toBeLessThan(20);
+    await conv(page).getByRole('radio', { name: 'Charset' }).click();
+    const set = await pixels(page);
+    expect([set.w, set.h]).toEqual([256, 8]);
+    await conv(page).getByRole('radio', { name: 'Screen' }).click();
+    await conv(page).getByLabel('What is written').selectOption('set');
+    await expect(field('The file\'s name')).toHaveValue('sheet.64c');
+    await expect(conv(page)).toContainText('And sheet.scr and sheet.col.');
+    await conv(page).getByRole('button', { name: 'Convert', exact: true }).click();
+    await expect(toast(page, new RegExp(`sheet\\.64c, sheet\\.scr and sheet\\.col are written in .*: ${n} characters, 6 × 6 cells`))).toBeVisible();
+    const [chars, screen, color] = ['64c', 'scr', 'col'].map(e => new Uint8Array(readFileSync(join(workDir, `sheet.${e}`))));
+    expect([chars[0], chars[1], chars.length, screen.length, color.length]).toEqual([0x00, 0x20, 2 + n * 8, 36, 36]);
+    expect(Math.max(...screen)).toBe(n - 1);
+    // (the second cell of the second row: all of it in its own colour, the pair of bits 11)
+    const cell = 6 + 1;
+    expect([...chars.slice(2 + screen[cell] * 8, 10 + screen[cell] * 8)]).toEqual(new Array(8).fill(0xff));
+    expect(color[cell] & 7).toBe(OWN[0]);
+  });
+
+  await test.step('the charset in the library', async () => {
+    await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
+    await expect(toast(page, 'Added to the library: Chars\\sheet.64c')).toBeVisible();
+    expect(existsSync(join(userData, 'library', 'Chars', 'sheet.64c'))).toBe(true);
+    await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
+    await expect(toast(page, 'The library has this charset already: Chars\\sheet.64c')).toBeVisible();
+    await conv(page).getByRole('button', { name: 'Close', exact: true }).click();
+  });
+
+  await test.step('a photograph: 256 characters at most, 64 with four backgrounds, and as few as one asks for', async () => {
+    await row(files(page, 'Left'), 'photo.png').dblclick();
+    await expect(field('Columns')).toHaveValue('40');
+    await expect(facts(page)).toContainText('of 256');
+    await pixels(page);
+    const n = Number(await count().textContent()), off = Number(await facts(page).locator('[data-diff]').textContent());
+    expect(n).toBeLessThanOrEqual(256);
+    await conv(page).getByLabel('Chars at most').fill('24');
+    await expect(count()).toHaveText('24');
+    await pixels(page);
+    expect(Number(await facts(page).locator('[data-diff]').textContent())).toBeGreaterThan(off);
+    await conv(page).getByLabel('Character mode').selectOption('ecm');
+    await expect(facts(page)).toContainText('24 of 64');
+    await expect(conv(page).getByLabel('Shared colour 4')).toBeVisible();
+    await shot(page, 'convert-14-photo-chars');
   });
 });

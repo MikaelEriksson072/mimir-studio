@@ -15883,12 +15883,21 @@ mapp i Settings med Esc som bara stänger väljaren, inställningen Windows dial
 F7, programmens mapp igen). Testernas profil har Windows dialog (fixtures.ts, manual-shots.ts), som de svarar på i
 main-processen. Manualen del 2 (The file picker, bilden file-picker), del 1 (inställningen), del 12.
 
-### 13.5w Convert picture (PC-bilder till C64-bilder: hires, multicolor, FLI, interlace)
+### 13.5w Convert picture (PC-bilder till C64-bilder, sprites och tecken)
 
 Användaren: "skapa ett verktyg som konvertera alla typer av bildformat(exempel png) till c64 format. Inför lite olika
 Ditherer metoder, filter och metoder för att förbättra en konvertering. Verktyget nås genom minmir's file
 commander(klicka på en bild, och välja konverten från en meny i file commander). Det skall vara möjligt att konvertera
 till olika c64 format(olike FLI format, multicolor, hires)"
+
+Och (2026-12-28): "I converter, dagens läge kan man bara jobba med en hel bild. Låt användaren markera en del av bilden som
+skall konverteras. Lägg också till convert till sprites/chars. Arbeta då efter sprites/chars begränsningar. Sprites skall
+även arbeta efter tesen multiplex(sprite matta) och flera lager sprites för att uppnå flera färger. Skapa ett bra
+interface/gui, lätt och överskådligt."
+
+**Vad som görs** (sedan 2026-12-28) väljs överst i verktyget, **Convert to**: **Picture** (en C64-bild i ett av lägena,
+som förut), **Sprites** (en matta av sprites) eller **Chars** (en teckenuppsättning och dess skärm). Alla tre tar hela
+bilden eller **en del av den**, som markeras i bilden själv.
 
 **Var.** I Files (13.5u). En bild i en mapp, på datorn eller på C64 Ultimate, öppnar verktyget på fyra sätt: höger
 musknapp på raden → **Convert picture…** i radens meny, knappen **Convert…** i kommandoraden, `Alt+F6`, och `Enter`
@@ -15905,9 +15914,9 @@ går att läsa sägs i verktyget, med varför.
 
 **Convert… i titelradens meny Tools** (2026-12-24, användaren: "I tools meny(längst upp), lägg till Convert.. , den skall
 starta file commander med filter satt till alla format som kan konverteras") öppnar Files med en sida som bara visar
-mappar och de bilder verktyget tar (`isPcPicture`); paletten har det också (*Convert pictures to C64 pictures …*). Sidan
-är den vänstra om den står i en mapp på datorn, annars den högra om den gör det; står datorns sida i en avbild går den
-till mappen avbilden ligger i. Andra sidan visar allt, så att en mapp eller en diskavbild kan väljas att skriva till.
+mappar och de bilder verktyget tar (`isPcPicture`); paletten har det också (*Convert pictures to C64 pictures, sprites or
+characters …*). Sidan är den vänstra om den står i en mapp på datorn, annars den högra om den gör det; står datorns sida
+i en avbild går den till mappen avbilden ligger i. Andra sidan visar allt, så att en mapp eller en diskavbild kan väljas att skriva till.
 Filtret är sidans egen knapp efter *Filter* (**Show only pictures**, `Pane.pics`; tänd heter den *Pictures*, tipset räknar
 upp filändelserna): det gäller tillsammans med texten i *Filter*, står kvar från mapp till mapp, och minns inte till nästa
 gång fönstret öppnas. Sidfoten säger *3 pictures, other files hidden*; en plats utan bilder säger det, med *Show every
@@ -15917,6 +15926,22 @@ file*. En fil som släpps på sidan och inte är en bild, och en ny avbild (*New
 Copy/Move to the other side, Rename…, Delete…, Pack…/Unpack… (program), Edit directory… (en diskavbild), Copy its path,
 Info – med sina tangenter. På en markerad rad gäller menyn alla markerade rader (markeringen står kvar), på en annan
 rad bara den. Menyn är appens vanliga (ContextMenu), ritad i Files-fönstret.
+
+**En del av bilden** (components/PictureArea.tsx, lib/picarea.ts). Bilden står till vänster, och det man drar över är det som
+konverteras; resten är mörk. Markeringen är i bildens hela punkter (`ConvArea` `{ x, y, w, h }`, `ConvBase.area`; null: hela
+bilden) och visas direkt i resultatet, också medan man drar.
+
+- Dra: en ny del (varje punkt man rört vid). Inuti: flytta den. I ett hörn eller en kant: ändra storleken. `Esc` medan man
+  drar lägger tillbaka den som den var. Når pekaren utanför vyn rullar bilden efter.
+- Pilarna flyttar den en punkt, med `Shift` åtta; med `Ctrl` ändrar de storleken.
+- **X**, **Y**, **W**, **H** under bilden: samma sak i siffror. En del som skrivs utanför bilden blir mindre, inte flyttad.
+- Dubbelklick, `Ctrl+A` eller **Whole picture**: hela bilden igen.
+- Hjulet förstorar vid pekaren (också **+** och **−**), mittknappen flyttar bilden, **See all** visar allt. Punkterna visas i
+  hela skärmpunkter, skarpa från 100 %.
+- **Keep the shape of the C64's screen** (på från början för Picture): delen är alltid så bred mot sin höjd som skärmen, så
+  att allt av den ritas och all plats används. För sprites och tecken finns rutan när deras antal är satt för hand.
+- Med flera bilder har var och en sin del; **The same in all n** markerar den i alla. Delen minns inte till nästa gång.
+- Över delen ritas linjer där spritesen eller cellerna möts (**Grid**), och det av den som skärs bort (Fill) är mörkare.
 
 **Lägen och filformat** (core c64/picture-convert.ts, `CONV_MODES`, `CONV_FORMATS`; formatens layout är kontrollerad mot
 RECOIL:s källkod):
@@ -15935,7 +15960,7 @@ De tre sista raderna (197-199) delar färger med rad 196: VIC:en gör inga badli
 FLI Designers och Funpaint 2:s filer har ingen plats för bakgrundsfärgen: den är svart. Filen är programmet som
 respektive editor sparar (PRG med laddadress), `convFile`.
 
-**Konverteringen** (`convertPicture(img, opts) → { picture, diff }`), i den ordningen:
+**Konverteringen till en C64-bild** (`convertPicture(img, opts) → { picture, diff }`), i den ordningen:
 
 1. *Inpassning* (`fit`): Fit (hela bilden, formen behållen, svart runt om), Fill (hela skärmen, det som inte får
    plats skärs bort), Stretch, Pixel for pixel (en punkt är en C64-punkt, två för bilder högst 160 breda: en bild som
@@ -15956,6 +15981,97 @@ respektive editor sparar (PRG med laddadress), `convFile`.
 `diff` ("Off by") är medelavståndet mellan det C64:an visar och bilden den siktar på, båda suddade två gånger (som
 ögat ser dem på lite håll), i färgrummet, 0 (samma) till 100 (svart mot vitt), mätt där läget ritar.
 
+**Sprites** (core c64/picture-sprites.ts, `convertSprites(img, opts) → { mat, diff }`). Delen görs till en matta: `cols` sprites
+bredvid varandra och `rows` under varandra, kant i kant, i ett eller flera lager på samma plats.
+
+*Gränserna* (`matShape`, `matMaxCols`, `matMaxRows`): åtta sprites på en rasterrad, alltså kolumner × lager ≤ 8; högst 10
+rader (210 rasterrader täcker skärmens 200), 5 med dubbel höjd; högst 7 kolumner med dubbel bredd. En hires-sprite har en
+färg i 24 × 21 punkter, en multicolor-sprite tre i 12 × 21 breda, varav två (`$d025`, `$d026`) är gemensamma för alla.
+Hires-lagren ligger framför multicolor-lagren: där kan de rita enstaka punkter över dem, och inget den andra ordningen kan
+visa går förlorat.
+
+*Mattan* (`SpriteMat`): 64 byte per sprite, lager för lager framifrån, i varje lager raderna uppifrån, i varje rad från
+vänster; den 64:e byten har spritens färg och bit 7 satt för multicolor. Till det `$d025`/`$d026` för varje rad och
+bakgrunden.
+
+1. Delen passas in i mattans punkter, justeras och ditheras med alla tillåtna färger, som en C64-bild.
+2. Färgerna: för varje par `$d025`/`$d026` en snabb titt på hur väl spritesen kan rita bilden med dem; för de sex bästa får
+   varje plats i mattan de egna färger som ritar den bäst: ett lager i taget, om och om igen så länge det blir bättre. Paret
+   är ett för hela mattan eller **ett för varje rad** (*Two of its own for each row of sprites*, på från början), vilket en
+   C64 hinner byta i alla former utom kolumner × lager 1 × 7, 1 × 8 och 2 × 4. En färg som grannarna har tas före en som är
+   nästan lika bra, så att en figur behåller sina färger från en sprite till nästa.
+3. Delen ditheras igen med varje plats egna färger. Med lager av båda slagen ritas två punkter bredvid varandra tillsammans:
+   båda visar samma sak ur multicolor-lagren, eller en hires-punkt framför.
+
+*Genomskinligt*: det som är genomskinligt i bilden, och en färg som pekas ut i den (**See-through colour**, med **Nearness**
+0–100 för hur lika andra färger får vara), ritas inte. **Seen through the sprites where it is the nearest colour** (på från
+början) låter bakgrunden vara en färg till för bilden; utan den ritas figuren hel, så att den kan flyttas över vad som helst.
+
+*Bakgrunden* är också skärmen runt mattan. Den väljs därför så: de tre färger flest punkter är närmast prövas, och den bästa
+tas – utom när svart (om bilden har mycket svart) eller den färg bildens kant har mest av ger ett avstånd som är högst 3 %
+större (`AS_GOOD`); då tas den. En himmel fortsätter då runt det som är i den, och en mörk bild får inte en brun skärm för
+en hundradels skull. Är något av bilden genomskinligt är den svart. Tecknen följer samma regel med kantens färg
+(`edgeColour`).
+
+**Så många som delen behöver** (**Follow the part marked**, på från början; `madeShape` i lib/picconv.ts): kolumner och rader
+följer delens form och storlek. En liten del tas punkt för punkt, en större görs mindre så att den blir så stor den kan inom
+gränserna. Sätts antalet för hand (siffrorna, eller ett klick i den lilla bilden av mattan) är det användarens, och delen
+passas in i det. Kolumnerna minns vad som bads om: fler lager ger färre, och färre lager ger tillbaka dem.
+
+**Programmet som visar mattan** (core asm-converted.ts `matSource`/`matProgram`, c64/sprite-mat.ts). En rad är åtta sprites som
+sätts en gång, utan avbrott. Fler rader är en **multiplexer**: samma åtta sprites med nya bilder och färger för varje rad.
+
+- Bilderna byts med en enda skrivning, `$d018`: varje rad har sina spritepekare i en egen skärm (`$57f8 + rad × $400`, bank 1;
+  spritesen från `$4000`). Skärmen är avstängd vid rasterrad `$30`, så att inga badlines tar tid, och VIC:en ritar bakgrunden
+  (`$7fff` = 0).
+- Ett rasteravbrott före varje rads slut tar bort sitt jitter med CIA 2:s timer B och skriver nästa rads färger på bestämda
+  cykler: varje färgregister efter att strålen passerat spriten på radens sista linje och innan den når den på nästa.
+  `matPlan` räknar fram ordningen och cyklerna (63 cykler per linje, VIC:en tar 19 av dem för åtta sprites), och alla 204
+  former har en plan. Programmet är gjort för PAL.
+- Mattan står mitt på skärmen, en punkt till höger om mitten: ingen sprite börjar då på en cykelgräns, vilket ger
+  skrivningarna en cykel till (en 8565 ritar en färg som just skrivs ljusgrå).
+- Rutiner: `mat_show` (till en tangent), `mat_on`, `mat_off`, `mat_key`. Samma källa på Kick Assemblers och 64tass språk;
+  `.prg`-filen är den Mimirs egen assembler gör av den.
+
+**Tecken** (core c64/picture-chars.ts, `convertChars(img, opts) → { pic, asked, diff }`). Högst 40 × 25 celler:
+
+| Läge | En cell | Olika tecken |
+|---|---|---|
+| Hires | 8 × 8 punkter: bakgrunden och en egen färg | 256 |
+| Multicolour | 4 × 8 punkter: bakgrunden, två gemensamma (`$d022`, `$d023`) och en egen av färgerna 0–7; en cell med fina detaljer är en hires-cell (egen färg 0–7) | 256 |
+| ECM | 8 × 8 punkter: en av fyra bakgrunder (`$d021`–`$d024`) och en egen färg | 64 |
+
+1. Inpassning, justeringar och dither som ovan. **Ordered 4×4** är vald från början: dess mönster går jämnt upp i cellerna, så
+   att en jämn yta blir ett tecken.
+2. De gemensamma färgerna: varje val av dem prövas (multicolour: av de nio bilden frågar mest efter) med den bästa egna
+   färgen i varje cell.
+3. Delen ditheras igen, varje cell med sina färger. Celler som blir lika delar tecken.
+4. **Fler än det finns plats för** (*Chars at most*, 2 till lägets antal): för varje cell räknas ut hur den ser ut med varje
+   tecken och den egna färg som då passar bäst; det tecken som saknas minst tas bort, om och om igen. De som är kvar ritas om
+   så att de passar alla sina celler, och cellerna väljer på nytt, några varv. Två celler jämförs i fyra skalor (punkterna
+   och medel av 2 × 2, 4 × 4 och 8 × 8), så att samma dither förskjuten en punkt är nästan samma sak.
+
+Hela celler vid sidan av bilden är genomskinliga och bakgrunden då svart; en remsa smalare än en cell, där bildens
+storlek inte är ett helt antal celler, är bakgrunden vilken färg den än har. Programmet (`charSource`/`charProgram`)
+lägger teckenuppsättningen på `$2000` och skärmen mitt på `$0400` med det tomma tecknet runt om: `chars_show`,
+`chars_on`, `chars_off`, `chars_key`.
+
+**Inpassningen av sprites och tecken** har Fit, Fill, Stretch och Pixel for pixel som en C64-bild, och till dem *Fit: its size,
+or smaller* (från början: punkt för punkt när det får plats, annars mindre, aldrig större) och *Pixel for pixel, two wide*
+(en punkt i bilden är två bredvid varandra: för en multicolor-teckning). En teckning som tas punkt för punkt börjar vid en
+sprites eller en cells kant, närmast mitten (`ConvFrame.grid`), så att en teckning gjord för sprites blir samma sprites igen.
+
+**Vad som skrivs** (**Written as**, lib/convmade.ts `madeFiles`):
+
+| | Sprites | Tecken |
+|---|---|---|
+| Program that shows them | `.prg`, `RUN` visar dem till en tangent | samma |
+| Source for Kick Assembler, 64tass | `.asm`, programmets källa med data i | samma |
+| Bara data | `.spr`, 64 byte per sprite | `.64c` (med laddadress), `.scr` (skärmkoder) och `.col` (färg-RAM), en byte per cell |
+
+En källa skrivs inte i en diskavbild (det sägs i verktyget). Filer utan egen laddadress får en där: `.spr` `$2000`, `.scr`
+`$0400`, `.col` `$d800`.
+
 **Dither-metoder** (`CONV_DITHERS`): None; felspridning Floyd–Steinberg, Atkinson, Jarvis-Judice-Ninke, Stucki, Sierra
 Lite (serpentin, radvis); ordnade mönster 2×2, 4×4, 8×8 (Bayer), Checkerboard (halvt eller inte alls, som handritat),
 Raster lines (varannan rasterrad, som PAL blandar), Noise. De ordnade blandar, per punkt, de två färger i cellen vars
@@ -15969,25 +16085,39 @@ räknas mot färg, ×0,25–4); **Background** (automatisk eller en av de 16); d
 en färg ur bilden eller släpper in den igen (minst två), en prick visar vilka bilden använder, **All** och **Greys**.
 **Interlace** (två bilder): hur mycket den andra bilden kompenserar (mer: fler blandfärger, mer flimmer).
 
-**Fönstret.** Till vänster bilden som en C64 visar den (×1, ×2, ×3; två bilder blandade, eller **Shown in turn**:
-växlade var 20:e ms som på en PAL-C64; håll musknappen nere på den för att se bilden den siktar på) och under den
-bilden den siktar på samt fakta: fil (format, storlek, laddadress), läge, antal färger, bakgrund och Off by. Till
-höger inställningarna i grupper: C64 picture, The picture, Dither, Colours. Under bilderna: filens namn (följer bilden
-och formatet tills man skriver ett eget), var den skrivs (Beside the picture / On the other side), **Convert**,
-**Convert all n** (flera bilder: var och en med samma inställningar, under sitt eget namn), **Add to library**,
-**Add all n to library**, **Reset** och **Close**.
-Med flera bilder stegar pilarna överst mellan dem (1 of 3). Inställningarna sparas i localStorage (`kr.files.convert`,
-lib/picconv.ts `convPrefsOf` rensar det som inte är giltigt).
+**Fönstret** (components/PictureConvert.tsx, från vänster till höger det man gör i tur och ordning):
+
+- *Överst*: **Files** (tillbaka), **Convert to** med de tre valen, bildens namn och storlek, och med flera bilder pilarna mellan
+  dem (1 of 3).
+- *Bilden själv*, med markeringen, dess siffror och (sprites och tecken) **See-through colour**.
+- *Som en C64 visar den* (**Fit**: så stor den får plats, ×1, ×2, ×3; håll musknappen nere på den för att se bilden den siktar
+  på). Två bilder (interlace) visas blandade, eller växlade var 20:e ms som på en PAL-C64 (**Shown in turn**). Sprites:
+  **All**, **1**, **2** … visar alla lager eller ett. Tecken: **Screen** eller **Charset** (tecknen, 32 i en rad). **Grid** ritar
+  linjer där spritesen eller cellerna möts, här och över delen.
+- *Fakta* under den: fil och läge (C64-bild); hur många sprites, hur stora, hur många byte, hur många som inte ritar något och
+  hur många gånger de åtta används om; hur många tecken av hur många, och hur många bilden bad om; färger, bakgrund, Off by.
+- *Inställningarna* (components/PictureSettings.tsx) i grupper som viks ihop med ett klick på namnet: först det som är eget
+  (**C64 picture**; **Sprites** och **Shared colours**; **Chars** och **Shared colours**), sedan det alla har: The picture,
+  Dither, Colours. Justeringarna och hur färger jämförs är gemensamma, resten har var och en för sig.
+- *Under*: filens namn (följer bilden och formatet tills man skriver ett eget), var den skrivs (Beside the picture / On the
+  other side), **Convert**, **Convert all n** (flera bilder: var och en med samma inställningar, under sitt eget namn),
+  **Add to library**, **Add all n to library**, **Reset** och **Close**.
+
+I ett smalt fönster står C64:ans bild över bilden själv (`convLayout`). Inställningarna sparas i localStorage
+(`kr.files.convert`, lib/picconv.ts `convPrefsOf` rensar det som inte är giltigt, och läser den äldre versionens); delen och den
+genomskinliga färgen sparas inte.
 
 Konverteringen körs i en egen worker (workers/picture.worker.ts): bilden skickas dit en gång, och fönstret ber om en
-konvertering åt gången, den senaste (0,05–0,2 s).
+konvertering åt gången, den senaste (0,05–0,4 s).
 
 **Add to library** (2026-12-23; användaren: "Gör det möjligt att lägga till bilden från convertern direkt till library").
 Bilden som den visas läggs i bibliotekets *Bitmaps* (10.6) i det valda filformatet, utan att något skrivs bredvid
-originalet. Namnet är det i **Name** utan ändelse, källan är originalbildens namn. En bild som redan finns i biblioteket
-läggs inte till igen; ett meddelande säger vilken det är. **Add all n to library** (flera markerade) konverterar alla med
-inställningarna som de är. Knapparna fungerar också när varken mappen eller den andra sidan går att skriva i. Bilden
-blir vald i Assemblerns mall för sitt läge (10.8), som en som skrivits med Convert.
+originalet. Sprites läggs i *Sprites*, ett lager i varje post (ett lager som inte ritar något hoppas över), och en
+teckenuppsättning i *Chars*, med färgerna de visas i. Namnet är det i **Name** utan ändelse, källan är originalbildens
+namn. En bild som redan finns i biblioteket läggs inte till igen; ett meddelande säger vilken det är. **Add all n to
+library** (flera markerade) konverterar alla med inställningarna som de är. Knapparna fungerar också när varken mappen
+eller den andra sidan går att skriva i. Bilden blir vald i Assemblerns mall för sitt läge (10.8), som en som skrivits
+med Convert.
 
 **Skrivningen.** Ny operation i `files:call`: `put { at, name, bytes, over?: 'ask' | 'yes' }` (shared/ipc.ts,
 schemas.ts: 1 byte–1 MB; main/files.ts). I en mapp skrivs filen (på C64 Ultimate tas en fil med samma namn bort
@@ -15998,12 +16128,12 @@ först); i en diskavbild, ett band eller ett arkiv läggs den in som PRG med `co
 **Open in Mimir** säger för en PC-bild att Convert… i Files gör den till en C64-bild (lib/openkind.ts, som nu känner
 alla bildändelserna).
 
-**Visa bilden på en C64.** Assemblerns mallar *Hires picture* … *Multicolour interlace picture* (10.8) visar alla
-formaten här; en bild som just konverterats är vald i sin mall.
+**Visa det på en C64.** Sprites och tecken skrivs som program (ovan). Assemblerns mallar *Hires picture* … *Multicolour
+interlace picture* (10.8) visar alla formaten här; en bild som just konverterats är vald i sin mall.
 
-**Inte gjort.** Files skriver ingen körbar visare själv (mallarna ovan gör en); packade varianter av Funpaint 2
-och Drazlace skrivs inte (de opackade läses av samma program); FLI-bildernas bakgrund är en för hela bilden, också i
-formaten som har plats för en per rasterrad.
+**Inte gjort.** Files skriver ingen körbar visare för C64-bilderna (mallarna ovan gör en); spritemattan är gjord för PAL
+och står stilla mitt på skärmen; packade varianter av Funpaint 2 och Drazlace skrivs inte (de opackade läses av samma
+program); FLI-bildernas bakgrund är en för hela bilden, också i formaten som har plats för en per rasterrad.
 
 **Tester.** core test/picture-convert.test.ts (27): bilder en C64 kan visa kommer ut oförändrade i varje läge;
 dither-andelar i linjärt ljus, mönster, tillåtna färger, bakgrund, inpassning, justeringar; varje filformats storlek,
@@ -16011,6 +16141,14 @@ laddadress och layout läst tillbaka med en egen RECOIL-lik läsare; avkodarna. 
 mapp, diskavbild, C64 Ultimate; schemat). e2e/picture-convert.spec.ts: högerklick → Convert picture…, staplar i
 C64:ans färger kommer ut punkt för punkt och Koala-filen innehåller dem, läge/format/dither/Compare/färger/Reset,
 skrivning bredvid, på andra sidan och i en D64, Convert all, en PPM, menyn och tangenten för filer som inte är bilder.
+För delen, sprites och tecken: core test/picture-sprites.test.ts (21) och picture-chars.test.ts (16): bilder gjorda av
+spritefärger och av ett läges celler kommer ut oförändrade, gränserna, lagren, färgerna, bakgrunden, genomskinligt;
+asm-converted.test.ts (30): alla former har en plan, mattorna ritade av Mimirs C64 punkt för punkt som `matPixels`;
+asm-converted.integration.test.ts (30): Kick Assembler och 64tass ger samma byte som Mimirs assembler, och VICE visar
+mattorna och tecknen utan en punkt fel. desktop test/picture-convert.test.ts (29): markeringen dragen, flyttad, skriven och
+i en form, så många sprites och celler som en del behöver, vad som sparas, filerna och bibliotekets poster.
+e2e/picture-convert.spec.ts: en del markerad med musen, tangenterna och siffror; ett ark till sprites i två lager med
+genomskinlig bakgrund; ett ark och ett foto till tecken; filerna som skrivs, i en D64 och i biblioteket.
 
 ### 13.6 Terminal
 

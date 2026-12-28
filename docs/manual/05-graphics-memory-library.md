@@ -484,8 +484,8 @@ You can add the block at the cursor from several places:
 - **Add to library** in the Graphics tab's selection bar;
 - the palette's "Add the block at the cursor to the library…".
 
-A picture of your computer's goes in as a C64 picture from the Files window, with **Add to library** in
-[Convert picture](12-file-manager.md#keeping-a-picture-in-the-library).
+A picture of your computer's goes in as a C64 picture, as sprites or as a charset from the Files window, with **Add to
+library** in [Convert picture](12-file-manager.md#keeping-it-in-the-library).
 
 Colour tables and sine tables have [more places to add them from](#colour-tables-and-sine-tables). SidTracker's songs and
 instruments are [added in SidTracker](#sidtrackers-songs-and-instruments).

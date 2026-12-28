@@ -103,6 +103,8 @@ export const ICONS = {
   // voice's notes seen or not)
   piano: 'M3.5 4.5h17v15h-17zM9 12.5v7M15 12.5v7M7.5 4.5v8h3v-8M13.5 4.5v8h3v-8',
   brush: 'M20 4 10.5 13.5M20 4l-6 11-3.5-1.5L9 10zM10 14a3.2 3.2 0 0 0-3.4 3.2c0 1.6-1 2.3-2.6 2.3 1.2 1 5 1.4 6.8-.6A3 3 0 0 0 11 15z',
+  // a pipette: a colour of a picture picked (Convert picture's see-through colour)
+  pipette: 'M4 20l1-4 8.5-8.5 3 3L8 19zM11.8 5.8l6.4 6.4M14.6 8.6l3-3a2.1 2.1 0 0 1 3 3l-3 3',
   select: 'M4 8V4h4M11 4h2M16 4h4v4M20 11v2M20 16v4h-4M13 20h-2M8 20H4v-4M4 13v-2',
   scissors: 'M8.5 8.5 20 17M8.5 15.5 20 7M9 6.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z',
   eraser: 'M8 19.5 3.5 15a1.5 1.5 0 0 1 0-2.1L12.4 4a1.5 1.5 0 0 1 2.1 0l5.5 5.5a1.5 1.5 0 0 1 0 2.1L12 19.5zM8.5 8l7.5 7.5M8 19.5h12',

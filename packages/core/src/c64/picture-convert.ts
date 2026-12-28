@@ -2,8 +2,9 @@
  * A picture of this computer's (a PNG, a JPEG …: decoded to RGBA by the caller, or by picture-decode.ts) made a C64
  * picture, as the file manager's Convert picture does it (spec 13.5w).
  *
- * The picture is fitted to the C64's 320 × 200 screen, adjusted (levels, brightness, contrast, gamma, saturation,
- * smoothing, sharpening) and taken to a colour space distances are measured in. Then, for the mode asked for:
+ * All of the picture is taken, or the part of it marked (`area`). It is fitted to the C64's 320 × 200 screen, adjusted
+ * (levels, brightness, contrast, gamma, saturation, smoothing, sharpening) and taken to a colour space distances are
+ * measured in. Then, for the mode asked for:
  *
  *   hires   320 × 200, two colours an 8×8 cell                                     (Art Studio, Doodle!)
  *   mc      160 × 200, the background and three colours a 4×8 cell                 (Koala Painter, Advanced Art Studio)
@@ -29,6 +30,10 @@
  * The FLI modes cannot draw the first three columns (the VIC-II has no time to read their colours: the FLI bug):
  * the picture is fitted to the 296 pixels right of them. Nor do the last three raster lines get colours of their own
  * (the VIC-II's bad lines end with raster line $f7, the picture's 197th): they have those of the line above them.
+ *
+ * What is not of a screen's cells (the picture fitted and adjusted, the colour spaces, the dithers, how far off a
+ * picture is) is what sprites and characters are made with too (picture-sprites.ts, picture-chars.ts): it works on
+ * frames of any size, with pixels wider or higher than the screen's, and knows what of the picture is see-through.
  * ===================================================================== */
 import { picture, writePicture } from './pictures';
 import { makePrg } from './prg';
@@ -39,7 +44,7 @@ export type ConvFormat = 'koala' | 'ocp' | 'art' | 'doodle' | 'drl' | 'fli' | 'b
 export type ConvDither = 'none' | 'floyd' | 'atkinson' | 'jarvis' | 'stucki' | 'sierra' | 'bayer2' | 'bayer4' | 'bayer8' | 'checker' | 'lines' | 'noise';
 export type ConvMetric = 'oklab' | 'lab' | 'yuv' | 'rgb';
 export type ConvPalette = 'pepto' | 'colodore';
-export type ConvFit = 'fit' | 'fill' | 'stretch' | 'exact';
+export type ConvFit = 'fit' | 'fill' | 'stretch' | 'exact' | 'double';
 
 export interface ConvModeInfo { label: string; what: string; /** pixels two wide */ wide: boolean; /** two frames shown in turn */ frames: 1 | 2; /** the first three columns cannot be drawn */ bug: boolean }
 export const CONV_MODES: Record<ConvMode, ConvModeInfo> = {
@@ -121,8 +126,21 @@ export const CONV_PALETTES: Record<ConvPalette, { label: string; rgb: readonly (
   colodore: { label: 'Colodore', rgb: COLODORE },
 };
 
-export interface ConvOptions {
-  format: ConvFormat;
+/** a part of a picture, in its pixels: from column x and row y on, w × h of them */
+export interface ConvArea { x: number; y: number; w: number; h: number }
+/** The part marked in a picture, in whole pixels and inside it, one pixel at least; none marked: all of the picture. */
+export function convArea(img: { width: number; height: number }, a?: ConvArea | null): ConvArea {
+  const W = Math.max(1, img.width), H = Math.max(1, img.height);
+  if (!a) return { x: 0, y: 0, w: W, h: H };
+  const x = Math.max(0, Math.min(W - 1, Math.round(a.x))), y = Math.max(0, Math.min(H - 1, Math.round(a.y)));
+  return { x, y, w: Math.max(1, Math.min(W, Math.round(a.x + a.w)) - x), h: Math.max(1, Math.min(H, Math.round(a.y + a.h)) - y) };
+}
+
+/** What every conversion of a picture is asked: which part of it, how it is fitted and adjusted, how colours are
+ *  compared and dithered. */
+export interface ConvBase {
+  /** the part of the picture that is converted; null: all of it */
+  area: ConvArea | null;
   fit: ConvFit;
   dither: ConvDither;
   /** how much of the dither: 0 (none) to 1 */
@@ -131,8 +149,6 @@ export interface ConvOptions {
   palette: ConvPalette;
   /** how much brightness counts beside colour when two colours are compared: 1 as the colour space has it, 0.25 to 4 */
   luma: number;
-  /** the background ($d021) of the modes that have one; null: the one the picture is drawn best with */
-  bg: number | null;
   /** the colours the picture may use: bit n set for colour n (fewer than two: all of them) */
   colors: number;
   /** -1 to 1 each, 0 as it is */
@@ -143,13 +159,19 @@ export interface ConvOptions {
   sharpen: number; smooth: number;
   /** the darkest of the picture made black and the brightest white */
   levels: boolean;
+}
+export interface ConvOptions extends ConvBase {
+  format: ConvFormat;
+  /** the background ($d021) of the modes that have one; null: the one the picture is drawn best with */
+  bg: number | null;
   /** two frames: how much the second makes up for what the first is off by, 0 to 1 (more: more colours, more flicker) */
   mix: number;
 }
-export const CONV_DEFAULTS: ConvOptions = {
-  format: 'koala', fit: 'fit', dither: 'floyd', strength: 0.75, metric: 'oklab', palette: 'pepto', luma: 1, bg: null, colors: 0xffff,
-  brightness: 0, contrast: 0, saturation: 0, gamma: 1, sharpen: 0, smooth: 0, levels: false, mix: 0.6,
+export const CONV_BASE: ConvBase = {
+  area: null, fit: 'fit', dither: 'floyd', strength: 0.75, metric: 'oklab', palette: 'pepto', luma: 1, colors: 0xffff,
+  brightness: 0, contrast: 0, saturation: 0, gamma: 1, sharpen: 0, smooth: 0, levels: false,
 };
+export const CONV_DEFAULTS: ConvOptions = { ...CONV_BASE, format: 'koala', bg: null, mix: 0.6 };
 
 /** A converted picture, as the C64 has it in memory. */
 export interface ConvPicture {
@@ -172,85 +194,120 @@ export interface ConvResult {
 }
 
 const W = 320, H = 200, N = W * H, COLS = 40, BUG = 3;
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const lin = (v: number): number => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-const enc = (l: number): number => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
-const LIN = Float32Array.from({ length: 256 }, (_, i) => lin(i / 255));
+export const enc = (l: number): number => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
+/** a byte of red, green or blue as linear light, 0 to 1 */
+export const LIN = Float32Array.from({ length: 256 }, (_, i) => lin(i / 255));
 
-/* ---- the picture fitted to the screen ---- */
+/* ---- the picture fitted to what it becomes ---- */
 
-/** where the picture lands on the screen: columns x0 to x1 (exclusive), rows y0 to y1 */
-interface Rect { x0: number; y0: number; x1: number; y1: number }
-interface Fitted { key: string; lin: Float32Array; rect: Rect }
+/** What a picture is fitted to: w × h pixels, each `ax` × `ay` of the screen's (a multicolour pixel is two wide), the
+ *  first `left` columns left alone. Taken pixel for pixel, the picture starts on a multiple of `grid` pixels (across, down), and one
+ *  `narrow` pixels wide or less is a multicolour drawing: each of its pixels is two wide. */
+export interface ConvFrame { w: number; h: number; left: number; ax: number; ay: number; grid: readonly [number, number]; narrow?: number }
+/** the C64's screen, the first `left` columns left alone */
+export const screenFrame = (left: number): ConvFrame => ({ w: W, h: H, left, ax: 1, ay: 1, grid: [8, 8], narrow: 160 });
+/** What of a picture is left see-through: what is transparent in it, and with `key` that colour too, and those near it:
+ *  `near` 0 only the colour itself, 1 every one. (Without a ConvClear, what is transparent is black.) */
+export interface ConvClear { key: readonly [number, number, number] | null; near: number }
+/** where the picture lands: columns x0 to x1 (exclusive), rows y0 to y1 */
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
+interface Fitted { key: string; lin: Float32Array; rect: Rect; cover: Float32Array | null }
 const fits = new WeakMap<object, Fitted>();
+/** the distance from black to white in red, green and blue */
+const RGB_FAR = 255 * Math.sqrt(3);
 
-/** The picture as 320 × 200 pixels of linear light (red, green, blue: 0 to 1), each the mean of what it covers of
- *  the picture; black where the picture does not reach, and through what is transparent. `left`: the first column
- *  the picture may use. Kept for the picture's next conversion. */
-function fitted(img: Rgba, fit: ConvFit, left: number): Fitted {
-  const key = `${fit}|${left}|${img.width}|${img.height}`, was = fits.get(img.data);
-  if (was && was.key === key) return was;
-  const out = new Float32Array(N * 3), iw = Math.max(1, img.width), ih = Math.max(1, img.height), aw = W - left;
-  // the picture's part (sx, sy, sw, sh) drawn at (dx, dy, dw, dh)
-  let sx = 0, sy = 0, sw = iw, sh = ih, dx = left, dy = 0, dw = aw, dh = H;
-  if (fit === 'exact') {
-    const k = iw <= 160 ? 2 : 1;
-    dw = Math.min(W, iw * k); dh = Math.min(H, ih); sw = dw / k; sh = dh;
-    sx = Math.floor((iw - sw) / 2); sy = Math.floor((ih - sh) / 2);
-    // (in the middle, on a cell's edge so that a drawing made for the C64 keeps its cells)
-    dx = Math.floor((W - dw) / 16) * 8; dy = Math.floor((H - dh) / 16) * 8;
+/** Where a picture's part lands in a frame, and what of it: the part (sx, sy, sw, sh) of the picture is drawn over (dx, dy,
+ *  dw, dh) of the screen's pixels. */
+export interface ConvPlace { sx: number; sy: number; sw: number; sh: number; dx: number; dy: number; dw: number; dh: number }
+export function placed(img: { width: number; height: number }, fit: ConvFit, area: ConvArea | null, fr: ConvFrame): ConvPlace {
+  const p = convArea(img, area), { ax, ay } = fr, left = fr.left * ax, sa = fr.w * ax, ah = fr.h * ay, aw = sa - left;
+  let sx = p.x, sy = p.y, sw = p.w, sh = p.h, dx = left, dy = 0, dw = aw, dh = ah;
+  if (fit === 'exact' || fit === 'double') {
+    const kx = ax * (fit === 'double' || Math.max(1, img.width) <= (fr.narrow ?? 0) ? 2 : 1);
+    dw = Math.min(sa, p.w * kx); dh = Math.min(ah, p.h * ay); sw = dw / kx; sh = dh / ay;
+    sx = p.x + Math.floor((p.w - sw) / 2); sy = p.y + Math.floor((p.h - sh) / 2);
+    // (in the middle, on a cell's edge, or a sprite's, so that a drawing made for the C64 keeps its cells and its sprites)
+    const [gx, gy] = fr.grid;
+    dx = Math.floor((sa - dw) / (2 * ax * gx)) * ax * gx; dy = Math.floor((ah - dh) / (2 * ay * gy)) * ay * gy;
   } else if (fit === 'fit') {
-    const s = Math.min(aw / iw, H / ih);
-    dw = Math.max(1, Math.round(iw * s)); dh = Math.max(1, Math.round(ih * s));
-    dx = left + Math.floor((aw - dw) / 2); dy = Math.floor((H - dh) / 2);
+    const s = Math.min(aw / p.w, ah / p.h);
+    dw = Math.max(1, Math.round(p.w * s)); dh = Math.max(1, Math.round(p.h * s));
+    dx = left + Math.floor((aw - dw) / 2); dy = Math.floor((ah - dh) / 2);
   } else if (fit === 'fill') {
-    const s = Math.max(aw / iw, H / ih);
-    sw = aw / s; sh = H / s; sx = (iw - sw) / 2; sy = (ih - sh) / 2;
+    const s = Math.max(aw / p.w, ah / p.h);
+    sw = aw / s; sh = ah / s; sx = p.x + (p.w - sw) / 2; sy = p.y + (p.h - sh) / 2;
   }
-  const kx = sw / dw, ky = sh / dh, d = img.data;
-  for (let y = 0; y < dh; y++) {
-    const v0 = sy + y * ky, v1 = Math.min(ih, sy + (y + 1) * ky), ya = Math.max(0, Math.floor(v0)), yb = Math.min(ih, Math.ceil(v1));
-    for (let x = 0; x < dw; x++) {
-      const u0 = sx + x * kx, u1 = Math.min(iw, sx + (x + 1) * kx), xa = Math.max(0, Math.floor(u0)), xb = Math.min(iw, Math.ceil(u1));
-      let r = 0, g = 0, b = 0, n = 0;
+  return { sx, sy, sw, sh, dx, dy, dw, dh };
+}
+
+/** The picture's part `area` as w × h pixels of linear light (red, green, blue: 0 to 1), each the mean of what it
+ *  covers of the picture; black where the picture does not reach. With `clear`, `cover` has how much of each pixel is
+ *  drawn (0 to 1; under a half: it is see-through), and its light is the mean of that. Kept for the picture's next
+ *  conversion. */
+function fitted(img: Rgba, fit: ConvFit, area: ConvArea | null, fr: ConvFrame, clear: ConvClear | null): Fitted {
+  const p = convArea(img, area), id = [fit, p.x, p.y, p.w, p.h, img.width, img.height, fr.w, fr.h, fr.left, fr.ax, fr.ay, fr.grid, clear ? `${clear.key}/${clear.near}` : '-'].join('|'), was = fits.get(img.data);
+  if (was && was.key === id) return was;
+  const out = new Float32Array(fr.w * fr.h * 3), cover = clear ? new Float32Array(fr.w * fr.h) : null, { ax, ay } = fr, iw = Math.max(1, img.width);
+  const { sx, sy, sw, sh, dx, dy, dw, dh } = placed(img, fit, area, fr);
+  const kx = sw / dw, ky = sh / dh, d = img.data, ex = p.x + p.w, ey = p.y + p.h, full = ax * kx * ay * ky;
+  const rect: Rect = { x0: Math.floor(dx / ax), y0: Math.floor(dy / ay), x1: Math.ceil((dx + dw) / ax), y1: Math.ceil((dy + dh) / ay) };
+  const key = clear?.key ?? null, k0 = key ? key[0] : 0, k1 = key ? key[1] : 0, k2 = key ? key[2] : 0, far = key ? Math.pow(Math.min(1, Math.max(0, clear!.near)) * RGB_FAR, 2) : -1;
+  for (let y = rect.y0; y < rect.y1; y++) {
+    const v0 = sy + (Math.max(dy, y * ay) - dy) * ky, v1 = Math.min(ey, sy + (Math.min(dy + dh, (y + 1) * ay) - dy) * ky), ya = Math.max(p.y, Math.floor(v0)), yb = Math.min(ey, Math.ceil(v1));
+    for (let x = rect.x0; x < rect.x1; x++) {
+      const u0 = sx + (Math.max(dx, x * ax) - dx) * kx, u1 = Math.min(ex, sx + (Math.min(dx + dw, (x + 1) * ax) - dx) * kx), xa = Math.max(p.x, Math.floor(u0)), xb = Math.min(ex, Math.ceil(u1));
+      let r = 0, g = 0, b = 0, n = 0, seen = 0;
       for (let yy = ya; yy < yb; yy++) {
         const wy = Math.min(yy + 1, v1) - Math.max(yy, v0);
         if (wy <= 0) continue;
         for (let xx = xa; xx < xb; xx++) {
           const wt = (Math.min(xx + 1, u1) - Math.max(xx, u0)) * wy;
           if (wt <= 0) continue;
-          const o = (yy * iw + xx) * 4, a = wt * d[o + 3] / 255;
-          r += LIN[d[o]] * a; g += LIN[d[o + 1]] * a; b += LIN[d[o + 2]] * a; n += wt;
+          const o = (yy * iw + xx) * 4;
+          n += wt;
+          if (key) { const e0 = d[o] - k0, e1 = d[o + 1] - k1, e2 = d[o + 2] - k2; if (e0 * e0 + e1 * e1 + e2 * e2 <= far) continue; }
+          const a = wt * d[o + 3] / 255;
+          r += LIN[d[o]] * a; g += LIN[d[o + 1]] * a; b += LIN[d[o + 2]] * a; seen += a;
         }
       }
-      if (n > 0) { const o = ((dy + y) * W + dx + x) * 3; out[o] = r / n; out[o + 1] = g / n; out[o + 2] = b / n; }
+      const by = cover ? seen : n, i = y * fr.w + x;
+      if (by > 0) { out[i * 3] = r / by; out[i * 3 + 1] = g / by; out[i * 3 + 2] = b / by; }
+      if (cover) cover[i] = seen / full;
     }
   }
-  const f: Fitted = { key, lin: out, rect: { x0: dx, y0: dy, x1: dx + dw, y1: dy + dh } };
+  const f: Fitted = { key: id, lin: out, rect, cover };
   fits.set(img.data, f);
   return f;
 }
 
-/** a blur of the picture's part of the screen: 1-2-1 across, then down, the edge's pixels repeated */
-function blurred(g: Float32Array, r: Rect): Float32Array {
-  const t = new Float32Array(g.length), out = new Float32Array(g);
+/** a blur of the picture's part of a frame `w` pixels wide: 1-2-1 across, then down, the edge's pixels repeated (what is
+ *  see-through is an edge too) */
+export function blurred(g: Float32Array, r: Rect, w: number, cover: Float32Array | null = null): Float32Array {
+  const t = new Float32Array(g.length), out = new Float32Array(g), row = w * 3;
   for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) {
-    const o = (y * W + x) * 3, a = x > r.x0 ? o - 3 : o, b = x < r.x1 - 1 ? o + 3 : o;
+    const i = y * w + x, o = i * 3;
+    let a = x > r.x0 ? o - 3 : o, b = x < r.x1 - 1 ? o + 3 : o;
+    if (cover) { if (a !== o && cover[i - 1] < 0.5) a = o; if (b !== o && cover[i + 1] < 0.5) b = o; }
     for (let c = 0; c < 3; c++) t[o + c] = (g[a + c] + 2 * g[o + c] + g[b + c]) / 4;
   }
   for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) {
-    const o = (y * W + x) * 3, a = y > r.y0 ? o - W * 3 : o, b = y < r.y1 - 1 ? o + W * 3 : o;
+    const i = y * w + x, o = i * 3;
+    let a = y > r.y0 ? o - row : o, b = y < r.y1 - 1 ? o + row : o;
+    if (cover) { if (a !== o && cover[i - w] < 0.5) a = o; if (b !== o && cover[i + w] < 0.5) b = o; }
     for (let c = 0; c < 3; c++) out[o + c] = (t[a + c] + 2 * t[o + c] + t[b + c]) / 4;
   }
   return out;
 }
 
-/** The picture the conversion aims at: fitted and adjusted, 320 × 200 pixels of red, green and blue as a screen
- *  has them (0 to 1; `light`: as linear light). */
-function aimed(img: Rgba, o: ConvOptions, left: number, light = false): Float32Array {
-  const f = fitted(img, o.fit, left), r = f.rect, g = new Float32Array(N * 3);
+/** The picture a conversion aims at: fitted and adjusted, w × h pixels of red, green and blue as a screen has them
+ *  (0 to 1; `light`: as linear light), where it landed, and how much of each pixel is drawn (null: all of every one). */
+export interface Aimed { g: Float32Array; rect: Rect; cover: Float32Array | null }
+export function aimed(img: Rgba, o: ConvBase, fr: ConvFrame, light = false, clear: ConvClear | null = null): Aimed {
+  const f = fitted(img, o.fit, o.area, fr, clear), r = f.rect, w = fr.w, cover = f.cover, g = new Float32Array(f.lin.length);
   for (let i = 0; i < g.length; i++) g[i] = enc(f.lin[i]);
-  const each = (fn: (o: number) => void) => { for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) fn((y * W + x) * 3); };
+  const each = (fn: (o: number) => void) => { for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) if (!cover || cover[y * w + x] > 0) fn((y * w + x) * 3); };
   const lum = (i: number) => 0.299 * g[i] + 0.587 * g[i + 1] + 0.114 * g[i + 2];
   if (o.levels) {
     // the darkest and the brightest half per cent are let go
@@ -267,10 +324,10 @@ function aimed(img: Rgba, o: ConvOptions, left: number, light = false): Float32A
     for (let c = 0; c < 3; c++) { let v = clamp01((g[i + c] - 0.5) * co + 0.5 + br); if (ga !== 1) v = Math.pow(v, ga); g[i + c] = v; }
     if (sa !== 1) { const y = lum(i); for (let c = 0; c < 3; c++) g[i + c] = y + (g[i + c] - y) * sa; }
   });
-  if (o.smooth > 0) { const b = blurred(blurred(g, r), r), a = Math.min(1, o.smooth); each((i) => { for (let c = 0; c < 3; c++) g[i + c] += (b[i + c] - g[i + c]) * a; }); }
-  if (o.sharpen > 0) { const b = blurred(g, r), a = 2 * Math.min(1, o.sharpen); each((i) => { for (let c = 0; c < 3; c++) g[i + c] += (g[i + c] - b[i + c]) * a; }); }
+  if (o.smooth > 0) { const b = blurred(blurred(g, r, w, cover), r, w, cover), a = Math.min(1, o.smooth); each((i) => { for (let c = 0; c < 3; c++) g[i + c] += (b[i + c] - g[i + c]) * a; }); }
+  if (o.sharpen > 0) { const b = blurred(g, r, w, cover), a = 2 * Math.min(1, o.sharpen); each((i) => { for (let c = 0; c < 3; c++) g[i + c] += (g[i + c] - b[i + c]) * a; }); }
   each((i) => { for (let c = 0; c < 3; c++) g[i + c] = light ? lin(clamp01(g[i + c])) : clamp01(g[i + c]); });
-  return g;
+  return { g, rect: r, cover };
 }
 
 /* ---- colours as distances are measured between them ---- */
@@ -301,16 +358,16 @@ function spaceOf(metric: ConvMetric, luma: number): Space {
 }
 
 /** the steps between two colours an ordered dither mixes them in */
-const STEPS = 16;
+export const STEPS = 16;
 /** what a conversion works with: the palette as light (`L`) and in the space (`P`), the squared distances between
  *  its colours there (`D`), every two of them mixed as light in STEPS steps, in the space (`M`: at
  *  ((a * 16 + b) * (STEPS + 1) + step) * 3), and the colours allowed */
-interface Ctx {
-  o: ConvOptions; space: Space;
+export interface Ctx {
+  o: ConvBase; space: Space;
   L: Float32Array; P: Float32Array; D: Float32Array; M: Float32Array;
   allowed: number[];
 }
-function ctxOf(o: ConvOptions): Ctx {
+export function ctxOf(o: ConvBase): Ctx {
   const rgb = CONV_PALETTES[o.palette]?.rgb ?? C64_RGB, space = spaceOf(o.metric, o.luma);
   const L = new Float32Array(48), P = new Float32Array(48), D = new Float32Array(256), M = new Float32Array(256 * (STEPS + 1) * 3);
   for (let c = 0; c < 16; c++) { for (let k = 0; k < 3; k++) L[c * 3 + k] = LIN[rgb[c][k]]; space(L[c * 3], L[c * 3 + 1], L[c * 3 + 2], P, c * 3); }
@@ -327,9 +384,9 @@ function ctxOf(o: ConvOptions): Ctx {
 /* ---- dithering ---- */
 
 /** a picture to draw: w × h pixels of linear light */
-interface Layer { w: number; h: number; t: Float32Array }
+export interface Layer { w: number; h: number; t: Float32Array }
 
-const KERNELS: Partial<Record<ConvDither, readonly (readonly [number, number, number])[]>> = {
+export const KERNELS: Partial<Record<ConvDither, readonly (readonly [number, number, number])[]>> = {
   floyd: [[1, 0, 7 / 16], [-1, 1, 3 / 16], [0, 1, 5 / 16], [1, 1, 1 / 16]],
   atkinson: [[1, 0, 1 / 8], [2, 0, 1 / 8], [-1, 1, 1 / 8], [0, 1, 1 / 8], [1, 1, 1 / 8], [0, 2, 1 / 8]],
   jarvis: [[1, 0, 7 / 48], [2, 0, 5 / 48], [-2, 1, 3 / 48], [-1, 1, 5 / 48], [0, 1, 7 / 48], [1, 1, 5 / 48], [2, 1, 3 / 48], [-2, 2, 1 / 48], [-1, 2, 3 / 48], [0, 2, 5 / 48], [1, 2, 3 / 48], [2, 2, 1 / 48]],
@@ -351,7 +408,7 @@ function bayer(n: number): Float32Array {
 }
 const BAYER = { bayer2: bayer(2), bayer4: bayer(4), bayer8: bayer(8) };
 /** the threshold of an ordered dither at a pixel, between 0 and 1 */
-function thresholdOf(d: ConvDither): (x: number, y: number) => number {
+export function thresholdOf(d: ConvDither): (x: number, y: number) => number {
   if (d === 'bayer2' || d === 'bayer4' || d === 'bayer8') { const m = BAYER[d], n = d === 'bayer2' ? 2 : d === 'bayer4' ? 4 : 8; return (x, y) => m[(y & (n - 1)) * n + (x & (n - 1))]; }
   if (d === 'checker') return (x, y) => ((x + y) & 1 ? 0.75 : 0.25);
   if (d === 'lines') return (_x, y) => (y & 1 ? 0.75 : 0.25);
@@ -359,15 +416,15 @@ function thresholdOf(d: ConvDither): (x: number, y: number) => number {
   return (x, y) => { const v = 52.9829189 * ((0.06711056 * x + 0.00583715 * y) % 1); return Math.min(0.999, Math.max(0.001, v - Math.floor(v))); };
 }
 /** how much a dither's grain counts beside being off in colour, when an ordered dither picks the two colours to mix */
-const GRAIN = 0.1;
+export const GRAIN = 0.1;
 
 /** how much red, green and blue are of the brightness of light */
-const WR = 0.2126, WG = 0.7152, WB = 0.0722;
+export const WR = 0.2126, WG = 0.7152, WB = 0.0722;
 
 /** half the most two colours of a set differ, as light: more error than that a pixel is not handed, so what its
  *  cell's colours cannot draw does not pile up and spill into the cells beside it */
 const reaches = new WeakMap<object, number>();
-function reachOf(c: Ctx, set: ArrayLike<number>): number {
+export function reachOf(c: Ctx, set: ArrayLike<number>): number {
   let r = reaches.get(set);
   if (r != null) return r;
   r = 0;
@@ -387,7 +444,7 @@ function reachOf(c: Ctx, set: ArrayLike<number>): number {
  * is off by as light goes to its neighbours. An ordered dither mixes, at each pixel, the two colours of the set whose
  * mix as light comes nearest it, as much of each as it takes.
  */
-function dithered(c: Ctx, l: Layer, sets: ArrayLike<number>[], setOf: Int32Array): Uint8Array {
+export function dithered(c: Ctx, l: Layer, sets: ArrayLike<number>[], setOf: Int32Array): Uint8Array {
   const { w, h, t } = l, n = w * h, out = new Uint8Array(n), { P, D, L, M } = c, v = new Float32Array(3);
   const s = Math.min(1, Math.max(0, c.o.strength)), how = s > 0 ? c.o.dither : 'none', kern = KERNELS[how];
   if (how === 'none' || kern) {
@@ -464,10 +521,10 @@ function dithered(c: Ctx, l: Layer, sets: ArrayLike<number>[], setOf: Int32Array
 /** what each pixel of a layer costs drawn with each of the 16 colours (16 numbers a pixel): with a dither, how far
  *  each colour is from the one the pixel has in the layer dithered with all the colours allowed; without, how far it
  *  is from the pixel itself */
-function costsOf(c: Ctx, l: Layer): Float32Array {
+export function costsOf(c: Ctx, l: Layer): Float32Array {
   const n = l.w * l.h, pc = new Float32Array(n * 16), { P, D } = c;
   if (c.o.dither !== 'none' && c.o.strength > 0) {
-    const ideal = dithered(c, l, [c.allowed], ZEROS.subarray(0, n));
+    const ideal = dithered(c, l, [c.allowed], n <= N ? ZEROS.subarray(0, n) : new Int32Array(n));
     for (let i = 0; i < n; i++) pc.set(D.subarray(ideal[i] * 16, ideal[i] * 16 + 16), i * 16);
     return pc;
   }
@@ -482,7 +539,7 @@ const ZEROS = new Int32Array(N);
 
 /** the colours worth trying for the pixels `px`: among those allowed and not in `skip` (a mask), the ones that are the
  *  cheapest or the next cheapest of a pixel, those asked for most first, `max` at most */
-function wanted(pc: Float32Array, px: ArrayLike<number>, allowed: readonly number[], skip: number, max: number): number[] {
+export function wanted(pc: Float32Array, px: ArrayLike<number>, allowed: readonly number[], skip: number, max: number): number[] {
   const score = new Array<number>(16).fill(0);
   for (let j = 0; j < px.length; j++) {
     const o = px[j] * 16;
@@ -658,7 +715,7 @@ export function convRgba(p: ConvPicture, palette: ConvPalette = 'pepto'): Rgba {
 
 /** The picture a conversion aims at, 320 × 200: fitted to the screen and adjusted, before any of the C64's limits. */
 export function convAim(img: Rgba, opts: Partial<ConvOptions> = {}): Rgba {
-  const o = { ...CONV_DEFAULTS, ...opts }, g = aimed(img, o, firstCol(CONV_FORMATS[o.format].mode) * 8), data = new Uint8ClampedArray(N * 4);
+  const o = { ...CONV_DEFAULTS, ...opts }, g = aimed(img, o, screenFrame(firstCol(CONV_FORMATS[o.format].mode) * 8)).g, data = new Uint8ClampedArray(N * 4);
   for (let i = 0; i < N; i++) { for (let k = 0; k < 3; k++) data[i * 4 + k] = Math.round(g[i * 3 + k] * 255); data[i * 4 + 3] = 255; }
   return { width: W, height: H, data };
 }
@@ -675,6 +732,53 @@ function layerOf(S: Float32Array, wide: boolean, shift: number): Layer {
   return { w: 160, h: H, t };
 }
 
+/** How far what is `seen` is from what was wanted (both pixels of light, `w` a row), in the part `r`: both as an eye a
+ *  little way off sees them, each pixel run together with its neighbours; the mean distance of a pixel, 0 (the same) to
+ *  100 (black for white). What is see-through (`cover`) is not counted. */
+export function seenDiff(c: Ctx, want: Float32Array, seen: Float32Array, w: number, r: Rect, cover: Float32Array | null = null): number {
+  const a = blurred(blurred(want, r, w, cover), r, w, cover), b = blurred(blurred(seen, r, w, cover), r, w, cover), v = new Float32Array(6);
+  let sum = 0, n = 0;
+  for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) {
+    const i = (y * w + x) * 3;
+    if (cover && cover[y * w + x] < 0.5) continue;
+    c.space(a[i], a[i + 1], a[i + 2], v, 0); c.space(b[i], b[i + 1], b[i + 2], v, 3);
+    sum += Math.hypot(v[0] - v[3], v[1] - v[4], v[2] - v[5]); n++;
+  }
+  return n ? Math.round((10000 * sum) / n) / 100 : 0;
+}
+
+/* What sprites and characters are made of a picture has the background ($d021) around it too, all over the screen. So one
+ * that suits the screen is taken when the picture is hardly further off than with the best one: the colour the picture's
+ * edge has most of (a sky goes on around what is in it), or black for a dark one. */
+
+/** how much further off is hardly further off */
+export const AS_GOOD = 1.03;
+/** Of how many of a layer's pixels each colour is the nearest of those allowed. `see`: which are see-through, and not
+ *  counted; `edge`: the first and the last one drawn in each row and column alone. */
+export function nearestCounts(c: Ctx, l: Layer, see: Uint8Array, edge = false): number[] {
+  const { w, h, t } = l, count = new Array<number>(16).fill(0), v = new Float32Array(3);
+  const add = (i: number) => {
+    c.space(t[i * 3], t[i * 3 + 1], t[i * 3 + 2], v, 0);
+    let best = c.allowed[0], bd = Infinity;
+    for (const k of c.allowed) { const d0 = v[0] - c.P[k * 3], d1 = v[1] - c.P[k * 3 + 1], d2 = v[2] - c.P[k * 3 + 2], d = d0 * d0 + d1 * d1 + d2 * d2; if (d < bd) { bd = d; best = k; } }
+    count[best]++;
+  };
+  if (!edge) { for (let i = 0; i < w * h; i++) if (!see[i]) add(i); return count; }
+  const ends = (n: number, at: (k: number) => number) => { let a = 0, b = n - 1; while (a < n && see[at(a)]) a++; while (b > a && see[at(b)]) b--; if (a < n) add(at(a)); if (b > a) add(at(b)); };
+  for (let y = 0; y < h; y++) ends(w, x => y * w + x);
+  for (let x = 0; x < w; x++) ends(h, y => y * w + x);
+  return count;
+}
+/** the colour the edge of what is drawn has most of (null: nothing is drawn) */
+export function edgeColour(c: Ctx, l: Layer, see: Uint8Array): number | null { const n = nearestCounts(c, l, see, true), most = Math.max(...n); return most ? n.indexOf(most) : null; }
+/** whether something of the picture is see-through (more than a hundredth of where it lies) */
+export function hasClear(a: Aimed, w: number): boolean {
+  const r = a.rect;
+  let n = 0;
+  for (let y = r.y0; y < r.y1; y++) for (let x = r.x0; x < r.x1; x++) if (a.cover![y * w + x] < 0.5) n++;
+  return n * 100 > (r.x1 - r.x0) * (r.y1 - r.y0);
+}
+
 /** the backgrounds worth trying: the colours most pixels are nearest, four at most */
 function backgrounds(c: Ctx, pc: Float32Array, n: number): number[] {
   const count = new Array<number>(16).fill(0);
@@ -687,7 +791,7 @@ function backgrounds(c: Ctx, pc: Float32Array, n: number): number[] {
  */
 export function convertPicture(img: Rgba, opts: Partial<ConvOptions> = {}): ConvResult {
   const o: ConvOptions = { ...CONV_DEFAULTS, ...opts }, info = CONV_FORMATS[o.format] ?? CONV_FORMATS.koala, mode = info.mode, m = CONV_MODES[mode];
-  const c = ctxOf(o), first = firstCol(mode), S = aimed(img, o, first * 8, true);
+  const c = ctxOf(o), first = firstCol(mode), S = aimed(img, o, screenFrame(first * 8), true).g;
 
   /* the first frame, with the background that draws it best */
   const la = layerOf(S, m.wide, 0), pca = costsOf(c, la);
@@ -724,18 +828,10 @@ export function convertPicture(img: Rgba, opts: Partial<ConvOptions> = {}): Conv
   }
 
   const p: ConvPicture = { mode, bitmap: fa.bitmap, screens: fa.screens, color: fa.color, bg, ...(fb ? { bitmap2: fb.bitmap, screens2: fb.screens } : {}) };
-  /* how far what is shown is from what was aimed at, where the mode draws (two frames: where both do): both as an eye
-   * a little way off sees them, each pixel run together with its neighbours */
+  /* how far off it is, where the mode draws (two frames: where both do) */
   const [a, b] = convFrames(p), seen = new Float32Array(N * 3), all: Rect = { x0: first * 8 + m.frames - 1, y0: 0, x1: W, y1: H };
   for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) seen[i * 3 + k] = b ? (c.L[a[i] * 3 + k] + c.L[b[i] * 3 + k]) / 2 : c.L[a[i] * 3 + k];
-  const want = blurred(blurred(S, all), all), got = blurred(blurred(seen, all), all), v = new Float32Array(6);
-  let sum = 0, n = 0;
-  for (let y = 0; y < H; y++) for (let x = all.x0; x < W; x++) {
-    const i = (y * W + x) * 3;
-    c.space(want[i], want[i + 1], want[i + 2], v, 0); c.space(got[i], got[i + 1], got[i + 2], v, 3);
-    sum += Math.hypot(v[0] - v[3], v[1] - v[4], v[2] - v[5]); n++;
-  }
-  return { picture: p, diff: Math.round((10000 * sum) / n) / 100 };
+  return { picture: p, diff: seenDiff(c, S, seen, W, all) };
 }
 
 /* ---- the picture as a file ---- */

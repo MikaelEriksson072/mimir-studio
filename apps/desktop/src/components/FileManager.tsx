@@ -15,8 +15,8 @@
  * side (the main process' `pack` and `unpack`); a report says what each file came to.
  *
  * Convert picture (Alt+F6, Enter on a picture, spec 13.5w): the pictures of this computer's marked (a PNG, a JPEG, an
- * IFF …) are made C64 pictures in PictureConvert, shown in place of the two sides as Edit directory is, and written
- * beside the picture or on the other side (the main process' `put`). Opened with Convert… of the title bar's Tools
+ * IFF …), or a part of each, are made C64 pictures, sprites or characters in PictureConvert, shown in place of the two sides
+ * as Edit directory is, and written beside the picture or on the other side (the main process' `put`). Opened with Convert… of the title bar's Tools
  * menu, one side shows folders and the pictures Convert picture takes alone (`pics`), which a side's Show only pictures
  * switches too.
  *
@@ -898,7 +898,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
       // (a file dropped outside the two sides, on the window or beside it, goes to the side in use: never through to
       // Mimir behind, which would open it)
       onDragOver={(e) => { if (hasFiles(e)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'link'; } }} onDrop={onDrop(active)}>
-      <div className="modal fm-modal" role="dialog" aria-modal="true" aria-label="Files" onMouseDown={(e) => { e.stopPropagation(); if (menu) setMenu(null); }}>
+      <div className={cx('modal fm-modal', conv && 'wide')} role="dialog" aria-modal="true" aria-label="Files" onMouseDown={(e) => { e.stopPropagation(); if (menu) setMenu(null); }}>
         <div className="modal-head"><span><Icon name="files" size={15} /> Files: this computer, the C64 Ultimate, and what disks and tapes hold</span>
           <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="Close"><Icon name="x" /></button></div>
         {art ? (
@@ -928,7 +928,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
               <span className="fm-gap" />
               <button className="btn small" disabled={busy || !mine.some(isProgram)} onClick={() => askMake('pack')} title="Pack the programs marked (else the one under the cursor) with Brokkr (Alt+F5): each into a self-extracting file of its own, or all of them into one, which decrunches itself when it is run, written beside it or on the other side"><Icon name="pack" size={13} /> Pack…</button>
               <button className="btn small" disabled={busy || !mine.some(isProgram)} onClick={() => askMake('unpack')} title="Unpack the packed programs marked (else the one under the cursor) with Sindri (Alt+F9): each is run in an emulated C64 until the program it holds is unpacked, and that program is written beside it or on the other side. Sindri knows Brokkr's files, Exomizer's and the older packers'"><Icon name="expand" size={13} /> Unpack…</button>
-              <button className="btn small" disabled={busy || !mine.some(isPicture)} onClick={() => askConvert()} title="Convert the pictures marked (else the one under the cursor) to a C64 picture (Alt+F6): a PNG, a JPEG, a GIF, a BMP, a WebP, a TIFF, an IFF, a Targa or a PCX made a hires, a multicolour, a FLI or an interlaced picture (Koala, Art Studio, Doodle!, FLI, AFLI, Gunpaint, Funpaint, Drazlace), with the dither, the colours and the adjustments chosen while it is shown"><Icon name="image" size={13} /> Convert…</button>
+              <button className="btn small" disabled={busy || !mine.some(isPicture)} onClick={() => askConvert()} title="Convert the pictures marked (else the one under the cursor) for the C64 (Alt+F6): a PNG, a JPEG, a GIF, a BMP, a WebP, a TIFF, an IFF, a Targa or a PCX, or a part of it, made a C64 picture (hires, multicolour, FLI, interlaced), sprites (rows of eight, in layers) or characters, with the dither, the colours and the adjustments chosen while it is shown"><Icon name="image" size={13} /> Convert…</button>
               <span className="fm-gap" />
               <button className="btn small" disabled={busy || !mine.some(e => e.kind !== 'dir')} onClick={() => void openInMimir(mine)} title={openTip}><Icon name="doc" size={13} /> Open in Mimir</button>
               <button className="btn small" disabled={busy || !canSend || !!ult.busy} onClick={() => void toUltimate()} title={sendTip}><Icon name="ultimate" size={13} /> {sendWhat}</button>

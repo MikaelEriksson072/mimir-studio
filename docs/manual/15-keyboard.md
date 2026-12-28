@@ -324,7 +324,7 @@ the next row, `Backspace` and `Delete` take a character out.
 | `F8` or `Delete` | delete |
 | `Alt+F5` | pack with Brokkr |
 | `Alt+F9` | unpack with Sindri |
-| `Alt+F6` | convert pictures to C64 pictures |
+| `Alt+F6` | convert pictures to C64 pictures, sprites or characters |
 | `Ctrl+R` | read the place again |
 | `Ctrl+L` | go to a path |
 | `=` | go to the place the other side is in |

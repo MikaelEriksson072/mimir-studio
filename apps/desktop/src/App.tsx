@@ -6630,7 +6630,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   const ultimateCommands: Command[] = [
     { id: 'files', label: 'Files: the file manager (this computer and the C64 Ultimate over FTP side by side, disk images and tapes gone into, files copied and moved, directory art)', run: () => setModal('files') },
-    { id: 'convert', label: 'Convert pictures to C64 pictures: a PNG, a JPEG, a GIF, a TIFF … (Files, showing only the pictures it converts)', run: () => setModal('convert') },
+    { id: 'convert', label: 'Convert pictures to C64 pictures, sprites or characters: a PNG, a JPEG, a GIF, a TIFF … (Files, showing only the pictures it converts)', run: () => setModal('convert') },
     { id: 'ultimate', label: `C64 Ultimate: the window of the real C64 on the network${ultHost ? ` at ${ultHost}` : ''} (connect, reset, drives, memory, keyboard)`, run: () => setModal('ultimate') },
     ...(ultHost ? [
       { id: 'ultimate-screen', label: `C64 Ultimate: show the screen of the C64 at ${ultHost} (its picture and sound, in a window that stays open)`, run: () => ultimateScreen() },

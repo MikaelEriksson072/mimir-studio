@@ -1630,7 +1630,7 @@ Mimir's C64 and VICE get the second SID by themselves when you press **Run**. Se
 
 #### Showing a picture
 
-The six picture templates show the C64 pictures that [Convert picture](12-file-manager.md#converting-pictures-to-c64-pictures)
+The six picture templates show the C64 pictures that [Convert picture](12-file-manager.md#converting-pictures)
 in Files writes, and those of the programs named in the table.
 
 1. Convert a picture in Files. It is then the one chosen in the template of its mode.

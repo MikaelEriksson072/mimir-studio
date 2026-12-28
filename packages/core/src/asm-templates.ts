@@ -103,7 +103,7 @@ const lineLow = (n: number) => h2(n & 0xff);
 const lineHigh = (n: number) => ((n >> 8) & 1 ? '$80' : '$00');
 
 /** the KERNAL vector, the compare line, the raster IRQ on: the lines every template's init has */
-const irqOn = (handler: string, line: string, high: string) => [
+export const irqOn = (handler: string, line: string, high: string) => [
   '        sei',
   '        lda #$7f',
   '        sta $dc0d              // CIA 1\'s timer IRQ off',
@@ -870,7 +870,7 @@ export function asmTemplateText(id: AsmTemplateId, lang: ScriptLang, values: Rea
 }
 
 /** what a template is in 64tass: its comments with ;, its constants with =, its text in screen codes, the binary, the loop */
-function toTass(line: string): string[] {
+export function toTass(line: string): string[] {
   const cut = line.indexOf('//');
   // (no // in the templates' strings)
   const code = cut < 0 ? line : line.slice(0, cut), cmt = cut < 0 ? '' : `;${line.slice(cut + 2)}`;

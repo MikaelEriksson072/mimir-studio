@@ -14,6 +14,7 @@ const row = (page: Page, which: 'Left' | 'Right', name: string): Locator => file
 const art = (page: Page): Locator => win(page).getByLabel('The directory of mimir-demo.d64', { exact: true });
 const pack = (page: Page): Locator => win(page).getByRole('dialog', { name: 'Pack with Brokkr' });
 const conv = (page: Page): Locator => win(page).getByRole('group', { name: 'Convert picture', exact: true });
+const kinds = (page: Page): Locator => conv(page).getByRole('radiogroup', { name: 'What the picture is made' });
 const command = (page: Page, name: string | RegExp): Locator => win(page).getByRole('toolbar', { name: 'File commands' }).getByRole('button', { name });
 
 /** the work folder holds a few of the fixtures' programs and the demo disk (put there before the app starts) */
@@ -52,6 +53,30 @@ function sunset(): Buffer {
     }
     const sea = mix([150, 80, 70], [14, 20, 60], (y - horizon) / 110), glint = Math.abs(x - 330) < 26 + (y - horizon) * 0.5 && ((y >> 2) + (x >> 4)) % 3 === 0;
     return glint ? mix([255, 210, 120], sea, (y - horizon) / 190) : sea;
+  });
+}
+
+/** two hot-air balloons in a plain sky, 640 × 480: a large striped one, lit from the left, and a small one far away */
+function balloons(): Buffer {
+  const SKY = [104, 172, 232], stripes = [[214, 40, 44], [250, 206, 62], [236, 112, 34], [248, 240, 220], [214, 40, 44], [250, 206, 62], [236, 112, 34]], far = [[62, 132, 62], [226, 232, 214], [62, 132, 62], [226, 232, 214], [62, 132, 62]];
+  /** the colour of a balloon of r pixels about (cx, cy), null beside it */
+  const at = (x: number, y: number, cx: number, cy: number, r: number, cols: number[][]): number[] | null => {
+    const u = (x - cx) / r, v = (y - cy) / r;
+    if (v > -1.05 && v < 1.24) {
+      // (round above, drawn in to the mouth below)
+      const half = v < 0.1 ? Math.sqrt(Math.max(0, 1 - ((v - 0.1) / 1.15) ** 2)) : 1 - 0.82 * ((v - 0.1) / 1.14) ** 1.6, a = u / Math.max(0.01, half);
+      if (Math.abs(a) >= 1) return null;
+      const turn = Math.asin(a) / Math.PI + 0.5, light = 0.42 + 0.72 * Math.max(0, Math.sqrt(1 - a * a) * 0.62 - a * 0.5 - (v - 0.1) * 0.3), c = cols[Math.min(cols.length - 1, Math.floor(turn * cols.length))];
+      return c.map(k => Math.min(255, k * light + 40 * Math.max(0, light - 0.95)));
+    }
+    if (v >= 1.24 && v < 1.52) return Math.abs(Math.abs(u) - (0.17 - (v - 1.24) * 0.1)) < 0.016 ? [70, 44, 30] : null;
+    if (v >= 1.52 && v < 1.82 && Math.abs(u) < 0.17) { const weave = (Math.floor((u + 1) * 26) + Math.floor(v * 26)) % 2 ? 1 : 0.76, rim = v < 1.56 ? 1.25 : 1; return [150, 96, 48].map(k => k * weave * rim * (u < 0.02 ? 1.1 : 0.7)); }
+    return null;
+  };
+  return png(640, 480, (x, y) => {
+    const sum = [0, 0, 0];
+    for (const dx of [0.25, 0.75]) for (const dy of [0.25, 0.75]) { const c = at(x + dx, y + dy, 236, 186, 144, stripes) ?? at(x + dx, y + dy, 520, 120, 46, far) ?? SKY; for (let k = 0; k < 3; k++) sum[k] += c[k] / 4; }
+    return sum.map(Math.round) as [number, number, number];
   });
 }
 
@@ -102,6 +127,26 @@ async function maskFolder(ctx: Ctx): Promise<void> {
     for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.nodeValue?.includes(base) && !n.nodeValue.includes(work)) n.nodeValue = n.nodeValue.split(base).join('Mimir');
   }, ctx.work);
   await maskPaths(ctx);
+}
+
+/** the picture converted with the settings as they are */
+async function converted(page: Page): Promise<void> {
+  await page.waitForTimeout(300);
+  await conv(page).locator('canvas[data-fresh="true"]').waitFor();
+  await page.waitForTimeout(300);
+}
+/** Convert picture opened on a picture of the work folder, with the demo disk on the other side, to make this of it */
+async function convert(ctx: Ctx, picture: string, kind: 'Picture' | 'Sprites' | 'Chars'): Promise<void> {
+  const { page } = ctx;
+  await openFiles(page);
+  await goTo(page, 'Left', ctx.work);
+  await intoDisk(page, 'Right', ctx.work);
+  await row(page, 'Left', picture).click();
+  await page.keyboard.press('Enter');
+  await kinds(page).getByRole('radio', { name: kind, exact: true }).click();
+  await converted(page);
+  // (the temporary work folder's name, in the list of where it is written, shown as a user's own folder)
+  await conv(page).getByLabel('Where it is written').locator('option[value="here"]').evaluate((o) => { o.textContent = 'Beside the picture: Mimir'; });
 }
 
 export const SHOTS: Shot[] = [
@@ -205,30 +250,70 @@ export const SHOTS: Shot[] = [
       prepare(dirs);
       writeFileSync(join(dirs.work, 'sunset.png'), sunset());
     },
-    setup: async ctx => {
-      const { page } = ctx;
-      await openFiles(page);
-      await goTo(page, 'Left', ctx.work);
-      await intoDisk(page, 'Right', ctx.work);
-      await row(page, 'Left', 'sunset.png').click();
-      await page.keyboard.press('Enter');
-      await conv(page).locator('canvas[data-fresh="true"]').waitFor();
-      await page.waitForTimeout(400);
-      // (the temporary work folder's name, in the list of where it is written, shown as a user's own folder)
-      await conv(page).getByLabel('Where it is written').locator('option[value="here"]').evaluate((o) => { o.textContent = 'Beside the picture: Mimir'; });
-    },
+    setup: ctx => convert(ctx, 'sunset.png', 'Picture'),
     area: page => win(page),
     callouts: [
+      page => kinds(page),
+      page => conv(page).getByRole('img', { name: 'The picture itself' }),
       page => conv(page).getByRole('img', { name: 'The picture as a C64 shows it' }),
-      page => conv(page).getByRole('img', { name: 'The picture it aims at' }),
-      page => conv(page).getByLabel('The C64 picture', { exact: true }),
-      page => conv(page).getByLabel('Graphics mode'),
-      page => conv(page).getByLabel('File format'),
+      { at: page => conv(page).getByLabel('The C64 picture', { exact: true }), place: 'tr' },
+      page => conv(page).getByRole('group', { name: 'C64 picture', exact: true }),
       page => conv(page).getByRole('group', { name: 'The picture', exact: true }),
       page => conv(page).getByRole('group', { name: 'Dither', exact: true }),
       page => conv(page).getByRole('group', { name: 'Colours', exact: true }),
       page => conv(page).getByLabel('The file\'s name'),
       page => conv(page).getByRole('button', { name: 'Convert', exact: true }),
+    ],
+  },
+  {
+    name: 'files-convert-sprites',
+    start: 'empty',
+    prepare: dirs => {
+      prepare(dirs);
+      writeFileSync(join(dirs.work, 'balloons.png'), balloons());
+    },
+    setup: async ctx => {
+      const { page } = ctx;
+      await convert(ctx, 'balloons.png', 'Sprites');
+      await conv(page).getByRole('button', { name: 'Hires layers: one more' }).click();
+      await conv(page).getByRole('button', { name: 'See-through colour' }).click();
+      await conv(page).getByRole('img', { name: 'The picture itself' }).click({ position: { x: 12, y: 12 } });
+      for (const [edge, n] of [['Left edge', 84], ['Top edge', 28], ['Width', 304], ['Height', 428]] as const) {
+        await conv(page).getByLabel(`${edge} of the part`).fill(String(n));
+        await page.keyboard.press('Enter');
+      }
+      await converted(page);
+    },
+    area: page => win(page),
+    callouts: [
+      page => conv(page).locator('.pca-mark'),
+      page => conv(page).getByRole('group', { name: 'The part in numbers' }),
+      page => conv(page).getByRole('button', { name: 'See-through colour' }),
+      page => conv(page).getByRole('radiogroup', { name: 'Which layer is shown' }),
+      { at: page => conv(page).getByLabel('The C64 picture', { exact: true }), place: 'tr' },
+      page => conv(page).locator('.pcv-matrow'),
+      page => conv(page).getByLabel('Hires layers', { exact: true }),
+      page => conv(page).getByLabel('What is written'),
+      page => conv(page).getByRole('group', { name: 'Shared colours', exact: true }),
+    ],
+  },
+  {
+    name: 'files-convert-chars',
+    start: 'empty',
+    prepare: dirs => {
+      prepare(dirs);
+      writeFileSync(join(dirs.work, 'balloons.png'), balloons());
+    },
+    setup: ctx => convert(ctx, 'balloons.png', 'Chars'),
+    area: page => win(page),
+    callouts: [
+      page => conv(page).getByRole('radiogroup', { name: 'Which is shown' }),
+      { at: page => conv(page).locator('dl.pcv-facts > div').first(), place: 'tr' },
+      page => conv(page).getByLabel('Character mode'),
+      page => conv(page).locator('.pcv-pair'),
+      page => conv(page).getByRole('slider', { name: 'Chars at most' }),
+      page => conv(page).getByLabel('What is written'),
+      page => conv(page).getByRole('group', { name: 'Shared colours', exact: true }),
     ],
   },
 ];
