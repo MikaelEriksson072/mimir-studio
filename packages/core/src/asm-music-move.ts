@@ -124,21 +124,30 @@ export interface AsmMusicSource {
 }
 
 const FILE_LINE = /(?:\bLoadSid\s*\(\s*|\.import\s+binary\s+|\.binary\s+)"([^"]+)"/i;
-const ORG = /^(\s*(?:\*\s*=(?!=)|\.pc\s*=)\s*)([^"/;]*?)(\s*(?:"[^"]*".*|\/\/.*|\/\*.*|;.*)?)$/i;
+/** a line that says where what follows it goes: what is before the address, the address, what is after it */
+export const ASM_ORG = /^(\s*(?:\*\s*=(?!=)|\.pc\s*=)\s*)([^"/;]*?)(\s*(?:"[^"]*".*|\/\/.*|\/\*.*|;.*)?)$/i;
 
-/** The tune of a marked block of music, or why it cannot be told. `songs`: how many it has, when only its bytes are
- *  there. */
-export function asmMusicSource(vfs: Vfs, check: AsmCheck, b: AsmBlockLines, lang: ScriptLang, songs = 1): AsmMusicSource | { problem: string } {
-  const { mark } = b, spans = asmLineSpans(check).get(mark.file), text = vfs[mark.file];
-  if (typeof text !== 'string') return { problem: `${mark.file} is not a source Mimir has` };
+/** Where the bytes of a marked block are, or why it cannot be moved from there. `none`: what is said when it has none. */
+export function asmBlockSpan(vfs: Vfs, check: AsmCheck, b: AsmBlockLines, none = 'there is nothing in it yet'): SidSpan | { problem: string } {
+  const { mark } = b, spans = asmLineSpans(check).get(mark.file);
+  if (typeof vfs[mark.file] !== 'string') return { problem: `${mark.file} is not a source Mimir has` };
   if (b.split != null) return { problem: `The block's bytes are in more than one place (the * = on line ${b.split})` };
   let start = 0x10000, end = 0;
   for (let l = mark.line + 1; l < mark.end; l++) { const s = spans?.get(l); if (s) { start = Math.min(start, s.start); end = Math.max(end, s.end); } }
-  if (end <= start) return { problem: 'The block writes no bytes: there is no music in it yet' };
+  if (end <= start) return { problem: `The block writes no bytes: ${none}` };
   for (let a = start; a < end; a++) {
     const at = asmLineAt(check, a);
     if (!at || at.file !== mark.file || at.line <= mark.line || at.line >= mark.end) return { problem: `Something else in the program is in the middle of it, at $${h4(a)}` };
   }
+  return { start, end };
+}
+
+/** The tune of a marked block of music, or why it cannot be told. `songs`: how many it has, when only its bytes are
+ *  there. */
+export function asmMusicSource(vfs: Vfs, check: AsmCheck, b: AsmBlockLines, lang: ScriptLang, songs = 1): AsmMusicSource | { problem: string } {
+  const { mark } = b, at = asmBlockSpan(vfs, check, b, 'there is no music in it yet'), text = vfs[mark.file] as string;
+  if ('problem' in at) return at;
+  const { start, end } = at;
   const data = check.asm.mem.slice(start, end), lines = text.split(/\r?\n/);
   let file: AsmMusicSource['file'] = null;
   for (let l = b.from; l < mark.end; l++) {
@@ -203,11 +212,10 @@ const HEX4 = /\$([0-9a-f]{4})\b/gi;
 const USES = /(?:^|[\s:])(?:jsr|jmp|ld[axy]|st[axy]|cmp|cp[xy]|adc|sbc|and|ora|eor|inc|dec|bit|asl|lsr|rol|ror)(?:\.\w+)?\s/i;
 const NAMES_IT = /^\s*(?:\.(?:const|var|label)\s+)?[A-Za-z_]\w*\s*:?=(?!=)\s*\$[0-9a-f]{4}\s*$/i;
 
-/** the lines outside the block that name an address in the tune by its number: an instruction's operand, or a name given
- *  the value of its start, its init or its play */
-function callsOf(o: AsmMusicMoveJob): AsmMusicCall[] {
-  const tass = langIs(o.lang) === '64tass', { start, end } = o.source.span, by = o.to - o.map.image.start, info = parsePsid(o.source.sid), out: AsmMusicCall[] = [];
-  const named = new Set([start, info.init, info.play]);
+/** The lines outside a block that name an address in `start`-`end` by its number, with it `by` bytes on: an instruction's
+ *  operand, or a name given one of the values `named` (a tune's start, its init or its play) */
+export function asmAddressCalls(o: { vfs: Vfs; lang: ScriptLang; check: Pick<AsmCheck, 'files'>; b: AsmBlockLines }, { start, end }: SidSpan, by: number, named: ReadonlySet<Addr>): AsmMusicCall[] {
+  const tass = langIs(o.lang) === '64tass', out: AsmMusicCall[] = [];
   for (const file of o.check.files) {
     const text = o.vfs[file];
     if (typeof text !== 'string') continue;
@@ -215,24 +223,31 @@ function callsOf(o: AsmMusicMoveJob): AsmMusicCall[] {
       if (file === o.b.mark.file && i + 1 >= o.b.from && i + 1 <= o.b.to) return;
       const n = codeEnd(t, tass), code = t.slice(0, n), name = NAMES_IT.test(code);
       if (!name && !USES.test(code)) return;
-      const now = code.replace(HEX4, (was, x: string) => { const v = parseInt(x, 16); return name ? (named.has(v) && v ? cased(x, v + by) : was) : v >= start && v < end ? cased(x, v + by) : was; });
+      const now = code.replace(HEX4, (was, x: string) => { const v = parseInt(x, 16); return name ? (named.has(v) && v ? casedAddr(x, v + by) : was) : v >= start && v < end ? casedAddr(x, v + by) : was; });
       if (now !== code) out.push({ file, line: i + 1, was: code.trim(), now: now.trim() });
     });
   }
   return out;
 }
+/** a line with the addresses in `start`-`end` that it has as numbers `by` bytes on */
+export const asmShifted = ({ start, end }: SidSpan, by: number) => (t: string): string => t.replace(HEX4, (was, x: string) => { const v = parseInt(x, 16); return v >= start && v < end ? casedAddr(x, v + by) : was; });
+/** Whether what is after line `to` of a source is placed by what is before it, and would be somewhere else without it */
+export function asmPlacedAfter(lines: readonly string[], to: number, tass: boolean): boolean {
+  const next = lines.slice(to).find(t => t.slice(0, codeEnd(t, tass)).trim() && !/^\s*(?:\.(?:var|const|label)\b|[A-Za-z_]\w*\s*:?=(?!=))/.test(t));
+  return next != null && !ASM_ORG.test(next) && !/^\s*(?:[}]|\.segment\b|\.section\b|\.send\b|\.bend\b)/.test(next);
+}
 /** an address written as `was` was: its letters large or small */
-const cased = (was: string, v: number) => `$${/[A-F]/.test(was) ? h4(v & 0xffff).toUpperCase() : h4(v & 0xffff).toLowerCase()}`;
+export const casedAddr = (was: string, v: number) => `$${/[A-F]/.test(was) ? h4(v & 0xffff).toUpperCase() : h4(v & 0xffff).toLowerCase()}`;
 
 /** The block at its new place in the sources, checked: the program is assembled with it, and has the moved tune's bytes
  *  where they belong. Nothing is written here. */
 export function asmMusicMove(o: AsmMusicMoveJob): AsmMusicMove {
   const { b, vfs, lang } = o, tass = langIs(lang) === '64tass', file = b.mark.file, by = o.to - o.map.image.start, { start, end } = o.source.span;
-  const text = vfs[file] as string, nl = text.includes('\r\n') ? '\r\n' : '\n', lines = text.split(/\r?\n/), calls = callsOf(o);
+  const text = vfs[file] as string, nl = text.includes('\r\n') ? '\r\n' : '\n', lines = text.split(/\r?\n/), info0 = parsePsid(o.source.sid), calls = asmAddressCalls(o, o.source.span, by, new Set([start, info0.init, info0.play]));
   const out: AsmMusicMove = { texts: {}, file: null, path: null, kept: null, calls, problem: null }, no = (problem: string): AsmMusicMove => ({ ...out, texts: {}, file: null, problem });
   if (!by) return no('It is there already');
   const info = parsePsid(o.moved), at = info.location;
-  const shift = (t: string) => t.replace(HEX4, (was, x: string) => { const v = parseInt(x, 16); return v >= start && v < end ? cased(x, v + by) : was; });
+  const shift = asmShifted(o.source.span, by);
 
   // the file of the moved tune, beside the one it had
   let bytes: Uint8Array | null = null;
@@ -254,7 +269,7 @@ export function asmMusicMove(o: AsmMusicMoveJob): AsmMusicMove {
   // the block's own lines: where it is, its mark, the names of its init and play, and what its comments say
   let placed = false;
   for (let l = b.from; l <= b.to; l++) {
-    const t = lines[l - 1], org = l === b.org ? ORG.exec(t) : null;
+    const t = lines[l - 1], org = l === b.org ? ASM_ORG.exec(t) : null;
     if (org) {
       placed = true;
       // (LoadSid's own place: tune.location)
@@ -265,10 +280,7 @@ export function asmMusicMove(o: AsmMusicMoveJob): AsmMusicMove {
     const n = codeEnd(t, tass), data = /(?:^|[\s:])\.(?:byte|by|word|wo|text|fill|dword)\b/i.test(t.slice(0, n));
     lines[l - 1] = data ? t.slice(0, n) + shift(t.slice(n)) : shift(t);
   }
-  const kept = (() => {
-    const next = lines.slice(b.to).find(t => t.slice(0, codeEnd(t, tass)).trim() && !/^\s*(?:\.(?:var|const|label)\b|[A-Za-z_]\w*\s*:?=(?!=))/.test(t));
-    return next != null && !ORG.test(next) && !/^\s*(?:[}]|\.segment\b|\.section\b|\.send\b|\.bend\b)/.test(next) ? end : null;
-  })();
+  const kept = asmPlacedAfter(lines, b.to, tass) ? end : null;
   if (kept != null) { out.kept = kept; lines.splice(b.to, 0, `        * = $${h4(kept).toLowerCase()} ${tass ? ';' : '//'} what comes after the music stays where it was`); }
   // (it was where the code before it ended: it has a place of its own now)
   if (!placed) lines.splice(b.mark.line - 1, 0, `        * = $${h4(at).toLowerCase()}`);
@@ -312,7 +324,7 @@ export function asmMusicMove(o: AsmMusicMoveJob): AsmMusicMove {
       let put = t;
       for (let k = args.length - 1; k >= 0; k--) {
         const a = args[k], x = /^\$([0-9a-f]{4})$/i.exec(a.text), from = span.start - at + k * 2;
-        if (x && from >= 0) put = put.slice(0, a.start) + cased(x[1], info.data[from] | (info.data[from + 1] << 8)) + put.slice(a.end);
+        if (x && from >= 0) put = put.slice(0, a.start) + casedAddr(x[1], info.data[from] | (info.data[from + 1] << 8)) + put.slice(a.end);
       }
       ls[l.line - 1] = put;
       out.texts[file] = ls.join(nl);

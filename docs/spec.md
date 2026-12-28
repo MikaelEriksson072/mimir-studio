@@ -6416,6 +6416,25 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Musik som ett skript skriver flyttas inte (skriptet tas bort först), och inget flyttas under avlusning. Mina val, inte användarens ord:
     knappen i Insert block, provspelningen (**Listen to it there**), ändringen av anropen och att originalfilen lämnas. Test: core
     `sid-relocate.test.ts`, `asm-music-move.test.ts`, desktop `music-move.test.ts`, e2e `move-music.spec.ts`.
+  - **Flytta grafiken** (2026-12-28). Användaren, med en bild av musikens karta: "skapa samma minnes hantering till sprite, char,bitmap och
+    screens. Samma minnes bild, och du skall kunna välja en placering i minnet. En kontroll görs vart i minnet som är ledigt/möjligt att
+    placera respektive. Du skall även visa hur vic/bank adresser/$01 skall vara satta för varje val." Block av sprites, charset, bitmap och
+    screen har **⇄ Move…** i linsen, **Move in memory…** i Inspektorn och kartan i Insert block när **Where** är **At**. Kartan är musikens (`MemoryMap`).
+    - **Kartan** visar även VIC:ens fyra banker till höger med sina $dd00-bitar, vilken bank programmet visar nu, var VIC:en ser teckenrommet
+      ($1000–$1fff, $9000–$9fff), och de platser som både är lediga och möjliga tonade i sortens färg.
+    - **Kontrollen** (core `asm-gfx-place.ts`): sprites på jämna $40, screen $400, charset $800, bitmap $2000; inte i teckenrommet, inte över
+      programmets bytes eller minne det använder, inte över en bankgräns. $0000–$07ff och $fffa–$ffff föreslås inte. Ett klick tar närmaste möjliga plats, pilarna går ett
+      steg av sortens storlek, och en knapp finns per ledigt område (en per plats för bitmaps).
+    - **Registren** står bredvid kartan för varje val: $dd00 (bank), $d018, $d011, $d016, spritepekarna och deras adress, och $01, med värde, bitar och vad de
+      gör. VIC:en ser alltid RAM; $01 gäller CPU:n: $37 i vanligt RAM, $36 för att läsa under BASIC, $35 under KERNAL, $34 under I/O. Till charset och bitmap väljs en screen i samma bank
+      (programmets egen, annars en ledig plats), till en screen ett charset, en bitmap eller ROM:ens tecken. **Copy the lines** kopierar assemblerraderna.
+    - **Källan** (core `asm-gfx-move.ts`): som musikens: blockets `* =`, det som följer ligger kvar, Ctrl+Z, och programmet assembleras innan något skrivs. Rader
+      med adressen, $d018 eller en spritepekare som tal ändras om rutan är ikryssad och banken är densamma. Annars listas de med vad de ska
+      vara: de kan gälla annat också. Dialogen säger vilken grafik som blir kvar i den gamla banken. I 64tass är `#ship/64` mer än en byte i bank 1–3: dialogen säger vad som ska stå.
+    - Ett skript som skriver grafik flyttas med hela sitt block och kan köras igen.
+    Mina val, inte användarens ord: skriptens block, raderna som ändras och de som bara listas, en knapp per bitmapplats, och att Insert block varnar men inte
+    hindrar. Test: core `asm-gfx-move.test.ts` (registren för varje plats mot Mimirs VIC), `asm-gfx-move.integration.test.ts` (alla fyra
+    sorter i alla fyra banker, under ROM och I/O: Kick Assembler och 64tass bygger samma bytes, och VICE visar samma bild som före flytten), desktop `gfx-place.test.ts`, e2e `move-gfx.spec.ts`.
   - **Till biblioteket** (2026-12-22). Användaren, med bilder av linsen och *Scripts in the code*: "I bild 1, lägg till
     add to library mellan copy och delete. Bild 2, om man höger klickar kommer en meny upp, lägg till add to library
     där." Och när båda sparade resultatet: "vi kan göra så att höger klicka i vänstra panelen, där sparar man skriptet i

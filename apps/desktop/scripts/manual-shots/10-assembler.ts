@@ -51,6 +51,7 @@ const insertDialog = (page: Page) => page.getByRole('dialog', { name: 'Insert bl
 /** the dialog as high as what is in it, so that all of it is in the picture (it scrolls inside otherwise) */
 const insertWhole = (page: Page) => page.addStyleTag({ content: '.asm-block .modal-body { max-height: none !important; }' });
 const moveDialog = (page: Page) => page.locator('.asm-move-music');
+const moveGfx = (page: Page) => page.locator('.asm-move-gfx');
 const templates = (page: Page) => page.getByRole('list', { name: 'The templates' });
 /** the window a script is chosen in */
 const picker = (page: Page) => page.locator('.modal.script-picker');
@@ -323,6 +324,41 @@ export const SHOTS: Shot[] = [
       { at: page => moveDialog(page).getByRole('status', { name: 'How it plays there' }), place: 'right' },
       { at: page => moveDialog(page).getByLabel('What changes'), place: 'right' },
       { at: page => moveDialog(page).getByRole('button', { name: /^Move/ }), place: 'top' },
+    ],
+  },
+  {
+    name: 'asm-move-gfx',
+    start: 'start',
+    size: [1400, 1080],
+    setup: async ctx => {
+      const { page } = ctx, dir = join(ctx.work, 'game');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', '* = $0810 "Game"', 'start:  lda #$18', '        sta $d018', '        ldx #0', 'copy:   sta $c000,x', '        inx', '        bne copy', '        jmp *', '        .fill 900, $ea', '',
+        '* = $2000 "Charset"', '// @block charset', 'font:   .fill 2048, i', '// @end', '', '* = $3000 "Sprites"', '// @block sprite', 'player: .fill 24 * 64, $55', '// @end', '',
+        '* = $4400 "Screen"', '// @block screen', 'level:  .fill 1000, 32', '// @end', '', '* = $6000 "Bitmap"', '// @block bitmap', 'title:  .fill 8000, 0', '// @end', ''].join('\n'));
+      await button(page, 'Assembler…').click();
+      await stubDialogs(ctx.app, { open: [dir] });
+      await button(page, 'Open folder…').click();
+      await ready(page);
+      await page.waitForTimeout(2500);
+      await page.addStyleTag({ content: '.asm-move-gfx .modal-body { max-height: none !important; } .toasts { display: none !important; }' });
+      await page.locator('.scr-editor .codelens-decoration a', { hasText: 'Move…' }).first().click();
+      const d = moveGfx(page);
+      await d.getByRole('textbox', { name: 'Begins at' }).fill('$5800');
+      await d.getByLabel('What changes').waitFor({ timeout: 30_000 });
+      await page.waitForTimeout(300);
+    },
+    area: page => moveGfx(page),
+    pad: 16,
+    callouts: [
+      { at: page => moveGfx(page).getByRole('slider', { name: 'Memory map' }), place: 'left' },
+      { at: page => moveGfx(page).locator('.amp-bank').nth(1), place: 'right' },
+      { at: page => moveGfx(page).getByRole('textbox', { name: 'Begins at' }), place: 'left' },
+      { at: page => moveGfx(page).getByRole('group', { name: 'Free places the VIC can show it from' }), place: 'right' },
+      { at: page => moveGfx(page).locator('.agp-regs'), place: 'tr' },
+      { at: page => moveGfx(page).getByRole('button', { name: 'Copy the lines' }), place: 'right' },
+      { at: page => moveGfx(page).getByLabel('What changes'), place: 'right' },
+      { at: page => moveGfx(page).getByRole('button', { name: /^Move/ }), place: 'top' },
     ],
   },
   {

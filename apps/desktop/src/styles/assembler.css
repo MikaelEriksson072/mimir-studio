@@ -829,9 +829,9 @@
   .script-picker .spk-detail { display: none; }
 }
 
-/* the place in memory a tune is moved to (AsmMusicPlace): the C64's 64 KB, 4 KB a row */
+/* the place in memory a block is moved to (MemoryMap, AsmMusicPlace, AsmGfxPlace): the C64's 64 KB, 4 KB a row */
 .asm-move-music.modal { width: min(880px, 95vw); }
-.amp { display: flex; flex-direction: column; gap: 10px; }
+.amp { --kind: var(--bm-green); display: flex; flex-direction: column; gap: 10px; }
 .amp p, .amp-intro { margin: 0; }
 .amp-map svg { display: block; width: 100%; height: auto; border-radius: 6px; touch-action: none; user-select: none; }
 .amp-map svg.can { cursor: pointer; }
@@ -849,17 +849,17 @@
 .amp-part { opacity: .82; }
 .amp-part.used { opacity: 1; stroke: var(--warn); stroke-width: .5; stroke-opacity: .6; }
 .amp-name { fill: #0c0b14; font-weight: 600; }
-.amp-now { fill: color-mix(in srgb, var(--bm-green) 24%, transparent); stroke: var(--bm-green); stroke-width: 1.2; stroke-dasharray: 3 2; }
-.amp-now-name { fill: var(--bm-green); }
-.amp-spot { fill: var(--bm-green); stroke: var(--fg); stroke-width: 1.4; }
+.amp-now { fill: color-mix(in srgb, var(--kind) 24%, transparent); stroke: var(--kind); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.amp-now-name { fill: var(--kind); }
+.amp-spot { fill: var(--kind); stroke: var(--fg); stroke-width: 1.4; }
 .amp-spot.bad { fill: var(--err); }
 .amp-spot-name { fill: #0c0b14; font-weight: 700; }
 .amp-said { margin-top: 5px !important; min-height: 1.4em; }
 .amp-legend { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 3px; color: var(--fg-2); font-size: 11.5px; }
 .amp-legend span { display: inline-flex; align-items: center; gap: 5px; }
 .amp-legend i { width: 13px; height: 10px; border-radius: 2px; box-sizing: border-box; border: 1px solid transparent; }
-.amp-legend i.now { background: color-mix(in srgb, var(--bm-green) 24%, transparent); border: 1px dashed var(--bm-green); }
-.amp-legend i.spot { background: var(--bm-green); border-color: var(--fg); }
+.amp-legend i.now { background: color-mix(in srgb, var(--kind) 24%, transparent); border: 1px dashed var(--kind); }
+.amp-legend i.spot { background: var(--kind); border-color: var(--fg); }
 .amp-legend i.spot.bad { background: var(--err); }
 .amp-legend i.used { background: repeating-linear-gradient(45deg, var(--warn) 0 1.5px, transparent 1.5px 4px); border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
 .amp-legend i.rom { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--fg-3) 60%, transparent) 0 1px, transparent 1px 4px); border-color: var(--line-2); }
@@ -872,8 +872,8 @@
 .amp-rooms-head { flex-basis: 100%; color: var(--fg-2); font-size: 12px; }
 .amp-room { display: inline-flex; align-items: baseline; gap: 7px; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); font-size: 12px; cursor: pointer; }
 .amp-room small { color: var(--fg-3); }
-.amp-room:hover { border-color: var(--bm-green); }
-.amp-room.on { border-color: var(--bm-green); background: color-mix(in srgb, var(--bm-green) 18%, var(--editor)); }
+.amp-room:hover { border-color: var(--kind); }
+.amp-room.on { border-color: var(--kind); background: color-mix(in srgb, var(--kind) 18%, var(--editor)); }
 .amp-status { display: flex; flex-direction: column; gap: 5px; min-height: 2.9em; }
 .amp-say { display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; line-height: 1.45; }
 .amp-say > .icon, .amp-say > .spinner { flex: none; margin-top: 2px; }
@@ -882,3 +882,37 @@
 .amp-changes ul { margin: 4px 0 6px; padding-left: 18px; }
 .amp-changes ul.adb-refs { padding: 0; max-height: 130px; }
 .amp-songs .field { margin: 0; }
+/* graphics: where the VIC can show them from, its banks, and how it is set */
+.amp-can { fill: color-mix(in srgb, var(--kind) 20%, transparent); }
+.amp-chr-line { stroke: var(--err); stroke-width: 1.2; opacity: .45; }
+.amp-legend i.can { background: color-mix(in srgb, var(--kind) 20%, var(--editor)); border-color: color-mix(in srgb, var(--kind) 45%, transparent); }
+.amp-legend i.chr { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--err) 55%, transparent) 0 1px, transparent 1px 4px); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
+.amp-bank path { fill: none; stroke: var(--line-2); stroke-width: 1.2; }
+.amp-bank text { fill: var(--fg-3); }
+.amp-bank.on path { stroke: var(--kind); stroke-width: 2; }
+.amp-bank.on text { fill: var(--fg); font-weight: 600; }
+.amp-bank .amp-bank-now { fill: var(--ok); font-weight: 400; }
+.amp-room-shown { color: var(--ok); }
+/* (the registers beside the map where there is room, else under it) */
+.asm-move-gfx.modal { width: min(1290px, 96vw); }
+.agp { container-type: inline-size; }
+.agp-in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 22px; align-items: start; }
+@container (min-width: 1050px) {
+  .agp-in { grid-template-columns: minmax(0, 1fr) 410px; }
+  .agp-in .agp-vic { border-top: 0; padding-top: 0; border-left: 1px solid var(--line); padding-left: 20px; }
+  .agp-in .agp-cols { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+}
+.agp-vic { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 7px; }
+.agp-with { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.agp-cols { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; }
+.agp-regs { border-collapse: collapse; font-size: 12px; line-height: 1.4; }
+.agp-regs th, .agp-regs td { text-align: left; vertical-align: top; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); font-weight: 400; }
+.agp-regs tr:last-child > * { border-bottom: 0; }
+.agp-regs th { color: var(--fg-2); white-space: nowrap; }
+.agp-regs .agp-val { color: var(--kind); font-weight: 600; white-space: nowrap; }
+.agp-regs .agp-bits { color: var(--fg-2); white-space: nowrap; }
+.agp-regs td:last-child { color: var(--fg-2); padding-right: 0; }
+.agp-code { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.agp-code pre { max-width: 100%; overflow-x: auto; box-sizing: border-box; margin: 0; padding: 7px 10px; background: var(--editor); border: 1px solid var(--line); border-radius: 6px; font-size: 11.5px; line-height: 1.45; user-select: text; }
+.agp-needs { color: var(--warn); grid-column: 2; }
+@container (max-width: 640px) { .agp-cols { grid-template-columns: minmax(0, 1fr); } }

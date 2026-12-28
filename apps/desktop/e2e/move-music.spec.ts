@@ -55,11 +55,11 @@ test('music moved in memory: the map of what is there, a free place, an address,
   /** the middle of the page `n` of the map */
   const onPage = async (n: number) => { const b = (await map.boundingBox())!, k = b.width / 813; return { x: b.x + (44 + ((n & 15) + 0.5) * 48) * k, y: b.y + (13 + ((n >> 4) + 0.4) * 19) * k }; };
 
-  await test.step('the line over the music has Move…, no other block\'s has', async () => {
+  await test.step('the lines over the music and the sprites have Move…', async () => {
     const rows = page.locator('.scr-editor .codelens-decoration');
     await expect(rows).toHaveCount(2);
-    await expect(rows.filter({ hasText: 'Move…' })).toHaveCount(1);
-    await rows.filter({ hasText: 'Move…' }).locator('a', { hasText: 'Move…' }).click();
+    await expect(rows.filter({ hasText: 'Move…' })).toHaveCount(2);
+    await rows.filter({ hasText: 'Move…' }).first().locator('a', { hasText: 'Move…' }).click();
     await expect(d).toBeVisible();
   });
   await test.step('the map shows what is where, and what is free', async () => {

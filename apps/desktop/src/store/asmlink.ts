@@ -28,7 +28,7 @@ export interface AsmBlockColours {
   made: { script: string; line: number; out: string | null; mine: boolean; colours: boolean | null } | null;
 }
 export interface AsmAsk {
-  what: 'run' | 'build' | 'debug' | 'debugger' | 'ultimate' | 'breaks' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'template' | 'dropImport' | 'script' | 'disk' | 'blockType' | 'blockMc' | 'blockCount' | 'blockScript' | 'blockColours' | 'moveMusic' | 'format' | 'screen'; n: number;
+  what: 'run' | 'build' | 'debug' | 'debugger' | 'ultimate' | 'breaks' | 'block' | 'log' | 'write' | 'drop' | 'bmAdd' | 'bmGo' | 'bmJump' | 'line' | 'codeLib' | 'insert' | 'template' | 'dropImport' | 'script' | 'disk' | 'blockType' | 'blockMc' | 'blockCount' | 'blockScript' | 'blockColours' | 'moveBlock' | 'format' | 'screen'; n: number;
   /** (blockMc) the blocks at the addresses drawn multicolour, hires, or as the VIC registers say (null): their marks say so */
   mcs?: { at: Addr; mc: boolean | null }[];
   /** (blockType) the type the lines of the block at the caret are given: a mark's kind, or code (no mark) */

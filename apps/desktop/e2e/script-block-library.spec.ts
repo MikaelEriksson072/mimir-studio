@@ -65,7 +65,7 @@ test('what a script block wrote goes into the library from the line over it (whi
 
   await test.step('the line over the block: Add to library… between Copy… and Delete…; its sprites, drawn as their mark says', async () => {
     await rows.first().getByRole('button', { name: /^ships, main\.asm line/ }).click();
-    await expect(lens.first().locator('a')).toHaveText([/Run again/, 'Edit…', /Copy…/, /Add to library…/, /Delete…/, /.+/]);
+    await expect(lens.first().locator('a')).toHaveText([/Run again/, 'Edit…', /Move…/, /Copy…/, /Add to library…/, /Delete…/, /.+/]);
     await shot(page, 'blocklib-lens');
     await lens.first().locator('a', { hasText: 'Add to library…' }).click();
     await expect(dialog).toBeVisible();

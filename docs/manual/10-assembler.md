@@ -522,7 +522,8 @@ callouts:
 or from the library is copied into a folder for its kind beside the source (`sprites/`, `charsets/`, `bitmaps/`,
 `screens/`, `music/`, `data/`); a file already in the project is read where it is.
 
-**Where:** **At the caret**, aligned as the VIC needs it, or **At** an address (`* =`). Music goes where it is
+**Where:** **At the caret**, aligned as the VIC needs it, or **At** an address (`* =`); for graphics it is chosen in a map (see
+[Moving graphics in memory](#moving-graphics-in-memory)). Music goes where it is
 made for, or is **moved to another place in memory**, chosen in a map (see [Moving music in memory](#moving-music-in-memory)),
 with `<name>_init` and `<name>_play`. The dialog says when a tune is for two SIDs; see
 [Playing a .sid from your own code](#playing-a-sid-from-your-own-code). A `.sid` with samples often has no play, and
@@ -958,6 +959,47 @@ callouts:
 - Under **a ROM** ($a000–$bfff, $e000–$ffff) the program must switch the ROM out before it calls the music. The dialog says so.
 - When the music is `.byte` lines, Mimir asks how many **songs** it has: each is played, to find its addresses.
 - Music that a script writes cannot be moved; choose **No script** in the inspector first.
+
+### Moving graphics in memory
+
+Sprites, a charset, a bitmap and a screen are moved in the same way: **⇄ Move…** on the line over the block, or **Move in
+memory…** under the inspector's **Type**. **Insert block** has the same map when **Where** is **At**. The VIC sees 16 KB at a
+time, a **bank**, and each kind must start at a certain step, so Mimir offers only the places the VIC can show it from.
+
+<!-- shot: asm-move-gfx
+setup: an Assembler project with code, a charset at $2000, sprites, a bitmap and a screen; Move… over the charset, and $5800 typed
+area: the dialog
+callouts:
+1. the memory as the program has it now
+2. the VIC's banks
+3. the address
+4. the free places
+5. how the VIC and $01 are set
+6. Copy the lines
+7. what changes in the source
+8. Move
+-->
+![The dialog Move the charset font: the map with the VIC's four banks at its right, the free places, the registers $dd00, $d018, $d011 and $01 for the new place, and what changes in the source](images/asm-move-gfx.png)
+
+1. **The map** — as for music. The tinted parts are free, and the VIC can show the block from them. Striped red is where the
+   VIC sees the character ROM and not your bytes. Click, drag or use the arrow keys to choose.
+2. **The banks** — the VIC's four banks with their bits in `$dd00`. **shown now** is the one your program selects.
+3. **Begins at** — the address, to type. Sprites start at every $40, a screen at every $400, a charset at every $800 and a
+   bitmap at every $2000.
+4. **Free places** — with their bank, and what they are under. A click takes the first place there.
+5. **How the VIC and $01 are set** — the registers for the place you chose: the bank, `$d018`, the mode, the sprites'
+   pointers and `$01`. For a charset or a bitmap you choose which screen it is shown with, for a screen which characters.
+6. **Copy the lines** — copies them as assembler code, to paste into your program.
+7. **What changes** — the block's address, and lines elsewhere that have its old place as a number, if you leave the box
+   ticked. Lines you have to change yourself are listed with what they need.
+8. **Move** — writes it. Ctrl+Z takes it back.
+
+- The VIC sees the RAM under **the ROMs and the I/O** whatever `$01` is; only the processor needs `$01` changed, to read or write there.
+- **$d000–$dfff**: a program that is loaded with `LOAD` writes those bytes into the I/O registers. Pack the program, or copy the
+  graphics there when it runs.
+- When you move to **another bank**, everything else on the screen must be in that bank too. The dialog lists the graphics
+  that stay behind.
+- In 64tass, `lda #ship/64` is too large in banks 1–3: write `lda #(ship/64) & 255`. Kick Assembler takes it as it is.
 
 ### The inspector's Type and Multicolor
 

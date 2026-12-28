@@ -5,7 +5,7 @@
  * text in each encoding, which the mark then says. Shown when those lines' bytes are the Inspector's block's. A sprite
  * or charset block's count is under it (AsmBlockCountRow): − takes its last sprite or char away, + puts an empty one
  * after its last, or a number typed (AssemblerView's setBlockCount, core asmBlockCountEdits). Every marked block has
- * its Script under them (AsmBlockScriptRow): a script that makes its graphics, or its music, data, table, text, words
+ * its Script under them (AsmBlockScriptRow; music and graphics have Move in memory… before it: AsmMoveMusic, AsmMoveGfx): a script that makes its graphics, or its music, data, table, text, words
  * or fill from what it had (core asm-data-scripts.ts), its inputs, and Run (AssemblerView's gfxScriptDo, core asm-gfx-scripts.ts), with the scripts that go on with
  * what it made under it, in series (Then: spec 10.7, Skript i serie); and graphics have their frames
  * played (AsmFramePlayer), scripted or not. Data or a table has Colours (AsmColoursRow): its bytes made the C64's colours by
@@ -13,7 +13,7 @@
  * setBlockColours); a block of colours has its frames played as raster bars, a colour wash and a row each frame
  * (AsmColourPlayer). */
 import { useMemo, type ReactNode } from 'react';
-import { ASM_TYPE_CHOICES, asmLineSpans, asmTypeChoiceOf, h4, isBlockGfx, madeOutType, madeWords, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
+import { ASM_TYPE_CHOICES, asmLineSpans, asmTypeChoiceOf, h4, isAsmGfxKind, isBlockGfx, madeOutType, madeWords, type Addr, type AsmTypeTarget, type ScriptLang } from '@mimir/core';
 import { useAsmLink, type AsmScriptDo } from '../store/asmlink';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
@@ -58,7 +58,9 @@ export function AsmBlockType({ blk, look, lang, onLibrary }: { blk: { start: Add
         ? <>{t.file} {lines}, marked on line {t.markLine}: another type changes the mark's word, Code takes the mark away.</>
         : <>{t.file} {lines}: a type puts <span className="mono">{cm} @block …</span> and <span className="mono">{cm} @end</span> around them.</>}</p>
       {(t.kind === 'table' || t.kind === 'data') && t.markLine != null && <AsmColoursRow t={t} />}
-      {t.kind === 'music' && t.markLine != null && <div className="merge-row"><button type="button" className="btn small" disabled={made} onClick={() => useAsmLink.getState().request('moveMusic')}
+      {isAsmGfxKind(t.kind) && t.markLine != null && <div className="merge-row"><button type="button" className="btn small" onClick={() => useAsmLink.getState().request('moveBlock')}
+        title={`To another place in memory: a map shows what the program has where, what is free and the VIC can show, and how $dd00, $d018 and $01 are set there${made ? '. All that the script writes goes with it' : ''}`}><Icon name={t.kind === 'sprite' ? 'sprite' : t.kind === 'charset' ? 'grid' : t.kind === 'bitmap' ? 'image' : 'screen'} size={13} />Move in memory…</button></div>}
+      {t.kind === 'music' && t.markLine != null && <div className="merge-row"><button type="button" className="btn small" disabled={made} onClick={() => useAsmLink.getState().request('moveBlock')}
         title={made ? `${byWord[0].toUpperCase()}${byWord.slice(1)} ${by.length > 1 ? 'write' : 'writes'} the music: take the script away (Script → No script) to move it` : 'The player and its data to another place in memory: a map shows what the program has where, and what is free'}><Icon name="music" size={13} />Move in memory…</button></div>}
       <AsmBlockCountRow t={t} made={made ? by.join(' → ') : null} />
       <AsmBlockScriptRow t={t} lang={lang} span={span} look={look} />
