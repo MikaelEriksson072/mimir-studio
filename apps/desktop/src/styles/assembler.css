@@ -828,3 +828,57 @@
   .script-picker .spk-main.one-kind { grid-template-columns: minmax(0, 1fr); }
   .script-picker .spk-detail { display: none; }
 }
+
+/* the place in memory a tune is moved to (AsmMusicPlace): the C64's 64 KB, 4 KB a row */
+.asm-move-music.modal { width: min(880px, 95vw); }
+.amp { display: flex; flex-direction: column; gap: 10px; }
+.amp p, .amp-intro { margin: 0; }
+.amp-map svg { display: block; width: 100%; height: auto; border-radius: 6px; touch-action: none; user-select: none; }
+.amp-map svg.can { cursor: pointer; }
+.amp-map svg:focus { outline: none; }
+.amp-map svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.amp-map text { font-size: 9.5px; font-family: var(--mono, ui-monospace, monospace); pointer-events: none; }
+.amp-ax { fill: var(--fg-3); }
+.amp-row { fill: var(--editor); stroke: var(--line); stroke-width: .75; }
+.amp-grid { stroke: var(--line); stroke-width: .5; opacity: .7; }
+.amp-own { fill: color-mix(in srgb, var(--fg-3) 16%, var(--editor)); }
+.amp-own-line { stroke: var(--fg-3); stroke-width: 1.6; opacity: .38; }
+.amp-rom-line { stroke: var(--fg-3); stroke-width: 1; opacity: .3; }
+.amp-used-line { stroke: var(--warn); stroke-width: 2; opacity: .75; }
+.amp-own-name { fill: var(--fg-2); }
+.amp-part { opacity: .82; }
+.amp-part.used { opacity: 1; stroke: var(--warn); stroke-width: .5; stroke-opacity: .6; }
+.amp-name { fill: #0c0b14; font-weight: 600; }
+.amp-now { fill: color-mix(in srgb, var(--bm-green) 24%, transparent); stroke: var(--bm-green); stroke-width: 1.2; stroke-dasharray: 3 2; }
+.amp-now-name { fill: var(--bm-green); }
+.amp-spot { fill: var(--bm-green); stroke: var(--fg); stroke-width: 1.4; }
+.amp-spot.bad { fill: var(--err); }
+.amp-spot-name { fill: #0c0b14; font-weight: 700; }
+.amp-said { margin-top: 5px !important; min-height: 1.4em; }
+.amp-legend { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 3px; color: var(--fg-2); font-size: 11.5px; }
+.amp-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.amp-legend i { width: 13px; height: 10px; border-radius: 2px; box-sizing: border-box; border: 1px solid transparent; }
+.amp-legend i.now { background: color-mix(in srgb, var(--bm-green) 24%, transparent); border: 1px dashed var(--bm-green); }
+.amp-legend i.spot { background: var(--bm-green); border-color: var(--fg); }
+.amp-legend i.spot.bad { background: var(--err); }
+.amp-legend i.used { background: repeating-linear-gradient(45deg, var(--warn) 0 1.5px, transparent 1.5px 4px); border-color: color-mix(in srgb, var(--warn) 60%, transparent); }
+.amp-legend i.rom { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--fg-3) 60%, transparent) 0 1px, transparent 1px 4px); border-color: var(--line-2); }
+.amp-legend i.own { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--fg-3) 70%, transparent) 0 1.5px, color-mix(in srgb, var(--fg-3) 16%, var(--editor)) 1.5px 4px); }
+.amp-legend i.free { background: var(--editor); border-color: var(--line-2); }
+.amp-choose { display: flex; align-items: flex-start; gap: 18px; }
+.amp-choose .field { flex: none; margin: 0; }
+.amp-choose .field input { width: 92px; }
+.amp-rooms { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.amp-rooms-head { flex-basis: 100%; color: var(--fg-2); font-size: 12px; }
+.amp-room { display: inline-flex; align-items: baseline; gap: 7px; padding: 4px 9px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); font-size: 12px; cursor: pointer; }
+.amp-room small { color: var(--fg-3); }
+.amp-room:hover { border-color: var(--bm-green); }
+.amp-room.on { border-color: var(--bm-green); background: color-mix(in srgb, var(--bm-green) 18%, var(--editor)); }
+.amp-status { display: flex; flex-direction: column; gap: 5px; min-height: 2.9em; }
+.amp-say { display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; line-height: 1.45; }
+.amp-say > .icon, .amp-say > .spinner { flex: none; margin-top: 2px; }
+.amp-say.ok > .icon { color: var(--ok); } .amp-say.warn > .icon { color: var(--warn); } .amp-say.err > .icon { color: var(--err); }
+.amp-changes { border-top: 1px solid var(--line); padding-top: 8px; font-size: 12.5px; }
+.amp-changes ul { margin: 4px 0 6px; padding-left: 18px; }
+.amp-changes ul.adb-refs { padding: 0; max-height: 130px; }
+.amp-songs .field { margin: 0; }

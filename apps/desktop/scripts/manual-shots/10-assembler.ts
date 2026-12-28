@@ -2,6 +2,9 @@
  * is its file in docs/manual/images, and its markers are numbered as the list under the picture is (test/manual.test.ts
  * counts them: one marker a line, each line starting with `page =>`, `{ at:` or a helper's call). */
 import type { Page } from '@playwright/test';
+import { parsePsid, tidySong, trkDemoSong, trkSidFile } from '@mimir/core';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { button, maskPaths, stubDialogs, until, type Ctx, type Shot } from '../manual-shots';
 
 /** the showcase demo made an Assembler project (File → Continue in the Assembler…, Kick Assembler) and opened */
@@ -47,6 +50,7 @@ const toolbar = (page: Page) => page.locator('.asm-toolbar');
 const insertDialog = (page: Page) => page.getByRole('dialog', { name: 'Insert block' });
 /** the dialog as high as what is in it, so that all of it is in the picture (it scrolls inside otherwise) */
 const insertWhole = (page: Page) => page.addStyleTag({ content: '.asm-block .modal-body { max-height: none !important; }' });
+const moveDialog = (page: Page) => page.locator('.asm-move-music');
 const templates = (page: Page) => page.getByRole('list', { name: 'The templates' });
 /** the window a script is chosen in */
 const picker = (page: Page) => page.locator('.modal.script-picker');
@@ -283,6 +287,42 @@ export const SHOTS: Shot[] = [
       { at: page => picker(page).getByRole('listbox'), place: 'left' },
       { at: page => picker(page).getByRole('region', { name: 'The script picked' }), place: 'tr' },
       { at: page => picker(page).getByRole('button', { name: 'Choose' }), place: 'top' },
+    ],
+  },
+  {
+    name: 'asm-move-music',
+    start: 'start',
+    size: [1240, 1080],
+    setup: async ctx => {
+      const { page } = ctx, dir = join(ctx.work, 'game'), demo = trkDemoSong(), sid = trkSidFile(tidySong({ ...demo, samples: [], scenes: demo.scenes.map(s => ({ ...s, cells: [s.cells[0], s.cells[1], s.cells[2], null] })) }), { at: 0x1000 }), { init, play } = parsePsid(sid), h = (v: number) => `$${v.toString(16)}`;
+      mkdirSync(join(dir, 'music'), { recursive: true });
+      writeFileSync(join(dir, 'music', 'song.sid'), sid);
+      writeFileSync(join(dir, 'main.asm'), ['.var song = LoadSid("music/song.sid")', '* = song.location "song"', `// @block music init=${h(init)} play=${h(play)}`, '        .fill song.size, song.getData(i)', '// @end', '',
+        '* = $0810 "Game"', 'start:  lda #0', '        jsr song.init', 'wait:   lda $d012', '        bne wait', `        jsr ${h(play)}`, '        ldx #0', 'copy:   sta $c000,x', '        inx', '        bne copy', '        jmp wait', '        .fill 1100, $ea', '',
+        '* = $4000 "Sprites"', '// @block sprite', 'player: .fill 24 * 64, $55', '// @end', '', '* = $4800 "Charset"', '// @block charset', 'font:   .fill 2048, i', '// @end', '',
+        '* = $6000 "Bitmap"', '// @block bitmap', 'title:  .fill 8000, 0', '// @end', '', '* = $8400 "Screen"', '// @block screen', 'level:  .fill 1000, 32', '// @end', ''].join('\n'));
+      await button(page, 'Assembler…').click();
+      await stubDialogs(ctx.app, { open: [dir] });
+      await button(page, 'Open folder…').click();
+      await ready(page);
+      await page.waitForTimeout(2500);
+      await page.addStyleTag({ content: '.asm-move-music .modal-body { max-height: none !important; } .toasts { display: none !important; }' });
+      await page.locator('.scr-editor .codelens-decoration a', { hasText: 'Move…' }).first().click();
+      const d = moveDialog(page);
+      await d.getByRole('group', { name: 'Free places it fits in' }).getByRole('button').first().waitFor({ timeout: 60_000 });
+      await d.getByRole('textbox', { name: 'Begins at' }).fill('$9000');
+      await d.getByLabel('What changes').waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(300);
+    },
+    area: page => moveDialog(page),
+    pad: 16,
+    callouts: [
+      { at: page => moveDialog(page).getByRole('slider', { name: 'Memory map' }), place: 'left' },
+      { at: page => moveDialog(page).getByRole('textbox', { name: 'Begins at' }), place: 'left' },
+      { at: page => moveDialog(page).getByRole('group', { name: 'Free places it fits in' }), place: 'right' },
+      { at: page => moveDialog(page).getByRole('status', { name: 'How it plays there' }), place: 'right' },
+      { at: page => moveDialog(page).getByLabel('What changes'), place: 'right' },
+      { at: page => moveDialog(page).getByRole('button', { name: /^Move/ }), place: 'top' },
     ],
   },
   {

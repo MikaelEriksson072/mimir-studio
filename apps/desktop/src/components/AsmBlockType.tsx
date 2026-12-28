@@ -58,6 +58,8 @@ export function AsmBlockType({ blk, look, lang, onLibrary }: { blk: { start: Add
         ? <>{t.file} {lines}, marked on line {t.markLine}: another type changes the mark's word, Code takes the mark away.</>
         : <>{t.file} {lines}: a type puts <span className="mono">{cm} @block …</span> and <span className="mono">{cm} @end</span> around them.</>}</p>
       {(t.kind === 'table' || t.kind === 'data') && t.markLine != null && <AsmColoursRow t={t} />}
+      {t.kind === 'music' && t.markLine != null && <div className="merge-row"><button type="button" className="btn small" disabled={made} onClick={() => useAsmLink.getState().request('moveMusic')}
+        title={made ? `${byWord[0].toUpperCase()}${byWord.slice(1)} ${by.length > 1 ? 'write' : 'writes'} the music: take the script away (Script → No script) to move it` : 'The player and its data to another place in memory: a map shows what the program has where, and what is free'}><Icon name="music" size={13} />Move in memory…</button></div>}
       <AsmBlockCountRow t={t} made={made ? by.join(' → ') : null} />
       <AsmBlockScriptRow t={t} lang={lang} span={span} look={look} />
       {t.colours && (t.kind === 'table' || t.kind === 'data') && <AsmColourPlayer t={t} />}

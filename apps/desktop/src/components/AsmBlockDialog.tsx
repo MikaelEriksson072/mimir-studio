@@ -19,9 +19,10 @@
  * project), a script of the project or the library that makes them, or a new one, with its inputs typed in fields read
  * as the block reads them, and its frames played as they are typed (the script run for a preview); the block goes in
  * and the script is given to it with those inputs, as the Inspector's Script does (AssemblerView's attachGfxScript), one
- * step to undo: its run is the preview's when that was made with the same (blockRunKey), else the script runs. */
+ * step to undo: its run is the preview's when that was made with the same (blockRunKey), else the script runs. Music
+ * goes where it is made for, or is moved to a place chosen in a map of the memory (AsmMusicPlace.tsx). */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, COLORTABLE_JS, COLORTABLE_SCRIPT, COLOR_TABLE_DEFAULTS, asmColorTableBlock, colorByte, colorTableFrames, colorTableLabels, colortableFits, h2, type ColorTable, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, asmGfxSeries, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptMoves, gfxScriptStarter, gfxSourceInput, gfxSourceValue, blockRunKey, scriptBlockFinish, scriptBlockPrepare, scriptBlockRoom, scriptBlockRun, scriptBlockSeries, scriptBlockSpec, scriptReadsRoom, type AsmScriptBlock, type BlockInputInfo, type BlockStep, type GfxScriptGives, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
+import { asmMemoryParts, ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, COLORTABLE_JS, COLORTABLE_SCRIPT, COLOR_TABLE_DEFAULTS, asmColorTableBlock, colorByte, colorTableFrames, colorTableLabels, colortableFits, h2, type ColorTable, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, asmGfxSeries, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptMoves, gfxScriptStarter, gfxSourceInput, gfxSourceValue, blockRunKey, scriptBlockFinish, scriptBlockPrepare, scriptBlockRoom, scriptBlockRun, scriptBlockSeries, scriptBlockSpec, scriptReadsRoom, type AsmScriptBlock, type BlockInputInfo, type BlockStep, type GfxScriptGives, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
 import { tuneSidsText } from '../lib/c64-sids';
 import { graphPaths, graphValueText, graphWidth, seriesOf } from '../lib/datagraph';
@@ -31,6 +32,9 @@ import { cx, errorText, fmtBytes } from '../lib/util';
 import { relPath } from '../../shared/projects';
 import { sameRef, useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
+import { useAsmLink } from '../store/asmlink';
+import { canMove, partText, useMusicPlace } from '../lib/music-move';
+import { AsmMusicPlace } from './AsmMusicPlace';
 import { Modal } from './Modal';
 import { AsmScriptBlockPane, type AsmScriptBlockHost, type BlockRan } from './AsmScriptBlock';
 import { AsmCommentPane, type AsmCommentHost } from './AsmCommentBlock';
@@ -281,7 +285,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   }, [curve]);
 
   /** the block's bytes, what they are, and where a file of them is (or why there are none yet) */
-  const src = useMemo((): { bytes: Uint8Array; picture?: boolean; mc?: boolean; label: string; inside?: { path: string; offset: number }; fileName?: string; what: string; values?: string[]; note?: string; texts?: Uint8Array[]; raw?: number[]; colorFrames?: number[][]; auto?: number } | { problem: string } | null => {
+  const srcMade = useMemo((): { bytes: Uint8Array; picture?: boolean; mc?: boolean; label: string; inside?: { path: string; offset: number }; fileName?: string; what: string; values?: string[]; note?: string; texts?: Uint8Array[]; raw?: number[]; colorFrames?: number[][]; auto?: number } | { problem: string } | null => {
     // (a script that makes its own: a byte, a character, till it has run)
     if (drawer && kind === 'fill') return { bytes: new Uint8Array(1), label: 'fill', what: 'a fill' };
     if (drawer && kind === 'text') return { bytes: Uint8Array.of(0x20), texts: [Uint8Array.of(0x20)], label: 'text', what: 'typed' };
@@ -350,6 +354,24 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     const len = kind === 'sprite' ? n * 64 : kind === 'charset' ? n * 8 : kind === 'bitmap' ? 8000 : kind === 'screen' ? 1000 : shapeNow === 'bytes' ? n : Math.min(n * 2, 0x10000);
     return { bytes: new Uint8Array(len).fill(kind === 'screen' ? 0x20 : 0), label: kind === 'sprite' ? 'sprite' : kind === 'charset' ? 'charset' : kind === 'bitmap' ? 'bitmap' : kind === 'screen' ? 'screen' : tabName, what: 'empty' };
   }, [from, fromNow, drawer, isCurve, isColors, shapeNow, libSel, picked, kind, count, shape, tabName, valuesText, seq, typed, textEnc, textEnd, breaks, fillValue, curveNow, p.lang, colorTab]);
+  // music moved to another place than the one it is made for (AsmMusicPlace): its bytes are then the moved tune's, a copy
+  // of its own
+  const [moving, setMoving] = useState(false), tune = kind === 'music' && srcMade && !('problem' in srcMade) ? srcMade : null;
+  const memory = useMemo(() => {
+    const w = kind === 'music' ? p.script?.world : null, A = useAsmLink.getState().analysis, c = w?.check;
+    return c && w ? asmMemoryParts(c, w.files, A && c.asm.written.every((x, a) => !x || A.mem[a] === c.asm.mem[a]) ? A : null) : [];
+  }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const place = useMusicPlace(tune?.bytes ?? null, memory, moving), away = moving && !!tune && !!place && place.to !== place.from;
+  /** what the music would lie over where it is made for */
+  const inWay = useMemo(() => {
+    if (!tune) return null;
+    try { const s = parsePsid(tune.bytes), end = s.location + s.size; return memory.find(m => m.kind !== 'used' && m.start < end && m.end > s.location) ?? null; } catch { return null; }
+  }, [tune, memory]);
+  const src = useMemo(() => {
+    if (!away || !srcMade || 'problem' in srcMade || !place?.moved) return srcMade;
+    const { inside: _was, ...rest } = srcMade;
+    return { ...rest, bytes: place.moved.sid };
+  }, [srcMade, away, place?.moved]);
   const ok = src && !('problem' in src) ? src : null;
   /** the type a new script has the block's data as (asmDataShape: a text as a text, words as words), from its bytes */
   const dataShape = useMemo(() => (made && !isBlockGfx(made) ? asmDataShape(made, textEnc, kind === 'music' ? null : ok?.bytes ?? null) : null), [made, textEnc, kind, ok]);
@@ -588,7 +610,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     ?? (asScript && wave ? ('problem' in wave ? wave.problem : wave.plan.problems[0] ?? null) : null) ?? (asScript ? runProblem : null)
     // (a block a script makes: an input it cannot read)
     ?? (gfxPrep ? gfxPrep.problem ?? (gfxInProblem ? `the input ${gfxInProblem}` : null) : null);
-  const ready = (asScript ? !!waveText && !busy : !!text && 'text' in text) && !problem;
+  const ready = (asScript ? !!waveText && !busy : !!text && 'text' in text) && !problem && (!away || canMove(place?.moved ?? null));
   /** what the block is, in what is said when it goes in */
   const whatWord = () => (isColors || (coloursOn && libRows) ? 'colour table' : isData && shape === 'words' ? (kind === 'table' ? 'table of words' : 'words') : lohi ? 'low/high byte tables' : kind === 'table' ? (isCurve ? `${curveWord(curve.shape)} table` : 'table') : info.label.toLowerCase());
 
@@ -834,7 +856,16 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
           ? <>The script <span className="mono">{waveScript.script.name}</span> goes in the project's scripts with the block (the template <i>{WAVE_TEMPLATE.title}</i>): a wave of 24 shapes with every input, which <i>Edit…</i> on the block gives.</>
           : <>The block calls the {waveScript.from === 'project' ? 'project\'s' : 'library\'s'} script <span className="mono">{waveScript.script.name}</span>: <i>Edit…</i> on the block gives every input it has.</>} A script block goes where the caret is.</p>}
         {asScript ? null : kind === 'music'
-          ? <p className="muted small">Music goes where it is played from{sid ? `: $${h4(sid.location)}` : ''}, a <span className="mono">* =</span> there; the code after it goes on after the music.</p>
+          ? <>
+            <div className="ab-row" role="radiogroup" aria-label="Where">
+              <span className="ab-head">Where</span>
+              <label className="check"><input type="radio" name="ab-where" checked={!moving} onChange={() => setMoving(false)} /><span>Where it is made for{place ? `, $${h4(place.from)}` : ''}</span></label>
+              <label className="check"><input type="radio" name="ab-where" checked={moving} onChange={() => setMoving(true)} /><span>Moved to another place in memory…</span></label>
+            </div>
+            {!moving && inWay && <p className="small warn-text" role="note" aria-label="In its way">The program has something there already: {partText(inWay)}. Move the music to where there is room.</p>}
+            {moving && (place ? <AsmMusicPlace place={place} parts={memory} now={null} /> : <p className="muted small">The memory is shown here once the music is chosen.</p>)}
+            <p className="muted small">It gets a <span className="mono">* =</span> of its own there; the code after it goes on after the music.</p>
+          </>
           : <div className="ab-row" role="radiogroup" aria-label="Where">
             <span className="ab-head">Where</span>
             <label className="check"><input type="radio" name="ab-where" checked={where === 'caret'} onChange={() => setWhere('caret')} /><span>At the caret{info.align > 1 ? `, aligned to $${info.align.toString(16)}` : ''}</span></label>
@@ -851,7 +882,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
         {problem && <p className="small warn-text" role="alert">{problem}</p>}
       </div>
       <div className="modal-foot">
-        <span className="muted small grow">{busy ? `The ${isColors ? 'colortable' : 'waveform'} script is running…` : gfxNow ? <>The block goes in with what the script{gfxSteps.length ? 's' : ''} made ({gfxSteps.length ? 'they run as it goes in' : 'its preview\'s run; changed since, it runs again'}), one step to undo; the Inspector then has {gfxSteps.length ? 'their' : 'its'} inputs{gfx ? <>, Run and {gfxSteps.length ? 'the' : 'its'} frames</> : ' and Run'}.</> : <>Graphics and Memory show its bytes as {isData && shape === 'words' ? 'words' : lohi ? 'a table' : LIB_WORD[kind]}{kind === 'table' ? ', the Graphs button as a curve' : ''}; the rest of the program is code.</>}</span>
+        <span className="muted small grow">{moving && tune && !problem && !place?.moved ? (place?.problem || place?.spot?.problem ? 'The music cannot be there: see Where.' : away ? 'The music is played at its new place first…' : place?.map ? 'Choose in the map where the music is to be.' : 'The music is played through first…') : busy ? `The ${isColors ? 'colortable' : 'waveform'} script is running…` : gfxNow ? <>The block goes in with what the script{gfxSteps.length ? 's' : ''} made ({gfxSteps.length ? 'they run as it goes in' : 'its preview\'s run; changed since, it runs again'}), one step to undo; the Inspector then has {gfxSteps.length ? 'their' : 'its'} inputs{gfx ? <>, Run and {gfxSteps.length ? 'the' : 'its'} frames</> : ' and Run'}.</> : <>Graphics and Memory show its bytes as {isData && shape === 'words' ? 'words' : lohi ? 'a table' : LIB_WORD[kind]}{kind === 'table' ? ', the Graphs button as a curve' : ''}; the rest of the program is code.</>}</span>
         <button className="btn" onClick={p.onClose}>Cancel</button>
         <button className="btn primary" disabled={!ready} onClick={insert}>Insert</button>
       </div>

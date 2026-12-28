@@ -522,8 +522,9 @@ callouts:
 or from the library is copied into a folder for its kind beside the source (`sprites/`, `charsets/`, `bitmaps/`,
 `screens/`, `music/`, `data/`); a file already in the project is read where it is.
 
-**Where:** **At the caret**, aligned as the VIC needs it, or **At** an address (`* =`). Music always goes where it is
-played from, with `<name>_init` and `<name>_play`. The dialog says when a tune is for two SIDs; see
+**Where:** **At the caret**, aligned as the VIC needs it, or **At** an address (`* =`). Music goes where it is
+made for, or is **moved to another place in memory**, chosen in a map (see [Moving music in memory](#moving-music-in-memory)),
+with `<name>_init` and `<name>_play`. The dialog says when a tune is for two SIDs; see
 [Playing a .sid from your own code](#playing-a-sid-from-your-own-code). A `.sid` with samples often has no play, and
 `jsr mysong.play` would then crash the program; the comment on the `LoadSid` line says what to call. For a SidTracker song
 with samples it is `jsr mysong.location` and `jsr mysong.location + 3`. A picture gives up to four blocks: the bitmap,
@@ -920,6 +921,43 @@ its script block.
   When the copy has no room before the next fixed address, Mimir says so: move it, or take it out with Ctrl+Z.
 - **Delete…** takes the block with its label and its `.align` or `* =` line. The `* =` line stays when what follows the
   block is placed by it. When a script block takes its values from the block, the dialog says which.
+
+### Moving music in memory
+
+A tune plays only at the address it was made for, and that may be where your graphics or your code are. **⇄ Move…** on the
+line over a block of music, or **Move in memory…** under the inspector's **Type**, moves the player and its data. **Insert
+block** → **Music** → **Moved to another place in memory…** does it as the tune goes in.
+
+<!-- shot: asm-move-music
+setup: an Assembler project with a SidTracker song at $1000, code, a charset, sprites and a screen; Move… over the music, and
+a free page clicked in the map
+area: the dialog
+callouts:
+1. the memory as the program has it now
+2. the address
+3. the free places
+4. how it plays there
+5. what changes in the source
+6. Move
+-->
+![The dialog Move the music song: a map of the C64's 64 KB with the program's code, charset, sprites and the music, the new place filled, the free places, and what changes in the source](images/asm-move-music.png)
+
+1. **The map** — the C64's 64 KB, 4 KB a row and 256 bytes a square, with your blocks in the colours of their kinds. The
+   dashed part is the music now, the filled part where it would be (red: something is there). Striped orange is memory your
+   code uses as it runs. Point at a place to read what is there; click, drag or use the arrow keys to choose.
+2. **Begins at** — the address, to type. Music moves in whole pages, so the last two digits stay as they are.
+3. **Free places** — where it fits as the program is now. A click takes the first page there.
+4. **How it plays there** — Mimir plays the tune at both places and compares every frame. **Listen to it there** lets you
+   hear it.
+5. **What changes** — the block's address, its init and play, and lines elsewhere that call the old address by number
+   (`jsr $1003`), if you leave the box ticked. A `.sid` file gets a moved copy beside it; the old file stays.
+6. **Move** — writes it. Ctrl+Z takes it back.
+
+- A few tunes use one byte both as an address and as a sound. Mimir then says how many frames differ, and the button is
+  **Move it anyway**. A tune that stops in the first seconds is not moved.
+- Under **a ROM** ($a000–$bfff, $e000–$ffff) the program must switch the ROM out before it calls the music. The dialog says so.
+- When the music is `.byte` lines, Mimir asks how many **songs** it has: each is played, to find its addresses.
+- Music that a script writes cannot be moved; choose **No script** in the inspector first.
 
 ### The inspector's Type and Multicolor
 

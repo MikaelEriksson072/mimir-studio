@@ -6389,6 +6389,31 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       som input nämns med en rad (`speeds_base` är det skriptet utgår från), inte som referenser (`asmBlockRemoval`).
     Mina val, inte användarens ord: bara de två knapparna på raden, namnet som i skriptblockens kopia, `* =`-reglerna och
     raden om skriptblock som läser blocket. Test: core `asm-block-edit.test.ts`, e2e `marked-block-lens.spec.ts`.
+  - **Flytta musiken** (2026-12-28). Användaren: "I assembler/music block, låt användaren re-allocate musiken. musike
+    spelaren och data ändrar minnesområde. Samtidigt som man väjer ett ny minnes område, så ska användaren se en
+    minneskarta hur datan ligger i minnet just nu. Så man ser vad det är ledigt just nu." Linsen över ett markerat
+    musikblock utan skript har **⇄ Move…** före Copy…, Inspektorns Type har **Move in memory…**, och Insert block → Music
+    har **Where**: där låten är gjord för, eller flyttad. Alla tre har samma karta (`AsmMusicPlace`).
+    - **Kartan** är C64:ans 64 KB, 4 KB per rad och en ruta per sida (256 bytes): blocken i sina sorters färger, övrig kod,
+      minne som koden läser eller skriver när den kör fast programmet inte har bytes där (ur fönstrets analys, när den är av samma program;
+      en indexerad operand räknas som 256 bytes), ROM:arna, I/O och $0000–$07ff skrafferade, musiken nu streckad och den nya platsen
+      fylld (röd när den är tagen). Raden under säger vad som finns under pekaren. Platsen väljs med klick, drag, piltangenter (en
+      sida, en rad), en adress eller en knapp per ledigt område den ryms i (core `asmMemoryParts`, `asmFreePlaces`, `asmMusicFit`).
+    - **Flytten** (core `c64/sid-relocate.ts`, egen kod efter metoden i Linus Åkessons sidreloc): alla låtar spelas och varje värde
+      följs från sin byte. En adress i låten ger en ekvation (dess höga byte flyttas), ett värde som skrivs till SID:en eller en adress
+      utanför ger en annan (byten flyttas inte). Kod som inte spelades följs statiskt. Därför flyttas musik i hela sidor. Nollsidan och
+      arbetsminne långt från låten ligger kvar; arbetsminne intill följer med. Högst 10 minuter per låt spelas, 1 minut för en med eget avbrott.
+    - **Kontrollen:** den flyttade låten spelas lika länge och varje anrop jämförs. Dialogen säger att den spelar exakt likadant, eller hur stor
+      andel som skiljer (en byte som är både adress och ljud går inte att dela): då heter knappen **Move it anyway**. En som stannar
+      inom fem sekunder flyttas inte. Av 334 låtar i arkivet och biblioteket spelar 318 exakt likadant.
+    - **Källan** (core `asm-music-move.ts`): blockets `* =`, märkets init och play, init- och play-etiketterna och adresserna i radernas kommentarer. En
+      fil får en flyttad kopia bredvid (`tune_3000.sid`), den gamla rörs inte; `.byte`-rader får de nya bytena. Det som följer efter blocket
+      får ett eget `* =` så att det ligger kvar. Rader på andra ställen med den gamla adressen som tal (`jsr $1003`) visas och ändras om rutan är ikryssad.
+      Programmet assembleras med flytten innan något skrivs. Ett ångra-steg per källa.
+    - Bytes i källan säger inte hur många låtar de har: då frågas antalet, för en låt som inte spelas får inte sina adresser funna.
+    Musik som ett skript skriver flyttas inte (skriptet tas bort först), och inget flyttas under avlusning. Mina val, inte användarens ord:
+    knappen i Insert block, provspelningen (**Listen to it there**), ändringen av anropen och att originalfilen lämnas. Test: core
+    `sid-relocate.test.ts`, `asm-music-move.test.ts`, desktop `music-move.test.ts`, e2e `move-music.spec.ts`.
   - **Till biblioteket** (2026-12-22). Användaren, med bilder av linsen och *Scripts in the code*: "I bild 1, lägg till
     add to library mellan copy och delete. Bild 2, om man höger klickar kommer en meny upp, lägg till add to library
     där." Och när båda sparade resultatet: "vi kan göra så att höger klicka i vänstra panelen, där sparar man skriptet i

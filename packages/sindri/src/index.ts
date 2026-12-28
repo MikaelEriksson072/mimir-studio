@@ -6,7 +6,7 @@ export { C64, POWER_ON, VIC_BANK_REG, ROML, ROMH, WRITE_CYCLES, type MachineStat
 export { Cart, CART_FREEZERS, CART_TYPES, type CartChip, type CartImage } from './cart.ts';
 export { isVsf, vsfMachine } from './vsf.ts';
 export { Cpu, type Bus } from './cpu.ts';
-export { OPCODES, LEN, disassemble } from './opcodes.ts';
+export { OPCODES, LEN, disassemble, type Mode } from './opcodes.ts';
 export { basicLines, listLine, findSys } from './basic.ts';
 export { identify, similarity, fingerprintId, SIGNATURES, type Kind, type Range, type Signature } from './analyze.ts';
 export { standInRoms } from './standin.ts';

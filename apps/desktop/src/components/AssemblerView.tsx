@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProp
 import { create } from 'zustand';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
-import { type ScriptBlockRemoval, asmBlockCopy, asmBlockCopyName, asmStartCall, isPictureFile, PICTURE_INFO, pictureFileFormat, pictureFileMode, pictureFromData, writePicture, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockLines, attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { type ScriptBlockRemoval, asmMemoryParts, asmMusicMove, asmMusicSource, type AsmMemoryPart, type AsmMusicMove, asmBlockCopy, asmBlockCopyName, asmStartCall, isPictureFile, PICTURE_INFO, pictureFileFormat, pictureFileMode, pictureFromData, writePicture, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockLines, attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
 import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockCopy, scriptBlockCopyName, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockChainRetake, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_MADE_KINDS, ASM_MADE_OF, asmDataShape, asmDataSwitch, asmDataWrap, asmGfxSeries, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, blockTakesFrom, dataScriptStarter, dataSource, gfxScriptStarter, isBlockGfx, madeSpecFits, madeSpecMoves, madeWords, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockPrepare, scriptBlockScripts, type AsmDataKept, type AsmDataKind, type AsmGfxStep, type AsmMadeKind, type BlockInputInfo, type ScriptBlockJob, type ScriptBlockSpec } from '@mimir/core';
@@ -22,6 +22,7 @@ import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { mcpBlockFind, mcpBlockJob, type McpBlockAsk, type McpBlockScript } from '@mimir/core';
 import { AsmCopyBlock } from './AsmCopyBlock';
 import { AsmDeleteBlock } from './AsmDeleteBlock';
+import { AsmMoveMusic } from './AsmMoveMusic';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { asmSnapshotStart, buildHash, pickedSids, programSids, viceArgsWithSids, type AsmSnapshotStart } from '@mimir/core';
 import { sidsNamed } from '../lib/c64-sids';
@@ -1396,6 +1397,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
       asmContext.scriptBlocks = file => blockStates.filter(x => x.block.file === file).map(x => ({ line: x.block.line, state: x.state, msg: x.msg, series: x.block.then.length > 0 }));
       const lone = asmLoneMarks(blocks.marks, scriptBlocks.blocks);
       asmContext.markedBlocks = file => lone.filter(x => x.file === file).map(x => x.line);
+      asmContext.musicBlocks = file => lone.filter(x => x.file === file && x.kind === 'music').map(x => x.line);
       asmContext.scriptBlocksChanged();
     });
   }, [scriptBlocks, blockStates, blocks, state, texts]);
@@ -2882,7 +2884,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (ask.what === 'breaks') { ui.set({ outTab: 'breaks', outFolded: false, outOpen: true }); setBreaksAsk(n => n + 1); return; }
     if (ask.what === 'screen') { openScreenEd(false); return; }
     if (ask.what === 'debug' && ask.snap) { void debugFromSnap(ask.snap); return; }
-    if (ask.what === 'run') void run(); else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else if (ask.what === 'blockCount') { if (ask.count) setBlockCount(ask.count); } else if (ask.what === 'blockScript') { if (ask.scriptDo) void gfxScriptDo(ask.scriptDo); } else if (ask.what === 'blockColours') { if (ask.colours != null) void setBlockColours(ask.colours); } else void startDebug();
+    if (ask.what === 'run') void run(); else if (ask.what === 'moveMusic') { const t = useAsmLink.getState().blockTarget; if (t?.markLine != null) blockCmds.current.moveMusic(t.file, t.markLine); } else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else if (ask.what === 'blockCount') { if (ask.count) setBlockCount(ask.count); } else if (ask.what === 'blockScript') { if (ask.scriptDo) void gfxScriptDo(ask.scriptDo); } else if (ask.what === 'blockColours') { if (ask.colours != null) void setBlockColours(ask.colours); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
   useEffect(() => { useAsmLink.getState().set({ main }); }, [main]);
@@ -4040,6 +4042,57 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     return null;
   };
 
+  /* ---- a marked block of music moved in memory (spec 10.7, Flytta musiken): the line over it has ⇄ Move…, and the
+   * Inspector's Type a button (AsmMoveMusic, core asm-music-move) ---- */
+  const [moveAsk, setMoveAsk] = useState<{ world: BlockWorld; vfs: Vfs; check: AsmCheck; b: AsmBlockLines; name: string; parts: AsmMemoryPart[] } | null>(null);
+  const askMoveMusic = (file: string, line: number) => {
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    if (blockRunning.current) { toast('A script block is running: wait for it', 'info'); return; }
+    const { world, vfs, texts: now, check: c } = blockNow(), mark = asmBlockMarks(world.files).marks.find(m => m.file === file && m.line === line && m.kind === 'music');
+    if (!mark) { toast('There is no block of music on that line any more', 'info'); return; }
+    if (asmScriptBlockAt(asmScriptBlocks(world.files).blocks, file, line)) { toast('A script writes this music: take the script away (the Inspector\'s Script → No script) to move it', 'warn'); return; }
+    if (!c?.ok) { const p = c?.problems[0]; toast(`The program has to assemble for its memory to be known${p ? `: ${p.msg} (${p.file} line ${p.line})` : ''}`, 'warn'); return; }
+    const b = asmBlockLines(now[file], mark, lang);
+    openFile(file, { line, soft: true });
+    if ('problem' in b) { toast(b.problem, 'warn'); return; }
+    const called = asmBlockCopy(world, b, asmBlockCopyName(world, b)).names[0]?.from;
+    // (the memory the code uses as it runs is known when the window's analysis is of this program)
+    const A = useAsmLink.getState().analysis, same = !!A && c.asm.written.every((w, a) => !w || A.mem[a] === c.asm.mem[a]);
+    setMoveAsk({ world, vfs, check: c, b, name: `music${called ? ` ${called.replace(/_(?:init|play)$/, '')}` : ''}`, parts: asmMemoryParts(c, world.files, same ? A : null, { file, from: b.from, to: b.to }) });
+  };
+  const moveMusic = async (r: AsmMusicMove, to: Addr) => {
+    const k = moveAsk, monaco = monacoRef.current;
+    setMoveAsk(null);
+    if (!k || !monaco) return;
+    if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
+    const was = (p: string) => k.world.files.find(f => f.path === p)?.text, ms = Object.keys(r.texts).map(p => ({ p, m: models.current[p] }));
+    const gone = ms.find(({ p, m }) => !m || m.isDisposed() || m.getValue() !== was(p));
+    if (gone) { toast(`${gone.p} has changed since, or is not open any more: nothing was moved. Try again`, 'warn'); return; }
+    // its file first (the check reads it), then the lines
+    if (r.file) {
+      const f = r.file;
+      try { const w = await kr!.assemblerWrite({ dir, path: f.path, bytes: f.bytes }); binTimes.current[f.path] = w.mtime; tried.current.add(f.path); setBins(x => ({ ...x, [f.path]: f.bytes })); }
+      catch (e) { toast(`${f.path} was not written, and nothing was moved: ${errorText(e)}`, 'err'); return; }
+      await relist();
+    }
+    for (const { p, m } of ms) {
+      if (m.isDisposed()) continue;
+      // (only the lines that change, from the last up: the caret and the folds stay where they are)
+      const a = was(p)!.split(/\r?\n/), b = r.texts[p].split(/\r?\n/), edits: Monaco.editor.IIdentifiedSingleEditOperation[] = [];
+      let top = 0, end = 0;
+      while (top < Math.min(a.length, b.length) && a[top] === b[top]) top++;
+      while (end < Math.min(a.length, b.length) - top && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+      if (a.length === b.length) a.forEach((t, i) => { if (t !== b[i]) edits.push({ range: new monaco.Range(i + 1, 1, i + 1, t.length + 1), text: b[i] }); });
+      else edits.push(a.length === top + end
+        ? { range: new monaco.Range(top + 1, 1, top + 1, 1), text: b.slice(top, b.length - end).map(t => `${t}\n`).join('') }
+        : { range: new monaco.Range(top + 1, 1, a.length - end, a[a.length - end - 1].length + 1), text: b.slice(top, b.length - end).join('\n') });
+      m.pushStackElement(); m.pushEditOperations([], edits, () => null); m.pushStackElement();
+    }
+    const others = ms.filter(x => x.p !== k.b.mark.file).map(x => x.p);
+    toast(`The ${k.name} is at $${h4(to)} now${r.file ? `, in ${r.file.path}` : ''}. Ctrl+Z moves it back${others.length ? ` (${others.join(' and ')} changed too, and ${others.length > 1 ? 'have' : 'has'} an undo of ${others.length > 1 ? 'their' : 'its'} own)` : ''}`, 'ok');
+    requestAnimationFrame(() => act().e?.focus());
+  };
+
   /** what a script block has written, to the library (spec 10.7, Skriptblock → Till biblioteket): from its lens (+ Add to
    *  library…). The source is only read: it can be done while debugging too */
   const libraryBlock = (file: string, line: number) => {
@@ -4076,11 +4129,11 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (runIt) void rerunScriptBlock(a.path, b.line); else editScriptBlock(a.path, b.line);
   };
   // (the lenses over a block's first line: providers.ts calls these)
-  const blockCmds = useRef({ run: (_f: string, _l: number) => { }, edit: (_f: string, _l: number) => { }, copy: (_f: string, _l: number) => { }, lib: (_f: string, _l: number) => { }, del: (_f: string, _l: number) => { }, copyMark: (_f: string, _l: number) => { }, delMark: (_f: string, _l: number) => { } });
-  blockCmds.current = { run: (f, l) => void rerunScriptBlock(f, l), edit: editScriptBlock, copy: askCopyBlock, lib: libraryBlock, del: askDeleteBlock, copyMark: askCopyMark, delMark: askDeleteMark };
+  const blockCmds = useRef({ run: (_f: string, _l: number) => { }, edit: (_f: string, _l: number) => { }, copy: (_f: string, _l: number) => { }, lib: (_f: string, _l: number) => { }, del: (_f: string, _l: number) => { }, moveMusic: (_f: string, _l: number) => { }, copyMark: (_f: string, _l: number) => { }, delMark: (_f: string, _l: number) => { } });
+  blockCmds.current = { run: (f, l) => void rerunScriptBlock(f, l), edit: editScriptBlock, copy: askCopyBlock, lib: libraryBlock, del: askDeleteBlock, moveMusic: askMoveMusic, copyMark: askCopyMark, delMark: askDeleteMark };
   useEffect(() => {
-    void import('../monaco/providers').then(({ asmContext }) => { asmContext.runScriptBlock = (f, l) => blockCmds.current.run(f, l); asmContext.editScriptBlock = (f, l) => blockCmds.current.edit(f, l); asmContext.copyScriptBlock = (f, l) => blockCmds.current.copy(f, l); asmContext.libraryScriptBlock = (f, l) => blockCmds.current.lib(f, l); asmContext.deleteScriptBlock = (f, l) => blockCmds.current.del(f, l); asmContext.copyMarkedBlock = (f, l) => blockCmds.current.copyMark(f, l); asmContext.deleteMarkedBlock = (f, l) => blockCmds.current.delMark(f, l); });
-    return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.scriptBlocks = () => []; asmContext.markedBlocks = () => []; asmContext.copyMarkedBlock = () => { }; asmContext.deleteMarkedBlock = () => { }; asmContext.runScriptBlock = () => { }; asmContext.editScriptBlock = () => { }; asmContext.copyScriptBlock = () => { }; asmContext.libraryScriptBlock = () => { }; asmContext.deleteScriptBlock = () => { }; asmContext.scriptBlocksChanged(); }); };
+    void import('../monaco/providers').then(({ asmContext }) => { asmContext.moveMusicBlock = (f, l) => blockCmds.current.moveMusic(f, l); asmContext.runScriptBlock = (f, l) => blockCmds.current.run(f, l); asmContext.editScriptBlock = (f, l) => blockCmds.current.edit(f, l); asmContext.copyScriptBlock = (f, l) => blockCmds.current.copy(f, l); asmContext.libraryScriptBlock = (f, l) => blockCmds.current.lib(f, l); asmContext.deleteScriptBlock = (f, l) => blockCmds.current.del(f, l); asmContext.copyMarkedBlock = (f, l) => blockCmds.current.copyMark(f, l); asmContext.deleteMarkedBlock = (f, l) => blockCmds.current.delMark(f, l); });
+    return () => { void import('../monaco/providers').then(({ asmContext }) => { asmContext.scriptBlocks = () => []; asmContext.markedBlocks = () => []; asmContext.musicBlocks = () => []; asmContext.moveMusicBlock = () => { }; asmContext.copyMarkedBlock = () => { }; asmContext.deleteMarkedBlock = () => { }; asmContext.runScriptBlock = () => { }; asmContext.editScriptBlock = () => { }; asmContext.copyScriptBlock = () => { }; asmContext.libraryScriptBlock = () => { }; asmContext.deleteScriptBlock = () => { }; asmContext.scriptBlocksChanged(); }); };
   }, []);
 
   /* ---- the Inspector's Script (spec 10.7, Grafik ur ett skript, Skript för alla blocktyper): a marked block (sprites, a
@@ -5431,6 +5484,9 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
         notes={[...markInfo.removal.readers.map(s => `The script block ${s.script} (${s.file} line ${s.line}) takes its values from this block: it cannot run again without it.`),
           ...(markInfo.removal.org != null ? [`Line ${markInfo.removal.org} (its address) stays: it says where what comes after the block goes.`] : [])]}
         onClose={() => setMarkAsk(null)} onDelete={deleteMark} onGo={(f, l) => { setMarkAsk(null); openFile(f, { line: l }); }} />}
+      {moveAsk && main && <AsmMoveMusic name={moveAsk.name} file={moveAsk.b.mark.file} parts={moveAsk.parts} source={songs => asmMusicSource(moveAsk.vfs, moveAsk.check, moveAsk.b, lang, songs)}
+        plan={p => asmMusicMove({ vfs: moveAsk.vfs, main, lang, args, check: moveAsk.check, b: moveAsk.b, ...p })}
+        onMove={(r, to) => void moveMusic(r, to)} onGo={(f, l) => { setMoveAsk(null); openFile(f, { line: l }); }} onClose={() => { setMoveAsk(null); requestAnimationFrame(() => act().e?.focus()); }} />}
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib} encBefore={blockAsk.enc}
         script={blockAsk.sb && main ? { lang, file: blockAsk.path, text: blockAsk.sb.text, at: blockAsk.sb.at, block: blockAsk.sb.block, world: blockAsk.sb.world, scripts: blockScripts, sources: { vfs: blockAsk.sb.vfs, main, args },
           run: (s, inputs, outs, room) => runBlockScript(s, inputs, blockAsk.sb!.check, outs, room), stop: stopScript, addTemplate: onAddBlockScript, openScript: n => { setBlockAsk(null); onOpenScript(n); } } : null}

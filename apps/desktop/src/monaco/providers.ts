@@ -59,13 +59,16 @@ export const asmContext: { names: ReadonlyMap<string, number>; kinds: ReadonlyMa
   /** the marked blocks of a file that are in no script block, the lines of their @block: a lens over each copies it or
    *  asks to delete it */
   markedBlocks: (file: string) => readonly number[];
+  /** those of them that are music: their lens moves them in memory too */
+  musicBlocks: (file: string) => readonly number[];
+  moveMusicBlock: (file: string, line: number) => void;
   copyMarkedBlock: (file: string, line: number) => void;
   deleteMarkedBlock: (file: string, line: number) => void;
-  scriptBlocksChanged: () => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true, scriptBlocks: () => [], runScriptBlock: () => { }, editScriptBlock: () => { }, copyScriptBlock: () => { }, libraryScriptBlock: () => { }, deleteScriptBlock: () => { }, markedBlocks: () => [], copyMarkedBlock: () => { }, deleteMarkedBlock: () => { }, scriptBlocksChanged: () => { } };
+  scriptBlocksChanged: () => void } = { names: new Map(), kinds: new Map(), notify: () => { }, macros: [], useMacro: () => { }, hideHeat: () => { }, opsAt: () => [], zpFree: [], suggestNext: true, scriptBlocks: () => [], runScriptBlock: () => { }, editScriptBlock: () => { }, copyScriptBlock: () => { }, libraryScriptBlock: () => { }, deleteScriptBlock: () => { }, markedBlocks: () => [], musicBlocks: () => [], moveMusicBlock: () => { }, copyMarkedBlock: () => { }, deleteMarkedBlock: () => { }, scriptBlocksChanged: () => { } };
 /** the commands of a script block's lens */
 const BLOCK_RUN_CMD = 'mimir.asm.scriptBlockRun', BLOCK_EDIT_CMD = 'mimir.asm.scriptBlockEdit', BLOCK_COPY_CMD = 'mimir.asm.scriptBlockCopy', BLOCK_LIBRARY_CMD = 'mimir.asm.scriptBlockLibrary', BLOCK_DELETE_CMD = 'mimir.asm.scriptBlockDelete';
 /** and of a marked block's with no script */
-const MARK_COPY_CMD = 'mimir.asm.markedBlockCopy', MARK_DELETE_CMD = 'mimir.asm.markedBlockDelete';
+const MARK_MOVE_CMD = 'mimir.asm.musicBlockMove', MARK_COPY_CMD = 'mimir.asm.markedBlockCopy', MARK_DELETE_CMD = 'mimir.asm.markedBlockDelete';
 /** how a script block stands, in the few words its lens has room for */
 const BLOCK_SAID: Record<string, string> = { ok: 'as its script and inputs make it', new: 'not run yet', stale: 'its script or an input has changed: run it again', edited: 'its lines were changed by hand', unknown: 'the program does not assemble' };
 /** and of a block whose scripts run in series */
@@ -359,6 +362,7 @@ export function registerProviders(monaco: typeof Monaco): void {
   monaco.editor.registerCommand(BLOCK_LIBRARY_CMD, (_: unknown, file: string, line: number) => asmContext.libraryScriptBlock(file, line));
   monaco.editor.registerCommand(BLOCK_DELETE_CMD, (_: unknown, file: string, line: number) => asmContext.deleteScriptBlock(file, line));
   // (a marked block with no script: Copy… and Delete…)
+  monaco.editor.registerCommand(MARK_MOVE_CMD, (_: unknown, file: string, line: number) => asmContext.moveMusicBlock(file, line));
   monaco.editor.registerCommand(MARK_COPY_CMD, (_: unknown, file: string, line: number) => asmContext.copyMarkedBlock(file, line));
   monaco.editor.registerCommand(MARK_DELETE_CMD, (_: unknown, file: string, line: number) => asmContext.deleteMarkedBlock(file, line));
   const lenses = new monaco.Emitter<Monaco.languages.CodeLensProvider>();
@@ -373,6 +377,7 @@ export function registerProviders(monaco: typeof Monaco): void {
       const list: Monaco.languages.CodeLens[] = [...asmContext.markedBlocks(file).filter(l => l >= 1 && l <= n).flatMap(l => {
           const range = new monaco.Range(l, 1, l, 1);
           return [
+            ...(asmContext.musicBlocks(file).includes(l) ? [{ range, command: { id: MARK_MOVE_CMD, title: '⇄ Move…', tooltip: 'The player and its data to another place in memory: a map shows what is free', arguments: [file, l] } }] : []),
             { range, command: { id: MARK_COPY_CMD, title: '⧉ Copy…', tooltip: 'The same block once more right after this one: it asks for the copy\'s name', arguments: [file, l] } },
             { range, command: { id: MARK_DELETE_CMD, title: '✕ Delete…', tooltip: 'Take the block out of the source: what refers to it is shown first, and it asks', arguments: [file, l] } },
           ];
