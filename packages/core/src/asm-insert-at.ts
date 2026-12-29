@@ -63,8 +63,9 @@ function wrong(o: AsmInsertAtJob, c: AsmCheck, own: number, names: boolean): str
     return `The program does not assemble with it at $${h4(o.to)}: ${p.msg} (${here ? 'in the block\'s own lines' : `${p.file} line ${p.file === o.file && p.line >= o.at ? p.line - own : p.line}`})`;
   }
   const mine = new Uint8Array(0x10000), spans = asmLineSpans(c).get(o.file);
+  // (its first line with bytes: a picture's screen, further down, can have a lower address of its own)
   let start = 0x10000;
-  for (let l = o.at; l < o.at + own; l++) { const s = spans?.get(l); if (s) { start = Math.min(start, s.start); mine.fill(1, s.start, s.end); } }
+  for (let l = o.at; l < o.at + own; l++) { const s = spans?.get(l); if (s) { if (start > 0xffff) start = s.start; mine.fill(1, s.start, s.end); } }
   if (start > 0xffff) return `The block would write no bytes on line ${o.at} of ${o.file}: that line is not part of what ${o.main} makes`;
   if (start !== o.to) return `The block would begin at $${h4(start)}, not at $${h4(o.to)}`;
   for (let a = 0; a < 0x10000; a++) {

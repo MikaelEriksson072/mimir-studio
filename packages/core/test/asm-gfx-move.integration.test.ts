@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { asmBlockMarks, asmGfxBlock, asmGfxMove, asmGfxRooms, asmVicCode, asmVicSetup, checkAsm, type AsmGfxKind, type AsmMemoryPart, type ScriptLang, type Vfs } from '../src';
+import { asmBlockText, asmPictureCode, asmPictureMove, asmPictureOf, asmBlockMarks, asmGfxBlock, asmGfxMove, asmGfxRooms, asmVicCode, asmVicSetup, checkAsm, type AsmGfxKind, type AsmMemoryPart, type ScriptLang, type Vfs } from '../src';
 import { find64tass, findKickAssJar, findVice, runKickAssembler, writeVfs } from '../src/node';
 import { readPng } from './helpers/png';
 
@@ -117,5 +117,36 @@ for (const lang of ['kickass', '64tass'] as const) describe.skipIf(lang === 'kic
       for (let y = 0; y < was.height; y++) for (let x = 0; x < was.width; x++) if (was.pixel(x, y).join() !== now.pixel(x, y).join()) differ++;
       expect(differ, `${kind} at $${h4(at)}`).toBe(0);
     }
+  }, 180_000);
+});
+
+describe.skipIf(!kick || !vice)('a picture with its screen and colours, with the real Kick Assembler and VICE', () => {
+  it('Mimir\'s lines show the same picture with the screen moved, copied, and as one laid out by hand', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mimir-movegfx-')), lang = 'kickass' as const, bytes = Uint8Array.from([...seed(10000), 6]);
+    const r = asmBlockText({ kind: 'bitmap', lang, name: 'pic', bytes, picture: true, mc: true, at: 0x6000 });
+    if (!('text' in r)) throw new Error('no text');
+    const text = ['BasicUpstart2(start)', '* = $0810 "Program"', 'start:  sei', '        lda #0', '        sta $d020', '// setup', 'wait:   jmp wait', r.text].join('\n');
+    const vfs: Vfs = { 'main.asm': text }, check = checkAsm(vfs, 'main.asm', lang), g = asmGfxBlock(vfs, check, lang, 'main.asm', asmBlockMarks([{ path: 'main.asm', text }]).marks[0].line);
+    if ('problem' in g) throw new Error(g.problem);
+    const p = asmPictureOf(vfs, check, lang, g)!, s = asmVicSetup('bitmap', 8000, 0x6000, [{ kind: 'screen', start: 0x4000, end: 0x43e8, name: 'pic_screen' }], true);
+    const m = asmPictureMove({ vfs, main: 'main.asm', lang, check, b: g.b, span: g.span, to: 0x6000, calls: true }, p, 0x4000);
+    expect(m.problem).toBeNull();
+    const set = (code: string) => (asmVicCode(s, s.with[0], lang) + code).trimEnd().split('\n');
+    // by hand, without any of Mimir's lines: bank 0, each part where the VIC has it
+    const at = (a: number, b: Uint8Array) => `* = $${h4(a)}\n        .byte ${[...b].join(', ')}`;
+    const hand = ['BasicUpstart2(start)', '* = $0810', 'start:  sei', '        lda #0', '        sta $d020', '        lda #6', '        sta $d021', '        lda #$38', '        sta $d018', '        lda #$3b', '        sta $d011', '        lda #$d8', '        sta $d016', '        ldx #0',
+      'c:', ...[0, 1, 2, 3].flatMap(i => [`        lda $${h4(0x4000 + i * 256)},x`, `        sta $${h4(0xd800 + i * 256)},x`]), '        inx', '        bne c', 'wait:   jmp wait', at(0x0c00, bytes.slice(8000, 9000)), at(0x2000, bytes.slice(0, 8000)), at(0x4000, bytes.slice(9000, 10000)), ''].join('\n');
+    const see = async (name: string, t: string) => {
+      const d = join(dir, name);
+      await writeVfs(d, { 'main.asm': t });
+      const k = await runKickAssembler({ java, jar: jar!, cwd: d, entry: 'main.asm', outDir: 'out' });
+      expect(existsSync(join(d, 'out', 'main.prg')), k.output).toBe(true);
+      return shot(join(d, 'out', 'main.prg'), d);
+    };
+    const [was, ...now] = await Promise.all([see('hand', hand), see('moved', withSetup(m.texts['main.asm'] as string, set(asmPictureCode(p, null, lang).code))), see('copied', withSetup(text, set(asmPictureCode(p, 0x4000, lang).code)))]);
+    const colours = new Set<string>();
+    for (let y = 0; y < was.height; y += 3) for (let x = 0; x < was.width; x++) colours.add(was.pixel(x, y).join());
+    expect(colours.size).toBeGreaterThan(8);
+    for (const n of now) { let differ = 0; for (let y = 0; y < was.height; y++) for (let x = 0; x < was.width; x++) if (was.pixel(x, y).join() !== n.pixel(x, y).join()) differ++; expect(differ).toBe(0); }
   }, 180_000);
 });

@@ -157,6 +157,8 @@ export interface AsmGfxMove {
   left: { kind: AsmGfxKind; name: string; at: Addr }[];
   /** why it was not done (null: the program assembles with it, and has the same bytes there) */
   problem: string | null;
+  /** a line of the changed sources, in the sources as they were (0: it is new) */
+  then: (file: string, line: number) => number;
 }
 export interface AsmGfxMoveJob {
   vfs: Vfs; main: string; lang: ScriptLang; args?: readonly string[];
@@ -175,7 +177,7 @@ const as = (was: string, v: number) => (was[0] === '$' ? `$${/[A-F]/.test(was) ?
  *  is written here. */
 export function asmGfxMove(o: AsmGfxMoveJob): AsmGfxMove {
   const { b, vfs, lang, to, check } = o, { start, end } = o.span, tass = langIs(lang) === '64tass', file = b.mark.file, by = to - start, size = end - start;
-  const out: AsmGfxMove = { texts: {}, kept: null, calls: [], hand: [], shown: false, left: [], problem: null }, no = (problem: string): AsmGfxMove => ({ ...out, texts: {}, hand: [], problem });
+  const out: AsmGfxMove = { texts: {}, kept: null, calls: [], hand: [], shown: false, left: [], problem: null, then: (_f, l) => l }, no = (problem: string): AsmGfxMove => ({ ...out, texts: {}, hand: [], problem });
   const kind = b.mark.kind;
   if (!isAsmGfxKind(kind)) return no('It is no graphics');
   if (!by) return no('It is there already');
@@ -229,6 +231,7 @@ export function asmGfxMove(o: AsmGfxMoveJob): AsmGfxMove {
   /** a line of the sources as they were, in the changed ones; and back (0: a line that is new) */
   const now = (f: string, l: number) => (f !== file ? l : l + (l >= b.from ? top : 0) + (l > b.to && out.kept != null ? 1 : 0));
   const then = (f: string, l: number) => { for (let k = l; k >= l - 2 && k > 0; k--) if (now(f, k) === l) return k; return 0; };
+  out.then = then;
   if (o.calls) for (const c of out.calls) {
     const ls = (out.texts[c.file] ?? vfs[c.file] as string).split(/\r?\n/), sep = (vfs[c.file] as string).includes('\r\n') ? '\r\n' : '\n', l = now(c.file, c.line) - 1, n = codeEnd(ls[l], tass);
     ls[l] = ls[l].slice(0, n).replace(c.was, () => c.now) + ls[l].slice(n);

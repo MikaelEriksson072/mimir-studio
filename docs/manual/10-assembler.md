@@ -1037,6 +1037,23 @@ callouts:
    ticked. Lines you have to change yourself are listed with what they need.
 8. **Move** — writes it. Ctrl+Z takes it back.
 
+#### A picture's screen and colours
+
+A picture such as a Koala is three parts: the bitmap, its **screen** and its **colours**. Right after the bitmap the VIC cannot
+read the screen: it must start at a multiple of $400 in the bitmap's bank. When you move a picture, or put one in with
+**Insert at…**, the window helps with both:
+
+- **Put its screen … at …** — ticked, the screen gets a `* =` of its own at the first free place in the bitmap's bank, and
+  your program has nothing to copy. The bitmap can stay where it is: the button is then **Move its screen**. Unticked, the
+  screen stays and the lines under the map copy it as the program runs.
+- **The lines under the map** — they set the background colour and copy the colours to `$d800`, which is always at that
+  address. **Copy these lines** copies them, **Copy all of it** copies them with the lines that set the VIC. Paste them
+  where the program starts, before its own loop. A loop you wrote before that copies the screen somewhere else can go.
+
+A picture of 40 × 25 characters has the same for its charset.
+
+#### Good to know
+
 - The VIC sees the RAM under **the ROMs and the I/O** whatever `$01` is; only the processor needs `$01` changed, to read or write there.
 - **$d000–$dfff**: a program that is loaded with `LOAD` writes those bytes into the I/O registers. Pack the program, or copy the
   graphics there when it runs.

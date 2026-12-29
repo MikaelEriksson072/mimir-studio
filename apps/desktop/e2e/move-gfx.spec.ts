@@ -190,3 +190,112 @@ test('graphics moved in memory: where the VIC can show them, its registers, the 
     await expect(page.locator('.scr-check')).toContainText('Ready');
   });
 });
+
+const PICTURE = [
+  'BasicUpstart2(start)',
+  '* = $0810 "Program"',
+  'start:  lda $dd00',
+  '        and #%11111100',
+  '        ora #%00000010',
+  '        sta $dd00',
+  '        lda #$08',
+  '        sta $d018',
+  'wait:   jmp wait',
+  '',
+  '* = $6000',
+  '// @block bitmap multicolor',
+  'pic:    .fill 8000, i',
+  '// @end',
+  '// its screen: the colours of each 8×8 cell (the VIC reads it where $d018 says, in the bitmap\'s bank)',
+  '// @block screen',
+  'pic_screen:',
+  '        .fill 1000, i * 3',
+  '// @end',
+  '// its colours: a program copies them to colour RAM at $d800',
+  '// @block data',
+  'pic_colors:',
+  '        .fill 1000, i * 5',
+  '// @end',
+  '.label pic_bg = $0a',
+  '',
+].join('\n');
+
+test('a picture: its screen put where the VIC reads it, and the lines that copy its colours', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'picture');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm');
+  writeFileSync(file, PICTURE);
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  const disk = () => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  await page.locator('.scr-editor .codelens-decoration a', { hasText: 'Move…' }).first().click();
+  const d = page.getByRole('dialog', { name: 'Move the bitmap pic' }), box = d.getByRole('checkbox', { name: /Put its screen/ }), lines = d.getByLabel('The lines that copy the colours');
+  await expect(box).toBeChecked();
+  await expect(box.locator('..')).toContainText('pic_screen, at $4000');
+  await expect(lines).toContainText('lda #pic_bg');
+  await expect(lines).toContainText('sta $d800,x');
+  await expect(lines).not.toContainText('pic_screen');
+  await shot(page, 'move-gfx-picture');
+  await test.step('left where it is, the lines copy the screen too; the bitmap has nothing to move', async () => {
+    await box.uncheck();
+    await expect(lines).toContainText('lda pic_screen,x');
+    await expect(lines).toContainText('sta $4000,x');
+    await expect(d.getByRole('button', { name: 'Move', exact: true })).toBeDisabled();
+    await shot(page, 'move-gfx-picture-copy');
+    await box.check();
+  });
+  await test.step('all of the lines are copied', async () => {
+    // (caught in the page: the clipboard of the computer the tests run on is left alone)
+    await page.evaluate(() => { Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: (t: string) => { document.body.dataset.copied = t; return Promise.resolve(); } }); });
+    await d.getByRole('button', { name: 'Copy all of it' }).click();
+    await expect.poll(() => page.evaluate(() => document.body.dataset.copied ?? '')).toMatch(/sta \$dd00[\s\S]*sta \$d018[\s\S]*sta \$d021[\s\S]*sta \$d800,x[\s\S]*bne !-/);
+  });
+  await test.step('the screen alone is moved, and Ctrl+Z puts it back', async () => {
+    await expect(d.getByLabel('What changes')).toContainText('Its screen, pic_screen, is at $4000');
+    await d.getByRole('button', { name: 'Move its screen' }).click();
+    await expect(toast(page, 'The screen pic_screen is at $4000 now')).toBeVisible();
+    const moved = PICTURE.replace('// its screen', '        * = $4000\n// its screen').replace('// its colours', '        * = $8328 // what comes after the block stays where it was\n// its colours');
+    await expect.poll(disk).toBe(moved);
+    await expect(page.locator('.scr-check')).toContainText('Ready');
+    await page.locator('.scr-editor .inputarea').focus();
+    await page.keyboard.press('Control+z');
+    await expect.poll(disk).toBe(PICTURE);
+  });
+});
+
+test('Insert at… with a picture: its screen goes where the VIC reads it, or is copied there', async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'insertpic'), kla = join(work, 'nice.kla');
+  mkdirSync(dir);
+  const file = join(dir, 'main.asm'), koala = Uint8Array.from({ length: 10003 }, (_, i) => (i === 0 ? 0 : i === 1 ? 0x60 : i === 10002 ? 6 : (i * 7) & 0xff));
+  writeFileSync(file, 'BasicUpstart2(start)\n* = $0810\nstart:  jmp start\n');
+  writeFileSync(kla, koala);
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+  await page.locator('.scr-editor .inputarea').focus();
+  await page.keyboard.press('Control+End');
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  const i = page.getByRole('dialog', { name: 'Insert block' });
+  await i.getByRole('radio', { name: 'Bitmap', exact: true }).click();
+  await stubDialogs(app, { open: [kla] });
+  await i.getByRole('radio', { name: 'From a file…' }).check();
+  await i.getByRole('button', { name: 'Insert at…' }).click();
+  const w = page.getByRole('dialog', { name: 'Insert the bitmap nice at…' }), lines = w.getByLabel('The lines that copy the colours'), box = w.getByRole('checkbox', { name: /Put its screen/ });
+  await w.getByRole('textbox', { name: 'Begins at' }).fill('$6000');
+  await expect(box.locator('..')).toContainText('nice_screen, at $4000');
+  await box.uncheck();
+  await expect(lines).toContainText('lda nice_screen,x');
+  await box.check();
+  await expect(lines).toContainText('lda nice_colors,x');
+  await expect(lines).not.toContainText('nice_screen');
+  await expect(w.getByLabel('What changes')).toContainText('Its screen, nice_screen, has a * = $4000');
+  await shot(page, 'insert-picture-at');
+  await w.getByRole('button', { name: 'Insert', exact: true }).click();
+  await expect(i).toBeHidden();
+  const disk = () => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  await expect.poll(disk).toMatch(/\* = \$6000 "nice"[\s\S]*\nnice:[\s\S]*\* = \$4000 "nice_screen"[\s\S]*\nnice_screen:[\s\S]*\* = \$7f40 "nice colours"[\s\S]*\nnice_colors:/i);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+});

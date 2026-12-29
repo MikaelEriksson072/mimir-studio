@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProp
 import { create } from 'zustand';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
-import { type ScriptBlockRemoval, asmGfxBlock, asmGfxMove, isAsmGfxKind, type AsmGfxBlock, asmMusicMove, asmMusicSource, type AsmMemoryPart, type AsmMusicMove, asmBlockCopy, asmBlockCopyName, asmStartCall, isPictureFile, PICTURE_INFO, pictureFileFormat, pictureFileMode, pictureFromData, writePicture, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockLines, attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { type ScriptBlockRemoval, asmGfxBlock, asmPictureMove, asmPictureOf, type AsmPicture, isAsmGfxKind, type AsmGfxBlock, asmMusicMove, asmMusicSource, type AsmMemoryPart, type AsmMusicMove, asmBlockCopy, asmBlockCopyName, asmStartCall, isPictureFile, PICTURE_INFO, pictureFileFormat, pictureFileMode, pictureFromData, writePicture, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockLines, attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
 import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockCopy, scriptBlockCopyName, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockChainRetake, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_MADE_KINDS, ASM_MADE_OF, asmDataShape, asmDataSwitch, asmDataWrap, asmGfxSeries, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, blockTakesFrom, dataScriptStarter, dataSource, gfxScriptStarter, isBlockGfx, madeSpecFits, madeSpecMoves, madeWords, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockPrepare, scriptBlockScripts, type AsmDataKept, type AsmDataKind, type AsmGfxStep, type AsmMadeKind, type BlockInputInfo, type ScriptBlockJob, type ScriptBlockSpec } from '@mimir/core';
@@ -4049,7 +4049,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
 
   /* ---- a marked block of music or graphics moved in memory (spec 10.7, Flytta musiken, Flytta grafiken): the line over it
    * has ⇄ Move…, and the Inspector's Type a button (AsmMoveMusic, core asm-music-move; AsmMoveGfx, core asm-gfx-move) ---- */
-  const [gfxMoveAsk, setGfxMoveAsk] = useState<{ world: BlockWorld; vfs: Vfs; check: AsmCheck; g: AsmGfxBlock; name: string; parts: AsmMemoryPart[]; shown: number[] } | null>(null);
+  const [gfxMoveAsk, setGfxMoveAsk] = useState<{ world: BlockWorld; vfs: Vfs; check: AsmCheck; g: AsmGfxBlock; pic: AsmPicture | null; name: string; parts: AsmMemoryPart[]; shown: number[] } | null>(null);
   const [moveAsk, setMoveAsk] = useState<{ world: BlockWorld; vfs: Vfs; check: AsmCheck; b: AsmBlockLines; name: string; parts: AsmMemoryPart[] } | null>(null);
   const askMove = (file: string, line: number) => {
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
@@ -4065,7 +4065,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       if ('problem' in g) { toast(`The block cannot be moved: ${g.problem[0].toLowerCase()}${g.problem.slice(1)}`, 'warn'); return; }
       let label = '';
       for (const [n, a] of c.names) if (a === g.span.start && (!label || n.length < label.length)) label = n;
-      setGfxMoveAsk({ world, vfs, check: c, g, name: `${GFX_THE[g.kind].slice(4)}${label ? ` ${label}` : ''}`, ...programMemory(world, lang, { file, from: g.b.from, to: g.b.to }) });
+      setGfxMoveAsk({ world, vfs, check: c, g, pic: asmPictureOf(vfs, c, lang, g), name: `${GFX_THE[g.kind].slice(4)}${label ? ` ${label}` : ''}`, ...programMemory(world, lang, { file, from: g.b.from, to: g.b.to }) });
       return;
     }
     const b = asmBlockLines(now[file], mark, lang);
@@ -4074,8 +4074,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     const called = asmBlockCopy(world, b, asmBlockCopyName(world, b)).names[0]?.from;
     setMoveAsk({ world, vfs, check: c, b, name: `music${called ? ` ${called.replace(/_(?:init|play)$/, '')}` : ''}`, parts: programMemory(world, lang, { file, from: b.from, to: b.to }).parts });
   };
-  const moveBlock = async (r: { texts: Record<string, string>; file?: AsmMusicMove['file'] }, to: Addr) => {
-    const k = moveAsk ? { world: moveAsk.world, name: moveAsk.name, own: moveAsk.b.mark.file, many: false } : gfxMoveAsk ? { world: gfxMoveAsk.world, name: gfxMoveAsk.name, own: gfxMoveAsk.g.b.mark.file, many: gfxMoveAsk.g.kind === 'sprite' } : null, monaco = monacoRef.current;
+  const moveBlock = async (r: { texts: Record<string, string>; file?: AsmMusicMove['file']; screen?: { name: string; to: Addr } | null }, to: Addr) => {
+    const k = moveAsk ? { world: moveAsk.world, name: moveAsk.name, own: moveAsk.b.mark.file, many: false } : gfxMoveAsk ? { world: gfxMoveAsk.world, name: gfxMoveAsk.name, own: gfxMoveAsk.g.b.mark.file, many: gfxMoveAsk.g.kind === 'sprite', stays: to === gfxMoveAsk.g.span.start } : null, monaco = monacoRef.current;
     setMoveAsk(null); setGfxMoveAsk(null);
     if (!k || !monaco) return;
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
@@ -4103,7 +4103,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       m.pushStackElement(); m.pushEditOperations([], edits, () => null); m.pushStackElement();
     }
     const others = ms.filter(x => x.p !== k.own).map(x => x.p);
-    toast(`The ${k.name} ${k.many ? 'are' : 'is'} at $${h4(to)} now${r.file ? `, in ${r.file.path}` : ''}. Ctrl+Z moves ${k.many ? 'them' : 'it'} back${others.length ? ` (${others.join(' and ')} changed too, and ${others.length > 1 ? 'have' : 'has'} an undo of ${others.length > 1 ? 'their' : 'its'} own)` : ''}`, 'ok');
+    const both = !!r.screen && !('stays' in k && k.stays), what = r.screen && !both ? `The screen ${r.screen.name} is at $${h4(r.screen.to)} now` : `The ${k.name} ${k.many ? 'are' : 'is'} at $${h4(to)} now${r.screen ? `, and its screen ${r.screen.name} at $${h4(r.screen.to)}` : ''}`;
+    toast(`${what}${r.file ? `, in ${r.file.path}` : ''}. Ctrl+Z moves ${k.many || both ? 'them' : 'it'} back${others.length ? ` (${others.join(' and ')} changed too, and ${others.length > 1 ? 'have' : 'has'} an undo of ${others.length > 1 ? 'their' : 'its'} own)` : ''}`, 'ok');
     requestAnimationFrame(() => act().e?.focus());
   };
 
@@ -5504,8 +5505,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       {moveAsk && main && <AsmMoveMusic name={moveAsk.name} file={moveAsk.b.mark.file} parts={moveAsk.parts} source={songs => asmMusicSource(moveAsk.vfs, moveAsk.check, moveAsk.b, lang, songs)}
         plan={p => asmMusicMove({ vfs: moveAsk.vfs, main, lang, args, check: moveAsk.check, b: moveAsk.b, ...p })}
         onMove={(r, to) => void moveBlock(r, to)} onGo={(f, l) => { setMoveAsk(null); openFile(f, { line: l }); }} onClose={() => { setMoveAsk(null); requestAnimationFrame(() => act().e?.focus()); }} />}
-      {gfxMoveAsk && main && <AsmMoveGfx name={gfxMoveAsk.name} file={gfxMoveAsk.g.mark.file} kind={gfxMoveAsk.g.kind} mc={gfxMoveAsk.g.mark.props.mc ?? null} lang={lang} parts={gfxMoveAsk.parts} shown={gfxMoveAsk.shown} span={gfxMoveAsk.g.span} script={gfxMoveAsk.g.script}
-        plan={(to, calls) => asmGfxMove({ vfs: gfxMoveAsk.vfs, main, lang, args, check: gfxMoveAsk.check, b: gfxMoveAsk.g.b, span: gfxMoveAsk.g.span, script: gfxMoveAsk.g.script, to, calls })}
+      {gfxMoveAsk && main && <AsmMoveGfx name={gfxMoveAsk.name} file={gfxMoveAsk.g.mark.file} kind={gfxMoveAsk.g.kind} mc={gfxMoveAsk.g.mark.props.mc ?? null} lang={lang} parts={gfxMoveAsk.parts} shown={gfxMoveAsk.shown} span={gfxMoveAsk.g.span} script={gfxMoveAsk.g.script} pic={gfxMoveAsk.pic}
+        plan={(to, calls, screenTo) => asmPictureMove({ vfs: gfxMoveAsk.vfs, main, lang, args, check: gfxMoveAsk.check, b: gfxMoveAsk.g.b, span: gfxMoveAsk.g.span, script: gfxMoveAsk.g.script, to, calls }, gfxMoveAsk.pic, screenTo)}
         onMove={(r, to) => void moveBlock(r, to)} onGo={(f, l) => { setGfxMoveAsk(null); openFile(f, { line: l }); }} onClose={() => { setGfxMoveAsk(null); requestAnimationFrame(() => act().e?.focus()); }} />}
       {blockAsk && <AsmBlockDialog lang={lang} dir={dir} source={blockAsk.path} paths={paths} names={new Set(check?.names.keys() ?? [])} kind={blockAsk.kind} lib={blockAsk.lib} encBefore={blockAsk.enc}
         script={blockAsk.sb && main ? { lang, file: blockAsk.path, text: blockAsk.sb.text, at: blockAsk.sb.at, block: blockAsk.sb.block, world: blockAsk.sb.world, scripts: blockScripts, sources: { vfs: blockAsk.sb.vfs, main, args },

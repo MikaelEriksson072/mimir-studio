@@ -6471,6 +6471,18 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     Mina val, inte användarens ord: skriptens block, raderna som ändras och de som bara listas, en knapp per bitmapplats, och att Insert block varnar men inte
     hindrar. Test: core `asm-gfx-move.test.ts` (registren för varje plats mot Mimirs VIC), `asm-gfx-move.integration.test.ts` (alla fyra
     sorter i alla fyra banker, under ROM och I/O: Kick Assembler och 64tass bygger samma bytes, och VICE visar samma bild som före flytten), desktop `gfx-place.test.ts`, e2e `move-gfx.spec.ts`.
+  - **Skärmen och färgerna med** (2026-12-29). Användaren lade in en Koala-bild på $6000, klistrade in Mimirs VIC-rader och fick fel bild:
+    skärmen låg kvar på $7f40, där VIC:en inte kan läsa den. "ändra rutan i Mimir. Låt användaren välja om screen skall flyttas direkt
+    till rätt ställe. Gör också en liten skärm liknande det som visar vice asm. koden och där vill jag ha koden som flyttar färgerna."
+    Gäller **Move…** och **Insert at…** för en bitmap, och för ett charset med en hel skärm (core `asm-gfx-picture.ts`).
+    - **Put its screen, … at …** är ikryssad från början när skärmen inte kan läsas där den ligger: den får ett eget `* =` på den första
+      lediga platsen i bildens bank. Bitmappen kan ligga kvar; knappen heter då **Move its screen**. Utan krysset kopierar raderna skärmen i stället.
+    - **Raderna under kartan** sätter bakgrunden ($d021, för tecken även $d022–$d024) och kopierar färgerna till $d800, 1000 byte exakt. Under BASIC eller
+      KERNAL kopplas ROM:en bort så länge; under I/O går det inte, och det sägs. **Copy these lines** tar dem, **Copy all of it** även VIC-raderna.
+    - Delarna hittas på namnen Insert block ger dem (`_screen`, `_colors`, `_bg`); en skärm direkt efter bilden duger med ett annat namn.
+      Egna kopieringsloopar i programmet ändras inte.
+    Mina val, inte användarens ord: krysset från början, den första lediga platsen, Insert at…, **Copy all of it**. Test: core `asm-gfx-picture.test.ts`,
+    `asm-gfx-move.integration.test.ts` (VICE visar samma bild som en lagd för hand), e2e `move-gfx.spec.ts`.
   - **Insert at…** (2026-12-28). Användaren: "Jag vill ha samma minnes val funktion när man väljer insert block från början(inte bara som move),
     du ska kunna välja 'insert at..' och samma dialog som öppnas när man väljer Move. (detta på alla block som har move)." Insert block har
     knappen **Insert at…** bredvid **Insert** för sprites, charset, bitmap, screen och musik, och slaget Script har den när det första skriptet

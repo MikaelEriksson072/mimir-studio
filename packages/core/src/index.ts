@@ -245,6 +245,7 @@ export { ASM_MADE_KINDS, ASM_MADE_OF, dataSource, isBlockGfx, madeOutType, madeS
 export { asmBlockSpan, asmFreePlaces, asmMemoryParts, asmMusicFit, asmMusicMove, asmMusicSource, C64_OWN_MEMORY, type AsmFreePlace, type AsmMemoryPart, type AsmMusicCall, type AsmMusicMove, type AsmMusicMoveJob, type AsmMusicSource } from './asm-music-move';
 export { ASM_D018_MASK, ASM_GFX_RULE, ASM_UNDER_PORT, asmGfxRefusal, asmGfxRooms, asmUnder, asmVicCode, asmVicSetup, isAsmGfxKind, VIC_CHAR_ROM, type AsmGfxKind, type AsmGfxRefusal, type AsmGfxRoom, type AsmUnder, type AsmVicSetup, type AsmVicWith } from './asm-gfx-place';
 export { asmInsertAt, asmInsertOpen, asmProgramReads, type AsmInsertAt, type AsmInsertAtJob } from './asm-insert-at';
+export { asmPictureApart, asmPictureCode, asmPictureIn, asmPictureMove, asmPictureOf, asmPictureScreen, type AsmPicture, type AsmPictureMove } from './asm-gfx-picture';
 export { asmGfxBlock, asmGfxMove, asmVicBanks, asmVicWrites, type AsmGfxBlock, type AsmGfxHand, type AsmGfxMove, type AsmGfxMoveJob, type AsmVicWrite } from './asm-gfx-move';
 export { checkMovedSid, moveSid, sidMoveMap, sidMoveProblem, type SidMoveCheck, type SidMoveMap, type SidMoveOptions, type SidSpan } from './c64/sid-relocate';
 export { asmBlockCopy, asmBlockCopyName, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockCopy, type AsmBlockLines, type AsmBlockRemoval } from './asm-block-edit';

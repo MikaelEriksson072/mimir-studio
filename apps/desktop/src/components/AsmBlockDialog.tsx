@@ -24,7 +24,7 @@
  * this one: the place is chosen in a map of the memory, music is moved there as it goes in, and graphics have the places
  * the VIC can show them from and its registers there. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { gfxPicBytes, gfxPicNames, type GfxPic, type GfxPicParts, asmInsertAt, isAsmGfxKind, type AsmGfxKind, ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, COLORTABLE_JS, COLORTABLE_SCRIPT, COLOR_TABLE_DEFAULTS, asmColorTableBlock, colorByte, colorTableFrames, colorTableLabels, colortableFits, h2, type ColorTable, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, asmGfxSeries, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptMoves, gfxScriptStarter, gfxSourceInput, gfxSourceValue, blockRunKey, scriptBlockFinish, scriptBlockPrepare, scriptBlockRoom, scriptBlockRun, scriptBlockSeries, scriptBlockSpec, scriptReadsRoom, type AsmScriptBlock, type BlockInputInfo, type BlockStep, type GfxScriptGives, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
+import { asmPictureApart, asmPictureIn, gfxPicBytes, gfxPicNames, type GfxPic, type GfxPicParts, asmInsertAt, isAsmGfxKind, type AsmGfxKind, ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, COLORTABLE_JS, COLORTABLE_SCRIPT, COLOR_TABLE_DEFAULTS, asmColorTableBlock, colorByte, colorTableFrames, colorTableLabels, colortableFits, h2, type ColorTable, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, asmGfxSeries, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptMoves, gfxScriptStarter, gfxSourceInput, gfxSourceValue, blockRunKey, scriptBlockFinish, scriptBlockPrepare, scriptBlockRoom, scriptBlockRun, scriptBlockSeries, scriptBlockSpec, scriptReadsRoom, type AsmScriptBlock, type BlockInputInfo, type BlockStep, type GfxScriptGives, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
 import { tuneSidsText } from '../lib/c64-sids';
 import { graphPaths, graphValueText, graphWidth, seriesOf } from '../lib/datagraph';
@@ -624,13 +624,16 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   /** the graphics a script moves are kept right after what it makes of them */
   const keeps = gfxNow?.mover && gfx && ok?.bytes.some(v => v !== (kind === 'screen' ? 0x20 : 0)) ? ok.bytes.length : 0;
   const textAt = (to: number) => (kind === 'music' || !req ? text : asmBlockText({ ...req, at: to }));
-  const planAt = (to: number): ReturnType<typeof asmInsertAt> => {
+  /** a picture's screen and colours: right after its bitmap or charset, or the screen at an address of its own */
+  const picBytes = Math.min(vicSize, kind === 'bitmap' ? 8000 : vicSize);
+  const pictureAt = (to: number) => { const b = gfx && !gfxNow ? textAt(to) : null; return b && 'text' in b ? asmPictureIn(b.text, label, kind as AsmGfxKind, to, picBytes) : null; };
+  const planAt = (to: number, screenTo: number | null): ReturnType<typeof asmInsertAt> => {
     const none = { text: '', kept: null, shown: false, unchecked: null, problem: null }, b = textAt(to), h = p.script, c = h?.world.check;
     if (!b || !('text' in b)) return { ...none, problem: b?.problem ?? 'There are no lines to put in' };
     const after = keeps ? memory.find(m => m.kind !== 'used' && m.start < to + placeSize + keeps && m.end > to + placeSize) : null;
     if (after) return { ...none, problem: `The ${BLOCK_GFX[gfx!].many} the script moves are kept right after what it makes, ${fmtBytes(keeps)}: ${partText(after)} is there` };
-    if (!h || !c) return { ...none, text: b.text, unchecked: 'it has no main file' };
-    return asmInsertAt({ vfs: { ...h.sources.vfs, ...(filePlan?.whole ? { [filePlan.path]: filePlan.whole } : {}) }, main: h.sources.main, lang: p.lang, args: h.sources.args, check: c, file: h.file, at: h.at, text: b.text, kind: kind as AsmGfxKind | 'music', to, size: kind === 'music' ? null : placeSize });
+    if (!h || !c) return { ...none, text: screenTo != null ? asmPictureApart(b.text, label, screenTo, to + picBytes, p.lang) : b.text, unchecked: 'it has no main file' };
+    return asmInsertAt({ vfs: { ...h.sources.vfs, ...(filePlan?.whole ? { [filePlan.path]: filePlan.whole } : {}) }, main: h.sources.main, lang: p.lang, args: h.sources.args, check: c, file: h.file, at: h.at, text: screenTo != null ? asmPictureApart(b.text, label, screenTo, to + picBytes, p.lang) : b.text, kind: kind as AsmGfxKind | 'music', to, size: kind === 'music' ? null : placeSize });
   };
   const closeAt = () => { setMoving(false); requestAnimationFrame(() => atButton.current?.focus()); };
 
@@ -929,7 +932,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     {moving && placed && ok && <AsmInsertAt name={`${kind === 'music' ? 'music' : GFX_THE[kind as AsmGfxKind].slice(4)} ${label}`} file={p.source} line={p.script?.at ?? null} lang={p.lang} parts={memory} shown={banks}
       gfx={kind === 'music' ? null : { kind: kind as AsmGfxKind, size: placeSize, vic: vicSize, mc: info.mc ? drawMc : null }} music={kind === 'music' ? place : null}
       about={gfxNow ? <>The script{gfxSteps.length ? 's' : ''} <span className="mono">{[gfxNow, ...gfxSteps.map(x => x.c)].map(c => c.name).join(' → ')}</span> write{gfxSteps.length ? '' : 's'} its lines there.</> : filePlan ? <>{filePlan.bytes ? 'A copy goes in' : 'It imports'} <span className="mono">{filePlan.path}</span>.</> : null}
-      plan={planAt} dep={text} onInsert={(r, to) => { const b = textAt(to); if (b && 'text' in b) insert({ text: r.text, labelLine: b.labelLine }); }} onClose={closeAt} />}
+      picture={pictureAt} plan={planAt} dep={text} onInsert={(r, to) => { const b = textAt(to); if (b && 'text' in b) insert({ text: r.text, labelLine: b.labelLine }); }} onClose={closeAt} />}
   </>);
 }
 
