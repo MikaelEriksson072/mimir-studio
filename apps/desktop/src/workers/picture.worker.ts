@@ -3,7 +3,7 @@
  * pixels are sent once and not with every conversion. */
 import * as Comlink from 'comlink';
 import type { Rgba } from '@mimir/core';
-import { make, madeDiff, madeFiles, type Made, type MadeFile } from '../lib/convmade';
+import { make, madeDiff, madeFiles, type Made, type MadeData, type MadeFile } from '../lib/convmade';
 import type { ConvJob, ConvPrefs } from '../lib/picconv';
 
 let src: Rgba | null = null;
@@ -19,14 +19,14 @@ const api = {
     const m = make(src, job);
     return sent(m, [m.c64.data, m.aim.data, m.file, m.set?.data, ...m.frames, ...m.layers.map(l => l.data)]);
   },
-  /** the files of what was made (sprites and characters: a program is assembled for them) */
-  files(m: Pick<Made, 'file' | 'mat' | 'chars'>, out: ConvPrefs['out'], name: string): MadeFile[] { return files(madeFiles(m, out, name)); },
+  /** the files of what was made (sprites, characters and a picture over the border: a program is assembled for them) */
+  files(m: MadeData, out: ConvPrefs['out'], name: string): MadeFile[] { return files(madeFiles(m, out, name)); },
   /** how far off the picture kept is with these settings (the dithers compared) */
   diff(job: ConvJob): number | null { return src ? madeDiff(src, job) : null; },
   /** another picture converted, the picture kept left as it is (all the marked pictures converted) */
-  once(img: Rgba, job: ConvJob): Pick<Made, 'file' | 'mat' | 'chars'> {
-    const { file, mat, chars } = make(img, job);
-    return { file, mat, chars };
+  once(img: Rgba, job: ConvJob): MadeData {
+    const { file, mat, chars, border } = make(img, job);
+    return { file, mat, chars, border };
   },
 };
 

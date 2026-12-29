@@ -101,10 +101,11 @@ const ROUND_IT = 190;
 /** How the window's room is shared: the picture itself at the left and what it is made at the right (`right`: how wide), or
  *  under it in a narrow window; and how large what is made is shown (`zoom` 0: as large as there is room for). A screen has
  *  room for twice its size as soon as there is; sprites are smaller, and leave more to the picture. It goes by the room and
- *  the kind alone, never by how many sprites there are: the picture a part is drawn in stays where it is. */
-export function convLayout(room: Size, sprites: boolean, made: Size, zoom: 0 | 1 | 2 | 3, dpr: number): { beside: boolean; right: number; scale: number } {
+ *  the kind alone, never by how many sprites there are: the picture a part is drawn in stays where it is. `border`: a screen
+ *  with its borders, 384 pixels wide. */
+export function convLayout(room: Size, sprites: boolean, made: Size, zoom: 0 | 1 | 2 | 3, dpr: number, border = false): { beside: boolean; right: number; scale: number } {
   const beside = room.width >= SOURCE_WIDE * 2 + 40, most = room.width - SOURCE_WIDE - 14;
-  const right = beside ? Math.floor(Math.min(most, sprites ? Math.max(400, room.width * 0.42) : Math.max(642, room.width * 0.55))) : room.width;
+  const right = beside ? Math.floor(Math.min(most, sprites ? Math.max(400, room.width * 0.42) : Math.max(border ? 770 : 642, room.width * 0.55))) : room.width;
   const box = { width: Math.max(1, right - 2), height: Math.max(1, room.height - (beside ? ROUND_IT : SOURCE_HIGH + 60)) };
   return { beside, right, scale: zoom || shownScale(made, box, dpr, 12, true) };
 }

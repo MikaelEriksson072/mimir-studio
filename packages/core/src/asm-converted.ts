@@ -22,19 +22,19 @@ import { matOwn, matSize, matSprite, type SpriteMat } from './c64/picture-sprite
 import { CHAR_COLS, CHAR_ROWS, type CharPicture } from './c64/picture-chars';
 import { matLeft, matPlan, MAT_SLIDE, MAT_TIMER, matTiming, matTop, type MatReg, type MatWrite } from './c64/sprite-mat';
 
-const h2 = (n: number) => `$${(n & 0xff).toString(16).padStart(2, '0')}`;
-const h4 = (n: number) => `$${(n & 0xffff).toString(16).padStart(4, '0')}`;
+export const h2 = (n: number) => `$${(n & 0xff).toString(16).padStart(2, '0')}`;
+export const h4 = (n: number) => `$${(n & 0xffff).toString(16).padStart(4, '0')}`;
 /** a line of code, with a comment in the comments' column */
-const L = (code: string, note = ''): string => (note ? `${`        ${code}`.padEnd(30)} // ${note}` : `        ${code}`);
+export const L = (code: string, note = ''): string => (note ? `${`        ${code}`.padEnd(30)} // ${note}` : `        ${code}`);
 /** so many cycles waited (none or two and more), as NOPs */
-const wait = (cycles: number, note = ''): string[] => {
+export const wait = (cycles: number, note = ''): string[] => {
   if (!cycles) return [];
   const odd = cycles & 1, nops = (cycles - 3 * odd) / 2;
   return [...(nops > 1 ? [L(`.fill ${nops}, $ea`, note || `${nops} NOPs`)] : nops ? [L('nop', note)] : []), ...(odd ? [L('bit $00', nops ? '' : note)] : [])];
 };
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+export const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 /** bytes as `.byte` lines of 16, a comment after the first of each `per` */
-function bytes(data: Uint8Array, per: number, note: (n: number) => string): string[] {
+export function bytes(data: Uint8Array, per: number, note: (n: number) => string): string[] {
   const out: string[] = [];
   for (let n = 0; n * per < data.length; n++) {
     out.push(`        // ${note(n)}`);
@@ -51,7 +51,7 @@ export interface ShowOptions {
 }
 
 /** a program's lines in Kick Assembler's syntax made a source of the language, with the BASIC line that starts it */
-function source(lines: readonly string[], about: readonly string[], lang: ScriptLang, show: string): string {
+export function source(lines: readonly string[], about: readonly string[], lang: ScriptLang, show: string): string {
   const head = lang === '64tass'
     ? ['        * = $0801', '        ; the BASIC line 10 SYS 2062, which RUN starts the program with (as BasicUpstart2 in Kick Assembler)', '        .byte $0b, $08, $0a, $00, $9e', '        .text "2062"', '        .byte 0, 0, 0, 0', '', 'start', `        jsr ${show}`, '        rts', '']
     : ['BasicUpstart2(start)', '', 'start:', `        jsr ${show}`, '        rts', ''];
@@ -59,21 +59,21 @@ function source(lines: readonly string[], about: readonly string[], lang: Script
   return `${[...tass(about.map(l => `// ${l}`)), '', ...head, ...tass(lines)].join('\n')}\n`;
 }
 /** the .prg of a source, by Mimir's own assembler */
-function program(text: string): Uint8Array {
+export function program(text: string): Uint8Array {
   const c = checkAsm({ 'main.asm': text }, 'main.asm', 'kickass');
   if (!c.ok || !c.asm.prg) throw new Error(`The program could not be assembled: ${c.problems.map(p => `line ${p.line}: ${p.msg}`).join('; ')}`);
   return c.asm.prg;
 }
 
 /** `x_show`, on until a key is pressed, and `x_key`, the key waited for */
-const showUntilKey = (x: string): string[] => [
+export const showUntilKey = (x: string): string[] => [
   `${x}_show:`, L(`jsr ${x}_on`), L(`jsr ${x}_key`), L(`jmp ${x}_off`), '',
   '// a key waited for (one pressed before is forgotten)',
   `${x}_key:`, L('cli', '(the KERNAL\'s interrupt reads the keyboard)'), L('lda #$00'), L('sta $c6'),
   `${x}_key_wait:`, L('jsr $ffe4'), L(`beq ${x}_key_wait`), L('rts'), '',
 ];
 /** the vector and the raster line of the next interrupt, acknowledged */
-const next = (handler: string, line: string, note = ''): string[] => [
+export const next = (handler: string, line: string, note = ''): string[] => [
   L(`lda #<${handler}`, note), L('sta $0314'), L(`lda #>${handler}`), L('sta $0315'), L(`lda #${line}`), L('sta $d012'), L('asl $d019'),
 ];
 
@@ -187,8 +187,7 @@ function matLines(m: SpriteMat, o: ShowOptions): string[] {
       ...next('mat_change', `MAT_LINE - 1 + ${step} - ${t.before}`, 'then before the first row ends'), L('jmp $ea81'), '',
 
       `// ${t.before} lines before a row ends: the next row. First how late the interrupt came is taken out, so that all after it`, '// is on the same cycle each time: each LDA takes a cycle more when X reaches the next page.', 'mat_change:',
-      ...wait(t.lead), L('lda $dd06', `${MAT_TIMER} less the cycle of the line, to 55`), L('sec'), L(`sbc #${t.base}`), L('tax'),
-      ...Array.from({ length: MAT_SLIDE }, (_, k) => L(`lda $${(0x2ff - k).toString(16).padStart(4, '0')},x`)),
+      ...latenessOut(t.lead, t.base),
       L('lda mat_y', 'the sprites again, from the line after this one'), ...ys, ...wait(t.rest),
       '// the row\'s last line and the next row\'s first: each colour after its sprites\' last pixels and before the first', '// pixels of the next, in the order the beam comes to them (the values are put here beforehand)',
       ...ready.map(({ x, i }) => [`${bufs[i]}:`, L(`ld${x.ready} #$00`, regNote(x.reg))]).flat(), ...plan.writes.map(write).flat(),
@@ -199,10 +198,7 @@ function matLines(m: SpriteMat, o: ShowOptions): string[] {
       '// row X\'s values put in the code that writes them', 'mat_next:', L('stx mat_row'),
       ...plan.writes.map((x, i) => (x.reg.kind === 'pointers' ? [L('txa', 'the row\'s screen: $5400, $5800 ...'), L('asl'), L('asl'), L('asl'), L('asl'), L('adc #$50'), L(`sta ${bufs[i]} + 1`)] : [L(`lda ${table(x.reg)},x`), L(`sta ${bufs[i]} + 1`)])).flat(), L('rts'), '',
 
-      '// CIA 2\'s timer B round every 63 cycles, started on the same cycle of a raster line: in the lower border, where no', '// bad line takes cycles. The wait for a line ends up to seven cycles late: the line read again just as it ends says', '// which half of them, then which quarter, and then which: the earlier is waited to the later.', 'mat_timer:',
-      L('lda #62'), L('sta $dd06'), L('lda #0'), L('sta $dd07'), 'mat_timer_up:', L('bit $d011'), L('bmi mat_timer_up'), 'mat_timer_low:', L('bit $d011', 'line $100'), L('bpl mat_timer_low'),
-      L('ldx #$1e'), 'mat_timer_line:', L('cpx $d012', 'line $11e'), L('bne mat_timer_line'),
-      L('inx'), ...wait(47), ...half(4), L('inx'), ...wait(33), ...half(2), L('inx'), ...wait(42), ...half(1), ...wait(TIMER_WAIT), L('lda #$11'), L('sta $dd0f'), L('rts'), '',
+      ...timerStart('mat'),
 
       '// each sprite\'s colour, a byte for each row',
       ...Array.from({ length: n }, (_, k) => `${`mat_colour${k}:`.padEnd(13)}.byte ${Array.from({ length: m.rows }, (_, r) => h2(ink(r, k))).join(', ')}`),
@@ -216,6 +212,18 @@ function matLines(m: SpriteMat, o: ShowOptions): string[] {
 const half = (n: number): string[] => [L('txa'), L('sec'), L('sbc $d012', '1: the line has not ended'), L('tay'), ...Array.from({ length: n }, () => L('lda $02ff,y'))];
 /** the cycles from there to the timer's start, for it to read MAT_TIMER less the cycle of the line */
 const TIMER_WAIT = 42;
+/** CIA 2's timer B started on the same cycle of a raster line, 63 cycles round (`x`: what the labels start with) */
+export const timerStart = (x: string): string[] => [
+  '// CIA 2\'s timer B round every 63 cycles, started on the same cycle of a raster line: in the lower border, where no', '// bad line takes cycles. The wait for a line ends up to seven cycles late: the line read again just as it ends says', '// which half of them, then which quarter, and then which: the earlier is waited to the later.', `${x}_timer:`,
+  L('lda #62'), L('sta $dd06'), L('lda #0'), L('sta $dd07'), `${x}_timer_up:`, L('bit $d011'), L(`bmi ${x}_timer_up`), `${x}_timer_low:`, L('bit $d011', 'line $100'), L(`bpl ${x}_timer_low`),
+  L('ldx #$1e'), `${x}_timer_line:`, L('cpx $d012', 'line $11e'), L(`bne ${x}_timer_line`),
+  L('inx'), ...wait(47), ...half(4), L('inx'), ...wait(33), ...half(2), L('inx'), ...wait(42), ...half(1), ...wait(TIMER_WAIT), L('lda #$11'), L('sta $dd0f'), L('rts'), '',
+];
+/** how late an interrupt came taken out: the timer read, and what it says is missing waited */
+export const latenessOut = (lead: number, base: number): string[] => [
+  ...wait(lead), L('lda $dd06', `${MAT_TIMER} less the cycle of the line, to 55`), L('sec'), L(`sbc #${base}`), L('tax'),
+  ...Array.from({ length: MAT_SLIDE }, (_, k) => L(`lda $${(0x2ff - k).toString(16).padStart(4, '0')},x`)),
+];
 
 /** The source of a program that shows a mat of sprites, in Kick Assembler's language or 64tass's. */
 export const matSource = (m: SpriteMat, lang: ScriptLang, o: ShowOptions = {}): string => source(matLines(m, o), matAbout(m, o), lang, 'mat_show');

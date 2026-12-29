@@ -153,6 +153,12 @@ export {
 export { convertSprites, MAT_LINE, matEmpty, matFrame, matMaxCols, matMaxRows, matOwn, matPixels, matRgba, matShape, matSize, matSprite, SPRITE_DEFAULTS, spriteAim, spriteOptions, type MatShape, type SpriteMat, type SpriteOptions, type SpriteResult } from './c64/picture-sprites';
 export { matRowColours } from './c64/sprite-mat';
 export { CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_MODES, CHAR_ROWS, charAim, charFrame, charOptions, charPixels, charRgba, charsetRgba, convertChars, type CharMode, type CharOptions, type CharPicture, type CharResult } from './c64/picture-chars';
+export {
+  BORDER_DEFAULTS, BORDER_SIZES, borderAim, borderBusy, borderCount, borderFrame, borderMode, borderMoved, borderPixels, borderPlace, borderRgba, borderRoom, borderShape, convertBordered,
+  type BorderAsk, type BorderMove, type BorderOptions, type BorderPicture, type BorderResult,
+} from './c64/picture-border';
+export { BORDERED, borderOpen, borderPlan, borderZones, zoneSprite, type BorderLayers, type BorderShape, type BorderStrip, type BorderZone } from './c64/border-plan';
+export { borderProgram, borderSource } from './asm-border';
 export { charProgram, charSource, matCanShow, matProgram, matSource, type ShowOptions } from './asm-converted';
 export { decodePicture, isPcPicture, PC_PICTURE_BROWSER, PC_PICTURE_EXT, PC_PICTURE_OWN, PC_PICTURE_SIDE } from './c64/picture-decode';
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';

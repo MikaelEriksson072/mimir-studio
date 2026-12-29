@@ -604,7 +604,8 @@ callouts:
    the 16 colours are used, the background, and **Off by**: how far the C64's picture is from the one aimed at, as
    seen from a little away. 0 is the same picture; lower is nearer.
 5. **Mode** and **File** — the C64's graphics mode, and the file format, of those that keep pictures of the mode
-   ([below](#modes-and-files)).
+   ([below](#modes-and-files)). **Border sprites**, under them, lets the picture go on over the border
+   ([below](#over-the-border)).
 6. **The picture** — how it is fitted, and its adjustments.
 7. **Dither** — how colours the C64 does not have are mixed from those it has.
 8. **Colours** — the palette, how colours are compared, the background, and the colours the picture may use.
@@ -636,6 +637,82 @@ With **Keep the shape of the C64's screen** ticked, a part is always as wide to 
 all of the screen is used. Sprites and characters have the same box when you have set how many there are yourself.
 
 With several pictures marked, each has a part of its own. **The same in all n** marks this part in every one of them.
+
+### Over the border
+
+A **Hires** or a **Multicolour** picture can go on over the C64's border. The program Mimir writes opens the border, and
+what lies there is drawn with sprites. The group **Border sprites** has a box for each:
+
+- **Side borders** — the left and the right one, 32 pixels each.
+- **Upper and lower border** — 35 lines above the screen and 37 below it.
+
+With one of them ticked, Mimir shows all of the screen with its border around it, and you choose how your picture lies
+over it.
+
+<!-- shot: files-convert-border
+setup: sunset.png, Picture; both borders ticked, Fill, the picture made larger and moved
+area: the Files window, showing Convert picture
+callouts:
+1. the screen with its border
+2. Grid
+3. the facts (top right corner)
+4. Side borders
+5. Upper and lower border
+6. Border colour
+7. Size
+8. Right and Down
+9. Written as
+-->
+![Convert picture: a sunset that goes on over all of the border](images/files-convert-border.png)
+
+1. **The screen and its border** — the dashed line is the edge of the C64's screen. What is outside it is drawn with
+   sprites. Drag the picture to move it.
+2. **Grid** — lines round the sprites in the border.
+3. **The facts** — how many sprites there are, and how much of the C64's time the program takes.
+4. **Side borders** — with the kind of sprites and their width under it.
+5. **Upper and lower border** — the same for the sprites above and below the screen.
+6. **Border** — the colour of a border that is not opened. With both open there is none.
+7. **Size** — 100 % is the picture fitted to all that is open, as **Fit** says.
+8. **Right** and **Down** — how far the picture is from the middle, in pixels. **Centre** puts it back there.
+9. **Written as** — a program, its source, or the picture and its sprites.
+
+| To | Do this |
+|---|---|
+| move the picture | drag it over the screen, or click it and press the arrow keys (with `Shift`, 8 times as far) |
+| put it in the middle | press `Home`, or **Centre** |
+| make it larger or smaller | hold `Ctrl` and turn the wheel over it, press `+` or `-`, or move **Size** |
+| undo a drag | press `Esc` before you let go of the mouse button |
+| see the picture it aims at | hold the mouse button down on it without moving |
+
+While you drag, your own picture is shown under a veil where the border is open, and the closed border covers it with
+its colour. The C64's picture comes when you let go. With several pictures marked, each lies in a place of its own;
+**The same in all n** gives all of them this one's.
+
+A picture as wide as the screen does not reach the side borders until it is made larger. Mimir says so, and **fill all
+that is open** makes it cover them.
+
+#### The sprites in the border
+
+| Kind | What it draws |
+|---|---|
+| **Multicolour** | three colours in each sprite, in pixels two wide |
+| **Hires** | one colour in each sprite, in single pixels |
+| **Hires over multicolour** | both, on top of each other: more colours, but twice as many sprites |
+
+A C64 has eight sprites on a line, and the borders share them. Twice as wide sprites reach further, but their
+pixels are twice as wide too: **As it suits** takes them when the narrow ones do not reach. When the sprites above and below do not reach across
+all of the picture, Mimir says how many pixels are left out. One layer at the sides instead of two leaves more of them.
+
+The FLI modes and the interlaced one leave the C64 no time to open the border. The boxes are grey for them.
+
+| Written as | What it is |
+|---|---|
+| **Program that shows it (.prg)** | `RUN` opens the border and shows the picture until you press a key |
+| **Source for Kick Assembler (.asm)**, **Source for 64tass (.asm)** | the same program as source code. `pic_on` shows the picture while your own code goes on, and `pic_off` gives the text screen back. Your code has to end below `$4000` |
+| **The picture and its sprites** | the picture in its own format, and a `.spr` file with 64 bytes a sprite: the sides first, then those above and below. The two colours that multicolour sprites share change down the screen and are not in these files: a source has them |
+
+Opening the side borders takes two thirds of the C64's time, and all four borders nearly all of it, as the program has to
+follow the beam line by line. The upper and the lower one alone leave most of it. The program is timed for a PAL C64.
 
 ### Sprites
 
@@ -855,7 +932,8 @@ are and writes each under its own name.
 
 **Add to library** puts what you see in [the library](05-graphics-memory-library.md#the-library), and nothing is written
 beside the picture. A C64 picture goes under **Bitmaps**, in the file format chosen; sprites under **Sprites**, a layer in
-each item; a charset under **Chars**. It gets the name in **Name**, and the library remembers which picture it was made
+each item; a charset under **Chars**. A picture with sprites in its borders goes under both, its sprites an item for each
+border and layer. It gets the name in **Name**, and the library remembers which picture it was made
 from. What the library has already is not added again; Mimir says which one it is.
 
 With several pictures marked, **Add all n to library** converts every one of them with the settings as they are and
@@ -863,10 +941,10 @@ adds each under its own name.
 
 ### Seeing it on a C64
 
-Sprites and characters written as a program are shown with `RUN`: double-click the `.prg` in Files to open it in Mimir, or
+Sprites, characters and pictures over the border written as a program are shown with `RUN`: double-click the `.prg` in Files to open it in Mimir, or
 press the C64 Ultimate's button to run it there.
 
-For the C64 pictures, an Assembler project's **Macros and code → Templates** has code that shows each of the formats, with
+For the other C64 pictures, an Assembler project's **Macros and code → Templates** has code that shows each of the formats, with
 the picture you just converted, or added to the library, chosen. See
 [Showing a picture](10-assembler.md#showing-a-picture).
 

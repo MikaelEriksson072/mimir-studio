@@ -212,6 +212,8 @@ export class VicBeam {
       this.vmlCode.set(carry.vmlCode); this.vmlColor.set(carry.vmlColor); this.pcByte = carry.pcByte;
       const s = carry.sprites;
       if (s) { this.sDma = s.dma; this.sDisplay = this.sPending = s.display; this.sExp = s.exp; this.sMc.set(s.mc); this.sMcBase.set(s.mcBase); this.sPtr.set(s.ptr); this.sData.set(s.data); }
+      // (what it showed last, for the side border opened up to the next line's first column)
+      if (carry.display) { this.code0 = this.code1 = this.gcode = this.vmlCode[39]; this.col0 = this.col1 = this.gcol = this.vmlColor[39]; }
       if (carry.vc != null) this.vc = carry.vc;
       if (carry.vcbase != null) this.vcbase = carry.vcbase;
       if (carry.vmli != null) this.vmli = carry.vmli;
@@ -424,7 +426,10 @@ export class VicBeam {
     if (s === 13) { this.vc = this.vcbase; this.vmli = 0; if (bad) this.rc = 0; }
     // the graphics fetch (the first half of the cycle), into the pipe the pixels take them from a cycle later
     this.g1 = this.g0; this.code1 = this.code0; this.col1 = this.col0;
-    this.g0 = 0; this.code0 = 0; this.col0 = 0;
+    // (past the 40 columns there are no pixels, but the last character's code and colour stay: with the side border opened
+    // a hires bitmap shows its low nibble there, and an ECM screen the background it picks, up to the next line's first
+    // column: measured in VICE, asm-border.integration.test.ts)
+    this.g0 = 0;
     // (the line's graphics as its first fetch has them: the registers, display state, VC and RC; where its line
     // buffer was read from, the border and the sprites are added later in the line)
     if (s === 15) {
@@ -447,7 +452,7 @@ export class VicBeam {
           pr.read(L, 8 * s - 88 + (r[0x16] & 7), !(bank & 1) && (a14 & 0x3000) === 0x1000 ? -1 : (bank << 14) | a14, from >= 0 ? from & 0xffff : -1, from >= 0 ? from >> 16 : -1, (gmode & 0x20) !== 0);
         }
         this.vc = (this.vc + 1) & 0x3ff; this.vmli = (this.vmli + 1) & 0x3f;
-      } else { a1 = ecm ? 0x39ff : 0x3fff; k1 = P1_IDLE_GFX; this.g0 = this.vr(a1); }
+      } else { this.code0 = 0; this.col0 = 0; a1 = ecm ? 0x39ff : 0x3fff; k1 = P1_IDLE_GFX; this.g0 = this.vr(a1); }
       this.phi1 = this.g0;
     } else if (s >= 10 && s <= 14) { a1 = 0x3f00 | ((0xff - 5 * L - (s - 10)) & 0xff); k1 = P1_REFRESH; this.phi1 = this.vr(a1); }
     else if (s === 55 || s === 56) this.phi1 = this.vr(0x3fff);

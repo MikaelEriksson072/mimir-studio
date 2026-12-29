@@ -3,10 +3,10 @@
  * the conversion they ask for (lib/picconv.ts); what is made, the files it is written as and what the library is given
  * (lib/convmade.ts). */
 import { describe, expect, test } from 'vitest';
-import { CONV_DEFAULTS, matRgba, matSize, readLibraryFile, SPRITE_DEFAULTS, type ConvArea, type Rgba } from '@mimir/core';
+import { BORDERED, borderPixels, borderPlace, borderZones, CONV_DEFAULTS, CONV_FORMATS, matRgba, matSize, readLibraryFile, SPRITE_DEFAULTS, type ConvArea, type Rgba } from '@mimir/core';
 import { libraryItems, make, madeDiff, madeFiles, madeText } from '../src/lib/convmade';
 import { convLayout, drawnArea, GRIPS, movedArea, partOf, pulledArea, shapedArea, shownScale, SOURCE_WIDE, typedIn, zoomStep } from '../src/lib/picarea';
-import { CONV_PREFS, convLines, convPrefsOf, fitsOf, jobOf, madeName, madeNames, madeShape, madeSize, type ConvPrefs } from '../src/lib/picconv';
+import { BORDER_OUTS, borderOpts, bordersMissed, borderSetOf, CONV_PREFS, convLines, endsShort, hasBorder, convPrefsOf, fitsOf, jobOf, madeName, madeNames, madeShape, madeSize, outOf, shapeOfJob, type BorderSet, type ConvPrefs } from '../src/lib/picconv';
 
 const IMG = { width: 640, height: 400 }, SCREEN = 1.6;
 const inPicture = (a: ConvArea, img = IMG) => a.x >= 0 && a.y >= 0 && a.w >= 1 && a.h >= 1 && a.x + a.w <= img.width && a.y + a.h <= img.height && [a.x, a.y, a.w, a.h].every(Number.isInteger);
@@ -149,7 +149,7 @@ describe('the settings', () => {
     // (eight layers at most)
     expect(bad.sprites.hires + bad.sprites.multi).toBe(8);
     expect([bad.chars.mode, bad.chars.max, bad.chars.bgs]).toEqual(['multi', 256, [1, null, null, null]]);
-    expect([bad.out.sprites, bad.grid, bad.zoom, bad.closed]).toEqual(['prg', { sprites: true, chars: false }, 0, ['Dither']]);
+    expect([bad.out.sprites, bad.grid, bad.zoom, bad.closed]).toEqual(['prg', { sprites: true, chars: false, picture: false }, 0, ['Dither']]);
   });
   test('the settings each kind has are its own; how the picture is adjusted is the same for all of them', () => {
     const p: ConvPrefs = { ...CONV_PREFS, tone: { ...CONV_PREFS.tone, contrast: 0.25 }, picture: { ...CONV_PREFS.picture, dither: 'none' }, sprites: { ...CONV_PREFS.sprites, dither: 'bayer2' } };
@@ -229,6 +229,82 @@ describe('the lines over the part marked', () => {
     expect(convLines(j, IMG)).toEqual({ x: [], y: [], used: { x: 0, y: 0, w: 640, h: 400 } });
     const fill = jobOf({ ...CONV_PREFS, picture: { ...CONV_PREFS.picture, fit: 'fill' } }, { width: 400, height: 400 }, null, null);
     expect(convLines(fill, { width: 400, height: 400 }).used).toEqual({ x: 0, y: 75, w: 400, h: 250 });
+  });
+});
+
+describe('a picture with sprites in its borders', () => {
+  const over = (border: Partial<BorderSet>, o: Partial<ConvPrefs['picture']> = {}): ConvPrefs => ({ ...CONV_PREFS, picture: { ...CONV_PREFS.picture, ...o, border: { ...CONV_PREFS.picture.border, ...border } } });
+  const img = { width: 96, height: 68 }, pic: Rgba = { ...img, data: Uint8ClampedArray.from({ length: 96 * 68 * 4 }, (_, i) => ((i & 3) === 3 ? 255 : (i >> 2) % 96 < 48 ? 200 : 60)) };
+  test('off at first; each border has a switch of its own, and what is kept of them is taken as it can be', () => {
+    expect(hasBorder(CONV_PREFS)).toBe(false);
+    expect(jobOf(CONV_PREFS, img, null, null)).not.toHaveProperty('border');
+    expect(borderSetOf({ side: 1, ends: true, sideAs: { layers: 'x', wide: 2 }, endsAs: { layers: 'both', wide: false }, color: 16 })).toEqual({ side: false, ends: true, sideAs: { layers: 'mc', wide: null }, endsAs: { layers: 'both', wide: false }, color: 0 });
+    const side = jobOf(over({ side: true }), img, null, null, { size: 0.5, x: 8, y: -3 });
+    expect(side).toMatchObject({ kind: 'picture', border: { side: { layers: 'mc' }, ends: null, size: 0.5, x: 8, y: -3 } });
+    expect(side.opts).not.toHaveProperty('border');
+    expect(jobOf(over({ ends: true, color: 6 }), img, null, null)).toMatchObject({ border: { side: null, ends: { layers: 'mc' }, border: 6, size: 1, x: 0, y: 0 } });
+    // (the modes that leave no time for them, and what is no C64 picture)
+    for (const format of Object.keys(CONV_FORMATS) as (keyof typeof CONV_FORMATS)[]) expect(hasBorder(over({ side: true }, { format })), format).toBe(['mc', 'hires'].includes(CONV_FORMATS[format].mode));
+    expect(hasBorder({ ...over({ side: true }), kind: 'sprites' })).toBe(false);
+  });
+  test('the shape a mark keeps is that of what is open, and what is not seen of the picture is outside what is used', () => {
+    const size = (b: Partial<BorderSet>) => madeSize(jobOf(over(b), img, null, null));
+    expect([size({}), size({ side: true }), size({ ends: true }), size({ side: true, ends: true })]).toEqual([[320, 200], [384, 200], [320, 272], [384, 272]].map(([width, height]) => ({ width, height })));
+    const j = jobOf(over({ side: true, ends: true }), img, null, null), used = (x: number, y: number, size = 1) => convLines(jobOf(over({ side: true, ends: true }), img, null, null, { size, x, y }), img).used;
+    expect(convLines(j, img)).toEqual({ x: [], y: [], used: { x: 0, y: 0, w: 96, h: 68 } });
+    expect(used(-192, 0)).toEqual({ x: 48, y: 0, w: 48, h: 68 });
+    expect(used(0, 68)).toEqual({ x: 0, y: 0, w: 96, h: 51 });
+    expect(used(0, 0, 2)).toEqual({ x: 24, y: 17, w: 48, h: 34 });
+  });
+  test('how much of its width the rows above and below do not reach', () => {
+    const short = (b: Partial<BorderSet>, size = 1) => endsShort(jobOf(over({ ends: true, ...b }), img, null, null, { size, x: 0, y: 0 }), img);
+    expect(short({})).toBe(0);
+    expect(short({ side: true })).toBe(0);
+    expect(short({ side: true, endsAs: { layers: 'both', wide: null } })).toBe(288 - 3 * 48);
+    expect(short({ endsAs: { layers: 'mc', wide: false } })).toBe(320 - 8 * 24);
+    expect(short({ endsAs: { layers: 'mc', wide: false } }, 0.4)).toBe(0);
+    expect(endsShort(jobOf(over({ side: true }), img, null, null), img)).toBe(0);
+  });
+  test('a border that is opened and nothing lies over is said', () => {
+    const wide = { width: 640, height: 400 }, of = (b: Partial<BorderSet>, size = 1, x = 0, fit: ConvPrefs['picture']['fit'] = 'fit') => bordersMissed(jobOf(over(b, { fit }), wide, null, null, { size, x, y: 0 }), wide);
+    expect(of({ side: true })).toEqual({ side: true, ends: false });
+    expect(of({ side: true }, 1, 8)).toEqual({ side: false, ends: false });
+    expect(of({ side: true }, 1, 0, 'fill')).toEqual({ side: false, ends: false });
+    expect(of({ side: true, ends: true })).toEqual({ side: false, ends: false });
+    expect(of({ side: true, ends: true }, 0.5)).toEqual({ side: true, ends: true });
+    expect(of({})).toEqual({ side: false, ends: false });
+  });
+  test('what is made: the screen with its border, the picture aimed at there, the colours that are seen', () => {
+    const j = jobOf(over({ side: true, ends: true }), img, null, null, { size: 0.5, x: 90, y: 60 }), m = make(pic, j);
+    expect([m.c64.width, m.c64.height, m.aim.width, m.aim.height]).toEqual([384, 272, 384, 272]);
+    expect(m.diff).toBeCloseTo(madeDiff(pic, j), 6);
+    expect(m.border!.shape).toEqual(shapeOfJob(j, img));
+    const px = borderPixels(m.border!), p = j.kind === 'picture' ? borderPlace(img, borderOpts(j)) : null, mid = Math.round(p!.dy + p!.dh / 2);
+    // (light at its left, dark at its right, and nothing beside it)
+    expect(new Set([px[mid * BORDERED.width + p!.dx - 12], px[8 * BORDERED.width + 40]])).toEqual(new Set([0]));
+    expect(px[mid * BORDERED.width + p!.dx + 20]).not.toBe(px[mid * BORDERED.width + p!.dx + p!.dw - 20]);
+    // (a closed border's colour is not one the picture uses)
+    expect((make(pic, jobOf(over({ side: true, color: 4 }, { colors: 0x9801 }), img, null, null)).used >> 4) & 1).toBe(0);
+    expect(madeText(m)).toBe(`the picture with ${m.border!.sprites.reduce((n, s) => n + s.length / 64, 0)} sprites in its borders`);
+  });
+  test('its files: the program, its sources, or the picture and the sprites; and what the library is given', () => {
+    const p = over({ side: true, ends: true, sideAs: { layers: 'both', wide: null } }), m = make(pic, jobOf(p, img, null, null)), of = (border: ConvPrefs['out']['border']) => madeFiles(m, { ...p.out, border }, 'cat.png');
+    expect(BORDER_OUTS.map(o => madeName('cat.png', { ...p, out: { ...p.out, border: o.value } }))).toEqual(['cat.prg', 'cat.asm', 'cat.asm', 'cat.kla']);
+    expect(outOf({ ...p, out: { ...p.out, border: 'data' } })!.exts).toEqual(['kla', 'spr']);
+    expect(outOf(CONV_PREFS)).toBeNull();
+    const [prg] = of('prg'), data = of('data'), all = m.border!.sprites.reduce((n, s) => n + s.length, 0);
+    expect([prg.bytes[0], prg.bytes[1], prg.load]).toEqual([0x01, 0x08, undefined]);
+    expect(new TextDecoder().decode(of('kickass')[0].bytes)).toContain('cat.png');
+    expect(new TextDecoder().decode(of('64tass')[0].bytes)).not.toMatch(/^\s*BasicUpstart2/m);
+    expect(data.map(f => [f.bytes.length, f.load])).toEqual([[10003, undefined], [all, 0x4800]]);
+    const items = libraryItems(m, 'cat', 'koala', 'kla'), zones = borderZones(m.border!.shape);
+    expect(items[0]).toEqual({ kind: 'bitmaps', name: 'cat', bytes: m.file, ext: 'kla', format: 'koala' });
+    for (const it of items.slice(1)) { expect(it.name).toMatch(/^cat (side borders|upper and lower border)( in front| behind)?$/); expect(it.bytes.length).toBe(64 * (it.name.includes('side') ? zones[0].rows * zones[0].cols : zones[1].rows * zones[1].cols)); }
+    expect(items.length).toBeGreaterThan(1);
+  });
+  test('the window gives a screen with its borders the room for twice its size', () => {
+    expect(convLayout({ width: 1400, height: 900 }, false, { width: 384, height: 272 }, 0, 1, true)).toEqual({ beside: true, right: 770, scale: 2 });
+    expect(convLayout({ width: 996, height: 700 }, false, { width: 384, height: 272 }, 0, 1, true).right).toBeLessThanOrEqual(996 - SOURCE_WIDE - 14);
   });
 });
 

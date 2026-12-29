@@ -96,16 +96,16 @@ export const matOwn = (m: SpriteMat, n: number): number => m.sprites[n * 64 + 63
 /* ---- what the pixels cost ---- */
 
 /** among the colours: none, what is behind the sprites is seen */
-const CLEAR = 16;
+export const CLEAR = 16;
 /** what it costs to draw a pixel that is see-through, and to leave out one that has to be drawn, against black for white */
 const DRAWN = 0.5, LEFT = 1;
 /** the pixels of a place of the mat in twos (12 × 21 of them), and what each of the two costs in each colour and CLEAR
  *  (`B` null: a multicolour sprite's pixels, one for the two) */
-interface Place { A: Float32Array[]; B: Float32Array[] | null }
-const PAIRS = 12 * 21;
+export interface Place { A: Float32Array[]; B: Float32Array[] | null }
+export const PAIRS = 12 * 21;
 
 /** the places of the mat, row by row: from what the pixels of the layer cost and which are see-through */
-function placesOf(c: Ctx, l: Layer, see: Uint8Array, cols: number, rows: number, fine: boolean): Place[] {
+export function placesOf(c: Ctx, l: Layer, see: Uint8Array, cols: number, rows: number, fine: boolean): Place[] {
   const pc = costsOf(c, l), far = Math.max(1e-6, c.D[1]), out: Place[] = [], cw = fine ? 24 : 12;
   for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
     const side = (dx: number): Float32Array[] => Array.from({ length: 17 }, (_, colour) => {
@@ -120,14 +120,15 @@ function placesOf(c: Ctx, l: Layer, see: Uint8Array, cols: number, rows: number,
   }
   return out;
 }
-/** the places with the background `bg` as a colour of the picture: where it is, nothing is drawn */
-function withHoles(places: Place[], bg: number, see: Uint8Array, w: number, cols: number, fine: boolean): Place[] {
+/** the places with the background `bg` as a colour of the picture: where it is, nothing is drawn. (An array: the background
+ *  behind each of the layer's pixels) */
+export function withHoles(places: Place[], bg: number | Uint8Array, see: Uint8Array, w: number, cols: number, fine: boolean): Place[] {
   const cw = fine ? 24 : 12;
   return places.map((p, n) => {
     const col = n % cols, row = (n - col) / cols;
     const side = (a: Float32Array[], dx: number): Float32Array[] => {
       const clear = new Float32Array(PAIRS);
-      for (let y = 0; y < 21; y++) for (let x = 0; x < 12; x++) { const i = (row * 21 + y) * w + col * cw + (fine ? 2 * x + dx : x), q = y * 12 + x; clear[q] = see[i] ? 0 : a[bg][q]; }
+      for (let y = 0; y < 21; y++) for (let x = 0; x < 12; x++) { const i = (row * 21 + y) * w + col * cw + (fine ? 2 * x + dx : x), q = y * 12 + x; clear[q] = see[i] ? 0 : a[typeof bg === 'number' ? bg : bg[i]][q]; }
       return [...a.slice(0, 16), clear];
     };
     return { A: side(p.A, 0), B: p.B && side(p.B, 1) };
@@ -138,7 +139,7 @@ function withHoles(places: Place[], bg: number, see: Uint8Array, w: number, cols
 
 /** A quick look at a place: what it costs drawn with the colours `shared` and `n` of its own, taken one after another,
  *  as if every layer's pixels were two wide. */
-function quick(p: Place, shared: readonly number[], n: number, cand: readonly number[], base: Float32Array): number {
+export function quick(p: Place, shared: readonly number[], n: number, cand: readonly number[], base: Float32Array): number {
   base.fill(Infinity);
   const { A, B } = p;
   for (const s of shared) { const a = A[s], b = B?.[s]; for (let q = 0; q < PAIRS; q++) { const v = b ? a[q] + b[q] : a[q]; if (v < base[q]) base[q] = v; } }
@@ -166,7 +167,7 @@ const HA = new Float32Array(PAIRS), HB = new Float32Array(PAIRS), BASE = new Flo
  *  `shared` (CLEAR, and $d025 and $d026) there for them all. Each layer's in turn gets the colour that draws the place
  *  best with what the others have, until none gets better. `strange[c]`: what a colour costs besides, for being one the
  *  places around it do not have; `start`: the colours to go on from. */
-function own(p: Place, shared: readonly number[], hires: number, multi: number, cand: readonly number[], strange: ArrayLike<number> = NONE, start: readonly number[] | null = null): { own: number[]; cost: number } {
+export function own(p: Place, shared: readonly number[], hires: number, multi: number, cand: readonly number[], strange: ArrayLike<number> = NONE, start: readonly number[] | null = null): { own: number[]; cost: number } {
   const { A, B } = p, n = hires + multi, got = start ? [...start] : new Array<number>(n).fill(-1);
   // (the multicolour layers first: they draw most, and what they cannot is the hires ones')
   const order = [...Array(n).keys()].map(k => (k + hires) % n);
@@ -208,7 +209,7 @@ function own(p: Place, shared: readonly number[], hires: number, multi: number, 
 }
 
 /** the pairs of colours $d025 and $d026 can be */
-function pairsOf(allowed: readonly number[], mc1: number | null, mc2: number | null): [number, number][] {
+export function pairsOf(allowed: readonly number[], mc1: number | null, mc2: number | null): [number, number][] {
   if (mc1 != null && mc2 != null) return [[mc1, mc2]];
   if (mc1 != null) return allowed.filter(c => c !== mc1).map(c => [mc1, c]);
   if (mc2 != null) return allowed.filter(c => c !== mc2).map(c => [c, mc2]);
@@ -217,20 +218,21 @@ function pairsOf(allowed: readonly number[], mc1: number | null, mc2: number | n
   return out;
 }
 /** how many of the pairs a quick look finds best are worked out in full */
-const PAIRS_TRIED = 6;
+export const PAIRS_TRIED = 6;
 /** how much a colour costs that a place beside does not have, as a share of what the places cost; and how much better a
  *  row's own $d025 and $d026 have to be than the ones of the row above it */
 const STRANGE = 0.04, OTHER = 0.98;
 
 /** The places' own colours again, each with those of the places around it known: where a colour the neighbours have is
- *  nearly as good it is taken, so that a figure drawn by several sprites keeps its colours from one to the next. */
-function settled(places: Place[], got: number[][], mc: readonly (readonly [number, number])[], o: SpriteOptions, cand: readonly number[], mean: number): number[][] {
+ *  nearly as good it is taken, so that a figure drawn by several sprites keeps its colours from one to the next. `mc`:
+ *  each row's shared colours; `joined`: whether a row goes on where the one above it ends (missing: all do). */
+export function settled(places: Place[], got: number[][], mc: readonly (readonly [number, number])[], o: Pick<MatShape, 'cols' | 'rows' | 'hires' | 'multi'>, cand: readonly number[], mean: number, joined: (row: number) => boolean = () => true): number[][] {
   const { cols, rows, hires, multi } = o, out = got.map(g => [...g]), strange = new Float32Array(17);
   if (cols * rows < 2) return out;
   for (let round = 0; round < 3; round++) {
     let same = true;
     for (let i = 0; i < places.length; i++) {
-      const col = i % cols, row = (i - col) / cols, near = [col ? i - 1 : -1, col < cols - 1 ? i + 1 : -1, row ? i - cols : -1, row < rows - 1 ? i + cols : -1].filter(k => k >= 0);
+      const col = i % cols, row = (i - col) / cols, near = [col ? i - 1 : -1, col < cols - 1 ? i + 1 : -1, row && joined(row) ? i - cols : -1, row < rows - 1 && joined(row + 1) ? i + cols : -1].filter(k => k >= 0);
       strange.fill(0);
       for (const c of cand) for (const k of near) if (!out[k].includes(c) && !(multi && mc[Math.floor(k / cols)].includes(c))) strange[c] += STRANGE * mean;
       const g = own(places[i], multi ? [CLEAR, ...mc[row]] : [CLEAR], hires, multi, cand, strange, out[i]).own;
@@ -278,11 +280,11 @@ function choose(c: Ctx, places: Place[], o: SpriteOptions, byRow: boolean): Chos
 
 /** The picture drawn two pixels at a time: `wide[p]` which of the place's `V` the multicolour layers show there (0:
  *  nothing), `hi[i]` the hires layer that draws the pixel in front of it (1 the first; 0: none). V[0] is the background's
- *  colour, seen where nothing is drawn; `see` marks what is see-through. */
-function drawnInTwos(c: Ctx, l: Layer, see: Uint8Array, V: readonly number[][], H: readonly number[][], cols: number, holes: boolean): { wide: Uint8Array; hi: Uint8Array } {
+ *  colour, seen where nothing is drawn; `see` marks what is see-through. `high`: the lines a place has. */
+function drawnInTwos(c: Ctx, l: Layer, see: Uint8Array, V: readonly number[][], H: readonly number[][], cols: number, holes: boolean, high: number): { wide: Uint8Array; hi: Uint8Array } {
   const { w, h, t } = l, { P, L, M, D } = c, far = Math.max(1e-6, D[1]), half = w / 2, wide = new Uint8Array(half * h), hi = new Uint8Array(w * h);
   const s = Math.min(1, Math.max(0, c.o.strength)), how = s > 0 ? c.o.dither : 'none', kern = KERNELS[how];
-  const place = (x: number, y: number) => Math.floor(y / 21) * cols + Math.floor(x / 24);
+  const place = (x: number, y: number) => Math.floor(y / high) * cols + Math.floor(x / 24);
   const all = V.map((v, n) => [...v, ...H[n]]), sp = new Float32Array(3);
   if (how === 'none' || kern) {
     const e = kern ? new Float32Array(w * h * 3) : null, k10 = kern?.find(k => k[0] === 1 && k[1] === 0)?.[2] ?? 0;
@@ -409,6 +411,40 @@ function drawnInTwos(c: Ctx, l: Layer, see: Uint8Array, V: readonly number[][], 
   return { wide, hi };
 }
 
+/** The layer drawn by sprites with the colours their places have: 64 bytes a sprite, in a mat's order, the 64th left
+ *  alone. `V` and `H`: for each place the colours of the multicolour layers (the background's first, then the shared two,
+ *  if any, then each layer's own) and of the hires ones; a place is a column of `high` lines, all 21 of a sprite's or fewer. */
+export function spritesDrawn(c: Ctx, l: Layer, see: Uint8Array, V: readonly number[][], H: readonly number[][], s: Pick<MatShape, 'cols' | 'rows' | 'hires' | 'multi'>, holes: boolean, high = 21): Uint8Array {
+  const { cols, rows, hires, multi } = s, fine = hires > 0, w = cols * 24, h = rows * 21, lw = l.w, sprites = new Uint8Array((hires + multi) * rows * cols * 64);
+  const bit = (layer: number, x: number, y: number, v: number) => {
+    const col = Math.floor(x / 24), row = Math.floor(y / 21), sx = x - col * 24, at = ((layer * rows + row) * cols + col) * 64 + (y - row * 21) * 3 + (sx >> 3);
+    sprites[at] |= layer < hires ? v << (7 - (sx & 7)) : v << (6 - (sx & 6));
+  };
+  /** a wide pixel of the multicolour layers: 1 $d025, 2 $d026, 3 on: the layers' own colours (0: nothing) */
+  const multiAt = (v: number, x: number, y: number) => { if (v === 1) bit(hires, x, y, 1); else if (v === 2) bit(hires, x, y, 3); else if (v > 2) bit(hires + v - 3, x, y, 2); };
+  if (fine && multi) {
+    const d = drawnInTwos(c, l, see, V, H, cols, holes, high);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!(x & 1)) multiAt(d.wide[y * (w / 2) + (x >> 1)], x, y);
+      const k = d.hi[y * w + x];
+      if (k) bit(k - 1, x, y, 1);
+    }
+    return sprites;
+  }
+  // (a set of colours for each place, and one for what is see-through: a pixel that is not drawn)
+  const lists = V.map((v, i) => (holes ? [...v, ...H[i]] : [...v.slice(1), ...H[i]])), sets: number[][] = [...lists, [V[0][0]]], of = new Int32Array(lw * h), pw = fine ? 24 : 12;
+  for (let y = 0; y < h; y++) for (let x = 0; x < lw; x++) of[y * lw + x] = see[y * lw + x] ? lists.length : Math.floor(y / high) * cols + Math.floor(x / pw);
+  const idx = dithered(c, l, sets, of);
+  for (let y = 0; y < h; y++) for (let x = 0; x < lw; x++) {
+    const i = y * lw + x, list = lists[of[i]];
+    if (!list) continue;
+    const k = list.indexOf(idx[i]) + (holes ? 0 : 1);
+    if (k <= 0) continue;
+    if (fine) bit(k - 1, x, y, 1); else multiAt(k, 2 * x, y);
+  }
+  return sprites;
+}
+
 /* ---- the conversion ---- */
 
 /** what the picture is fitted to: the mat in hires pixels */
@@ -452,35 +488,8 @@ export function convertSprites(img: Rgba, opts: Partial<SpriteOptions> = {}): Sp
   function drawnWith({ bg, places, got }: (typeof tried)[number]): SpriteResult {
     const { mc } = got, mine = settled(places, got.own, mc, o, c.allowed, got.cost / (cols * rows));
 
-    /* drawn: bits set in the sprites */
-    const sprites = new Uint8Array((hires + multi) * rows * cols * 64), shape: MatShape = matShape(o);
-    const bit = (layer: number, x: number, y: number, v: number) => {
-      const col = Math.floor(x / 24), row = Math.floor(y / 21), sx = x - col * 24, at = matSprite(shape, layer, row, col) * 64 + (y - row * 21) * 3 + (sx >> 3);
-      sprites[at] |= layer < hires ? v << (7 - (sx & 7)) : v << (6 - (sx & 6));
-    };
-    /** a wide pixel of the multicolour layers: 1 $d025, 2 $d026, 3 on: the layers' own colours (0: nothing) */
-    const multiAt = (v: number, x: number, y: number) => { if (v === 1) bit(hires, x, y, 1); else if (v === 2) bit(hires, x, y, 3); else if (v > 2) bit(hires + v - 3, x, y, 2); };
-    const V = mine.map((m, i) => [bg, ...(multi ? mc[Math.floor(i / cols)] : []), ...m.slice(hires)]), H = mine.map(m => m.slice(0, hires));
-    if (fine && multi) {
-      const d = drawnInTwos(c, l, see, V, H, cols, o.holes);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        if (!(x & 1)) multiAt(d.wide[y * (w / 2) + (x >> 1)], x, y);
-        const k = d.hi[y * w + x];
-        if (k) bit(k - 1, x, y, 1);
-      }
-    } else {
-      // (a set of colours for each place, and one for what is see-through: a pixel that is not drawn)
-      const lists = V.map((v, i) => (o.holes ? [...v, ...H[i]] : [...v.slice(1), ...H[i]])), sets: number[][] = [...lists, [bg]], of = new Int32Array(lw * h), pw = fine ? 24 : 12;
-      for (let y = 0; y < h; y++) for (let x = 0; x < lw; x++) of[y * lw + x] = see[y * lw + x] ? lists.length : Math.floor(y / 21) * cols + Math.floor(x / pw);
-      const idx = dithered(c, l, sets, of);
-      for (let y = 0; y < h; y++) for (let x = 0; x < lw; x++) {
-        const i = y * lw + x, list = lists[of[i]];
-        if (!list) continue;
-        const k = list.indexOf(idx[i]) + (o.holes ? 0 : 1);
-        if (k <= 0) continue;
-        if (fine) bit(k - 1, x, y, 1); else multiAt(k, 2 * x, y);
-      }
-    }
+    const shape: MatShape = matShape(o);
+    const V = mine.map((m, i) => [bg, ...(multi ? mc[Math.floor(i / cols)] : []), ...m.slice(hires)]), sprites = spritesDrawn(c, l, see, V, mine.map(m => m.slice(0, hires)), shape, o.holes);
     mine.forEach((m, i) => { const col = i % cols, row = (i - col) / cols; m.forEach((v, layer) => { sprites[matSprite(shape, layer, row, col) * 64 + 63] = v | (layer < hires ? 0 : 0x80); }); });
     const mat: SpriteMat = { ...shape, sprites, mc: Uint8Array.from(mc.flat()), bg };
 

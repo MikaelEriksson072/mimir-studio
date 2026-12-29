@@ -15966,6 +15966,10 @@ skall konverteras. Lägg också till convert till sprites/chars. Arbeta då efte
 även arbeta efter tesen multiplex(sprite matta) och flera lager sprites för att uppnå flera färger. Skapa ett bra
 interface/gui, lätt och överskådligt."
 
+Och (2026-12-29): "I convert, lägg till möjligheten att använda border sprites. Du skall kunna slå på separat side border
+och upper/lower sprites. Converten skall låt användaren flytta bilden på skärmen så användaren väljer hur den skall ligga
+över borden. I detta läge skall borden ritas ut av mimir, så användaren ser vart den är."
+
 **Vad som görs** (sedan 2026-12-28) väljs överst i verktyget, **Convert to**: **Picture** (en C64-bild i ett av lägena,
 som förut), **Sprites** (en matta av sprites) eller **Chars** (en teckenuppsättning och dess skärm). Alla tre tar hela
 bilden eller **en del av den**, som markeras i bilden själv.
@@ -16051,6 +16055,63 @@ respektive editor sparar (PRG med laddadress), `convFile`.
 
 `diff` ("Off by") är medelavståndet mellan det C64:an visar och bilden den siktar på, båda suddade två gånger (som
 ögat ser dem på lite håll), i färgrummet, 0 (samma) till 100 (svart mot vitt), mätt där läget ritar.
+
+**Sprites i bordern** (2026-12-29; core c64/picture-border.ts, c64/border-plan.ts, asm-border.ts). En C64-bild i **Hires** eller
+**Multicolour** kan fortsätta ut över bordern: den öppnas, och det av bilden som ligger där ritas med sprites. Gruppen
+**Border sprites** har en ruta för var: **Side borders** (32 punkter på var sida) och **Upper and lower border** (35 linjer över
+och 37 under), båda av från början. FLI-lägena och interlace lämnar ingen tid åt det: rutorna är grå och säger varför.
+
+*Skärmen med sin border* är 384 × 272 punkter (rasterrad 16–287, det en PAL-skärm visar), skärmens 320 × 200 i den från
+(32, 35) (`BORDERED`). Så snart en ruta är på ritas hela den: bordern i sin färg (**Border**, `$d020`, där den är stängd), det
+som är öppet med bilden i, och en streckad ram där skärmen är. **Grid** ritar spritesens kanter.
+
+*Bilden flyttas* (components/PictureBorder.tsx) över skärmen: den passas in i allt som är öppet, och `BorderMove` `{ size, x, y }`
+säger hur den ligger från mitten.
+
+- Dra i C64:ans bild. Medan man drar ritas bilden själv, med en slöja över den öppna bordern och den stängda i sin färg
+  (som då skymmer det mesta); den omräknade kommer när man släpper. `Esc` medan man drar lägger tillbaka den.
+- Pilarna flyttar en punkt (två i sidled i Multicolour, där en punkt är två bred), med `Shift` åtta gånger så långt; `Home`
+  lägger den i mitten. `+` och `−`, och hjulet med `Ctrl` (om pekaren), ändrar storleken, 20–400 %.
+- I inställningarna: **Size**, **Right**, **Down** och **Centre**. Minst 16 punkter av bilden syns alltid.
+- Ett tryck utan att flytta visar som förut bilden den siktar på.
+- Varje bild har sitt eget läge; det sparas inte till nästa gång. **The same in all n** tar läget med.
+- Når bilden inte ut över en öppnad border sägs det, med **fill all that is open** (Fit → Fill) att klicka på.
+
+*Spritesen* (`borderZones`, `borderShape`). För var border väljs slag (Multicolour, Hires, Hires over multicolour) och bredd
+(**As it suits**, 24 punkter eller 48; *As it suits* tar breda vid sidorna när alla fyra är öppna, så att fler blir över, och breda
+över och under när smala inte räcker över bilden).
+
+| | Sprites på en linje | Rader |
+|---|---|---|
+| Sidorna | 4 smala eller 2 breda; med två lager 4 breda. Nummer 4–7 (6–7): dem läser VIC:en så sent att en badline hinns med | 10 med bara sidorna, 14 med alla fyra |
+| Över och under | de som är kvar, upp till 8: ensamma 336 punkter, bredvid sidor i ett lager 288 (då täcks allt), med två lager 96–192 | två över och två under |
+
+Räcker de inte över hela bilden läggs de där bilden är, och fönstret säger hur många punkter som inte nås (`endsShort`).
+
+*Konverteringen* (`convertBordered(img, opts) → { made, diff }`): allt som är öppet passas in, flyttas och justeras som en
+bild. Skärmens del får sina färger som en C64-bild, spritesen sina som en matta, och var del ditheras för sig med de färger dess
+register har på varje linje. I Multicolour är bakgrunden en färg för skärmen och den öppna bordern, vald med spritesen inräknade;
+i Hires är den svart över och under. En hires-bild har en egenhet vid sidan: i den öppna sidan ritar VIC:en den låga färgen i radens sista cell, och på
+vänster sida linjen ovanförs. Konverteraren väljer vilken av cellens två färger som är den låga (`sideCells`) och räknar med
+den bakom spritesen (`hiresBack`). Mimirs egen C64 ritade svart där; den är rättad (`vic-beam.ts`) och visar nu som VICE.
+
+*Programmet* (`borderSource`/`borderProgram`: `pic_show`, `pic_on`, `pic_off`, `pic_key`). `borderPlan` räknar fram cykeln för
+varje skrivning, och ger den färg som faktiskt visas där en rads färg inte hinner bytas just mellan två rader; alla
+2505 former (raderna över och under kan börja på varannan punkt) har en plan.
+
+- Över och under: `$d011` till 24 rader efter linje `$f7` och tillbaka före nästa bild.
+- Sidorna: `$d016` till 38 kolumner i cykel 55 på varje linje och tillbaka före nästa. Koden följer strålen; linjer som är
+  lika står en gång i en `.for`. Linjen före en badline skrivs med `sta $d016 - x,x`, som tar en cykel mer.
+- Bilderna byts med `$d018` mellan två lika skärmar (`$4000`, `$4400`). Spritesen från `$4800`, färgerna `$5c00`, bitmappen
+  `$6000`. Ett eget program måste sluta före `$4000`.
+- Sidorna tar två tredjedelar av en bilds tid, alla fyra nästan allt; bara över och under lämnar det mesta. Med alla fyra
+  körs KERNAL:s tangentläsning med avbrotten på (`pic_scan`): med en tangent nere tar den längre tid än det finns.
+- Gjort för PAL (63 cykler per linje).
+
+*Skrivs som* (**Written as**, `BORDER_OUTS`): program (`.prg`), källa för Kick Assembler eller 64tass (`.asm`), eller bilden i sitt
+filformat och spritesen för sig (`.kla` … och `.spr`, 64 byte var: sidorna först, sedan över och under, i var lager för lager
+framifrån, raderna uppifrån). Till biblioteket går bilden till *Bitmaps* och spritesen till *Sprites*, en post för varje border
+och lager.
 
 **Sprites** (core c64/picture-sprites.ts, `convertSprites(img, opts) → { mat, diff }`). Delen görs till en matta: `cols` sprites
 bredvid varandra och `rows` under varandra, kant i kant, i ett eller flera lager på samma plats.
@@ -16202,8 +16263,8 @@ alla bildändelserna).
 **Visa det på en C64.** Sprites och tecken skrivs som program (ovan). Assemblerns mallar *Hires picture* … *Multicolour
 interlace picture* (10.8) visar alla formaten här; en bild som just konverterats är vald i sin mall.
 
-**Inte gjort.** Files skriver ingen körbar visare för C64-bilderna (mallarna ovan gör en); spritemattan är gjord för PAL
-och står stilla mitt på skärmen; packade varianter av Funpaint 2 och Drazlace skrivs inte (de opackade läses av samma
+**Inte gjort.** Files skriver ingen körbar visare för C64-bilderna utan border-sprites (mallarna ovan gör en); spritemattan
+och bilden med öppen border är gjorda för PAL, och mattan står stilla mitt på skärmen; FLI-lägen och interlace har inga sprites i bordern; packade varianter av Funpaint 2 och Drazlace skrivs inte (de opackade läses av samma
 program); FLI-bildernas bakgrund är en för hela bilden, också i formaten som har plats för en per rasterrad.
 
 **Tester.** core test/picture-convert.test.ts (27): bilder en C64 kan visa kommer ut oförändrade i varje läge;
@@ -16220,6 +16281,11 @@ mattorna och tecknen utan en punkt fel. desktop test/picture-convert.test.ts (29
 i en form, så många sprites och celler som en del behöver, vad som sparas, filerna och bibliotekets poster.
 e2e/picture-convert.spec.ts: en del markerad med musen, tangenterna och siffror; ett ark till sprites i två lager med
 genomskinlig bakgrund; ett ark och ett foto till tecken; filerna som skrivs, i en D64 och i biblioteket.
+För border-spritesen: core test/picture-border.test.ts (11): läget, storleken, vad som syns, hires-bildens sidor;
+asm-border.test.ts (29): var 17:e form har en plan i tid (alla 2505 är prövade för sig), och Mimirs C64 visar 26 av dem
+punkt för punkt som `borderPixels`, medan ett annat program går och medan en tangent hålls nere; ett tryck ger textskärmen igen; asm-border.integration.test.ts (27): Kick Assembler och 64tass ger Mimirs byte, och VICE visar nio
+bilder utan en punkt fel över hela 384 × 272. desktop test/picture-convert.test.ts: inställningarna, vad som når ut,
+filerna och bibliotekets poster. e2e: var border för sig, bilden dragen, tangenterna, siffrorna, `Ctrl` och hjulet, filerna.
 
 ### 13.6 Terminal
 

@@ -266,6 +266,39 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'files-convert-border',
+    start: 'empty',
+    prepare: dirs => {
+      prepare(dirs);
+      writeFileSync(join(dirs.work, 'sunset.png'), sunset());
+    },
+    setup: async ctx => {
+      const { page } = ctx;
+      await convert(ctx, 'sunset.png', 'Picture');
+      await conv(page).getByLabel('Side borders', { exact: true }).check();
+      await conv(page).getByLabel('Upper and lower border', { exact: true }).check();
+      await conv(page).getByLabel('How the picture is fitted').selectOption('fill');
+      await conv(page).getByLabel('Size', { exact: true }).fill('1.1');
+      for (const [name, n] of [['Moved to the right', 12], ['Moved down', -8]] as const) {
+        await conv(page).getByRole('textbox', { name }).fill(String(n));
+        await page.keyboard.press('Enter');
+      }
+      await converted(page);
+    },
+    area: page => win(page),
+    callouts: [
+      page => conv(page).getByRole('img', { name: 'The picture as a C64 shows it' }),
+      page => conv(page).getByRole('button', { name: 'Grid' }),
+      { at: page => conv(page).getByLabel('The C64 picture', { exact: true }), place: 'tr' },
+      page => conv(page).getByLabel('Side borders', { exact: true }),
+      page => conv(page).getByLabel('Upper and lower border', { exact: true }),
+      page => conv(page).getByLabel('Border colour'),
+      page => conv(page).getByLabel('Size', { exact: true }),
+      page => conv(page).locator('.pcv-moved'),
+      page => conv(page).getByLabel('What is written'),
+    ],
+  },
+  {
     name: 'files-convert-sprites',
     start: 'empty',
     prepare: dirs => {

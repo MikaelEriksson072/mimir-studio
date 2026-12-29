@@ -510,8 +510,8 @@ test('a part of a picture marked in Convert picture, with the mouse, the keys an
     const px = await pixels(page);
     expect([px.at(20, 10), px.at(20, 100), px.at(300, 100), px.at(300, 190)]).toEqual([0, 1, 5, 0]);
     await conv(page).getByLabel('Keep the shape of the C64\'s screen').check();
-    const at = await marked(page);
-    expect(at[2] / at[3]).toBeCloseTo(1.6, 1);
+    // (the four numbers are read one at a time: until all of them are the new mark's)
+    await expect.poll(async () => { const at = await marked(page); return Math.abs(at[2] / at[3] - 1.6); }).toBeLessThan(0.05);
   });
 
   await test.step('the wheel makes the picture larger, and a part is marked there too', async () => {
@@ -544,6 +544,149 @@ test('a part of a picture marked in Convert picture, with the mouse, the keys an
     await stage.dblclick({ position: { x: 5, y: 5 } });
     expect(await marked(page)).toEqual([0, 0, 320, 200]);
     expect(await bars()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  });
+});
+
+test('a picture converted with sprites in its borders: each border opened on its own, the picture dragged over the screen, moved with the keys and made larger, written as a program and as data, and put in the library', async ({ page, workDir, userData }) => {
+  writeFileSync(join(workDir, 'photo.png'), PHOTO);
+  writeFileSync(join(workDir, 'dot.png'), png(384, 272, (x, y) => (Math.abs(x - 192) < 24 && Math.abs(y - 136) < 21 ? C64_RGB[1] : C64_RGB[0])));
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  const side = conv(page).getByLabel('Side borders', { exact: true }), ends = conv(page).getByLabel('Upper and lower border', { exact: true }), group = conv(page).getByRole('group', { name: 'Border sprites' });
+  /** the C64's colours of the screen with its borders, 384 × 272 (-1: not one of them) */
+  const px = async () => {
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    const v = await c64(page).evaluate((cv: HTMLCanvasElement) => ({ w: cv.width, h: cv.height, d: Array.from(cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data) }));
+    expect([v.w, v.h]).toEqual([384, 272]);
+    return (x: number, y: number) => { const o = (y * 384 + x) * 4; return C64_RGB.findIndex(c => c[0] === v.d[o] && c[1] === v.d[o + 1] && c[2] === v.d[o + 2]); };
+  };
+  const at = async () => (await c64(page).getAttribute('data-over'))!.split(',').map(Number);
+
+  await test.step('off, there is no border; a side border opened: Mimir draws the screen with its border, the closed one in its colour', async () => {
+    await row(files(page, 'Left'), 'photo.png').dblclick();
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    expect(await c64(page).evaluate((cv: HTMLCanvasElement) => [cv.width, cv.height])).toEqual([320, 200]);
+    await expect(conv(page).locator('[data-screen]')).toHaveCount(0);
+    await side.check();
+    await conv(page).getByLabel('Border colour').selectOption('6');
+    await expect(conv(page).locator('[data-screen]')).toHaveCount(1);
+    await expect(facts(page)).toContainText('40: 40 at the sides, 2560 bytes');
+    const p = await px();
+    expect([p(5, 5), p(190, 10), p(380, 265)]).toEqual([6, 6, 6]);
+    expect(p(190, 100)).not.toBe(6);
+    await shot(page, 'convert-20-side-borders');
+    await expect(conv(page).getByLabel('The file\'s name')).toHaveValue('photo.prg');
+    // (640 × 400 is as wide as the screen when it is as high: nothing of it lies over the sides)
+    await expect(group).toContainText('The picture does not reach the side borders');
+    await group.getByRole('button', { name: 'fill all that is open' }).click();
+    await expect(group).not.toContainText('does not reach the side borders');
+    const q = await px();
+    expect([q(5, 5), q(5, 40) === 6]).toEqual([6, false]);
+    await shot(page, 'convert-20b-filled');
+    await conv(page).getByLabel('How the picture is fitted').selectOption('fit');
+  });
+
+  await test.step('the upper and lower one on its own, and both', async () => {
+    await ends.check();
+    await expect(facts(page)).toContainText('28 at the sides, 24 above and below');
+    await expect(conv(page).getByLabel('Border colour')).toBeDisabled();
+    await conv(page).getByRole('button', { name: 'Grid' }).click();
+    await px();
+    await shot(page, 'convert-21-all-borders');
+    await conv(page).getByRole('button', { name: 'Grid' }).click();
+    await side.uncheck();
+    await expect(facts(page)).toContainText('28 above and below');
+    const p = await px();
+    expect([p(5, 136), p(378, 136)]).toEqual([6, 6]);
+    await conv(page).getByLabel('Upper and lower border: width of the sprites').selectOption('fine');
+    await expect(group).toContainText('pixels of the picture\'s width are not reached there');
+    await conv(page).getByLabel('Upper and lower border: width of the sprites').selectOption('');
+  });
+
+  await test.step('a mode with no time for them says so, and has the picture alone', async () => {
+    await conv(page).getByLabel('Graphics mode').selectOption('fli');
+    await expect(group).toContainText('leaves a C64 no time for sprites in the border');
+    await expect(side).toBeDisabled();
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    expect(await c64(page).evaluate((cv: HTMLCanvasElement) => cv.width)).toBe(320);
+    await conv(page).getByLabel('Graphics mode').selectOption('mc');
+    await conv(page).getByRole('button', { name: 'Close', exact: true }).click();
+  });
+
+  await test.step('dragged: a white box from the middle of the screen into the border; Esc puts one that is held back', async () => {
+    await row(files(page, 'Left'), 'dot.png').dblclick();
+    await side.check();
+    let p = await px();
+    expect([p(192, 136), p(150, 136), p(20, 136)]).toEqual([1, 0, 0]);
+    const b = (await c64(page).boundingBox())!, k = b.width / 384, x = b.x + 192 * k, y = b.y + 136 * k;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 60 * k, y, { steps: 4 });
+    await page.mouse.move(x - 160 * k, y - 100 * k, { steps: 4 });
+    await expect(conv(page)).toContainText('The picture moved over the screen');
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'false');
+    expect((await at()).map(v => Math.abs(v))).toEqual([expect.closeTo(160, -0.5), expect.closeTo(100, -0.5), 1]);
+    await shot(page, 'convert-22-dragged');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    expect(await at()).toEqual([0, 0, 1]);
+    await expect(conv(page)).toBeVisible();
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 160 * k, y - 100 * k, { steps: 6 });
+    await page.mouse.up();
+    p = await px();
+    const [dx, dy] = await at();
+    expect([p(192 + dx, 136 + dy), p(192, 136), p(192 + dx + 34, 136 + dy)]).toEqual([1, 0, 0]);
+    expect(192 + dx).toBeLessThan(40);
+    await expect(conv(page).getByRole('textbox', { name: 'Moved to the right' })).toHaveValue(String(dx));
+  });
+
+  await test.step('pressed and not moved: the picture it aims at; the keys, the numbers, Centre and the size', async () => {
+    const was = await at();
+    await c64(page).click();
+    expect(await at()).toEqual(was);
+    await c64(page).press('ArrowRight');
+    await c64(page).press('Shift+ArrowDown');
+    expect(await at()).toEqual([was[0] + 2, was[1] + 8, 1]);
+    await conv(page).getByRole('textbox', { name: 'Moved down' }).fill('-20');
+    await conv(page).getByRole('textbox', { name: 'Moved down' }).press('Enter');
+    expect(await at()).toEqual([was[0] + 2, -20, 1]);
+    await conv(page).getByRole('button', { name: 'Centre', exact: true }).click();
+    expect(await at()).toEqual([0, 0, 1]);
+    const b = (await c64(page).boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    await expect.poll(async () => (await at())[2]).toBeGreaterThan(1.04);
+    await conv(page).getByLabel('Size', { exact: true }).fill('1.5');
+    const p = await px();
+    expect([p(192 - 34, 136), p(192 - 40, 136)]).toEqual([1, 0]);
+    await conv(page).getByRole('button', { name: 'Reset' }).click();
+    expect(await at()).toEqual([0, 0, 1]);
+    await expect(side).toBeChecked();
+  });
+
+  await test.step('written: a program, and the picture with its sprites; in the library both', async () => {
+    await conv(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await row(files(page, 'Left'), 'photo.png').dblclick();
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    const write = conv(page).getByRole('button', { name: 'Convert', exact: true });
+    await write.click();
+    await expect(toast(page, /photo\.prg is written in .*: the picture with 52 sprites in its borders\. RUN shows it/)).toBeVisible();
+    const prg = new Uint8Array(readFileSync(join(workDir, 'photo.prg')));
+    expect([prg[0], prg[1], prg.length]).toEqual([0x01, 0x08, 0x8000 - 0x0801 + 2 - (0x8000 - 0x7f40)]);
+    await conv(page).getByLabel('What is written').selectOption('data');
+    await expect(conv(page)).toContainText('And photo.spr.');
+    await write.click();
+    await expect(toast(page, /photo\.kla and photo\.spr are written/)).toBeVisible();
+    expect([readFileSync(join(workDir, 'photo.kla')).length, readFileSync(join(workDir, 'photo.spr')).length]).toEqual([10003, 52 * 64]);
+    await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
+    await expect(toast(page, '3 files are added to the library: the picture in Bitmaps, the border\'s sprites in Sprites')).toBeVisible();
+    const items = JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')).items as { kind: string; name: string }[];
+    expect(items.map(i => `${i.kind}: ${i.name}`).sort()).toEqual(['bitmaps: photo', 'sprites: photo side borders', 'sprites: photo upper and lower border']);
   });
 });
 

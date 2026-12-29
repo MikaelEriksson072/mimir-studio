@@ -1,12 +1,12 @@
-/* The settings of Convert picture (spec 13.5w), in groups that fold: first what is made (a C64 picture's mode and file; how
- * many sprites, in how many layers; the characters' mode, how many cells and how many characters), then what all of them
+/* The settings of Convert picture (spec 13.5w), in groups that fold: first what is made (a C64 picture's mode and file; with sprites
+ * in its borders; how many sprites, in how many layers; the characters' mode, how many cells and how many characters), then what all of them
  * have: the colours that are shared, how the picture is fitted and adjusted, the dither, and the colours it may use. */
 import { useState, type ReactNode } from 'react';
 import {
-  C64_COLOR_NAMES, CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_MODES, CHAR_ROWS, CONV_DEFAULTS, CONV_DITHERS, CONV_FORMATS, CONV_METRICS, CONV_MODE_LIST, CONV_MODES, CONV_PALETTES, convFormatsOf, MAT_LINE, matMaxCols, matMaxRows, matRowColours, matShape,
-  matSize, SPRITE_DEFAULTS, type CharMode, type ConvDither, type ConvFormat, type ConvMode,
+  borderMode, borderZones, C64_COLOR_NAMES, CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_MODES, CHAR_ROWS, CONV_DEFAULTS, CONV_DITHERS, CONV_FORMATS, CONV_METRICS, CONV_MODE_LIST, CONV_MODES, CONV_PALETTES, convFormatsOf, MAT_LINE, matMaxCols, matMaxRows, matRowColours, matShape,
+  matSize, SPRITE_DEFAULTS, type BorderAsk, type BorderMove, type BorderShape, type CharMode, type ConvDither, type ConvFormat, type ConvMode,
 } from '@mimir/core';
-import { CHAR_OUTS, fitsOf, madeShape, outOf, SPRITE_OUTS, type CharOut, type CharSet, type ConvPrefs, type ConvTone, type MadeFit, type PictureSet, type SpriteOut, type SpriteSet } from '../lib/picconv';
+import { BORDER_OUTS, CHAR_OUTS, fitsOf, hasBorder, madeShape, MOVE_SIZES, outOf, SPRITE_OUTS, type BorderOut, type BorderSet, type CharOut, type CharSet, type ConvPrefs, type ConvTone, type MadeFit, type PictureSet, type SpriteOut, type SpriteSet } from '../lib/picconv';
 import { cx } from '../lib/util';
 
 const pct = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`;
@@ -27,20 +27,20 @@ export function Slide({ label, title, value, min, max, step, base, show, disable
   );
 }
 
-/** a number changed one at a time, or typed */
-function Step({ label, name = label, title, value, min, max, onChange }: { label: string; name?: string; title: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+/** a number changed one at a time (`by`: more), or typed; it can be less than 0 where `min` is */
+function Step({ label, name = label, title, value, min, max, by = 1, onChange }: { label: string; name?: string; title: string; value: number; min: number; max: number; by?: number; onChange: (v: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const ask = (v: number) => { setDraft(null); const n = Math.max(min, Math.min(max, Math.round(v))); if (Number.isFinite(n) && n !== value) onChange(n); };
   return (
     <div className="pcv-step" title={title}>
       <span>{label}</span>
-      <button type="button" className="btn tiny" aria-label={`${name}: one less`} disabled={value <= min} onClick={() => ask(value - 1)}>−</button>
-      <input className="mono" aria-label={name} inputMode="numeric" disabled={min >= max} value={draft ?? String(value)} {...(draft != null ? { 'data-draft': '' } : {})} onChange={e => setDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 3))} onBlur={() => { if (draft) ask(Number(draft)); else setDraft(null); }}
+      <button type="button" className="btn tiny" aria-label={`${name}: one less`} disabled={value <= min} onClick={() => ask(value - by)}>−</button>
+      <input className="mono" aria-label={name} inputMode="numeric" disabled={min >= max} value={draft ?? String(value)} {...(draft != null ? { 'data-draft': '' } : {})} onChange={e => setDraft(e.target.value.replace(min < 0 ? /[^0-9-]/g : /[^0-9]/g, '').slice(0, min < 0 ? 4 : 3))} onBlur={() => { if (draft) ask(Number(draft)); else setDraft(null); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') { e.preventDefault(); if (draft) ask(Number(draft)); else setDraft(null); } else if (e.key === 'Escape' && draft != null) { e.stopPropagation(); setDraft(null); }
-          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); ask(value + (e.key === 'ArrowUp' ? 1 : -1)); }
+          else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); ask(value + (e.key === 'ArrowUp' ? by : -by)); }
         }} />
-      <button type="button" className="btn tiny" aria-label={`${name}: one more`} disabled={value >= max} onClick={() => ask(value + 1)}>+</button>
+      <button type="button" className="btn tiny" aria-label={`${name}: one more`} disabled={value >= max} onClick={() => ask(value + by)}>+</button>
     </div>
   );
 }
@@ -76,6 +76,9 @@ export interface PictureSettingsProps {
   onPrefs: (change: (p: ConvPrefs) => ConvPrefs) => void;
   /** the part marked, how many pixels it is (all of the picture's, else); null: no picture yet */
   part: { w: number; h: number } | null;
+  /** a picture with sprites in its borders: those it gets, how many pixels of its width the rows above and below do not reach,
+   *  how it lies over the screen, and the pixels it is moved by at a time (null: it has none) */
+  over: { shape: BorderShape; short: number; /** the borders nothing of it lies over */ missed: { side: boolean; ends: boolean }; move: BorderMove; step: number; onMove: (m: BorderMove) => void } | null;
   /** the colours what is shown uses (bit n), as long as it is of the settings as they are */
   used: number | null;
   /** the dithers compared: how far off each is, and which is the nearest */
@@ -83,10 +86,11 @@ export interface PictureSettingsProps {
   onCompare: () => void;
 }
 
-export function PictureSettings({ prefs, onPrefs, part, used, tried, onCompare }: PictureSettingsProps) {
+export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCompare }: PictureSettingsProps) {
   const { kind, tone } = prefs, own = prefs[kind], d = kind === 'sprites' ? SPRITE_DEFAULTS : kind === 'chars' ? CHAR_DEFAULTS : CONV_DEFAULTS;
   const setTone = (p: Partial<ConvTone>) => onPrefs(s => ({ ...s, tone: { ...s.tone, ...p } }));
   const setPic = (p: Partial<PictureSet>) => onPrefs(s => ({ ...s, picture: { ...s.picture, ...p } }));
+  const setBorder = (p: Partial<BorderSet>) => onPrefs(s => ({ ...s, picture: { ...s.picture, border: { ...s.picture.border, ...p } } }));
   const setSpr = (p: Partial<SpriteSet>) => onPrefs(s => ({ ...s, sprites: { ...s.sprites, ...p } }));
   const setChr = (p: Partial<CharSet>) => onPrefs(s => ({ ...s, chars: { ...s.chars, ...p } }));
   /** what all three have, changed in the one that is made */
@@ -105,8 +109,8 @@ export function PictureSettings({ prefs, onPrefs, part, used, tried, onCompare }
   const written = out && (
     <>
       <label className="pcv-pick"><span>Written as</span>
-        <select aria-label="What is written" value={out.value} title={out.what} onChange={e => onPrefs(s => ({ ...s, out: { ...s.out, [kind]: e.target.value as SpriteOut & CharOut } }))}>
-          {(kind === 'sprites' ? SPRITE_OUTS : CHAR_OUTS).map(x => <option key={x.value} value={x.value} title={x.what}>{x.label}</option>)}
+        <select aria-label="What is written" value={out.value} title={out.what} onChange={e => onPrefs(s => ({ ...s, out: { ...s.out, [kind === 'picture' ? 'border' : kind]: e.target.value as SpriteOut & CharOut & BorderOut } }))}>
+          {(kind === 'sprites' ? SPRITE_OUTS : kind === 'chars' ? CHAR_OUTS : BORDER_OUTS).map(x => <option key={x.value} value={x.value} title={x.what}>{x.label}</option>)}
         </select></label>
       <p className="pcv-what">{out.what[0].toUpperCase()}{out.what.slice(1)}.</p>
     </>
@@ -132,6 +136,50 @@ export function PictureSettings({ prefs, onPrefs, part, used, tried, onCompare }
           {convFormatsOf(info.mode).map(f => <option key={f} value={f}>{CONV_FORMATS[f].label} (.{CONV_FORMATS[f].ext})</option>)}
         </select></label>
       {m.bug && <p className="pcv-what">A FLI picture cannot draw its first three columns (24 pixels): they are left empty, as on a C64.</p>}
+    </>);
+  };
+
+  /* ---- sprites in its borders ---- */
+  const borders = () => {
+    const o = prefs.picture, b = o.border, mode = CONV_FORMATS[o.format].mode, can = borderMode(mode), on = hasBorder(prefs), zones = over ? borderZones(over.shape) : [];
+    const kindOf = (what: 'side' | 'ends', name: string, a: BorderAsk, set: (a: BorderAsk) => void) => {
+      const z = zones.find(k => k.what === what), two = what === 'side' && a.layers === 'both', all = z ? z.cols * (z.hires + z.multi) : 0;
+      return (
+        <div className="pcv-border">
+          <label className="pcv-pick"><span>Sprites</span>
+            <select aria-label={`${name}: kind of sprites`} value={a.layers} title="Multicolour: three colours and the background in each sprite. Hires: finer, with one colour. Both: a hires layer in front of a multicolour one, which takes twice as many of the C64's eight" onChange={e => set({ ...a, layers: e.target.value as BorderAsk['layers'] })}>
+              <option value="mc">Multicolour</option><option value="hires">Hires</option><option value="both">Hires over multicolour</option>
+            </select></label>
+          <label className="pcv-pick"><span>Their width</span>
+            <select aria-label={`${name}: width of the sprites`} value={two ? 'wide' : a.wide == null ? '' : a.wide ? 'wide' : 'fine'} disabled={two} title={two ? 'With two layers at the sides a C64 has the time for twice as wide ones only' : 'Twice as wide sprites reach further, and have pixels twice as wide'} onChange={e => set({ ...a, wide: e.target.value === '' ? null : e.target.value === 'wide' })}>
+              <option value="">{z && a.wide == null ? `As it suits: ${z.wide ? 'twice as wide' : 'fine'}` : 'As it suits'}</option><option value="fine">Fine: 24 pixels each</option><option value="wide">Twice as wide: 48 pixels each</option>
+            </select></label>
+          {z && <p className="pcv-what">{what === 'side' ? `${all} of the C64's 8 sprites on each line, used ${z.rows} times over.` : `${all} sprites on each line, ${z.cols * (z.wide ? 48 : 24)} pixels across, in two rows above and two below.`}</p>}
+          {what === 'ends' && !!over?.short && <p className="pcv-what warn">{over.short} pixels of the picture's width are not reached there: a C64 has eight sprites on a line. {a.layers === 'both' || b.sideAs.layers === 'both' ? 'One layer instead of two reaches further.' : z && !z.wide ? 'Twice as wide ones reach further.' : ''}</p>}
+        </div>
+      );
+    };
+    const move = (m: Partial<BorderMove>) => over?.onMove({ ...over.move, ...m });
+    return group('Border sprites', <>
+      {!can && <p className="pcv-what">{CONV_MODES[mode].label} leaves a C64 no time for sprites in the border: Multicolour and Hires do.</p>}
+      <label className="pcv-check" title="The border at the left and at the right is opened, and the picture goes on there: 32 pixels on each side, drawn with sprites"><input type="checkbox" checked={b.side} disabled={!can} onChange={e => setBorder({ side: e.target.checked })} /> Side borders</label>
+      {can && b.side && kindOf('side', 'Side borders', b.sideAs, sideAs => setBorder({ sideAs }))}
+      <label className="pcv-check" title="The border above and below the screen is opened, and the picture goes on there: 35 lines above and 37 below, drawn with sprites"><input type="checkbox" checked={b.ends} disabled={!can} onChange={e => setBorder({ ends: e.target.checked })} /> Upper and lower border</label>
+      {can && b.ends && kindOf('ends', 'Upper and lower border', b.endsAs, endsAs => setBorder({ endsAs }))}
+      {on && over && <>
+        {(over.missed.side || over.missed.ends) && <p className="pcv-what warn">The picture does not reach the {over.missed.side && over.missed.ends ? 'borders' : over.missed.side ? 'side borders' : 'upper and the lower border'}: make it larger, or {own.fit === 'fill' ? 'move it' : <button type="button" className="pcv-link" title="All that is open filled, the picture's shape kept: what does not fit is cut off" onClick={() => set({ fit: 'fill' })}>fill all that is open</button>}.</p>}
+        <label className="pcv-pick"><span>Border <code>$d020</code></span>
+          <select aria-label="Border colour" value={b.color} disabled={b.side && b.ends} title={b.side && b.ends ? 'All of the border is open: its colour is not seen' : 'The colour of the border that is closed ($d020)'} onChange={e => setBorder({ color: Number(e.target.value) })}>
+            {C64_COLOR_NAMES.map((n, c) => <option key={c} value={c}>{c}: {n}</option>)}
+          </select></label>
+        <Slide label="Size" title="How large the picture lies over the screen and its border: 100 is as it is fitted to all that is open." value={over.move.size} min={MOVE_SIZES[0]} max={2} step={0.01} base={1} show={v => `${Math.round(v * 100)} %`} onChange={size => move({ size })} />
+        <div className="pcv-pair pcv-moved">
+          <Step label="Right" name="Moved to the right" title="How many pixels the picture is moved to the right from the middle; less than 0: to the left. It can be dragged over the screen too" value={over.move.x} min={-999} max={999} by={over.step} onChange={x => move({ x })} />
+          <Step label="Down" name="Moved down" title="How many pixels the picture is moved down from the middle; less than 0: up. It can be dragged over the screen too" value={over.move.y} min={-999} max={999} onChange={y => move({ y })} />
+        </div>
+        <div className="pcv-tiny"><span className="pcv-what">Drag the picture over the screen to move it.</span><span className="grow" /><button type="button" className="btn tiny" disabled={!over.move.x && !over.move.y} onClick={() => move({ x: 0, y: 0 })} title="The picture in the middle again (Home)">Centre</button></div>
+        {written}
+      </>}
     </>);
   };
 
@@ -265,7 +313,7 @@ export function PictureSettings({ prefs, onPrefs, part, used, tried, onCompare }
   </>);
   return (
     <div className="pcv-set">
-      {kind === 'picture' ? picture() : kind === 'sprites' ? <>{sprites()}{spriteColours()}</> : <>{chars()}{charColours()}</>}
+      {kind === 'picture' ? <>{picture()}{borders()}</> : kind === 'sprites' ? <>{sprites()}{spriteColours()}</> : <>{chars()}{charColours()}</>}
       {fitting()}
       {dithers()}
       {colours()}

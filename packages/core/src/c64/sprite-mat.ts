@@ -127,7 +127,7 @@ export const MAT_TIMER = 56;
 export const MAT_LATE = 7, MAT_SPARE = 1, MAT_SLIDE = MAT_LATE + 2 * MAT_SPARE;
 /** the cycles of an interrupt up to the handler at $0314, r a read and w a write: the CPU's own seven, the KERNAL's PHA,
  *  TXA, PHA, TYA, PHA, TSX, LDA $0104,X, AND #$10, BEQ, JMP ($0314) */
-const ENTRY = 'rrwwwrr' + 'rrwrrrrwrrrrw' + 'rrrrrrrrrrrrrrrr';
+export const ENTRY = 'rrwwwrr' + 'rrwrrrrwrrrrw' + 'rrrrrrrrrrrrrrrr';
 
 export interface MatTiming {
   plan: MatPlan;

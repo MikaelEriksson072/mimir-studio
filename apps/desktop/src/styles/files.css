@@ -207,6 +207,13 @@
 .pcv-big-in { position: relative; box-sizing: content-box; border: 1px solid var(--line-2); }
 .pcv-big-in > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .pcv-working { color: var(--accent-hi); }
+/* the screen in a picture that goes on over its border */
+.pcv-big[data-over] { cursor: grab; outline: none; touch-action: none; } .pcv-big[data-over]:active { cursor: grabbing; }
+.pcv-big-in:has(.pcv-big:focus-visible) { border-color: var(--accent); }
+.pcv-screen { stroke: #fff; stroke-width: 1; stroke-dasharray: 5 4; opacity: 0.85; } .pcv-screen.under { stroke: #000; stroke-dasharray: none; opacity: 0.55; }
+.pcv-moved .pcv-step { grid-template-columns: minmax(34px, 1fr) 22px 44px 22px; }
+.pcv-border { display: flex; flex-direction: column; gap: 5px; margin: 0 0 3px 20px; }
+.pcv-border .pcv-pick { grid-template-columns: 84px minmax(0, 1fr); }
 /* (see-through: squares behind it, as everywhere) */
 .pcv-big, .pca-stage { background: repeating-conic-gradient(#3a3a46 0 25%, #2b2b35 0 50%) 0 0 / 16px 16px; }
 .pcv-big { display: block; width: 100%; height: 100%; image-rendering: pixelated; cursor: crosshair; }

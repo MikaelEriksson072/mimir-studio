@@ -205,7 +205,13 @@ export const LIN = Float32Array.from({ length: 256 }, (_, i) => lin(i / 255));
 /** What a picture is fitted to: w × h pixels, each `ax` × `ay` of the screen's (a multicolour pixel is two wide), the
  *  first `left` columns left alone. Taken pixel for pixel, the picture starts on a multiple of `grid` pixels (across, down), and one
  *  `narrow` pixels wide or less is a multicolour drawing: each of its pixels is two wide. */
-export interface ConvFrame { w: number; h: number; left: number; ax: number; ay: number; grid: readonly [number, number]; narrow?: number }
+export interface ConvFrame {
+  w: number; h: number; left: number; ax: number; ay: number; grid: readonly [number, number]; narrow?: number;
+  /** The picture lies freely over the frame (border sprites, picture-border.ts): fitted to the part `room` of it, made `size`
+   *  times as large, moved `x` and `y` pixels from the middle of it, in steps of `step` pixels across; none of it is cut
+   *  but by the frame's edges. Taken pixel for pixel it starts on a cell of the screen, whose top left is `cells`. */
+  free?: { room: ConvArea; size: number; x: number; y: number; step: number; cells: readonly [number, number] };
+}
 /** the C64's screen, the first `left` columns left alone */
 export const screenFrame = (left: number): ConvFrame => ({ w: W, h: H, left, ax: 1, ay: 1, grid: [8, 8], narrow: 160 });
 /** What of a picture is left see-through: what is transparent in it, and with `key` that colour too, and those near it:
@@ -223,6 +229,14 @@ const RGB_FAR = 255 * Math.sqrt(3);
 export interface ConvPlace { sx: number; sy: number; sw: number; sh: number; dx: number; dy: number; dw: number; dh: number }
 export function placed(img: { width: number; height: number }, fit: ConvFit, area: ConvArea | null, fr: ConvFrame): ConvPlace {
   const p = convArea(img, area), { ax, ay } = fr, left = fr.left * ax, sa = fr.w * ax, ah = fr.h * ay, aw = sa - left;
+  if (fr.free) {
+    const { room, size, step, cells } = fr.free, own = fit === 'exact' || fit === 'double', s = own ? 1 : fit === 'fill' ? Math.max(room.w / p.w, room.h / p.h) : Math.min(room.w / p.w, room.h / p.h);
+    const kx = own && (fit === 'double' || Math.max(1, img.width) <= (fr.narrow ?? 0)) ? 2 : s, whole = (v: number, by: number) => Math.max(by, by * Math.round(v / by));
+    const dw = whole((fit === 'stretch' ? room.w : p.w * kx) * size, step), dh = whole((fit === 'stretch' ? room.h : p.h * s) * size, 1);
+    let dx = room.x + (room.w - dw) / 2, dy = room.y + (room.h - dh) / 2;
+    if (own && size === 1 && dw <= W && dh <= H) { dx = cells[0] + 8 * Math.floor((dx - cells[0]) / 8); dy = cells[1] + 8 * Math.floor((dy - cells[1]) / 8); }
+    return { sx: p.x, sy: p.y, sw: p.w, sh: p.h, dx: step * Math.floor((dx + fr.free.x) / step), dy: Math.floor(dy + fr.free.y), dw, dh };
+  }
   let sx = p.x, sy = p.y, sw = p.w, sh = p.h, dx = left, dy = 0, dw = aw, dh = ah;
   if (fit === 'exact' || fit === 'double') {
     const kx = ax * (fit === 'double' || Math.max(1, img.width) <= (fr.narrow ?? 0) ? 2 : 1);
@@ -247,12 +261,13 @@ export function placed(img: { width: number; height: number }, fit: ConvFit, are
  *  drawn (0 to 1; under a half: it is see-through), and its light is the mean of that. Kept for the picture's next
  *  conversion. */
 function fitted(img: Rgba, fit: ConvFit, area: ConvArea | null, fr: ConvFrame, clear: ConvClear | null): Fitted {
-  const p = convArea(img, area), id = [fit, p.x, p.y, p.w, p.h, img.width, img.height, fr.w, fr.h, fr.left, fr.ax, fr.ay, fr.grid, clear ? `${clear.key}/${clear.near}` : '-'].join('|'), was = fits.get(img.data);
+  const p = convArea(img, area), id = [fit, p.x, p.y, p.w, p.h, img.width, img.height, fr.w, fr.h, fr.left, fr.ax, fr.ay, fr.grid, fr.free ? JSON.stringify(fr.free) : '', clear ? `${clear.key}/${clear.near}` : '-'].join('|'), was = fits.get(img.data);
   if (was && was.key === id) return was;
   const out = new Float32Array(fr.w * fr.h * 3), cover = clear ? new Float32Array(fr.w * fr.h) : null, { ax, ay } = fr, iw = Math.max(1, img.width);
   const { sx, sy, sw, sh, dx, dy, dw, dh } = placed(img, fit, area, fr);
   const kx = sw / dw, ky = sh / dh, d = img.data, ex = p.x + p.w, ey = p.y + p.h, full = ax * kx * ay * ky;
-  const rect: Rect = { x0: Math.floor(dx / ax), y0: Math.floor(dy / ay), x1: Math.ceil((dx + dw) / ax), y1: Math.ceil((dy + dh) / ay) };
+  // (what lies past the frame's edges is not drawn)
+  const inside = (v: number, n: number) => Math.max(0, Math.min(n, v)), rect: Rect = { x0: inside(Math.floor(dx / ax), fr.w), y0: inside(Math.floor(dy / ay), fr.h), x1: inside(Math.ceil((dx + dw) / ax), fr.w), y1: inside(Math.ceil((dy + dh) / ay), fr.h) };
   const key = clear?.key ?? null, k0 = key ? key[0] : 0, k1 = key ? key[1] : 0, k2 = key ? key[2] : 0, far = key ? Math.pow(Math.min(1, Math.max(0, clear!.near)) * RGB_FAR, 2) : -1;
   for (let y = rect.y0; y < rect.y1; y++) {
     const v0 = sy + (Math.max(dy, y * ay) - dy) * ky, v1 = Math.min(ey, sy + (Math.min(dy + dh, (y + 1) * ay) - dy) * ky), ya = Math.max(p.y, Math.floor(v0)), yb = Math.min(ey, Math.ceil(v1));
@@ -595,7 +610,7 @@ function cellPx(w: number, cx: number, cy: number, cw: number, from = 0, rows = 
 /** the colours of a frame: a set for each cell (`lines` false) or for each raster line of each cell, in the order the
  *  bitmap's bits name them (multicolour: background, screen high, screen low, colour RAM; hires: screen low, screen
  *  high); a cell that is not drawn has the background alone. `cost`: what the frame costs drawn with them */
-interface Solved { sets: number[][]; lines: boolean; cost: number }
+export interface Solved { sets: number[][]; lines: boolean; cost: number }
 
 /** the first column a mode draws */
 const firstCol = (mode: ConvMode): number => (CONV_MODES[mode].bug ? BUG : 0);
@@ -605,7 +620,7 @@ const fliRun = (cy: number, y: number): number => (cy === 24 && y === 4 ? 4 : 1)
 
 /** A frame's colours, for the layer and what its pixels cost. `bg`: the background (the multicolour modes); `given`:
  *  the colours another frame has set (colour RAM in ifli, every cell's set in mci) */
-function solve(c: Ctx, mode: ConvMode, l: Layer, pc: Float32Array, bg: number, given?: Solved): Solved {
+export function solve(c: Ctx, mode: ConvMode, l: Layer, pc: Float32Array, bg: number, given?: Solved): Solved {
   const wide = CONV_MODES[mode].wide, cw = wide ? 4 : 8, first = firstCol(mode), fli = mode === 'fli' || mode === 'ifli', sets: number[][] = [];
   let cost = 0;
   if (mode === 'mci' && given) return given;
@@ -647,7 +662,7 @@ function solve(c: Ctx, mode: ConvMode, l: Layer, pc: Float32Array, bg: number, g
 
 /** for each pixel of a frame's layer, the number of its set in a Solved */
 const setMaps = new Map<string, Int32Array>();
-function setMap(wide: boolean, lines: boolean): Int32Array {
+export function setMap(wide: boolean, lines: boolean): Int32Array {
   const key = `${wide}|${lines}`, was = setMaps.get(key);
   if (was) return was;
   const w = wide ? 160 : 320, m = new Int32Array(w * H);
@@ -658,7 +673,7 @@ function setMap(wide: boolean, lines: boolean): Int32Array {
 
 /** a frame as the C64 has it: the bitmap and the screens of the colours chosen, colour RAM of the multicolour modes */
 interface Frame { bitmap: Uint8Array; screens: Uint8Array[]; color: Uint8Array }
-function frameOf(mode: ConvMode, s: Solved, idx: Uint8Array): Frame {
+export function frameOf(mode: ConvMode, s: Solved, idx: Uint8Array): Frame {
   const wide = CONV_MODES[mode].wide, w = wide ? 160 : 320, map = setMap(wide, s.lines), first = firstCol(mode);
   const bitmap = new Uint8Array(8000), screens = Array.from({ length: s.lines ? 8 : 1 }, () => new Uint8Array(1000)), color = new Uint8Array(1000);
   for (let y = 0; y < H; y++) for (let x = 0; x < w; x++) {
@@ -722,7 +737,7 @@ export function convAim(img: Rgba, opts: Partial<ConvOptions> = {}): Rgba {
 
 /** a frame's layer of the screen `S` (320 × 200 pixels of light): the screen itself, or 160 pixels two wide, each the
  *  mean of its two (`shift` 1: of the frame a pixel to the right, whose last pixel has its right half off the screen) */
-function layerOf(S: Float32Array, wide: boolean, shift: number): Layer {
+export function layerOf(S: Float32Array, wide: boolean, shift: number): Layer {
   if (!wide) return { w: W, h: H, t: S };
   const t = new Float32Array(160 * H * 3);
   for (let y = 0; y < H; y++) for (let x = 0; x < 160; x++) {
@@ -780,7 +795,7 @@ export function hasClear(a: Aimed, w: number): boolean {
 }
 
 /** the backgrounds worth trying: the colours most pixels are nearest, four at most */
-function backgrounds(c: Ctx, pc: Float32Array, n: number): number[] {
+export function backgrounds(c: Ctx, pc: Float32Array, n: number): number[] {
   const count = new Array<number>(16).fill(0);
   for (let i = 0; i < n; i++) { let best = c.allowed[0]; for (const k of c.allowed) if (pc[i * 16 + k] < pc[i * 16 + best]) best = k; count[best]++; }
   return c.allowed.filter(k => count[k] > 0).sort((a, b) => count[b] - count[a] || a - b).slice(0, 4);
