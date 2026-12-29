@@ -66,10 +66,13 @@ test('graphics moved in memory: where the VIC can show them, its registers, the 
     // (the editor has only the lines in view)
     await page.locator('.scr-editor .inputarea').focus();
     await page.keyboard.press('Control+Home');
-    for (let i = 0; i < 12 && !await row.isVisible(); i++) { await page.keyboard.press('PageDown'); await page.waitForTimeout(80); }
+    // (it is drawn a moment after the key: a row still there from before is about to go)
+    await expect(page.locator('.scr-editor .view-line', { hasText: 'BasicUpstart2' })).toBeVisible();
+    for (let i = 0; i < 12 && !await row.isVisible(); i++) { await page.keyboard.press('PageDown'); await row.waitFor({ timeout: 300 }).catch(() => { /* it is further down */ }); }
     await row.click();
     const rail = page.getByRole('button', { name: 'Inspector', exact: true }), button = page.getByRole('button', { name: 'Move in memory…' });
-    if (!await button.isVisible() && await rail.isVisible()) await rail.click();
+    // (the click in the code folds an open inspector in: its button is there till then)
+    if (await rail.isVisible()) { await expect(rail).not.toHaveClass(/\bon\b/); await rail.click(); }
     await button.click();
   };
 
