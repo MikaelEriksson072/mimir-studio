@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { instrumentText, newInstrument, newSong, readInstrument, readSong, songText, analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
+import { writeGfxPic, type GfxPic, instrumentText, newInstrument, newSong, readInstrument, readSong, songText, analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { findC64Roms, findKickAssJar, writeVfs } from '@mimir/core/node';
 import { CHANNELS } from '../shared/ipc';
 import { assertEntryName, PathPolicy } from '../electron/main/paths';
@@ -688,6 +688,9 @@ describe('schemas', () => {
     expect(fileSaveSchema.safeParse({ name: 'song.mtrk', bytes: Uint8Array.of(0x7b), from: 'tracker', to: 'C:\music\song.mtrk' }).success).toBe(true);
     expect(fileSaveSchema.safeParse({ name: 'song.wav', bytes: new Uint8Array(5_000_000), from: 'tracker' }).success).toBe(true);
     expect(fileSaveSchema.safeParse({ name: 'big.bin', bytes: new Uint8Array(5_000_000) }).success).toBe(false);
+    // (files that go with it: an extension each, and no more than a C64's memory)
+    const beside = (ext: string, n: number, more = {}) => fileSaveSchema.safeParse({ name: 'cat.64c', bytes: Uint8Array.of(1), beside: [{ ext, bytes: new Uint8Array(n) }], ...more }).success;
+    expect([beside('scr', 1000), beside('../x', 1000), beside('a\\b', 1), beside('scr', 0), beside('scr', 0x10001), beside('scr', 1, { from: 'tracker' })]).toEqual([true, false, false, false, false, false]);
     expect([{ from: 'tracker' }, {}].map(x => fileSaveSchema.safeParse({ name: 'set.wav', bytes: Uint8Array.of(1), more: true, ...x }).success)).toEqual([true, false]);
     expect(filePickSchema.safeParse({ from: 'tracker' }).success).toBe(true);
     // files a script asks for (gui.openFile): nothing said is any file; a kind of file is letters and digits, or *
@@ -1398,6 +1401,23 @@ describe('the library (spec 10.6)', () => {
     expect(r.failed).toEqual([{ name: 'Bad', problem: 'Not a SIDs file: not a PSID or RSID file' }]);
     expect(r.listing.items.map(i => i.name).sort()).toEqual(['Again', 'Hero', 'Tune']);
     expect(r.listing.items.find(i => i.name === 'Hero')).toMatchObject({ from: { text: '', file: 'Hero.bin' } });
+  });
+
+  it('keeps a picture of characters or sprites as one file of Mimir\'s own, with its picture, when it is renamed too', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir);
+    const pic = (color: number): GfxPic => ({ kind: 'chars', pic: { mode: 'hires', cols: 2, rows: 1, chars: new Uint8Array(16).fill(0x3c), screen: Uint8Array.of(0, 1), color: Uint8Array.of(color, 5), bgs: new Uint8Array(4) } });
+    const mat: GfxPic = { kind: 'sprites', mat: { cols: 1, rows: 1, hires: 1, multi: 1, wide: false, tall: true, sprites: new Uint8Array(128).fill(0x81), mc: Uint8Array.of(2, 3), bg: 6 } };
+    const add = (p: GfxPic, stem: string) => lib.add({ kind: p.kind, stem, bytes: writeGfxPic(p), entry: { name: stem } });
+    const cat = (await add(pic(3), 'Cat')).item, dog = (await add(pic(4), 'Dog')).item, hero = (await add(mat, 'Hero')).item;
+    expect([cat, dog, hero].map(i => [i.file, i.mc, i.pic])).toEqual([['Cat.mchr', false, pic(3)], ['Dog.mchr', false, pic(4)], ['Hero.mspr', false, mat]]);
+    expect(readFileSync(join(dir, 'Sprites', 'Hero.mspr'))).toEqual(Buffer.from(writeGfxPic(mat)));
+    // one renamed here and one by hand: the names they were given stay
+    expect((await lib.update({ kind: 'chars', file: 'Cat.mchr', name: 'Cat', stem: 'Tiger' })).item).toMatchObject({ file: 'Tiger.mchr', name: 'Cat', pic: pic(3) });
+    renameSync(join(dir, 'Chars', 'Dog.mchr'), join(dir, 'Chars', 'Wolf.mchr'));
+    expect((await lib.list()).items.filter(i => i.kind === 'chars').map(i => [i.file, i.name, i.own])).toEqual([['Tiger.mchr', 'Cat', undefined], ['Wolf.mchr', 'Dog', undefined]]);
+    // library.json has no picture in it
+    expect(readFileSync(join(dir, 'library.json'), 'utf8')).not.toMatch(/"(pic|data|screen)"/);
+    await expect(lib.add({ kind: 'sprites', stem: 'X', bytes: writeGfxPic(pic(1)), entry: { name: 'X' } })).rejects.toThrow('a picture of characters, not of sprites');
   });
 
   it('keeps the playlists of its SIDs in playlists.json: they follow a .sid that is renamed, and lose one moved to the Recycle Bin', async () => {

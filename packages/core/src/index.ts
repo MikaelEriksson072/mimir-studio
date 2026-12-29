@@ -160,6 +160,7 @@ export {
 export { BORDERED, borderOpen, borderPlan, borderZones, WHOLE_TOP, wholeZone, zoneHigh, zoneSprite, type BorderLayers, type BorderShape, type BorderStrip, type BorderZone } from './c64/border-plan';
 export { borderProgram, borderSource } from './asm-border';
 export { charProgram, charSource, matCanShow, matProgram, matSource } from './asm-converted';
+export { GFX_PIC_EXT, gfxPicByRow, gfxPicBytes, gfxPicColors, gfxPicData, gfxPicKind, gfxPicMc, gfxPicNames, gfxPicOwn, gfxPicRuns, isGfxPic, readGfxPic, writeGfxPic, type GfxPic, type GfxPicParts } from './gfx-pic';
 export type { ShowOptions } from './asm-show';
 export { decodePicture, isPcPicture, PC_PICTURE_BROWSER, PC_PICTURE_EXT, PC_PICTURE_OWN, PC_PICTURE_SIDE } from './c64/picture-decode';
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';
@@ -273,7 +274,7 @@ export { splitArgs } from './util/args';
 export { safeStem, sourceStem } from './util/names';
 export { fileOffsetBases, offsetText } from './offsets';
 export { addPlaylist, addPlaylistTunes, LIBRARY_PLAYLISTS, movePlaylistTune, newPlaylistName, PLAYLIST_NAME_MAX, PLAYLIST_TUNES_MAX, PLAYLISTS_MAX, playlistName, playlistOf, playlistsFileChanged, playlistsFileRemoved, playlistsJson, playlistsNow, readPlaylists, removePlaylist, removePlaylistTune, renamePlaylist, type LibraryPlaylist, type PlaylistTune } from './library';
-export { charsetFile, fileStem, isLibraryFileName, isLibraryFolderName, isLibraryTracker, LIBRARY_INS_FOLDERS, LIBRARY_SONG_MAX_BYTES, LIBRARY_UNSORTED, libraryFolderName, libraryFolderOf, libraryFolderOrder, libraryPlace, trackerFileNamed, LIBRARY_EXT, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, LIBRARY_MAX_BYTES, LIBRARY_SNAPSHOT_MAX_BYTES, libraryMaxBytes, LIBRARY_READS, libraryHash, libraryIndexJson, libraryItems, libraryRange, librarySourceText, libraryStem, readLibraryFile, readLibraryIndex, safeFileName, sidWithTexts, spriteFile, tidyLibraryMedia, tidyLibraryTable, LIBRARY_ROW_MAX, uniqueLibraryName, type LibraryMedia, type LibraryColors, type LibraryDigi, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind, type LibrarySource } from './library';
+export { charsetFile, fileStem, isLibraryFileName, isLibraryFolderName, isLibraryTracker, LIBRARY_INS_FOLDERS, LIBRARY_SONG_MAX_BYTES, LIBRARY_UNSORTED, libraryFolderName, libraryFolderOf, libraryFolderOrder, libraryPlace, trackerFileNamed, LIBRARY_EXT, libraryExt, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, LIBRARY_MAX_BYTES, LIBRARY_SNAPSHOT_MAX_BYTES, libraryMaxBytes, LIBRARY_READS, libraryHash, libraryItemHash, libraryIndexJson, libraryItems, libraryRange, librarySourceText, libraryStem, readLibraryFile, readLibraryIndex, safeFileName, sidWithTexts, spriteFile, tidyLibraryMedia, tidyLibraryTable, LIBRARY_ROW_MAX, uniqueLibraryName, type LibraryMedia, type LibraryColors, type LibraryDigi, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind, type LibrarySource } from './library';
 export { LIBRARY_IMPORT_EXT, libraryImport, libraryImportKinds, type LibraryImport } from './library-import';
 export { isLibraryTable, libraryColourRows, libraryTableBlock, libraryTableText, libraryTableValues, lohiWords, looksLikeColours, type LibraryTable, type LibraryTableKind } from './library-tables';
 export * from './tracker';

@@ -532,6 +532,28 @@ Music gets the labels `<name>_init` and `<name>_play`. The dialog says when a tu
 with samples it is `jsr mysong.location` and `jsr mysong.location + 3`. A picture gives up to four blocks: the bitmap,
 its screen (`<name>_screen`) and, in multicolour, its colours (`<name>_colors`) and background (`<name>_bg`).
 
+**A picture of characters or of sprites** from [the library](05-graphics-memory-library.md#pictures-of-characters-and-of-sprites)
+goes in with its colours, each part a block with a label. Under **Goes in** you can leave out the screen and the colours, or
+take one layer of the sprites.
+
+| Label | Characters |
+|---|---|
+| `<name>` | the charset |
+| `<name>_screen` | the screen's codes, for `$0400` |
+| `<name>_screen_colors` | the colour of each cell, for `$D800` |
+| `<name>_screen_background`, `_screen_bg1`–`_screen_bg3` | the numbers for `$D021`–`$D024`, those the mode has |
+| `<name>_cols`, `<name>_rows` | the size, when it is not 40 × 25 |
+
+| Label | Sprites |
+|---|---|
+| `<name>` | the sprites, layer after layer from the front, row by row |
+| `<name>_multi` | the first multicolour one, when there are hires ones before them |
+| `<name>_colors` | each sprite's own colour, for `$D027`–`$D02E` |
+| `<name>_mc1`, `<name>_mc2` | the numbers for `$D025` and `$D026`; when the rows have different ones, a table `<name>_shared` with two for each row |
+| `<name>_bg`, `<name>_cols`, `<name>_rows` | the background and the size |
+
+The [screen editor](11-screen-editor.md) opens `<name>_screen` with the picture's own characters when it is 40 across.
+
 **Made by a script:** for Sprites, Charset, Bitmap and Screen, the dialog starts with **Script**, the same as the
 inspector's [Script](#graphics-from-a-script) of a block that is in the source already. What you can choose for a
 block is the same in both places, and it looks the same.

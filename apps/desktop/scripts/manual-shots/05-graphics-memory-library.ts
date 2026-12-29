@@ -6,6 +6,7 @@ import { graphicsTab } from './common';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { button, goTo, tab, type Shot } from '../manual-shots';
+import { balloons, conv, convert, prepare, sunset } from './12-file-manager';
 
 /** the editor with room: the inspector folded in at the right edge, the bottom panel closed */
 const roomy = { 'kr.inspector': '"auto"', 'kr.bottomPanel': 'false' };
@@ -150,6 +151,42 @@ export const SHOTS: Shot[] = [
       page => page.locator('.lib-card.on'),
       page => page.locator('.lib-show'),
       page => page.locator('.lib-kv'),
+    ],
+  },
+  {
+    name: 'lib-chars-picture',
+    storage: roomy,
+    prepare: dirs => {
+      prepare(dirs);
+      writeFileSync(join(dirs.work, 'balloons.png'), balloons());
+      writeFileSync(join(dirs.work, 'sunset.png'), sunset());
+    },
+    setup: async ctx => {
+      const { page } = ctx;
+      for (const name of ['balloons', 'sunset']) {
+        await convert(ctx, `${name}.png`, 'Chars');
+        await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
+        await page.locator('.toast', { hasText: `${name}.mchr` }).waitFor({ timeout: 20_000 });
+        await conv(page).getByRole('button', { name: 'Close', exact: true }).click();
+        await page.keyboard.press('Escape');
+        await conv(page).waitFor({ state: 'hidden' });
+      }
+      await tab(page, 'Library').click();
+      await page.getByRole('tablist', { name: 'Kinds' }).getByRole('tab', { name: /^Chars/ }).click();
+      await page.locator('.lib-card').filter({ hasText: 'sunset' }).click();
+      const big = page.locator('canvas.lib-big-pic'), box = (await big.boundingBox())!;
+      await page.getByLabel('What it is exported as').selectOption('set');
+      await big.click({ position: { x: box.width * (17.5 / 40), y: box.height * (11.5 / 25) } });
+      await page.mouse.move(4, 400);
+      await page.locator('.toast').first().waitFor({ state: 'detached', timeout: 20_000 }).catch(() => undefined);
+    },
+    area: page => main(page),
+    pad: 0,
+    callouts: [
+      page => button(page, 'Export…'),
+      page => page.getByRole('radiogroup', { name: 'What is shown' }),
+      page => page.locator('.lib-show .lib-pick'),
+      page => page.locator('.lib-show .lib-swatch').first(),
     ],
   },
   {

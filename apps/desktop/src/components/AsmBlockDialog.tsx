@@ -24,12 +24,13 @@
  * this one: the place is chosen in a map of the memory, music is moved there as it goes in, and graphics have the places
  * the VIC can show them from and its registers there. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { asmInsertAt, isAsmGfxKind, type AsmGfxKind, ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, COLORTABLE_JS, COLORTABLE_SCRIPT, COLOR_TABLE_DEFAULTS, asmColorTableBlock, colorByte, colorTableFrames, colorTableLabels, colortableFits, h2, type ColorTable, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, asmGfxSeries, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptMoves, gfxScriptStarter, gfxSourceInput, gfxSourceValue, blockRunKey, scriptBlockFinish, scriptBlockPrepare, scriptBlockRoom, scriptBlockRun, scriptBlockSeries, scriptBlockSpec, scriptReadsRoom, type AsmScriptBlock, type BlockInputInfo, type BlockStep, type GfxScriptGives, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
+import { gfxPicBytes, gfxPicNames, type GfxPic, type GfxPicParts, asmInsertAt, isAsmGfxKind, type AsmGfxKind, ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_CURVE_SHAPES, BLOCK_GFX, COLORTABLE_JS, COLORTABLE_SCRIPT, COLOR_TABLE_DEFAULTS, asmColorTableBlock, colorByte, colorTableFrames, colorTableLabels, colortableFits, h2, type ColorTable, JS_TEMPLATES, PY_TEMPLATES, TEXT_ENCODINGS, WAVEFORM_SCRIPT, asmWaveformBlock, asmGfxSeries, gfxOutputs, gfxScriptFits, gfxScriptGives, gfxScriptMoves, gfxScriptStarter, gfxSourceInput, gfxSourceValue, blockRunKey, scriptBlockFinish, scriptBlockPrepare, scriptBlockRoom, scriptBlockRun, scriptBlockSeries, scriptBlockSpec, scriptReadsRoom, type AsmScriptBlock, type BlockInputInfo, type BlockStep, type GfxScriptGives, scriptName, waveformFits, type BlockGfx, type BlockScript, type ScriptBlockJob, asmBlockBytes, asmBlockText, asmCurve, asmCurveText, asmLabel, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypedTexts, asmValues, h4, libraryLabel, parsePsid, pictureFromData, writePicture, type AsmBlockKind, type AsmBlockRequest, type AsmCurve, type AsmCurveShape, type AsmDataAs, type AsmTextEnd, type LibraryItem, type ScriptLang, type TextEncoding } from '@mimir/core';
 import type { AsmPickDataResult } from '../../shared/ipc';
 import { tuneSidsText } from '../lib/c64-sids';
 import { graphPaths, graphValueText, graphWidth, seriesOf } from '../lib/datagraph';
 import { Icon } from '../lib/icons';
 import { itemWhat, LIB_COLORS, libraryOrder } from '../lib/library';
+import { picViews } from '../lib/gfxpic';
 import { cx, errorText, fmtBytes } from '../lib/util';
 import { relPath } from '../../shared/projects';
 import { sameRef, useLibrary, type LibraryRef } from '../store/library';
@@ -178,6 +179,10 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const ofKind = useMemo(() => libItems.filter(i => (i.kind === info.library && !i.conv) || (kind === 'table' && i.kind === 'colours')), [libItems, info.library, kind]);
   const [from, setFrom] = useState<From>(p.lib ? 'library' : p.kind === 'text' ? 'typed' : p.kind === 'table' ? 'curve' : 'empty');
   const [libSel, setLibSel] = useState<LibraryItem | null>(startItem);
+  // a picture of characters or sprites of the library (gfx-pic.ts): its charset, or its sprites, without the rest, and the
+  // layer of its sprites (null: all)
+  const [picAlone, setPicAlone] = useState(false);
+  const [picLayer, setPicLayer] = useState<number | null>(null);
   const [picked, setPicked] = useState<AsmPickDataResult | null>(null);
   const [pickError, setPickError] = useState<string | null>(null);
   const [count, setCount] = useState(String(EMPTY_COUNT[kind]));
@@ -265,7 +270,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   /** an item of the library chosen: a table is written as the library says it is (bytes, words, low/high tables), a
    *  colour table marked as colours, in lines of its rows */
   const chooseLib = (i: LibraryItem) => {
-    setLibSel(i);
+    setLibSel(i); setPicLayer(null);
     if (!isLibraryTable(i.kind)) return;
     const b = libraryTableBlock(i);
     setShapeState(b.as ?? 'bytes'); setColours(!!b.colours);
@@ -289,6 +294,9 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     return { shape: curve.shape, count: /^\s*\d+\s*$/.test(curve.count) ? Number(curve.count) : NaN, low: int(curve.low), high: int(curve.high), waves: /^\s*\d+(\.\d+)?\s*$/.test(curve.waves) ? Number(curve.waves) : NaN };
   }, [curve]);
 
+  /** the picture of characters or sprites that goes in, and what of it: a script that makes or moves the block's graphics
+   *  has them alone, a charset or sprites as any other */
+  const pic = useMemo((): { of: GfxPic; parts: GfxPicParts } | null => (fromNow === 'library' && !gfxPicked && libSel?.pic ? { of: libSel.pic, parts: { layer: picLayer, alone: picAlone } } : null), [fromNow, gfxPicked, libSel, picLayer, picAlone]);
   /** the block's bytes, what they are, and where a file of them is (or why there are none yet) */
   const srcMade = useMemo((): { bytes: Uint8Array; picture?: boolean; mc?: boolean; label: string; inside?: { path: string; offset: number }; fileName?: string; what: string; values?: string[]; note?: string; texts?: Uint8Array[]; raw?: number[]; colorFrames?: number[][]; auto?: number } | { problem: string } | null => {
     // (a script that makes its own: a byte, a character, till it has run)
@@ -344,7 +352,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     }
     if (fromNow === 'library') {
       if (!libSel) return null;
-      return { bytes: libSel.data, picture: kind === 'bitmap', mc: libSel.mc, label: libraryLabel(libSel.name), fileName: libSel.file, what: `${libSel.name} from the library` };
+      return { bytes: pic ? gfxPicBytes(pic.of, pic.parts) : libSel.data, picture: kind === 'bitmap', mc: libSel.mc, label: libraryLabel(libSel.name), fileName: libSel.file, what: `${libSel.name} from the library` };
     }
     if (fromNow === 'file') {
       if (!picked) return null;
@@ -358,7 +366,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     if (kind === 'music') return null;
     const len = kind === 'sprite' ? n * 64 : kind === 'charset' ? n * 8 : kind === 'bitmap' ? 8000 : kind === 'screen' ? 1000 : shapeNow === 'bytes' ? n : Math.min(n * 2, 0x10000);
     return { bytes: new Uint8Array(len).fill(kind === 'screen' ? 0x20 : 0), label: kind === 'sprite' ? 'sprite' : kind === 'charset' ? 'charset' : kind === 'bitmap' ? 'bitmap' : kind === 'screen' ? 'screen' : tabName, what: 'empty' };
-  }, [from, fromNow, drawer, isCurve, isColors, shapeNow, libSel, picked, kind, count, shape, tabName, valuesText, seq, typed, textEnc, textEnd, breaks, fillValue, curveNow, p.lang, colorTab]);
+  }, [from, fromNow, drawer, isCurve, isColors, shapeNow, libSel, picked, kind, count, shape, tabName, valuesText, seq, typed, textEnc, textEnd, breaks, fillValue, curveNow, p.lang, colorTab, pic]);
   // music moved to another place than the one it is made for (AsmMusicPlace): its bytes are then the moved tune's, a copy
   // of its own
   const [moving, setMoving] = useState(false), tune = kind === 'music' && srcMade && !('problem' in srcMade) ? srcMade : null;
@@ -419,12 +427,12 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
   const lohi = isData && shapeNow === 'lohi';
   // (a colour table's block names its constants after it too: name_size, name_count)
   const colorsByScript = isColors && as === 'script' && !!p.script && !gfxNow;
-  const taken = (n: string) => (lohi ? [`${n}_lo`, `${n}_hi`] : colorsByScript ? Object.values(colorTableLabels(colorTab.effect, n)) : [n]).find(x => p.names.has(x)) ?? null;
+  const taken = (n: string) => (lohi ? [`${n}_lo`, `${n}_hi`] : colorsByScript ? Object.values(colorTableLabels(colorTab.effect, n)) : pic ? gfxPicNames(pic.of, pic.parts, n) : [n]).find(x => p.names.has(x)) ?? null;
   const unique = (base: string) => { let n = base, i = 2; while (taken(n)) n = `${base}_${i++}`; return n; };
   // (a block a script makes is named for what it makes, the animation; one that moves graphics of the library or a file
   //  keeps their name)
   const baseLabel = ok ? (gfxNow && (drawer || (gfx && fromNow === 'empty')) ? asmLabel(gfxNow.base) || ok.label : ok.label) : null;
-  useEffect(() => { if (!named) setName(baseLabel ? unique(baseLabel) : ''); }, [baseLabel, lohi, colorsByScript, colorTab.effect === 'none']); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!named) setName(baseLabel ? unique(baseLabel) : ''); }, [baseLabel, lohi, colorsByScript, colorTab.effect === 'none', pic]); // eslint-disable-line react-hooks/exhaustive-deps
   const drawMc = mc ?? ok?.mc ?? false;
   const label = name.trim();
   const labelProblem = !label ? 'a block needs a name' : asmLabel(label) !== label ? 'letters, digits and _ only, not a digit first or a mnemonic' : taken(label) ? (lohi || taken(label) !== label ? `the program has the name ${taken(label)} already` : 'the program has that name already') : null;
@@ -478,19 +486,19 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
     if (ok.inside) return { path: ok.inside.path, bytes: null, offset: ok.inside.offset, whole: picked?.bytes ?? null };
     const base = asmLabel(label || ok.label);
     const koala = kind === 'bitmap' && ok.picture && drawMc;
-    const ext = koala ? 'kla' : info.ext, data = koala ? writePicture('koala', pictureFromData(ok.bytes, true)) : ok.bytes;
+    const ext = koala ? 'kla' : pic && !pic.parts.alone ? 'bin' : info.ext, data = koala ? writePicture('koala', pictureFromData(ok.bytes, true)) : ok.bytes;
     const folder = [dirOf(p.source), info.folder].filter(Boolean).join('/');
     let path = `${folder}/${base}.${ext}`, i = 2;
     while (p.paths.has(path)) path = `${folder}/${base}_${i++}.${ext}`;
     return { path, bytes: data, offset: koala ? 2 : 0, whole: data };
-  }, [ok, picked, asFile, label, kind, drawMc, info, p.source, p.paths]);
+  }, [ok, picked, asFile, label, kind, drawMc, info, p.source, p.paths, pic]);
 
   /** Colours can be ticked: data or a table of bytes that is no curve and no colour table (that one says it itself) */
   const coloursCan = isData && shapeNow === 'bytes' && !isColors && !isCurve, coloursOn = coloursCan && colours;
   const req = useMemo((): AsmBlockRequest | null => {
     if (!ok || !label) return null;
     return {
-      kind, lang: p.lang, name: label, bytes: ok.bytes, picture: !!ok.picture, mc: info.mc ? drawMc : null, at: kind === 'music' ? null : at,
+      kind, lang: p.lang, name: label, bytes: ok.bytes, picture: !!ok.picture, ...(pic ? { pic } : {}), mc: info.mc ? drawMc : null, at: kind === 'music' ? null : at,
       file: filePlan ? { path: relPath(dirOf(p.source), filePlan.path), offset: filePlan.offset } : null,
       ...(isTabular(kind) ? { as: shapeNow, values: ok.values ?? null, note: ok.note ?? null } : {}),
       // (a colour table's frames a line each, 64 colours a line at most)
@@ -499,7 +507,7 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
       ...(asFormula ? { formula: curveNow } : {}),
       ...(kind === 'text' ? { enc: textEnc, end: textEnd, texts: ok.texts ?? null, encBefore: p.encBefore ?? null } : {}),
     };
-  }, [ok, label, kind, p.lang, info.mc, drawMc, at, filePlan, p.source, shapeNow, textEnc, textEnd, p.encBefore, asFormula, curveNow, isColors, coloursOn, libRows]);
+  }, [ok, label, kind, p.lang, info.mc, drawMc, at, filePlan, p.source, shapeNow, textEnc, textEnd, p.encBefore, asFormula, curveNow, isColors, coloursOn, libRows, pic]);
   const text = useMemo(() => { if (!req) return null; try { return asmBlockText(req); } catch (e) { return { problem: errorText(e) }; } }, [req]);
   // the frames the chosen script makes, before the block is in the source: the script run with the inputs as they are
   // read (a moment after the last key, as the block's run gives them), one that moves graphics given the block's bytes
@@ -608,6 +616,8 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
 
   /** the bytes graphics take where they go: what a script makes when it has made it, a picture with its screen and colours */
   const placeSize = gfxNow && gfx && preview && 'gives' in preview && preview.key === gfxChain && preview.gives.bytes.length ? preview.gives.bytes.length : ok?.picture ? (drawMc ? 10000 : 9000) : ok?.bytes.length ?? 0;
+  /** those of them the VIC reads: not the screen and the colours after a picture's charset or sprites */
+  const vicSize = pic ? gfxPicBytes(pic.of, { ...pic.parts, alone: true }).length : placeSize;
 
   // Insert at…: the program with the block at the place that is chosen
   const waits = !!gfxNow && gfx != null && !!pvWant && !pvShown;
@@ -825,10 +835,17 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
             : ofKind.map(i => (
               <div key={`${i.kind}/${i.file}`} role="option" aria-selected={!!libSel && sameRef(libSel, i)} className={cx('lib-row', libSel && sameRef(libSel, i) && 'on')} onClick={() => chooseLib(i)} title={i.file}>
                 <div className="lib-row-pic">{i.kind === 'sid' ? <Icon name="music" size={18} />
-                  : <LibraryThumb item={i} mc={!!i.mc} colors={i.colors ?? LIB_COLORS} per={i.kind === 'chars' ? 8 : i.kind === 'bitmaps' ? 1 : 2} count={i.kind === 'chars' ? 16 : 2} scale={1} max={48} />}</div>
-                <div className="lib-row-meta"><div className="lib-row-name">{i.name}</div><div className="muted small">{isLibraryTable(i.kind) ? itemWhat(i) : `${fmtBytes(i.data.length)}${i.mc ? ' · multicolour' : ''}`}</div></div>
+                  : <LibraryThumb item={i} mc={!!i.mc} colors={i.colors ?? LIB_COLORS} per={i.kind === 'chars' ? 8 : i.kind === 'bitmaps' ? 1 : 2} count={i.kind === 'chars' ? 16 : 2} scale={1} max={48} maxHigh={i.pic ? 48 : undefined} />}</div>
+                <div className="lib-row-meta"><div className="lib-row-name">{i.name}</div><div className="muted small">{isLibraryTable(i.kind) || i.pic ? itemWhat(i) : `${fmtBytes(i.data.length)}${i.mc ? ' · multicolour' : ''}`}</div></div>
               </div>
             ))}
+        </div>}
+        {pic && <div className="ab-row ab-pic" role="group" aria-label="What of the picture">
+          <span className="ab-head">Goes in</span>
+          {pic.of.kind === 'sprites' && picViews(pic.of).length > 1 && <label className="gfxv-field small">Layer <select aria-label="Layer" value={picLayer ?? 'all'} onChange={e => setPicLayer(e.target.value === 'all' ? null : +e.target.value)}>
+            <option value="all">All of them</option>{picViews(pic.of).filter(v => v.view !== 'all').map(v => <option key={v.view} value={v.view} title={v.title}>{v.label}</option>)}</select></label>}
+          <label className="check" title={pic.of.kind === 'chars' ? 'The screen\'s codes and the colour of each cell as blocks of their own after the charset, and the colours it shares as names: the program copies them to the screen ($0400) and to colour RAM ($d800)' : 'Each sprite\'s own colour ($d027–$d02e) as a block of its own after the sprites, and the two they share ($d025, $d026) for each row, or as names where all rows have the same'}>
+            <input type="checkbox" checked={!picAlone} onChange={e => setPicAlone(!e.target.checked)} /><span>{pic.of.kind === 'chars' ? 'Its screen and its colours with the charset' : 'Their colours with them'}</span></label>
         </div>}
         {libRows && <>
           <ColorFramesPreview frames={libRows} />
@@ -847,17 +864,17 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
             <input className="mono ab-num" aria-label="How many" value={count} spellCheck={false} onChange={e => setCount(e.target.value.replace(/[^\d]/g, ''))} /></label>
         </div>}
         {ok && kind !== 'music' && !drawer && <div className="ab-what">
-          {(kind === 'sprite' || kind === 'charset' || (kind === 'bitmap' && ok.picture)) && ok.bytes.some(v => v) && <LibraryThumb item={{ kind: kind === 'sprite' ? 'sprites' : kind === 'charset' ? 'chars' : 'bitmaps', data: ok.bytes }} mc={drawMc} colors={libSel?.colors ?? LIB_COLORS}
+          {(kind === 'sprite' || kind === 'charset' || (kind === 'bitmap' && ok.picture)) && ok.bytes.some(v => v) && <LibraryThumb item={{ kind: kind === 'sprite' ? 'sprites' : kind === 'charset' ? 'chars' : 'bitmaps', data: ok.bytes, ...(pic ? { pic: pic.of } : {}) }} view={pic ? (pic.of.kind === 'chars' ? (picAlone ? 'set' : 'all') : picLayer ?? 'all') : undefined} maxHigh={pic ? 200 : undefined} mc={drawMc} colors={libSel?.colors ?? LIB_COLORS}
             per={kind === 'charset' ? 32 : kind === 'bitmap' ? 1 : 8} count={kind === 'charset' ? 128 : 16} scale={kind === 'bitmap' ? 1 : 2} max={kind === 'bitmap' ? 240 : 300} />}
           {isCurve && ok.raw && <CurveGraph raw={ok.raw} bits={shape === 'bytes' ? 8 : 16} />}
           {kind === 'table' && fromNow === 'library' && !libRows && <CurveGraph raw={libraryTableValues({ data: ok.bytes, as: shape })} bits={shape === 'bytes' ? 8 : 16} />}
-          <span className="muted small" aria-label="What the block is">{isColors && ok.colorFrames ? colorWhat(ok.colorFrames, colorTab.effect, ok.bytes.length) : isCurve ? `${asmCurveText(curveNow)}${shape !== 'bytes' ? `; ${dataWhat(shape, curveNow.count, ok.bytes.length)}` : ''}` : isFill ? `${ok.bytes.length} byte${ok.bytes.length === 1 ? '' : 's'} of $${ok.bytes[0].toString(16).padStart(2, '0')}` : isText && ok.texts ? textWhat(ok.texts, ok.bytes.length) : isData && shape !== 'bytes' ? dataWhat(shape, ok.values?.length ?? Math.ceil(ok.bytes.length / 2), ok.bytes.length) : blockWhat(kind, ok.bytes.length, !!ok.picture)}</span>
+          <span className="muted small" aria-label="What the block is">{isColors && ok.colorFrames ? colorWhat(ok.colorFrames, colorTab.effect, ok.bytes.length) : isCurve ? `${asmCurveText(curveNow)}${shape !== 'bytes' ? `; ${dataWhat(shape, curveNow.count, ok.bytes.length)}` : ''}` : isFill ? `${ok.bytes.length} byte${ok.bytes.length === 1 ? '' : 's'} of $${ok.bytes[0].toString(16).padStart(2, '0')}` : isText && ok.texts ? textWhat(ok.texts, ok.bytes.length) : isData && shape !== 'bytes' ? dataWhat(shape, ok.values?.length ?? Math.ceil(ok.bytes.length / 2), ok.bytes.length) : pic ? picBlockWhat(pic, vicSize, ok.bytes.length) : blockWhat(kind, ok.bytes.length, !!ok.picture)}</span>
         </div>}
         {sid && <p className="small ab-sid mono">{sid.name || '(no name)'}{sid.author && sid.author !== '<?>' ? ` · ${sid.author}` : ''} · ${h4(sid.location)}-${h4(sid.location + sid.size - 1)} · init ${h4(sid.init)}{sid.play ? ` · play $${h4(sid.play)}` : ' · no play (it plays from its interrupt)'}{sid.sids.length > 1 ? ` · ${tuneSidsText(sid.sids)}` : ''}</p>}
         {sid && sid.sids.length > 1 && <p className="muted small">Run and Debug give Mimir's C64 and VICE those SIDs. In a C64 with one, its voices would be written over each other: <b>SID tune macro</b>, in Templates of Macros and code, plays the first SID's voices there.</p>}
         <div className="ab-grid">
           <label className="field"><span>Name (its label)</span><input aria-label="Name" className={cx('mono', labelProblem && label && 'bad')} value={name} spellCheck={false} onChange={e => { setName(e.target.value); setNamed(true); }} onKeyDown={e => { if (e.key === 'Enter') insert(); }} /></label>
-          {info.mc && !drawer && <label className="check ab-mc"><input type="checkbox" checked={drawMc} onChange={e => setMc(e.target.checked)} /><span>Multicolour</span></label>}
+          {info.mc && !drawer && !pic && <label className="check ab-mc"><input type="checkbox" checked={drawMc} onChange={e => setMc(e.target.checked)} /><span>Multicolour</span></label>}
           {coloursCan && <label className="check ab-mc" title="The bytes are the C64's colours: the mark gets the word colours, and they are drawn as colours in the editor and played in the Inspector (its Colours)"><input type="checkbox" aria-label="Colours" checked={colours} onChange={e => setColours(e.target.checked)} /><span>Colours<i className="c64-strip" aria-hidden="true" /></span></label>}
         </div>
         {!isText && !isFill && !drawer && !(gfx && gfxNow) && <div className="ab-row" role="radiogroup" aria-label="Written as">
@@ -910,11 +927,17 @@ export function AsmBlockDialog(p: AsmBlockDialogProps) {
       </div>
     </Modal>
     {moving && placed && ok && <AsmInsertAt name={`${kind === 'music' ? 'music' : GFX_THE[kind as AsmGfxKind].slice(4)} ${label}`} file={p.source} line={p.script?.at ?? null} lang={p.lang} parts={memory} shown={banks}
-      gfx={kind === 'music' ? null : { kind: kind as AsmGfxKind, size: placeSize, mc: info.mc ? drawMc : null }} music={kind === 'music' ? place : null}
+      gfx={kind === 'music' ? null : { kind: kind as AsmGfxKind, size: placeSize, vic: vicSize, mc: info.mc ? drawMc : null }} music={kind === 'music' ? place : null}
       about={gfxNow ? <>The script{gfxSteps.length ? 's' : ''} <span className="mono">{[gfxNow, ...gfxSteps.map(x => x.c)].map(c => c.name).join(' → ')}</span> write{gfxSteps.length ? '' : 's'} its lines there.</> : filePlan ? <>{filePlan.bytes ? 'A copy goes in' : 'It imports'} <span className="mono">{filePlan.path}</span>.</> : null}
       plan={planAt} dep={text} onInsert={(r, to) => { const b = textAt(to); if (b && 'text' in b) insert({ text: r.text, labelLine: b.labelLine }); }} onClose={closeAt} />}
   </>);
 }
+
+/** what goes in of a picture of characters or sprites: "211 chars, 1688 bytes, and their screen and colours, 2000 bytes" */
+const picBlockWhat = (p: { of: GfxPic; parts: GfxPicParts }, gfx: number, all: number): string => {
+  const n = gfx / (p.of.kind === 'chars' ? 8 : 64), one = p.of.kind === 'chars' ? 'char' : 'sprite';
+  return `${n} ${one}${n === 1 ? '' : 's'}, ${fmtBytes(gfx)}${all > gfx ? `, and ${p.of.kind === 'chars' ? 'the screen and its colours' : 'their colours'}, ${fmtBytes(all - gfx)}` : ''}`;
+};
 
 /** a script chosen in Insert block as its button says it (a template by its title, its name after it), with its inputs
  *  as their fields show them: what is typed as it is typed (the block reads it trimmed) */

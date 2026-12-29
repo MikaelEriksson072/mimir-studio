@@ -154,7 +154,9 @@ Under **Shown**:
 
 - **Grid** (`G`) — lines between the cells.
 - **Lower case** — draws the screen with the character ROM's lower case set (what Commodore+Shift switches to) instead
-  of the upper case and graphics set. It is greyed when the screen is drawn with a program's own character set.
+  of the upper case and graphics set. It is greyed when the screen is drawn with a program's own characters. A screen of the
+  source is, when it is called `<name>_screen` and `<name>` is a block marked `@block charset`, as a
+  [picture of characters](10-assembler.md#insert-block) from the library is.
 - **Mode** — how the characters are drawn:
 
 | Mode | What it is |

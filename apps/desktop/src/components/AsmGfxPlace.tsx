@@ -13,6 +13,8 @@ import { MemoryMap } from './MemoryMap';
 
 export interface AsmGfxPlaceProps {
   kind: AsmGfxKind; size: number; mc: boolean | null; lang: ScriptLang;
+  /** how many of its bytes the VIC reads (none said: all) */
+  vic?: number;
   /** the address as it is typed */
   text: string; onText: (t: string) => void;
   /** what the program has in memory, but the block; the VIC banks it selects */
@@ -21,9 +23,9 @@ export interface AsmGfxPlaceProps {
   now: SidSpan | null;
 }
 
-export function AsmGfxPlace({ kind, size, mc, lang, text, onText, parts, shown, now }: AsmGfxPlaceProps) {
-  const to = placeOf(text), rooms = useMemo(() => asmGfxRooms(kind, size, parts), [kind, size, parts]);
-  const spot = useMemo(() => (to != null ? gfxSpot(kind, size, to, parts) : null), [kind, size, to, parts]), moving = !now || to !== now.start, bad = !!spot?.problem;
+export function AsmGfxPlace({ kind, size, vic = size, mc, lang, text, onText, parts, shown, now }: AsmGfxPlaceProps) {
+  const to = placeOf(text), rooms = useMemo(() => asmGfxRooms(kind, size, parts, vic), [kind, size, parts, vic]);
+  const spot = useMemo(() => (to != null ? gfxSpot(kind, size, to, parts, vic) : null), [kind, size, to, parts, vic]), moving = !now || to !== now.start, bad = !!spot?.problem;
   const put = (a: Addr) => onText(`$${h4(a)}`), the = GFX_THE[kind], many = kind === 'sprite', the1 = the.replace('the ', '');
   return (
     <div className="agp"><div className="agp-in" style={kindStyle(kind)}>
@@ -50,15 +52,15 @@ export function AsmGfxPlace({ kind, size, mc, lang, text, onText, parts, shown, 
         {spot && !spot.problem && spot.notes.map(n => <p key={n} className="amp-say warn"><Icon name="warn" size={14} />{n}</p>)}
       </div>
       </div>
-      {to != null && spot && (!bad || !moving) ? <AsmVicTable kind={kind} size={size} at={to} mc={mc} lang={lang} parts={parts} shown={shown} />
+      {to != null && spot && (!bad || !moving) ? <AsmVicTable kind={kind} size={size} seen={vic} at={to} mc={mc} lang={lang} parts={parts} shown={shown} />
         : <section className="agp-vic" aria-label="How the VIC is set there"><div className="sec-sub">How the VIC and $01 are set</div><p className="muted small">Choose a place that is free, and the registers for it are here.</p></section>}
     </div></div>
   );
 }
 
 /** How the VIC and $01 are set to show a block at `at`: a register a row, for what it is shown with, and the lines */
-function AsmVicTable({ kind, size, at, mc, lang, parts, shown }: { kind: AsmGfxKind; size: number; at: Addr; mc: boolean | null; lang: ScriptLang; parts: readonly AsmMemoryPart[]; shown: readonly number[] }) {
-  const s = useMemo(() => asmVicSetup(kind, size, at, parts, mc), [kind, size, at, parts, mc]), [pick, setPick] = useState(0), [copied, setCopied] = useState(false);
+function AsmVicTable({ kind, size, seen, at, mc, lang, parts, shown }: { kind: AsmGfxKind; size: number; seen: number; at: Addr; mc: boolean | null; lang: ScriptLang; parts: readonly AsmMemoryPart[]; shown: readonly number[] }) {
+  const s = useMemo(() => asmVicSetup(kind, size, at, parts, mc, seen), [kind, size, at, parts, mc, seen]), [pick, setPick] = useState(0), [copied, setCopied] = useState(false);
   // (another bank has other screens)
   useEffect(() => setPick(0), [s.bank, kind]);
   const w = s.with[pick] ?? s.with[0] ?? null, code = asmVicCode(s, w, lang);

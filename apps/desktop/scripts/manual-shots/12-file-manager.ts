@@ -13,13 +13,13 @@ const files = (page: Page, which: 'Left' | 'Right'): Locator => win(page).getByR
 const row = (page: Page, which: 'Left' | 'Right', name: string): Locator => files(page, which).getByRole('option', { name, exact: true });
 const art = (page: Page): Locator => win(page).getByLabel('The directory of mimir-demo.d64', { exact: true });
 const pack = (page: Page): Locator => win(page).getByRole('dialog', { name: 'Pack with Brokkr' });
-const conv = (page: Page): Locator => win(page).getByRole('group', { name: 'Convert picture', exact: true });
+export const conv = (page: Page): Locator => win(page).getByRole('group', { name: 'Convert picture', exact: true });
 const kinds = (page: Page): Locator => conv(page).getByRole('radiogroup', { name: 'What the picture is made' });
 const command = (page: Page, name: string | RegExp): Locator => win(page).getByRole('toolbar', { name: 'File commands' }).getByRole('button', { name });
 
 /** the work folder holds a few of the fixtures' programs and the demo disk (put there before the app starts) */
 const PROGRAMS = ['loader-demo.prg', 'moved-demo.prg', 'packed-demo.prg', 'raster-demo.prg', 'sample-demo.prg'];
-const prepare = ({ work }: { work: string }): void => {
+export const prepare = ({ work }: { work: string }): void => {
   for (const f of PROGRAMS) copyFileSync(fixture('prg', f), join(work, f));
   copyFileSync(fixture('d64', 'mimir-demo.d64'), join(work, 'mimir-demo.d64'));
 };
@@ -40,7 +40,7 @@ function png(w: number, h: number, px: (x: number, y: number) => readonly [numbe
 }
 /** a sunset over the sea, 640 × 400: the sky from deep blue down to orange, the sun half down, its light on the water
  *  and two dark headlands */
-function sunset(): Buffer {
+export function sunset(): Buffer {
   const mix = (a: readonly number[], b: readonly number[], t: number): [number, number, number] => [0, 1, 2].map(k => Math.round(a[k] + (b[k] - a[k]) * Math.min(1, Math.max(0, t)))) as [number, number, number];
   return png(640, 400, (x, y) => {
     const horizon = 250, land = y > 262 - 46 * Math.exp(-(((x - 70) / 120) ** 2)) - 64 * Math.exp(-(((x - 600) / 100) ** 2)) && y < 300 + (x < 320 ? x / 9 : (640 - x) / 7);
@@ -57,7 +57,7 @@ function sunset(): Buffer {
 }
 
 /** two hot-air balloons in a plain sky, 640 × 480: a large striped one, lit from the left, and a small one far away */
-function balloons(): Buffer {
+export function balloons(): Buffer {
   const SKY = [104, 172, 232], stripes = [[214, 40, 44], [250, 206, 62], [236, 112, 34], [248, 240, 220], [214, 40, 44], [250, 206, 62], [236, 112, 34]], far = [[62, 132, 62], [226, 232, 214], [62, 132, 62], [226, 232, 214], [62, 132, 62]];
   /** the colour of a balloon of r pixels about (cx, cy), null beside it */
   const at = (x: number, y: number, cx: number, cy: number, r: number, cols: number[][]): number[] | null => {
@@ -130,13 +130,13 @@ async function maskFolder(ctx: Ctx): Promise<void> {
 }
 
 /** the picture converted with the settings as they are */
-async function converted(page: Page): Promise<void> {
+export async function converted(page: Page): Promise<void> {
   await page.waitForTimeout(300);
   await conv(page).locator('canvas[data-fresh="true"]').waitFor();
   await page.waitForTimeout(300);
 }
 /** Convert picture opened on a picture of the work folder, with the demo disk on the other side, to make this of it */
-async function convert(ctx: Ctx, picture: string, kind: 'Picture' | 'Sprites' | 'Chars'): Promise<void> {
+export async function convert(ctx: Ctx, picture: string, kind: 'Picture' | 'Sprites' | 'Chars'): Promise<void> {
   const { page } = ctx;
   await openFiles(page);
   await goTo(page, 'Left', ctx.work);

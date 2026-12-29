@@ -482,6 +482,8 @@ export function screenDocBytes(d: ScreenDoc, what: 'codes' | 'colors' | 'both'):
   return out;
 }
 
+/** what a screen is called after the name of the charset it is drawn with (a picture of characters: gfx-pic.ts) */
+export const SCREEN_DOC_SCREEN_NAME = '_screen';
 /** the names a screen's parts have in a source, after the screen's own: its colours, its border and its background
  *  (the first is what a new screen is written with, the rest are read too) */
 export const SCREEN_DOC_COLOR_NAMES: readonly string[] = ['_colors', '_colours', '_color', '_colour', '_col'];
@@ -533,12 +535,13 @@ export interface AsmScreenBlock { file: string; line: number; end: number; addr:
 type Check = Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names'>;
 
 /** The screen blocks of the sources that the program has bytes of, in the order of memory. */
-export function asmScreenBlocks(c: Check, marks: readonly AsmBlockMark[]): AsmScreenBlock[] {
+export const asmScreenBlocks = (c: Check, marks: readonly AsmBlockMark[]): AsmScreenBlock[] => blocksOf(c, marks, 'screen');
+function blocksOf(c: Check, marks: readonly AsmBlockMark[], kind: 'screen' | 'charset'): AsmScreenBlock[] {
   const out: AsmScreenBlock[] = [], { written, lines } = c.asm;
   const byAddr = new Map<number, string>();
   for (const [n, v] of c.names) if (!byAddr.has(v) || n.length < byAddr.get(v)!.length) byAddr.set(v, n);
   for (const m of marks) {
-    if (m.kind !== 'screen') continue;
+    if (m.kind !== kind) continue;
     const f = c.files.indexOf(m.file) + 1;
     if (!f) continue;
     const mine = (a: number) => written[a] && c.fileOf[a] === f && lines[a] > m.line && lines[a] < m.end;
@@ -571,7 +574,8 @@ const withEnd = (label: string, ends: readonly string[]): string | null => { for
  * named after it (`name`_colors) its colours; on a line of the colours' block, the screen they are the colours of.
  * `name`_border and `name`_background, where the program has them, are its border and background, and `name`_bg1,
  * _bg2 and _bg3 the three more backgrounds: with all three the screen is one of extended background colour, with the
- * first two one of multicolour text (how it is drawn at first). Null: the line is in no screen block that writes bytes.
+ * first two one of multicolour text (how it is drawn at first). A screen called `charset`_screen after a block marked
+ * `@block charset` is drawn with that one's characters. Null: the line is in no screen block that writes bytes.
  */
 export function asmScreenAt(c: Check, marks: readonly AsmBlockMark[], file: string, line: number): AsmScreen | null {
   const blocks = asmScreenBlocks(c, marks);
@@ -590,8 +594,11 @@ export function asmScreenAt(c: Check, marks: readonly AsmBlockMark[], file: stri
   };
   const border = value(SCREEN_DOC_BORDER_NAMES), background = value(SCREEN_DOC_BACKGROUND_NAMES), bg = SCREEN_DOC_BG_NAMES.map(e => value([e]));
   const cells = Math.min(CELLS, codes.len), mem = c.asm.mem;
+  const of = label ? withEnd(label, [SCREEN_DOC_SCREEN_NAME])?.toLowerCase() : null, set = of ? blocksOf(c, marks, 'charset').find(b => b.label?.toLowerCase() === of) ?? null : null;
+  let font: Uint8Array | null = null;
+  if (set) { font = new Uint8Array(0x800); font.set(mem.subarray(set.addr, set.addr + Math.min(0x800, set.len))); }
   const doc = screenDoc({
-    codes: mem.subarray(codes.addr, codes.addr + cells), cells, colored: !!colors,
+    codes: mem.subarray(codes.addr, codes.addr + cells), cells, colored: !!colors, font,
     ...(colors ? { colors: mem.subarray(colors.addr, colors.addr + Math.min(cells, colors.len)) } : {}),
     ...(border ? { border: border.value } : {}), ...(background ? { background: background.value } : {}),
     bg: [bg[0]?.value ?? 1, bg[1]?.value ?? 2, bg[2]?.value ?? 3], mode: bg[0] && bg[1] ? (bg[2] ? 'ecm' : 'mc') : 'text',

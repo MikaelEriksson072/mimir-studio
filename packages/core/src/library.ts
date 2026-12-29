@@ -15,6 +15,7 @@ import { pictureData, pictureFormatOf, readPicture } from './c64/pictures';
 import { CONV_FORMATS, type ConvFormat } from './c64/picture-convert';
 import { PICTURE_FILE_EXT, readPictureFile } from './asm-picture-templates';
 import { isVsf, parseVsf } from './c64/vsf';
+import { GFX_PIC_EXT, gfxPicColors, gfxPicData, gfxPicMc, isGfxPic, readGfxPic, type GfxPic } from './gfx-pic';
 import type { AsmDataAs } from './asm-blocks';
 import { instrumentText, readInstrument, readSong, songText } from './tracker/song';
 import { TRK_INS_KINDS } from './tracker/kinds';
@@ -41,9 +42,10 @@ export const libraryPlace = (kind: LibraryKind, file: string): string => `${LIBR
  *  picture in the format chosen (Settings → General → Library; Koala Painter's here), a table's bytes as they are */
 export const LIBRARY_EXT: Record<LibraryKind, string> = { sid: 'sid', sprites: 'spr', chars: '64c', bitmaps: 'kla', colours: 'bin', tables: 'bin', snapshots: 'vsf', songs: 'mtrk', instruments: 'mins' };
 /** the extensions read in each folder (also files put there by hand) */
-export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', 'bin', 'raw'], chars: ['64c', 'chr', 'bin', 'raw'], bitmaps: Object.values(PICTURE_FILE_EXT).flat(), colours: ['bin', 'raw', 'prg'], tables: ['bin', 'raw', 'prg'], snapshots: ['vsf'], songs: ['mtrk'], instruments: ['mins'] };
-/** the extension a file of the kind is written with: a bitmap's is its format's */
-export const libraryExt = (kind: LibraryKind, format?: ConvFormat): string => (kind === 'bitmaps' && format ? CONV_FORMATS[format].ext : LIBRARY_EXT[kind]);
+export const LIBRARY_READS: Record<LibraryKind, readonly string[]> = { sid: ['sid'], sprites: ['spr', GFX_PIC_EXT.sprites, 'bin', 'raw'], chars: ['64c', GFX_PIC_EXT.chars, 'chr', 'bin', 'raw'], bitmaps: Object.values(PICTURE_FILE_EXT).flat(), colours: ['bin', 'raw', 'prg'], tables: ['bin', 'raw', 'prg'], snapshots: ['vsf'], songs: ['mtrk'], instruments: ['mins'] };
+/** the extension a file of the kind is written with: a bitmap's is its format's, that of a picture of characters or sprites
+ *  Mimir's own (`bytes`: the file's) */
+export const libraryExt = (kind: LibraryKind, format?: ConvFormat, bytes?: Uint8Array): string => (kind === 'bitmaps' && format ? CONV_FORMATS[format].ext : (kind === 'chars' || kind === 'sprites') && bytes && isGfxPic(bytes) ? GFX_PIC_EXT[kind] : LIBRARY_EXT[kind]);
 /** the index in the library's folder */
 export const LIBRARY_INDEX = 'library.json';
 /** the largest file read: a .sid of all 64 KB with its header */
@@ -117,6 +119,9 @@ export interface LibraryItem extends LibraryEntry {
   load?: Addr;
   /** a picture that is more than a bitmap, a screen and colour RAM (FLI, AFLI, two frames in turn): `data` is its file */
   conv?: ConvFormat;
+  /** a charset or sprites that are a picture (gfx-pic.ts): how they lie and all their colours. `data` is the charset, or
+   *  the sprites, alone; `mc` and `colors` are for those, as the picture has them */
+  pic?: GfxPic;
   own?: boolean;
 }
 
@@ -239,9 +244,10 @@ const isSid = (u8: Uint8Array) => u8.length >= 0x7e && ((u8[0] === 0x50 || u8[0]
 /** What a file of the library holds: a .sid whole (a PSID or RSID), sprites and a charset without the load address a
  *  file has (a .64c always; another when its length is 2 more than whole sprites or characters), a picture as
  *  pictureData has it (`mc` as its format is, by its extension) or, in a FLI or interlace mode, whole with its format
- *  (`conv`), a snapshot whole (a C64's, in VICE's format), a song and an instrument of SidTracker's whole, with the
- *  `name` they have in them; or why it is not one. */
-export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Array): { data: Uint8Array; load?: Addr; mc?: boolean; conv?: ConvFormat; name?: string } | { problem: string } {
+ *  (`conv`), a picture of characters or sprites (.mchr, .mspr) as the charset or the sprites with the picture (`pic`), a
+ *  snapshot whole (a C64's, in VICE's format), a song and an instrument of SidTracker's whole, with the `name` they have
+ *  in them; or why it is not one. */
+export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Array): { data: Uint8Array; load?: Addr; mc?: boolean; conv?: ConvFormat; pic?: GfxPic; name?: string } | { problem: string } {
   if (!bytes.length) return { problem: 'empty' };
   if (isLibraryTracker(kind)) {
     if (bytes.length > libraryMaxBytes(kind)) return { problem: `${bytes.length} bytes, more than ${kind === 'songs' ? 'SidTracker opens' : 'an instrument has'}` };
@@ -269,6 +275,11 @@ export function readLibraryFile(kind: LibraryKind, file: string, bytes: Uint8Arr
     if (!/\.prg$/i.test(file)) return { data: bytes };
     return bytes.length < 3 ? { problem: 'no bytes after the load address' } : { data: bytes.slice(2), load: bytes[0] | (bytes[1] << 8) };
   }
+  if (isGfxPic(bytes) || file.toLowerCase().endsWith(`.${GFX_PIC_EXT[kind]}`)) {
+    const p = readGfxPic(bytes);
+    if ('problem' in p) return p;
+    return p.kind === kind ? { data: gfxPicData(p), mc: gfxPicMc(p), pic: p } : { problem: `a picture of ${p.kind === 'chars' ? 'characters, not of sprites' : 'sprites, not of characters'}` };
+  }
   const unit = kind === 'chars' ? 8 : 64;
   const withLoad = (kind === 'chars' && /\.64c$/i.test(file)) || (bytes.length > 2 && bytes.length % unit === 2);
   if (withLoad) {
@@ -283,6 +294,10 @@ export function trackerFileNamed(kind: 'songs' | 'instruments', data: Uint8Array
   const t = new TextDecoder().decode(data);
   return new TextEncoder().encode(kind === 'songs' ? songText({ ...readSong(t), title: name.slice(0, 32).trim() }) : instrumentText({ ...readInstrument(t), name: name.slice(0, 40).trim() }));
 }
+
+/** What an item is known again by, the hash of its bytes as the library has them (LibraryItem.data): those of a picture of
+ *  characters or sprites are the whole file's, as two can have the same charset. */
+export const libraryItemHash = (r: { data: Uint8Array; pic?: GfxPic }, bytes: Uint8Array): string => libraryHash(r.pic ? bytes : r.data);
 
 const isByte = (v: unknown, max = 0xff): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
 const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.length <= max ? v : undefined);
@@ -361,7 +376,7 @@ export function libraryItems(index: readonly LibraryEntry[], files: readonly Lib
   for (const f of files) {
     const r = readLibraryFile(f.kind, f.file, f.bytes);
     if ('problem' in r) continue;
-    const hash = libraryHash(r.data);
+    const hash = libraryItemHash(r, f.bytes);
     let e = byFile.get(key(f.kind, f.file));
     if (!e) {
       const i = lost.findIndex(x => x.kind === f.kind && x.hash === hash);
@@ -369,8 +384,8 @@ export function libraryItems(index: readonly LibraryEntry[], files: readonly Lib
     }
     // (a song SidTracker has saved there again, or an instrument written anew: it is called what it is called now)
     if (e && e.hash !== hash) { e = { ...e, hash, ...(r.name ? { name: r.name } : {}) }; changed = true; }
-    // (a picture is multicolour as its format is)
-    const mc = { ...(r.mc != null ? { mc: r.mc } : {}), ...(r.conv ? { conv: r.conv } : {}) };
+    // (a picture is multicolour as its format is, and one of characters or sprites has its colours in it)
+    const mc = { ...(r.mc != null ? { mc: r.mc } : {}), ...(r.conv ? { conv: r.conv } : {}), ...(r.pic ? { pic: r.pic, colors: gfxPicColors(r.pic) } : {}) };
     if (e) {
       next.push(e);
       items.push({ ...e, data: r.data, ...(r.load != null ? { load: r.load } : {}), ...mc });

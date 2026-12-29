@@ -8,7 +8,7 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import { writeFileSafe } from './safe-write';
 import {
-  isLibraryFileName, isLibraryFolderName, isLibraryTracker, LIBRARY_UNSORTED, libraryExt, libraryFolderName, trackerFileNamed, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, libraryMaxBytes, libraryHash, libraryIndexJson, libraryItems, readLibraryFile, readLibraryIndex,
+  isLibraryFileName, isLibraryFolderName, isLibraryTracker, LIBRARY_UNSORTED, libraryExt, libraryFolderName, trackerFileNamed, LIBRARY_FOLDERS, LIBRARY_INDEX, LIBRARY_KINDS, libraryMaxBytes, libraryHash, libraryIndexJson, libraryItems, libraryItemHash, readLibraryFile, readLibraryIndex,
   safeFileName, sidWithTexts, tidyLibraryMedia, tidyLibraryTable, uniqueLibraryName, withSnapshotNote, type LibraryEntry, type LibraryFile, type LibraryItem, type LibraryKind,
   LIBRARY_PLAYLISTS, playlistsFileChanged, playlistsFileRemoved, playlistsJson, playlistsNow, readPlaylists, type LibraryPlaylist,
 } from '@mimir/core';
@@ -129,7 +129,7 @@ export class LibraryStore {
   /** the file of `req` written, and its entry */
   private async put(req: LibraryAddRequest): Promise<LibraryEntry> {
     await mkdir(this.folder(req.kind), { recursive: true });
-    const ext = libraryExt(req.kind, req.format);
+    const ext = libraryExt(req.kind, req.format, req.bytes);
     const r = readLibraryFile(req.kind, `x.${ext}`, req.bytes);
     if ('problem' in r) throw new Error(isLibraryTracker(req.kind) ? r.problem.replace(/^./, c => c.toUpperCase()) : `Not a ${LIBRARY_FOLDERS[req.kind]} file: ${r.problem}`);
     const sub = await this.sub(req.kind, req.folder ?? LIBRARY_UNSORTED), folder = join(this.folder(req.kind), sub);
@@ -137,7 +137,7 @@ export class LibraryStore {
     await writeFile(join(folder, name), req.bytes, { flag: 'wx' });
     // (a picture is multicolour as its format is)
     const mc = r.mc ?? req.entry.mc, media = req.kind === 'snapshots' ? tidyLibraryMedia(req.entry.media) : undefined;
-    const entry: LibraryEntry = { kind: req.kind, file, name: req.entry.name.trim() || name.replace(/\.[^.]+$/, ''), added: Date.now(), hash: libraryHash(r.data),
+    const entry: LibraryEntry = { kind: req.kind, file, name: req.entry.name.trim() || name.replace(/\.[^.]+$/, ''), added: Date.now(), hash: libraryItemHash(r, req.bytes),
       ...(req.entry.from ? { from: req.entry.from } : {}), ...(mc != null ? { mc } : {}), ...(req.entry.colors ? { colors: req.entry.colors } : {}),
       ...(req.entry.digi ? { digi: req.entry.digi } : {}), ...(req.entry.busy?.length ? { busy: req.entry.busy } : {}), ...tidyLibraryTable(req.kind, req.entry), ...(media ? { media } : {}) };
     await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === entry.kind && e.file.toLowerCase() === file.toLowerCase())), entry]);
@@ -174,7 +174,7 @@ export class LibraryStore {
         const to = sub + uniqueLibraryName(req.stem != null ? safeFileName(req.stem) : req.file.slice(cut).replace(/\.[^.]+$/, ''), extOf(req.file), others);
         if (to !== req.file) { await rename(p, join(this.folder(req.kind), to)); file = to; }
       }
-      const { data: _d, load: _l, own: _o, row: _r, as: _a, conv: _c, ...was } = item;
+      const { data: _d, load: _l, own: _o, row: _r, as: _a, conv: _c, pic: _p, ...was } = item;
       const entry: LibraryEntry = { ...was, file, hash: data === item.data ? was.hash : libraryHash(data),
         ...(req.name != null && req.name.trim() ? { name: req.name.trim() } : {}), ...(req.mc != null ? { mc: req.mc } : {}), ...(req.colors ? { colors: req.colors } : {}),
         ...tidyLibraryTable(req.kind, { row: req.row === undefined ? item.row : req.row, as: req.as ?? item.as }) };

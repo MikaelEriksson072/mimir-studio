@@ -3,7 +3,7 @@
  * the conversion they ask for (lib/picconv.ts); what is made, the files it is written as and what the library is given
  * (lib/convmade.ts). */
 import { describe, expect, test } from 'vitest';
-import { BORDERED, borderPixels, borderPlace, borderZones, CONV_DEFAULTS, CONV_FORMATS, matRgba, matSize, readLibraryFile, SPRITE_DEFAULTS, type BorderMove, type ConvArea, type Rgba } from '@mimir/core';
+import { BORDERED, borderPixels, borderPlace, borderZones, CONV_DEFAULTS, CONV_FORMATS, matRgba, matSize, readGfxPic, readLibraryFile, SPRITE_DEFAULTS, type BorderMove, type ConvArea, type Rgba } from '@mimir/core';
 import { libraryItems, make, madeDiff, madeFiles, madeText } from '../src/lib/convmade';
 import { convLayout, drawnArea, GRIPS, movedArea, partOf, pulledArea, shapedArea, shownScale, SOURCE_WIDE, typedIn, zoomStep } from '../src/lib/picarea';
 import { BORDER_OUTS, borderOpts, bordersMissed, borderSetOf, CONV_PREFS, convLines, endsShort, hasBorder, convPrefsOf, fitShown, fitsOf, jobOf, liesFree, madeName, madeNames, madeShape, madeSize, movedTo, openOf, outOf, overJobOf, overPlace, overStep, shapeOfJob, zonesOfJob, type BorderSet, type ConvPrefs } from '../src/lib/picconv';
@@ -348,7 +348,9 @@ describe('a mat of sprites over the whole screen and its borders', () => {
       expect(of('spr').bytes.length).toBe(8 * rows * 64);
       expect([...of('prg').bytes.subarray(0, 2)]).toEqual([0x01, 0x08]);
       expect(new TextDecoder().decode(of('kickass').bytes)).toContain('cat.png');
-      expect(libraryItems(m, 'cat', 'koala', 'kla').map(i => [i.kind, i.bytes.length, i.mc])).toEqual([['sprites', 8 * rows * 64, true]]);
+      const items = libraryItems(m, 'cat', 'koala', 'kla');
+      expect(items.map(i => [i.kind, i.name, i.ext])).toEqual([['sprites', 'cat', 'mspr']]);
+      expect(readGfxPic(items[0].bytes)).toEqual({ kind: 'sprites', mat: m.mat });
     }
   });
   test('the picture lies as it is moved: by whole pixels of the sprites, some of it always seen; what is past the edge is not used', () => {
@@ -435,18 +437,17 @@ describe('what is made, and its files', () => {
     expect([m.file!.length, m.frames.length, m.mat, m.chars]).toEqual([33603, 2, null, null]);
     expect(madeFiles(m, CONV_PREFS.out, 'x')).toEqual([{ bytes: m.file }]);
   });
-  test('the library: a picture in its format, a charset, and sprites a layer at a time with the colours they are drawn in', () => {
+  test('the library: a picture in its format; sprites, all their layers, and characters as one file each with their colours', () => {
     const two = make(img, jobOf(prefs({ kind: 'sprites', sprites: { ...CONV_PREFS.sprites, hires: 1 } }), img, null, null)), items = libraryItems(two, 'ring', 'koala', 'kla');
-    expect(items.length).toBeGreaterThan(0);
-    for (const it of items) {
-      expect([it.kind, it.bytes.length, it.ext]).toEqual(['sprites', 4 * 64, 'spr']);
-      const r = readLibraryFile('sprites', 'x.spr', it.bytes);
-      expect('data' in r && r.data).toEqual(it.bytes);
-    }
-    const one = libraryItems(make(img, jobOf(prefs({ kind: 'sprites' }), img, null, null)), 'ring', 'koala', 'kla');
-    expect(one.map(i => [i.name, i.mc])).toEqual([['ring', true]]);
-    const c = make(img, jobOf(prefs({ kind: 'chars' }), img, null, null)), [set] = libraryItems(c, 'ring', 'koala', 'kla'), rd = readLibraryFile('chars', 'x.64c', set.bytes);
-    expect([set.kind, set.mc]).toEqual(['chars', true]);
+    expect(items.map(i => [i.kind, i.name, i.ext, i.mc, i.colors])).toEqual([['sprites', 'ring', 'mspr', undefined, undefined]]);
+    const r = readLibraryFile('sprites', 'ring.mspr', items[0].bytes);
+    expect(r).toMatchObject({ mc: false, pic: { kind: 'sprites', mat: two.mat } });
+    expect('data' in r && r.data).toEqual(two.mat!.sprites);
+    // nothing drawn in them: nothing to keep
+    expect(libraryItems({ ...two, mat: { ...two.mat!, sprites: new Uint8Array(two.mat!.sprites.length) } }, 'ring', 'koala', 'kla')).toEqual([]);
+    const c = make(img, jobOf(prefs({ kind: 'chars' }), img, null, null)), sets = libraryItems(c, 'ring', 'koala', 'kla'), rd = readLibraryFile('chars', 'ring.mchr', sets[0].bytes);
+    expect(sets.map(i => [i.kind, i.name, i.ext])).toEqual([['chars', 'ring', 'mchr']]);
+    expect(rd).toMatchObject({ mc: true, pic: { kind: 'chars', pic: c.chars } });
     expect('data' in rd && rd.data).toEqual(c.chars!.chars);
     const pic = make(img, jobOf(CONV_PREFS, img, null, null));
     expect(libraryItems(pic, 'ring', 'koala', 'kla')).toEqual([{ kind: 'bitmaps', name: 'ring', bytes: pic.file, ext: 'kla', format: 'koala' }]);

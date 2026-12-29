@@ -524,7 +524,9 @@ export const filesSchema = z.discriminatedUnion('op', [
 /** the guide's or the manual's page to print (the manual's has its pictures in it: some tens of MB at most), the name
  *  the dialog suggests and which of the two it is */
 export const guidePdfSchema = z.object({ html: z.string().min(1).max(64 * 1024 * 1024), name: fileName.refine(n => /\.pdf$/i.test(n), 'not a .pdf'), doc: z.enum(['guide', 'manual']).optional() });
-export const fileSaveSchema = z.object({ name: fileName, bytes: z.instanceof(Uint8Array).refine(b => b.length > 0, 'empty'), title: z.string().max(200).optional(), from: z.enum(['tracker']).optional(), to: z.string().min(1).max(4096).optional(), more: z.boolean().optional() })
+export const fileSaveSchema = z.object({ name: fileName, bytes: z.instanceof(Uint8Array).refine(b => b.length > 0, 'empty'), title: z.string().max(200).optional(), from: z.enum(['tracker']).optional(), to: z.string().min(1).max(4096).optional(), more: z.boolean().optional(),
+  beside: z.array(z.object({ ext: z.string().regex(/^[a-z0-9]{1,8}$/), bytes: z.instanceof(Uint8Array).refine(b => b.length > 0 && b.length <= 0x10000, 'empty, or larger than 64 KB') })).max(4).optional() })
+  .refine(r => !r.beside || !r.from, { path: ['beside'], message: 'not with SidTracker\'s files' })
   .refine(r => !r.more || r.from === 'tracker', { path: ['more'], message: 'only SidTracker saves in parts' })
   // (SidTracker's: a song with its samples, or ten minutes of sound as a WAV)
   .refine(r => r.bytes.length <= (r.from === 'tracker' ? 256 : 4) * 1024 * 1024, { path: ['bytes'], message: 'larger than 4 MB (256 MB from SidTracker)' });

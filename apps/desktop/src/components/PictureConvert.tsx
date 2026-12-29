@@ -308,8 +308,8 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
       if (files.length) await write(files, where, 'ask', jobs.length === 1 ? saidOf(jobs[0]) : ''); else setBusy(null);
     } catch (e) { failed(e); }
   };
-  /** what is made put in the library, each under its name: a picture in its format, sprites a layer at a time, a charset;
-   *  one it has already is left as it is */
+  /** what is made put in the library, each under its name: a picture in its format, sprites and characters as one file with
+   *  their colours; one it has already is left as it is */
   const toLibrary = async (jobs: Job[]) => {
     const lib = useLibrary.getState(), did: string[] = [], had: string[] = [], not: string[] = [];
     let folder = LIBRARY_FOLDERS.bitmaps, total = 0;
@@ -324,7 +324,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
           try {
             const r = readLibraryFile(it.kind, `x.${it.ext}`, it.bytes);
             if ('problem' in r) throw new Error(r.problem);
-            let item = sameInLibrary(useLibrary.getState().listing?.items ?? [], it.kind, r.data);
+            let item = sameInLibrary(useLibrary.getState().listing?.items ?? [], it.kind, r.pic ? it.bytes : r.data);
             if (item) had.push(item.file);
             else {
               const from = { text: fileStem(j.source), file: j.source };
@@ -337,7 +337,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
         }
       }
     } finally { if (alive.current) setBusy(null); }
-    const thing = kind === 'picture' ? 'picture' : kind === 'chars' ? 'charset' : 'sprites', many = kind === 'picture' ? 'pictures' : kind === 'chars' ? 'charsets' : 'files of sprites, one for each layer,';
+    const thing = kind === 'picture' ? 'picture' : kind === 'chars' ? 'picture' : 'sprites', many = kind === 'sprites' ? 'pictures of sprites' : kind === 'chars' ? 'pictures of characters' : 'pictures';
     if (did.length > 1 && borders) toast(`${did.length} files are added to the library: ${jobs.length === 1 ? 'the picture' : 'the pictures'} in ${LIBRARY_FOLDERS.bitmaps}, the border's sprites in ${LIBRARY_FOLDERS.sprites}`, 'ok');
     else if (did.length) toast(did.length === 1 ? `Added to the library: ${folder}\\${did[0]}` : `${did.length} ${many} are added to the library's ${folder}${kind === 'picture' ? ` as ${info.label}` : ''}`, 'ok');
     if (had.length) toast(had.length === 1 && total === 1 ? `The library has ${kind === 'sprites' ? 'these' : 'this'} ${thing} already: ${folder}\\${had[0]}` : `The library has ${had.length} of them already`, 'info');
@@ -494,7 +494,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
             <div className="pcv-btns">
               <button className="btn primary" disabled={!fresh || !!busy || !can || !nameOk(name)} onClick={convert} title={`Write ${kind === 'picture' ? 'the C64 picture' : kind === 'sprites' ? 'the sprites' : 'the characters'} as ${names.join(', ') || 'a file'} in ${target ?? 'no place'}`}>Convert</button>
               {list.length > 1 && <button className="btn" disabled={!!busy || !can || !src} onClick={() => void convertAll()} title="Every picture marked converted with these settings, each written under its own name; the part marked is each picture's own">Convert all {list.length}</button>}
-              <button className="btn" disabled={!fresh || !!busy || !nameOk(name)} onClick={addToLibrary} title={kind === 'picture' ? `Put the C64 picture in the library's Bitmaps as ${info.label} (.${info.ext})${borders ? ' and the border\'s sprites in its Sprites' : ''}: the Library tab shows ${borders ? 'them' : 'it'}, in every project` : kind === 'sprites' ? 'Put the sprites in the library\'s Sprites, a file for each layer: the Library tab shows them, in every project' : 'Put the charset in the library\'s Chars (.64c): the Library tab shows it, in every project. The screen that uses it does not go with it'}><Icon name="library" size={13} /> Add to library</button>
+              <button className="btn" disabled={!fresh || !!busy || !nameOk(name)} onClick={addToLibrary} title={kind === 'picture' ? `Put the C64 picture in the library's Bitmaps as ${info.label} (.${info.ext})${borders ? ' and the border\'s sprites in its Sprites' : ''}: the Library tab shows ${borders ? 'them' : 'it'}, in every project` : kind === 'sprites' ? 'Put the sprites in the library\'s Sprites as one file (.mspr) with all their layers and colours: the Library tab shows them as the picture they are, in every project, and exports them' : 'Put the picture in the library\'s Chars as one file (.mchr) with its charset, its screen and its colours: the Library tab shows it, in every project, and exports it'}><Icon name="library" size={13} /> Add to library</button>
               {list.length > 1 && <button className="btn" disabled={!!busy || !src} onClick={() => void addAllToLibrary()} title="Every picture marked converted with these settings and put in the library, each under its own name">Add all {list.length} to library</button>}
               <button className="btn" disabled={!changed} onClick={() => { setPrefs(first); setClear(null); if (entry) setMoves(s => { const { [entry.id]: _, ...rest } = s; return rest; }); }} title={`Every setting as it was at first; ${kind === 'picture' ? 'the mode and the file stay' : kind === 'chars' ? 'the mode and what is written stay' : 'what is written stays'}, and so does the part marked`}><Icon name="reset" size={13} /> Reset</button>
               <span className="grow" />

@@ -484,8 +484,9 @@ You can add the block at the cursor from several places:
 - **Add to library** in the Graphics tab's selection bar;
 - the palette's "Add the block at the cursor to the library…".
 
-A picture of your computer's goes in as a C64 picture, as sprites or as a charset from the Files window, with **Add to
-library** in [Convert picture](12-file-manager.md#keeping-it-in-the-library).
+A picture of your computer's goes in as a C64 picture, as sprites or as characters from the Files window, with **Add to
+library** in [Convert picture](12-file-manager.md#keeping-it-in-the-library). Sprites and characters made there are kept as
+[one file with their colours](#pictures-of-characters-and-of-sprites).
 
 Colour tables and sine tables have [more places to add them from](#colour-tables-and-sine-tables). SidTracker's songs and
 instruments are [added in SidTracker](#sidtrackers-songs-and-instruments).
@@ -512,8 +513,8 @@ Debugger snapshots are added from the debugger's **Snapshots** box (see [the deb
 | Kind | Files |
 |---|---|
 | **SIDs** | `.sid` |
-| **Sprites** | `.spr`, `.bin`, `.raw`, `.prg` |
-| **Chars** | `.64c`, `.chr`, `.bin`, `.raw`, `.prg` |
+| **Sprites** | `.mspr`, `.spr`, `.bin`, `.raw`, `.prg` |
+| **Chars** | `.mchr`, `.64c`, `.chr`, `.bin`, `.raw`, `.prg` |
 | **Bitmaps** | `.kla`, `.koa`, `.ocp`, `.mpic`, `.art`, `.dd`, `.ddl`, `.fli`, `.bml`, `.afl`, `.gun`, `.ifl`, `.fp2`, `.fun`, `.drl` |
 | **Colour tables**, **Tables** | `.bin`, `.raw`, `.prg` |
 | **Snapshots** | `.vsf` |
@@ -602,6 +603,40 @@ The detail view's head has the pencil, which renames the item, **Show its file**
 Click a sprite or a character to see its bytes. Every kind also lists where it was taken from, when it was added, and
 its file.
 
+### Pictures of characters and of sprites
+
+A picture that [Convert picture](12-file-manager.md#keeping-it-in-the-library) makes of characters or of sprites is one item,
+and one file, with everything that shows it:
+
+| | What is in the file |
+|---|---|
+| **Chars** (`.mchr`) | the charset, the screen's codes (`$0400`), the colour of each cell (`$D800`), the background and the shared colours (`$D021`–`$D024`), the mode and the size |
+| **Sprites** (`.mspr`) | the sprites of every layer, each one's own colour, the two they share (`$D025`, `$D026`) for each row, the background, how many across and down, and whether they are twice as wide or high |
+
+The card and the details show the picture as a C64 does, so there are no colours to choose.
+
+<!-- shot: lib-chars-picture
+setup: the showcase demo loaded; the inspector folded in, the bottom panel closed; a picture of characters and one of sprites
+in the library's folder; the Library tab, Chars, the picture's card clicked, then a cell of it
+area: the Library tab
+callouts:
+1. Export and what it writes
+2. the picture, or its charset alone
+3. the character of the cell clicked
+4. its colours
+-->
+![A picture of characters in the Library tab: Export, Picture and Charset, the picture, and the character of the cell that was clicked](images/lib-chars-picture.png)
+
+1. **Export…** — writes what is chosen beside it: a program that shows the picture, its source for Kick Assembler or 64tass, or
+   the ordinary files other tools open. For characters those are three with one name: the charset (`.64c`), the screen (`.scr`) and
+   the colours (`.col`). For sprites it is `.spr`, and with a layer shown, **Layer n alone**. If one of the files is there
+   already, Mimir asks before it writes any of them.
+2. **Picture** or **Charset** — all of it, or only its characters. Sprites in more than one layer have **Layer 1**, **Layer 2** and so on.
+3. **What is where** — click the picture: the row and column, the character or sprite there, its colour and its bytes.
+4. **Its colours** — with the registers they belong in.
+
+A charset or sprites taken from a program are kept as before: `.64c` and `.spr`, with colours you choose.
+
 ### A picture in its real size
 
 Click the picture of a bitmap, or **Real size** beside **Zoom**, to see it as a C64 shows it: its 320 × 200 pixels alone
@@ -637,12 +672,14 @@ animations, it is off until you turn it on.
   debugger took that are not in the library, are asked about first (**Save as a project…** or **Save to the library**,
   **Do not save**, **Cancel**).
 - **In an Assembler project**, **Insert in the source as a block…** puts sprites, a charset, a bitmap, a tune, a
-  colour table or a table into your program (see [the Assembler](10-assembler.md)). A FLI, AFLI or interlaced picture
+  colour table or a table into your program (see [the Assembler](10-assembler.md)). A picture of characters or of sprites
+  goes in with its screen and its colours, each with a label. A FLI, AFLI or interlaced picture
   needs code that shows it: choose it in [the template of its mode](10-assembler.md#showing-a-picture).
 - **The files themselves** are ordinary C64 files that other tools open too: `.sid` tunes, `.spr` sprites (64 bytes
   each), `.64c` charsets, Koala, Advanced Art Studio, Art Studio or Doodle! pictures (and FLI,
   AFLI and interlaced ones, `.fli`, `.bml`, `.afl`, `.gun`, `.fp2` and `.drl`), `.bin` tables (the bytes alone) and `.vsf`
-  snapshots, each kind in a folder of its own. SidTracker's `.mtrk` and `.mins` are Mimir's own. **Folder** opens the library's folder.
+  snapshots, each kind in a folder of its own. SidTracker's `.mtrk` and `.mins` are Mimir's own, and so are `.mchr` and `.mspr`:
+  [**Export…**](#pictures-of-characters-and-of-sprites) makes ordinary files of them. **Folder** opens the library's folder.
 
 > **Note:** A snapshot in the library holds the C64 alone: its memory, CPU and chips. Its disks and tapes are
 > mounted again, but the drive is one just switched on, so a snapshot taken in the middle of a fast loader's work may not

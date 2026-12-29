@@ -6,6 +6,7 @@ import { C64, hexRgb } from './palette';
 import { isColourBlock } from './colourlines';
 import { graphY, seriesOf, type Series } from './datagraph';
 import { instrumentWords } from './tracker-instruments';
+import { picImage, picWhat, type PicView } from './gfxpic';
 
 /** each kind as the library names it: a folder, one of it, and many */
 export const LIB_KIND: Record<LibraryKind, { folder: string; one: string; many: string; icon: 'music' | 'sprite' | 'grid' | 'image' | 'palette' | 'graph' | 'flag' | 'piano' | 'sliders' }> = {
@@ -89,9 +90,9 @@ export const libraryKindOf = (type: BlockKind): LibraryKind | null => (type === 
 export const libraryTableKindOf = (b: Pick<Block, 'type' | 'props'> | null | undefined): 'colours' | 'tables' | null =>
   (!b ? null : isColourBlock(b) ? 'colours' : b.type === 'table' || b.type === 'words' || b.type === 'lohi' ? 'tables' : null);
 
-/** what is drawn of an item: its kind and bytes, (a picture) whether it is multicolour and its file (the format), and a
- *  table's row or how its values are written */
-export type LibraryShown = Pick<LibraryItem, 'kind' | 'data' | 'conv'> & { mc?: boolean; file?: string; row?: number; as?: AsmDataAs };
+/** what is drawn of an item: its kind and bytes, (a picture) whether it is multicolour and its file (the format), the
+ *  picture a charset or sprites are (then that is what is drawn), and a table's row or how its values are written */
+export type LibraryShown = Pick<LibraryItem, 'kind' | 'data' | 'conv' | 'pic'> & { mc?: boolean; file?: string; row?: number; as?: AsmDataAs };
 
 /** the colours the library draws in when an item has none of its own: those of the Graphics tab */
 export const LIB_COLORS: LibraryColors = { bg: 0, fg: 1, mc1: 15, mc2: 12 };
@@ -110,6 +111,7 @@ export const itemFormat = (item: { kind: LibraryKind; file?: string; conv?: Libr
 
 /** what an item is, in a few words: "SID tune, 3 songs", "16 sprites", "256 characters", "multicolour, Koala Painter" */
 export function itemWhat(item: LibraryShown): string {
+  if (item.pic) return picWhat(item.pic);
   const n = itemCount(item);
   if (item.kind === 'sid') { const s = sidInfo(item); return s ? `${s.rsid ? 'RSID' : 'PSID'}${s.songs > 1 ? `, ${s.songs} songs` : ''}` : 'SID'; }
   if (item.kind === 'bitmaps') { const f = itemFormat(item); return `${item.conv ? `${CONV_MODES[CONV_FORMATS[item.conv].mode].label} picture` : `${item.mc ? 'multicolour' : 'hires'} bitmap`}${f ? `, ${f}` : ''}`; }
@@ -173,8 +175,9 @@ export function libraryMatches(item: LibraryItem, q: string): boolean {
 /** the library's items in the order it lists them: the newest first */
 export const libraryOrder = (items: readonly LibraryItem[]): LibraryItem[] => [...items].sort((a, b) => b.added - a.added || a.file.localeCompare(b.file));
 
-/** the item of the library with these bytes (sprites and a charset without a load address, a .sid without its texts,
- *  which the dialog writes, an instrument without its name: the same sound), when there is one */
+/** the item of the library with these bytes (sprites and a charset without a load address, all of the file of one that is a
+ *  picture, a .sid without its texts, which the dialog writes, an instrument without its name: the same sound), when
+ *  there is one */
 export function sameInLibrary(items: readonly LibraryItem[], kind: LibraryKind, data: Uint8Array): LibraryItem | null {
   const of = kind === 'sid' ? (d: Uint8Array) => libraryHash(sidBody(d)) : kind === 'instruments' ? (d: Uint8Array) => insBody(d) : null, hash = of ? of(data) : libraryHash(data);
   return items.find(i => i.kind === kind && (of ? of(i.data) : i.hash) === hash) ?? null;
@@ -199,8 +202,10 @@ export function deepSidName(name: string, sid: Uint8Array): string {
 /** An item's sprites or characters as an image at 1x, `per` a row (all of them at most, one row when there are fewer),
  *  in its colours; `count` draws only the first so many (a thumbnail). A bitmap is its picture, 320 x 200, in the colours
  *  its file has, two frames in turn blended (`mc` multicolour, `per`, `count` and `colors` are not used). A colour table is its colours, a row of
- *  cells each row, and a table its curve, TABLE_PIC wide at most (to be shown at 1x). */
-export function itemImage(item: LibraryShown, per: number, mc: boolean, colors: LibraryColors, count?: number): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
+ *  cells each row, and a table its curve, TABLE_PIC wide at most (to be shown at 1x). A charset or sprites that are a
+ *  picture are that picture, or what `view` says of it, in its own colours. */
+export function itemImage(item: LibraryShown, per: number, mc: boolean, colors: LibraryColors, count?: number, view: PicView = 'all'): { width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer> } {
+  if (item.pic) return picImage(item.pic, view);
   if (item.conv) {
     const r = readPictureFile(`x.${CONV_FORMATS[item.conv].ext}`, item.data), img = 'problem' in r ? null : convRgba(r.picture);
     return img ? { width: img.width, height: img.height, rgba: new Uint8ClampedArray(img.data) } : { width: 320, height: 200, rgba: new Uint8ClampedArray(320 * 200 * 4) };
@@ -219,7 +224,7 @@ export function itemImage(item: LibraryShown, per: number, mc: boolean, colors: 
   return gfxImage(item.kind === 'sprites' ? 'sprites' : 'chars', item.data, 0, Math.max(end, 1), mc, colors, { per });
 }
 
-/** A picture's frames as a C64 shows them, 320 × 200 pixels each: one, or the two an interlaced picture shows in turn (the
+/** A picture's frames as a C64 shows them, 320 × 200 pixels each (one of characters or sprites as large as it is): one, or the two an interlaced picture shows in turn (the
  *  second drawn a pixel to the right). Empty: its file is not read. */
 export function pictureFrames(item: LibraryShown): Uint8ClampedArray<ArrayBuffer>[] {
   if (!item.conv) return [itemImage(item, 1, !!item.mc, LIB_COLORS).rgba];

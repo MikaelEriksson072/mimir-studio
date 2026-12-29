@@ -5,6 +5,8 @@ import {
   BORDER_DEFAULTS, BORDERED, borderFrame, borderMode, borderMoved, borderPlace, borderRoom, borderShape, borderZones, CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_ROWS, charFrame, charOptions, CONV_DEFAULTS, CONV_DITHERS, CONV_FITS, CONV_FORMATS, CONV_METRICS, CONV_MODES, CONV_PALETTES, convArea, convFileName, decodePicture, MAT_LINE, matFrame, matMaxCols, matMaxRows,
   matShape, matSize, PC_PICTURE_SIDE, placed, screenFrame, SPRITE_DEFAULTS, spriteOptions, wholeMoved, wholePlace, wholeZone, type BorderAsk, type BorderMove, type BorderOptions, type BorderShape, type BorderZone, type ConvPlace, type CharOptions, type ConvArea, type ConvBase, type ConvFit, type ConvFormat, type ConvFrame, type ConvOptions, type Rgba, type SpriteOptions,
 } from '@mimir/core';
+import { CHAR_OUTS, SPRITE_OUTS, type CharOut, type ConvOut, type SpriteOut } from './convouts';
+export { CHAR_OUTS, madeNames, SPRITE_OUTS, type CharOut, type ConvOut, type SpriteOut } from './convouts';
 
 /** the most pixels a side of a picture the browser decoded is kept with: a larger one is made smaller first */
 const SIDE = 4096;
@@ -83,26 +85,11 @@ export type ConvJob = { kind: 'picture'; opts: ConvOptions; /** with sprites in 
 /** What sprites, characters and a picture with sprites in its borders are written as: a program that shows them, its source, or
  *  the data alone. (Another C64 picture's files are CONV_FORMATS.) */
 export type BorderOut = 'prg' | 'kickass' | '64tass' | 'data';
-export type SpriteOut = 'prg' | 'kickass' | '64tass' | 'spr';
-export type CharOut = 'prg' | 'kickass' | '64tass' | 'set';
-export interface ConvOut<T extends string> { value: T; label: string; what: string; /** the extensions of its files, the one named first */ exts: readonly string[] }
-export const SPRITE_OUTS: readonly ConvOut<SpriteOut>[] = [
-  { value: 'prg', label: 'Program that shows them (.prg)', what: 'RUN shows the sprites until a key is pressed', exts: ['prg'] },
-  { value: 'kickass', label: 'Source for Kick Assembler (.asm)', what: 'the program\'s source, with the sprites in it, to build on', exts: ['asm'] },
-  { value: '64tass', label: 'Source for 64tass (.asm)', what: 'the program\'s source, with the sprites in it, to build on', exts: ['asm'] },
-  { value: 'spr', label: 'The sprites alone (.spr)', what: '64 bytes a sprite, layer after layer from the front, each row by row; the 64th has its colour, and bit 7 set in a multicolour one', exts: ['spr'] },
-];
 export const BORDER_OUTS: readonly ConvOut<BorderOut>[] = [
   { value: 'prg', label: 'Program that shows it (.prg)', what: 'RUN opens the border and shows the picture until a key is pressed', exts: ['prg'] },
   { value: 'kickass', label: 'Source for Kick Assembler (.asm)', what: 'the program\'s source, with the picture and the sprites in it, to build on', exts: ['asm'] },
   { value: '64tass', label: 'Source for 64tass (.asm)', what: 'the program\'s source, with the picture and the sprites in it, to build on', exts: ['asm'] },
   { value: 'data', label: 'The picture\'s file and the sprites (.spr)', what: 'the 320 × 200 pixels as the format has them, and the sprites, 64 bytes each: the sides\' rows first, then those above and below; the 64th byte has a sprite\'s own colour. The two shared colours change down the screen: a source has them', exts: ['spr'] },
-];
-export const CHAR_OUTS: readonly ConvOut<CharOut>[] = [
-  { value: 'prg', label: 'Program that shows them (.prg)', what: 'RUN shows the characters until a key is pressed', exts: ['prg'] },
-  { value: 'kickass', label: 'Source for Kick Assembler (.asm)', what: 'the program\'s source, with the charset and the screen in it, to build on', exts: ['asm'] },
-  { value: '64tass', label: 'Source for 64tass (.asm)', what: 'the program\'s source, with the charset and the screen in it, to build on', exts: ['asm'] },
-  { value: 'set', label: 'Charset, screen and colours (.64c .scr .col)', what: 'three files: the charset with its load address, the screen\'s codes and colour RAM\'s, a byte a cell', exts: ['64c', 'scr', 'col'] },
 ];
 export function outOf(p: Pick<ConvPrefs, 'kind' | 'out' | 'picture'>): ConvOut<SpriteOut> | ConvOut<CharOut> | ConvOut<BorderOut> | null {
   if (p.kind === 'sprites') return SPRITE_OUTS.find(o => o.value === p.out.sprites)!;
@@ -323,9 +310,4 @@ export function convLines(j: ConvJob, img: { width: number; height: number }): {
 export function madeName(source: string, p: Pick<ConvPrefs, 'kind' | 'out' | 'picture'>): string {
   const out = outOf(p);
   return out ? `${source.replace(/\.[^.\\/]*$/, '') || 'picture'}.${out.exts[0]}` : convFileName(source, p.picture.format);
-}
-/** the names of all its files, from the name of the first: "cat.64c", "cat.scr", "cat.col" */
-export function madeNames(first: string, exts: readonly string[]): string[] {
-  const own = first.toLowerCase().endsWith(`.${exts[0]}`) ? first.slice(0, -exts[0].length - 1) : first;
-  return exts.map((e, i) => (i ? `${own}.${e}` : first));
 }

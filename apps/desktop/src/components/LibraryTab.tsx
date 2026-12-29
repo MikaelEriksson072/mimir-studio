@@ -1,6 +1,6 @@
 /* The Library tab (spec 10.6): everything in the library as cards, a kind or all of them, and the item picked shown
  * whole beside them: a charset or sprites large, in multicolour or not and in colours of their own (kept for the item),
- * sprites played one after the other as an animation; a bitmap as its picture, a click on it in its real size on a C64; a colour table played and a table
+ * sprites played one after the other as an animation; a picture of characters or sprites as it is (LibraryGfxPic.tsx); a bitmap as its picture, a click on it in its real size on a C64; a colour table played and a table
  * as its curve, put in an Assembler project's source or copied as source; a SID's texts and addresses, played in
  * Mimir's own SID player, VICE or DeepSID; a snapshot of the debugger's as the picture its screen had, with where its CPU stood, Debug from it
  * and Open as a project; SidTracker's songs and instruments (LibraryTracker.tsx); where each was taken from, its file, rename and the Recycle Bin. */
@@ -13,6 +13,7 @@ import { instrumentFolders, itemCount, itemFrom, itemWhat, LIB_COLORS, LIB_KIND,
 import { addToPlaylist, itemOf, sameRef, useLibrary, type LibraryRef } from '../store/library';
 import { LibraryThumb } from './LibraryThumb';
 import { LibraryPicture } from './LibraryPicture';
+import { LibraryGfxPic } from './LibraryGfxPic';
 import { LibraryTable, type TableLook } from './LibraryTable';
 import { LibraryPlaylists } from './LibraryPlaylists';
 import { LibraryImportModal } from './LibraryImport';
@@ -101,7 +102,7 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onInsert, 
           {!lists && <div className="side-search lib-search"><Icon name="search" size={14} /><label htmlFor="lib-tab-q" className="sr-only">Filter the library</label><input id="lib-tab-q" value={q} onChange={e => set({ q: e.target.value })} placeholder="Filter by name, source or author" /></div>}
           <span className="grow" />
           <div className="lib-bar-btns">
-            <button className="btn small" disabled={!desktop || importing} title="Put files of this computer in the library, several at once: SIDs, sprites, charsets, C64 pictures, colour tables, tables, VICE snapshots, and SidTracker's songs (.mtrk) and instruments (.mins). The files are copied" onClick={() => void startImport()}><Icon name="import" size={14} /><span className="tool-label">Import…</span></button>
+            <button className="btn small" disabled={!desktop || importing} title="Put files of this computer in the library, several at once: SIDs, sprites, charsets, pictures made of them (.mchr, .mspr), C64 pictures, colour tables, tables, VICE snapshots, and SidTracker's songs (.mtrk) and instruments (.mins). The files are copied" onClick={() => void startImport()}><Icon name="import" size={14} /><span className="tool-label">Import…</span></button>
             <button className="icon-btn" title="Read the library's folder again" aria-label="Read the library again" disabled={!desktop || loading} onClick={() => void load()}><Icon name="refresh" size={14} /></button>
             <button className="btn ghost small" disabled={!desktop} title={listing ? `Open the library's folder: ${listing.dir}` : undefined} onClick={() => onReveal()}><Icon name="folder" size={14} /><span className="tool-label">Folder</span></button>
           </div>
@@ -146,7 +147,7 @@ function LibraryCard({ item, on, player, inserts, onPick, onPlay, onMenu, onFold
       <div className="lib-card-pic">
         {item.kind === 'sid' ? <div className="lib-card-sid"><Icon name="music" size={26} />{s && <span className="small">{s.author && s.author !== '<?>' ? s.author : s.released || ''}</span>}</div>
           : isLibraryTracker(item.kind) ? <TrackerCardPicture item={item} />
-          : <LibraryThumb item={item} mc={!!item.mc} colors={item.colors ?? LIB_COLORS} per={item.kind === 'chars' ? 16 : 4} count={item.kind === 'chars' ? 64 : 8} scale={isLibraryTable(item.kind) ? 1 : 2} max={196} label={item.kind === 'bitmaps' ? `${item.name}: the picture` : item.kind === 'snapshots' ? `${item.name}: the screen it had` : isLibraryTable(item.kind) ? `${item.name}: ${itemWhat(item)}` : undefined} />}
+          : <LibraryThumb item={item} mc={!!item.mc} colors={item.colors ?? LIB_COLORS} per={item.kind === 'chars' ? 16 : 4} count={item.kind === 'chars' ? 64 : 8} scale={isLibraryTable(item.kind) ? 1 : 2} max={196} maxHigh={item.pic ? 140 : undefined} label={item.kind === 'bitmaps' || item.pic ? `${item.name}: the picture` : item.kind === 'snapshots' ? `${item.name}: the screen it had` : isLibraryTable(item.kind) ? `${item.name}: ${itemWhat(item)}` : undefined} />}
       </div>
       <div className="lib-card-name">{item.name}</div>
       <div className="muted small lib-card-from">{from || item.file}</div>
@@ -320,7 +321,7 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopyS
           <dt>Written by</dt><dd>{snap.mimir ? 'Mimir\'s debugger' : `VICE${snap.vice ? ` ${snap.vice}` : ''} (${snap.machine})`}</dd>
           <dt>Holds</dt><dd className="muted">{snap.mimir ? 'the C64: memory, CPU, VIC-II, SID and both CIAs. Not the drive itself or a cartridge: the disk that was mounted is in a drive just switched on, the tape wound to where it stood' : 'what VICE saved; Mimir goes on from its C64 (memory, CPU, VIC-II, SID, CIAs)'}</dd>
         </dl>}
-      </> : gfx && <>
+      </> : item.pic ? <LibraryGfxPic item={item} pic={item.pic} onInsert={onInsert} toast={toast} /> : gfx && <>
         <div className="lib-tools">
           <label className="check"><input type="checkbox" checked={mc} onChange={e => drawn(e.target.checked, colors)} /><span>Multicolor</span></label>
           {(['bg', 'fg', ...(mc ? ['mc1', 'mc2'] : [])] as (keyof LibraryColors)[]).map(k => (
@@ -347,7 +348,7 @@ function LibraryDetail({ item, player, onPlay, onOpenSnapshot, onInsert, onCopyS
         {f?.file && <><dt>File</dt><dd>{f.file}</dd></>}
         {f?.project && <><dt>Project</dt><dd>{f.project}</dd></>}
         {f?.start != null && f.end != null && <><dt>Addresses</dt><dd className="mono">${h4(f.start)}–${h4(f.end - 1)}</dd></>}
-        {gfx && <><dt>{item.kind === 'sprites' ? 'Sprites' : 'Characters'}</dt><dd>{n} <span className="muted">({item.data.length} bytes{item.load != null ? `, loads at $${h4(item.load)}` : ''})</span></dd></>}
+        {gfx && !item.pic && <><dt>{item.kind === 'sprites' ? 'Sprites' : 'Characters'}</dt><dd>{n} <span className="muted">({item.data.length} bytes{item.load != null ? `, loads at $${h4(item.load)}` : ''})</span></dd></>}
         {item.conv && <><dt>Picture</dt><dd>{CONV_FORMATS[item.conv].label} (.{CONV_FORMATS[item.conv].ext}), {CONV_MODES[CONV_FORMATS[item.conv].mode].what} <span className="muted">· shown on a C64 by the Assembler's templates</span></dd></>}
         {item.kind === 'bitmaps' && !item.conv && (fmt => <><dt>Picture</dt><dd>{fmt ? pictureFormatName(fmt) : '—'}, {item.mc ? 'multicolour' : 'hires'}{item.mc ? <span className="muted"> · background {C64_NAMES[item.data[10000] & 15]}</span> : null}</dd></>)(pictureFormatOf(item.file))}
         <dt>Added</dt><dd>{item.added ? new Date(item.added).toLocaleString() : '—'}</dd>

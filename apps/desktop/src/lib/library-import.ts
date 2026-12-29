@@ -27,6 +27,10 @@ export function importFiles(picked: readonly { name: string; bytes: Uint8Array }
   return { files, problems };
 }
 
+/** the bytes a file is known again by: those of a picture of characters or sprites are all of it */
+const known = (r: LibraryImport): Uint8Array => (r.pic ? r.bytes : r.data);
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+
 export interface ImportOutcome { added: LibraryFileRequest[]; /** in the library already, by name */ same: string[]; problems: ImportProblem[] }
 
 /** The files put in the library as what they are said to be, those whose bytes it has already (or an earlier one of them
@@ -37,7 +41,7 @@ export async function importRun(files: readonly ImportFile[], items: readonly Li
     if (!f.kind) continue;
     const r = libraryImport(f.kind, f.name, f.bytes);
     if ('problem' in r) out.problems.push({ name: f.name, problem: r.problem });
-    else if (sameInLibrary(items, r.kind, r.data) || todo.some(t => t.kind === r.kind && (r.kind === 'instruments' ? insBody(t.data) === insBody(r.data) : t.data.length === r.data.length && t.data.every((v, i) => v === r.data[i])))) out.same.push(f.name);
+    else if (sameInLibrary(items, r.kind, known(r)) || todo.some(t => t.kind === r.kind && (r.kind === 'instruments' ? insBody(t.data) === insBody(r.data) : sameBytes(known(t), known(r))))) out.same.push(f.name);
     else todo.push(r);
   }
   for (let i = 0; i < todo.length; i += LIBRARY_IMPORT_MAX) {

@@ -26,13 +26,15 @@ const over = (s: Addr, e: Addr, from: Addr, to: Addr) => s < to && e > from;
 /** the bytes of a block the VIC reads (a bitmap's 8000: a picture's colours after them are the program's) */
 const seen = (kind: AsmGfxKind, size: number) => (kind === 'bitmap' ? Math.min(size, 8000) : size);
 
-/** Why the VIC cannot show a block of `size` bytes at `at`, whatever the program has there (null: it can) */
+/** Why the VIC cannot show a block of `size` bytes at `at`, whatever the program has there (null: it can). `vic`: how many
+ *  of them it reads (after a picture's charset or sprites come its screen and its colours, which are the program's), here
+ *  and in what follows */
 export type AsmGfxRefusal = { why: 'align' | 'end' | 'low' | 'charrom' };
-export function asmGfxRefusal(kind: AsmGfxKind, size: number, at: Addr): AsmGfxRefusal | null {
+export function asmGfxRefusal(kind: AsmGfxKind, size: number, at: Addr, vic: number = size): AsmGfxRefusal | null {
   if (at + size > 0x10000) return { why: 'end' };
   if (at < 0x0200) return { why: 'low' };
   if (at % ASM_GFX_RULE[kind].align) return { why: 'align' };
-  const n = seen(kind, size);
+  const n = seen(kind, vic);
   // (more than a bank of them cannot keep clear of it in one bank)
   if (n <= VIC_BANK && VIC_CHAR_ROM.some(r => over(at, at + n, r.start, r.end))) return { why: 'charrom' };
   return null;
@@ -53,8 +55,8 @@ export interface AsmGfxRoom extends SidSpan { to: Addr; bank: number; under: Asm
 /** The places the VIC can show a block of `size` bytes from with nothing of `parts` in them, from $0800 up: each address
  *  it can begin at is in one of them. A stretch is in one bank, and all of it is alike to the CPU; bitmaps are one
  *  each. */
-export function asmGfxRooms(kind: AsmGfxKind, size: number, parts: readonly SidSpan[]): AsmGfxRoom[] {
-  const { align } = ASM_GFX_RULE[kind], n = seen(kind, size), out: AsmGfxRoom[] = [];
+export function asmGfxRooms(kind: AsmGfxKind, size: number, parts: readonly SidSpan[], vic: number = size): AsmGfxRoom[] {
+  const { align } = ASM_GFX_RULE[kind], n = seen(kind, vic), out: AsmGfxRoom[] = [];
   if (size <= 0) return out;
   // (how many bytes from each address on are free)
   const free = new Uint32Array(0x10001), taken = new Uint8Array(0x10000);
@@ -66,7 +68,7 @@ export function asmGfxRooms(kind: AsmGfxKind, size: number, parts: readonly SidS
   let last: AsmGfxRoom | null = null;
   for (let a = Math.ceil(0x0800 / align) * align; a + size <= 0x10000; a += align) {
     const bank = a >> 14;
-    if (free[a] < size || asmGfxRefusal(kind, size, a) || (n <= VIC_BANK && (a + n - 1) >> 14 !== bank)) { last = null; continue; }
+    if (free[a] < size || asmGfxRefusal(kind, size, a, vic) || (n <= VIC_BANK && (a + n - 1) >> 14 !== bank)) { last = null; continue; }
     // (by its first byte: where one goes over from RAM to what is under a ROM is said of the place itself)
     const under = asmUnder(a, align < 0x2000 ? a + 1 : a + size);
     if (last && align < 0x2000 && last.bank === bank && last.under === under) { last.end = a + size; continue; }
@@ -116,7 +118,7 @@ export const ASM_D018_MASK = { screen: 0xf0, charset: 0x0e, bitmap: 0x08 } as co
  * that bank, the sprites' pointers, the mode. With none there it says the first place one has room in. `mc`: the block is
  * multicolour (null: it is not said).
  */
-export function asmVicSetup(kind: AsmGfxKind, size: number, at: Addr, parts: readonly AsmMemoryPart[], mc: boolean | null = null): AsmVicSetup {
+export function asmVicSetup(kind: AsmGfxKind, size: number, at: Addr, parts: readonly AsmMemoryPart[], mc: boolean | null = null, vic: number = size): AsmVicSetup {
   const bank = at >> 14, base = bank * VIC_BANK, end = Math.min(0x10000, at + size), own = { start: at, end };
   const visible = (k: 'screen' | 'charset' | 'bitmap', a: Addr) => a >> 14 === bank && !asmGfxRefusal(k, k === 'charset' ? 8 : ASM_GFX_RULE[k].one, a);
   const list: AsmVicWith[] = [], want: ('screen' | 'charset' | 'bitmap')[] = kind === 'screen' ? ['charset', 'bitmap'] : ['screen'];
@@ -133,7 +135,7 @@ export function asmVicSetup(kind: AsmGfxKind, size: number, at: Addr, parts: rea
     const k = want[0], rooms = asmGfxRooms(k, k === 'screen' ? 0x400 : 0x800, [...parts, own]).filter(r => r.bank === bank).sort((x, y) => Number(x.under === 'io') - Number(y.under === 'io'));
     if (rooms.length) add('free', k, rooms[0].to, '');
   }
-  const count = Math.ceil(size / 64), first = offOf(at) >> 6;
+  const count = Math.ceil(vic / 64), first = offOf(at) >> 6;
   return {
     kind, at, bank, base, dd00: 3 - bank,
     d018: kind === 'sprite' ? null : { mask: ASM_D018_MASK[kind], bits: bitsOf[kind](at) },

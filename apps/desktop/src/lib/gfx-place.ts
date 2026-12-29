@@ -20,8 +20,8 @@ export interface GfxSpot {
 }
 const over = (a: SidSpan, s: Addr, e: Addr) => a.start < e && a.end > s;
 /** A block of `size` bytes with its first at `to`, among what is in memory. */
-export function gfxSpot(kind: AsmGfxKind, size: number, to: Addr, parts: readonly AsmMemoryPart[]): GfxSpot {
-  const area = { start: to, end: Math.min(0x10000, to + size) }, notes: string[] = [], { align } = ASM_GFX_RULE[kind], many = kind === 'sprite', no = asmGfxRefusal(kind, size, to);
+export function gfxSpot(kind: AsmGfxKind, size: number, to: Addr, parts: readonly AsmMemoryPart[], vic: number = size): GfxSpot {
+  const area = { start: to, end: Math.min(0x10000, to + size) }, notes: string[] = [], { align } = ASM_GFX_RULE[kind], many = kind === 'sprite', no = asmGfxRefusal(kind, size, to, vic);
   let problem: string | null = null;
   if (no?.why === 'align') { const low = Math.floor(to / align) * align; problem = `The VIC reads ${ONE[kind]} from a multiple of $${h4(align)}: $${h4(low)}${low + align + size <= 0x10000 ? ` and $${h4(low + align)} are` : ' is'} the nearest`; }
   else if (no?.why === 'end') problem = `${GFX_THE[kind][0].toUpperCase()}${GFX_THE[kind].slice(1)} would go past $ffff`;
@@ -35,7 +35,7 @@ export function gfxSpot(kind: AsmGfxKind, size: number, to: Addr, parts: readonl
   if (over(area, 0xd000, 0xe000)) notes.push('LOAD writes a program\'s bytes in the I/O registers there, not in the RAM under them: pack the program (Pack), or copy the bytes there with $01 = $34.');
   else if (area.end > 0xe000 && (parts.some(p => p.kind !== 'used' && p.start < 0xd000))) notes.push('The program\'s file then goes over $d000–$dfff too, and LOAD writes what is between in the VIC, the SID and the CIAs: pack the program (Pack), or load the block as a file of its own.');
   if (area.end > 0xfffa) notes.push('The CPU\'s vectors are at $fffa–$ffff: with the KERNAL switched out, an interrupt goes where the block\'s bytes say.');
-  if (!no && (kind === 'bitmap' ? false : (area.start >> 14) !== ((area.end - 1) >> 14))) notes.push(`${many ? 'Those' : 'What is'} from $${h4(((area.start >> 14) + 1) * 0x4000)} on ${many ? 'are' : 'is'} in VIC bank ${(area.start >> 14) + 1}: the VIC shows one bank at a time.`);
+  if (!no && (kind === 'bitmap' ? false : (to >> 14) !== ((to + vic - 1) >> 14))) notes.push(`${many ? 'Those' : 'What is'} from $${h4(((area.start >> 14) + 1) * 0x4000)} on ${many ? 'are' : 'is'} in VIC bank ${(area.start >> 14) + 1}: the VIC shows one bank at a time.`);
   return { area, problem, notes };
 }
 /** the place at an address of the map, kept inside of memory */

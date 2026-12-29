@@ -20,6 +20,7 @@ import { isTass } from './render/dialect';
 import type { AsmLineSpan, AsmProblem } from './asm-project';
 import { codeEnd, items } from './asm-write';
 import type { LibraryKind } from './library';
+import { gfxPicByRow, gfxPicOwn, gfxPicRuns, type GfxPic, type GfxPicParts } from './gfx-pic';
 import { OPC } from './cpu/opcodes';
 import { langIs } from './code-lang';
 import { parsePsid, type PsidInfo } from './c64/psid';
@@ -530,6 +531,9 @@ export interface AsmBlockRequest {
    *  the bitmap, its screen, its colours and the background), a screen, a .sid file whole, data */
   bytes: Uint8Array;
   picture?: boolean;
+  /** sprites or a charset that are a picture (gfx-pic.ts), with the screen and the colours that are asked for as blocks of
+   *  their own after them: `bytes` is gfxPicBytes of it */
+  pic?: { of: GfxPic; parts: GfxPicParts } | null;
   /** drawn multicolour (null: not said) */
   mc?: boolean | null;
   /** where: null at the caret, aligned as the kind needs; an address: from there (music: its load address always) */
@@ -617,9 +621,59 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
   const end = () => out.push(`${cm} @end`);
   const mcWord = r.mc == null ? '' : r.mc ? ' multicolor' : ' hires';
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  // (a .label and no .const: Kick Assembler lets the lines above the block use it)
+  const constant = (n: string, v: string | number, t: string) => out.push(cmt(`${tass ? '' : '.label '}${name}_${n} = ${v}`, t));
+  /** bytes after a picture's charset or sprites, a block of their own: from `off` in its file */
+  const beside = (what: string, m: string, suffix: string, bytes: Uint8Array, per: number, off: number) => {
+    comment(what, ''); mark(m); label(`${name}_${suffix}`);
+    if (r.file) imported(off, bytes.length, plural(bytes.length, 'byte')); else rows(bytes, per, hex);
+    end();
+  };
+  /** a picture of characters: its charset, the screen's codes, colour RAM, and the colours it shares */
+  const charPic = (p: Extract<GfxPic, { kind: 'chars' }>['pic'], parts: GfxPicParts) => {
+    const n = p.chars.length, cells = p.cols * p.rows, multi = p.mode === 'multi', whole = p.cols === 40 && p.rows === 25, ecm = p.mode === 'ecm';
+    comment(`a picture of ${p.cols} × ${p.rows} cells, ${multi ? 'multicolour ($d016 bit 4)' : ecm ? 'in extended colour mode ($d011 bit 6)' : 'hires'}: its charset`, '');
+    where(name); mark('charset', multi ? ' multicolor' : ' hires'); label(name);
+    if (r.file) imported(0, n, `${plural(n >> 3, 'char')}, 8 bytes each`); else rows(p.chars, 8, hex, i => `char $${h2(i >> 3)}`);
+    end();
+    if (parts.alone) return;
+    // (named as the screen editor names a screen's parts, screen-doc.ts: it opens one of 40 across from its block)
+    beside(`the screen's codes of its cells, a row a line: a program copies them to its screen ($0400)${ecm ? '; bits 6 and 7 are the background' : ''}`, p.cols === 40 ? 'screen' : 'data', 'screen', p.screen, p.cols, n);
+    beside(`the colour of each cell: a program copies them to colour RAM ($d800)${multi ? '; a cell with a colour under 8 is a hires one' : ''}`, p.cols === 40 ? 'screen' : `data colours=${p.cols}`, 'screen_colors', p.color, p.cols, n + cells);
+    if (!whole) { constant('cols', p.cols, 'the cells across'); constant('rows', p.rows, 'and down'); }
+    constant('screen_background', hex(p.bgs[0]), 'its background colour ($d021)');
+    if (multi || ecm) for (const k of multi ? [1, 2] : [1, 2, 3]) constant(`screen_bg${k}`, hex(p.bgs[k]), `${multi ? `its multicolour ${k}, the pairs ${k === 1 ? '01' : '10'}` : `the background of its codes from $${h2(k * 64)}`} ($d02${k + 1})`);
+  };
+  /** a picture of sprites, those of a kind as a block, their colours, and the ones they share */
+  const spritePic = (m: Extract<GfxPic, { kind: 'sprites' }>['mat'], parts: GfxPicParts) => {
+    const layer = parts.layer ?? null, runs = gfxPicRuns(m, layer), layers = layer == null ? m.hires + m.multi : 1, each = m.cols * m.rows, big = [m.wide ? 'wide ($d01d)' : '', m.tall ? 'high ($d017)' : ''].filter(Boolean).join(' and as ');
+    comment(`a picture of ${m.cols} × ${m.rows} sprites${layers > 1 ? ` in ${layers} layers, the front one first` : ''}${big ? `, twice as ${big}` : ''}${m.whole ? ', over the whole screen and its borders' : ''}`, '');
+    where(name);
+    let off = 0;
+    runs.forEach((run, k) => {
+      mark('sprite', run.mc ? ' multicolor' : ' hires'); label(k ? `${name}_multi` : name);
+      if (r.file) imported(off, run.count * 64, `${plural(run.count, 'sprite')}, 64 bytes each`);
+      else for (let s = 0; s < run.count; s++) {
+        const i = run.first + s, one = m.sprites.subarray(i * 64, i * 64 + 64);
+        comment(`sprite ${s}${run.count > 1 ? ` of ${run.count}` : ''}: 24×21${run.mc ? ', multicolour' : ''}${layers > 1 ? `, layer ${Math.floor(i / each) + 1}` : ''}, row ${Math.floor(i / m.cols) % m.rows + 1}, column ${i % m.cols + 1}`);
+        rows(one.subarray(0, 63), 3, bin8);
+        rows(one.subarray(63), 1, hex, () => `the 64th byte: its colour, ${one[63] & 15}${one[63] & 0x80 ? ', and bit 7: multicolour' : ''}`);
+      }
+      end();
+      off += run.count * 64;
+    });
+    constant('cols', m.cols, 'the sprites across'); constant('rows', m.rows, 'and down');
+    if (parts.alone) return;
+    const own = gfxPicOwn(m, layer), multi = runs.some(x => x.mc), byRow = multi && gfxPicByRow(m);
+    beside(`each sprite's own colour ($d027-$d02e), a row of them a line${layers > 1 ? ', layer after layer' : ''}`, `data colours=${m.cols}`, 'colors', own, m.cols, off);
+    if (byRow) beside('the two colours the multicolour ones share ($d025 and $d026), for each row of sprites', 'data colours=2', 'shared', m.mc, 2, off + own.length);
+    else if (multi) { constant('mc1', hex(m.mc[0]), 'the first colour the multicolour ones share ($d025)'); constant('mc2', hex(m.mc[1]), 'and the second ($d026)'); }
+    constant('bg', hex(m.bg), 'the colour behind them ($d021)');
+  };
 
   switch (r.kind) {
     case 'sprite': {
+      if (r.pic?.of.kind === 'sprites') { spritePic(r.pic.of.mat, r.pic.parts); break; }
       const n = Math.ceil(b.length / 64);
       where(name); mark('sprite', mcWord); label(name);
       if (r.file) imported(0, b.length, `${plural(n, 'sprite')}, 64 bytes each`);
@@ -633,6 +687,7 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
       break;
     }
     case 'charset': {
+      if (r.pic?.of.kind === 'chars') { charPic(r.pic.of.pic, r.pic.parts); break; }
       where(name); mark('charset', mcWord); label(name);
       if (r.file) imported(0, b.length, `${plural(b.length >> 3, 'char')}, 8 bytes each`);
       else rows(b, 8, hex, i => `char $${h2(i >> 3)}`);
@@ -658,7 +713,7 @@ export function asmBlockText(r: AsmBlockRequest): AsmBlockText {
           if (r.file) imported(9000, 1000, 'the colours, 1000 bytes'); else rows(b.subarray(9000, 10000), 40, hex);
           end();
           const bg = (b[10000] ?? 0) & 0x0f;
-          out.push(cmt(tass ? `${name}_bg = ${hex(bg)}` : `.const ${name}_bg = ${hex(bg)}`, 'its background colour ($d021)'));
+          out.push(cmt(tass ? `${name}_bg = ${hex(bg)}` : `.label ${name}_bg = ${hex(bg)}`, 'its background colour ($d021)'));
         }
       }
       break;

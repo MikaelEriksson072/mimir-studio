@@ -2,6 +2,7 @@
  * library keeps it. A .sid, a snapshot, a paint program's picture and SidTracker's files say what they are; plain bytes (.bin, .raw, .prg)
  * can be sprites, a charset, colours or a table: they are guessed at, and the app asks. Pure. */
 import type { Addr } from './types';
+import { gfxPicKind, isGfxPic, readGfxPic, type GfxPic } from './gfx-pic';
 import { CONV_FORMATS, type ConvFormat } from './c64/picture-convert';
 import { parsePsid } from './c64/psid';
 import { isVsf } from './c64/vsf';
@@ -19,7 +20,7 @@ const CHARS_LOAD = 0x2000;
 
 /** a file for the library: the kind, the name its file gets (an instrument's with the `folder` it is sorted in), its bytes as
  *  the library writes them, and its entry */
-export interface LibraryImport { kind: LibraryKind; stem: string; folder?: string; format?: ConvFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from'>; /** its bytes as LibraryItem.data has them, to find the same in the library */ data: Uint8Array; mc?: boolean; conv?: ConvFormat }
+export interface LibraryImport { kind: LibraryKind; stem: string; folder?: string; format?: ConvFormat; bytes: Uint8Array; entry: Pick<LibraryEntry, 'name' | 'from'>; /** its bytes as LibraryItem.data has them, to find the same in the library */ data: Uint8Array; mc?: boolean; conv?: ConvFormat; pic?: GfxPic }
 
 const extOf = (file: string) => /\.([^.\\/]+)$/.exec(file)?.[1].toLowerCase() ?? '';
 const PLAIN: readonly LibraryKind[] = ['sprites', 'chars', 'colours', 'tables'];
@@ -52,12 +53,14 @@ export function libraryImportKinds(file: string, bytes: Uint8Array, want?: Libra
   // (what the bytes say of themselves goes before the name)
   if (isVsf(bytes) || ext === 'vsf') return only('snapshots');
   if (isSid(bytes) || ext === 'sid') return only('sid');
+  // (a picture of characters or sprites, of a version Mimir reads or not)
+  if (isGfxPic(bytes)) { const kind = gfxPicKind(bytes); return kind ? only(kind) : { problem: (readGfxPic(bytes) as { problem: string }).problem }; }
   if (isPictureFile(file)) return only('bitmaps');
   if (ext === 'mtrk') return only('songs');
   if (ext === 'mins') return only('instruments');
   if (!LIBRARY_IMPORT_EXT.includes(ext)) return { problem: 'not a kind of file the library keeps' };
-  if (ext === 'spr') return only('sprites');
-  if (ext === '64c' || ext === 'chr') return only('chars');
+  if (ext === 'spr' || ext === 'mspr') return only('sprites');
+  if (ext === '64c' || ext === 'chr' || ext === 'mchr') return only('chars');
   const r = plain('tables', file, bytes);
   if ('problem' in r) return r;
   // a paint program's picture saved under another name: its length and load address are its format's
@@ -72,7 +75,7 @@ export function libraryImportKinds(file: string, bytes: Uint8Array, want?: Libra
  *  instrument by the name in them; the instrument in the folder its name and its sound say), sprites and a table without a load address, a charset with one, a picture in the format it has. */
 export function libraryImport(kind: LibraryKind, file: string, bytes: Uint8Array): LibraryImport | { problem: string } {
   const base = file.replace(/^.*[\\/]/, '');
-  const made = (o: Pick<LibraryImport, 'bytes' | 'data' | 'format' | 'mc' | 'conv' | 'folder'>, name = '', load?: Addr): LibraryImport | { problem: string } => {
+  const made = (o: Pick<LibraryImport, 'bytes' | 'data' | 'format' | 'mc' | 'conv' | 'pic' | 'folder'>, name = '', load?: Addr): LibraryImport | { problem: string } => {
     if (o.bytes.length > libraryMaxBytes(kind)) return { problem: `${o.bytes.length} bytes, more than a C64 holds` };
     const end = (load ?? 0) + o.data.length;
     // (`text`: nothing said of where it was taken from, so that a new name is the file's whole name)
@@ -93,6 +96,10 @@ export function libraryImport(kind: LibraryKind, file: string, bytes: Uint8Array
     const r = readLibraryFile(kind, base, bytes);
     if ('problem' in r) return r;
     return made({ bytes, data: r.data, ...(kind === 'instruments' ? { folder: trkInstrumentKind(readInstrument(new TextDecoder().decode(bytes))) ?? LIBRARY_UNSORTED } : {}) }, r.name);
+  }
+  if (isGfxPic(bytes)) {
+    const g = readLibraryFile(kind, base, bytes);
+    return 'problem' in g ? g : made({ bytes, data: g.data, ...(g.mc != null ? { mc: g.mc } : {}), ...(g.pic ? { pic: g.pic } : {}) });
   }
   const r = plain(kind, base, bytes);
   if ('problem' in r) return r;

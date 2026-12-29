@@ -14,6 +14,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { toast, waitForListing } from './helpers';
 import { containerList, containerNew, containerRead } from '../../../packages/core/src/c64/container';
+import { matOwn, readGfxPic } from '@mimir/core';
 import { C64_RGB } from '../../../packages/core/src/c64/rgb-picture';
 
 const shot = async (page: Page, name: string) => { if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, `${name}.png`) }); };
@@ -905,17 +906,21 @@ test('Convert picture to sprites: a drawing of a sheet marked, its background se
     await expect(field('Rows')).toHaveValue('2');
   });
 
-  await test.step('in the library: a file for each layer, in its colours', async () => {
+  await test.step('in the library: one file with both layers and their colours', async () => {
     await typePart(page, [140, 60, 24, 21]);
     await expect(count()).toHaveText('2');
     await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
     await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
-    await expect(toast(page, '2 files of sprites, one for each layer, are added to the library\'s Sprites')).toBeVisible();
-    const items = JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')).items as { kind: string; file: string; name: string; mc: boolean; colors: { bg: number; fg: number; mc1: number; mc2: number } }[];
-    expect(items.map(i => [i.kind, i.name, i.mc, i.colors.bg]).sort()).toEqual([['sprites', 'sheet layer 1', false, 14], ['sprites', 'sheet layer 2', true, 14]]);
-    const [front, back] = ['sheet layer 1', 'sheet layer 2'].map(n => items.find(i => i.name === n)!.colors);
-    expect([front.fg, new Set([back.fg, back.mc1, back.mc2])]).toEqual([7, new Set([0, 1, OWN[0]])]);
-    for (const i of items) expect(readFileSync(join(userData, 'library', 'Sprites', i.file)).length).toBe(64);
+    await expect(toast(page, 'Added to the library: Sprites\\sheet.mspr')).toBeVisible();
+    const items = JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')).items as { kind: string; file: string; name: string }[];
+    expect(items.map(i => [i.kind, i.name, i.file])).toEqual([['sprites', 'sheet', 'sheet.mspr']]);
+    const p = readGfxPic(new Uint8Array(readFileSync(join(userData, 'library', 'Sprites', 'sheet.mspr'))));
+    if ('problem' in p || p.kind !== 'sprites') throw new Error('not sprites');
+    const m = p.mat;
+    expect([m.cols, m.rows, m.hires, m.multi, m.bg, m.sprites.length]).toEqual([1, 1, 1, 1, 14, 128]);
+    expect([matOwn(m, 0), new Set([matOwn(m, 1), ...m.mc])]).toEqual([7, new Set([0, 1, OWN[0]])]);
+    await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
+    await expect(toast(page, 'The library has these sprites already: Sprites\\sheet.mspr')).toBeVisible();
   });
 
   await test.step('into a disk image: the sprites with a load address; a source cannot go there', async () => {
@@ -950,7 +955,7 @@ test('Convert picture to sprites: a drawing of a sheet marked, its background se
   });
 });
 
-test('Convert picture to characters: a drawing of a sheet as a charset and its screen, the charset shown, three files written and the charset in the library; a photograph keeps to the characters there may be', async ({ page, workDir, userData }) => {
+test('Convert picture to characters: a drawing of a sheet as a charset and its screen, the charset shown, three files written and the picture in the library with its screen and its colours; a photograph keeps to the characters there may be', async ({ page, workDir, userData }) => {
   writeFileSync(join(workDir, 'sheet.png'), SHEET);
   writeFileSync(join(workDir, 'photo.png'), PHOTO);
   await waitForListing(page);
@@ -995,12 +1000,15 @@ test('Convert picture to characters: a drawing of a sheet as a charset and its s
     expect(color[cell] & 7).toBe(OWN[0]);
   });
 
-  await test.step('the charset in the library', async () => {
+  await test.step('in the library: the charset, its screen and its colours in one file', async () => {
     await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
-    await expect(toast(page, 'Added to the library: Chars\\sheet.64c')).toBeVisible();
-    expect(existsSync(join(userData, 'library', 'Chars', 'sheet.64c'))).toBe(true);
+    await expect(toast(page, 'Added to the library: Chars\\sheet.mchr')).toBeVisible();
+    const p = readGfxPic(new Uint8Array(readFileSync(join(userData, 'library', 'Chars', 'sheet.mchr')))), file = (e: string) => new Uint8Array(readFileSync(join(workDir, `sheet.${e}`)));
+    if ('problem' in p || p.kind !== 'chars') throw new Error('not characters');
+    expect([p.pic.chars, p.pic.screen, p.pic.color]).toEqual([file('64c').slice(2), file('scr'), file('col')]);
+    expect(p.pic.bgs[0]).toBe(14);
     await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
-    await expect(toast(page, 'The library has this charset already: Chars\\sheet.64c')).toBeVisible();
+    await expect(toast(page, 'The library has this picture already: Chars\\sheet.mchr')).toBeVisible();
     await conv(page).getByRole('button', { name: 'Close', exact: true }).click();
   });
 

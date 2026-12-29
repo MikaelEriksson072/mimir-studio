@@ -1,10 +1,11 @@
 /* What Convert picture (spec 13.5w) makes of a picture, and the files it is written as. Run in the picture worker; pure,
  * so that the tests run it too. */
 import {
-  BORDERED, borderAim, borderOpen, borderPixels, borderProgram, borderRgba, borderSource, borderZones, charAim, charPixels, charProgram, charRgba, charsetFile, charsetRgba, charSource, convAim, convertBordered, convertChars, convertPicture, convertSprites, convFile, convFrames, convRgba, matEmpty, matOwn, matPixels, matProgram, matRgba, matSource, spriteAim,
+  BORDERED, borderAim, borderOpen, borderPixels, borderProgram, borderRgba, borderSource, borderZones, charAim, charPixels, charRgba, charsetRgba, convAim, convertBordered, convertChars, convertPicture, convertSprites, convFile, convFrames, convRgba, GFX_PIC_EXT, matEmpty, matPixels, matRgba, spriteAim, writeGfxPic,
   type BorderPicture, type CharPicture, type ConvFormat, type LibraryColors, type LibraryKind, type Rgba, type SpriteMat,
 } from '@mimir/core';
-import { borderOpts, type BorderOut, type CharOut, type ConvJob, type ConvPrefs, type SpriteOut } from './picconv';
+import { charFiles, sourceFile as text, spriteFiles, type MadeFile } from './convouts';
+import { borderOpts, type BorderOut, type ConvJob, type ConvPrefs } from './picconv';
 
 /** a picture of `width` × `height` pixels, red, green, blue and opacity a byte each */
 export interface Shown { width: number; height: number; data: Uint8ClampedArray }
@@ -46,55 +47,31 @@ export function make(img: Rgba, j: ConvJob): Made {
 /** how far off it is, alone */
 export const madeDiff = (img: Rgba, j: ConvJob): number => (j.kind === 'sprites' ? convertSprites(img, j.opts).diff : j.kind === 'chars' ? convertChars(img, j.opts).diff : j.border ? convertBordered(img, borderOpts(j)).diff : convertPicture(img, j.opts).diff);
 
-/** A file of what is made: its bytes, and where they go in a C64's memory when the file does not say it itself (as a file
- *  on a disk of the C64's has to: there it gets a load address). */
-export interface MadeFile { bytes: Uint8Array; load?: number }
+export type { MadeFile };
 /** The files of what is made, in the order of the extensions its ConvOut names. `name`: the picture's, for the comment at
  *  the top of a source. */
 export function madeFiles(m: MadeData, out: ConvPrefs['out'], name: string): MadeFile[] {
-  const text = (s: string): MadeFile[] => [{ bytes: new TextEncoder().encode(s) }];
-  if (m.mat) return spriteFiles(m.mat, out.sprites, name, text);
-  if (m.chars) return charFiles(m.chars, out.chars, name, text);
-  if (m.border && m.file) return borderFiles(m.border, m.file, out.border, name, text);
+  if (m.mat) return spriteFiles(m.mat, out.sprites, name);
+  if (m.chars) return charFiles(m.chars, out.chars, name);
+  if (m.border && m.file) return borderFiles(m.border, m.file, out.border, name);
   return m.file ? [{ bytes: m.file }] : [];
 }
-function borderFiles(p: BorderPicture, file: Uint8Array, out: BorderOut, name: string, text: (s: string) => MadeFile[]): MadeFile[] {
+const joined = (list: readonly Uint8Array[]): Uint8Array => { const out = new Uint8Array(list.reduce((n, s) => n + s.length, 0)); let at = 0; for (const s of list) { out.set(s, at); at += s.length; } return out; };
+function borderFiles(p: BorderPicture, file: Uint8Array, out: BorderOut, name: string): MadeFile[] {
   if (out === 'data') return [{ bytes: file }, { bytes: joined(p.sprites), load: 0x4800 }];
   return out === 'prg' ? [{ bytes: borderProgram(p, { name }) }] : text(borderSource(p, out, { name }));
 }
-const joined = (list: readonly Uint8Array[]): Uint8Array => { const out = new Uint8Array(list.reduce((n, s) => n + s.length, 0)); let at = 0; for (const s of list) { out.set(s, at); at += s.length; } return out; };
-function spriteFiles(m: SpriteMat, out: SpriteOut, name: string, text: (s: string) => MadeFile[]): MadeFile[] {
-  if (out === 'spr') return [{ bytes: m.sprites, load: 0x2000 }];
-  return out === 'prg' ? [{ bytes: matProgram(m, { name }) }] : text(matSource(m, out, { name }));
-}
-function charFiles(p: CharPicture, out: CharOut, name: string, text: (s: string) => MadeFile[]): MadeFile[] {
-  if (out === 'set') return [{ bytes: charsetFile(p.chars, 0x2000) }, { bytes: p.screen, load: 0x0400 }, { bytes: p.color, load: 0xd800 }];
-  return out === 'prg' ? [{ bytes: charProgram(p, { name }) }] : text(charSource(p, out, { name }));
-}
 
-/** An item of the library what is made is kept as: a picture in its format, a charset, and sprites a layer at a time (a
- *  layer is all hires or all multicolour, as the library's sprites are). `colors`: how the library draws it. */
+/** An item of the library what is made is kept as: a C64 picture in its format; sprites and characters each as one file of
+ *  Mimir's own with all their colours (core's gfx-pic.ts); a border's sprites a layer at a time (a layer is all hires or
+ *  all multicolour, as the library's sprites are). `colors`: how the library draws the last. */
 export interface MadeItem { kind: LibraryKind; name: string; bytes: Uint8Array; ext: string; format?: ConvFormat; mc?: boolean; colors?: LibraryColors }
 /** the colour most of them have */
 const mostOf = (list: readonly number[], none: number): number => { const n = new Array<number>(16).fill(0); for (const c of list) n[c & 15]++; const most = Math.max(...n); return most ? n.indexOf(most) : none; };
 export function libraryItems(m: MadeData, name: string, format: ConvFormat, ext: string): MadeItem[] {
-  if (m.mat) {
-    const s = m.mat, each = s.cols * s.rows, n = s.hires + s.multi, out: MadeItem[] = [];
-    for (let k = 0; k < n; k++) {
-      const bytes = s.sprites.slice(k * each * 64, (k + 1) * each * 64), mc = k >= s.hires;
-      // (the colour of the sprites that draw something: an empty one's says nothing)
-      const own = Array.from({ length: each }, (_, i) => i).filter(i => bytes.subarray(i * 64, i * 64 + 63).some(v => v)).map(i => matOwn(s, k * each + i));
-      if (!own.length && n > 1) continue;
-      out.push({ kind: 'sprites', name: n > 1 ? `${name} layer ${k + 1}` : name, bytes, ext: 'spr', mc, colors: { bg: s.bg, fg: mostOf(own, 1), mc1: s.mc[0], mc2: s.mc[1] } });
-    }
-    return out;
-  }
-  if (m.chars) {
-    const p = m.chars, mc = p.mode === 'multi';
-    // (a multicolour cell's own colour is the low three bits; one with bit 3 clear is hires)
-    const own = [...p.color].filter(c => !mc || c & 8).map(c => (mc ? c & 7 : c & 15));
-    return [{ kind: 'chars', name, bytes: charsetFile(p.chars, 0x2000), ext: '64c', mc, colors: { bg: p.bgs[0], fg: mostOf(own, 1), mc1: p.bgs[1] ?? 11, mc2: p.bgs[2] ?? 12 } }];
-  }
+  // (sprites with nothing drawn in them are nothing to keep)
+  if (m.mat) return matEmpty(m.mat) * 64 === m.mat.sprites.length ? [] : [{ kind: 'sprites', name, bytes: writeGfxPic({ kind: 'sprites', mat: m.mat }), ext: GFX_PIC_EXT.sprites }];
+  if (m.chars) return [{ kind: 'chars', name, bytes: writeGfxPic({ kind: 'chars', pic: m.chars }), ext: GFX_PIC_EXT.chars }];
   const picture: MadeItem[] = m.file ? [{ kind: 'bitmaps', name, bytes: m.file, ext, format }] : [], p = m.border;
   if (p) for (const [i, z] of borderZones(p.shape).entries()) for (const [from, to, mc] of [[0, z.hires, false], [z.hires, z.hires + z.multi, true]] as const) {
     // (a border's sprites a layer at a time, as a mat's are)

@@ -262,6 +262,10 @@
 .lib-big { padding: 10px; border-radius: 6px; background: #161434; border: 1px solid var(--line); overflow: auto; margin-bottom: 8px; }
 .lib-big-pic { cursor: crosshair; max-width: none; }
 .lib-pick { margin: 0 0 10px; padding: 6px 8px; border-radius: 6px; background: var(--panel-2); color: var(--fg-2); }
+/* a picture of characters or sprites (LibraryGfxPic.tsx): what of it is shown, and its colours by name */
+.lib-views { margin-left: 0; flex-wrap: wrap; }
+.lib-swatch { display: inline-flex; align-items: center; gap: 5px; margin-right: 6px; }
+.lib-swatch i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line-2); flex: none; }
 .lib-pick-bytes { margin-top: 2px; color: var(--fg); overflow-wrap: anywhere; }
 .lib-anim { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; flex-wrap: wrap; }
 .lib-anim-pic { padding: 8px; border-radius: 6px; background: #161434; border: 1px solid var(--line); }

@@ -986,9 +986,11 @@ are and writes each under its own name.
 ### Keeping it in the library
 
 **Add to library** puts what you see in [the library](05-graphics-memory-library.md#the-library), and nothing is written
-beside the picture. A C64 picture goes under **Bitmaps**, in the file format chosen; sprites under **Sprites**, a layer in
-each item; a charset under **Chars**. A picture with sprites in its borders goes under both, its sprites an item for each
-border and layer. It gets the name in **Name**, and the library remembers which picture it was made
+beside the picture. A C64 picture goes under **Bitmaps**, in the file format chosen. Sprites go under **Sprites** and characters
+under **Chars**, each picture as one file with all of it: every layer and its colours, or the charset, the screen and the
+colours. The library shows it whole and exports it as ordinary files (see
+[Pictures of characters and of sprites](05-graphics-memory-library.md#pictures-of-characters-and-of-sprites)). A picture with
+sprites in its borders goes under both **Bitmaps** and **Sprites**, its sprites an item for each border and layer. It gets the name in **Name**, and the library remembers which picture it was made
 from. What the library has already is not added again; Mimir says which one it is.
 
 With several pictures marked, **Add all n to library** converts every one of them with the settings as they are and

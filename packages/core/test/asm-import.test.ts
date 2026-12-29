@@ -300,7 +300,7 @@ describe('pictures of the PC\'s', () => {
     expect('bitmap' in k && k.bg).toBe(6);
     const bytes = assembled(o.files, 'logo.asm', 'kickass', 0x2000, 8);
     expect(bytes).toEqual([...o.files[0].bytes!.subarray(2, 10)]);
-    expect(o.files[1].text).toMatch(/\.const logo_bg = \$06/);
+    expect(o.files[1].text).toMatch(/\.label logo_bg = \$06/);
     const spr = item('ship.png', Uint8Array.of(1), { rgba: image(24, 42, (x, y) => (y < 21 ? 1 : x & 1 ? 2 : null)) });
     expect(asmImportDefault(spr, asmImportInfo(spr)).as).toBe('sprites');
     const s = plan(spr, {}, ctx('64tass'));

@@ -5033,6 +5033,33 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   som inte är hel fylls ut med nollor), ett teckenset `.64c`, laddadressen först. Filer som användaren lagt i mapparna
   själv läses också: `.sid`; `.spr`, `.bin`, `.raw`; `.64c`, `.chr`, `.bin`, `.raw` (en fil som är 2 byte längre än
   hela sprites eller tecken har en laddadress först; `readLibraryFile`).
+- **Mimirs bildfiler** (2026-12-29). Användaren: "har du några förslag på hur man skall göra med färgdata, exempel: vi har
+  konvertera en bild till en charset. Vi lägger till den i library, men $d800- kommer inte med. Vad är bästa sättet att
+  lägga upp det? Eget format, 2 filer eller?", "det gäller sprites också för den delen." och, av förslagen: "Eget format,
+  båda. En fil per bild för tecken och sprites, med export till vanliga filer". En `.64c` har ingen plats för skärmen, färg-RAM och VIC:ens färger, en `.spr`
+  ingen för hur spritesen ligger, lagren och $d025/$d026, och två eller tre filer bredvid varandra kommer ifrån varandra.
+  Det rena står i `packages/core/src/gfx-pic.ts`.
+  - **Filen**: `.mchr` (tecken) och `.mspr` (sprites). Först `MIMIRPIC`, versionen (1) och `C` eller `S`; sedan delar med fyra
+    bokstäver, längden (fyra byte, låg först) och byten. En del med ett okänt namn hoppas över, så att fler kan komma till.
+    Tecken: `SIZE` (kolumner, rader, läge), `BACK` ($d021–$d024), `CHAR`, `SCRN`, `COLR`. Sprites: `SIZE` (kolumner, rader,
+    hires-lager, flerfärgslager, X-/Y-expanderade och hela skärmen), `BACK`, `SHAR` ($d025 och $d026 för varje rad), `SPRT` (lager
+    för lager framifrån, 64 byte var, spritens färg i den 64:e). En fil som är avhuggen, vars delar inte passar ihop eller
+    som en senare version skrivit läses inte, och skälet sägs.
+  - **Posten** ligger kvar under *Sprites* och *Chars* (`LibraryItem.pic`; `data` är teckenuppsättningen eller spritesen, så allt
+    som tar en sådan tar den här också). Den känns igen på hela filen: samma teckenuppsättning med andra färger är en annan
+    post. Färgerna står i filen och ändras inte i fliken. De gamla posterna är som de var.
+  - **I fliken** (`LibraryGfxPic.tsx`, `lib/gfxpic.ts`) visar kortet och detaljen hela bilden i sina färger. **Picture** / **Charset**
+    (tecken) och **Picture** / **Layer n** (sprites i flera lager) väljer vad som visas; *Real size* och *Zoom* som för bitmappar. Ett klick
+    på bilden säger vad som ligger där: cellens tecken, dess färg och byte, eller spriten som ritar där.
+  - **Export…** skriver det som är valt bredvid: programmet som visar bilden, källan för Kick Assembler eller 64tass, de vanliga
+    filerna (`.64c`, `.scr` och `.col`; `.spr`) eller lagret som visas för sig. Det är samma byte som Convert picture skriver (`lib/convouts.ts`).
+    Flera filer får samma namn med var sin ändelse (`file:save` med `beside`); finns någon av dem redan frågar Mimir innan
+    något skrivs.
+  - **Import…** och filer lagda i mappen för hand läses (`.mchr`, `.mspr`). **Insert block** lägger in delarna som egna block (10.7).
+  Mina val, inte användarens ord: ändelserna, det binära formatet med namngivna delar, visningen av en del i taget, att posten
+  känns igen på hela filen. Inte byggt: en bild med sprites i bordern (13.5w) blir fortfarande en post för bitmappen och en för
+  varje border och lager; grafik som tas ur ett program (listningen, Graphics, avlusaren) är `.64c` och `.spr` som förut.
+  Test: core `gfx-pic.test.ts`, `library.test.ts`; desktop `gfxpic.test.ts`, `main.test.ts`; e2e `library-gfx-pic.spec.ts`.
 - **Bitmappar** (`packages/core/src/c64/pictures.ts`) blir en bild som ett ritprogram sparar den: bitmappen, skärmen
   (*screen matrix*), färg-RAM och bakgrunden, med programmets laddadress först. Formatet väljs i Settings → General →
   Library, ett för multicolor (*Koala Painter* `.kla`: $6000 bitmapp, $7f40 skärm, $8328 färg-RAM, $8710 bakgrund, 10003
@@ -5536,6 +5563,15 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   två hopp (`.location` och `.location + 3`; `_init` och `_play` är de), en annan spelas av avbrotten som init startar.
   En bild ger tre block: bitmappen, skärmen
   (`<namn>_screen`) och, i flerfärg, färgerna till färg-RAM (`<namn>_colors`) och bakgrunden (`<namn>_bg`).
+  **En bild av tecken eller sprites ur biblioteket** (10.6, *Mimirs bildfiler*; 2026-12-29) ger sina delar som egna block
+  (`AsmBlockRequest.pic`): teckenuppsättningen, skärmen (`<namn>_screen`; `@block screen` när den är 40 bred, annars data), färg-RAM
+  (`<namn>_screen_colors`), storleken när den inte är 40 × 25 (`<namn>_cols`, `<namn>_rows`) och bakgrunderna (`<namn>_screen_background`,
+  `_screen_bg1`–`_bg3`), de namn skärmeditorn letar efter; eller spritesen (hires vid `<namn>`, flerfärg vid `<namn>_multi` när det
+  finns båda), deras färger (`<namn>_colors`, en rad per rad av mattan), $d025 och $d026 (`<namn>_mc1`, `<namn>_mc2`, eller tabellen
+  `<namn>_shared` när raderna har olika), `<namn>_bg` och storleken. Raden **Goes in** väljer ett lager, och om skärmen och färgerna ska
+  med. Som fil i projektet är allt en fil som blocken läser var sin del av. *Insert at…* räknar bara det VIC:en läser mot bankerna och
+  tecken-ROM:en (parametern `vic` i `asm-gfx-place.ts`). Talen skrivs som `.label` i Kick Assembler: en `.const` går inte att använda ovanför
+  raden den står på. Bitmappens `_bg` är också en `.label` sedan dess.
   Dialogen visar raderna innan de läggs in; insättningen är ett steg att ångra. KickAss.jar och 64tass bygger varje slag,
   som .byte-rader och som fil, till samma bytes som Mimirs assembler (`asm-blocks.integration.test.ts`); Mimirs
   64tass kan `.align` (luckan oskriven, eller fylld med ett värde).
@@ -9726,7 +9762,8 @@ skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Do
     dem ett tal. De tre extra bakgrunderna är *etikett*`_bg1`, `_bg2` och `_bg3`: finns alla tre öppnas skärmen
     med utökad bakgrundsfärg, finns de två första med multicolor-text, annars som text (läget står inte i källan på
     annat sätt, och kan bytas i editorn). Saknas färgblocket har skärmen inga färger och editorn ritar bara tecken;
-    det sägs under fönstrets huvud.
+    det sägs under fönstrets huvud. En skärm vars etikett är *namn*`_screen`, där *namn* är ett block markerat `@block charset`
+    (så läggs en bild av tecken in från biblioteket, 2026-12-29), ritas med de tecknen; annars med ROM:ens.
   - ***Apply*** (Ctrl+S) skriver det som ändrats sedan skärmen lästes in i raderna som skriver bytesen: varje
     `.byte`-rad får det nya värdet på sin plats, skrivet som värdet stod (`asmWriteBytes`, samma som när man ritar i
     Graphics), i ett steg som Ctrl+Z i kodeditorn tar tillbaka. Ramen och bakgrunden skrivs i raden som ger namnet
@@ -9755,7 +9792,7 @@ skärmen maskinens, och i ett Assembler-projekt är den en del av källkoden. Do
   till en skärm i källan som saknar dem (*Apply* säger det); ett färgblock skapas inte åt en skärm i källan som
   saknar ett; en skärm i en `.text`-rad eller en binärfil med annat än rena bytes skrivs inte tillbaka; bara
   textskärmar (bitmappar ritas i Graphics); ingen egen teckenuppsättning väljs för en skärm i källan (den ritas med
-  ROM:ens); inget PETSCII-filformat (`.pet`, `.c`, PETSCII-editorers egna) läses eller skrivs.
+  ROM:ens, eller med den som den är uppkallad efter); inget PETSCII-filformat (`.pet`, `.c`, PETSCII-editorers egna) läses eller skrivs.
 - **Prövat**: `core/test/screen-doc.test.ts` (ritningen i de tre lägena, verktygen, stegen, filerna, källkoden fram
   och tillbaka i båda assemblerarna, en skärm i minnesmaskinen och i hela C64:an med skärmen flyttad och I/O bankat
   ut; de tre extra bakgrunderna som steg och som namn i källan med läget läst ur dem; instruktionerna som skriver
@@ -12827,7 +12864,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `vice:quicksave-favourite` | renderer → main | `{ id, on }` → listan: en sparad quicksave gjord till favorit, eller inte längre |
 | `vice:chargen` | renderer → main | → `{ found, path, bytes? }`: C64-tecken-ROM:en (4 KB) ur den VICE som står i inställningarna, för skärmar i Graphics (14.5); sökvägen kommer aldrig från renderaren |
 | `vice:quicksaved` | main → renderer | `{ path, saved }`: VICE skrev en ny quicksave |
-| `file:save` | renderer → main | `{ name, bytes, title?, from?, to?, more? }` → `{ path, more? }` med en spara-dialog (`null` om den avbryts). `from: "tracker"` (10.10): en egen senaste mapp och högst 256 MB (annars 4); `to`: låtens fil, som skrivs igen utan dialog när den finns och börjar som en SidTracker-låt (annars öppnas dialogen i dess mapp); `more: true` (bara från trackern): det här är de första byten, och svarets `more` är numret resten skickas med |
+| `file:save` | renderer → main | `{ name, bytes, title?, from?, to?, more?, beside? }` → `{ path, more?, beside? }` med en spara-dialog (`null` om den avbryts). `beside` (10.6): fler filer, `{ ext, bytes }`, som skrivs bredvid med samma namn; finns någon redan frågas det först, och nej skriver ingenting. `from: "tracker"` (10.10): en egen senaste mapp och högst 256 MB (annars 4); `to`: låtens fil, som skrivs igen utan dialog när den finns och börjar som en SidTracker-låt (annars öppnas dialogen i dess mapp); `more: true` (bara från trackern): det här är de första byten, och svarets `more` är numret resten skickas med |
 | `file:save-more` | renderer → main | `{ id, bytes?, last? }` → `{ path }` med den sista delen, annars `null`: resten av en fil som skrivs i delar (10.10), högst 64 MB per del och 4 GB i allt. Den skrivs som `<namn>.part` bredvid och får sitt namn när allt är där; utan `bytes` ges den upp, och det som fanns är kvar |
 | `file:pick` | renderer → main | `{ title?, many?, filters?, from?, near? }` → `{ files: [{ name, bytes, path? }], skipped }` med en öppna-dialog (`null` om den avbryts): filer ett skript ber om med `gui.openFile` (10.3), och de andra som `from` säger: vems senaste mapp dialogen öppnar i (`script`, `disk`, `ultimate`, `library`, `tracker`; `path` bara till trackern, som sparar låten där igen); högst 16 MB per fil och 48 MB i allt, det som är större står i `skipped` |
 | `guide:pdf` | renderer → main | `{ html, name }` → `{ path, pages }` eller `null`: skriptguiden som PDF dit spara-dialogen säger (10.3); sidan skrivs ut i ett dolt fönster utan skript, i en session som bara laddar den |
@@ -16122,7 +16159,7 @@ skrivningar med färgerna redan i A och X), så att det händer bara på linjern
 *Skrivs som* (**Written as**, `BORDER_OUTS`): program (`.prg`), källa för Kick Assembler eller 64tass (`.asm`), eller bilden i sitt
 filformat och spritesen för sig (`.kla` … och `.spr`, 64 byte var: sidorna först, sedan över och under, i var lager för lager
 framifrån, raderna uppifrån). Till biblioteket går bilden till *Bitmaps* och spritesen till *Sprites*, en post för varje border
-och lager.
+och lager (`.spr`: Mimirs bildfiler, 10.6, har ingen plats för en bild med sprites i bordern).
 
 **Sprites** (core c64/picture-sprites.ts, `convertSprites(img, opts) → { mat, diff }`). Delen görs till en matta: `cols` sprites
 bredvid varandra och `rows` under varandra, kant i kant, i ett eller flera lager på samma plats.
@@ -16281,8 +16318,8 @@ konvertering åt gången, den senaste (0,05–0,4 s).
 
 **Add to library** (2026-12-23; användaren: "Gör det möjligt att lägga till bilden från convertern direkt till library").
 Bilden som den visas läggs i bibliotekets *Bitmaps* (10.6) i det valda filformatet, utan att något skrivs bredvid
-originalet. Sprites läggs i *Sprites*, ett lager i varje post (ett lager som inte ritar något hoppas över), och en
-teckenuppsättning i *Chars*, med färgerna de visas i. Namnet är det i **Name** utan ändelse, källan är originalbildens
+originalet. Sprites läggs i *Sprites* och tecken i *Chars*, sedan 2026-12-29 en fil för varje bild med allt i: alla lager och deras
+färger (`.mspr`), eller teckenuppsättningen, skärmen och färgerna (`.mchr`; 10.6, *Mimirs bildfiler*). Namnet är det i **Name** utan ändelse, källan är originalbildens
 namn. En bild som redan finns i biblioteket läggs inte till igen; ett meddelande säger vilken det är. **Add all n to
 library** (flera markerade) konverterar alla med inställningarna som de är. Knapparna fungerar också när varken mappen
 eller den andra sidan går att skriva i. Bilden blir vald i Assemblerns mall för sitt läge (10.8), som en som skrivits

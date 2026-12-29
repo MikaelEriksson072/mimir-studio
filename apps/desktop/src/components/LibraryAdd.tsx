@@ -76,7 +76,7 @@ export function LibraryAddModal({ others, onDraft, ...p }: LibraryAddProps & { o
   return (
     <Modal title="Add to library" onClose={p.onClose} className="lib-add">
       {others && others.length > 1 && <div className="lib-add-which" role="radiogroup" aria-label="What to add">
-        {others.map((d, i) => <label key={i} className="check"><input type="radio" name="lib-add-which" checked={i === at} onChange={() => onDraft?.(d)} /><span className="mono">{d.name}</span><span className="muted small">{itemWhat(d)}</span></label>)}
+        {others.map((d, i) => <label key={i} className="check"><input type="radio" name="lib-add-which" checked={i === at} onChange={() => onDraft?.(d)} /><span className="mono">{d.name}</span><span className="muted small">{itemWhat({ ...d, pic: undefined })}</span></label>)}
       </div>}
       <LibraryAddBody key={at} {...p} select={p.draft === first} />
     </Modal>

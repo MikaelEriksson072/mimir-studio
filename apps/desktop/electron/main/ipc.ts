@@ -5,7 +5,7 @@ import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { guessAssembler, PROJECT_EXT, projectFileName, type AssemblerId } from '@mimir/core';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { assertEntryName, type PathPolicy } from './paths';
 import { z, type ZodTypeAny } from 'zod';
 import { CHANNELS, type AsmPickDataRequest, type AsmPickDataResult, type AsmPickImportResult, type AsmPickResult, type InvokeChannel, type ExportWriteResult, type LocateResult, type FileSaveResult, type FilePickResult, type GuidePdfResult, type ProjectCreateResult, type ProjectHome, type ProjectOpenResult, type ProjectParentResult, type ProjectSaveResult, type PrgOpenKind, type SmartAttachResult } from '../../shared/ipc';
@@ -98,6 +98,7 @@ const SAVE_KINDS: Record<string, string> = {
   // (the Assembler's Export, spec 10.7)
   vs: 'VICE labels', sym: 'Symbols', h: 'C header', bas: 'BASIC program as text', txt: 'Text', lst: 'Listing',
   // (its Export to a disk image)
+  spr: 'Sprites',
   d64: 'Disk image (1541)', d81: 'Disk image (1581)',
   // (SidTracker, spec 10.10)
   mtrk: 'SidTracker song', mins: 'SidTracker instrument', sid: 'SID music', wav: 'Sound (WAV)',
@@ -436,10 +437,19 @@ export function registerIpc(deps: IpcDeps): void {
     const options = { title: req.title ?? 'Save packed file', defaultPath: start ? join(start, req.name) : req.name, filters: [{ name: SAVE_KINDS[ext] ?? 'C64 file', extensions: [ext] }, { name: 'All files', extensions: ['*'] }] };
     const r = await saveDialog(e, options);
     if (r.canceled || !r.filePath) return null;
+    // (the files that go with it take its name: what the dialog asked about is the first one alone)
+    const stem = r.filePath.slice(0, r.filePath.length - extname(r.filePath).length), beside = (req.beside ?? []).map(f => ({ path: `${stem}.${f.ext}`, bytes: f.bytes }));
+    if (beside.some(f => f.path.toLowerCase() === r.filePath!.toLowerCase())) throw new Error(`${basename(r.filePath)} is what one of the files that go with it is called: give it another name`);
+    const there = beside.filter(f => existsSync(f.path)).map(f => basename(f.path));
+    if (there.length) {
+      const win = windowOf(e.sender), ask = { type: 'question' as const, title: req.title ?? 'Save', message: `${there.join(' and ')} ${there.length === 1 ? 'is' : 'are'} there already. Replace ${there.length === 1 ? 'it' : 'them'}?`, detail: `They go with ${basename(r.filePath)}, in ${dirname(r.filePath)}.`, buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true };
+      if ((win ? await dialog.showMessageBox(win, ask) : await dialog.showMessageBox(ask)).response !== 0) return null;
+    }
     chose(dirname(r.filePath), req.from ?? 'pack');
     if (req.more) return { path: r.filePath, more: await parts.begin(r.filePath, req.bytes) };
     await writeFile(r.filePath, req.bytes);
-    return { path: r.filePath };
+    for (const f of beside) await writeFile(f.path, f.bytes);
+    return { path: r.filePath, ...(beside.length ? { beside: beside.map(f => basename(f.path)) } : {}) };
   });
   // files a script asks for (gui.openFile, 10.3): picked in a dialog and read; the script gets their names and bytes
   handle(CHANNELS.filePick, filePickSchema, async (req, e): Promise<FilePickResult | null> => {

@@ -26,7 +26,7 @@ export function LibraryImportModal({ files, onImport, onClose }: { files: readon
 
 function ImportRow({ file, onKind }: { file: ImportFile; onKind: (k: ImportFile['kind']) => void }) {
   const { kind, name, bytes } = file;
-  const item = useMemo(() => { const r = kind ? libraryImport(kind, name, bytes) : null; return r && !('problem' in r) ? { kind: r.kind, data: r.data, mc: r.mc, conv: r.conv, file: `x.${r.format ? CONV_FORMATS[r.format].ext : ''}` } : null; }, [kind, name, bytes]);
+  const item = useMemo(() => { const r = kind ? libraryImport(kind, name, bytes) : null; return r && !('problem' in r) ? { kind: r.kind, data: r.data, mc: r.mc, conv: r.conv, pic: r.pic, file: `x.${r.format ? CONV_FORMATS[r.format].ext : ''}` } : null; }, [kind, name, bytes]);
   return (
     <li className="lib-import-row">
       <div className="lib-import-pic">{item && <LibraryThumb item={item} mc={!!item.mc} colors={LIB_COLORS} per={item.kind === 'chars' ? 16 : 4} count={item.kind === 'chars' ? 64 : 8} scale={1} max={160} label={`${name}: ${itemWhat(item)}`} />}</div>

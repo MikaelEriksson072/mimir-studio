@@ -373,8 +373,11 @@ export interface PackResponse {
  *  folder of its own (spec 10.10); `to`: the song's file, written again with no dialog when it is there and is a
  *  SidTracker song (else the dialog opens in its folder); `more`: these are its first bytes, and the rest follow with
  *  `saveFileMore` under the number the answer has. */
-export interface FileSaveRequest { name: string; bytes: Uint8Array; title?: string; from?: 'tracker'; to?: string; more?: boolean }
-export interface FileSaveResult { path: string; more?: number }
+/** `beside`: files that go with it, written beside it under the name it gets with their own extensions (a charset's screen
+ *  and colours); when some are there already the user is asked, and nothing is written when the answer is no. The answer has
+ *  their names. */
+export interface FileSaveRequest { name: string; bytes: Uint8Array; title?: string; from?: 'tracker'; to?: string; more?: boolean; beside?: { ext: string; bytes: Uint8Array }[] }
+export interface FileSaveResult { path: string; more?: number; beside?: string[] }
 /** One more part of a file; `last`: it is all there now, and has its name. No bytes: it is given up, and what was there
  *  before stays. */
 export interface FileSaveMoreRequest { id: number; bytes?: Uint8Array; last?: boolean }

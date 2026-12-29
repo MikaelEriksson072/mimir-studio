@@ -14,8 +14,8 @@ import { Modal } from './Modal';
 import { PlayTune } from './tracker/TrkImport';
 
 /** the address graphics are first at: the first free place in a bank the program shows, else the first one */
-export function firstPlace(kind: AsmGfxKind, size: number, parts: readonly AsmMemoryPart[], shown: readonly number[]): Addr | null {
-  const rooms = asmGfxRooms(kind, size, parts);
+export function firstPlace(kind: AsmGfxKind, size: number, parts: readonly AsmMemoryPart[], shown: readonly number[], vic: number = size): Addr | null {
+  const rooms = asmGfxRooms(kind, size, parts, vic);
   return (rooms.find(r => shown.includes(r.bank)) ?? rooms[0])?.to ?? null;
 }
 
@@ -24,8 +24,9 @@ export interface AsmInsertAtProps {
   name: string; file: string; line: number | null; lang: ScriptLang;
   /** what the program has in memory now, the VIC banks it selects */
   parts: readonly AsmMemoryPart[]; shown: readonly number[];
-  /** graphics: their kind, how many bytes they take, multicolour; or music, with its place */
-  gfx: { kind: AsmGfxKind; size: number; mc: boolean | null } | null;
+  /** graphics: their kind, how many bytes they take, how many of those the VIC reads (none said: all), multicolour; or
+   *  music, with its place */
+  gfx: { kind: AsmGfxKind; size: number; vic?: number; mc: boolean | null } | null;
   music: MusicPlace | null;
   /** more about it, first in the window (the script that writes it) */
   about?: ReactNode;
@@ -39,9 +40,9 @@ export interface AsmInsertAtProps {
 }
 
 export function AsmInsertAt({ name, file, line, lang, parts, shown, gfx, music, about, plan, dep, busy, failed, onInsert, onClose }: AsmInsertAtProps) {
-  const [text, setText] = useState(() => { const a = gfx ? firstPlace(gfx.kind, gfx.size, parts, shown) : null; return a == null ? '' : `$${h4(a)}`; });
+  const [text, setText] = useState(() => { const a = gfx ? firstPlace(gfx.kind, gfx.size, parts, shown, gfx.vic) : null; return a == null ? '' : `$${h4(a)}`; });
   const many = gfx?.kind === 'sprite', it = many ? 'them' : 'it', to = gfx ? placeOf(text) : music?.to ?? null;
-  const free = gfx ? to != null && !gfxSpot(gfx.kind, gfx.size, to, parts).problem : !!music?.spot && !music.spot.problem;
+  const free = gfx ? to != null && !gfxSpot(gfx.kind, gfx.size, to, parts, gfx.vic).problem : !!music?.spot && !music.spot.problem;
   const moved = music && music.to !== music.from ? music.moved : null, can = free && (!music || music.to === music.from || canMove(moved));
   // Escape closes this window alone: Insert block under it has its own
   const close = useRef(onClose);
@@ -62,8 +63,8 @@ export function AsmInsertAt({ name, file, line, lang, parts, shown, gfx, music, 
   return (
     <Modal title={`Insert the ${name.replace(/^(\S+) \1$/, '$1')} at…`} onClose={onClose} className={`asm-block asm-move-music asm-insert-at${gfx ? ' asm-move-gfx' : ''}`} wide>
       <div className="modal-body ab-fields">
-        <p className="amp-intro">{gfx ? <>{GFX_THE[gfx.kind][0].toUpperCase()}{GFX_THE[gfx.kind].slice(1)} take{many ? '' : 's'} {fmtBytes(gfx.size)}, and go{many ? '' : 'es'} in {file} above {line == null ? 'the caret\'s line' : `line ${line}`}.</> : <>The music goes in {file} above {line == null ? 'the caret\'s line' : `line ${line}`}{music ? <>. It is made for <b className="mono">${h4(music.from)}</b></> : null}.</>} The map is the memory as the program has it now.{about ? <> {about}</> : null}</p>
-        {gfx ? <AsmGfxPlace kind={gfx.kind} size={gfx.size} mc={gfx.mc} lang={lang} text={text} onText={setText} parts={parts} shown={shown} now={null} />
+        <p className="amp-intro">{gfx ? <>{GFX_THE[gfx.kind][0].toUpperCase()}{GFX_THE[gfx.kind].slice(1)} take{many ? '' : 's'} {fmtBytes(gfx.vic ?? gfx.size)}{gfx.vic != null && gfx.vic < gfx.size ? `, with ${fmtBytes(gfx.size - gfx.vic)} of ${gfx.kind === 'charset' ? 'its screen and colours' : 'their colours'} after ${gfx.kind === 'charset' ? 'it' : 'them'}` : ''}, and go{many ? '' : 'es'} in {file} above {line == null ? 'the caret\'s line' : `line ${line}`}.</> : <>The music goes in {file} above {line == null ? 'the caret\'s line' : `line ${line}`}{music ? <>. It is made for <b className="mono">${h4(music.from)}</b></> : null}.</>} The map is the memory as the program has it now.{about ? <> {about}</> : null}</p>
+        {gfx ? <AsmGfxPlace kind={gfx.kind} size={gfx.size} vic={gfx.vic} mc={gfx.mc} lang={lang} text={text} onText={setText} parts={parts} shown={shown} now={null} />
           : music && <AsmMusicPlace place={music} parts={parts} now={null} />}
         {r && !r.problem && <div className="amp-changes" aria-label="What changes">
           <div className="sec-sub">What changes in the source</div>
