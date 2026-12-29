@@ -178,6 +178,28 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'files-preview',
+    start: 'empty',
+    prepare: dirs => {
+      prepare(dirs);
+      writeFileSync(join(dirs.work, 'sunset.png'), sunset());
+    },
+    setup: async ctx => {
+      const { page } = ctx;
+      await openFiles(page);
+      await goTo(page, 'Left', ctx.work);
+      await row(page, 'Left', 'sunset.png').click();
+      await win(page).getByRole('figure', { name: 'Preview of sunset.png' }).locator('canvas').waitFor();
+      await page.waitForTimeout(300);
+      await maskFolder(ctx);
+    },
+    area: page => side(page, 'Left'),
+    callouts: [
+      page => row(page, 'Left', 'sunset.png'),
+      page => win(page).getByRole('figure', { name: 'Preview of sunset.png' }),
+    ],
+  },
+  {
     name: 'files-dirart',
     start: 'empty',
     prepare,

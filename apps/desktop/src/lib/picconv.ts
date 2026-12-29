@@ -31,8 +31,15 @@ const isSvg = (bytes: Uint8Array, name: string): boolean => /\.svg$/i.test(name)
  * made smaller; `problem`: why it is not read, in words.
  */
 export async function readPcPicture(bytes: Uint8Array, name: string): Promise<Rgba | { problem: string }> {
+  const r = await readPcPictureAt(bytes, name, SIDE);
+  return 'problem' in r ? r : r.img;
+}
+/** The same with what the browser reads made smaller than `side` pixels a side (what the core reads is as large as it is),
+ *  and how large the picture is itself. */
+export async function readPcPictureAt(bytes: Uint8Array, name: string, side: number): Promise<{ img: Rgba; width: number; height: number } | { problem: string }> {
   const own = decodePicture(bytes, name);
-  if (own) return own;
+  if (own) return 'problem' in own ? own : { img: own, width: own.width, height: own.height };
+  const made = (src: CanvasImageSource, width: number, height: number, scale: number) => { const img = drawn(src, width, height, scale); return img ? { img, width, height } : { problem: 'it could not be drawn' }; };
   const blob = (type?: string) => new Blob([bytes as Uint8Array<ArrayBuffer>], type ? { type } : undefined);
   try {
     if (isSvg(bytes, name)) {
@@ -42,14 +49,14 @@ export async function readPcPicture(bytes: Uint8Array, name: string): Promise<Rg
         im.src = url;
         await im.decode();
         const w = im.naturalWidth || 320, h = im.naturalHeight || 200, long = Math.max(w, h);
-        return drawn(im, w, h, long < SVG_SIDE ? SVG_SIDE / long : long > SIDE ? SIDE / long : 1) ?? { problem: 'it could not be drawn' };
+        return made(im, w, h, long < Math.min(SVG_SIDE, side) ? Math.min(SVG_SIDE, side) / long : long > side ? side / long : 1);
       } finally { URL.revokeObjectURL(url); }
     }
     const bmp = await createImageBitmap(blob());
     try {
       const long = Math.max(bmp.width, bmp.height);
       if (long > PC_PICTURE_SIDE * 2) return { problem: `${bmp.width} × ${bmp.height} pixels: more than ${PC_PICTURE_SIDE * 2} a side` };
-      return drawn(bmp, bmp.width, bmp.height, long > SIDE ? SIDE / long : 1) ?? { problem: 'it could not be drawn' };
+      return made(bmp, bmp.width, bmp.height, long > side ? side / long : 1);
     } finally { bmp.close(); }
   } catch {
     return { problem: 'it is not a picture Mimir reads (PNG, JPEG, GIF, BMP, WebP, AVIF, ICO, SVG, TIFF, IFF, Targa, PCX, PPM)' };

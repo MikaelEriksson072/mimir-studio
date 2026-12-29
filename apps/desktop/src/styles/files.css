@@ -40,6 +40,16 @@
 .fm-col.size { text-align: right; }
 .fm-col.on, .fm-col:hover { color: var(--fg); }
 .fm-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; outline: none; padding-bottom: 6px; }
+/* the list, and over a corner of it the picture its cursor is on (components/FilePreview.tsx): no row moves for it */
+.fm-files { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.fm-look { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.fm-look-card { position: absolute; right: 16px; bottom: 8px; margin: 0; max-width: calc(100% - 32px); padding: 6px; display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: auto; cursor: pointer; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel-2); box-shadow: var(--shadow); }
+.fm-look-card.up { bottom: auto; top: 8px; }
+/* (what is see-through in a picture: squares behind it, which neither a dark nor a light drawing is lost against) */
+.fm-look-card canvas { display: block; flex: none; border-radius: 2px; background: repeating-conic-gradient(#8a8a92 0% 25%, #6e6e76 0% 50%) 0 0 / 12px 12px; }
+.fm-look-card figcaption { max-width: 256px; display: flex; flex-direction: column; font-size: 11.5px; line-height: 1.4; color: var(--fg-2); text-align: center; }
+.fm-look-card figcaption > * { overflow: hidden; text-overflow: ellipsis; overflow-wrap: anywhere; }
+.fm-look-card figcaption b { font-weight: 600; color: var(--fg); white-space: nowrap; }
 .fm-row { height: 22px; font-size: 12.5px; cursor: default; user-select: none; border: 1px solid transparent; }
 .fm-row:hover { background: var(--row-hover); }
 .fm-row > span { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

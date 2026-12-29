@@ -112,6 +112,35 @@ the clipboard: a folder's path on this computer, the C64 Ultimate's path (which 
 a disk image or a tape the path of the image's own file. Right-click a part of the breadcrumbs to copy that part's
 path.
 
+### Seeing a picture
+
+Click a picture once, and it is shown small in a corner of the side, with its name and what it is. It goes with the
+cursor, so with `↑` and `↓` you can look through a folder of pictures.
+
+<!-- shot: files-preview
+setup: Files; the left side in a folder with sunset.png; a click on sunset.png
+area: the left side
+callouts:
+1. the picture clicked
+2. the picture shown small, its name and its size
+-->
+![The left side of the Files window: the cursor on a picture, and the picture shown small in the lower corner](images/files-preview.png)
+
+1. **The picture's row** — one click is enough. Two clicks open [Convert picture](#converting-pictures) as before.
+2. **The picture** — shown small. A click on it puts it away; a click on its row shows it again. When the row is at the
+   foot of the list, the picture is in the upper corner.
+
+These are shown:
+
+- the pictures of this computer's that **Convert…** takes: PNG, JPEG, GIF, BMP, WebP, SVG, TIFF, IFF and the others;
+- C64 pictures, as a C64 shows them: Koala Painter, Advanced Art Studio, Art Studio, Doodle!, FLI, AFLI, Gunpaint,
+  Funpaint 2 and Drazlace. One that is not packed is known by its length and where it loads too, so it is shown when it is a program
+  in a disk image or a `.prg` under any name. The two frames of an interlaced picture are shown mixed;
+- Mimir's own pictures of characters (`.mchr`) and of sprites (`.mspr`).
+
+A file that has a picture's name but cannot be shown says why. A picture larger than 16 MB is not read for this, nor one
+larger than 1 MB on the C64 Ultimate, which would have to be fetched over the network.
+
 ## Copying and moving
 
 1. Show the place the files come from on one side and the place they go to on the other.

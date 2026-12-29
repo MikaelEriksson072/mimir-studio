@@ -75,7 +75,7 @@ the title bar, and it saves as one PDF.
   templates, a terminal and a Git tab.
 - **A file manager** (`Files`) with two panes: folders on the PC and on a C64 Ultimate (over FTP), and disk images,
   tapes and archives (`.d64`, `.d71`, `.d81`, `.g64`, `.tap`, `.t64`, `.lnx`) opened like folders. Copy and move
-  files between them, make new disks and draw directory art. Pack a program with Brokkr (`Alt+F5`) or unpack a
+  files between them, make new disks and draw directory art. A picture clicked on, a PC's or a C64's, is shown small. Pack a program with Brokkr (`Alt+F5`) or unpack a
   packed one with Sindri (`Alt+F9`) where it lies, in a folder, on the device or inside a disk image; several
   programs marked can be packed into one file that loads them all, in the order you put them, and starts one, picked
   from a list, with a warning first when two of them overlap. The file's name can be typed in the dialog.

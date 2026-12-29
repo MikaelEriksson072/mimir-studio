@@ -15899,6 +15899,37 @@ blir ett Assembler-projekt med filen visad, en källa i en undermapp som det öp
 projektet är öppet med toasten om att det stängts och översikten, projektfilen som öppnar projektet igen, en `.png`
 som sägs medan fönstret står kvar, och två slag markerade).
 
+**En bild visas liten när man klickar på den** (användaren 2026-12-29: "I fil hanteraren, om användaren klickar en gång på
+ett känt bild format. Visa då en liten förhandsvisning på bilden."). Står markören på en bild visas den i ett kort i hörnet
+av sidans lista, med namnet och vad den är (*640 × 400 pixels*, *Koala Painter, Multicolour*). Klick och piltangenter gör
+lika: kortet följer markören på den sida man är i. `components/FilePreview.tsx` (`RowPreview`) ritar det, och
+`lib/filepreview.ts` avgör vad som är en bild och läser den.
+
+- **Vad som är en bild** (`previewBy`): efter namnet de bilder Convert picture tar (`isPcPicture`, bara filer i en mapp),
+  C64-bilderna (`isPictureFile`: Koala, OCP, Art Studio, Doodle!, FLI, BML, AFLI, Gunpaint, Funpaint 2, Drazlace) och Mimirs
+  egna `.mchr` och `.mspr`. Ett program under annat namn är det när det är precis så långt som ett av formaten och, i en
+  avbild, laddas där formatet gör det; i en mapp säger listan inte laddadressen, så filen läses, och är den ingen bild visas
+  ingenting. En fil som heter som en bild men inte går att visa säger varför (*Not shown: …*).
+- **Hur den ritas**: C64-bilder med `convRgba` (två bildrutor i tur blandade), Mimirs egna med `picImage`, datorns med
+  `readPcPictureAt` i lib/picconv.ts (det som `readPcPicture` gör, i högst 640 punkter på en sida och med bildens egen storlek).
+  Högst 256 × 192 punkter på skärmen, och högst 45 % av listans bredd och höjd. Ryms bilden ritas den i hela skärmpunkter,
+  skarp, högst tre gånger sin storlek; annars förminskas den mjukt (`previewSize`). Bakom det genomskinliga ligger rutor.
+- **Kortet ligger över listan**, så ingen rad flyttar sig när det kommer och ett dubbelklick träffar raden det började på.
+  Det står i nedre högra hörnet, och i det övre när markörens rad annars hade hamnat under det. Klick på kortet tar bort
+  det tills en rad trycks ned igen; listan behåller tangentbordet, och hjulet rullar listan också över kortet.
+- **När filen läses**: när markören stått på raden i 60 ms (250 ms på C64 Ultimate), så att en nedhållen piltangent inte läser
+  allt på vägen. Den förra bilden står kvar tills nästa är klar; efter 400 ms står det *Reading…*. Högst 16 MB läses
+  (`files:call` `read` tar inte mer), och högst 1 MB från enheten, eftersom det går över nätverket.
+
+Mina val, inte användarens ord: att piltangenterna visar bilden också, C64-bilderna och Mimirs egna (inte bara datorns),
+bilder i diskavbilder och på enheten, gränsen på 1 MB där, kortets storlek och plats, och klicket som tar bort det. Inte byggt:
+teckenuppsättningar och sprites utan färger (`.64c`, `.spr`), PC64-filer (`.p00`), packade C64-bilder, flimmer mellan två
+bildrutor, och samma sak i filväljaren (13.5v). Testat: `apps/desktop/test/filepreview.test.ts` (9 tester: vad som är en bild,
+gränserna, alla tio formaten som `convRgba` ritar dem under sitt namn och ett annat, Mimirs egna, skälen, storlekarna) och e2e
+`files-preview.spec.ts` (två tester: PNG, Koala, FLI, `.mspr`, en `.prg` som är en bild och en som inte är det, raden kvar
+på sin plats, piltangenterna, en trasig PNG, kortet borttaget och tillbaka, sista raden, ett program i en D64, dubbelklick
+till Convert picture; på enheten en Koala hämtad och en för stor bild som inte hämtas).
+
 
 ### 13.5v Mimirs egen filväljare (en sida av Files, filtret satt, en mapp för varje slags fil)
 

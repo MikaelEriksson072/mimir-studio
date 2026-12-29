@@ -24,7 +24,10 @@
  * a partition for a program's own use; the right button's Format makes a partition that can be one a sub-directory.
  *
  * The right button on a row has its commands as a menu: those for the marked rows when the row is one of them, else
- * for the row alone. */
+ * for the row alone.
+ *
+ * With the cursor on a picture (clicked, or come to with the arrow keys) the picture is shown small in a corner of the
+ * side: this computer's, a C64's and Mimir's own (FilePreview.tsx). */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, dirArtDrawn, fileOwnName, filePackedName, fileUnpackedName, isPcPicture, PC_PICTURE_EXT, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
@@ -36,6 +39,7 @@ import { ultimateAsk, ultimateDo, ultimateDriveSaid, ultimateMountDisk, ultimate
 import { cx, errorText } from '../lib/util';
 import { ContextMenu } from './ContextMenu';
 import { DirArt } from './DirArt';
+import { RowPreview } from './FilePreview';
 import { PictureConvert } from './PictureConvert';
 import { PetsciiName, useCharRom } from './PetsciiName';
 
@@ -211,6 +215,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   /** Convert picture: the pictures it takes, on side `from`, and where what it makes can go (as each place is said) */
   const [conv, setConv] = useState<{ from: 0 | 1; list: { id: string; name: string }[]; here: string | null; other: string | null; otherInside: boolean } | null>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
+  /** the row whose picture was put away: not shown again before a row is pressed */
+  const [away, setAway] = useState<FmEntry | null>(null);
   const [found, setFound] = useState<UltimateFound[] | 'asking' | null>(null);
   const jobs = useRef(1), lists = useRef<[HTMLDivElement | null, HTMLDivElement | null]>([null, null]);
   const live = useRef(panes);
@@ -658,6 +664,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   };
   const onRow = (i: 0 | 1, at: number, e: MouseEvent) => {
     setActive(i);
+    setAway(null);
     patch(i, (p) => {
       const up = upRow(p), row = rows[i][at - up];
       // (the right button on a marked row: the marks stay, for the menu's commands to take)
@@ -763,6 +770,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     );
     const start = starts.find(s => l && samePlace(s.place, l.place)) ?? null;
     const fav = l ? favAt(favs, l.place) : -1;
+    const under = on ? list[p.at - up] ?? null : null;
     const goPick = (v: string) => {
       if (v === 'star') { toggleFav(i); return; }
       if (v === 'edit') { setPrompt({ kind: 'favs' }); return; }
@@ -810,6 +818,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
         <div className="fm-cols" role="presentation">
           {head('name', 'Name', 'name')}{head('size', 'Size', 'size')}{head('kind', 'Kind', 'kind')}{head('date', 'Date', 'date')}
         </div>
+        <div className="fm-files">
         <div className={cx('fm-list', drawn && 'art')} role="listbox" aria-multiselectable="true" aria-label={i === 0 ? 'Left side files' : 'Right side files'} tabIndex={0} ref={(el) => { lists.current[i] = el; }}
           onKeyDown={onKey(i)} onFocus={() => setActive(i)} aria-busy={p.busy}>
           {p.error != null && !l ? (
@@ -851,6 +860,8 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
               {list.length > ROWS_MAX && <p className="fm-note">The first {ROWS_MAX} of {list.length} are shown: narrow them with the filter.</p>}
             </>
           )}
+        </div>
+        <RowPreview entry={under === away ? null : under} dev={p.place.dev} cursor={p.at} read={e => ask({ op: 'read', at: live.current[i].place, id: e.id })} onHide={setAway} />
         </div>
         <div className="fm-foot" role="status" aria-label={`${i === 0 ? 'Left' : 'Right'} side status`}>
           {p.busy ? 'Reading…' : !l ? '' : (
