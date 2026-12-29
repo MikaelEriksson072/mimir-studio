@@ -299,6 +299,37 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'files-convert-whole',
+    start: 'empty',
+    prepare: dirs => {
+      prepare(dirs);
+      writeFileSync(join(dirs.work, 'sunset.png'), sunset());
+    },
+    setup: async ctx => {
+      const { page } = ctx;
+      await convert(ctx, 'sunset.png', 'Sprites');
+      await conv(page).getByLabel('Over the whole screen and its borders').check();
+      await conv(page).getByLabel('How the picture is fitted').selectOption('fill');
+      await conv(page).getByLabel('Size', { exact: true }).fill('1.1');
+      for (const [name, n] of [['Moved to the right', 12], ['Moved down', -8]] as const) {
+        await conv(page).getByRole('textbox', { name }).fill(String(n));
+        await page.keyboard.press('Enter');
+      }
+      await converted(page);
+    },
+    area: page => win(page),
+    callouts: [
+      page => conv(page).getByRole('img', { name: 'The picture as a C64 shows it' }),
+      { at: page => conv(page).getByLabel('The C64 picture', { exact: true }), place: 'tr' },
+      page => conv(page).getByLabel('Over the whole screen and its borders'),
+      page => conv(page).getByLabel('Kind of sprites'),
+      page => conv(page).getByLabel('Twice as high'),
+      page => conv(page).getByLabel('Size', { exact: true }),
+      page => conv(page).locator('.pcv-moved'),
+      page => conv(page).getByLabel('What is written'),
+    ],
+  },
+  {
     name: 'files-convert-sprites',
     start: 'empty',
     prepare: dirs => {

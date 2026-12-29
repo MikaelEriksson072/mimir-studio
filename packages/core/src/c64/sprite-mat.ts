@@ -111,8 +111,8 @@ function planned(s: MatShape, mc: boolean, spare: number): MatPlan | null {
 }
 
 /** Whether each row of a mat of this shape can have its own $d025 and $d026: with ten colours to change there is no time
- *  for them where seven or eight sprites lie on one or two columns. */
-export const matRowColours = (s: MatShape): boolean => s.multi > 0 && matPlan(s, true) != null;
+ *  for them where seven or eight sprites lie on one or two columns. (One over the whole screen: border-plan.ts has the time.) */
+export const matRowColours = (s: MatShape): boolean => s.multi > 0 && (!!s.whole || matPlan(s, true) != null);
 
 /* ---- the interrupt that does it ---- */
 

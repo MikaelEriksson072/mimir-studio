@@ -2,8 +2,9 @@
  * layers for more colours, what is see-through, and the part of a picture that is marked. */
 import { describe, expect, it } from 'vitest';
 import {
-  C64_RGB, convertSprites, matEmpty, matMaxCols, matMaxRows, matOwn, matPixels, matRgba, matRowColours, matShape, matSize, matSprite, spriteAim, spriteOptions, type Rgba, type SpriteMat, type SpriteOptions,
+  C64_RGB, convertSprites, matEmpty, matMaxCols, matMaxRows, matOwn, matPixels, matRgba, matRowColours, matShape, matSize, matSprite, SPRITE_DEFAULTS, spriteAim, spriteOptions, wholePlace, type Rgba, type SpriteMat, type SpriteOptions,
 } from '../src';
+import { wholePlan } from '../src/c64/border-plan';
 import { colourfulPicture } from './helpers/picture';
 
 /** a picture of w × h pixels, each the C64 colour (or the red, green, blue and opacity) `at` gives; null: see-through */
@@ -184,6 +185,63 @@ describe('convertSprites: layers, colours and limits', () => {
     expect(matEmpty({ ...m, sprites: new Uint8Array(128) })).toBe(2);
     const bare = matRgba(m, 'pepto', null, false);
     expect([bare.data[3], bare.data[6 * 4 + 3]]).toEqual([255, 0]);
+  });
+});
+
+describe('convertSprites: over the whole screen and its borders', () => {
+  const whole = { whole: true, tall: true } as const, opts = (o: Partial<SpriteOptions>): SpriteOptions => ({ ...SPRITE_DEFAULTS, ...whole, ...o });
+  it('is eight columns of sprites twice as wide, in one layer, and all the rows there are', () => {
+    expect(matShape({ cols: 3, rows: 2, hires: 2, multi: 2, wide: false, tall: true, whole: true })).toEqual({ cols: 8, rows: 7, hires: 0, multi: 1, wide: true, tall: true, whole: true });
+    expect(matShape({ cols: 3, rows: 2, hires: 1, multi: 0, wide: true, tall: false, whole: true })).toEqual({ cols: 8, rows: 14, hires: 1, multi: 0, wide: true, tall: false, whole: true });
+    expect(matSize(matShape(opts({})))).toEqual({ width: 384, height: 272 });
+    const r = matRgba(convertSprites(colourfulPicture(), whole).mat), a = spriteAim(colourfulPicture(), whole);
+    expect([r.width, r.height, a.width, a.height]).toEqual([384, 272, 384, 272]);
+  });
+  it('the picture is fitted to what is seen of it, made larger or smaller, and moved in steps of the sprites\' pixels', () => {
+    const at = (o: Partial<SpriteOptions>, i = { width: 768, height: 544 }) => { const p = wholePlace(i, opts(o)); return [p.dx, p.dy, p.dw, p.dh]; };
+    expect(at({ fit: 'fit' })).toEqual([0, 0, 384, 272]);
+    expect(at({ fit: 'fit', size: 0.5 })).toEqual([96, 68, 192, 136]);
+    expect(at({ fit: 'fit', size: 0.5, x: 9, y: -7 })).toEqual([104, 60, 192, 136]);
+    expect(at({ fit: 'fit', size: 0.5, x: 7, y: -7, hires: 1, multi: 0, tall: false })).toEqual([102, 61, 192, 136]);
+    // (pixel for pixel: one of the picture's is one of the sprites', two of the screen's each way)
+    expect(at({ fit: 'exact' }, { width: 100, height: 60 })).toEqual([92, 76, 200, 120]);
+    expect(at({ fit: 'double' }, { width: 80, height: 60 })).toEqual([32, 76, 320, 120]);
+  });
+  it('a picture its sprites can show is there pixel for pixel, each two of the screen\'s wide and high, from edge to edge', () => {
+    // (its rows are 21 of its lines each, and the first starts three above what is seen: a colour of its own in each sprite)
+    for (const [hires, seed] of [[1, 3], [0, 4]] as const) {
+      const r = rng(seed), own = Array.from({ length: 56 }, () => pick(r, 1, [6, 1, 2])[0]), src = img(192, 136, (x, y) => { const p = own[Math.floor((y + 3) / 21) * 8 + Math.floor(x / 24)]; return hires ? ((x * 3 + y) % 5 < 2 ? p : 6) : [6, 1, p, 2][((x >> 1) + y) & 3]; });
+      const { mat } = convertSprites(src, { ...plain, ...whole, hires, multi: 1 - hires, bg: 6, mc1: 1, mc2: 2 }), px = matRgba(mat), plan = wholePlan(!!hires, true);
+      let off = 0;
+      /** a line of the sprites that does without a shared colour, as it changes there */
+      const without = (x: number, y: number) => { const l = (y >> 1) + 3, at = [Math.floor(x / 48), Math.floor(l / 21), l % 21] as const; return !hires && (plan.pairOn('mc1', 0, ...at).length > 1 || plan.pairOn('mc2', 0, ...at).length > 1); };
+      for (let y = 0; y < 272; y++) for (let x = 0; x < 384; x++) { const o = (y * 384 + x) * 4, s = ((y >> 1) * 192 + (x >> 1)) * 4; if (!without(x, y) && (px.data[o] !== src.data[s] || px.data[o + 1] !== src.data[s + 1] || px.data[o + 2] !== src.data[s + 2])) off++; }
+      expect(off, `hires ${hires}`).toBe(0);
+    }
+  });
+  it('a colour that changes under a sprite is not drawn with on that line, with the background a colour of the picture or not', () => {
+    for (const holes of [true, false]) for (const tall of [true, false]) {
+      const { mat } = convertSprites(colourfulPicture(), { whole: true, tall, fit: 'fill', bg: 0, holes }), plan = wholePlan(false, tall);
+      let looked = 0;
+      for (let row = 0; row < mat.rows; row++) for (let col = 0; col < 8; col++) for (let y = 0; y < 21; y++) for (const [k, bits] of [['mc1', 1], ['mc2', 3]] as const) {
+        const there = plan.pairOn(k, 0, col, row, y).map(b => mat.mc[2 * b + (bits >> 1)]);
+        // (below what is seen the next frame's are written)
+        if (there.every(c => c === there[0]) || plan.zones[0].lines[row] + y * (tall ? 2 : 1) >= 288) continue;
+        looked++;
+        // (one or two sprites at the left, on one line of a row)
+        expect([col < 2, y === 0]).toEqual([true, true]);
+        const at = matSprite(mat, 0, row, col) * 64 + 3 * y;
+        for (let x = 0; x < 12; x++) expect((mat.sprites[at + (x >> 2)] >> (6 - 2 * (x & 3))) & 3).not.toBe(bits);
+      }
+      expect(looked).toBeGreaterThan(0);
+    }
+  });
+  it('nothing is drawn past what is seen; twice as high they have half the bytes', () => {
+    const [a, b] = [true, false].map(tall => convertSprites(colourfulPicture(), { whole: true, tall, fit: 'fill' }));
+    expect([a.mat.sprites.length, b.mat.sprites.length]).toEqual([56 * 64, 112 * 64]);
+    for (const { mat } of [a, b]) { const w = 192, px = matPixels(mat), ky = mat.tall ? 2 : 1; for (let i = 0; i < px.length; i++) { const y = Math.floor(i / w) * ky; if (y < 6 || y >= 278) expect(px[i]).toBe(-1); } }
+    // (a pair of shared colours for each row, as there is the time)
+    expect(new Set(Array.from({ length: 7 }, (_, r) => `${a.mat.mc[2 * r]} ${a.mat.mc[2 * r + 1]}`)).size).toBeGreaterThan(1);
   });
 });
 

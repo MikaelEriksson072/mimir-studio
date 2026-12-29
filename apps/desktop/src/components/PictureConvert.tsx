@@ -12,11 +12,11 @@ import * as Comlink from 'comlink';
 import { BORDERED, C64_COLOR_NAMES, CHAR_MODES, CONV_DITHERS, CONV_FORMATS, CONV_MODES, CONV_PALETTES, convArea, fileStem, libraryStem, LIBRARY_FOLDERS, makePrg, matShape, matSize, readLibraryFile, type BorderMove, type ConvArea, type ConvDither, type Rgba } from '@mimir/core';
 import type { FmResult } from '../../shared/ipc';
 import { PictureArea } from './PictureArea';
-import { BorderLines, movedTo, moveStep, useBorderMove } from './PictureBorder';
+import { BorderLines, useBorderMove } from './PictureBorder';
 import { HAS_BG, PictureSettings, Slide } from './PictureSettings';
 import { Icon, type IconName } from '../lib/icons';
 import { libraryItems, madeText, type Made, type MadeData, type MadeFile, type Shown } from '../lib/convmade';
-import { bordersMissed, CENTRED, CONV_KINDS, CONV_PREFS, convLines, endsShort, hasBorder, jobOf, keepConvPrefs, keptConvPrefs, madeName, madeNames, madeSize, outOf, readPcPicture, shapeOfJob, type ConvJob, type ConvKey, type ConvKind, type ConvPrefs } from '../lib/picconv';
+import { bordersMissed, CENTRED, CONV_KINDS, CONV_PREFS, convLines, endsShort, hasBorder, jobOf, keepConvPrefs, keptConvPrefs, liesFree, madeName, madeNames, madeSize, movedTo, outOf, overJobOf, overStep, readPcPicture, zonesOfJob, type ConvJob, type ConvKey, type ConvKind, type ConvPrefs } from '../lib/picconv';
 import { convLayout, shapedArea, type Size } from '../lib/picarea';
 import type { ToastKind } from '../lib/types';
 import { sameInLibrary } from '../lib/library';
@@ -62,7 +62,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
   const [got, setGot] = useState<{ id: string; width: number; height: number; bmp: ImageBitmap } | null>(null);
   /** the part marked in each picture */
   const [areas, setAreas] = useState<Record<string, ConvArea | null>>({});
-  /** how each lies over the screen and its border, when it has sprites there */
+  /** how each lies over the screen and its border, when it has sprites there or is a mat over all of it */
   const [moves, setMoves] = useState<Record<string, BorderMove>>({});
   const [clear, setClear] = useState<ConvKey | null>(null);
   const [picking, setPicking] = useState(false);
@@ -78,7 +78,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
   const [tried, setTried] = useState<{ key: string; diffs: Partial<Record<ConvDither, number>>; going: boolean } | null>(null);
   const wrote = useRef<{ to: 'here' | 'other'; name: string } | null>(null);
 
-  const { kind } = prefs, entry = list[at], area = entry ? areas[entry.id] ?? null : null, borders = hasBorder(prefs), move = (entry && moves[entry.id]) || CENTRED;
+  const { kind } = prefs, entry = list[at], area = entry ? areas[entry.id] ?? null : null, borders = hasBorder(prefs), free = liesFree(prefs), move = (entry && moves[entry.id]) || CENTRED;
   // (the picture of the one chosen: another's is put away as soon as it is no longer the one)
   const src = got && got.id === entry?.id ? got : null;
   const o = prefs.picture, info = CONV_FORMATS[o.format], mode = info.mode, m = CONV_MODES[mode];
@@ -87,8 +87,8 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
   // (made anew only when something of it changes: a conversion is asked for each new one)
   const own = prefs[kind], tone = prefs.tone;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- what is made goes by these; where it is written does not count
-  const job = useMemo(() => jobOf(prefs, whole, area, clear, move), [kind, own, tone, whole, area, kind === 'picture' ? null : clear, borders ? move : null]);
-  const overJob = job.kind === 'picture' && job.border ? job : null;
+  const job = useMemo(() => jobOf(prefs, whole, area, clear, move), [kind, own, tone, whole, area, kind === 'picture' ? null : clear, free ? move : null]);
+  const overJob = overJobOf(job);
   const setMove = useCallback((m: BorderMove) => { if (entry) setMoves(s => ({ ...s, [entry.id]: m })); }, [entry]);
   const setArea = useCallback((a: ConvArea | null) => { if (entry) setAreas(s => ({ ...s, [entry.id]: a })); }, [entry]);
 
@@ -152,7 +152,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
   const fresh = !!made && made.job === job && !working;
 
   /* ---- the part marked, and the shape it keeps ---- */
-  const size = madeSize(job), follows = kind !== 'picture' && prefs[kind].follow, shape = prefs.keep[kind] && !follows ? size.width / size.height : null;
+  const size = madeSize(job), follows = kind !== 'picture' && !free && prefs[kind].follow, shape = prefs.keep[kind] && !follows ? size.width / size.height : null;
   // (another number of sprites or cells, or a shape to keep: the mark gets it. Another kind only looks at it: it is as it
   // was drawn when one comes back)
   const shapeWas = useRef({ kind, shape });
@@ -206,17 +206,17 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
     ob.observe(v);
     return () => ob.disconnect();
   }, []);
-  const big: Size = pic ?? (borders ? { width: BORDERED.width, height: BORDERED.height } : kind === 'picture' ? { width: 320, height: 200 } : size), dpr = window.devicePixelRatio || 1;
-  const { beside, right, scale } = convLayout(room, kind === 'sprites', big, prefs.zoom, dpr, borders);
+  const big: Size = pic ?? (free ? { width: BORDERED.width, height: BORDERED.height } : kind === 'picture' ? { width: 320, height: 200 } : size), dpr = window.devicePixelRatio || 1;
+  const { beside, right, scale } = convLayout(room, kind === 'sprites' && !free, big, prefs.zoom, dpr, free);
   const grid = (kind !== 'picture' || borders) && prefs.grid[kind];
-  const shapeB = useMemo(() => shapeOfJob(job, whole), [job, whole]), short = useMemo(() => endsShort(job, whole), [job, whole]), missed = useMemo(() => bordersMissed(job, whole), [job, whole]);
+  const zones = useMemo(() => zonesOfJob(job, whole), [job, whole]), short = useMemo(() => endsShort(job, whole), [job, whole]), missed = useMemo(() => bordersMissed(job, whole), [job, whole]);
   // (sprites or cells, where they meet; the charset's own characters)
   const step: Size | null = kind === 'picture' ? null : shownLook === 'set' ? { width: 8, height: 8 } : kind === 'sprites' ? { width: 24 * (prefs.sprites.wide ? 2 : 1), height: 21 * (prefs.sprites.tall ? 2 : 1) } : { width: 8, height: 8 };
   const every = (n: number, by: number) => Array.from({ length: Math.max(0, Math.ceil(n / by) - 1) }, (_, i) => (i + 1) * by);
   const gridPath = step && grid && !peek ? `${every(big.width, step.width).map(x => `M${x} 0V${big.height}`).join('')}${every(big.height, step.height).map(y => `M0 ${y}H${big.width}`).join('')}` : '';
 
   /* ---- the dithers compared ---- */
-  const triedKey = useMemo(() => JSON.stringify({ ...job.opts, dither: '', kind: job.kind, border: overJob?.border, n: src?.id, w: src?.width, h: src?.height, at }), [job, overJob, src, at]);
+  const triedKey = useMemo(() => JSON.stringify({ ...job.opts, dither: '', kind: job.kind, border: job.kind === 'picture' ? job.border : null, n: src?.id, w: src?.width, h: src?.height, at }), [job, src, at]);
   const triedRef = useRef(triedKey);
   triedRef.current = triedKey;
   const tryAll = async () => {
@@ -366,25 +366,25 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
 
   /** the settings as they are at first; what is made of the picture and written stays */
   const first: ConvPrefs = { ...prefs, tone: CONV_PREFS.tone, ...(kind === 'picture' ? { picture: { ...CONV_PREFS.picture, format: o.format, border: { ...CONV_PREFS.picture.border, side: o.border.side, ends: o.border.ends } } } : kind === 'sprites' ? { sprites: CONV_PREFS.sprites } : { chars: { ...CONV_PREFS.chars, mode: prefs.chars.mode } }) };
-  const changed = JSON.stringify([first.tone, first[kind]]) !== JSON.stringify([tone, own]) || (kind !== 'picture' ? !!clear : borders && !!entry && !!moves[entry.id] && move !== CENTRED);
+  const changed = JSON.stringify([first.tone, first[kind]]) !== JSON.stringify([tone, own]) || (kind !== 'picture' && !!clear) || (free && !!entry && !!moves[entry.id] && move !== CENTRED);
   const usedN = made ? Array.from({ length: 16 }, (_, c) => (made.used >> c) & 1).reduce<number>((a, b) => a + b, 0) : 0;
   const cut = inC64 && !noText && names.some((n, i) => [...(i || !/\.prg$/i.test(n) ? n : n.slice(0, -4))].length > 16);
   const noBg = kind === 'picture' && !HAS_BG.includes(mode), can = !!target && !noText;
-  const shapeOf = borders ? (o.border.side && o.border.ends ? 'the screen with its borders' : 'the screen with the border opened') : kind === 'picture' ? 'the C64\'s screen' : kind === 'sprites' ? 'the sprites' : 'the characters';
+  const shapeOf = borders ? (o.border.side && o.border.ends ? 'the screen with its borders' : 'the screen with the border opened') : free ? 'the screen with its borders' : kind === 'picture' ? 'the C64\'s screen' : kind === 'sprites' ? 'the sprites' : 'the characters';
 
   const lay = matShape(job.kind === 'sprites' ? job.opts : prefs.sprites);
   const facts = () => {
     const rows: [string, React.ReactNode][] = [];
-    if (borders && shapeB) {
-      const b = made?.border && fresh ? made.border : null, n = b ? b.sprites.map(s => s.length / 64) : [], all = n.reduce((x, y) => x + y, 0);
-      rows.push(['Sprites', b ? <><b data-count>{all}</b>: {shapeB.side ? `${n[0]} at the sides` : ''}{shapeB.side && shapeB.ends ? ', ' : ''}{shapeB.ends ? `${n[n.length - 1]} above and below` : ''}, {all * 64} bytes</> : '…'],
-        ['On screen', shapeB.side ? `the border is opened on every line${shapeB.ends ? ', and above and below' : ''}: the program goes along with the beam, and ${shapeB.ends ? 'nearly all' : 'two thirds'} of a C64's time goes to it` : 'the border is opened above and below, and the program has most of its time left'], ['Mode', `${m.label}: ${m.what}`]);
+    if (borders) {
+      const b = made?.border && fresh ? made.border : null, n = b ? b.sprites.map(s => s.length / 64) : [], all = n.reduce((x, y) => x + y, 0), side = zones.some(z => z.what === 'side'), ends = zones.some(z => z.what === 'ends');
+      rows.push(['Sprites', b ? <><b data-count>{all}</b>: {side ? `${n[0]} at the sides` : ''}{side && ends ? ', ' : ''}{ends ? `${n[n.length - 1]} above and below` : ''}, {all * 64} bytes</> : '…'],
+        ['On screen', side ? `the border is opened on every line${ends ? ', and above and below' : ''}: the program goes along with the beam, and ${ends ? 'nearly all' : 'two thirds'} of a C64's time goes to it` : 'the border is opened above and below, and the program has most of its time left'], ['Mode', `${m.label}: ${m.what}`]);
     } else if (kind === 'picture') {
       rows.push(['File', `${info.label} (.${info.ext}), ${info.size} bytes, loads at $${h4(info.load)}`], ['Mode', `${m.label}: ${m.what}`]);
     } else if (kind === 'sprites') {
       const s = lay, n = s.hires + s.multi, px = matSize(s), all = s.cols * s.rows * n;
       rows.push(['Sprites', <><b data-count>{all}</b>: {s.cols} × {s.rows}{n > 1 ? `, ${n} on top of each other` : ''}, {px.width} × {px.height} pixels, {all * 64} bytes{made?.mat && fresh && made.empty ? `. ${made.empty} of them draw${made.empty === 1 ? 's' : ''} nothing` : ''}</>]);
-      rows.push(['On screen', s.rows > 1 ? `the C64's 8 sprites used ${s.rows} times over, a row at a time (a multiplexer)` : 'no more than the C64\'s 8 sprites: nothing has to be multiplexed']);
+      rows.push(['On screen', free ? `the C64's 8 sprites used ${s.rows} times over, and the borders opened on every line: the program goes along with the beam, and nearly all of a C64's time goes to it` : s.rows > 1 ? `the C64's 8 sprites used ${s.rows} times over, a row at a time (a multiplexer)` : 'no more than the C64\'s 8 sprites: nothing has to be multiplexed']);
     } else {
       const c = CHAR_MODES[prefs.chars.mode];
       rows.push(['Chars', made?.chars && fresh ? <><b data-count>{made.chars.chars.length / 8}</b> of {c.max}{made.asked * 8 > made.chars.chars.length ? `: it asked for ${made.asked}, and the others are drawn with those most like them` : ''}</> : '…']);
@@ -426,7 +426,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
                       onPick={(c) => { setPicking(false); if (c) setClear(c); else toast('The picture is see-through there itself: nothing is drawn', 'info'); }}>
                       {(!follows || list.length > 1) && <div className="pca-row">
                         {!follows && <label className="pcv-check" title={`A part marked is always as wide to its height as ${shapeOf}, so all of it is drawn and all of the room is used`}><input type="checkbox" checked={prefs.keep[kind]} onChange={e => setPrefs(s => ({ ...s, keep: { ...s.keep, [kind]: e.target.checked } }))} /> Keep the shape of {shapeOf}</label>}
-                        {list.length > 1 && <button type="button" className="btn tiny" title={borders ? 'The same part marked in every one of the pictures, and each lying as this one over the border' : area ? 'This part marked in every one of the pictures' : 'All of every one of the pictures converted: no part marked in them'} onClick={() => { setAreas(Object.fromEntries(list.map(l => [l.id, area]))); if (borders) setMoves(Object.fromEntries(list.map(l => [l.id, move]))); }}>The same in all {list.length}</button>}
+                        {list.length > 1 && <button type="button" className="btn tiny" title={free ? 'The same part marked in every one of the pictures, and each lying as this one over the border' : area ? 'This part marked in every one of the pictures' : 'All of every one of the pictures converted: no part marked in them'} onClick={() => { setAreas(Object.fromEntries(list.map(l => [l.id, area]))); if (free) setMoves(Object.fromEntries(list.map(l => [l.id, move]))); }}>The same in all {list.length}</button>}
                       </div>}
                       {kind !== 'picture' && (
                         <div className="pca-row pcv-clear">
@@ -445,7 +445,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
                 </div>
                 <div className="pcv-res">
                   <div className="pcv-res-head">
-                    <span className="pcv-cap">{peek ? 'The picture it aims at' : shownLook === 'set' ? 'The charset' : moving.moving ? 'The picture moved over the screen' : borders ? 'As a C64 shows it, with its border' : 'As a C64 shows it'}{kind === 'picture' && m.frames === 2 && !peek && !borders ? (prefs.flicker ? ': its two frames in turn' : ': its two frames blended') : ''}{working || !made ? <span className="pcv-working"> · converting…</span> : null}</span>
+                    <span className="pcv-cap">{peek ? 'The picture it aims at' : shownLook === 'set' ? 'The charset' : moving.moving ? 'The picture moved over the screen' : free ? 'As a C64 shows it, with its border' : 'As a C64 shows it'}{kind === 'picture' && m.frames === 2 && !peek && !borders ? (prefs.flicker ? ': its two frames in turn' : ': its two frames blended') : ''}{working || !made ? <span className="pcv-working"> · converting…</span> : null}</span>
                     <span className="grow" />
                     {layers > 1 && (
                       <span className="seg" role="radiogroup" aria-label="Which layer is shown">
@@ -459,18 +459,18 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
                         <button type="button" role="radio" aria-checked={shownLook === 'set'} className={cx(shownLook === 'set' && 'on')} onClick={() => setLook('set')} title="The characters themselves, 32 in a row, each in the colours of the first cell it is in">Charset</button>
                       </span>
                     )}
-                    {(kind !== 'picture' || borders) && <button type="button" className={cx('btn tiny', grid && 'on')} aria-pressed={grid} onClick={() => setPrefs(s => ({ ...s, grid: { ...s.grid, [kind]: !grid } }))} title={borders ? 'Lines round the sprites in the border' : `Lines where the ${kind === 'sprites' ? 'sprites' : 'characters'} meet, here and over the part marked`}><Icon name="grid" size={12} /> Grid</button>}
+                    {(kind !== 'picture' || borders) && <button type="button" className={cx('btn tiny', grid && 'on')} aria-pressed={grid} onClick={() => setPrefs(s => ({ ...s, grid: { ...s.grid, [kind]: !grid } }))} title={borders ? 'Lines round the sprites in the border' : free ? 'Lines round the sprites' : `Lines where the ${kind === 'sprites' ? 'sprites' : 'characters'} meet, here and over the part marked`}><Icon name="grid" size={12} /> Grid</button>}
                     <span className="seg pcv-zoom" role="group" aria-label="Size of the C64's picture">
                       {([0, 1, 2, 3] as const).map(z => <button key={z} type="button" className={cx(prefs.zoom === z && 'on')} aria-pressed={prefs.zoom === z} onClick={() => setPrefs(s => ({ ...s, zoom: z }))} title={z ? `${z} time${z === 1 ? '' : 's'} its size` : 'As large as there is room for'}>{z ? `×${z}` : 'Fit'}</button>)}
                     </span>
                   </div>
                   <div className="pcv-big-wrap">
                     <div className="pcv-big-in" style={{ width: big.width * scale, height: big.height * scale }}>
-                      <canvas ref={cv} className="pcv-big" role="img" aria-label="The picture as a C64 shows it" data-fresh={fresh && !moving.moving} {...(borders ? { tabIndex: 0, 'data-over': `${moving.now.x},${moving.now.y},${moving.now.size}` } : {})}
-                        title={borders ? 'Drag the picture to move it over the screen and its border; the arrow keys move it too (Shift: 8 pixels), Home puts it in the middle, Ctrl and the wheel or + and - make it larger and smaller. Hold the mouse button down without moving it to see the picture it aims at' : 'Hold the mouse button down to see the picture it aims at: fitted and adjusted, with none of the C64\'s limits'}
-                        {...moving.on} onMouseLeave={() => { if (!borders) setPeek(false); }} />
-                      {borders && <BorderLines sprites={grid ? shapeB : null} />}
-                      {!borders && gridPath && scale * Math.min(step!.width, step!.height) >= 6 && <svg viewBox={`0 0 ${big.width} ${big.height}`} preserveAspectRatio="none" aria-hidden><path className="pca-grid under" d={gridPath} /><path className="pca-grid" d={gridPath} /></svg>}
+                      <canvas ref={cv} className="pcv-big" role="img" aria-label="The picture as a C64 shows it" data-fresh={fresh && !moving.moving} {...(free ? { tabIndex: 0, 'data-over': `${moving.now.x},${moving.now.y},${moving.now.size}` } : {})}
+                        title={free ? 'Drag the picture to move it over the screen and its border; the arrow keys move it too (Shift: 8 times as far), Home puts it in the middle, Ctrl and the wheel or + and - make it larger and smaller. Hold the mouse button down without moving it to see the picture it aims at' : 'Hold the mouse button down to see the picture it aims at: fitted and adjusted, with none of the C64\'s limits'}
+                        {...moving.on} onMouseLeave={() => { if (!free) setPeek(false); }} />
+                      {free && <BorderLines sprites={grid ? zones : []} />}
+                      {!free && gridPath && scale * Math.min(step!.width, step!.height) >= 6 && <svg viewBox={`0 0 ${big.width} ${big.height}`} preserveAspectRatio="none" aria-hidden><path className="pca-grid under" d={gridPath} /><path className="pca-grid" d={gridPath} /></svg>}
                     </div>
                   </div>
                   <dl className="pcv-facts" aria-label="The C64 picture">{facts()}</dl>
@@ -503,7 +503,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
             {busy && <p className="pcv-what" role="status">{busy}…</p>}
           </div>
         </div>
-        <PictureSettings prefs={prefs} onPrefs={setPrefs} part={part} over={overJob && shapeB ? { shape: shapeB, short, missed, move: moving.now, step: moveStep(overJob), onMove: v => setMove(movedTo(overJob, whole, v)) } : null} used={made && fresh ? made.used : null} tried={shownTried ? { ...shownTried, best } : null} onCompare={() => void tryAll()} />
+        <PictureSettings prefs={prefs} onPrefs={setPrefs} part={part} over={overJob ? { zones, short, missed, move: moving.now, step: overStep(overJob), onMove: v => setMove(movedTo(overJob, whole, v)) } : null} used={made && fresh ? made.used : null} tried={shownTried ? { ...shownTried, best } : null} onCompare={() => void tryAll()} />
       </div>
       {over && (
         <div className="fm-ask-back" onMouseDown={() => setOver(null)}>

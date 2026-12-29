@@ -13,7 +13,9 @@ import { borderPixels, convertBordered, type BorderPicture } from '../src/c64/pi
 import { VIC_SCREEN } from '../src/c64/vicscreen';
 import { find64tass, findKickAssJar, findVice, runKickAssembler, writeVfs } from '../src/node';
 import type { ScriptLang } from '../src/types';
-import { borderStripOf as strip, shapeOf, strongBorder } from './helpers/border';
+import { matProgram, matSource } from '../src/asm-converted';
+import { convertSprites, type SpriteMat } from '../src/c64/picture-sprites';
+import { borderStripOf as strip, shapeOf, strongBorder, strongWhole, wholePixels } from './helpers/border';
 import { colourfulPicture } from './helpers/picture';
 import { readPng } from './helpers/png';
 
@@ -29,6 +31,8 @@ const run = (exe: string, args: string[], cwd: string) => new Promise<{ code: nu
 
 interface Shown { name: string; source: (l: ScriptLang) => string; prg: () => Uint8Array; screen: () => Uint8Array }
 const shown = (name: string, m: BorderPicture): Shown => ({ name, source: l => borderSource(m, l, { name: 'a "picture".png' }), prg: () => borderProgram(m, { name: 'a "picture".png' }), screen: () => borderPixels(m) });
+const whole = (name: string, m: SpriteMat): Shown => ({ name, source: l => matSource(m, l, { name: 'a "picture".png' }), prg: () => matProgram(m, { name: 'a "picture".png' }), screen: () => wholePixels(m) });
+const big = { layers: 'mc', wide: true, tall: true } as const;
 const SHOWN: Shown[] = [
   shown('sides, multicolour', strongBorder(shapeOf(strip('mc', false), null), 'mc')),
   shown('sides, hires over multicolour, a hires picture', strongBorder(shapeOf(strip('both', true), null), 'hires')),
@@ -37,8 +41,16 @@ const SHOWN: Shown[] = [
   shown('all four, multicolour twice as wide', strongBorder(shapeOf(strip('mc', true), strip('mc', true)), 'mc')),
   shown('all four, two layers and one, a hires picture', strongBorder(shapeOf(strip('both', true), strip('hires', false), 250), 'hires')),
   shown('all four, four narrow ones at the sides', strongBorder(shapeOf(strip('mc', false), strip('both', true)), 'mc')),
+  shown('sides, twice as high', strongBorder(shapeOf(strip('mc', false, true), null), 'mc')),
+  shown('above and below, twice as wide and high, a hires picture', strongBorder(shapeOf(null, strip('mc', true, true)), 'hires')),
+  shown('all four, twice as wide and high', strongBorder(shapeOf(strip('mc', true, true), strip('mc', true, true)), 'mc')),
+  shown('all four, only the sides twice as high, a hires picture', strongBorder(shapeOf(strip('both', true, true), strip('hires', true), 200), 'hires')),
+  shown('all four, only the ends twice as high', strongBorder(shapeOf(strip('mc', false), strip('mc', true, true)), 'mc')),
+  ...[false, true].flatMap(hires => [true, false].map(tall => whole(`the whole screen, ${hires ? 'hires' : 'multicolour'}${tall ? ', twice as high' : ''}`, strongWhole(hires, tall)))),
+  whole('a converted picture over the whole screen', convertSprites(colourfulPicture(), { whole: true, tall: true, fit: 'fill', size: 1.1, y: 12 }).mat),
+  shown('a converted picture, its borders twice as wide and high', convertBordered(colourfulPicture(), { format: 'koala', side: big, ends: big }).made),
   shown('a converted picture', convertBordered(colourfulPicture(), { format: 'koala' }).made),
-  shown('a converted hires picture', convertBordered(colourfulPicture(), { format: 'art', side: { layers: 'hires', wide: null }, ends: { layers: 'both', wide: null }, size: 1.2, y: -20, border: 11 }).made),
+  shown('a converted hires picture', convertBordered(colourfulPicture(), { format: 'art', side: { layers: 'hires', wide: null, tall: false }, ends: { layers: 'both', wide: null, tall: false }, size: 1.2, y: -20, border: 11 }).made),
 ];
 const inDir = async (fn: (dir: string) => Promise<void>) => { const dir = await mkdtemp(join(tmpdir(), 'mimir-converted-')); try { await fn(dir); } finally { await rm(dir, { recursive: true, force: true }); } };
 

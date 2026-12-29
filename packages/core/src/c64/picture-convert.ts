@@ -209,8 +209,9 @@ export interface ConvFrame {
   w: number; h: number; left: number; ax: number; ay: number; grid: readonly [number, number]; narrow?: number;
   /** The picture lies freely over the frame (border sprites, picture-border.ts): fitted to the part `room` of it, made `size`
    *  times as large, moved `x` and `y` pixels from the middle of it, in steps of `step` pixels across; none of it is cut
-   *  but by the frame's edges. Taken pixel for pixel it starts on a cell of the screen, whose top left is `cells`. */
-  free?: { room: ConvArea; size: number; x: number; y: number; step: number; cells: readonly [number, number] };
+   *  but by the frame's edges. Taken pixel for pixel it starts on a cell of the screen, if there is one: its top left is
+   *  `cells`. */
+  free?: { room: ConvArea; size: number; x: number; y: number; step: number; cells?: readonly [number, number] };
 }
 /** the C64's screen, the first `left` columns left alone */
 export const screenFrame = (left: number): ConvFrame => ({ w: W, h: H, left, ax: 1, ay: 1, grid: [8, 8], narrow: 160 });
@@ -230,12 +231,12 @@ export interface ConvPlace { sx: number; sy: number; sw: number; sh: number; dx:
 export function placed(img: { width: number; height: number }, fit: ConvFit, area: ConvArea | null, fr: ConvFrame): ConvPlace {
   const p = convArea(img, area), { ax, ay } = fr, left = fr.left * ax, sa = fr.w * ax, ah = fr.h * ay, aw = sa - left;
   if (fr.free) {
-    const { room, size, step, cells } = fr.free, own = fit === 'exact' || fit === 'double', s = own ? 1 : fit === 'fill' ? Math.max(room.w / p.w, room.h / p.h) : Math.min(room.w / p.w, room.h / p.h);
-    const kx = own && (fit === 'double' || Math.max(1, img.width) <= (fr.narrow ?? 0)) ? 2 : s, whole = (v: number, by: number) => Math.max(by, by * Math.round(v / by));
-    const dw = whole((fit === 'stretch' ? room.w : p.w * kx) * size, step), dh = whole((fit === 'stretch' ? room.h : p.h * s) * size, 1);
+    const { room, size, step, cells } = fr.free, own = fit === 'exact' || fit === 'double', s = own ? ay : fit === 'fill' ? Math.max(room.w / p.w, room.h / p.h) : Math.min(room.w / p.w, room.h / p.h);
+    const kx = own && (fit === 'double' || Math.max(1, img.width) <= (fr.narrow ?? 0)) ? 2 * ax : own ? ax : s, whole = (v: number, by: number) => Math.max(by, by * Math.round(v / by));
+    const dw = whole((fit === 'stretch' ? room.w : p.w * kx) * size, step), dh = whole((fit === 'stretch' ? room.h : p.h * s) * size, ay);
     let dx = room.x + (room.w - dw) / 2, dy = room.y + (room.h - dh) / 2;
-    if (own && size === 1 && dw <= W && dh <= H) { dx = cells[0] + 8 * Math.floor((dx - cells[0]) / 8); dy = cells[1] + 8 * Math.floor((dy - cells[1]) / 8); }
-    return { sx: p.x, sy: p.y, sw: p.w, sh: p.h, dx: step * Math.floor((dx + fr.free.x) / step), dy: Math.floor(dy + fr.free.y), dw, dh };
+    if (cells && own && size === 1 && dw <= W && dh <= H) { dx = cells[0] + 8 * Math.floor((dx - cells[0]) / 8); dy = cells[1] + 8 * Math.floor((dy - cells[1]) / 8); }
+    return { sx: p.x, sy: p.y, sw: p.w, sh: p.h, dx: step * Math.floor((dx + fr.free.x) / step), dy: ay * Math.floor((dy + fr.free.y) / ay), dw, dh };
   }
   let sx = p.x, sy = p.y, sw = p.w, sh = p.h, dx = left, dy = 0, dw = aw, dh = ah;
   if (fit === 'exact' || fit === 'double') {
@@ -254,6 +255,12 @@ export function placed(img: { width: number; height: number }, fit: ConvFit, are
     sw = aw / s; sh = ah / s; sx = p.x + (p.w - sw) / 2; sy = p.y + (p.h - sh) / 2;
   }
   return { sx, sy, sw, sh, dx, dy, dw, dh };
+}
+/** A move of a picture that lies freely, at `p` before it, that leaves some of it in `room`: at least 16 of its pixels, or all
+ *  it has, each way. */
+export function stillSeen(p: ConvPlace, room: ConvArea, to: { x: number; y: number }): { x: number; y: number } {
+  const hold = (at: number, n: number, from: number, size: number, v: number) => { const k = Math.min(16, n); return Math.max(from + k - n - at, Math.min(from + size - k - at, Math.round(v))); };
+  return { x: hold(p.dx, p.dw, room.x, room.w, to.x), y: hold(p.dy, p.dh, room.y, room.h, to.y) };
 }
 
 /** The picture's part `area` as w × h pixels of linear light (red, green, blue: 0 to 1), each the mean of what it

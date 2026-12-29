@@ -3,10 +3,10 @@
  * have: the colours that are shared, how the picture is fitted and adjusted, the dither, and the colours it may use. */
 import { useState, type ReactNode } from 'react';
 import {
-  borderMode, borderZones, C64_COLOR_NAMES, CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_MODES, CHAR_ROWS, CONV_DEFAULTS, CONV_DITHERS, CONV_FORMATS, CONV_METRICS, CONV_MODE_LIST, CONV_MODES, CONV_PALETTES, convFormatsOf, MAT_LINE, matMaxCols, matMaxRows, matRowColours, matShape,
-  matSize, SPRITE_DEFAULTS, type BorderAsk, type BorderMove, type BorderShape, type CharMode, type ConvDither, type ConvFormat, type ConvMode,
+  borderMode, C64_COLOR_NAMES, CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_MODES, CHAR_ROWS, CONV_DEFAULTS, CONV_DITHERS, CONV_FORMATS, CONV_METRICS, CONV_MODE_LIST, CONV_MODES, CONV_PALETTES, convFormatsOf, MAT_LINE, matMaxCols, matMaxRows, matRowColours, matShape,
+  matSize, SPRITE_DEFAULTS, type BorderAsk, type BorderMove, type BorderZone, type CharMode, type ConvDither, type ConvFormat, type ConvMode,
 } from '@mimir/core';
-import { BORDER_OUTS, CHAR_OUTS, fitsOf, hasBorder, madeShape, MOVE_SIZES, outOf, SPRITE_OUTS, type BorderOut, type BorderSet, type CharOut, type CharSet, type ConvPrefs, type ConvTone, type MadeFit, type PictureSet, type SpriteOut, type SpriteSet } from '../lib/picconv';
+import { BORDER_OUTS, CHAR_OUTS, fitShown, fitsOf, hasBorder, liesFree, madeShape, MOVE_SIZES, outOf, SPRITE_OUTS, type BorderOut, type BorderSet, type CharOut, type CharSet, type ConvPrefs, type ConvTone, type MadeFit, type PictureSet, type SpriteOut, type SpriteSet } from '../lib/picconv';
 import { cx } from '../lib/util';
 
 const pct = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`;
@@ -76,9 +76,10 @@ export interface PictureSettingsProps {
   onPrefs: (change: (p: ConvPrefs) => ConvPrefs) => void;
   /** the part marked, how many pixels it is (all of the picture's, else); null: no picture yet */
   part: { w: number; h: number } | null;
-  /** a picture with sprites in its borders: those it gets, how many pixels of its width the rows above and below do not reach,
-   *  how it lies over the screen, and the pixels it is moved by at a time (null: it has none) */
-  over: { shape: BorderShape; short: number; /** the borders nothing of it lies over */ missed: { side: boolean; ends: boolean }; move: BorderMove; step: number; onMove: (m: BorderMove) => void } | null;
+  /** a picture with sprites in its borders, or a mat over the whole screen: the sprites it gets, how many pixels of its width the
+   *  rows above and below do not reach, how it lies over the screen, and the pixels it is moved by at a time, across and down
+   *  (null: it lies on the screen) */
+  over: { zones: readonly BorderZone[]; short: number; /** the borders nothing of it lies over */ missed: { side: boolean; ends: boolean }; move: BorderMove; step: readonly [number, number]; onMove: (m: BorderMove) => void } | null;
   /** the colours what is shown uses (bit n), as long as it is of the settings as they are */
   used: number | null;
   /** the dithers compared: how far off each is, and which is the nearest */
@@ -123,6 +124,21 @@ export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCom
       <input type="checkbox" checked={prefs[kind].follow} onChange={(e) => { if (e.target.checked) onPrefs(s => ({ ...s, [kind]: { ...s[kind], follow: true } })); else count({}); }} /> Follow the part marked</label>
   );
 
+  /** how a picture lies over the screen with its borders */
+  const lying = (o: NonNullable<typeof over>) => {
+    const move = (m: Partial<BorderMove>) => o.onMove({ ...o.move, ...m });
+    return (
+      <>
+        <Slide label="Size" title="How large the picture lies over the screen and its border: 100 is as it is fitted to all that is open." value={o.move.size} min={MOVE_SIZES[0]} max={2} step={0.01} base={1} show={v => `${Math.round(v * 100)} %`} onChange={size => move({ size })} />
+        <div className="pcv-pair pcv-moved">
+          <Step label="Right" name="Moved to the right" title="How many pixels the picture is moved to the right from the middle; less than 0: to the left. It can be dragged over the screen too" value={o.move.x} min={-999} max={999} by={o.step[0]} onChange={x => move({ x })} />
+          <Step label="Down" name="Moved down" title="How many pixels the picture is moved down from the middle; less than 0: up. It can be dragged over the screen too" value={o.move.y} min={-999} max={999} by={o.step[1]} onChange={y => move({ y })} />
+        </div>
+        <div className="pcv-tiny"><span className="pcv-what">Drag the picture over the screen to move it.</span><span className="grow" /><button type="button" className="btn tiny" disabled={!o.move.x && !o.move.y} onClick={() => move({ x: 0, y: 0 })} title="The picture in the middle again (Home)">Centre</button></div>
+      </>
+    );
+  };
+
   /* ---- a C64 picture ---- */
   const picture = () => {
     const o = prefs.picture, info = CONV_FORMATS[o.format], m = CONV_MODES[info.mode];
@@ -141,25 +157,26 @@ export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCom
 
   /* ---- sprites in its borders ---- */
   const borders = () => {
-    const o = prefs.picture, b = o.border, mode = CONV_FORMATS[o.format].mode, can = borderMode(mode), on = hasBorder(prefs), zones = over ? borderZones(over.shape) : [];
+    const o = prefs.picture, b = o.border, mode = CONV_FORMATS[o.format].mode, can = borderMode(mode), on = hasBorder(prefs), zones = over?.zones ?? [];
     const kindOf = (what: 'side' | 'ends', name: string, a: BorderAsk, set: (a: BorderAsk) => void) => {
-      const z = zones.find(k => k.what === what), two = what === 'side' && a.layers === 'both', all = z ? z.cols * (z.hires + z.multi) : 0;
+      const z = zones.find(k => k.what === what), two = what === 'side' && a.layers === 'both', all = z ? z.cols * (z.hires + z.multi) : 0, size = (wide: boolean, tall: boolean) => `${wide ? 48 : 24} × ${tall ? 42 : 21}`;
       return (
         <div className="pcv-border">
           <label className="pcv-pick"><span>Sprites</span>
             <select aria-label={`${name}: kind of sprites`} value={a.layers} title="Multicolour: three colours and the background in each sprite. Hires: finer, with one colour. Both: a hires layer in front of a multicolour one, which takes twice as many of the C64's eight" onChange={e => set({ ...a, layers: e.target.value as BorderAsk['layers'] })}>
               <option value="mc">Multicolour</option><option value="hires">Hires</option><option value="both">Hires over multicolour</option>
             </select></label>
-          <label className="pcv-pick"><span>Their width</span>
-            <select aria-label={`${name}: width of the sprites`} value={two ? 'wide' : a.wide == null ? '' : a.wide ? 'wide' : 'fine'} disabled={two} title={two ? 'With two layers at the sides a C64 has the time for twice as wide ones only' : 'Twice as wide sprites reach further, and have pixels twice as wide'} onChange={e => set({ ...a, wide: e.target.value === '' ? null : e.target.value === 'wide' })}>
-              <option value="">{z && a.wide == null ? `As it suits: ${z.wide ? 'twice as wide' : 'fine'}` : 'As it suits'}</option><option value="fine">Fine: 24 pixels each</option><option value="wide">Twice as wide: 48 pixels each</option>
+          <label className="pcv-pick"><span>Their size</span>
+            <select aria-label={`${name}: size of the sprites`} value={a.wide == null && !a.tall && !two ? '' : size(two || !!a.wide, a.tall)} title={two ? 'With two layers at the sides a C64 has the time for twice as wide ones only' : 'Sprites twice as wide reach further, and those twice as high are half as many. Their pixels are twice as wide or high too: the picture is converted to such pixels there'}
+              onChange={(e) => { const v = e.target.value; set({ ...a, wide: v === '' ? null : v.startsWith('48'), tall: v.endsWith('42') }); }}>
+              <option value="" disabled={two}>{z && a.wide == null && !a.tall ? `As it suits: ${size(z.wide, false)}` : 'As it suits'}</option>
+              {([[false, false, ''], [true, false, ': twice as wide'], [false, true, ': twice as high'], [true, true, ': twice both ways']] as const).map(([w, h, say]) => <option key={size(w, h)} value={size(w, h)} disabled={two && !w}>{size(w, h)}{say}</option>)}
             </select></label>
-          {z && <p className="pcv-what">{what === 'side' ? `${all} of the C64's 8 sprites on each line, used ${z.rows} times over.` : `${all} sprites on each line, ${z.cols * (z.wide ? 48 : 24)} pixels across, in two rows above and two below.`}</p>}
+          {z && <p className="pcv-what">{what === 'side' ? `${all} of the C64's 8 sprites on each line, used ${z.rows} times over.` : `${all} sprites on each line, ${z.cols * (z.wide ? 48 : 24)} pixels across, in ${z.tall ? 'a row above and one' : 'two rows above and two'} below.`}</p>}
           {what === 'ends' && !!over?.short && <p className="pcv-what warn">{over.short} pixels of the picture's width are not reached there: a C64 has eight sprites on a line. {a.layers === 'both' || b.sideAs.layers === 'both' ? 'One layer instead of two reaches further.' : z && !z.wide ? 'Twice as wide ones reach further.' : ''}</p>}
         </div>
       );
     };
-    const move = (m: Partial<BorderMove>) => over?.onMove({ ...over.move, ...m });
     return group('Border sprites', <>
       {!can && <p className="pcv-what">{CONV_MODES[mode].label} leaves a C64 no time for sprites in the border: Multicolour and Hires do.</p>}
       <label className="pcv-check" title="The border at the left and at the right is opened, and the picture goes on there: 32 pixels on each side, drawn with sprites"><input type="checkbox" checked={b.side} disabled={!can} onChange={e => setBorder({ side: e.target.checked })} /> Side borders</label>
@@ -172,12 +189,7 @@ export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCom
           <select aria-label="Border colour" value={b.color} disabled={b.side && b.ends} title={b.side && b.ends ? 'All of the border is open: its colour is not seen' : 'The colour of the border that is closed ($d020)'} onChange={e => setBorder({ color: Number(e.target.value) })}>
             {C64_COLOR_NAMES.map((n, c) => <option key={c} value={c}>{c}: {n}</option>)}
           </select></label>
-        <Slide label="Size" title="How large the picture lies over the screen and its border: 100 is as it is fitted to all that is open." value={over.move.size} min={MOVE_SIZES[0]} max={2} step={0.01} base={1} show={v => `${Math.round(v * 100)} %`} onChange={size => move({ size })} />
-        <div className="pcv-pair pcv-moved">
-          <Step label="Right" name="Moved to the right" title="How many pixels the picture is moved to the right from the middle; less than 0: to the left. It can be dragged over the screen too" value={over.move.x} min={-999} max={999} by={over.step} onChange={x => move({ x })} />
-          <Step label="Down" name="Moved down" title="How many pixels the picture is moved down from the middle; less than 0: up. It can be dragged over the screen too" value={over.move.y} min={-999} max={999} onChange={y => move({ y })} />
-        </div>
-        <div className="pcv-tiny"><span className="pcv-what">Drag the picture over the screen to move it.</span><span className="grow" /><button type="button" className="btn tiny" disabled={!over.move.x && !over.move.y} onClick={() => move({ x: 0, y: 0 })} title="The picture in the middle again (Home)">Centre</button></div>
+        {lying(over)}
         {written}
       </>}
     </>);
@@ -186,7 +198,29 @@ export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCom
   /* ---- sprites ---- */
   const sprites = () => {
     const o = prefs.sprites, s = matShape({ ...o, ...now! }), n = s.hires + s.multi, size = matSize(s), busy = s.cols * n, colours = n + (s.multi ? 2 : 0), layers = (hires: number, multi: number) => { if (hires + multi >= 1) setSpr({ hires, multi }); };
+    const everywhere = (
+      <label className="pcv-check" title="A mat over all of the screen and the borders around it, which are opened: eight sprites side by side, each twice as wide, and seven rows of them twice as high. The picture is dragged over the screen to choose how it lies">
+        <input type="checkbox" checked={o.whole} onChange={e => setSpr(e.target.checked ? { whole: true, wide: true, tall: true } : { whole: false })} /> Over the whole screen and its borders</label>
+    );
+    const twice = (
+      <div className="pcv-checks">
+        <label className="pcv-check" title={o.whole ? 'Eight sprites cover the width of the screen and its borders only when each is twice as wide' : 'X-expanded: each pixel two wide, so seven columns cover the screen\'s width'}><input type="checkbox" checked={o.wide} disabled={o.whole} onChange={e => setSpr({ wide: e.target.checked })} /> Twice as wide</label>
+        <label className="pcv-check" title={o.whole ? 'Y-expanded: each pixel two high, and seven rows. Without this there are fourteen rows, finer pixels and twice as many bytes' : 'Y-expanded: each pixel two high, so five rows cover the screen\'s height'}><input type="checkbox" checked={o.tall} onChange={e => setSpr({ tall: e.target.checked })} /> Twice as high</label>
+      </div>
+    );
+    if (o.whole) return group('Sprites', <>
+      {everywhere}
+      <label className="pcv-pick"><span>Sprites</span>
+        <select aria-label="Kind of sprites" value={s.multi ? 'mc' : 'hires'} title="All eight sprites of a line lie side by side: there is one layer of them" onChange={e => setSpr(e.target.value === 'mc' ? { multi: Math.max(1, o.multi) } : { hires: Math.max(1, o.hires), multi: 0 })}>
+          <option value="mc">Multicolour: three colours in each</option><option value="hires">Hires: finer, one colour in each</option>
+        </select></label>
+      {twice}
+      <p className="pcv-what">{s.cols * s.rows} sprites of 48 × {s.tall ? 42 : 21} pixels, {s.cols} × {s.rows}. Each of their pixels is {(s.multi ? 2 : 1) * 2} of the screen&rsquo;s wide and {s.tall ? 2 : 1} high.</p>
+      {over && lying(over)}
+      {written}
+    </>);
     return group('Sprites', <>
+      {everywhere}
       <div className="pcv-matrow">
         <MatPicker cols={s.cols} rows={s.rows} maxCols={matMaxCols(s.wide, n)} maxRows={matMaxRows(s.tall)} onPick={(cols, rows) => count({ cols, rows })} />
         <div>
@@ -203,10 +237,7 @@ export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCom
         <span>{busy} of 8 on each line</span>
       </div>
       <p className="pcv-what">{colours === 1 ? 'One colour' : `Up to ${colours} colours`} in each sprite&rsquo;s place, and the background&rsquo;s. More layers give more colours and leave room for fewer columns.</p>
-      <div className="pcv-checks">
-        <label className="pcv-check" title="X-expanded: each pixel two wide, so seven columns cover the screen's width"><input type="checkbox" checked={o.wide} onChange={e => setSpr({ wide: e.target.checked })} /> Twice as wide</label>
-        <label className="pcv-check" title="Y-expanded: each pixel two high, so five rows cover the screen's height"><input type="checkbox" checked={o.tall} onChange={e => setSpr({ tall: e.target.checked })} /> Twice as high</label>
-      </div>
+      {twice}
       {written}
     </>);
   };
@@ -254,10 +285,10 @@ export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCom
   };
 
   /* ---- what all of them have ---- */
-  const fits = fitsOf(kind), dither = CONV_DITHERS.find(x => x.value === own.dither);
+  const fits = fitsOf(kind, liesFree(prefs)), fit = fitShown(prefs), dither = CONV_DITHERS.find(x => x.value === own.dither);
   const fitting = () => group('The picture', <>
     <label className="pcv-pick"><span>Fit</span>
-      <select aria-label="How the picture is fitted" value={own.fit} title={fits.find(f => f.value === own.fit)?.what} onChange={e => set({ fit: e.target.value as MadeFit })}>
+      <select aria-label="How the picture is fitted" value={fit} title={fits.find(f => f.value === fit)?.what} onChange={e => set({ fit: e.target.value as MadeFit })}>
         {fits.map(f => <option key={f.value} value={f.value} title={f.what}>{f.label}</option>)}
       </select></label>
     <Slide label="Brightness" title="Brighter or darker." value={tone.brightness} min={-1} max={1} step={0.02} base={0} show={pct} onChange={v => setTone({ brightness: v })} />

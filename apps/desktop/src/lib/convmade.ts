@@ -106,7 +106,7 @@ export function libraryItems(m: MadeData, name: string, format: ConvFormat, ext:
 }
 /** what is made, said in a few words */
 export function madeText(m: Pick<Made, 'mat' | 'chars' | 'border'>): string {
-  if (m.mat) { const s = m.mat, n = m.mat.sprites.length / 64; return `${n} ${n === 1 ? 'sprite' : 'sprites'} (${s.cols} × ${s.rows}${s.hires + s.multi > 1 ? ` in ${s.hires + s.multi} layers` : ''})`; }
+  if (m.mat) { const s = m.mat, n = m.mat.sprites.length / 64; return `${n} ${n === 1 ? 'sprite' : 'sprites'} (${s.whole ? 'the whole screen: ' : ''}${s.cols} × ${s.rows}${s.hires + s.multi > 1 ? ` in ${s.hires + s.multi} layers` : ''})`; }
   if (m.chars) { const n = m.chars.chars.length / 8; return `${n} ${n === 1 ? 'character' : 'characters'}, ${m.chars.cols} × ${m.chars.rows} cells`; }
   if (m.border) { const n = m.border.sprites.reduce((a, s) => a + s.length / 64, 0); return `the picture with ${n} sprites in its border${m.border.shape.side && m.border.shape.ends ? 's' : ''}`; }
   return '';

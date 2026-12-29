@@ -669,7 +669,7 @@ callouts:
    sprites. Drag the picture to move it.
 2. **Grid** — lines round the sprites in the border.
 3. **The facts** — how many sprites there are, and how much of the C64's time the program takes.
-4. **Side borders** — with the kind of sprites and their width under it.
+4. **Side borders** — with the kind of sprites and their size under it.
 5. **Upper and lower border** — the same for the sprites above and below the screen.
 6. **Border** — the colour of a border that is not opened. With both open there is none.
 7. **Size** — 100 % is the picture fitted to all that is open, as **Fit** says.
@@ -699,8 +699,19 @@ that is open** makes it cover them.
 | **Hires** | one colour in each sprite, in single pixels |
 | **Hires over multicolour** | both, on top of each other: more colours, but twice as many sprites |
 
-A C64 has eight sprites on a line, and the borders share them. Twice as wide sprites reach further, but their
-pixels are twice as wide too: **As it suits** takes them when the narrow ones do not reach. When the sprites above and below do not reach across
+**Their size** is how large each sprite is:
+
+| Size | What it gives |
+|---|---|
+| **As it suits** | 21 lines high, and twice as wide when the narrow ones do not reach |
+| **24 × 21** | the finest pixels |
+| **48 × 21: twice as wide** | reaches twice as far, with pixels twice as wide |
+| **24 × 42: twice as high** | half as many rows, and half the bytes, with pixels twice as high |
+| **48 × 42: twice both ways** | both |
+
+The picture is converted to the larger pixels where such sprites are. The screen's own part keeps its fine ones.
+
+A C64 has eight sprites on a line, and the borders share them. When the sprites above and below do not reach across
 all of the picture, Mimir says how many pixels are left out. One layer at the sides instead of two leaves more of them.
 
 The FLI modes and the interlaced one leave the C64 no time to open the border. The boxes are grey for them.
@@ -756,6 +767,50 @@ program Mimir writes does it. Eight columns and ten rows, 80 sprites, are 192 ×
 
 **Twice as wide** and **Twice as high** make each pixel of the sprites two pixels wide or high. Seven columns then cover
 all of the screen's width, and five rows its height.
+
+#### Over the whole screen
+
+Tick **Over the whole screen and its borders** and the sprites cover everything a PAL screen shows: the C64's screen and the
+border on all four sides of it. Eight sprites side by side reach that far only when each is twice as wide.
+
+<!-- shot: files-convert-whole
+setup: sunset.png, Sprites; Over the whole screen and its borders ticked, Fill, the picture made larger and moved
+area: the Files window, showing Convert picture
+callouts:
+1. the screen with its borders
+2. the facts (top right corner)
+3. Over the whole screen and its borders
+4. Kind of sprites
+5. Twice as high
+6. Size
+7. Right and Down
+8. Written as
+-->
+![Convert picture: a sunset made 56 sprites that cover the screen and its borders](images/files-convert-whole.png)
+
+1. **The screen and its borders** — the dashed line is the edge of the C64's screen. Drag the picture to choose how it lies.
+   The keys and the wheel move it and change its size too, as for a picture [over the border](#over-the-border).
+2. **The facts** — how many sprites there are, and the memory they take.
+3. **Over the whole screen and its borders** — take the tick away and the columns, rows and layers are back.
+4. **Sprites** — **Multicolour** has three colours in each sprite, **Hires** one colour in finer pixels.
+5. **Twice as high** — on, there are seven rows. Off, there are fourteen, with finer pixels and twice as many bytes.
+6. **Size** — 100 % is the picture fitted to all of it, as **Fit** says.
+7. **Right** and **Down** — how far the picture is from the middle, in pixels. **Centre** puts it back there.
+8. **Written as** — a program, its source, or the sprites alone.
+
+| Sprites | Twice as high | Each pixel, in the screen's own | Memory |
+|---|---|---|---|
+| Multicolour | on | 4 × 2 | 3584 bytes |
+| Multicolour | off | 4 × 1 | 7168 bytes |
+| Hires | on | 2 × 2 | 3584 bytes |
+| Hires | off | 2 × 1 | 7168 bytes |
+
+The picture is converted to pixels of that size. All eight sprites of a line lie side by side, so there is one layer of
+them. Where one row ends and the next begins, a C64 has no time to change all the colours at once: a line or two there
+can have fewer colours than the rest.
+
+The program opens the borders on every line, which takes nearly all of the C64's time. Your own code has to end below
+`$4000`.
 
 #### More colours with several layers
 

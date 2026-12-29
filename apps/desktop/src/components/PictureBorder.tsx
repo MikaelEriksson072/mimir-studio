@@ -1,26 +1,19 @@
-/* The C64's screen with its borders in Convert picture (spec 13.5w), for a picture with sprites in them: the picture is
+/* The C64's screen with its borders in Convert picture (spec 13.5w), for a picture with sprites in them or a mat of sprites
+ * over all of it: the picture is
  * dragged over the screen, moved with the arrow keys and made larger or smaller with Ctrl and the wheel. While it is moved
  * the picture itself is drawn over the screen, with the border drawn over it: closed, as its colour; opened, a shade of
  * it. What a C64 makes of it is shown as soon as it is converted. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type PointerEvent, type RefObject } from 'react';
-import { BORDERED, borderMoved, borderOpen, borderPlace, borderZones, CONV_FORMATS, CONV_MODES, CONV_PALETTES, type BorderMove, type BorderShape } from '@mimir/core';
-import { borderOpts, MOVE_SIZES, type ConvJob } from '../lib/picconv';
+import { BORDERED, borderOpen, CONV_PALETTES, zoneHigh, type BorderMove, type BorderZone } from '@mimir/core';
+import { movedTo, MOVE_SIZES, openOf, overPlace, overStep, type OverJob } from '../lib/picconv';
 
 const { width: W, height: H, left: LEFT, top: TOP } = BORDERED;
-type Job = ConvJob & { kind: 'picture' };
 /** a size as it is kept: whole hundredths, between the least and the most */
 const sized = (v: number) => Math.min(MOVE_SIZES[1], Math.max(MOVE_SIZES[0], Math.round(v * 100) / 100));
-/** a pixel of the picture made is two wide in multicolour: it is moved by whole ones */
-export const moveStep = (j: Job): number => (CONV_MODES[CONV_FORMATS[j.opts.format].mode].wide ? 2 : 1);
-/** a move as it can be: whole pixels, and some of the picture still seen */
-export function movedTo(j: Job, img: { width: number; height: number }, m: BorderMove): BorderMove {
-  const by = moveStep(j), size = sized(m.size);
-  return { size, ...borderMoved(img, { ...borderOpts(j), size }, { x: by * Math.round(m.x / by), y: Math.round(m.y) }) };
-}
 
 /** the picture itself over the screen, lying as `m` says, and the border over it */
-function drawOver(ctx: CanvasRenderingContext2D, bmp: ImageBitmap, j: Job, m: BorderMove): void {
-  const o = { ...borderOpts(j), ...m }, p = borderPlace(bmp, o), shut = CONV_PALETTES[o.palette].rgb[o.border];
+function drawOver(ctx: CanvasRenderingContext2D, bmp: ImageBitmap, j: OverJob, m: BorderMove): void {
+  const o = openOf(j), p = overPlace(j, bmp, m), shut = CONV_PALETTES[j.opts.palette].rgb[o.border];
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bmp, p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, p.dw, p.dh);
@@ -42,10 +35,10 @@ export interface BorderMoving {
   /** what the canvas gets */
   on: { onPointerDown: (e: PointerEvent<HTMLCanvasElement>) => void; onPointerMove: (e: PointerEvent<HTMLCanvasElement>) => void; onPointerUp: () => void; onPointerCancel: () => void; onKeyDown: (e: KeyboardEvent<HTMLCanvasElement>) => void };
 }
-/** The picture moved over the screen. `job` null: it has no sprites in its borders, and nothing is moved. `fresh`: what is
+/** The picture moved over the screen. `job` null: it is not one that lies over the borders, and nothing is moved. `fresh`: what is
  *  shown is made of the job as it is. `esc`: true when Esc put a picture that is dragged back. */
 export function useBorderMove({ cv, job, picture, move, onMove, fresh, onPeek, esc }: {
-  cv: RefObject<HTMLCanvasElement | null>; job: Job | null; picture: ImageBitmap | null; move: BorderMove; onMove: (m: BorderMove) => void; fresh: boolean; onPeek: (on: boolean) => void; esc: MutableRefObject<(() => boolean) | null>;
+  cv: RefObject<HTMLCanvasElement | null>; job: OverJob | null; picture: ImageBitmap | null; move: BorderMove; onMove: (m: BorderMove) => void; fresh: boolean; onPeek: (on: boolean) => void; esc: MutableRefObject<(() => boolean) | null>;
 }): BorderMoving {
   const [drag, setDrag] = useState<{ now: BorderMove; held: boolean } | null>(null), from = useRef<{ x: number; y: number; was: BorderMove; moved: boolean } | null>(null);
   const live = !!job && !!picture && drag ? drag : null, now = live?.held ? live.now : move;
@@ -78,7 +71,7 @@ export function useBorderMove({ cv, job, picture, move, onMove, fresh, onPeek, e
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       if (from.current) return;
-      const was = at.current, size = sized(was.size * Math.exp(-Math.sign(e.deltaY) * Math.min(120, Math.abs(e.deltaY)) * 0.0008)), b = c.getBoundingClientRect(), p = borderPlace(picture, { ...borderOpts(job), ...was }), k = size / was.size;
+      const was = at.current, size = sized(was.size * Math.exp(-Math.sign(e.deltaY) * Math.min(120, Math.abs(e.deltaY)) * 0.0008)), b = c.getBoundingClientRect(), p = overPlace(job, picture, was), k = size / was.size;
       const mx = ((e.clientX - b.left) * W) / b.width, my = ((e.clientY - b.top) * H) / b.height;
       put(movedTo(job, picture, { size, x: was.x + (mx - p.dx - p.dw / 2) * (1 - k), y: was.y + (my - p.dy - p.dh / 2) * (1 - k) }));
     };
@@ -114,8 +107,8 @@ export function useBorderMove({ cv, job, picture, move, onMove, fresh, onPeek, e
       onPointerCancel: () => end(false),
       onKeyDown: (e) => {
         if (!job || !picture || e.ctrlKey || e.altKey || e.metaKey) return;
-        const n = e.shiftKey ? 8 : 1, by = moveStep(job) * n;
-        const to: BorderMove | null = e.key === 'ArrowLeft' ? { ...now, x: now.x - by } : e.key === 'ArrowRight' ? { ...now, x: now.x + by } : e.key === 'ArrowUp' ? { ...now, y: now.y - n } : e.key === 'ArrowDown' ? { ...now, y: now.y + n }
+        const [by, down] = overStep(job).map(v => v * (e.shiftKey ? 8 : 1));
+        const to: BorderMove | null = e.key === 'ArrowLeft' ? { ...now, x: now.x - by } : e.key === 'ArrowRight' ? { ...now, x: now.x + by } : e.key === 'ArrowUp' ? { ...now, y: now.y - down } : e.key === 'ArrowDown' ? { ...now, y: now.y + down }
           : e.key === 'Home' ? { ...now, x: 0, y: 0 } : e.key === '+' || e.key === '=' ? { ...now, size: now.size + 0.02 } : e.key === '-' ? { ...now, size: now.size - 0.02 } : null;
         if (!to) return;
         e.preventDefault();
@@ -125,10 +118,10 @@ export function useBorderMove({ cv, job, picture, move, onMove, fresh, onPeek, e
   };
 }
 
-/** Lines over the screen with its borders: where the screen is, and the sprites (`sprites`: their shape). */
-export function BorderLines({ sprites }: { sprites: BorderShape | null }) {
+/** Lines over the screen with its borders: where the screen is, and the sprites. */
+export function BorderLines({ sprites }: { sprites: readonly BorderZone[] }) {
   const box = (x: number, y: number, w: number, h: number) => `M${x} ${y}h${w}v${h}h${-w}z`;
-  const grid = sprites ? borderZones(sprites).flatMap(z => z.lines.flatMap(l => z.xs.map(x => box(x, l - 16, z.wide ? 48 : 24, 21)))).join('') : '', screen = box(LEFT, TOP, 320, 200);
+  const grid = sprites.flatMap(z => z.lines.flatMap(l => z.xs.map(x => box(x, l - 16, z.wide ? 48 : 24, zoneHigh(z))))).join(''), screen = box(LEFT, TOP, 320, 200);
   return (
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden>
       {grid && <><path className="pca-grid under" d={grid} /><path className="pca-grid" d={grid} /></>}

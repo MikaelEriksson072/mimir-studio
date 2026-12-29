@@ -25,10 +25,12 @@
  * ===================================================================== */
 import type { Rgba } from './rgb-picture';
 import {
-  aimed, AS_GOOD, clamp01, CONV_BASE, CONV_PALETTES, costsOf, ctxOf, dithered, edgeColour, GRAIN, hasClear, KERNELS, nearestCounts, reachOf, seenDiff, STEPS, thresholdOf, WB, WG, WR,
-  type Aimed, type ConvBase, type ConvClear, type ConvFrame, type ConvPalette, type Ctx, type Layer,
+  aimed, AS_GOOD, clamp01, CONV_BASE, CONV_PALETTES, costsOf, ctxOf, dithered, edgeColour, GRAIN, hasClear, KERNELS, nearestCounts, reachOf, seenDiff, STEPS, stillSeen, thresholdOf, WB, WG, WR,
+  placed, type Aimed, type ConvBase, type ConvClear, type ConvFrame, type ConvPalette, type ConvPlace, type Ctx, type Layer,
 } from './picture-convert';
 import { matRowColours } from './sprite-mat';
+import { BORDERED, WHOLE_TOP, wholePlan } from './border-plan';
+import { VIC_SCREEN } from './vicscreen';
 
 /** the sprites a raster line can have */
 export const MAT_LINE = 8;
@@ -39,7 +41,12 @@ export interface MatShape {
   hires: number; multi: number;
   /** X- and Y-expanded */
   wide: boolean; tall: boolean;
+  /** over the whole screen and its borders, which are opened (border-plan.ts): eight columns twice as wide, in one layer,
+   *  and all the rows there are */
+  whole?: boolean;
 }
+/** the lines of a mat over the whole screen that lie above what is seen of the upper border (its last ones lie below) */
+const WHOLE_OVER = VIC_SCREEN.firstLine - WHOLE_TOP;
 /** the most columns and rows of a mat, by whether its pixels are doubled: what covers the screen (seven expanded ones are
  *  eight pixels wider than it on each side, ten rows five lines higher at each end) */
 export const matMaxCols = (wide: boolean, layers = 1): number => Math.min(wide ? 7 : 8, Math.floor(MAT_LINE / Math.max(1, layers)));
@@ -47,12 +54,13 @@ export const matMaxRows = (tall: boolean): number => (tall ? 5 : 10);
 /** A shape a C64 can show: whole numbers inside the limits, one layer at least, and the columns there is room for with
  *  its layers. */
 export function matShape(s: MatShape): MatShape {
-  const whole = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number.isFinite(v) ? v : lo)));
-  const hires = whole(s.hires, 0, MAT_LINE), multi = whole(s.multi, hires ? 0 : 1, Math.max(hires ? 0 : 1, MAT_LINE - hires)), wide = !!s.wide, tall = !!s.tall;
-  return { cols: whole(s.cols, 1, matMaxCols(wide, hires + multi)), rows: whole(s.rows, 1, matMaxRows(tall)), hires, multi, wide, tall };
+  const count = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number.isFinite(v) ? v : lo)));
+  const hires = count(s.hires, 0, MAT_LINE), multi = count(s.multi, hires ? 0 : 1, Math.max(hires ? 0 : 1, MAT_LINE - hires)), wide = !!s.wide, tall = !!s.tall;
+  if (s.whole) { const z = wholePlan(!multi, tall).zones[0]; return { cols: z.cols, rows: z.rows, hires: z.hires, multi: z.multi, wide: true, tall, whole: true }; }
+  return { cols: count(s.cols, 1, matMaxCols(wide, hires + multi)), rows: count(s.rows, 1, matMaxRows(tall)), hires, multi, wide, tall };
 }
-/** the pixels of the screen a mat covers */
-export const matSize = (s: MatShape): { width: number; height: number } => ({ width: s.cols * 24 * (s.wide ? 2 : 1), height: s.rows * 21 * (s.tall ? 2 : 1) });
+/** the pixels a mat covers: of the screen, or of the screen with its borders */
+export const matSize = (s: MatShape): { width: number; height: number } => (s.whole ? { width: BORDERED.width, height: BORDERED.height } : { width: s.cols * 24 * (s.wide ? 2 : 1), height: s.rows * 21 * (s.tall ? 2 : 1) });
 
 export interface SpriteOptions extends ConvBase, MatShape {
   /** a colour of the picture that is see-through (red, green, blue), and how near it others are too (0 to 1) */
@@ -68,10 +76,14 @@ export interface SpriteOptions extends ConvBase, MatShape {
   mc1: number | null; mc2: number | null;
   /** a pair of those for each row of the mat */
   byRow: boolean;
+  /** a mat over the whole screen: the picture `size` times as large as it is fitted, and moved so many of the screen's pixels from the middle */
+  whole: boolean; size: number; x: number; y: number;
 }
 export const SPRITE_DEFAULTS: SpriteOptions = {
-  ...CONV_BASE, luma: 0.6, cols: 8, rows: 9, hires: 0, multi: 1, wide: false, tall: false, clear: null, near: 0.1, bg: null, holes: true, mc1: null, mc2: null, byRow: true,
+  ...CONV_BASE, luma: 0.6, cols: 8, rows: 9, hires: 0, multi: 1, wide: false, tall: false, clear: null, near: 0.1, bg: null, holes: true, mc1: null, mc2: null, byRow: true, whole: false, size: 1, x: 0, y: 0,
 };
+/** how much smaller and larger than it is fitted a picture can be made */
+export const MOVED_SIZES: readonly [number, number] = [0.1, 8];
 
 /** Sprites as a mat, as a C64 has them. */
 export interface SpriteMat extends MatShape {
@@ -217,11 +229,17 @@ export function pairsOf(allowed: readonly number[], mc1: number | null, mc2: num
   for (let i = 0; i < allowed.length; i++) for (let j = i + 1; j < allowed.length; j++) out.push([allowed[i], allowed[j]]);
   return out;
 }
+/** The pairs of rows under each other, each the way round that lets a colour the row above it has too be in the same
+ *  register: it is there all the time then. */
+export function inTurn(pairs: [number, number][]): void {
+  for (let r = 1; r < pairs.length; r++) { const [a, b] = pairs[r], [p, q] = pairs[r - 1]; if (+(a === p) + +(b === q) < +(b === p) + +(a === q)) pairs[r] = [b, a]; }
+}
 /** how many of the pairs a quick look finds best are worked out in full */
 export const PAIRS_TRIED = 6;
 /** how much a colour costs that a place beside does not have, as a share of what the places cost; and how much better a
  *  row's own $d025 and $d026 have to be than the ones of the row above it */
-const STRANGE = 0.04, OTHER = 0.98;
+const STRANGE = 0.04;
+export const OTHER = 0.98;
 
 /** The places' own colours again, each with those of the places around it known: where a colour the neighbours have is
  *  nearly as good it is taken, so that a figure drawn by several sprites keeps its colours from one to the next. `mc`:
@@ -265,6 +283,7 @@ function choose(c: Ctx, places: Place[], o: SpriteOptions, byRow: boolean): Chos
       for (const i of tries) { const w = row(r, pairs[i]), cost = w.cost * (i === above ? OTHER : 1); if (cost < least) { least = cost; got = w; at = pairs[i]; } }
       put(at, got!);
     }
+    if (o.whole && o.mc1 == null && o.mc2 == null) inTurn(out.mc);
     return out;
   }
   let least = Infinity, at = pairs[0], got: ReturnType<typeof row>[] = [];
@@ -413,7 +432,8 @@ function drawnInTwos(c: Ctx, l: Layer, see: Uint8Array, V: readonly number[][], 
 
 /** The layer drawn by sprites with the colours their places have: 64 bytes a sprite, in a mat's order, the 64th left
  *  alone. `V` and `H`: for each place the colours of the multicolour layers (the background's first, then the shared two,
- *  if any, then each layer's own) and of the hires ones; a place is a column of `high` lines, all 21 of a sprite's or fewer. */
+ *  if any, then each layer's own) and of the hires ones; a place is a column of `high` lines, all 21 of a sprite's or fewer.
+ *  (-1: a colour that is not to be had there; with layers of one kind) */
 export function spritesDrawn(c: Ctx, l: Layer, see: Uint8Array, V: readonly number[][], H: readonly number[][], s: Pick<MatShape, 'cols' | 'rows' | 'hires' | 'multi'>, holes: boolean, high = 21): Uint8Array {
   const { cols, rows, hires, multi } = s, fine = hires > 0, w = cols * 24, h = rows * 21, lw = l.w, sprites = new Uint8Array((hires + multi) * rows * cols * 64);
   const bit = (layer: number, x: number, y: number, v: number) => {
@@ -431,14 +451,15 @@ export function spritesDrawn(c: Ctx, l: Layer, see: Uint8Array, V: readonly numb
     }
     return sprites;
   }
-  // (a set of colours for each place, and one for what is see-through: a pixel that is not drawn)
-  const lists = V.map((v, i) => (holes ? [...v, ...H[i]] : [...v.slice(1), ...H[i]])), sets: number[][] = [...lists, [V[0][0]]], of = new Int32Array(lw * h), pw = fine ? 24 : 12;
+  // (a set of colours for each place, each with its number among them all, and one for what is see-through: a pixel that is
+  // not drawn)
+  const codes = V.map((v, i) => [...v, ...H[i]].map((colour, code) => ({ colour, code })).filter(k => k.colour >= 0 && (holes || k.code > 0))), lists = codes.map((k, i) => (k.length ? k.map(x => x.colour) : [V[i][0]])), sets: number[][] = [...lists, [V[0][0]]], of = new Int32Array(lw * h), pw = fine ? 24 : 12;
   for (let y = 0; y < h; y++) for (let x = 0; x < lw; x++) of[y * lw + x] = see[y * lw + x] ? lists.length : Math.floor(y / high) * cols + Math.floor(x / pw);
   const idx = dithered(c, l, sets, of);
   for (let y = 0; y < h; y++) for (let x = 0; x < lw; x++) {
     const i = y * lw + x, list = lists[of[i]];
     if (!list) continue;
-    const k = list.indexOf(idx[i]) + (holes ? 0 : 1);
+    const k = codes[of[i]][list.indexOf(idx[i])]?.code ?? 0;
     if (k <= 0) continue;
     if (fine) bit(k - 1, x, y, 1); else multiAt(k, 2 * x, y);
   }
@@ -447,15 +468,26 @@ export function spritesDrawn(c: Ctx, l: Layer, see: Uint8Array, V: readonly numb
 
 /* ---- the conversion ---- */
 
-/** what the picture is fitted to: the mat in hires pixels */
-export const matFrame = (s: MatShape): ConvFrame => ({ w: s.cols * 24, h: s.rows * 21, left: 0, ax: s.wide ? 2 : 1, ay: s.tall ? 2 : 1, grid: [24, 21] });
+/** What the picture is fitted to: the mat in hires pixels. Over the whole screen it lies freely, in steps of a pixel of the
+ *  sprites, and is fitted to what is seen. */
+export function matFrame(o: MatShape & Partial<Pick<SpriteOptions, 'size' | 'x' | 'y'>>): ConvFrame {
+  const s = o.whole ? matShape(o) : o, f: ConvFrame = { w: s.cols * 24, h: s.rows * 21, left: 0, ax: s.wide ? 2 : 1, ay: s.tall ? 2 : 1, grid: [24, 21] };
+  if (!s.whole) return f;
+  const size = Math.min(MOVED_SIZES[1], Math.max(MOVED_SIZES[0], o.size || 1));
+  return { ...f, free: { room: { x: 0, y: WHOLE_OVER, w: BORDERED.width, h: BORDERED.height }, size, x: Math.round(o.x ?? 0), y: Math.round(o.y ?? 0), step: s.hires ? 2 : 4 } };
+}
+/** Where a picture (its size) lies over the screen and its borders, with a mat over all of it: the part `area` of it over
+ *  dx, dy, dw × dh of their pixels. */
+export function wholePlace(img: { width: number; height: number }, o: SpriteOptions): ConvPlace { const p = placed(img, o.fit, o.area, matFrame(o)); return { ...p, dy: p.dy - WHOLE_OVER }; }
+/** a move there that leaves some of the picture where it is seen */
+export const wholeMoved = (img: { width: number; height: number }, o: SpriteOptions, to: { x: number; y: number }): { x: number; y: number } => stillSeen(wholePlace(img, { ...o, x: 0, y: 0 }), { x: 0, y: 0, w: BORDERED.width, h: BORDERED.height }, to);
 const clearOf = (o: SpriteOptions): ConvClear => ({ key: o.clear, near: o.near });
 
 /** The options as they are used: the shape one a C64 can show, and a pair of colours for each row only where it has the
  *  time for it. */
 export function spriteOptions(opts: Partial<SpriteOptions>): SpriteOptions {
   const o = { ...SPRITE_DEFAULTS, ...opts }, s = matShape(o);
-  return { ...o, ...s, byRow: o.byRow && s.multi > 0 && s.rows > 1 && (o.mc1 == null || o.mc2 == null) && matRowColours(s) };
+  return { ...o, ...s, whole: !!s.whole, byRow: o.byRow && s.multi > 0 && s.rows > 1 && (o.mc1 == null || o.mc2 == null) && matRowColours(s) };
 }
 
 /** A picture made the sprites of a mat. Options left out are SPRITE_DEFAULTS'. */
@@ -470,6 +502,8 @@ export function convertSprites(img: Rgba, opts: Partial<SpriteOptions> = {}): Sp
     see[i] = both < 1 ? 1 : 0;
     for (let k = 0; k < 3; k++) l.t[i * 3 + k] = both > 0 ? (S[6 * i + k] * x + S[6 * i + 3 + k] * y) / both : 0;
   }
+  // (the rows of a mat over the whole screen that go on past what is seen)
+  if (o.whole) for (let y = 0, ky = o.tall ? 2 : 1; y < h; y++) if (y * ky < WHOLE_OVER || y * ky >= WHOLE_OVER + BORDERED.height) see.fill(1, y * lw, (y + 1) * lw);
   const plain = placesOf(c, l, see, cols, rows, fine);
   /* the colours, with the background that lets the picture be drawn best */
   const free = o.bg == null && o.holes && !hasClear(a, w), most = free ? behind(c, l, see) : [];
@@ -487,16 +521,24 @@ export function convertSprites(img: Rgba, opts: Partial<SpriteOptions> = {}): Sp
   /** the sprites with those colours */
   function drawnWith({ bg, places, got }: (typeof tried)[number]): SpriteResult {
     const { mc } = got, mine = settled(places, got.own, mc, o, c.allowed, got.cost / (cols * rows));
-
-    const shape: MatShape = matShape(o);
-    const V = mine.map((m, i) => [bg, ...(multi ? mc[Math.floor(i / cols)] : []), ...m.slice(hires)]), sprites = spritesDrawn(c, l, see, V, mine.map(m => m.slice(0, hires)), shape, o.holes);
+    const shape: MatShape = matShape(o), plan = o.whole ? wholePlan(fine, o.tall) : null;
+    const V: number[][] = [], H: number[][] = [];
+    if (!plan) mine.forEach((m, i) => { V.push([bg, ...(multi ? mc[Math.floor(i / cols)] : []), ...m.slice(hires)]); H.push(m.slice(0, hires)); });
+    // (over the whole screen a row's colours are not all there from its first line: on every line those its sprites have)
+    else for (let y = 0; y < h; y++) for (let col = 0; col < cols; col++) {
+      const row = Math.floor(y / 21), one = (c: number[]) => (c.every(v => v === c[0]) ? c[0] : -1), ink = one(plan.ownOn(0, 0, col, row, y % 21).map(r => mine[r * cols + col][0])), two = (['mc1', 'mc2'] as const).map((k, n) => one(plan.pairOn(k, 0, col, row, y % 21).map(b => mc[b][n])));
+      V.push(fine ? [bg] : [bg, ...two, ink]); H.push(fine ? [ink] : []);
+    }
+    const sprites = spritesDrawn(c, l, see, V, H, shape, o.holes, plan ? 1 : 21);
     mine.forEach((m, i) => { const col = i % cols, row = (i - col) / cols; m.forEach((v, layer) => { sprites[matSprite(shape, layer, row, col) * 64 + 63] = v | (layer < hires ? 0 : 0x80); }); });
     const mat: SpriteMat = { ...shape, sprites, mc: Uint8Array.from(mc.flat()), bg };
 
     /* how far off it is */
     const px = matPixels(mat), shown = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { const k = (px[i] < 0 ? bg : px[i]) * 3; shown[i * 3] = c.L[k]; shown[i * 3 + 1] = c.L[k + 1]; shown[i * 3 + 2] = c.L[k + 2]; }
-    return { mat, diff: seenDiff(c, S, shown, w, a.rect, cover) };
+    // (past what is seen nothing is missed)
+    const over = o.whole ? Float32Array.from(cover, (v, i) => { const y = Math.floor(i / w) * (o.tall ? 2 : 1); return y < WHOLE_OVER || y >= WHOLE_OVER + BORDERED.height ? 0 : v; }) : cover;
+    return { mat, diff: seenDiff(c, S, shown, w, a.rect, over) };
   }
 }
 
@@ -508,30 +550,35 @@ function behind(c: Ctx, l: Layer, see: Uint8Array): number[] { const n = nearest
 /** The mat as the VIC-II draws it: the colour of each of its 24 × `cols` by 21 × `rows` pixels, -1 where no sprite
  *  draws. `only`: that layer alone (0 the front one). */
 export function matPixels(m: SpriteMat, only: number | null = null): Int8Array {
-  const w = m.cols * 24, h = m.rows * 21, out = new Int8Array(w * h).fill(-1), layers = m.hires + m.multi;
+  const w = m.cols * 24, h = m.rows * 21, out = new Int8Array(w * h).fill(-1), layers = m.hires + m.multi, plan = m.whole ? wholePlan(m.hires > 0, m.tall) : null;
   // (from the back: a sprite of a lower number is in front)
   for (let layer = layers - 1; layer >= 0; layer--) {
     if (only != null && layer !== only) continue;
     for (let row = 0; row < m.rows; row++) for (let col = 0; col < m.cols; col++) {
-      const n = matSprite(m, layer, row, col), at = n * 64, mine = matOwn(m, n);
-      for (let y = 0; y < 21; y++) for (let x = 0; x < 24; x++) {
-        const b = m.sprites[at + y * 3 + (x >> 3)];
-        let v = -1;
-        if (layer < m.hires) { if ((b >> (7 - (x & 7))) & 1) v = mine; }
-        else { const k = (b >> (6 - (x & 6))) & 3; if (k) v = k === 1 ? m.mc[row * 2] : k === 3 ? m.mc[row * 2 + 1] : mine; }
-        if (v >= 0) out[(row * 21 + y) * w + col * 24 + x] = v;
+      const n = matSprite(m, layer, row, col), at = n * 64;
+      for (let y = 0; y < 21; y++) {
+        // (the rows whose colours are there on this line)
+        const line = plan ? plan.zones[0].lines[row] + y * (m.tall ? 2 : 1) : 0, r = plan ? plan.ownAt(0, 0, col, line) : row, r1 = plan ? plan.pairAt('mc1', 0, col, line) : row, r2 = plan ? plan.pairAt('mc2', 0, col, line) : row;
+        const mine = r === row ? matOwn(m, n) : matOwn(m, matSprite(m, layer, r, col));
+        for (let x = 0; x < 24; x++) {
+          const b = m.sprites[at + y * 3 + (x >> 3)];
+          let v = -1;
+          if (layer < m.hires) { if ((b >> (7 - (x & 7))) & 1) v = mine; }
+          else { const k = (b >> (6 - (x & 6))) & 3; if (k) v = k === 1 ? m.mc[r1 * 2] : k === 3 ? m.mc[r2 * 2 + 1] : mine; }
+          if (v >= 0) out[(row * 21 + y) * w + col * 24 + x] = v;
+        }
       }
     }
   }
   return out;
 }
 
-/** The mat as a picture of the screen's pixels (an expanded one's twice as wide or high): see-through where no sprite
- *  draws, or with `behind` the background there. */
+/** The mat as a picture of the screen's pixels (an expanded one's twice as wide or high; one over the whole screen as much
+ *  as is seen of it): see-through where no sprite draws, or with `behind` the background there. */
 export function matRgba(m: SpriteMat, palette: ConvPalette = 'pepto', only: number | null = null, behindToo = true): Rgba {
-  const px = matPixels(m, only), kx = m.wide ? 2 : 1, ky = m.tall ? 2 : 1, w = m.cols * 24, { width, height } = matSize(m), rgb = CONV_PALETTES[palette].rgb, data = new Uint8ClampedArray(width * height * 4);
+  const px = matPixels(m, only), kx = m.wide ? 2 : 1, ky = m.tall ? 2 : 1, w = m.cols * 24, { width, height } = matSize(m), rgb = CONV_PALETTES[palette].rgb, data = new Uint8ClampedArray(width * height * 4), over = m.whole ? WHOLE_OVER : 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const v = px[Math.floor(y / ky) * w + Math.floor(x / kx)], o = (y * width + x) * 4;
+    const v = px[Math.floor((y + over) / ky) * w + Math.floor(x / kx)], o = (y * width + x) * 4;
     if (v < 0 && !behindToo) continue;
     const c = rgb[v < 0 ? m.bg : v];
     data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255;
@@ -539,11 +586,12 @@ export function matRgba(m: SpriteMat, palette: ConvPalette = 'pepto', only: numb
   return { width, height, data };
 }
 
-/** a picture fitted and adjusted, `kx` × `ky` of the screen's pixels each of its own, see-through where it is */
-export function aimRgba(a: Aimed, w: number, h: number, kx: number, ky: number): Rgba {
-  const width = w * kx, height = h * ky, data = new Uint8ClampedArray(width * height * 4);
+/** a picture fitted and adjusted, `kx` × `ky` of the screen's pixels each of its own, see-through where it is; `from`,
+ *  `lines`: those of its lines */
+export function aimRgba(a: Aimed, w: number, h: number, kx: number, ky: number, from = 0, lines = h * ky): Rgba {
+  const width = w * kx, height = lines, data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const i = Math.floor(y / ky) * w + Math.floor(x / kx), o = (y * width + x) * 4;
+    const i = Math.floor((y + from) / ky) * w + Math.floor(x / kx), o = (y * width + x) * 4;
     for (let k = 0; k < 3; k++) data[o + k] = Math.round(a.g[i * 3 + k] * 255);
     data[o + 3] = a.cover && a.cover[i] < 0.5 ? 0 : 255;
   }
@@ -553,7 +601,7 @@ export function aimRgba(a: Aimed, w: number, h: number, kx: number, ky: number):
  *  limits; see-through where nothing is to be drawn. */
 export function spriteAim(img: Rgba, opts: Partial<SpriteOptions> = {}): Rgba {
   const o = spriteOptions(opts);
-  return aimRgba(aimed(img, o, matFrame(o), false, clearOf(o)), o.cols * 24, o.rows * 21, o.wide ? 2 : 1, o.tall ? 2 : 1);
+  return aimRgba(aimed(img, o, matFrame(o), false, clearOf(o)), o.cols * 24, o.rows * 21, o.wide ? 2 : 1, o.tall ? 2 : 1, ...(o.whole ? [WHOLE_OVER, BORDERED.height] as const : []));
 }
 
 /** how many of the mat's sprites draw nothing */

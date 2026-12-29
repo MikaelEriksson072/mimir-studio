@@ -599,9 +599,20 @@ test('a picture converted with sprites in its borders: each border opened on its
     await expect(facts(page)).toContainText('28 above and below');
     const p = await px();
     expect([p(5, 136), p(378, 136)]).toEqual([6, 6]);
-    await conv(page).getByLabel('Upper and lower border: width of the sprites').selectOption('fine');
+    const size = conv(page).getByLabel('Upper and lower border: size of the sprites');
+    await size.selectOption('24 × 21');
     await expect(group).toContainText('pixels of the picture\'s width are not reached there');
-    await conv(page).getByLabel('Upper and lower border: width of the sprites').selectOption('');
+    // (twice as wide and high: half as many rows, and pixels four wide and two high there; the screen's own are as they were)
+    await size.selectOption('48 × 42');
+    await expect(facts(page)).toContainText('14 above and below, 896 bytes');
+    await expect(group).toContainText('in a row above and one below');
+    const q = await px();
+    for (let x = 48; x < 336; x += 4) for (let y = 4; y < 32; y += 2) expect(new Set([q(x, y), q(x + 3, y), q(x, y + 1), q(x + 3, y + 1)]).size, `${x}, ${y}`).toBe(1);
+    await conv(page).getByRole('button', { name: 'Grid' }).click();
+    await shot(page, 'convert-21b-twice-as-large');
+    await conv(page).getByRole('button', { name: 'Grid' }).click();
+    await size.selectOption('');
+    await expect(facts(page)).toContainText('28 above and below');
   });
 
   await test.step('a mode with no time for them says so, and has the picture alone', async () => {
@@ -687,6 +698,108 @@ test('a picture converted with sprites in its borders: each border opened on its
     await expect(toast(page, '3 files are added to the library: the picture in Bitmaps, the border\'s sprites in Sprites')).toBeVisible();
     const items = JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')).items as { kind: string; name: string }[];
     expect(items.map(i => `${i.kind}: ${i.name}`).sort()).toEqual(['bitmaps: photo', 'sprites: photo side borders', 'sprites: photo upper and lower border']);
+  });
+});
+
+/* The user: "låt användaren välja expanderade sprites både i x och y, beräkna då konverteringen med dubbel pixels. I detta läge kan
+ * hela skärmen ha en sprite matta." */
+test('Convert picture to a mat of sprites over the whole screen and its borders: twice as large ones, the picture dragged over the screen, written as a program and as the sprites, and put in the library', async ({ page, workDir, userData }) => {
+  writeFileSync(join(workDir, 'photo.png'), PHOTO);
+  writeFileSync(join(workDir, 'dot.png'), png(384, 272, (x, y) => (Math.abs(x - 192) < 24 && Math.abs(y - 136) < 21 ? C64_RGB[1] : C64_RGB[0])));
+  await waitForListing(page);
+  await titleButton(page).click();
+  await goTo(page, 'Left', workDir);
+  const whole = conv(page).getByLabel('Over the whole screen and its borders'), wide = conv(page).getByLabel('Twice as wide'), tall = conv(page).getByLabel('Twice as high'), at = async () => (await c64(page).getAttribute('data-over'))!.split(',').map(Number);
+  const px = async () => {
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    const v = await c64(page).evaluate((cv: HTMLCanvasElement) => ({ w: cv.width, h: cv.height, d: Array.from(cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data) }));
+    expect([v.w, v.h]).toEqual([384, 272]);
+    return (x: number, y: number) => { const o = (y * 384 + x) * 4; return C64_RGB.findIndex(c => c[0] === v.d[o] && c[1] === v.d[o + 1] && c[2] === v.d[o + 2]); };
+  };
+
+  await test.step('chosen, the sprites are twice as wide and high, eight by seven, and Mimir shows the screen with its borders', async () => {
+    await row(files(page, 'Left'), 'photo.png').dblclick();
+    await conv(page).getByRole('radio', { name: 'Sprites' }).click();
+    await expect(whole).not.toBeChecked();
+    await expect(conv(page).locator('[data-screen]')).toHaveCount(0);
+    await whole.check();
+    await expect(wide).toBeChecked();
+    await expect(wide).toBeDisabled();
+    await expect(tall).toBeChecked();
+    await expect(conv(page).locator('[data-screen]')).toHaveCount(1);
+    await expect(facts(page)).toContainText('56: 8 × 7, 384 × 272 pixels, 3584 bytes');
+    await expect(conv(page).getByRole('textbox', { name: 'Columns' })).toHaveCount(0);
+    await expect(conv(page).getByLabel('How the picture is fitted')).toHaveValue('fit');
+    // (each pixel of a multicolour sprite four of the screen's wide and two high)
+    const p = await px();
+    for (let x = 0; x < 384; x += 4) for (let y = 0; y < 272; y += 2) if (new Set([p(x, y), p(x + 3, y), p(x, y + 1), p(x + 3, y + 1)]).size > 1) throw new Error(`${x}, ${y}`);
+    expect(new Set(Array.from({ length: 96 }, (_, i) => p(i * 4, 200))).size).toBeGreaterThan(1);
+    await shot(page, 'convert-40-whole-mat');
+    await conv(page).getByRole('button', { name: 'Grid' }).click();
+    await shot(page, 'convert-41-whole-mat-no-grid');
+    await conv(page).getByRole('button', { name: 'Grid' }).click();
+  });
+
+  await test.step('finer: hires, and fourteen rows', async () => {
+    await tall.uncheck();
+    await expect(facts(page)).toContainText('112: 8 × 14, 384 × 272 pixels, 7168 bytes');
+    await conv(page).getByLabel('Kind of sprites').selectOption('hires');
+    await px();
+    await shot(page, 'convert-42-whole-mat-hires');
+    await conv(page).getByLabel('Kind of sprites').selectOption('mc');
+    await tall.check();
+    await conv(page).getByRole('button', { name: 'Close', exact: true }).click();
+  });
+
+  await test.step('dragged over the screen, and moved with the keys by whole pixels of the sprites', async () => {
+    await row(files(page, 'Left'), 'dot.png').dblclick();
+    let p = await px();
+    expect([p(192, 136), p(150, 136), p(20, 136)]).toEqual([1, 0, 0]);
+    const b = (await c64(page).boundingBox())!, k = b.width / 384, x = b.x + 192 * k, y = b.y + 136 * k;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 60 * k, y, { steps: 4 });
+    await page.mouse.move(x - 172 * k, y - 116 * k, { steps: 4 });
+    await expect(conv(page)).toContainText('The picture moved over the screen');
+    await shot(page, 'convert-43-whole-mat-dragged');
+    await page.mouse.up();
+    p = await px();
+    const [dx, dy] = await at();
+    expect([Math.abs(dx % 4), Math.abs(dy % 2)]).toEqual([0, 0]);
+    expect([p(192 + dx, 136 + dy), p(192, 136), p(192 + dx + 34, 136 + dy)]).toEqual([1, 0, 0]);
+    expect([192 + dx < 30, 136 + dy < 30]).toEqual([true, true]);
+    await c64(page).press('ArrowRight');
+    await c64(page).press('ArrowDown');
+    expect(await at()).toEqual([dx + 4, dy + 2, 1]);
+    await c64(page).press('Shift+ArrowRight');
+    expect(await at()).toEqual([dx + 36, dy + 2, 1]);
+    await c64(page).press('Home');
+    expect(await at()).toEqual([0, 0, 1]);
+    await conv(page).getByRole('button', { name: 'Close', exact: true }).click();
+  });
+
+  await test.step('written: a program, and the sprites alone; in the library', async () => {
+    await row(files(page, 'Left'), 'photo.png').dblclick();
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
+    const write = conv(page).getByRole('button', { name: 'Convert', exact: true });
+    await write.click();
+    await expect(toast(page, /photo\.prg is written in .*: 56 sprites \(the whole screen: 8 × 7\)\. RUN shows them/)).toBeVisible();
+    const prg = new Uint8Array(readFileSync(join(workDir, 'photo.prg')));
+    expect([prg[0], prg[1]]).toEqual([0x01, 0x08]);
+    await conv(page).getByLabel('What is written').selectOption('spr');
+    await write.click();
+    await expect(toast(page, /photo\.spr is written/)).toBeVisible();
+    expect(readFileSync(join(workDir, 'photo.spr')).length).toBe(56 * 64);
+    await conv(page).getByRole('button', { name: 'Add to library', exact: true }).click();
+    await expect.poll(() => (existsSync(join(userData, 'library', 'library.json')) ? (JSON.parse(readFileSync(join(userData, 'library', 'library.json'), 'utf8')).items as { kind: string; name: string }[]).map(i => `${i.kind}: ${i.name}`) : [])).toEqual(['sprites: photo']);
+  });
+
+  await test.step('without it the sprites are as they were counted, on the screen', async () => {
+    await whole.uncheck();
+    await expect(wide).toBeEnabled();
+    await expect(conv(page).locator('[data-screen]')).toHaveCount(0);
+    await expect(conv(page).getByRole('textbox', { name: 'Columns' })).toBeVisible();
+    await expect(c64(page)).toHaveAttribute('data-fresh', 'true');
   });
 });
 

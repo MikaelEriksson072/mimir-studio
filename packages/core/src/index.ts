@@ -150,16 +150,17 @@ export {
   CONV_DEFAULTS, CONV_DITHERS, CONV_FITS, CONV_FORMATS, CONV_FORMAT_LIST, CONV_METRICS, CONV_MODES, CONV_MODE_LIST, CONV_PALETTES, convAim, convArea, convertPicture, convFile, convFileName, convFormatName, convFormatsOf, convFrames, convRgba, placed, screenFrame,
   type ConvArea, type ConvBase, type ConvDither, type ConvFit, type ConvFormat, type ConvFormatInfo, type ConvFrame, type ConvMetric, type ConvMode, type ConvModeInfo, type ConvOptions, type ConvPalette, type ConvPicture, type ConvPlace, type ConvResult,
 } from './c64/picture-convert';
-export { convertSprites, MAT_LINE, matEmpty, matFrame, matMaxCols, matMaxRows, matOwn, matPixels, matRgba, matShape, matSize, matSprite, SPRITE_DEFAULTS, spriteAim, spriteOptions, type MatShape, type SpriteMat, type SpriteOptions, type SpriteResult } from './c64/picture-sprites';
+export { convertSprites, MAT_LINE, matEmpty, matFrame, matMaxCols, matMaxRows, matOwn, matPixels, matRgba, matShape, matSize, matSprite, MOVED_SIZES, SPRITE_DEFAULTS, spriteAim, spriteOptions, wholeMoved, wholePlace, type MatShape, type SpriteMat, type SpriteOptions, type SpriteResult } from './c64/picture-sprites';
 export { matRowColours } from './c64/sprite-mat';
 export { CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_MODES, CHAR_ROWS, charAim, charFrame, charOptions, charPixels, charRgba, charsetRgba, convertChars, type CharMode, type CharOptions, type CharPicture, type CharResult } from './c64/picture-chars';
 export {
   BORDER_DEFAULTS, BORDER_SIZES, borderAim, borderBusy, borderCount, borderFrame, borderMode, borderMoved, borderPixels, borderPlace, borderRgba, borderRoom, borderShape, convertBordered,
   type BorderAsk, type BorderMove, type BorderOptions, type BorderPicture, type BorderResult,
 } from './c64/picture-border';
-export { BORDERED, borderOpen, borderPlan, borderZones, zoneSprite, type BorderLayers, type BorderShape, type BorderStrip, type BorderZone } from './c64/border-plan';
+export { BORDERED, borderOpen, borderPlan, borderZones, WHOLE_TOP, wholeZone, zoneHigh, zoneSprite, type BorderLayers, type BorderShape, type BorderStrip, type BorderZone } from './c64/border-plan';
 export { borderProgram, borderSource } from './asm-border';
-export { charProgram, charSource, matCanShow, matProgram, matSource, type ShowOptions } from './asm-converted';
+export { charProgram, charSource, matCanShow, matProgram, matSource } from './asm-converted';
+export type { ShowOptions } from './asm-show';
 export { decodePicture, isPcPicture, PC_PICTURE_BROWSER, PC_PICTURE_EXT, PC_PICTURE_OWN, PC_PICTURE_SIDE } from './c64/picture-decode';
 export { asmC64Notes, type AsmC64Note } from './asm-c64check';
 export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_COLOURS_ROW_MAX, ASM_CURVE_SHAPES, ASM_DATA_AS, ASM_MARK_CHOICES, ASM_MARK_WORDS, ASM_TEXT_ENDS, ASM_TYPE_CHOICES, asmApplyLineEdits, asmBlockBytes, asmBlockCount, asmBlockCountEdits, type AsmBlockCount, asmBlockMarks, asmBlockText, asmColoursEdits, asmCurve, asmCurveText, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeChoiceOf, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, assemblerSources, libraryLabel, type AsmDataAs, type AsmLineEdit, type AsmTextEnd, type AsmTypeTarget, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText, type AsmCurve, type AsmCurveShape, type AsmTypeChoice } from './asm-blocks';

@@ -16,7 +16,7 @@ function img(w: number, h: number, at: (x: number, y: number) => number): Rgba {
   return { width: w, height: h, data };
 }
 const opts = (o: Partial<BorderOptions>): BorderOptions => ({ ...BORDER_DEFAULTS, ...o });
-const mc: BorderAsk = { layers: 'mc', wide: null }, plain = { dither: 'none', fit: 'exact', luma: 1 } as const;
+const mc: BorderAsk = { layers: 'mc', wide: null, tall: false }, plain = { dither: 'none', fit: 'exact', luma: 1 } as const;
 const wrong = (px: Uint8Array, at: (x: number, y: number) => number, where: (x: number, y: number) => boolean = () => true) => { let n = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (where(x, y) && px[y * W + x] !== at(x, y)) n++; return n; };
 
 describe('where the picture lies over the screen and its borders', () => {
@@ -44,10 +44,10 @@ describe('where the picture lies over the screen and its borders', () => {
   });
   it('gets narrow sprites where they cover it, else twice as wide ones, the rows above and below around its middle', () => {
     const shape = (o: Partial<BorderOptions>) => borderShape(big, opts(o));
-    expect(shape({ ends: null }).side).toEqual({ layers: 'mc', wide: false });
+    expect(shape({ ends: null }).side).toEqual({ layers: 'mc', wide: false, tall: false });
     expect(shape({ side: null }).ends).toMatchObject({ wide: true });
     expect(shape({})).toMatchObject({ side: { wide: true }, ends: { wide: true, x: 48 } });
-    expect(shape({ side: { layers: 'both', wide: false }, ends: null }).side).toEqual({ layers: 'both', wide: true });
+    expect(shape({ side: { layers: 'both', wide: false, tall: false }, ends: null }).side).toEqual({ layers: 'both', wide: true, tall: false });
     const small = shape({ side: null, size: 0.4, x: 60 }), p = borderPlace(big, opts({ side: null, size: 0.4, x: 60 }));
     expect(small.ends!.wide).toBe(false);
     expect(Math.abs(small.ends!.x + 96 - (p.dx + p.dw / 2))).toBeLessThanOrEqual(2);
@@ -92,29 +92,40 @@ describe('convertBordered', () => {
     expect(borderCount(convertBordered(dot, plain).made).empty).toBe(borderCount(convertBordered(dot, plain).made).all);
   });
   it('a hires picture: what is behind the sprites at the sides is a colour of its last cells, black above and below', () => {
-    const src = img(W, 200, (x, y) => ((x ^ y) & 1 ? 6 : 14)), { made } = convertBordered(src, { ...plain, format: 'art', side: { layers: 'hires', wide: false }, ends: null }), px = borderPixels(made);
+    const src = img(W, 200, (x, y) => ((x ^ y) & 1 ? 6 : 14)), { made } = convertBordered(src, { ...plain, format: 'art', side: { layers: 'hires', wide: false, tall: false }, ends: null }), px = borderPixels(made);
     expect(wrong(px, (x, y) => ((x ^ (y - TOP)) & 1 ? 6 : 14), (x, y) => borderOpen(made.shape, x, y))).toBe(0);
     const none = borderPixels({ ...made, sprites: made.sprites.map(s => s.map((v, i) => (i % 64 === 63 ? v : 0))) });
     for (let row = 0; row < 25; row++) expect([none[(TOP + row * 8 + 3) * W + 370], none[(TOP + row * 8 + 4) * W + 5]]).toEqual([made.picture.screens[0][row * 40 + 39] & 15, made.picture.screens[0][row * 40 + 39] & 15]);
   });
+  it('twice as high: two lines of the sprites are one, worked out from both, and there are half as many of them', () => {
+    const big = { layers: 'mc', wide: true, tall: true } as const, low = { ...big, tall: false }, src = colourfulPicture(), of = (side: BorderAsk, ends: BorderAsk) => convertBordered(src, { fit: 'stretch', side, ends });
+    const a = of(big, big), b = of(low, low), px = borderPixels(a.made);
+    expect([borderCount(a.made).all, borderCount(b.made).all]).toEqual([14 + 12, 28 + 24]);
+    for (let line = 17; line < 287; line += 2) for (let x = 0; x < W; x++) if (x < LEFT || x >= LEFT + 320 || line < 51 || line > 250) expect(px[(line - 16) * W + x]).toBe(px[(line - 15) * W + x]);
+    expect(b.diff).toBeLessThan(a.diff);
+    // (lines of black and white in turn are what lies between them, not the one or the other; the border opens within the first two)
+    const grey = convertBordered(img(W, H, (_, y) => (y & 1 ? 1 : 0)), { ...plain, side: { ...big }, ends: null }), seen = new Set<number>();
+    borderPixels(grey.made).forEach((c, i) => { const x = i % W, y = Math.floor(i / W); if (x < LEFT && y > TOP + 1 && y < TOP + 200) seen.add(c); });
+    expect([...seen].filter(c => c === 0 || c === 1)).toEqual([]);
+  });
   it('has each colour allowed, and no other, in the bitmap and the sprites', () => {
     const colors = (1 << 0) | (1 << 6) | (1 << 14) | (1 << 3) | (1 << 1);
     for (const layers of ['mc', 'hires', 'both'] as const) for (const format of ['koala', 'art'] as const) {
-      const { made } = convertBordered(colourfulPicture(), { format, colors, fit: 'stretch', side: { layers, wide: null }, ends: { layers, wide: null } });
+      const { made } = convertBordered(colourfulPicture(), { format, colors, fit: 'stretch', side: { layers, wide: null, tall: false }, ends: { layers, wide: null, tall: false } });
       expect([...new Set(borderPixels(made))].filter(c => !((colors >> c) & 1))).toEqual([]);
       for (const [i, z] of borderPlan(made.shape).zones.entries()) for (let l = 0; l < z.hires + z.multi; l++) for (let r = 0; r < z.rows; r++) for (let k = 0; k < z.cols; k++) expect(made.sprites[i][zoneSprite(z, l, r, k) * 64 + 63] >> 7).toBe(l < z.hires ? 0 : 1);
     }
   });
   it('more sprites draw it better, and the modes with no time for them are refused', () => {
     const src = colourfulPicture(), off = (o: Partial<BorderOptions>) => convertBordered(src, { fit: 'stretch', ...o }).diff;
-    expect(off({ ends: null })).toBeLessThan(off({ ends: null, side: { layers: 'mc', wide: true } }));
+    expect(off({ ends: null })).toBeLessThan(off({ ends: null, side: { layers: 'mc', wide: true, tall: false } }));
     expect((['hires', 'mc', 'fli', 'afli', 'ifli', 'mci'] as const).map(borderMode)).toEqual([true, true, false, false, false, false]);
     expect(() => convertBordered(src, { format: 'fli' as never })).toThrow();
   });
 });
 
 describe('borderPlan', () => {
-  const kinds: BorderStrip[] = (['mc', 'hires', 'both'] as const).flatMap(layers => [false, true].map(wide => ({ layers, wide })));
+  const kinds: BorderStrip[] = (['mc', 'hires', 'both'] as const).flatMap(layers => [false, true].map(wide => ({ layers, wide, tall: false })));
   it('finds the time for every write, whatever the sprites and wherever the rows above and below are', () => {
     for (const side of [null, ...kinds.filter(k => k.layers !== 'both' || k.wide)]) for (const [i, ends] of [null, ...kinds].entries()) {
       if (!side && !ends) continue;
