@@ -2,21 +2,17 @@
  * channel, drawn small so that it is known at a glance. The scene that is chosen is the one the pattern editor shows;
  * the one that sounds is marked and how far it has come. At the left the way back from the end of the song, with an
  * arrow to drag to the scene it goes round to. A double click plays from a scene, the chevron of a cell (Enter) opens
- * the patterns to choose from; scenes are moved by their number or with Alt and the arrows. */
+ * the patterns to choose from; scenes are moved by their number or with Alt and the arrows. What is done to scenes and
+ * patterns, and the menus that have it, are in lib/tracker-scenes.ts: Scene and Pattern in the bar have it too. */
 import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  PATTERNS_MAX, PATTERN_ROWS_MAX, SCENES_MAX, SCENE_ROWS_MAX, trkAddScene, trkAssignPattern, trkChannels, trkCountUses, trkDeleteScene, trkDoublePattern, trkDuplicateScene, trkMoveScene, trkNewPatternIn, trkResizePattern,
-  trkClearRange, trkTransposeCell, trkUniquePattern, type TrkCell, type TrkPattern, type TrkScene, type TrkSong,
-} from '@mimir/core';
-import { edit, playSong, setPref, trk, useTracker, useTrkNow } from '../../store/tracker';
+import { SCENE_ROWS_MAX, trkAssignPattern, trkChannels, trkCountUses, trkNewPatternIn, trkTransposeCell, type TrkCell, type TrkPattern, type TrkScene } from '@mimir/core';
+import { edit, setPref, trk, useTracker, useTrkNow } from '../../store/tracker';
 import { Icon } from '../../lib/icons';
-import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { onePress, putAway, trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
-import { PIC_H, clickScene, cloneInCell, goScene, letFree, notePicture, patternName, patternNo, sayMoved, sayRows, songPlaces, transposePattern, useTrkEdit, type PopAt } from '../../lib/tracker-typing';
-import { movesItems } from '../../lib/tracker-moves';
-import { rollLonger } from '../../lib/tracker-roll';
+import { PIC_H, clickScene, goScene, notePicture, patternName, patternNo, sayMoved, sayRows, songPlaces, useTrkEdit, type PopAt } from '../../lib/tracker-typing';
+import { addScene, cellMenu, deleteScene, duplicateScene, editMore, moveScene, playFrom, renamePattern, renameScene, sceneMenu, setLoop, setRows, signed } from '../../lib/tracker-scenes';
 import { lengthText, useSongLength } from '../../lib/tracker-length';
 import { trkTight, useTrkMcp } from '../../lib/tracker-mcp';
 import { arrangeOff, foldArrange, isNarrow } from '../../lib/tracker-perform';
@@ -27,15 +23,10 @@ const WIDTH_MIN = 230, WIDTH_MAX = 420;
 const widthOf = (): number => (trk().song.sids === 2 && window.innerWidth >= 1400 ? 336 : 276);
 /** a scene's height with the space under it (tracker-pattern.css has the same) */
 const SCENE_H = 60;
-const LENGTHS = [16, 32, 48, 64, 96, 128];
 
-const rectOf = (el: Element): PopAt => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+export const rectOf = (el: Element): PopAt => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
 /** a field that is done with: the keys are again those of what it is in */
 export const leave = (el: HTMLElement): void => (el.closest<HTMLElement>('[tabindex]') ?? el).focus({ preventScroll: true });
-const signed = (n: number) => (n > 0 ? `+${n}` : `−${-n}`);
-const full = () => trkUi.toast(`There is no room for another pattern: a song has ${PATTERNS_MAX} at the most.`, 'err');
-/** an edit that needs room for one pattern more */
-const editMore = (what: string, f: (s: TrkSong) => TrkSong) => { if (trk().song.patterns.length >= PATTERNS_MAX) full(); else edit(what, f); };
 
 // ---- the picture of a pattern ---------------------------------------------------------------------------------------
 /** A pattern's notes drawn small. `rows`: how long the scene is (the pattern goes round in it, drawn paler). */
@@ -54,7 +45,7 @@ export function NamePattern({ pattern, className }: { pattern: number; className
   const [k] = useState(pattern), gone = useRef(false);
   const named = (t: string) => {
     useTrkEdit.setState({ naming: null });
-    if (!gone.current) edit('Rename a pattern', s => { const x = s.patterns[k], name = t.trim().slice(0, 40); return !x || x.name === name ? s : { ...s, patterns: s.patterns.map((y, i) => (i === k ? { ...x, name } : y)) }; });
+    if (!gone.current) renamePattern(k, t);
   };
   return <input className={className} defaultValue={trk().song.patterns[k]?.name} autoFocus maxLength={40} aria-label="The pattern's name" onFocus={e => e.currentTarget.select()} onBlur={e => named(e.currentTarget.value)}
     onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') gone.current = true; else if (e.key !== 'Enter') return; leave(e.currentTarget); }} />;
@@ -140,79 +131,6 @@ function Picker({ scene, ch, at }: { scene: number; ch: number; at: PopAt }) {
   );
 }
 
-/** What can be done with a scene's channel: the menu of a cell, and of a channel's head in the pattern editor. */
-export function cellMenu(scene: number, ch: number, at: PopAt): MenuItem[] {
-  const { song } = trk(), sc = song.scenes[scene], cell = sc.cells[ch], n = trkChannels(song), samples = ch === n - 1;
-  const pick: MenuItem = { label: 'Choose a pattern…', icon: 'grid', run: () => useTrkEdit.setState({ picker: { scene, ch, at } }) };
-  const fresh: MenuItem = { label: 'New empty pattern', icon: 'plus', run: () => { editMore('New pattern', s => trkNewPatternIn(s, scene, ch)); goScene(scene, ch); } };
-  if (!cell) return [{ header: `${trkChannelName(ch, n)}: no pattern` }, pick, fresh];
-  const k = cell.pattern, p = song.patterns[k], used = trkCountUses(song).patterns[k], len = p.rows.length;
-  const by = (d: number, label: string): MenuItem => ({ label, run: () => edit('Transpose a pattern in a scene', s => trkTransposeCell(s, scene, ch, d)) });
-  const notes = (d: number, label: string): MenuItem => ({ label, run: () => edit('Transpose a pattern', s => transposePattern(s, k, d)) });
-  // (in the piano roll it is said when the scene does not play all of it)
-  const size = (what: string, f: (s: TrkSong) => TrkSong) => { edit(what, f); if (scene === trk().scene && ch === trk().cursor.ch) rollLonger(); };
-  const long = (r: number, label = sayRows(r)): MenuItem => ({ label, checked: len === r, run: () => size('Length of a pattern', s => trkResizePattern(s, k, r)) });
-  return [
-    { header: `${patternNo(k)} ${patternName(p, k)}` },
-    pick, fresh,
-    // (used in one place only it is its own already: then a copy is for trying something else)
-    used > 1 ? { label: `Make its own copy here (used ${used} times)`, icon: 'split', run: () => editMore('Make a pattern its own', s => trkUniquePattern(s, scene, ch)) }
-      : { label: 'Go on with a copy of it', icon: 'copy', run: () => editMore('Copy a pattern', s => cloneInCell(s, scene, ch)) },
-    // (the view stays here, though it went along with the song: else it would be the next scene's pattern that gets the name)
-    { label: 'Rename the pattern…', icon: 'pencil', run: () => { goScene(scene, ch); letFree(); useTrkEdit.setState({ naming: ch }); } },
-    { sep: true },
-    { label: `Length: ${sayRows(len)}`, icon: 'rows', children: [
-      ...LENGTHS.map(r => long(r)), ...(sc.rows <= PATTERN_ROWS_MAX && !LENGTHS.includes(sc.rows) ? [long(sc.rows, `${sayRows(sc.rows)}, as the scene`)] : []),
-      ...(LENGTHS.includes(len) ? [] : [long(len)]), { sep: true },
-      ...(len * 2 <= PATTERN_ROWS_MAX ? [{ label: `Double: the same twice, ${len * 2} rows`, run: () => size('Double a pattern', s => trkDoublePattern(s, k)) } as MenuItem] : []),
-    ] },
-    ...(samples ? [] : [
-      { label: `Transpose in this scene: ${cell.transpose ? signed(cell.transpose) : 'none'}`, icon: 'up', children: [by(12, 'An octave up'), by(7, 'A fifth up (+7)'), by(5, 'A fourth up (+5)'), by(1, 'A semitone up'), by(-1, 'A semitone down'), by(-5, 'A fourth down (−5)'), by(-7, 'A fifth down (−7)'), by(-12, 'An octave down'), ...(cell.transpose ? [{ sep: true } as MenuItem, by(-cell.transpose, 'As it is written')] : [])] } as MenuItem,
-      { label: 'Transpose it wherever it is used', icon: 'music', children: [notes(12, 'An octave up'), notes(1, 'A semitone up'), notes(-1, 'A semitone down'), notes(-12, 'An octave down')] } as MenuItem,
-    ]),
-    { sep: true },
-    ...movesItems(scene, ch),
-    { label: 'Clear the pattern', icon: 'x', run: () => edit('Clear a pattern', s => trkClearRange(s, k, 0, len - 1)) },
-    { label: 'No pattern here', icon: 'minus', run: () => edit('Take out a pattern', s => trkAssignPattern(s, scene, ch, null)) },
-  ];
-}
-
-// ---- what is done to scenes -----------------------------------------------------------------------------------------
-const roomForScene = (): boolean => { const ok = trk().song.scenes.length < SCENES_MAX; if (!ok) trkUi.toast(`A song has ${SCENES_MAX} scenes at the most.`, 'err'); return ok; };
-const addScene = (after: number) => { if (roomForScene()) { edit('Add a scene', s => trkAddScene(s, after + 1, s.scenes[after].rows)); goScene(after + 1); } };
-const duplicateScene = (i: number) => { if (roomForScene()) { edit('Duplicate a scene', s => trkDuplicateScene(s, i)); goScene(i + 1); } };
-/** (its patterns stay in the song: Undo is all that is needed to have it back) */
-const deleteScene = (i: number) => { if (trk().song.scenes.length < 2) trkUi.toast('A song has at least one scene.', 'info'); else { edit('Delete a scene', s => trkDeleteScene(s, i)); goScene(Math.min(i, trk().song.scenes.length - 1)); } };
-const moveScene = (from: number, to: number) => {
-  const n = trk().song.scenes.length;
-  if (to < 0 || to >= n || to === from) return;
-  edit('Move a scene', s => trkMoveScene(s, from, to)); goScene(to);
-};
-const playFrom = (i: number) => { goScene(i); playSong('scene'); };
-const setLoop = (i: number) => edit(i < 0 ? 'The song ends' : 'Where the song goes round to', s => (s.loop === i ? s : { ...s, loop: i }));
-const setScene = (what: string, i: number, f: (x: TrkScene) => TrkScene, merge?: string) => edit(what, s => { const x = s.scenes[i], y = x && f(x); return !x || x === y ? s : { ...s, scenes: s.scenes.map((z, k) => (k === i ? y : z)) }; }, merge);
-const setRows = (i: number, rows: number) => { const n = Math.max(1, Math.min(SCENE_ROWS_MAX, Math.round(rows))); if (Number.isFinite(n)) setScene('Length of a scene', i, x => (x.rows === n ? x : { ...x, rows: n })); };
-
-function sceneMenu(i: number): MenuItem[] {
-  const { song } = trk(), sc = song.scenes[i], last = song.scenes.length - 1;
-  return [
-    { header: `Scene ${i + 1}: ${sc.name || 'no name'}` },
-    { label: 'Play from here', key: 'Double-click', icon: 'play', run: () => playFrom(i) },
-    { label: 'Play it round and round', icon: 'loop', run: () => { goScene(i); playSong('loop'); } },
-    { sep: true },
-    { label: 'New scene after it', key: 'Insert', icon: 'plus', run: () => addScene(i) },
-    { label: 'Duplicate', key: 'Ctrl+D', icon: 'copy', run: () => duplicateScene(i) },
-    { label: 'Rename…', key: 'F2', icon: 'pencil', run: () => { if (arrangeOff(trk())) foldArrange(false); useTrkEdit.setState({ namingScene: i }); } },
-    { label: `Length: ${sayRows(sc.rows)}`, icon: 'rows', children: [...LENGTHS, 192, 256].map(r => ({ label: `${r} rows`, checked: sc.rows === r, run: () => setRows(i, r) })) },
-    { label: 'Move up', key: 'Alt+↑', icon: 'up', run: () => moveScene(i, i - 1) },
-    { label: 'Move down', key: 'Alt+↓', icon: 'down', run: () => moveScene(i, i + 1) },
-    { sep: true },
-    song.loop === i ? { label: i === last ? 'The song ends here' : 'The song ends after the last scene', icon: 'loop', run: () => setLoop(-1) } : { label: 'The song goes round to here', icon: 'loop', run: () => setLoop(i) },
-    { sep: true },
-    { label: 'Delete the scene', key: 'Ctrl+Del', icon: 'trash', run: () => deleteScene(i) },
-  ];
-}
-
 // ---- the list -------------------------------------------------------------------------------------------------------
 const Cell = memo(function Cell({ cell, scene, rows, ch, channels, on }: { cell: TrkCell | null; scene: number; rows: number; ch: number; channels: number; on: boolean }) {
   const p = useTracker(s => (cell ? s.song.patterns[cell.pattern] : undefined)), samples = ch === channels - 1;
@@ -229,7 +147,7 @@ const Cell = memo(function Cell({ cell, scene, rows, ch, channels, on }: { cell:
 
 const Scene = memo(function Scene({ scene, i, sel, ch, channels, naming, only }: { scene: TrkScene; i: number; sel: boolean; ch: number; channels: number; naming: boolean; only: boolean }) {
   const gone = useRef(false);
-  const named = (t: string) => { const no = gone.current; gone.current = false; useTrkEdit.setState({ namingScene: null }); if (!no && t.trim()) setScene('Rename a scene', i, x => (x.name === t.trim() ? x : { ...x, name: t.trim().slice(0, 40) })); };
+  const named = (t: string) => { const no = gone.current; gone.current = false; useTrkEdit.setState({ namingScene: null }); if (!no) renameScene(i, t); };
   return (
     <div className={cx('trk-ar-scene', sel && 'on')} role="option" aria-selected={sel} aria-label={`Scene ${i + 1}, ${scene.name || 'no name'}, ${sayRows(scene.rows)}`} data-scene={i} style={{ top: i * SCENE_H }}>
       <i className="trk-ar-prog" />

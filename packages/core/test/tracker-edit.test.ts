@@ -283,6 +283,48 @@ describe('patterns and scenes', () => {
     expect(E.trkMoveScene(s, 0, 2).scenes.map(x => x.name)).toEqual(['B', 'C', 'A']); expect(E.trkAddScene(s).scenes[3]).toMatchObject({ name: 'Scene 4', rows: 48 });
     const one = newSong(); expect(E.trkDeleteScene(one, 0)).toBe(one);
   });
+  it('are deleted from the scenes that have them too, and those after them are numbered after it', () => {
+    const s = liveSong(), d = E.trkDeletePatterns(s, [0]);
+    expect(d.patterns).toHaveLength(4); d.patterns.forEach((p, k) => expect(p).toBe(s.patterns[k + 1])); tidy(d);
+    expect(d.scenes.map(x => x.cells)).toEqual([[null, cell(0), null, cell(2)], [null, null, cell(1), cell(2)], [cell(3), null, cell(1, -3), null]]);
+    const more = E.trkDeletePatterns(s, [2, 0, 2]); expect(more.patterns.map(p => p.name)).toEqual(['lead', 'drums', 'twelve']); expect(more.scenes[2].cells).toEqual([cell(2), null, null, null]);
+    // (the scenes that do not have it are the same ones, and so is a song that it changes nothing in)
+    const last = E.trkDeletePatterns(s, [4]); expect(last.scenes.map((x, i) => x === s.scenes[i])).toEqual([true, true, false]);
+    const free = E.trkClonePattern(s, 0); expect(E.trkDeletePatterns(free, [5]).scenes).toBe(free.scenes); expect(E.trkDeletePatterns(free, [5])).toEqual(s);
+    for (const none of [[], [5], [-1], [0.5]]) expect(E.trkDeletePatterns(s, none)).toBe(s);
+  });
+  it('all deleted leave one, empty, in the channel that is worked in', () => {
+    const s = liveSong(), all = s.patterns.map((_, k) => k), d = E.trkDeletePatterns(s, all, { scene: 1, ch: 3 });
+    expect(d.patterns).toEqual([newPattern(32)]); expect(d.scenes.map(x => x.cells)).toEqual([[null, null, null, null], [null, null, null, cell(0)], [null, null, null, null]]); expect(d.scenes.map(x => x.name)).toEqual(['A', 'B', 'C']); tidy(d);
+    expect(E.trkDeletePatterns(d, [0], { scene: 1, ch: 3 })).toBe(d); expect(E.trkDeletePatterns(d, [0], { scene: 0, ch: 0 }).scenes.map(x => x.cells.findIndex(c => c))).toEqual([0, -1, -1]);
+    // (with no such channel, or none given, it is in no scene)
+    for (const at of [undefined, { scene: 3, ch: 0 }, { scene: 0, ch: 4 }]) { const x = E.trkDeletePatterns(s, all, at); expect(x.patterns).toEqual([newPattern(64)]); expect(x.scenes.flatMap(y => y.cells).some(c => c)).toBe(false); expect(E.trkDeletePatterns(x, [0], at)).toBe(x); }
+    // (a pattern that is empty but for its name, or what was turned in it, is one to delete)
+    const named = { ...d, patterns: [newPattern(32, 'mine')] }; expect(E.trkDeletePatterns(named, [0], { scene: 1, ch: 3 })).toEqual(d);
+    const long = { ...s, scenes: [{ ...s.scenes[0], rows: 256 }] }; expect(E.trkDeletePatterns(long, all, { scene: 0, ch: 0 }).patterns[0].rows).toHaveLength(128);
+  });
+  it('are known when no scene has them', () => {
+    const s = E.trkClonePattern(E.trkClonePattern(liveSong(), 0), 3); expect(E.trkUnusedPatterns(liveSong())).toEqual([]); expect(E.trkUnusedPatterns(s)).toEqual([5, 6]);
+    expect(E.trkUnusedPatterns(E.trkAssignPattern(s, 2, 3, null))).toEqual([5, 6]); expect(E.trkUnusedPatterns(E.trkAssignPattern(s, 2, 0, 5))).toEqual([4, 6]); expect(E.trkDeletePatterns(s, E.trkUnusedPatterns(s))).toEqual(liveSong());
+    // (the one a song always has does not count, unless there is something in it)
+    const none = E.trkEmptyScene(newSong(), 0); expect(E.trkUnusedPatterns(none)).toEqual([]); expect(E.trkUnusedPatterns({ ...none, patterns: [newPattern(64, 'mine')] })).toEqual([0]);
+  });
+  it('a scene is duplicated with copies of its patterns, each copied once', () => {
+    const s = E.trkAssignPattern(liveSong(), 1, 1, 0, -7), d = E.trkDuplicateScene(s, 1, true);
+    expect(d.scenes.map(x => x.name)).toEqual(['A', 'B', 'B 2', 'C']); expect(d.scenes[2].cells).toEqual([cell(5, 5), cell(5, -7), cell(6), cell(7)]); expect(d.scenes[1]).toBe(s.scenes[1]);
+    expect(d.patterns.slice(5).map(p => p.name)).toEqual(['bass 2', 'pad 2', 'drums 2']); d.patterns.slice(5).forEach((p, i) => expect(p.rows).toBe(s.patterns[[0, 2, 3][i]].rows)); tidy(d);
+    expect(E.trkDuplicateScene(s, 1).patterns).toBe(s.patterns); expect(E.trkDuplicateScene(E.trkEmptyScene(s, 1), 1, true).patterns).toBe(s.patterns);
+    // (there is room for all three or none is made)
+    const nearly = (n: number) => ({ ...s, patterns: [...s.patterns, ...Array.from({ length: n - s.patterns.length }, () => s.patterns[4])] });
+    expect(E.trkDuplicateScene(nearly(197), 1, true).patterns).toHaveLength(200); const full = nearly(198); expect(E.trkDuplicateScene(full, 1, true)).toBe(full); expect(E.trkDuplicateScene(full, 1).scenes).toHaveLength(4);
+  });
+  it('a scene is emptied, and all of them are deleted: the patterns stay in the song', () => {
+    const s = liveSong(), e = E.trkEmptyScene(s, 1);
+    expect(e.scenes[1]).toEqual({ ...s.scenes[1], cells: [null, null, null, null] }); expect(e.scenes[0]).toBe(s.scenes[0]); expect(e.patterns).toBe(s.patterns); expect(E.trkEmptyScene(e, 1)).toBe(e); expect(E.trkEmptyScene(s, 3)).toBe(s);
+    const long = { ...s, scenes: [{ ...s.scenes[0], rows: 48 }, ...s.scenes.slice(1)], loop: 2 }, d = E.trkDeleteScenes(long);
+    expect(d.scenes).toEqual([{ name: 'Scene 1', rows: 48, cells: [null, null, null, null] }]); expect(d.loop).toBe(0); expect(d.patterns).toBe(s.patterns); tidy(d);
+    expect(E.trkDeleteScenes(d)).toBe(d); expect(E.trkDeleteScenes({ ...long, loop: -1 }).loop).toBe(-1); expect(E.trkDeleteScenes(newSong()).scenes[0].cells[0]).toBeNull();
+  });
 });
 
 describe('instruments and samples', () => {
@@ -391,7 +433,7 @@ describe('the envelope', () => {
 });
 
 describe('any edits one after the other', () => {
-  const n = fc.integer({ min: -3, max: 300 }), few = fc.integer({ min: -1, max: 7 }), op = fc.record({ what: fc.nat(41), a: few, b: few, x: n, y: n, z: n, f: fc.boolean() });
+  const n = fc.integer({ min: -3, max: 300 }), few = fc.integer({ min: -1, max: 7 }), op = fc.record({ what: fc.nat(45), a: few, b: few, x: n, y: n, z: n, f: fc.boolean() });
   /** an edit by its number */
   function edit(s: TrkSong, o: { what: number; a: number; b: number; x: number; y: number; z: number; f: boolean }): TrkSong {
     const { a, b, x, y, z, f } = o, range = { fromCh: a, toCh: b, fromRow: x, toRow: y }, one: E.TrkStepped | undefined = s.instruments[a], i = s.instruments[a];
@@ -415,7 +457,7 @@ describe('any edits one after the other', () => {
       case 14: return E.trkAssignPattern(s, a, b, f ? null : x % 8, y - 100);
       case 15: return E.trkTransposeCell(s, a, b, x - 100);
       case 16: return E.trkAddScene(s, a, x);
-      case 17: return E.trkDuplicateScene(s, a);
+      case 17: return E.trkDuplicateScene(s, a, f);
       case 18: return E.trkDeleteScene(s, a);
       case 19: return E.trkMoveScene(s, a, b);
       case 20: return f ? E.trkAddInstrument(s) : E.trkDuplicateInstrument(s, a);
@@ -439,7 +481,11 @@ describe('any edits one after the other', () => {
       case 38: return bend(c => E.trkAddPoint(c, x, f ? undefined : (y - 150) * 20, BEND_MAX, -BEND_MAX));
       case 39: return bend(c => E.trkSetLoop(E.trkRemovePoint(c, a), b));
       case 40: return bend(() => E.trkShapeCurve(E.TRK_SHAPES[z % 7 | 0] ?? 'flat', x * 20, (y - 150) * 15, z * 5, f, { max: BEND_MAX, min: -BEND_MAX }));
-      default: return { ...ins({ steps: E.trkStepsFromChord([x, y, z], x, y) , stepLoop: -1 }) };
+      case 41: return { ...ins({ steps: E.trkStepsFromChord([x, y, z], x, y) , stepLoop: -1 }) };
+      case 42: return E.trkDeletePatterns(s, f ? [a, b, x] : [a]);
+      case 43: return E.trkDeletePatterns(s, f ? s.patterns.map((_, k) => k) : E.trkUnusedPatterns(s), { scene: a, ch: b });
+      case 44: return E.trkEmptyScene(s, a);
+      default: return E.trkDeleteScenes(s);
     }
   }
   it('give a song with nothing to put right, and leave the one they were given as it was', () => {
@@ -449,7 +495,7 @@ describe('any edits one after the other', () => {
         const before = songText(s), t = edit(s, o);
         expect(songText(s)).toBe(before);
         // (what is as it was is the same one; a change is a change)
-        if (o.what < 27 && t !== s && ![5, 16, 17, 26].includes(o.what)) expect(songText(t)).not.toBe(before);
+        if ((o.what < 27 || o.what > 41) && t !== s && ![5, 16, 17, 26].includes(o.what)) expect(songText(t)).not.toBe(before);
         expect(tidySong(t)).toEqual(t);
         s = t;
       }

@@ -9877,8 +9877,8 @@ Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fö
   mallen *SID tune macro* (10.8) spelar den från egen kod, också i en C64 med en SID.
 
 **Fliken** har en rad överst, instrumenten och samplingarna till höger (eller till vänster, se *Instrumentlistan*),
-pianot nederst (tangenter, mus, MIDI) och **instrumentets ritbord** under de tre vyerna. Raden har *File*, låtens namn (en prick när den har ändringar som inte är
-sparade), Play, var låten är, farten, *Edit*/*Piano roll*/*Live*, oktav, steg, följ, ångra, SID:arna och ljudet
+pianot nederst (tangenter, mus, MIDI) och **instrumentets ritbord** under de tre vyerna. Raden har menyerna *File*, *Scene* och *Pattern* (*Menyerna Scene och
+Pattern* nedan), låtens namn (en prick när den har ändringar som inte är sparade), Play, var låten är, farten, *Edit*/*Piano roll*/*Live*, oktav, steg, följ, ångra, SID:arna och ljudet
 (*Sound*: volym, bredd, fördröjning 10–200 ms) och sist *MCP* (AI-klienten bredvid låten, se nedan); det som inte får
 plats i ett smalt fönster ligger under *More*, utom *MCP*, som alltid syns.
 Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låten hör inte till projektet. Inspektorns plats har
@@ -9890,6 +9890,31 @@ genvägarna (*Genvägarna* nedan).
   färdiga ljud i sex grupper och fyra samplingar (`presets.ts`); de hörs på en SID för sig medan man väljer, och *Add*
   ställer tangentbordet i den oktav ljudet hördes i. Demolåten är *Ratatosk* (`demo-song.ts`; *File* → *Open the demo
   song*).
+- **Menyerna Scene och Pattern** (2026-12-29, användarens ord: "Brevid file, skapa 2 menyer till. Scene och Pattern, tycker
+  det är jobbigt att hålla på att klicka runt för att manipulera scens och patterns. Till exempel, vart hittar jag
+  funktionen att radera pattern eller alla patterns. Så lägg in ett snabbt sätt att ändra i scener och patterns"). Det mesta
+  fanns bara under höger musknapp, på scenen eller rösten, och ett mönster kunde tömmas eller tas ur en scen men inte
+  raderas. Nu ligger *Scene* och *Pattern* bredvid *File* (`TrkMenus.tsx`), i alla tre vyerna:
+  - De gäller scenen och mönstret man är i: där markören är, i *Live* där piltangenternas ram är (`workedIn`). Rubriken säger
+    vilket. De är en rad som titelradens: med en av dem öppen öppnar pekaren, `←` och `→` de andra.
+  - *Scene* har en ny scen efter den, dubblera (också med egna kopior av mönstren), byt namn, längden, flytta, dit låten går
+    runt, *Take all patterns out of it* (`trkEmptyScene`), *Delete the scene* och *Delete all scenes* (`trkDeleteScenes`: en tom
+    och lika lång scen blir kvar, och alla mönster).
+  - *Pattern* har mönstrets egen meny (välj, nytt, egen kopia, namn, längd, transponera, rörelser, *Clear its notes*, *Take it
+    out of this scene*), *Delete the pattern* (`trkDeletePatterns`: ur låten och ur varje scen som har det, och de efter det
+    numreras om), *Delete the patterns no scene has* (`trkUnusedPatterns`) och *Delete all patterns*. En låt har minst ett
+    mönster: raderas det sista blir ett tomt kvar, i rösten man är i.
+  - Inget frågas först: varje val är ett steg att ångra, och det som går utan att det syns sägs (hur många ställen som hade
+    mönstret, hur många mönster eller scener som gick).
+  - Högerklicksmenyerna har samma val ur samma kod (`lib/tracker-scenes.ts`), utan det som gäller alla mönster. Namnet skrivs i
+    en ruta under menyn, för *Live* har ingen plats för det.
+  - Raden fick ungefär 140 px mindre över. Bredderna där den lämnar bort något (`tracker-files.css`) är uppmätta med allt som
+    kan finnas i den, från 760 px: först går menyernas pilar, sedan *speed*, strecken och scenens namn i rutan för var låten är.
+    I fönstret som det kommer (1480) är *Octave*, *Step* och *Follow the song* kvar i den.
+
+  Mina val, inte användarens ord: att menyerna följer det man är i, att inget frågas, *Delete the patterns no scene has*,
+  *Duplicate with copies of its patterns*, *Take all patterns out of it*, och att det inte finns några nya tangenter. En
+  AI-klient kan inte radera ett mönster som används: `tracker_edit` har `clean_up` för de oanvända (13.11).
 - **Följa låten** (2026-12-27, användarens ord: "om man spelar en låt och råkar klicka på en scene, så slutar edit/piano
   roll följa låten. Dom fastnar på den scenen. Jag lyckas inte få edit/piano roll view följa vad som spelas igen"). *Edit*
   och pianorullen går med det som ljuder, och stannar där användaren klickar eller skriver (`useTrkEdit.free`). Förut lyste
@@ -10489,7 +10514,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
 - **Prövat**: core `tracker-engine.test.ts`, `tracker-roll.test.ts` (pianorullens ändringar på slumpade mönster: samma
   rader ihopsatta igen, det som inte är i handen låter som förut), `tracker-heard.test.ts` (det som ritas mot vad motorn
   spelar, tonhöjdens väg ruta för ruta), `tracker-effects.test.ts` (slides och effekter i raderna: farterna, det som tar
-  platsen, det som inte är i handen), `tracker-edit.test.ts` (300 slumpade livespelningar som låt igen, register för register),
+  platsen, det som inte är i handen), `tracker-edit.test.ts` (300 slumpade livespelningar som låt igen, register för register;
+  mönster och scener raderade, också i slumpade följder av ändringar),
   `tracker-set.test.ts` (en spelning medan låten ändras), `tracker-moves.test.ts`, `tracker-moves-record.test.ts` och
   `tracker-engine-moves.test.ts` (rörelserna: klippta, flyttade och lästa; vad som blir av det handen vrider, och när en ratt
   släpps; att det som skrivits låter som det gjorde, också i slumpade inspelningar med toner, hjul, rattar och filter),
@@ -10502,7 +10528,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   inspelning, spelningens ljud och scener, MIDI, det som hjul och rattar vrider, stegen att ångra medan det vrids
   (`tracker-steps.test.ts`: 80 slumpade följder av grepp, toner, linjer, handtag, ångra och gör om, mot en modell som säger
   vad varje steg gör), det hållna, filerna, det som ritas, effekternas tecken och handen i
-  pianorullen, också på 220 slumpade låtar), `save-parts.test.ts` och
+  pianorullen, också på 220 slumpade låtar; `tracker-scenes.test.ts`: vad *Scene* och *Pattern* har och vad som är kvar av
+  låten), `save-parts.test.ts` och
   `sid-out.test.ts`; `e2e/sidtracker.spec.ts` (en ny låt och kortet; tangenterna med fokus utanför och stoppet från en
   annan flik; en låt skriven, spelad, formad med ett handtag, sparad, öppnad, exporterad som `.sid` och tagen tillbaka;
   pianorullen: noter ritade, gjorda längre, lagda på slaget och sedda bakom en annan röst; effekterna i den: en slide
@@ -10512,7 +10539,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   stället för ett riktigt: hjul och rattar satta till annat, plattor lärda, kvar efter en omstart; det som hörs läst ur
   SID:ens register); `e2e/sidtracker-moves.spec.ts` (det som vrids medan låten spelar, inspelat, hört igen, ritat om,
   borttaget och sparat; en ratt som lämnas vriden; ångrat medan låten spelar; *Live* och en spelning; med *Write notes*
-  av). Mot VICE 3.10 (reSID, 8580): demolåtens `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda
+  av); `e2e/sidtracker-menus.spec.ts` (*Scene* och *Pattern* i *Edit* och *Live*, alla mönster och scener raderade medan låten
+  spelar och ångrade, och raden i fjorton bredder). Mot VICE 3.10 (reSID, 8580): demolåtens `.prg` och `.sid`, med och utan samplingar, inspelade i 25 s och jämförda
   med trackerns eget ljud: varje oktavband inom 0,2 dB. Tre nedskrivna låtar med tonhöjdskurvor som `.prg` (VICE:s
   `-sounddev dump`, varje skrivning till SID:en): samma register som motorn i alla 1 368 rutor, varav kurvorna ändrar upp
   till 604. Så också Rambo i 9 509 rutor och två låtar till i 2 890 var (2026-12-26). Demolåten med rörelser i alla

@@ -16,11 +16,11 @@ import { barsHeld, barsTo, noRange, sayRange, type BarsHeld } from '../../lib/tr
 import { goLine, hear, heardIn, howIn, onLine, rollCopy, rollCut, rollDouble, rollDown, rollErase, rollFree, rollGrid, rollHere, rollMarkAll, rollMenu, rollMove, rollOver, rollPage, rollPaste, rollSize, rollUp, useRoll, type RollMods, type RollPoint, type RollState } from '../../lib/tracker-roll';
 import { fxDouble, fxDown, fxOver, fxShown, laneAt, laneDouble, laneDown, laneMenu, laneOver, newFx, showFx, type FxPlace } from '../../lib/tracker-roll-fx';
 import { fitLines, hideBit, LINE_SAMPLE, lineBefore, lineOf, NOTE_LEAST, noteAt, NOTHING, pageFor, sayLength, sayNote, seenRows, zooms } from '../../lib/tracker-roll-view';
+import { cellMenu } from '../../lib/tracker-scenes';
 import { alongSong, following, isCopied, letFree, pickVoice, sayRows, useAway, useTrkEdit } from '../../lib/tracker-typing';
 import { putsAway, trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import { Icon } from '../../lib/icons';
 import { cx } from '../../lib/util';
-import { cellMenu } from './TrkArrange';
 import { useFirst } from './TrkFirst';
 import { FX_LANE, FxTip, Knobs, Lane, Ways } from './TrkRollFx';
 import { MoveLane, MoveName } from './TrkRollMoves';

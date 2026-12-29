@@ -8,7 +8,7 @@
 import React, { useEffect, useRef } from 'react';
 import { newSong } from '@mimir/core';
 import { loadKept, setPref, stopSong, useTracker, useTrkNow } from '../../store/tracker';
-import type { MenuItem, ToastKind } from '../../lib/types';
+import type { ContextMenuState, ToastKind } from '../../lib/types';
 import { backToKeys, giveKeys, soundsHaveKeys, trkUi, watchParts } from '../../lib/tracker-ui';
 import { atWork } from '../../lib/tracker-clips';
 import { footOff, insLeft, useInsOff } from '../../lib/tracker-perform';
@@ -41,9 +41,10 @@ const tabOrder = (e: React.KeyboardEvent<HTMLElement>): void => {
   if (body) { body.style.setProperty('reading-flow', 'normal'); body.getBoundingClientRect(); body.style.removeProperty('reading-flow'); }
 };
 
-/** `mcp`: the terminal with the AI client, drawn by the window that knows its settings (none in a browser) */
-export function SidTracker({ toast, onMenu, mcp, onProject }: { /** asks for a project made of the song */ onProject?: () => void; toast: (msg: string, kind?: ToastKind) => void; onMenu: (x: number, y: number, items: MenuItem[]) => void; mcp?: () => React.ReactNode }) {
-  trkUi.toast = toast; trkUi.menu = onMenu; trkUi.project = onProject;
+/** `mcp`: the terminal with the AI client, drawn by the window that knows its settings (none in a browser); `menu`: the
+ *  window's menu that is open, by what opened it */
+export function SidTracker({ toast, onMenu, menu, mcp, onProject }: { /** asks for a project made of the song */ onProject?: () => void; toast: (msg: string, kind?: ToastKind) => void; onMenu: (menu: ContextMenuState | null) => void; menu: string | null; mcp?: () => React.ReactNode }) {
+  trkUi.toast = toast; trkUi.menu = (x, y, items, of) => onMenu({ x, y, items, ...of }); trkUi.noMenu = () => onMenu(null); trkUi.project = onProject;
   const view = useTracker(s => s.view), shows = useTracker(s => s.shows), ready = useTracker(s => s.ready), problem = useTracker(s => s.problem), aside = useTracker(s => s.aside), foot = useTracker(s => s.sizes.foot ?? FOOT);
   const off = useTracker(footOff), folded = useInsOff(), left = useTracker(insLeft);
   const root = useRef<HTMLDivElement>(null), beside = useTrkMcp(s => s.on) && !!mcp;
@@ -77,7 +78,7 @@ export function SidTracker({ toast, onMenu, mcp, onProject }: { /** asks for a p
     <div className="trk" ref={root} tabIndex={-1} aria-label="SidTracker" role="region" onKeyDownCapture={tabOrder} onKeyDown={trackerKey}
       onBlur={e => { if (!e.relatedTarget && (e.target as HTMLElement).matches('input, textarea, select')) backToKeys(); }}
       onPointerUp={e => { const t = e.target as HTMLElement; if (!t.closest('input:not([type=range]), select, textarea') && !root.current?.contains(document.activeElement?.closest('input:not([type=range]), select, textarea') ?? null)) { if (t.closest('.trk-ins-row')) soundsHaveKeys(false); giveKeys(); } }}>
-      <TrkBar mcp={!!mcp} />
+      <TrkBar mcp={!!mcp} menu={menu} />
       {problem && <p className="trk-problem" role="alert">{problem}<button className="btn small" onClick={() => useTracker.setState({ problem: null })}>OK</button></p>}
       {aside.length > 0 && <p className="trk-problem" role="alert">{`${aside[0].name ?? 'A song'} from an earlier time, not saved in a file, could not be opened: ${aside[0].why}. It is put aside: save it as a file so that it is not lost`}<button className="btn small" onClick={() => void saveAside()}>Save it as a file…</button></p>}
       <div className="trk-main">
@@ -92,7 +93,8 @@ export function SidTracker({ toast, onMenu, mcp, onProject }: { /** asks for a p
         </div>
         {beside && <TrkMcp>{mcp()}</TrkMcp>}
       </div>
-      {view !== 'live' && <><PatternPicker /><CommandPicker /></>}
+      <PatternPicker />
+      {view !== 'live' && <CommandPicker />}
     </div>
   );
 }

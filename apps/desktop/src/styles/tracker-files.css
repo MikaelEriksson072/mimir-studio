@@ -14,7 +14,12 @@
 .trk-chip:hover { background: var(--row-hover); color: var(--fg); }
 .trk-chip.on { background: var(--sel); color: var(--fg); }
 .trk-chip b { font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
-.trk-file { padding-right: 6px; font-weight: 500; color: var(--fg); }
+.trk-menus { flex: none; display: flex; align-items: center; }
+.trk-menus .trk-chip { padding-right: 6px; font-weight: 500; color: var(--fg); }
+/* the name of a scene or a pattern, typed under its menu */
+.trk-namebox label { display: flex; align-items: center; gap: 9px; padding: 8px 9px 8px 12px; color: var(--fg-2); white-space: nowrap; }
+.trk-namebox input { width: 210px; height: 28px; padding: 5px 8px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--editor); color: var(--fg); outline: none; }
+.trk-namebox input:focus { border-color: var(--accent); }
 
 .trk-title { display: inline-flex; align-items: center; gap: 7px; min-width: 60px; max-width: 200px; flex: 0 8 auto; height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--fg); font-weight: 600; font-size: 13px; cursor: pointer; }
 .trk-title:hover { background: var(--row-hover); }
@@ -43,8 +48,8 @@
 .trk-rec.on { background: color-mix(in srgb, var(--err) 15%, transparent); color: var(--err); }
 .trk-rec.on i { background: currentColor; }
 
-/* where the song is: a small window with the scene, bar and beat, and the time */
-.trk-place { position: relative; display: flex; align-items: center; gap: 9px; flex: 0 1 178px; min-width: 146px; height: 28px; padding: 0 9px; border-radius: 6px; background: var(--editor); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-3); overflow: hidden; }
+/* where the song is: a small window with the scene, bar and beat, and the time (it gives way before the song's name does) */
+.trk-place { position: relative; display: flex; align-items: center; gap: 9px; flex: 0 100000 178px; min-width: 146px; height: 28px; padding: 0 9px; border-radius: 6px; background: var(--editor); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-3); overflow: hidden; }
 .trk-place-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); font-size: 12px; }
 .trk-place b, .trk-place-t { font-family: var(--font-code); font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 500; }
 .trk-place b { min-width: 3.6ch; text-align: right; }
@@ -134,35 +139,56 @@
 .trk-more-in .trk-step { justify-content: flex-end; }
 .trk-more-in .trk-step-l { flex: 1; }
 
-/* what a narrower tab leaves out, first what is least needed (the numbers: the bar's own width) */
-@container trkbar (max-width: 1470px) {
+/* what a narrower tab leaves out, first what is least needed. The numbers are the bar's own width: what the row takes as it is
+ * above them with all there can be in it, the MCP button, two SIDs of a model each and the song's name at its shortest (the
+ * window as it comes has a bar of 1388, and in it Octave, Step and Follow). */
+@container trkbar (max-width: 1568px) {
+  .trk-menus .trk-chip { padding: 0 7px; }
+  .trk-menus .icon { display: none; }
+}
+@container trkbar (max-width: 1520px) {
   .trk-tempo .trk-chip small { display: none; }
   .trk-vol-line { width: 60px; }
 }
+@container trkbar (max-width: 1445px) {
+  .trk-barbox .trk-bar { gap: 4px; }
+  .trk-bar-sep { display: none; }
+  .trk-play-b { min-width: 0; }
+  .trk-view button { min-width: 0; padding: 0 9px; }
+  .trk-place { min-width: 134px; }
+}
 @container trkbar (max-width: 1380px) {
+  /* (the scene's name is marked in the arrangement and the clips) */
+  .trk-place-n { display: none; }
+  .trk-place { flex: none; min-width: 0; }
+}
+@container trkbar (max-width: 1332px) {
   .trk-bar-hand { display: none; }
   .trk-more { display: block; order: 9; }
   .trk-mcp-b { order: 10; }
 }
-@container trkbar (max-width: 1170px) {
+@container trkbar (max-width: 1152px) {
   .trk-title { max-width: 140px; }
+  .trk-vol-line { display: none; }
 }
-@container trkbar (max-width: 1160px) {
-  .trk-vol-line, .trk-bar-sep { display: none; }
-  .trk-play-b { min-width: 0; }
-  /* (the scene's name is marked in the arrangement and the clips) */
-  .trk-place-n { display: none; }
-  .trk-place { flex: none; min-width: 0; }
-  .trk-view button { min-width: 0; padding: 0 9px; }
-}
-@container trkbar (max-width: 1025px) {
+@container trkbar (max-width: 1092px) {
   .trk-view .icon, .trk-mcp-b .icon { display: none; }
 }
-@container trkbar (max-width: 930px) {
+@container trkbar (max-width: 1035px) {
   .trk-undo, .trk-play-b span, .trk-tempo .trk-chip span { display: none; }
 }
-@container trkbar (max-width: 835px) {
+@container trkbar (max-width: 917px) {
   .trk-barbox .trk-bar { gap: 3px; }
+  .trk-menus .trk-chip { padding: 0 6px; }
+}
+@container trkbar (max-width: 898px) {
+  /* (its box says which) */
+  .trk-sidpop > .trk-chip b { display: none; }
+}
+@container trkbar (max-width: 820px) {
+  .trk-barbox .trk-bar { padding: 5px 4px; }
+  .trk-place-t { display: none; }
+  .trk-title { min-width: 52px; }
 }
 
 /* ---------- song info ---------- */

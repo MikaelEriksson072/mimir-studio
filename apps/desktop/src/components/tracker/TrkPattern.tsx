@@ -21,7 +21,8 @@ import { FX_WORDS } from '../../lib/tracker-fx';
 import { sayMoves } from '../../lib/tracker-moves';
 import { rollHere } from '../../lib/tracker-roll';
 import { fxChoose, fxFor, fxShown } from '../../lib/tracker-roll-fx';
-import { NamePattern, TrkPop, cellMenu } from './TrkArrange';
+import { cellMenu } from '../../lib/tracker-scenes';
+import { NamePattern, TrkPop } from './TrkArrange';
 import { playDemo, TrkFirst, useFirst } from './TrkFirst';
 
 /** a row's height (tracker.css: --trk-row), how many are drawn together, and where a channel's text begins */

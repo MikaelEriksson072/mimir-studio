@@ -1,11 +1,15 @@
 /* What SidTracker's parts use of the window around them (spec 10.10): the app's messages and its right-click menu,
  * put here by the tab, so that they need not be handed down through every part. */
-import type { MenuItem, ToastKind } from './types';
+import type { ContextMenuState, MenuItem, ToastKind } from './types';
 
-export const trkUi: { toast: (msg: string, kind?: ToastKind) => void; menu: (x: number, y: number, items: MenuItem[]) => void;
+export const trkUi: { toast: (msg: string, kind?: ToastKind) => void;
+  /** `of`: it is one of a row of menus (the bar's: components/tracker/TrkMenus.tsx) */
+  menu: (x: number, y: number, items: MenuItem[], of?: Pick<ContextMenuState, 'owner' | 'side'>) => void;
+  /** the menu that is open put away */
+  noMenu: () => void;
   /** a project made of the song (the window's dialog; none in a browser, nor in a project) */
   project?: () => void } = {
-  toast: () => undefined, menu: () => undefined,
+  toast: () => undefined, menu: () => undefined, noMenu: () => undefined,
 };
 /** a channel's colour (tracker.css), and what it is called: the voices 1-6, and S for the samples' */
 export const trkColour = (ch: number, channels: number): string => (ch === channels - 1 ? 'var(--trk-s)' : `var(--trk-${ch + 1})`);

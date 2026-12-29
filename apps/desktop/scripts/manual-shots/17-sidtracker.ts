@@ -117,6 +117,8 @@ export const SHOTS: Shot[] = [
     pad: 28,
     callouts: [
       { at: page => page.locator('.trk-file'), place: 'bottom' },
+      { at: page => bar(page).getByRole('button', { name: 'Scene', exact: true }), place: 'bottom' },
+      { at: page => bar(page).getByRole('button', { name: 'Pattern', exact: true }), place: 'bottom' },
       { at: page => page.locator('.trk-title'), place: 'bottom' },
       { at: page => page.locator('.trk-bar .trk-play'), place: 'bottom' },
       { at: page => bar(page).getByRole('button', { name: 'Loop the scene' }), place: 'bottom' },
@@ -131,6 +133,32 @@ export const SHOTS: Shot[] = [
       { at: page => page.locator('.trk-bar .trk-sidpop'), place: 'bottom' },
       { at: page => page.locator('.trk-vol'), place: 'bottom' },
       { at: page => bar(page).getByRole('button', { name: 'MCP', exact: true }), place: 'bottom' },
+    ],
+  },
+  {
+    // (the patterns of scene 6 are in no other: taken out of it no scene has them)
+    name: 'sidtracker-pattern-menu',
+    start: 'empty',
+    zoom: 1.25,
+    setup: async ({ page }) => {
+      await demoSong(page);
+      await page.locator('.trk-ar-scene[data-scene="5"]').click({ position: { x: 60, y: 14 } });
+      await bar(page).getByRole('button', { name: 'Scene', exact: true }).click();
+      await menuItem(page, 'Take all patterns out of it').click();
+      await page.locator('.trk-ar-scene[data-scene="6"] .trk-ar-cell[data-ch="1"]').click();
+      await bar(page).getByRole('button', { name: 'Pattern', exact: true }).click();
+      await page.getByRole('menu').first().getByText('Voice 2 in scene 7').waitFor({ timeout: 5000 });
+      await page.waitForTimeout(400);
+    },
+    area: page => [page.locator('.trk-menus'), page.getByRole('menu').first()],
+    pad: 24,
+    callouts: [
+      { at: page => page.getByRole('menu').first().locator('.ctx-head').first(), place: 'right', bare: true },
+      { at: page => page.getByRole('menuitem', { name: /^Make its own copy here/ }), place: 'right', bare: true },
+      { at: page => page.getByRole('menuitem', { name: 'Take it out of this scene' }), place: 'right', bare: true },
+      { at: page => page.getByRole('menuitem', { name: /^Delete the pattern \(/ }), place: 'right', bare: true },
+      { at: page => page.getByRole('menuitem', { name: /^Delete the patterns no scene has/ }), place: 'right', bare: true },
+      { at: page => page.getByRole('menuitem', { name: /^Delete all patterns/ }), place: 'right', bare: true },
     ],
   },
   {

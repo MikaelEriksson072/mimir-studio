@@ -289,6 +289,35 @@ export function trkTransposeCell(song: TrkSong, scene: number, ch: number, semit
   const cell = song.scenes[scene]?.cells[ch];
   return cell ? trkAssignPattern(song, scene, ch, cell.pattern, cell.transpose + semitones) : song;
 }
+/** the scenes with other numbers for their patterns (-1: that one is gone, and its cells have none) */
+function cellsTo(song: TrkSong, to: (pattern: number) => number): TrkScene[] {
+  const cell = (c: TrkCell | null): TrkCell | null => { const k = c ? to(c.pattern) : -1; return !c || k < 0 ? null : k === c.pattern ? c : { ...c, pattern: k }; };
+  const scenes = song.scenes.map(s => { const cells = s.cells.map(cell); return cells.some((c, i) => c !== s.cells[i]) ? { ...s, cells } : s; });
+  return scenes.some((s, i) => s !== song.scenes[i]) ? scenes : song.scenes;
+}
+/** an empty pattern without a name, as a new one is */
+const isBare = (p: TrkPattern): boolean => !p.name && !p.moves && p.rows.every(isEmptyRow);
+/** The patterns no scene has, by their places. (A song has a pattern: an empty one without a name that is the only one there
+ *  is does not count.) */
+export function trkUnusedPatterns(song: TrkSong): number[] {
+  const { voices, samples } = played(song);
+  return song.patterns.length === 1 && isBare(song.patterns[0]) ? [] : song.patterns.flatMap((_, k) => (voices.has(k) || samples.has(k) ? [] : [k]));
+}
+/** Patterns taken out of the song, and out of every scene that has them; those after them are numbered after it. When none
+ *  is left there is a new empty one, as a song has at least that: in the channel `at` of its scene when that is given, so
+ *  that there is something to write in. */
+export function trkDeletePatterns(song: TrkSong, which: readonly number[], at?: { scene: number; ch: number }): TrkSong {
+  const gone = new Set(which.filter(k => song.patterns[k]));
+  if (!gone.size) return song;
+  let n = 0;
+  const to = song.patterns.map((_, k) => (gone.has(k) ? -1 : n++)), s = { ...song, patterns: song.patterns.filter((_, k) => !gone.has(k)), scenes: cellsTo(song, k => to[k]) };
+  if (n) return s;
+  const made = at && isCell(s, at.scene, at.ch) ? trkNewPatternIn(s, at.scene, at.ch) : { ...s, patterns: [newPattern()] };
+  // (an empty pattern in the place of an empty one)
+  const [was] = song.patterns, same = song.patterns.length === 1 && isBare(was) && was.rows.length === made.patterns[0].rows.length
+    && made.scenes.every((x, i) => x.cells.every((c, ch) => { const o = song.scenes[i].cells[ch]; return c && o ? c.transpose === o.transpose : c === o; }));
+  return same ? song : made;
+}
 
 // ---- scenes ---------------------------------------------------------------------------------------------------------
 /** An empty scene at a place of the arrangement (after the last, when none is given). The song goes round to the same
@@ -299,17 +328,35 @@ export function trkAddScene(song: TrkSong, at = song.scenes.length, rows = song.
   return withScene(song, i, newScene(song, fit(rows, 1, SCENE_ROWS_MAX), names.includes(first) ? trkFreeName(first, names) : first));
 }
 const withScene = (song: TrkSong, i: number, s: TrkScene): TrkSong => ({ ...song, scenes: insert(song.scenes, i, s), loop: song.loop >= i ? song.loop + 1 : song.loop });
-/** The same scene again, after it; it has the same patterns. */
-export function trkDuplicateScene(song: TrkSong, scene: number): TrkSong {
-  const s = song.scenes[scene];
+/** The same scene again, after it. It has the same patterns, or (`own`) copies of them, so that what is written in the one
+ *  is not heard in the other; a pattern two of its channels have is copied once. Without room for all the copies nothing is
+ *  done. */
+export function trkDuplicateScene(song: TrkSong, scene: number, own = false): TrkSong {
+  const s = song.scenes[scene], copies = new Map<number, number>();
   if (!s || song.scenes.length >= SCENES_MAX) return song;
-  return withScene(song, scene + 1, { ...s, name: trkFreeName(s.name, song.scenes.map(x => x.name)) });
+  if (own) for (const c of s.cells) if (c && !copies.has(c.pattern)) copies.set(c.pattern, song.patterns.length + copies.size);
+  if (song.patterns.length + copies.size > PATTERNS_MAX) return song;
+  let made = song;
+  for (const k of copies.keys()) made = trkClonePattern(made, k);
+  const cells = own ? s.cells.map(c => c && { ...c, pattern: copies.get(c.pattern)! }) : s.cells;
+  return withScene(made, scene + 1, { ...s, cells, name: trkFreeName(s.name, song.scenes.map(x => x.name)) });
+}
+/** A scene without any pattern in it (they stay in the song). */
+export function trkEmptyScene(song: TrkSong, scene: number): TrkSong {
+  const s = song.scenes[scene];
+  return s?.cells.some(c => c) ? { ...song, scenes: put(song.scenes, scene, { ...s, cells: s.cells.map(() => null) }) } : song;
 }
 /** A scene taken out (its patterns stay). The last one there is stays. Where the song went round to it, it goes round to
  *  the one that takes its place. */
 export function trkDeleteScene(song: TrkSong, scene: number): TrkSong {
   if (!song.scenes[scene] || song.scenes.length < 2) return song;
   return { ...song, scenes: without(song.scenes, scene), loop: Math.min(song.scenes.length - 2, song.loop > scene ? song.loop - 1 : song.loop) };
+}
+/** All scenes taken out: there is one again, empty and as long as the first one was. (The patterns stay, in no scene.) */
+export function trkDeleteScenes(song: TrkSong): TrkSong {
+  const [first] = song.scenes, name = 'Scene 1';
+  if (song.scenes.length === 1 && first.name === name && first.cells.every(c => !c)) return song;
+  return { ...song, scenes: [newScene(song, first.rows, name)], loop: Math.min(0, song.loop) };
 }
 /** A scene moved to another place: `to` is the place it has afterwards. */
 export function trkMoveScene(song: TrkSong, from: number, to: number): TrkSong {
@@ -478,10 +525,7 @@ export function trkCleanUp(song: TrkSong): TrkCleaned {
     seen.set(key, patterns.length); to.set(k, patterns.length); patterns.push(p);
   });
   let s = song;
-  if (unused || duplicates) {
-    const cell = (c: TrkCell | null) => (c && to.get(c.pattern) !== c.pattern ? { ...c, pattern: to.get(c.pattern)! } : c);
-    s = { ...song, patterns, scenes: song.scenes.map(x => { const cells = x.cells.map(cell); return cells.some((c, i) => c !== x.cells[i]) ? { ...x, cells } : x; }) };
-  }
+  if (unused || duplicates) s = { ...song, patterns, scenes: cellsTo(song, k => to.get(k)!) };
   // the instruments: the first is also that of a note before any number, and of a number there is no instrument for
   const n = song.instruments.length, has = new Set<number>(), voices = played(s).voices;
   s.patterns.forEach((p, k) => {

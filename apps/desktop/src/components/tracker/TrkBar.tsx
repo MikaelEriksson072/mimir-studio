@@ -1,4 +1,4 @@
-/* SidTracker's bar (spec 10.10): the song's file and name, the transport and where the song is, the tempo, the three views,
+/* SidTracker's bar (spec 10.10): the menus (TrkMenus.tsx), the song's name, the transport and where the song is, the tempo, the three views,
  * what is typed with (octave and step), undo, the SIDs and the sound's volume. One row at any width: what a narrow
  * window has no room for is in the box of the last button. The dialogs of the song's file are drawn from here too. */
 import React, { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -8,8 +8,7 @@ import { trkDry, trkScope } from '../../lib/tracker-audio';
 import { barBeat, bpmAt, bpmText, cleanStem, SECOND_SIDS, songName, speedOf, swingMax, swingPercent, TEMPO_FAST, TEMPO_SLOW, tempoOf, timeText } from '../../lib/tracker-bar';
 import { useTrkPresets } from '../../lib/tracker-bring';
 import { atWork } from '../../lib/tracker-clips';
-import { addTrkToLibrary, askNewTrk, closeTrkDialog, exportTrk, newTrk, openTrk, openTrkDemo, openTrkOfProject, openTrkRecent, removeTrk, renameTrk, pickSid, saveTrk, saveTrkAs, showTrkInfo, trkDesktop, useTrkFiles } from '../../lib/tracker-files';
-import { addSongToLibrary } from '../../lib/tracker-library';
+import { closeTrkDialog, newTrk, removeTrk, renameTrk, showTrkInfo, useTrkFiles } from '../../lib/tracker-files';
 import { freeSongFile, useTrkProject } from '../../lib/tracker-project';
 import { Icon, type IconName } from '../../lib/icons';
 import { movedBy, TURNS } from '../../lib/tracker-learn';
@@ -26,11 +25,13 @@ import { TrkDialog } from './TrkDialog';
 import { TrkDouble } from './TrkDouble';
 import { TrkExport } from './TrkExport';
 import { TrkImport } from './TrkImport';
+import { TrkMenus } from './TrkMenus';
 import { TrkSongInfo } from './TrkSongInfo';
 
 const h4 = (a: number) => a.toString(16).toUpperCase().padStart(4, '0');
 
-export function TrkBar({ mcp }: { mcp: boolean }) {
+/** `menu`: the window's menu that is open, by what opened it */
+export function TrkBar({ mcp, menu }: { mcp: boolean; menu: string | null }) {
   // (live, what plays is started, timed and heard with the live view's own large buttons, and the piano has the octave:
   // here are those it does not have)
   const live = useTracker(s => s.view === 'live');
@@ -38,7 +39,7 @@ export function TrkBar({ mcp }: { mcp: boolean }) {
     <>
       <div className="trk-barbox">
         <div className="trk-bar" role="toolbar" aria-label="The song">
-          <FileButton />
+          <TrkMenus open={menu} />
           <Title />
           <i className="trk-bar-sep" />
           {!live && <Transport />}
@@ -114,33 +115,7 @@ function Slide({ label, title, value, min, max, step = 1, text, off, onSet, onDo
   );
 }
 
-// ---- the song's file ------------------------------------------------------------------------------------------------
-function FileButton() {
-  const inProject = useTrkProject(s => !!s.dir);
-  const open = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const r = e.currentTarget.getBoundingClientRect(), recent = useTrkFiles.getState().recent, { dir: project, songs, file } = useTrkProject.getState();
-    const items: MenuItem[] = [
-      { label: project ? 'New song…' : 'New song', icon: 'doc', run: () => void askNewTrk() },
-      ...(project ? [{ label: 'Songs of the project', icon: 'folder', children: songs.map((x): MenuItem => ({ label: x.replace(/\.mtrk$/i, ''), checked: x === file, run: () => void openTrkOfProject(x) })) } as MenuItem] : []),
-      { label: 'Open…', key: 'Ctrl+O', icon: 'folder', run: () => void openTrk() },
-      ...(recent.length ? [{ label: 'Open recent', icon: 'clock', children: recent.map((x): MenuItem => ({ label: x.name, run: () => void openTrkRecent(x) })) } as MenuItem] : []),
-      { label: 'Open the demo song', icon: 'music', run: () => void openTrkDemo() },
-      { sep: true },
-      { label: 'Save', key: 'Ctrl+S', icon: 'disk', run: () => void saveTrk() },
-      { label: 'Save as…', key: 'Ctrl+Shift+S', run: () => void saveTrkAs() },
-      ...(project && file ? [{ label: 'Rename the file…', run: () => useTrkFiles.setState({ dialog: 'name', naming: 'rename' }) } as MenuItem, { label: 'Delete this song…', icon: 'trash', run: () => useTrkFiles.setState({ dialog: 'remove' }) } as MenuItem] : []),
-      ...(!project && trkUi.project ? [{ label: 'Create a project from this song…', icon: 'folder', run: trkUi.project } as MenuItem] : []),
-      ...(trkDesktop() ? [{ label: 'Add to library', icon: 'library', run: () => void addSongToLibrary() } as MenuItem, { label: 'Add to library as a .sid', run: () => void addTrkToLibrary() } as MenuItem] : []),
-      { sep: true },
-      { label: 'Import a .sid…', icon: 'import', run: () => void pickSid() },
-      { label: 'Export…', key: 'Ctrl+E', icon: 'upload', run: () => exportTrk() },
-      { sep: true },
-      { label: 'Song info…', icon: 'info', run: showTrkInfo },
-    ];
-    trkUi.menu(r.left, r.bottom + 4, items);
-  };
-  return <button className="trk-chip trk-file" aria-haspopup="menu" title={inProject ? 'The song\'s file, and the project\'s other songs: new, open, save, take in a .sid, export' : 'The song\'s file: new, open, save, take in a .sid, export'} onClick={open}>File<Icon name="down" size={11} /></button>;
-}
+// ---- the song's name ------------------------------------------------------------------------------------------------
 function Title() {
   const title = useTracker(s => s.song.title), author = useTracker(s => s.song.author), name = useTracker(s => s.name), path = useTracker(s => s.path), dirty = useTracker(s => s.dirty), unkept = useTracker(s => s.unkept), project = useTrkProject(s => (s.dir ? s.name : null));
   // (in a project it is written a moment after each change: the dot is for what could not be)

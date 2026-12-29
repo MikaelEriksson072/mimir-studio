@@ -78,46 +78,88 @@ setup: as sidtracker-window
 area: the bar
 callouts:
 1. File
-2. the song's name
-3. Play or Stop, with its menu
-4. Loop the scene
-5. Write notes
-6. the place in the song
-7. the tempo
-8. the three views
-9. Octave
-10. Step
-11. Follow the song
-12. Undo and Redo
-13. the SIDs
-14. the volume
-15. MCP
+2. Scene
+3. Pattern
+4. the song's name
+5. Play or Stop, with its menu
+6. Loop the scene
+7. Write notes
+8. the place in the song
+9. the tempo
+10. the three views
+11. Octave
+12. Step
+13. Follow the song
+14. Undo and Redo
+15. the SIDs
+16. the volume
+17. MCP
 -->
 ![SidTracker's bar while the demo song plays](images/sidtracker-bar.png)
 
 1. **File** — new, open, the demo song, save, **Add to library**, import, export and **Song info…**
-2. **The song's name** — opens **Song info**. A dot beside it: something is not saved.
-3. **Play** or **Stop** (`Space`) — the arrow beside it has **Play from the start** (`F1`), **Play from this scene**
+2. **Scene** — all that is done to the scene you are in: a new one, duplicate, rename, move, delete. See
+   [below](#the-scene-and-pattern-menus).
+3. **Pattern** — the same for the pattern you are in, and **Delete all patterns**.
+4. **The song's name** — opens **Song info**. A dot beside it: something is not saved.
+5. **Play** or **Stop** (`Space`) — the arrow beside it has **Play from the start** (`F1`), **Play from this scene**
    (`F2`), **Play from the cursor** (`Shift+Space`) and **Play this scene round and round** (`Ctrl+Space`). **Stop** is
    silent at once: notes that would ring on are cut off.
-4. **Loop the scene** — the scene that plays goes round until you turn it off.
-5. **Write notes** (`F4`) — what you play is written in the pattern, and while the song plays what you turn as well: see
+6. **Loop the scene** — the scene that plays goes round until you turn it off.
+7. **Write notes** (`F4`) — what you play is written in the pattern, and while the song plays what you turn as well: see
    [Record what you turn](#record-what-you-turn).
-6. **The place** — the scene, the bar and the beat, and the time.
-7. **Tempo** — see [below](#tempo).
-8. **Edit**, **Piano roll** and **Live** — the three views (`F3`: the next one, `Shift+F3`: the one before).
-9. **Octave** — the octave of the lower row of keys, 0 to 7.
-10. **Step** — how many rows the cursor goes down after a note, 0 to 16.
-11. **Follow the song** (`F8`) — lit, the view goes along with what plays. In orange, it stays while the song plays on:
+8. **The place** — the scene, the bar and the beat, and the time.
+9. **Tempo** — see [below](#tempo).
+10. **Edit**, **Piano roll** and **Live** — the three views (`F3`: the next one, `Shift+F3`: the one before).
+11. **Octave** — the octave of the lower row of keys, 0 to 7.
+12. **Step** — how many rows the cursor goes down after a note, 0 to 16.
+13. **Follow the song** (`F8`) — lit, the view goes along with what plays. In orange, it stays while the song plays on:
     click it to go along again. See [Follow the song](#follow-the-song).
-12. **Undo** and **Redo** — their tips say what they take back. The last 300 changes can be undone.
-13. **The SIDs** — one or two, the model of each, and PAL or NTSC. See [Two SIDs](#two-sids).
-14. **The volume** — the volume in Mimir and a level meter. It is not a part of the song.
-15. **MCP** — the AI client in a terminal beside the song. See [below](#the-ai-client-beside-the-song).
+14. **Undo** and **Redo** — their tips say what they take back. The last 300 changes can be undone.
+15. **The SIDs** — one or two, the model of each, and PAL or NTSC. See [Two SIDs](#two-sids).
+16. **The volume** — the volume in Mimir and a level meter. It is not a part of the song.
+17. **MCP** — the AI client in a terminal beside the song. See [below](#the-ai-client-beside-the-song).
 
 The loudspeaker, **Sound**, has the same volume, the **Delay** from a key to its sound, and with two SIDs their
 **Width**. A short delay is best to play by hand. If the sound crackles, make it longer. In a narrow window some of the
 bar's parts are in **More**.
+
+### The Scene and Pattern menus
+
+**Scene** and **Pattern**, beside **File**, have all that is done to the scene and to the pattern you are in, in all three
+views. That is where the cursor is, and in the [Live view](#the-live-view) where the frame of the arrow keys is; the
+menu's top line says which. With one of the menus open, point at another, or press `←` or `→`, to open that one.
+
+<!-- shot: sidtracker-pattern-menu
+setup: as sidtracker-window, stopped; the patterns taken out of scene 6; voice 2 of scene 7; Pattern opened in the bar
+area: the bar's three menus and the open one
+callouts:
+1. whose pattern it is
+2. Make its own copy here
+3. Take it out of this scene
+4. Delete the pattern
+5. Delete the patterns no scene has
+6. Delete all patterns
+-->
+![The menu Pattern in SidTracker's bar, for voice 2 in scene 7](images/sidtracker-pattern-menu.png)
+
+1. **Whose pattern it is** — the voice, the scene, and the pattern's number and name.
+2. **Make its own copy here** — a pattern that is used in several places gets a copy for this one, so that a change in it
+   is heard here only.
+3. **Take it out of this scene** — the voice is silent here. The pattern is still in the song, and in the other scenes.
+4. **Delete the pattern** — it is taken out of the song, and out of every scene that has it. Those after it are
+   renumbered.
+5. **Delete the patterns no scene has** — it is there when the song has such patterns.
+6. **Delete all patterns** — the scenes stay, with nothing in them.
+
+**Scene** has these, and the scene's name, length and place in the song:
+
+- **Duplicate** gives the new scene the same patterns: a change in one is heard in both. **Duplicate with copies of its
+  patterns** gives it its own.
+- **Take all patterns out of it** leaves an empty scene.
+- **Delete the scene** and **Delete all scenes** leave the patterns in the song, to be chosen again.
+
+Nothing is asked before something is deleted: `Ctrl+Z` brings it back, all of it in one step.
 
 ### Follow the song
 
@@ -271,9 +313,10 @@ Click a pattern's name, or a cell of a scene. The list shows every pattern of th
 move, `Enter` takes one, `N` makes a new one and `Delete` leaves the channel empty.
 
 The same pattern can be in many scenes, and a change to it is heard in all of them. To change it in one place only, use
-**Make its own copy here** in its menu (it is there when the pattern is used more than once). The menu also has its
-**Length** (up to 128 rows), **Rename the pattern…** and **Transpose in this scene**, which moves it up or down here
-without changing the pattern.
+**Make its own copy here** in its menu (it is there when the pattern is used more than once). The menu is **Pattern** in
+the bar, and a right-click on the voice's head opens it too. It also has the pattern's **Length** (up to 128 rows),
+**Rename the pattern…**, **Transpose in this scene**, which moves it up or down here without changing the pattern, and
+**Delete the pattern**: see [The Scene and Pattern menus](#the-scene-and-pattern-menus).
 
 ### Commands
 
@@ -607,7 +650,9 @@ callouts:
 
 A click on a scene shows it in the patterns. While the song plays the view then stays at that scene, until you click the
 scene that plays or press `F8`: see [Follow the song](#follow-the-song). With the scenes focused, `Insert` makes a new scene, `Ctrl+D` duplicates
-the scene, `Alt+↑` and `Alt+↓` move it, and `+` and `−` move the picked pattern a semitone.
+the scene, `Alt+↑` and `Alt+↓` move it, and `+` and `−` move the picked pattern a semitone. **Scene** in the bar has
+all that is done to the scene that is shown, and a right-click on any scene has it for that one: see
+[The Scene and Pattern menus](#the-scene-and-pattern-menus).
 
 A quick way to build a song: make one scene that sounds good, duplicate it, and give the copy other patterns for one or
 two channels.
@@ -1052,6 +1097,8 @@ callouts:
 - Right-click a clip for **Start from its beginning**, **Stop the channel** and **Edit this clip**, and to pick one of
   its instruments to shape.
 - `Shift+click` on a pad starts its scene.
+- **Scene** and **Pattern** in the bar are for the scene and the clip in the frame that the arrow keys move: to rename,
+  duplicate or delete them, for one.
 - **Write what I play** (`F6`) writes the notes you play into the clip that goes on that channel, and
   [what you turn](#record-what-you-turn): the wheels, the knobs, the filter's surface.
 - **Instrument** (`F7`) shows the designer under the pads, or folds it away to give them room.

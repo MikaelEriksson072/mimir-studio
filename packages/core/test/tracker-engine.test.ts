@@ -1,6 +1,6 @@
 /* SidTracker's song and engine (spec 10.10): what the registers are frame by frame. */
 import { describe, expect, it } from 'vitest';
-import { trkAddScene, trkAssignPattern, trkCleanUp, trkDeleteInstrument, trkDeleteSample, trkDeleteScene, trkDuplicateScene, trkMoveInstrument, trkMoveScene, trkNewPatternIn, trkSetRow } from '../src/tracker/edit';
+import { trkAddScene, trkAssignPattern, trkCleanUp, trkDeleteInstrument, trkDeletePatterns, trkDeleteSample, trkDeleteScene, trkDeleteScenes, trkDuplicateScene, trkMoveInstrument, trkMoveScene, trkNewPatternIn, trkSetRow } from '../src/tracker/edit';
 import { NOT_TURNED, TrkEngine, type TrkTurned } from '../src/tracker/engine';
 import { trkPatch, trkPatched } from '../src/tracker/patch';
 import { TrkPlayer, songSound } from '../src/tracker/player';
@@ -357,6 +357,22 @@ describe('a song edited while it plays', () => {
     e.setSong(s); expect(e.playing(1)).toBeNull(); run(e, 8); expect(e.regs[0][11] & 1).toBe(0);
     e.setSong(s); e.play(); run(e, 20); expect(e.regs[0][4] & 1).toBe(1);
     e.setSong(trkAssignPattern(s, 0, 0, null)); run(e, 8); expect(e.regs[0][4] & 1).toBe(0);
+  });
+  it('lets the notes of a pattern go that is deleted, and the others play on in theirs, which have other numbers then', () => {
+    const p = (n: number) => { const x = newPattern(64); x.name = `p${n}`; x.rows[0] = rowOf(`${noteName(40 + n)} 01 ...`); return x; }, gate = (e: TrkEngine) => [0, 1, 2].map(v => e.regs[0][v * 7 + 4] & 1);
+    const s = song({}, 64, x => { x.patterns = [p(0), p(1), p(2)]; x.scenes = [{ ...newScene(x, 64, 'A'), cells: [cell(0), cell(1), cell(2), null] }]; }), all = [0, 1, 2], at = { scene: 0, ch: 1 };
+    for (const live of [false, true]) {
+      const begin = (): TrkEngine => { const e = new TrkEngine(s); if (live) e.launchScene(0); else e.play(); run(e, 30); expect(gate(e)).toEqual([1, 1, 1]); return e; }, names = (e: TrkEngine) => [0, 1, 2].map(v => { const c = e.playing(v); return c && e.song.patterns[c.pattern].name; });
+      const one = begin(), row = one.row; let now = tell(one, s, trkDeletePatterns(s, [0]));
+      expect(names(one)).toEqual([null, 'p1', 'p2']); expect(one.row).toBe(row); run(one, 8); expect(gate(one)).toEqual([0, 1, 1]);
+      // (back again: the scene plays it, a clip is started by hand)
+      now = tell(one, now, s); expect(names(one)).toEqual([live ? null : 'p0', 'p1', 'p2']); run(one, 8); expect(gate(one).slice(1)).toEqual([1, 1]);
+      // all of them: the voice that has the new one plays that, and nothing sounds
+      const none = begin(); tell(none, s, trkDeletePatterns(s, all, at)); expect(names(none)).toEqual([null, '', null]); run(none, 8); expect(gate(none)).toEqual([0, 0, 0]);
+      const bare = begin(); tell(bare, s, trkDeletePatterns(s, all)); expect(names(bare)).toEqual([null, null, null]); run(bare, 400); expect(gate(bare)).toEqual([0, 0, 0]);
+    }
+    // the scenes deleted: the song goes on in the empty one, and is silent
+    const e = new TrkEngine(s); e.play(); run(e, 30); tell(e, s, trkDeleteScenes(s)); run(e, 8); expect(gate(e)).toEqual([0, 0, 0]); run(e, 400); expect([e.scene, ...gate(e)]).toEqual([0, 0, 0, 0]);
   });
   it('lets the notes go when it is played live after its end', () => {
     const e = new TrkEngine(song({ 0: 'C-4 01 ...' }, 2, s => { s.loop = -1; }));
