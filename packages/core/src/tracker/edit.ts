@@ -616,9 +616,11 @@ function withStep<T extends TrkStepped>(x: T, i: number, change: Partial<TrkStep
   const was = x.steps[i];
   if (!was) return x;
   const s = fitStep({ ...was, ...change });
-  return s.frames === was.frames && s.wave === was.wave && s.pitch === was.pitch && s.abs === was.abs ? x : { ...x, steps: put(x.steps, i, s) };
+  return s.frames === was.frames && s.wave === was.wave && s.pitch === was.pitch && s.abs === was.abs && s.filter === was.filter ? x : { ...x, steps: put(x.steps, i, s) };
 }
-const fitStep = (s: TrkStep): TrkStep => ({ frames: fit(s.frames, 1, STEP_FRAMES_MAX), wave: fit(s.wave, 0, 255), pitch: s.abs ? fit(s.pitch, 0, 95, 48) : fit(s.pitch, -48, 48, 0), abs: s.abs });
+const fitStep = (s: TrkStep): TrkStep => ({ frames: fit(s.frames, 1, STEP_FRAMES_MAX), wave: fit(s.wave, 0, 255), pitch: s.abs ? fit(s.pitch, 0, 95, 48) : fit(s.pitch, -48, 48, 0), abs: s.abs, ...(s.filter ? { filter: fit(s.filter, 0, 7) } : {}) });
+/** What the filter lets through while a step lasts (1 low, 2 band, 4 high; 0: the step does not say it). */
+export const trkSetStepFilter = <T extends TrkStepped>(x: T, i: number, filter: number): T => withStep(x, i, { filter });
 /** A step's waveform, as $d404 has it (bit 0: the gate follows the note). */
 export const trkSetStepWave = <T extends TrkStepped>(x: T, i: number, wave: number): T => withStep(x, i, { wave });
 /** A step's pitch: semitones from the note, or with `abs` a note of its own (0-95). Without `abs` it stays what it was. */

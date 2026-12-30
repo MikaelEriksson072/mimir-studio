@@ -60,8 +60,8 @@ export function randomMoves(rnd: () => number, rows: number, kinds: readonly Trk
 // ---- random songs ---------------------------------------------------------------------------------------------------
 /** (`big`: with instruments of so many steps and handles that they are in more tables than one; `fine`: with late notes
  *  and instruments with fine tuning, and when `big` more of them than a byte of a row can say; `bent`: with pitch curves;
- *  `moved`: with movements in some of the patterns) */
-export function randomSong(seed: number, big = false, fine = false, bent = false, moved = false): TrkSong {
+ *  `moved`: with movements in some of the patterns; `filtered`: with steps that have a filter of their own) */
+export function randomSong(seed: number, big = false, fine = false, bent = false, moved = false, filtered = false): TrkSong {
   let a = seed * 0x9e3779b1 | 0;
   const rnd = () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const n = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1)), yes = (p: number) => rnd() < p, of = <T>(x: readonly T[]): T => x[n(0, x.length - 1)];
@@ -95,6 +95,7 @@ export function randomSong(seed: number, big = false, fine = false, bent = false
     for (let v = 0; v < 3; v++) patterns.push({ name: '', rows: Array.from({ length: fine ? 200 : 105 }, (_, k) => { const i = Math.floor(k / 5) * 3 + v; return k % 5 || i >= instruments.length ? {} : { note: 30 + i, ins: i + 1, cmd: 0, arg: 0 }; }) as typeof patterns[number]['rows'] });
     scenes.unshift({ rows: fine ? 200 : 105, cells: Array.from({ length: sids * 3 + 1 }, (_, v) => (v < sids * 3 ? { pattern: patterns.length - 3 + (v + (v > 2 ? 1 : 0)) % 3, transpose: 0 } : null)) });
   }
+  if (filtered) for (const i of instruments) { if (yes(0.6)) i.filter.use = of(['own', 'own', 'join']); for (const s of i.steps as { filter?: number }[]) if (yes(0.4)) s.filter = n(1, 7); }
   if (moved) for (const p of patterns as { rows: unknown[]; moves?: unknown }[]) if (yes(0.6)) p.moves = randomMoves(rnd, p.rows.length, kinds);
   return tidySong({
     title: `Random ${seed}`, author: 'A machine', sids, address2: of([0xd420, 0xd420, 0xd500, 0xde00, 0xd440, 0xd7e0, 0xdf20]), clock: of(['pal', 'ntsc']), models: [of([6581, 8580]), of([6581, 8580])],

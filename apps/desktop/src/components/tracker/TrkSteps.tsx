@@ -1,15 +1,18 @@
 /* An instrument's steps (SidTracker, spec 10.10): a block for each on the time the note lasts, as wide as it is long and
  * as high as its pitch, with its waveform under it. A block is dragged up and down for the pitch and by its right edge
- * for the length; the row of waveforms is painted; the flag says which step it goes on from after the last. */
+ * for the length; the row of waveforms is painted; the flag says which step it goes on from after the last. A step with a
+ * filter of its own has its letter over it. */
 import React, { useEffect, useRef, useState } from 'react';
-import { NOTE_MAX, noteName, STEPS_MAX, trkRemoveStep, trkSetStepFrames, trkSetStepLoop, trkSetStepPitch, trkSetStepWave, type TrkInstrument } from '@mimir/core';
-import { CHORDS, chordOf, chordSteps, clamp, copyStep, hex, nextWave, pickWave, pitchText, setStepFixed, stepHeight, stepPlaces, stepRange, timeText, waveKind, waveName, WAVES } from '../../lib/tracker-draw';
+import { NOTE_MAX, noteName, STEPS_MAX, trkRemoveStep, trkSetStepFilter, trkSetStepFrames, trkSetStepLoop, trkSetStepPitch, trkSetStepWave, type TrkInstrument } from '@mimir/core';
+import { CHORDS, chordOf, chordSteps, clamp, copyStep, hex, nextWave, pickWave, pitchText, setStepFixed, STEP_FILTERS, stepFilter, stepHeight, stepPlaces, stepRange, timeText, waveKind, waveName, WAVES } from '../../lib/tracker-draw';
 import { trkColour, trkUi } from '../../lib/tracker-ui';
 import { cx } from '../../lib/util';
 import { Icon } from '../../lib/icons';
 import { Chip, dragFrom, Handle, keepFocus, LoopFlag, Plot, useLive, voiceOf, WaveGlyph, type EditIns } from './TrkHandles';
 
 const LEAST = 13, LEFT = 40, TAIL = 40;
+/** what the filter lets through while a step lasts, to choose in a menu */
+const filterItems = (i: TrkInstrument, k: number, change: EditIns) => STEP_FILTERS.map(f => ({ label: f.name, checked: (i.steps[k].filter ?? 0) === f.v, run: () => change('Filter of a step', x => trkSetStepFilter(x, k, f.v)) }));
 
 interface Props { i: TrkInstrument; ins: number; step: number; setStep: (n: number) => void; change: EditIns; channels: number; base: number; fps: number }
 export function TrkSteps({ i, ins, step, setStep, change, channels, base, fps }: Props) {
@@ -37,6 +40,7 @@ export function TrkSteps({ i, ins, step, setStep, change, channels, base, fps }:
     trkUi.menu(x, y, [
       ...WAVES.map(w => ({ label: w.name, checked: (s.wave & 0xf0) === w.bit, run: () => wave(k, pickWave(s.wave, w.bit, false)) })), { sep: true as const },
       { label: s.abs ? 'Go with the note played' : 'A note of its own', run: () => change('Fixed note', q => setStepFixed(q, k, !s.abs, base)) },
+      ...(i.filter.use === 'off' ? [] : [{ label: 'Filter', children: filterItems(i, k, change) }]),
       { label: 'Copy after it', icon: 'copy' as const, run: () => { change('Copy a step', q => copyStep(q, k)); setStep(k + 1); } },
       ...(n > 1 ? [{ label: 'Remove', key: 'Del', icon: 'trash' as const, run: () => remove(k) }] : []),
     ]);
@@ -66,10 +70,11 @@ export function TrkSteps({ i, ins, step, setStep, change, channels, base, fps }:
                 {after}
                 <g ref={blocks}>
                   {steps.map((s, k) => {
-                    const bx = x(k), bw = x(k + 1) - bx, by = y(stepHeight(s, base)), kind = `wk-${waveKind(s.wave)}`, long = `${s.frames} frame${s.frames > 1 ? 's' : ''}`;
+                    const bx = x(k), bw = x(k + 1) - bx, by = y(stepHeight(s, base)), kind = `wk-${waveKind(s.wave)}`, own = stepFilter(i, s), long = `${s.frames} frame${s.frames > 1 ? 's' : ''}${own.v ? `, ${own.name.toLowerCase()}` : ''}`;
                     return (
                       <g key={k} className={cx('trk-dstep', kind, k === step && 'on')}>
                         <rect className="column" x={bx} y={top - 10} width={bw} height={cells - top + 10} />
+                        {own.v > 0 && <text className="trk-t filter" x={bx + bw / 2} y={top + 3} textAnchor="middle">{own.sign.length * 6 < bw ? own.sign : '•'}</text>}
                         <Handle id={`s${k}`} x={bx + bw / 2} y={by} way="y" tab={k === step} className="block" name={`Step ${k + 1} of ${n}: ${waveName(s.wave)}, ${long}. Pitch`} value={s.pitch}
                           text={s.abs ? `${pitchText(s)}, always` : s.pitch ? `${pitchText(s)} semitones` : 'The note itself'} code={`${waveName(s.wave)}, ${long}`} onPick={() => setStep(k)} menu={menu(k)}
                           title={`Step ${k + 1}: ${waveName(s.wave)}, ${long}. Drag up and down: its pitch. Keys: ↑ ↓ (Shift: an octave), ← → the step beside it, Shift+← → its length, Delete`}
@@ -133,9 +138,10 @@ export function TrkSteps({ i, ins, step, setStep, change, channels, base, fps }:
 /** the keys go to a step of the panel a button is in, when it has been drawn */
 const toStep = (e: React.MouseEvent, k: number) => { const p = e.currentTarget.closest('.trk-panel'); requestAnimationFrame(() => p?.querySelector<SVGGElement>(`[data-h="s${k}"]`)?.focus({ preventScroll: true })); };
 export function StepTools({ i, step, setStep, change, base }: { i: TrkInstrument; step: number; setStep: (n: number) => void; change: EditIns; base: number }) {
-  const s = i.steps[step], n = i.steps.length;
+  const s = i.steps[step], n = i.steps.length, own = stepFilter(i, s);
   return (
     <>
+      {i.filter.use !== 'off' && <Chip on={own.v > 0} aria-label={`Filter of this step: ${own.name}`} title="What the filter lets through while this step lasts, as a frame of band-pass in a drum over a bass with low-pass. Else it is as the filter is set" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); trkUi.menu(r.left, r.bottom + 2, filterItems(i, step, change)); }}>{own.v ? `Filter ${own.sign}` : 'Filter'}</Chip>}
       <Chip on={s.abs} title="Fixed: this step has a note of its own whatever is played, as a drum's have. Else its pitch goes with the note" onClick={() => change('Fixed note', x => setStepFixed(x, step, !s.abs, base))}>Fixed</Chip>
       <button className="icon-btn trk-mini" title="A copy of this step after it" aria-label="Copy this step after it" disabled={n >= STEPS_MAX} onClick={e => { change('Copy a step', x => copyStep(x, step)); setStep(step + 1); toStep(e, step + 1); }}><Icon name="plus" size={14} /></button>
       <button className="icon-btn trk-mini" title="Remove this step (Delete)" aria-label="Remove this step" disabled={n < 2} onClick={e => { change('Remove a step', x => trkRemoveStep(x, step)); const to = Math.max(0, Math.min(step, n - 2)); setStep(to); toStep(e, to); }}><Icon name="trash" size={13} /></button>

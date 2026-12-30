@@ -170,6 +170,7 @@ svg.plays .trk-line.wave { opacity: 0.5; }
 .trk-dstep.now .cellbox { stroke: var(--now); stroke-width: 1.5; }
 .trk-dstep .pitch { fill: var(--fg-2); font: 10.5px var(--font-code); pointer-events: none; }
 .trk-dstep.on .pitch { fill: var(--fg); }
+.trk-dstep .filter { fill: var(--fg-2); font-weight: 600; }
 .trk-dstep .grip { fill: none; stroke: var(--editor); stroke-width: 1.5; stroke-linecap: round; opacity: 0; }
 .trk-dstep.on .grip, .trk-dstep .edge:is(:hover, :focus, .held) .grip { opacity: 0.9; }
 .trk-dstep .edge:is(:hover, :focus, .held) .hit { fill: var(--ink); opacity: 0.35; }

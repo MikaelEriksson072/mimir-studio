@@ -97,6 +97,7 @@ export const MCP_TRACKER_TOOLS: readonly McpTool[] = [
               frames: { type: 'integer', description: `How long, 1-${STEP_FRAMES_MAX} (50 a second)` },
               wave: { type: ['string', 'integer'], description: '"tri", "saw", "pulse", "noise" or "none", with "+sync", "+ring", "+test", "+off" (the gate let go) after it; or $d404\'s value, "$41"' },
               pitch: { type: ['integer', 'string'], description: 'Semitones from the note (-48 to 48), or a note it always has, as a drum ("C-3")' },
+              filter: { type: 'string', enum: [...TRK_MODES], description: 'What the filter lets through while the step lasts, for an instrument that goes through it ("band" for a frame of a drum over a bass with "low"). Left out or "off": as filter.mode has it' },
             }),
           },
           step_loop: { type: 'integer', description: 'The number of the step it goes on from after the last (from 1; 0 or left out: the last is held)' },
@@ -196,6 +197,7 @@ function insText(i: TrkInstrument): string {
     some(waves, 4), i.steps.length > 1 ? `${i.steps.length} steps${i.stepLoop >= 0 ? ' that go round' : ''}` : '',
     `ADSR ${i.ad >> 4} ${i.ad & 15} ${i.sr >> 4} ${i.sr & 15}`, i.restart === 'hard' ? '' : i.restart, i.vibrato.speed && i.vibrato.depth ? 'vibrato' : '', trkBends(i) ? 'pitch curve' : '',
     f.use === 'off' ? '' : f.use === 'join' ? 'through the filter' : `filter ${TRK_MODES[f.mode & 7]}`,
+    f.use !== 'off' && i.steps.some(x => x.filter) ? `${some([...new Set(i.steps.flatMap(x => (x.filter ? [TRK_MODES[x.filter & 7]] : [])))], 3)} in some steps` : '',
   ].filter(Boolean).join(', ');
 }
 const songSeconds = (s: TrkSong): number => trkRowFrames(s, s.scenes.length - 1).reduce((n, f) => n + f.reduce((a, b) => a + b, 0), 0) * trkFrame(s) / trkClock(s);

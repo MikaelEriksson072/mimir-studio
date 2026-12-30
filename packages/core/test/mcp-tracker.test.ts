@@ -81,7 +81,7 @@ describe('an instrument as an object', () => {
     const back = (i: ReturnType<typeof newInstrument>) => { const wrong: string[] = [], r = trkInstrumentOf(JSON.parse(JSON.stringify(trkInstrumentForm(i))), newInstrument(), w => wrong.push(w)); expect(wrong, i.name).toEqual([]); return r; };
     for (const i of [...TRK_PRESETS.map(p => p.instrument), ...trkDemoSong().instruments]) expect(back(i)).toEqual(i);
     const n = fc.integer({ min: 0, max: 255 }), points = fc.record({ points: fc.array(fc.record({ t: fc.integer({ min: 0, max: 3000 }), v: fc.integer({ min: -2000, max: 4095 }) }), { maxLength: 24 }), loop: fc.integer({ min: -1, max: 24 }) });
-    fc.assert(fc.property(fc.record({ ad: n, sr: n, restart: fc.constantFrom('hard', 'soft', 'legato'), test: fc.boolean(), steps: fc.array(fc.record({ frames: n, wave: n, pitch: fc.integer({ min: -48, max: 95 }), abs: fc.boolean() }), { maxLength: 64 }), stepLoop: fc.integer({ min: -1, max: 64 }), pulse: points, pulseGoesOn: fc.boolean(),
+    fc.assert(fc.property(fc.record({ ad: n, sr: n, restart: fc.constantFrom('hard', 'soft', 'legato'), test: fc.boolean(), steps: fc.array(fc.record({ frames: n, wave: n, pitch: fc.integer({ min: -48, max: 95 }), abs: fc.boolean(), filter: fc.integer({ min: 0, max: 7 }) }), { maxLength: 64 }), stepLoop: fc.integer({ min: -1, max: 64 }), pulse: points, pulseGoesOn: fc.boolean(),
       vibrato: fc.record({ speed: n, depth: n, delay: n }), tune: fc.integer({ min: -15, max: 15 }), bend: points, filter: fc.record({ use: fc.constantFrom('off', 'own', 'join'), mode: fc.integer({ min: 0, max: 7 }), resonance: n, cutoff: points }) }), x => { const i = tidyInstrument({ name: 'Any', ...x }); expect(back(i)).toEqual(i); }));
   });
   it('is changed only where the object says', () => {
@@ -92,6 +92,14 @@ describe('an instrument as an object', () => {
     const f = trkInstrumentOf({ filter: { cutoff: 900 }, bend: { points: [[0, -2], [6, 0.5]] }, steps: [{ wave: 'noise', pitch: 'C-6' }, { frames: 3, pitch: '-12' }], step_loop: 2 }, newInstrument(), w => wrong.push(w));
     expect(wrong).toEqual([]);
     expect(f).toMatchObject({ filter: { use: 'own', cutoff: { points: [{ t: 0, v: 900 }] } }, bend: { points: [{ t: 0, v: -64 }, { t: 6, v: 16 }], loop: -1 }, steps: [{ frames: 1, wave: 0x81, pitch: 72, abs: true }, { frames: 3, wave: 0x41, pitch: -12, abs: false }], stepLoop: 1 });
+  });
+  it('has a filter for a step where the object gives one', () => {
+    const wrong: string[] = [], i = trkInstrumentOf({ filter: { mode: 'low' }, steps: [{ wave: 'pulse', filter: 'off' }, { wave: 'noise', filter: 'band' }, { wave: 'pulse', filter: 'low+high' }, {}] }, newInstrument(), w => wrong.push(w));
+    expect(wrong).toEqual([]);
+    expect(i.steps.map(s => s.filter)).toEqual([undefined, 2, 5, undefined]);
+    expect(trkInstrumentForm(i).steps.map(s => s.filter)).toEqual([undefined, 'band', 'low+high', undefined]);
+    trkInstrumentOf({ steps: [{ filter: 'notch' }, { filter: 2 }] }, newInstrument(), w => wrong.push(w));
+    expect(wrong.map(w => w.split(':')[0])).toEqual(['steps 1.filter', 'steps 2.filter']);
   });
   it('says each thing that is out of its range, and brings none in quietly', () => {
     const wrong: string[] = [];

@@ -165,7 +165,7 @@ describe('a song with movements', () => {
     const file = songText(songWith(undefined));
     expect(JSON.parse(file).version).toBe(1);
     expect(file).not.toContain('moves');
-    expect(() => readSong(file.replace('"version": 1', '"version": 3'))).toThrow('up to 2');
+    expect(() => readSong(file.replace('"version": 1', '"version": 4'))).toThrow('up to 3');
   });
 
   it('is put right: nothing outside of the pattern, over another one or out of its range', () => {

@@ -23,7 +23,7 @@
  * the speed and the volume are those that the scene has where the part begins.
  */
 import { ROW_PARTS, TRK_MOVE_ENDS, trkMoveAt, trkMoveResonance, trkMoveValue, type TrkMove, type TrkMoveKind, type TrkMoves } from './moves';
-import { CMD, LATE_MAX, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkBends, trkFrequencies, trkShared, trkSpanIn, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkSpan, type TrkStep } from './song';
+import { CMD, LATE_MAX, NOTE_MAX, NOTE_NONE, NOTE_OFF, trkBends, trkFrequencies, trkShared, trkSpanIn, trkStepFilter, type TrkCell, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong, type TrkSpan, type TrkStep } from './song';
 
 /** the frames before a row its notes are read, and the gate let go for a new one */
 export const RESTART_FRAMES = 2;
@@ -205,6 +205,8 @@ export class TrkEngine {
   private readonly res = new Uint8Array(2);
   private readonly mod = new Uint8Array(2);
   private readonly route = new Uint8Array(2);
+  /** what each voice's step has the filter let through (0: it does not say it) */
+  private readonly through = new Uint8Array(6);
   // the channels (the samples' is the last)
   private readonly next: TrkRow[] = Array.from({ length: 7 }, () => NO_ROW);
   private readonly nextTr = new Int8Array(7);
@@ -442,7 +444,7 @@ export class TrkEngine {
       }
       if (a.vibrato !== b.vibrato && !this.vibSet[v]) { this.vibSpeed[v] = b.vibrato.speed; this.vibBy[v] = this.vibratoStep(this.base[v], b.vibrato.depth); this.vibrate(v); }
       if (a.tune !== b.tune) this.retune(v, b);
-      if (b.filter.use !== a.filter.use) this.filterFor(v, i, b);
+      if (b.filter.use !== a.filter.use) { this.through[v] = trkStepFilter(b, b.steps[this.step[v]]); this.filterFor(v, i, b); }
     }
     for (let k = 0; k < CURVES; k++) {
       const a = was.instruments[this.of[k] - 1], i = this.of[k] = to(this.of[k]), b = this.s.instruments[i - 1];
@@ -472,7 +474,7 @@ export class TrkEngine {
   /** everything silent, the place kept */
   private reset(): void {
     for (const a of [this.base, this.gate, this.first, this.ad, this.sr, this.adsrSet, this.step, this.stepLeft, this.wave, this.pitch, this.abs, this.forced, this.slide, this.slideHow, this.slideBy,
-      this.vibBy, this.vib, this.vibSpeed, this.vibLeft, this.vibDown, this.vibWait, this.vibSet, this.cut, this.tune, this.lag, this.lateTr, this.val, this.add, this.left, this.seg, this.of, this.age, this.res, this.mod, this.route, this.nextTr, this.glides, this.held, this.skip, this.letGo, this.mine, this.rang, this.by, this.wide]) a.fill(0);
+      this.vibBy, this.vib, this.vibSpeed, this.vibLeft, this.vibDown, this.vibWait, this.vibSet, this.cut, this.tune, this.lag, this.lateTr, this.val, this.add, this.left, this.seg, this.of, this.age, this.res, this.mod, this.route, this.through, this.nextTr, this.glides, this.held, this.skip, this.letGo, this.mine, this.rang, this.by, this.wide]) a.fill(0);
     this.cur.fill(1); this.pick.fill(1); this.next.fill(NO_ROW); this.late.fill(NO_ROW); this.now.fill(null); this.coming.fill(null); this.born.fill(null); this.hand.length = 0; this.past = [];
     this.digi = { sample: -1, note: 49, serial: this.digi.serial + 1 }; this.digiCut = 0; this.digiCur = 1;
     this.speed = [this.s.speed[0], this.s.speed[1]]; this.volume = this.s.volume;
@@ -671,7 +673,7 @@ export class TrkEngine {
     for (let s = 0; s < this.s.sids; s++) {
       // (held by hand, or else by a movement; and then turned from there, each thing by the one or by the other)
       const r = this.regs[s], k = 6 + s, { filter: f, cutoff: c, resonance: e } = this.movedFilter[s], t = this.knobs, sw: TrkSweep | null = this.sweep ?? (f && { cutoff: trkMoveValue(f.m, f.t), resonance: trkMoveResonance(f.m, f.t), mode: f.m.mode ?? 1, voices: f.m.voices ?? 63 });
-      let cut = sw ? sw.cutoff << 5 : this.val[k], res = sw ? sw.resonance : this.res[s], mode = sw ? sw.mode : this.mod[s], route = sw ? (sw.voices >> (s * 3)) & 7 : this.route[s];
+      let cut = sw ? sw.cutoff << 5 : this.val[k], res = sw ? sw.resonance : this.res[s], mode = sw ? sw.mode : this.lets(s), route = sw ? (sw.voices >> (s * 3)) & 7 : this.route[s];
       const by = this.isTurned('cutoff') ? t.cutoff : c ? trkMoveValue(c.m, c.t) : 0, more = this.isTurned('resonance') ? t.resonance : e ? trkMoveValue(e.m, e.t) : 0;
       if (by || more) {
         const through = t.cutoff || t.resonance ? t : { mode: (c ?? e)!.m.mode ?? 1, voices: (c ?? e)!.m.voices ?? 63 };
@@ -759,11 +761,17 @@ export class TrkEngine {
     this.vibrate(v);
     this.filterFor(v, n, i);
   }
+  /** what a SID's filter lets through: as a step has it, the last voice's that has one that says it, or else as it is set */
+  private lets(s: number): number { const t = this.through, v = s * 3; return t[v + 2] || t[v + 1] || t[v] || this.mod[s]; }
   private filterFor(v: number, n: number, i: TrkInstrument): void {
     const s = (v / 3) | 0, bit = 1 << (v % 3), k = 6 + s;
     if (i.filter.use === 'off') { this.route[s] &= ~bit; return; }
     this.route[s] |= bit;
-    if (i.filter.use === 'own') { this.res[s] = i.filter.resonance; this.mod[s] = i.filter.mode; this.of[k] = n; this.age[k] = 0; this.load(k, i.filter.cutoff, 0); }
+    if (i.filter.use !== 'own') return;
+    this.res[s] = i.filter.resonance; this.mod[s] = i.filter.mode; this.of[k] = n; this.age[k] = 0; this.load(k, i.filter.cutoff, 0);
+    // (the filter follows this note now: a step the other voices hold says nothing of it any more. One that lasts so many
+    // frames does for as long)
+    for (let x = s * 3; x < s * 3 + 3; x++) if (x !== v && !this.stepLeft[x] && !this.first[x]) this.through[x] = 0;
   }
   private command(v: number, r: TrkRow): void {
     const a = r.arg, s = (v / 3) | 0, k = 6 + s;
@@ -825,7 +833,7 @@ export class TrkEngine {
   }
   private loadStep(v: number, i: TrkInstrument, n: number): void {
     const s: TrkStep = i.steps[n];
-    this.step[v] = n; this.wave[v] = s.wave; this.pitch[v] = s.pitch; this.abs[v] = s.abs ? 1 : 0;
+    this.step[v] = n; this.wave[v] = s.wave; this.pitch[v] = s.pitch; this.abs[v] = s.abs ? 1 : 0; this.through[v] = trkStepFilter(i, s);
     this.stepLeft[v] = n === i.steps.length - 1 && i.stepLoop < 0 ? 0 : s.frames;
     this.retune(v, i);
   }

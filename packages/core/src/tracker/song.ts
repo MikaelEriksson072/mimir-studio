@@ -14,9 +14,9 @@ import type { SidModel } from '../c64/sid-chip';
 import { trkMovesText, trkReadMoves, trkTidyMoves, type TrkMoves } from './moves';
 
 export const TRK_FORMAT = 'mimir-sidtracker';
-/** the newest version of a song's file. The second has movements in its patterns (moves.ts); a song without any is written
- *  as the first, which every SidTracker reads */
-export const TRK_VERSION = 2;
+/** the newest version of a song's file. The second has movements in its patterns (moves.ts), the third steps with a filter
+ *  of their own; a song with neither is written as the first, which every SidTracker reads */
+export const TRK_VERSION = 3;
 /** the extension of a song's file, and of an instrument's */
 export const TRK_EXT = '.mtrk';
 export const TRK_INS_EXT = '.mins';
@@ -71,8 +71,10 @@ export interface TrkRow { note: number; ins: number; cmd: number; arg: number }
 export interface TrkPattern { name: string; rows: TrkRow[]; moves?: TrkMoves }
 
 /** A part of an instrument's sound: a waveform and a pitch, for so many frames. `pitch`: semitones from the note, or
- *  with `abs` a note of its own (0-95, C-0 to B-7), as a drum has. */
-export interface TrkStep { frames: number; wave: number; pitch: number; abs: boolean }
+ *  with `abs` a note of its own (0-95, C-0 to B-7), as a drum has. `filter`: what the filter lets through while the step
+ *  lasts, whatever it does else (1 low, 2 band, 4 high; not there: as it is), as a drum has a frame of band pass over a
+ *  bass with low pass. It counts for an instrument that goes through the filter. */
+export interface TrkStep { frames: number; wave: number; pitch: number; abs: boolean; filter?: number }
 /** a handle of a curve: the frame it is at (the first at 0) and its value */
 export interface TrkPoint { t: number; v: number }
 /** A curve through its handles, straight between two of them. `loop`: the handle it goes on from when it gets to the
@@ -234,6 +236,8 @@ export function newSong(): TrkSong {
 
 /** the instrument's pitch curve goes from the note */
 export const trkBends = (i: { bend: TrkCurve }): boolean => i.bend.points.some(p => p.v !== 0);
+/** what the filter lets through in a step of an instrument, 0: the step does not say it */
+export const trkStepFilter = (i: Pick<TrkInstrument, 'filter'>, s: TrkStep): number => (i.filter.use === 'off' ? 0 : s.filter ?? 0);
 /** the frames of an instrument's steps before they go round or are held */
 export const stepFrames = (steps: readonly TrkStep[]): number => steps.reduce((n, s) => n + s.frames, 0);
 /** a curve's value at a frame, as its handles draw it (the engine's own is within a step of it) */
@@ -299,8 +303,8 @@ export function tidyCurve(v: unknown, max: number, or: number, min = 0): TrkCurv
 export function tidyInstrument(v: unknown): TrkInstrument {
   const i = rec(v), vib = rec(i.vibrato), f = rec(i.filter);
   const steps = list(i.steps).slice(0, STEPS_MAX).map(rec).map(s => {
-    const abs = s.abs === true;
-    return { frames: int(s.frames, 1, STEP_FRAMES_MAX, 1), wave: int(s.wave, 0, 255, 0x41), pitch: abs ? int(s.pitch, 0, 95, 48) : int(s.pitch, -48, 48, 0), abs };
+    const abs = s.abs === true, filter = int(s.filter, 0, 7, 0);
+    return { frames: int(s.frames, 1, STEP_FRAMES_MAX, 1), wave: int(s.wave, 0, 255, 0x41), pitch: abs ? int(s.pitch, 0, 95, 48) : int(s.pitch, -48, 48, 0), abs, ...(filter ? { filter } : {}) };
   });
   if (!steps.length) steps.push({ frames: 1, wave: 0x41, pitch: 0, abs: false });
   return {
@@ -379,7 +383,7 @@ function from64(v: unknown): Int8Array {
 /** A song as its file's text: JSON, a pattern's rows as they are read in the editor, a sample's bytes in base64. */
 export function songText(s: TrkSong): string {
   const file = {
-    ...s, version: s.patterns.some(p => p.moves) ? TRK_VERSION : 1,
+    ...s, version: s.instruments.some(i => i.steps.some(x => x.filter)) ? TRK_VERSION : s.patterns.some(p => p.moves) ? 2 : 1,
     samples: s.samples.map(x => ({ ...x, pcm: to64(x.pcm) })),
     // (the empty rows at a pattern's end are its length alone)
     patterns: s.patterns.map(p => { let n = p.rows.length; while (n && isEmptyRow(p.rows[n - 1])) n--; return { name: p.name, length: p.rows.length, rows: p.rows.slice(0, n).map(rowText), ...(p.moves ? { moves: trkMovesText(p.moves) } : {}) }; }),

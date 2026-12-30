@@ -17,6 +17,7 @@ import { trkHeard, trkLoudness, trkPlayedRises } from './import-levels';
 import { trkRowGrid, type TrkRowGrid } from './import-rows';
 import { trkBendsOf, trkSwayFrom } from './import-bend';
 import { trkCutoffOf, trkCutoffsApart } from './import-cutoff';
+import { FILTER_LOOK, trkFilteredSteps, trkFilterFrames, trkFilterKinds } from './import-filter';
 import { trkPulseHolds, trkPulseOf, trkPulseSplit } from './import-pulse';
 import { trkWriteSlide } from './import-slide';
 import { shared, trkAbove, trkByChance, trkDepth, trkEarly, trkLate, trkLevels, trkPlayedSteps, trkGates, trkSortNotes, trkTuning, trkVoiceNotes, type TrkHeardNote, type TrkKind, type TrkVoiceTrace } from './import-voice';
@@ -633,6 +634,7 @@ function repair(w: Work): Uint8Array[] {
   attempt(() => stays(w, now, envelopes(w)));
   attempt(() => ends(w));
   attempt(() => filterRows(w, now));
+  now = filterSteps(w, now);
   attempt(() => stays(w, now, hushes(w, now)));
   attempt(() => pulses(w));
   return now;
@@ -1039,6 +1041,37 @@ function filterRows(w: Work, now: Uint8Array[]): number {
     }
   });
   return k;
+}
+/** Frames of an instrument's notes in which the filter has another kind than the rows give it, as a drum that is heard for
+ *  a frame through band pass over a bass with low pass: its steps say it there. Each instrument has it only where fewer
+ *  frames are wrong so. What comes back is what the song then plays. */
+function filterSteps(w: Work, now: Uint8Array[]): Uint8Array[] {
+  const from = w.rows[0], n = Math.min(now.length, w.voices[0].n - from), kindIn = (x: Uint8Array[], s: number, t: number) => (x[t][s * 25 + 0x18] >> 4) & 7;
+  // where something is heard through each filter, in the tune
+  const heard = w.filter.map((f, s) => { const h = new Uint8Array(n); for (let t = 0; t < n; t++) for (let v = s * 3; v < s * 3 + 3; v++) if (f.mode[t + from] && w.voices[v].route[t + from] && w.voices[v].level[t + from] > 0) h[t] = 1; return h; });
+  /** the frames of a note that it can say something of */
+  const each = (note: TrkHeardNote, f: (t: number, age: number, s: number) => void) => { const s = (note.voice / 3) | 0; for (let t = Math.max(0, note.from - from); t < Math.min(n, note.end - from, note.from - from + FILTER_LOOK); t++) if (heard[s][t]) f(t, t + from - note.from, s); };
+  const wrong = (k: TrkKind, x: Uint8Array[]): number => { let c = 0; for (const y of k.notes) each(y, (t, _, s) => { if (kindIn(x, s, t) !== w.filter[s].mode[t + from]) c++; }); return c; };
+  const changed: { k: TrkKind; steps: TrkInstrument['steps']; stepLoop: number; before: number }[] = [];
+  for (const k of w.kinds) {
+    if (!k.notes.length || k.ins.filter.use === 'off') continue;
+    const frames = trkFilterFrames();
+    for (const y of k.notes) each(y, (t, age, s) => { const m = w.filter[s].mode[t + from]; (kindIn(now, s, t) === m ? frames[age].right : frames[age].gain)[m]++; });
+    const kinds = trkFilterKinds(frames), made = kinds && trkFilteredSteps(k.ins, kinds);
+    if (!made) continue;
+    changed.push({ k, steps: k.ins.steps, stepLoop: k.ins.stepLoop, before: wrong(k, now) });
+    Object.assign(k.ins, made);
+  }
+  if (!changed.length) return now;
+  let next = record(straight(w), w.count);
+  // (two that are heard at once may each say another kind: one whose frames are no nearer for it goes back)
+  for (let round = 0; round < 3; round++) {
+    const worse = changed.filter(c => c.k.ins.steps !== c.steps && wrong(c.k, next) >= c.before);
+    if (!worse.length) break;
+    for (const c of worse) Object.assign(c.k.ins, { steps: c.steps, stepLoop: c.stepLoop });
+    next = record(straight(w), w.count);
+  }
+  return next;
 }
 /** the pulse widths that are held by a command of the note's own */
 function pulses(w: Work): number {

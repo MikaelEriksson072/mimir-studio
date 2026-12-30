@@ -32,7 +32,7 @@ import { CMD, LATE_MAX, noteName, trkFrequencies } from './song';
 import { THIN, TRK_SWING } from './engine';
 import { LANE } from './export-moves';
 import { TRK_MOVE_KINDS, trkIsFilterMove, type TrkMoveKind } from './moves';
-import { FILTER_JOIN, INS, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_BEND, TRK_PLAYER_MORE, TRK_PLAYER_MOVES, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, trkBendBytes, trkCutoffBytes, trkPulseBytes, type TrkTables } from './export-tables';
+import { FILTER_JOIN, INS, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_BEND, TRK_PLAYER_MORE, TRK_PLAYER_MOVES, TRK_PLAYER_PARTS, TRK_PLAYER_STEP_FILTERS, TRK_PLAYER_VERSION, trkBendBytes, trkCutoffBytes, trkPulseBytes, type TrkTables } from './export-tables';
 
 /** a program around the player: a .sid that starts its own interrupts, or a PRG with its text on the screen */
 export type TrkShell = 'none' | 'rsid' | 'prg';
@@ -86,7 +86,7 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
   ];
   const perVoice: [string, string][] = [
     ['note', 'the note'], ['gate', '$ff, or $fe with the gate let go'], ...(u.filter ? [['bit', 'the voice\'s bit of $d417']] as [string, string][] : []),
-    ['stepLeft', 'frames left of the step (0: held)'], ['stepNext', 'the step after it'], ['wave', 'its waveform'], ['pitch', 'its pitch'],
+    ['stepLeft', 'frames left of the step (0: held)'], ['stepNext', 'the step after it'], ['wave', 'its waveform'], ['pitch', 'its pitch'], ...(u.stepFilters ? [['through', 'what it has the filter let through (0: it does not say it)']] as [string, string][] : []),
     ['pulseLeft', 'frames left of the pulse curve\'s segment (0: held)'], ['pulseNext', 'the segment after it'], ['pulseFrac', 'the pulse width, four bits under it'], ['pulseLo', ''], ['pulseHi', ''],
     ['pulseAddF', 'what is added to it each frame'], ['pulseAddL', ''], ['pulseAddH', ''],
     ...(u.goesOn ? [['pulseOf', 'the instrument whose curve it is']] as [string, string][] : []),
@@ -181,7 +181,7 @@ export function trkSource(t: TrkTables, o: TrkSourceOptions): string {
 * = ${hex(o.at)} "SidTracker player"
         jmp init
         jmp ${o.port ? 'playBanked' : 'play'}
-        .byte $4d,$53,$54,$52,$4b,${moves ? TRK_PLAYER_MOVES : u.bend ? TRK_PLAYER_BEND : more ? TRK_PLAYER_MORE : inParts ? TRK_PLAYER_PARTS : TRK_PLAYER_VERSION}     // MSTRK and the version: Mimir reads the song back from here
+        .byte $4d,$53,$54,$52,$4b,${u.stepFilters ? TRK_PLAYER_STEP_FILTERS : moves ? TRK_PLAYER_MOVES : u.bend ? TRK_PLAYER_BEND : more ? TRK_PLAYER_MORE : inParts ? TRK_PLAYER_PARTS : TRK_PLAYER_VERSION}     // MSTRK and the version: Mimir reads the song back from here
         .word about
 `);
   if (digi) nmi();
@@ -585,7 +585,7 @@ bothDone:`, TO_FIRST);
         sta ${label} + $16
         lda ${of('Route')}
         sta ${label} + $17
-        lda ${of('Mode')}`);
+        ${sweeps ? `lda ${of('Mode')}` : lets(at, x, label === 'SID' ? '' : '2')}`);
       if (digi && x === 0) {
         if (u.filter) add(`
         sta nmiModeA + 1                // a sample keeps the filter's bits as they are now
@@ -843,6 +843,12 @@ ${sid(3)}
         lda zp
 ${sid(2)}`);
   }
+  /** what a SID's filter lets through, `x` its first voice's index: as a step has it, the last voice's that has one that
+   *  says it, or else as it is set */
+  function lets(at: string, x: number, n: string): string {
+    if (!u.stepFilters) return `lda mode${at}`;
+    return `lda through + ${x + 14}              // what it lets through: as a voice's step has it, the last one's\n${[7, 0].map(v => `        bne lets${n}\n        lda through + ${x + v}`).join('\n')}\n        bne lets${n}\n        lda mode${at}                    // or else as it is set\nlets${n}:`;
+  }
   /** the filter of a SID, whose first voice has the number `voice`: the song's, or held, and with what is moved of it */
   function swept(at: string, voice: number): void {
     const n = voice ? '2' : '', [F, C, R] = (['filter', 'cutoff', 'resonance'] as const).map(lane);
@@ -863,7 +869,7 @@ ${sid(2)}`);
         sta nowHi
         lda route${at}
         sta nowRoute
-        lda mode${at}
+        ${lets(at, voice ? X2 : 0, n)}
         sta nowMode`);
     if (F >= 0) add(...(C >= 0 || R >= 0 ? [`
         lda #0
@@ -1423,7 +1429,9 @@ soundTest:`);
         sta stepNext,x
         tay
         lda stepPitch,y
-        sta pitch,x`);
+        sta pitch,x${u.stepFilters ? `
+        lda stepThrough,y
+        sta through,x` : ''}`);
     add(`
         lda #$09
         sta wave,x`);
@@ -1504,7 +1512,12 @@ soundPulse:`);
         pla
         tay
         dey
-        jsr cutLoad
+        jsr cutLoad${u.stepFilters ? `
+        ${two ? 'ldy zp + 1\n        lda through,y' : 'lda through,x'}                   // the filter follows this note now: a step the other voices
+        pha                             // hold says nothing of it any more
+${[0, 7, 14].map((d, k) => `${k ? '!:' : '  '}      lda stepLeft${d ? ` + ${d}` : ''}${F}\n        bne !+\n        sta through${d ? ` + ${d}` : ''}${F}`).join('\n')}
+!:      pla
+        sta through,${two ? 'y' : 'x'}` : ''}
 soundJoin:
         lda route${F}
         ora zp
@@ -1799,7 +1812,9 @@ stepLoad:                               // voice X: step Y of the instruments
         lda ${n('stepFrames')},y
         sta stepLeft,x
         lda ${n('stepThen')},y
-        sta stepNext,x
+        sta stepNext,x${u.stepFilters ? `
+        lda ${n('stepThrough')},y
+        sta through,x` : ''}
         rts`);
     }
     add('', 'pulseLoad:                              // voice X: segment Y of the pulse curves', ...byPart('pulseLoad', 'pulsePart,x', pulseParts));
@@ -2648,6 +2663,7 @@ start:  sei
 // ---- the steps of all instruments${k ? `, table ${k + 1}` : ''}`);
       rows(n('stepWave'), steps.map(s => s.wave), 'the waveform'); rows(n('stepPitch'), steps.map(s => s.pitch), 'semitones from the note, or from $80 on a note of its own');
       rows(n('stepFrames'), steps.map(s => s.left), 'its frames, 0: it is held'); rows(n('stepThen'), steps.map(s => s.next), 'the step after it');
+      if (u.stepFilters) rows(n('stepThrough'), steps.map(s => s.through << 4), 'what the filter lets through while it lasts, 0: as it is set');
     });
     for (const [label, parts, bytes, what] of [['pulseSeg', t.pulses, trkPulseBytes, 'pulse width'], ...(u.filter ? [['cutSeg', t.cutoffs, trkCutoffBytes, 'cutoff'] as const] : []), ...(u.bend ? [['bendSeg', t.bends, trkBendBytes, 'pitch'] as const] : [])] as const) parts.forEach((segs, k) => {
       const b = segs.map(bytes), n = (end: string) => part(label + end, k);
@@ -2709,7 +2725,7 @@ about:  .byte ${(two ? 1 : 0) | (song.clock === 'ntsc' ? 2 : 0) | (u.vibrato ? 4
         .byte ${song.speed[0]}, ${song.speed[1]}, ${song.volume}, ${song.beat}, ${song.bar}
         .byte ${I.length}, ${t.steps[0].length}, ${t.pulses[0].length}, ${t.cutoffs[0].length}, ${t.patterns.length}, ${t.samples.length}
         .word ${hex(song.address2)}, insAd, stepWave, pulseSegLo, ${u.filter ? 'cutSegLo' : '0'}, orderLo, patternLo, ${digi ? 'smpLo' : '0'}`);
-    if (more || u.bend || moves) add(`        .byte ${(inParts ? MORE.parts : 0) | (u.tune ? MORE.tune : 0) | (moves && u.bend ? MORE.bend : 0)}`);
+    if (more || u.bend || moves || u.stepFilters) add(`        .byte ${(inParts ? MORE.parts : 0) | (u.tune ? MORE.tune : 0) | ((moves || u.stepFilters) && u.bend ? MORE.bend : 0)}`);
     if (inParts) {
       // the tables after the first: how many, and the length and the place of each
       for (const [label, parts] of [['stepWave', t.steps], ['pulseSegLo', t.pulses], ['cutSegLo', t.cutoffs]] as const) {
@@ -2721,6 +2737,7 @@ about:  .byte ${(two ? 1 : 0) | (song.clock === 'ntsc' ? 2 : 0) | (u.vibrato ? 4
     if (u.bend) add(`        .byte ${t.bends[0].length}`, '        .word bendSegLo', `        .byte ${bendParts - 1}`, ...t.bends.flatMap((p, k) => (k ? [`        .byte ${p.length}`, `        .word ${part('bendSegLo', k)}`] : [])));
     // the movements: which kinds the lanes have, a bit each, how many streams there are, and where
     if (moves) add(`        .byte ${u.moves.reduce((n, k) => n | (1 << TRK_MOVE_KINDS.indexOf(k)), 0)}, ${t.moves.length}`, '        .word streamLo');
+    else if (u.stepFilters) add('        .byte 0');
     add('playerEnd:');
   }
 }

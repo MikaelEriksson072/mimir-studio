@@ -9843,6 +9843,15 @@ Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fö
   arpeggiot), en **pulsbreddskurva**, en **tonhöjdskurva** och en **cutoffkurva** med handtag och en flagga dit kurvan går
   tillbaka, resonans och filterläge, vibrato, finstämning (`tune`, −15–15 trettioandradelar av halvtonen vid den tonhöjd som ljuder, också i varje steg och där ett glid slutar), och hur noten börjar (*Hard*: envelopen töms två rutor före, *Soft*, *Legato*,
   och testbiten den första rutan). Ett instrument på en rad utan not gäller nästa not; den som ljuder behåller sitt.
+- **Ett steg kan ha ett eget filterläge** (`TrkStep.filter`, 2026-12-30; användaren: "Rätta filtret i IK+ så att det byter
+  i enstaka rutor"): vad filtret släpper igenom medan steget varar, vad det än gör annars (1 lågt, 2 band, 4 högt, eller
+  flera; utan: som filtret är inställt). En trumma kan så ha en ruta bandpass över en bas med lågpass. Bara läget är
+  stegets; brytfrekvens, resonans och vilka röster som går genom filtret är som förut. Det gäller instrument som går genom
+  filtret (*Own* eller *Join*). Säger flera röster något samtidigt gäller den sista röstens, och ett steg som hålls
+  släpper sitt när en annan rösts not med *Own* börjar; ett steg som räknar rutor har dem alltid. I panelen *Steps* väljs
+  det med knappen *Filter*, som finns när instrumentet går genom filtret, eller med högerklick på steget, och ett steg som
+  har det har sin bokstav (L, B, H) överst. En låt med sådana steg har filversion 3, och andra är skrivna som förut. En
+  AI-klient (13.11) skriver `"filter": "band"` på steget.
 - **Tonhöjdskurvan** (`bend`, 2026-12-25; användaren valde *Rita tonhöjden*) säger hur långt tonen är från stegets medan
   noten låter: trumman som faller, noten som nås underifrån, ett vibrato av egen form. Talen är trettioandradelar av en
   halvton, −1536–1536 (fyra oktaver åt vardera hållet), med högst 24 handtag som de andra kurvorna. Varje not börjar den
@@ -10356,6 +10365,8 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   i de låtar som använder dem, och versionen 3 med en byte som säger vilka av dem (`TRK_PLAYER_MORE`). En låt med
   tonhöjdskurvor har versionen 4 (`TRK_PLAYER_BEND`) och kurvornas delar i egna tabeller, som kan bli flera de också. En
   kurva som rör sig kostar omkring 450 cykler (sju rasterrader) per röst och ruta, en som står stilla nästan inget.
+  Steg med eget filterläge ger versionen 6 (`TRK_PLAYER_STEP_FILTERS`) och en kolumn till i stegtabellen; låtar utan
+  sådana blir samma fil som förut, byte för byte (964 slumpade låtar jämförda med exporten före ändringen).
 - **.sid** (`c64/psid.ts`): skrivs som PSID version 2, version 3 med två SID:ar, och som RSID med samplingar, med
   klocka och modeller. Läses i version 1–4 med upp till tre SID:ar, NTSC och CIA-fart; det gäller också SID-spelaren
   (8.6). Exporten finns också som `.prg`, `.asm`, `.wav`, till biblioteket (10.6) och till en C64 Ultimate (13.2i).
@@ -10385,7 +10396,15 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   tonerna klinga ut i sekunder. En ton som bara släpps med en kort release är inte avbruten. Sätts frekvensen till 0 med gaten
   på är ett anslag i de sista tre rutorna före det ingen not, om rösten har andra. The Last Ninja 1 har allt detta.
   Filtrets läge på en rad är det som flest av radens rutor har, och resonansen den mittersta av dem de har (`usualFilter`): IK+ har bandpass i en ruta per
-  slag och annars lågpass, och en rad som tog den rutans lät av fel filter rakt igenom. Den rutan själv kan en låt inte säga.
+  slag och annars lågpass, och en rad som tog den rutans lät av fel filter rakt igenom. Den rutan själv ligger i
+  instrumentets steg (`import-filter.ts`, `filterSteps`, 2026-12-30): när raderna fått sina kommandon jämförs låten med
+  inspelningen i de 48 första rutorna av varje instruments toner, och där filtret har ett annat läge i fler av tonerna än
+  det är rätt i får steget det, delat om det behövs. Minst tre rutor ska bli rätt, och ett instrument vars rutor inte
+  blir fler rätt får tillbaka sina steg. Första rutan av en ton har den brytfrekvens den har i låten när den är densamma i
+  fyra av fem toner (`FIRST` i `import-cutoff.ts`); förut togs andra rutans, och IK+:s trumma öppnade filtret en ruta för
+  tidigt. I IK+ gick rutorna med fel läge från 734 till 0 av 3 316 och de med fel brytfrekvens från 458 till 51. På 218
+  av arkivets låtar gick rutorna med fel läge från 33 418 till 6 365 av 746 192 (4,5 till 0,9 %), utan att det blev fler i
+  någon, och `.sid`-filen är i snitt 2,7 % större.
   Kommandot skrivs i en röst som inte ligger före radens sista not med eget filter, för den noten skulle ta tillbaka det.
   En spelare som hoppar över en ruta då och då (IK+ ungefär var 115:e) ger en rad som är en ruta längre, aldrig mer (`HOLD` i
   `trkRowGrid`), och raderna runt den behåller sin längd. Där spelaren tystar en ton med vågformen eller testbiten fast
@@ -10407,7 +10426,7 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   finns ingen får tonen den envelop som passar bäst utan (`turns`). En sen not kan inte ha något annat kommando: släpps den i sin
   egen rad gör dess instrument det (`trkGates`), och tonen före den klipps från raden innan (`ends`). I *time-goes-running* var stämma 3 annars nästan tyst i flera sekunder: rutorna som är för svaga mot
   SID-spelaren gick från 1040 till 252 av 26 700. På 209 av låtarna gick rutor över 6 dB för svaga från 2,5 till 1,4 % och för starka
-  från 0,7 till 0,3 %. Kort filterryck (läget i tre rutor) kan en låt ännu inte säga.
+  från 0,7 till 0,3 %.
   **Tonhöjdskurvorna** (`import-bend.ts`, `trkBendsOf`, 2026-12-25) kommer sist, när stegen är satta i hela halvtoner och
   vibratot är funnet. Instrumentets toner läggs på varandra, och kurvan går genom den mittersta av deras tonhöjder i varje
   ruta med så få handtag som räcker: ett handtag kostar som 0,6 rutor med fel ton (eller en tusendel av rutorna instrumentet
@@ -10499,7 +10518,7 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   stämma 1 från 0,19 till 0,02 halvtoner. En låt har i snitt 52 instrument (44 förut) och är 9,0 kB som `.sid` (7,5
   förut), och den tyngsta rutan tar 46 rasterrader i snitt och högst 103. Rambo skrivs ned på 1,2 s (0,4 förut) och
   The Last Ninja 1 på 4,1 (3,6 förut). Kvar är det som en låt inte kan säga: ett svep av pulsbredden över flera
-  instrument, två anslag i samma rad och en annan sorts filter i enstaka rutor.
+  instrument och två anslag i samma rad.
   Det är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
 - **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
   inget; det som hjul och rattar gör blir rörelser, inte kommandon i raderna, och farten och volymen skrivs inte; en

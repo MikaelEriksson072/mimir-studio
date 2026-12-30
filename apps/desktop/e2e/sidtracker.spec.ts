@@ -418,6 +418,48 @@ test('an instrument gets a pitch curve: a ready shape, moved by its handle, whic
   });
 });
 
+test('a step of an instrument has a filter of its own while it lasts, chosen by a button or the right one, which the song keeps', async ({ workDir, app, page }) => {
+  await openTracker(page);
+  const steps = page.getByRole('region', { name: 'Steps', exact: true }), filter = page.getByRole('region', { name: 'Filter', exact: true }), undo = bar(page).getByRole('button', { name: /^Undo/ });
+  const button = steps.getByRole('button', { name: /^Filter of this step: / }), sign = steps.locator('.trk-dstep .filter'), block = (n: number) => steps.getByRole('slider', { name: new RegExp(`^Step ${n} of 2: .*Pitch$`) });
+  const item = (name: string) => page.getByRole('menuitemcheckbox', { name, exact: true });
+
+  await test.step('there is nothing to choose while the instrument goes past the filter', async () => {
+    await steps.getByRole('button', { name: 'Copy this step after it' }).click();
+    await expect(block(2)).toBeVisible();
+    await expect(button).toHaveCount(0);
+    await filter.getByRole('button', { name: 'Own', exact: true }).click();
+    await expect(button).toHaveAccessibleName('Filter of this step: As the filter is set');
+  });
+
+  await test.step('the button gives the step band-pass, and the step its letter', async () => {
+    await block(1).click();
+    await button.click();
+    await item('Band-pass').click();
+    await expect(button).toHaveAccessibleName('Filter of this step: Band-pass');
+    await expect(sign).toHaveText(['B']);
+    await expect(block(1)).toHaveAccessibleName(/, band-pass\. Pitch$/);
+    await expect(undo).toHaveAccessibleName('Undo: Filter of a step');
+  });
+
+  await test.step('the right button on the other has the same, and takes it away', async () => {
+    const choose = async (name: string) => { await block(2).click({ button: 'right' }); await page.getByRole('menuitem', { name: 'Filter', exact: true }).hover(); await item(name).click(); };
+    await choose('Low and high');
+    await expect(sign).toHaveText(['B', 'LH']);
+    await choose('As the filter is set');
+    await expect(sign).toHaveText(['B']);
+  });
+
+  await test.step('the song has it when it is saved', async () => {
+    const file = join(workDir, 'band.mtrk');
+    await stubDialogs(app, { save: file });
+    await fromTrkFile(page, /^Save\b(?! as)/);
+    await expect.poll(() => existsSync(file)).toBe(true);
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as { version: number; instruments: { steps: { filter?: number }[] }[] };
+    expect([saved.version, saved.instruments[0].steps.map(s => s.filter)]).toEqual([3, [2, undefined]]);
+  });
+});
+
 /** where a place of the piano roll's grid is in the window: so many rows into the scene, on the line of a note */
 const rollPlace = (page: Page, row: number, note: number) => page.locator('.trk-rv-grid').evaluate((el, [r, n]) => {
   const box = el.getBoundingClientRect(), s = getComputedStyle(el), px = parseFloat(s.getPropertyValue('--px')), h = parseFloat(s.getPropertyValue('--h'));

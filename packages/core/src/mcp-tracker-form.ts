@@ -148,7 +148,7 @@ export interface TrkCurveForm { points: [number, number][]; loop: number }
 export interface TrkInstrumentForm {
   name: string; attack: number; decay: number; sustain: number; release: number;
   restart: string; test: boolean;
-  steps: { frames: number; wave: string; pitch: number | string }[]; step_loop: number;
+  steps: { frames: number; wave: string; pitch: number | string; filter?: string }[]; step_loop: number;
   pulse: TrkCurveForm; pulse_goes_on: boolean;
   vibrato: { speed: number; depth: number; delay: number }; tune: number; bend: TrkCurveForm;
   filter: { use: string; mode: string; resonance: number; cutoff: TrkCurveForm };
@@ -158,7 +158,7 @@ const curveForm = (c: TrkCurve, by = 1): TrkCurveForm => ({ points: c.points.map
 export function trkInstrumentForm(i: TrkInstrument): TrkInstrumentForm {
   return {
     name: i.name, attack: i.ad >> 4, decay: i.ad & 15, sustain: i.sr >> 4, release: i.sr & 15, restart: i.restart, test: i.test,
-    steps: i.steps.map(s => ({ frames: s.frames, wave: trkWaveText(s.wave), pitch: s.abs ? noteName(s.pitch + 1) : s.pitch })), step_loop: i.stepLoop + 1,
+    steps: i.steps.map(s => ({ frames: s.frames, wave: trkWaveText(s.wave), pitch: s.abs ? noteName(s.pitch + 1) : s.pitch, ...(s.filter ? { filter: TRK_MODES[s.filter & 7] } : {}) })), step_loop: i.stepLoop + 1,
     pulse: curveForm(i.pulse), pulse_goes_on: i.pulseGoesOn, vibrato: { ...i.vibrato }, tune: i.tune, bend: curveForm(i.bend, 32),
     filter: { use: i.filter.use, mode: TRK_MODES[i.filter.mode & 7], resonance: i.filter.resonance, cutoff: curveForm(i.filter.cutoff) },
   };
@@ -240,10 +240,11 @@ export function trkInstrumentOf(o: Record<string, unknown>, was: TrkInstrument, 
       steps = list.map((x, i) => {
         const s = rec(x), where = `steps ${i + 1}`;
         if (!s) { wrong(`${where}: {"frames", "wave", "pitch"}`); return { frames: 1, wave: 0x41, pitch: 0, abs: false }; }
-        known(s, ['frames', 'wave', 'pitch'], where, wrong);
+        known(s, ['frames', 'wave', 'pitch', 'filter'], where, wrong);
         const wave = trkWaveOf(s.wave ?? 'pulse');
         if (wave === null) wrong(`${where}.wave: tri, saw, pulse, noise or none, with +sync, +ring, +test or +off (the gate let go) after it, or the register as "$41" (${shown(s.wave)} given)`);
-        return { frames: trkWhole(s.frames, 1, STEP_FRAMES_MAX, 1, `${where}.frames`, wrong), wave: wave ?? 0x41, ...pitchOf(s.pitch, where, wrong) };
+        const filter = TRK_MODES.indexOf(word(s.filter, TRK_MODES, 'off', `${where}.filter`));
+        return { frames: trkWhole(s.frames, 1, STEP_FRAMES_MAX, 1, `${where}.frames`, wrong), wave: wave ?? 0x41, ...pitchOf(s.pitch, where, wrong), ...(filter ? { filter } : {}) };
       });
       stepLoop = -1;
     }

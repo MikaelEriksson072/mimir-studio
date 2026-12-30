@@ -3,7 +3,7 @@
  * c64/sid-chip.ts has them: the waveforms put together as it does, the envelope's rates and its bent decay, the
  * filter's response. No DOM here; every change gives a new object and leaves what it did not change as it was. */
 import {
-  BEND_MAX, CUTOFF_MAX, NOTE_MAX, noteName, POINTS_MAX, PULSE_MAX, SEGMENT_FRAMES_MAX, STEPS_MAX, trkAddPoint, trkClock, trkFrame, trkInsertStep, trkSetStepPitch, trkShapeCurve, trkStepsFromChord, WAVE,
+  BEND_MAX, CUTOFF_MAX, NOTE_MAX, noteName, POINTS_MAX, PULSE_MAX, SEGMENT_FRAMES_MAX, STEPS_MAX, trkAddPoint, trkClock, trkFrame, trkInsertStep, trkSetStepPitch, trkShapeCurve, trkStepFilter, trkStepsFromChord, WAVE,
   type SidModel, type TrkCurve, type TrkInstrument, type TrkShape, type TrkStep,
 } from '@mimir/core';
 
@@ -308,6 +308,13 @@ export function setStepFixed(i: TrkInstrument, n: number, abs: boolean, base: nu
   const s = i.steps[n];
   return !s || s.abs === abs ? i : trkSetStepPitch(i, n, abs ? s.pitch + base : s.pitch - base, abs);
 }
+/** what the filter can let through while a step lasts (trkSetStepFilter), and the sign the step has for it */
+export const STEP_FILTERS: readonly { v: number; name: string; sign: string }[] = [
+  { v: 0, name: 'As the filter is set', sign: '' }, { v: 1, name: 'Low-pass', sign: 'L' }, { v: 2, name: 'Band-pass', sign: 'B' }, { v: 4, name: 'High-pass', sign: 'H' },
+  { v: 3, name: 'Low and band', sign: 'LB' }, { v: 5, name: 'Low and high', sign: 'LH' }, { v: 6, name: 'Band and high', sign: 'BH' }, { v: 7, name: 'All three', sign: 'LBH' },
+];
+/** the one a step of an instrument has: the first when the instrument goes past the filter, whatever the step says */
+export const stepFilter = (i: TrkInstrument, s: TrkStep): (typeof STEP_FILTERS)[number] => STEP_FILTERS.find(f => f.v === trkStepFilter(i, s)) ?? STEP_FILTERS[0];
 /** a copy of a step after it */
 export const copyStep = (i: TrkInstrument, n: number): TrkInstrument => (i.steps[n] ? trkInsertStep(i, n + 1, i.steps[n]) : i);
 

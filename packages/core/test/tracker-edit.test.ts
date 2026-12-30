@@ -399,6 +399,20 @@ describe('curves and steps', () => {
       expect(tidyCurve(c, max, 0, min)).toEqual(c); if (kind !== 'flat') expect(c.points[c.points.length - 1].t).toBe(Math.max(1, Math.min(5000, n)));
     }));
   });
+  it('have steps with a filter of their own, which the song\'s file keeps', () => {
+    const i = { ...newInstrument(), steps: E.trkStepsFromChord([0, 4, 7], 2, 0x21), stepLoop: 1 }, b = E.trkSetStepFilter(i, 1, 2);
+    expect(b.steps).toEqual([i.steps[0], { ...i.steps[1], filter: 2 }, i.steps[2]]);
+    expect(E.trkSetStepFilter(b, 1, 2)).toBe(b); expect(E.trkSetStepFilter(i, 1, 0)).toBe(i); expect(E.trkSetStepFilter(b, 1, 0)).toEqual(i); expect(E.trkSetStepFilter(i, 9, 2)).toBe(i);
+    // it goes with the step
+    expect(E.trkSetStepPitch(E.trkSetStepWave(E.trkSetStepFrames(b, 1, 5), 1, 0x81), 1, 3).steps[1]).toEqual({ frames: 5, wave: 0x81, pitch: 3, abs: false, filter: 2 });
+    expect(E.trkMoveStep(b, 1, 0).steps[0].filter).toBe(2); expect(E.trkInsertStep(b, 2, b.steps[1]).steps.map(s => s.filter ?? 0)).toEqual([0, 2, 2, 0]);
+    // a song without any is written as it was before there were such steps
+    const s = newSong(), of = (x: typeof i) => ({ ...s, instruments: [x] });
+    expect(JSON.parse(songText(of(i))).version).toBe(1); expect(songText(of(i))).not.toContain('"filter": 2');
+    expect(JSON.parse(songText(of(b))).version).toBe(3); expect(readSong(songText(of(b)))).toEqual(tidySong(of(b))); expect(readSong(songText(of(b))).instruments[0].steps).toEqual(b.steps);
+    // what a file has that is no kind of filter is left out
+    expect(tidyInstrument({ ...i, steps: [0, 7, 8, -1, 'band', null, 2.4].map(filter => ({ ...i.steps[0], filter })) }).steps.map(x => x.filter)).toEqual([undefined, 7, 7, undefined, undefined, undefined, 2]);
+  });
   it('have steps that are changed, moved and taken out, the loop with them', () => {
     const i = { ...newInstrument(), steps: E.trkStepsFromChord([0, 4, 7], 2, 0x21), stepLoop: 1 }, pitch = (x: typeof i) => x.steps[x.stepLoop]?.pitch;
     expect(pitch(E.trkInsertStep(i, 0))).toBe(4); expect(pitch(E.trkMoveStep(i, 1, 2))).toBe(4); expect(pitch(E.trkMoveStep(i, 0, 2))).toBe(4); expect(pitch(E.trkRemoveStep(i, 0))).toBe(4); expect(pitch(E.trkRemoveStep(i, 1))).toBe(7);

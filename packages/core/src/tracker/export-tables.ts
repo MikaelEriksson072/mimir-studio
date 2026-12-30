@@ -18,14 +18,17 @@
  */
 import { trkLaneFrames, trkMoveStream, trkSongTimes, type TrkLaneFrames } from './export-moves';
 import { TRK_MOVE_KINDS, trkIsFilterMove, type TrkMoveKind } from './moves';
-import { BEND_MAX, CMD, isEmptyRow, NOTE_MAX, NOTE_OFF, sampleNibbles, samplePeriod, SPEED_MIN, trkBends, trkClock, trkVoices, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong } from './song';
+import { BEND_MAX, CMD, isEmptyRow, NOTE_MAX, NOTE_OFF, sampleNibbles, samplePeriod, SPEED_MIN, trkBends, trkClock, trkStepFilter, trkVoices, type TrkCurve, type TrkInstrument, type TrkRow, type TrkSong } from './song';
 
 /** the version of the player's tables, after its signature: the second when steps or curves are in more tables than one,
  *  the third when a song has late notes, instruments with fine tuning, or more than 63 of them (`MORE`: which), the fourth
- *  when instruments have a pitch curve (it may have all of that too), the fifth when patterns have movements (and that) */
-export const TRK_PLAYER_VERSION = 1, TRK_PLAYER_PARTS = 2, TRK_PLAYER_MORE = 3, TRK_PLAYER_BEND = 4, TRK_PLAYER_MOVES = 5;
-/** what the versions from the third on say they have: more tables than one, the instruments' fine tuning, and (the fifth)
- *  their pitch curves */
+ *  when instruments have a pitch curve (it may have all of that too), the fifth when patterns have movements (and that),
+ *  the sixth when steps have a filter of their own (and any of that) */
+export const TRK_PLAYER_VERSION = 1, TRK_PLAYER_PARTS = 2, TRK_PLAYER_MORE = 3, TRK_PLAYER_BEND = 4, TRK_PLAYER_MOVES = 5, TRK_PLAYER_STEP_FILTERS = 6;
+/** the newest of them */
+export const TRK_PLAYER_NEWEST = TRK_PLAYER_STEP_FILTERS;
+/** what the versions from the third on say they have: more tables than one, the instruments' fine tuning, and (from the
+ *  fifth on) their pitch curves */
 export const MORE = { parts: 1, tune: 2, bend: 4 } as const;
 /** the steps, the pulse width's segments, the cutoff's and the pitch's that a table has room for: an instrument's filter is
  *  its segment and one, and two values of that are taken (its pitch curve too, and one) */
@@ -52,7 +55,8 @@ export const FILTER_OFF = 0, FILTER_JOIN = 0xff;
 /** a row of a channel's order list */
 export interface TrkOrderEntry { pattern: number; transpose: number; repeat: number }
 export interface TrkOrder { entries: TrkOrderEntry[]; loop: number }
-export interface TrkTableStep { wave: number; pitch: number; left: number; next: number; of: string }
+/** (`through`: what the filter lets through while it lasts, 0: it does not say it) */
+export interface TrkTableStep { wave: number; pitch: number; left: number; next: number; through: number; of: string }
 /** a segment of a curve: its value at the start, what is added each frame, its frames (0: held) and what comes after it */
 export interface TrkTableSegment { value: number; add: number; left: number; next: number; of: string }
 export interface TrkTableInstrument {
@@ -87,6 +91,8 @@ export interface TrkPlayerUses {
   goesOn: boolean; legato: boolean; plainStart: boolean;
   /** notes that start after their row does, instruments with fine tuning, with a pitch curve, with a number over 63 */
   late: boolean; tune: boolean; bend: boolean; manyIns: boolean;
+  /** steps that say what the filter lets through */
+  stepFilters: boolean;
   /** a row may be three frames long: the frame a pattern's end is looked for in is not there */
   quick: boolean;
   /** what the patterns have moved: the player has a lane for each of these */
@@ -276,7 +282,7 @@ export function trkCompile(song: TrkSong): TrkTables {
   const smpOf = new Map([...usedSamples].sort((a, b) => a - b).map((n, i) => [n, i + 1]));
 
   // ---- the patterns
-  const uses: TrkPlayerUses = { vibrato: false, vibratoCmd: false, slide: false, updown: false, glide: false, filter: false, forced: false, cut: false, goesOn: false, legato: false, plainStart: false, late: false, tune: false, bend: false, manyIns: insOf.size > PACK.insMax, quick: song.speed.includes(SPEED_MIN), moves: kinds, commands: 0, sampleCommands: 0 };
+  const uses: TrkPlayerUses = { vibrato: false, vibratoCmd: false, slide: false, updown: false, glide: false, filter: false, forced: false, cut: false, goesOn: false, legato: false, plainStart: false, late: false, tune: false, bend: false, stepFilters: false, manyIns: insOf.size > PACK.insMax, quick: song.speed.includes(SPEED_MIN), moves: kinds, commands: 0, sampleCommands: 0 };
   const patterns = raws.map(p => {
     for (const r of p.rows) if (r.cmd) {
       if (p.sample) uses.sampleCommands |= 1 << r.cmd; else uses.commands |= 1 << r.cmd;
@@ -303,13 +309,15 @@ export function trkCompile(song: TrkSong): TrkTables {
     return { part, at: parts[part].length };
   };
   const addSteps = (i: TrkInstrument): Place => {
-    const key = JSON.stringify([i.steps, i.stepLoop]), was = stepsAt.get(key);
+    // (what a step says of the filter counts where the instrument goes through it)
+    const through = i.steps.map(s => trkStepFilter(i, s)), filtered = through.some(x => x), key = JSON.stringify([i.steps.map(s => [s.frames, s.wave, s.pitch, s.abs]), i.stepLoop, filtered ? through : 0]), was = stepsAt.get(key);
+    if (filtered) uses.stepFilters = true;
     if (was !== undefined) return was;
     const place = roomFor(i.steps.length, steps, STEPS_ROOM), at = place.at, last = i.steps.length - 1;
     i.steps.forEach((s, k) => {
       const held = k === last && i.stepLoop < 0;
       // (a step that is held has its frames where the next one's number is not needed)
-      steps[place.part].push({ wave: s.wave, pitch: s.abs ? 0x80 | s.pitch : s.pitch & 0x7f, left: held ? 0 : s.frames, next: held ? s.frames : k === last ? at + i.stepLoop : at + k + 1, of: i.name });
+      steps[place.part].push({ wave: s.wave, pitch: s.abs ? 0x80 | s.pitch : s.pitch & 0x7f, left: held ? 0 : s.frames, next: held ? s.frames : k === last ? at + i.stepLoop : at + k + 1, through: through[k], of: i.name });
     });
     stepsAt.set(key, place);
     return place;

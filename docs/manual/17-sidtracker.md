@@ -809,6 +809,9 @@ is how a C64 plays a chord on one voice, or a drum with a click before its tone.
 - **Chord**: **Maj**, **Min**, **7**, **m7**, **Sus**, **5th** and **Oct** lay out a chord: the voice plays its notes in
   turn, so fast that they sound together.
 - **Fixed** gives a step a note of its own, whatever you play. Drums use it.
+- **Filter** is there when the instrument goes through the [filter](#filter). It chooses what the filter lets through while
+  this step lasts, one frame if you like: **Low-pass**, **Band-pass**, **High-pass** or several. The step then has the
+  letter **L**, **B** or **H** at the top. **As the filter is set** takes it away. The right button on a step has the same.
 - **+** copies the step, the bin removes it. An instrument has up to 64.
 
 ### Pulse width and the filter's cutoff
@@ -838,6 +841,9 @@ Let one instrument at a time have **Own**: with two, the one that started its no
 At the right is what the filter lets through at this moment. Drag **Resonance** sideways for more or less of a peak at
 the cutoff. **Low** keeps the deep tones, **High** the bright ones, **Band** what is between; several can be on. The
 6581's filter is darker than the 8580's at the same setting, so choose the SID's model first.
+
+One [step](#steps) can have another kind than the rest of the sound, as a drum with a frame of **Band** over a bass with
+**Low**.
 
 ### Pitch curve
 

@@ -939,20 +939,31 @@ describe('a .sid as a song', () => {
     expect(loud).toBeGreaterThan(2); expect(soft).toBeGreaterThan(loud);
   });
 
-  it('the filter keeps its kind where the player has another one for a frame of each beat (as IK+ does)', () => {
-    // low pass, and band pass in the second frame of each row, over rows of six frames and then rows of three
+  it('the filter has another kind for a frame of each beat where the player has it (as IK+ does)', () => {
+    // low pass, and band pass in the second frame of each note, over rows of six frames and then rows of three; the cutoff
+    // is opened with it, and the first frame of a note has it as it was closed before
     const kick: Sound = (age, note, left) => ({ note, wave: 0x40 | gate(left), ad: 0x09, sr: 0xc8 });
     for (const lens of [[6], [3], [4, 3]]) {
       const rows = up(BASS, 12), regs = registers([{ sound: chord, rows: CHORDS }, { sound: kick, rows }], lens), n = regs.length / 25;
-      const starts = [0]; for (let r = 0; r < rows.length; r++) starts.push(starts[r] + lens[r % lens.length]);
-      for (let t = 0; t < n; t++) { regs[t * 25 + 22] = 0x60; regs[t * 25 + 23] = 0xf2; regs[t * 25 + 24] = starts.includes(t - 1) ? 0x2f : 0x1f; }
+      const open = new Set<number>();
+      for (let r = 0, t = 1; r < rows.length; t += lens[r++ % lens.length]) if (rows[r] != null) open.add(t);
+      for (let t = 0; t < n; t++) { regs[t * 25 + 22] = open.has(t) ? 0x60 : 0x04; regs[t * 25 + 23] = 0xf2; regs[t * 25 + 24] = open.has(t) ? 0x2f : 0x1f; }
       const { song } = trkImportSid(tune(regs));
       sound(song);
-      const e = new TrkEngine(song), modes: number[] = [];
-      e.play();
-      for (let t = 0; t < n; t++) { e.tick(); modes.push(e.regs[0][24] >> 4); }
-      expect(modes.slice(4).filter(m => m !== 1), `rows of ${lens}`).toEqual([]);
+      expect([...new Set(song.instruments.flatMap(i => i.steps).filter(s => s.filter).map(s => `${s.frames} ${s.filter}`))], `rows of ${lens}`).toEqual(['1 2']);
+      const e = new TrkEngine(song), other: string[] = [];
+      e.play(); e.tick(); e.tick();
+      for (let t = 0; t < n - 12; t++) { e.tick(); if (t > 2 && (e.regs[0][24] >> 4 !== regs[t * 25 + 24] >> 4 || Math.abs(e.regs[0][22] - regs[t * 25 + 22]) > 8)) other.push(`${t}: ${e.regs[0][24] >> 4} $${e.regs[0][22].toString(16)}`); }
+      expect(other, `rows of ${lens}`).toEqual([]);
     }
+  });
+
+  it('the filter keeps its kind where only a few of a sound\'s notes have another one in a frame', () => {
+    const kick: Sound = (age, note, left) => ({ note, wave: 0x40 | gate(left), ad: 0x09, sr: 0xc8 }), rows = up(BASS, 12);
+    const regs = registers([{ sound: chord, rows: CHORDS }, { sound: kick, rows }], [6]), n = regs.length / 25;
+    for (let t = 0; t < n; t++) { regs[t * 25 + 22] = 0x60; regs[t * 25 + 23] = 0xf2; regs[t * 25 + 24] = t % 96 === 1 ? 0x2f : 0x1f; }
+    const { song } = trkImportSid(tune(regs));
+    expect(song.instruments.flatMap(i => i.steps).filter(s => s.filter)).toEqual([]);
   });
 
   it('a row that lasts a frame longer now and then leaves the others as long as they were', () => {
@@ -1145,7 +1156,7 @@ describe('a .sid as a song', () => {
     expect(song.instruments.every(x => x.steps.length < 10)).toBe(true);
   });
 
-  it('a row has the kind of filter most of its frames have, whatever its resonance does and whichever voice leads the filter', () => {
+  it('a row has the kind of filter most of its frames have, whatever its resonance does and whichever voice leads the filter, and the others are in the steps', () => {
     const lead: Sound = (age, note, left) => ({ note, wave: 0x10 | gate(left), ad: 0x09, sr: 0xa9 }), pad: Sound = (age, note, left) => ({ note, wave: 0x20 | gate(left), ad: 0x09, sr: 0xa9 });
     const rows = Array.from({ length: 64 }, (_x, r) => (r % 4 ? null : 48 + [0, 3, 7, 5][(r >> 2) % 4])), pads = Array.from({ length: 64 }, (_x, r) => (r % 16 ? null : 36));
     // in each 8th row three frames of six are band and low pass, with three resonances
@@ -1154,10 +1165,19 @@ describe('a .sid as a song', () => {
     for (let t = 0; t < n; t++) { regs[t * 25 + 22] = 0x40; regs[t * 25 + 23] = ((odd(t) ? res[t % 6] : 8) << 4) | 5; regs[t * 25 + 24] = ((odd(t) ? kinds[t % 6] : 1) << 4) | 15; }
     const { song } = trkImportSid(tune(regs));
     sound(song);
-    const e = new TrkEngine(song), wrong: number[] = [];
-    e.play(); e.tick(); e.tick();
-    for (let t = 0; t < n - 12; t++) { e.tick(); if ((e.regs[0][24] >> 4) !== (odd(t) ? 3 : 1)) wrong.push(t); }
-    expect(wrong).toEqual([]);
+    const kindsOf = (s: TrkSong): number[] => {
+      const e = new TrkEngine(s), out: number[] = [];
+      e.play(); e.tick(); e.tick();
+      for (let t = 0; t < n - 12; t++) { e.tick(); out.push(e.regs[0][24] >> 4); }
+      return out;
+    };
+    const rowsOnly = { ...song, instruments: song.instruments.map(i => ({ ...i, steps: i.steps.map(({ filter: _filter, ...s }) => s) })) };
+    const rowKind = (t: number) => (odd(t) ? 3 : 1), theirs = (t: number) => (odd(t) ? kinds[t % 6] : 1);
+    expect(kindsOf(rowsOnly).flatMap((k, t) => (k === rowKind(t) ? [] : [t]))).toEqual([]);
+    // (a sound whose other notes have low pass in that frame keeps to the row's)
+    const all = kindsOf(song);
+    expect(all.flatMap((k, t) => (k === rowKind(t) || k === theirs(t) ? [] : [t]))).toEqual([]);
+    expect(all.filter((k, t) => k !== theirs(t)).length).toBeLessThan(all.filter((_k, t) => rowKind(t) !== theirs(t)).length);
   });
 
   it('a tune that breaks off is silent then, with no note more and none that dies away', () => {

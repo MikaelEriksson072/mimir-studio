@@ -34,18 +34,23 @@ function measure({ octave, eighth }: Heard): TrkMeasure {
 
 /** the frames of a note that are looked at */
 const LOOK = 3000;
+/** the first frame of the notes has a cutoff of its own when it is the same in this share of them, for all that was before */
+const FIRST = 0.8;
 /** The curve through the cutoffs of an instrument's notes, where something is heard through the filter: also another voice,
  *  for they share it. `of` has the cutoffs of a note's SID. */
 export function trkCutoffOf(notes: readonly TrkHeardNote[], voices: readonly TrkVoiceTrace[], of: (n: TrkHeardNote) => Uint16Array, model: SidModel): TrkCurve {
   const through = (n: TrkHeardNote, t: number) => { const a = n.voice - n.voice % 3; for (let v = a; v < Math.min(a + 3, voices.length); v++) if (voices[v].route[t] && voices[v].level[t]) return true; return false; };
   const l = trkLine(Math.min(LOOK, Math.max(...notes.map(n => n.len)))), heard = heardOf(model), m = measure(heard), { octave } = heard;
   let all = 0;
+  // (a middle between two of them is neither)
+  const middle = (v: number[]): number => v.sort((a, b) => a - b)[v.length >> 1];
   for (let t = 0; t < l.y.length; t++) {
-    const v: number[] = [];
-    for (const n of notes) if (t < n.len && through(n, n.from + t)) v.push(trkLate(of(n), n, t));
-    if (!v.length) continue;
-    // (a middle between two of them is neither)
-    l.w[t] = v.length; l.y[t] = v.sort((a, b) => a - b)[v.length >> 1]; all += v.length;
+    const at = notes.filter(n => t < n.len && through(n, n.from + t));
+    if (!at.length) continue;
+    l.w[t] = at.length; l.y[t] = middle(at.map(n => trkLate(of(n), n, t))); all += at.length;
+    // (what the filter still has from the note before is no part of this one, unless the notes before all leave it there:
+    // a drum that opens the filter a frame after it starts, and has closed it when the next one does)
+    if (!t) { const own = at.map(n => of(n)[n.from]), y = middle(own); if (own.filter(x => apartBy(octave, x, y) < 0.15).length >= own.length * FIRST) l.y[0] = y; }
   }
   if (!all) { l.w[0] = 1; l.y[0] = trkLate(of(notes[0]), notes[0], 0); }
   trkFill(l);

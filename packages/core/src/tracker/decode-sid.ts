@@ -10,7 +10,7 @@
  */
 import { psidTextOf } from '../c64/psid';
 import { trkFramePlaces, trkMovesOfFrames, trkReadStream, type TrkLaneFrames } from './export-moves';
-import { FILTER_JOIN, INS, LAST_HANDLE, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_BEND, TRK_PLAYER_MORE, TRK_PLAYER_MOVES, TRK_PLAYER_PARTS, TRK_PLAYER_VERSION, TRK_SIGNATURE, trkLastHandle } from './export-tables';
+import { FILTER_JOIN, INS, LAST_HANDLE, MORE, ORDER_LOOP, ORDER_REPEAT, PACK, TRK_PLAYER_BEND, TRK_PLAYER_MORE, TRK_PLAYER_MOVES, TRK_PLAYER_NEWEST, TRK_PLAYER_PARTS, TRK_PLAYER_STEP_FILTERS, TRK_PLAYER_VERSION, TRK_SIGNATURE, trkLastHandle } from './export-tables';
 import { ROW_PARTS, TRK_MOVE_KINDS, type TrkMoves } from './moves';
 import {
   BEND_MAX, CMD, newInstrument, NOTE_OFF, PATTERN_ROWS_MAX, PATTERNS_MAX, SCENE_ROWS_MAX, SCENES_MAX, SECOND_SID, tidySong, trkVoices,
@@ -45,7 +45,7 @@ function decode(sid: Uint8Array): TrkSong | null {
   const b = (a: number): number => { const i = a - load + at; need(a >= load && i < sid.length); return sid[i]; }, w = (a: number) => b(a) | (b(a + 1) << 8);
   for (let i = 0; i < TRK_SIGNATURE.length; i++) if (sid[at + 6 + i] !== TRK_SIGNATURE.charCodeAt(i)) return null;
   const version = sid[at + 11];
-  if (version < TRK_PLAYER_VERSION || version > TRK_PLAYER_MOVES) return null;
+  if (version < TRK_PLAYER_VERSION || version > TRK_PLAYER_NEWEST) return null;
 
   // ---- where all is
   let p = w(load + 12);
@@ -61,6 +61,7 @@ function decode(sid: Uint8Array): TrkSong | null {
   const bends = version === TRK_PLAYER_BEND || (more & MORE.bend) !== 0, bendTables = bends ? tables(byte(), word(), true) : [];
   // the movements: what there is a lane for, and the streams
   const lanes = version >= TRK_PLAYER_MOVES ? byte() : 0, nStream = lanes ? byte() : 0, streamAt = lanes ? word() : 0, kinds = TRK_MOVE_KINDS.filter((_, i) => (lanes >> i) & 1);
+  const stepFilters = version >= TRK_PLAYER_STEP_FILTERS;
   const sids: 1 | 2 = flags & 1 ? 2 : 1, clock = flags & 2 ? 'ntsc' : 'pal', vibrato = (flags & 4) !== 0, filter = (flags & 8) !== 0, sampleChannel = (flags & 16) !== 0, ends = (flags & 32) !== 0;
   const nv = trkVoices({ sids });
 
@@ -104,8 +105,8 @@ function decode(sid: Uint8Array): TrkSong | null {
     let k = first, stepLoop = -1;
     for (;;) {
       need(k < stepsIn);
-      const [wave, pitch, left, then] = [0, 1, 2, 3].map(c => b(stepsFrom + stepsIn * c + k)), abs = (pitch & 0x80) !== 0;
-      steps.push({ frames: left || then, wave, pitch: abs ? pitch & 0x7f : pitch >= 64 ? pitch - 128 : pitch, abs });
+      const [wave, pitch, left, then] = [0, 1, 2, 3].map(c => b(stepsFrom + stepsIn * c + k)), abs = (pitch & 0x80) !== 0, through = stepFilters ? b(stepsFrom + stepsIn * 4 + k) >> 4 : 0;
+      steps.push({ frames: left || then, wave, pitch: abs ? pitch & 0x7f : pitch >= 64 ? pitch - 128 : pitch, abs, ...(through ? { filter: through } : {}) });
       if (!left) break;
       if (then !== k + 1) { stepLoop = then - first; break; }
       k++;

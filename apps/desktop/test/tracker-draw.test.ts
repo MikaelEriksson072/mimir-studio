@@ -7,7 +7,7 @@ vi.mock('../src/lib/tracker-audio', () => ({ trkDo: vi.fn(), trkHooks: vi.fn(), 
 import { BEND_MAX, curveAt, newInstrument, tidyCurve, tidyInstrument, trkPreset, WAVE, type TrkCurve, type TrkInstrument } from '@mimir/core';
 import {
   addHandle, bendLook, bendText, CHORDS, chordOf, chordSteps, copyStep, CURVE_SHAPES, curveMax, curveMin, curvePlace, curveSpan, cutoffHz, decayAt, decayTime, envAt, envPath, envPlaces, envY, filterDb, gripStep, handValue, keyStep, keyValue, nextWave, pickWave,
-  pitchText, registerOf, resonanceGain, riseOf, setStepFixed, shapedCurve, shapeText, shiftCurve, stepPlaces, stepRange, timeText, timeTicks, valueAt, vibratoHz, vibratoSemis, waveAt, waveKind, waveName, wavePath,
+  pitchText, registerOf, resonanceGain, riseOf, setStepFixed, STEP_FILTERS, stepFilter, shapedCurve, shapeText, shiftCurve, stepPlaces, stepRange, timeText, timeTicks, valueAt, vibratoHz, vibratoSemis, waveAt, waveKind, waveName, wavePath,
 } from '../src/lib/tracker-draw';
 import { edit, editDone, editHeld, trk, undo } from '../src/store/tracker';
 
@@ -203,6 +203,13 @@ describe('the filter', () => {
 });
 
 describe('steps', () => {
+  it('have the sign of the filter they have of their own, when the instrument goes through it', () => {
+    const i = { ...newInstrument(), steps: [{ frames: 1, wave: 0x41, pitch: 0, abs: false }, { frames: 1, wave: 0x81, pitch: 0, abs: false, filter: 2 }] }, through = { ...i, filter: { ...i.filter, use: 'join' as const } };
+    expect(through.steps.map(s => stepFilter(through, s).sign)).toEqual(['', 'B']);
+    expect(i.steps.map(s => stepFilter(i, s).sign)).toEqual(['', '']);
+    expect(STEP_FILTERS.map(f => f.v).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    for (const f of STEP_FILTERS) expect(f.sign).toBe(`${f.v & 1 ? 'L' : ''}${f.v & 2 ? 'B' : ''}${f.v & 4 ? 'H' : ''}`);
+  });
   const kick = trkPreset('Kick'), lead = newInstrument();
   it('are wide enough to be taken hold of, and all inside the lane when they can be', () => {
     const p = stepPlaces(trkPreset('Explosion').steps, 300);

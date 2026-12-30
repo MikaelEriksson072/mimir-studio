@@ -189,6 +189,43 @@ describe('the 6510 player and the engine', () => {
   it('do so with more instruments than a byte of a row can say', () => {
     for (let k = 0; k < 8; k++) { const t = randomSong(7000 + k, true, true), x = check(t, 1300); expect(trkCompile(t).instruments.length).toBeGreaterThan(63); expect(x.data[11]).toBe(3); expect(x.source).toContain('byte of its own'); }
   });
+  it('let a step have a filter of its own for as long as it lasts, one frame too', () => {
+    const cutoff = { points: [{ t: 0, v: 0x300 }], loop: -1 }, own = { use: 'own' as const, mode: 1, resonance: 15, cutoff }, join = { ...own, use: 'join' as const }, off = { ...own, use: 'off' as const };
+    const step = (frames: number, wave: number, filter = 0) => ({ frames, wave, pitch: 0, abs: false, ...(filter ? { filter } : {}) });
+    const drum = [step(1, 0x01), step(1, 0x81, 2), step(4, 0x01)], held = [step(1, 0x81, 4)], round = [step(2, 0x41, 2), step(2, 0x41)];
+    const modes = (list: TrkInstrument[], voices: Record<number, string>[], more: Partial<TrkSong> = {}): string => {
+      const s = song(voices, list, { speed: [6, 6], ...more }, 4), x = check(s, 300), e = new TrkEngine(s); e.play(); e.tick(); e.tick();
+      expect(x.data[11]).toBe(list.some(i => i.filter.use !== 'off' && i.steps.some(y => y.filter)) ? 6 : 1);
+      return Array.from({ length: 24 }, () => { e.tick(); return e.regs[0][0x18] >> 4; }).join('');
+    };
+    const i = (steps: typeof drum, filter: TrkInstrument['filter'], stepLoop = -1) => ins({ test: false, steps, stepLoop, filter }), bass = i([step(1, 0x41)], own);
+    // a frame of band pass in each note; with the test bit first it comes a frame later
+    expect(modes([i(drum, own)], [{ 0: 'C-2 01 ...', 2: 'C-2 01 ...' }])).toBe('121111111111121111111111');
+    expect(modes([{ ...i(drum, own), test: true }], [{ 0: 'C-2 01 ...', 2: 'C-2 01 ...' }])).toBe('112111111111112111111111');
+    // steps that go round; over a command that says another kind
+    expect(modes([i(round, own, 0)], [{ 0: 'C-2 01 ...', 2: '--- .. AF4' }])).toBe('221122112211224422442244');
+    // a drum that goes through a bass's filter, in a voice before it and in one after
+    for (const v of [[{ 0: 'C-2 01 ...' }, { 1: 'C-2 02 ...' }], [{ 1: 'C-2 02 ...' }, { 0: 'C-2 01 ...' }]] as Record<number, string>[][]) expect(modes([bass, i(drum, join)], v)).toBe('111111121111111111111111');
+    // a step that is held says it until the filter follows a note of another voice
+    expect(modes([bass, i(held, join)], [{ 0: 'C-2 02 ...' }, { 2: 'C-2 01 ...' }])).toBe('444444444444111111111111');
+    // two notes in one row: a step that has its frames keeps them, whichever voice it is in
+    const at = (steps: typeof drum, first: boolean) => modes([bass, i(steps, join)], first ? [{ 0: 'C-2 02 ...' }, { 0: 'C-2 01 ...' }] : [{ 0: 'C-2 01 ...' }, { 0: 'C-2 02 ...' }]);
+    for (const first of [true, false]) expect(at([step(2, 0x81, 2), step(1, 0x41)], first)).toBe('221111111111111111111111');
+    expect([at(held, true), at(held, false)]).toEqual(['1'.repeat(24), '4'.repeat(24)]);
+    // an instrument that goes past the filter says nothing of it
+    expect(modes([bass, i(drum, off)], [{ 0: 'C-2 01 ...' }, { 1: 'C-2 02 ...' }])).toBe('111111111111111111111111');
+  });
+  it('do so for random songs with filters of the steps, with all else there is', () => {
+    let some = 0, moved = 0;
+    for (let k = 0; k < 60; k++) {
+      const s = randomSong(20_000 + k, k % 10 === 9, k % 2 > 0, k % 3 > 0, k % 4 > 1, true), x = trkExport(s), n = k % 10 === 9 ? 900 : 1200;
+      expect(differs(s, x, n), `song ${k}`).toBe('');
+      const back = trkFromSid(trkSidFile(s));
+      expect(back, `song ${k} read back`).not.toBeNull(); expect(unlike(s, back!, n), `song ${k} read back`).toBe('');
+      if (x.data[11] === 6) { some++; if (x.source.includes('moveFrames')) moved++; }
+    }
+    expect(some).toBeGreaterThan(25); expect(moved).toBeGreaterThan(5);
+  });
   it('start again from a song that plays, whatever was in the memory before', () => {
     for (const k of [3, 14, 35]) {
       const s = randomSong(k), x = trkExport(s), mem = new Uint8Array(0x10000).fill(0xaa); mem.set(x.data, x.load);
@@ -339,6 +376,11 @@ describe('the files', () => {
   it('keep the handles of the curves and the steps as they were drawn', () => {
     const i = ins({ steps: [{ frames: 3, wave: 0x41, pitch: -7, abs: false }, { frames: 9, wave: 0x81, pitch: 95, abs: true }], stepLoop: -1, restart: 'soft', pulse: { points: [{ t: 0, v: 100 }, { t: 200, v: 103 }, { t: 211, v: 4095 }], loop: 1 }, vibrato: { speed: 3, depth: 2, delay: 9 }, filter: { use: 'own', mode: 5, resonance: 3, cutoff: { points: [{ t: 0, v: 0 }, { t: 1, v: 2047 }, { t: 90, v: 5 }], loop: 0 } } });
     expect(trkFromSid(trkSidFile(song([{ 0: 'C-4 01 ...' }], [i])))!.instruments).toEqual([{ ...i, name: 'Instrument 1' }]);
+    // (and what the steps say of the filter, with more tables of them than one too)
+    const f = { ...i, steps: i.steps.map((s, k) => ({ ...s, filter: k + 2 })), stepLoop: 0 }, more = Array.from({ length: 5 }, (_, k) => ins({ steps: Array.from({ length: 60 }, (_x, n) => ({ frames: 1, wave: 0x41, pitch: (n + k) % 24, abs: false, ...(n === 9 ? { filter: 4 } : {}) })), filter: { ...i.filter } }));
+    expect(trkFromSid(trkSidFile(song([{ 0: 'C-4 01 ...' }], [f])))!.instruments).toEqual([{ ...f, name: 'Instrument 1' }]);
+    const all = [f, ...more], rows = Object.fromEntries(all.map((_, k) => [k, `C-4 0${k + 1} ...`]));
+    expect(trkFromSid(trkSidFile(song([rows], all)))!.instruments).toEqual(all.map((x, k) => ({ ...x, name: `Instrument ${k + 1}` })));
   });
   it('are not made of a song that does not fit', () => {
     const s = song([{ 0: 'C-4 01 ...' }], [newInstrument()]);
