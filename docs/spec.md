@@ -7122,6 +7122,17 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   dras med kanten. ✕ bredvid ⋯ vid mappens namn överst (*Close the project*, 2026-12-23, användaren: "Lägg till en knapp
   för att stänga projektet, hoppa då till start skärmen.") gör som projektmenyns *Close the project (start screen)*:
   det som inte är skrivet skrivs, projektet sparas och startskärmen visas (`toStartScreen`; `assembler.spec.ts`).
+- **Flera filer valda** (`lib/treepick.ts`, 2026-12-30). Användaren: "I assembler, låt användaren välja fler filer, för att
+  delete dom." Ctrl+klick lägger till eller tar bort en rad, Shift+klick (eller Shift+pil) tar raderna från den senast
+  klickade, Ctrl+A alla, Ctrl+mellanslag raden med fokus; Esc, ett vanligt klick och pilarna släpper valet. Det första
+  Ctrl+klicket tar med filen som visas när den var den senast klickade, som i Windows. Inget av det öppnar någon fil. En
+  vald mapp har allt i sig, och dess rader lyser också: de rader som lyser är alltid de som tas bort (filen som visas har
+  bara en kant när den inte är vald). Tas en fil ur en vald mapp är resten av mappens innehåll valt men inte mappen; en
+  mapp som ett Shift-val bara går in i tas inte med. Medan något är valt säger listans huvud *3 selected* med en papperskorg
+  och ✕ i stället för sina knappar, på samma höjd så att inga rader flyttas. Papperskorgen, Del eller högerklick → *Delete 3
+  files…* visar vad som tas bort (`AsmDeleteFiles`: filer, mappar med antal filer, huvudfilen utpekad) och frågar; det som
+  inte är skrivet skrivs först, sedan går de till papperskorgen en i taget. En som inte går att ta bort sägs, de andra tas
+  bort ändå. En ensam fils *Delete* i menyn frågar inte, som förut.
 - **Flikar över koden** för de öppna filerna (`AsmTabs` i `AsmTree.tsx`, 2026-11-24). Ett klick i listan öppnar filen i
   förhandsfliken (kursiv), som nästa klick i listan lägger en annan fil i; en dubbelklickning i listan eller på fliken, eller att
   man skriver i filen, behåller den som en egen flik (också en ny fil, *Open* i menyn och Enter i listan). Debuggern,

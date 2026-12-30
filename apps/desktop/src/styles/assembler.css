@@ -327,6 +327,10 @@
 .adb-at { color: var(--fg-3); white-space: nowrap; }
 .adb-text { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .adb-text mark { background: rgba(229, 83, 75, .28); color: inherit; border-radius: 2px; padding: 0 1px; }
+.adb-files li { display: flex; align-items: center; gap: 7px; padding: 4px 8px; min-width: 0; }
+.adb-files li .icon { flex: none; color: var(--fg-3); }
+.adb-files li .mono { min-width: 0; overflow-wrap: anywhere; }
+.adb-files li .muted { flex: none; margin-left: auto; }
 .asd-empty { margin: 4px 6px; }
 .asd-need { flex: none; margin-left: auto; padding: 0 5px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); font: 600 10.5px var(--font-code); letter-spacing: 0; }
 .asd-need.bad { background: color-mix(in srgb, var(--err) 22%, transparent); color: var(--err); }
@@ -336,6 +340,14 @@
 .asm-row:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
 .asm-row.on { background: var(--sel); color: var(--fg); }
 .asm-row.dir { color: var(--fg); }
+/* several rows chosen (Ctrl+click, Shift+click): those lit are the ones a delete takes, so the file shown, when it is
+   not one of them, has only an edge */
+/* (a Shift+click chooses rows, not the text of their names) */
+.asm-tree .asm-row:not(.asm-row-edit) { user-select: none; }
+.asm-tree.picking .asm-row.on { background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
+.asm-tree.picking .asm-row.picked { background: var(--sel); color: var(--fg); box-shadow: none; }
+.asm-tree.picking .asm-row:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.asm-picked > [role="status"] { color: var(--fg); }
 .asm-caret { flex: none; width: 11px; display: inline-flex; color: var(--fg-3); transition: transform 0.12s; }
 .asm-caret.open { transform: rotate(90deg); }
 .asm-ico { flex: none; color: var(--fg-3); }

@@ -175,6 +175,10 @@ Right-click a file or folder (or its ⋯) for its menu:
 | **Delete** (`Del`) | Moves the file to the Recycle Bin. |
 | **Show in folder**, **Copy path** | Shows it in Windows' file manager, or copies its full path. |
 
+To delete several at once, `Ctrl+click` them, or click the first and `Shift+click` the last; `Ctrl+A` selects all. A
+folder selected has everything in it. The header then says how many are selected, with a bin and a ✕ (**Select none**,
+`Esc`). The bin, `Del` or a right-click → **Delete 3 files…** lists them and asks, and they go to the Recycle Bin.
+
 What you type is written to its file half a second after the last key; `Ctrl+S` writes at once, and everything is
 written before the project or the window closes. A file changed outside Mimir (in another editor, by git) is read
 again; if it has changes of yours not yet written, they are kept. A file that is not text shows its size and **Show in

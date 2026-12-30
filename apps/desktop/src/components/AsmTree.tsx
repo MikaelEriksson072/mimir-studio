@@ -4,13 +4,15 @@
  * a click in the preview tab; AsmTabs is the row of tabs over the code). A right-click (or the ⋯ of a row) gives
  * New file, New folder, Rename, Delete, Set as main file and Show in folder; a new name is typed in the tree itself, with
  * the kinds of file under it (a source, a text file, a batch file, a makefile, a shell script: the name gets its
- * extension, or with none typed yet the kind's usual name). */
+ * extension, or with none typed yet the kind's usual name). Ctrl+click and Shift+click choose several rows, to delete
+ * them together (lib/treepick.ts). */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import { ASM_NEW_KINDS, ASM_SOURCE, asmFileKind, asmNewFileName, asmNewFilePath, type AsmNewKind } from '@mimir/core';
 import type { AsmEntry } from '../../shared/ipc';
 import { Icon } from '../lib/icons';
 import type { IconName } from '../lib/icon-paths';
 import { cx, fmtBytes } from '../lib/util';
+import { pickOf, pickRange, pickToggle } from '../lib/treepick';
 
 /** a name being typed in the tree: a new file or folder in `parent`, or `path` renamed */
 export type TreeEdit = { kind: 'file' | 'folder'; parent: string } | { kind: 'rename'; path: string };
@@ -45,6 +47,10 @@ interface AsmTreeProps {
   dirty: ReadonlySet<string>;
   problems: ReadonlyMap<string, number>;
   edit: TreeEdit | null;
+  /** the rows chosen together (Ctrl+click, Shift+click; a folder has what is in it), and Delete on them */
+  picked: ReadonlySet<string>;
+  onPick: (paths: ReadonlySet<string>) => void;
+  onDeletePicked: () => void;
   /** a file opened in the editor: in the preview tab, or (`keep`: a double-click, Enter) in a tab that stays; `side`:
    *  in the split editor (Alt+click, Ctrl+Enter) */
   onOpen: (path: string, keep?: boolean, side?: boolean) => void;
@@ -55,7 +61,7 @@ interface AsmTreeProps {
   onEdit: (name: string | null) => void;
 }
 
-export function AsmTree({ entries, expanded, shown, main, dirty, problems, edit, onOpen, onToggle, onMenu, onEdit }: AsmTreeProps) {
+export function AsmTree({ entries, expanded, shown, main, dirty, problems, edit, picked, onPick, onDeletePicked, onOpen, onToggle, onMenu, onEdit }: AsmTreeProps) {
   // what each folder holds, in the listing's order (the folders first, by name)
   const kids = useMemo(() => {
     const m = new Map<string, AsmEntry[]>();
@@ -78,18 +84,42 @@ export function AsmTree({ entries, expanded, shown, main, dirty, problems, edit,
     setDropOn(p == null ? null : e?.dir ? p : parentOf(p));
   };
   // the row shown in the editor is the one the keys move from
-  useEffect(() => { if (shown) setFocus(shown); }, [shown]);
+  // (and the one a Shift+click's range begins at)
+  const anchor = useRef<string | null>(null);
+  useEffect(() => { if (shown) { setFocus(shown); anchor.current = shown; } }, [shown]);
+
+  const unpick = () => { if (picked.size) onPick(new Set()); };
+  /** a row put to those chosen or taken from them; the first one joins the file shown when that is the row last clicked,
+   *  as in Windows (it is lit in the list as the chosen one) */
+  const toggle = (path: string) => {
+    const from = !picked.size && shown && shown !== path && focus === shown && rows.some(r => r.e.path === shown) ? new Set([shown]) : picked;
+    anchor.current = path;
+    onPick(pickToggle(from, path, entries));
+  };
+  const range = (path: string) => { anchor.current ??= focus ?? path; onPick(pickRange(rows.map(r => r.e.path), anchor.current, path)); };
+  const click = (ev: MouseEvent, e: AsmEntry) => {
+    setFocus(e.path);
+    if (ev.shiftKey) range(e.path);
+    else if (ev.ctrlKey || ev.metaKey) toggle(e.path);
+    else { unpick(); anchor.current = e.path; if (e.dir) onToggle(e.path); else onOpen(e.path, false, ev.altKey); }
+  };
 
   const menuAt = (ev: MouseEvent, e: AsmEntry | null) => { ev.preventDefault(); ev.stopPropagation(); onMenu(ev.clientX, ev.clientY, e); };
   const keys = (ev: KeyboardEvent) => {
     if (edit || (ev.target as HTMLElement).tagName === 'INPUT') return;
     const i = rows.findIndex(r => r.e.path === focus), cur = rows[i]?.e;
-    const go = (j: number) => { const r = rows[Math.max(0, Math.min(rows.length - 1, j))]; if (r) { setFocus(r.e.path); host.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(r.e.path)}"]`)?.focus(); } };
+    const ctrl = ev.ctrlKey || ev.metaKey;
+    if (picked.size && ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); unpick(); return; }
+    if (picked.size && ev.key === 'Delete') { ev.preventDefault(); onDeletePicked(); return; }
+    if (ctrl && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === 'a') { ev.preventDefault(); ev.stopPropagation(); onPick(new Set(entries.filter(e => !parentOf(e.path)).map(e => e.path))); return; }
+    if (ctrl && ev.key === ' ' && cur) { ev.preventDefault(); ev.stopPropagation(); toggle(cur.path); return; }
+    // (the arrows and Enter leave what was chosen; Shift chooses on the way, Ctrl only moves)
+    const go = (j: number) => { const r = rows[Math.max(0, Math.min(rows.length - 1, j))]; if (r) { if (ev.shiftKey) range(r.e.path); else if (!ctrl) { unpick(); anchor.current = r.e.path; } setFocus(r.e.path); host.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(r.e.path)}"]`)?.focus(); } };
     if (ev.key === 'ArrowDown') { ev.preventDefault(); go(i + 1); }
     else if (ev.key === 'ArrowUp') { ev.preventDefault(); go(i - 1); }
-    else if (ev.key === 'ArrowRight' && cur?.dir && !expanded.has(cur.path)) { ev.preventDefault(); onToggle(cur.path); }
-    else if (ev.key === 'ArrowLeft' && cur) { ev.preventDefault(); if (cur.dir && expanded.has(cur.path)) onToggle(cur.path); else { const p = parentOf(cur.path); if (p) go(rows.findIndex(r => r.e.path === p)); } }
-    else if (ev.key === 'Enter' && cur) { ev.preventDefault(); if (cur.dir) onToggle(cur.path); else onOpen(cur.path, true, ev.ctrlKey || ev.metaKey); }
+    else if (ev.key === 'ArrowRight' && cur?.dir && !expanded.has(cur.path)) { ev.preventDefault(); unpick(); onToggle(cur.path); }
+    else if (ev.key === 'ArrowLeft' && cur) { ev.preventDefault(); if (cur.dir && expanded.has(cur.path)) { unpick(); onToggle(cur.path); } else { const p = parentOf(cur.path); if (p) go(rows.findIndex(r => r.e.path === p)); } }
+    else if (ev.key === 'Enter' && cur) { ev.preventDefault(); unpick(); if (cur.dir) onToggle(cur.path); else onOpen(cur.path, true, ev.ctrlKey || ev.metaKey); }
     else if ((ev.key === 'F2' || ev.key === 'Delete' || ev.key === 'ContextMenu') && cur) {
       ev.preventDefault();
       const r = host.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(cur.path)}"]`)?.getBoundingClientRect();
@@ -107,20 +137,20 @@ export function AsmTree({ entries, expanded, shown, main, dirty, problems, edit,
     ? newAt.kind === 'folder' ? input(depth, '', 'folder', 'Name of the new folder') : input(depth, '', null, 'Name of the new file', { parent, taken }) : null;
 
   return (
-    <div className={cx('asm-tree', dropOn === '' && 'drop-top')} role="tree" aria-label="Files" ref={host} onKeyDown={keys} onContextMenu={e => menuAt(e, null)}
+    <div className={cx('asm-tree', picked.size > 0 && 'picking', dropOn === '' && 'drop-top')} role="tree" aria-label="Files" aria-multiselectable ref={host} onKeyDown={keys} onContextMenu={e => menuAt(e, null)}
       onDragOver={dragOver} onDragLeave={ev => { if (!host.current?.contains(ev.relatedTarget as Node)) setDropOn(null); }}>
       {newRow('', 0)}
       {rows.map(({ e, depth }) => {
         const name = baseName(e.path), n = problems.get(e.path) ?? 0;
         if (edit?.kind === 'rename' && edit.path === e.path) return <div key={e.path}>{input(depth, name, e.dir ? 'folder' : null, `New name of ${name}`)}</div>;
-        const open = e.dir && expanded.has(e.path);
+        const open = e.dir && expanded.has(e.path), chosen = pickOf(picked, e.path) != null;
         return (
           <div key={e.path}>
-            <div role="treeitem" aria-label={name} aria-level={depth + 1} aria-expanded={e.dir ? open : undefined} aria-selected={!e.dir && e.path === shown}
+            <div role="treeitem" aria-label={name} aria-level={depth + 1} aria-expanded={e.dir ? open : undefined} aria-selected={picked.size ? chosen : !e.dir && e.path === shown}
               data-path={e.path} tabIndex={(focus ?? rows[0]?.e.path) === e.path ? 0 : -1}
-              className={cx('asm-row', e.dir && 'dir', !e.dir && e.path === shown && 'on', e.path === main && 'main', e.dir && dropOn === e.path && 'drop-into')} style={{ paddingLeft: 6 + depth * 14 }}
+              className={cx('asm-row', e.dir && 'dir', !e.dir && e.path === shown && 'on', e.path === main && 'main', chosen && 'picked', e.dir && dropOn === e.path && 'drop-into')} style={{ paddingLeft: 6 + depth * 14 }}
               title={e.dir ? e.path : `${e.path} · ${fmtBytes(e.size)}${e.path === main ? ' · the main file: Run and Build build it' : ''}${dirty.has(e.path) ? ' · changes not written yet' : ''}${n ? ` · ${n} problem${n === 1 ? '' : 's'}` : ''}`}
-              onClick={ev => { setFocus(e.path); if (e.dir) onToggle(e.path); else onOpen(e.path, false, ev.altKey); }} onDoubleClick={ev => { if (!e.dir && !ev.altKey) onOpen(e.path, true); }} onContextMenu={ev => { setFocus(e.path); menuAt(ev, e); }}>
+              onClick={ev => click(ev, e)} onDoubleClick={ev => { if (!e.dir && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) onOpen(e.path, true); }} onContextMenu={ev => { setFocus(e.path); menuAt(ev, e); }}>
               {e.dir ? <Icon name="chevron" size={11} className={cx('asm-caret', open && 'open')} /> : <span className="asm-caret" />}
               <Icon name={e.dir ? 'folder' : fileIcon(e.path)} size={13} className="asm-ico" />
               <span className="asm-name">{name}</span>

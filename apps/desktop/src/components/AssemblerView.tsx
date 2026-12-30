@@ -70,6 +70,8 @@ import { ScreenEditWindow } from './ScreenEdit';
 import { asmConstEdit, asmScreenAt, machineScreen, machineScreenWrite, screenDoc, screenDocChanges, screenDocOf, screenDocSource, type AsmScreen, type MachineScreen, type ScreenDoc, type ScreenDocWrite } from '@mimir/core';
 import { resetC64, screenCart, useC64Cart } from '../lib/c64cart';
 import { soundRun } from '../lib/c64-sound';
+import { AsmDeleteFiles, pickedText } from './AsmDeleteFiles';
+import { pickOf, pickTops } from '../lib/treepick';
 import { AsmTabs as TabRow, AsmTree, baseName, fileIcon, isOutsidePath, parentOf, type TreeEdit } from './AsmTree';
 import { AsmOutput, type AsmBuild, type AsmBuildProblem, type AsmCycles, type AsmRunKept } from './AsmOutput';
 import { AsmBlockDialog, type AsmBlockInsert, type AsmGfxPick, type AsmPreviewRan } from './AsmBlockDialog';
@@ -537,6 +539,12 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const [shown, setShownState] = useState<string | null>(ui.shown[dir] ?? null);
   const shownRef = useRef(shown); shownRef.current = shown;
   const [edit, setEdit] = useState<TreeEdit | null>(null);
+  // the files and folders chosen together in the list (Ctrl+click, Shift+click), and those a delete is asked for; what
+  // is no longer in the folder is not chosen
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [delFiles, setDelFiles] = useState<AsmEntry[] | null>(null);
+  useEffect(() => { setPicked(s => ([...s].every(p => entryOf.has(p)) ? s : new Set([...s].filter(p => entryOf.has(p))))); }, [entryOf]);
+  useEffect(() => { setPicked(new Set()); setDelFiles(null); }, [dir]);
   const expanded = useMemo(() => new Set(ui.expanded[dir] ?? []), [ui.expanded, dir]);
   const setShown = (p: string | null) => { setShownState(p); useAssembler.getState().setShown(dir, p); };
   // the tabs over the code (AsmTabs): the files open, and the preview among them
@@ -1562,6 +1570,27 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (!await change({ dir, op: 'remove', path: e.path }, `${e.path} is in the Recycle Bin`)) return;
     if (chosen && under(chosen)) onInfo('Main file', { main: null });
   };
+  /** those chosen in the list, in its order, each folder with all in it */
+  const pickedEntries = (): AsmEntry[] => { const tops = new Set(pickTops(picked)); return folder.entries.filter(e => tops.has(e.path)); };
+  const askDeleteFiles = () => { const l = pickedEntries(); if (l.length) setDelFiles(l); };
+  /** several moved to the Recycle Bin: one that cannot be is said and stays chosen, the others go all the same */
+  const removeFiles = async (items: readonly AsmEntry[]) => {
+    setDelFiles(null);
+    const all = new Set(items.map(e => e.path));
+    // (what is not written yet is first: the Recycle Bin has the files as they were in the editor)
+    await Promise.all(Object.keys(timers.current).filter(p => pickOf(all, p) != null).map(write));
+    const gone = new Set<string>(), failed: string[] = [];
+    let last: AsmFolder | null = null;
+    for (const e of items) {
+      try { last = await kr!.assemblerChange({ dir, op: 'remove', path: e.path }); gone.add(e.path); }
+      catch (err) { failed.push(`${e.path}: ${errorText(err)}`); }
+    }
+    // (the list is taken once, when all have gone: no tab is shown that the next one closes)
+    if (last) { const f = withoutProjectFile(last, name); onFolder(f); await takeListing(f); }
+    if (chosen && pickOf(gone, chosen) != null) onInfo('Main file', { main: null });
+    if (gone.size) toast(`${pickedText(items.filter(e => gone.has(e.path)))} ${gone.size === 1 ? 'is' : 'are'} in the Recycle Bin`, 'ok');
+    if (failed.length) toast(`Not deleted: ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? ` and ${failed.length - 3} more` : ''}`, 'err');
+  };
   /** a disk image of the folder mounted in Mimir (the Explorer's Disk, drive 8: the disk Debug's whole C64 has) */
   const mountFile = async (path: string) => {
     if (!kr || !onMount) return;
@@ -1571,6 +1600,15 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     onMount(baseName(path), joinDir(dir, path), bytes);
   };
   const rowMenu = (x: number, y: number, e: AsmEntry | null) => {
+    // (on one of several chosen: what is done with them all; on another row it is that row's, and they are left)
+    if (e && picked.size && pickOf(picked, e.path) != null) {
+      const l = pickedEntries();
+      if (l.length > 1) {
+        onMenu(x, y, [{ header: pickedText(l) }, { label: `Delete ${pickedText(l)}…`, key: 'Del', icon: 'trash', run: () => setDelFiles(l) }, { label: 'Select none', key: 'Esc', icon: 'x', run: () => setPicked(new Set()) }]);
+        return;
+      }
+    }
+    if (e && picked.size) setPicked(new Set());
     const source = !!e && !e.dir && ASM_SOURCE.test(e.path);
     const full = e ? joinDir(dir, e.path) : dir;
     const items: MenuItem[] = [
@@ -5368,7 +5406,12 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
             <button className="icon-btn" aria-label="The folder" title="The project's folder: show it in the file manager, read its files again" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); folderMenu(r.left, r.bottom + 2); }}><Icon name="more" size={15} /></button>
             <button className="icon-btn" aria-label="Close the project" title="Close the project: it is saved, and the start screen comes back" onClick={onClose}><Icon name="x" size={14} /></button>
           </div>
-          <div className="scr-list-head"><span>Files</span><span className="grow" />
+          {picked.size > 0
+            ? <div className="scr-list-head asm-picked" role="group" aria-label="The files selected"><span role="status">{pickTops(picked).length} selected</span><span className="grow" />
+              <button className="icon-btn" onClick={askDeleteFiles} aria-label="Delete the selected files…" title="Delete those selected (Del): they are listed first, and go to the Recycle Bin"><Icon name="trash" size={14} /></button>
+              <button className="icon-btn" onClick={() => setPicked(new Set())} aria-label="Select none" title="Select none (Esc)"><Icon name="x" size={14} /></button>
+            </div>
+            : <div className="scr-list-head"><span>Files</span><span className="grow" />
             <button className="icon-btn" onClick={() => newIn(shown && entryOf.get(shown)?.dir ? shown : shown ? parentOf(shown) : '', 'file')} aria-label="New file" title="New file: a source, a text file, a batch file, a makefile or a shell script (the kinds under the name; a name without an extension is a .asm source)"><Icon name="plus" size={15} /></button>
             <button className="icon-btn" onClick={() => newIn(shown ? parentOf(shown) : '', 'folder')} aria-label="New folder" title="New folder"><Icon name="folder" size={14} /></button>
             <button className="icon-btn" onClick={() => openImport(null)} aria-label="Import…"
@@ -5378,9 +5421,9 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
             <button className="icon-btn" onClick={() => openExport(shown, 'program')} aria-label="Export…"
               title="Export the program, an address range or the chosen file: raw bytes (.bin), a PRG, .byte lines or one source (.asm), VICE labels, symbols, a C array, BASIC DATA lines, a hex dump or a listing"><Icon name="download" size={14} /></button>
             <button className="icon-btn" onClick={() => ui.set({ listFolded: true })} aria-label="Fold the file list" title="Fold the list in to a strip: the editor gets its room"><Icon name="side-hide" size={15} /></button>
-          </div>
+          </div>}
           {!loaded ? <p className="muted small asm-tree-empty">Reading the files…</p>
-            : <AsmTree entries={folder.entries} expanded={expanded} shown={shown} main={main} dirty={dirty} problems={problemsOf} edit={edit}
+            : <AsmTree entries={folder.entries} expanded={expanded} shown={shown} main={main} dirty={dirty} problems={problemsOf} edit={edit} picked={picked} onPick={setPicked} onDeletePicked={askDeleteFiles}
               onOpen={(p, keep, inSplit) => { if (inSplit && state !== 'fallback' && p in textsRef.current) showSide(p); else openFile(p, { keep }); }} onToggle={p => ui.setExpanded(dir, expanded.has(p) ? [...expanded].filter(x => x !== p) : [...expanded, p])}
               onMenu={rowMenu} onEdit={n => void named(n)} />}
           {folder.more && <p className="muted small asm-tree-empty">The folder has more files than the list holds.</p>}
@@ -5635,6 +5678,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
         onMake={c => void makeDisk(c)} onClose={() => setDiskAsk(null)} />}
       {importAsk && <AsmImport lang={lang} hw={hw} dir={dir} paths={new Set(folder.entries.map(e => e.path))} folders={folder.entries.filter(e => e.dir).map(e => e.path)} main={main} names={new Set(check?.names.keys() ?? [])}
         folder={importAsk.folder} onImport={r => void importFiles(r)} onClose={() => setImportAsk(null)} />}
+      {delFiles && <AsmDeleteFiles items={delFiles} entries={folder.entries} main={main} onDelete={() => void removeFiles(delFiles)} onClose={() => setDelFiles(null)} />}
       {copyAsk && <AsmCopyBlock title={`Copy the script block ${blockName(copyAsk.block)}`} name={copyAsk.name}
         about={`The copy has the same ${copyAsk.block.then.length ? 'scripts' : 'script'} and inputs, and goes right after this block in ${copyAsk.block.file}. ${copyAsk.block.then.length ? 'The scripts are' : 'The script is'} run to write its lines${copyAsk.edited ? ': what was changed by hand in this block\'s lines is not in them' : ''}.`}
         check={name => { const c = scriptBlockCopy(copyAsk.job, name); return { labels: copyAsk.block.outs.map(o => ({ from: o.label, to: c.job.outs[o.name] })), problem: c.problem }; }} onCopy={copyBlock} onClose={() => setCopyAsk(null)} />}

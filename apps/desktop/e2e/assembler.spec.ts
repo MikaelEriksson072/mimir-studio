@@ -303,6 +303,83 @@ test('the Assembler: a folder opened as it is, its main file found, a breakpoint
   await shot(page, '7-open-folder');
 });
 
+test('the Assembler: several files chosen in the list with Ctrl and Shift, and deleted together', async ({ workDir: work, userData, app, page }) => {
+  // the Recycle Bin is a folder of the profile: nothing goes in the user's; stuck.txt cannot be moved to it
+  const trash = join(userData, 'trash');
+  await app.evaluate((_e, to) => {
+    const req = (process as unknown as { mainModule: { require: (m: string) => any } }).mainModule.require; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const fs = req('node:fs'), path = req('node:path'), { shell } = req('electron');
+    shell.trashItem = async (p: string) => { if (p.endsWith('stuck.txt')) throw new Error('it is in use'); fs.mkdirSync(to, { recursive: true }); fs.renameSync(p, path.join(to, path.basename(p))); };
+  }, trash);
+  const dir = join(work, 'many');
+  mkdirSync(join(dir, 'lib'), { recursive: true });
+  writeFileSync(join(dir, 'main.asm'), 'BasicUpstart2(start)\nstart:\n  rts\n');
+  for (const f of ['a.asm', 'b.asm', 'c.txt', 'd.txt', 'stuck.txt', 'lib/x.asm', 'lib/y.asm']) writeFileSync(join(dir, f), `// ${f}\n`);
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(shownTab(page)).toHaveAccessibleName('main.asm');
+  const row = (name: string) => tree(page).getByRole('treeitem', { name, exact: true });
+  const lit = () => tree(page).locator('.asm-row.picked').evaluateAll(els => els.map(e => e.getAttribute('data-path')));
+  const head = page.getByRole('group', { name: 'The files selected' });
+  const ask = page.getByRole('dialog', { name: /^Delete / });
+
+  // Ctrl+click: the file clicked before is with them, and nothing is opened; no row moves
+  await row('a.asm').click();
+  await expect(shownTab(page)).toHaveAccessibleName('a.asm');
+  const at = await row('c.txt').boundingBox();
+  await row('c.txt').click({ modifiers: ['Control'] });
+  await expect.poll(lit).toEqual(['a.asm', 'c.txt']);
+  await expect(head).toContainText('2 selected');
+  expect(await row('c.txt').boundingBox()).toEqual(at);
+  await expect(shownTab(page)).toHaveAccessibleName('a.asm');
+  // a folder has what is in it; a file taken out of it leaves the rest, not the folder
+  await row('lib').click();
+  await expect.poll(lit).toEqual([]);
+  await row('lib').click({ modifiers: ['Control'] });
+  await expect.poll(lit).toEqual(['lib', 'lib/x.asm', 'lib/y.asm']);
+  await row('x.asm').click({ modifiers: ['Control'] });
+  await expect.poll(lit).toEqual(['lib/y.asm']);
+  await page.keyboard.press('Escape');
+  await expect(head).toBeHidden();
+
+  // Shift+click takes the rows between; Del asks, Cancel leaves them
+  await row('b.asm').click();
+  await row('d.txt').click({ modifiers: ['Shift'] });
+  await expect.poll(lit).toEqual(['b.asm', 'c.txt', 'd.txt']);
+  expect(await page.evaluate(() => String(getSelection()))).toBe('');
+  await page.keyboard.press('Delete');
+  await expect(ask).toHaveAccessibleName('Delete 3 files?');
+  await shot(page, 'many-delete');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  expect(existsSync(join(dir, 'b.asm'))).toBe(true);
+  // the menu of one of them is for them all; one that cannot go is said and stays selected, the others go
+  await row('stuck.txt').click({ modifiers: ['Control'] });
+  await row('lib').click({ modifiers: ['Control'] });
+  await shot(page, 'many-picked');
+  await row('c.txt').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^Delete 4 files and 1 folder…/ }).click();
+  await expect(ask.getByRole('list', { name: 'What is deleted' })).toContainText('with all in it: 2 files');
+  await ask.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(ask).toBeHidden();
+  await expect(row('b.asm')).toHaveCount(0);
+  await expect.poll(lit).toEqual(['stuck.txt']);
+  expect(readdirSync(dir).filter(f => !f.endsWith('.mimir') && !f.startsWith('.')).sort()).toEqual(['a.asm', 'main.asm', 'stuck.txt']);
+  expect(readdirSync(trash).sort()).toEqual(['b.asm', 'c.txt', 'd.txt', 'lib']);
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'b.asm' })).toHaveCount(0);
+  // an ordinary click opens a file and leaves the choice
+  await row('a.asm').click();
+  await expect(head).toBeHidden();
+  await expect(shownTab(page)).toHaveAccessibleName('a.asm');
+  // the main file is said to be it
+  await row('main.asm').click({ modifiers: ['Control'] });
+  await page.getByRole('button', { name: 'Delete the selected files…' }).click();
+  await expect(ask).toContainText('main.asm is the main file');
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  expect(existsSync(join(dir, 'main.asm'))).toBe(true);
+});
+
 test('the Assembler: open files as tabs over the code, a preview the list replaces, kept by typing or a double-click, closed, moved, following renames and deletes', async ({ workDir: work, userData, app, page }) => {
   const trash = join(userData, 'trash');
   await app.evaluate((_e, to) => {

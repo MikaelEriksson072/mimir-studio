@@ -285,6 +285,11 @@ the next match, and so on.
 | `→` / `←` | open a folder / close it, or go to the folder above |
 | `Enter` | open the file (`Ctrl+Enter`: in the split) |
 | `F2`, `Delete` or the Menu key | the row's menu |
+| `Ctrl+click`, `Ctrl+Space` | select the row too, or leave it out |
+| `Shift+click`, `Shift+↑` / `Shift+↓` | select the rows from the last one clicked |
+| `Ctrl+A` | select all |
+| `Delete` with rows selected | delete them all (asks first) |
+| `Esc` | select none |
 
 ## The screen editor
 
