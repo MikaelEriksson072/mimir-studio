@@ -69,7 +69,9 @@ test('graphics moved in memory: where the VIC can show them, its registers, the 
     // (it is drawn a moment after the key: a row still there from before is about to go)
     await expect(page.locator('.scr-editor .view-line', { hasText: 'BasicUpstart2' })).toBeVisible();
     for (let i = 0; i < 12 && !await row.isVisible(); i++) { await page.keyboard.press('PageDown'); await row.waitFor({ timeout: 300 }).catch(() => { /* it is further down */ }); }
-    await row.click();
+    // (a picture that is drawn over the row just then moves it from under the pointer: clicked again until the caret is on it)
+    const n = disk().split('\n').findIndex(l => l.includes(line)) + 1;
+    await expect(async () => { await row.click({ timeout: 2000 }); await expect(page.locator('.statusbar')).toContainText(`line ${n}`, { timeout: 1000 }); }).toPass({ timeout: 20_000 });
     const rail = page.getByRole('button', { name: 'Inspector', exact: true }), button = page.getByRole('button', { name: 'Move in memory…' });
     // (the click in the code folds an open inspector in: its button is there till then)
     if (await rail.isVisible()) { await expect(rail).not.toHaveClass(/\bon\b/); await rail.click(); }

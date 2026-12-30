@@ -1,7 +1,7 @@
 /* zod schemas for everything that crosses the IPC boundary or is read from disk (spec 4.2). */
 import { z } from 'zod';
 import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, isLibraryFolderName, LIBRARY_KINDS, type LibraryKind, PLAYLIST_NAME_MAX, PLAYLIST_TUNES_MAX, PLAYLISTS_MAX, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, LIBRARY_ROW_MAX, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
-import { CONV_FORMAT_LIST, type ConvFormat, ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
+import { spindlePaths, tidySpindle, CONV_FORMAT_LIST, type ConvFormat, ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
 import { TERM_WRITE_MAX } from '../../shared/terminal';
 import { LIBRARY_IMPORT_MAX } from '../../shared/ipc';
 
@@ -261,6 +261,8 @@ const asmInfo = z.object({
   screenStops: z.array(z.object({ x: z.number().int().min(0).max(383), y: z.number().int().min(0).max(271), on: z.enum(['write', 'drawn', 'none']), name: z.string().max(60).optional(), off: z.boolean().optional() })).max(64).optional().catch(undefined),
   /** breakpoints in the 1541's code at addresses of its memory (spec 10.7, Stationens kod bredvid koden) */
   driveBreaks: driveBreaks.optional().catch(undefined),
+  /** Spindle's loads (spec 10.7): core keeps what makes sense of them; a path that leads out of the folder, and all is left out */
+  spindle: z.unknown().transform(v => { const p = tidySpindle(v); return p && [p.file, ...spindlePaths(p)].every(x => inFolder.safeParse(x).success) ? p : undefined; }).optional(),
 });
 
 /** .mimir on disk (and a .mimir.json, or a .krproj.json saved before the rename) */
@@ -659,7 +661,7 @@ export const asmWriteSchema = z.object({ dir: asmDir, path: asmPath, text: z.str
 export const ASM_DATA_MAX = 0x10000 + 0x100;
 /** the most a file the Assembler writes of bytes holds: a block's file, a release's disk, tape or cartridge image */
 export const ASM_WRITE_MAX = 16 * 1024 * 1024;
-export const asmPickDataSchema = z.object({ dir: asmDir, kind: z.enum(['sprite', 'charset', 'bitmap', 'screen', 'music', 'data', 'picture']) }).strict();
+export const asmPickDataSchema = z.object({ dir: asmDir, kind: z.enum(['sprite', 'charset', 'bitmap', 'screen', 'music', 'data', 'picture', 'spindle']) }).strict();
 export const asmPickImportSchema = z.object({ dir: asmDir, image: z.boolean().optional() }).strict();
 /** the most a file Import reads holds (a TAP of a whole tape), and all of them together */
 export const ASM_IMPORT_MAX = 32 * 1024 * 1024;

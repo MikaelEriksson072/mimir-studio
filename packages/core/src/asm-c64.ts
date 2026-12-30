@@ -337,7 +337,7 @@ export class AsmC64 {
   readonly m: C64;
   readonly cpu: Cpu;
   /** the program's labels by address (the debugger's names), its lines */
-  readonly check: ScriptCheck;
+  check: ScriptCheck;
   /** (the debugger's: the code running is the program's, or the ROMs') */
   readonly inScript = true;
   /** how it ended: only a JAM ends it (null: it goes on) */
@@ -414,7 +414,7 @@ export class AsmC64 {
    *  them (run-trace.ts); null: not kept */
   trace: RunTrace | null = null;
   /** the bytes the program's sources write: an instruction there (RAM, not a ROM over it) is the program's own */
-  private readonly written: Uint8Array;
+  private written: Uint8Array;
   /** the cartridge in the expansion port (null: none), where the listing has its banks, and the RAM that is the
    *  program's own beside it */
   readonly cart: Cart | null;
@@ -1645,6 +1645,9 @@ export class AsmC64 {
   /** the program wrote the byte at `a` in RAM since it started (a debugger: code the program wrote); freshAt: since
    *  markWrites() was last called (or since its start), which says that what is written so far is known. From Sindri's
    *  own count: the instruction that wrote each byte last. */
+  /** From here on the names, the lines and the bytes that are the program's own are `c`'s: a machine started with a
+   *  loader's boot program, which then brings the program itself (Spindle). */
+  isRunning(c: Pick<AsmC64Program, 'asm' | 'check'>): void { this.check = c.check; this.written = c.asm.written; this.foreign.add(c.check); this.foreign.add(c.asm.written); }
   wroteAt(a: Addr): boolean { return this.m.wtime[a & 0xffff] >= this.w0; }
   freshAt(a: Addr): boolean { return this.m.wtime[a & 0xffff] >= this.wmark; }
   markWrites(): void { this.wmark = this.m.icount; this.past?.note({ kind: 'mark' }); }

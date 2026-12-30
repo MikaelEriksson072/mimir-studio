@@ -500,4 +500,48 @@ export const SHOTS: Shot[] = [
       page => page.getByRole('group', { name: 'Debugging' }).getByRole('button', { name: 'Stop' }),
     ],
   },
+  {
+    name: 'asm-spindle',
+    start: 'start',
+    size: [1500, 1050],
+    storage: { 'kr.spindle.pane': '"macros"' },
+    setup: async ctx => {
+      const { page } = ctx, dir = join(ctx.work, 'my-game');
+      mkdirSync(dir, { recursive: true });
+      // (bytes a packer can do something with, and not all of them)
+      const part = (at: number, n: number, k: number) => Uint8Array.from({ length: n + 2 }, (_, i) => (i < 2 ? [at & 255, at >> 8][i] : i % 97 < 60 ? (i * 73 + k * 29 + ((i * i) >> 3)) & 255 : k));
+      writeFileSync(join(dir, 'main.asm'), ['BasicUpstart2(start)', '* = $0810', 'start:  lda #0', '        sta $d020', 'wait:   jmp wait', '        .fill 3000, i * 7 + (i >> 4)', ''].join('\n'));
+      writeFileSync(join(dir, 'level-1.prg'), part(0x4000, 21000, 1));
+      writeFileSync(join(dir, 'level-2.prg'), part(0x4000, 26000, 2));
+      writeFileSync(join(dir, 'the-end.prg'), part(0xa000, 15000, 3));
+      await button(page, 'Assembler…').click();
+      await stubDialogs(ctx.app, { open: [dir] });
+      await button(page, 'Open folder…').click();
+      await ready(page);
+      await page.addStyleTag({ content: '.toasts { display: none !important; }' });
+      await page.locator('.main-tabs').getByRole('tab', { name: 'Spindle' }).click();
+      await button(page, 'Use Spindle with main.asm').click();
+      await button(page, 'Add loads…').click();
+      const add = page.getByRole('dialog', { name: 'Add loads' });
+      for (const f of ['level-1.prg', 'level-2.prg', 'the-end.prg']) await add.getByRole('checkbox', { name: f }).check();
+      await add.getByRole('button', { name: 'Add 3 files' }).click();
+      await until(async () => await page.locator('.spdl-size').count() === 4, 20_000);
+      await button(page, 'Time the loads').click();
+      await until(async () => await page.locator('.spdl-time').count() === 4 && /Time/.test(await page.locator('.spdl-head').textContent() ?? ''), 90_000);
+      await page.locator('.spdl-disk-head h3').click();
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(400);
+      await maskPaths(ctx);
+    },
+    area: page => page.locator('.spdl'),
+    pad: 0,
+    callouts: [
+      page => page.locator('.spdl-sides'),
+      { at: page => page.locator('.spdl-state'), place: 'left' },
+      page => page.locator('.spdl-bar'),
+      page => page.locator('.spdl-loads'),
+      page => page.locator('.spdl-round'),
+      page => page.locator('.spdl-tabs'),
+    ],
+  },
 ];

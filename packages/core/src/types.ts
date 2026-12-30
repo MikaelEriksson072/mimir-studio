@@ -4,6 +4,7 @@
  * ===================================================================== */
 
 import type { CartMode } from './c64/memconfig';
+import type { SpindleProject } from './spindle/project';
 import type { BreakCond } from './break-cond';
 import type { BreakInfo } from './break-list';
 import type { StartIo } from '@mimir/sindri';
@@ -665,6 +666,8 @@ export interface AsmProjectInfo {
    *  drive's code that is not on a line of the sources (its DOS ROM, code it got from elsewhere); a line of the
    *  program's own drive code has its breakpoint on the line */
   driveBreaks?: number[];
+  /** the disk Spindle's loader loads the program's parts from (spec 10.7, Spindle): missing or null: it is not used */
+  spindle?: SpindleProject | null;
 }
 /** The project's macro file (spec 10.8): one file in the project's folder that Mimir builds from the macro library as
  *  the code changes, which the main source imports once in place of the library's files: the macros added (`macros`,

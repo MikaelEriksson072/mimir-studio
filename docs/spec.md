@@ -6483,6 +6483,25 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       Egna kopieringsloopar i programmet ändras inte.
     Mina val, inte användarens ord: krysset från början, den första lediga platsen, Insert at…, **Copy all of it**. Test: core `asm-gfx-picture.test.ts`,
     `asm-gfx-move.integration.test.ts` (VICE visar samma bild som en lagd för hand), e2e `move-gfx.spec.ts`.
+  - **Spindle** (2026-12-30). Användaren: "I assembler, gör det möjligt att lägga till spindle till ett projekt. Det skall hjälpa användaren
+    att integrera spindler till ett projekt, det skall vara full gui, macros som hjälper användaren styra laddningen från koden. Bygger upp
+    disken och visar visuellt disken vart filer ligger och hur mycket plats som finns kvar. Jag är inte 100% insatt i spidler så är det
+    funktioner som skulle hjälpa, lägg till det också." Fliken **Spindle** i Assembler-projekt; laddaren är lfts Spindle 3.1 (MIT).
+    - **Projektet** har `asm.spindle` (core `spindle/project.ts`): sidor med laddningar, varje laddning en eller flera filer: huvudkällan (tom sökväg),
+      en annan källa som assembleras för sig, en fil källorna skriver (`>namn`) eller en fil i mappen, med adress och del av filen.
+    - **Disken** görs av Mimirs egen version av `spin` (`spindle/disk.ts`, `pack.ts`), byte för byte som `spin.exe` 3.1, i en worker medan man skriver. Därför vet Mimir
+      vilken laddning varje sektor hör till: rund disk, spårtabell, stapel med lediga block. Kopior på ett påbörjat spår räknas som lediga.
+    - **Makrona** (`spindle/include.ts`) och laddningarnas namn (`LOAD_…`, `AT_…`) ligger i en fil som Mimir skriver och som inte går att redigera i editorn.
+      Den följer listan. Kick Assembler och 64tass.
+    - **Run, Debug, Build och Ultimate** använder disken. Debug startar den med LOAD"*",8,1 i hela C64:an; en brytpunkt gäller först när laddaren har skrivit
+      den byte källan gör på adressen, för delar kan dela minne. Den externa debuggern, Release, Pack och byggskripten vägras: de tar en PRG.
+      Delar på samma adress: den vars byte ligger i minnet har raderna och brytpunkterna (`spindleFront`).
+    - **Bygget väntar** tills laddningarnas adresser är skrivna i makrofilen, så att programmet och disken är av samma lista.
+    - **Hjälp för den som inte kan Spindle**: ett exempel i två delar, tid per laddning (Mimirs C64 och 1541), minnet efter varje laddning, *Find a place*,
+      varningar per fil och rader i källorna som bryter mot Spindles regler ($dd00, $01, $0314, KERNAL), skript till och från `spin`, filer för DOS.
+    - `pefchain` (effekter länkade med ett skript) är inte med.
+    Mina val, inte användarens ord: egen version av `spin` i stället för att köra programmet, att Run byter till disken så snart projektet har Spindle, namnen på makrona,
+    exemplet och pefchain utanför. Test: core `spindle-*.test.ts` (mot `spin.exe`, i Mimirs C64, i VICE), e2e `spindle.spec.ts`.
   - **Insert at…** (2026-12-28). Användaren: "Jag vill ha samma minnes val funktion när man väljer insert block från början(inte bara som move),
     du ska kunna välja 'insert at..' och samma dialog som öppnas när man väljer Move. (detta på alla block som har move)." Insert block har
     knappen **Insert at…** bredvid **Insert** för sprites, charset, bitmap, screen och musik, och slaget Script har den när det första skriptet

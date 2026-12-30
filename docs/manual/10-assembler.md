@@ -47,7 +47,7 @@ project opens in place of the old one, which is saved and left as it is. A cartr
 
 ### What is different in an Assembler project
 
-- The editor tabs are **Assembler** (first), **Graphics**, **Memory**, **Scripts**, **Git**, **Library** and
+- The editor tabs are **Assembler** (first), **Spindle**, **Graphics**, **Memory**, **Scripts**, **Git**, **Library** and
   **[SidTracker](17-sidtracker.md)**. There is no listing and no **Drive code** tab. The Assembler tab stays open
   behind the others with its files and its debugger, and gets the room as the Scripts tab does: the side panel and
   the bottom panel fold away while it is shown and come back on another tab.
@@ -2003,6 +2003,108 @@ the hotter it is, and the hottest marked in the scroll bar. Pointing at a line s
 per run. The heat goes away when you change the code or click **Hide the heat** in the hover; the next run shows it
 again. While the program runs the colours follow it; the numbers in a line's hover are not kept up to date
 meanwhile, so pause to read them as they are now.
+
+## Loading in parts with Spindle
+
+**Spindle**, by Linus Åkesson, is a fast loader for programs that are larger than the C64's memory: a demo of many
+parts, a game with many levels. It brings the next part from the disk, unpacked, while your interrupt goes on with the
+music and the picture. The tab **Spindle** beside **Assembler** puts it in a project, builds the disk and shows what is on it.
+
+There are two ways to begin, both undone with `Ctrl+Z`:
+
+- **Use Spindle with main.asm** makes your main source the first thing that is loaded, and imports the macros in it.
+- **Start with a working example** adds two short sources: a program that loads another on the space bar, and that goes
+  back. It is the quickest way to see how the pieces fit. Your own files are left as they are; the example becomes the
+  main file.
+
+![The tab Spindle with a program of four loads](images/asm-spindle.png)
+
+1. The sides of the disk; **+** adds another.
+2. How it stands, and the buttons that build the disk and start it.
+3. How full the disk is, a colour a load.
+4. The list of what is loaded, in order.
+5. The disk: every sector in its load's colour. Point at one to see what it is.
+6. The panels **Memory**, **Macros**, **Directory** and **Settings**.
+
+### The list of loads
+
+A **load** is what one call of the loader brings: a file, or several that belong together. The first is there when the
+program starts. **Add loads…** has the project's files, each to be a load of its own or all of them one, and files can be
+dropped on the list from Windows (they are copied into the project).
+
+| What | How it is loaded |
+|---|---|
+| **A PRG, a Koala picture, a SID** | Where the file says. A picture's bitmap and screen become two rows, so each can be put where the VIC reads it. |
+| **Another source** (a `.asm` file) | Assembled by itself to a program of its own, and loaded where its `* =` puts it. |
+| **Plain bytes** | At an address you type, or **Find a place**: the first room that no load of the side uses. |
+| **A file your sources write** (`.file`, `.segment` with a name) | As Mimir's check makes it. |
+
+A row has where the file begins and ends; type another address to move it. The scissors take only a part of a file.
+Drag a load by its number, or use the arrows, to change the order. Mimir says under a row what is wrong with it: a file
+over the loader or its buffer, over the I/O registers or the program that runs, two files of a load on top of each
+other. What stops the disk from being built is marked with a red cross; a triangle is something to think about.
+
+**Time the loads** loads the whole disk in Mimir's C64 with its 1541 and writes the time of each load beside it. In
+your program a load takes longer, the more of the raster your interrupt uses.
+
+### Calling the loader
+
+The macros come from a file Mimir writes (`spindle.asm`) and keeps up to date with the list; it cannot be edited by hand.
+**Insert** in the panel **Macros**, or the button in a load's row, puts a call on a line of its own at the caret. A click on a macro's name
+says more of it.
+
+| Macro | What it does |
+|---|---|
+| `SpindleLoad` | Loads what comes next in the list. |
+| `SpindleLoadGo(AT_LEVEL_2)` | Loads what comes next and goes to it. For a part that takes the place of the one that is running. |
+| `SpindleLoadPart(LOAD_LEVEL_2)` | Loads a part you choose, by its name. The next `SpindleLoad` brings the one after it. |
+| `SpindleSeek`, `SpindleSeekA` | Chooses the part, by its name or by the number in A, without loading it yet. |
+| `SpindleSetIrq(line, handler)` | Sets up a raster interrupt. |
+| `SpindleIrqBegin`, `SpindleIrqEnd` | The first and last lines of the interrupt's routine. |
+| `SpindleBank(1)` | Chooses the VIC's bank. |
+| `SpindleColours(from)` | Copies 1000 colours to `$d800`, where the loader cannot write. |
+| `SpindleWaitSpace` | Waits for the space bar. |
+| `SpindleNextSide(start)`, `SpindleWaitSide` | Waits for the next side of the disk. Shown when there is one. |
+| `SpindleEnd` | Lets the drive go. |
+
+Each load has names in the sources, made of its own: a load *Level 2* is `LOAD_LEVEL_2` to choose it by, and
+`AT_LEVEL_2` is where its first file goes, so `jmp AT_LEVEL_2` starts a part that begins with its code.
+
+A program that Spindle loads has a few things to keep to:
+
+- BASIC and the KERNAL are switched out (`$01` is `$35`), and interrupts go through `$fffe`.
+- The loader is in the page `$0200`. The page `$0300` and five bytes from `$f4` in zero page are used while it loads. All three can be
+  moved in **Settings**.
+- `$dd00` is the loader's line to the drive: choose the VIC's bank with `SpindleBank`, never by writing `$dd00`.
+- A load that has the interrupt's own routine or its music in it, also with the same bytes as before, needs the interrupt
+  off meanwhile: `sei` before the call, and `SpindleSetIrq` in the part that takes over.
+
+**In the sources**, under the list, has the lines of your program that look as if they break these, with a link to each.
+
+### The disk and its room
+
+The picture has the disk as it lies in the drive, track 1 outermost, or as a table with a track a column (**Tracks**).
+What is free on a track a load has begun on is filled with copies of its sectors, which makes it load faster; it is still
+room, and counted as free. When the loads do not fit, the bar turns red and says how many blocks are too many. Then
+there are three ways: **40 tracks** (85 blocks more), **Squeeze** (loads share blocks), or another side.
+
+**Memory** has a row for each load: what it brings, and paler what is left of the ones before it. **Directory** has the
+lines that `LOAD"$",8` shows, typed or taken from a file, and a picture of them. **Settings** has the disk's title and
+ID, files that can be loaded from BASIC beside Spindle's, the loader's places, and scripts for Spindle's own tool `spin`,
+in and out.
+
+### Building and running
+
+**Run**, **Debug** and **Build** use the disk as soon as the project has Spindle. It is written in `out`, as
+`main-spindle.d64`, or one file a side. In Mimir's C64 the debugger knows all the parts' sources: a breakpoint in a part stops when the
+part has been loaded, also when several parts are loaded to the same place. A cartridge attached to Mimir's C64 is left
+out. With more sides, **Settings** has a button that puts the next one in the drive.
+
+**Release…**, **Pack** and the build scripts take a program alone, which would stop without its disk, so they say no in a
+project with Spindle: the disk in `out` is what you give away.
+
+Mimir makes the same disk as Spindle 3.1's `spin`. Its other tool, `pefchain`, which links effects to a demo with a
+script, is not in Mimir.
 
 ## Releasing and exporting
 

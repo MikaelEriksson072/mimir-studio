@@ -158,6 +158,9 @@ The installer includes two tools, unchanged, from `apps/desktop/vendor/`:
   stays with it. Do not sell a build that includes it.
 - **64tass 1.57** by Zsolt Kajtar, under the GPL-2.0 (its licences come along).
 
+Mimir also has code of **Spindle 3.1** by Linus Åkesson, under the MIT licence (`apps/desktop/vendor/spindle`): the loader it
+puts on the disks of an Assembler project that uses Spindle.
+
 Kick Assembler, Java and VICE are not included.
 
 ## License

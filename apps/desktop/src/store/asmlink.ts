@@ -103,7 +103,7 @@ export interface AsmInputChoice { key: string; label: string; file: string; byte
  *  its own, or a file it imports from outside the folder (`key` as the check names it, `where` where it was found,
  *  `importers` the sources that import it) */
 export interface AsmMacroDefined { key: string; where: string; outside: boolean; names: string[]; importers: string[] }
-export interface AsmInsert { text: string; call: boolean; block: boolean; lang: ScriptLang; name: string; macro: string | null; library: string; top?: boolean }
+export interface AsmInsert { text: string; call: boolean; block: boolean; lang: ScriptLang; name: string; macro: string | null; library: string; top?: boolean; /** a call on a line of its own, under a line that has text */ own?: boolean }
 /** a file dropped on the window: copied into the project's folder (`drop`; `at`: the folder or file it was dropped on in the file list) */
 export interface AsmDropped { name: string; bytes: Uint8Array }
 export interface AsmLive { mem: Uint8Array; pc: Addr; where: string | null; whole: boolean; running: boolean; n: number }

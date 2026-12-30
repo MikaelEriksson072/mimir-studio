@@ -92,6 +92,16 @@ export { goneCounts, isFault, isProblem } from './analyze/deep';
 // a cartridge's banks analysed, rendered and verified as spaces of their own (13.9b); one space goes to the engine as it is
 export { exportGroup, joinSources, type GroupExport } from './group-export';
 export { analyze, bankAddr, fileSpaces, type SpaceCache, render, SPACE, spaceAddr, spaceFiles, spaceLines, spaceOf, spaceRender, spaceView, splitProject, verify } from './spaces';
+export { crunch as spindleCrunch, type PackItem } from './spindle/pack';
+export { spindleDisk, spindleText, SPINDLE_DIR_LINES, SPINDLE_KNOCK, type CrunchCache, type SpindleBlock, type SpindleDiskOptions, type SpindleImage, type SpindleLoadSize, type SpindleSector, type SpindleSectorUse } from './spindle/disk';
+export { newSpindle, newSpindleSide, spindleFileName, spindleHasAddress, spindleMemory, spindleOutput, spindlePageProblem, spindlePaths, spindlePicture, spindlePiece, spindlePlan, spindleRenamed, spindleRoom, spindleSourceNotes, spindleTitle, tidySpindle, SPINDLE_DEFAULTS, SPINDLE_FILES_MAX, SPINDLE_LOADS_MAX, SPINDLE_PROGRAM, SPINDLE_SIDES_MAX, type SpindleBytes, type SpindleFile, type SpindleLoad, type SpindleNote, type SpindlePlan, type SpindlePlanFile, type SpindlePlanLoad, type SpindleProject, type SpindleRead, type SpindleSide } from './spindle/project';
+export { spindleArt } from './spindle/art';
+export { spindleAddDos } from './spindle/dos';
+export { spindleCheck, spindleFront, spindleIsHere } from './spindle/debug';
+export { spindleDemo, SPINDLE_DEMO } from './spindle/demo';
+export { readSpinScript, spinLoadScript } from './spindle/script';
+export { spindleCall, spindleImport, spindleInclude, spindleNames, SPINDLE_FILE_MARK, SPINDLE_MACROS, type SpindleIncludeSide, type SpindleMacro, type SpindleNames } from './spindle/include';
+export { spindleBoot, spindleC64, spindleLoadTimes, type SpindleLoadTime } from './spindle/run';
 export { spindleCondition, spindleLabel, spindleName, spindleRoutines, spindleScript } from './analyze/spindle';
 export { boozeLine, boozeScript } from './analyze/booze';
 export { krillLoads, krillScriptText, type KrillLoad } from './analyze/krill';

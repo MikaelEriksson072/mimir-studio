@@ -170,6 +170,7 @@ const SourceView = lazy(() => import('./components/SourceView').then(m => ({ def
 const SpecView = lazy(() => import('./components/SpecView').then(m => ({ default: m.SpecView })));
 const SidTracker = lazy(() => import('./components/tracker/SidTracker').then(m => ({ default: m.SidTracker })));
 const TrkShortcuts = lazy(() => import('./components/tracker/TrkShortcuts').then(m => ({ default: m.TrkShortcuts })));
+const SpindleView = lazy(() => import('./components/SpindleView').then(m => ({ default: m.SpindleView })));
 const GitView = lazy(() => import('./components/GitView').then(m => ({ default: m.GitView })));
 const DriveView = lazy(() => import('./components/DriveView').then(m => ({ default: m.DriveView })));
 const ScriptsView = lazy(() => import('./components/ScriptsView').then(m => ({ default: m.ScriptsView })));
@@ -224,7 +225,7 @@ const isDiskScriptTab = (k: BottomTab): k is (typeof DISK_SCRIPT_TABS)[number] =
 
 /** the tabs of an Assembler project (spec 10.7): its Assembler first, and the views that are not of the analysis, the
  *  re-assembly or the listing */
-const ASM_TABS: readonly EditorTab[] = ['asm', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library', 'tracker', 'guide', 'manual'];
+const ASM_TABS: readonly EditorTab[] = ['asm', 'spin', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library', 'tracker', 'guide', 'manual'];
 /** the tabs of a SidTracker project (spec 10.11): SidTracker first, and what is not of a program */
 const TRK_TABS: readonly EditorTab[] = ['tracker', 'library', 'git', 'guide', 'manual', 'spec'];
 /** the side panel's views an Assembler project has not: the libraries' view, its Macros and code being at the foot of the
@@ -6218,7 +6219,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** the main file of an Assembler project built by its Assembler, then packed (runPack) */
   const asmBuilt = useRef<AsmBuilt | null>(null);
+  /** what is made of the program alone does not run when Spindle loads it (spec 10.7): said, and true */
+  const spindleLoads = (what: string): boolean => {
+    if (!stored.asm?.spindle) return false;
+    toast(`${what}: this program is loaded by Spindle from a disk, and would stop without it. Build disk in the tab Spindle makes the disk to give away`, 'warn');
+    return true;
+  };
   const packAsm = async () => {
+    if (spindleLoads('The program is not packed')) return;
     const b = await useAsmLink.getState().buildPrg();
     if (!b) return;
     asmBuilt.current = b;
@@ -6268,7 +6276,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   /* ---- Release (an Assembler project, spec 10.7): the build as a disk image, a tape image, a cartridge or a PRG ---- */
   const [asmRelease, setAsmRelease] = useState(false);
   const releaseAsm = async (c: ReleaseChoice) => {
-    if (!kr || !home) return;
+    if (!kr || !home || spindleLoads('No release is made')) return;
     const b = await useAsmLink.getState().buildPrg();
     if (!b) return;
     asmBuilt.current = b;
@@ -6306,7 +6314,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** build.bat and build.sh beside the main file: they build it into out\ and start it in VICE, as Run does */
   const asmScripts = async () => {
-    if (!kr || !home || !stored.asm) return;
+    if (!kr || !home || !stored.asm || spindleLoads('No scripts are written')) return;
     const at = useAsmLink.getState().main ?? stored.asm.main ?? 'main.asm', dir = at.includes('/') ? `${at.slice(0, at.lastIndexOf('/'))}/` : '', stem = at.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
     // (the project's own arguments after the toolchain's, as Run gives them)
     const own = stored.asm.args?.trim() ?? '', more = (a: string) => [a.trim(), own].filter(Boolean).join(' ');
@@ -6595,7 +6603,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // scripting guide's own tab get it too.
   const scriptsFold = useRef<ScriptsFold | null>(store.get<ScriptsFold | null>(SCRIPTS_FOLD_KEY, null));
   useEffect(() => {
-    const u = useUi.getState(), getsWindow = tab === 'scripts' || tab === 'asm' || tab === 'guide' || tab === 'manual' || tab === 'tracker';
+    const u = useUi.getState(), getsWindow = tab === 'scripts' || tab === 'asm' || tab === 'spin' || tab === 'guide' || tab === 'manual' || tab === 'tracker';
     if (getsWindow && !scriptsFold.current) {
       const was: ScriptsFold = { sidePanel: u.sidePanel, panelOpen: u.panelOpen, inspector: u.inspector };
       scriptsFold.current = was; store.set(SCRIPTS_FOLD_KEY, was);
@@ -6612,7 +6620,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   useEffect(() => {
     if (trkMode && !TRK_TABS.includes(tab)) setUi({ tab: 'tracker' });
     else if (asmMode && !ASM_TABS.includes(tab)) setUi({ tab: 'asm' });
-    else if (!asmMode && tab === 'asm') setUi({ tab: 'listing' });
+    else if (!asmMode && (tab === 'asm' || tab === 'spin')) setUi({ tab: 'listing' });
     if (asmMode && ASM_HIDDEN_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
     else if (!asmMode && ASM_ONLY_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
   }, [asmMode, trkMode, tab, activity]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -6859,6 +6867,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const asmTool2 = stored.asm?.lang === '64tass' ? '64tass' : 'KickAss.jar';
   const commands: Command[] = asmMode ? [
     { id: 'tab-asm', label: 'Show the Assembler: the project\'s sources, checked as you type', run: () => setUi({ tab: 'asm' }) },
+    { id: 'tab-spindle', label: 'Show Spindle: the program loaded in parts from a disk, what is on the disk and how much room is left', run: () => setUi({ tab: 'spin' }) },
     { id: 'build', label: `Run: build the main file with ${asmTool2} and start it in ${ui.runIn === 'vice' ? 'VICE' : 'Mimir\'s C64 (Debug going on, the whole C64)'}`, key: 'F5', run: () => asmAsk('run') },
     { id: 'build-other', label: `Run: build the main file with ${asmTool2} and start it in ${ui.runIn === 'vice' ? 'Mimir\'s C64 (Debug going on, the whole C64)' : 'VICE'}, and F5 from now on`, run: () => { setUi({ runIn: ui.runIn === 'vice' ? 'mimir' : 'vice' }); asmAsk('run'); } },
     { id: 'asm-build', label: `Build the main file with ${asmTool2}, without starting it`, run: () => asmAsk('build') },
@@ -7798,7 +7807,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // (the user manual's tab, once it was opened)
     ...(tab === 'manual' || manualTabSeen ? [['manual', 'help', 'User manual']] as [typeof tab, 'help', string][] : [])];
   // an Assembler project's: the Assembler in place of the listing, the drive code and the generated source
-  if (asmMode) tabs.splice(0, tabs.length, ['asm', 'code', 'Assembler'], ...tabs.filter(([k]) => k !== 'listing' && k !== 'drive' && k !== 'source'));
+  if (asmMode) tabs.splice(0, tabs.length, ['asm', 'code', 'Assembler'], ['spin', 'disk', 'Spindle'], ...tabs.filter(([k]) => k !== 'listing' && k !== 'drive' && k !== 'source'));
   // a SidTracker project's: SidTracker first
   if (trkMode) tabs.splice(0, tabs.length, ...TRK_TABS.flatMap(k => tabs.filter(([t]) => t === k)));
 
@@ -8022,6 +8031,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'manual' && <Manual onClose={closeManual} onSavePdf={kr ? saveManualPdf : null} ask={manualAsk} onGuide={(doc, anchor) => openGuideTab(anchor ? { anchor, doc } : null)} />}
               {tab === 'tracker' && <SidTracker toast={toast} onMenu={setMenu} menu={menu?.owner ?? null} mcp={kr ? () => mcpTerminal(true) : undefined} onProject={kr && !trkMode ? askSongProject : undefined} />}
+              {tab === 'spin' && asmMode && home && stored.asm && <SpindleView outDir={toolchain.outDir || 'out'} dir={home.dir} info={stored.asm} toast={toast} onInfo={(label, c) => update(label, d => { if (d.asm) Object.assign(d.asm, c); })} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onInsert={asmMode ? insertLibrary : null} onCopySource={copyLibrarySource} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} onFolderMenu={libraryFolderMenu} onTracker={libraryInTracker} toast={toast} />}
               {tab === 'scripts' && <ScriptsView scripts={userScripts} checks={scriptChecks} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
@@ -8050,8 +8060,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         {/* the panel gives way to a view that needs its room (the Scripts tab), so a drag goes on from the height it has,
             not the one kept: dragged up as far as it goes, it is kept as high as it was shown */}
-        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && bottomTabs.length > 0 && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
-        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && bottomTabs.length > 0 && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
+        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && tab !== 'spin' && bottomTabs.length > 0 && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
+        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && tab !== 'spin' && bottomTabs.length > 0 && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
           {/* (more tabs than the window is wide: the row scrolls sideways, by the wheel too, and the fold button stays at its end) */}
           <div className="tabs small bottom-tabs" role="tablist" onWheel={wheelSideways}>
             {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'breaks' ? breakList.length : k === 'debug' ? runFindings.length : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (

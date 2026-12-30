@@ -366,14 +366,14 @@ main.main { container: editor / inline-size; }
 }
 @container editor (max-width: 1180px) {
   .main-tabs .tab { padding: 0 5px; }
-  .main-tabs .tab-spec, .main-tabs .tab-scripts:not(.on), .main-tabs .tab-git:not(.on), .main-tabs .tab-library:not(.on), .main-tabs .tab-tracker:not(.on), .main-tabs .tab-cheats:not(.on) { padding: 0 4px; }
+  .main-tabs .tab-spec, .main-tabs .tab-spin:not(.on), .main-tabs .tab-scripts:not(.on), .main-tabs .tab-git:not(.on), .main-tabs .tab-library:not(.on), .main-tabs .tab-tracker:not(.on), .main-tabs .tab-cheats:not(.on) { padding: 0 4px; }
   .main-tabs .tab-tools .btn.small { padding: 0 4px; }
   /* (room for Debug: the tools closer together) */
   .main-tabs .tab-tools { gap: 2px; padding: 0 4px; }
   .main-tabs .dbg-seg { margin-right: 0; }
   .main-tabs .tab-label { max-width: 8em; }
   .main-tabs .tab-source .tab-label { max-width: 5em; }
-  .main-tabs .tab-spec .tab-label, .main-tabs .tab-scripts:not(.on) .tab-label, .main-tabs .tab-git:not(.on) .tab-label, .main-tabs .tab-library:not(.on) .tab-label, .main-tabs .tab-tracker:not(.on) .tab-label, .main-tabs .tab-cheats:not(.on) .tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .main-tabs .tab-spec .tab-label, .main-tabs .tab-spin:not(.on) .tab-label, .main-tabs .tab-scripts:not(.on) .tab-label, .main-tabs .tab-git:not(.on) .tab-label, .main-tabs .tab-library:not(.on) .tab-label, .main-tabs .tab-tracker:not(.on) .tab-label, .main-tabs .tab-cheats:not(.on) .tab-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @container editor (max-width: 740px) {
   .main-tabs .tool-block { display: none; }

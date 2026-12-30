@@ -20,6 +20,9 @@ import type { AsmBlockColours, AsmBlockScript, AsmScriptDo, AsmScriptIn } from '
 import { runScriptInWorker, stopScript } from '../lib/scriptrun';
 import type { BlockRan, BlockScriptChoice } from './AsmScriptBlock';
 import { mcpBlockFind, mcpBlockJob, type McpBlockAsk, type McpBlockScript } from '@mimir/core';
+import { spindleC64, spindleCheck, spindleFront, spindleIsHere, spindleRenamed, type SpindleProject } from '@mimir/core';
+import { useSpindleWork, type SpindleBuilt, type SpindleDebug } from './useSpindleWork';
+import type { SpindleThen } from '../lib/spindle';
 import { AsmCopyBlock } from './AsmCopyBlock';
 import { AsmDeleteBlock } from './AsmDeleteBlock';
 import { AsmMoveMusic } from './AsmMoveMusic';
@@ -349,7 +352,11 @@ const NO_WATCHPOINTS: readonly AsmWatchpoint[] = [], NO_SQUARES: readonly AsmScr
 /** the bytes of a watchpoint whose values are kept from before a step */
 const WATCH_SHOWN = 8;
 /** a Debug: its machine, the check it runs, … (`snap`: the name of the library's snapshot it went on from) */
-interface Debugging { m: ScriptMachine | AsmC64; c: AsmCheck; prev: DebugRegs | null; attach?: AttachedCart | null; snap?: string; hits: Map<Addr, number>; watch: WatchState; watchHit: WatchHit | null; screenHit: ScreenHit | null; watched: Map<Addr, number> | null }
+/** (`spin`: started from Spindle's disk: the program is in memory when the loader has brought it. `c` has the lines of the
+ *  part that is there where several share memory; `fronts`: those made so far) */
+/** a line a run goes on to, at its address */
+interface AsmGoal { addr: Addr; file: string; line: number }
+interface Debugging { spin?: SpindleDebug & { fronts: Map<AsmCheck, AsmCheck> }; m: ScriptMachine | AsmC64; c: AsmCheck; prev: DebugRegs | null; attach?: AttachedCart | null; snap?: string; hits: Map<Addr, number>; watch: WatchState; watchHit: WatchHit | null; screenHit: ScreenHit | null; watched: Map<Addr, number> | null }
 
 const NO_BOOKMARKS: Record<string, AsmBookmark> = {};
 /** how long after the last key the bookmarks' new lines are kept in the project */
@@ -586,7 +593,7 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const flushRef = useRef(writeAll); flushRef.current = writeAll;
   useEffect(() => { useAsmLink.getState().set({ flush: () => flushRef.current(), buildPrg: () => buildRef.current() }); }, []);
   const buildRef = useRef<() => Promise<AsmBuilt | null>>(() => Promise.resolve(null));
-  const thenRef = useRef<{ run: () => Promise<unknown>; build: () => Promise<unknown>; debug: (go: boolean, until?: Addr | null) => Promise<unknown> }>({ run: () => Promise.resolve(), build: () => Promise.resolve(), debug: () => Promise.resolve() });
+  const thenRef = useRef<{ run: () => Promise<unknown>; build: () => Promise<unknown>; debug: (go: boolean, until?: Addr | AsmGoal | null) => Promise<unknown> }>({ run: () => Promise.resolve(), build: () => Promise.resolve(), debug: () => Promise.resolve() });
   const schedule = (path: string) => {
     clearTimeout(timers.current[path]);
     timers.current[path] = setTimeout(() => void write(path), WRITE_MS);
@@ -1543,6 +1550,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     let renamed = false;
     try { renamed = !!(await change({ dir, op: 'rename', path: from, to }, `${from} is ${to} now`)); if (!renamed) return; } finally { moves.current = null; bpsTo(renamed ? p => p : moved, () => []); if (bpsMoved.length) bpChanged(); }
     if (chosen && under(chosen)) onInfo('Main file', { main: moved(chosen) });
+    const spin = spindle && spindleRenamed(spindle, from, to);
+    if (spin && spin !== spindle) onInfo(`${from} is ${to} on Spindle's disk`, { spindle: spin });
     if (Object.values(bookmarks).some(b => under(b.file))) onBookmarksRenamed(from, to);
     ui.setExpanded(dir, [...expanded].map(p => (under(p) ? moved(p) : p)));
   };
@@ -1597,6 +1606,9 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   /** where Run starts the program (its arrow's menu picks it; spec 10.7) */
   const runWhere = useUi(st => st.runIn);
   const building = useRef(false);
+  /** the project's Spindle (spec 10.7), and the work with it (useSpindleWork, below) */
+  const spindle: SpindleProject | null = info.spindle ?? null;
+  const spinRef = useRef<ReturnType<typeof useSpindleWork> | null>(null);
   /** the main file built (what is not written yet is first): its PRG and labels, or null (said why) */
   const doBuild = async (forRun: boolean): Promise<{ prgPath: string; vsPath: string | null; prg: Uint8Array; main: string } | null> => {
     if (!kr || building.current) return null;
@@ -1634,11 +1646,72 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     } finally { building.current = false; }
   };
   buildRef.current = () => doBuild(true);
+  /** another source of the project built by itself, a part Spindle loads (spec 10.7): its program, or null (said why) */
+  const buildPart = async (path: string): Promise<Uint8Array | null> => {
+    if (!kr) return null;
+    const sub = parentOf(path);
+    try {
+      const r = await kr.build({ dir: sub ? joinDir(dir, sub) : dir, entries: [baseName(path)], assembler: lang === '64tass' ? '64tass' : 'kick', ...(own.trim() ? { args: splitArgs(own) } : {}) });
+      const out = r.outputs[0];
+      setBuild(b => b && { ...b, log: `${b.log}\n\n${r.stdout}`.trim(), commands: [...b.commands, ...r.commands], ms: b.ms + r.ms });
+      if (r.ok && out?.ok && out.prg && out.prg.length > 2 && /\.prg$/i.test(out.prgPath)) return out.prg;
+      const problems: AsmBuildProblem[] = r.problems.map(p => ({ file: p.file ? tidyPath(sub ? `${sub}/${p.file}` : p.file) : '', line: p.line, column: p.column, msg: p.message, severity: p.severity }));
+      const p = problems.find(x => x.severity === 'error');
+      setBuild(b => b && { ...b, ok: false, problems });
+      ui.set({ outTab: p?.file ? 'problems' : 'build', outFolded: false });
+      toast(`${tool} could not build ${path}${p ? `: ${p.file}${p.line ? `:${p.line}` : ''} ${p.msg}` : ': it makes no program'}`, 'err');
+      if (p?.file && paths.has(p.file)) openFile(p.file, { line: p.line, col: p.column || 1 });
+    } catch (e) { toast(`${tool} did not run: ${errorText(e)}`, 'err'); }
+    return null;
+  };
+  const spinDebug = useRef<(go: boolean) => Promise<void>>(() => Promise.resolve()), spinStart = useRef<(then: SpindleThen, disk: SpindleBuilt) => Promise<void>>(() => Promise.resolve());
+  /** Spindle's disk started, as it was built (the tab Spindle's buttons, and Run in a project that uses Spindle) */
+  const startSpindle = async (then: SpindleThen, disk: SpindleBuilt) => {
+    if (dbgRef.current) { stopDbg(true); await new Promise(ok => setTimeout(ok, 60)); }
+    if (then === 'mimir' || then === 'debug') {
+      useUi.getState().set({ tab: 'asm' });
+      // (as the tab is now: the build took a while, and the sources may have been checked again meanwhile)
+      await spinDebug.current(then === 'mimir');
+      if (then === 'mimir' && dbgRef.current) { setBuild(x => x && { ...x, vice: `Mimir's C64 runs it (LOAD"*",8,1 and RUN)` }); toast(`Mimir's C64 loads ${disk.name} with LOAD"*",8,1 and RUN: Pause, Step and Stop are in the debugger's bar`, 'ok'); }
+      return;
+    }
+    if (then === 'ultimate') {
+      if (!useUltimate.getState().host) { ultimateWindow(); toast('No C64 Ultimate is set yet: give its address here (or find it on the network), then run on it', 'info'); return; }
+      const r = await ultimateDo(`Sending ${disk.name}`, { op: 'start', start: { disk: { bytes: disk.bytes, type: 'd64', name: disk.name }, type: 'load"*",8,1\n' } });
+      const to = ultimateName(r.ok ? r.at ?? '' : '');
+      setBuild(x => x && { ...x, vice: r.ok ? `${to[0].toUpperCase()}${to.slice(1)} runs it` : `The C64 Ultimate did not get it: ${r.error}` });
+      toast(r.ok ? `${to[0].toUpperCase()}${to.slice(1)} runs ${disk.name}: ${(r.did ?? []).join('; ')}` : r.error, r.ok ? 'ok' : 'err');
+      return;
+    }
+    if (then !== 'vice' || !kr) return;
+    // (the parts' tunes too)
+    const more = [...new Set([...musicSids, ...(spinRef.current?.parts() ?? []).flatMap(p => programSids(p.asm))])].sort((a, b) => a - b);
+    try {
+      const res = await kr.run({ prgPath: disk.full, ...(disk.vsPath ? { labelsPath: disk.vsPath } : {}), ...(more.length ? { sids: more } : {}) });
+      const sids = res.sids?.length ? `, its SIDs ${sidsNamed(res.sids)}` : '';
+      setBuild(x => x && { ...x, vice: `VICE started ${disk.name}${sids}` });
+      toast(`VICE started ${disk.name}${disk.vsPath ? ', the program\'s labels in the monitor' : ''}${sids}`, 'ok');
+    } catch (e) {
+      setBuild(x => x && { ...x, vice: `VICE did not start: ${errorText(e)}` });
+      toast(`VICE did not start: ${errorText(e)} (Settings → Toolchain)`, 'err');
+    }
+  };
+  spinStart.current = startSpindle;
+  /** Run, in a project that uses Spindle: its disk built and started (true: it was the disk's) */
+  const runSpindle = async (then: SpindleThen): Promise<boolean> => {
+    if (!spindle) return false;
+    const disk = await spinRef.current!.buildDisks(true);
+    if (disk) await spinStart.current(then, disk);
+    return true;
+  };
+  /** Build: the program, and in a project that uses Spindle its disk with it */
+  const buildOnly = async (): Promise<void> => { if (!spindle) { await doBuild(false); return; } const d = await spinRef.current!.buildDisks(); if (d) toast(`Built ${d.path}${spindle.sides.length > 1 ? ' and the other sides\' disks' : ''}`, 'ok'); };
   // (a script's run of the Assembler starts VICE, as its API says, whatever Run's arrow picked)
-  thenRef.current = { run: () => run('vice'), build: () => doBuild(false), debug: (go, until) => startDebugRef.current(go, until) };
+  thenRef.current = { run: () => run('vice'), build: () => buildOnly(), debug: (go, until) => startDebugRef.current(go, until) };
   /** the build in Retro Debugger or C64 Debugger (Settings → Toolchain), as Build & Run's Shift+F5 (spec 13.2b): with
    *  the sources (their lines and the bytes each made), the labels and the breakpoints */
   const runInDebugger = async () => {
+    if (spindle) { toast('The external debugger starts a PRG, and this program is loaded by Spindle from its disk: Debug runs the disk in Mimir\'s C64', 'warn'); return; }
     const b = await doBuild(true);
     if (!b || !kr) return;
     const c = check ?? useAsmLink.getState().check;
@@ -1659,6 +1732,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
    *  C64 from its start as Debug starts it (what Mimir assembles of the source, with its lines and breakpoints), going on
    *  at once in the C64's time with the screen beside the code. What Debug is set to run in stays as it was picked. */
   const runInMimir = async () => {
+    if (await runSpindle('mimir')) return;
     const b = await doBuild(true);
     if (!b) return;
     const own = check?.ok ? check.asm.prg : null;
@@ -1682,6 +1756,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
    *  that makes a cartridge image is started as one, a disk image put in drive A and loaded from) */
   const runOnUltimate = async () => {
     if (!useUltimate.getState().host) { ultimateWindow(); toast('No C64 Ultimate is set yet: give its address here (or find it on the network), then run on it', 'info'); return; }
+    if (await runSpindle('ultimate')) return;
     const b = await doBuild(true);
     if (!b || !kr) return;
     const name = fileName(b.prgPath), disk = ultimateDiskType(name);
@@ -1701,6 +1776,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   const run = async (where: RunIn = useUi.getState().runIn) => {
     if (dbgRef.current) { contDbg(); return; }
     if (where === 'mimir') { await runInMimir(); return; }
+    if (await runSpindle('vice')) return;
     const b = await doBuild(true);
     if (!b || !kr) return;
     try {
@@ -1921,7 +1997,11 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   /** the breakpoints of the project: each on its line, with the address of the line in a checked program (null: none) */
   const bpAll = (c: AsmCheck | null): AsmLineBreak[] => bpFiles().flatMap(p => bpList(p).map(b => {
     const at = libLines.current.back(p, b.line) ?? { file: p, line: b.line };
-    return { file: p, line: b.line, info: b.info, addr: c ? asmAddrOf(c, at.file, at.line) ?? asmMacroAddrs(c, at.file, at.line)[0] ?? null : null };
+    // (a line of a part Spindle loads is in the program made of it)
+    const addr = (x: AsmCheck) => asmAddrOf(x, at.file, at.line) ?? asmMacroAddrs(x, at.file, at.line)[0] ?? null;
+    let a = c ? addr(c) : null;
+    if (c && a == null && spindle) for (const x of spinRef.current?.parts() ?? []) if ((a = addr(x)) != null) break;
+    return { file: p, line: b.line, info: b.info, addr: a };
   }));
   /** the breakpoints' lines in a checked program by address: the line each is on and what is said of it */
   const bpAt = (c: AsmCheck): Map<Addr, { file: string; line: number; info: AsmBreakInfo | undefined }> => {
@@ -2055,6 +2135,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   useEffect(() => { const d = dbgRef.current; if (!active && d && busyRef.current) { liveAt.current = 0; publishLive(d, true); } }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
   const stopped = (d: Debugging) => {
     if (dbgRef.current !== d) return;
+    frontTo(d);
     // (a watched square of the screen that stopped the run: said where it stands)
     if (d.m instanceof AsmC64) { const sh = d.m.screens.takeHit(); if (sh) d.screenHit = sh; }
     // (a stop on loads met: said, as the re-assembler's debugger says it)
@@ -2369,20 +2450,25 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
    *  its key (Ctrl+Alt+B: its rows take the keyboard) */
   const [condAsk, setCondAsk] = useState<string | null>(null);
   const [breaksAsk, setBreaksAsk] = useState(0);
-  const startDebugRef = useRef<(go: boolean, until?: Addr | null) => Promise<unknown>>(() => Promise.resolve());
+  const startDebugRef = useRef<(go: boolean, until?: Addr | AsmGoal | null) => Promise<unknown>>(() => Promise.resolve());
   /** (`as`: the machine for this run only, Run in Mimir's C64's; missing: the one Debug is set to run in; `byCart`: it
    *  is started anew because a cartridge was attached to Mimir's C64 or detached, which was said then; `snap`: a
    *  snapshot of the library it goes on from, found to be of this build (debugFromSnap): the whole C64 as it has it) */
-  const startDebug = async (andGo = false, until: Addr | null = null, as?: AsmMachineKind, byCart = false, snap?: { name: string; fit: AsmSnapshotStart }) => {
+  const startDebug = async (andGo = false, goal: Addr | AsmGoal | null = null, as?: AsmMachineKind, byCart = false, snap?: { name: string; fit: AsmSnapshotStart; spin?: SpindleDebug }) => {
     if (dbgRef.current || building.current || starting.current) return;
     // (a new run goes forwards: it has no past to go back in yet)
     useDebugDir.getState().setBack(false);
+    const until = goal != null && typeof goal === 'object' ? goal.addr : goal;
     if (!check) { toast('There is no main file to debug: + makes a source', 'warn'); return; }
     if (!check.ok) { const p = check.problems[0]; toast(`The program does not assemble in Mimir${p ? `: ${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.msg}` : ''}`, 'warn'); if (p?.file && p.line) openFile(p.file, { line: p.line }); return; }
     if (check.cpus.length) { toast(`The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has`, 'warn'); return; }
     let m: ScriptMachine | AsmC64;
-    const c = check;
-    let kind = as ?? machineKind;
+    let c = check;
+    // (a program Spindle loads runs from its disk: in the whole C64, which has a drive)
+    const spun = !!spindle && !snap;
+    let spin: SpindleDebug | null = snap?.spin ?? null;
+    if (spin) c = spin.check;
+    let kind = spun ? 'c64' : as ?? machineKind;
     // (a cartridge attached to Mimir's C64, spec 13.2h: the whole C64 is switched on with it in its port and the
     // program in memory, and starts from the cartridge's reset; nothing is typed)
     let attach: AttachedCart | null = null;
@@ -2391,6 +2477,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       // (asked again while there are none: VICE may have been set in Settings since; main keeps them per VICE path)
       try { if (!roms.current) roms.current = (await kr?.c64Roms().catch(() => null)) ?? null; } finally { starting.current = false; }
       // no VICE: memory only, said once (the note under the toolbar says it while it runs)
+      if (spun && !roms.current?.drive) { toast(`${roms.current ? 'The ROMs have no 1541 DOS ROM' : 'VICE\'s ROMs were not found'}, and Spindle loads the program from a disk: set VICE in Settings → Toolchain to run it in Mimir's C64`, 'warn'); return; }
       if (!roms.current) {
         kind = 'memory';
         if (!toldNoRoms.current) { toldNoRoms.current = true; toast('VICE\'s ROMs were not found, so Debug runs in Mimir\'s 6510, memory only: set VICE in Settings → Toolchain for the whole C64', 'warn'); }
@@ -2398,17 +2485,26 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     }
     // (drive 8's disk, when the ROMs have the 1541's DOS: the one mounted in Mimir, else the project's)
     let inDrive: { bytes: Uint8Array; name: string } | null = null;
-    if (kind === 'c64' && roms.current?.drive) {
+    if (spun) {
       starting.current = true;
-      try { inDrive = await diskForRun(c); } catch (e) { toast(`Drive 8 is left empty: the project's disk was not made (${errorText(e)})`, 'warn'); } finally { starting.current = false; }
+      try {
+        spin = await spinRef.current!.forDebug();
+        if (!spin) return;
+        inDrive = { bytes: spin.disk, name: `${name} (Spindle)` }; c = spin.check;
+      } catch (e) { toast(`The Spindle disk is not made: ${errorText(e)}`, 'err'); return; } finally { starting.current = false; }
+      if (dbgRef.current) return;
+    } else if (kind === 'c64' && roms.current?.drive) {
+      starting.current = true;
+      try { inDrive = spin ? { bytes: spin.disk, name: `${name} (Spindle)` } : await diskForRun(c); } catch (e) { toast(`Drive 8 is left empty: the project's disk was not made (${errorText(e)})`, 'warn'); } finally { starting.current = false; }
       if (dbgRef.current) return;
     }
     if (kind === 'c64') {
       try {
         // started as from READY (RUN or SYS typed), stopped at its first instruction; the screen beside the code shows it
         // (a snapshot has no cartridge in it to go on in: one attached is left out of its C64)
-        attach = snap ? null : useC64Cart.getState().cart;
-        const whole = m = new AsmC64(c, { roms: roms.current!, disk: inDrive?.bytes ?? null, sids: pickedSids(useScripts.getState().c64.sids), ...(snap ? { resume: snap.fit.resume, sid: snap.fit.sid, picture: snap.fit.picture } : attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
+        attach = snap || spun ? null : useC64Cart.getState().cart;
+        if (spun && useC64Cart.getState().cart) toast(`${useC64Cart.getState().cart!.text} is not in this C64: Spindle's disk is started from READY without it`, 'info');
+        const whole = m = spun ? spindleC64(c, inDrive!.bytes, { roms: roms.current!, sids: pickedSids(useScripts.getState().c64.sids) }) : new AsmC64(c, { roms: roms.current!, disk: inDrive?.bytes ?? null, sids: pickedSids(useScripts.getState().c64.sids), ...(snap ? { resume: snap.fit.resume, sid: snap.fit.sid, picture: snap.fit.picture } : attach ? { cart: attachedCartFor(attach, c.asm.written) } : {}) });
         // (the disk's name, for the timeline and the disk map; the stops on loads; a run set back in time that goes on
         // puts in the disks that were put in, and the Explorer follows)
         whole.media?.name(inDrive?.bytes ?? null, inDrive?.name ?? null);
@@ -2423,7 +2519,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
         whole.keepPast(useScripts.getState().c64.back && useScripts.getState().c64.loads);
         if (snap) {
           const l = asmLineAt(c, snap.fit.pc), held = useC64Cart.getState().cart;
-          toast(`Debugging from ${snap.name}: the C64 as the snapshot has it, at $${h4(snap.fit.pc)}${l ? `, ${l.file} line ${l.line}` : ''}${inDrive ? ', the disk in a drive just switched on' : ''}${held ? `; ${held.text} is not in its C64 (a snapshot has no cartridge in it)` : ''}`, 'info');
+          toast(`Debugging from ${snap.name}: the C64 as the snapshot has it, at $${h4(snap.fit.pc)}${l ? `, ${l.file} line ${l.line}` : ''}${inDrive ? `, the disk in a drive just switched on${spin ? ' (a snapshot has no drive in it, so Spindle\'s loader cannot bring the next load from here)' : ''}` : ''}${held ? `; ${held.text} is not in its C64 (a snapshot has no cartridge in it)` : ''}`, 'info');
         }
         setC64({ open: true });
       } catch (e) { toast(errorText(e), 'err'); return; }
@@ -2436,13 +2532,16 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     // (the trace of the last instructions and what ran: a script reads them, debug.live)
     m.cover ??= new Uint16Array(c.asm.written.length);
     m.trace ??= new RunTrace();
-    const d: Debugging = { m, c, prev: null, attach, ...(snap ? { snap: snap.name } : {}), hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, watched: null };
+    const d: Debugging = { m, c, prev: null, attach, ...(spin ? { spin: { ...spin, fronts: new Map() } } : {}), ...(snap ? { snap: snap.name } : {}), hits: new Map(), watch: newWatchState(), watchHit: null, screenHit: null, watched: null };
     screensTo(m);
     driveTo.current = null; driveTold.current = null; driveStopsTo(m, c);
     setDbg(d); dbgRef.current = d;
     setHeatHidden(false);
     stopped(d);
-    if (until != null && m.cpu.pc !== until) go(x => x.cpu.pc === until);
+    // (Spindle: on to the program's start, or the line asked for, when the loader has brought it there)
+    // (where the disk starts it, which need not be the main source's start; nothing but the loader writes there before)
+    if (spun && !andGo) { const w = m as AsmC64, to = until ?? spin!.entry, of = partOf(d, goal); go(() => m.cpu.pc === to && (until != null ? here(d, to, of) : w.wroteAt(to))); }
+    else if (until != null && m.cpu.pc !== until) go(x => x.cpu.pc === until);
     else if (andGo) go(null, false, m instanceof AsmC64);
   };
   /** Debug from a snapshot of the library (spec 10.7, Debug från en snapshot i biblioteket): the whole C64 as the
@@ -2453,13 +2552,38 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (building.current || starting.current) return;
     if (!check?.ok) { toast(`${s.name} cannot be debugged now: the program does not assemble in Mimir`, 'warn'); return; }
     if (check.cpus.length) { toast(`The program is written for the ${check.cpus.join(' and ')} (.cpu): Mimir's debugger runs a 6510, as the C64 has`, 'warn'); return; }
-    const fit = asmSnapshotStart(check, s.vsf);
+    let spin: SpindleDebug | null = null;
+    if (spindle) { starting.current = true; try { spin = await spinRef.current!.forDebug(); } catch (e) { toast(`The Spindle disk is not made: ${errorText(e)}`, 'err'); } finally { starting.current = false; } if (!spin) return; }
+    const fit = asmSnapshotStart(spin?.check ?? check, s.vsf);
     if ('problem' in fit) { toast(`${s.name} cannot be debugged in the Assembler: ${fit.problem.replace(/^./, x => x.toLowerCase())}`, 'warn'); return; }
     starting.current = true;
     try { if (!roms.current) roms.current = (await kr?.c64Roms().catch(() => null)) ?? null; } finally { starting.current = false; }
     if (!roms.current) { toast(`${s.name} is a snapshot of the whole C64: Debug from it needs VICE's ROMs (set VICE in Settings → Toolchain)`, 'warn'); return; }
     if (dbgRef.current) stopDbg(true);
-    await startDebug(false, null, 'c64', false, { name: s.name, fit });
+    await startDebug(false, null, 'c64', false, { name: s.name, fit, ...(spin ? { spin } : {}) });
+  };
+  /** the program's code at `pc` is there: always, but for Spindle's, whose boot program and parts are at the same
+   *  addresses before and after it (the loader wrote there, and the bytes around are those the sources make) */
+  const here = (d: Debugging, pc: Addr, c: AsmCheck = d.c): boolean => !d.spin || !(d.m instanceof AsmC64) || ((!!d.snap || d.m.wroteAt(pc)) && spindleIsHere(c, a => d.m.peek(a), pc));
+  /** the program the line asked for is in: of Spindle's parts at one address the one that has it */
+  const partOf = (d: Debugging, g: Addr | AsmGoal | null): AsmCheck => {
+    if (!d.spin || g == null || typeof g !== 'object') return d.c;
+    const at = libLines.current.back(g.file, g.line) ?? g;
+    return d.spin.all.find(x => asmAddrOf(x, at.file, at.line) === g.addr || asmMacroAddrs(x, at.file, at.line).includes(g.addr)) ?? d.c;
+  };
+  /** the lines and names of the part that is in memory where the CPU stands, when several share the memory (Spindle) */
+  const frontTo = (d: Debugging) => {
+    const s = d.spin; if (!s || s.all.length < 2 || !(d.m instanceof AsmC64)) return;
+    const f = spindleFront(s.all, a => d.m.peek(a), d.m.cpu.pc); if (!f) return;
+    let c = s.fronts.get(f);
+    if (!c) s.fronts.set(f, c = spindleCheck(s.all[0], s.all.slice(1), f));
+    if (c !== d.c) { d.c = c; d.m.isRunning(c); }
+  };
+  /** the breakpoint that stops a run where the CPU stands, with its condition: of any of Spindle's parts, when it is the
+   *  one that is there */
+  const breaksOf = (d: Debugging) => {
+    const all = (d.spin?.all ?? [d.c]).map(c => ({ c, bps: bpAddrs(c), conds: bpConds(c) })).filter(x => x.bps.size);
+    return (): { at: Addr; cond: ReadyCond | undefined } | null => { const at = d.m.cpu.pc; for (const x of all) if (x.bps.has(at) && here(d, at, x.c)) return { at, cond: x.conds.get(at) }; return null; };
   };
   /** on until `stop` holds, a breakpoint's line is next, or the run ends; in parts, so the window keeps drawing (the
    *  whole C64 with `live`: in the C64's time at the CPU speed picked in its screen's head, slower than it, its own or
@@ -2481,8 +2605,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       if (made && made.ver === bpVer.current && made.ws === ws && made.sw === sw && made.ml === ml) return made.fn;
       // (the breakpoints on lines of the drive's code are the drive's stops: set again with them)
       if (made?.ver !== bpVer.current) driveStopsTo(mach, d.c);
-      const bps = bpAddrs(d.c), conds = bpConds(d.c);
-      const atBreak = () => bps.size > 0 && bps.has(mach.cpu.pc) && condStops(conds.get(mach.cpu.pc), ctx(), d.hits, mach.cpu.pc);
+      const breakAt = breaksOf(d);
+      const atBreak = () => { const b = breakAt(); return !!b && condStops(b.cond, ctx(), d.hits, b.at); };
       const fn = !ws && !sw && !ml ? (m: Pick<ScriptMachine, 'cpu'>) => (stop ? stop(m) : false) || atBreak() : (m: Pick<ScriptMachine, 'cpu'>) => {
         if (ws) { const post = watchAfter(ws, d.watch, peek, mach.at, ctx); if (post) { d.watchHit = post; return true; } }
         if ((stop ? stop(m) : false) || atBreak()) return true;
@@ -2640,12 +2764,11 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     const search = new RunBack(m, d);
     /** the stops as they are now: a breakpoint or a watchpoint set, switched off or taken away while it runs is the
      *  next part's */
-    let made: { ver: number; bps: Set<Addr>; conds: Map<Addr, ReadyCond> } | null = null;
+    let made: { ver: number; at: ReturnType<typeof breaksOf> } | null = null;
     const stops = (): BackStops => {
-      if (!made || made.ver !== bpVer.current) made = { ver: bpVer.current, bps: bpAddrs(d.c), conds: bpConds(d.c) };
-      const { bps, conds } = made;
+      if (!made || made.ver !== bpVer.current) made = { ver: bpVer.current, at: breaksOf(d) };
       return {
-        breakAt: () => (bps.has(m.cpu.pc) ? { at: m.cpu.pc, cond: conds.get(m.cpu.pc) } : null),
+        breakAt: made.at,
         watch: watchOf(d), by: () => m.cpu.pc, ctx: () => condCtx(m),
         drive: m.m.drive ? [...driveAddrsRef.current, ...[...lineDrive(d.c)].filter(([, b]) => !b.info?.off).map(([r]) => r)] : [],
         // (the watched squares are the machine's own, put back with it; so are the stops on loads)
@@ -2741,6 +2864,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   const regsM = dbg?.m instanceof AsmC64 && !dbgBusy ? dbg.m : null;
   /** Continue: on to a breakpoint (the whole C64: in its own time, the screen live); not debugging, Debug and on */
   startDebugRef.current = (go, until) => startDebug(go, until);
+  spinDebug.current = go => startDebug(go, null, 'c64');
   const contDbg = () => { const d = dbgRef.current; if (!d) void startDebug(true); else go(null, false, d.m instanceof AsmC64); };
   /** stop debugging where it is (`quiet`: leaving; the whole C64's run is kept as the last run, with its screen, and
    *  the output stays at its tab: Last run is a click away, its mark says how the run stood) */
@@ -2819,7 +2943,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (!m.past?.back && held.some(([code]) => mod.test(code))) m.setKeys(c64Held(held.filter(([code]) => !mod.test(code)).map(([code, key]) => ({ code, key }))));
     const l = asmLineAt(d.c, m.cpu.pc), where = `$${h4(m.cpu.pc)}${l ? `, ${l.file} line ${l.line}` : ''}`;
     // (the build it is of, kept in its file: a Debug from it in the library goes on only while the sources build the same)
-    const snap = takeDebugSnap('asm', d, m, null, secondsText(m.cycles), where, name, buildHash(d.c.check));
+    const snap = takeDebugSnap('asm', d, m, null, secondsText(m.cycles), where, name, buildHash((d.spin ?? { check: d.c }).check.check));
     if (!snap) return `There are ${SNAPS_MOST} snapshots, as many as are kept: remove one first (Snapshots, beside Stop)`;
     toast(`${snap.name} taken at ${snap.time}, ${where}: Snapshots beside Stop sets the C64 back to it`, 'ok');
     return snap;
@@ -2843,7 +2967,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   };
   const goSnapDbg = (snap: DebugSnap) => { const why = snapGo(snap); if (why && dbgRef.current && snap.run === dbgRef.current) toast(why, 'info'); };
   const lastSnapDbg = () => { const d = dbgRef.current, s = d ? debugSnaps('asm').find(x => x.run === d) : null; if (s) goSnapDbg(s); else if (d) toast('No snapshot is taken yet: Snapshots beside Stop, or Ctrl+F9', 'info'); };
-  keys.current = { ...keys.current, ultimate: () => void runOnUltimate(), snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void doBuild(false), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), driveStep: driveStepDbg, toggleBp,
+  keys.current = { ...keys.current, ultimate: () => void runOnUltimate(), snap: takeSnapDbg, lastSnap: lastSnapDbg, debugger: () => void runInDebugger(), block: () => askBlock(), comment: () => askBlock(undefined, undefined, true), blockRun: () => blockAtCaret(true), blockEdit: () => blockAtCaret(false), run: () => void run(), build: () => void buildOnly(), step: () => (dirBack() ? backDbg() : stepDbg()), over: () => (dirBack() ? backOverDbg() : overDbg()), out: () => (dirBack() ? backOutDbg() : outDbg()), back: backDbg, backOver: backOverDbg, backOut: backOutDbg, runBack: runBackDbg, cont: () => (dirBack() ? runBackDbg() : contDbg()), driveStep: driveStepDbg, toggleBp,
     // (Ctrl+S writes the file of the editor used; in the split Ctrl+Tab is its next file and Ctrl+F4 closes it)
     write: () => { const p = act().path; if (p) void write(p); }, open: openFile, tab: step => { if (act().side) stepSide(step); else stepTab(step); },
     closeTab: () => { if (act().side) closeSplit(); else if (shownRef.current) closeTabs([shownRef.current]); }, codeLib: (k: CodeLibKind, into?: string) => codeLibAdd(k, into), libTable: onLibraryTable,
@@ -2889,7 +3013,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (ask.what === 'breaks') { ui.set({ outTab: 'breaks', outFolded: false, outOpen: true }); setBreaksAsk(n => n + 1); return; }
     if (ask.what === 'screen') { openScreenEd(false); return; }
     if (ask.what === 'debug' && ask.snap) { void debugFromSnap(ask.snap); return; }
-    if (ask.what === 'run') void run(); else if (ask.what === 'moveBlock') { const t = useAsmLink.getState().blockTarget; if (t?.markLine != null) blockCmds.current.move(t.file, t.markLine); } else if (ask.what === 'build') void doBuild(false); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else if (ask.what === 'blockCount') { if (ask.count) setBlockCount(ask.count); } else if (ask.what === 'blockScript') { if (ask.scriptDo) void gfxScriptDo(ask.scriptDo); } else if (ask.what === 'blockColours') { if (ask.colours != null) void setBlockColours(ask.colours); } else void startDebug();
+    if (ask.what === 'run') void run(); else if (ask.what === 'moveBlock') { const t = useAsmLink.getState().blockTarget; if (t?.markLine != null) blockCmds.current.move(t.file, t.markLine); } else if (ask.what === 'build') void buildOnly(); else if (ask.what === 'block') askBlock(ask.kind, ask.lib, ask.comment); else if (ask.what === 'debugger') void runInDebugger(); else if (ask.what === 'write') { if (ask.changes) void writeBytes(ask.changes); } else if (ask.what === 'drop') { if (ask.files) void dropFiles(ask.files, ask.at ?? null); } else if (ask.what === 'log') { if (ask.text) setBuild(b => (b ? { ...b, log: `${b.log}\n\n${ask.text}` } : b)); ui.set({ outTab: 'build', outFolded: false }); } else if (ask.what === 'disk') openDisk(null); else if (ask.what === 'blockType') { if (ask.markKind) setBlockType(ask.markKind, ask.markEnc ?? null); } else if (ask.what === 'blockMc') { if (ask.mcs?.length) setBlockMc(ask.mcs); } else if (ask.what === 'blockCount') { if (ask.count) setBlockCount(ask.count); } else if (ask.what === 'blockScript') { if (ask.scriptDo) void gfxScriptDo(ask.scriptDo); } else if (ask.what === 'blockColours') { if (ask.colours != null) void setBlockColours(ask.colours); } else void startDebug();
   }, [ask]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ building: !!build?.running }); }, [build?.running]);
   useEffect(() => { useAsmLink.getState().set({ main }); }, [main]);
@@ -2971,7 +3095,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
           case 'continue': contDbg(); return;
           case 'stop': stopDbg(); return;
           case 'runTo': if (m.cpu.pc !== c.at) go(x => x.cpu.pc === c.at); return;
-          case 'runToLine': { const a = asmAddrOf(d.c, c.file, c.line); if (a == null) return `${c.file} line ${c.line} writes no byte of the program, so it was not run to`; if (m.cpu.pc !== a) go(x => x.cpu.pc === a); return; }
+          case 'runToLine': { const of = [d.c, ...(d.spin?.all ?? [])].find(x => asmAddrOf(x, c.file, c.line) != null) ?? d.c, a = asmAddrOf(of, c.file, c.line); if (a == null) return `${c.file} line ${c.line} writes no byte of the program, so it was not run to`; if (m.cpu.pc !== a) go(x => x.cpu.pc === a && here(d, a, of)); return; }
           case 'runToRaster': if (!whole) return `a raster line is the whole C64's: Debug runs in memory only, so raster line ${c.line} was not run to`; runToLine(c.line); return;
           case 'set': d.prev = regsOf(m); if (c.reg === 'p') m.cpu.p = (c.value & 0xff) | 0x20; else if (c.reg === 'pc') m.cpu.pc = c.value & 0xffff; else m.cpu[c.reg] = c.value & 0xff; if (c.reg === 'pc') stopped(d); else changed(); return;
           case 'poke': c.bytes.forEach((b, i) => m.poke((c.at + i) & 0xffff, b & 0xff)); changed(); return;
@@ -3013,9 +3137,9 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       // (the machine and the breakpoints are the tab's a moment later; a Debug that is on is started anew)
       return new Promise<void>(done => setTimeout(() => void (async () => {
         if (dbgRef.current) { stopDbg(true); await new Promise(ok => setTimeout(ok, 60)); }
-        const c = useAsmLink.getState().check, until = to && c ? asmAddrOf(c, to.file, to.line) : null;
+        const cs = [useAsmLink.getState().check, ...(spinRef.current?.parts() ?? [])], until = to ? cs.map(c => (c ? asmAddrOf(c, to.file, to.line) : null)).find(a => a != null) ?? null : null;
         if (to && until == null) toast(`"${by}": ${to.file} line ${to.line} writes no byte of the program: Debug is started and not run to it`, 'warn');
-        await thenRef.current.debug(o.go && !to, until);
+        await thenRef.current.debug(o.go && !to, to && until != null ? { addr: until, file: to.file, line: to.line } : until);
         await new Promise(ok => setTimeout(ok, 60));
         if (r.commands?.length && dbgRef.current) await cmdRef.current(r, by);
       })().catch(() => undefined).then(done), 150));
@@ -3078,7 +3202,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     // (a Debug going on is of the program as it was: the build's run starts anew)
     if (andRun && dbgRef.current) { stopDbg(true); await new Promise(ok => setTimeout(ok, 60)); }
     const at = Date.now();
-    if (andRun) await runInMimir(); else await doBuild(false);
+    if (andRun) await runInMimir(); else await buildOnly();
     await new Promise(ok => setTimeout(ok, 30));
     const b = buildState.current;
     // (no build of this call: it did not get as far as the assembler, and a notice said why)
@@ -3225,7 +3349,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       { label: `C64 Ultimate, a real C64 on the network: build ${main} with ${tool} and run it there`, key: 'Alt+F5', icon: 'ultimate', run: () => void runOnUltimate() },
       { label: 'C64 Ultimate…: its window (reset, its drives, its memory, its keyboard, the address)', icon: 'ultimate', run: () => ultimateWindow() },
       { sep: true },
-      { label: `Build ${main} with ${tool}, without starting it`, key: 'Ctrl+Shift+B', run: () => void doBuild(false) },
+      { label: `Build ${main} with ${tool}${spindle ? ' and make Spindle\'s disk' : ''}, without starting it`, key: 'Ctrl+Shift+B', run: () => void buildOnly() },
       { label: 'Release… (a disk, tape or cartridge image of it, or a PRG)', run: onRelease },
       { sep: true },
       { label: 'Start it in Retro Debugger or C64 Debugger', key: 'Shift+F5', run: () => void runInDebugger() },
@@ -4594,7 +4718,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   const insertLib = (ins: AsmInsert) => {
     const a = act(), p = a.path, e = a.e, monaco = monacoRef.current, m = p ? models.current[p] : null;
     if (dbgRef.current) { toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); return; }
-    if (!p || !e || !monaco || !m || e.getModel() !== m || !(p in textsRef.current) || !ASM_SOURCE.test(p)) { toast(`Open a source of the project to put ${ins.name} in: it goes where the caret is`, 'warn'); return; }
+    if (!p || !e || !monaco || !m || e.getModel() !== m || !(p in textsRef.current) || !ASM_SOURCE.test(p) || p === info.spindle?.file) { toast(`Open a source of the project to put ${ins.name} in: it goes where the caret is`, 'warn'); return; }
     let text = ins.text.replace(/\r\n/g, '\n'), note = '', warn = '';
     // a file's import: at the top of the source, after the imports it has (once)
     if (ins.top) {
@@ -4621,10 +4745,18 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (ins.call) {
       const sc = e.getContribution('snippetController2') as { insert: (template: string) => void } | null;
       e.pushUndoStop();
+      if (ins.own) {
+        // (a line of its own: the caret's when it is empty, else the one under it)
+        const at = e.getPosition()?.lineNumber ?? 1, empty = !m.getLineContent(at).trim();
+        if (!empty) e.executeEdits('code-library', [{ range: new monaco.Range(at, m.getLineMaxColumn(at), at, m.getLineMaxColumn(at)), text: '\n', forceMoveMarkers: true }]);
+        const to = empty ? at : at + 1;
+        e.setSelection(new monaco.Range(to, 1, to, m.getLineMaxColumn(to)));
+        text = `        ${text}`;
+      }
       if (sc) sc.insert(text); else e.executeEdits('code-library', [{ range: e.getSelection() ?? new monaco.Range(1, 1, 1, 1), text, forceMoveMarkers: true }]);
       e.pushUndoStop();
       const there = ins.macro ? useAsmLink.getState().macroDefined(ins.macro) : 'yes';
-      toast(warn || (there ? `Put in the call of ${ins.macro ?? ins.name}: Tab goes to the next parameter` : `Put in the call of ${ins.macro}, which the project does not define: Insert definition puts it in a source (or import its file)`), warn || !there ? 'warn' : 'ok');
+      toast(warn || (there ? `Put in the call of ${ins.macro ?? ins.name}${/\$\{\d/.test(text) ? ': Tab goes to the next parameter' : ''}` : `Put in the call of ${ins.macro}, which the project does not define: Insert definition puts it in a source (or import its file)`), warn || !there ? 'warn' : 'ok');
       return;
     }
     const pos = e.getPosition() ?? { lineNumber: m.getLineCount(), column: 1 };
@@ -4695,8 +4827,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   };
   /** the line that imports the macro file at the top of the main source, after the imports it has (when it has none
    *  of it): its path from the main source's folder */
-  const importMacros = (file: string) => {
-    const at = main, text = at ? textNow(at) : undefined;
+  const importMacros = (file: string, into?: string) => {
+    const at = into ?? main, text = at ? textNow(at) : undefined;
     if (!at || text == null || at === file) return;
     const from = at.includes('/') ? at.slice(0, at.lastIndexOf('/') + 1) : '';
     const rel = file.startsWith(from) ? file.slice(from.length) : `${'../'.repeat(from.split('/').length - 1)}${file}`;
@@ -4737,6 +4869,18 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     importMacros(mf.file);
     toast(`${gone.join(', ')} import${gone.length === 1 ? 's' : ''} ${mf.file} in place of ${foundOut.current[key] ?? key}: its macros come from the library now`, 'ok');
   };
+  // Spindle (spec 10.7): what the project's loads come to, for the tab Spindle, its file of macros, its disks
+  spinRef.current = useSpindleWork({
+    dir, name, spindle, onInfo, files, texts, quiet, bins, imported, loaded, main: main ?? null, lang, args, check, debugging: !!dbg, stopDebug: () => stopDbg(true), textNow, putText, change, relist, importInto: importMacros,
+    doBuild: () => doBuild(true), buildPart, start: startSpindle, toast,
+    failed: text => { setBuild(b => b && { ...b, ok: false, log: `${b.log}\n\n${text}`.trim(), problems: [...b.problems, { file: '', line: 0, column: 0, msg: text, severity: 'error' }] }); ui.set({ outTab: 'build', outFolded: false }); },
+    putIn: (image, what) => {
+      const m = dbgRef.current?.m;
+      if (!(m instanceof AsmC64)) { toast('No C64 is being debugged: Run or Debug starts it', 'info'); return; }
+      m.media?.name(image, `${name} (Spindle, ${what})`);
+      if (m.changeDisk(image)) { toast(`${what[0].toUpperCase()}${what.slice(1)} is in the drive`, 'ok'); setTick(t => t + 1); }
+    },
+  });
   const dropImportRef = useRef(dropImport); dropImportRef.current = dropImport;
   /** the files from outside the folder the sources (`own`: path and text) import now, or one of those imports (read once
    *  are kept: one no source imports any more does not count) */
@@ -4887,11 +5031,11 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   useEffect(() => {
     const ro = (e: Monaco.editor.IStandaloneCodeEditor | null, p: string | null) => {
       if (!e) return;
-      const out = !!p && typeof outside[p] === 'string', macros = !!mf && p === mf.file;
-      e.updateOptions({ readOnly: !!dbg || out || macros, readOnlyMessage: { value: ofLibrary(p) ? `${baseName(p!)} is a file of the macro library (${p}): ${mf?.file ?? 'the macro file'} is built from it. Change its macros in Macros and code` : out ? `${foundOut.current[p!] ?? p} is outside the project's folder: Mimir's check and the build read it from there, edit it where it is (or copy it into the folder)` : macros ? `${p} is built by Mimir from the macro library: change the macros there (Macros and code), or add one to it` : 'The program is being debugged: Stop to edit' } });
+      const out = !!p && typeof outside[p] === 'string', macros = !!mf && p === mf.file, spin = !!spindle && p === spindle.file;
+      e.updateOptions({ readOnly: !!dbg || out || macros || spin, readOnlyMessage: { value: spin ? `${p} is written by Mimir from the tab Spindle: the loads' names and the macros follow what is set there` : ofLibrary(p) ? `${baseName(p!)} is a file of the macro library (${p}): ${mf?.file ?? 'the macro file'} is built from it. Change its macros in Macros and code` : out ? `${foundOut.current[p!] ?? p} is outside the project's folder: Mimir's check and the build read it from there, edit it where it is (or copy it into the folder)` : macros ? `${p} is built by Mimir from the macro library: change the macros there (Macros and code), or add one to it` : 'The program is being debugged: Stop to edit' } });
     };
     ro(ed.current, shown); ro(ed2.current, side);
-  }, [dbg, state, shownOutside, shownMacros, shown, side, ed2Gen, mf?.file, libRead]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dbg, state, shownOutside, shownMacros, shown, side, ed2Gen, mf?.file, spindle?.file, libRead]); // eslint-disable-line react-hooks/exhaustive-deps
   // the debugger's line, in each editor's file; at no line of the sources (the KERNAL's CHROUT, an interrupt, code copied
   // elsewhere), the line it is running for: the JSR's, or the line an interrupt came before
   const pcDeco = useRef<Monaco.editor.IEditorDecorationsCollection | null>(null);
@@ -5049,7 +5193,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       onGo={goBreakRow} onName={nameBreakRow} onSwitch={switchBreakRows} onRemove={removeBreakRows} onCond={r => setCondAsk(r.key)} onWatchOn={setWatchOnRow} onScreenOn={setScreenOnRow} onListed={null}
       valueOf={t => initValue(t, asmDebugNames(listC))} onPoke={dbg && !dbgBusy ? (r, v) => { if (r.addr >= 0) pokeDbg(r.addr, v); } : null}
       onWriter={writeGo}
-      onRunTo={dbgBusy ? null : r => { if (r.addr < 0) { toast('The line has no code now: there is nothing to run to', 'info'); return; } const d = dbgRef.current; if (!d) void startDebug(false, r.addr); else go(x => x.cpu.pc === r.addr); }}
+      onRunTo={dbgBusy ? null : r => { if (r.addr < 0) { toast('The line has no code now: there is nothing to run to', 'info'); return; } const d = dbgRef.current, s = rowSrc(r), goal: AsmGoal | Addr = s?.t === 'line' ? { addr: r.addr, file: s.file, line: s.line } : r.addr; if (!d) void startDebug(false, goal); else { const of = partOf(d, goal); go(x => x.cpu.pc === r.addr && here(d, r.addr, of)); } }}
       onAdd={addBreakRow} onCopy={(t, what) => void navigator.clipboard.writeText(t).then(() => toast(what, 'ok'))} onMenu={onMenu} />
   );
   const breaksOn = breakList.rows.filter(r => !r.off && !(r.kind === 'access' && r.on === 'none') && !(r.kind === 'screen' && r.shot === 'none')).length;
@@ -5176,7 +5320,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   const names = useMemo(() => {
     const c = dbg ? dbg.c.check : check?.check, own = c?.labels ?? new Map<Addr, string>();
     return dbg?.m instanceof AsmC64 ? new DebugNames(own, a => !!c?.written[a]) : own;
-  }, [dbg, check]);
+  // (dbg.c: Spindle's part in front, which changes as the run goes on)
+  }, [dbg, dbg?.c, check]); // eslint-disable-line react-hooks/exhaustive-deps
   // the files the split can show: the files of the tabs (and the one it shows), then the folder's other sources
   const sideChoices = useMemo(() => {
     const text = (q: string) => q in texts || typeof outside[q] === 'string';

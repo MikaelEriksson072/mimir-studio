@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeGfxPic, type GfxPic, instrumentText, newInstrument, newSong, readInstrument, readSong, songText, analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
+import { writeGfxPic, type GfxPic, instrumentText, newInstrument, newSpindle, newSong, readInstrument, readSong, songText, analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { findC64Roms, findKickAssJar, writeVfs } from '@mimir/core/node';
 import { CHANNELS } from '../shared/ipc';
 import { assertEntryName, PathPolicy } from '../electron/main/paths';
@@ -434,6 +434,19 @@ describe('schemas', () => {
     expect(serializedProjectSchema.parse(json).asm?.macros).toBeUndefined();
     json.asm.macros = { file: 'src' };
     expect(serializedProjectSchema.parse(json).asm?.macros).toBeUndefined();
+  });
+
+  it('reads an Assembler project\'s loads for Spindle (spec 10.7): kept in both forms, a path out of the folder and all are left out', () => {
+    const spindle = newSpindle('My demo', 'spindle.asm');
+    spindle.sides[0].loads.push({ name: 'Part 2', files: [{ path: 'src/two.asm' }, { path: 'map.bin', at: 0x2000, skip: 2, take: 100 }] });
+    const p = { ...demoProject(), asm: { lang: 'kickass' as const, main: 'main.asm', spindle } };
+    expect(projectSchema.parse(p).asm?.spindle).toEqual(spindle);
+    const json = JSON.parse(JSON.stringify(serializeProject(p)));
+    expect(deserializeProject(serializedProjectSchema.parse(json) as SerializedProject).asm!.spindle).toEqual(spindle);
+    json.asm.spindle.sides[0].loads[1].files[1].path = '../map.bin';
+    expect(serializedProjectSchema.parse(json).asm?.spindle).toBeUndefined();
+    json.asm.spindle = 'no';
+    expect(serializedProjectSchema.parse(json).asm?.main).toBe('main.asm');
   });
 
   it('reads an Assembler project\'s breakpoints on lines, watchpoints and watched squares (spec 10.7, 13.2f, 13.2g): kept in both forms, a list that is not one left out', () => {

@@ -1,0 +1,159 @@
+/* The tab Spindle (spec 10.7): the loads, the disk they make, the C64's memory, the macros and the settings. */
+:root {
+  --spdl-0: var(--bm-blue); --spdl-1: var(--bm-amber); --spdl-2: var(--bm-pink); --spdl-3: var(--bm-teal); --spdl-4: var(--bm-violet); --spdl-5: var(--bm-green); --spdl-6: var(--bm-orange); --spdl-7: var(--bm-red);
+  --spdl-0b: color-mix(in srgb, var(--bm-blue) 60%, var(--fg)); --spdl-1b: color-mix(in srgb, var(--bm-amber) 60%, var(--fg)); --spdl-2b: color-mix(in srgb, var(--bm-pink) 60%, var(--fg)); --spdl-3b: color-mix(in srgb, var(--bm-teal) 60%, var(--fg));
+  --spdl-4b: color-mix(in srgb, var(--bm-violet) 60%, var(--fg)); --spdl-5b: color-mix(in srgb, var(--bm-green) 60%, var(--fg)); --spdl-6b: color-mix(in srgb, var(--bm-orange) 60%, var(--fg)); --spdl-7b: color-mix(in srgb, var(--bm-red) 60%, var(--fg));
+}
+.spdl { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--fg); container-type: inline-size; font-size: 13px; }
+.spdl h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.spdl h4 { margin: 14px 0 7px; font-size: 12px; font-weight: 600; color: var(--fg-2); }
+.spdl h4:first-child { margin-top: 0; }
+.spdl .field { margin: 0; }
+:where(.spdl, .spdl-add) :where(input:not([type]), select, textarea) { height: 26px; padding: 0 7px; border-radius: 5px; border: 1px solid var(--line-2); background: var(--editor); color: var(--fg); font: inherit; min-width: 0; }
+.spdl textarea, .spdl-script textarea { height: auto; padding: 6px 8px; font-family: var(--font-code); font-size: 12px; line-height: 1.45; resize: vertical; width: 100%; }
+.spdl input.bad { border-color: var(--err); }
+.spdl code { font-family: var(--font-code); font-size: .94em; }
+.spdl .icon-btn { width: 24px; height: 24px; }
+.spdl .icon-btn.on { color: var(--accent); }
+.spdl-none { margin: 18px 4px; color: var(--fg-3); text-align: center; }
+
+/* not used yet */
+.spdl-begin { overflow: auto; }
+.spdl-begin-in { max-width: 660px; margin: auto; padding: 40px 28px; line-height: 1.6; }
+.spdl-begin-in h2 { margin: 0 0 10px; font-size: 22px; font-weight: 600; text-wrap: balance; }
+.spdl-begin-in ol { margin: 16px 0 22px; padding-left: 20px; }
+.spdl-begin-in li { margin: 5px 0; }
+.spdl-begin-ways { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+.spdl-begin-ways .btn { height: 34px; padding: 0 14px; }
+
+/* the row at the top: the sides, how it stands, what makes the disk */
+.spdl-bar-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.spdl-sides { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.spdl-side { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--fg-2); font: inherit; cursor: pointer; }
+.spdl-side:hover { background: var(--row-hover); }
+.spdl-side.on { background: var(--sel); color: var(--fg); }
+.spdl-side.bad .icon { color: var(--err); }
+.spdl-state, .spdl-busy { font-size: 12.5px; color: var(--fg-2); margin-right: 4px; }
+.spdl-busy { display: inline-flex; align-items: center; gap: 7px; }
+.spdl-state.ok { color: var(--ok); } .spdl-state.bad { color: var(--err); }
+
+.spdl-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
+.spdl-left, .spdl-right { min-width: 0; min-height: 0; overflow: auto; padding: 14px; }
+.spdl-right { border-left: 1px solid var(--line); background: var(--panel); }
+@container (max-width: 880px) {
+  .spdl-cols { display: block; overflow: auto; }
+  .spdl-left, .spdl-right { overflow: visible; }
+  .spdl-right { border-left: 0; border-top: 1px solid var(--line); }
+}
+.spdl-head { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; flex-wrap: wrap; }
+
+/* how full it is */
+.spdl-room-say { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; margin-bottom: 7px; font-variant-numeric: tabular-nums; }
+.spdl-room-say > span { margin-left: auto; color: var(--fg-2); }
+.spdl-room-say .spdl-over { color: var(--err); font-weight: 600; }
+.spdl-bar { display: flex; height: 20px; border-radius: 5px; overflow: hidden; background: var(--map-empty); border: 1px solid var(--line-2); }
+.spdl-bar.over { border-color: var(--err); box-shadow: 0 0 0 1px var(--err); }
+.spdl-bar > span { flex-basis: 0; min-width: 4px; cursor: pointer; box-shadow: inset -1px 0 0 var(--editor); transition: opacity .12s; }
+.spdl-bar > .free { cursor: default; box-shadow: none; }
+.spdl-bar > .dos { background: var(--fg-3); cursor: default; }
+.spdl-bar > .dim { opacity: .35; }
+
+/* what is said of it */
+.spdl-say { display: flex; align-items: flex-start; gap: 7px; margin: 6px 0; font-size: 12.5px; line-height: 1.45; color: var(--fg-2); }
+.spdl-say > .icon { flex: none; margin-top: 2px; }
+.spdl-say.err { color: var(--fg); } .spdl-say.err > .icon { color: var(--err); } .spdl-say.warn > .icon { color: var(--warn); } .spdl-say.info > .icon { color: var(--hint); }
+.spdl-say .btn { margin-left: 4px; }
+.spdl-line { padding: 0; border: 0; background: none; color: var(--accent-hi); font: 12px var(--font-code); cursor: pointer; }
+.spdl-line:hover { text-decoration: underline; }
+.spdl-source { margin-top: 18px; }
+
+/* the loads */
+.spdl-loads { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.spdl-load { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 5px 8px 6px 6px; transition: border-color .12s; }
+.spdl-load.lit { border-color: color-mix(in srgb, var(--load) 55%, var(--line)); }
+.spdl-load.on { border-color: var(--load); }
+.spdl-load.land { box-shadow: 0 -3px 0 -1px var(--accent); }
+.spdl-load.land-after { box-shadow: 0 3px 0 -1px var(--accent); }
+.spdl-load-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.spdl-n { flex: none; min-width: 24px; height: 24px; padding: 0 5px; display: inline-grid; place-items: center; border-radius: 5px; background: var(--load); color: var(--editor); font-weight: 700; font-size: 12px; font-variant-numeric: tabular-nums; cursor: grab; }
+.spdl .spdl-name { flex: 1 1 8em; max-width: 20em; background: transparent; border-color: transparent; font-weight: 600; }
+.spdl .spdl-name:hover { border-color: var(--line-2); } .spdl .spdl-name:focus { background: var(--editor); border-color: var(--accent); }
+.spdl-size { white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.spdl-size small { margin-left: 8px; color: var(--fg-3); }
+.spdl-time { white-space: nowrap; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--ok); }
+.spdl-tools { display: inline-flex; align-items: center; flex: none; }
+.spdl-file { margin-left: 32px; }
+.spdl-file-row { display: flex; align-items: center; gap: 8px; min-height: 27px; }
+.spdl-file-name { flex: 1 1 6em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-family: var(--font-code); font-size: 12px; color: var(--fg-2); }
+button.spdl-file-name { border: 0; background: none; padding: 0; color: var(--fg); cursor: pointer; }
+button.spdl-file-name:hover { color: var(--accent-hi); text-decoration: underline; }
+.spdl .spdl-at { height: 23px; font-family: var(--font-code); font-size: 12px; }
+.spdl .spdl-at.auto { border-color: transparent; background: transparent; }
+.spdl .spdl-at.auto::placeholder { color: var(--fg-2); }
+.spdl .spdl-at.auto:hover, .spdl .spdl-at.auto:focus { border-color: var(--line-2); background: var(--editor); }
+.spdl-span { flex: 0 0 10.5em; font-family: var(--font-code); font-size: 12px; color: var(--fg-2); white-space: nowrap; }
+.spdl-span small { font-family: var(--font-ui); color: var(--fg-3); margin-left: 5px; }
+.spdl-file-row .spdl-tools { min-width: 48px; justify-content: flex-end; }
+.spdl-part { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; padding: 2px 0 6px; font-size: 12.5px; color: var(--fg-2); }
+.spdl-part input { height: 23px; }
+@container (max-width: 1080px) { .spdl-size small { display: none; } .spdl-span { flex-basis: 6.5em; } .spdl-span small { display: none; } }
+
+/* the disk */
+.spdl-disk-head { display: flex; align-items: center; gap: 8px; }
+.spdl-round { display: block; width: min(100%, 380px); margin: 8px auto 0; }
+.spdl-grid { display: block; width: 100%; margin: 10px 0 0; }
+.spdl-plate { fill: color-mix(in srgb, var(--fg) 6%, var(--editor)); stroke: var(--line-2); }
+.spdl-hub { fill: var(--panel); stroke: var(--line-2); } .spdl-hole { fill: var(--bg); stroke: var(--line-2); }
+.spdl-s { fill: color-mix(in srgb, var(--fg) 8%, var(--editor)); transition: opacity .12s; }
+.spdl-s.load { cursor: pointer; } .spdl-s.load:hover { stroke: var(--fg); stroke-width: 1; }
+.spdl-s.loader { fill: var(--fg-3); } .spdl-s.directory { fill: var(--fg-2); } .spdl-s.dos { fill: color-mix(in srgb, var(--fg-3) 55%, var(--editor)); }
+.spdl-s.copy { fill: color-mix(in srgb, var(--fg) 20%, var(--editor)); }
+.spdl-s.dim { opacity: .25; }
+.spdl-grid text { font: 8px var(--font-ui); fill: var(--fg-3); } .spdl-grid text.dir { fill: var(--fg); }
+.spdl-spot { margin: 8px 0 6px; min-height: 1.4em; text-align: center; font-size: 12.5px; color: var(--fg-2); }
+.spdl-legend { display: flex; justify-content: center; gap: 4px 14px; flex-wrap: wrap; font-size: 11.5px; color: var(--fg-3); }
+.spdl-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.spdl-legend i { width: 10px; height: 10px; border-radius: 2px; background: var(--map-empty); border: 1px solid var(--line-2); }
+.spdl-legend i.loader { background: var(--fg-3); } .spdl-legend i.copy { background: color-mix(in srgb, var(--fg) 20%, var(--editor)); } .spdl-legend i.dos { background: color-mix(in srgb, var(--fg-3) 55%, var(--editor)); }
+
+/* under it */
+.spdl-panes { margin-top: 16px; }
+.spdl-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.spdl-tabs button { padding: 6px 11px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--fg-2); font: inherit; cursor: pointer; }
+.spdl-tabs button:hover { color: var(--fg); } .spdl-tabs button.on { color: var(--fg); border-bottom-color: var(--accent); }
+.spdl-mem svg { display: block; width: 100%; }
+.spdl-mem text { font: 7.5px var(--font-code); fill: var(--fg-3); }
+.spdl-mem-line { stroke: var(--line); stroke-width: .7; } .spdl-mem-line.bank { stroke: var(--line-2); }
+.spdl-mem-io { fill: color-mix(in srgb, var(--fg-3) 14%, transparent); }
+.spdl-mem-own { fill: var(--fg-2); }
+.spdl-mem-row { cursor: pointer; } .spdl-mem-row .back { fill: transparent; } .spdl-mem-row.on .back { fill: var(--sel); } .spdl-mem-row.on .n { fill: var(--fg); }
+.spdl-mem-row .was { opacity: .27; }
+.spdl-macros { display: flex; flex-direction: column; }
+.spdl-macros > p { margin: 0 0 8px; }
+.spdl-macro { border-bottom: 1px solid var(--line); }
+.spdl-macro-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.spdl-macro-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; padding: 4px 0; border: 0; background: none; color: var(--fg-2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.spdl-macro-name code { color: var(--fg); flex: none; } .spdl-macro-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spdl-macro-name:hover code { color: var(--accent-hi); }
+.spdl .spdl-macro select { height: 22px; max-width: 13em; font: 11.5px var(--font-code); }
+.spdl-macro-more { padding: 0 0 9px; font-size: 12.5px; line-height: 1.5; color: var(--fg-2); }
+.spdl-macro-more p { margin: 0; } .spdl-macro-more ul { margin: 5px 0 0; padding-left: 18px; }
+.spdl-names > div { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; padding: 2px 0; } .spdl-names span { color: var(--fg-3); }
+.spdl-dir { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px; align-items: start; }
+.spdl-dir-set { display: flex; flex-direction: column; gap: 10px; } .spdl-dir-set select { width: 100%; }
+@container (max-width: 1200px) { .spdl-dir { grid-template-columns: minmax(0, 1fr); } }
+.spdl-set-row { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 9px; }
+.spdl-set-dos { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12.5px; color: var(--fg-2); }
+.spdl-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 5px 2px 8px; border-radius: 5px; background: var(--sel); color: var(--fg); font: 12px var(--font-code); }
+.spdl-chip button { border: 0; background: none; color: var(--fg-2); padding: 2px; cursor: pointer; display: grid; }
+.spdl-set-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.spdl-set .check { flex-wrap: wrap; margin: 6px 0; }
+
+/* files for a load */
+.spdl-add-find { display: flex; gap: 8px; margin: 8px 0; } .spdl-add-find input { flex: 1; }
+.spdl-add-list { max-height: 46vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 3px; }
+.spdl-add-row { display: grid; grid-template-columns: auto minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: 9px; padding: 4px 8px; border-radius: 4px; cursor: pointer; }
+.spdl-add-row:hover { background: var(--row-hover); }
+.spdl-add-row .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.spdl-add-row small, .spdl-add-row .n { color: var(--fg-3); font-size: 12px; } .spdl-add-row small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spdl-add-how { margin-top: 10px; }

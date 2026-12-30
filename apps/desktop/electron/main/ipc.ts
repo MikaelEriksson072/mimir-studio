@@ -132,6 +132,7 @@ const ASM_PICK: Record<AsmPickDataRequest['kind'], { what: string; name: string;
   screen: { what: 'screen', name: 'Screens (1000 bytes)', ext: ['bin', 'scr', 'raw', 'prg'] },
   music: { what: 'music', name: 'SID music (PSID or RSID)', ext: ['sid'] },
   data: { what: 'data', name: 'Data', ext: ['bin', 'raw', 'dat', 'prg'] },
+  spindle: { what: 'Spindle disk', name: 'Texts, saved screens and disks', ext: ['txt', 'seq', 'd64', 'art', 'prg', 'bin', 'scr'] },
   picture: { what: 'template', name: 'C64 pictures (Koala, Art Studio, Doodle, FLI, AFLI, Gunpaint, Funpaint, Drazlace …)', ext: [...Object.values(PICTURE_FILE_EXT).flat(), 'prg'] },
 };
 
@@ -639,7 +640,8 @@ export function registerIpc(deps: IpcDeps): void {
     recent.remember('asmdata', dirname(path));
     const s = statSync(path);
     if (!s.isFile()) throw new Error(`${basename(path)} is not a file`);
-    if (s.size > ASM_DATA_MAX) throw new Error(`${basename(path)} is ${s.size} bytes: more than a C64 holds`);
+    // (a disk with a directory to take: 40 tracks with their error bytes at the most)
+    if (s.size > (req.kind === 'spindle' ? 197376 : ASM_DATA_MAX)) throw new Error(`${basename(path)} is ${s.size} bytes: more than ${req.kind === 'spindle' ? 'a D64' : 'a C64'} holds`);
     const rel = relative(dir, path);
     const inside = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel.split(sep).join('/') : null;
     return { name: basename(path), path, inside, bytes: new Uint8Array(await readFile(path)) };
