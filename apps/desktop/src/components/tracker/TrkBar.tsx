@@ -159,8 +159,15 @@ function Transport() {
       <button className={cx('trk-tool trk-rec', writes && 'on')} aria-pressed={writes} aria-label="Write notes"
         title={writes ? 'What you play is written in the pattern, and what you turn as the song plays: click to only try sounds out (F4)' : 'What you play is only heard: click to write it in the pattern (F4)'}
         onClick={() => trk().set({ record: !writes })}><i /></button>
+      <MetronomeButton />
     </div>
   );
+}
+function MetronomeButton() {
+  const on = useTracker(s => s.metronome);
+  return <button className={cx('trk-tool trk-metro', on && 'on')} aria-pressed={on} aria-label="Metronome"
+    title={on ? 'The metronome clicks on the beats as the song plays: click to turn it off (F9). Its volume is in Sound' : 'A click on each beat as the song plays, a higher one as a bar begins. It is only heard here, and is not in the song (F9)'}
+    onClick={() => setPref('metronome', !on)}><Icon name="metronome" size={15} /></button>;
 }
 /** the scene that plays, bar and beat, and the time; stopped, where the cursor is */
 function Place() {
@@ -339,19 +346,20 @@ function Volume({ live }: { live: boolean }) {
   const volume = useTracker(s => s.volume);
   return (
     <div className="trk-vol">
-      <Pop label="Sound" right title={live ? 'The sound: its delay' : 'The sound: its volume and delay'} button={<Icon name={volume ? 'speaker' : 'speaker-off'} size={15} />}><Sound live={live} /></Pop>
+      <Pop label="Sound" right title={live ? 'The sound: the metronome and the delay' : 'The sound: its volume, the metronome and the delay'} button={<Icon name={volume ? 'speaker' : 'speaker-off'} size={15} />}><Sound live={live} /></Pop>
       <span className="trk-vol-line" title={live ? 'How loud it is now' : undefined}>{!live && <VolumeSlide />}<Meter /></span>
     </div>
   );
 }
 function Sound({ live }: { live: boolean }) {
-  const volume = useTracker(s => s.volume), latency = useTracker(s => s.latency), spread = useTracker(s => s.spread), sids = useTracker(s => s.song.sids);
+  const volume = useTracker(s => s.volume), latency = useTracker(s => s.latency), spread = useTracker(s => s.spread), sids = useTracker(s => s.song.sids), click = useTracker(s => s.click);
   const [dry, setDry] = useState(trkDry.count);
   useEffect(() => { const t = setInterval(() => setDry(trkDry.count), 500); return () => clearInterval(t); }, []);
   return (
     <>
       {!live && <Slide label="Volume" title="How loud it is here in Mimir: it is not in the song" min={0} max={100} value={volume} text={`${volume} %`} onSet={v => setPref('volume', v)} />}
       {sids === 2 && <Slide label="Width" title="How far apart the two SIDs are: 0 % both in the middle" min={0} max={100} value={spread} text={`${spread} %`} onSet={v => setPref('spread', v)} />}
+      <div className="trk-click"><MetronomeButton /><Slide label="Click" title="How loud the metronome is, beside the song" min={0} max={100} value={click} text={`${click} %`} onSet={v => setPref('click', v)} /></div>
       <Slide label="Delay" title="How long before a key is heard: short feels better to play, longer is safer on a slow computer" min={10} max={200} step={5} value={latency} text={`${latency} ms`} onSet={v => setPref('latency', v)} />
       <p className={cx('trk-pop-note', dry > 0 && 'warn')}>{dry > 0 ? `The sound has run dry ${dry === 1 ? 'once' : `${dry} times`} since Mimir started: a longer delay helps.` : 'A short delay is best to play by hand. If the sound crackles, make it longer.'}</p>
     </>

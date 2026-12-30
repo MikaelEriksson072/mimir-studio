@@ -159,9 +159,10 @@ test('the bar has room for its menus in every window, with one SID or two', asyn
   const tooWide = async (): Promise<string[]> => {
     const out: string[] = [];
     // (the narrowest there is of each of its stages, tracker-files.css, and the window as it comes)
-    for (const width of [1646, 1598, 1523, 1464, 1458, 1410, 1230, 1170, 1113, 995, 976, 902, 822, 760]) {
+    for (const width of [1678, 1630, 1554, 1488, 1464, 1458, 1410, 1230, 1170, 1113, 995, 976, 902, 822, 760]) {
       await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w, 760), width);
-      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width);
+      // (a scaled display can make it a pixel wider than it was told)
+      await expect.poll(async () => [0, 1].includes(await page.evaluate(() => window.innerWidth) - width)).toBe(true);
       const over = await bar(page).evaluate(el => {
         const right = el.getBoundingClientRect().right, at = [...el.children].filter(c => c.getBoundingClientRect().width).map(c => c.getBoundingClientRect()), menus = [...el.querySelectorAll('.trk-menus button')].map(b => b.getBoundingClientRect());
         return Math.max(el.scrollWidth - el.clientWidth, Math.round(Math.max(...at.map(r => r.right)) - right), ...at.slice(1).map((r, i) => Math.round(at[i].right - r.left)), menus.length === 3 && menus.every(r => r.width > 30) ? 0 : 999);

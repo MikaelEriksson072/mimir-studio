@@ -32,17 +32,19 @@ export interface TrkPrefs {
   goOn: boolean;
   /** a ready-made sound is heard as the pointer comes to it */
   hover: boolean;
+  /** the metronome clicks on the beats as the song plays, and how loud, 0-100 */
+  metronome: boolean; click: number;
   /** the instrument's and the arrangement's height or width as they were drawn, px */
   sizes: Record<string, number>;
 }
 const PREFS = 'kr.tracker';
-const DEFAULTS: TrkPrefs = { view: 'edit', volume: 70, latency: 40, spread: 100, octave: 4, step: 1, follow: true, quantize: 'bar', midi: false, pairs: [], turnWho: 'mine', goOn: false, hover: false, sizes: {} };
+const DEFAULTS: TrkPrefs = { view: 'edit', volume: 70, latency: 40, spread: 100, octave: 4, step: 1, follow: true, quantize: 'bar', midi: false, pairs: [], turnWho: 'mine', goOn: false, hover: false, metronome: false, click: 60, sizes: {} };
 /** settings as they were kept, here or in a project: what is none, or out of its bounds, is as Mimir comes */
 export const tidyPrefs = (v: Partial<Record<keyof TrkPrefs, unknown>>): TrkPrefs => {
   const num = (x: unknown, lo: number, hi: number, or: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : or);
   return {
     view: TRK_VIEWS.find(x => x === v.view) ?? 'edit', volume: num(v.volume, 0, 100, 70), latency: num(v.latency, 10, 200, 40), spread: num(v.spread, 0, 100, 100), octave: num(v.octave, 0, 7, 4), step: num(v.step, 0, 16, 1),
-    follow: v.follow !== false, quantize: TRK_STARTS.find(q => q === v.quantize) ?? 'bar', midi: v.midi === true, pairs: tidyPairs(v.pairs), turnWho: TURN_WHO.find(w => w === v.turnWho) ?? 'mine', goOn: v.goOn === true, hover: v.hover === true,
+    follow: v.follow !== false, quantize: TRK_STARTS.find(q => q === v.quantize) ?? 'bar', midi: v.midi === true, pairs: tidyPairs(v.pairs), turnWho: TURN_WHO.find(w => w === v.turnWho) ?? 'mine', goOn: v.goOn === true, hover: v.hover === true, metronome: v.metronome === true, click: num(v.click, 0, 100, 60),
     sizes: v.sizes && typeof v.sizes === 'object' ? Object.fromEntries(Object.entries(v.sizes).filter(([, x]) => typeof x === 'number' && Number.isFinite(x))) as Record<string, number> : {},
   };
 };
@@ -429,10 +431,12 @@ export function trkKeptIn(k: TrkKeeper | null, prefs?: Partial<Record<keyof TrkP
 export function trkPlaced(p: Pick<TrackerState, 'ranges' | 'muted' | 'armed' | 'transpose'>): void {
   put(p); trkTell({ t: 'mute', mask: p.muted }, { t: 'transpose', by: p.transpose });
 }
+/** the metronome, as what plays is told of it */
+const clicks = () => { const st = trk(); return { t: 'metronome', loud: st.metronome ? (st.click / 100) ** 2 : 0 } as const; };
 function putPrefs(p: TrkPrefs): void {
   put(p);
   trkVolume(p.volume); trkLatency(p.latency);
-  trkTell({ t: 'spread', spread: p.spread / 100 }, { t: 'quantize', rows: startRows(p.quantize, trk().song) }, { t: 'follow', on: p.goOn });
+  trkTell({ t: 'spread', spread: p.spread / 100 }, { t: 'quantize', rows: startRows(p.quantize, trk().song) }, { t: 'follow', on: p.goOn }, clicks());
 }
 /** the first song that was put aside is in a file now */
 export async function asideSaved(): Promise<void> { put({ aside: trk().aside.slice(1) }); await dropAside().catch(() => undefined); }
@@ -447,6 +451,7 @@ export function setPref<K extends keyof TrkPrefs>(key: K, value: TrkPrefs[K]): v
   else if (key === 'latency') trkLatency(st.latency);
   else if (key === 'spread') trkTell({ t: 'spread', spread: st.spread / 100 });
   else if (key === 'quantize') trkTell({ t: 'quantize', rows: startRows(st.quantize, st.song) });
+  else if (key === 'metronome' || key === 'click') trkTell(clicks());
   else if (key === 'goOn') trkTell({ t: 'follow', on: st.goOn });
 }
 trkVolume(trk().volume); trkLatency(trk().latency);
@@ -477,7 +482,7 @@ export function solo(ch: number): void {
 }
 
 // ---- the transport --------------------------------------------------------------------------------------------------
-const settings = () => { const st = trk(); return [{ t: 'quantize', rows: startRows(st.quantize, st.song) }, { t: 'spread', spread: st.spread / 100 }, { t: 'mute', mask: st.muted }, { t: 'transpose', by: st.transpose }, { t: 'turn', turned }, { t: 'writes', ...written }, { t: 'follow', on: st.goOn }] as const; };
+const settings = () => { const st = trk(); return [{ t: 'quantize', rows: startRows(st.quantize, st.song) }, { t: 'spread', spread: st.spread / 100 }, { t: 'mute', mask: st.muted }, { t: 'transpose', by: st.transpose }, { t: 'turn', turned }, { t: 'writes', ...written }, { t: 'follow', on: st.goOn }, clicks()] as const; };
 /** The song from its beginning, from the scene that is edited, or that scene alone round and round. `range`: only the rows of
  *  it that were picked for that, if some were. */
 export function playSong(from: 'start' | 'scene' | 'cursor' | 'loop' | 'range' = 'start'): void {

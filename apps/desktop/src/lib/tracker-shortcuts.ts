@@ -100,7 +100,7 @@ export function shortcutsOf(view: TrkView, channels: number): ShortcutGroup[] {
     ...(view === 'edit' ? [...EDIT, SCENES] : view === 'roll' ? [...ROLL, SCENES] : LIVE),
     { title: 'Channels', keys: [digits('mute a channel', 'Shift', channels), digits('hear only that one; again: all', 'Ctrl', channels)] },
     { title: 'Song', keys: [
-      row('the next / previous view', ['F3', 'Shift+F3']), row('undo / redo', ['Ctrl+Z', 'Ctrl+Y']), row('open', 'Ctrl+O'), row('save', 'Ctrl+S'), row('save as', 'Ctrl+Shift+S'), row('export', 'Ctrl+E'),
+      row('the next / previous view', ['F3', 'Shift+F3']), row('the metronome, on or off', 'F9'), row('undo / redo', ['Ctrl+Z', 'Ctrl+Y']), row('open', 'Ctrl+O'), row('save', 'Ctrl+S'), row('save as', 'Ctrl+Shift+S'), row('export', 'Ctrl+E'),
     ] },
   ];
 }

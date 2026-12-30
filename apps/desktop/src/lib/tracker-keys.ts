@@ -214,6 +214,7 @@ export function trackerKey(e: RKeyboardEvent): void {
   if (e.key === 'F3') { done(); if (!e.repeat) nextView(e.shiftKey ? -1 : 1); return; }
   if (e.key === 'F7' && st.view === 'roll') { done(); if (!e.repeat) foldFoot(); return; }
   if (e.key === 'F8' && st.view !== 'live') { done(); if (!e.repeat) followSong(); return; }
+  if (e.key === 'F9' && !e.shiftKey) { done(); if (!e.repeat) setPref('metronome', !st.metronome); return; }
   // (Tab goes from channel to channel in the patterns: this is the way out of them)
   if (e.key === 'F6' && st.view !== 'live') { done(); document.querySelector<HTMLElement>('.trk-bar button')?.focus(); return; }
   if (st.view === 'live' ? liveKey(e) : e.key === 'F4') {

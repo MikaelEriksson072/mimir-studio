@@ -10191,6 +10191,17 @@ genvägarna (*Genvägarna* nedan).
   tillbaka det.
 
   Allt som hålls (noter, rader, filtret utan *Stay*) släpps när fönstret eller fliken lämnas, så att inget fastnar.
+- **Metronomen** (`lib/tracker-metronome.ts`, 2026-12-30). Användaren: "skapa en metronom i sidtracker". Ett klick på varje
+  taktslag medan låten spelar, ett högre på taktens första, efter låtens *Rows a beat* och *Beats a bar*. Klicken görs i
+  trackerns worker, av motorns egna rutor: de ligger på samma sampel som raden de hör till, hur mycket ljud utgången än ber
+  om åt gången, och följer farten, svänget och partiet som går runt. I en låt räknas scenens rader, som linjerna i mönstren;
+  i *Live* klockan, och bara medan något klipp spelar eller en spelning spelas in. De läggs till ljudet efter att en
+  spelning som spelas in har fått sitt, så de är varken i den, i låten eller i en export. *Stop* tystar dem.
+  Knappen *Metronome* står bredvid *Write notes*, `F9` gör samma sak i alla tre vyerna, och *Sound* har knappen och *Click*
+  (volymen, 60 % från början); av från början, och sparat med trackerns övriga inställningar (`metronome`, `click`).
+  Mina val, inte användarens ord: tangenten, ljudet, att den inte räknar in en takt och att den bara ligger i *Sound* i *Live*.
+  Radens bredder (`tracker-files.css`) är uppmätta på nytt med knappen. Test: `test/tracker-metronome.test.ts`,
+  `e2e/sidtracker-metronome.spec.ts`.
 - **Genvägarna** (`TrkShortcuts.tsx`, `lib/tracker-shortcuts.ts`, 2026-12-28). Användaren: "I sidtracker läget används
   inte sidopanelen inspector. Tänkte att vi kunde ha lite short cuts tillhörande sidtracker. Lägg lämpliga shortcuts
   där." På fliken heter panelen till höger *Shortcuts* och har tangenterna i vyn som visas (*Edit*, pianorullen, *Live*),

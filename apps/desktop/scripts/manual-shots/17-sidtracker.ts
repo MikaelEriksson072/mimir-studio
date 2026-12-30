@@ -123,6 +123,7 @@ export const SHOTS: Shot[] = [
       { at: page => page.locator('.trk-bar .trk-play'), place: 'bottom' },
       { at: page => bar(page).getByRole('button', { name: 'Loop the scene' }), place: 'bottom' },
       { at: page => bar(page).getByRole('button', { name: 'Write notes' }), place: 'bottom' },
+      { at: page => bar(page).getByRole('button', { name: 'Metronome' }), place: 'bottom' },
       { at: page => page.locator('.trk-place'), place: 'bottom' },
       { at: page => page.locator('.trk-tempo'), place: 'bottom' },
       { at: page => bar(page).getByRole('group', { name: 'View', exact: true }), place: 'bottom' },

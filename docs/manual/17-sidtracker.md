@@ -84,16 +84,17 @@ callouts:
 5. Play or Stop, with its menu
 6. Loop the scene
 7. Write notes
-8. the place in the song
-9. the tempo
-10. the three views
-11. Octave
-12. Step
-13. Follow the song
-14. Undo and Redo
-15. the SIDs
-16. the volume
-17. MCP
+8. Metronome
+9. the place in the song
+10. the tempo
+11. the three views
+12. Octave
+13. Step
+14. Follow the song
+15. Undo and Redo
+16. the SIDs
+17. the volume
+18. MCP
 -->
 ![SidTracker's bar while the demo song plays](images/sidtracker-bar.png)
 
@@ -108,19 +109,20 @@ callouts:
 6. **Loop the scene** — the scene that plays goes round until you turn it off.
 7. **Write notes** (`F4`) — what you play is written in the pattern, and while the song plays what you turn as well: see
    [Record what you turn](#record-what-you-turn).
-8. **The place** — the scene, the bar and the beat, and the time.
-9. **Tempo** — see [below](#tempo).
-10. **Edit**, **Piano roll** and **Live** — the three views (`F3`: the next one, `Shift+F3`: the one before).
-11. **Octave** — the octave of the lower row of keys, 0 to 7.
-12. **Step** — how many rows the cursor goes down after a note, 0 to 16.
-13. **Follow the song** (`F8`) — lit, the view goes along with what plays. In orange, it stays while the song plays on:
+8. **Metronome** (`F9`) — a click on each beat while the song plays. See [below](#the-metronome).
+9. **The place** — the scene, the bar and the beat, and the time.
+10. **Tempo** — see [below](#tempo).
+11. **Edit**, **Piano roll** and **Live** — the three views (`F3`: the next one, `Shift+F3`: the one before).
+12. **Octave** — the octave of the lower row of keys, 0 to 7.
+13. **Step** — how many rows the cursor goes down after a note, 0 to 16.
+14. **Follow the song** (`F8`) — lit, the view goes along with what plays. In orange, it stays while the song plays on:
     click it to go along again. See [Follow the song](#follow-the-song).
-14. **Undo** and **Redo** — their tips say what they take back. The last 300 changes can be undone.
-15. **The SIDs** — one or two, the model of each, and PAL or NTSC. See [Two SIDs](#two-sids).
-16. **The volume** — the volume in Mimir and a level meter. It is not a part of the song.
-17. **MCP** — the AI client in a terminal beside the song. See [below](#the-ai-client-beside-the-song).
+15. **Undo** and **Redo** — their tips say what they take back. The last 300 changes can be undone.
+16. **The SIDs** — one or two, the model of each, and PAL or NTSC. See [Two SIDs](#two-sids).
+17. **The volume** — the volume in Mimir and a level meter. It is not a part of the song.
+18. **MCP** — the AI client in a terminal beside the song. See [below](#the-ai-client-beside-the-song).
 
-The loudspeaker, **Sound**, has the same volume, the **Delay** from a key to its sound, and with two SIDs their
+The loudspeaker, **Sound**, has the same volume, the [metronome](#the-metronome) and its volume, the **Delay** from a key to its sound, and with two SIDs their
 **Width**. A short delay is best to play by hand. If the sound crackles, make it longer. In a narrow window some of the
 bar's parts are in **More**.
 
@@ -231,6 +233,18 @@ Click the tempo to open its box:
   view's bars go by them.
 
 A new song has 6 frames a row and 4 rows a beat: 125 beats a minute.
+
+### The metronome
+
+**Metronome** in the bar, or `F9`, turns on a click on each beat while the song plays, with a higher click on the first
+beat of a bar. It goes by **Rows a beat** and **Beats a bar** in the tempo's box, and follows the tempo, the swing and the
+place the song plays from. In a scene the bars are counted from its first row.
+
+The loudspeaker, **Sound**, has the same button and **Click**, how loud it is beside the song. In the Live view that is
+where the button is, and `F9` works there too: it clicks while a clip plays.
+
+The metronome is only heard here. It is not in the song, not in a set you record and not in a file you export. Mimir
+remembers whether it was on, in a SidTracker project for that project.
 
 ### Song info
 
@@ -1355,6 +1369,7 @@ at its foot opens this chapter.
 | `Space` | play, stop |
 | `F3` / `Shift+F3` | the next / previous view: Edit, Piano roll, Live |
 | `F8` | in Edit and the piano roll: follow the song as it plays, or stay |
+| `F9` | the metronome, on or off |
 | `Z` … `M`, `Q` … `P` | play notes |
 | `,` / `.` | an octave down / up |
 | `Shift+1` … `Shift+4` | mute a channel (to `Shift+7` with two SIDs) |

@@ -107,6 +107,8 @@
 .trk-pop-note.warn { color: var(--warn); }
 .trk-pop-row { display: flex; justify-content: space-between; margin: 10px -6px 0; padding-top: 8px; border-top: 1px solid var(--line); }
 .trk-slide { display: grid; grid-template-columns: 52px 1fr 46px; align-items: center; gap: 8px; height: 28px; color: var(--fg-2); font-size: 12px; }
+.trk-click { display: grid; grid-template-columns: 28px 1fr; align-items: center; gap: 4px; }
+.trk-click .trk-slide { grid-template-columns: 34px 1fr 46px; gap: 6px; }
 .trk-slide input:disabled { opacity: 0.35; cursor: default; }
 .trk-slide > span { text-align: right; font: 11.5px var(--font-code); color: var(--fg); }
 
@@ -142,20 +144,23 @@
 /* what a narrower tab leaves out, first what is least needed. The numbers are the bar's own width: what the row takes as it is
  * above them with all there can be in it, the MCP button, two SIDs of a model each and the song's name at its shortest (the
  * window as it comes has a bar of 1388, and in it Octave, Step and Follow). */
-@container trkbar (max-width: 1568px) {
+@container trkbar (max-width: 1600px) {
   .trk-menus .trk-chip { padding: 0 7px; }
   .trk-menus .icon { display: none; }
 }
-@container trkbar (max-width: 1520px) {
+@container trkbar (max-width: 1552px) {
   .trk-tempo .trk-chip small { display: none; }
   .trk-vol-line { width: 60px; }
 }
-@container trkbar (max-width: 1445px) {
+@container trkbar (max-width: 1476px) {
   .trk-barbox .trk-bar { gap: 4px; }
   .trk-bar-sep { display: none; }
   .trk-play-b { min-width: 0; }
   .trk-view button { min-width: 0; padding: 0 9px; }
   .trk-place { min-width: 134px; }
+}
+@container trkbar (max-width: 1410px) {
+  .trk-view button { padding: 0 6px; }
 }
 @container trkbar (max-width: 1380px) {
   /* (the scene's name is marked in the arrangement and the clips) */

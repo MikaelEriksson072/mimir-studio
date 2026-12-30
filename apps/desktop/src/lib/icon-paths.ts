@@ -97,6 +97,8 @@ export const ICONS = {
   gauge: 'M5 18a8 8 0 1 1 14 0M12 14l3.5-4M12 14h.01M7.6 9.6l1 1M12 7.5V9',
   // a full square: what plays is stopped (SidTracker's bar)
   stop: 'M7 7h10v10H7z',
+  // SidTracker's metronome: its case, and the arm to one side
+  metronome: 'M12.5 3.5H9.3L5 20.5h14l-2.2-8.7M6.6 15.5h10.8M11 15.5 18.5 5',
   // SidTracker's piano roll (spec 10.10): some keys of a piano, and its tools: a brush, a frame drawn round notes, scissors,
   // an eraser, a magnet (the notes put on the beat), a pitch that slides and swings (the effects), a wheel or a knob
   // that was turned (a pattern's movements), two ends drawn apart (the whole scene seen); an eye open and shut (another

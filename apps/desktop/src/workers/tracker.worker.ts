@@ -5,6 +5,8 @@
  * turned while the song plays is made into movements of its patterns here, and told to the window, which has the song. A set
  * that is recorded is kept here as it is played, the rows and the sound, and handed to the window some at a time. */
 import { newInstrument, NOTE_OFF, patternNow, RESTART_FRAMES, ROW_PARTS, trkClock, trkHandHas, trkIsFilterMove, TrkMoveRecorder, trkPatched, TrkPlayer, type TrkCell, type TrkHand, type TrkInstrument, type TrkMode, type TrkMoved, type TrkMoveKind, type TrkPatch, type TrkPlace, type TrkSample, type TrkSong, type TrkSpan, type TrkSweep, type TrkTaken, type TrkTurned, type TrkTurning } from '@mimir/core';
+import { atWork } from '../lib/tracker-clips';
+import { Metronome } from '../lib/tracker-metronome';
 import { SoundRecorder, type SoundBlock } from '../lib/tracker-record';
 import { takeRow } from '../lib/tracker-take';
 
@@ -44,6 +46,8 @@ export type TrkDo =
   | { t: 'speed'; even: number; odd: number }
   | { t: 'mute'; mask: number }
   | { t: 'spread'; spread: number }
+  /** how loud the metronome's clicks are, 0 (off) to 1 */
+  | { t: 'metronome'; loud: number }
   /** The set is recorded from here: its sound at once, its rows from the bar that has just begun, or else the next one.
    *  `on` false: it is over, the rows at the bar's end when it is more than half played. All of it is handed over then. */
   | { t: 'take'; on: boolean };
@@ -209,6 +213,17 @@ function setGoesOn(n: number): void {
   // over when the next is read, and has the notes played by hand in it till then)
   if (set.quiet >= 0 ? (set.quiet += n) > rate * TAIL || !sounding(player!) || player!.engine.mode !== 'stop' : rowsNow() > set.to || player!.engine.mode === 'stop') setOver();
 }
+// ---- the metronome ---------------------------------------------------------------------------------------------------
+/** its clicks, and the seconds the sound that is made now began at */
+let clicks = new Metronome(rate), madeFrom = 0;
+function beats(p: TrkPlayer): void {
+  const e = p.engine, all = <T>(f: (ch: number) => T): T[] => Array.from({ length: e.voices + 1 }, (_, ch) => f(ch));
+  // (all clips stopped, only the clock goes on: that is silence)
+  const plays = e.mode !== 'stop' && atWork({ mode: e.mode, playing: all(c => e.playing(c)), waiting: all(c => e.waiting(c)), liveScene: e.liveScene, waitingScene: e.waitingScene, taken: set && set.to === Infinity ? 0 : -1 });
+  // (the scene's own rows, as the lines in the patterns are drawn; live the clock's)
+  clicks.frame({ plays, ended: e.ended, count: e.count, row: e.mode === 'song' ? e['went'][0] : e.clock - 1 }, e.song, (p.seconds - madeFrom) * rate);
+}
+function framed(): void { beats(player!); turned(); }
 // ---- what is turned, written in the song ------------------------------------------------------------------------------
 /** What the hand turns while the song plays is told to the window as movements, some ten times a second while it is turned and
  *  when that is over, to be written in the song. The song has it then: what was turned by a control that stays where it is left
@@ -329,7 +344,7 @@ function need(n: number, gen: number): void {
 function again(x: unknown): void {
   const e = player!.engine, p = new TrkPlayer(e.song, rate), n = p.engine;
   n.transpose = e.transpose; n.quantize = e.quantize; n.follow = e.follow; n.sweep = e.sweep; n.knobs = e.knobs; n.take = e.take ?? []; n.filterTo = e.filterTo;
-  p.setMuted(e.muted); p.after = turned;
+  p.setMuted(e.muted); p.after = framed;
   tellTurns(true); turns = null;
   player = p; from = 0; turnsAt = 0; listens(); hand = []; touched.clear(); overs.clear(); wrote.length = 0; trial = null; trialOn = trialHeld = false; trialRest = new Float32Array(0);
   post({ t: 'problem', text: `${x instanceof Error ? x.message : x}` });
@@ -337,7 +352,9 @@ function again(x: unknown): void {
 }
 /** so many samples more of all that sounds, in the set that is recorded too */
 function sound(p: TrkPlayer, n: number): { left: Float32Array; right: Float32Array } {
-  const cycles = Math.min(n, rate) * trkClock(p.engine.song) / rate, s = p.run(cycles, spread);
+  const cycles = Math.min(n, rate) * trkClock(p.engine.song) / rate;
+  madeFrom = p.seconds;
+  const s = p.run(cycles, spread);
   withTrial(s, cycles);
   lateOffs(); tellTurns();
   setSound(s); setGoesOn(s.left.length);
@@ -349,7 +366,7 @@ function sound(p: TrkPlayer, n: number): { left: Float32Array; right: Float32Arr
  *  output after it was over here). The notes' last thousandths of a second are played here, for the set that is recorded, and
  *  what waits in the sound output is let go there (sid-out.worklet.js fades it). */
 function still(p: TrkPlayer, was: boolean): void {
-  p.ends = false;
+  p.ends = false; clicks.hush();
   if (!was) return;
   p.hush(); if (!trialHeld) trial?.hush();
   sound(p, rate / 25);
@@ -357,6 +374,8 @@ function still(p: TrkPlayer, was: boolean): void {
 }
 function make(to: MessagePort, p: TrkPlayer, n: number, gen: number): void {
   const s = sound(p, n);
+  // (after the set that is recorded has its sound: the clicks are not in that)
+  clicks.mix(s);
   if (s.left === s.right) to.postMessage({ gen, asked: n, samples: s.left }, [s.left.buffer]);
   else to.postMessage({ gen, asked: n, samples: s.left, right: s.right }, [s.left.buffer, s.right.buffer]);
   tell();
@@ -368,7 +387,7 @@ function asked(d: TrkWorkerIn): void {
     if (d.feed) { feed = d.feed; feed.onmessage = (x: MessageEvent<{ need: number; gen: number }>) => need(x.data.need, x.data.gen); }
     rate = d.rate; player = new TrkPlayer(d.song, rate); from = 0;
     player.engine.take = []; base = began = lastAt = 0; keys = []; set = null;
-    player.after = turned; turns = null; turnsAt = 0; writes = { on: false, stays: new Set() }; gone.clear();
+    player.after = framed; clicks = new Metronome(rate); turns = null; turnsAt = 0; writes = { on: false, stays: new Set() }; gone.clear();
     tell(true);
     return;
   }
@@ -439,6 +458,7 @@ function asked(d: TrkWorkerIn): void {
     case 'speed': if (set && e.speeds.join() !== [d.even, d.odd].join()) set.hand.tempo = true; e.setSpeed(d.even, d.odd); break;
     case 'mute': p.setMuted(d.mask); break;
     case 'spread': spread = d.spread; break;
+    case 'metronome': clicks.loud = d.loud; break;
     case 'take': if (d.on) setBegins(); else setEnds(); break;
   }
   tell(true);
