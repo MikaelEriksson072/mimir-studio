@@ -139,7 +139,6 @@ function Transport() {
   const writes = useTracker(s => s.record), roll = useTracker(s => s.view === 'roll');
   /** what goes round there: the scene, or the rows of it that were picked on the bars */
   const range = useTracker(s => { const r = s.view === 'roll' ? rangeNow(s) : null; return r && sayRange(r, s.song.scenes[s.scene].rows, s.song); }), what = range ?? 'this scene';
-  const countIn = useTracker(s => s.countIn);
   const from = (e: React.MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.parentElement!.getBoundingClientRect();
     trkUi.menu(r.left, r.bottom + 4, [
@@ -148,8 +147,6 @@ function Transport() {
       { label: roll ? 'Play from the line' : 'Play from the cursor', key: 'Shift+Space', run: () => playSong('cursor') },
       ...(range ? [{ label: `Play ${range} round and round`, key: 'Space', icon: 'loop', run: () => playSong('range') } as MenuItem] : []),
       { label: 'Play this scene round and round', key: roll && !range ? 'Space' : 'Ctrl+Space', icon: range ? undefined : 'loop', run: () => playSong('loop') },
-      { sep: true },
-      { label: `Count in: ${COUNTS[countIn].toLowerCase()}`, icon: 'metronome', children: COUNTS.map((label, n) => ({ label, checked: n === countIn, run: () => setPref('countIn', n) })) },
     ]);
   };
   return (
@@ -164,9 +161,23 @@ function Transport() {
       <button className={cx('trk-tool trk-rec', writes && 'on')} aria-pressed={writes} aria-label="Write notes"
         title={writes ? 'What you play is written in the pattern, and what you turn as the song plays: click to only try sounds out (F4)' : 'What you play is only heard: click to write it in the pattern (F4)'}
         onClick={() => trk().set({ record: !writes })}><i /></button>
-      <MetronomeButton />
+      <span className="trk-metro-box" onContextMenu={e => { e.preventDefault(); countMenu(e.currentTarget); }}>
+        <MetronomeButton />
+        <CountArrow />
+      </span>
     </div>
   );
+}
+/** what is counted in before the song plays, in a small menu under the metronome's button */
+function countMenu(under: Element): void {
+  const r = under.getBoundingClientRect(), { countIn } = trk();
+  trkUi.menu(r.left, r.bottom + 4, [{ header: 'Count in' }, ...COUNTS.map((label, n) => ({ label, checked: n === countIn, run: () => setPref('countIn', n) }))]);
+}
+function CountArrow() {
+  const n = useTracker(s => s.countIn);
+  return <button className={cx('trk-metro-m', n > 0 && 'on')} aria-label={`Count in: ${COUNTS[n].toLowerCase()}`} aria-haspopup="menu"
+    title={`Count in: ${n ? `${COUNTS[n]} of clicks before the song plays, while Write notes is on` : 'off. Clicks before the song plays, so that you have time to get ready to write notes'}`}
+    onClick={e => countMenu(e.currentTarget.parentElement!)}><Icon name="down" size={9} /></button>;
 }
 function MetronomeButton() {
   const on = useTracker(s => s.metronome);

@@ -109,7 +109,7 @@ callouts:
 6. **Loop the scene** — the scene that plays goes round until you turn it off.
 7. **Write notes** (`F4`) — what you play is written in the pattern, and while the song plays what you turn as well: see
    [Record what you turn](#record-what-you-turn).
-8. **Metronome** (`F9`) — a click on each beat while the song plays. See [below](#the-metronome).
+8. **Metronome** (`F9`) — a click on each beat while the song plays. The arrow beside it has [Count in](#count-in). See [below](#the-metronome).
 9. **The place** — the scene, the bar and the beat, and the time.
 10. **Tempo** — see [below](#tempo).
 11. **Edit**, **Piano roll** and **Live** — the three views (`F3`: the next one, `Shift+F3`: the one before).
@@ -249,8 +249,8 @@ remembers whether it was on, in a SidTracker project for that project.
 #### Count in
 
 **Count in** gives you time to get ready before the song plays and what you play is written: **1 bar** or **2 bars** of
-clicks come first. Choose it in the loudspeaker, **Sound**, or in the menu of the arrow beside **Play**. It is **Off** to
-begin with.
+clicks come first. Choose it in the menu of the small arrow beside **Metronome** (the right button on **Metronome** opens it
+too), or in the loudspeaker, **Sound**. It is **Off** to begin with; the arrow is lit when it is not.
 
 It counts each time you start the song while **Write notes** (`F4`) is on, in the patterns and in the piano roll, whether
 the metronome is on or not. The place in the bar says **Count in** and the beats that are left: 4, 3, 2, 1. The clicks have

@@ -10236,7 +10236,8 @@ genvägarna (*Genvägarna* nedan).
   `e2e/sidtracker-metronome.spec.ts`.
 - **Inräkningen** (`CountIn` i `lib/tracker-metronome.ts`, 2026-12-31). Användaren: "låt användaren lägga till en count in,
   så man får lite tid innan det börjar spela in". *Count in* (*Off*, *1 bar*, *2 bars*; `countIn`, av från början) finns i
-  *Sound* och i menyn bredvid *Play*. Den räknar när låten startas med *Write notes* på, i mönstren och i pianorullen, också
+  *Sound* och i en liten meny på pilen bredvid *Metronome*, också med högerknappen där (samma dag: "Gör en liten pull down meny
+  vid metronom knappen där man kan sätta count in på/av och 1-2 bar"); pilen är tänd när något räknas in. Den räknar när låten startas med *Write notes* på, i mönstren och i pianorullen, också
   med metronomen av, med *Clicks* volym; inte i *Live*, inte för en AI-klient eller demolåten, och inte medan en spelning
   spelas in. Workern räknar motorns rutor med motorn stoppad: klicken ligger där takterna före startraden skulle ligga, med
   farten som gäller där, och `play` körs så många rutor före att första raden kommer i takt. `TrkNow.counting` är slagen som är

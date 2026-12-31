@@ -76,7 +76,17 @@ test('a bar is counted in before the song plays while notes are written: the bea
   await expect(place).toContainText('0:01', { timeout: 15_000 });
   expect((await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).some(x => x.startsWith('Count in'))).toBe(false);
   await page.keyboard.press('Space');
-  // the menu beside Play has it too
-  await bar(page).getByRole('button', { name: 'Play from…' }).click();
-  await expect(page.getByText('Count in: 1 bar')).toBeVisible();
+  // the arrow beside the metronome has it in a menu, which says what is chosen; so has the right button
+  const arrow = bar(page).getByRole('button', { name: /^Count in: / });
+  await expect(arrow).toHaveAccessibleName('Count in: 1 bar');
+  await arrow.click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toContainText('Count in');
+  await page.screenshot({ path: test.info().outputPath('menu.png'), clip: { x: 0, y: 0, width: 900, height: 260 } });
+  await menu.getByText('2 bars').click();
+  await expect(arrow).toHaveAccessibleName('Count in: 2 bars');
+  await bar(page).locator('.trk-transport').getByRole('button', { name: 'Metronome' }).click({ button: 'right' });
+  await menu.getByText('Off').click();
+  await expect(arrow).toHaveAccessibleName('Count in: off');
+  await expect(bar(page).locator('.trk-transport').getByRole('button', { name: 'Metronome' })).toHaveAttribute('aria-pressed', 'false');
 });

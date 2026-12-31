@@ -39,6 +39,11 @@
 .trk-play.on { background: var(--sel-strong); color: var(--fg); }
 .trk-play.on button:hover { background: var(--sel-strong); }
 .trk-tool { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--fg-2); cursor: pointer; flex: none; }
+.trk-metro-box { display: inline-flex; flex: none; }
+.trk-metro-box .trk-tool { width: 24px; border-radius: 6px 0 0 6px; }
+.trk-metro-m { display: inline-grid; place-items: center; width: 12px; height: 28px; padding: 0; border: 0; border-radius: 0 6px 6px 0; background: none; color: var(--fg-3); cursor: pointer; }
+.trk-metro-m:hover { background: var(--row-hover); color: var(--fg); }
+.trk-metro-m.on { background: var(--sel); color: var(--accent-hi); }
 .trk-tool:hover:not(:disabled) { background: var(--row-hover); color: var(--fg); }
 .trk-tool:disabled { opacity: 0.32; cursor: default; }
 .trk-tool.on { background: var(--sel); color: var(--accent-hi); }
@@ -146,53 +151,54 @@
 /* what a narrower tab leaves out, first what is least needed. The numbers are the bar's own width: what the row takes as it is
  * above them with all there can be in it, the MCP button, two SIDs of a model each and the song's name at its shortest (the
  * window as it comes has a bar of 1388, and in it Octave, Step and Follow). */
-@container trkbar (max-width: 1600px) {
+@container trkbar (max-width: 1608px) {
   .trk-menus .trk-chip { padding: 0 7px; }
   .trk-menus .icon { display: none; }
 }
-@container trkbar (max-width: 1552px) {
+@container trkbar (max-width: 1560px) {
   .trk-tempo .trk-chip small { display: none; }
   .trk-vol-line { width: 60px; }
 }
-@container trkbar (max-width: 1476px) {
+@container trkbar (max-width: 1484px) {
   .trk-barbox .trk-bar { gap: 4px; }
   .trk-bar-sep { display: none; }
   .trk-play-b { min-width: 0; }
   .trk-view button { min-width: 0; padding: 0 9px; }
   .trk-place { min-width: 134px; }
 }
-@container trkbar (max-width: 1410px) {
+@container trkbar (max-width: 1418px) {
   .trk-view button { padding: 0 6px; }
+  .trk-transport { gap: 2px; }
 }
-@container trkbar (max-width: 1380px) {
+@container trkbar (max-width: 1385px) {
   /* (the scene's name is marked in the arrangement and the clips) */
   .trk-place-n { display: none; }
   .trk-place { flex: none; min-width: 0; }
 }
-@container trkbar (max-width: 1332px) {
+@container trkbar (max-width: 1340px) {
   .trk-bar-hand { display: none; }
   .trk-more { display: block; order: 9; }
   .trk-mcp-b { order: 10; }
 }
-@container trkbar (max-width: 1152px) {
+@container trkbar (max-width: 1160px) {
   .trk-title { max-width: 140px; }
   .trk-vol-line { display: none; }
 }
-@container trkbar (max-width: 1092px) {
+@container trkbar (max-width: 1100px) {
   .trk-view .icon, .trk-mcp-b .icon { display: none; }
 }
-@container trkbar (max-width: 1035px) {
+@container trkbar (max-width: 1043px) {
   .trk-undo, .trk-play-b span, .trk-tempo .trk-chip span { display: none; }
 }
-@container trkbar (max-width: 917px) {
+@container trkbar (max-width: 925px) {
   .trk-barbox .trk-bar { gap: 3px; }
   .trk-menus .trk-chip { padding: 0 6px; }
 }
-@container trkbar (max-width: 898px) {
+@container trkbar (max-width: 906px) {
   /* (its box says which) */
   .trk-sidpop > .trk-chip b { display: none; }
 }
-@container trkbar (max-width: 820px) {
+@container trkbar (max-width: 828px) {
   .trk-barbox .trk-bar { padding: 5px 4px; }
   .trk-place-t { display: none; }
   .trk-title { min-width: 52px; }
