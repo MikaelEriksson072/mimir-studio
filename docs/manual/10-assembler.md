@@ -36,6 +36,11 @@ with and a `start` that returns to BASIC at once. The project opens in the windo
 opened are listed under **Opened before**, with the date: click one to open it again, or the × to take it off the list
 (the folder stays as it is). A folder that is not there any more says **not found** and cannot be opened.
 
+Mimir sees in the main file whether it is Kick Assembler or 64tass, by what only one of them takes. When nothing in it
+tells, it is the assembler that **Settings → Assembler output** had in the work you came from: Kick Assembler, unless
+you changed it. The status bar says which it became, and **Language** in [the project's
+settings](#the-projects-settings) changes it.
+
 ### Continuing a re-assembled program
 
 In a re-assembler project, **File → Continue in the Assembler…** (or the palette) makes a new Assembler project of the

@@ -1953,6 +1953,22 @@ test('Raster time in the Assembler: a raster IRQ measured as the program runs in
   await asmRunsIn(page, 'memory');
 });
 
+// (a small source: `* = $1000` is in both assemblers' and says nothing, spec 11.8)
+for (const [lang, named, source] of [
+  ['Kick Assembler', 'Kick Assembler 5.x', '* = $1000 "Main"\nstart:\n        inc $d020\n        jmp start\n'],
+  ['64tass', '64tass 1.57', '*=$1000\nstart\n        inc $d020\n        jmp start\n'],
+]) test(`a folder with one small ${lang} source opened: the project is for ${lang}, and the source is right in it`, async ({ workDir: work, app, page }) => {
+  const dir = join(work, 'small');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'main.asm'), source);
+  await page.getByRole('button', { name: 'Assembler…' }).click();
+  await stubDialogs(app, { open: [dir] });
+  await page.getByRole('button', { name: 'Open folder…' }).click();
+  await expect(shownTab(page)).toHaveAccessibleName('main.asm');
+  await expect(statusBar(page)).toContainText(named);
+  await expect(page.locator('.scr-check')).toContainText('Ready');
+});
+
 test('the heat in the code as a run goes on: in the file the editor shows, with the Profile tab not shown, and in a file shown later; a Pause gives each line its cycles', async ({ workDir: work, app, page }) => {
   const dir = join(work, 'heat');
   mkdirSync(dir);

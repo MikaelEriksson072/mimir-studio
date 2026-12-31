@@ -22,7 +22,8 @@
  * ===================================================================== */
 import type { ScriptLang } from './types';
 import { isBookmarkColor } from './types';
-import { langIs } from './code-lang';
+import { asmOfLang, langIs, langOf } from './code-lang';
+import { guessAssembler } from './render/dialect';
 
 /** the user's macros, the user's pieces of code, and the re-assembler's pieces of code (taken from listings) */
 export type CodeLibKind = 'macro' | 'code' | 'reasm';
@@ -120,18 +121,8 @@ export function readCodeLibFile(kind: CodeLibKind, file: string, text: string, t
   };
 }
 
-/** The assembler code is written for, guessed from what only one of them has (`fallback`: neither, or as much of both). */
-export function guessAsmLang(code: string, fallback: ScriptLang = 'kickass'): ScriptLang {
-  let kick = 0, tass = 0;
-  for (const raw of code.split('\n')) {
-    const l = raw.replace(/\r$/, '');
-    if (/^\s*\.(macro|pseudocommand|function)\s+@?[A-Za-z_]\w*\s*[({]/.test(l) || /^\s*\.(var|const|label|namespace|filenamespace|import|for|eval|print|return)\b/.test(l)) kick += 2;
-    if (/^\s*#import\b|^\s*\*\s*=\s*\S+\s+"|BasicUpstart2?\s*\(|!\s*:|![a-z_]\w*\s*:|\bjmp\s+![+-]|^\s*}\s*(else\b|$)|^\s*\/\//i.test(l)) kick++;
-    if (/^\s*[A-Za-z_]\w*:?\s+\.(macro|segment|function|sfunction|proc|block|struct|union)\b/.test(l) || /^\s*\.(endm|endmacro|endsegment|endf|endfunction|pend|bend|endp|endproc|endblock|cpu|enc|cerror|cwarn|include|binary)\b/i.test(l)) tass += 2;
-    if (/^\s*;|\\[1-9@]|^\s*\.(byte|word|text|fill)\b.*;|^\s*\*\s*=\s*\$[0-9a-f]+\s*(;|$)/i.test(l)) tass++;
-  }
-  return kick > tass ? 'kickass' : tass > kick ? '64tass' : fallback;
-}
+/** The assembler code is written for, guessed from what only one of them takes (`fallback`: when nothing tells). */
+export const guessAsmLang = (code: string, fallback: ScriptLang = 'kickass'): ScriptLang => langOf(guessAssembler(code, asmOfLang(fallback)));
 
 /** a macro (or a pseudo command, a function, a segment) defined in a piece of code: its name, its parameters, how it
  *  is written (`how`) and the lines it is on (from 1, `end` its last) */

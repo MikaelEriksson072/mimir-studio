@@ -7149,7 +7149,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
 - **Huvudfilen** är den som byggs: den källfil som startar ett program (BasicUpstart, `* =`, `.pc =`) och som ingen annan
   importerar, sedan en som heter main, sedan den närmast mappens topp (`mainFile`). *Main file* i menyn väljer en annan,
   och valet sparas i projektfilen (`asm.main`, ett steg att ångra). Språket står i projektfilen (`asm.lang`; en mapp som
-  blir ett projekt får huvudfilens, `guessAssembler`); statusraden säger det, och projektets inställningar (*Language*)
+  blir ett projekt får huvudfilens, `guessAssembler`, 11.8); statusraden säger det, och projektets inställningar (*Language*)
   byter mellan Kick Assembler och 64tass (knappen *Language* i verktygsraden gjorde det till 2026-12-10, se
   *Assemblerns verktygsrad* nedan). Projektfilen visas inte i listan.
 - **Assemblerns verktygsrad** (2026-12-10, användaren: verktygsraden "tar mycket plats", Assemblerns GUI ska bli
@@ -11076,10 +11076,19 @@ huvudet, sedan varje CHIP-paket med chipets kod där den körs (`.logical $8000`
 .namespace`, för bankens nästa chip `.namespace bank03`). Riktiga 64tass bygger fixturens cartridge byte för byte på båda
 sätten, med varje banks etiketter (`al 8009 .bank00:start`).
 
-**Pack a file** (13.8b) gissar vilken assembler en vald källa är skriven för (`guessAssembler`: Kicks `//`, `#import`,
-`.pc`, `.label`, `BasicUpstart2` mot 64tass `;`, `* =`, `.include`, `.logical`, `.enc` …) och visar valet (*Assembled
-with*), som användaren kan ändra. CLI:t: `--assembler kick|64tass`, och `mimir verify … --64tass [exe]` bygger också med
-riktiga 64tass.
+**Vilken assembler en källa är skriven för** (`guessAssembler`, `dialect.ts`) gissas där inget projekt säger det: *Pack a
+file* (13.8b, som visar valet i *Assembled with*, och användaren kan ändra det), en mapp som blir ett Assembler-projekt
+(10.7, huvudfilen) och en fil i bibliotekets mappar utan Mimirs rad (10.6, `guessAsmLang`). Den går efter det bara en av
+dem tar, frågat av KickAss.jar 5.25 och 64tass 1.57: Kicks `//` och `/* */`, `#import`, `* = $1000 "Main"`, `.pc`,
+`.label`, `.const`, `!:`, `{ }`, `BasicUpstart2` … mot 64tass `;`, en etikett utan kolon, `namn = 5`, `-` och `+`,
+`.include`, `.logical`, `.endm`, `.fi` … (direktiven i `OWN_DIRECTIVES`, som testerna frågar båda om). Det båda tar säger
+inget: `* = $1000`, en etikett med kolon, `.byte`, `.text`, `.if x`. Ett direktiv räknas två gånger, en kommentar och en
+etikett utan kolon en; säger inget något är det Kick Assembler, i en mapp den assembler inställningarna har. Till
+2026-12-31 räknades `* =` som 64tass, och en liten Kick-källa som börjar så togs för en 64tass-källa: av bitar på 10
+rader ur 86 Kick-källor, med `* = $1000` före, gissades 42 % fel, 71 % utan kommentarerna. Nu ingen, av dem eller av 30
+64tass-källors; var fjärde bit har inget som säger det (utan kommentarer sex av tio).
+
+CLI:t: `--assembler kick|64tass`, och `mimir verify … --64tass [exe]` bygger också med riktiga 64tass.
 
 **Skript och patchar** (10.2, 10.3) skrivs i projektets språk: en patch eller ett skript får det språk projektets
 assembler har när det görs (`Patch.lang`, `UserScript.lang`: `kickass` eller `64tass`, `code-lang.ts`) och behåller

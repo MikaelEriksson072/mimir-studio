@@ -6,7 +6,7 @@
  * ===================================================================== */
 import type { Addr, AssembleResult, LoadedFile, Override, ScriptLang, Vfs } from './types';
 import type { AsmBlockMark } from './asm-blocks';
-import { assembleIn, langIs } from './code-lang';
+import { asmOfLang, assembleIn, langIs, langOf } from './code-lang';
 import { guessAssembler } from './render/dialect';
 import { parseBasic } from './c64/basic';
 import { importPath } from './verify/kick-subset-assembler';
@@ -122,8 +122,8 @@ export function asmDropPath(name: string, o: { at?: string | null; dirs: Readonl
   return path;
 }
 
-/** the assembler a folder's sources are written for: its main file's (guessAssembler) */
-export const sourceLang = (text: string): ScriptLang => (guessAssembler(text) === '64tass' ? '64tass' : 'kickass');
+/** the assembler a folder's sources are written for: its main file's (guessAssembler; `tie`: when nothing in it tells) */
+export const sourceLang = (text: string, tie: ScriptLang = 'kickass'): ScriptLang => langOf(guessAssembler(text, asmOfLang(tie)));
 
 /** a problem the check found, in the file and on the line it is on (0: none known) */
 export interface AsmProblem { file: string; line: number; msg: string }
