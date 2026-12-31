@@ -34,17 +34,21 @@ export interface TrkPrefs {
   hover: boolean;
   /** the metronome clicks on the beats as the song plays, and how loud, 0-100 */
   metronome: boolean; click: number;
+  /** the bars counted before the song plays while what is played is written (0: none) */
+  countIn: number;
   /** the instrument's and the arrangement's height or width as they were drawn, px */
   sizes: Record<string, number>;
 }
+/** the most bars that are counted in */
+export const COUNT_IN_MAX = 2;
 const PREFS = 'kr.tracker';
-const DEFAULTS: TrkPrefs = { view: 'edit', volume: 70, latency: 40, spread: 100, octave: 4, step: 1, follow: true, quantize: 'bar', midi: false, pairs: [], turnWho: 'mine', goOn: false, hover: false, metronome: false, click: 60, sizes: {} };
+const DEFAULTS: TrkPrefs = { view: 'edit', volume: 70, latency: 40, spread: 100, octave: 4, step: 1, follow: true, quantize: 'bar', midi: false, pairs: [], turnWho: 'mine', goOn: false, hover: false, metronome: false, click: 60, countIn: 0, sizes: {} };
 /** settings as they were kept, here or in a project: what is none, or out of its bounds, is as Mimir comes */
 export const tidyPrefs = (v: Partial<Record<keyof TrkPrefs, unknown>>): TrkPrefs => {
   const num = (x: unknown, lo: number, hi: number, or: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.max(lo, Math.min(hi, Math.round(x))) : or);
   return {
     view: TRK_VIEWS.find(x => x === v.view) ?? 'edit', volume: num(v.volume, 0, 100, 70), latency: num(v.latency, 10, 200, 40), spread: num(v.spread, 0, 100, 100), octave: num(v.octave, 0, 7, 4), step: num(v.step, 0, 16, 1),
-    follow: v.follow !== false, quantize: TRK_STARTS.find(q => q === v.quantize) ?? 'bar', midi: v.midi === true, pairs: tidyPairs(v.pairs), turnWho: TURN_WHO.find(w => w === v.turnWho) ?? 'mine', goOn: v.goOn === true, hover: v.hover === true, metronome: v.metronome === true, click: num(v.click, 0, 100, 60),
+    follow: v.follow !== false, quantize: TRK_STARTS.find(q => q === v.quantize) ?? 'bar', midi: v.midi === true, pairs: tidyPairs(v.pairs), turnWho: TURN_WHO.find(w => w === v.turnWho) ?? 'mine', goOn: v.goOn === true, hover: v.hover === true, metronome: v.metronome === true, click: num(v.click, 0, 100, 60), countIn: num(v.countIn, 0, COUNT_IN_MAX, 0),
     sizes: v.sizes && typeof v.sizes === 'object' ? Object.fromEntries(Object.entries(v.sizes).filter(([, x]) => typeof x === 'number' && Number.isFinite(x))) as Record<string, number> : {},
   };
 };
@@ -94,7 +98,7 @@ export const useTracker = create<TrackerState>(set => ({
 export const trk = useTracker.getState;
 const put = (p: Partial<TrackerState>) => useTracker.setState(p);
 
-const STOPPED: TrkNow = { mode: 'stop', scene: 0, row: 0, clock: 0, count: 0, rowFrames: 6, speeds: [6, 6], loop: false, ended: false, seconds: 0, sounds: -1, span: null, places: [], playing: [], waiting: [], liveScene: -1, waitingScene: -1, hold: 0, levels: [], regs: [], voices: [], filters: [], sample: -1, sampleOf: -1, hand: [], tried: 0, triedPlace: -1, taken: -1 };
+const STOPPED: TrkNow = { mode: 'stop', scene: 0, row: 0, clock: 0, count: 0, rowFrames: 6, speeds: [6, 6], loop: false, ended: false, seconds: 0, sounds: -1, span: null, places: [], playing: [], waiting: [], liveScene: -1, waitingScene: -1, hold: 0, levels: [], regs: [], voices: [], filters: [], sample: -1, sampleOf: -1, hand: [], tried: 0, triedPlace: -1, taken: -1, counting: 0 };
 /** how the song that plays stands (read parts of it with a selector: all of it is new sixty times a second) */
 export const useTrkNow = create<TrkNow>(() => STOPPED);
 
@@ -432,7 +436,8 @@ export function trkPlaced(p: Pick<TrackerState, 'ranges' | 'muted' | 'armed' | '
   put(p); trkTell({ t: 'mute', mask: p.muted }, { t: 'transpose', by: p.transpose });
 }
 /** the metronome, as what plays is told of it */
-const clicks = () => { const st = trk(); return { t: 'metronome', loud: st.metronome ? (st.click / 100) ** 2 : 0 } as const; };
+const clickLoud = () => (trk().click / 100) ** 2;
+const clicks = () => ({ t: 'metronome', loud: trk().metronome ? clickLoud() : 0 }) as const;
 function putPrefs(p: TrkPrefs): void {
   put(p);
   trkVolume(p.volume); trkLatency(p.latency);
@@ -484,10 +489,11 @@ export function solo(ch: number): void {
 // ---- the transport --------------------------------------------------------------------------------------------------
 const settings = () => { const st = trk(); return [{ t: 'quantize', rows: startRows(st.quantize, st.song) }, { t: 'spread', spread: st.spread / 100 }, { t: 'mute', mask: st.muted }, { t: 'transpose', by: st.transpose }, { t: 'turn', turned }, { t: 'writes', ...written }, { t: 'follow', on: st.goOn }, clicks()] as const; };
 /** The song from its beginning, from the scene that is edited, or that scene alone round and round. `range`: only the rows of
- *  it that were picked for that, if some were. */
-export function playSong(from: 'start' | 'scene' | 'cursor' | 'loop' | 'range' = 'start'): void {
+ *  it that were picked for that, if some were. While what is played is written the bars are counted first that are set for it
+ *  (`counted` false: they are not, for it is only to be heard). */
+export function playSong(from: 'start' | 'scene' | 'cursor' | 'loop' | 'range' = 'start', counted = true): void {
   const st = trk(), span = from === 'range' ? trkSpanIn(st.ranges[st.scene], st.song.scenes[st.scene].rows) : null;
-  do_(...settings(), { t: 'play', scene: from === 'start' ? 0 : st.scene, row: from === 'cursor' ? st.cursor.row : span?.from ?? 0, loop: from === 'loop' || from === 'range', span: span && st.ranges[st.scene] });
+  do_(...settings(), { t: 'play', scene: from === 'start' ? 0 : st.scene, row: from === 'cursor' ? st.cursor.row : span?.from ?? 0, loop: from === 'loop' || from === 'range', span: span && st.ranges[st.scene], ...(counted && st.countIn && st.view !== 'live' && st.record ? { count: { bars: st.countIn, loud: clickLoud() } } : {}) });
 }
 /** The rows of a scene that go round (null: all of them): in what plays too, if that is the scene that goes round there. */
 export function setRange(scene: number, span: TrkSpan | null): void {

@@ -1,4 +1,4 @@
-/* SidTracker's metronome (spec 10.10): on and off in the bar, with F9 and in Sound, its volume, that the clicks are heard,
+/* SidTracker's metronome and what is counted in (spec 10.10): on and off in the bar, with F9 and in Sound, its volume, that the clicks are heard,
  * and that it is as it was left the next time. The user: "skapa en metronom i sidtracker". */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
@@ -42,4 +42,41 @@ test('the metronome is turned on in the bar, with F9 and in Sound, and is heard 
   await bar(page).getByRole('button', { name: 'Sound', exact: true }).click();
   await expect(box.getByRole('button', { name: 'Metronome' })).toHaveAttribute('aria-pressed', 'true');
   await expect(box).toContainText('35 %');
+});
+
+test('a bar is counted in before the song plays while notes are written: the beats left are shown, and Space stops it', async ({ page }) => {
+  await waitForListing(page);
+  await page.getByRole('tab', { name: 'SidTracker', exact: true }).click();
+  const place = page.locator('.trk-place');
+  await expect(place).toBeVisible({ timeout: 30_000 });
+  await bar(page).getByRole('button', { name: 'Sound', exact: true }).click();
+  const box = bar(page).getByRole('dialog', { name: 'Sound' }), one = box.getByRole('group', { name: 'Count in' }).getByRole('button', { name: '1 bar' });
+  await one.click();
+  await expect(one).toHaveAttribute('aria-pressed', 'true');
+  await box.screenshot({ path: test.info().outputPath('sound.png') });
+  await page.keyboard.press('Escape');
+  // (what the place says, each time it is another thing)
+  await place.evaluate(el => { const seen: string[] = []; (window as unknown as { seen: string[] }).seen = seen; new MutationObserver(() => { const b = `${el.querySelector('.trk-place-n')?.textContent}|${el.querySelector('b')?.textContent}`; if (seen[seen.length - 1] !== b) seen.push(b); }).observe(el, { childList: true, characterData: true, subtree: true }); });
+  // (the keys are on Sound, which Space would open again)
+  await bar(page).getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(place).toContainText('Count in', { timeout: 15_000 });
+  await expect(place).toContainText('0:01', { timeout: 15_000 });
+  expect((await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).filter(x => x.startsWith('Count in|'))).toEqual(['Count in|4', 'Count in|3', 'Count in|2', 'Count in|1']);
+  await page.keyboard.press('Space');
+  await expect(bar(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(place).toContainText('Count in');
+  await page.keyboard.press('Space');
+  await expect(place).not.toContainText('Count in');
+  await expect(bar(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+  // with Write notes off the song plays at once
+  await page.keyboard.press('F4');
+  await place.evaluate(() => { (window as unknown as { seen: string[] }).seen.length = 0; });
+  await page.keyboard.press('Space');
+  await expect(place).toContainText('0:01', { timeout: 15_000 });
+  expect((await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).some(x => x.startsWith('Count in'))).toBe(false);
+  await page.keyboard.press('Space');
+  // the menu beside Play has it too
+  await bar(page).getByRole('button', { name: 'Play from…' }).click();
+  await expect(page.getByText('Count in: 1 bar')).toBeVisible();
 });

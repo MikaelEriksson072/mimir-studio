@@ -11,7 +11,7 @@ import { isUntouched, useTrkEdit } from '../../lib/tracker-typing';
 import { Icon } from '../../lib/icons';
 
 /** the demo song in this one's place, and heard */
-export const playDemo = (): void => { void openTrkDemo().then(ok => { if (ok) playSong(); }); };
+export const playDemo = (): void => { void openTrkDemo().then(ok => { if (ok) playSong('start', false); }); };
 const away = (): void => useTrkEdit.setState({ begun: trk().song });
 /** whether the card is shown: `begun` is the new song it was put away for */
 export function useFirst(): boolean {

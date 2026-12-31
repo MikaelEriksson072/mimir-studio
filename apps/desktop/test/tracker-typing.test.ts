@@ -90,6 +90,7 @@ describe('a row typed', () => {
   it('nothing is written when it is not to be, or while the song plays', () => {
     trk().set({ record: false }); cursor(1, 0); typeNote(C4); trk().set({ record: true });
     useTrkNow.setState({ mode: 'song' }); typeNote(C4); useTrkNow.setState({ mode: 'stop' });
+    useTrkNow.setState({ counting: 3 }); typeNote(C4); useTrkNow.setState({ counting: 0 });
     expect(isEmptyRow(at(1, 0))).toBe(true);
   });
   it('1, = and CapsLock write a note off; in a number 1 is a digit', () => {

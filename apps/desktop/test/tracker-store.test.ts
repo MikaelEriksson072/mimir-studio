@@ -104,6 +104,12 @@ describe('the rows that go round', () => {
     setRange(1, part); useTrkNow.setState({ mode: 'song', scene: 1 }); trk().set({ scene: 0 });
     loopSong(true, true); expect(told.slice(-2)).toEqual([{ t: 'loop', on: true }, { t: 'span', scene: 1, span: part }]); loopSong(true); expect(last()).toEqual({ t: 'span', scene: 1, span: null }); loopSong(false, true); expect(told.slice(-2)).toEqual([{ t: 'loop', on: false }, { t: 'span', scene: 1, span: null }]);
   });
+  it('counts in while what is played is written, when that is set, and not in Live nor for what is only heard', () => {
+    const bars = (view: 'edit' | 'roll' | 'live', record: boolean, countIn: number, counted?: boolean) => { setPref('view', view); setPref('countIn', countIn); trk().set({ record }); playSong('start', counted); return (last() as { count?: { bars: number } }).count?.bars; };
+    setPref('click', 50); expect([bars('edit', true, 1), bars('roll', true, 2), bars('edit', true, 0), bars('edit', false, 1), bars('live', true, 1), bars('edit', true, 1, false)]).toEqual([1, 2, undefined, undefined, undefined, undefined]);
+    bars('edit', true, 1); expect(last()).toMatchObject({ count: { bars: 1, loud: 0.25 } });
+    setPref('countIn', 0); setPref('click', 60);
+  });
   it('stay with their scene when it is moved or changed, go with one that is deleted, and another song has none', () => {
     setRange(1, part); edit('Move', s => trkMoveScene(s, 1, 2)); expect(trk().ranges).toEqual({ 2: part }); undo(); expect(trk().ranges).toEqual({ 1: part });
     edit('Rows', s => trkSetRow(s, s.scenes[1].cells.find(c => c)?.pattern ?? 0, 0, { note: 40, ins: 1, cmd: 0, arg: 0 })); edit('Name', s => ({ ...s, scenes: s.scenes.map((x, i) => (i === 1 ? { ...x, name: 'Other', rows: 6 } : x)) })); expect(trk().ranges).toEqual({ 1: part });

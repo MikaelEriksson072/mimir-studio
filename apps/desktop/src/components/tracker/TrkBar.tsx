@@ -131,12 +131,15 @@ function Title() {
 }
 
 // ---- playing --------------------------------------------------------------------------------------------------------
+/** the bars that can be counted in, by how many they are */
+const COUNTS = ['Off', '1 bar', '2 bars'];
 function Transport() {
   const on = useTrkNow(atWork), song = useTrkNow(s => s.mode === 'song'), loop = useTrkNow(s => s.mode === 'song' && s.loop);
   // (in the piano roll what is worked on is the scene: that goes round and round)
   const writes = useTracker(s => s.record), roll = useTracker(s => s.view === 'roll');
   /** what goes round there: the scene, or the rows of it that were picked on the bars */
   const range = useTracker(s => { const r = s.view === 'roll' ? rangeNow(s) : null; return r && sayRange(r, s.song.scenes[s.scene].rows, s.song); }), what = range ?? 'this scene';
+  const countIn = useTracker(s => s.countIn);
   const from = (e: React.MouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.parentElement!.getBoundingClientRect();
     trkUi.menu(r.left, r.bottom + 4, [
@@ -145,6 +148,8 @@ function Transport() {
       { label: roll ? 'Play from the line' : 'Play from the cursor', key: 'Shift+Space', run: () => playSong('cursor') },
       ...(range ? [{ label: `Play ${range} round and round`, key: 'Space', icon: 'loop', run: () => playSong('range') } as MenuItem] : []),
       { label: 'Play this scene round and round', key: roll && !range ? 'Space' : 'Ctrl+Space', icon: range ? undefined : 'loop', run: () => playSong('loop') },
+      { sep: true },
+      { label: `Count in: ${COUNTS[countIn].toLowerCase()}`, icon: 'metronome', children: COUNTS.map((label, n) => ({ label, checked: n === countIn, run: () => setPref('countIn', n) })) },
     ]);
   };
   return (
@@ -176,9 +181,11 @@ function Place() {
   const live = useTracker(s => s.view === 'live'), mode = useTrkNow(s => (atWork(s) ? s.mode : 'stop')), scene = useTrkNow(s => (s.mode === 'live' ? s.liveScene : s.scene)), pad = useLive(s => s.at.scene), cursor = useTracker(s => s.scene), row = useTracker(s => s.cursor.row), at = live ? pad : cursor;
   const bar = useTracker(s => s.song.bar), beat = useTracker(s => s.song.beat), shown = mode === 'stop' ? at : scene;
   const name = useTracker(s => (shown < 0 ? 'Clips' : s.song.scenes[shown]?.name || `Scene ${shown + 1}`));
-  const place = useTrkNow(s => barBeat(s.mode === 'live' ? s.clock : s.row, { bar, beat })), going = useTrkNow(s => timeText(s.seconds)), stood = useRef(going), still = useTrkNow(s => s.mode === 'live' && !atWork(s));
+  const place = useTrkNow(s => barBeat(s.mode === 'live' ? s.clock : s.row, { bar, beat })), going = useTrkNow(s => timeText(s.seconds)), counting = useTrkNow(s => s.counting), stood = useRef(going), still = useTrkNow(s => s.mode === 'live' && !atWork(s));
   if (!still) stood.current = going;
   const line = useRef<HTMLElement>(null);
+  // (the beats that are left before the song plays: 4, 3, 2, 1)
+  const counts = counting > 0 && !live;
   // (the line under it moves with every row: drawn past React)
   useEffect(() => {
     const draw = () => {
@@ -190,8 +197,8 @@ function Place() {
     return useTrkNow.subscribe(draw);
   }, []);
   return (
-    <div className={cx('trk-place', mode !== 'stop' && 'on')} title={live ? 'The scene, and the time played' : mode === 'stop' ? 'Where the cursor is: the scene, bar and beat' : 'Where the song is: the scene, bar and beat, and the time played'}>
-      <span className="trk-place-n">{name}</span>{!live && <b>{mode === 'stop' ? barBeat(row, { bar, beat }) : place}</b>}<span className="trk-place-t">{stood.current}</span>
+    <div className={cx('trk-place', (counts || mode !== 'stop') && 'on')} title={counts ? 'Counting in: the beats left before the song plays' : live ? 'The scene, and the time played' : mode === 'stop' ? 'Where the cursor is: the scene, bar and beat' : 'Where the song is: the scene, bar and beat, and the time played'}>
+      <span className="trk-place-n">{counts ? 'Count in' : name}</span>{!live && <b>{counts ? counting : mode === 'stop' ? barBeat(row, { bar, beat }) : place}</b>}<span className="trk-place-t">{counts ? '' : stood.current}</span>
       <i ref={line} />
     </div>
   );
@@ -352,7 +359,7 @@ function Volume({ live }: { live: boolean }) {
   );
 }
 function Sound({ live }: { live: boolean }) {
-  const volume = useTracker(s => s.volume), latency = useTracker(s => s.latency), spread = useTracker(s => s.spread), sids = useTracker(s => s.song.sids), click = useTracker(s => s.click);
+  const volume = useTracker(s => s.volume), latency = useTracker(s => s.latency), spread = useTracker(s => s.spread), sids = useTracker(s => s.song.sids), click = useTracker(s => s.click), countIn = useTracker(s => s.countIn);
   const [dry, setDry] = useState(trkDry.count);
   useEffect(() => { const t = setInterval(() => setDry(trkDry.count), 500); return () => clearInterval(t); }, []);
   return (
@@ -360,6 +367,7 @@ function Sound({ live }: { live: boolean }) {
       {!live && <Slide label="Volume" title="How loud it is here in Mimir: it is not in the song" min={0} max={100} value={volume} text={`${volume} %`} onSet={v => setPref('volume', v)} />}
       {sids === 2 && <Slide label="Width" title="How far apart the two SIDs are: 0 % both in the middle" min={0} max={100} value={spread} text={`${spread} %`} onSet={v => setPref('spread', v)} />}
       <div className="trk-click"><MetronomeButton /><Slide label="Click" title="How loud the metronome is, beside the song" min={0} max={100} value={click} text={`${click} %`} onSet={v => setPref('click', v)} /></div>
+      {!live && <div className="trk-count" title="Clicks before the song plays while Write notes is on, so that you have time to get ready. They are heard with the metronome off too"><span>Count in</span><Seg label="Count in" value={countIn} of={COUNTS.map((text, v) => ({ v, text, title: v ? `${text} of clicks before the song plays` : 'The song plays at once' }))} onPick={v => setPref('countIn', v)} /></div>}
       <Slide label="Delay" title="How long before a key is heard: short feels better to play, longer is safer on a slow computer" min={10} max={200} step={5} value={latency} text={`${latency} ms`} onSet={v => setPref('latency', v)} />
       <p className={cx('trk-pop-note', dry > 0 && 'warn')}>{dry > 0 ? `The sound has run dry ${dry === 1 ? 'once' : `${dry} times`} since Mimir started: a longer delay helps.` : 'A short delay is best to play by hand. If the sound crackles, make it longer.'}</p>
     </>

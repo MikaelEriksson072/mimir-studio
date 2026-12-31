@@ -10,8 +10,8 @@ import {
 import { edit, playSong, trk } from '../store/tracker';
 import { movesItems } from './tracker-moves';
 import { arrangeOff, foldArrange, useLive } from './tracker-perform';
-import { rollLonger } from './tracker-roll';
-import { cloneInCell, goScene, letFree, patternName, patternNo, pickedVoice, sayRows, transposePattern, useTrkEdit, type PopAt } from './tracker-typing';
+import { rollLonger, rollToLine } from './tracker-roll';
+import { cloneInCell, following, goScene, goTo, letFree, patternName, patternNo, pickedVoice, sayRows, transposePattern, useTrkEdit, type PopAt } from './tracker-typing';
 import { trkChannelName, trkUi } from './tracker-ui';
 import type { MenuItem } from './types';
 
@@ -43,8 +43,17 @@ export function renamePattern(k: number, text: string): void {
 /** Patterns deleted: out of the song, and out of every scene that has them. Of the last one there is an empty one left, in
  *  the channel that is worked in. `said`: what is told of it. */
 function deletePatterns(what: string, which: readonly number[], { scene, ch }: { scene: number; ch: number }, said: string): void {
-  if (edit(what, s => trkDeletePatterns(s, which, { scene, ch }))) trkUi.toast(said, 'ok');
+  const { song } = trk(), cell = song.scenes[scene].cells[ch], all = which.length === song.patterns.length;
+  if (edit(what, s => trkDeletePatterns(s, which, { scene, ch }))) { if (all || (cell && which.includes(cell.pattern))) toStart({ scene, ch }); trkUi.toast(said, 'ok'); }
   else trkUi.toast('There is nothing to delete: a song has at least one pattern, and this one is empty.', 'info');
+}
+/** Where a pattern was that is deleted, the cursor (in the piano roll the line) is at its start: what comes in its place is
+ *  written from there. Not while the view goes along with the song, for that has the cursor; nor for a scene that is not shown. */
+function toStart({ scene, ch }: { scene: number; ch: number }): void {
+  const st = trk();
+  if (scene !== st.scene || following()) return;
+  goTo({ ...st.cursor, ch, row: 0 });
+  if (st.view === 'roll') rollToLine();
 }
 /** (what plays goes on: a voice whose pattern is gone falls silent) */
 const deletePattern = (k: number, at: { scene: number; ch: number }): void => {

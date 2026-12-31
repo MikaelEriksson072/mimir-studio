@@ -119,7 +119,7 @@ async function play(e: McpCallEvent, app: TrkMcp): Promise<McpAnswer> {
   if (a.scene !== undefined && a.scene - 1 !== trk().scene) trk().set({ scene: a.scene - 1, mark: null });
   if (mask !== trk().muted) setMuted(mask);
   app.show();
-  playSong(a.do === 'loop' ? 'loop' : a.scene === undefined ? 'start' : 'scene');
+  playSong(a.do === 'loop' ? 'loop' : a.scene === undefined ? 'start' : 'scene', false);
   // (the sound is opened the first time something is played: whether it could be is known then)
   const t0 = performance.now(), before = trk().problem;
   while (!atWork(useTrkNow.getState()) && trk().problem === before && performance.now() - t0 < 3000) await wait(50);

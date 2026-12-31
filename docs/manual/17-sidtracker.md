@@ -150,7 +150,7 @@ callouts:
    is heard here only.
 3. **Take it out of this scene** — the voice is silent here. The pattern is still in the song, and in the other scenes.
 4. **Delete the pattern** — it is taken out of the song, and out of every scene that has it. Those after it are
-   renumbered.
+   renumbered. The cursor goes to the start of where it was.
 5. **Delete the patterns no scene has** — it is there when the song has such patterns.
 6. **Delete all patterns** — the scenes stay, with nothing in them.
 
@@ -245,6 +245,19 @@ where the button is, and `F9` works there too: it clicks while a clip plays.
 
 The metronome is only heard here. It is not in the song, not in a set you record and not in a file you export. Mimir
 remembers whether it was on, in a SidTracker project for that project.
+
+#### Count in
+
+**Count in** gives you time to get ready before the song plays and what you play is written: **1 bar** or **2 bars** of
+clicks come first. Choose it in the loudspeaker, **Sound**, or in the menu of the arrow beside **Play**. It is **Off** to
+begin with.
+
+It counts each time you start the song while **Write notes** (`F4`) is on, in the patterns and in the piano roll, whether
+the metronome is on or not. The place in the bar says **Count in** and the beats that are left: 4, 3, 2, 1. The clicks have
+the song's tempo, and **Click** says how loud they are. `Space` stops it.
+
+What you play during the count is only heard. A note just before the first beat is written on the first row, so you need not
+be exact. In the Live view nothing is counted.
 
 ### Song info
 

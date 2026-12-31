@@ -7,7 +7,7 @@ vi.hoisted(() => { const g = globalThis as unknown as Record<string, unknown>; g
 vi.mock('../src/lib/tracker-audio', () => ({ trkDo: vi.fn(), trkHooks: vi.fn(), trkLatency: vi.fn(), trkOther: vi.fn(), trkSong: vi.fn(), trkTell: vi.fn(), trkVolume: vi.fn(), trkDry: { count: 0 }, trkScope: () => false }));
 
 import { newInstrument, newPattern, newScene, newSong, noteOf, PATTERNS_MAX, SCENES_MAX, type TrkCell, type TrkSong } from '@mimir/core';
-import { openTrkSong, setPref, trk, undo } from '../src/store/tracker';
+import { openTrkSong, setPref, trk, undo, useTrkNow } from '../src/store/tracker';
 import { useLive } from '../src/lib/tracker-perform';
 import { cellMenu, renamePattern, renameScene, sceneMenu, workedIn } from '../src/lib/tracker-scenes';
 import { goScene, useTrkEdit } from '../src/lib/tracker-typing';
@@ -89,6 +89,17 @@ describe('the bar\'s menu Pattern', () => {
     undo(); expect(trk().song).toBe(was); goScene(2, 1); choose(patterns(), 'Delete the pattern'); expect(text()).toBe('AB.. A... .... | ABD'); expect(said[1]).toBe('Pattern 03 C is deleted. The patterns after it are renumbered (Undo has it back)');
     // the last of the song's patterns leaves none to renumber; in three places it says all three
     openTrkSong({ ...was, patterns: was.patterns.slice(0, 1), scenes: was.scenes.map(s => ({ ...s, cells: [cell(0), null, null, null] })) }, 'd.mtrk'); choose(patterns(), 'Delete the pattern'); expect(text()).toBe('1... .... .... | 1'); expect(said[2]).toBe('Pattern 01 A is deleted, in all 3 places that had it (Undo has it back)');
+  });
+  it('has the cursor at the start of what is deleted, where it is seen, and not while the view goes along with the song', () => {
+    const put = (row: number) => { goScene(0, 1); trk().set({ cursor: { ch: 1, row, col: 3 } }); };
+    put(20); choose(patterns(), 'Delete the pattern'); expect(trk().cursor).toEqual({ ch: 1, row: 0, col: 3 });
+    // by the right button at another voice; in another scene; one that is not in the scene
+    undo(); put(20); choose(cellMenu(0, 0, at), 'Delete the pattern'); expect(trk().cursor).toMatchObject({ ch: 0, row: 0 });
+    undo(); put(20); choose(cellMenu(2, 1, at), 'Delete the pattern'); expect(trk()).toMatchObject({ scene: 0, cursor: { ch: 1, row: 20 } });
+    undo(); put(20); choose(patterns(), 'Delete the patterns no scene has'); expect(trk().cursor.row).toBe(20);
+    undo(); put(20); choose(patterns(), 'Delete all patterns'); expect(trk().cursor).toMatchObject({ ch: 1, row: 0 });
+    undo(); setPref('view', 'roll'); put(20); choose(patterns(), 'Delete the pattern'); expect(trk().cursor.row).toBe(0);
+    undo(); setPref('view', 'edit'); put(20); useTrkNow.setState({ mode: 'song' }); choose(patterns(), 'Delete the pattern'); expect(trk().cursor.row).toBe(20); useTrkNow.setState({ mode: 'stop' });
   });
   it('deletes those no scene has, and there are none then', () => {
     choose(patterns(), 'Delete the patterns no scene has'); expect(text()).toBe('AB.. A... .C.. | ABC'); expect(said).toEqual(['Pattern 04 D, which no scene had, is deleted (Undo has it back)']); expect(labels(patterns()).some(x => x.includes('no scene has'))).toBe(false);

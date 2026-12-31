@@ -28,6 +28,10 @@ function clicks(row = 6 * trueFrame): { row: number; high: boolean }[] {
 /** samples of one frame of a PAL C64 */
 const trueFrame = RATE * 19656 / 985248;
 const play = (row = 0, loop = false) => tell({ t: 'play', scene: 0, row, loop });
+const counted = (bars: number, row = 0, loud = 1) => tell({ t: 'play', scene: 0, row, loop: false, count: { bars, loud } });
+/** (the worker tells how it stands at most each 15 ms by itself, and after whatever is done) */
+const now = () => { tell({ t: 'spread', spread: 1 }); return said.flatMap(m => (m.t === 'now' ? [m.now] : [])).pop()!; };
+const played = () => said.flatMap(m => (m.t === 'played' ? [[m.ch, m.note, m.place.row]] : []));
 
 beforeAll(async () => { vi.stubGlobal('self', self_); await import('../src/workers/tracker.worker'); });
 beforeEach(() => open());
@@ -80,5 +84,49 @@ describe('the metronome', () => {
     const kept = said.flatMap(m => (m.t === 'sound' ? [...m.block.data] : []));
     expect(kept.length).toBeGreaterThan(RATE * 3);
     expect(kept.reduce((a, x) => Math.max(a, Math.abs(x)), 0) / 32767).toBeLessThan(0.02);
+  });
+});
+
+describe('the bars counted before the song plays', () => {
+  it('click in step with the song, with the metronome off too, and the song begins after them', () => {
+    counted(1); run(6 * 15); expect(clicks().map(x => [Math.round(x.row), x.high])).toEqual([[0, true], [4, false], [8, false], [12, false]]);
+    expect(now().mode).toBe('stop'); run(6 * 3); expect(now().mode).toBe('song'); run(6 * 20); expect(clicks().length).toBe(4);
+    for (const part of [0.13, 2.7]) {
+      open(); tell({ t: 'metronome', loud: 1 }); counted(2); run(6 * 41, part);
+      const all = clicks();
+      expect(all.map(x => x.high)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => i % 4 === 0));
+      all.forEach((x, i) => expect(x.row).toBeCloseTo(i * 4, 1));
+    }
+  });
+  it('say the beats that are left', () => {
+    const left: number[] = []; counted(1);
+    for (let i = 0; i < 6 * 18; i++) { run(1); const n = now().counting; if (n !== left[left.length - 1]) left.push(n); }
+    expect(left).toEqual([4, 3, 2, 1, 0]);
+  });
+  it('go by the row the song begins at, its swing and its tempo there', () => {
+    tell({ t: 'metronome', loud: 1 }); counted(1, 6); run(6 * 29);
+    // (from row 6, a bar before: the beats at -8, -4, 0 and 4, then 8, 12 and 16 as the song plays)
+    const all = clicks(); expect(all.map(x => x.high)).toEqual([false, false, true, false, false, false, true]); all.forEach((x, i) => expect(x.row).toBeCloseTo(i * 4, 1));
+    open(song({ speed: [9, 3] })); tell({ t: 'metronome', loud: 1 }); counted(1); run(6 * 25); clicks().forEach((x, i) => expect(x.row).toBeCloseTo(i * 4, 1));
+  });
+  it('are over at once with Stop, and with something else that is played', () => {
+    counted(1); run(30); tell({ t: 'stop' }); expect(now().counting).toBe(0); heard = []; run(150); expect(clicks()).toEqual([]); expect(now().mode).toBe('stop');
+    counted(1); run(30); play(); run(10); expect(now()).toMatchObject({ mode: 'song', counting: 0 });
+    // (what plays is stopped for it)
+    counted(1); run(2); expect(now()).toMatchObject({ mode: 'stop', counting: 4 });
+    tell({ t: 'launch', ch: 0, cell: c }); run(6 * 20); expect(now()).toMatchObject({ mode: 'live', counting: 0 });
+  });
+  it('are silent with no volume, and are not counted in a set that is recorded', () => {
+    counted(1, 0, 0); run(30); expect(now().counting).toBeGreaterThan(0); expect(clicks()).toEqual([]);
+    open(); tell({ t: 'take', on: true }); counted(1); run(4); expect(now()).toMatchObject({ mode: 'song', counting: 0 });
+  });
+  it('a key pressed while they are counted writes nothing, but one just before the song is its first note', () => {
+    counted(1); run(40);
+    tell({ t: 'on', ch: 0, note: 40, ins: 1, write: true }); run(6); tell({ t: 'off', ch: 0, note: 40, write: true }); expect(played()).toEqual([]);
+    run(6 * 16 - 46 - 2); tell({ t: 'on', ch: 0, note: 41, ins: 1, write: true }); expect(played()).toEqual([[0, 41, 0]]);
+    run(6 * 3); tell({ t: 'off', ch: 0, note: 41, write: true }); run(6); expect(played().slice(1)).toEqual([[0, 97, 3]]);
+    // (with long rows it waits for the song to begin; let go before that as well, it is a note of one row)
+    open(song({ speed: [12, 12] })); counted(1); run(12 * 16 - 5); tell({ t: 'on', ch: 0, note: 41, ins: 1, write: true }); tell({ t: 'off', ch: 0, note: 41, write: true }); expect(played()).toEqual([]); run(24);
+    expect(played()).toEqual([[0, 41, 0], [0, 97, 1]]);
   });
 });

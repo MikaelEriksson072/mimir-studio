@@ -13,6 +13,7 @@ import {
   trkSampleMs, trkSetRows, trkSizeBlocks, trkSpan, trkSpanIn, trkSplitBlock, trkUniquePattern, trkVoices, type TrkBlock, type TrkBlockClip, type TrkClip, type TrkHeard, type TrkLong, type TrkQuantized, type TrkRolled, type TrkRollIn, type TrkRow, type TrkSong,
 } from '@mimir/core';
 import { do_, edit, editDone, editHeld, firstOf, redo, setPref, trk, TRK_VIEWS, undo, useTracker, useTrkNow, writing, type TrackerState, type TrkView } from '../store/tracker';
+import { goes } from './tracker-clips';
 import { openPresets, trySound, tryOver } from './tracker-bring';
 import { cutAt, gridRows, hitNote, lineBefore, lineOf, noteAt, rollGrids, rowOn, sayLength, sayNote, snap, type RollHit } from './tracker-roll-view';
 import type { MovePlace } from './tracker-moves';
@@ -514,13 +515,15 @@ export function rollAhead(grid: number | null): void {
 
 // ---- the line, and notes from the keys ------------------------------------------------------------------------------
 /** the line put at a row of the scene: the notes that are played on the keys begin there, and Shift+Space plays from it */
+/** the line is on the screen */
+export const rollToLine = (): void => seeLine();
 export const goLine = (row: number): void => { const { cursor, song, scene } = trk(); goTo({ ...cursor, col: 0, row: clamp(row, 0, song.scenes[scene].rows - 1) }); };
 /** said of a pitch that cannot be written, for the scene moves the pattern */
 const sayUnwritten = (note: number, moved: number): void => say(`${sayNote(note)} cannot be written here: the scene plays this pattern ${sayMoved(moved)}`);
 /** A note from the note keys with the song stopped: drawn at the line, which goes on by its length. */
 export function rollType(note: number): void {
   const h = rollHere(), { cursor, ins, sample, song } = trk();
-  if (roll().held || !writing() || useTrkNow.getState().mode !== 'stop' || (h.samples && !song.samples[sample - 1])) return;
+  if (roll().held || !writing() || goes(useTrkNow.getState()) || (h.samples && !song.samples[sample - 1])) return;
   const t = target();
   if (!t) return;
   const row = cursor.row % t.rows.length, len = nextLen(h.samples), at = note - (t.how.transpose ?? 0);
@@ -536,7 +539,7 @@ export function rollType(note: number): void {
 function endNote(): void {
   if (!writing()) return;
   const h = rollHere(), { cursor } = trk();
-  if (useTrkNow.getState().mode !== 'stop') { do_({ t: 'off', ch: h.ch, note: 0, write: true }); return; }
+  if (goes(useTrkNow.getState())) { do_({ t: 'off', ch: h.ch, note: 0, write: true }); return; }
   const n = own(h).find(x => x.at < cursor.row + (x.row < 0 ? 1 : 0) && x.to > cursor.row), size = h.rows.length;
   if (!n || !size) return;
   // (one that sounds on from before the pattern, or from its round before this one, is let go where the line is)

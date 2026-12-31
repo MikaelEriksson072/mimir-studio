@@ -9,7 +9,7 @@ import { do_, edit, playSong, redo, setPref, solo, stopSong, trk, undo, useTrack
 import { exportTrk, openTrk, saveTrk, saveTrkAs } from './tracker-files';
 import { bits, HandVoices, keyNote, type HandDo, type HandNote } from './tracker-notes';
 import { useTrkPresets } from './tracker-bring';
-import { atWork } from './tracker-clips';
+import { atWork, goes } from './tracker-clips';
 import { foldFoot, holdRows, makeClip, movePad, onHush, playOrEnd, pressAt, recordSet, stopAll, stopChannel, sweepOff, tap, toggleMute, transposeTo, useLive } from './tracker-perform';
 import { nextView, rollType, withPattern } from './tracker-roll';
 import { rollKeys } from './tracker-roll-fx';
@@ -46,9 +46,10 @@ function nowhere(ch: number): void {
 /** What is played as the song goes on is written where that is: a voice with no pattern there gets one with the first note.
  *  Not one in the scene that comes next when the note is still for the row that sounds, nor one after a song that ends. */
 function room(ch: number): void {
-  const { mode, scene, row, count, rowFrames, places, ended } = useTrkNow.getState();
+  const { mode, scene, row, count, rowFrames, places, ended, counting } = useTrkNow.getState();
   if ((ended && row > 0) || (count * 2 > rowFrames && places[ch])) return;
-  if (mode === 'song' && trk().view !== 'live' && trk().song.scenes[scene]?.cells[ch] === null) edit('Notes played', s => withPattern(s, scene, ch), 'played');
+  // (counted in, a note may come a moment before the first row)
+  if ((mode === 'song' || counting === 1) && trk().view !== 'live' && trk().song.scenes[scene]?.cells[ch] === null) edit('Notes played', s => withPattern(s, scene, ch), 'played');
 }
 /** the tracker is on screen: elsewhere in Mimir a MIDI keyboard sounds, but writes nothing in a song that is not seen */
 let seen = false;
@@ -65,7 +66,7 @@ export const onSeen = (f: () => void): void => { asked = f; };
 export function trackerSeen(on: boolean): void { if (!on) letGo(); seen = on; asked(); }
 function play(what: readonly HandDo[]): void {
   if (!what.length) return;
-  const st = trk(), write = writes() && useTrkNow.getState().mode !== 'stop', first = what.find(d => d.on);
+  const st = trk(), write = writes() && goes(useTrkNow.getState()), first = what.find(d => d.on);
   if (first) nowhere(first.ch);
   if (write) for (const d of what) if (d.on) room(d.ch);
   do_(...what.map(d => (d.on ? { t: 'on' as const, ch: d.ch, note: d.note, ins: st.ins, write } : { t: 'off' as const, ch: d.ch, note: d.note, write })));
@@ -78,7 +79,7 @@ export function handOn(src: string, note: number): void {
   const st = trk(), n = trkVoices(st.song), armed = armedNow();
   play(voices.on(src, note, bits(armed, n)));
   if (armed & (1 << n)) {
-    const write = writes() && useTrkNow.getState().mode !== 'stop';
+    const write = writes() && goes(useTrkNow.getState());
     drums.set(src, note);
     clearTimeout(tail);
     nowhere(n);
@@ -87,7 +88,7 @@ export function handOn(src: string, note: number): void {
   }
   shown();
   // (with the song stopped the note is written at the cursor, by the editor, or drawn at the piano roll's line)
-  if (!writes() || useTrkNow.getState().mode !== 'stop') return;
+  if (!writes() || goes(useTrkNow.getState())) return;
   if (st.view === 'roll') rollType(note); else if (st.view === 'edit' && st.cursor.col === 0) typeNote(note);
 }
 export function handOff(src: string): void {

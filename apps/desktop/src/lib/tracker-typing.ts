@@ -11,6 +11,7 @@ import {
 import { do_, edit, editRow, outsideSong, placeIn, setPref, trk, useTracker, useTrkNow, writing, type TrackerState, type TrkCol, type TrkCursor, type TrkMark } from '../store/tracker';
 import type { TrkNow } from './tracker-audio';
 import { soundsNow, useLive } from './tracker-perform';
+import { goes } from './tracker-clips';
 import { trkUi } from './tracker-ui';
 
 /** where a popup opens from, on screen */
@@ -164,14 +165,14 @@ const onStep = (): void => { const st = trk(); if (st.step) st.set({ cursor: ste
  *  the cursor goes on by the step. Nothing while the song plays: there the worker says which row a note belongs to. */
 export function typeNote(note: number): void {
   const st = trk();
-  if (!writing() || useTrkNow.getState().mode !== 'stop' || note < 1 || note > NOTE_OFF) return;
+  if (!writing() || goes(useTrkNow.getState()) || note < 1 || note > NOTE_OFF) return;
   const ins = st.cursor.ch === trkChannels(st.song) - 1 ? st.sample : st.ins;
   if (write(note === NOTE_OFF ? 'Write a note off' : 'Write a note', r => (note === NOTE_OFF ? { ...r, note, ins: 0 } : { ...r, note, ins }))) { st.set({ mark: null }); onStep(); }
 }
 /** the note let go, written where the cursor is or, while the song plays, where it is */
 function typeOff(): void {
   if (!writing()) return;
-  if (useTrkNow.getState().mode === 'stop') typeNote(NOTE_OFF); else do_({ t: 'off', ch: trk().cursor.ch, note: 0, write: true });
+  if (!goes(useTrkNow.getState())) typeNote(NOTE_OFF); else do_({ t: 'off', ch: trk().cursor.ch, note: 0, write: true });
 }
 function typeDigit(digit: number): void {
   const st = trk(), { ch, row, col } = st.cursor;

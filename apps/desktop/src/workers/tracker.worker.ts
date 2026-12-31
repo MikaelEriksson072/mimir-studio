@@ -6,13 +6,13 @@
  * that is recorded is kept here as it is played, the rows and the sound, and handed to the window some at a time. */
 import { newInstrument, NOTE_OFF, patternNow, RESTART_FRAMES, ROW_PARTS, trkClock, trkHandHas, trkIsFilterMove, TrkMoveRecorder, trkPatched, TrkPlayer, type TrkCell, type TrkHand, type TrkInstrument, type TrkMode, type TrkMoved, type TrkMoveKind, type TrkPatch, type TrkPlace, type TrkSample, type TrkSong, type TrkSpan, type TrkSweep, type TrkTaken, type TrkTurned, type TrkTurning } from '@mimir/core';
 import { atWork } from '../lib/tracker-clips';
-import { Metronome } from '../lib/tracker-metronome';
+import { CountIn, Metronome } from '../lib/tracker-metronome';
 import { SoundRecorder, type SoundBlock } from '../lib/tracker-record';
 import { takeRow } from '../lib/tracker-take';
 
 export type TrkDo =
   /** `span`: with `loop`, the rows of the scene that go round (none said: all of them) */
-  | { t: 'play'; scene: number; row: number; loop: boolean; span?: TrkSpan | null }
+  | { t: 'play'; scene: number; row: number; loop: boolean; span?: TrkSpan | null; count?: TrkCount }
   | { t: 'stop' }
   /** live, with every channel told to stop: what still sounds when the last clip has stopped is silent then */
   | { t: 'ends' }
@@ -51,6 +51,8 @@ export type TrkDo =
   /** The set is recorded from here: its sound at once, its rows from the bar that has just begun, or else the next one.
    *  `on` false: it is over, the rows at the bar's end when it is more than half played. All of it is handed over then. */
   | { t: 'take'; on: boolean };
+/** the bars counted before the song plays, and how loud, 0 to 1 */
+export interface TrkCount { bars: number; loud: number }
 
 export type TrkWorkerIn =
   | { t: 'open'; song: TrkSong; rate: number; feed?: MessagePort }
@@ -82,6 +84,8 @@ export interface TrkNow {
   tried: number; triedPlace: number;
   /** the rows of the take that is made (-1: none is) */
   taken: number;
+  /** the beats left of what is counted before the song plays, the one that is heard with them (0: nothing is counted) */
+  counting: number;
 }
 export type TrkWorkerOut =
   | { t: 'now'; now: TrkNow }
@@ -223,7 +227,38 @@ function beats(p: TrkPlayer): void {
   // (the scene's own rows, as the lines in the patterns are drawn; live the clock's)
   clicks.frame({ plays, ended: e.ended, count: e.count, row: e.mode === 'song' ? e['went'][0] : e.clock - 1 }, e.song, (p.seconds - madeFrom) * rate);
 }
-function framed(): void { beats(player!); turned(); }
+function framed(): void { counted(player!); beats(player!); turned(); }
+// ---- the bars counted before the song plays ----------------------------------------------------------------------------
+type Play = Extract<TrkDo, { t: 'play' }>;
+/** What is counted, the song to be played after it, and the notes played just before that is: they are for its first row. */
+let count: { in: CountIn; play: Play; loud: number; early: Extract<TrkDo, { t: 'on' | 'off' }>[] } | null = null;
+function countBegins(p: TrkPlayer, d: Play, c: TrkCount): void {
+  const e = p.engine, was = sounding(p);
+  turnsOver(); e.stop(); still(p, was);
+  // (the speeds are those of the row it begins at)
+  e.play(d.scene, d.row, d.loop, d.span);
+  const speeds = e.speeds;
+  e.stop();
+  count = { in: new CountIn(e.row, c.bars, speeds, e.song), play: d, loud: c.loud, early: [] };
+}
+/** after each frame of the engine */
+function counted(p: TrkPlayer): void {
+  if (!count) return;
+  const { in: c, play: d, loud, early } = count, beat = c.frame();
+  if (beat) clicks.count(beat.first, (p.seconds - madeFrom) * rate, loud);
+  if (!c.over) return;
+  count = null;
+  plays(p, d);
+  for (const x of early) asked(x);
+}
+function plays(p: TrkPlayer, d: Play): void { p.ends = false; starts(); p.engine.play(d.scene, d.row, d.loop, d.span); }
+/** a note that comes a moment before the song does waits for it, to be heard and written at its first row */
+function waits(d: Extract<TrkDo, { t: 'on' | 'off' }>): boolean {
+  if (!count) return false;
+  const mine = d.t === 'on' ? d.write && count.in.near : count.early.some(x => x.t === 'on' && x.ch === d.ch && (!d.note || x.note === d.note));
+  if (mine) count.early.push(d);
+  return mine;
+}
 // ---- what is turned, written in the song ------------------------------------------------------------------------------
 /** What the hand turns while the song plays is told to the window as movements, some ten times a second while it is turned and
  *  when that is over, to be written in the song. The song has it then: what was turned by a control that stays where it is left
@@ -303,7 +338,7 @@ function tell(force = false): void {
     voices: Array.from({ length: e.voices }, (_, v) => e.voice(v)),
     filters: Array.from({ length: e.song.sids }, (_, i) => e.filter(i)),
     sample: p.samplePlace, sampleOf: p.samplePlace >= 0 ? e.digi.sample : -1, hand: all(c => (e.isHeld(c) ? hand[c] ?? 0 : 0)),
-    tried: trialOn ? trial!.level(1) : 0, triedPlace: trialOn ? trial!.samplePlace : -1, taken: set && set.to === Infinity ? Math.max(0, rowsNow() - set.from) : -1,
+    tried: trialOn ? trial!.level(1) : 0, triedPlace: trialOn ? trial!.samplePlace : -1, taken: set && set.to === Infinity ? Math.max(0, rowsNow() - set.from) : -1, counting: count?.in.left ?? 0,
   } });
 }
 
@@ -345,7 +380,7 @@ function again(x: unknown): void {
   const e = player!.engine, p = new TrkPlayer(e.song, rate), n = p.engine;
   n.transpose = e.transpose; n.quantize = e.quantize; n.follow = e.follow; n.sweep = e.sweep; n.knobs = e.knobs; n.take = e.take ?? []; n.filterTo = e.filterTo;
   p.setMuted(e.muted); p.after = framed;
-  tellTurns(true); turns = null;
+  tellTurns(true); turns = null; count = null;
   player = p; from = 0; turnsAt = 0; listens(); hand = []; touched.clear(); overs.clear(); wrote.length = 0; trial = null; trialOn = trialHeld = false; trialRest = new Float32Array(0);
   post({ t: 'problem', text: `${x instanceof Error ? x.message : x}` });
   tell(true);
@@ -387,7 +422,7 @@ function asked(d: TrkWorkerIn): void {
     if (d.feed) { feed = d.feed; feed.onmessage = (x: MessageEvent<{ need: number; gen: number }>) => need(x.data.need, x.data.gen); }
     rate = d.rate; player = new TrkPlayer(d.song, rate); from = 0;
     player.engine.take = []; base = began = lastAt = 0; keys = []; set = null;
-    player.after = framed; clicks = new Metronome(rate); turns = null; turnsAt = 0; writes = { on: false, stays: new Set() }; gone.clear();
+    player.after = framed; clicks = new Metronome(rate); turns = null; turnsAt = 0; count = null; writes = { on: false, stays: new Set() }; gone.clear();
     tell(true);
     return;
   }
@@ -405,25 +440,27 @@ function asked(d: TrkWorkerIn): void {
     }
     // (another song: the set is what was played of the one before)
     case 'whole': {
-      const was = sounding(p);
+      const was = sounding(p); count = null;
       setOver(); turns = null; listens(); e.stop(); still(p, was); hand = []; touched.clear(); post({ t: 'other' }); p.setSong(d.song);
       // (another filter and volume at rest are a thump: it is over before anything is heard of the song)
       p.run(trkClock(d.song) / 8);
       hand_(); tell(true); break;
     }
-    case 'play': p.ends = false; starts(); e.play(d.scene, d.row, d.loop, d.span); break;
-    case 'stop': { const was = sounding(p); turnsOver(); e.stop(); still(p, was); break; }
+    // (a set that is recorded goes on: nothing is counted in it)
+    case 'play': count = null; if (d.count?.bars && !set) countBegins(p, d, d.count); else plays(p, d); break;
+    case 'stop': { count = null; const was = sounding(p); turnsOver(); e.stop(); still(p, was); break; }
     case 'ends': p.ends = e.mode === 'live'; break;
-    case 'live': if (e.mode === 'stop') starts(); e.goLive(); break;
-    case 'launch': if (d.cell) p.ends = false; if (e.mode === 'stop') starts(); e.launch(d.ch, d.cell); break;
+    case 'live': count = null; if (e.mode === 'stop') starts(); e.goLive(); break;
+    case 'launch': count = null; if (d.cell) p.ends = false; if (e.mode === 'stop') starts(); e.launch(d.ch, d.cell); break;
     case 'unqueue': p.ends = false; e.unqueue(d.ch); break;
-    case 'scene': p.ends = false; if (e.mode === 'stop') starts(); e.launchScene(d.scene); break;
+    case 'scene': count = null; p.ends = false; if (e.mode === 'stop') starts(); e.launchScene(d.scene); break;
     case 'loop': e.loopScene = d.on; break;
     case 'span': e.setSpan(d.scene, d.span); break;
     case 'quantize': e.quantize = Math.max(1, d.rows); break;
     case 'follow': e.follow = d.on; break;
     case 'hold': e.loopRows(d.rows); break;
     case 'on': {
+      if (waits(d)) break;
       // (the row is asked for first: a note nearer the next row is written there, and not played twice)
       const place = d.write ? e.nearest(d.ch, true) : null;
       wrote[d.ch] = place; roundOf[d.ch] = e.nearestRound(d.ch); touched.delete(d.ch); overs.delete(d.ch);
@@ -435,6 +472,7 @@ function asked(d: TrkWorkerIn): void {
       break;
     }
     case 'off': {
+      if (waits(d)) break;
       const held = e['held'][d.ch], own = held !== 0 && (!d.note || d.note === held), place = !d.write || !own || overs.has(d.ch) ? null : wrote[d.ch] && isOver(d.ch) ? e.pastEnd(d.ch) : e.nearest(d.ch);
       // (a sample that is over has nothing to let go)
       if (own) noteTaken(d.ch, d.ch === e.voices && p.samplePlace < 0 ? 0 : NOTE_OFF, 0);

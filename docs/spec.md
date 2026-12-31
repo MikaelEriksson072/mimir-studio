@@ -9941,7 +9941,9 @@ genvägarna (*Genvägarna* nedan).
     och lika lång scen blir kvar, och alla mönster).
   - *Pattern* har mönstrets egen meny (välj, nytt, egen kopia, namn, längd, transponera, rörelser, *Clear its notes*, *Take it
     out of this scene*), *Delete the pattern* (`trkDeletePatterns`: ur låten och ur varje scen som har det, och de efter det
-    numreras om), *Delete the patterns no scene has* (`trkUnusedPatterns`) och *Delete all patterns*. En låt har minst ett
+    numreras om), *Delete the patterns no scene has* (`trkUnusedPatterns`) och *Delete all patterns*. När mönstret man är i raderas går
+    markören till dess första rad (i pianorullen linjen; användaren, 2026-12-31: "när man raderar pattern, sätt då markören på
+    start av pattern"), inte medan vyn följer låten eller om mönstret raderas i en scen som inte visas. En låt har minst ett
     mönster: raderas det sista blir ett tomt kvar, i rösten man är i.
   - Inget frågas först: varje val är ett steg att ångra, och det som går utan att det syns sägs (hur många ställen som hade
     mönstret, hur många mönster eller scener som gick).
@@ -10229,9 +10231,18 @@ genvägarna (*Genvägarna* nedan).
   spelning som spelas in har fått sitt, så de är varken i den, i låten eller i en export. *Stop* tystar dem.
   Knappen *Metronome* står bredvid *Write notes*, `F9` gör samma sak i alla tre vyerna, och *Sound* har knappen och *Click*
   (volymen, 60 % från början); av från början, och sparat med trackerns övriga inställningar (`metronome`, `click`).
-  Mina val, inte användarens ord: tangenten, ljudet, att den inte räknar in en takt och att den bara ligger i *Sound* i *Live*.
+  Mina val, inte användarens ord: tangenten, ljudet, och att den bara ligger i *Sound* i *Live*.
   Radens bredder (`tracker-files.css`) är uppmätta på nytt med knappen. Test: `test/tracker-metronome.test.ts`,
   `e2e/sidtracker-metronome.spec.ts`.
+- **Inräkningen** (`CountIn` i `lib/tracker-metronome.ts`, 2026-12-31). Användaren: "låt användaren lägga till en count in,
+  så man får lite tid innan det börjar spela in". *Count in* (*Off*, *1 bar*, *2 bars*; `countIn`, av från början) finns i
+  *Sound* och i menyn bredvid *Play*. Den räknar när låten startas med *Write notes* på, i mönstren och i pianorullen, också
+  med metronomen av, med *Clicks* volym; inte i *Live*, inte för en AI-klient eller demolåten, och inte medan en spelning
+  spelas in. Workern räknar motorns rutor med motorn stoppad: klicken ligger där takterna före startraden skulle ligga, med
+  farten som gäller där, och `play` körs så många rutor före att första raden kommer i takt. `TrkNow.counting` är slagen som är
+  kvar, och raden visar dem (4, 3, 2, 1). *Stop* och allt annat som spelas avbryter. Det som spelas under tiden hörs men
+  skrivs inte, inte heller vid markören (`goes`), men en ton närmare första raden än den sista räknade skrivs på första raden.
+  Mina val, inte användarens ord: var det ställs in, längderna, och att det är av från början.
 - **Genvägarna** (`TrkShortcuts.tsx`, `lib/tracker-shortcuts.ts`, 2026-12-28). Användaren: "I sidtracker läget används
   inte sidopanelen inspector. Tänkte att vi kunde ha lite short cuts tillhörande sidtracker. Lägg lämpliga shortcuts
   där." På fliken heter panelen till höger *Shortcuts* och har tangenterna i vyn som visas (*Edit*, pianorullen, *Live*),

@@ -90,9 +90,11 @@ export function padState(p: TrkPads, ch: number, scene: number, empty: boolean):
  *  with nothing in it plays: it is a rest). */
 export const somePlays = (p: Pick<TrkPads, 'wait'>, now: Pick<ClipsNow, 'mode' | 'playing' | 'waiting' | 'liveScene' | 'waitingScene'>): boolean =>
   p.wait.some(w => w >= 0) || now.mode === 'song' || (now.mode === 'live' && (now.liveScene >= 0 || now.waitingScene >= 0 || now.playing.some(c => c) || now.waiting.some(c => c)));
+/** the music goes, or is counted in: what is played by hand is not written at the cursor then */
+export const goes = (now: { mode: ClipsNow['mode']; counting?: number }): boolean => now.mode !== 'stop' || !!now.counting;
 /** Whether the tracker is at work, as the bar and the tab show it: not when all clips are stopped and only the clock goes on
  *  (unless the set is recorded, which that is a part of). */
-export const atWork = (now: Pick<ClipsNow, 'mode' | 'playing' | 'waiting' | 'liveScene' | 'waitingScene'> & { taken: number }): boolean => (now.mode === 'live' && now.taken >= 0) || somePlays({ wait: [] }, now);
+export const atWork = (now: Pick<ClipsNow, 'mode' | 'playing' | 'waiting' | 'liveScene' | 'waitingScene'> & { taken: number; counting?: number }): boolean => goes(now) && now.mode === 'stop' || (now.mode === 'live' && now.taken >= 0) || somePlays({ wait: [] }, now);
 /** The row of the clock the scene that plays began on: `from` as it was, or the row that is read as it starts or starts
  *  again. A song that was gone live with has its clock from the scene's first row. */
 export function sceneBegan(from: number, was: Pick<TrkPads, 'scene' | 'next'>, is: Pick<TrkPads, 'scene' | 'next'>, now: Pick<ClipsNow, 'mode' | 'clock'>): number {

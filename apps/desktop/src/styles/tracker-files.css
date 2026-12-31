@@ -108,6 +108,8 @@
 .trk-pop-row { display: flex; justify-content: space-between; margin: 10px -6px 0; padding-top: 8px; border-top: 1px solid var(--line); }
 .trk-slide { display: grid; grid-template-columns: 52px 1fr 46px; align-items: center; gap: 8px; height: 28px; color: var(--fg-2); font-size: 12px; }
 .trk-click { display: grid; grid-template-columns: 28px 1fr; align-items: center; gap: 4px; }
+.trk-count { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trk-count > span { color: var(--fg-2); font-size: 12px; }
 .trk-click .trk-slide { grid-template-columns: 34px 1fr 46px; gap: 6px; }
 .trk-slide input:disabled { opacity: 0.35; cursor: default; }
 .trk-slide > span { text-align: right; font: 11.5px var(--font-code); color: var(--fg); }
