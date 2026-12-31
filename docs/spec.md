@@ -4738,7 +4738,8 @@ $06, $08` i `.asm`-filen efter en körning.
   det en referens av metoden krypterat, till scratchpaden, till en tabell i programmet och på plats, och krypterar
   tillbaka till samma byte.
 - **Assemblern** (`verify/kick-subset-assembler.ts`, samma som verifieringen och patcharna använder) kan utöver det
-  generatorn skriver: multi-etiketter (`!loop:`, `!:`, `bne !-`, `jmp !loop+`), scopes (`{ }`, `name: { }` som läses
+  generatorn skriver: multi-etiketter (`!loop:`, `!:`, `bne !-`, `jmp !loop+`, räknade per scope: 10.7, *Etiketternas
+  regler, mätta*), scopes (`{ }`, `name: { }` som läses
   `name.label` utanför), `.if`/`else`/`else .if`, `.for`, `.while`, `.var` och `.eval` (`=`, `++`, `--`, `+=`, `-=`,
   `*=`, `/=`), `.print`, `.error`, jämförelser, `&&`, `||`, `!`, `~`, `? :`, `[ ]` som parenteser, teckenlitteraler
   (`'a'` i den aktuella kodningen), flyttal och funktionerna (`round`, `floor`, `sin`, `toRadians`, `mod`, `min`,
@@ -8135,6 +8136,86 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     är stilla efter en omgång (kärnans `test/script-templates.test.ts`).
     Mina val, inte användarens ord: att raden inklistringen slutar i läggs upp direkt (inte först när den lämnas);
     att skripten delar Assemblerns av/på och regler i stället för egna; knappen i verktygsraden utan egen meny.
+  - **Scope trace: vart hoppen går** (2026-12-31). Användaren: "I assembler, låt användaren slå på/av i format
+    assistent scoop trace. I asm koden skall du se visuellt hopp/branshes. Som till exempel mellan en label och bne. Du
+    skall lätt se vad hopp går med markeringar i koden. Du skall också kunna se scoop/loops med en extra tab på koden i
+    mellan, detta skall också gå att slå på och av separat i settings för Format assisten." Från varje gren och `jmp`
+    går en linje i marginalen, mellan radnumren och koden, till etiketten den går till, med en pil där: orange bakåt
+    till en etikett ovanför (en loop), blå framåt till en nedanför. Texten ändras inte.
+    - **Av och på:** *Settings → Format assist → Show where jumps go (scope trace)*, menyn på Format-knappens pil och
+      paletten (`scopeTrace` i `store/ui.ts`, av från början, sparas av appen). Det beror inte på om raderna läggs
+      upp. Assemblerns båda editorer har det, och ett 6510-skript i fliken *Scripts*. Exemplet på Settings-sidan visar
+      linjerna också (`FormatSample.tsx`).
+    - **Vilka hopp** (`asm-flow.ts`, `asmFlow`): varje gren och `jmp` till en etikett i samma fil, läst ur texten så att
+      linjerna följer varje tangent, också medan källan inte går att assemblera. Etiketterna hittas som assemblern
+      hittar dem (reglerna nedan). Vad texten inte säger (`bne *-3`, `jmp loop+2`, en adress, en etikett i en annan
+      fil) och vad som är en gissning (en etikett i en `.if`, räknade etiketter över varven i en `.for`) tas ur
+      programmet som det assemblerades senast (`asm-flow-program.ts`, `asmFlowProgram` och `asmFlowPlaces`; raderna
+      som skrivits sedan dess räknas med). Finns ett namn två gånger (en loop inklistrad en gång till, innan den fått
+      nya namn) gäller den närmaste, räknat i kod och inte i rader. Vad ingetdera säger får ingen linje; inte heller
+      `jsr` och `jmp (…)`.
+    - **Var linjen går** (`lib/scopetrace.ts`, `tracePlan`): i en fil av åtta, de kortaste närmast koden, så att en loop
+      i en loop ritas innanför dess linje. Hopp åt samma håll till samma etikett delar fil. En linje som går tvärs över
+      en annans har ett mellanrum där, och flera ändar på samma rad står över varandra utan att korsas. Ett hopp längre
+      än 100 rader (`TRACE_FAR`), eller ett som inte får någon fil, har ett kort prickat märke i var ände. Ett hopp
+      till sig själv är en liten slinga, ett till en annan fil slutar i en prick. Marginalen är bred nog för 3, 5
+      eller 9 filer, så att koden inte flyttar sig i sidled för varje hopp som skrivs.
+    - **Tänt:** med markören på ett hopp eller en etikett är dess linjer starkare och namnet är märkt i koden i båda
+      ändarna; i en loop är linjen för den innersta loopen runt markören det lite. En tänd linje ritas hel också när
+      den är lång, och en ände som inte syns har sitt radnummer i vyns kant (`↑ 51`).
+    - **Pekaren på en linje** tänder den och säger vad som går vart (*bpl row on line 10: back to line 3*). Ett klick
+      går till etiketten, från etiketten till hoppet, och till en annan fil när hoppet går dit. Ett tryck på en linje tas före
+      editorn; allt annat i marginalen (vikning, brytpunkter, bokmärken) är som förut.
+    - **I editorn** (`monaco/scope-trace.ts`, `attachScopeTrace`): ett lager över editorn som inte tar emot pekaren,
+      ritat som SVG i samma bildruta som texten rullas. Att läsa och rita tar 1–7 ms för 4 000 rader och under 30 ms
+      för 20 000; en källa som tar längre än 12 ms att läsa läses när tangenterna varit stilla i 150 ms.
+  - **Loopar ett steg in** (samma begäran). Regeln *loops* (`AsmFormatRules.loops`, av från början; *Settings →
+    Format assist → The code in a loop a step further in*, Format-menyn, paletten): koden mellan en etikett och grenen
+    tillbaka till den står ett steg längre in, en loop i en loop två; etiketten och grenen står kvar. Steget är
+    *Inside a block*, eller 4 kolumner när block inte flyttas in.
+    - **En loop** är koden från en etikett till det sista hoppet tillbaka till den i samma block, när koden hänger
+      ihop: en `rts`, `rti`, `jmp` eller `brk` på vägen hoppas över av en gren före den i loopen, och ingenting
+      sätter programräknaren. En gren tillbaka till en rutin långt ovanför gör alltså ingen loop av det som är emellan.
+    - **Medan man skriver** (`asm-loop-moves.ts`, `asmLoopMoves`; `assistChanges` i `lib/formatassist.ts`): koden går in
+      när raden med grenen lämnas, och ut när grenen eller etiketten tas bort, skrivs över eller flyttas (Ctrl+Shift+K,
+      Ctrl+X, Alt+pil). En ny rad i loopen börjar där loopens kod står. Varje flytt är ett eget ångra-steg. Bara
+      loopar som raderna är i rörs, och kolumnerna räknas från hoppet som avslutar loopen, så att regeln fungerar också
+      med *Lay out each line as I leave it* av och i en källa med egna kolumner. En rad som står på en egen plats
+      lämnas. En rad med tabbar behåller dem, också när reglerna har mellanslag: slås regeln av igen står koden som
+      den stod. Med flera markörer flyttas inget förrän en ensam markör lämnar en rad.
+    - **Rader som flyttas, kopieras eller klistras in** får stegen där de hamnar: en rad som tas ut ur en loop
+      (Alt+Upp över dess etikett) går ut med stegen den hade med sig, en som sätts in går in.
+    - **Loopar som korsar varandra** (den andra börjar inne i den första och slutar efter den), eller där den ena börjar
+      på raden den andra slutar på, räknas alla från hoppet som avslutar den sista: det är det enda som inte är i någon
+      av dem. Försvinner en av dem går det andra hoppet ut med koden (`groupsOf`, `AsmLoopSpan.col`).
+    - **Källan läses en gång** per rad som lämnas (`asmLoopRead`), och looparna som de stod följs mellan gångerna med
+      räkning av raderna (`moveHeld`), inte med en markering per loop i editorn: i en källa på 4 000 rader med 662
+      loopar tar en rad som lämnas mindre än 50 ms (den första 64–68).
+    - **När regeln slås av eller på** följer källan som visas (båda editorerna) direkt, som ett ångra-steg, och en toast
+      säger hur många rader som flyttades. Andra filer lämnas tills något ändras i en loop där eller de läggs upp med
+      Shift+Alt+F. Medan koden debuggas väntar det.
+  - **Etiketternas regler, mätta** med Kick Assembler 5.25 och 64tass 1.57 (slumpade program i båda språken, 0 fel mot
+    de riktiga):
+    - *Kick Assembler:* `!-` och `!+` räknas först bland etiketterna i satsens eget scope, sedan räknas resten vidare
+      i scopen runt om. `{ }`, `name: { }`, `.if` och `else`, varje varv i en `.for`, `.namespace` och ett makros
+      kod är scopes, `.pseudopc { }` är det inte. Från ett makro går räkningen vidare från där makrot är *skrivet*,
+      inte från anropet. En etikett på samma rad räknas som före satsen. Varje namn räknas för sig.
+    - *64tass:* `-` och `+` räknas i den innersta namnrymden; har den inte så många räknas de om *från början* i den
+      runt om. `.proc`, `.block`, ett makroanrop, `.namespace`, `.struct`, `.union`, `.function` och `.bfor`,
+      `.brept`, `.bwhile` är namnrymder, `.if`, `.for`, `.rept`, `.while`, `.segment` och `.logical` är det inte.
+      Rader som hoppas över räknas med (en `.if` som är av, ett makros kod där den är skriven, en lista med `- ` i en
+      `.comment`), fast inget kan hoppa till dem. `_namn` hör till den senaste kodetiketten som står ensam på raden
+      eller före en instruktion, i samma namnrymd; efter ett block gäller den som gällde före det.
+    - Mimirs egna assemblerare gjorde förut annorlunda (en enda rad av räknade etiketter genom hela programmet, och
+      `_loop` hittades inte efter ett block): rättat, så kontrollen och Debug är som det byggda programmet.
+  - Prövat: `packages/core/test/asm-flow.test.ts`, `asm-format.test.ts` (loopar), `assembler.test.ts`, `tass.test.ts`
+    och integrationstestet med KickAss.jar; skrivbordets `test/scopetrace.test.ts` och `test/formatassist.test.ts` (rader
+    som skrivs, skrivs över, tas bort, flyttas och kopieras i slumpad ordning, med de ändringar Monaco gör, ger varje
+    gång samma text som en hel uppläggning: 670 000 sådana ändringar utan fel när regeln gjordes, 11 000 i varje
+    körning, och 1 320 i den riktiga editorn); e2e `scope-trace.spec.ts`.
+    Mina val, inte användarens ord: båda av från början; linjerna i marginalen i stället för tecken i texten; färgerna;
+    gränsen på 100 rader; att loopens steg är blanktecken i filen och inte bara något som visas.
+  - Inte byggt: linjer för `jsr`; ett eget steg för loopar, skilt från blockens; loopar som går genom ett makro.
   - Prövat: skrivbordets `test/formatassist.test.ts` (vilka rader en inklistring satte text i, markörens plats);
     e2e `format-assist.spec.ts`: fyra rader inklistrade på en ny rad, Ctrl+Z och Ctrl+Y, markören i slutet, hela
     rader framför en rad som lämnas, text inklistrad i en rad, av; och i ett 6510-skript Return, inklistring,
@@ -11056,7 +11137,7 @@ Verifieringen är produktens kvalitetsgrind:
 
 Dialogen **Settings** (Ctrl+,) har sina sidor i en lista till vänster, i tre grupper efter var inställningarna sparas:
 **App** (*General*: startskärmen, fönstrets plats, översikten efter analysen, uppackning när filen öppnas, grafik som bilder, auto merge,
-inspektorn och disken och bandet i Explorer; *Format assist*: Assemblerns format assist och dess regler, 10.7; *Code colours*: kodens färger, nedan; sparas av
+inspektorn och disken och bandet i Explorer; *Format assist*: Assemblerns format assist, dess scope trace och dess regler, 10.7; *Code colours*: kodens färger, nedan; sparas av
 appen), **Project** (*Analysis* och *Assembler output*; sparas i
 projektet, och en fil som öppnas härnäst behåller dem) och **Toolchain** (sparas av appen, för alla projekt; tabellen
 nedan): *Assemblers* (Java, KickAss.jar, 64tass, utdatamappen), *VICE & music* (VICE, dess quicksave, var musikblock

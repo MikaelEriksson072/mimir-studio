@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { analyze, assembleTass, bankFiles, comparePrg, createProject, exportFiles, h4, labelFor, makePrg, OPC, openCartridge, parsePrg, parseTassOutput, render, validLabel, verify, type ProjectInput } from '../src';
 import { find64tass, run64tass, writeVfs } from '../src/node';
 import { cases, demo, type Case } from './helpers/cases';
+import { LABEL_CASES, wholeLabels } from './helpers/label-cases';
 import { relocProgram } from './helpers/programs';
 
 const tass = process.env.TASS64 || find64tass();
@@ -99,6 +100,23 @@ describe('the built-in 64tass assembler', () => {
     const r = assembleTass({ 'a.asm': src }, 'a.asm');
     expect(r.errors).toEqual([]);
     expect([...r.prg!].slice(2)).toEqual([0xa2, 0x03, 0xca, 0xd0, 0xfd, 0xf0, 0x01, 0xea, 0x60, 2, 0x00, 0x14, 3, 1, 8, 0xfe, 1, 0x42, 1, 2, 0x42, 0x30, 0x41, 0x2d, 0x34, 0x32, 0, 0x41, 0x1a, 0x00, 0xea, 0xea, 0xea]);
+  });
+
+  it.each(LABEL_CASES.filter(c => c.lang === '64tass').map(c => [c.name, c] as const))('finds anonymous and local labels as 64tass does: %s', (_, c) => {
+    const r = assembleTass({ 'a.asm': c.text }, 'a.asm');
+    expect(r.errors).toEqual([]);
+    expect(Buffer.from(r.prg!.slice(2)).toString('hex')).toBe(c.hex);
+  });
+
+  it('finds none in lines that are skipped, and no local label from another block or after another label', () => {
+    const errors = (src: string) => assembleTass({ 'a.asm': ` * = $1000\n${src}` }, 'a.asm').errors.map(e => `${e.line}: ${e.msg}`);
+    // (each measured: 64tass 1.57.2900 has the same line wrong)
+    expect(errors('- inx\nm .macro\n- dex\n .endm\n bne -')).toEqual(["6: not defined symbol '-'"]);
+    expect(errors('- inx\n .comment\n - a list\n .endc\n bne -')).toEqual(["6: not defined symbol '-'"]);
+    expect(errors(' beq +\n .if 0\n+ inx\n .fi\n+ nop')).toEqual(["2: not defined symbol '+'"]);
+    expect(errors('a\n_x inx\nb .block\n bne _x\n .bend')).toEqual(["5: not defined symbol '_x'"]);
+    expect(errors('a\n_x inx\nm .macro\n bne _x\n .endm\n #m')).toEqual(["5: not defined symbol '_x' (in the macro m, called on line 7)"]);
+    expect(errors('_x inx\na nop\n bne _x')).toEqual(["4: not defined symbol '_x'"]);
   });
 
   it('says what 64tass says is wrong: an unknown name, a value too large, an undocumented opcode without .cpu', () => {
@@ -218,6 +236,22 @@ describe.skipIf(!tass)(`real 64tass (${tass ?? 'not found'})`, () => {
       const bad = await run64tass({ exe: tass!, cwd: dir, entry: 'b.asm', outDir: 'out' });
       expect(bad.ok).toBe(false);
       expect(bad.problems[0]).toMatchObject({ severity: 'error', file: 'b.asm', line: 2, column: 6, message: expect.stringContaining("not defined symbol 'nothing'") });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('finds anonymous and local labels where the built-in one does: the measured cases, and programs put together by chance', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mimir-tass-'));
+    try {
+      const all = [...LABEL_CASES.filter(c => c.lang === '64tass'), ...Array.from({ length: 40 }, (_, i) => ({ name: `seed ${i + 1}`, text: wholeLabels(i + 1, '64tass').text, hex: null }))];
+      await writeVfs(dir, Object.fromEntries(all.map((c, i) => [`l${i}.asm`, c.text])));
+      for (const [i, c] of all.entries()) {
+        const run = await run64tass({ exe: tass!, cwd: dir, entry: `l${i}.asm`, outDir: 'out' }), own = assembleTass({ 'a.asm': c.text }, 'a.asm').prg!;
+        expect(run.ok, `${c.name}: ${run.output}\n${c.text}`).toBe(true);
+        expect(Buffer.from(run.prg!).toString('hex'), `${c.name}\n${c.text}`).toBe(Buffer.from(own).toString('hex'));
+        if (c.hex != null) expect(Buffer.from(run.prg!.slice(2)).toString('hex'), c.name).toBe(c.hex);
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

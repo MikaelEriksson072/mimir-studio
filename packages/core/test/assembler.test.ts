@@ -1,6 +1,7 @@
 /* The built-in Kick-subset assembler's preprocessor (#define/#undef/#if/#elif/#else/#endif). */
 import { describe, expect, it } from 'vitest';
 import { assemble } from '../src';
+import { LABEL_CASES } from './helpers/label-cases';
 
 const bytes = (src: string) => { const r = assemble({ 'a.asm': src }, 'a.asm'); expect(r.errors).toEqual([]); return [...r.mem.subarray(0x1000, 0x1000 + r.max - 0x1000 + 1)]; };
 
@@ -47,6 +48,12 @@ describe('Kick Assembler beyond the generated subset', () => {
     expect(errors).toEqual([]);
     expect(bytes).toEqual([0xca, 0xd0, 0xfd, 0xf0, 0x01, 0xea, 0xe8, 0xd0, 0xfe, 0x4c, 0x00, 0x10]);
     expect(asm(' bne !-').errors).toEqual(['1: Unknown symbol "!-"']);
+  });
+
+  it.each(LABEL_CASES.filter(c => c.lang === 'kickass').map(c => [c.name, c] as const))('counts multi-labels as Kick Assembler does: %s', (_, c) => {
+    const { errors, bytes } = asm(c.text);
+    expect(errors).toEqual([]);
+    expect(Buffer.from(bytes).toString('hex')).toBe(c.hex);
   });
 
   it('runs .for, .while and .if, with a scope of its own for each round', () => {

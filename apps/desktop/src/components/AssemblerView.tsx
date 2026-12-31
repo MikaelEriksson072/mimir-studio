@@ -11,7 +11,8 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { create } from 'zustand';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
+import { attachFormatAssist, formatLinesNow, moveLoopsNow, type FormatAssist } from '../monaco/format-assist';
+import { attachScopeTrace, type ScopeTrace } from '../monaco/scope-trace';
 import { type ScriptBlockRemoval, asmGfxBlock, asmPictureMove, asmPictureOf, type AsmPicture, isAsmGfxKind, type AsmGfxBlock, asmMusicMove, asmMusicSource, type AsmMemoryPart, type AsmMusicMove, asmBlockCopy, asmBlockCopyName, asmStartCall, isPictureFile, PICTURE_INFO, pictureFileFormat, pictureFileMode, pictureFromData, writePicture, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockLines, attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
 import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockCopy, scriptBlockCopyName, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockChainRetake, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
@@ -32,6 +33,7 @@ import { programMemory } from '../lib/program-memory';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { asmSnapshotStart, buildHash, pickedSids, programSids, viceArgsWithSids, type AsmSnapshotStart } from '@mimir/core';
 import { sidsNamed } from '../lib/c64-sids';
+import { asmFlowProgram } from '@mimir/core';
 import { asmOnProjectDisk, asmProjectDisk, loadStopChoices, loadStopText, sameLoadStop, type LoadStop } from '@mimir/core';
 import { asmDriveCode, asmLineStatement, asmRunLineAt, asmRunOf, assembleIn, drivePeek, DRIVE_RAM_END, MODE_LEN, OPC, tidyDriveBreaks, type AsmDriveBlock, type AsmDriveRow } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
@@ -742,6 +744,15 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
   const formatAssist = useUi(s => s.formatAssist), formatRules = useUi(s => s.asmFormat);
   const fmt = useRef({ on: formatAssist, rules: formatRules, lang });
   fmt.current = { on: formatAssist, rules: formatRules, lang };
+  // its scope trace (monaco/scope-trace.ts): on or off, and what it asks where a jump goes that the text does not say:
+  // the last program that assembled, with the texts it was made of
+  const scopeTrace = useUi(s => s.scopeTrace), traceAsk = useRef<{ on: boolean; c: AsmCheck | null; texts: Record<string, string> }>({ on: scopeTrace, c: null, texts: {} });
+  traceAsk.current = { on: scopeTrace, ...(check?.ok ? { c: check, texts: quiet } : { c: traceAsk.current.c, texts: traceAsk.current.texts }) };
+  /** a text the last check read, in lines (the one asked for last kept) */
+  const traceLines = useRef<{ text: string; lines: string[] }>({ text: '', lines: [''] });
+  const linesOf = (text: string) => { if (traceLines.current.text !== text) traceLines.current = { text, lines: text.split(/\r\n|\r|\n/) }; return traceLines.current.lines; };
+  const traces = useRef<{ main?: ScopeTrace; side?: ScopeTrace }>({}), assists = useRef<{ main?: FormatAssist; side?: FormatAssist }>({});
+  useEffect(() => { traces.current.main?.refresh(); traces.current.side?.refresh(); }, [scopeTrace, check, lang]);
   // the tests of routines in the sources' comments (spec 10.7, asm-tests.ts): run in Mimir's 6510 a moment after each
   // check that assembles; while it does not, the last ones stand (stale)
   const [tests, setTests] = useState<AsmTestsView | null>(null);
@@ -1027,8 +1038,18 @@ function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onM
     // format assist (spec 10.7): while it is on a line typed in is laid out by the rules as the caret leaves it (Return,
     // the arrow keys, a click …) and lines pasted in as they come; Shift+Alt+F the lines selected or the whole file, on
     // or off
-    attachFormatAssist(monaco, editor, { on: () => fmt.current.on, target: e => { const t = fmtActs.current.target(e); return t ? { rules: t.rules, lang: fmt.current.lang } : null; } });
+    assists.current[which] = attachFormatAssist(monaco, editor, { on: () => fmt.current.on, target: e => { const t = fmtActs.current.target(e); return t ? { rules: t.rules, lang: fmt.current.lang } : null; } });
     editor.addAction({ id: 'mimir.format', label: 'Format by the rules', keybindings: [monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF], contextMenuGroupId: '1_modification', contextMenuOrder: 0.4, run: here(() => fmtActs.current.now(editor)) });
+    // its scope trace: a line from each branch and JMP to its label, in every source (one from outside the folder too)
+    traces.current[which] = attachScopeTrace(monaco, editor, {
+      on: () => traceAsk.current.on,
+      lang: e => { const m = e.getModel(), p = m ? pathOfUri(m.uri) : null; return p && ASM_SOURCE.test(p) ? fmt.current.lang : null; },
+      program: (e, now) => {
+        const m = e.getModel(), p = m ? pathOfUri(m.uri) : null, { c, texts: read } = traceAsk.current;
+        return c && p && c.files.includes(p) ? { file: p, program: asmFlowProgram(c, p, p in read ? { was: linesOf(read[p]), now } : undefined) } : null;
+      },
+      open: (_e, file, line) => { if (which === 'side') keys.current.side(file, { line }); else keys.current.open(file, { line }); },
+    });
     // bookmarks, as the re-assembler's on its lines: Ctrl+F2 adds or edits the one on the caret's line (a selection: an
     // area), Alt+F2 / Alt+Shift+F2 go to the next / previous one (F2 renames here)
     editor.addAction({ id: 'mimir.bookmark', label: 'Bookmark this line…', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.F2], contextMenuGroupId: '1_modification', contextMenuOrder: 0.5, run: here(() => keys.current.bookmark()) });
@@ -3356,6 +3377,26 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   // (the selection's byte count goes by the same check: placed again when it or the file shown changes)
   selCheck.current = cycCheck;
   useEffect(() => { placeCounts.current.main(); placeCounts.current.side(); }, [cycCheck, shown, side, state, ed2Gen]);
+  // format assist's rule *loops* switched (the Format menu, Settings, the palette): the sources shown follow at once, each
+  // as a step of its own to undo; the others as they are changed (while a program is debugged: once that is over)
+  const loopsWere = useRef(formatRules.loops);
+  useEffect(() => {
+    const monaco = monacoRef.current, on = formatRules.loops;
+    if (dbg || state !== 'ready' || !monaco) return;
+    if (loopsWere.current !== on) {
+      loopsWere.current = on;
+      const moved: string[] = [], seen = new Set<Monaco.editor.ITextModel>();
+      for (const e of [ed.current, ed2.current]) {
+        const t = formatTarget(e);
+        if (!t || seen.has(t.model)) continue;
+        seen.add(t.model);
+        const n = moveLoopsNow(monaco, t.editor, t.rules, lang, on);
+        if (n) moved.push(`${baseName(t.path)}: ${plural(n, 'line')}`);
+      }
+      if (moved.length) toast(`${moved.join(', ')} in loops moved a step ${on ? 'in' : 'out'} (Ctrl+Z takes it back). Other files follow with Shift+Alt+F`, 'ok');
+    }
+    assists.current.main?.refresh(); assists.current.side?.refresh();
+  }, [formatRules, formatAssist, lang, dbg, state, ed2Gen]); // eslint-disable-line react-hooks/exhaustive-deps
   const lineCyc = useMemo(() => (cycOn && cycCheck && shown ? asmLineCycles(cycCheck, shown) : null), [cycOn, cycCheck, shown]);
   const lineCyc2 = useMemo(() => (cycOn && cycCheck && side ? asmLineCycles(cycCheck, side) : null), [cycOn, cycCheck, side]);
   const cycCode = useMemo(() => (cycOn && cycCheck ? asmCode(cycCheck) : null), [cycOn, cycCheck]);
@@ -3393,11 +3434,14 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       { label: 'Start it in Retro Debugger or C64 Debugger', key: 'Shift+F5', run: () => void runInDebugger() },
     ], 'asm-run');
   };
-  /** the menu on Format's arrow: format assist on or off, the source laid out now, and the rules */
+  /** the menu on Format's arrow: format assist, its scope trace and its loops on or off, the source laid out now, and the
+   *  rules */
   const formatMenu = (e: ReactMouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect(), s = act().e?.getSelection(), lines = !!s && !s.isEmpty();
     onMenu(r.right - 300, r.bottom + 2, [
       { label: 'Format assist: a line is laid out by the rules as you leave it', checked: formatAssist, run: () => useUi.getState().set({ formatAssist: !formatAssist }) },
+      { label: 'Scope trace: a line from each branch and jmp to its label', checked: scopeTrace, run: () => useUi.getState().set({ scopeTrace: !scopeTrace }) },
+      { label: 'Loops: the code between a label and the branch back to it a step further in', checked: formatRules.loops, run: () => useUi.getState().set({ asmFormat: { ...formatRules, loops: !formatRules.loops } }) },
       { sep: true },
       { label: lines ? 'Format the lines selected now' : 'Format the whole file now', key: 'Shift+Alt+F', run: () => formatNow(act().e) },
       { label: 'The rules… (the columns, labels, directives, case)', icon: 'sliders', run: onFormatRules },
@@ -5463,7 +5507,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
                 : 'Format assist: type the code straight on, and as you press Return the line is laid out by your rules (labels, code, operands and comments at their columns, instructions in lower case). The arrow has the rules, and lays out a whole file now'}>
               <Icon name="format" size={14} /><span className="lbl">Format assist</span></button>
             <button className="btn tb-split-more" aria-label="Format the source" aria-haspopup="menu" aria-expanded={menuOwner === 'asm-format'}
-              onMouseDown={e => e.stopPropagation()} onClick={formatMenu} title="Format assist on or off, the lines selected or the whole file laid out now (Shift+Alt+F), and the rules (Settings → Format assist)">
+              onMouseDown={e => e.stopPropagation()} onClick={formatMenu} title="Format assist, its scope trace (lines from each branch and JMP to its label) and its loops a step in, each on or off; the lines selected or the whole file laid out now (Shift+Alt+F), and the rules (Settings → Format assist)">
               <Icon name="down" size={12} /></button>
           </span>
           <button className="btn asm-view asm-block-btn" aria-label="Insert block" disabled={!!dbg || !shown || !shownText || !ASM_SOURCE.test(shown) || shownOutside} onClick={() => askBlock()}

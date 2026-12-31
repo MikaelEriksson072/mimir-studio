@@ -8,7 +8,8 @@
  * for, the tab shows the dashboard in the editor's place (ScriptsDash.tsx): all of them as cards. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import { attachFormatAssist, formatLinesNow } from '../monaco/format-assist';
+import { attachFormatAssist, formatLinesNow, moveLoopsNow, type FormatAssist } from '../monaco/format-assist';
+import { attachScopeTrace, type ScopeTrace } from '../monaco/scope-trace';
 import { useUi } from '../store/ui';
 import { asmNames, padNow, padStart, checkScript, codeTitle, LANG_TITLE, SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES, scriptIn64tass, type ScriptLang, type ScriptTemplate, h4, padName, padStoreAt, padStoreLine, padStoreReach, rangeText, scriptEndText, ScriptMachine, scriptNames, scriptPatches, scriptPlace, scriptStartMemory, scriptWatches, userWatches, watchEntryKey, watchView, withAddressNames, type Addr, type Patch, type ScriptCheck, type ScriptEnv, type ScriptLink, type ScriptMemory, type ScriptRun, type ScriptWatchEntry, type UserScript, type WatchSpot, cryptStepsText, cryptWhereText, type CryptLoop } from '@mimir/core';
 import type { MenuItem } from '../lib/types';
@@ -177,9 +178,11 @@ export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme
   const keys = useRef({ step: () => { }, over: () => { }, out: () => { }, cont: () => { }, toggleBp: (_line: number) => { }, padStoreMenu: (_line: number, _x: number, _y: number) => { }, padStore: (_line: number, _pad: number | null) => { }, format: () => { } });
   // format assist (spec 10.7), as in the Assembler's editor and by the same rules: a 6510 script's line is laid out as
   // the caret leaves it, lines pasted in as they come; a script in JavaScript or Python is never laid out
-  const formatAssist = useUi(s => s.formatAssist), formatRules = useUi(s => s.asmFormat);
-  const fmt = useRef({ on: formatAssist, rules: formatRules });
-  fmt.current = { on: formatAssist, rules: formatRules };
+  const formatAssist = useUi(s => s.formatAssist), formatRules = useUi(s => s.asmFormat), scopeTrace = useUi(s => s.scopeTrace);
+  const fmt = useRef({ on: formatAssist, rules: formatRules, trace: scopeTrace });
+  fmt.current = { on: formatAssist, rules: formatRules, trace: scopeTrace };
+  const assist = useRef<FormatAssist | null>(null), trace = useRef<ScopeTrace | null>(null);
+  useEffect(() => { trace.current?.refresh(); }, [scopeTrace]);
   /** the editor shows a 6510 script (its Format by the rules is in the menu then, with Shift+Alt+F) */
   const asmKey = useRef<Monaco.editor.IContextKey<boolean> | null>(null);
   /** the breakpoints of each model, as decorations (they move with the lines as the code is edited) */
@@ -242,7 +245,9 @@ export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme
         const s = curRef.current, m = e.getModel();
         return s && m && !s.code && models.current[s.id] === m ? { rules: { ...fmt.current.rules, tabSize: m.getOptions().tabSize }, lang: s.lang } : null;
       };
-      attachFormatAssist(monaco, editor, { on: () => fmt.current.on, target: formatTarget });
+      assist.current = attachFormatAssist(monaco, editor, { on: () => fmt.current.on, target: formatTarget });
+      // (and its scope trace: a line from each branch and JMP to its label)
+      trace.current = attachScopeTrace(monaco, editor, { on: () => fmt.current.trace, lang: e => formatTarget(e)?.lang ?? null });
       asmKey.current = editor.createContextKey<boolean>('mimirScriptAsm', false);
       // Shift+Alt+F, or the right-click menu: the lines selected, or with none the whole script, laid out by the rules
       editor.addAction({
@@ -658,6 +663,19 @@ export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme
     if (!r.changed) { toast(`${what} ${r.whole || r.to === r.from ? 'is' : 'are'} laid out by the rules already`, 'info'); return; }
     toast(`${what}: ${r.changed} ${r.changed === 1 ? 'line' : 'lines'} laid out by the rules (Ctrl+Z takes it back)`, 'ok');
   };
+  // (its rule *loops* switched: the 6510 script shown follows at once, the others as they are changed; while a script is
+  // debugged, once that is over)
+  const loopsWere = useRef(formatRules.loops);
+  useEffect(() => {
+    const monaco = monacoRef.current, e = ed.current, s = curRef.current, m = e?.getModel(), on = formatRules.loops;
+    if (dbg || !monaco || !e) return;
+    if (loopsWere.current !== on) {
+      loopsWere.current = on;
+      const n = s && m && !s.code && models.current[s.id] === m ? moveLoopsNow(monaco, e, { ...formatRules, tabSize: m.getOptions().tabSize }, s.lang, on) : 0;
+      if (n) toast(`"${s!.name}": ${n} ${n === 1 ? 'line' : 'lines'} in loops moved a step ${on ? 'in' : 'out'} (Ctrl+Z takes it back)`, 'ok');
+    }
+    assist.current?.refresh();
+  }, [formatRules, formatAssist, dbg]); // eslint-disable-line react-hooks/exhaustive-deps
   keys.current = { step: stepDbg, over: overDbg, out: outDbg, cont: contDbg, toggleBp, padStoreMenu, padStore: padStoreInto, format: formatNow };
   /** a copy of the script in the library (the editor's button and the dashboard's): with the names of the program its
    *  code uses that the user gave, what it needs of another program */

@@ -8,7 +8,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ultimateTitle, type UltimateFound } from '@mimir/core';
 import { ultimateAsk } from '../lib/ultimate';
-import { asmFormatText, DEFAULT_ASM_FORMAT, type AsmFormatRules, DEFAULT_SETTINGS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, pictureFormatName, type ScriptLang, type Settings } from '@mimir/core';
+import { DEFAULT_ASM_FORMAT, type AsmFormatRules, DEFAULT_SETTINGS, PICTURE_FORMATS_HIRES, PICTURE_FORMATS_MC, pictureFormatName, type ScriptLang, type Settings } from '@mimir/core';
 import { cx } from '../lib/util';
 import type { DiskLook, InspectorMode, Theme } from '../store/ui';
 import type { AsmMachineKind } from '../store/assembler';
@@ -16,6 +16,7 @@ import type { EditorInfo, LocateKey } from '../../shared/ipc';
 import { Modal } from './Modal';
 import { McpSetup } from './Mcp';
 import { CodeColorsEditor } from './CodeColors';
+import { FormatSample } from './FormatSample';
 import { CODE_COLOR_LABELS, CODE_PRESETS, DEFAULT_CODE_COLORS, OWN_SLOTS, ownId, type CodeColors } from '../lib/codecolors';
 
 type Key = keyof Settings;
@@ -48,6 +49,8 @@ export interface AppPrefs {
   formatAssist: boolean;
   /** the rules format assist lays a source out by */
   asmFormat: AsmFormatRules;
+  /** a line beside a source's code from each branch and JMP to where it goes */
+  scopeTrace: boolean;
   /** the colours of the code: the scheme used and the own slots (Code colours) */
   codeColors: CodeColors;
 }
@@ -94,7 +97,7 @@ nop
 .fi
 .endm`,
 };
-const DEFAULT_PREFS: AppPrefs = { theme: 'dark', startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true, formatAssist: false, asmFormat: DEFAULT_ASM_FORMAT, codeColors: DEFAULT_CODE_COLORS };
+const DEFAULT_PREFS: AppPrefs = { theme: 'dark', startScreen: true, inspector: 'open', gfxPictures: true, autoUnpack: false, overview: true, diskLook: 'mimir', autoMerge: true, learnRoutines: true, asmSuggest: true, formatAssist: false, asmFormat: DEFAULT_ASM_FORMAT, scopeTrace: false, codeColors: DEFAULT_CODE_COLORS };
 type PrefBool = { [K in keyof AppPrefs]: AppPrefs[K] extends boolean ? K : never }[keyof AppPrefs];
 
 /** an Assembler project's own settings (Settings → Assembler project): the language, the main file and the arguments
@@ -216,7 +219,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
   const psel = <K extends 'theme' | 'inspector' | 'diskLook'>(k: K, label: string, opts: [AppPrefs[K], string][], help?: string, more?: string): Item => ({ id: k, label, help, more, words: opts.map(o => o[1]).join(' '),
     control: <select id={`set-${k}`} value={prefs[k]} aria-describedby={described(k, help, more)} onChange={e => setPrefs(p => ({ ...p, [k]: e.target.value as AppPrefs[K] }))}>{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> });
   /** a rule of format assist (prefs.asmFormat): one of a few values */
-  const fsel = <K extends Exclude<keyof AsmFormatRules, 'tabs' | 'tabSize'>>(k: K, label: string, opts0: [AsmFormatRules[K], string][], help?: string, more?: string): Item => {
+  const fsel = <K extends Exclude<keyof AsmFormatRules, 'tabs' | 'tabSize' | 'loops'>>(k: K, label: string, opts0: [AsmFormatRules[K], string][], help?: string, more?: string): Item => {
     // (a value set by hand that is none of the choices is one of them here)
     const cur = prefs.asmFormat[k], opts = opts0.some(o => o[0] === cur) ? opts0 : [...opts0, [cur, String(cur)] as [AsmFormatRules[K], string]];
     return { id: `fmt-${k}`, label, help, more, words: opts.map(o => o[1]).join(' '),
@@ -357,6 +360,19 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
           + 'A 6510 script of the Scripts tab has it too, by the same rules and with the same switch (the Format assist button beside its C64 screen button, Shift+Alt+F for the lines selected or the whole script). A script in JavaScript or Python is never laid out.\n'
           + 'Strings and comments are never changed, nor the lines of a block comment or a line Mimir does not know how to read (a statement that goes on from the line above).\n'
           + 'The Format button in the Assembler\'s toolbar turns it on and off too. Its arrow, Shift+Alt+F and the editor\'s right-click menu lay out the lines selected, or the whole file, by the same rules, whether format assist is on or not.'),
+        pchk('scopeTrace', 'Show where jumps go (scope trace)', 'A line beside the code from each branch and `jmp` to its label, with an arrow there: orange back to a label above (a loop), blue ahead to one below.',
+          'The lines are in the margin, between the line numbers and the code, the shortest nearest to it, so a loop in a loop is drawn within its line. Jumps the same way to the same label share a line. Nothing is written in the source.\n'
+          + 'With the cursor on a branch, or on a label, its lines are drawn stronger and the names at both ends are marked in the code; in a loop, the line of the loop round the cursor. An end that is out of sight has its line number at the edge of the view.\n'
+          + 'Point at a line to see what goes where, and click it to go there: to the label, or from the label to the jump.\n'
+          + 'A jump of more than 100 lines has a short dotted mark at both ends, and its whole line with the cursor on it. A jump to itself is a small loop, and one into another file ends in a dot. Where the source does not say it (`bne *-3`, an address, a label of another file) the last program that assembled does; what neither says has no line.\n'
+          + 'Labels are found as the assembler finds them: Kick Assembler\'s `!loop-` and names in scopes, 64tass\'s `-`, `+` and `_local` names. The switch is also in the menu on the arrow of the Assembler\'s Format button, and a 6510 script in the Scripts tab has the lines too.'),
+        { id: 'fmt-loops', label: 'The code in a loop a step further in', check: true, words: 'loops scope indent tab branch',
+          help: 'What is between a label and the branch back to it stands one step in, a loop in a loop two; the label and the branch stay.',
+          more: 'The step is that of Inside a block below, or 4 columns when blocks are not indented. It is written in the source as spaces, or as tabs where the rules have them or the line has them already.\n'
+            + 'The code goes in as the loop comes to be, when you leave the line with the branch, and out again when the branch or the label is taken away. This works on its own too, with Lay out each line as I leave it off.\n'
+            + 'When you switch it, the source shown in the Assembler follows at once, as one step to undo. Other files are left as they are until you change something in a loop of theirs, or lay them out with Shift+Alt+F.\n'
+            + 'A loop is the code from a label to the last branch or `jmp` back to it, when the code between holds together: a branch back to a routine far above, past an `rts`, makes no loop. A line you have put at a column of its own is left where it is.',
+          control: <input id="set-fmt-loops" type="checkbox" checked={prefs.asmFormat.loops} aria-describedby="set-fmt-loops-help" onChange={e => setPrefs(p => ({ ...p, asmFormat: { ...p.asmFormat, loops: e.target.checked } }))} /> },
       ] },
       { title: 'Columns', grid: true, items: [
         fsel('code', 'Code column', [2, 3, 4, 6, 8, 10, 12, 16].map(n => [n, String(n)]), 'Where instructions start, counted from the label column.'),
@@ -384,7 +400,7 @@ export function SettingsModal({ settings, prefs: prefs0, desktop, editors, asm: 
       ] },
       { title: 'A sample by these rules', items: [], extra: <>
         <p className="set-note">{asm?.lang === '64tass' ? '64tass' : 'Kick Assembler'} code typed with everything at the left edge, as the rules lay it out:</p>
-        <pre className="set-sample" aria-label="A sample laid out by the rules">{asmFormatText(FORMAT_SAMPLE[asm?.lang === '64tass' ? '64tass' : 'kickass'], prefs.asmFormat, asm?.lang === '64tass' ? '64tass' : 'kickass')}</pre></> },
+        <FormatSample source={FORMAT_SAMPLE[asm?.lang === '64tass' ? '64tass' : 'kickass']} rules={prefs.asmFormat} lang={asm?.lang === '64tass' ? '64tass' : 'kickass'} trace={prefs.scopeTrace} /></> },
     ] },
     // the colours of the code (lib/codecolors.ts, CodeColors.tsx)
     { id: 'colors', label: 'Code colours', group: 'App', where: desktop ? 'Kept by the app, for every project.' : 'Running outside the desktop app.', sections: [

@@ -202,6 +202,22 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   const stmts: Stmt[] = [];
   const macros = new Map<string, TMacro>(), funcs = new Map<string, TFunc>();
 
+  // 64tass counts the `-` and `+` of the lines it skips too, though nothing can go to them: a macro's where it is written,
+  // those of an .if that is off, of a loop with no rounds, a list's `- one` in a .comment. Not those of a block there that
+  // has names of its own (1.57, measured)
+  /** a line that is skipped where it stands, there for its label only */
+  const SKIPPED = '\u0001skipped';
+  const counted = (label: string | undefined): label is '+' | '-' => label === '+' || label === '-';
+  /** goes over lines that are skipped, one after the other: is this one's label counted? */
+  const skipper = () => {
+    let inner = 0;
+    return (st: Pick<Stmt, 'label' | 'body'>): boolean => {
+      if (/^\.(block|proc|namespace|b(for|rept|while))\b/.test(st.body)) inner++;
+      else if (inner && (/^\.(bend|endblock|pend|endproc|endn|endnamespace)$/.test(st.body) || LOOP_END.test(st.body))) inner--;
+      return !inner && counted(st.label);
+    };
+  };
+
   // ---- the lines: comments off, the label at the start of a line, .include and .comment … .endc ----
   /** a line as a statement: its label at the start of the line, the rest, and its comment */
   const parseLine = (raw: string, path: string, no: number): Stmt => {
@@ -223,16 +239,17 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
     const src = vfs[path];
     if (typeof src !== 'string') { E(`can't open file "${path}"`); return; }
     if (depth > 16) { E(`.include nested too deep at "${path}"`); return; }
-    let inComment = false, def: TMacro | null = null, inner = 0, fn: TFunc | null = null;
+    let inComment = false, def: TMacro | null = null, inner = 0, fn: TFunc | null = null, skip = skipper();
     src.split(/\r?\n/).forEach((raw, i) => {
       const st = parseLine(raw, path, i + 1), { label, body } = st;
-      if (inComment) { if (/^\.endc(omment)?$/.test(body)) inComment = false; return; }
+      if (inComment) { if (/^\.endc(omment)?$/.test(body)) inComment = false; else if (counted(label)) stmts.push({ ...st, body: SKIPPED }); return; }
       // a macro's lines are kept as they are written, until its end
       if (def) {
         const agg = def.kind === 'struct' || def.kind === 'union';
         if (agg ? /^\.(struct|union)\b/.test(body) : /^\.(macro|segment)\b/.test(body)) inner++;
         else if (agg ? /^\.(ends|endstruct|endu|endunion)\b/.test(body) : /^\.(endm|endmacro|endsegment)\b/.test(body)) { if (inner) inner--; else { def = null; return; } }
         def.lines.push({ raw, line: i + 1 });
+        if (!agg && skip(st)) stmts.push({ ...st, body: SKIPPED });
         return;
       }
       // a function's lines, until .endf (its result after it)
@@ -240,6 +257,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
         const end = body.match(/^\.(endf|endfunction)\b\s*(.*)$/);
         if (end) { fn.result = end[2].trim(); fn = null; return; }
         if (st.label || st.body) fn.body.push(st);
+        if (skip(st)) stmts.push({ ...st, body: SKIPPED });
         return;
       }
       if (/^\.comment$/.test(body)) { inComment = true; return; }
@@ -251,7 +269,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
         if (!label || label === '+' || label === '-') E(`a .${fd[1]} needs its name before it (name .${fd[1]})`, st);
         else if (funcs.has(label) || macros.has(label)) E(`duplicate definition '${label}'`, st);
         else funcs.set(label, f);
-        if (fd[1] === 'function') fn = f;
+        if (fd[1] === 'function') { fn = f; skip = skipper(); }
         return;
       }
       // (a named .struct or .union is a definition, where its fields' offsets are found; an anonymous one is compiled in place)
@@ -262,6 +280,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
         if (!label || label === '+' || label === '-') E(`a .${md[1]} needs its name before it (name .${md[1]})`, st);
         else if (macros.has(label)) E(`duplicate definition '${label}'`, st);
         else macros.set(label, def);
+        skip = skipper();
         return;
       }
       // .binclude: a source included in a block of its own (a label before it names the block)
@@ -494,8 +513,10 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   const names = opts.names;
   let curStmt: Stmt | null = null;
   const external = new Map<string, number>();
-  // anonymous labels in the order this pass defines them, and the last pass's
-  let anon: { dir: '+' | '-'; v: number }[] = [], anonPrev: { dir: '+' | '-'; v: number }[] = [];
+  // anonymous labels by the namespace they are in and their sign, in the order this pass defines them, and the last pass's
+  let anon = new Map<string, number[]>(), anonPrev = new Map<string, number[]>();
+  const anonKey = (sp: readonly string[], dir: '+' | '-') => `${sp.join('.')}${dir}`;
+  const addAnon = (dir: '+' | '-', v: number) => { const k = anonKey(spaces, dir), l = anon.get(k); if (l) l.push(v); else anon.set(k, [v]); };
   /** the namespaces the statement is in, innermost last (`music`, …) */
   let spaces: string[] = [];
   const keyIn = (sp: readonly string[], name: string) => (sp.length ? `${sp.join('.')}.${name}` : name);
@@ -610,11 +631,20 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
   };
   /** a dictionary's key for a value */
   const dictKey = (k: Value): string => (typeof k === 'string' ? `s:${k}` : isFlt(k) ? `n:${k.f}` : `n:${numberOf(k)}`);
-  /** the code label a local label (`_loop`) belongs to: the last one before it (a constant opens no new scope) */
-  let scope = '';
+  /** the code label a local label (`_loop`) belongs to: the last one before it in the same namespace that is alone or
+   *  before an instruction (one before a directive or a macro's call opens no new scope), '' when there is none; and those
+   *  of the namespaces around, which go on where they were when this one ends (1.57, measured) */
+  let scope = '', owners: string[] = [];
+  const enter = (space: string) => { owners = [...owners, scope]; scope = ''; spaces = [...spaces, space]; };
+  const leave = () => { scope = owners[owners.length - 1] ?? ''; owners = owners.slice(0, -1); spaces = spaces.slice(0, -1); };
   const lookup = (name: string): Value | undefined => {
-    if (name.startsWith('_') && scope) { const v = lookup(`${scope}.${name}`); if (v !== undefined) return v; }
-    for (let i = spaces.length; i >= 0; i--) { const k = keyIn(spaces.slice(0, i), name); if (syms.has(k)) { used(k, name.includes('.')); return syms.get(k); } }
+    const local = name[0] === '_' && !name.includes('.');
+    if (name[0] === '_' && scope) { const k = keyIn(spaces, `${scope}.${name}`); if (syms.has(k)) { used(k, true); return syms.get(k); } }
+    for (let i = spaces.length; i >= 0; i--) {
+      const k = keyIn(spaces.slice(0, i), name);
+      // (a local label is seen in its own namespace and after its own code label only; a block that has such a name is)
+      if (syms.has(k) && (!local || (i === spaces.length && !scope) || isSpace(syms.get(k)!))) { used(k, name.includes('.')); return syms.get(k); }
+    }
     // (.with's namespaces, innermost first)
     for (let w = withs.length - 1; w >= 0; w--) { const k = keyIn(withs[w], name); if (syms.has(k)) { used(k, name.includes('.')); return syms.get(k); } }
     // a function: its result for the arguments (it runs its lines)
@@ -635,9 +665,14 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
       case 'id': { const v = lookup(node.v); if (v !== undefined) return v; unresolved.push(node.v); return null; }
       case 'anon': {
         // `-` the n-th `-` label back from here; `+` the n-th `+` label ahead (from the last pass)
-        let left = node.n;
-        if (node.dir === '-') { for (let i = anon.length - 1; i >= 0; i--) if (anon[i].dir === '-' && !--left) return anon[i].v; }
-        else { lookedForward = true; for (let i = anon.length; i < anonPrev.length; i++) if (anonPrev[i].dir === '+' && !--left) return anonPrev[i].v; }
+        // (those of the innermost namespace the line is in; when it has not that many, those of the one around it, counted
+        // from the start again: what a .proc, a .block or a macro's call has is not seen from outside it. 1.57, measured)
+        if (node.dir === '+') lookedForward = true;
+        for (let i = spaces.length; i >= 0; i--) {
+          const k = anonKey(spaces.slice(0, i), node.dir), now = anon.get(k), v = node.dir === '-' ? now?.[now.length - node.n] : anonPrev.get(k)?.[(now?.length ?? 0) + node.n - 1];
+          // (NaN: one that was skipped)
+          if (v != null && !Number.isNaN(v)) return v;
+        }
         unresolved.push(node.dir.repeat(node.n)); return null;
       }
       case 'mem': {
@@ -828,8 +863,8 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
     cpu = cpu0; dpage = 0; databank = 0; longaccu = false; longindex = false; autosize = false; rng = [...SEED]; cpusUsed.length = 0; warnings.length = 0;
     if (cpu0 !== '6502' && cpu0 !== '6502i') { cpusUsed.push(cpu0); if (final) warnings.push({ file: entryPath, line: 0, msg: `${cpuNote(cpu0)} (the arguments ask for it)` }); }
     if (opts.cpu && !tassCpu(opts.cpu) && final) E(`unknown processor '${opts.cpu}' (the arguments)`);
-    missing = false; first = -1; spaces = []; scope = '';
-    anonPrev = anon; anon = []; gPrev = gNow; gNow = new Map(); longJmps = [];
+    missing = false; first = -1; spaces = []; scope = ''; owners = [];
+    anonPrev = anon; anon = new Map(); gPrev = gNow; gNow = new Map(); longJmps = [];
     let changed = false;
     const defs = new Set<string>();
     defsNow = defs;
@@ -848,6 +883,8 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
     const defineVar = (name: string, v: Value) => define(name, v, curStmt ?? stmts[0], true);
     // .if: whether each level is on, whether a branch of it was taken, and whether the level around it is on
     const cond: { on: boolean; taken: boolean; outer: boolean; sw?: Value }[] = [];
+    /** over the lines an .if that is off skips (null: the last line was not skipped) */
+    let offSkip: ReturnType<typeof skipper> | null = null;
     const active = () => cond.every(c => c.on);
     const report = (st: Stmt) => { if (unresolved.length) { missing = true; if (final) for (const u of new Set(unresolved)) E(`not defined symbol '${u}'`, st); } unresolved = []; };
 
@@ -868,20 +905,20 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
     const runCall = (def: TMacro, args: string, st: Stmt) => {
       if (calls.length >= 100) throw new Error(`macros called ${calls.length} deep at ${def.name}: does it call itself without end?`);
       const list = expand(def, args);
-      const wasSpaces = spaces, wasScope = scope;
+      const wasSpaces = spaces, wasScope = scope, wasOwners = owners;
       const scoped = def.kind !== 'segment';
-      if (scoped) spaces = [...spaces, st.label && st.label !== '+' && st.label !== '-' ? st.label : `#m${callNo++}`];
+      if (scoped) enter(st.label && st.label !== '+' && st.label !== '-' ? st.label : `#m${callNo++}`);
       if (def.kind === 'union') aggs.push({ kind: 'union', start: pc, max: 0 });
       calls.push({ name: def.name, st });
-      try { runList(list); } finally { calls.pop(); if (def.kind === 'union') endUnion(); if (scoped) { spaces = wasSpaces; scope = wasScope; } }
+      try { runList(list); } finally { calls.pop(); if (def.kind === 'union') endUnion(); if (scoped) { spaces = wasSpaces; scope = wasScope; owners = wasOwners; } }
     };
 
     // ---- functions: each call a block of its own under the top level, its parameters variables in it ----
     let fnNo = 0;
     callFn = (f, args, st) => {
       if (calls.length >= 100) throw new Error(`functions called ${calls.length} deep at ${f.name}: does it call itself without end?`);
-      const wasSpaces = spaces, wasScope = scope, wasStmt = curStmt, wasUnresolved = unresolved;
-      spaces = [`#f${fnNo++}`]; unresolved = [];
+      const wasSpaces = spaces, wasScope = scope, wasOwners = owners, wasStmt = curStmt, wasUnresolved = unresolved;
+      spaces = [`#f${fnNo++}`]; scope = ''; unresolved = [];
       calls.push({ name: `${f.name}()`, st: st ?? wasStmt ?? f.st });
       try {
         const fixed = f.params.filter(x => !x.rest), rest = f.params.find(x => x.rest);
@@ -898,7 +935,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
         if (parts.some(x => x == null)) return null;
         return parts.length === 1 ? parts[0] : parts;
       } finally {
-        calls.pop(); spaces = wasSpaces; scope = wasScope; curStmt = wasStmt;
+        calls.pop(); spaces = wasSpaces; scope = wasScope; owners = wasOwners; curStmt = wasStmt;
         unresolved = wasUnresolved.concat(unresolved);
       }
     };
@@ -946,16 +983,20 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
       const end = j < list.length ? j : -1; m.set(i, end); return end;
     };
     const runLoop = (b: boolean, kind: string, head: string, body: readonly Stmt[], st: Stmt): Space[] => {
-      const scopes: Space[] = [];
+      const scopes: Space[] = [], before = rounds;
+      try { return runRounds(b, kind, head, body, st, scopes); }
+      finally { if (rounds === before) { const skip = skipper(); for (const x of body) if (skip(x) && counted(x.label)) addAnon(x.label, NaN); } }
+    };
+    const runRounds = (b: boolean, kind: string, head: string, body: readonly Stmt[], st: Stmt, scopes: Space[]): Space[] => {
       /** a round of the loop: false when it .breaks */
       const round = (): boolean => {
         if (++rounds > 100_000) { stuck = true; throw new Error(`.${kind} went round 100000 times: does its condition ever turn false?`); }
-        const wasSpaces = spaces, wasScope = scope, depth = cond.length;
-        if (b) { const name = `#l${loopNo++}`; scopes.push({ space: keyIn(spaces, name), v: pc }); spaces = [...spaces, name]; }
+        const wasSpaces = spaces, wasScope = scope, wasOwners = owners, depth = cond.length;
+        if (b) { const name = `#l${loopNo++}`; scopes.push({ space: keyIn(spaces, name), v: pc }); enter(name); }
         loops++;
         try { runList(body); }
         catch (err) { if (!(err instanceof LoopSignal)) throw err; cond.length = depth; if (err.kind === 'break') return false; }
-        finally { loops--; if (b) { spaces = wasSpaces; scope = wasScope; } }
+        finally { loops--; if (b) { spaces = wasSpaces; scope = wasScope; owners = wasOwners; } }
         if (cond.length !== depth) { E(`an .if in the .${kind} is not closed in it`, st); cond.length = depth; }
         return true;
       };
@@ -1032,7 +1073,9 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
           report(st);
           continue;
         }
-        if (!active()) continue;
+        if (counted(st.label) && s === SKIPPED) { addAnon(st.label, NaN); continue; }
+        if (!active()) { if ((offSkip ??= skipper())(st) && counted(st.label)) addAnon(st.label, NaN); continue; }
+        offSkip = null;
         const inUnion = aggs[aggs.length - 1];
         if (inUnion?.kind === 'union' && !/^\.(ends|endstruct|endu|endunion)\b/.test(s)) { inUnion.max = Math.max(inUnion.max, pc - inUnion.start); pc = inUnion.start; }
         // (a macro's lines are the call's: the program counter at a line is the line's own only)
@@ -1041,7 +1084,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
         // a function called as an instruction: its lines; a label before it gets its result (the address when none)
         if (fcall) {
           const args = fcall.args.trim() ? splitTop(fcall.args, ',').map(argOf) : [];
-          if (st.label === '+' || st.label === '-') anon.push({ dir: st.label, v: pc });
+          if (st.label === '+' || st.label === '-') addAnon(st.label, pc);
           const here = pc, r = args.some(a => a == null) ? null : callFn(fcall.def, args, st);
           if (st.label && st.label !== '+' && st.label !== '-') {
             const local = st.label.startsWith('_') && scope ? `${scope}.${st.label}` : st.label;
@@ -1079,7 +1122,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
         }
         // a label: an anonymous one, `name = value`, `name := value`, a namespace, or the address here; one that
         // starts with _ is local to the code label before it (`loop._x`); one before a .macro's call names its block
-        if (st.label === '+' || st.label === '-') anon.push({ dir: st.label, v: pc });
+        if (st.label === '+' || st.label === '-') addAnon(st.label, pc);
         else if (st.label) {
           const local = st.label.startsWith('_') && scope ? `${scope}.${st.label}` : st.label;
           if ((m = s.match(/^(:?)=(?!=)\s*(.+)$/))) { const v = ev(P(m[2])); if (v != null) define(local, v, st, m[1] === ':'); report(st); continue; }
@@ -1090,11 +1133,11 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
           if (/^\.(namespace|block|proc)\b/.test(s) || (call && call.def.kind !== 'segment')) {
             define(st.label, { space: keyIn(spaces, st.label), ...(/^\.namespace\b/.test(s) ? {} : { v: pc }) } as Space, st);
             if (call) { runCall(call.def, call.args, st); continue; }
-            spaces = [...spaces, st.label];
+            enter(st.label);
             continue;
           }
           // (a b-loop's label is the list of its rounds' blocks, set when it ends)
-          if (!/^\.b(for|rept|while)\b/.test(s)) { define(local, pc, st); if (!st.label.startsWith('_')) scope = st.label; }
+          if (!/^\.b(for|rept|while)\b/.test(s)) { define(local, pc, st); if (!st.label.startsWith('_') && (call || !/^[.*\u0001]/.test(s))) scope = st.label; }
         }
         if (call) { runCall(call.def, call.args, st); continue; }
         if ((m = s.match(/^\.(dstruct|dunion)\s+([A-Za-z_]\w*)/))) { E(`not defined symbol '${m[2]}' (no .${m[1] === 'dstruct' ? 'struct' : 'union'} of that name)`, st); continue; }
@@ -1111,11 +1154,11 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
         }
         // a named structure or union where it is defined: its fields compiled at 0, written nowhere (nn_s.x is an offset)
         if ((m = s.match(/^\u0001(struct|union) ([A-Za-z_]\w*)$/))) {
-          const def = macros.get(m[2])!, was = { pc, off, spaces, scope };
+          const def = macros.get(m[2])!, was = { pc, off, spaces, scope, owners };
           define(m[2], { space: keyIn(spaces, m[2]), v: 0 } as Space, st);
-          virt.push({ pc, off }); pc = 0; spaces = [...spaces, m[2]];
+          virt.push({ pc, off }); pc = 0; enter(m[2]);
           if (def.kind === 'union') aggs.push({ kind: 'union', start: 0, max: 0 });
-          try { runList(expand(def, '')); } finally { if (def.kind === 'union') endUnion(); virt.pop(); pc = was.pc; off = was.off; spaces = was.spaces; scope = was.scope; }
+          try { runList(expand(def, '')); } finally { if (def.kind === 'union') endUnion(); virt.pop(); pc = was.pc; off = was.off; spaces = was.spaces; scope = was.scope; owners = was.owners; }
           continue;
         }
         // a loop: its lines up to its end, again and again
@@ -1162,8 +1205,8 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
           pc = top.pc; off = top.off;
           continue;
         }
-        if (/^\.(endnamespace|endn|bend|endblock|pend|endproc)$/.test(s)) { if (!spaces.length) E(`${s} without .namespace`, st); else spaces = spaces.slice(0, -1); continue; }
-        if (/^\.(namespace|block|proc)$/.test(s)) { spaces = [...spaces, `#${st.line}`]; continue; }
+        if (/^\.(endnamespace|endn|bend|endblock|pend|endproc)$/.test(s)) { if (!spaces.length) E(`${s} without .namespace`, st); else leave(); continue; }
+        if (/^\.(namespace|block|proc)$/.test(s)) { enter(`#${st.line}`); continue; }
         // .with ns … .endwith: its names without the prefix
         if ((m = s.match(/^\.with\s+(.+)$/))) { const v = ev(P(m[1])); report(st); if (isSpace(v)) withs.push(v.space.split('.')); else { withs.push([]); if (final) E(`${m[1]} is not a namespace`, st); } continue; }
         if (/^\.endwith$/.test(s)) { if (!withs.pop()) E('.endwith without .with', st); continue; }
@@ -1240,7 +1283,7 @@ export function assembleTass(vfs: Vfs, entryPath: string, opts: AssembleOptions 
         // a namespace opened again by its name (`.namespace bank03`: a bank's next chip)
         if ((m = s.match(/^\.namespace\s+(.+)$/))) {
           const v = ev(P(m[1])); report(st);
-          if (isSpace(v)) spaces = v.space.split('.'); else if (final) E(`${m[1]} is not a namespace`, st);
+          if (isSpace(v)) { enter(''); spaces = v.space.split('.'); } else if (final) E(`${m[1]} is not a namespace`, st);
           continue;
         }
         // (inside .logical the program counter moves and the bytes with it, as in 64tass: `off` stays)

@@ -16,6 +16,8 @@
   /* bookmark colours (BOOKMARK_COLORS in core; NOTES.html has the same) */
   --bm-amber: #e5a83b; --bm-orange: #f07c45; --bm-red: #f05454; --bm-pink: #ef72c0; --bm-violet: #a98bff; --bm-blue: #5fa3ff; --bm-teal: #3cc9bd; --bm-green: #6cc65a;
   --syn-mn: #8cb4ff; --syn-ill: #ff9b73; --syn-dir: #c49bff; --syn-label: #f0c674; --syn-hw: #4fd1c0; --syn-kw: #ff8ccb; --syn-num: #e4a76a; --syn-str: #9dd28a; --syn-comment: #6f6d88; --syn-basic: #a197ff;
+  /* the scope trace's lines: a jump back (a loop), a jump ahead */
+  --trace-back: #f2a154; --trace-ahead: #58aaff;
   --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --font-pixel: "Silkscreen", "JetBrains Mono", monospace;
@@ -31,6 +33,7 @@
     --ok: #18864f; --warn: #a86a00; --err: #c8372f; --hint: #2f6fd0; --live: #b4540c; --rev: #0d7d71; --rev-hi: #0a6158; --rev-ink: #ffffff; --asm: #c4511a; --song: #6d48d6;
     --g-code: #2a78d6; --g-gfx: #eb6834; --g-music: #1baf7a; --g-table: #eda100; --g-text: #e87ba4; --g-basic: #4a3aa7; --g-data: #aaa8b9; --g-fill: #dcdae4; --g-reloc: #1d8f9e;
     --bm-amber: #a86a00; --bm-orange: #c4511a; --bm-red: #c8372f; --bm-pink: #c02a7a; --bm-violet: #6d48d6; --bm-blue: #2f6fd0; --bm-teal: #0d7d71; --bm-green: #3a8a1e;
+    --trace-back: #bf5600; --trace-ahead: #1f6fd6;
     --syn-mn: #2356c4; --syn-ill: #c2410c; --syn-dir: #7c3aed; --syn-label: #946200; --syn-hw: #0d7d71; --syn-kw: #be185d; --syn-num: #b45309; --syn-str: #3b7a1e; --syn-comment: #8a879f; --syn-basic: #4a3aa7;
   }
 }
@@ -44,5 +47,6 @@
   --ok: #18864f; --warn: #a86a00; --err: #c8372f; --hint: #2f6fd0; --live: #b4540c; --rev: #0d7d71; --rev-hi: #0a6158; --rev-ink: #ffffff; --asm: #c4511a; --song: #6d48d6;
   --g-code: #2a78d6; --g-gfx: #eb6834; --g-music: #1baf7a; --g-table: #eda100; --g-text: #e87ba4; --g-basic: #4a3aa7; --g-data: #aaa8b9; --g-fill: #dcdae4; --g-reloc: #1d8f9e;
   --bm-amber: #a86a00; --bm-orange: #c4511a; --bm-red: #c8372f; --bm-pink: #c02a7a; --bm-violet: #6d48d6; --bm-blue: #2f6fd0; --bm-teal: #0d7d71; --bm-green: #3a8a1e;
+  --trace-back: #bf5600; --trace-ahead: #1f6fd6;
   --syn-mn: #2356c4; --syn-ill: #c2410c; --syn-dir: #7c3aed; --syn-label: #946200; --syn-hw: #0d7d71; --syn-kw: #be185d; --syn-num: #b45309; --syn-str: #3b7a1e; --syn-comment: #8a879f; --syn-basic: #4a3aa7;
 }

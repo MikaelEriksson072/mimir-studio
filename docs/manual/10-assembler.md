@@ -122,7 +122,7 @@ callouts:
 | **Split** | A second editor beside the first. See [The split editor](#the-split-editor). |
 | **Cycles** | Each instruction's 6510 cycles beside its line number. See [Cycles and byte counts](#cycles-and-byte-counts). |
 | **Graphs** | Graphs of data lines above them. See [Graphs of data](#graphs-of-data). |
-| **Format assist** | On or off; its arrow lays out the source now and opens the rules. See [Format assist](#format-assist). |
+| **Format assist** | On or off; its arrow shows [where jumps go](#where-jumps-go-scope-trace), moves [loops a step in](#loops-a-step-further-in), lays out the source now and opens the rules. See [Format assist](#format-assist). |
 | **Insert block** | A block at the caret. See [Insert block](#insert-block). |
 | **Screen editor** | Draw a C64 text screen. See [the screen editor](11-screen-editor.md). |
 | **C64 screen** | A C64 screen beside the code: what the program prints and draws while it runs in Mimir. |
@@ -371,6 +371,79 @@ laid out by the rules as they stand:
 | **Instructions** | **Lower case** or **As typed** (both assemblers refuse `LDA` in capitals as Mimir runs them). |
 | **Hex digits** | **As typed**, `$d020` or `$D020`. |
 | **Values of a row** | The commas of `.byte`, `.word` and `.fill`: **As typed**, `$01,$02` or `$01, $02`. |
+
+Two more switches of format assist, for seeing how the code runs, are off at first. Each works on its own, also with
+**Lay out each line as I leave it** off.
+
+#### Where jumps go (scope trace)
+
+The scope trace draws a line beside the code from each branch and `jmp` to the label it goes to, with an arrow at the
+label. You see at a glance what a `beq` skips and where a loop begins.
+
+<!-- shot: asm-scope-trace
+setup: a folder with one Kick Assembler source (a loop in a loop, a branch ahead, jmp *) opened as a project; the scope
+trace and the loops switched on; the caret on the inner loop's bpl
+area: the editor
+callouts:
+1. the outer loop's line
+2. the inner loop's line, lit
+3. the line of the branch ahead
+4. the jump to itself
+5. the inner loop's code, two steps in
+-->
+![The editor with the scope trace on: orange lines back from the branches of a loop in a loop, the one at the caret lit, a blue line ahead to a label, and the loops' code a step further in](images/asm-scope-trace.png)
+
+1. **Back to a label above** — orange: a loop. The shortest lines are nearest the code, so a loop in a loop is drawn
+   within its line.
+2. **The jump the caret is on** — its line is stronger, and the label's name is marked at both ends.
+3. **Ahead to a label below** — blue: code that is skipped.
+4. **To itself** — `jmp *`.
+5. **The code in a loop a step further in** — the other switch, [below](#loops-a-step-further-in).
+
+- **Turn it on** with **Scope trace** in the menu on the **Format assist** button's arrow, in the palette, or in
+  **Settings → Format assist → Show where jumps go (scope trace)**. The 6510 scripts of the Scripts tab have it too.
+- With the caret on a label, the lines of all jumps to it are lit. Inside a loop, the line of the loop round the caret
+  is a little stronger than the others.
+- Point at a line to read what goes where. Click it to go to the label; click it again, or click at the label, to go
+  back to the jump.
+- A jump of more than 100 lines has only a short dotted mark at each end. The whole line is drawn when the caret is on
+  the jump or its label, or when you point at the mark.
+- When one end of a lit line is out of sight, its line number is shown at the edge (`↑ 51`). Click the number to go
+  there.
+- A jump into another file ends in a dot. Click it to open that file at the label.
+- Jumps are read from the text as you type, also while the program does not assemble. Labels are found as your
+  assembler finds them: `!loop-` and names in scopes in Kick Assembler, `-`, `+` and `_local` in 64tass. What the text
+  does not say (`bne *-3`, a label of another file) is taken from the last time the program assembled.
+- `jsr` has no line, nor has `jmp ($fffe)` or a jump to an address that is not in your source.
+
+Only what you see changes: nothing is written in the source.
+
+#### Loops a step further in
+
+With this on, the code between a label and the branch back to it stands one step further in, and a loop in a loop two
+steps. The label and the branch stay where they are:
+
+```
+col:        lda text,x
+            sta $0400,x
+            dex
+        bpl col
+        rts
+```
+
+- **Turn it on** with **Loops** in the menu on the **Format assist** button's arrow, in the palette, or in **Settings →
+  Format assist → The code in a loop a step further in**. The step is the one of **Inside a block**, or 4 columns when
+  blocks are not indented.
+- The code goes in when you leave the line with the branch, and out again when you take away the branch or the label.
+  A line you add in the loop starts where the loop's code is, and one you move or copy into a loop, or out of it, takes
+  the steps of its new place. Each move is an undo step of its own.
+- This is white space written in the file, as the rest of format assist's layout is; the program is the same. A line
+  with tabs keeps them.
+- When you switch it, the source you see follows at once (`Ctrl+Z` takes it back). Other files stay as they are until
+  you change a loop in them or lay them out with `Shift+Alt+F`.
+- A loop is the code from a label to the last branch or `jmp` back to it, when the code runs on all the way between. A
+  branch back to a routine far above, past an `rts`, makes no loop.
+- A line you have put at a column of your own is left there.
 
 ### Comments
 

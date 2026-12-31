@@ -126,6 +126,9 @@ interface UiState {
   formatAssist: boolean;
   /** the rules a source is laid out by (Settings → Format assist) */
   asmFormat: AsmFormatRules;
+  /** format assist's scope trace: a line beside a source's code from each branch and JMP to where it goes (Settings →
+   *  Format assist, the Format button's menu) */
+  scopeTrace: boolean;
   /** the colours of the code: the listing's, the .asm source's and the editors' (Settings → Code colours, lib/codecolors.ts) */
   codeColors: CodeColors;
   /** comment blocks (spec 10.7, Kommentarsblock): the user's own templates, their name for the fields that take it, the
@@ -178,7 +181,7 @@ function libFoldedAtStart(): boolean {
   return store.get<unknown>('kr.tab', 'listing') === 'library' && store.get<unknown>('kr.sidePanel', true) === false;
 }
 
-const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'trkKeys', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'codeColors', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'codeLibDock', 'codeLibPart', 'scriptsDock', 'scriptsPart', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
+const PERSIST = ['theme', 'tab', 'sidePanel', 'panelOpen', 'inspector', 'trkKeys', 'welcome', 'heatFit', 'gutter', 'cycles', 'offsets', 'textCols', 'gfxPictures', 'dataGraphs', 'autoUnpack', 'followQuicksave', 'startScreen', 'overview', 'diskLook', 'libFolded', 'autoMerge', 'learnRoutines', 'asmSuggest', 'formatAssist', 'asmFormat', 'scopeTrace', 'codeColors', 'commentBlocks', 'quickPack', 'newProjectGit', 'runIn', 'codeLibDock', 'codeLibPart', 'scriptsDock', 'scriptsPart', 'bmColors', 'gfx', 'mon', 'sizes'] as const;
 
 export const useUi = create<UiState>((set) => ({
   theme: store.get<Theme>('kr.theme', 'dark'),
@@ -209,6 +212,7 @@ export const useUi = create<UiState>((set) => ({
   asmSuggest: store.get<unknown>('kr.asmSuggest', true) !== false,
   formatAssist: store.get<unknown>('kr.formatAssist', false) === true,
   asmFormat: asmFormatRules(store.get<unknown>('kr.asmFormat', null)),
+  scopeTrace: store.get<unknown>('kr.scopeTrace', false) === true,
   codeColors: codeColorsOf(store.get<unknown>('kr.codeColors', null)),
   commentBlocks: commentPrefs(store.get<unknown>('kr.commentBlocks', null)),
   quickPack: { ...DEFAULT_PACK, ...store.get<Partial<PackPrefs>>('kr.quickPack', {}) },

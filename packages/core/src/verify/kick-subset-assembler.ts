@@ -24,7 +24,8 @@ import { moreSidsOf, parsePsid } from '../c64/psid';
 import { h4 } from '../util/hex';
 import { KICK_DISK_TYPES, kickBytes, kickD64, type KickDiskFile, type KickDiskFormat } from './kick-d64';
 
-interface Stmt { file: string; line: number; src?: string; label?: string; body: string }
+/** a statement of the code; `n`: its number in the order they stand in the source, imported files where they are imported */
+interface Stmt { file: string; line: number; n: number; src?: string; label?: string; body: string }
 
 type Tok = { t: 'n'; v: number } | { t: 's'; v: string } | { t: 'c'; v: string } | { t: 'id'; v: string } | { t: 'op'; v: string } | { t: 'ml'; name: string; dir: '+' | '-'; n: number };
 type Node =
@@ -213,8 +214,11 @@ type Tree =
   | { k: 'blk'; id: number; st: Stmt; kind: 'scope' | 'pseudopc' | 'if' | 'for' | 'while' | 'disk'; head: string; body: Tree[]; els?: Tree[] };
 
 /** where names are looked up: a block's own variables and labels, then the blocks around it (a named one's labels are
- *  also `name.label` in `home`, else in the parent) */
-interface Scope { key: string; vars: Map<string, Value>; parent: Scope | null; name?: string; home?: Scope }
+ *  also `name.label` in `home`, else in the parent). `from`: a macro's, the number of the statement that defines it:
+ *  its `!-` and `!+` go on from there outside it, not from where it is called */
+interface Scope { key: string; vars: Map<string, Value>; parent: Scope | null; name?: string; home?: Scope; from?: number }
+/** the multi-labels of one name in one scope: their statements' numbers in the order they stand, and their addresses */
+interface MultiLabels { n: number[]; v: number[] }
 
 /** a macro, function or pseudo command the code defines */
 interface Def { kind: 'macro' | 'function' | 'pseudocommand'; name: string; params: string[]; body: Tree[]; st: Stmt }
@@ -293,7 +297,7 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
       if (!s) return;
       const pp = s.match(/^#(define|undef|if|elif|else|endif)\b\s*(.*)$/);
       if (pp) {
-        const top = cond[cond.length - 1], at: Stmt = { file: path, line: i + 1, src: s, body: '' };
+        const top = cond[cond.length - 1], at: Stmt = { file: path, line: i + 1, n: stmts.length, src: s, body: '' };
         switch (pp[1]) {
           case 'if': { const outer = on(), v = outer && test(pp[2]); cond.push({ active: v, taken: v, outer }); break; }
           case 'elif': if (!top) E('#elif without #if', at); else { const v = top.outer && !top.taken && test(pp[2]); top.active = v; top.taken ||= v; } break;
@@ -306,9 +310,9 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
       if (!on()) return;
       if (/^#importonce\b/.test(s)) { if ((loads.get(path) ?? 0) > 1) skip = true; return; }
       const imp = s.match(/^(?:([A-Za-z_][A-Za-z0-9_]*)\s*:\s*)?#import\s+"([^"]+)"/);
-      if (imp) { if (imp[1]) stmts.push({ file: path, line: i + 1, label: imp[1], body: '' }); loadFile(importPath(vfs, path, imp[2]), depth + 1); return; }
+      if (imp) { if (imp[1]) stmts.push({ file: path, line: i + 1, n: stmts.length, label: imp[1], body: '' }); loadFile(importPath(vfs, path, imp[2]), depth + 1); return; }
       for (let part of braceParts(s)) {
-        const st: Stmt = { file: path, line: i + 1, src: s, body: '' };
+        const st: Stmt = { file: path, line: i + 1, n: stmts.length, src: s, body: '' };
         // a label (`name:`), or a multi-label (`!name:`, `!:`), before the statement
         const m = part.match(/^(![A-Za-z_]\w*|!|[A-Za-z_][A-Za-z0-9_]*)\s*:(?!:)\s*(.*)$/);
         if (m && !/^[A-Za-z_]\w*\s*:\s*=/.test(part)) { st.label = m[1]; part = m[2]; }
@@ -513,8 +517,29 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
   /** the statement being assembled, and the names from outside (`names`) the code used, with the first line using each */
   let curStmt: Stmt | null = null;
   const external = new Map<string, number>();
-  // multi-labels in the order the pass defines them (`!name` as name, `!` as ''), and the last pass's
-  let ml: { name: string; v: number }[] = [], mlPrev: { name: string; v: number }[] = [];
+  // multi-labels by their scope and name (`!name` as name, `!` as ''), as this pass defines them, and the last pass's
+  let ml = new Map<string, MultiLabels>(), mlPrev = new Map<string, MultiLabels>();
+  const mlKey = (s: Scope, name: string) => `${s.key}!${name}`;
+  /** The address of `!name-`, `!name++` … as Kick Assembler finds it (5.25, measured): by where the labels stand in the
+   *  source, those of the scope the statement is in first, then on with the count in the scopes around it. What a
+   *  macro's, a `{ }`'s, an .if's or a .for round's own scope has is not seen from outside it. */
+  const multiLabel = (name: string, dir: '+' | '-', count: number, s: Scope): number | null => {
+    let left = count, at = curStmt?.n ?? 0, outside = false;
+    for (let x: Scope | null = s; x; x = x.parent) {
+      const now = ml.get(mlKey(x, name)), was = mlPrev.get(mlKey(x, name));
+      // (behind the statement: those this pass has defined; ahead of it, or outside the macro it is in: the last pass's)
+      const all = dir === '-' && !outside ? now : was ?? now;
+      if (all) {
+        let k = 0;
+        while (k < all.n.length && all.n[k] <= at) k++;
+        const i = dir === '-' ? k - left : k + left - 1;
+        if (i >= 0 && i < all.n.length) { const j = now ? now.n.indexOf(all.n[i]) : -1; return j >= 0 ? now!.v[j] : all.v[i]; }
+        left -= dir === '-' ? k : all.n.length - k;
+      }
+      if (x.from != null) { at = x.from; outside = true; }
+    }
+    return null;
+  };
   const root: Scope = { key: '', vars: new Map(), parent: null };
   let cur: Scope = root;
   /** where a label of scope `s` is kept: a label of the outermost scope under its plain name */
@@ -545,13 +570,8 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
         unresolved.push(node.v); return null;
       }
       case 'ml': {
-        if (node.dir === '-') {
-          let left = node.n;
-          for (let i = ml.length - 1; i >= 0; i--) if (ml[i].name === node.name && !--left) return ml[i].v;
-        } else {
-          let left = node.n;
-          for (let i = ml.length; i < mlPrev.length; i++) if (mlPrev[i].name === node.name && !--left) return mlPrev[i].v;
-        }
+        const v = multiLabel(node.name, node.dir, node.n, s);
+        if (v != null) return v;
         unresolved.push(`!${node.name}${node.dir.repeat(node.n)}`); return null;
       }
       case 'mem': {
@@ -780,7 +800,7 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
     mem = seg.mem; written = seg.written; blocks = seg.blocks; lines = lines0; starts = starts0; ops = ops0; fileOf = fileOf0;
     pc = opts.pc ?? 0; off = 0; outer = []; enc = 'screencode_mixed'; unresolved = []; first = -1;
     calls = []; inFunc = 0; emitted = 0;
-    mlPrev = ml; ml = [];
+    mlPrev = ml; ml = new Map();
     root.vars.clear(); cur = root;
     let changed = false;
     const define = (name: string, v: Value, st: Stmt, s: Scope = cur) => {
@@ -803,7 +823,7 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
     const invoke = (def: Def, args: Value[], st: Stmt) => {
       deep(def.name);
       const was = cur, named = st.label && st.label[0] !== '!' ? st.label : undefined;
-      cur = { key: `${was.key}>${callKey(st)}`, vars: new Map(def.params.map((p, i) => [p, args[i]])), parent: root, ...(named ? { name: named, home: was } : {}) };
+      cur = { key: `${was.key}>${callKey(st)}`, vars: new Map(def.params.map((p, i) => [p, args[i]])), parent: root, from: def.st.n, ...(named ? { name: named, home: was } : {}) };
       calls.push({ name: def.kind === 'macro' ? `${def.name}()` : def.name, st });
       try { run(def.body); } finally { cur = was; calls.pop(); }
     };
@@ -898,7 +918,13 @@ export function assemble(vfs: Vfs, entryPath: string, opts: AssembleOptions = {}
     const defs = new Set<string>();
     const label = (st: Stmt) => {
       if (!st.label) return;
-      if (st.label[0] === '!') { ml.push({ name: st.label.slice(1), v: pc }); return; }
+      if (st.label[0] === '!') {
+        const k = mlKey(cur, st.label.slice(1));
+        let l = ml.get(k);
+        if (!l) ml.set(k, l = { n: [], v: [] });
+        l.n.push(st.n); l.v.push(pc);
+        return;
+      }
       const k = keyOf(cur, st.label);
       if (defs.has(k)) E(`label "${st.label}" defined twice`, st);
       defs.add(k); define(st.label, pc, st);

@@ -406,6 +406,56 @@ export const SHOTS: Shot[] = [
     ],
   },
   {
+    name: 'asm-scope-trace',
+    start: 'start',
+    size: [1240, 660],
+    storage: { 'kr.scopeTrace': 'true', 'kr.formatAssist': 'true', 'kr.asmFormat': JSON.stringify({ loops: true }), 'kr.bottomPanel': 'false' },
+    setup: async ctx => {
+      const { page } = ctx, dir = join(ctx.work, 'my-intro');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'main.asm'), [
+        '// the logo, a row at a time from the bottom',
+        'BasicUpstart2(start)',
+        '',
+        'start:  ldy #6',
+        'row:        ldx #39',
+        'col:            lda logo,x              // a character',
+        '                beq empty',
+        '                sta $0400,x',
+        '                lda #14',
+        '                sta $d800,x',
+        'empty:          dex',
+        '            bpl col',
+        '            jsr up',
+        '            dey',
+        '        bpl row',
+        '        jmp *',
+        '',
+        'up:     rts',
+        'logo:   .fill 40, 160',
+        '',
+      ].join('\n'));
+      await button(page, 'Assembler…').click();
+      await stubDialogs(ctx.app, { open: [dir] });
+      await button(page, 'Open folder…').click();
+      await ready(page);
+      await page.locator('.scr-editor .view-line', { hasText: 'bpl col' }).click();
+      await page.keyboard.press('End');
+      await until(async () => await page.locator('.asm-trace g.lit').count() === 1, 10_000);
+      await page.waitForTimeout(400);
+      await maskPaths(ctx);
+    },
+    area: page => page.locator('.scr-editor').first(),
+    pad: 0,
+    callouts: [
+      { at: page => page.locator('.asm-trace g[data-from="15"] path').first(), place: 'left', bare: true },
+      { at: page => page.locator('.scr-editor .asm-trace-mark').last(), place: 'right' },
+      { at: page => page.locator('.asm-trace g[data-from="7"] path').first(), place: 'center', bare: true },
+      { at: page => page.locator('.asm-trace g.self path').first(), place: 'left', bare: true },
+      { at: page => page.locator('.scr-editor .view-line', { hasText: 'sta $d800,x' }).locator('> span'), place: 'right', bare: true },
+    ],
+  },
+  {
     name: 'asm-pictures',
     size: [1240, 880],
     setup: async ctx => {

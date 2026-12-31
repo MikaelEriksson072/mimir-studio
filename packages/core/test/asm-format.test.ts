@@ -1,7 +1,9 @@
 /* Format assist (spec 10.7): an Assembler source's lines laid out by the user's rules. */
 import { describe, expect, it } from 'vitest';
 import { asmFormat, asmFormatRules, asmFormatText, asmLineStatement, DEFAULT_ASM_FORMAT, type AsmFormatRules } from '../src/asm-format';
+import { asmLoopMoves, asmLoopSpans, type AsmLoopSpan } from '../src/asm-loop-moves';
 import { asmTemplate } from '../src/asm-project';
+import { ASM_TEMPLATES, asmTemplateText } from '../src/asm-templates';
 import { assembleIn } from '../src/code-lang';
 
 const rules = (r: Partial<AsmFormatRules> = {}): AsmFormatRules => ({ ...DEFAULT_ASM_FORMAT, ...r });
@@ -229,9 +231,314 @@ tbl     .byte 1,2
   });
 });
 
+/** a source with these lines in place of those they are for */
+const put = (text: string, ch: readonly { line: number; text: string[] }[]) => { const l = text.split('\n'); for (const c of [...ch].reverse()) l.splice(c.line - 1, 1, ...c.text); return l.join('\n'); };
+/** code at 4, comments at 24, the code of loops a step in */
+const LOOPS: Partial<AsmFormatRules> = { code: 4, comment: 24, loops: true };
+
+describe('format assist: the code of a loop a step further in', () => {
+  it('from the label to the branch back to it; what is around it stays, the comments at their column', () => {
+    expect(fmt(src(`
+ldx #0
+loop:
+lda text,x // a letter
+sta $0400,x
+inx
+cpx #40
+bne loop // round
+rts
+`), LOOPS)).toBe(src(`
+    ldx #0
+loop:
+        lda text,x      // a letter
+        sta $0400,x
+        inx
+        cpx #40
+    bne loop            // round
+    rts
+`));
+  });
+
+  it('a label with code on its line, and loops within loops', () => {
+    expect(fmt(src(`
+ldy #7
+!row: ldx #39
+!: sta $0400,x
+dex
+bpl !-
+dey
+bne !row-
+!: jmp !-
+`), LOOPS)).toBe(src(`
+    ldy #7
+!row:   ldx #39
+!:          sta $0400,x
+            dex
+        bpl !-
+        dey
+    bne !row-
+!:  jmp !-
+`));
+  });
+
+  it('a block in a loop goes with it, a loop in a block has its own; a brace alone, a label\'s brace', () => {
+    expect(fmt(src(`
+wait: lda $d012
+.if (FAST) {
+ldx #3
+!: dex
+bne !-
+}
+{
+nop
+}
+part: {
+nop
+}
+cmp #100
+bne wait
+`), LOOPS)).toBe(src(`
+wait:   lda $d012
+        .if (FAST) {
+            ldx #3
+        !:      dex
+            bne !-
+        }
+    {
+        nop
+    }
+part: {
+        nop
+}
+        cmp #100
+    bne wait
+`));
+  });
+
+  it('a comment alone on its line goes with the code of the loop it stands over, and stays elsewhere', () => {
+    const typed = src(`
+    // before it
+    ldx #0
+// at the edge
+loop:
+    // a letter
+    lda text,x
+    inx
+
+        // further in: as typed
+    cpx #40
+    // round
+    bne loop
+    // after it
+    rts
+`);
+    expect(fmt(typed, LOOPS)).toBe(src(`
+    // before it
+    ldx #0
+// at the edge
+loop:
+        // a letter
+        lda text,x
+        inx
+
+        // further in: as typed
+        cpx #40
+    // round
+    bne loop
+    // after it
+    rts
+`));
+    // (and out again with the rule off)
+    expect(fmt(fmt(typed, LOOPS), { ...LOOPS, loops: false })).toBe(typed.replace('        // further in: as typed', '    // further in: as typed'));
+    // comments at the code's column by the rules
+    expect(fmt('l:\n// one\ndex\nbne l\n// two', { ...LOOPS, commentLine: 'code' })).toBe('l:\n        // one\n        dex\n    bne l\n    // two');
+  });
+
+  it('steps by the blocks\' step, 4 when that is 0; tabs', () => {
+    const typed = 'l: inx\ndex\nbne l';
+    expect(fmt(typed, { code: 8, nest: 2, loops: true })).toBe('l:        inx\n          dex\n        bne l');
+    expect(fmt(typed, { code: 8, nest: 0, loops: true })).toBe('l:          inx\n            dex\n        bne l');
+    expect(fmt(typed, { code: 8, nest: 8, tabs: true, tabSize: 8, loops: true })).toBe('l:\t\tinx\n\t\tdex\n\tbne l');
+  });
+
+  it('64tass: anonymous labels, a .proc, a loop of the assembler\'s own in it', () => {
+    expect(fmt(src(`
+clear .proc
+ldx #0
+- sta $0400,x
+.rept 2
+inx
+.next
+bne -
+rts
+.pend
+`), LOOPS, '64tass')).toBe(src(`
+clear .proc
+        ldx #0
+    -       sta $0400,x
+            .rept 2
+                inx
+            .next
+        bne -
+        rts
+      .pend
+`));
+  });
+
+  it('is off by default; on the ready-made code of both languages it is settled at once, comes back, and changes no byte', () => {
+    expect(DEFAULT_ASM_FORMAT.loops).toBe(false);
+    let changed = 0;
+    for (const t of ASM_TEMPLATES) for (const lang of ['kickass', '64tass'] as const) {
+      let text: string;
+      // (those that take in a tune or a picture are left)
+      try { text = `${lang === '64tass' ? '        ' : ''}* = $1000\n${asmTemplateText(t.id, lang, {}, null)}`; } catch { continue; }
+      const bytes = (s: string) => { const r = assembleIn(lang, { 'm.asm': s }, 'm.asm'); return [r.errors, Buffer.from(r.prg ?? []).toString('hex')]; };
+      const plain = fmt(text, {}, lang), looped = fmt(text, { loops: true }, lang), tag = `${t.id} ${lang}`;
+      if (looped !== plain) changed++;
+      expect(bytes(looped), tag).toEqual(bytes(text));
+      expect(fmt(looped, { loops: true }, lang), tag).toBe(looped);
+      expect(fmt(looped, {}, lang), tag).toBe(plain);
+      // (and only its loops moved, as the template has its lines)
+      const moves = (s: string, on: boolean) => put(s, asmLoopMoves(s.split('\n'), rules(), lang, { on })), typed = moves(text, true);
+      expect(bytes(typed), tag).toEqual(bytes(text));
+      expect(moves(typed, true), tag).toBe(typed);
+      expect(moves(typed, false).replace(/ +(?=\/\/|;)/g, ' '), tag).toBe(text.replace(/ +(?=\/\/|;)/g, ' '));
+    }
+    expect(changed).toBeGreaterThan(5);
+  });
+
+  it('a line typed after the jump that ends it stands where the code does; one in it a step in', () => {
+    const typed = ['    ldx #0', 'loop:', '    lda text,x', '    inx', '    bne loop', ''];
+    const at = (n: number) => asmFormat(typed, rules(LOOPS), 'kickass', { from: n, to: n, indentAt: n }).indent;
+    expect([2, 3, 4, 5, 6].map(at)).toEqual(['', '        ', '        ', '    ', '    ']);
+    // (only the line asked for changes, with the comments over it)
+    expect(asmFormat(typed, rules(LOOPS), 'kickass', { from: 3, to: 3 }).changes).toEqual([{ line: 3, text: ['        lda text,x'] }]);
+  });
+});
+
+describe('format assist: loops moved in and out where they stand', () => {
+  const moved = (text: string, o: Partial<Parameters<typeof asmLoopMoves>[3]> = {}, r: Partial<AsmFormatRules> = LOOPS, lang: 'kickass' | '64tass' = 'kickass') => put(text, asmLoopMoves(text.split('\n'), rules(r), lang, { on: true, ...o }));
+
+  it('whatever columns the source has: only the code of the loops goes, and back again', () => {
+    const typed = src(`
+  ldx #0
+loop:
+  LDA text , x     // a letter
+  inx
+  cpx #40 // forty
+  bne loop
+  rts
+`);
+    const want = src(`
+  ldx #0
+loop:
+      LDA text , x // a letter
+      inx
+      cpx #40           // forty
+  bne loop
+  rts
+`).replace('cpx #40           // forty', 'cpx #40 // forty');
+    expect(moved(typed)).toBe(want);
+    expect(moved(want)).toBe(want);
+    // (a comment that was pushed along stays where it got to: its old column is not known)
+    expect(moved(want, { on: false }).split('\n').map(l => l.replace(/ +\/\//, ' //'))).toEqual(typed.split('\n').map(l => l.replace(/ +\/\//, ' //')));
+  });
+
+  it('does what the layout does on a source laid out by the rules, both ways', () => {
+    const text = fmt(src(`
+start: ldy #7
+!row: ldx #39 // columns
+!: lda text,x
+.if (X > 2) {
+clc
+adc #1
+}
+// store it
+sta $0400,x // here
+dex
+bpl !-
+name: {
+nop
+}
+dey
+bne !row-
+rts
+text: .byte 1
+`), { ...LOOPS, loops: false });
+    const looped = fmt(text, LOOPS);
+    expect(looped).not.toBe(text);
+    expect(moved(text)).toBe(looped);
+    expect(moved(looped, { on: false })).toBe(text);
+    expect(moved(looped)).toBe(looped);
+    expect(moved(text, { on: false })).toBe(text);
+  });
+
+  it('only the loops asked for, with those that overlap them; not the lines kept', () => {
+    const text = 'a:\n    dex\n    bne a\nb:\n    inx\nc:\n    dey\n    bne c\n    bne b';
+    expect(moved(text, { touch: l => l.from === 1 })).toBe('a:\n        dex\n    bne a\nb:\n    inx\nc:\n    dey\n    bne c\n    bne b');
+    expect(moved(text, { touch: l => l.from === 6 })).toBe('a:\n    dex\n    bne a\nb:\n        inx\nc:\n            dey\n        bne c\n    bne b');
+    expect(moved(text, { keep: n => n === 5 })).toBe('a:\n        dex\n    bne a\nb:\n    inx\nc:\n            dey\n        bne c\n    bne b');
+  });
+
+  it('a loop closed around one that is in already, and one that lost its outer loop', () => {
+    const inner = 'b:\n    inx\nc:\n        dey\n    bne c\n    bne b';
+    expect(moved(inner)).toBe('b:\n        inx\nc:\n            dey\n        bne c\n    bne b');
+    // the outer branch is gone: by where the loops were, its code goes out, the inner one stays in its own
+    const both = 'b:\n        inx\nc:\n            dey\n        bne c\n    bne b', was: AsmLoopSpan[] = asmLoopSpans(both.split('\n'), rules(LOOPS), 'kickass');
+    expect(was).toEqual([{ from: 1, to: 6, col: 4 }, { from: 3, to: 5, col: 4 }]);
+    expect(moved(both.replace('bne b', 'rts'), { gone: [was[0]] })).toBe('b:\n    inx\nc:\n        dey\n    bne c\n    rts');
+    // and no loop at all
+    expect(moved('a:\n        dex\n    rts', { gone: [{ from: 1, to: 3, col: 4 }] })).toBe('a:\n    dex\n    rts');
+    expect(moved('a:\n    dex\n    rts', { gone: [{ from: 1, to: 3, col: 4 }] })).toBe('a:\n    dex\n    rts');
+  });
+
+  it('loops that cross, or of which one begins where another ends, are counted from the jump that ends the last', () => {
+    const cross = 'a:\n    dex\nb:\n    inx\n    bne a\n    iny\n    bne b\n    rts', at = 'a:\n    dex\nb:  bne a\n    iny\n    bne b\n    rts';
+    const crossed = 'a:\n        dex\nb:\n            inx\n        bne a\n        iny\n    bne b\n    rts', met = 'a:\n        dex\nb:      bne a\n        iny\n    bne b\n    rts';
+    for (const [text, want] of [[cross, crossed], [at, met]]) {
+      expect(moved(text)).toBe(want);
+      expect(moved(want)).toBe(want);
+      expect(moved(want, { on: false })).toBe(text);
+    }
+    // (the second is gone, its label taken away: the jump that ends the first goes out, and the code before it stays)
+    const was = asmLoopSpans(crossed.split('\n'), rules(LOOPS), 'kickass');
+    expect(was).toEqual([{ from: 1, to: 5, col: 4 }, { from: 3, to: 7, col: 4 }]);
+    expect(moved(crossed.replace('b:\n', '//\n'), { gone: [was[1]] })).toBe('a:\n        dex\n//\n        inx\n    bne a\n    iny\n    bne b\n    rts');
+    expect(moved(met.replace('b:      ', '        '), { gone: [{ from: 3, to: 5, col: 4 }] })).toBe('a:\n        dex\n    bne a\n    iny\n    bne b\n    rts');
+    // (the first is gone, its jump taken away)
+    expect(moved(crossed.replace('        bne a\n', ''), { gone: [{ ...was[0], to: 5 }] })).toBe('a:\n    dex\nb:\n        inx\n        iny\n    bne b\n    rts');
+  });
+
+  it('a line laid out by hand is left, and a label with code right after it gets room', () => {
+    expect(moved('a:\n  dex\n    inx\n      iny\n    bne a')).toBe('a:\n  dex\n        inx\n      iny\n    bne a');
+    expect(moved('a: dex\n    inx\n    bne a')).toBe('a:      dex\n        inx\n    bne a');
+    expect(moved('averylonglabel: dex\n    inx\n    bne averylonglabel')).toBe('averylonglabel: dex\n        inx\n    bne averylonglabel');
+  });
+
+  it('a line with tabs keeps them, whatever the rules reach the columns with, and comes back as it was', () => {
+    const text = '\tldx #0\na:\tdex\t// why\n\t// over\n\tinx\n\tbne a', spaces = { ...LOOPS, tabSize: 8 };
+    const inn = '\tldx #0\na:\t    dex\t// why\n\t    // over\n\t    inx\n\tbne a';
+    expect(moved(text, {}, spaces)).toBe(inn);
+    expect(moved(inn, { on: false }, spaces)).toBe(text);
+    // (a comment the code reaches is pushed along)
+    expect(moved(text, {}, { ...LOOPS, tabSize: 4 })).toBe('\tldx #0\na:\t\tdex // why\n\t\t// over\n\t\tinx\n\tbne a');
+    // (one with spaces has spaces, or tabs by the rule)
+    expect(moved('a:\n        dex\n        bne a', {}, spaces)).toBe('a:\n            dex\n        bne a');
+    expect(moved('a:\n        dex\n        bne a', {}, { ...spaces, tabs: true })).toBe('a:\n\t    dex\n        bne a');
+  });
+
+  it('comments, block comments and directives at the edge stay', () => {
+    const text = 'a:\n// edge\n    // over\n    dex\n/* one\n    two */\n.const X = 1\n    inx\n#if Y\n    iny\n#endif\n    bne a';
+    expect(moved(text)).toBe('a:\n// edge\n        // over\n        dex\n/* one\n    two */\n.const X = 1\n        inx\n#if Y\n        iny\n#endif\n    bne a');
+    expect(moved(moved(text), { on: false })).toBe(text);
+  });
+});
+
 describe('format assist: the rules as saved', () => {
   it('are made whole', () => {
     expect(asmFormatRules(null)).toEqual(DEFAULT_ASM_FORMAT);
+    expect(asmFormatRules({ loops: true }).loops).toBe(true);
+    expect(asmFormatRules({ loops: 1 }).loops).toBe(false);
     expect(asmFormatRules({ code: 4, label: 'own', comment: 'x', nest: -1, tabs: 1, hex: 'upper' })).toEqual({ ...DEFAULT_ASM_FORMAT, code: 4, label: 'own', hex: 'upper' });
   });
 });

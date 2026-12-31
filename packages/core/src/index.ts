@@ -201,8 +201,11 @@ export { ASM_TEST_LIMIT, asmRoutineAt, asmTestLines, asmTests, runAsmTest, runAs
 export { asmZeroPage, ZERO_PAGE, ZP_OWNER_TEXT, type ZpByte, type ZpMap, type ZpOwner, type ZpUse, type ZpUseLine } from './asm-zp';
 export { asmLint, type AsmLint, type AsmLintKind } from './asm-lint';
 export { asmSuggest, type AsmSuggestion } from './asm-suggest';
-export { asmFormat, asmFormatRules, asmFormatText, asmLineStatement, DEFAULT_ASM_FORMAT, type AsmFormatChange, type AsmFormatRules, type AsmFormatted, type AsmLineStatement } from './asm-format';
+export { asmColumns, asmFormat, asmFormatRules, asmFormatText, asmLineStatement, asmLoopStep, DEFAULT_ASM_FORMAT, type AsmFormatChange, type AsmFormatRules, type AsmFormatted, type AsmLineStatement } from './asm-format';
 export { asmLoopAt, asmLoopClosedAt, asmLoopLeft, type AsmLoop } from './asm-loop';
+export { asmFlowProgram } from './asm-flow-program';
+export { asmLoopMoves, asmLoopRead, asmLoopSpans, type AsmLoopRead, type AsmLoopSpan } from './asm-loop-moves';
+export { asmFlow, asmFlowPlaces, asmInLoop, type AsmFlow, type AsmFlowBlock, type AsmFlowLabel, type AsmFlowLoop, type AsmFlowProgram, type AsmJump } from './asm-flow';
 export { COMMENT_DATE_FORMATS, COMMENT_FIELD_KINDS, COMMENT_LIMITS, COMMENT_TEMPLATES, commentBlockText, commentDate, commentFieldValue, commentLabelAt, commentPrefs, commentTemplate, commentTemplateOwn, commentTitleValue, type CommentBlock, type CommentContext, type CommentDateFormat, type CommentField, type CommentFieldKind, type CommentInput, type CommentPrefs, type CommentRule, type CommentTemplate } from './comment-blocks';
 export { ASM_TEMPLATES, asmStartCall, asmTemplateFile, asmTemplateSid, asmTemplateText, type AsmTemplate, type AsmTemplateFile, type AsmTemplateId, type AsmTemplateNaming, type AsmTemplateSetting, type AsmTemplateInput } from './asm-templates';
 export { isPictureFile, PICTURE_FILE_EXT, PICTURE_TEMPLATES, pictureFileFormat, pictureFileMode, pictureFilesOf, readPictureFile } from './asm-picture-templates';
