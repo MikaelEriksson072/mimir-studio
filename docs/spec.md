@@ -8352,8 +8352,11 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       cykel 55 håller det kvar spritens rad (utsträckt sprite); skrivet i cykel 14 med vippan nollställd görs MC av MC
       och MCBASE (sprite crunch).
     - Varje sprite har sitt skiftregister, som startar där strålens X är spritens, med vippor för X-expansion och
-      multicolour. Lägst nummer med en pixel vinner, och en sprite bakom grafiken ger vika för dess förgrund. X,
-      färgerna, `$D01C`, `$D01D` och `$D01B` gäller som de är i varje cykel.
+      multicolour. Lägst nummer med en pixel vinner, och en sprite bakom grafiken ger vika för dess förgrund.
+      Färgerna gäller från pixlarna i skrivningens egen cykel, X (`$D000-$D010`) från nästa cykels, och `$D01B`,
+      `$D01C` och `$D01D` från den sjunde pixeln i skrivningens cykel (2026-12-31, uppmätt mot VICE med
+      `fixtures/vic-frames/spriteregs.asm`). Tidigare gällde alla i sin egen cykel: The Hat, som visar tre av sina
+      spritar två gånger på en rad med `$D010` skrivet i cykel 13, fick småbitar av dem vid vänsterkanten.
     - En sprite startas en gång för varje hämtning av sina bytes: den väntar på sitt X från sin andra datahämtning
       (och från cykel 57 på raden där den börjar visas). En sprite långt till höger (strålen vid dess X efter cykel
       57) som programmet flyttar åt vänster till nästa rad visas därmed på båda raderna; när alla spritar började
@@ -8408,12 +8411,33 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       som VICE.
     - Inte gjort: en cartridges I/O där den inte driver bussen (VICE ger phi1 även där) läser som förut, oftast 0, och
       Ultimax-lägets tomma områden `$FF`.
+  - **Rasteravbrottet och instruktionen som kvitterar det** (Sindris VIC, 2026-12-31): Sindri kör en hel instruktion
+    och flyttar sedan VIC:en, men en rasterrad som börjar under instruktionen har börjat för det register den läser
+    eller skriver (`Vic.begin`). Jämförelsen med `$D012` görs i radens första cykel, för rad 0 i den andra (i den första
+    läser `$D011/$D012` ännu 311).
+    - En läsning av `$D019` i den cykeln ser flaggan, en skrivning i den nollställer den, och en jämförelserad som skrivs
+      över i den har redan jämförts. Skriven i en rads sista cykel gäller den nya jämförelseraden från nästa rad.
+      `ASL $D019` läser två cykler före sin sista.
+    - 6510:n ser på IRQ-linjen i cykeln före instruktionens sista. Gick linjen låg senast då tas avbrottet efter
+      instruktionen, fast den själv kvitterade det; rutinen läser då flaggan som 0. Det gäller en flagga som nollställs i
+      `$D019` och en bit som släcks i `$D01A` (`C64.irqBy` säger vad som bad om avbrottet).
+    - Uppmätt mot VICE 3.10 (x64sc -default) med `fixtures/vic-frames/rasterack.asm`: LDA, STA och ASL på `$D019`, STA
+      och ASL på `$D01A`, STA och LDA på `$D012`, började i tjugo cykler i följd runt början av rad 100 och av rad 0: 360
+      fall, alla lika (39 skilde innan).
+    - Varför: The Hat (Fairlight och Genesis Project 2026) håller kanten öppen med `$D011` i avbrott och har DEN av. Dess
+      `ASL $D019` började i rad 0:s första cykel och kvitterade nästa avbrott som just kom. Mimir tappade det, bildrutan
+      gick utan skrivningarna till `$D011`, kanten stängdes på rad 251 och öppnades aldrig igen, och alla spritar låg under
+      den: svart efter tegelväggen, och ränder utan text efter ”11 sprites wide scrolls”.
+    - Inte gjort: läsningen i en read-modify-write av CIA-registren räknas ännu i instruktionens sista cykel (inte
+      uppmätt), och en sprite som flyttas medan dess egna bytes hämtas följer inte VICE i varje cykel.
   - **Prövat mot VICE (x64sc 3.10), pixel för pixel**, utan en enda skillnad:
     - användarens program;
     - fyra testprogram i `fixtures/vic-frames` (`test/vicframe.test.ts`): FLD med rasterstaplar, öppnad undre kant med en
       sprite i, radbufferten kvar med teckensetbyten mitt på raden, FLI, och (2026-12-03) `sprites`: åtta spritar
       visade två gånger i bildrutan med andra former, utsträckta med `$D017`, cyklerna de tar från koden, MCM, ECM och
       BMM bytta mitt i rader, och rasteravbrottet för en rad som skrivs till `$D012` medan strålen är på den;
+    - (2026-12-31) `spriteregs` i samma mapp, och The Hat: 16 ögonblick ur VICE mellan 162 och 230 miljoner cykler, tre
+      bildrutor vid vart och ett (33 av de 48 bilderna var lika före ändringarna);
     - de två snapshotscenerna;
     - Breadbin of Horror (The Pumpkins), alla fem sidorna: 135 ögonblick ur VICE (en snapshot var 10–15:e sekund, körd
       2,3 bildrutor vidare i båda och jämförd med VICE:s skärmbild). I de 99 där CPU:n efteråt står på VICE:s

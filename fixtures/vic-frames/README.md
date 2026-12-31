@@ -1,10 +1,10 @@
 # VIC frames drawn cycle by cycle, against VICE
 
-Four programs whose picture depends on what the VIC-II does in each cycle, with the screenshots VICE (x64sc 3.10,
-`-default`) made of them. `packages/core/test/vicframe.test.ts` runs each PRG in Mimir's whole C64 (AsmC64, with VICE's
+Five programs whose picture depends on what the VIC-II does in each cycle, with the screenshots VICE (x64sc 3.10,
+`-default`) made of them, and three that keep what they read in memory, with that memory as VICE left it. `packages/core/test/vicframe.test.ts` runs each PRG in Mimir's whole C64 (AsmC64, with VICE's
 ROMs) and checks that Mimir's C64 screen (`vicFrame`) is the same, pixel for pixel.
 
-The sources are Kick Assembler. Each one's timed part is straight-line code that starts in `stable_code` of the stable
+The sources are Kick Assembler. But for `spriteregs.asm` and `rasterack.asm`, each one's timed part is straight-line code that starts in `stable_code` of the stable
 raster IRQ template (`asm-templates.ts`), on cycle 9 of the line after `STABLE_LINE`. Every write is placed in the
 cycle it was meant for, padded with `nop` and `bit $ea`. No bad line or sprite takes cycles there, except in `fli.asm`
 and `sprites.asm`, where the cycles the VIC takes are part of what is tested.
@@ -40,6 +40,24 @@ and `sprites.asm`, where the cycles the VIC takes are part of what is tested.
   - On line 222 the raster interrupt's line is set to the line the beam is on. The interrupt comes at once and makes
     the border red from where it is taken.
 
+- `spriteregs.asm`: the sprites' registers written in the middle of a line, to see from which of its pixels each counts.
+  The program finds its cycle with the light pen's latch (PB4 driven low) and a slide. The eight sprites take their
+  cycles on every line, which leaves 44 to the timed part.
+  - Lines 101-140: eight sprites of one pixel, at X 56-63 and with their ninth bit at X 312-319. `$d010` is written and
+    written back ten cycles later, a cycle later on each line.
+  - Lines 161-202: a wide pattern with the byte `$3fff` (`$cc`) behind it. `$d01d`, `$d01c` and `$d01b` are turned on, and
+    off seven cycles later, for 14 lines each.
+  - Lines 221-241: `$d000` of a sprite at X 240 moved to where the beam is, and back nine cycles later.
+
+- `rasterack.asm`: the raster interrupt and the instruction that acknowledges it as it comes. It makes no picture: the
+  tables are at `$4000-$4b3f`, and `$4f00` is set when it is done (about 7 seconds); `rasterack.txt` is that memory as
+  VICE left it (`m 4000 4b3f`).
+  - For line 100 and line 0, nine instructions (LDA, STA and ASL on `$d019`, STA and ASL on `$d01a`, STA with three
+    lines and LDA on `$d012`), each begun in twenty cycles in a row round the start of the line.
+  - Eight bytes each: A after it, how many interrupts came, timer A in the first, the low byte of the address it returns
+    to, `$d019` in it and `$d019` a while after; the last two are not used.
+  - It finds its cycle as `spriteregs.asm` does, with DEN off and no sprites, so that no raster interrupt is needed there.
+
 - `collisions.asm`: the sprites' collisions, which make no picture: the program keeps what it reads in tables at
   `$4000-$47ff` and sets `$4f00` when it is done. `collisions.txt` is that memory as VICE left it (`m 4000 47ff` over
   its remote monitor); the test compares the tables.
@@ -72,8 +90,9 @@ java -jar KickAss.jar fld.asm -o fld.prg
 x64sc -config vice.ini -default -console -sounddev dummy +confirmonexit -warp -limitcycles 8000000 -autostartprgmode 1 -autostart fld.prg -exitscreenshot fld.png
 ```
 
-`collisions.txt` and `openbus.txt` were made with VICE started the same way with `-remotemonitor` in place of
-`-limitcycles` and `-exitscreenshot`, and `m 4000 47ff` (`m 4000 41ff`) sent to the monitor once the program was done.
+`collisions.txt`, `openbus.txt` and `rasterack.txt` were made with VICE started the same way with `-remotemonitor` in place
+of `-limitcycles` and `-exitscreenshot`, and `m 4000 47ff` (`m 4000 41ff`, `m 4000 4b3f`) sent to the monitor once the
+program was done.
 
 The screenshots are 384 × 272 PNGs. Their row is the raster line − 16 and their column is X + 8, which is Mimir's
 `VIC_SCREEN`. Their colours are VICE's palette, so the test maps them to the C64's 16 colours.

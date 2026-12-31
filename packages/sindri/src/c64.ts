@@ -150,6 +150,9 @@ export class Vic {
   matched = false;
   /** the last write raised the raster compare's flag (C64.writeIo: the IRQ line goes low the cycle after the write) */
   wroteMatch = false;
+  /** the raster line that begins in the running instruction's cycles has begun for the registers already (begin):
+   *  the end of the line leaves the compare as it is */
+  private begun = false;
   /** the light pen's input is low: CIA 1's PB4 (a program drives it low through PRB and DDRB, or a key of its row
    *  does) and joystick port 1's fire button pull it (C64.lightPenLine) */
   lpLow = false;
@@ -182,7 +185,9 @@ export class Vic {
 
   /** register r as the CPU reads it `at` cycles into the instruction (the raster line may have moved on) */
   read(r: number, at = 0): number {
-    const line = this.lineCycle + at >= CYCLES_PER_LINE ? (this.line === LINES - 1 ? 0 : this.line + 1) : this.line;
+    const c = this.lineCycle + at, now = c >= CYCLES_PER_LINE ? this.lineAfter : this.line;
+    // (the raster counter becomes 0 in the second cycle of line 0: the first still reads 311)
+    const line = now === 0 && c % CYCLES_PER_LINE === 0 ? LINES - 1 : now;
     switch (r) {
       case 0x11: return (this.regs[0x11] & 0x7f) | ((line & 0x100) >> 1);
       case 0x12: return line & 0xff;
@@ -234,12 +239,12 @@ export class Vic {
     switch (r) {
       case 0x11:
         this.regs[0x11] = v; this.compare = (this.compare & 0xff) | ((v & 0x80) << 1);
-        this.compared();
+        this.compared(at);
         // (DEN set in any cycle of line $30 lets the frame have badlines)
-        if (this.line === 0x30 && v & 0x10) this.den = true;
+        if (this.lineNow === 0x30 && v & 0x10) this.den = true;
         this.baVersion++;
         return;
-      case 0x12: this.compare = (this.compare & 0x100) | v; this.compared(); return;
+      case 0x12: this.compare = (this.compare & 0x100) | v; this.compared(at); return;
       // (the light pen's latches are read only)
       case 0x13: case 0x14: return;
       case 0x19: this.flags &= ~v & 0x0f; return;
@@ -284,12 +289,51 @@ export class Vic {
     }
   }
 
-  /** the compare line was written: a match that begins now raises the flag (line 0 is compared from its second cycle
-   *  on, where the raster counter becomes 0) */
-  private compared(): void {
-    if (this.line !== this.compare) { this.matched = false; return; }
-    if (this.matched || (this.line === 0 && this.lineCycle === 0)) return;
+  /** the compare line was written, `at` cycles into the instruction: a match that begins now raises the flag. The VIC
+   *  compares with it from the next cycle on: written in a line's last cycle it is the next line's (startLine) */
+  private compared(at: number): void {
+    if (!this.begun && at + 1 >= this.lineStart) return;
+    const line = this.lineNow;
+    if (line !== this.compare) { this.matched = false; return; }
+    if (this.matched || (line === 0 && !this.begun && this.lineCycle + at === 0)) return;
     this.matched = true; this.flags |= 1; this.wroteMatch = true;
+  }
+
+  /** the raster line after this one, and the one the VIC is on for a register read or written in the running
+   *  instruction (begin) */
+  private get lineAfter(): number { return this.line === LINES - 1 ? 0 : this.line + 1; }
+  private get lineNow(): number { return this.begun ? this.lineAfter : this.line; }
+  /** the cycles from where the VIC is to the one the next line is compared in: its first, line 0's second */
+  private get lineStart(): number { return CYCLES_PER_LINE - this.lineCycle + (this.line === LINES - 1 ? 1 : 0); }
+
+  /** a raster line begins: DEN as it is lets the frame have badlines from line $30, and the compare raises its flag on
+   *  a match; whether it did (the flag was not up) */
+  private startLine(line: number): boolean {
+    if (line === 0x30) this.den = (this.regs[0x11] & 0x10) !== 0;
+    this.matched = line === this.compare;
+    if (!this.matched) return false;
+    const rose = !(this.flags & 1);
+    this.flags |= 1;
+    return rose;
+  }
+
+  /**
+   * The CPU reads or writes a register `at` cycles into the instruction. The VIC's time moves on after each
+   * instruction (advance), but the raster line that begins in the instruction's cycles before that one, or in it, has
+   * begun for the register: its compare is made here, once, before the read sees the flags or the write changes them
+   * or the line compared. The cycle (counted from the instruction's start) the compare raised its flag in, else -1.
+   *
+   * Measured in VICE 3.10 (x64sc -default) with LDA, STA and ASL on $D019, STA and ASL on $D01A and STA $D012, each
+   * begun in every cycle round the start of a line and of a frame: a read in the line's first cycle sees the flag, a
+   * write in it clears it, and a compare line written over in it has matched all the same
+   * (fixtures/vic-frames/rasterack.asm).
+   */
+  begin(at: number): number {
+    if (this.begun) return -1;
+    const c = this.lineStart;
+    if (at < c) return -1;
+    this.begun = true;
+    return this.startLine(this.lineAfter) ? c : -1;
   }
 
   get irq(): boolean { return (this.flags & this.regs[0x1a] & 0x0f) !== 0; }
@@ -382,12 +426,12 @@ export class Vic {
         this.lineCycle = 0;
         this.spritesBefore = this.spr.on;
         this.spriteNext = 15;
-        const line = this.line = this.line === LINES - 1 ? 0 : this.line + 1;
+        const line = this.line = this.lineAfter;
         if (line === 0) this.frame++;
-        if (line === 0x30) this.den = (this.regs[0x11] & 0x10) !== 0;
-        // the compare matches in the line's first cycle (line 0: its second, as in VICE)
-        if (line === this.compare) { if (!(this.flags & 1)) this.rose = done + (line ? 0 : 1); this.flags |= 1; this.matched = true; }
-        else this.matched = false;
+        // the compare matches in the line's first cycle (line 0: its second, as in VICE), if the instruction's own
+        // read or write of a register did not come after it (begin)
+        if (this.begun) this.begun = false;
+        else if (this.startLine(line)) this.rose = done + (line ? 0 : 1);
         // (the sprites as cycles 15, 54 and 55 left them are what the BA bits already took them to be)
         this.baVersion++;
       }
@@ -1258,9 +1302,12 @@ export class C64 implements Bus {
     // indirect jump's pointer) the one the CPU names. Rust (Onslaught 2013) points its IRQ vector at $dc05: timer A's
     // high byte, $6c, is JMP (ind) and timer B's value, fetched in cycles 1 and 2, its pointer into a table of entries
     // that take away the IRQ's jitter
-    const at = cycle ?? this.lastCycle;
+    let at = cycle ?? this.lastCycle;
     if (a < 0xd400) {
       const r = a & 0x3f;
+      // (a read-modify-write reads two cycles before its last: ASL $D019)
+      if (cycle == null && RMW.has(this.cpu.lastOp & 0xff)) at -= 2;
+      if (r === 0x19) this.lineBegins(at);
       if (this.onVicRead && (r === 0x19 || r === 0x1e || r === 0x1f)) { const v = this.onVicRead(r, this.cycles + at); if (v != null) return v; }
       return this.vic.read(r, at);
     }
@@ -1303,15 +1350,32 @@ export class C64 implements Bus {
 
   private writeIo(a: number, v: number): void {
     this.ioWrites++;
-    const irqWas = this.irqLine, nmiWas = this.cia2.irq;
+    const nmiWas = this.cia2.irq;
+    this.irqWas = this.irqLine; this.irqFlags = this.vic.irq ? this.vic.flags & this.vic.regs[0x1a] : 0;
     this.writeChip(a, v);
+    // a write that lets the line go (the flag acknowledged, its enable bit cleared): the 6510 looked at the line in
+    // the cycle before the instruction's last, and has seen it low if it went low by then, though it is high after
+    // the instruction (advance, irqDue)
+    if (this.irqWas && !this.irqLine) this.irqLetGo = this.irqFlags;
     // a write that lets an interrupt through (its enable bit set while its flag is up) pulls the line low in its own
     // cycle, the last of the instruction: the CPU takes it after the next one (measured in VICE: STA $D01A or STA
     // $DC0D/$DD0D with #$81 and the flag up, then NOPs: the return address is the second NOP)
     // (a raster compare that matches from this write on: the VIC finds it in its next cycle)
-    if (!irqWas && this.irqLine) this.irqSince = this.busCycle + (this.vic.wroteMatch ? 1 : 0);
+    if (!this.irqWas && this.irqLine) this.irqSince = this.busCycle + (this.vic.wroteMatch ? 1 : 0);
     this.vic.wroteMatch = false;
     if (!nmiWas && this.cia2.irq) this.nmiEdge(this.busCycle);
+  }
+  /** (writeIo) the IRQ line was low before the write, and the VIC's flags that held it (0: CIA 1) */
+  private irqWas = false;
+  private irqFlags = 0;
+  /** the running instruction's write let the IRQ line go: the VIC's flags that had held it (0: CIA 1); -1: it did not */
+  private irqLetGo = -1;
+
+  /** a raster line that begins in the running instruction up to its cycle `at`, where it reads or writes a register
+   *  of the VIC, begins first (Vic.begin): with the IRQ let through, the line goes low in that cycle */
+  private lineBegins(at: number): void {
+    const was = this.irqLine, c = this.vic.begin(at);
+    if (c >= 0 && !was && this.irqLine) this.irqSince = this.cycles + c;
   }
 
   /**
@@ -1347,7 +1411,15 @@ export class C64 implements Bus {
         if (a < 0xde00) return;
       }
     }
-    if (a < 0xd400) { const at = this.writeCycle(a); this.vic.write(a & 0x3f, v, at - this.cycles); this.onVicWrite?.(a & 0x3f, v, at, this.cpu.pc); }
+    if (a < 0xd400) {
+      const at = this.writeCycle(a), r = a & 0x3f;
+      if (r === 0x11 || r === 0x12 || r === 0x19 || r === 0x1a) {
+        this.lineBegins(at - this.cycles);
+        this.irqWas = this.irqLine; this.irqFlags = this.vic.irq ? this.vic.flags & this.vic.regs[0x1a] : 0;
+      }
+      this.vic.write(r, v, at - this.cycles);
+      this.onVicWrite?.(r, v, at, this.cpu.pc);
+    }
     else if (a < 0xd800) {
       const r = a & 0x1f;
       // (voice 2's and 3's registers: oscillator 3 runs up to the write's cycle first)
@@ -1558,7 +1630,10 @@ export class C64 implements Bus {
     // CIA 1's: the 6510 takes the IRQ when the line was low in the cycle it looked at it, the one before the
     // instruction's last, though the read of $DC0D in the last cycle let it go (irqDue): low from before the
     // instruction (irqSince is that time still), or from an underflow in it, a cycle or more before the read
-    this.irqSeen = false;
+    // (nor when the instruction's own write let it go: a flag of $D019 acknowledged, a bit of $D01A cleared)
+    this.irqSeen = this.irqLetGo >= 0;
+    this.irqSeenOf = Math.max(0, this.irqLetGo);
+    this.irqLetGo = -1;
     const c1 = this.cia1;
     if (!this.irqLine && c1.letGo >= n - 1) {
       if (c1.heldLow) this.irqSeen = true;
@@ -1580,8 +1655,14 @@ export class C64 implements Bus {
     if (!was && this.irqLine) this.irqSince = at;
   }
 
-  /** the IRQ line was low in the cycle the 6510 looked at it in the last instruction, and is not now (Cia.pulse) */
+  /** the IRQ line was low in the last instruction's cycles and is not now: its read of $DC0D or its write let it go
+   *  (Cia.pulse, writeIo), the 6510 having seen it when it was low by the cycle it looked at it (irqDue); and the VIC's
+   *  flags that had held it (0: CIA 1) */
   private irqSeen = false;
+  private irqSeenOf = 0;
+  /** what holds the IRQ line, or held it as the 6510 saw it: the VIC's flags let through (1 the raster compare, 2 and 4
+   *  the sprites, 8 the light pen), 0 CIA 1 */
+  get irqBy(): number { return this.vic.irq ? this.vic.flags & this.vic.regs[0x1a] & 0x0f : this.cia1.irq ? 0 : this.irqSeenOf & 0x0f; }
 
   /** the cycle the IRQ line went low (while it is) */
   irqSince = 0;
@@ -1595,6 +1676,12 @@ export class C64 implements Bus {
    * with raster IRQs after a cycle-exact sync: The Wild Bunch's IRQ handler times itself by CIA timer A, and taken a
    * few cycles early it branches past the end of its delay into a JAM). The same holds for a CIA timer's IRQ, counted
    * from the cycle of its underflow (measured in VICE with one-shot timers before chains of NOP, BNE, BIT and INC).
+   *
+   * A line let go by the instruction's own write is seen all the same when it was low by then: ASL $D019 begun in the
+   * first cycle of line 0 acknowledges the raster's IRQ of that line in its fifth cycle, and the 6510 takes it after
+   * the ASL (measured in VICE, see Vic.begin; a routine there reads the flag as 0). The Hat (Fairlight and Genesis
+   * Project 2026) ends an interrupt so as the next frame's comes: lost, the frame went by with no write to $D011, the
+   * border closed in line 251 and, with DEN off, stayed closed over all of its sprites.
    *
    * An NMI due at the same poll goes first: the CPU takes the NMI alone, and the IRQ, its line still low, waits for
    * the I flag to clear again (the NMI handler's RTI). Taken the other way round, the IRQ's seven cycles and then the

@@ -62,6 +62,8 @@ const SPRITE_CYCLE = [57, 59, 61, 0, 2, 4, 6, 8];
 /** by cycle: the sprite whose first fetch cycle it is, and the one whose second (-1: none) */
 const FIRST_OF = new Int8Array(CYCLES).fill(-1), SECOND_OF = new Int8Array(CYCLES).fill(-1);
 SPRITE_CYCLE.forEach((c, n) => { FIRST_OF[c] = n; SECOND_OF[c + 1] = n; });
+/** the pixel of a cycle (0-7) that $D01B, $D01C and $D01D written in it count from */
+const SPRITE_BITS_AT = 6;
 
 /**
  * The VIC-II's sequencer and its picture, a cycle at a time.
@@ -89,7 +91,9 @@ SPRITE_CYCLE.forEach((c, n) => { FIRST_OF[c] = n; SECOND_OF[c + 1] = n; });
  * draws a 8565's); ECM, BMM and XSCROLL from the next cycle; MCM off from the cycle's fifth pixel, on from its seventh.
  * The graphics go through a shift register loaded where the pixel's number in the cycle is XSCROLL, with the byte
  * fetched the cycle before; each sprite through its own, started where the beam's X is the sprite's, a pixel shifted
- * out every pixel (every second X-expanded), two bits at a time in multicolour. The border's flip-flops: the vertical
+ * out every pixel (every second X-expanded), two bits at a time in multicolour. A sprite's X ($D000-$D010) written in
+ * a cycle counts from the next cycle's pixels, its priority, multicolour and X expansion ($D01B-$D01D) from the
+ * seventh pixel of the write's own (measured in VICE, fixtures/vic-frames/spriteregs.asm). The border's flip-flops: the vertical
  * one set on the bottom line and cleared on the top one with DEN (at the left edge and in cycle 62), the main one
  * cleared at the left edge when the vertical is clear and set at the right one, with RSEL and CSEL as they are then
  * (borders opened that way stay open); the border covers the sprites.
@@ -165,7 +169,14 @@ export class VicBeam {
   private sData = new Int32Array(8);
   private sReg = new Int32Array(8);
   private sPix = new Uint8Array(8);
+  /** each one's X as the pixels have it: the registers' of the cycle before (xNew: one of them is written since) */
   private sX = new Int32Array(8);
+  private xNew = true;
+  /** $d01b, $d01c and $d01d as the pixels have them: a write counts from its cycle's seventh pixel (bitsNew: written) */
+  private sPri = 0;
+  private sMulti = 0;
+  private sWide = 0;
+  private bitsNew = false;
   /** where the sprites were drawn: this frame's so far, and the last frame drawn whole's */
   showing: VicSpriteShow[] = [];
   shown: VicSpriteShow[] = [];
@@ -206,6 +217,8 @@ export class VicBeam {
   constructor(private readonly mem: VicMemory, regs: ArrayLike<number>, at: { clock: number; line: number; cycle: number }, carry: VicCarry | null = null) {
     for (let i = 0; i <= VIC_BANK; i++) this.regs[i] = regs[i] ?? 0;
     this.regs[VIC_BANK] &= 3;
+    this.sPri = this.regs[0x1b]; this.sMulti = this.regs[0x1c]; this.sWide = this.regs[0x1d];
+    this.takeX();
     this.clock = at.clock; this.line = at.line; this.cycle = at.cycle;
     if (carry) {
       this.vborder = carry.vborder; this.mainBorder = carry.mainBorder; this.display = carry.display; this.rc = carry.rc;
@@ -303,6 +316,8 @@ export class VicBeam {
     }
     if (reg === VIC_BANK) { r[VIC_BANK] = value & 3; return; }
     if (reg >= 0x20 && reg <= 0x2e) this.grey |= 1 << (reg - 0x20);
+    else if (reg <= 0x10) this.xNew = true;
+    else if (reg >= 0x1b && reg <= 0x1d) this.bitsNew = true;
     else if (reg === 0x17) {
       // Y expansion taken off: the flip-flop is set; in cycle 14 with the flip-flop clear, MC is made of it and
       // MCBASE (the sprite crunch, as VICE has it)
@@ -557,11 +572,30 @@ export class VicBeam {
     }
   }
 
+  /** the sprites' X as the registers have them now, for the pixels from the next cycle on */
+  private takeX(): void {
+    const r = this.regs, sX = this.sX, hi = r[0x10];
+    for (let n = 0; n < 8; n++) sX[n] = r[n * 2] | (hi >> n & 1 ? 0x100 : 0);
+    this.xNew = false;
+  }
+
+  /** the sprites' priority, multicolour and X expansion as the registers have them now. Multicolour turned on or off
+   *  leaves the pairs of bits in step for a sprite whose pixel is not the first of a wide one. */
+  private takeBits(): void {
+    const r = this.regs;
+    this.sMcFlop ^= (r[0x1c] ^ this.sMulti) & ~this.sXFlop & 0xff;
+    this.sPri = r[0x1b]; this.sMulti = r[0x1c]; this.sWide = r[0x1d];
+    this.bitsNew = false;
+  }
+
   /** the second part of the cycle: its pixels (paint), then the collision register read in the cycle is cleared, and
    *  a collision that began in the cycle's pixels (its register was 0 before them) is kept for its flag of $D019 */
   private draw(): void {
     const ss = this.spriteSprite, sg = this.spriteGraphics;
     this.paint();
+    // (written in this cycle: the pixels of the next have them. With no sprite to draw, paint took no bits)
+    if (this.xNew) this.takeX();
+    if (this.bitsNew) this.takeBits();
     // (the cycles' numbers: the counters and the flip-flops as the cycle leaves them)
     const cy = this.cycles;
     if (cy) {
@@ -606,7 +640,6 @@ export class VicBeam {
     let mb = this.mainBorder, gbuf = this.gbuf, gcode = this.gcode, gcol = this.gcol, gphase = this.gphase, gpair = this.gpair;
     let pending = this.sPending, active = this.sActive, touchedSprites = 0, touchedGraphics = 0, drawn = 0;
     const sX = this.sX;
-    if (sprites) for (let n = 0; n < 8; n++) sX[n] = r[n * 2] | (r[0x10] >> n & 1 ? 0x100 : 0);
     for (let p = 0; p < 8; p++) {
       if (p === flipAt) mb = flipTo;
       // the graphics: the shift register loaded where the pixel's number is XSCROLL
@@ -635,6 +668,7 @@ export class VicBeam {
       if (ecm && (bmm || mcShow)) { c = 0; src = -1; }
       gbuf = (gbuf << 1) & 0xff; gphase++;
       // the sprites: each started where the beam's X is its own, the lowest number with a pixel here wins
+      if (p === SPRITE_BITS_AT && this.bitsNew) this.takeBits();
       if (pending | active) {
         const X = x0 - 8 + p, bx = X < 0 ? X + 504 : X;
         let won = -1, pix = 0, here = 0;
@@ -650,20 +684,20 @@ export class VicBeam {
           let reg = this.sReg[n];
           if (!reg && !this.sPix[n]) { active &= ~m; continue; }
           if (this.sXFlop & m) {
-            if (r[0x1c] & m) {
+            if (this.sMulti & m) {
               if (this.sMcFlop & m) this.sPix[n] = (reg >> 22) & 3;
               this.sMcFlop ^= m;
             } else this.sPix[n] = ((reg >> 23) & 1) << 1;
             reg = (reg << 1) & 0xffffff;
             this.sReg[n] = reg;
           }
-          if (r[0x1d] & m) this.sXFlop ^= m; else this.sXFlop |= m;
+          if (this.sWide & m) this.sXFlop ^= m; else this.sXFlop |= m;
           if (this.sPix[n]) { won = n; pix = this.sPix[n]; here |= m; }
         }
         // (the sprites with a pixel here touch the graphics' foreground, and each other where they are two or more)
         if (here) { if (f) touchedGraphics |= here; if (here & (here - 1)) touchedSprites |= here; if (!mb) drawn |= here; }
         // (behind the graphics it gives way to their foreground)
-        if (won >= 0 && !(r[0x1b] >> won & 1 && f)) {
+        if (won >= 0 && !(this.sPri >> won & 1 && f)) {
           if (pix === 1) { c = r[0x25] & 15; src = 5; } else if (pix === 3) { c = r[0x26] & 15; src = 6; } else { c = r[0x27 + won] & 15; src = 7 + won; }
         }
       }

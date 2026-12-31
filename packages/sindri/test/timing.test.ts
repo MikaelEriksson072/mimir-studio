@@ -117,6 +117,62 @@ irq:   pla
     expect([n.ram[0xc200] & 1, n.ram[0xc201] & 1]).toEqual([0, 1]);
   });
 
+  /** `instr` from `cycle` of the line before `line`, whose raster IRQ is let through, then NOPs: the low byte of the
+   *  address the IRQ returned to (0: none came), $D019's bit 0 in its routine, and A after the instruction */
+  const acknowledged = (instr: string, line: number, cycle: number): number[] => {
+    const m = machine(`
+* = $c000
+       lda #$01
+       ${instr}
+${Array(30).fill('nop').join('\n')}
+       jmp *
+* = $c100
+irq:   sta $c202
+       lda $d019
+       sta $c201
+       pla
+       pla
+       sta $c200
+       jmp *
+* = $fffe
+.word irq
+`, 0xc000);
+    // (LDA # takes two cycles)
+    m.vic.line = line ? line - 1 : 311; m.vic.lineCycle = cycle - 2; m.vic.compare = line; m.vic.regs[0x1a] = 1;
+    m.cpu.i = 0;
+    run(m, 25);
+    return [m.ram[0xc200], m.ram[0xc201] & 1, m.ram[0xc202]];
+  };
+
+  it('are taken though the instruction acknowledges them, when they came two cycles before its end or more', () => {
+    // STA $D019 writes in its fourth cycle. The line begins in that cycle: the flag is cleared, and no IRQ comes
+    expect(acknowledged('sta $d019', 100, 60)[0]).toBe(0);
+    // two cycles before the instruction's end the 6510 has seen the line low: it takes the IRQ,
+    // whose routine finds the flag cleared
+    expect(acknowledged('sta $d019', 100, 61).slice(0, 2)).toEqual([0x05, 0]);
+    // in the cycle after the write: not acknowledged, and taken after the first NOP
+    expect(acknowledged('sta $d019', 100, 59).slice(0, 2)).toEqual([0x06, 1]);
+    // line 0 is compared in its second cycle
+    expect(acknowledged('sta $d019', 0, 61)[0]).toBe(0);
+    expect(acknowledged('sta $d019', 0, 62).slice(0, 2)).toEqual([0x05, 0]);
+    // ASL reads in its fourth cycle and writes in its fifth and sixth: The Hat's (Fairlight and Genesis Project 2026)
+    expect(acknowledged('asl $d019', 100, 60).slice(0, 2)).toEqual([0x05, 0]);
+    expect(acknowledged('asl $d019', 0, 61).slice(0, 2)).toEqual([0x05, 0]);
+    // (read before the line began, it writes the flag back as 0: not acknowledged)
+    expect(acknowledged('asl $d019', 100, 59).slice(0, 2)).toEqual([0x05, 1]);
+    // $D01A's bit cleared lets the line go the same way; the flag stays up
+    expect(acknowledged('asl $d01a', 100, 60).slice(0, 2)).toEqual([0x05, 1]);
+    expect(acknowledged('asl $d01a', 100, 58)[0]).toBe(0);
+  });
+
+  it('are seen by a read of $D019 in the line\'s first cycle, and a compare line written over in it has matched', () => {
+    expect(acknowledged('lda $d019', 100, 60)[2] & 1).toBe(1);
+    expect(acknowledged('lda $d019', 100, 59)[2] & 1).toBe(0);
+    // STA $D012 with line 1: written in line 100's first cycle, and in the last of line 99
+    expect(acknowledged('sta $d012', 100, 60).slice(0, 2)).toEqual([0x06, 1]);
+    expect(acknowledged('sta $d012', 100, 59)[0]).toBe(0);
+  });
+
   it('written for the line the beam is on are taken after the next instruction', () => {
     const m = machine(`
 * = $c000

@@ -1215,9 +1215,9 @@ export class AsmC64 {
 
   /** what asked for the IRQ the CPU takes now: the VIC's raster compare, a sprite collision or its light pen, CIA 1 */
   private irqSource(): RasterSource {
-    const v = this.m.vic, f = v.flags & v.regs[0x1a];
-    if (v.irq) return f & 1 ? 'raster' : f & 6 ? 'sprite' : f & 8 ? 'lightpen' : 'other';
-    return this.m.cia1.irq ? 'cia1' : 'other';
+    // (also one its own instruction acknowledged as it came: C64.irqBy)
+    const f = this.m.irqBy;
+    return f & 1 ? 'raster' : f & 6 ? 'sprite' : f & 8 ? 'lightpen' : 'cia1';
   }
 
   /** the instruction at `pc` is the program's (its sources write the byte, and the CPU sees RAM there, not a ROM) */

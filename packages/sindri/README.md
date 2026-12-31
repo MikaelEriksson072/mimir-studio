@@ -209,6 +209,17 @@ next line, a bad line was lost, and seven raster lines of idle graphics (`$3FFF`
 scroll in four frames of ten. From a VICE snapshot there the 56 882 instructions traced are now VICE's (PC, line and
 cycle), and the picture is VICE's pixel for pixel 2, 7 and 13 seconds on.
 
+A raster line that begins in the cycles of an instruction has begun for the VIC register the instruction reads or writes
+(`Vic.begin`), though the VIC's time moves on after it. The compare is made in the line's first cycle, in line 0's second
+(`$d011` and `$d012` still read 311 in its first): a read of `$d019` in that cycle sees the flag, a write in it clears
+the flag, and a compare line written over in it has matched. The 6510 looks at the IRQ line in the cycle before an
+instruction's last, so an instruction that acknowledges the interrupt itself (`$d019`, or its bit of `$d01a` cleared) is
+still followed by it when the line was low by then; the routine reads the flag as 0. Measured in VICE 3.10 with
+`fixtures/vic-frames/rasterack.asm`: LDA, STA and ASL on `$d019`, STA and ASL on `$d01a`, STA and LDA on `$d012`, each
+begun in twenty cycles in a row round the start of line 100 and of line 0. The Hat (Fairlight and Genesis Project 2026)
+keeps the border open from its interrupts with DEN off, and its `ASL $d019` began in line 0's first cycle: until 31
+December 2026 the interrupt was lost, the frame wrote no `$d011`, and the border closed over all of its sprites for good.
+
 The sprites' collisions (`$d01e`, `$d01f`, and their flags, bits 1 and 2 of `$d019`) need the picture's pixels, which
 Sindri does not draw: by itself it reads the two registers as 0. A host that draws the VIC along with the run (Mimir's
 C64 screen, core's `VicBeam`) sets `C64.onVicRead`, asked before each read of `$d019`, `$d01e` or `$d01f` with the

@@ -50,6 +50,27 @@ describe.skipIf(!roms)('a running C64\'s screen against VICE', () => {
     expect(differing('sprites')).toBe(0);
   });
 
+  it('sprites\' X, priority, multicolour and X expansion written in the middle of a line: an X counts from the next cycle, the others from the write\'s seventh pixel', () => {
+    // (spriteregs.asm. The Hat, Fairlight and Genesis Project 2026, shows three of its sprites twice on a line with
+    // $D010 written in cycle 13: with the X counting at once, they were drawn at the left edge a line too many)
+    expect(differing('spriteregs')).toBe(0);
+  });
+
+  it('the raster interrupt acknowledged as it comes: LDA, STA and ASL on $D019, STA and ASL on $D01A, STA and LDA on $D012 begun in each cycle round the start of a line and of a frame', () => {
+    // rasterack.asm: its tables at $4000-$4b3f as VICE left them (rasterack.txt), $4f00 set when it is done
+    const prg = fixture('rasterack.prg');
+    const c = { ok: true, entry: 0x080e, entryFrom: 'basic', asm: { prg, written: new Uint8Array(0x10000) }, check: { names: new Map(), lines: [], mem: new Uint8Array(0x10000), written: new Uint8Array(0x10000) } };
+    const m = new AsmC64(c as unknown as ConstructorParameters<typeof AsmC64>[0], { roms: roms! } as AsmC64Options);
+    for (let k = 0; k < 20 * 50 && m.peek(0x4f00) !== 1; k++) m.runFor(FRAME_CYCLES, null);
+    expect(m.peek(0x4f00)).toBe(1);
+    const vice = new TextDecoder().decode(fixture('rasterack.txt')).split('\n').flatMap(l => l.slice(l.indexOf(':') + 1).trim().split(/\s+/).filter(Boolean).map(x => parseInt(x, 16)));
+    expect(vice.length).toBe(0xb40);
+    const mem = m.memory(), kinds = ['lda $d019', 'sta $d019', 'asl $d019', 'sta $d01a', 'sta $d012 (another line)', 'sta $d012 (this line)', 'sta $d012 (the line before)', 'lda $d012', 'asl $d01a'];
+    // (six bytes of each eight: A, the interrupts, the timer, the address returned to, $D019 in it and after)
+    const rows = (v: ArrayLike<number>, from: number) => Array.from({ length: 20 }, (_, p) => Array.from({ length: 6 }, (_, i) => v[from + 8 * p + i].toString(16).padStart(2, '0')).join(' '));
+    for (let t = 0; t < 18; t++) expect({ what: `line ${t < 9 ? 100 : 0}, ${kinds[t % 9]}`, rows: rows(mem, 0x4000 + t * 160) }).toEqual({ what: `line ${t < 9 ? 100 : 0}, ${kinds[t % 9]}`, rows: rows(vice, t * 160) });
+  });
+
   it('sprite collisions as VICE has them: $D01E and $D01F read in each cycle round a sprite\'s pixel and what the read clears, their flags of $D019, the cycle their IRQ is taken in, and the borders', () => {
     // collisions.asm: its tables at $4000-$47ff as VICE left them (collisions.txt), $4f00 set when it is done
     const prg = fixture('collisions.prg');
