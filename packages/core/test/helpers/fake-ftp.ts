@@ -12,7 +12,8 @@ export interface FakeFtpOptions {
   sessions?: number;
   /** a fixed port to listen on (0: any free one) */
   port?: number;
-  /** the year its clock has: a file of that year is listed with its time, another with its year */
+  /** the year its clock has (not said: the computer's): a file of that year is listed with its time, another with
+   *  its year */
   year?: number;
 }
 
@@ -38,7 +39,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const p2 = (n: number) => String(n).padStart(2, '0');
 
 export async function fakeFtp(o: FakeFtpOptions = {}): Promise<FakeFtp> {
-  const year = o.year ?? 2026;
+  const year = o.year ?? new Date().getFullYear();
   const sockets = new Set<Socket>(), listeners = new Set<Server>();
   const f: FakeFtp = {
     port: 0, files: new Map(), dirs: new Set(['/Flash', '/Temp', '/Usb0']), times: new Map(), log: [], open: 0,

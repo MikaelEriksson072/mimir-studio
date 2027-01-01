@@ -8,6 +8,8 @@ import { fakeFtp, type FakeFtp } from './helpers/fake-ftp';
 
 const bytes = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + seed * 13 + (i >> 8)) & 0xff);
 let fake: FakeFtp | null = null, client: FtpClient | null = null;
+/** the made server's clock follows the computer's, and a line with a time is of that year */
+const year = new Date().getFullYear();
 afterEach(async () => { client?.close(); client = null; await fake?.close(); fake = null; });
 
 const start = async (o: Parameters<typeof fakeFtp>[0] = {}): Promise<FakeFtp> => {
@@ -16,7 +18,7 @@ const start = async (o: Parameters<typeof fakeFtp>[0] = {}): Promise<FakeFtp> =>
   fake.files.set('/Usb0/games/Game One.d64', bytes(174848, 1));
   fake.files.set('/Usb0/games/tool.prg', bytes(1200, 2));
   fake.files.set('/Usb0/readme.txt', bytes(40, 3));
-  fake.times.set('/Usb0/games/tool.prg', new Date(2026, 11, 13, 10, 15, 30).getTime());
+  fake.times.set('/Usb0/games/tool.prg', new Date(year, 11, 13, 10, 15, 30).getTime());
   fake.times.set('/Usb0/readme.txt', new Date(2024, 2, 5, 8, 0, 0).getTime());
   return fake;
 };
@@ -53,7 +55,7 @@ describe.each([['with MLSD', false], ['on a firmware with LIST only', true]] as 
     expect(usb[2].modified).toBe(new Date(2024, 2, 5, noMlsd ? 0 : 8, 0, 0).getTime());
     const games = await client.list('/Usb0/games');
     expect(games.map(e => [e.name, e.size])).toEqual([['Game One.d64', 174848], ['tool.prg', 1200]]);
-    expect(games[1].modified).toBe(new Date(2026, 11, 13, 10, 15, noMlsd ? 0 : 30).getTime());
+    expect(games[1].modified).toBe(new Date(year, 11, 13, 10, 15, noMlsd ? 0 : 30).getTime());
     expect(f.log.some(l => l === (noMlsd ? 'LIST /Usb0/games' : 'MLSD /Usb0/games'))).toBe(true);
 
     // a file fetched (a name with a space in it), with how much has come
