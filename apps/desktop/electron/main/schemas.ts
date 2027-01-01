@@ -1,7 +1,7 @@
 /* zod schemas for everything that crosses the IPC boundary or is read from disk (spec 4.2). */
 import { z } from 'zod';
 import { CODE_LIB_DESCRIPTION_MAX, CODE_LIB_FILE_MAX, CODE_LIB_NAME_MAX, extraProblem, isBookmarkColor, isCodeLibFileName, isLibraryFileName, isLibraryFolderName, LIBRARY_KINDS, type LibraryKind, PLAYLIST_NAME_MAX, PLAYLIST_TUNES_MAX, PLAYLISTS_MAX, isScriptFileName, SCRIPT_FILE_MAX, LEGACY_PROJECT_FORMAT, libraryMaxBytes, LIBRARY_ROW_MAX, MAX_BLANKS, MEDIA_MAX, type BlockKind } from '@mimir/core';
-import { spindlePaths, tidySpindle, CONV_FORMAT_LIST, type ConvFormat, ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
+import { cartPaths, spindlePaths, tidyCart, tidySpindle, CONV_FORMAT_LIST, type ConvFormat, ULTIMATE_JOY_INPUTS, ULTIMATE_KEYS } from '@mimir/core';
 import { TERM_WRITE_MAX } from '../../shared/terminal';
 import { LIBRARY_IMPORT_MAX } from '../../shared/ipc';
 
@@ -263,6 +263,8 @@ const asmInfo = z.object({
   driveBreaks: driveBreaks.optional().catch(undefined),
   /** Spindle's loads (spec 10.7): core keeps what makes sense of them; a path that leads out of the folder, and all is left out */
   spindle: z.unknown().transform(v => { const p = tidySpindle(v); return p && [p.file, ...spindlePaths(p)].every(x => inFolder.safeParse(x).success) ? p : undefined; }).optional(),
+  /** the cartridge it is built as (spec 10.7, Cartridge), read in the same way */
+  cart: z.unknown().transform(v => { const p = tidyCart(v); return p && [p.file, ...cartPaths(p)].every(x => inFolder.safeParse(x).success) ? p : undefined; }).optional(),
 });
 
 /** .mimir on disk (and a .mimir.json, or a .krproj.json saved before the rename) */

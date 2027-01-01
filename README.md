@@ -57,7 +57,8 @@ the title bar, and it saves as one PDF.
 - **Write your own programs too.** An Assembler project is a folder of Kick Assembler or 64tass source in the same
   window, with Graphics, Memory, the library and Git: checks as you type, templates and macro libraries, sprites and
   charsets drawn in the source, the raster time and a profile of each run, tests of routines, and Run and Debug in
-  Mimir's own C64.
+  Mimir's own C64. A new project can be a cartridge (Standard 8K and 16K, Magic Desk, EasyFlash, Ocean, C64GS): it starts
+  as it is, and a tab puts code, levels, pictures and music in its banks.
 - **SidTracker**, a SID tracker made for playing live, with projects of its own (songs, instruments and settings in one
   folder, in git if you like): an instrument is drawn, not typed into tables (waveform,
   envelope, steps, pulse width, filter, pitch and vibrato, each with handles to drag, also while the song plays). Notes

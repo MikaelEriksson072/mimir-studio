@@ -102,6 +102,17 @@ export { spindleDemo, SPINDLE_DEMO } from './spindle/demo';
 export { readSpinScript, spinLoadScript } from './spindle/script';
 export { spindleCall, spindleImport, spindleInclude, spindleNames, SPINDLE_FILE_MARK, SPINDLE_MACROS, type SpindleIncludeSide, type SpindleMacro, type SpindleNames } from './spindle/include';
 export { spindleBoot, spindleC64, spindleLoadTimes, type SpindleLoadTime } from './spindle/run';
+// a cartridge as an Assembler project's result (spec 10.7, Cartridge)
+export { CART_PROFILES, cartBanks, cartHasBasic, cartProfile, isCartProfile, type CartProfile, type CartProfileKey } from './cart-project/profiles';
+export {
+  CART_ALIGNS, CART_DEFAULTS, CART_ITEMS_MAX, CART_OWN, CART_PROGRAM, CART_ROLES, cartBootOf, cartFileName, cartHasAddress, cartIsSource, cartOfProgram, cartOutputFile, cartOutputName, cartPaths, cartPlan, cartRenamed, cartResourceId, cartRunsInRam, cartStems, cartTitle, cartUsed, newCart, tidyCart,
+  type CartBytes, type CartForm, type CartNote, type CartOf, type CartPack, type CartPlacement, type CartPlan, type CartPlanItem, type CartProject, type CartRead, type CartResource, type CartRole, type CartRoutinesAt, type CartSpan, type CartWindow,
+} from './cart-project/project';
+export { CART_FILE_MARK, CART_MACROS, cartCall, cartImport, cartInclude, cartMacrosOf, cartNames, cartNamesIn, cartUses, type CartIncludeIn, type CartMacro, type CartName } from './cart-project/include';
+export { CART_ZP_BYTES } from './cart-project/runtime';
+export { cartBytesOf, cartFileText, cartLabels, cartLabelsOf, cartPacker, cartSettle, type CartSettled } from './cart-project/work';
+export { CART_FILES, CART_HOMES, cartFoundation, type CartFoundation, type CartHome } from './cart-project/foundation';
+export { cartBetween, cartC64, cartFront, cartIsHere, cartParts, cartSpaces, type CartPart, type CartSpaces } from './cart-project/debug';
 export { spindleCondition, spindleLabel, spindleName, spindleRoutines, spindleScript } from './analyze/spindle';
 export { boozeLine, boozeScript } from './analyze/booze';
 export { krillLoads, krillScriptText, type KrillLoad } from './analyze/krill';
@@ -144,7 +155,7 @@ export { SCREEN_ANIM_JS, SCREEN_ANIM_PY } from './screen-anims';
 export { asmOfLang, assembleIn, codeLabels, codeLines, codeOfLine, commentAt, definedNames, LANG_TITLE, langIs, langOf, LANGS, lineComment, needsTassCpu, setsItsPlace, splitLabel, startsInBlockComment, usedWords, withoutComment } from './code-lang';
 export { asmDebugSources, asmMachineMemory } from './asm-project';
 export { ASM_MAKE, ASM_NEW_KINDS, asmFileKind, asmMakefile, asmMakeProblems, asmNewFileName, asmNewFilePath, asmNewFileText, asmRelDir, type AsmFileKind, type AsmMakeProblem, type AsmNewFileInfo, type AsmNewKind, type AsmNewKindInfo, type AsmTools } from './asm-files';
-export { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmLineSpans, asmPlaceAt, type AsmLineSpan, asmArgCpu, asmArgDefines, asmArgLibdirs, asmCallSite, asmMacroAt, asmMacroAddrs, type AsmMacroPlace, asmDropPath, asmEndText, asmTemplate, asmLineAt, asmRunLineAt, asmRunOf, asmDriveCode, DRIVE_RAM_END, type AsmDriveBlock, type AsmDriveRow, asmMachine, asmStartLine, asmProgram, checkAsm, dataFiles, importsOf, mainFile, sourceLang, type AsmCheck, type AsmProblem, type AsmProgram } from './asm-project';
+export { ASM_SOURCE, ASM_TEXT, asmAddrOf, asmLineSpans, asmPlaceAt, type AsmLineSpan, asmArgCpu, asmArgDefines, asmArgLibdirs, asmCallSite, type AsmKeptAt, type AsmPlaces, asmMacroAt, asmMacroAddrs, type AsmMacroPlace, asmDropPath, asmEndText, asmTemplate, asmLineAt, asmRunLineAt, asmRunOf, asmDriveCode, DRIVE_RAM_END, type AsmDriveBlock, type AsmDriveRow, asmMachine, asmStartLine, asmProgram, checkAsm, dataFiles, importsOf, mainFile, sourceLang, type AsmCheck, type AsmProblem, type AsmProgram } from './asm-project';
 export { asmWriteBytes, type AsmByteChange, type AsmWriteBack } from './asm-write';
 export { asmCode, asmLineCycles, asmLinesRange } from './asm-cycles';
 export { asmNameRefs, asmNames, asmRenameProblem, type AsmNameAt } from './asm-names';
@@ -173,7 +184,7 @@ export { charProgram, charSource, matCanShow, matProgram, matSource } from './as
 export { GFX_PIC_EXT, gfxPicByRow, gfxPicBytes, gfxPicColors, gfxPicData, gfxPicKind, gfxPicMc, gfxPicNames, gfxPicOwn, gfxPicRuns, isGfxPic, readGfxPic, writeGfxPic, type GfxPic, type GfxPicParts } from './gfx-pic';
 export type { ShowOptions } from './asm-show';
 export { decodePicture, isPcPicture, PC_PICTURE_BROWSER, PC_PICTURE_EXT, PC_PICTURE_OWN, PC_PICTURE_SIDE } from './c64/picture-decode';
-export { asmC64Notes, type AsmC64Note } from './asm-c64check';
+export { asmC64Notes, type AsmC64Note, type AsmInCart } from './asm-c64check';
 export { ASM_BLOCK_INFO, ASM_BLOCK_KINDS, ASM_COLOURS_ROW_MAX, ASM_CURVE_SHAPES, ASM_DATA_AS, ASM_MARK_CHOICES, ASM_MARK_WORDS, ASM_TEXT_ENDS, ASM_TYPE_CHOICES, asmApplyLineEdits, asmBlockBytes, asmBlockCount, asmBlockCountEdits, type AsmBlockCount, asmBlockMarks, asmBlockText, asmColoursEdits, asmCurve, asmCurveText, asmEncodingAt, asmLabel, asmMarkAt, asmMarkMcEdit, asmNumber, asmSequence, asmTextBytes, asmTextProblem, asmTypeChoiceOf, asmTypeEdits, asmTypeTarget, asmTypedTexts, asmValues, assemblerSources, libraryLabel, type AsmDataAs, type AsmLineEdit, type AsmTextEnd, type AsmTypeTarget, type AssemblerSources, type AsmBlockInfo, type AsmBlockKind, type AsmBlockMark, type AsmBlockRequest, type AsmBlockText, type AsmCurve, type AsmCurveShape, type AsmTypeChoice } from './asm-blocks';
 export { RELEASE_KINDS, releaseImage, releaseStarts, type ReleaseKind } from './asm-release';
 export { asmSnapshotStart, buildHash, snapshotPicture, type AsmSnapshotStart } from './asm-snapshot';
@@ -196,10 +207,10 @@ export { asListed, copiedFrom, listedAt, liveLines, LIVE_CODE, LIVE_DATA, LIVE_D
 export { liveBytes, liveListing, liveRangeText, liveSource, type LiveSourceOptions } from './live-source';
 export { ACCESS_READ, ACCESS_WRITE, accessMask, accessOf, accessStops, nextAccess, reasmRunFindings, toggleAccessStop, entersWritten, writtenAround, reasmProfile, profileAddrOf, profileLineOf, PROFILE_LISTING, type RunFinding } from './reasm-debug';
 export { RASTER_FRAMES, RasterLog, rasterEndLine, rasterSourceText, rasterSummary, type RasterKind, type RasterRoutine, type RasterSource, type RasterSpan, type RasterSummary } from './asm-raster';
-export { asmProfile, Profile, profileShare, profileWhereOf, type ProfileLine, type ProfileRoutine, type ProfileSummary, type ProfileWhere } from './asm-profile';
+export { asmProfile, Profile, profileShare, profileWhereOf, type ProfiledProgram, type ProfileLine, type ProfileRoutine, type ProfileSummary, type ProfileWhere } from './asm-profile';
 export { ASM_TEST_LIMIT, asmRoutineAt, asmTestLines, asmTests, runAsmTest, runAsmTests, type AsmTest, type AsmTestFail, type AsmTestItem, type AsmTestMachine, type AsmTestResult, type AsmTestTarget } from './asm-tests';
 export { asmZeroPage, ZERO_PAGE, ZP_OWNER_TEXT, type ZpByte, type ZpMap, type ZpOwner, type ZpUse, type ZpUseLine } from './asm-zp';
-export { asmLint, type AsmLint, type AsmLintKind } from './asm-lint';
+export { asmLint, type AsmLint, type AsmLintKind, type AsmLintOptions } from './asm-lint';
 export { asmSuggest, type AsmSuggestion } from './asm-suggest';
 export { asmColumns, asmFormat, asmFormatRules, asmFormatText, asmLineStatement, asmLoopStep, DEFAULT_ASM_FORMAT, type AsmFormatChange, type AsmFormatRules, type AsmFormatted, type AsmLineStatement } from './asm-format';
 export { asmLoopAt, asmLoopClosedAt, asmLoopLeft, type AsmLoop } from './asm-loop';

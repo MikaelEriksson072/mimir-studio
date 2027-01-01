@@ -114,15 +114,16 @@ Click one of them, or press `Enter` for the one that is marked. Then:
 1. Type a **Name**. It becomes the folder's name, so Windows' rules for folder names apply.
 2. Check **Folder it goes in**. The first time this is `Documents\Mimir`; after that it is where you put the last
    project. **Change…** picks another folder.
-3. For an Assembler project, choose under **Written for** whether its first source is for Kick Assembler or 64tass.
+3. For an Assembler project, choose under **Written for** whether its first source is for Kick Assembler or 64tass, and
+   under **Type of project** whether it is to be a program or a cartridge.
 4. Tick **Create a git repository (.git) in the folder** if you want one. The repository leaves out what the builds
    write and keeps C64 files binary. The box is greyed out when Mimir finds no Git on your computer.
 5. Click **Create project**. **Back** goes back to the three kinds instead, and **Cancel** to the start screen.
 
 Mimir creates the folder with the project file in it, and opens the new project. A Re-assembler project is empty: open
 a PRG, a snapshot or a cartridge, or mount a disk, to start (see
-[Opening programs, disks and tapes](02-opening-files.md)). An Assembler project opens with a `main.asm` to write in, and a
-SidTracker project with an empty song.
+[Opening programs, disks and tapes](02-opening-files.md)). An Assembler project opens with a `main.asm` to write in, or
+with the sources of a cartridge that already starts, and a SidTracker project with an empty song.
 
 If a project of the same name is already in that folder, nothing is created, and Mimir says why.
 

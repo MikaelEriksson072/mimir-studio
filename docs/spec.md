@@ -196,6 +196,8 @@ mimir-studio/
 │     ├─ components/AsmScriptBlock.tsx   Skriptblock: Insert blocks slag Script, ett skripts inputs och outputs, tabellerna det ger (10.7)
 │     ├─ components/ScriptPicker.tsx     Skriptväljaren: fönstret där ett skript väljs (egna/mallar, kategorier), i stället för rullgardinslistorna (10.7)
 │     ├─ components/AsmScriptsDock.tsx   Scripts in the code: källornas skriptblock längst ner i Assemblerns fillista, hoppa dit, kör (10.7)
+│     ├─ components/{AsmProjectType, CartView, useCartWork}.tsx, lib/cart-project.ts, workers/cart.worker.ts   cartridge-projekt: valen i New project, fliken Cartridge, bygget (10.7)
+│     ├─ components/{PartsView, useParts}.tsx   det Spindle och Cartridge delar: källorna som assembleras för sig, filerna, listornas delar (10.7)
 │     ├─ components/AsmRelease.tsx       Release: bygget som D64, TAP, CRT eller PRG, packat eller inte (10.7)
 │     ├─ components/AsmExport.tsx        Export: programmet, ett adressområde eller en fil som .bin, .prg, .asm, VICE-etiketter, C, BASIC … (10.7)
 │     ├─ components/HwRegisterTip.tsx    rutan med ett I/O-registers bitar, en vektor eller en ROM-rutins parametrar i listningen (14.3)
@@ -220,6 +222,7 @@ mimir-studio/
 │  ├─ src/verify/{kick-subset-assembler.ts, tass-subset-assembler.ts, tass-cpu.ts, kick-d64.ts, verify.ts}
 │  ├─ src/script.ts                användarens skript: kontroll och körning i Sindris 6510 (10.3)
 │  ├─ src/asm-project.ts           Assemblern: huvudfilen, källfilerna och datan, kontrollen av hela programmet, körningen i Mimir (10.7)
+│  ├─ src/cart-project/            Assemblern: cartridge-projekt: typerna, vad som ligger var, rutinerna, makrona, grunden till ett nytt projekt, debuggningen (10.7)
 │  ├─ src/asm-release.ts           Assemblern: Release-avbilderna (disk, band, cartridge, PRG) och när LOAD och RUN inte startar programmet (10.7)
 │  ├─ src/asm-export.ts            Assemblern: Export-formaten och en källfil med importerna inlagda (10.7)
 │  ├─ src/asm-c64.ts               Assemblern i hela C64:an: Sindris C64, start med RUN, bilden rad för rad, tangentbordet (10.7)
@@ -5441,17 +5444,18 @@ mallarna har Assemblern projektets filstruktur; editorn i övrigt är skriptedit
 och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.tsx`, `store/assembler.ts`,
 `store/asmlink.ts`).
 
-- **Projektet är en mapp med sin projektfil.** `Project.asm` (`{ lang, main }`, i `<namn>.mimir` som `asm`) gör ett
+- **Projektet är en mapp med sin projektfil.** `Project.asm` (`{ lang, main }`, i `<namn>.mimir` som `asm`; `spindle` eller `cart` för ett projekt som
+  byggs som en disk eller en cartridge, nedan) gör ett
   projekt till ett Assembler-projekt; dess `files` är tomma, inget laddas in i det. Startfönstrets **New project…** gör
   ett sådant när *Assembler* väljs i dess dialog (13.10), och **Assembler…** öppnar Assemblerns sida: *New…* gör ett nytt projekt (namn, var mappen hamnar, Kick Assembler eller 64tass, git eller inte, som
   *New project*) med projektfilen och `main.asm` i: ett tomt program att börja skriva i, bara BASIC-raden som RUN startar det med och
   en `start` som går tillbaka till BASIC med en gång (`asmTemplate`; Mimirs egen assembler, KickAss.jar och 64tass ger
-  samma bytes, testat i `kickass.integration.test.ts`); med git lämnar `.gitignore` också `out` och `packed` utanför (`asmGitIgnore`; en `.gitignore` som finns sedan förut får `packed` när Pack skriver dit första gången, en gång: en rad man tagit bort läggs inte tillbaka). *Open folder…* öppnar en mapp med
+  samma bytes, testat i `kickass.integration.test.ts`), eller, när projekttypen är *Cartridge*, med grunden till en cartridge (se *Cartridge-projekt* nedan); med git lämnar `.gitignore` också `out` och `packed` utanför (`asmGitIgnore`; en `.gitignore` som finns sedan förut får `packed` när Pack skriver dit första gången, en gång: en rad man tagit bort läggs inte tillbaka). *Open folder…* öppnar en mapp med
   källkod: har den en projektfil öppnas det projektet (vilket slags det än är), annars blir mappen ett Assembler-projekt
   (projektfilen skrivs i den, språket är huvudfilens). Mapparna som öppnats listas under *Opened before*
   (`assembler.json` i användarmappen) och öppnas igen utan dialog; en mapp som inte finns längre är överstruken.
   Projektet står också bland *Recent projects* och öppnas där som vilket projekt som helst; projektmenyn stänger det.
-- **I projektfönstret** är flikarna *Assembler* (först), *Graphics*, *Memory*, *Scripts* och *Git* (och
+- **I projektfönstret** är flikarna *Assembler* (först), *Spindle* och *Cartridge* (bara den ena när projektet har den), *Graphics*, *Memory*, *Scripts* och *Git* (och
   *Library* och *SidTracker*); *Listing*, *Drive code* och den genererade källan finns inte. Assembler-fliken tar fönstret som
   Scripts-fliken gör (sidopanelen, panelen under och inspektorn fälls in och kommer tillbaka på en annan flik) och står
   öppen bakom de andra flikarna, med sina filer och sin debugger. Titelraden har *Terminal* (en ikon, 14.1 *Titelraden*), inte översikten, Verify,
@@ -6503,6 +6507,45 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     - `pefchain` (effekter länkade med ett skript) är inte med.
     Mina val, inte användarens ord: egen version av `spin` i stället för att köra programmet, att Run byter till disken så snart projektet har Spindle, namnen på makrona,
     exemplet och pefchain utanför. Test: core `spindle-*.test.ts` (mot `spin.exe`, i Mimirs C64, i VICE), e2e `spindle.spec.ts`.
+  - **Cartridge-projekt** (2027-01-01). Användaren: "När man skapar ett nytt assembler projekt, låt användaren välja olika typer av projekt
+    typer, vi början med ett cartridge projekt. Användaren skall då kunna bygga olika typer av cartridge. Skickar med en exempel bild. När man
+    skapat ett sådan projekt, ska en grund vara byggd efter valen man gjort." (Fyra bilder av ett annat verktyg: placeringar och resurser med
+    *Role*, *Bytes*, *Window*, *Bank*, *Offset*, *Align*, och profilerna Standard 8K, Standard 16K, Magic Desk och EasyFlash.)
+    - **Projekttypen** väljs i formuläret för ett nytt Assembler-projekt (`AsmProjectType.tsx`): *Type of project* med *Program* (som förut, ifyllt) och *Cartridge*.
+      För en cartridge väljs också typen och var programmet kör: *In the cartridge* (från `$8000`, allt RAM fritt) eller *In RAM* (ett vanligt program
+      som cartridgen kopierar till RAM och startar). En ny projekttyp är en rad till i `TYPES` med sina val under.
+    - **Typerna** (core `cart-project/profiles.ts`): Standard 8K, Standard 16K, Magic Desk (32 KB–1 MB), EasyFlash (1 MB), Ocean (32, 128, 512 KB) och C64 Games
+      System (512 KB). Alla går i VICE och i Mimirs C64. Ocean med 256 KB är inte med: på en del av korten syns de sista 16 bankerna på `$a000`.
+    - **Grunden** (`foundation.ts`) är källor som bygger och startar som de är: `main.asm` skriver namnet och en rad, och låter en andra del skriva en rad till:
+      `part2.asm` i bank 1 (anropad med `CartCall`), `part2.asm` packad och laddad till RAM (`CartLoad`), eller andra halvan av en Standard 16K.
+      Standard 8K i cartridgen har bara den första delen. Kommentarerna förklarar vad som är vad.
+    - **Projektet** har `asm.cart` (`project.ts`): typen, storleken (0: den minsta det får plats i), namnet, filen, tomma bytes, rutinernas plats och två listor.
+      En **placering** används där den ligger (programmet, en annan banks kod, en tabell, tecken); en **resurs** läggs i RAM när programmet ber om den,
+      och ligger packad (Brokkrs snabba format) där det finns rum, över så många banker som behövs. En källa i listorna assembleras för sig.
+      *Bytes* är *PRG payload* (utan laddadressen) eller *Raw output* (hela filen); den som startar kan också vara *PRG loader* (kopieras till RAM) eller *Wrapped PRG*
+      (samma, packad). Ett projekt har Spindle eller är en cartridge, inte båda.
+    - **Planen** (`cartPlan`) räknas i en worker medan man skriver: var allt ligger, vad som är fel på varje sak, och .crt-filen (med `CrtEdit`, 13.9).
+      Data läggs så högt upp i banken det går och program växer nerifrån. Det som inte går sägs på raden det gäller: fel bank, krock, I/O, bankens gräns. Musik för en
+      andra SID där cartridgen har sitt register (`$de00`) ger en varning, för tonerna skulle byta bank.
+    - **Rutinerna** (`runtime.ts`, Brokkrs assembler) ligger i bank 0 och kopieras till RAM (`$c000`, högst 540 byte): byt bank, anropa en rutin i en annan bank (bara
+      stacken används, så ett avbrott får anropa också), ladda en resurs över bankgränser. Sju byte i nollsidan (`$f7`) används medan de laddar. Båda kan flyttas
+      under *Runtime*. Starten av ett program i RAM och EasyFlashens egen start (`$fffc`) är också Mimirs.
+    - **Makrona** (`include.ts`) ligger i `cart.asm`, som Mimir skriver och som inte går att redigera: `CartHeader`, `CartStart`, `CartCall`, `CartBank`, `CartLoad`,
+      `CartLoadTo`, `CartOff`, `CartOn`, för Kick Assembler och 64tass, bara de typen har nytta av. Sakernas namn är gjorda av deras egna (`PART2_BANK`, `PART2_AT`,
+      `LEVEL1_ID`), och etiketterna i en källa för sig nås som `PART2_show`. Filen skrivs om bara när något som används har ändrats (`cartSettle`, `work.ts`).
+    - **Fliken Cartridge** (`CartView.tsx`): de två listorna, typen, bankerna som staplar i varje saks färg, panelerna *Macros*, *Names* och *Runtime*. Filer kan
+      släppas på listorna. Ett projekt som är ett program har där *Make main.asm a cartridge*, som inte ändrar källorna, och *Make it a program again* går tillbaka.
+    - **Run, Debug, Build, VICE och Ultimate** använder cartridgen, `out/cartridge.crt`. Release, Pack och byggskripten vägras: de tar en PRG. Den externa debuggern får cartridgen med
+      etiketterna, utan källor. Drive 8 är tom om ingen disk är monterad. En snapshot ur biblioteket går inte att fortsätta från: den har ingen cartridge i sig.
+    - **I debuggern** (`debug.ts`) gäller en källas rader och brytpunkter bara när dess bank är inne. Det en körning sparar (profilen, rastertiden, skrivningarna till VIC:en,
+      anropen på stacken) har ett adressrum per bank (`$18000`, `$28000` …, som listningens i 13.9b), så att en bank inte får en annans siffror. Step och Out går
+      igenom Mimirs rutiner till rutinen som anropas.
+    - **Kontrollerna** vet att programmet är i en cartridge: *The C64* säger inget om BASIC:s ROM eller LOAD men att VIC:en inte ser grafik i cartridgen, och *Likely mistakes*
+      har en skrivning till programmets egna bytes, som går förlorad (`@ok` lämnar den i fred).
+    Mina val, inte användarens ord: Ocean och C64 Games System utöver bildernas fyra; båda listorna synliga samtidigt i stället för två flikar; storleken som växer av sig
+    själv; att resurser packas från början; namnen på makrona; *Managed runtime* som panelen *Runtime*, utan *Dependencies*, *Directory RAM* och *Writable regions*. Inte
+    med: Ultimax, GMod2, Magic Desk 16K. Test: core `cart-project.test.ts`, `cart-project-debug.test.ts`, `cart-project.integration.test.ts` (KickAss, 64tass och VICE, alla sex typer på båda
+    sätten), e2e `cartridge-project.spec.ts`.
   - **Insert at…** (2026-12-28). Användaren: "Jag vill ha samma minnes val funktion när man väljer insert block från början(inte bara som move),
     du ska kunna välja 'insert at..' och samma dialog som öppnas när man väljer Move. (detta på alla block som har move)." Insert block har
     knappen **Insert at…** bredvid **Insert** för sprites, charset, bitmap, screen och musik, och slaget Script har den när det första skriptet
@@ -7410,7 +7453,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   som inte är markerade som sprites; bytes i `$d000-$dfff` (också nollorna i en lucka mellan programmets delar), som
   LOAD skriver in i VIC:ens, SID:ens, färg-RAM:ens och CIA:ornas register; kod under BASIC- eller KERNAL-ROM:en när
   programmet aldrig skriver `$01`; och (en upplysning) bytes i `$0002-$03ff`, där LOAD och RUN har sina saker. Antalet
-  varningar räknas i *Problems*-flikens siffra.
+  varningar räknas i *Problems*-flikens siffra. I ett cartridge-projekt sägs inget om ROM:arna och LOAD, men att VIC:en inte ser grafik som ligger i cartridgen.
 - **Namnen i källorna** (2026-11-25, `asm-names.ts`). Ett namns **referenser** (Shift+F12, *Go to References* och *Peek
   References* i högermenyn, och Ctrl+klick på en definition) visas i Monacos ruta under raden, som re-assemblerns ruta
   med en etiketts referenser: varje rad i mappens alla källor där namnet står, per fil. **Rename Symbol** (F2) byter
@@ -7918,6 +7961,8 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
     mellan programmet, KERNAL, BASIC och annan kod, och de 40 hetaste rutinerna och raderna, var och en med sin andel
     som en stapel. Ett klick visar raden i koden. *Reset* (bara medan programmet debuggas) räknar om från där
     körningen står.
+  - **En cartridges banker** räknas var för sig (2027-01-01, `cartSpaces`): de har samma adresser, så varje bank med en källa har ett eget
+    adressrum i profilen, annars fick en bank en annans siffror.
   - ***Heat in the code*** (sparas, på från början) färgar raderna som kördes: en stapel i marginalen från gult till
     rött, raden tonad ju hetare den är, och de hetaste markerade i rullningslisten. Hovern säger radens andel, cykler,
     antal körningar och cykler per gång. Profilen står kvar efter körningen tills nästa. Färgerna går bort när koden
@@ -7990,6 +8035,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
       samma adress nås båda av den. Prövat: asm-lint.test.ts *code that runs at another address than its bytes have …*.
     - `jmp ($xxff)`, som tar adressens höga byte från $xx00.
     - `sed` utan någon `cld` i programmet (info).
+    - I en cartridge: en skrivning med namn till programmets egna bytes, som går förlorad i ROM (2027-01-01, `rom-write`).
     - En etikett som aldrig används (info; konstanter räknas inte, och en etikett som ett test anropar räknas som
       använd). En etikett i ett block markerat som sprites, charset, bitmap eller skärm (`@block sprite` …), eller
       vars bytes ligger i ett sådant, räknas inte heller: VIC:en hittar dem genom spritepekarna och $d018, tal som
@@ -17120,6 +17166,8 @@ packas, och en källa med fel visar Kick Assemblers *Unknown symbol*. `test/main
 
 ### 13.9 Cartridges (.crt)
 
+Det här är cartridges som öppnas och re-assembleras. En cartridge av egna källor är ett Assembler-projekt: 10.7, *Cartridge-projekt*.
+
 En cartridge-avbild öppnas som en PRG: med *Open PRG…* (dialogen visar `.prg`, `.vsf` och `.crt`), genom att släppa den
 i fönstret eller med `mimir analyse|verify|export <fil.crt>`. Den känns igen på huvudet (`isCrt`), oavsett filnamn, och
 läses med `parseCrt` (`packages/core/src/c64/crt.ts`), VICE:s format:
@@ -17360,7 +17408,9 @@ Re-assembler har fokus, så Enter väljer det; Tab går till det andra. Den vald
 (*New Re-assembler project*: `NewProjectForm`; *New Assembler project*: `NewFolderForm`, samma som Assemblerns sida har
 under *New…*, 10.7), med **Back** till frågan (kortet som valdes har då fokus) och **Cancel**, Esc eller × till
 startskärmen. Projekten blir desamma som förut; **Assembler…** och dess *New…* är kvar. *Create a project from this work*
-frågar inte: det arbetet är re-assemblerns. `NewProjectModal` i `components/Start.tsx`, `e2e/projects.spec.ts`.
+frågar inte: det arbetet är re-assemblerns. `NewProjectModal` i `components/Start.tsx`, `e2e/projects.spec.ts`. Ett
+Assembler-projekts formulär frågar sedan 2027-01-01 också om projekttypen, ett program eller en cartridge (10.7,
+*Cartridge-projekt*), `e2e/cartridge-project.spec.ts`.
 
 **Disk tools…** på startskärmen (2026-12-24, användaren: *"I start skärmen, ta bort pack a file, lägg till disk tools.
 När man trycker på den ska man hamna på mimirs disk commander."*) öppnar filhanteraren *Files* (13.5u) över

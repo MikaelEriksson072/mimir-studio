@@ -1,127 +1,29 @@
 /* Spindle in the Assembler tab (spec 10.7): the loads of the project worked out as its sources are typed (their bytes,
  * what is wrong with them, the disks they make: lib/spindle.ts has them for the tab Spindle), the file with the macros
  * kept as they are, and the disks built with the project's assembler. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import {
-  ASM_SOURCE, checkAsm, newSpindle, spindleCheck, spindleDemo, spindleInclude, spindleOutput, spindlePaths, spindlePlan, spindleSourceNotes, SPINDLE_FILE_MARK, SPINDLE_PROGRAM,
-  type AsmCheck, type AsmProjectInfo, type ScriptLang, type SpindleBytes, type SpindleIncludeSide, type SpindlePlan, type SpindleProject, type Vfs,
+  ASM_SOURCE, newSpindle, spindleC64, spindleCheck, spindleDemo, spindleFront, spindleInclude, spindleIsHere, spindleOutput, spindlePaths, spindlePlan, spindleSourceNotes, SPINDLE_FILE_MARK, SPINDLE_PROGRAM,
+  type AsmCheck, type SpindleIncludeSide, type SpindlePlan, type SpindleProject,
 } from '@mimir/core';
-import type { AsmChangeRequest, AsmEntry } from '../../shared/ipc';
 import { makeSpindle, spindleGone, stopTimes, useSpindle, type SpindleChoice, type SpindleShown, type SpindleOutput, type SpindleSideWork, type SpindleThen } from '../lib/spindle';
 import { errorText } from '../lib/util';
 import { useAsmLink } from '../store/asmlink';
+import { firstOf, folderOf, importsFile, later, stemOf, takeFiles, useParts, type PartsBuilt, type PartsDebug, type PartsWorkIn } from './useParts';
 
 const kr = window.kr;
-type Toast = (text: string, kind?: 'ok' | 'warn' | 'err' | 'info') => void;
-/** the largest file read for a load */
-const READ_MOST = 16 * 1024 * 1024;
 
-export interface SpindleWorkIn {
-  dir: string; name: string;
+/** (`start`: the disk of the first side, as it was built) */
+export interface SpindleWorkIn extends PartsWorkIn<SpindleThen, PartsBuilt> {
   spindle: SpindleProject | null;
-  onInfo: (label: string, change: Partial<AsmProjectInfo>) => void;
-  files: readonly AsmEntry[];
-  /** the texts as they are typed, and as they stood a moment after the last key (what `check` is of) */
-  texts: Record<string, string>; quiet: Record<string, string>; bins: Record<string, Uint8Array>; imported: Record<string, string | Uint8Array>;
-  loaded: boolean; main: string | null; lang: ScriptLang; args: readonly string[]; check: AsmCheck | null;
-  debugging: boolean; stopDebug: () => void;
-  textNow: (path: string) => string | undefined; putText: (path: string, text: string) => void;
-  change: (req: AsmChangeRequest, done?: string) => Promise<boolean>;
-  relist: () => Promise<void>;
-  /** the line that imports the file at the top of a source (missing: the main one) */
-  importInto: (file: string, into?: string) => void;
-  doBuild: () => Promise<{ prgPath: string; vsPath: string | null; prg: Uint8Array; main: string } | null>;
-  /** another source built by itself: its program, or null (said why) */
-  buildPart: (path: string) => Promise<Uint8Array | null>;
-  /** the disk of the first side started, as it was built */
-  start: (then: SpindleThen, disk: SpindleBuilt) => Promise<void>;
   putIn: (image: Uint8Array, name: string) => void;
-  toast: Toast;
-  /** the build that went well so far did not come to a disk: said, and kept with the build */
-  failed: (text: string) => void;
 }
-/** what the debugger is given: the first side's disk, where it starts the program, and the program and its parts (`check`:
- *  as one; `all`: each) */
-export interface SpindleDebug { disk: Uint8Array; entry: number; check: AsmCheck; all: AsmCheck[] }
-export interface SpindleBuilt { full: string; path: string; bytes: Uint8Array; name: string; vsPath: string | null }
-
-type Part = { ok: true; check: AsmCheck } | { ok: false; problem: string; /** where it goes, though it does not assemble */ at: number | null };
-type Raw = { mtime: number; bytes: Uint8Array | null; problem: string | null };
-
-const stemOf = (p: string): string => p.replace(/^.*\//, '').replace(/\.[^.]*$/, '') || 'program';
-const folderOf = (p: string): string => (p.includes('/') ? p.slice(0, p.lastIndexOf('/') + 1) : '');
-const later = (ms: number) => new Promise<void>(ok => setTimeout(ok, ms));
-const firstOf = (c: AsmCheck): string => { const p = c.problems[0]; return `it does not assemble${p ? ` (${p.file}${p.line ? ` line ${p.line}` : ''}: ${p.msg})` : ''}`; };
-
 export function useSpindleWork(o: SpindleWorkIn) {
   const now = useRef(o); now.current = o;
-  const { spindle, quiet, bins, imported, lang, args, check, loaded } = o;
-  const entryOf = useMemo(() => new Map(o.files.map(f => [f.path, f])), [o.files]);
+  const { spindle, quiet, lang, check, loaded } = o;
   const paths = useMemo(() => (spindle ? spindlePaths(spindle) : []), [spindle]);
-
-  // the files of the folder the loads take, read again when they have changed
-  const [raw, setRaw] = useState<Record<string, Raw>>({});
-  const rawRef = useRef(raw); rawRef.current = raw;
-  const asked = useRef(new Map<string, number>());
-  useEffect(() => {
-    for (const p of paths) {
-      const e = entryOf.get(p);
-      if (ASM_SOURCE.test(p) || !e || rawRef.current[p]?.mtime === e.mtime || asked.current.get(p) === e.mtime) continue;
-      asked.current.set(p, e.mtime);
-      const got = (r: Omit<Raw, 'mtime'>) => { if (asked.current.get(p) === e.mtime) { asked.current.delete(p); setRaw(x => ({ ...x, [p]: { ...r, mtime: e.mtime } })); } };
-      if (e.size > READ_MOST) { got({ bytes: null, problem: 'it is too large' }); continue; }
-      kr!.assemblerRead({ dir: now.current.dir, path: p, as: 'bytes' }).then(r => got({ bytes: r.bytes ?? new Uint8Array(0), problem: null }), (x: unknown) => got({ bytes: null, problem: `it could not be read (${errorText(x)})` }));
-    }
-  }, [paths, entryOf]);
-
-  // the sources assembled by themselves, one at a time, a moment after the main one's check
-  const partPaths = useMemo(() => paths.filter(p => ASM_SOURCE.test(p)), [paths]);
-  const partKey = partPaths.join('\n');
-  const [parts, setParts] = useState<Record<string, Part>>({});
-  const partsRef = useRef(parts); partsRef.current = parts;
-  /** of which texts `parts` are: what is built or debugged waits until they are of those there are */
-  const partsOf = useRef<unknown>(null);
-  useEffect(() => {
-    if (!loaded || !partKey) return;
-    let gone = false;
-    void (async () => {
-      const vfs: Vfs = { ...quiet, ...bins, ...imported }, out: Record<string, Part> = {};
-      for (const p of partKey.split('\n')) {
-        await later(10);
-        if (gone) return;
-        if (!(p in quiet)) continue;
-        try {
-          const c = checkAsm(vfs, p, lang, { args });
-          out[p] = c.ok && c.asm.prg ? { ok: true, check: c } : { ok: false, problem: firstOf(c), at: c.asm.prg && c.asm.prg.length > 2 ? c.asm.prg[0] | (c.asm.prg[1] << 8) : null };
-        } catch (e) { out[p] = { ok: false, problem: errorText(e), at: null }; }
-      }
-      if (!gone) { partsOf.current = quiet; setParts(out); }
-    })();
-    return () => { gone = true; };
-  }, [partKey, quiet, bins, imported, lang, args, loaded]);
-
-  /** a file's bytes; `built`: the programs as the project's assembler made them */
-  const reader = (built?: Record<string, Uint8Array>) => (path: string): SpindleBytes => {
-    const c = now.current.check, part = partsRef.current[path];
-    if (built?.[path]) return { bytes: built[path], prg: true, entry: path === SPINDLE_PROGRAM ? c?.entry ?? null : part?.ok ? part.check.entry : null };
-    if (path === SPINDLE_PROGRAM) {
-      if (!now.current.main) return { problem: 'there is no main source' };
-      if (!c) return null;
-      return c.ok && c.asm.prg ? { bytes: c.asm.prg, prg: true, entry: c.entry } : { problem: firstOf(c) };
-    }
-    const name = spindleOutput(path);
-    if (name != null) {
-      if (!c) return null;
-      if (!c.ok) return { problem: `the program that writes it: ${firstOf(c)}` };
-      const f = c.asm.files?.find(x => x.name === name);
-      return !f ? { problem: 'the sources write no such file' } : f.type === 'd64' || !f.bytes ? { problem: 'it has no bytes a load can take' } : { bytes: f.bytes, prg: f.type === 'prg' };
-    }
-    if (!entryOf.has(path) && !(path in quiet)) return { problem: 'it is not in the project\'s folder' };
-    if (ASM_SOURCE.test(path) && !/\.asm$/i.test(path)) return { problem: 'the assembler builds a .asm file here: rename it' };
-    if (ASM_SOURCE.test(path)) { const p = partsRef.current[path]; return !p ? null : p.ok ? { bytes: p.check.asm.prg!, prg: true, entry: p.check.entry } : { problem: p.problem }; }
-    const r = rawRef.current[path];
-    return !r ? null : r.bytes ? { bytes: r.bytes } : { problem: r.problem ?? 'it could not be read' };
-  };
+  // (the files the loads take, and the sources among them assembled)
+  const { entryOf, raw, parts, reader, now: partsRef, fresh, good } = useParts(o, paths);
   const readerRef = useRef(reader); readerRef.current = reader;
   const plans = useMemo<SpindlePlan[]>(() => (spindle && loaded ? spindle.sides.map((_, i) => spindlePlan(spindle, i, reader())) : []), [spindle, loaded, check, parts, raw, entryOf, o.main]); // eslint-disable-line react-hooks/exhaustive-deps
   const plansRef = useRef(plans); plansRef.current = plans;
@@ -164,7 +66,7 @@ export function useSpindleWork(o: SpindleWorkIn) {
     const sides: SpindleIncludeSide[] = plans.map((p, k) => p.loads.map((l, i) => {
       const f = l.files[0], key = f ? `${k}:${f.file.path}:${f.file.skip ?? ''}` : '';
       // (a part that does not assemble says where it goes all the same: two that jump to each other wait for these names)
-      const part = f ? partsRef.current[f.file.path] : undefined, at = f?.at ?? (part && !part.ok ? part.at : null);
+      const part = f ? partsRef.current[f.file.path] : undefined, prg = part && !part.ok ? part.check?.asm.prg : null, at = f?.at ?? (prg && prg.length > 2 ? prg[0] | (prg[1] << 8) : null);
       if (at != null) lastAt.current.set(key, at);
       return { name: l.name || `Load ${i + 1}`, label: l.label, at: !f || f.file.path === SPINDLE_PROGRAM ? null : at ?? lastAt.current.get(key) ?? null };
     }));
@@ -195,14 +97,13 @@ export function useSpindleWork(o: SpindleWorkIn) {
   }, [outputs]);
 
   /* ---- the disks built ---- */
-  const partKeyRef = useRef(partKey); partKeyRef.current = partKey;
   /** the loads worked out when everything they take has been read and assembled as it is now, and the file with their
    *  addresses written: what the assembler reads next is all of the same loads (twice in a row: what one of them changes
    *  the others are worked out from again) */
   const settled = async (): Promise<boolean> => {
     for (let i = 0, good = 0; i < 300; i++) {
       const n = now.current;
-      const all = n.loaded && n.texts === n.quiet && !!plansRef.current.length && !plansRef.current.some(p => p.waits) && (!partKeyRef.current || partsOf.current === n.quiet) && (n.debugging || sameFile());
+      const all = n.loaded && n.texts === n.quiet && !!plansRef.current.length && !plansRef.current.some(p => p.waits) && fresh() && (n.debugging || sameFile());
       good = all ? good + 1 : 0;
       if (good === 2) return true;
       await later(40);
@@ -226,7 +127,7 @@ export function useSpindleWork(o: SpindleWorkIn) {
   };
   const busy = (t: string | null) => useSpindle.setState({ busy: t });
   /** every side built with the project's assembler and written in out\; null: it was not (said why) */
-  const buildDisks = async (start = false): Promise<SpindleBuilt | null> => {
+  const buildDisks = async (start = false): Promise<PartsBuilt | null> => {
     if (!now.current.spindle || useSpindle.getState().busy) return null;
     // (while it is debugged the sources stand still, and so does the file with the loads' addresses)
     if (now.current.debugging && (start || !sameFile())) {
@@ -251,7 +152,7 @@ export function useSpindleWork(o: SpindleWorkIn) {
       busy('Making the disk…');
       if (!await settled()) return no('The Spindle disk is not made: a file of its loads is still being read', true);
       const n = now.current, sides = n.spindle!.sides.length, made: { side: number; path: string }[] = [];
-      let first: SpindleBuilt | null = null;
+      let first: PartsBuilt | null = null;
       for (let i = 0; i < sides; i++) {
         const bytes = (await imageOf(i, built))?.image;
         if (!bytes) return null;
@@ -299,18 +200,7 @@ export function useSpindleWork(o: SpindleWorkIn) {
       now.current.onInfo('Use Spindle', { main: n.main, spindle: p });
       now.current.importInto(file);
     },
-    takeIn: async (list: readonly { name: string; bytes: Uint8Array }[]) => {
-      const n = now.current, taken = new Set(n.files.map(f => f.path.toLowerCase())), out: string[] = [];
-      for (const f of list) {
-        const m = /^(.*?)(\.[^.]*)?$/.exec(f.name.replace(/[<>:"|?*\\/]/g, '_'))!;
-        let path = `${m[1]}${m[2] ?? ''}`;
-        for (let i = 2; taken.has(path.toLowerCase()); i++) path = `${m[1]}-${i}${m[2] ?? ''}`;
-        taken.add(path.toLowerCase());
-        try { await kr!.assemblerWrite({ dir: n.dir, path, bytes: f.bytes }); out.push(path); } catch (e) { n.toast(`${f.name} was not copied into the project: ${errorText(e)}`, 'err'); }
-      }
-      if (out.length) await n.relist();
-      return out;
-    },
+    takeIn: (list: readonly { name: string; bytes: Uint8Array }[]) => takeFiles(now.current, list),
     text: (path: string) => now.current.textNow(path) ?? null,
     importMacros: () => { const n = now.current; if (n.debugging) n.toast('Stop debugging first: the code cannot change while it is debugged', 'warn'); else if (n.spindle) n.importInto(n.spindle.file); },
     putIn: (side: number) => { const x = useSpindle.getState().sides[side]?.made?.image; if (x) now.current.putIn(x, `side ${side + 1}`); },
@@ -333,9 +223,9 @@ export function useSpindleWork(o: SpindleWorkIn) {
   }, []);
 
   return {
-    buildDisks,
-    /** for the debugger: the first side's disk as Mimir assembles it, and the program and its parts as one */
-    forDebug: async (): Promise<SpindleDebug | null> => {
+    build: buildDisks,
+    /** for the debugger: the first side's disk as Mimir assembles it, and the program and its parts */
+    forDebug: async (): Promise<PartsDebug | null> => {
       if (!await settled()) { now.current.toast('A file of Spindle\'s loads is still being read', 'warn'); return null; }
       const c = now.current.check;
       if (!c?.ok) { now.current.toast(`The program does not assemble in Mimir${c ? `: ${firstOf(c)}` : ''}`, 'warn'); return null; }
@@ -343,23 +233,18 @@ export function useSpindleWork(o: SpindleWorkIn) {
       if (!made) return null;
       // (a part that is loaded elsewhere than it was assembled to is not where its lines say)
       const own = now.current.spindle!.sides.flatMap(s => s.loads.flatMap(l => l.files)).filter(f => ASM_SOURCE.test(f.path)).flatMap(f => { const p = partsRef.current[f.path]; return p?.ok && (f.at == null || f.at === (p.check.asm.prg![0] | (p.check.asm.prg![1] << 8))) ? [p.check] : []; });
-      const parts = [...new Set(own)];
-      return { disk: made.image, entry: made.entry, check: spindleCheck(c, parts), all: [c, ...parts] };
+      const parts = [...new Set(own)], all = [c, ...parts];
+      return {
+        check: spindleCheck(c, parts), all, disk: made.image,
+        machine: (x, o) => spindleC64(x, made.image, o),
+        // (where the disk starts it, which need not be the main source's start; nothing but the loader writes there before)
+        atStart: m => m.cpu.pc === made.entry && m.wroteAt(made.entry),
+        // (the loader wrote there, and the bytes around are those the sources make)
+        isHere: (x, m, pc, snap) => (snap || m.wroteAt(pc)) && spindleIsHere(x, a => m.peek(a), pc),
+        front: m => spindleFront(all, a => m.peek(a), m.cpu.pc),
+      };
     },
     /** the parts as they are assembled now, for the lines the main program does not have */
-    parts: (): AsmCheck[] => Object.values(partsRef.current).flatMap(p => (p.ok ? [p.check] : [])),
+    parts: good,
   };
-}
-
-/** whether a source imports a file, itself or through others */
-function importsFile(texts: Record<string, string>, from: string, file: string, seen = new Set<string>()): boolean {
-  if (seen.has(from) || !(from in texts)) return false;
-  seen.add(from);
-  for (const m of texts[from].matchAll(/^\s*(?:#import(?:once)?|\.import\s+source|\.include)\s+"([^"]+)"/gm)) {
-    const parts: string[] = [];
-    for (const s of `${folderOf(from)}${m[1].replace(/\\/g, '/')}`.split('/')) { if (s === '..') parts.pop(); else if (s && s !== '.') parts.push(s); }
-    const near = parts.join('/'), plain = m[1].replace(/\\/g, '/').replace(/^\.\//, '');
-    if (near === file || plain === file || importsFile(texts, near in texts ? near : plain, file, seen)) return true;
-  }
-  return false;
 }

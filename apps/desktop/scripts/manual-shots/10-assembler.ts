@@ -71,7 +71,7 @@ export const SHOTS: Shot[] = [
       page => page.locator('.scr-check'),
       page => toolbar(page).locator('.asm-run-split'),
       page => toolbar(page).locator('.asm-debug-split'),
-      { at: page => toolbar(page).locator('.asm-format-split'), place: 'top', bare: true },
+      { at: page => toolbar(page).locator('.asm-format-split'), place: 'bottom', bare: true },
       page => page.getByRole('tablist', { name: 'Output of the Assembler' }),
       page => page.getByRole('region', { name: 'Scripts in the code', exact: true }),
       page => page.getByRole('region', { name: 'Macros and code', exact: true }),
@@ -548,6 +548,75 @@ export const SHOTS: Shot[] = [
       page => page.getByRole('region', { name: 'C64 screen' }),
       page => page.locator('.scr-dbg-note'),
       page => page.getByRole('group', { name: 'Debugging' }).getByRole('button', { name: 'Stop' }),
+    ],
+  },
+  {
+    name: 'asm-new-cartridge',
+    start: 'start',
+    size: [1480, 1040],
+    setup: async ctx => {
+      const { page } = ctx;
+      await button(page, 'New project…').click();
+      await page.getByRole('button', { name: 'Assembler project', exact: true }).click();
+      const form = page.getByRole('form', { name: 'New Assembler project' });
+      await form.getByRole('textbox').first().fill('Star Runner');
+      await stubDialogs(ctx.app, { open: [ctx.work] });
+      await form.getByRole('button', { name: 'Change…' }).click();
+      await form.locator('.apt-card').filter({ hasText: 'A CRT that starts' }).click();
+      await page.waitForTimeout(300);
+      await maskPaths(ctx);
+    },
+    area: page => page.getByRole('dialog', { name: 'New Assembler project' }),
+    pad: 14,
+    callouts: [
+      { at: page => page.getByRole('group', { name: 'Type of project' }), place: 'left' },
+      { at: page => page.getByRole('group', { name: 'Cartridge' }), place: 'left' },
+      { at: page => page.getByRole('group', { name: 'The program runs' }), place: 'left' },
+    ],
+  },
+  {
+    name: 'asm-cartridge',
+    start: 'start',
+    size: [1500, 900],
+    storage: { 'kr.cart.pane': '"macros"' },
+    setup: async ctx => {
+      const { page } = ctx, dir = join(ctx.work, 'Star Runner');
+      await button(page, 'New project…').click();
+      await page.getByRole('button', { name: 'Assembler project', exact: true }).click();
+      const form = page.getByRole('form', { name: 'New Assembler project' });
+      await form.getByRole('textbox').first().fill('Star Runner');
+      await stubDialogs(ctx.app, { open: [ctx.work] });
+      await form.getByRole('button', { name: 'Change…' }).click();
+      await form.locator('.apt-card').filter({ hasText: 'A CRT that starts' }).click();
+      await form.getByRole('button', { name: 'Create project' }).click();
+      await ready(page);
+      await page.addStyleTag({ content: '.toasts { display: none !important; }' });
+      // (bytes a packer can do something with, and not all of them)
+      const part = (at: number, n: number, k: number) => Uint8Array.from({ length: n + 2 }, (_, i) => (i < 2 ? [at & 255, at >> 8][i] : i % 97 < 60 ? (i * 73 + k * 29 + ((i * i) >> 3)) & 255 : k));
+      writeFileSync(join(dir, 'level1.prg'), part(0x4000, 9000, 1));
+      writeFileSync(join(dir, 'level2.prg'), part(0x4000, 11000, 2));
+      writeFileSync(join(dir, 'font.64c'), part(0x3800, 2048, 3));
+      writeFileSync(join(dir, 'music.sid'), trkSidFile(tidySong({ ...trkDemoSong(), samples: [] }), { at: 0x1000 }));
+      await page.locator('.main-tabs').getByRole('tab', { name: 'Cartridge' }).click();
+      await button(page, 'Add resources…').click();
+      const add = page.getByRole('dialog', { name: 'Add resources' });
+      for (const f of ['font.64c', 'level1.prg', 'level2.prg', 'music.sid']) await add.getByRole('checkbox', { name: f }).check();
+      await add.getByRole('button', { name: 'Add 4 files' }).click();
+      await until(async () => /ready to build/.test(await page.locator('.crtp .spdl-state').textContent() ?? ''), 20_000);
+      await page.locator('.crtp-banks-in h3').click();
+      await page.mouse.move(5, 5);
+      await page.waitForTimeout(400);
+      await maskPaths(ctx);
+    },
+    area: page => page.locator('.crtp'),
+    pad: 0,
+    callouts: [
+      { at: page => page.locator('.crtp .spdl-state'), place: 'left' },
+      { at: page => page.getByRole('region', { name: 'Placements' }), place: 'top' },
+      { at: page => page.getByRole('region', { name: 'Resources' }), place: 'top' },
+      { at: page => page.getByRole('region', { name: 'The cartridge' }), place: 'top' },
+      { at: page => page.locator('.crtp-banks-in'), place: 'top' },
+      page => page.locator('.crtp .spdl-tabs'),
     ],
   },
   {

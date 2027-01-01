@@ -159,7 +159,7 @@ To type live, key by key, use the picture in the screen window: see [Keys and jo
 `Alt+F5` builds the project and runs it on the real C64. It is also in the menu on the arrow beside **Build & Run**
 (**C64 Ultimate at …: build with KickAss.jar and run on it**), in the window's **Send to it**, and in the command
 palette. In an Assembler project it is in the menu on **Run**'s arrow and works in the editor too: it builds the main
-file and starts it. See [the Assembler](10-assembler.md).
+file and starts it, a project that is a cartridge as a cartridge. See [the Assembler](10-assembler.md).
 
 With no address set, the C64 Ultimate window opens and asks for one.
 

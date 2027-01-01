@@ -2519,7 +2519,7 @@ test('an Assembler project in the project window: the program its sources make i
   await expect(tree(page).getByRole('treeitem', { name: 'sprite.mimir' })).toHaveCount(0);
   // its tabs and title bar: the Assembler first, none of the listing, the re-assembly or the analysis
   const tabs = page.locator('.main-tabs');
-  await expect(tabs.getByRole('tab')).toHaveText(['Assembler', 'Spindle', 'Graphics', 'Memory', 'Scripts', 'Git', 'Library', 'SidTracker']);
+  await expect(tabs.getByRole('tab')).toHaveText(['Assembler', 'Spindle', 'Cartridge', 'Graphics', 'Memory', 'Scripts', 'Git', 'Library', 'SidTracker']);
   await expect(page.locator('.titlebar').getByRole('button', { name: /Verify/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Analysis overview' })).toHaveCount(0);
   // (Run only in the Assembler's own toolbar, not in the title bar too)
@@ -2723,6 +2723,8 @@ test('Insert block in the Assembler: data as words and as low/high byte tables (
   // (a name the tables would take twice is said)
   await open('Data');
   await dialog.getByRole('radio', { name: 'Low/high byte tables' }).check();
+  // (its own proposal first, which else is written into the field as the name is typed)
+  await expect(dialog.getByLabel('Name')).toHaveValue('table');
   await dialog.getByLabel('Name').fill('rows');
   await expect(dialog.getByRole('alert')).toContainText('the program has the name rows_lo already');
   await page.keyboard.press('Escape');

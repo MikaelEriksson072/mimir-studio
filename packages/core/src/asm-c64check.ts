@@ -5,6 +5,7 @@
  * screen matrix at it, since a screen is as often bytes the program copies to $0400), sprite pointers that show no sprites, bytes LOAD
  * writes into the I/O registers, code under a ROM the program never banks out, and bytes over the zero page, the stack
  * and the KERNAL's work area. Each is said at its first byte; the Assembler puts it on the line that writes it.
+ * A program in a cartridge is not loaded and has no ROM over it: of it is said what graphics the VIC does not see.
  * ===================================================================== */
 import type { Addr, AnalysisResult, BlockKind } from './types';
 import { OPC } from './cpu/opcodes';
@@ -21,9 +22,20 @@ const GFX: Partial<Record<BlockKind, { what: string; align: number }>> = {
 const range = (a: Addr, e: Addr) => `$${h4(a)}-$${h4(e - 1)}`;
 const bankText = (b: number) => `${b} (${range(b * 0x4000, b * 0x4000 + 0x4000)})`;
 
+/** how the program is in a cartridge: `rom`, it runs where it lies there; else it is copied to RAM. `end`: the end of what
+ *  the C64 sees of the cartridge, from $8000 (null: it goes away as the program starts) */
+export interface AsmInCart { rom: boolean; end: Addr | null }
+
 /** The C64 checks of the program the analysis `A` has (an Assembler project's: its blocks as the sources mark them). */
-export function asmC64Notes(A: Pick<AnalysisResult, 'mem' | 'owner' | 'insLen' | 'blocks' | 'vic'>): AsmC64Note[] {
+export function asmC64Notes(A: Pick<AnalysisResult, 'mem' | 'owner' | 'insLen' | 'blocks' | 'vic'>, cart: AsmInCart | null = null): AsmC64Note[] {
   const out: AsmC64Note[] = [];
+  if (cart?.rom) {
+    for (const b of A.blocks) {
+      const g = GFX[b.type], many = b.type === 'sprite';
+      if (g && b.type !== 'screen') out.push({ addr: b.start, end: b.end, level: 'info', msg: `${g.what} at ${range(b.start, b.end)} ${many ? 'are' : 'is'} in the cartridge, which the VIC does not see: it shows ${many ? 'them' : 'it'} once the program has copied ${many ? 'them' : 'it'} to RAM` });
+    }
+    return out;
+  }
   const loaded = (a: Addr) => A.owner[a & 0xffff] >= 0;
   const banks = [...A.vic.banks].sort();
   const bankList = banks.map(bankText).join(', ');
@@ -54,7 +66,8 @@ export function asmC64Notes(A: Pick<AnalysisResult, 'mem' | 'owner' | 'insLen' |
   // bytes LOAD writes into the I/O registers
   let io = -1, ioEnd = -1;
   for (let a = 0xd000; a < 0xe000; a++) if (loaded(a)) { if (io < 0) io = a; ioEnd = a + 1; }
-  if (io >= 0) out.push({ addr: io, end: ioEnd, level: 'warning', msg: `The program's file has bytes at ${range(io, ioEnd)} (a gap between its parts is in the file too, as zeros): LOAD writes them into the VIC, the SID, colour RAM and the CIAs ($01 = $37), not into the RAM under them` });
+  // (a cartridge copies the program: where it cannot be is said of the cartridge)
+  if (io >= 0 && !cart) out.push({ addr: io, end: ioEnd, level: 'warning', msg: `The program's file has bytes at ${range(io, ioEnd)} (a gap between its parts is in the file too, as zeros): LOAD writes them into the VIC, the SID, colour RAM and the CIAs ($01 = $37), not into the RAM under them` });
   // code under a ROM the program never banks out
   let banksOut = false;
   for (let a = 0; a < 0x10000 && !banksOut; a++) {
@@ -63,6 +76,7 @@ export function asmC64Notes(A: Pick<AnalysisResult, 'mem' | 'owner' | 'insLen' |
     if ((o.access === 'write' || o.access === 'rmw') && decode(A.mem, a).target === 0x0001) banksOut = true;
   }
   if (!banksOut) for (const [lo, hi, rom] of [[0xa000, 0xc000, 'BASIC'], [0xe000, 0x10000, 'KERNAL']] as const) {
+    if (rom === 'BASIC' && cart?.end != null && cart.end > lo) continue;
     let first = -1;
     for (let a = lo; a < hi; a++) if (A.insLen[a] && loaded(a)) { first = a; break; }
     if (first >= 0) out.push({ addr: first, level: 'warning', msg: `Code at $${h4(first)} is under the ${rom} ROM, and the program never writes $01: the CPU runs the ROM there, not this code` });
@@ -70,6 +84,6 @@ export function asmC64Notes(A: Pick<AnalysisResult, 'mem' | 'owner' | 'insLen' |
   // the zero page, the stack and the KERNAL's work area
   let low = -1, lowEnd = -1;
   for (let a = 0x0002; a < 0x0400; a++) if (loaded(a)) { if (low < 0) low = a; lowEnd = a + 1; }
-  if (low >= 0) out.push({ addr: low, end: lowEnd, level: 'info', msg: `The program loads into ${range(low, lowEnd)}, the zero page, the stack and the KERNAL's work area (its vectors at $0314-$0333): LOAD and RUN use them, so the program must not need what was there` });
+  if (low >= 0 && !cart) out.push({ addr: low, end: lowEnd, level: 'info', msg: `The program loads into ${range(low, lowEnd)}, the zero page, the stack and the KERNAL's work area (its vectors at $0314-$0333): LOAD and RUN use them, so the program must not need what was there` });
   return out;
 }

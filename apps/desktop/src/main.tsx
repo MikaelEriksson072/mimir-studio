@@ -29,6 +29,7 @@ import './styles/tracker-files.css';
 import './styles/tracker-roll.css';
 import './styles/tracker-fx.css';
 import './styles/spindle.css';
+import './styles/cart-project.css';
 import './styles/tailwind.css';
 import { App } from './App';
 import { FilePickerHost } from './components/FilePicker';

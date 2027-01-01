@@ -9,6 +9,32 @@ const lint = (src: string, lang: 'kickass' | '64tass' = 'kickass') => {
   return asmLint(c, [{ path: 'main.asm', text: src }], lang).map(l => `${l.line} ${l.kind}${l.col ? `@${l.col}` : ''}: ${l.msg}`);
 };
 
+describe('in a cartridge', () => {
+  const rom = (src: string, lang: 'kickass' | '64tass' = 'kickass', o: Parameters<typeof asmLint>[3] = { rom: true }) => {
+    const c = checkAsm({ 'main.asm': src }, 'main.asm', lang);
+    expect(c.ok, c.problems.map(p => p.msg).join('; ')).toBe(true);
+    return asmLint(c, [{ path: 'main.asm', text: src }], lang, o).map(l => `${l.line} ${l.kind}: ${l.msg}`);
+  };
+  it('a write to a place of the program\'s own is lost: a variable, a table, code that changes itself', () => {
+    const src = ['* = $8000', '.label kept = $0334', 'start:', '  inc counter', '  inc kept', '  sta table,x', 'mod: lda $0400', '  inc mod + 1   // one more', '  sta $8002', '  sta $8002,x', '  lda counter', '  sta $d020', '  jmp start', 'counter: .byte 0', 'table: .fill 8, 0', ''].join('\n');
+    expect(rom(src)).toEqual([
+      expect.stringMatching(/^4 rom-write: inc counter writes to \$80[0-9a-f]{2}, which is in the cartridge: nothing is changed there/),
+      expect.stringMatching(/^6 rom-write: sta table,x writes to/),
+      expect.stringMatching(/^8 rom-write: inc mod \+ 1 writes to/),
+    ]);
+    // (the same program in RAM is right, and so is a line that says so)
+    expect(rom(src, 'kickass', {})).toEqual([]);
+    expect(rom(src.replace('inc counter', 'inc counter  // @ok'))).toHaveLength(2);
+    expect(rom(['        * = $8000', 'start', '        inc counter', '        rts', 'counter .byte 0', ''].join('\n'), '64tass')).toEqual([expect.stringMatching(/^3 rom-write: inc counter writes to \$8004/)]);
+  });
+  it('a label that only a source in another bank uses is used', () => {
+    const src = ['* = $8000', 'start:', '  jmp start', 'init:', '  rts', ''].join('\n'), c = checkAsm({ 'main.asm': src }, 'main.asm', 'kickass');
+    const files = [{ path: 'main.asm', text: src }, { path: 'part2.asm', text: '  CartCall(MAIN_BANK, MAIN_init)\n' }], unused = (stems: string[]) => asmLint(c, files, 'kickass', { stems, only: ['unused'] }).map(l => l.msg);
+    expect(unused([])).toEqual(['init is never used']);
+    expect(unused(['MAIN'])).toEqual([]);
+  });
+});
+
 describe('likely mistakes', () => {
   it('a value read as an address: a decimal number, a name used as a value elsewhere', () => {
     expect(lint(['BasicUpstart2(start)', '.const COLOR = 5', '.label ptr = $fb', 'start:', '  lda #COLOR', '  sta $d020', '  lda COLOR', '  cmp 0', '  lda $02', '  lda ptr', '  rts', ''].join('\n'))).toEqual([

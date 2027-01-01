@@ -1,6 +1,7 @@
 /* Project creation and the on-disk `.mimir` format: JSON, file bytes as base64 (`.mimir.json` until 0.15.1). */
 import { LEGACY_PROJECT_FORMAT, type AsmBookmark, type AsmMacroFile, type AsmProjectInfo, type Cartridge, type Cheat, type FileInput, type FileOrigin, type LoadedFile, type Project, type ProjectMedia, type SerializedProject, type Settings, type TrackerProjectInfo } from './types';
 import { tidySpindle } from './spindle/project';
+import { tidyCart } from './cart-project/project';
 import { DEFAULT_SETTINGS } from './model';
 import { makeDemo } from './demo';
 import { parsePrg } from './c64/prg';
@@ -84,7 +85,7 @@ export function trackerInfo(t: TrackerProjectInfo): TrackerProjectInfo {
 /** an Assembler project's info as it is kept: the language one of the two, the main file a path or nothing, its own
  *  arguments for the assembler and its bookmarks if it has any */
 function asmInfo(a: AsmProjectInfo): AsmProjectInfo {
-  const args = a.args?.trim(), spindle = tidySpindle(a.spindle);
+  const args = a.args?.trim(), spindle = tidySpindle(a.spindle), cart = tidyCart(a.cart);
   const bookmarks = Object.entries(a.bookmarks ?? {}).filter(([, b]) => b && b.file && b.line >= 1);
   return {
     lang: a.lang === '64tass' ? '64tass' : 'kickass', main: a.main || null, ...(args ? { args } : {}),
@@ -95,6 +96,7 @@ function asmInfo(a: AsmProjectInfo): AsmProjectInfo {
     ...(tidyAsmScreenStops(a.screenStops).length ? { screenStops: tidyAsmScreenStops(a.screenStops) } : {}),
     ...(tidyDriveBreaks(a.driveBreaks).length ? { driveBreaks: tidyDriveBreaks(a.driveBreaks) } : {}),
     ...(spindle ? { spindle } : {}),
+    ...(cart ? { cart } : {}),
   };
 }
 /** breakpoints in the drive's code as they are kept: addresses of its 64 KB once each, in order */
@@ -169,7 +171,7 @@ export function serializeProject(p: Project): SerializedProject {
     ...(p.userScripts?.length ? { userScripts: p.userScripts.map(({ pads, ...u }) => ({ ...u, pads: pads.map(({ bytes, data, ...d }) => ({ ...d, ...(bytes ? { bytes: b64enc(bytes) } : {}), ...(data ? { data: b64enc(data) } : {}) })) })) } : {}),
     ...(p.cart ? { cart: { name: p.cart.name, data: b64enc(p.cart.crt), ...(p.cart.repaired ? { repaired: p.cart.repaired } : {}) } } : {}),
     ...(p.tracker ? { tracker: trackerInfo(p.tracker) } : {}),
-    ...(p.asm ? { asm: (({ lang, main, args, bookmarks, macros, breakpoints, watchpoints, screenStops, driveBreaks, spindle }) => ({ lang, ...(main ? { main } : {}), ...(args ? { args } : {}), ...(bookmarks ? { bookmarks } : {}), ...(macros ? { macros } : {}), ...(breakpoints ? { breakpoints } : {}), ...(watchpoints ? { watchpoints } : {}), ...(screenStops ? { screenStops } : {}), ...(driveBreaks ? { driveBreaks } : {}), ...(spindle ? { spindle } : {}) }))(asmInfo(p.asm)) } : {}),
+    ...(p.asm ? { asm: (({ lang, main, args, bookmarks, macros, breakpoints, watchpoints, screenStops, driveBreaks, spindle, cart }) => ({ lang, ...(main ? { main } : {}), ...(args ? { args } : {}), ...(bookmarks ? { bookmarks } : {}), ...(macros ? { macros } : {}), ...(breakpoints ? { breakpoints } : {}), ...(watchpoints ? { watchpoints } : {}), ...(screenStops ? { screenStops } : {}), ...(driveBreaks ? { driveBreaks } : {}), ...(spindle ? { spindle } : {}), ...(cart ? { cart } : {}) }))(asmInfo(p.asm)) } : {}),
     ...(p.ran && (p.ran.starts.length || p.ran.read.length) ? { ran: (({ from, starts, read }) => ({ from, starts: b64enc(starts), read: b64enc(read) }))(packRunSeed(p.ran)) } : {}),
     settings: p.settings,
   };

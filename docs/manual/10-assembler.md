@@ -21,14 +21,28 @@ To make a new Assembler project:
 2. Click **Assembler**.
 3. Type a **Name**. **Folder it goes in** shows where the project's folder is made; **Change…** picks another place.
 4. Choose what it is **Written for**: **Kick Assembler (KickAss.jar)** or **64tass**.
-5. Tick **Create a git repository (.git) in the folder** if you want one. Its `.gitignore` leaves out what builds and
+5. Choose the **Type of project**: **Program**, a PRG that is loaded and started with RUN, or **Cartridge**, a CRT that
+   starts as the C64 is turned on. For a cartridge, choose [which one](#the-six-cartridges) and where the program runs.
+6. Tick **Create a git repository (.git) in the folder** if you want one. Its `.gitignore` leaves out what builds and
    Pack write (`out`, `packed`, `build`). The box is greyed when Mimir finds no git on the PC.
-6. Click **Create project**.
+7. Click **Create project**.
+
+![New Assembler project: a cartridge, its six kinds and where the program runs](images/asm-new-cartridge.png)
+
+1. What the project is built as.
+2. Which cartridge, when it is one.
+3. Where the program runs: in the cartridge, or in RAM.
 
 **Assembler…** on the start screen, then **New…**, makes one in the same way.
 
-The folder gets its project file and `main.asm`: an empty program to start from, with the BASIC line that RUN starts it
-with and a `start` that returns to BASIC at once. The project opens in the window on the **Assembler** tab.
+The folder gets its project file and the sources to start from, and opens in the window on the **Assembler** tab:
+
+| Type | What is in it |
+|---|---|
+| **Program** | `main.asm`: an empty program, with the BASIC line that RUN starts it with and a `start` that returns to BASIC at once. |
+| **Cartridge** | `main.asm`: a program that starts and writes its name. In a cartridge of many banks, and when it runs in RAM, it has a second part, `part2.asm`, write a line too: called in another bank, or loaded from the cartridge. `cart.asm` has the names and macros, and is written by Mimir. |
+
+`F5` builds and starts either of them as it is.
 
 ### Opening a folder of sources
 
@@ -52,8 +66,9 @@ project opens in place of the old one, which is saved and left as it is. A cartr
 
 ### What is different in an Assembler project
 
-- The editor tabs are **Assembler** (first), **Spindle**, **Graphics**, **Memory**, **Scripts**, **Git**, **Library** and
-  **[SidTracker](17-sidtracker.md)**. There is no listing and no **Drive code** tab. The Assembler tab stays open
+- The editor tabs are **Assembler** (first), **Spindle**, **Cartridge**, **Graphics**, **Memory**, **Scripts**, **Git**,
+  **Library** and **[SidTracker](17-sidtracker.md)**. A project that is a cartridge has no **Spindle**, and one with
+  Spindle no **Cartridge**. There is no listing and no **Drive code** tab. The Assembler tab stays open
   behind the others with its files and its debugger, and gets the room as the Scripts tab does: the side panel and
   the bottom panel fold away while it is shown and come back on another tab.
 - The title bar has the file manager, the C64 Ultimate, the terminal, the user manual and settings, but no Verify,
@@ -320,6 +335,8 @@ with a warning on the line, listed under **Problems → Likely mistakes**:
   `.pseudopc` block (64tass: `.logical`) counts as pointed at by the addresses it runs at.
 - `jmp ($xxff)`, which takes the high byte of the address from `$xx00`.
 - `sed` with no `cld` anywhere (information).
+- In a [cartridge](#building-a-cartridge): a write to the program's own bytes, `sta counter` with `counter: .byte 0`, which
+  is lost, for a cartridge cannot be written.
 - A label that is never used (information). A table a script block is given (`@in data = speeds_base`) is used. A label of sprites, a charset, a bitmap or a screen (a block marked
   `@block sprite` …) is left out: the VIC finds them by the sprite pointers and `$d018`, not by the name.
 
@@ -2086,6 +2103,113 @@ per run. The heat goes away when you change the code or click **Hide the heat** 
 again. While the program runs the colours follow it; the numbers in a line's hover are not kept up to date
 meanwhile, so pause to read them as they are now.
 
+## Building a cartridge
+
+A project can be built as a **cartridge** (`.crt`) and not as a PRG: it starts as the C64 is turned on, with nothing to
+load and nothing to type, and has room for up to 1 MB. Choose **Cartridge** as the type of [a new
+project](#starting-a-new-project), or make a program you already have one: the tab **Cartridge** beside **Assembler** has
+**Make main.asm a cartridge**, which leaves your sources as they are. **Make it a program again**, last in the tab, is the
+way back, and `Ctrl+Z` undoes either.
+
+### The six cartridges
+
+| Type | What the C64 sees of it | Size | What it is for |
+|---|---|---|---|
+| **Standard 8K** | `$8000`–`$9FFF` | 8 KB | A tool or a small game. BASIC is still there. |
+| **Standard 16K** | `$8000`–`$BFFF` | 16 KB | A small game with twice the room. BASIC is not there. |
+| **Magic Desk** | 8 KB at a time, at `$8000`–`$9FFF` | 32 KB to 1 MB | A game of any size. The program can take the cartridge out of memory. |
+| **EasyFlash** | 16 KB at a time, at `$8000`–`$BFFF` | 1 MB | A large game. It has 256 bytes of RAM at `$DF00`, and can be taken out of memory. |
+| **Ocean** | 8 KB at a time, at `$8000`–`$9FFF` | 32, 128 or 512 KB | As the games from Ocean. |
+| **C64 Games System** | 8 KB at a time, at `$8000`–`$9FFF` | 512 KB | As the games for the C64GS. |
+
+What the C64 sees at a time is a **bank**: a large cartridge has many, and they take turns at the same addresses. Mimir's
+macros change the bank for you. The type can be changed afterwards in the tab, under **Type**; **Size** is then as large as
+it has to be, unless you choose one.
+
+The program runs in one of two ways:
+
+- **In the cartridge**: it lies in bank 0, at `$8000`, and runs there. All of the RAM is its own to use. Its variables go
+  in RAM, for a cartridge cannot be written.
+- **In RAM**: an ordinary program from `$0801` on. It is packed in the cartridge, which copies it to RAM and starts it, and
+  it can load the rest from there.
+
+### The tab Cartridge
+
+![The tab Cartridge with a game of two banks of code, characters, two levels and a tune](images/asm-cartridge.png)
+
+1. How it stands, and the buttons that build the cartridge and start it.
+2. **Placements**: the program, and what is used where it lies in the cartridge.
+3. **Resources**: what is brought to RAM when the program asks for it.
+4. The cartridge: its type, its size, its name and the file it is written to.
+5. The banks, each thing in its own colour. Point at one to see where it is.
+6. The panels **Macros**, **Names** and **Runtime**.
+
+**Add placements…** and **Add resources…** have the project's files, and files can be dropped on the two lists from Windows
+(they are copied into the project). The chip in a placement's row makes it a resource, and the cartridge in a resource's
+row makes it a placement. Another source (a `.asm` file) is assembled by itself, to where its `* =` puts it.
+
+A **placement** is at most as large as a bank, and has these fields:
+
+| Field | What it says |
+|---|---|
+| **Role** | **Boot**: the C64 starts with this. One of them has it. **Code** is what the program calls, **Data** tables and the like, **Asset** graphics and music. |
+| **Bytes** | **PRG payload**: the file's bytes without its load address. **Raw output**: all of them. The one that boots can also be a **PRG loader**, which the cartridge copies to RAM and starts there, or a **Wrapped PRG**, the same but packed. |
+| **Window** | In a cartridge of 16 KB, the half it is in: **ROML** is `$8000`, **ROMH** is `$A000`. |
+| **Bank** | The bank it is in. Empty: where there is room. |
+| **Offset** | How far into the window it lies. Empty: where the source is assembled to, or where there is room. |
+| **Align** | It begins at an address this goes into: 256 for a table in a page, 2048 for a charset. |
+
+A **resource** is packed in the cartridge, wherever there is room and over as many banks as it takes, so it can be larger
+than a bank. **In RAM at** is where it is put, empty when its own load address says so. Levels, pictures and music go here.
+So do characters and sprites that are to be shown: the VIC does not see what is in a cartridge, only what is in RAM. A
+`.sid` is put where its tune plays, without the file's header. A song for two SIDs needs the second one somewhere else than
+at `$DE00`, where SidTracker's new songs have it: the cartridge has its own register there. `$D420` is such a place.
+
+Mimir says under a row what is wrong with it: a file that fits in no bank, two that are in the same place, one that goes
+over the I/O registers. What stops the cartridge from being built is marked with a red cross; a triangle is something to
+think about.
+
+### Calling another bank, and loading
+
+The names and macros come from a file Mimir writes (`cart.asm`) and keeps up to date with the tab; it cannot be edited by
+hand. Each source of the cartridge imports it. **Insert** in the panel **Macros**, or the button in a row, puts a call
+where the caret is. A click on a macro's name says more of it. The panel has only those your cartridge has a use for.
+
+| Macro | What it does |
+|---|---|
+| `CartHeader(start)` | What the C64 looks for in a cartridge: first of all in the program, at `$8000`. |
+| `CartStart()` | Sets up the C64, as the KERNAL does when there is no cartridge. The first thing the program does. |
+| `CartCall(PART2_BANK, PART2_show)` | Calls a routine in another bank, and comes back. A, X and Y are not given to it; what it returns in them is kept. |
+| `CartLoad(LEVEL1_ID)` | Unpacks a resource to where it goes in RAM. |
+| `CartLoadTo(LEVEL1_ID, $4000)` | The same, to another address. |
+| `CartBank(PART2_BANK)` | Brings another bank in, from code in RAM. |
+| `CartOff()`, `CartOn()` | Takes a Magic Desk or an EasyFlash out of memory and brings it back, from code in RAM. |
+
+In 64tass the same is `#CartCall PART2_BANK, PART2_show`.
+
+Everything in the cartridge has names in the sources, made of its own: a placement *part2* is in bank `PART2_BANK` at
+`PART2_AT`, and a resource *level1* is `LEVEL1_ID` to load it by. The labels of a source that is assembled by itself are
+there too: `PART2_show` is `show` in `part2.asm`. A tune *music* has `MUSIC_init` and `MUSIC_play`. The editor suggests
+them, and the panel **Names** has them all.
+
+The routines that change the bank and load are Mimir's. They are in RAM from `$C000`, some 540 bytes at most, and use seven
+bytes from `$F7` in zero page while they load. **Runtime** has both addresses, to change. Your interrupt goes on meanwhile,
+as long as its routine is in RAM or is the KERNAL's.
+
+### Building and running the cartridge
+
+**Run**, **Debug** and **Build** make the cartridge as soon as the project is one. It is written in `out`, as
+`cartridge.crt` or what you have typed under **File**. Mimir's C64, VICE and the [C64 Ultimate](13-c64-ultimate.md) are
+turned on with it. To put it on a real cartridge, use that cartridge's own tools.
+
+In Mimir's C64 the debugger knows the sources of all the banks. A breakpoint stops only when the bank it is in is there, and
+a step into `CartCall` comes out in the routine that is called. A cartridge attached to Mimir's C64 is left out, and a
+snapshot from the library cannot be gone on from, for it has no cartridge in it.
+
+**Release…**, **Pack** and the build scripts take a program alone, so they say no in a project that is a cartridge: the
+`.crt` in `out` is what you give away. The arrow beside **VICE** in the tab saves it somewhere else. A project is a
+cartridge or has Spindle, not both.
+
 ## Loading in parts with Spindle
 
 **Spindle**, by Linus Åkesson, is a fast loader for programs that are larger than the C64's memory: a demo of many
@@ -2193,7 +2317,7 @@ script, is not in Mimir.
 ### Release
 
 **Release…** (on Run's arrow, or the palette) builds the main file and makes it into what you choose, in `out` beside
-the main file:
+the main file. It is for a project that is a program: one that is [a cartridge](#building-a-cartridge) makes its own `.crt`.
 
 | Choice | What it makes |
 |---|---|

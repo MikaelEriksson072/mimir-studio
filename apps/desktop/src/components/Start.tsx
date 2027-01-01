@@ -6,7 +6,7 @@
  * or a SidTracker project (NewProjectModal); its form for the first is the one "Create a project from this work" shows
  * too, and with other words the last one's. */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { asmTemplate, createProject, demoProject, deserializeProject, type Project, type ScriptLang, type SerializedProject, type ToolchainSettings } from '@mimir/core';
+import { asmTemplate, cartFoundation, createProject, demoProject, deserializeProject, type Project, type ScriptLang, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { ASM_SETTINGS, asmProjectFile, joinPath, showInTabs, sourceElsewhere, sourceInNoProject, sourcesOpened } from '../lib/asmopen';
 import { Icon, type IconName } from '../lib/icons';
 import { mimirOpenGroups, mimirOpenText, pathsInFolder, type MimirOpenFile } from '../lib/openkind';
@@ -20,6 +20,7 @@ import type { GitVersion, ProjectCreateResult, ProjectStartInfo, RecentProject }
 import { Logo } from './Logo';
 import { Modal } from './Modal';
 import { AssemblerHome, NewFolderForm } from './AssemblerView';
+import { typeMakes, type AsmProjectType } from './AsmProjectType';
 import { FileManager } from './FileManager';
 import { Toasts, useToasts } from './Toasts';
 import { UltimateModal } from './UltimateModal';
@@ -131,7 +132,7 @@ interface NewProjectModalProps {
   /** where the project's folder goes unless another is chosen */
   parent: string;
   onReassembler: (name: string, parent: string, git: boolean) => Promise<void>;
-  onAssembler: (name: string, parent: string, lang: ScriptLang, git: boolean) => Promise<void>;
+  onAssembler: (name: string, parent: string, lang: ScriptLang, git: boolean, type: AsmProjectType) => Promise<void>;
   onTracker: (name: string, parent: string, git: boolean) => Promise<void>;
   onClose: () => void;
 }
@@ -169,7 +170,7 @@ export function NewProjectModal({ parent, onReassembler, onAssembler, onTracker,
               <span className="sc-text"><span className="sc-name">SidTracker</span><span className="sc-detail">Write SID music and play it live: a folder of songs, with their instruments and with SidTracker set as you have it for them.</span></span>
             </button>
           </div>
-        </> : kind === 'asm' ? <NewFolderForm {...form} onCreate={onAssembler} /> : <NewProjectForm key={kind} {...form} name="" tracker={kind === 'tracker'} onCreate={kind === 'tracker' ? onTracker : onReassembler} />}
+        </> : kind === 'asm' ? <NewFolderForm {...form} types onCreate={onAssembler} /> : <NewProjectForm key={kind} {...form} name="" tracker={kind === 'tracker'} onCreate={kind === 'tracker' ? onTracker : onReassembler} />}
       </div>
     </Modal>
   );
@@ -453,16 +454,20 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     enter(project, r.home);
     onStarted(`Created the project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: open a PRG, a snapshot or a cartridge to start`);
   };
-  /** a new Assembler project (spec 10.7): its folder with the project file and an empty main.asm, only its BASIC line
-   *  and a start that returns (and a repository, whose .gitignore leaves out what the builds write) */
-  const asmCreate = async (name: string, parent: string, lang: ScriptLang, git: boolean) => {
+  /** a new Assembler project (spec 10.7): its folder with the project file and, for a program, an empty main.asm, only its
+   *  BASIC line and a start that returns; for a cartridge the sources of one that starts as it is (cartFoundation). And a
+   *  repository, whose .gitignore leaves out what the builds write */
+  const asmCreate = async (name: string, parent: string, lang: ScriptLang, git: boolean, type: AsmProjectType) => {
     if (!kr) return;
-    const project = createProject({ name, files: [], settings: { ...settings(), ...ASM_SETTINGS }, asm: { lang, main: 'main.asm' } });
+    const cart = type.type === 'cartridge' ? cartFoundation({ name, lang, profile: type.profile, home: type.home }) : null;
+    const main = cart?.main ?? 'main.asm', files = cart?.files ?? [{ path: main, text: asmTemplate(lang, name) }];
+    const project = createProject({ name, files: [], settings: { ...settings(), ...ASM_SETTINGS }, asm: { lang, main, ...(cart ? { cart: cart.cart } : {}) } });
     const r = await kr.createProject({ name, parent, project, git });
-    await kr.assemblerWrite({ dir: r.home.dir, path: 'main.asm', text: asmTemplate(lang, name) });
+    for (const f of files) await kr.assemblerWrite({ dir: r.home.dir, path: f.path, text: f.text });
     if (r.git?.ok) await ignoreOut(r.home.dir);
     enter(project, r.home);
-    onStarted(`Created the Assembler project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: its main.asm is an empty program to write in, Run (F5) builds it and starts it in ${useUi.getState().runIn === 'vice' ? 'VICE' : 'Mimir\'s C64'}`);
+    const runs = `in ${useUi.getState().runIn === 'vice' ? 'VICE' : 'Mimir\'s C64'}`;
+    onStarted(`Created the Assembler project ${r.home.name} in ${r.home.dir}${gitNote(r).text}: ${cart ? `${typeMakes(type)}. Run (F5) builds the cartridge and starts it ${runs}, and the tab Cartridge has what is in it` : `its main.asm is an empty program to write in, Run (F5) builds it and starts it ${runs}`}`);
   };
   /** a new SidTracker project (spec 10.11): its folder with the project file and a first song, in SidTracker's tab */
   const trackerCreate = async (name: string, parent: string, git: boolean) => {

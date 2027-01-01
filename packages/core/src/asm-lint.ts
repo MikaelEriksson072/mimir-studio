@@ -13,6 +13,8 @@
  *  - sed with no cld anywhere in the program.
  *  - A name that is defined and never used (info); not one of sprites, a charset, a bitmap or a screen (a block marked
  *    so), which the VIC finds by the sprite pointers and $d018, not by the name.
+ *  - In a cartridge: a write to a place of the program's own, by its name (inc counter, sta mod+1). The program is in
+ *    ROM there, so nothing of it is changed. (A write to a number, sta $8400, is one to the RAM under it, and meant.)
  * A line whose comment says @ok is left alone.
  * ===================================================================== */
 import type { Addr, BlockKind, ScriptLang } from './types';
@@ -21,7 +23,7 @@ import { OPC } from './cpu/opcodes';
 import { asmNames } from './asm-names';
 import { asmBlockMarks, asmMarkAt } from './asm-blocks';
 
-export type AsmLintKind = 'immediate' | 'into-data' | 'never-runs' | 'jmp-ind' | 'sed' | 'unused';
+export type AsmLintKind = 'immediate' | 'into-data' | 'never-runs' | 'jmp-ind' | 'sed' | 'unused' | 'rom-write';
 export interface AsmLint {
   file: string; line: number;
   level: 'warning' | 'info';
@@ -29,6 +31,15 @@ export interface AsmLint {
   msg: string;
   /** the column (from 1) where a `#` goes (kind immediate) */
   col?: number;
+}
+
+export interface AsmLintOptions {
+  /** the program runs where it lies in a cartridge: what it writes to its own bytes is lost */
+  rom?: boolean;
+  /** what the sources beside it are called there: PART2_show is show in part2.asm, and a use of it */
+  stems?: readonly string[];
+  /** only mistakes of these kinds */
+  only?: readonly AsmLintKind[];
 }
 
 /** the reads a value in place of an address goes wrong in */
@@ -49,12 +60,12 @@ function split(line: string, lang: ScriptLang): { code: string; comment: string 
 }
 
 /** The likely mistakes of the program `c` (the last check that assembled), in the sources `files` (the project's own). */
-export function asmLint(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names' | 'entry'>, files: readonly { path: string; text: string }[], lang: ScriptLang): AsmLint[] {
-  const out: AsmLint[] = [];
+export function asmLint(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names' | 'entry'>, files: readonly { path: string; text: string }[], lang: ScriptLang, o: AsmLintOptions = {}): AsmLint[] {
+  const out: AsmLint[] = [], opt = o;
   const text = new Map(files.map(f => [f.path, f.text.split(/\r?\n/)]));
   const lineText = (file: string, line: number) => text.get(file)?.[line - 1] ?? null;
   const ok = (file: string, line: number) => /@ok\b/.test(split(lineText(file, line) ?? '', lang).comment);
-  const add = (l: AsmLint) => { if (text.has(l.file) && !ok(l.file, l.line) && !out.some(x => x.file === l.file && x.line === l.line && x.kind === l.kind)) out.push(l); };
+  const add = (l: AsmLint) => { if ((!opt.only || opt.only.includes(l.kind)) && text.has(l.file) && !ok(l.file, l.line) && !out.some(x => x.file === l.file && x.line === l.line && x.kind === l.kind)) out.push(l); };
   const { mem, ops, written, lines } = c.asm;
   const where = (a: Addr) => { const f = c.fileOf[a & 0xffff], l = lines[a & 0xffff]; return f && l ? { file: c.files[f - 1], line: l } : null; };
   const hex = (a: number, n = 4) => `$${a.toString(16).padStart(n, '0')}`;
@@ -143,6 +154,13 @@ export function asmLint(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names' |
         else if (/^[A-Za-z_]\w*$/.test(op) && immNames.has(op) && !labelDefs.has(op) && !written[v]) add({ file: w.file, line: w.line, level: 'warning', kind: 'immediate', col, msg: `${o.mn.toLowerCase()} ${op} reads the byte at ${hex(v, o.len === 3 ? 4 : 2)}, and ${op} is a value elsewhere (#${op}): did you mean ${o.mn.toLowerCase()} #${op}?` });
       }
     }
+    // a write to the cartridge's own ROM (by a name: a number is the RAM under it)
+    if (opt.rom && src != null && (o.access === 'write' || o.access === 'rmw') && o.len === 3) {
+      const v = mem[a + 1] | (mem[a + 2] << 8), m = new RegExp(`\\b${o.mn}\\b(?:\\.\\w+)?\\s+(.+?)\\s*$`, 'i').exec(split(src, lang).code);
+      if (written[v] && m && /[A-Za-z_]\w*/.test(m[1].replace(/\$[0-9a-f]+/gi, '').replace(/,\s*[xy]\b/gi, ''))) {
+        add({ file: w.file, line: w.line, level: 'warning', kind: 'rom-write', msg: `${o.mn.toLowerCase()} ${m[1]} writes to ${hex(v)}, which is in the cartridge: nothing is changed there. A variable has to be in RAM (a name for an address there, or the zero page), and so has code that changes itself` });
+      }
+    }
     // jmp ($xxff)
     if (o.mn === 'JMP' && o.mode === 'ind' && mem[a + 1] === 0xff) {
       const v = mem[a + 1] | (mem[a + 2] << 8);
@@ -179,6 +197,7 @@ export function asmLint(c: Pick<AsmCheck, 'asm' | 'files' | 'fileOf' | 'names' |
       if (given) for (const m of given[1].matchAll(/[A-Za-z_]\w*/g)) uses.set(m[0], (uses.get(m[0]) ?? 0) + 1);
     }
   }
+  for (const [n, k] of [...uses]) for (const s of opt.stems ?? []) if (n.startsWith(`${s}_`)) { const own = n.slice(s.length + 1); uses.set(own, (uses.get(own) ?? 0) + k); }
   const start = c.entry != null ? [...c.names].filter(([, v]) => v === c.entry).map(([n]) => n) : [];
   // the VIC's graphics are left out: the VIC finds sprites by the sprite pointers, a charset, a bitmap and a screen by
   // $d018 and the bank, numbers the program writes there, not the name (a label in a block marked so, or of its bytes)

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeGfxPic, type GfxPic, instrumentText, newInstrument, newSpindle, newSong, readInstrument, readSong, songText, analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
+import { cartFoundation, writeGfxPic, type GfxPic, instrumentText, newInstrument, newSpindle, newSong, readInstrument, readSong, songText, analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { findC64Roms, findKickAssJar, writeVfs } from '@mimir/core/node';
 import { CHANNELS } from '../shared/ipc';
 import { assertEntryName, PathPolicy } from '../electron/main/paths';
@@ -447,6 +447,28 @@ describe('schemas', () => {
     expect(serializedProjectSchema.parse(json).asm?.spindle).toBeUndefined();
     json.asm.spindle = 'no';
     expect(serializedProjectSchema.parse(json).asm?.main).toBe('main.asm');
+  });
+
+  it('reads an Assembler project\'s cartridge (spec 10.7): kept in both forms, a path out of the folder and all are left out', () => {
+    const { cart } = cartFoundation({ name: 'My game', lang: 'kickass', profile: 'magicdesk', home: 'rom' });
+    cart.placements.push({ name: 'sines', path: 'data/sines.bin', role: 'data', form: 'raw', window: 'roml', bank: 2, offset: 0x1000, align: 256 });
+    cart.resources.push({ name: 'level 1', path: 'data/level1.prg', whole: false, packed: false, at: 0x4000, bank: 3 }, { name: 'made', path: '>made.prg', whole: true, packed: true, at: null, bank: null });
+    const p = { ...demoProject(), asm: { lang: 'kickass' as const, main: 'main.asm', cart } };
+    expect(projectSchema.parse(p).asm?.cart).toEqual(cart);
+    const json = JSON.parse(JSON.stringify(serializeProject(p)));
+    expect(deserializeProject(serializedProjectSchema.parse(json) as SerializedProject).asm!.cart).toEqual(cart);
+    for (const spoil of [(c: typeof cart) => { c.resources[0].path = '../level1.prg'; }, (c: typeof cart) => { c.placements[1].path = 'C:/part2.asm'; }, (c: typeof cart) => { c.file = '../cart.asm'; }]) {
+      const bad = structuredClone(json);
+      spoil(bad.asm.cart);
+      expect(serializedProjectSchema.parse(bad).asm).toMatchObject({ main: 'main.asm' });
+      expect(serializedProjectSchema.parse(bad).asm?.cart).toBeUndefined();
+    }
+    // (the .crt is a name alone: where it is written is the build's to say)
+    json.asm.cart.output = '../../elsewhere/game.crt';
+    expect(serializedProjectSchema.parse(json).asm?.cart).toMatchObject({ output: 'game.crt' });
+    json.asm.cart = { file: 'cart.asm', profile: 'no such' };
+    expect(serializedProjectSchema.parse(json).asm).toMatchObject({ main: 'main.asm' });
+    expect(serializedProjectSchema.parse(json).asm?.cart).toBeUndefined();
   });
 
   it('reads an Assembler project\'s breakpoints on lines, watchpoints and watched squares (spec 10.7, 13.2f, 13.2g): kept in both forms, a list that is not one left out', () => {

@@ -35,7 +35,8 @@ function StackRow({ e, top, names, lineAt, lineOf }: { e: StackEntry; top: boole
   let note = '';
   if (e.ret) {
     if (e.ret.by === 'start') note = 'the end of the run (the return of its SYS)';
-    else if (lineOf) { const l = lineOf(e.ret.to); note = `${e.ret.by === 'interrupt' ? 'the interrupt\'s return to' : 'return to'} ${l ? `${l} (${$4(e.ret.to)})` : named(e.ret.to, names)}`; }
+    // (with a cartridge in the C64: of the bank the call was made in)
+    else if (lineOf) { const l = lineOf(e.ret.from != null ? e.ret.from - (e.ret.from & 0xffff) + e.ret.to : e.ret.to); note = `${e.ret.by === 'interrupt' ? 'the interrupt\'s return to' : 'return to'} ${l ? `${l} (${$4(e.ret.to)})` : named(e.ret.to, names)}`; }
     else {
       const line = e.ret.by === 'script' ? lineAt(e.ret.to) : null;
       note = `return to ${line ? `line ${line} (${$4(e.ret.to)})` : named(e.ret.to, names)}, from ${e.ret.by === 'script' ? 'the script' : e.ret.by === 'interrupt' ? 'an interrupt' : 'the program'}`;

@@ -462,6 +462,8 @@ The **Explorer** shows the **Cartridge** section, with the cartridge's name and 
 
 The export and Build & Run build the whole `.crt` again. See [Export, build and run](07-export-build.md).
 
+To write a cartridge of your own, see [Building a cartridge](10-assembler.md#building-a-cartridge).
+
 If the image is cut short or its header is wrong, Mimir puts it right as it opens it. A notice says what was wrong,
 and the **Cartridge** section says **Repaired when it was opened:**.
 

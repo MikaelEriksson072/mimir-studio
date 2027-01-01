@@ -187,6 +187,23 @@
 .np-kinds .start-card:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .np-kinds .start-card:is(.asm, .tracker):focus { outline-color: var(--kind); }
 .np-git + .np-where { margin-top: 8px; }
+/* what an Assembler project is built as (AsmProjectType.tsx): cards to choose one of */
+.apt { margin: 0 0 10px; padding: 0; border: 0; min-width: 0; }
+.apt legend { padding: 0; margin-bottom: 4px; font-size: 12px; color: var(--fg-2); }
+.apt-two, .apt-three { display: grid; gap: 6px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.apt-card { position: relative; display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--panel-2); cursor: pointer; }
+.apt-card:hover { border-color: color-mix(in srgb, var(--asm) 55%, var(--line-2)); }
+.apt-card.on { border-color: var(--asm); background: color-mix(in srgb, var(--asm) 13%, var(--panel)); }
+.apt-card:focus-within { outline: 2px solid color-mix(in srgb, var(--asm) 60%, transparent); outline-offset: 1px; }
+.apt-card input { position: absolute; opacity: 0; pointer-events: none; }
+.apt-card > .icon { flex: none; margin-top: 1px; color: var(--fg-3); } .apt-card.on > .icon { color: var(--asm); }
+.apt-card > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.apt-card b { font-size: 12.5px; font-weight: 600; color: var(--fg); }
+.apt-card small { font-size: 11.5px; line-height: 1.4; color: var(--fg-2); }
+@media (min-width: 800px) {
+  .modal.np-modal:has(.apt-three) { width: min(720px, 100%); }
+  .apt-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .np-parent { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .np-parent > span { flex: 1; min-width: 0; height: 28px; line-height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .np-where { font-size: 12px; color: var(--fg-3); line-height: 1.5; overflow-wrap: anywhere; }

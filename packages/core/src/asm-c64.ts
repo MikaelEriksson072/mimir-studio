@@ -366,6 +366,9 @@ export class AsmC64 {
   /** the interrupts taken whose return address is on the stack, by the stack pointer before each: the instructions
    *  run before the instruction it was taken after */
   private readonly ints = new Map<number, number>();
+  /** with a cartridge: where each of those JSRs was, and the instruction each interrupt came before, as the listing has
+   *  it (here()): the bank that was in then may be another than the one that is in now */
+  private readonly from: Uint32Array | null = null;
   /** the VIC that draws the picture, taken along with the run cycle by cycle */
   private readonly drawer: VicBeam;
   /** takes a collision the drawing VIC found (VicBeam.collided): its flag of $D019 into the C64's VIC */
@@ -491,7 +494,7 @@ export class AsmC64 {
     // started as with nothing in the port)
     const synced = o.cart?.attached && !o.cart.own && !o.resume ? cartAtReady(o.roms, o.cart.image) : null;
     if (o.cart) {
-      this.bases = o.cart.bases; this.ramOwn = o.cart.ram ?? new Uint8Array(0x10000);
+      this.bases = o.cart.bases; this.ramOwn = o.cart.ram ?? new Uint8Array(0x10000); this.from = new Uint32Array(0x100);
       this.attached = o.cart.attached ?? null;
       if (this.attached) this.cartStart = synced ? 'ready' : o.cart.own ? 'own' : 'stuck';
       if (synced) { m = synced.m; this.cart = synced.cart; this.cartWay = synced.way; }
@@ -1125,6 +1128,9 @@ export class AsmC64 {
     return null;
   }
 
+  /** how many interrupts are being served: their return addresses are on the stack */
+  get serving(): number { let n = 0; for (const s of this.ints.keys()) if (s - 2 > this.cpu.s) n++; return n; }
+
   /** Out can be taken backwards (outBack): the routine the PC is in was entered within the past kept. */
   get canOutBack(): boolean { const n = this.calledAt; return !!this.past && !this.end && n != null && n >= this.past.first && n < this.m.icount; }
 
@@ -1249,6 +1255,12 @@ export class AsmC64 {
     return base < 0 ? NOWHERE + a : base + (a & 0x1fff);
   }
 
+  /** the cartridge's bank that the CPU sees at `a` as memory is mapped now; null: no ROM of a cartridge is there */
+  romBank(a: Addr = this.cpu.pc): number | null {
+    const c = this.cart, k = this.m.map[(a & 0xffff) >> 8];
+    return c && (k === ROML ? !c.ramAtLo : k === ROMH && !c.ramAtHi) ? c.bank : null;
+  }
+
   /** the listing's space of the bank the cartridge shows now (0: its first bank, no cartridge, or a bank the listing
    *  does not have) */
   get space(): number {
@@ -1333,13 +1345,14 @@ export class AsmC64 {
     // interrupts taken and returned from)
     this.profile.add(at, m.cycles - c0, where);
     if (r.busy) r.ran(at, where === 'own', m.cycles);
-    if (op === 0x20) { this.pushed(s0, 2); this.frames.set(s0, m.icount - 1); this.profile.call(this.here()); }
+    if (op === 0x20) { this.pushed(s0, 2); this.frames.set(s0, m.icount - 1); if (this.from) this.from[s0] = at; this.profile.call(this.here()); }
     else if (op === 0x60) this.frames.delete(cpu.s);
     else if (op === 0x40) { this.ints.delete(cpu.s); r.returned(cpu.s, m.cycles); }
     if (m.irqDue() && !(op === 0x40 ? cpu.i : iWas)) {
       const source = this.irqSource(), asked = m.irqSince, s = cpu.s, t = m.cycles;
       if (fl?.active) fl.interrupted(s);
       cyc?.at(t, v.line, v.lineCycle);
+      if (this.from) this.from[s] = this.here();
       this.pushed(s, 3); this.ints.set(s, m.icount - 1); m.advance(this.waitForVic(() => m.takeIrq()));
       // (an NMI that came in the sequence's first cycles took it over: it went to the NMI's routine)
       const nmi = m.hijacked;
@@ -1354,6 +1367,7 @@ export class AsmC64 {
       const asked = m.nmiSince, s = cpu.s, t = m.cycles;
       if (fl?.active) fl.interrupted(s);
       cyc?.at(t, v.line, v.lineCycle);
+      if (this.from) this.from[s] = this.here();
       this.pushed(s, 3); this.ints.set(s, m.icount - 1); m.advance(this.waitForVic(() => m.takeNmi()));
       cyc?.interrupt(true, cpu.pc, this.here(), m.baWaited ? m.baWaitAt : null);
       this.trace?.mark(2);
@@ -1704,11 +1718,11 @@ export class AsmC64 {
   /** the stack from its top down to the stack pointer: the return into BASIC its start has, the JSRs' returns and the
    *  interrupts' (their return addresses and the flags under them) */
   stack(): StackEntry[] {
-    const out: StackEntry[] = [], ram = this.m.ram;
+    const out: StackEntry[] = [], ram = this.m.ram, from = (s: number) => (this.from ? { from: this.from[s] } : {});
     for (let s = 0xff; s > this.cpu.s; s--) {
       const value = ram[0x100 + s];
       if (this.ints.has(s) && s - 2 > this.cpu.s) {
-        out.push({ addr: 0x100 + s, value, ret: { to: (value << 8) | ram[0x100 + s - 1], by: 'interrupt' } });
+        out.push({ addr: 0x100 + s, value, ret: { to: (value << 8) | ram[0x100 + s - 1], by: 'interrupt', ...from(s) } });
         out.push({ addr: 0x100 + s - 1, value: ram[0x100 + s - 1], low: true });
         out.push({ addr: 0x100 + s - 2, value: ram[0x100 + s - 2], flags: true });
         s -= 2;
@@ -1716,7 +1730,7 @@ export class AsmC64 {
       }
       const by = s === this.startS + 2 ? 'start' : this.frames.has(s) ? 'program' : null;
       if (by && s - 1 > this.cpu.s) {
-        out.push({ addr: 0x100 + s, value, ret: { to: (((value << 8) | ram[0x100 + s - 1]) + 1) & 0xffff, by } });
+        out.push({ addr: 0x100 + s, value, ret: { to: (((value << 8) | ram[0x100 + s - 1]) + 1) & 0xffff, by, ...(by === 'program' ? from(s) : {}) } });
         out.push({ addr: 0x100 + s - 1, value: ram[0x100 + s - 1], low: true });
         s--;
       } else out.push({ addr: 0x100 + s, value });

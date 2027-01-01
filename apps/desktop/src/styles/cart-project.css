@@ -1,0 +1,52 @@
+/* The tab Cartridge (spec 10.7): what it has beside the tab Spindle's (spindle.css), whose rows, notes and panes it uses. */
+.crtp-title { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.crtp-title > b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crtp-title > span { color: var(--fg-2); white-space: nowrap; }
+.crtp .spdl-left > section + section { margin-top: 22px; }
+.crtp .spdl-left > section:first-child .spdl-head { margin-top: 0; }
+.crtp-head { align-items: baseline; }
+.crtp-head > small { color: var(--fg-3); font-size: 12px; }
+.crtp-head > .btn { align-self: center; }
+
+/* a thing in a list: what it is, where it is, and under that what can be set */
+.crtp .crtp-item { padding: 6px 8px 7px 10px; }
+.crtp-color { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--load); }
+.crtp .crtp-item .spdl-name { flex: 0 1 9em; min-width: 4em; }
+.crtp-item .spdl-file-name { flex: 1 1 4em; }
+.crtp-at { flex: none; font-family: var(--font-code); font-size: 12px; color: var(--fg-2); white-space: nowrap; text-align: right; }
+.crtp-at > small { font-family: var(--font-ui); color: var(--fg-3); margin-left: 8px; }
+.crtp-set { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; padding: 3px 0 2px 18px; font-size: 12px; color: var(--fg-2); }
+.crtp-set label { display: inline-flex; align-items: center; gap: 6px; }
+.crtp-set p { margin: 0; color: var(--fg-3); }
+.crtp .crtp-set :where(input:not([type]), select) { height: 23px; font-size: 12px; }
+.crtp .crtp-set input:not([type]) { font-family: var(--font-code); }
+.crtp-set .check { gap: 5px; }
+.crtp-item .spdl-say { margin-left: 18px; }
+@container (max-width: 1180px) { .crtp-at > small { display: none; } }
+
+/* the kind of cartridge, and the banks */
+.crtp-kind { padding-top: 9px; gap: 8px 16px; }
+.crtp-wide { flex: 1 1 14em; } .crtp-wide input { flex: 1; }
+.crtp-fixed { color: var(--fg); }
+.crtp-banks-in { margin-top: 18px; }
+.crtp-banks-in .spdl-spot { margin-left: 28px; text-align: left; }
+.crtp-banks-in small { color: var(--fg-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.crtp-banks { display: grid; gap: 5px 14px; margin-top: 9px; }
+.crtp-banks.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
+.crtp-banks.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px 10px; }
+.crtp-bank { display: grid; grid-template-columns: 1.7em minmax(0, 1fr); align-items: center; gap: 6px; }
+.crtp-bank > span { font-size: 11px; color: var(--fg-3); text-align: right; font-variant-numeric: tabular-nums; }
+.crtp-bank > div { position: relative; height: 16px; border-radius: 3px; overflow: hidden; background: var(--map-empty); border: 1px solid var(--line-2); }
+.crtp-banks.c2 .crtp-bank > div { height: 12px; }
+.crtp-banks.c4 .crtp-bank > div { height: 8px; border-radius: 2px; } .crtp-banks.c4 .crtp-bank > span { font-size: 10px; line-height: 1; }
+.crtp-bank.two > div::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line-2); }
+.crtp-bank i { position: absolute; top: 0; bottom: 0; min-width: 2px; cursor: pointer; transition: opacity .12s; }
+.crtp-bank i.dim { opacity: .3; }
+
+.crtp-names > input { width: 100%; margin-bottom: 8px; }
+.crtp-names > div { display: flex; flex-direction: column; max-height: 340px; overflow: auto; }
+.crtp-names button { display: grid; grid-template-columns: minmax(0, 15em) 4.2em minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 4px 6px; border: 0; border-radius: 4px; background: none; color: var(--fg-2); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.crtp-names button:hover { background: var(--row-hover); } .crtp-names button > code:first-child { color: var(--fg); } .crtp-names button > :is(span, code) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crtp-names button > span { color: var(--fg-3); }
+.crtp-kind, .spdl-set .crtp-set { padding-left: 0; }
+.crtp-end { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }

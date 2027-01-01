@@ -6,7 +6,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import {
-  asmC64Notes, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, sameMedia, detectPacking, makePrg, mergeOverride, opensAsProject, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
+  asmC64Notes, cartOfProgram, asmPlaceAt, assemblerSources, bankRange, buildScripts, comparePrg, createProject, releaseImage, releaseStarts, cyclePath, d64FileName, sameMedia, detectPacking, makePrg, mergeOverride, opensAsProject, releaseOrder, isT64, portName, portText, deserializeProject, exportFiles, findBlock, h2, h4, kindInfo, lineMove, lineText, MARK_AS, markOverride, MAX_BLANKS, moveBlockKeys, resizeBlock,
   gfxToData, keepCutTypes, markIdOf, moveFrom, splitBlock, type BlockResize,
   formatOverride, openC64File, reasmTapeLoad, reasmDiskLoad, startsAsItLoads, repairKeyTrack, readOceanDisk, type OceanDisk, overwritesSystemArea, coversReadyScreen, parseVsf, patchSnapshot, editRanges, showcaseProject, parseD64, parsePrg, pastEndText, projectNameFor, unpackedName, rangeCover, bitfireFileName, boozeFileName, readBitfireDisk, readBoozeDisk, readCovertDisk, readIfflDisk, IFFL_PACKER, ifflPartName, ifflPieceName, ifflPiecePrg, covertDiskFile, covertFileName, covertFilePrg, covertScript, covertScriptText, covertSummary, covertUnpackedName, dlocFileName, dlocFilePrg, dlocScript, dlocScriptText, dlocSummary, dlocUnpackedName, readDlocDisk, readD64File, readKrillDisk, cc1541Script, krillPackerName, krillScriptText, krillDiskPrg, krillFileName, krillFilePrg, krillUnpackedName, readSparkleDisk, sparkleChunkName, sparkleChunkPrg, sparkleScript, pirateSlayerFileList, pirateSlayerFileName, pirateSlayerPrg, readPirateSlayerDisk, paraProtectFileList, paraProtectPrg, readParaProtectDisk, diskSpeedFileList, diskSpeedPrg, readDiskSpeedDisk, writeDiskFile, readSpindleDisk, readTape, replaceTapeFile, tapeBoot, tapeFileName, tapeToolScript, writeT64, spinChunkName, spinScript, d64writeScript, boozeFileList, projectTextFiles, shellWord, SYSTEM_AREA, READY_SCREEN, START_STUB, textLabel, TOOLCHAIN_KEYS, validLabel, withId, ASSEMBLERS, assemblerOf, isLabelDefinition, labelFor,
   patchAt, patchEnd, patchesOn, patchFileName, patchPrg, planPatch, switchPatch, withoutPatch, withPatch, cheatName, cheatRuns, type Cheat, notPacked, packedData, packerNames, unpackLog, ioSummary, sidPlayer, musicPlayData, musicSidFile, decode, zpPairable,
@@ -171,6 +171,7 @@ const SpecView = lazy(() => import('./components/SpecView').then(m => ({ default
 const SidTracker = lazy(() => import('./components/tracker/SidTracker').then(m => ({ default: m.SidTracker })));
 const TrkShortcuts = lazy(() => import('./components/tracker/TrkShortcuts').then(m => ({ default: m.TrkShortcuts })));
 const SpindleView = lazy(() => import('./components/SpindleView').then(m => ({ default: m.SpindleView })));
+const CartView = lazy(() => import('./components/CartView').then(m => ({ default: m.CartView })));
 const GitView = lazy(() => import('./components/GitView').then(m => ({ default: m.GitView })));
 const DriveView = lazy(() => import('./components/DriveView').then(m => ({ default: m.DriveView })));
 const ScriptsView = lazy(() => import('./components/ScriptsView').then(m => ({ default: m.ScriptsView })));
@@ -225,7 +226,7 @@ const isDiskScriptTab = (k: BottomTab): k is (typeof DISK_SCRIPT_TABS)[number] =
 
 /** the tabs of an Assembler project (spec 10.7): its Assembler first, and the views that are not of the analysis, the
  *  re-assembly or the listing */
-const ASM_TABS: readonly EditorTab[] = ['asm', 'spin', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library', 'tracker', 'guide', 'manual'];
+const ASM_TABS: readonly EditorTab[] = ['asm', 'spin', 'cart', 'gfx', 'mem', 'scripts', 'git', 'spec', 'library', 'tracker', 'guide', 'manual'];
 /** the tabs of a SidTracker project (spec 10.11): SidTracker first, and what is not of a program */
 const TRK_TABS: readonly EditorTab[] = ['tracker', 'library', 'git', 'guide', 'manual', 'spec'];
 /** the side panel's views an Assembler project has not: the libraries' view, its Macros and code being at the foot of the
@@ -347,7 +348,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const liveA = useMemo(() => (asmMode && asmLive ? { ...A, mem: asmLive.mem, owner: ALL_LOADED } : null), [asmMode, asmLive, A]);
   const liveNote = asmLive ? `${asmLive.running ? 'Running' : 'Stopped'} at $${h4(asmLive.pc)}${asmLive.where ? ` (${asmLive.where})` : ''}: the memory of the program being debugged${asmLive.whole ? ' in the whole C64 (its RAM)' : ' in Mimir\'s 6510'}, as it is now. The program as it loads comes back when debugging stops.` : null;
   // an Assembler project's C64 checks (spec 10.7): what the analysis sees that the assembler cannot, to the Assembler tab
-  const asmNotes = useMemo(() => (asmMode && A.files.length ? asmC64Notes(A) : []), [asmMode, A]);
+  const asmCart = asmMode && !stored.asm?.spindle ? stored.asm?.cart : null;
+  const asmNotes = useMemo(() => (asmMode && A.files.length ? asmC64Notes(A, asmCart ? cartOfProgram(asmCart) : null) : []), [asmMode, A, asmCart]);
   useEffect(() => { useAsmLink.getState().set({ notes: asmNotes }); }, [asmNotes]);
   // (the analysis itself: the pictures in its editor are drawn multicolour as its VIC evidence says)
   useEffect(() => { useAsmLink.getState().set({ analysis: asmMode && A.files.length ? A : null }); }, [asmMode, A]);
@@ -6219,14 +6221,16 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** the main file of an Assembler project built by its Assembler, then packed (runPack) */
   const asmBuilt = useRef<AsmBuilt | null>(null);
-  /** what is made of the program alone does not run when Spindle loads it (spec 10.7): said, and true */
-  const spindleLoads = (what: string): boolean => {
+  /** what is made of the program alone does not run when Spindle loads it or it is in a cartridge (spec 10.7): said, and
+   *  true */
+  const notAlone = (what: string): boolean => {
+    if (stored.asm?.cart && !stored.asm.spindle) { toast(`${what}: this project is a cartridge, and its program alone is not all of it. Build cartridge in the tab Cartridge makes the .crt to give away`, 'warn'); return true; }
     if (!stored.asm?.spindle) return false;
     toast(`${what}: this program is loaded by Spindle from a disk, and would stop without it. Build disk in the tab Spindle makes the disk to give away`, 'warn');
     return true;
   };
   const packAsm = async () => {
-    if (spindleLoads('The program is not packed')) return;
+    if (notAlone('The program is not packed')) return;
     const b = await useAsmLink.getState().buildPrg();
     if (!b) return;
     asmBuilt.current = b;
@@ -6275,8 +6279,10 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /* ---- Release (an Assembler project, spec 10.7): the build as a disk image, a tape image, a cartridge or a PRG ---- */
   const [asmRelease, setAsmRelease] = useState(false);
+  /** its dialog, or why there is none to choose in */
+  const askRelease = () => { if (!notAlone('No release is made')) setAsmRelease(true); };
   const releaseAsm = async (c: ReleaseChoice) => {
-    if (!kr || !home || spindleLoads('No release is made')) return;
+    if (!kr || !home || notAlone('No release is made')) return;
     const b = await useAsmLink.getState().buildPrg();
     if (!b) return;
     asmBuilt.current = b;
@@ -6314,7 +6320,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   };
   /** build.bat and build.sh beside the main file: they build it into out\ and start it in VICE, as Run does */
   const asmScripts = async () => {
-    if (!kr || !home || !stored.asm || spindleLoads('No scripts are written')) return;
+    if (!kr || !home || !stored.asm || notAlone('No scripts are written')) return;
     const at = useAsmLink.getState().main ?? stored.asm.main ?? 'main.asm', dir = at.includes('/') ? `${at.slice(0, at.lastIndexOf('/'))}/` : '', stem = at.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
     // (the project's own arguments after the toolchain's, as Run gives them)
     const own = stored.asm.args?.trim() ?? '', more = (a: string) => [a.trim(), own].filter(Boolean).join(' ');
@@ -6603,7 +6609,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   // scripting guide's own tab get it too.
   const scriptsFold = useRef<ScriptsFold | null>(store.get<ScriptsFold | null>(SCRIPTS_FOLD_KEY, null));
   useEffect(() => {
-    const u = useUi.getState(), getsWindow = tab === 'scripts' || tab === 'asm' || tab === 'spin' || tab === 'guide' || tab === 'manual' || tab === 'tracker';
+    const u = useUi.getState(), getsWindow = tab === 'scripts' || tab === 'asm' || tab === 'spin' || tab === 'cart' || tab === 'guide' || tab === 'manual' || tab === 'tracker';
     if (getsWindow && !scriptsFold.current) {
       const was: ScriptsFold = { sidePanel: u.sidePanel, panelOpen: u.panelOpen, inspector: u.inspector };
       scriptsFold.current = was; store.set(SCRIPTS_FOLD_KEY, was);
@@ -6620,7 +6626,9 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   useEffect(() => {
     if (trkMode && !TRK_TABS.includes(tab)) setUi({ tab: 'tracker' });
     else if (asmMode && !ASM_TABS.includes(tab)) setUi({ tab: 'asm' });
-    else if (!asmMode && (tab === 'asm' || tab === 'spin')) setUi({ tab: 'listing' });
+    else if (!asmMode && (tab === 'asm' || tab === 'spin' || tab === 'cart')) setUi({ tab: 'listing' });
+    // (a program is loaded by Spindle or is in a cartridge: the other's tab is not there)
+    else if ((tab === 'cart' && stored.asm?.spindle) || (tab === 'spin' && stored.asm?.cart && !stored.asm.spindle)) setUi({ tab: 'asm' });
     if (asmMode && ASM_HIDDEN_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
     else if (!asmMode && ASM_ONLY_VIEWS.includes(activity)) setUi({ activity: 'explorer' });
   }, [asmMode, trkMode, tab, activity]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -6868,13 +6876,14 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const commands: Command[] = asmMode ? [
     { id: 'tab-asm', label: 'Show the Assembler: the project\'s sources, checked as you type', run: () => setUi({ tab: 'asm' }) },
     { id: 'tab-spindle', label: 'Show Spindle: the program loaded in parts from a disk, what is on the disk and how much room is left', run: () => setUi({ tab: 'spin' }) },
+    { id: 'tab-cartridge', label: 'Show Cartridge: the program built as a cartridge, what is in its banks and how much room is left', run: () => setUi({ tab: 'cart' }) },
     { id: 'build', label: `Run: build the main file with ${asmTool2} and start it in ${ui.runIn === 'vice' ? 'VICE' : 'Mimir\'s C64 (Debug going on, the whole C64)'}`, key: 'F5', run: () => asmAsk('run') },
     { id: 'build-other', label: `Run: build the main file with ${asmTool2} and start it in ${ui.runIn === 'vice' ? 'Mimir\'s C64 (Debug going on, the whole C64)' : 'VICE'}, and F5 from now on`, run: () => { setUi({ runIn: ui.runIn === 'vice' ? 'mimir' : 'vice' }); asmAsk('run'); } },
     { id: 'asm-build', label: `Build the main file with ${asmTool2}, without starting it`, run: () => asmAsk('build') },
     { id: 'asm-breakpoints', label: 'Show the breakpoints: the list of every stop of the debugger\'s in this project (the breakpoints on lines, the watchpoints, the watched squares of the screen), to name, switch off, go to or remove', key: 'Ctrl+Alt+B', run: () => { setUi({ tab: 'asm' }); asmAsk('breaks'); } },
     { id: 'asm-debug', label: 'Debug the program a step at a time (the Assembler tab: Runs in memory only or the whole C64)', run: () => { setUi({ tab: 'asm' }); asmAsk('debug'); } },
     { id: 'asm-pack', label: `Pack with ${project.pack?.packer === 'exomizer' ? 'Exomizer' : 'Brokkr'}: build the main file with ${asmTool2} and pack it as the Pack view says`, run: () => { setUi({ activity: 'pack', sidePanel: true }); void runPack(); } },
-    { id: 'asm-release', label: 'Release: make the build into a disk image, a tape image, a cartridge or a PRG, packed or not, and start it in VICE…', run: () => setAsmRelease(true) },
+    { id: 'asm-release', label: 'Release: make the build into a disk image, a tape image, a cartridge or a PRG, packed or not, and start it in VICE…', run: askRelease },
     { id: 'asm-kernal', label: 'KERNAL calls: find a KERNAL routine and put jsr … in the code at the caret (the KERNAL tab under the Assembler\'s code)', run: () => { setUi({ tab: 'asm' }); useAssembler.getState().set({ outTab: 'kernal', outFolded: false }); } },
     { id: 'asm-disk', label: 'Export to a disk image: the program and any of the project\'s files on a D64 or D81, each with its name and type…', run: () => asmAsk2('disk') },
     { id: 'asm-scripts', label: 'Write build.bat and build.sh beside the main file (they build it and start it in VICE outside Mimir)', run: () => void asmScripts() },
@@ -7625,7 +7634,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         ...media,
         { sep: true },
         { label: 'Export to a disk image: the program and the project\'s files on a D64 or D81…', run: () => asmAsk2('disk') },
-        { label: 'Release: a disk image, a tape, a cartridge or a PRG, packed or not…', run: () => setAsmRelease(true) },
+        { label: 'Release: a disk image, a tape, a cartridge or a PRG, packed or not…', run: askRelease },
         { label: 'Write build.bat and build.sh beside the main file', run: () => void asmScripts() },
         { sep: true },
         ...save,
@@ -7799,7 +7808,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     ] });
   };
   // (the Library always, last of those always there: the library has no view in the side panel, 10.6)
-  const tabs: [typeof tab, 'list' | 'code' | 'doc' | 'image' | 'chip' | 'disk' | 'script' | 'git' | 'library' | 'guide' | 'star' | 'help' | 'music', string][] =[['listing', 'list', 'Listing'], ['drive', 'disk', 'Drive code'], ['gfx', 'image', 'Graphics'], ['mem', 'chip', 'Memory'], ['scripts', 'script', 'Scripts'], ['git', 'git', 'Git'], ['source', 'code', mainSource(R)], ['library', 'library', 'Library'], ['tracker', 'music', 'SidTracker'],
+  const tabs: [typeof tab, 'list' | 'code' | 'doc' | 'image' | 'chip' | 'disk' | 'cartridge' | 'script' | 'git' | 'library' | 'guide' | 'star' | 'help' | 'music', string][] =[['listing', 'list', 'Listing'], ['drive', 'disk', 'Drive code'], ['gfx', 'image', 'Graphics'], ['mem', 'chip', 'Memory'], ['scripts', 'script', 'Scripts'], ['git', 'git', 'Git'], ['source', 'code', mainSource(R)], ['library', 'library', 'Library'], ['tracker', 'music', 'SidTracker'],
     // (SPEC.md only while it is open: the command palette opens it)
     ...(tab === 'spec' ? [['spec', 'doc', 'SPEC.md']] as [typeof tab, 'doc', string][] : []),
     // (the mode for finding cheats: once it was opened, and while the project has cheats)
@@ -7809,7 +7818,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     // (the user manual's tab, once it was opened)
     ...(tab === 'manual' || manualTabSeen ? [['manual', 'help', 'User manual']] as [typeof tab, 'help', string][] : [])];
   // an Assembler project's: the Assembler in place of the listing, the drive code and the generated source
-  if (asmMode) tabs.splice(0, tabs.length, ['asm', 'code', 'Assembler'], ['spin', 'disk', 'Spindle'], ...tabs.filter(([k]) => k !== 'listing' && k !== 'drive' && k !== 'source'));
+  if (asmMode) tabs.splice(0, tabs.length, ['asm', 'code', 'Assembler'], ...(stored.asm?.cart && !stored.asm.spindle ? [] : [['spin', 'disk', 'Spindle']] as [typeof tab, 'disk', string][]), ...(stored.asm?.spindle ? [] : [['cart', 'cartridge', 'Cartridge']] as [typeof tab, 'cartridge', string][]), ...tabs.filter(([k]) => k !== 'listing' && k !== 'drive' && k !== 'source'));
   // a SidTracker project's: SidTracker first
   if (trkMode) tabs.splice(0, tabs.length, ...TRK_TABS.flatMap(k => tabs.filter(([t]) => t === k)));
 
@@ -7934,7 +7943,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         <div className="editor">
           <ErrorBoundary>
             {dbgBar && <ReasmDebugBar g={reasmDbg} onMenu={debugMenu} menuOpen={menu?.owner === 'debug'} onFollow={switchFollow} onToCursor={debugToCursor} findings={runFindings.length} onFindings={() => { setDbgTab('run'); setUi({ bottom: 'debug', panelOpen: true }); }} />}
-            {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onRelease={() => setAsmRelease(true)} messages={messages} onClearMessages={() => setMessages([])} mcp={mcpTerminal(tab === 'asm')}
+            {asmMode && home && stored.asm && <AssemblerTab key={home.dir} dir={home.dir} name={home.name} info={stored.asm} active={tab === 'asm'} toast={toast} onRelease={askRelease} messages={messages} onClearMessages={() => setMessages([])} mcp={mcpTerminal(tab === 'asm')}
               onMenu={(x, y, items, owner) => { if (owner && menu?.owner === owner) { setMenu(null); return; } setMenu({ x, y, items, ...(owner ? { owner } : {}) }); }} menuOwner={menu?.owner ?? null}
               toolArgs={{ kick: toolchain.kickArgs, tass: toolchain.tassArgs }} tools={toolchain} onSettings={asmSettings} onClose={() => void toStartScreen()} onFormatRules={formatSettings} hw={stored.settings.hwInclude}
               // (an item clicked before the analysis has the program the check drew it from: nothing to go to yet)
@@ -8034,6 +8043,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
               {tab === 'manual' && <Manual onClose={closeManual} onSavePdf={kr ? saveManualPdf : null} ask={manualAsk} onGuide={(doc, anchor) => openGuideTab(anchor ? { anchor, doc } : null)} />}
               {tab === 'tracker' && <SidTracker toast={toast} onMenu={setMenu} menu={menu?.owner ?? null} mcp={kr ? () => mcpTerminal(true) : undefined} onProject={kr && !trkMode ? askSongProject : undefined} />}
               {tab === 'spin' && asmMode && home && stored.asm && <SpindleView outDir={toolchain.outDir || 'out'} dir={home.dir} info={stored.asm} toast={toast} onInfo={(label, c) => update(label, d => { if (d.asm) Object.assign(d.asm, c); })} />}
+              {tab === 'cart' && asmMode && home && stored.asm && <CartView dir={home.dir} info={stored.asm} toast={toast} onInfo={(label, c) => update(label, d => { if (d.asm) Object.assign(d.asm, c); })} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
               {tab === 'library' && <LibraryTab desktop={!!kr} player={toolchain.musicPlayer} onPlay={(i, o) => void playLibrary(i, o)} onOpenSnapshot={openLibrarySnapshot} onInsert={asmMode ? insertLibrary : null} onCopySource={copyLibrarySource} onReveal={ref => revealLibrary(ref)} onMenu={libraryMenu} onFolderMenu={libraryFolderMenu} onTracker={libraryInTracker} toast={toast} />}
               {tab === 'scripts' && <ScriptsView scripts={userScripts} checks={scriptChecks} lang={codeLang} env={scriptsEnv} envFor={scriptEnvFor} patches={project.patches} theme={theme} linkOf={scriptLinkOf} kinds={scriptKinds} onNew={() => newUserScript()} onNewJs={() => newUserScript([], [], 'js')} onNewPy={() => newUserScript([], [], 'py')} onAdd={addLibraryScript} onAddTemplate={addTemplateScript} onSaveGuidePdf={kr ? saveScriptGuidePdf : undefined} onGuideLarger={openGuideTab}
@@ -8062,8 +8072,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         </div>
         {/* the panel gives way to a view that needs its room (the Scripts tab), so a drag goes on from the height it has,
             not the one kept: dragged up as far as it goes, it is kept as high as it was shown */}
-        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && tab !== 'spin' && bottomTabs.length > 0 && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
-        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && tab !== 'spin' && bottomTabs.length > 0 && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
+        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && tab !== 'spin' && tab !== 'cart' && bottomTabs.length > 0 && panelOpen && <Splitter dir="h" onDrag={d => { const s = useUi.getState().sizes; setUi({ sizes: { ...s, bottom: Math.max(120, Math.min(520, Math.min(s.bottom, bottomRef.current?.offsetHeight ?? s.bottom) - d)) } }); }} />}
+        {tab !== 'spec' && tab !== 'guide' && tab !== 'manual' && tab !== 'tracker' && tab !== 'spin' && tab !== 'cart' && bottomTabs.length > 0 && <section ref={bottomRef} className={cx('bottom', !panelOpen && 'collapsed')} aria-label="Panels">
           {/* (more tabs than the window is wide: the row scrolls sideways, by the wheel too, and the fold button stays at its end) */}
           <div className="tabs small bottom-tabs" role="tablist" onWheel={wheelSideways}>
             {bottomTabs.map(([k, l]) => { const n = k === 'log' ? A.log.length : k === 'messages' ? messages.length : k === 'problems' ? problems.length : k === 'irqs' ? A.raster.length : k === 'relocs' ? relocCount : k === 'breaks' ? breakList.length : k === 'debug' ? runFindings.length : k === 'spindle' ? A.spindle.length + (disk?.spindle?.jobs.length ?? 0) : k === 'bitfire' ? (disk?.bitfire?.files.length ?? 0) : k === 'booze' ? (A.booze?.steps.filter(s => s.kind === 'load').length ?? 0) + (disk?.booze?.files.length ?? 0) : k === 'sparkle' ? (disk?.sparkle?.bundles.length ?? 0) : k === 'krill' ? (A.krill?.steps.length ?? 0) + (disk?.krill?.files.length ?? 0) : k === 'covert' ? (disk?.covert?.files.length ?? 0) : k === 'dloc' ? (disk?.dloc?.files.length ?? 0) : k === 'iffl' ? (disk?.iffl?.files.reduce((a, f) => a + f.parts.length, 0) ?? 0) : k === 'tape' ? (tape?.img.files.length ?? 0) : null; return (

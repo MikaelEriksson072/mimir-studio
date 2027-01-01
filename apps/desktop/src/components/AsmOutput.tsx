@@ -2,7 +2,7 @@
  * you type, and what the assembler found in the last build), Build (the last build's command and what it wrote), Last
  * run (how the last run in Mimir's 6510 ended, its registers and what it printed) and KERNAL (every KERNAL call, put in
  * the code at the caret: AsmKernal.tsx). */
-import { h2, h4, type Addr, type AsmCheck, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ZpMap, type AsmLint, type ScriptRun, type RasterBeam, type VicLineUse, type VicCycles, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
+import { h2, h4, type Addr, type AsmCheck, type AsmKeptAt, type CyclePath, type HwRoutine, type RasterSummary, type ScriptLang, type ZpMap, type AsmLint, type ScriptRun, type RasterBeam, type VicLineUse, type VicCycles, type VicScreen, type VicSpriteShow, type VicWriteMark } from '@mimir/core';
 import { AsmKernalPane, type AsmCallInsert } from './AsmKernal';
 import { RasterPane, type AsmRasterView } from './AsmRaster';
 import { ProfilePane, type AsmProfileView } from './AsmProfile';
@@ -52,7 +52,9 @@ export interface AsmRunKept { run: ScriptRun; text: string; ok: boolean; at: num
   /** the whole C64's raster time as it was stopped */
   raster?: RasterSummary;
   /** the check of the program that run was of (its routines' lines and names) */
-  rasterOf?: AsmCheck }
+  rasterOf?: AsmRunOf }
+/** the program of a run, and which source has an address that the run kept (PartsDebug.keptAt) */
+export interface AsmRunOf { c: AsmCheck; keptAt?: (a: Addr) => AsmKeptAt | null }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 

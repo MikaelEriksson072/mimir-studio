@@ -209,8 +209,9 @@ export function asmArgCpu(args: readonly string[]): string | null {
 }
 
 /** Assemble the program (`main` and what it imports, all in `vfs`) with Mimir's own assembler and check it; `args`:
- *  the assembler's arguments the build gives (their defines are the check's too, and 64tass's processor) */
-export function checkAsm(vfs: Vfs, main: string, lang: ScriptLang, o: { args?: readonly string[] } = {}): AsmCheck {
+ *  the assembler's arguments the build gives (their defines are the check's too, and 64tass's processor); `others`: names
+ *  of what is not in this program though its addresses are (another bank of a cartridge): none of its places is called so */
+export function checkAsm(vfs: Vfs, main: string, lang: ScriptLang, o: { args?: readonly string[]; others?: { has: (name: string) => boolean } } = {}): AsmCheck {
   const defines = o.args?.length ? asmArgDefines(lang, o.args) : [];
   const cpu = lang === '64tass' && o.args?.length ? asmArgCpu(o.args) : null;
   // (Kick Assembler starts the program counter at $2000 until a * = moves it)
@@ -240,7 +241,7 @@ export function checkAsm(vfs: Vfs, main: string, lang: ScriptLang, o: { args?: r
   if (entry == null && asm.first >= 0) { entry = asm.first; entryFrom = 'first'; }
   if (!asm.errors.length && entry == null) problems.push({ file: main, line: 0, msg: 'The program has no bytes: write the instructions it runs (with a BasicUpstart2 or a * = to put them in memory).' });
   const labels = new Map<Addr, string>();
-  for (const [n, v] of names) if (v >= 0 && v < 0x10000 && written[v] && !labels.has(v)) labels.set(v, n);
+  for (const [n, v] of names) if (v >= 0 && v < 0x10000 && written[v] && !labels.has(v) && !o.others?.has(n)) labels.set(v, n);
   const fileOf = asm.fileOf ?? new Uint16Array(0x10000), files = asm.fileNames ?? [];
   const ok = !problems.length;
   const check: ScriptCheck = {
@@ -249,6 +250,12 @@ export function checkAsm(vfs: Vfs, main: string, lang: ScriptLang, o: { args?: r
   };
   return { ok, problems, warnings, programFile, entry, entryFrom, ranges, bytes, names, ...(vars.size ? { vars } : {}), files, fileOf, prints: asm.prints, cpus: asm.cpus ?? [], missing: [...missing], asm, check };
 }
+
+/** what of a check says which line an address is of */
+export type AsmPlaces = Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>;
+/** an address as a run keeps it (a cartridge's banks each in an address space of its own, AsmC64.here): the source that
+ *  has it there (null: none), and the CPU's address */
+export interface AsmKeptAt { c: AsmCheck | null; a: Addr }
 
 /** where in the sources the byte at `a` comes from (null: no line there) */
 export function asmLineAt(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, a: Addr): { file: string; line: number } | null {
@@ -260,15 +267,18 @@ export function asmLineAt(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, a: Addr
  * Where a run whose program counter is at no line of the sources (the KERNAL's CHROUT, BASIC, code copied elsewhere)
  * is in them, for the debugger: the innermost JSR of the sources whose routine is running, or the line an interrupt
  * came before (the whole C64). From the stack: its return addresses, a JSR's checked to be one. Null: none of them.
+ * `keptAt`: with a cartridge, the source that has an address of one of its banks as the run keeps it (the JSR may be in
+ * another bank than the one that is in now).
  */
-export function asmCallSite(c: Pick<AsmCheck, 'files' | 'fileOf' | 'asm'>, m: { stack(): StackEntry[]; peek(a: Addr): number }): { file: string; line: number; at: Addr; by: 'jsr' | 'interrupt' } | null {
+export function asmCallSite(c: AsmPlaces, m: { stack(): StackEntry[]; peek(a: Addr): number }, keptAt: ((a: Addr) => AsmKeptAt | null) | null = null): { file: string; line: number; at: Addr; by: 'jsr' | 'interrupt' } | null {
   const stack = m.stack();
   for (let i = stack.length - 1; i >= 0; i--) {
     const r = stack[i].ret;
     if (!r || r.by === 'start') continue;
     const by = r.by === 'interrupt' ? 'interrupt' : 'jsr', at = by === 'jsr' ? (r.to - 3) & 0xffff : r.to;
-    if (by === 'jsr' && m.peek(at) !== 0x20) continue;
-    const l = asmLineAt(c, at);
+    const kept = r.from != null ? keptAt?.(r.from) : null;
+    if (!kept && by === 'jsr' && m.peek(at) !== 0x20) continue;
+    const l = kept ? kept.c && asmLineAt(kept.c, kept.a) : asmLineAt(c, at);
     if (l) return { ...l, at, by };
   }
   return null;

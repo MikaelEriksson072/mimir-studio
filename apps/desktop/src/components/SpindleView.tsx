@@ -2,8 +2,7 @@
  * What each call of the loader brings is a list that is changed here; beside it the disk they make, sector by sector, and
  * what room is left; under that the C64's memory after each load, the macros the sources call the loader with, the
  * directory and the settings. What it all comes to is worked out in the Assembler tab (useSpindleWork.ts). */
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
+import { useContext, useEffect, useMemo, useState, type DragEvent } from 'react';
 import {
   directoryScreen, h2, h4, newSpindleSide, readSpinScript, spindleCall, spindleFileName, spindleHasAddress, spindleImport, spindleNames, spindleOutput, spindlePageProblem, spindlePicture, spindleRoom, spinLoadScript, ASM_SOURCE,
   SPINDLE_DIR_LINES, SPINDLE_LOADS_MAX, SPINDLE_MACROS, SPINDLE_PROGRAM, SPINDLE_SIDES_MAX,
@@ -17,44 +16,16 @@ import { useUi } from '../store/ui';
 import { C64Screen, screenItems } from './C64Screen';
 import { HelpTip } from './HelpTip';
 import { Modal } from './Modal';
+import { AddFiles, addrOf, base, Field, kindOf, numOf, Say, tidy, Told, useFieldKeys, useMoves, type Toast } from './PartsView';
 import { DiskGrid, DiskRoom, DiskRound, LoadMemory, loadColor, spotText, type Spot } from './SpindleDisk';
 
 const kr = window.kr;
-type Toast = (text: string, kind?: 'ok' | 'warn' | 'err' | 'info') => void;
 /** `outDir`: the folder the assembler writes the programs in, beside each source */
 export interface SpindleViewProps { dir: string; outDir: string; info: AsmProjectInfo; onInfo: (label: string, change: Partial<AsmProjectInfo>) => void; toast: Toast }
 
 const PAL = 985248;
 const secs = (cycles: number): string => `${(cycles / PAL).toFixed(cycles < PAL * 10 ? 1 : 0)} s`;
-/** an address as it is typed ($2000, 2000, 0x2000); null: it is none */
-const addrOf = (t: string): number | null => { const m = /^\s*(?:\$|0x)?([0-9a-f]{1,4})\s*$/i.exec(t); return m ? parseInt(m[1], 16) : null; };
-/** a number: decimal, or hexadecimal with a $ */
-const numOf = (t: string): number | null => { const m = /^\s*(?:(\d+)|(?:\$|0x)([0-9a-f]+))\s*$/i.exec(t); return m ? (m[1] ? Number(m[1]) : parseInt(m[2], 16)) : null; };
-const base = (p: string): string => p.replace(/^.*\//, '');
 const stem = (p: string): string => base(p).replace(/^>/, '').replace(/\.[^.]*$/, '') || 'Load';
-/** the kind of a file in words */
-const kindOf = (path: string): string => (path === SPINDLE_PROGRAM ? 'the main source, assembled' : spindleOutput(path) != null ? 'a file the sources write' : ASM_SOURCE.test(path) ? 'a source, assembled by itself' : '');
-
-/** what a field says when it does not take what was typed */
-const Told = createContext<Toast>(() => undefined);
-/** A field whose text counts when it is left or Enter is pressed (Esc: as it was). `take` says whether it is one: true,
- *  what it has to be, or false when that was said already. */
-function Field({ value, take, label, className, placeholder, title, width }: { value: string; take: (t: string) => boolean | string; label: string; className?: string; placeholder?: string; title?: string; width?: string }) {
-  const [text, setText] = useState(value), [bad, setBad] = useState<string | null>(null), tell = useContext(Told);
-  const esc = useRef(false);
-  useEffect(() => { setText(value); setBad(null); }, [value]);
-  const done = () => {
-    if (esc.current) { esc.current = false; setText(value); setBad(null); return; }
-    if (text === value || bad != null) return;
-    const r = take(text);
-    setBad(r === true ? null : r || 'It cannot be this');
-    if (typeof r === 'string') tell(`${label}: ${r}. It is as it was (Esc shows it)`, 'warn');
-  };
-  return <input className={cx(className, bad != null && 'bad')} style={width ? { width } : undefined} value={text} aria-label={label} title={bad ?? title} placeholder={placeholder} spellCheck={false} aria-invalid={bad != null || undefined}
-    onChange={e => { setText(e.target.value); setBad(null); }} onBlur={done}
-    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); done(); } else if (e.key === 'Escape') { e.stopPropagation(); esc.current = true; e.currentTarget.blur(); } }} />;
-}
-
 export function SpindleView({ dir, outDir, info, onInfo, toast }: SpindleViewProps) {
   const p = info.spindle ?? null;
   return p ? <Told.Provider value={toast}><Work key={dir} p={p} dir={dir} outDir={outDir} info={info} onInfo={onInfo} toast={toast} /></Told.Provider> : <Begin info={info} />;
@@ -99,32 +70,7 @@ function Work({ p, dir, outDir, info, onInfo, toast }: SpindleViewProps & { p: S
   const [adding, setAdding] = useState<{ load: number | null } | null>(null), [script, setScript] = useState<{ script: string; command: string; art: string | null } | null>(null);
   const names = useMemo(() => spindleNames(st.sides.map(x => x.plan.loads.map((l, i) => ({ name: l.name || `Load ${i + 1}`, label: l.label, at: !l.files[0] || l.files[0].file.path === SPINDLE_PROGRAM ? null : l.files[0].at })))), [st.sides]);
   useEffect(() => { setPick(null); setHot(null); setSpot(null); }, [side]);
-  // a key that builds or saves takes what is typed in a field too (a click on a button leaves the field first)
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const at = document.activeElement;
-      if ((/^F\d+$/.test(e.key) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's')) && at instanceof HTMLElement && at.closest('.spdl') && /^(INPUT|TEXTAREA)$/.test(at.tagName)) flushSync(() => at.blur());
-    };
-    window.addEventListener('keydown', key, true);
-    return () => window.removeEventListener('keydown', key, true);
-  }, []);
-  // a load moved with its buttons keeps the focus, and a second press where the pointer stands still is for it too, not
-  // for the load that came in its place
-  const list = useRef<HTMLOListElement>(null), moved = useRef<{ to: number; by: 'up' | 'down' } | null>(null), pressed = useRef<{ at: number; by: 'up' | 'down'; x: number; y: number; t: number } | null>(null);
-  useLayoutEffect(() => {
-    const m = moved.current, row = m && list.current?.children[m.to];
-    moved.current = null;
-    if (!m || !(row instanceof HTMLElement)) return;
-    const b = (by: string) => row.querySelector<HTMLButtonElement>(`button[data-move="${by}"]`);
-    const mine = b(m.by);
-    (mine && !mine.disabled ? mine : b(m.by === 'up' ? 'down' : 'up'))?.focus({ preventScroll: true });
-  }, [s.loads]);
-  const step = (i: number, by: 'up' | 'down', e: ReactMouseEvent) => {
-    const w = pressed.current, still = e.detail > 0 && !!w && w.by === by && e.timeStamp - w.t < 2000 && Math.abs(e.clientX - w.x) < 4 && Math.abs(e.clientY - w.y) < 4;
-    const at = still ? w.at : i, to = at + (by === 'up' ? -1 : 1), can = to >= 0 && to < s.loads.length;
-    pressed.current = e.detail > 0 ? { at: can ? to : at, by, x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
-    if (can) { moved.current = { to, by }; move(at, to); }
-  };
+  useFieldKeys();
 
   const set = (label: string, next: SpindleProject) => onInfo(label, { spindle: next });
   const setS = (label: string, change: Partial<SpindleSide>) => set(label, { ...p, sides: p.sides.map((x, i) => (i === side ? tidy({ ...x, ...change }) : x)) });
@@ -136,6 +82,7 @@ function Work({ p, dir, outDir, info, onInfo, toast }: SpindleViewProps & { p: S
     const l = s.loads.slice(); l.splice(to, 0, ...l.splice(from, 1));
     setLoads(`Move the load ${s.loads[from].name}`, l); setPick(to);
   };
+  const { list, step } = useMoves<HTMLOListElement>(s.loads, move);
   /** files made loads of their own, or put in one */
   const add = (files: { path: string; size: number }[], into: number | null, each: boolean) => {
     const made = files.map(f => ({ name: stem(f.path), files: spindlePicture(f.path, f.size) ?? [{ path: f.path }] }));
@@ -307,7 +254,10 @@ function Work({ p, dir, outDir, info, onInfo, toast }: SpindleViewProps & { p: S
           </div>
         </section>
       </div>
-      {adding && <AddFiles into={adding.load == null ? null : s.loads[adding.load]?.name ?? null} dir={dir} toast={toast} onClose={() => setAdding(null)} onAdd={(f, each) => { add(f, adding.load, each); setAdding(null); }} used={new Set(s.loads.flatMap(l => l.files.map(f => f.path)))} macros={p.file} />}
+      {adding && <AddFiles title={adding.load != null ? `Add files to ${s.loads[adding.load]?.name}` : 'Add loads'} text={adding.load != null ? 'They come in the same call of the loader as the files that are in it.' : 'Files of the project. A source is assembled by itself, to a program of its own.'}
+        from={{ files: st.files, outputs: st.outputs, main: st.main, takeIn: st.acts?.takeIn ?? null }} program={!s.loads.some(l => l.files.some(f => f.path === SPINDLE_PROGRAM))} used={new Set(s.loads.flatMap(l => l.files.map(f => f.path)))} usedText="on the side already" own={p.file} dir={dir} toast={toast}
+        note={(path, size) => (spindlePicture(path, size) ? 'a picture: its bitmap and its screen each to a place of its own' : '')} how={adding.load == null ? { each: 'A load each: a call of the loader for every file', one: 'One load: all of them in one call' } : undefined}
+        onClose={() => setAdding(null)} onAdd={(f, each) => { add(f, adding.load, each); setAdding(null); }} />}
       {script && <Modal title="Spindle's own script" className="spdl-script" wide onClose={() => setScript(null)}>
         <div className="modal-body">
           <p>For Spindle's command line tool <code>spin</code>, version 3.1. It makes the same disk as Mimir does, byte for byte, but for files of DOS. The programs are taken as the project's assembler writes them in <code>{outDir}</code>: build first.</p>
@@ -324,11 +274,6 @@ function Work({ p, dir, outDir, info, onInfo, toast }: SpindleViewProps & { p: S
     </div>
   );
 }
-
-/** what is not set left out */
-function tidy<T extends object>(o: T): T { return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T; }
-const ICON = { err: 'err', warn: 'warn', info: 'hint' } as const;
-const Say = ({ level, children }: { level: SpindleNote['level']; children: ReactNode }) => <div className={cx('spdl-say', level)}><Icon name={ICON[level]} size={13} /><span>{children}</span></div>;
 
 function FileRow({ f, pf, notes, first, onSet, onOpen, onRoom, onRemove }: { f: SpindleFile; pf: SpindlePlanFile | undefined; notes: SpindleNote[]; first: boolean; onSet: (label: string, c: Partial<SpindleFile>) => void; onOpen: () => void; onRoom: (() => void) | null; onRemove: () => void }) {
   const main = useSpindle(s => s.main), [more, setMore] = useState<boolean | null>(null), name = f.path === SPINDLE_PROGRAM && main ? main : spindleFileName(f.path), code = f.path === SPINDLE_PROGRAM || ASM_SOURCE.test(f.path), part = f.take != null || (f.skip != null && (f.skip > 0 || spindleHasAddress(f.path))), open = more ?? part;
@@ -448,53 +393,5 @@ function Settings({ p, s, side, set, setS, plan, onExport, onImport, onRemoveSid
       <p className="muted small">Spindle 3.1 is by Linus Åkesson (linusakesson.net), under the MIT licence.</p>
       <button className="btn small badish" onClick={onRemove} title="The list goes, the sources stay; Ctrl+Z has it back">Take Spindle out of the project</button>
     </div>
-  );
-}
-
-/* ---- files for a load ---- */
-/** why a file cannot be one of a load's (null: it can) */
-const notLoad = (path: string, size: number): string | null => (
-  /^(.*\/)?out\//.test(path) ? 'it is in out, where the build writes'
-    : ASM_SOURCE.test(path) ? (/\.asm$/i.test(path) ? null : 'a source has to be a .asm file to be built by itself')
-      : /(\.(mimir|krproj|bat|sh|md|sym|vs|dbg|log|cmd|ps1|gitignore)|\.mimir\.json)$/i.test(path) ? 'it is nothing the C64 loads'
-        : size ? null : 'it is empty');
-function AddFiles({ into, dir, used, macros, onAdd, onClose, toast }: { into: string | null; dir: string; used: ReadonlySet<string>; macros: string; onAdd: (files: { path: string; size: number }[], each: boolean) => void; onClose: () => void; toast: Toast }) {
-  const files = useSpindle(s => s.files), outputs = useSpindle(s => s.outputs), acts = useSpindle(s => s.acts), main = useSpindle(s => s.main);
-  const [ticks, setTicks] = useState<string[]>([]), [find, setFind] = useState(''), [each, setEach] = useState(true);
-  const all = useMemo(() => {
-    const row = (path: string, size: number, what: string) => ({ path, size, what });
-    const plain = files.filter(f => !f.source && !notLoad(f.path, f.size));
-    return [
-      ...(!used.has(SPINDLE_PROGRAM) && main ? [row(SPINDLE_PROGRAM, 0, kindOf(SPINDLE_PROGRAM))] : []),
-      ...outputs.map(o => row(`>${o.name}`, o.size, kindOf('>'))),
-      ...plain.map(f => row(f.path, f.size, spindlePicture(f.path, f.size) ? 'a picture: its bitmap and its screen each to a place of its own' : '')),
-      ...files.filter(f => f.source && !notLoad(f.path, f.size) && f.path !== main && f.path !== macros).map(f => row(f.path, f.size, kindOf(f.path))),
-    ];
-  }, [files, outputs, main, macros, used]);
-  const shown = all.filter(f => (f.path || main || '').toLowerCase().includes(find.trim().toLowerCase()));
-  const tick = (x: string) => setTicks(t => (t.includes(x) ? t.filter(y => y !== x) : [...t, x]));
-  const elsewhere = async () => {
-    const r = await kr?.assemblerPickImport({ dir }).catch((e: unknown) => { toast(errorText(e), 'err'); return null; });
-    if (!r) return;
-    const why = (f: { name: string; inside: string | null; bytes: Uint8Array }) => (f.inside && f.inside === main ? 'it is the program: it is in the list by that name' : f.inside && f.inside === macros ? 'it has the macros, which the sources import' : notLoad(f.inside ?? f.name, f.bytes.length));
-    const left = [...r.files.flatMap(f => { const w = why(f); return w ? [`${f.name}: ${w}`] : []; }), ...r.skipped.map(n => `${n}: it is too large`)];
-    if (left.length) toast(`Not added: ${left.join('; ')}`, 'warn');
-    const good = r.files.filter(f => !why(f)), mine = good.filter(f => f.inside), out = good.filter(f => !f.inside), copied = out.length ? await acts?.takeIn(out.map(f => ({ name: f.name, bytes: f.bytes }))) ?? [] : [];
-    setTicks(t => [...new Set([...t, ...mine.map(f => f.inside!), ...copied])]);
-  };
-  const chosen = ticks.map(x => all.find(f => f.path === x)).filter(f => !!f);
-  return (
-    <Modal title={into != null ? `Add files to ${into}` : 'Add loads'} className="spdl-add" wide onClose={onClose}>
-      <div className="modal-body">
-        <p className="muted small">{into != null ? 'They come in the same call of the loader as the files that are in it.' : 'Files of the project. A source is assembled by itself, to a program of its own.'}</p>
-        <div className="spdl-add-find"><input autoFocus value={find} placeholder="Find a file" aria-label="Find a file" onChange={e => setFind(e.target.value)} /><button className="btn small" onClick={() => void elsewhere()}><Icon name="folder" />From another folder…</button></div>
-        <div className="spdl-add-list">
-          {shown.map(f => <label key={f.path} className="spdl-add-row"><input type="checkbox" checked={ticks.includes(f.path)} onChange={() => tick(f.path)} /><span className="mono">{f.path === SPINDLE_PROGRAM ? main : spindleOutput(f.path) ?? f.path}</span><small>{[f.what, used.has(f.path) ? 'on the side already' : ''].filter(Boolean).join(', ')}</small><span className="n">{f.size && !ASM_SOURCE.test(f.path) ? fmtBytes(f.size) : ''}</span></label>)}
-          {!shown.length && <p className="spdl-none">{all.length ? 'No file has that in its name.' : 'The project has no files for a load yet.'}</p>}
-        </div>
-        {into == null && chosen.length > 1 && <div className="spdl-add-how"><label className="check"><input type="radio" name="spdl-each" checked={each} onChange={() => setEach(true)} />A load each: a call of the loader for every file</label><label className="check"><input type="radio" name="spdl-each" checked={!each} onChange={() => setEach(false)} />One load: all of them in one call</label></div>}
-      </div>
-      <div className="modal-foot"><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={!chosen.length} onClick={() => onAdd(chosen, each)}>{chosen.length ? `Add ${chosen.length} file${chosen.length === 1 ? '' : 's'}` : 'Add'}</button></div>
-    </Modal>
   );
 }

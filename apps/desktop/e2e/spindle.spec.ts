@@ -111,8 +111,11 @@ test('the example: built with the assembler, its loads timed, run in Mimir\'s C6
   await page.getByRole('treeitem', { name: /spindle-part\.asm/ }).or(page.locator('.asm-files').getByText('spindle-part.asm')).first().click();
   const row = page.locator('.scr-editor .view-line', { hasText: 'SpindleWaitSpace' }).first();
   await expect(page.locator('.scr-editor .view-lines')).toContainText('The second load');
-  const glyph = (await page.locator('.scr-editor .glyph-margin').first().boundingBox())!, line = (await row.boundingBox())!;
-  await page.mouse.click(glyph.x + glyph.width / 2, line.y + line.height / 2);
+  // (the editor may draw its lines anew just then: until it stands)
+  let line: Awaited<ReturnType<typeof row.boundingBox>> = null;
+  await expect.poll(async () => (line = await row.boundingBox()) != null).toBe(true);
+  const glyph = (await page.locator('.scr-editor .glyph-margin').first().boundingBox())!;
+  await page.mouse.click(glyph.x + glyph.width / 2, line!.y + line!.height / 2);
   const status = page.getByRole('complementary', { name: 'Debugger' }).getByRole('status');
   await page.waitForTimeout(4000);
   await expect(status).toContainText('Running');
@@ -164,8 +167,11 @@ test('parts that share memory are each stopped in, an address typed as F5 is pre
     await page.getByRole('treeitem', { name: new RegExp(f.replace('.', '\\.')) }).first().click();
     const row = page.locator('.scr-editor .view-line', { hasText: line.replace(' ', '\u00a0') }).or(page.locator('.scr-editor .view-line', { hasText: line })).first();
     await expect(row).toBeVisible();
-    const glyph = (await page.locator('.scr-editor .glyph-margin').first().boundingBox())!, box = (await row.boundingBox())!;
-    await page.mouse.click(glyph.x + glyph.width / 2, box.y + box.height / 2);
+    // (the editor may draw its lines anew just then: until it stands)
+    let box: Awaited<ReturnType<typeof row.boundingBox>> = null;
+    await expect.poll(async () => (box = await row.boundingBox()) != null).toBe(true);
+    const glyph = (await page.locator('.scr-editor .glyph-margin').first().boundingBox())!;
+    await page.mouse.click(glyph.x + glyph.width / 2, box!.y + box!.height / 2);
   }
   await spindleTab(page);
   // the address is typed, and F5 pressed in the field

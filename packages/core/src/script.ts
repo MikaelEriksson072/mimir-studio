@@ -633,8 +633,10 @@ export interface StackEntry {
   addr: Addr;
   value: number;
   /** the high byte of a return address (the low byte is the entry after it): where an RTS goes and who it goes to; an
-   *  interrupt's: where its RTI goes back to (the instruction the interrupt came before) */
-  ret?: { to: Addr; by: 'start' | 'script' | 'program' | 'interrupt' };
+   *  interrupt's: where its RTI goes back to (the instruction the interrupt came before). `from`, with a cartridge in
+   *  the C64: where the JSR was, or that instruction, as the run keeps addresses (AsmC64.here: another bank may be in
+   *  now) */
+  ret?: { to: Addr; by: 'start' | 'script' | 'program' | 'interrupt'; from?: Addr };
   /** the low byte of a return address */
   low?: boolean;
   /** the flags (P) an interrupt pushed under its return address */

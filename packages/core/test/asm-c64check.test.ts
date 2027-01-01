@@ -8,14 +8,30 @@ import { analyze } from '../src/analyze';
 import { createProject } from '../src/project';
 
 /** the notes of a Kick Assembler program, analysed as an Assembler project's */
-function notes(src: string) {
+function notes(src: string, cart?: Parameters<typeof asmC64Notes>[1]) {
   const c = checkAsm({ 'main.asm': src }, 'main.asm', 'kickass');
   expect(c.problems).toEqual([]);
   const prog = asmProgram(c, 'main.asm', asmBlockMarks([{ path: 'main.asm', text: src }]).marks);
   const A = analyze({ ...createProject({ name: 'p', files: prog.files, settings: { deepAnalysis: false } }), overrides: prog.overrides, labels: prog.labels, entryPoint: prog.entryPoint });
-  return asmC64Notes(A);
+  return asmC64Notes(A, cart);
 }
 const sprite = (at: string, mark = '// @block sprite') => `        * = ${at}\n${mark}\n        .fill 64, $ff\n// @end\n`;
+
+describe('a program in a cartridge', () => {
+  it('has no ROM over it and is not loaded; the VIC does not see its graphics', () => {
+    const code = '* = $8000\nstart:  jmp more\n* = $a000\nmore:   inc $d020\n        jmp more\n';
+    expect(notes(code).map(x => x.msg)).toEqual([expect.stringContaining('under the BASIC ROM')]);
+    expect(notes(code, { rom: true, end: 0xc000 })).toEqual([]);
+    const n = notes(`${code}${sprite('$9010')}`, { rom: true, end: 0xc000 });
+    expect(n.map(x => [x.level, x.addr, x.msg])).toEqual([['info', 0x9010, 'Sprites at $9010-$904f are in the cartridge, which the VIC does not see: it shows them once the program has copied them to RAM']]);
+  });
+  it('that is copied to RAM is as another program there, without what LOAD does', () => {
+    const code = 'BasicUpstart2(start)\nstart:  jmp more\n* = $a000\nmore:   inc $d020\n        jmp more\n';
+    expect(notes(code, { rom: false, end: 0xa000 }).map(x => x.msg)).toEqual([expect.stringContaining('under the BASIC ROM')]);
+    expect(notes(code, { rom: false, end: 0xc000 })).toEqual([]);
+    expect(notes(`${code}${sprite('$4000')}`, { rom: false, end: null })).toHaveLength(2);
+  });
+});
 
 describe('the C64 checks', () => {
   it('says nothing of a program the VIC and LOAD take as it is', () => {
