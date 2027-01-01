@@ -8,7 +8,8 @@
  * A frame is a step of the tracker: a fiftieth of a second, or a sixtieth for a tune called that often. A tune called
  * several times a frame is heard at the end of each frame, and how often its gates went on between two of them is kept
  * beside the registers. On the bare 6510 the memory is compared as it goes: when all of it is as it was after an
- * earlier frame, the tune goes round from there, and the rest is known.
+ * earlier frame, the tune goes round from there, and the rest is known. The whole C64 takes some four seconds for a minute
+ * of music: there it is asked every half minute whether that is enough (import-end.ts).
  */
 import { C64, Cpu, POWER_ON, standInRoms, type Bus } from '@mimir/sindri';
 import { parsePsid, type PsidInfo } from '../c64/psid';
@@ -19,8 +20,11 @@ import { h4 } from '../util/hex';
 export interface TrkRecordOptions {
   /** the song of the file, 1 for the first (left out: the one the file starts with) */
   song?: number;
-  /** how long to listen, 180 seconds unless it is said, 600 at most */
+  /** how long to listen at most: 600 seconds unless it is said, and never more. It is over before that where the memory says
+   *  that the tune goes round */
   seconds?: number;
+  /** asked every half minute of a tune that plays in the whole C64: whether what was heard of it so far is enough */
+  enough?: (heard: TrkRecording) => boolean;
   /** a row of registers for each call of play in place of each frame (a tune with a play routine alone) */
   calls?: boolean;
 }
@@ -89,22 +93,23 @@ export function trkRecordSid(sid: Uint8Array, o: TrkRecordOptions = {}): TrkReco
   if (head.mus) throw new Error('This .sid holds data for Compute!\'s Sidplayer and no player of its own: it cannot be played by itself');
   if (head.basic) throw new Error('This .sid is a BASIC program: it needs a C64 with its ROMs to be played');
   if (!info.data.length || info.location < 2) throw new Error('This .sid holds no program');
-  const seconds = Math.max(1, Math.min(600, Number.isFinite(o.seconds) ? o.seconds! : 180));
+  const seconds = Math.max(1, Math.min(600, Number.isFinite(o.seconds) ? o.seconds! : 600));
   const songs = Math.max(1, info.songs), song = Math.max(1, Math.min(songs, Math.round(o.song ?? (info.startSong || 1)) || 1));
+  const told = (r: Heard): TrkRecording => ({
+    frames: r.frames, rate: r.rate, callsPerFrame: r.callsPerFrame, clock: r.clock, hz: r.hz, sids: head.sids, regs: r.regs, gates: r.gates, rises: r.rises, levels: r.levels, volumeWrites: r.volumeWrites,
+    loop: r.loop, stop: r.stop, song, songs, title: info.name.trim(), author: info.author.trim(), released: info.released.trim(),
+  });
   let r: Heard | null = null, why = '';
   if (info.play) {
     r = bare(info, head, song - 1, seconds, o.calls === true);
     if (!r.wrote) { why = r.stop ?? ''; r = null; }
   }
   if (!r) {
-    const own = inC64(info, head, song - 1, seconds);
+    const own = inC64(info, head, song - 1, seconds, o.enough ? h => o.enough!(told(h)) : null);
     if (own.wrote) r = own; else why = why || own.stop || '';
   }
   if (!r) throw new Error(`There is nothing to take from this .sid: ${why || 'song ' + song + ' writes nothing to the SID'}`);
-  return {
-    frames: r.frames, rate: r.rate, callsPerFrame: r.callsPerFrame, clock: r.clock, hz: r.hz, sids: head.sids, regs: r.regs, gates: r.gates, rises: r.rises, levels: r.levels, volumeWrites: r.volumeWrites,
-    loop: r.loop, stop: r.stop, song, songs, title: info.name.trim(), author: info.author.trim(), released: info.released.trim(),
-  };
+  return told(r);
 }
 
 interface Heard { frames: number; rate: number; callsPerFrame: number; clock: 'pal' | 'ntsc'; hz: number; regs: Uint8Array[]; gates: Uint8Array[]; rises: Uint8Array[]; levels: Uint8Array[]; volumeWrites: number; loop: { from: number; to: number } | null; stop: string | null; wrote: boolean }
@@ -289,8 +294,8 @@ function bare(info: PsidInfo, head: Head, song: number, seconds: number, everyCa
   return { ...all.done(), rate: everyCall ? perSecond : rate, callsPerFrame: perFrame, clock, hz: timing.clock, volumeWrites: Math.max(most, volume - since), loop, stop, wrote: all.wrote && all.n > 0 };
 }
 
-/** a tune that starts an interrupt of its own, in Sindri's C64 */
-function inC64(info: PsidInfo, head: Head, song: number, seconds: number): Heard {
+/** a tune that starts an interrupt of its own, in Sindri's C64. `enough`: whether what was heard so far is */
+function inC64(info: PsidInfo, head: Head, song: number, seconds: number, enough: ((heard: Heard) => boolean) | null): Heard {
   const m = new C64(standInRoms()), sids = head.sids, end = Math.min(0x10000, info.location + info.data.length);
   const none = (stop: string): Heard => ({ frames: 0, rate: 0, callsPerFrame: 0, clock: 'pal', hz: PAL.clock, regs: [], gates: [], rises: [], levels: [], volumeWrites: 0, loop: null, stop, wrote: false });
   // the C64 as it is at READY, as far as a tune looks: its vectors, and the KERNAL's timer interrupt sixty times a second
@@ -322,8 +327,13 @@ function inC64(info: PsidInfo, head: Head, song: number, seconds: number): Heard
     };
   }
   const start = m.cycles, until = start + seconds * PAL.clock, cpu = m.cpu;
-  let stop: string | null = null;
+  let stop: string | null = null, ask = start + 60 * PAL.clock;
   while (m.cycles < until) {
+    if (enough && m.cycles >= ask) {
+      ask += 30 * PAL.clock;
+      const so = heardIn64(cyc, what, n, start, m.cycles, head, null);
+      if (so.wrote && enough(so)) return so;
+    }
     const iWas = cpu.i, pc = cpu.pc;
     m.dmaWait();
     const c = cpu.step();
@@ -335,9 +345,15 @@ function inC64(info: PsidInfo, head: Head, song: number, seconds: number): Heard
     // (nothing for ten seconds: it will not play)
     if (!n && m.cycles - start > 10 * PAL.clock) { stop = 'it writes nothing to the SID in ten seconds'; break; }
   }
-  if (!n) return none(stop ?? 'it writes nothing to the SID');
+  return n ? heardIn64(cyc, what, n, start, m.cycles, head, stop) : none(stop ?? 'it writes nothing to the SID');
+}
+
+/** The rows of a tune that ran in the C64 from `start` to `end`. Its `n` writes: the cycle each was made in, and which SID,
+ *  register and value. */
+function heardIn64(cyc: Float64Array, what: Uint16Array, n: number, start: number, end: number, head: Head, stop: string | null): Heard {
+  const sids = head.sids;
   // the volume register written over and over is samples: they say nothing of when the player runs
-  const secs = Math.ceil((m.cycles - start) / PAL.clock) + 1, vol = new Int32Array(secs);
+  const secs = Math.ceil((end - start) / PAL.clock) + 1, vol = new Int32Array(secs);
   for (let i = 0; i < n; i++) if ((what[i] >> 8) === 0x18) vol[Math.floor((cyc[i] - start) / PAL.clock)]++;
   const volumeWrites = vol.reduce((a, b) => Math.max(a, b), 0), digi = volumeWrites > 1000;
   // the player's calls: writes with a pause before them
@@ -360,7 +376,7 @@ function inC64(info: PsidInfo, head: Head, song: number, seconds: number): Heard
   const few = n / 64 / 50;
   let best = 0, len = 0;
   for (let b = 0; b < 64; b++) { let k = 0; while (k < 64 && bins[(b + k) & 63] <= few) k++; if (k > len) { len = k; best = b; } }
-  const cut = start + ((best + len / 2) % 64) * frame / 64, frames = Math.max(1, Math.floor((m.cycles - cut) / frame));
+  const cut = start + ((best + len / 2) % 64) * frame / 64, frames = Math.max(1, Math.floor((end - cut) / frame));
   // (the row's first writes come when half of that pause is over)
   const rows = new Rows(sids.length, frames, frame, cut - start + Math.max(0, len / 2 - 1) * frame / 64);
   let i = 0;

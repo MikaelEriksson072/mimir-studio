@@ -302,7 +302,7 @@ export function trkBendsOf(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], m
     const n = Math.min(LOOK, Math.max(...k.notes.map(lengthOf))), at = stepsAt(k.ins.test, k.ins.steps, k.ins.stepLoop, n);
     const groups = groupsOf(k.ins, k.notes.map(x => trackOf(voices[x.voice], x, k.ins, at, short)), at, 1 + max - kinds.length).sort((a, b) => b.tracks.length - a.tracks.length), was = { ...k };
     groups.forEach((g, j) => {
-      const x = j ? { ...was, ins: { ...was.ins }, like: was.like ?? k } : k;
+      const x = j ? { ...was, ins: { ...was.ins } } : k;
       const { steps, loop, curve, sway } = g.way;
       x.notes = g.tracks.map(t => t.note);
       if (curve) { x.ins = { ...was.ins, steps, stepLoop: loop, bend: curve, vibrato: sway || !was.ins.vibrato.speed ? was.ins.vibrato : { ...was.ins.vibrato, speed: 0 } }; x.sways = !sway; }

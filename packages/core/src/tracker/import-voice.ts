@@ -485,11 +485,10 @@ function findTies(v: TrkVoiceTrace, n: TrkHeardNote, rows: readonly number[], fl
 // ---- instruments ----------------------------------------------------------------------------------------------------
 /** the frames of a note that are compared */
 const LOOK = 240;
-/** An instrument while it is made: what its steps come to frame by frame, and the notes that have it. `like`: the one
- *  whose notes by chance have an attack it has: which they are is another matter each time the tune goes round.
+/** An instrument while it is made: what its steps come to frame by frame, and the notes that have it.
  *  `sways`: it has a pitch curve and no vibrato: what its notes have of one is in the curve, or in a command of the note's.
  *  `sweep`: a pulse width that goes on over its notes. */
-export interface TrkKind { ins: TrkInstrument; wave: Uint8Array; tone: Int16Array; abs: Uint8Array; notes: TrkHeardNote[]; route: boolean; low: number; like?: TrkKind; sways?: boolean; sweep?: TrkCurve }
+export interface TrkKind { ins: TrkInstrument; wave: Uint8Array; tone: Int16Array; abs: Uint8Array; notes: TrkHeardNote[]; route: boolean; low: number; sways?: boolean; sweep?: TrkCurve }
 
 /** the steps of an instrument as they are heard, the frame of the test bit first */
 export function trkPlayedSteps(i: TrkInstrument, n: number): { wave: Uint8Array; tone: Int16Array; abs: Uint8Array } {
@@ -754,7 +753,7 @@ export function trkGates(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], max
     for (const n of k.notes) { const at = n.off - n.from; if ((n.delay || slidesOff(n)) && n.off < n.end && n.off < rows[n.row + 1] - 1 && at < LOOK && wave[at] & 1) of.set(at, [...(of.get(at) ?? []), n]); }
     for (const [at, notes] of of) {
       if (kinds.length >= max || notes.length === k.notes.length) continue;
-      const x: TrkKind = { ...k, ins: { ...k.ins }, notes, like: k.like ?? k };
+      const x: TrkKind = { ...k, ins: { ...k.ins }, notes };
       makeSteps(voices, x, at); Object.assign(x, trkPlayedSteps(x.ins, LOOK));
       k.notes = k.notes.filter(n => !notes.includes(n)); kinds.push(x);
     }
@@ -778,7 +777,6 @@ export function trkGates(voices: readonly TrkVoiceTrace[], kinds: TrkKind[], max
       // (the steps of so few notes can be further from them than those of all: the notes stay where they are then)
       if (cost(x) > was + 0.005 * notes.length) { notes.forEach((n, i) => { n.base = bases[i]; }); return; }
       // (one with its attack by chance is on for the two frames then: its row does not cut it)
-      if (notes.some(n => lucky.has(n))) x.like = k;
       for (const n of notes) if (lucky.has(n)) n.off = Math.max(n.off, Math.min(n.from + 2, n.end));
       k.notes = k.notes.filter(n => !notes.includes(n));
       kinds.push(x);

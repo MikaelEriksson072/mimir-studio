@@ -13,7 +13,7 @@ export type TrkFilesAsk =
   /** what a scene, the whole song or an instrument sounds like, in numbers (for an AI client: lib/mcp-tracker.ts) */
   | { op: 'listen'; song: TrkSong; what: 'scene' | 'song'; scene: number } | { op: 'listen'; song: TrkSong; what: 'instrument'; sound: McpTrackerSound }
   /** a .sid listened to; `song` from 1; `roms`: those the SID player plays it with */
-  | { op: 'import'; bytes: Uint8Array; song: number; seconds: number; roms: Roms | null };
+  | { op: 'import'; bytes: Uint8Array; song: number; roms: Roms | null };
 
 /** `at` to `end` (the last byte), and where a program calls it (`play` 0: the .sid's own start has it play by itself) */
 export interface TrkMade { file: Uint8Array; sid: Uint8Array; source: string; at: number; end: number; size: number; codeSize: number; init: number; play: number; lines: TrkPlayTime; warnings: string[]; samples: boolean }
@@ -55,6 +55,6 @@ self.onmessage = (e: MessageEvent<TrkFilesAsk>) => {
   try {
     post({ t: 'done', done: d.op === 'make' ? make(d.song, d.at, d.kind) : d.op === 'sound' ? sound(d.song, d.seconds, d.fade, d.rate)
       : d.op === 'listen' ? (d.what === 'instrument' ? { instrument: trkHearInstrument(d.sound.instrument, d.sound.note, d.sound.hold, d.song.models[0], d.song.clock) } : d.what === 'scene' ? { scene: trkHearScene(d.song, d.scene) } : { song: trkHearSong(d.song) })
-      : d.op === 'own' ? { song: trkFromSid(d.bytes) } : trkImportSid(d.bytes, { song: d.song, seconds: d.seconds, roms: d.roms }) });
+      : d.op === 'own' ? { song: trkFromSid(d.bytes) } : trkImportSid(d.bytes, { song: d.song, roms: d.roms }) });
   } catch (x) { post({ t: 'failed', error: x instanceof Error ? x.message : String(x) }); }
 };

@@ -274,13 +274,17 @@ test('Open in SidTracker beside a SID\'s play buttons: one by someone else is ta
     await card('Three songs').click();
     await open('Three songs').click();
     await expect(dialog.getByRole('combobox')).toHaveValue('2');
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    // (it is listened to at once, and there is nothing in it)
+    await expect(dialog.getByRole('alert')).toContainText('There is nothing to take from this .sid');
+    await dialog.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
     await tab(page, 'Library').click();
     await page.getByLabel('Three songs in the library').getByLabel('Song', { exact: true }).selectOption('2');
     if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, 'library-sid-tracker.png') });
     await open('Three songs').click();
     await expect(dialog.getByRole('combobox')).toHaveValue('3');
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
   });
 
   await test.step('SidTracker\'s own opens with its notes at once', async () => {

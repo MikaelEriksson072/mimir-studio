@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
-import { makePsid } from '@mimir/core';
+import { assemble, makePsid } from '@mimir/core';
 import { expect, test } from './fixtures';
 import { statusBar, stubDialogs, toast, waitForListing } from './helpers';
 
@@ -1046,11 +1046,11 @@ test('Add to library as a .sid in File puts the song among the library\'s SIDs, 
 });
 
 test('a .sid by someone else is listened to and written down', async ({ workDir, app, page }) => {
-  // A player of a few bytes: init sets the sound up, play counts frames and starts a note anew each 24 of them
+  // A player of a few bytes: init sets the sound up, play counts frames and starts a note anew each 60 of them
   const code = Uint8Array.of(
     0xa9, 0x0f, 0x8d, 0x18, 0xd4, 0xa9, 0x09, 0x8d, 0x05, 0xd4, 0xa9, 0x00, 0x8d, 0x06, 0xd4, 0x85, 0xfb, 0x60, // $1000 init
     0xa5, 0xfb, 0xd0, 0x0f, 0xa9, 0x67, 0x8d, 0x00, 0xd4, 0xa9, 0x11, 0x8d, 0x01, 0xd4, 0xa9, 0x21, 0x8d, 0x04, 0xd4, // $1012 play
-    0xe6, 0xfb, 0xa5, 0xfb, 0xc9, 0x0c, 0xd0, 0x05, 0xa9, 0x20, 0x8d, 0x04, 0xd4, 0xc9, 0x18, 0xd0, 0x04, 0xa9, 0x00, 0x85, 0xfb, 0x60);
+    0xe6, 0xfb, 0xa5, 0xfb, 0xc9, 0x0c, 0xd0, 0x05, 0xa9, 0x20, 0x8d, 0x04, 0xd4, 0xc9, 0x3c, 0xd0, 0x04, 0xa9, 0x00, 0x85, 0xfb, 0x60);
   const file = join(workDir, 'other.sid');
   writeFileSync(file, makePsid(code, 0x1000, 0x1000, 0x1012, 'Somebody else'));
   await openTracker(page);
@@ -1058,11 +1058,77 @@ test('a .sid by someone else is listened to and written down', async ({ workDir,
   await fromTrkFile(page, /^Import a \.sid/);
   const dialog = page.getByRole('dialog', { name: 'Import a .sid' });
   await expect(dialog).toContainText('Somebody else', { timeout: 30_000 });
-  await dialog.getByRole('button', { name: '1 min', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Listen and write it down' }).click();
-  await expect(dialog).toContainText(/Mimir listened to .* and wrote it down/, { timeout: 60_000 });
-  await dialog.getByRole('button', { name: 'Open the song' }).click();
+  // (nothing is asked: it is listened to at once, until it goes round, and Enter opens the song)
+  await expect(dialog).toContainText(/Mimir listened to Somebody else until it went round, after \d:\d\d, and wrote it down/, { timeout: 60_000 });
+  if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, 'sid-import-made.png') });
+  await expect(dialog.getByRole('button', { name: 'Open the song' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
   await expect(title(page)).toHaveAccessibleName(/^Song info: Somebody else/);
   await expect(grid(page)).toContainText(/C-4/);
+});
+
+test('of a .sid with several songs the one that is picked is listened to', async ({ workDir, app, page }) => {
+  // (a note each 60 frames: C-4 in the first song, C-5 in the second, and none in the third)
+  const code = assemble({ 'a.asm': `* = $1000
+init: tax
+        lda lows,x
+        sta low
+        lda highs,x
+        sta high
+        lda #$0f
+        sta $d418
+        lda #$09
+        sta $d405
+        lda #0
+        sta $d406
+        sta $fb
+        rts
+play: lda $fb
+        bne on
+        lda low
+        sta $d400
+        lda high
+        sta $d401
+        beq on
+        lda #$21
+        sta $d404
+on: inc $fb
+        lda $fb
+        cmp #12
+        bne off
+        lda #$20
+        sta $d404
+off: cmp #60
+        bne end
+        lda #0
+        sta $fb
+end: rts
+low: .byte 0
+high: .byte 0
+lows: .byte $67, $cf, 0
+highs: .byte $11, $22, 0
+last:` }, 'a.asm'), at = (name: string) => Number(code.symbols.get(name));
+  const file = join(workDir, 'three.sid');
+  writeFileSync(file, makePsid(code.mem.slice(0x1000, at('last')), 0x1000, 0x1000, at('play'), 'Three songs', false, 0, 3));
+  await openTracker(page);
+  await stubDialogs(app, { open: [file] });
+  await fromTrkFile(page, /^Import a \.sid/);
+  const dialog = page.getByRole('dialog', { name: 'Import a .sid' }), which = dialog.getByRole('combobox', { name: 'Which song' }), open = dialog.getByRole('button', { name: 'Open the song' });
+  await expect(which).toHaveValue('1', { timeout: 30_000 });
+  await expect(open).toBeEnabled({ timeout: 60_000 });
+  await which.selectOption('3');
+  await expect(dialog.getByRole('alert')).toContainText('There is nothing to take from this .sid', { timeout: 60_000 });
+  await expect(open).toHaveCount(0);
+  await which.selectOption('2');
+  await expect(dialog).toContainText('Mimir listened to song 2 of Three songs until it went round', { timeout: 60_000 });
+  if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, 'sid-import-songs.png') });
+  // (one that was listened to before is there at once)
+  await which.selectOption('3');
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await which.selectOption('2');
+  await open.click();
+  await expect(dialog).toBeHidden();
+  await expect(grid(page)).toContainText('C-5');
+  await expect(grid(page)).not.toContainText('C-4');
 });

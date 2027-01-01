@@ -8,7 +8,7 @@ import { TunePlayer } from '../src/c64/tune-player';
 import { trkFromSid } from '../src/tracker/decode-sid';
 import { TrkEngine } from '../src/tracker/engine';
 import { trkCompile } from '../src/tracker/export-tables';
-import { trkBareCpu, trkExport, trkPrgFile, trkSidFile, type TrkExport } from '../src/tracker/player-6510';
+import { trkBareCpu, trkExport, trkFits, trkPrgFile, trkSidFile, type TrkExport } from '../src/tracker/player-6510';
 import { BEND_MAX, newInstrument, newPattern, newSong, rowOf, sampleNibbles, samplePeriod, SECOND_SID, tidySong, trkClock, type TrkInstrument, type TrkSample, type TrkSong } from '../src/tracker/song';
 import { assemble } from '../src/verify/kick-subset-assembler';
 import { differs, randomSong, sample, unlike } from './tracker-random';
@@ -393,6 +393,10 @@ describe('the files', () => {
     const cut = tidySong({ ...s, instruments: [newInstrument(), ins({ ad: 3 })], patterns, scenes: Array.from({ length: 134 }, (_, k) => ({ name: '', rows: k < 67 ? 3 : 1, cells: [...cells(k), null] })) });
     expect(() => trkExport(cut)).toThrow(/different patterns.*the player has room for 255/);
     expect(() => trkExport(drums({ 0: 'C-4 01 ...' }, [sample(110_000)]))).toThrow(/too big.*Shorter samples/);
+    // (nor of one that goes past the end of the memory: the assembler stops there, and that is no fault of the player's)
+    const long = tidySong({ ...s, instruments: [newInstrument(), ins({ ad: 3 })], patterns: Array.from({ length: 200 }, (_, k) => ({ name: '', rows: Array.from({ length: 128 }, (_x, i) => ({ note: 1 + (i * (k + 1)) % 90, ins: 1 + i % 2, cmd: 1 + i % 3, arg: 1 + (i * 3 + k) % 200 })) })), scenes: Array.from({ length: 66 }, (_, k) => ({ name: '', rows: 128, cells: [...cells(k), null] })) });
+    expect(() => trkExport(long)).toThrow(/^The song is too big: it goes from \$1000 past the end of the memory, and there is room to \$cfff$/);
+    expect([trkFits(long), trkFits(s)]).toEqual([false, true]);
   });
   it('are a program that shows the song and plays it', () => {
     const s = song([{ 0: 'C-4 01 ...', 2: 'E-4 .. ...' }], [newInstrument()], { title: 'Hello', author: 'You' }), f = trkPrgFile(s), got = inC64(f, trkExport(s, { kind: 'prg' }).source, 60);

@@ -57,6 +57,8 @@ const MEASURED = 30_000;
 /** a branch in the source, and its opposite */
 const BRANCH = /^(.{8})(b[a-z]{2}) (\S+)/, NOT: Record<string, string> = { beq: 'bne', bne: 'beq', bcc: 'bcs', bcs: 'bcc', bmi: 'bpl', bpl: 'bmi' };
 
+/** what can be done about a song that is too big */
+const less = (tables: TrkTables): string => (tables.samples.length ? '. Shorter samples, or a lower rate for them, take less' : '');
 interface Built { source: string; asm: AssembleResult; end: number; tables: TrkTables; at: (name: string) => number }
 
 function build(tables: TrkTables, at: number, zp: number, shell: TrkShell): Built {
@@ -68,6 +70,7 @@ function build(tables: TrkTables, at: number, zp: number, shell: TrkShell): Buil
       for (const n of far) lines[n - 1] = lines[n - 1].replace(BRANCH, (_, before: string, op: string, to: string) => `${before}${NOT[op]} * + 5\n        jmp ${to}`);
       source = lines.join('\n'); asm = assemble({ [FILE]: source }, FILE);
     }
+    if (/^program counter past/.test(asm.errors[0]?.msg ?? '')) throw new Error(`The song is too big: it goes from $${h4(at)} past the end of the memory, and there is room to $${h4(TOP - 1)}${less(tables)}`);
     if (asm.errors.length) throw new Error(`The player does not assemble: ${asm.errors[0].msg} (line ${asm.errors[0].line})`);
     return { source, asm, end: Number(asm.symbols.get('playerEnd')) - 1, tables, at: name => Number(asm.symbols.get(name)) };
   };
@@ -75,7 +78,7 @@ function build(tables: TrkTables, at: number, zp: number, shell: TrkShell): Buil
   // (the samples' interrupt changes the low byte of its address alone)
   if (tables.samples.length && (b.at('nmiA') ^ b.at('nmiEnd')) & 0xff00) b = make(pad = 0x100 - (b.at('nmiA') & 0xff), null);
   if (b.end >= BASIC && shell === 'none') b = make(pad, 0x36);
-  if (b.end >= TOP) throw new Error(`The song is too big: it needs $${h4(at)}-$${b.end.toString(16)}, and there is room to $${h4(TOP - 1)}${tables.samples.length ? '. Shorter samples, or a lower rate for them, take less' : ''}`);
+  if (b.end >= TOP) throw new Error(`The song is too big: it needs $${h4(at)}-$${b.end.toString(16)}, and there is room to $${h4(TOP - 1)}${less(tables)}`);
   return b;
 }
 
@@ -157,6 +160,11 @@ function prgFile(mem: Uint8Array, end: number): Uint8Array {
   const out = new Uint8Array(end + 1 - 0x0801 + 2);
   out[0] = 0x01; out[1] = 0x08; out.set(mem.subarray(0x0801, end + 1), 2);
   return out;
+}
+
+/** Whether a C64 has room for the song and its player, from $1000 on. */
+export function trkFits(song: TrkSong): boolean {
+  try { build(trkCompile(song), 0x1000, 0xfb, 'none'); return true; } catch { return false; }
 }
 
 /** The song as a .sid file: a PSID whose play is called each frame, or with samples an RSID that starts itself. */

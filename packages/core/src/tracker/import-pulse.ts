@@ -182,7 +182,7 @@ export function trkPulseSplit(voices: readonly TrkVoiceTrace[], kinds: TrkKind[]
     }
     if (!sweep) out.sort((a, b) => b.tracks.length - a.tracks.length);
     const was = { ...k }, some = new Set(tracks.map(x => x.note)), mute = k.notes.filter(x => !some.has(x));
-    out.forEach((g, i) => { const notes = g.tracks.map(x => x.note); if (!i) k.notes = [...notes, ...mute]; else kinds.push({ ...was, ins: { ...was.ins }, notes, like: was.like ?? k }); });
+    out.forEach((g, i) => { const notes = g.tracks.map(x => x.note); if (!i) k.notes = [...notes, ...mute]; else kinds.push({ ...was, ins: { ...was.ins }, notes }); });
     k.sweep = sweep;
   }
 }

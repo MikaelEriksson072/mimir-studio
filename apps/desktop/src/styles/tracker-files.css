@@ -258,6 +258,7 @@
 .trk-explain { margin: 4px 0 12px; color: var(--fg-2); font-size: 12.5px; line-height: 1.5; }
 .trk-ask { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 34px; color: var(--fg-2); font-size: 12.5px; }
 .trk-ask .trk-select { width: 260px; }
+.trk-ask + .trk-explain, .trk-ask + .trk-report { margin-top: 12px; }
 
 /* ---------- import ---------- */
 .modal.trk-import { width: min(560px, 100%); }

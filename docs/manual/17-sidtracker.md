@@ -1211,25 +1211,25 @@ cartridge of a program with such a song.
 ## Opening a .sid
 
 **File → Import a .sid…**, a `.sid` dropped on the tab, or **Open in SidTracker** on a tune in the
-[library](05-graphics-memory-library.md#the-library) opens the box **Import a .sid**. You have two choices:
+[library](05-graphics-memory-library.md#the-library) opens the box **Import a .sid**.
 
-**Listen to it exactly.** **Play the original** plays the file in Mimir's SID player, as its own program plays it. If
-you only want to hear a tune, this is what you want. Nothing is changed.
+A `.sid` is a program, not notes, and there are hundreds of kinds. So Mimir runs it, listens to what it does with the
+SID, and writes that down as patterns and instruments. It begins at once, and there is nothing to set: Mimir listens
+until the tune has gone round or is over. That takes a few seconds, for a tune with samples up to a minute.
 
-**Write it down as a song.** A `.sid` is a program, not notes, and there are hundreds of kinds. So Mimir runs it,
-listens to what it does with the SID, and writes that down as patterns and instruments:
+1. If the file has several songs, choose **Which song**. Mimir then listens to that one.
+2. Read the report, and press **Open the song** (`Enter`).
 
-1. If the file has several songs, choose one.
-2. Choose how long to listen. When the tune is heard to go round before that, Mimir stops there.
-3. **Listen and write it down.** Minutes of music take a few seconds, a tune with samples up to a minute.
-4. Read the report, and press **Open the song**.
+**Play the original** plays the file in Mimir's SID player, as its own program plays it. If you only want to hear a
+tune, this is what you want: **Cancel** the box afterwards, and nothing is changed.
 
-This is a transcription: near the original, seldom the same. The report says in how much of the time the song has the
-same waveform and note as the original, and **What to know** lists what was left out:
+The song is a transcription: near the original, seldom the same. The report says how long Mimir listened, and in how
+much of the time the song has the same waveform and note as the original. **What to know** lists what was left out:
 
 - samples played through the volume register, and a third SID;
 - what the tune's player does several times a frame;
-- sounds beyond what steps, curves and one command a row can say. Such a tune can come out with little of it right.
+- sounds beyond what steps, curves and one command a row can say. Such a tune can come out with little of it right;
+- the rest of a tune that only plays on. After ten minutes the song ends, or sooner when a C64 has no room for all of it.
 
 The patterns are Mimir's own division of the music, not those of the one who made it, and the instruments have made-up
 names. It is still a good way to see how a sound is made: a drum that falls or a swing in the tune's lead is the

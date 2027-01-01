@@ -10548,7 +10548,7 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   låten i SID-spelarens egen C64 utan ljud (`trkPlayedRises`), för avbrottets väntan på instruktionen före räknas också,
   och med spelarens ROM (`roms`, VICE:s när de finns): den riktiga KERNAL:en startar låten på en annan cykel än ersättningarna.
   Ett omslag från nivå 0 till 255 när gaten slås av före första steget räknas som anslag. Var låten går runt söks utan
-  hänsyn till vilka toner det är (`TrkKind.like`), för de är andra i varje varv.
+  hänsyn till vilka toner det är (`BY_CHANCE` i `import-end.ts`), för de är andra i varje varv.
   Det tar några sekunder för tre minuter och görs bara då, och bara för en låt som rasteravbrottet anropar en gång per ruta.
   En låt som bryts av medan något låter (frekvens, vågform, envelop eller volym 0) bryts av här med, på en rad för sig: annars skulle
   tonerna klinga ut i sekunder. En ton som bara släpps med en kort release är inte avbruten. Sätts frekvensen till 0 med gaten
@@ -10677,6 +10677,33 @@ och `take.ts`) blir två saker: **ljudet** som det hördes och **raderna** som s
   förut), och den tyngsta rutan tar 46 rasterrader i snitt och högst 103. Rambo skrivs ned på 1,2 s (0,4 förut) och
   The Last Ninja 1 på 4,1 (3,6 förut). Kvar är det som en låt inte kan säga: ett svep av pulsbredden över flera
   instrument och två anslag i samma rad.
+  **Hur länge den lyssnar** (`import-end.ts`, 2027-01-01) avgör Mimir själv. Användaren: "jag vill användaren skall
+  slippa välja tidsperiod. Det ska vara mindre att tänka på". Förut valdes 1, 2, 3, 5 eller 10 minuter i dialogen, och 39 %
+  av arkivets låtar är längre än de 3 som var förvalda. Nu är 10 minuter taket, och låten tas till dess den gått runt
+  eller är slut (`trkTuneEnd`; `report.until` säger vilket):
+  - *Minnet är som det var*: låten har gått runt, och inspelningen slutar där, som den alltid gjort. Så är det med 1 242 av
+    1 431 låtar, varav 60 är slut och går runt i sin tystnad.
+  - *Rundan hörs* (98 låtar): en räknare i spelaren börjar aldrig om, eller något är slump. Det som startar i varje ruta
+    jämförs med det som startade så mycket tidigare, för varje avstånd, från sista rutan och bakåt. Är det detsamma ända
+    till slutet, på en start av hundra när, och har varje röst samma ton och vågform då också (`soundsAlike`: en röst kan
+    gå från ton till ton med gaten på), har låten gått runt. Först jämförs också envelopar och filter, sedan tonerna
+    ensamma (`same`), sist toner som får ligga en ruta fel och några som är andra (`alike`). Den runda som slutar först
+    gäller, och den ska ha hörts igen i en halv runda, minst 12,5 sekunder och för en lång minst 25.
+  - *Låten är slut* (74): inget nytt kommer i 30 sekunder. Den är tyst, eller håller sitt sista ljud för gott, som många
+    spelare gör; då tas fyra sekunder av det med och ljudet släcks.
+  - *Den spelar bara vidare* (17; en av dem stannar och en är slut strax före taket): låten slutar efter de tio
+    minuterna, och rapporten säger det. Har en C64 inte plats för en låt som inte går runt (`trkFits`) skrivs fem
+    minuter av den ned, och annars tre.
+  En låt med eget avbrott går i hela C64:an, som tar några sekunder för varje minut musik. Där frågas varje halvminut om
+  det räcker (`trkHeardEnough`): den slutar när den hörts igen i två minuter eller varit utan något nytt i en.
+  Mätt mot minnet på 392 låtar där det visar rundan: 372 fick samma, 18 en hel del av den som låter likadant i alla röster
+  (den ryms flera gånger i minnets), 1 den dubbla och 1 halva med en röst som skiljer. De 98 låtar vars runda bara hörs,
+  spelade vidare i tio minuter bredvid originalet, har rätt ton och vågform i 95,0 % av rutorna första gången och 94,9 %
+  i varven efter. Låtar vars minne går runt kommer ut bit för bit som förut. Inte gjort: en runda som är kortare än 48
+  rutor räknas som slutet på låten, också när den har en ton i sig (21 låtar går runt så kort, och ingen har det).
+  Dialogen har därför inget att ställa in: den lyssnar så fort den öppnas, och *Open the song* går att trycka på (och har
+  tangenterna, så Enter räcker) när låten är nedskriven. Av en fil med flera låtar tas den som väljs i *Which song*, och en
+  som redan är avlyssnad är framme direkt när den väljs igen. *Cancel* och krysset avbryter.
   Det är inte låtens egen källa, och samplingar och en tredje SID tas inte med.
 - **Avgränsningar** (inte byggt): ingen tredje SID; ingen egen stämning per låt; anslaget på ett MIDI-klaviatur ändrar
   inget; det som hjul och rattar gör blir rörelser, inte kommandon i raderna, och farten och volymen skrivs inte; en
