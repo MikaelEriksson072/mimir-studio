@@ -2,7 +2,7 @@
  * grid's lines, what is under the pointer, and lengths in plain words. */
 import { describe, expect, it } from 'vitest';
 import { noteOf, type TrkHeard } from '@mimir/core';
-import { cutAt, fitLines, gridRows, hitNote, LINE_MAX, LINE_MIN, lineBefore, hideBit, lineOf, noteAt, NOTE_LEAST, pageFor, rollGrids, rowOn, sayLength, sayNote, seenRows, snap, zooms } from '../src/lib/tracker-roll-view';
+import { cutAt, fitLines, gridRows, hitNote, LINE_MAX, LINE_MIN, lineBefore, hideBit, inSight, lineOf, noteAt, NOTE_LEAST, pageFor, rollGrids, rowOn, sayLength, sayNote, seenRows, snap, wheelAway, zooms } from '../src/lib/tracker-roll-view';
 
 const n = (s: string): number => noteOf(s)!;
 const heard = (at: number, to: number, note: number): TrkHeard => ({ at, to, note, ins: 1, row: at, round: 0, tied: false, from: 0, on: false, f: 0, bends: [], swings: [] });
@@ -42,6 +42,21 @@ describe('what is seen of the keys', () => {
     expect(f.h).toBe(LINE_MIN); expect([n('C-2'), n('G-2'), n('C-3')].every(sees)).toBe(true); expect(sees(n('C-7'))).toBe(false);
   });
   it('of a voice with none is chosen from the others’', () => { const f = fitLines([], [n('C-1'), n('C-1'), n('C-7')], 200), seen = 200 / f.h; expect(lineOf(n('C-1')) + 1).toBeLessThanOrEqual(f.top + seen + 0.02); });
+});
+
+describe('the song gone along with, as the view is moved', () => {
+  /** the wheel turned so many px, so many ms after the last time */
+  const turned = () => { const away = wheelAway(); let now = 0; return (deltaX: number, deltaY: number, after = 16, shiftKey = false) => away({ deltaX, deltaY, shiftKey, timeStamp: now += after }); };
+  it('is not let go of by going up and down, however far', () => { const go = turned(); expect(Array.from({ length: 50 }, (_, i) => go(0, i % 3 ? 400 : -400)).some(Boolean)).toBe(false); });
+  it('is by a notch sideways, or with Shift, whichever way the browser says that', () => { expect(turned()(100, 0)).toBe(true); expect(turned()(-100, 0)).toBe(true); expect(turned()(0, 100, 16, true)).toBe(true); expect(turned()(100, 0, 16, true)).toBe(true); });
+  it('is not by a finger that slips to the side on its way up or down, nor by a little now and then', () => {
+    const go = turned(); expect(Array.from({ length: 50 }, () => go(12, 30)).some(Boolean)).toBe(false); expect([go(2, 1), go(3, 0), go(1, 0)]).toEqual([false, false, false]);
+    const slow = turned(); expect(Array.from({ length: 20 }, () => slow(10, 0, 400)).some(Boolean)).toBe(false);
+  });
+  it('is by a finger drawn sideways', () => { const go = turned(); expect(Array.from({ length: 6 }, () => go(9, 1))).toEqual([false, false, false, false, true, true]); });
+  it('keeps the keys that were gone to while there is a note among them', () => {
+    const top = lineOf(n('C-5')); expect(inSight([n('C-5')], top, 12)).toBe(true); expect(inSight([n('C-4')], top, 12)).toBe(false); expect(inSight([n('C#4')], top, 12)).toBe(true); expect(inSight([n('C#5'), n('C-2')], top, 12)).toBe(false); expect(inSight([], top, 12)).toBe(false);
+  });
 });
 
 describe('the grid', () => {

@@ -211,6 +211,88 @@ test('a scene clicked as the song plays is shown, and there are many ways back t
   });
 });
 
+test('up and down among the keys the piano roll goes on along with the song, also to the next scene; sideways it stays', async ({ page }) => {
+  await openTracker(page);
+  await fromTrkFile(page, 'Open the demo song');
+  await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
+  await page.keyboard.press('F3');
+  const roll = page.getByRole('region', { name: 'Piano roll', exact: true }), tools = roll.getByRole('toolbar', { name: 'Tools of the piano roll' }), follow = tools.getByRole('button', { name: 'Follow the song', exact: true });
+  const back = page.locator('.trk-refollow'), scene = (n: number) => page.getByRole('option', { name: new RegExp(`^Scene ${n}, `) }), scroller = roll.locator('.trk-rv-scroll');
+  const at = () => scroller.evaluate(s => ({ top: Math.round(s.scrollTop), left: Math.round(s.scrollLeft) })), top = async () => (await at()).top;
+  /** where the view is once it has stopped going up or down */
+  const still = async () => { let was = -1; await expect.poll(async () => { const now = await top(), same = now === was; was = now; return same; }, { intervals: [150] }).toBe(true); return was; };
+  const along = async () => { await expect(follow).toHaveAttribute('aria-pressed', 'true'); await expect(back).toHaveCount(0); };
+  const point = async () => { const b = (await scroller.boundingBox())!; await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); };
+  /** the view has gone on to another page of the scene, by itself */
+  const turns = async () => { const { left } = await at(); await expect.poll(async () => (await at()).left, { timeout: 30_000 }).not.toBe(left); };
+  await expect(roll).toBeVisible();
+  // (a bar at a time, so that there are pages to go to)
+  for (const less = tools.getByRole('button', { name: 'Zoom in' }); await less.isEnabled();) await less.click();
+  await page.keyboard.press('Control+Space');
+  await expect(scene(1)).toHaveClass(/playing/);
+
+  await test.step('the wheel, up and down', async () => {
+    await point();
+    const was = await still();
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100);
+    await expect.poll(top).toBeLessThan(was);
+    await along();
+    const now = await still();
+    await turns();
+    expect(await top()).toBe(now);
+    await along();
+  });
+
+  await test.step('the keys, and a finger that slips to the side on its way', async () => {
+    const was = await still();
+    await page.keyboard.press('PageDown');
+    await expect.poll(top).toBeGreaterThan(was);
+    await page.keyboard.press('ArrowUp');
+    await along();
+    await point();
+    for (let i = 0; i < 8; i++) await page.mouse.wheel(6, 20);
+    await along();
+    await turns();
+    await along();
+  });
+
+  await test.step('the chip that goes to notes out of sight', async () => {
+    await point();
+    for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 200);
+    const chip = roll.locator('.trk-rv-chips.up button').first();
+    await expect(chip).toBeVisible();
+    const was = await still();
+    await chip.click();
+    await expect.poll(top).toBeLessThan(was);
+    await along();
+  });
+
+  await test.step('sideways it stays, and F8 is the way back', async () => {
+    await point();
+    await page.mouse.wheel(120, 0);
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+    await expect(back).toBeVisible();
+    await page.keyboard.press('F8');
+    await along();
+  });
+
+  await test.step('in the next scene the same keys are seen', async () => {
+    await point();
+    await page.mouse.wheel(0, -40);
+    const was = await still();
+    await page.keyboard.press('Space');
+    await expect(bar(page).getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+    // (from the last beat of the scene)
+    await page.keyboard.press('End');
+    await expect.poll(async () => (await at()).left).toBeGreaterThan(0);
+    await page.keyboard.press('Shift+Space');
+    await expect(scene(2)).toHaveClass(/playing/, { timeout: 30_000 });
+    await expect(scene(2)).toHaveAttribute('aria-selected', 'true');
+    await along();
+    expect(await top()).toBe(was);
+  });
+});
+
 test('a song is typed, played, shaped with a handle, saved, opened, exported as a .sid and taken back from it', async ({ workDir, app, page }) => {
   await openTracker(page);
   const song = join(workDir, 'first.mtrk'), sid = join(workDir, 'first.sid');

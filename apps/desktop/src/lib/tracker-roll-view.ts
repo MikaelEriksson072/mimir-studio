@@ -51,6 +51,23 @@ export function fitLines(own: readonly number[], others: readonly number[], heig
   }
   return { h, top };
 }
+/** some of the notes are seen, with so many lines over the first one that is and room for `seen` of them */
+export const inSight = (notes: readonly number[], top: number, seen: number): boolean => notes.some(n => lineOf(n) + 0.6 >= top && lineOf(n) + 0.4 <= top + seen);
+/** px: how far the wheel goes sideways in one go for the view to let go of the song; ms: what is still one go */
+const AWAY = 40, ONE_GO = 250;
+/** Whether the wheel takes the view away from the song that it goes along with. Up and down is among the keys, and not to
+ *  another place in the song: that never does. Sideways it does, but not for the little a finger slips on its way up or down. */
+export function wheelAway(): (e: Pick<WheelEvent, 'deltaX' | 'deltaY' | 'shiftKey' | 'timeStamp'>) => boolean {
+  let gone = 0, then = -Infinity;
+  return ({ deltaX, deltaY, shiftKey, timeStamp }) => {
+    // (with Shift the wheel goes sideways, whichever of the two the browser says)
+    const [x, y] = shiftKey && !deltaX ? [deltaY, 0] : [deltaX, deltaY];
+    if (timeStamp - then > ONE_GO) gone = 0;
+    then = timeStamp;
+    if (Math.abs(x) > Math.abs(y)) gone += x;
+    return Math.abs(gone) >= AWAY;
+  };
+}
 /** a channel's bit among those whose notes are not shown behind: the samples have the same one with two SIDs as with one */
 export const hideBit = (ch: number, voices: number): number => 1 << (ch === voices ? 7 : ch);
 /** The row the view begins at once the row that sounds has come near its right edge, or is not in it: a page on, from the

@@ -15,7 +15,7 @@ import { isBlack } from '../../lib/tracker-notes';
 import { barsHeld, barsTo, noRange, sayRange, type BarsHeld } from '../../lib/tracker-range';
 import { goLine, hear, heardIn, howIn, onLine, rollCopy, rollCut, rollDouble, rollDown, rollErase, rollFree, rollGrid, rollHere, rollMarkAll, rollMenu, rollMove, rollOver, rollPage, rollPaste, rollSize, rollUp, useRoll, type RollMods, type RollPoint, type RollState } from '../../lib/tracker-roll';
 import { fxDouble, fxDown, fxOver, fxShown, laneAt, laneDouble, laneDown, laneMenu, laneOver, newFx, showFx, type FxPlace } from '../../lib/tracker-roll-fx';
-import { fitLines, hideBit, LINE_SAMPLE, lineBefore, lineOf, NOTE_LEAST, noteAt, NOTHING, pageFor, sayLength, sayNote, seenRows, zooms } from '../../lib/tracker-roll-view';
+import { fitLines, hideBit, inSight, LINE_SAMPLE, lineBefore, lineOf, NOTE_LEAST, noteAt, NOTHING, pageFor, sayLength, sayNote, seenRows, wheelAway, zooms, type RollFit } from '../../lib/tracker-roll-view';
 import { cellMenu } from '../../lib/tracker-scenes';
 import { alongSong, following, isCopied, letFree, pickVoice, sayRows, useAway, useTrkEdit } from '../../lib/tracker-typing';
 import { putsAway, trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
@@ -60,14 +60,21 @@ export function RollGrid() {
    *  Those of the movements are lower where there is little room: the notes keep some of it */
   const lanes = under.length * LANE + (fx ? FX_LANE : 0), low = turned.length ? Math.max(LOWEST, Math.min(MOVE_LANE, Math.floor((box.h - RULER - NOTES - lanes) / turned.length))) : MOVE_LANE, foot = lanes + turned.length * low;
   const keys = samples ? NAMES : KEYS, wide = Math.max(60, box.w - keys), seen = seenRows(rows, bar, wide, bars), px = wide / seen, high = Math.max(40, box.h - RULER - foot), lines = samples ? Math.max(1, song.samples.length) : NOTE_MAX;
+  /** the keys that are seen were gone to by hand; and what was chosen last, for which voice and song and in what room */
+  const byHand = useRef(false), had = useRef<{ of: string; fit: RollFit } | null>(null);
   // (what is seen of the keys is chosen as something else is shown, or in another room for it, and never while it is drawn on:
   // the lanes at the foot come and go without that)
   const fit = useMemo(() => {
     const st = trk(), a = heardIn(st.song, st.scene), notes = (k: number) => a[k].map(n => n.note), rest = behind(st.song, st.scene, ch, st.sizes.rollHide ?? 0).flatMap(notes);
+    const of = `${ch} ${opened} ${box.h}`, was = had.current?.of === of ? had.current.fit : null;
+    // (the song has gone on to another scene: the keys that were gone to by hand are still seen, if there is something there)
+    if (was && byHand.current && following() && (samples || inSight([...notes(ch), ...rest], scroller.current!.scrollTop / was.h, high / was.h))) return was;
+    byHand.current = false;
     // (where a voice's slides come to is seen too, unless that is far away)
     const slides = samples || !fxShown(st) ? [] : a[ch].flatMap(n => n.bends.map(b => Math.round(trkNoteAt(inRegister(b.way[b.way.length - 1][1]), st.song.clock))).filter(x => Math.abs(x - n.note) <= 12));
     // (a voice with no notes has room for some, whatever little the others have)
-    return samples ? { h: LINE_SAMPLE, top: 0 } : fitLines([...notes(ch), ...slides], a[ch].length ? rest : [...rest, ...NOTHING], high);
+    had.current = { of, fit: samples ? { h: LINE_SAMPLE, top: 0 } : fitLines([...notes(ch), ...slides], a[ch].length ? rest : [...rest, ...NOTHING], high) };
+    return had.current.fit;
   }, [scene, ch, shown, box.h, samples]);
   const { h } = fit;
   /** the notes out of sight, over it and under it, by voice */
@@ -116,10 +123,17 @@ export function RollGrid() {
   };
   useZoomWheel(scroller, zoom);
   zoomers.by = zoom;
-  usePage(scroller, view);
+  usePage(scroller, view, byHand);
   useSong(scroller, grid, view);
   const { press, lane, moves, again } = usePress(scroller, grid, view);
   useHand(grid);
+
+  // (up and down the view goes on along with the song: that is where it is among the keys. Sideways it is let go of)
+  const slipped = useRef(wheelAway()), wheel = (e: React.WheelEvent) => {
+    if (e.ctrlKey) return;
+    if (e.deltaY && !e.shiftKey) byHand.current = true;
+    if (slipped.current(e.nativeEvent) && seen < rows) letFree();
+  };
 
   const n = trkChannels(song), rest = pattern ? pattern.length : rows;
   return (
@@ -127,7 +141,7 @@ export function RollGrid() {
       <Strip all={all} ch={ch} rows={rows} others={others} frame={frame} scroller={scroller} view={view} />
       <div className={cx('trk-rv', samples && 'samples')} style={css({ '--c': trkColour(ch, n) })}>
         {/* (Tab stops here as long as there is something to scroll: the keys are the tab's then, or they would be lost with a scene that has room) */}
-        <div className="trk-rv-scroll" ref={scroller} onFocus={e => { if (e.target === e.currentTarget) e.currentTarget.closest<HTMLElement>('.trk')?.focus({ preventScroll: true }); }} onScroll={() => { rowSeen(); look(); again(); }} onWheel={e => { if (!e.ctrlKey) letFree(); }} onPointerDown={e => { if (e.target === scroller.current) letFree(); }}>
+        <div className="trk-rv-scroll" ref={scroller} onFocus={e => { if (e.target === e.currentTarget) e.currentTarget.closest<HTMLElement>('.trk')?.focus({ preventScroll: true }); }} onScroll={() => { rowSeen(); look(); again(); }} onWheel={wheel} onPointerDown={e => { if (e.target === scroller.current) byHand.current = true; }}>
           <div className="trk-rv-in" style={css({ '--h': `${h}px`, '--px': `${px}px`, width: keys + rows * px, gridTemplateRows: `${RULER}px ${Math.max(lines * h, samples ? high : 0)}px` })}>
             <Corner />
             <Ruler rows={rows} bar={bar} beat={beat} px={px} again={rest < rows ? rest : 0} />
@@ -148,7 +162,8 @@ export function RollGrid() {
         </div>
         <Chips away={away} n={n} foot={foot} go={(k, up) => {
           const s = scroller.current!, at = all[k].map(x => lineOf(x.note)).filter(l => l >= 0 && (up ? l + 0.6 < s.scrollTop / h : l + 0.4 > (s.scrollTop + high) / h));
-          letFree(); s.scrollTo({ top: up ? (Math.min(...at) - 1) * h : (Math.max(...at) + 2) * h - high, behavior: 'smooth' });
+          // (at once while the song is gone along with: as it turns the page, a slow way there would end halfway)
+          byHand.current = true; s.scrollTo({ top: up ? (Math.min(...at) - 1) * h : (Math.max(...at) + 2) * h - high, behavior: following() ? 'auto' : 'smooth' });
         }} />
         {samples && !song.samples.length ? <NoSamples /> : !all[ch].length && !first && drawn && <p className="trk-rv-hint" style={samples ? { top: RULER + Math.min(lines * h + 30, high - 30) } : undefined}>{samples ? 'Click on the line of a sample: it starts there' : 'Click to put a note. Drag sideways to make it longer'}</p>}
       </div>
@@ -492,7 +507,7 @@ function useZoomWheel(scroller: React.RefObject<HTMLDivElement | null>, zoom: (b
   }, [scroller]);
 }
 /** what the keys and the buttons ask of the view: notes brought into sight, and where the marked one is */
-function usePage(scroller: React.RefObject<HTMLDivElement | null>, view: View): void {
+function usePage(scroller: React.RefObject<HTMLDivElement | null>, view: View, byHand: React.MutableRefObject<boolean>): void {
   useEffect(() => {
     const see = (at: readonly number[]) => {
       const s = scroller.current, h = rollHere(), v = view.current!, all = heardIn(h.song, h.scene)[h.ch].filter(x => at.includes(x.row)), top = (n: TrkHeard) => onLine(h.samples)(n) * v.h;
@@ -509,7 +524,7 @@ function usePage(scroller: React.RefObject<HTMLDivElement | null>, view: View): 
     rollPage({
       see,
       line: () => { const s = scroller.current, v = view.current!, st = trk(); if (s) { const at = s.scrollLeft / v.px, to = pageFor(st.cursor.row, at, v.seen, v.rows, st.song.bar); if (Math.abs(to - at) > 0.01) s.scrollLeft = to * v.px; } },
-      scroll: lines => { const s = scroller.current; if (s) { letFree(); s.scrollTop += lines * view.current!.h; } },
+      scroll: lines => { const s = scroller.current; if (s) { byHand.current = true; s.scrollTop += lines * view.current!.h; } },
       place: () => {
         const s = scroller.current, v = view.current!;
         if (!s) return null;
@@ -521,7 +536,7 @@ function usePage(scroller: React.RefObject<HTMLDivElement | null>, view: View): 
       },
     });
     return () => rollPage({ see: () => undefined, line: () => undefined, scroll: () => undefined, place: () => null });
-  }, [scroller, view]);
+  }, [scroller, view, byHand]);
 }
 /** Where the song is, the note that sounds, and the view going along page by page: drawn past React. */
 function useSong(scroller: React.RefObject<HTMLDivElement | null>, grid: React.RefObject<HTMLDivElement | null>, view: View): void {

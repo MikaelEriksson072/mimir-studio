@@ -10075,6 +10075,15 @@ genvägarna (*Genvägarna* nedan).
   - att spela från början, en scen eller markören, också medan låten redan spelar: då börjar den spelade tiden om, och
     det är tecknet (`n.seconds < was.seconds`). Vyn går med först när det hörs, annars visades den förra scenen en stund,
     och scenen före den som spelas från räknas inte som en som ljudit (`songPlaces`).
+  - **Upp och ner i pianorullen släpper inte låten** (2027-01-01, användarens ord: "I sidtracker/piano roll så räcker det
+    med att scrolla upp/ner i piano rollen för att trackern ska sluta följa låten. Ändra så det krävs mer en så för att
+    sluta följa låten."). Där är höjden tonen och inte platsen i låten, så hjulet, rullisten, `↑`/`↓`, `PageUp`/`PageDown`
+    och brickorna i kanten flyttar bara höjden. I sidled släpper vyn, när hjulet gått minst 40 pixlar åt sidan i ett svep
+    (`wheelAway`; det ett finger glider åt sidan på väg upp eller ner räknas inte) och det finns mer av scenen att se.
+    Går låten till en annan scen behålls höjden man gått till (`byHand` i `TrkRollGrid.tsx`) så länge någon ton som visas
+    är inom synhåll där; annars väljs den efter tonerna, som förut. Mina val, inte användarens ord: gränsen i sidled, att
+    höjden behålls, och att *Edit* är som det var, för där är upp och ner vägen genom låten. Ett klick på en ton, zoomen
+    och remsan över noterna släpper som förut.
 - **Oktaven, Follow och mönstret** (2027-01-01, användarens ord, med en bild av radens högra ände och av pianorullens två
   rader: "denna del tycker jag är otydlig, 1. octave på vad? 2. vänster/höger pil gör vad? flytta in den i piano roll rutan
   med förstorings glas symboler. Vill ha det mer tydligt överlag, att det handlar om patterns(på den sista delen till
@@ -10279,7 +10288,7 @@ genvägarna (*Genvägarna* nedan).
     visas av brickor i kanten. Vyn går med linjen och med det som skrivs vid den, och till en markerad not bara när
     ingen av de markerade syns. Instrumentets ritbord och pianot är infällda där tills man ber om dem (`F7`), och
     scenerna i ett smalt fönster; valen är vyns egna.
-  - **Medan låten spelar** går vyn med en sida i taget, och släpps vid första trycket (*Följa låten* nedan). Det som
+  - **Medan låten spelar** går vyn med en sida i taget, och släpps vid första trycket eller i sidled (*Följa låten* ovan). Det som
     spelas för hand skrivs på raden som ljuder. En röst utan mönster i scenen får ett med första noten (också i *Edit*,
     2026-12-26; förut försvann de tonerna utan ett ord), och motorn går in i det mitt i, där de andra rösterna är i sina
     (`TrkEngine.comeIn`). En not som tas bort eller görs kortare medan den ljuder släpps genast (`rewritten`).

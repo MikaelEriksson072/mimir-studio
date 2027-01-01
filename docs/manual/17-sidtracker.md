@@ -168,6 +168,11 @@ As the song plays, **Edit** and the **Piano roll** go along with it, from scene 
 a row or a note, the view stays there so that you can work in it, and the song plays on. An orange button at the foot then
 says where the song is.
 
+In the piano roll you can go up and down among the notes, with the wheel, the arrow keys or the chips at the edge, and the view
+still goes along. The next scene is then shown at the same height, as long as it has notes there. Go sideways, with
+`Shift` and the wheel or the small scene over the notes, and the view stays where you put it. In **Edit** up and down is
+the way through the song, so there the wheel makes the view stay.
+
 <!-- shot: sidtracker-follow
 setup: as sidtracker-window, scene 1 played, then a click on scene 5
 area: the scenes and the patterns
@@ -600,8 +605,8 @@ In **Edit** and in **Live** a small curve says which patterns have movements. Ri
 ### Play as you draw
 
 - `Space` plays the scene round and round, or [a part of it](#play-a-part-of-the-scene), and the view goes along, a page
-  at a time. As soon as you click in it, it
-  stays where you are. **Follow the song** (`F8`) lets it go along again.
+  at a time. As soon as you click in it or go sideways, it stays where you are; up and down it still goes along.
+  **Follow the song** (`F8`) lets it go along again.
 - With **Write notes** (`F4`) on, what you play on the keys while the song goes is written where it sounds, and
   [what you turn](#record-what-you-turn) with it. A voice with no pattern gets one. With the song stopped a note is
   written at the line, which goes on by its length.
