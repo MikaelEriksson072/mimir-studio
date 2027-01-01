@@ -18088,9 +18088,14 @@ MCP-server.
   installationskommandot i terminalen och kör det; **Another client…**), inställningarna har ändrats sedan start,
   servern har slagits på eller av sedan dess, nyckeln har bytts (klienten avvisas tills den startas om), eller
   projektet som är öppet är ett annat än mappen den kör i. Terminalen är en för hela fönstret: den flyttas mellan
-  de två flikarna och SidTracker och kör vidare när fliken inte visas (en annan flik, ett annat projekt). Tangenterna i terminalen
-  stannar där (F1, Ctrl+P och appens andra kortkommandon gör inget när terminalen har fokus); Ctrl+C kopierar en
-  markering och skickar annars Ctrl+C, Ctrl+Shift+C kopierar, Ctrl+V klistrar in. Färgerna följer temat.
+  de två flikarna och SidTracker och kör vidare när fliken inte visas (en annan flik, ett annat projekt). Där den kommer
+  visar den sina sista rader, och den får platsens storlek först när webbläsaren har sagt att den syns (`watchSight`,
+  rättat 2027-01-01, användarens ord: "Rätta terminalen"): xterm håller sin ritning tills dess, och fick den storleken
+  innan rullade den efter sin gamla höjd. Flyttad från SidTracker till den lägre panelen under listningen kunde den då
+  stå kvar på sina första rader, och varken hjulet eller det som skrevs flyttade den förrän en tangent trycktes i den.
+  Tangenterna i terminalen stannar där (F1, Ctrl+P och appens andra kortkommandon gör inget när terminalen har fokus);
+  Ctrl+C kopierar en markering och skickar annars Ctrl+C, Ctrl+Shift+C kopierar, Ctrl+V klistrar in. Färgerna följer
+  temat.
 - **Paketeringen**: `node-pty` packas upp ur `app.asar` (`asarUnpack`, dess `.exe` och DLL:er kan inte köras inifrån
   arkivet; `loadPty` tar den uppackade), utan källor och andra plattformars program, och byggs inte om
   (`npmRebuild: false`: N-API-programmen följer med paketet).
@@ -18111,14 +18116,15 @@ registrets `PATH` efter appens utan dubbletter, inloggningsskalet utanför Windo
 `.ps1`, `reg.exe`:s svar med variablerna satta).
 `apps/desktop/test/pty.test.ts` (5: fyra med en låtsad pty: filerna och kommandoraden, nyckeln aldrig på raden,
 servern av, en ny start som avslutar den förra, ägaren, utdata samlad, slut; och en med den riktiga `node-pty` och
-PowerShell). `e2e/mcp-tab.spec.ts` (3, den byggda appen: i återassembleraren servern av, **Switch the server on and
+PowerShell). `e2e/mcp-tab.spec.ts` (4, den byggda appen: i återassembleraren servern av, **Switch the server on and
 start Other**, ett eget kommando som anropar `project_overview` med `MIMIR_MCP_KEY` och får 200, nyckeln inte
 synlig, anropet i aktivitetslistan, skrivet i terminalen, F1 öppnar inte kommandopaletten, en annan flik och
 tillbaka med texten kvar, Stop och Restart, ändrade inställningar och Restart; i ett Assembler-projekt fliken i
 utdata som startar i projektets mapp, svaret och skrivet; i SidTracker *MCP* i raden, klienten som startar bredvid
 låten, skrivet utan att en not kommer till, en ändring som godkänns och ses bredvid, tangenterna som är terminalens
 efter Mimirs och trackerns frågor, kanten, samma terminal i bottenpanelen och tillbaka, listorna som fälls in i ett
-mindre fönster, stängd med *Space* som spelar). Provat för hand med den riktiga Claude Code 2.1.353 i
+mindre fönster, stängd med *Space* som spelar; flyttad till en lägre plats de sista raderna och hjulet till de första
+och tillbaka, med en webbläsare som alltid är sen att säga att terminalen syns). Provat för hand med den riktiga Claude Code 2.1.353 i
 den byggda appen: fliken startade den med `--mcp-config`, och `/mcp` visade `mimir` med 17 verktyg.
 
 ## 14. UI/UX-specifikation

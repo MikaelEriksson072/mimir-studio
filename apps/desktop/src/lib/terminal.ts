@@ -31,6 +31,9 @@ let fit: FitAddon | null = null;
 let box: HTMLDivElement | null = null;
 let opened = false;
 let watching: ResizeObserver | null = null;
+/** what the browser says of the terminal: it is in view, or not (`watchSight`) */
+let sight: IntersectionObserver | null = null;
+let inView = true;
 let host: HTMLElement | null = null;
 let unsub: (() => void)[] = [];
 /** the starts asked for: an answer that comes after a newer start is left */
@@ -86,10 +89,27 @@ function made(): { term: Terminal; fit: FitAddon; box: HTMLDivElement } {
   return { term: t, fit: f, box: b };
 }
 
-/** the size fitted to the element it is in (none while that has no room: the tab folded) */
+/** the size fitted to the element it is in (none while that has no room: the tab folded; nor while the terminal is not
+ *  said to be in view: see `watchSight`) */
 function fitNow(): void {
-  if (!fit || !box?.isConnected || !box.clientWidth || !box.clientHeight) return;
+  if (!inView || !fit || !box?.isConnected || !box.clientWidth || !box.clientHeight) return;
   try { fit.fit(); } catch { /* not laid out yet */ }
+}
+
+/** the terminal fitted as it comes into view, and not before the browser has said that it has. xterm holds its drawing
+ *  from when it is told that it is out of view until it is told that it is in view, which is a moment after it is there.
+ *  Given a size in between, it has its new number of lines and its old height, and when the next frame comes before the
+ *  word does, it scrolls by that height: moved to a lower place it stayed at its first lines, and neither the wheel nor
+ *  what was written moved it, until a key was typed. */
+function watchSight(b: HTMLElement): void {
+  const screen = b.querySelector('.xterm-screen');
+  if (!screen) return;
+  sight = new IntersectionObserver(seen => {
+    inView = seen[seen.length - 1].isIntersecting;
+    // (xterm watches the same element, and may be told after this is: by the next frame it has been)
+    if (inView) requestAnimationFrame(() => fitNow());
+  });
+  sight.observe(screen);
 }
 
 /** the terminal drawn in `el` (an MCP tab's), and fitted to it as it changes size */
@@ -97,11 +117,12 @@ export function attachTerminal(el: HTMLElement): void {
   const { term: t, box: b } = made();
   if (b.parentElement !== el) el.appendChild(b);
   host = el;
-  if (!opened) { t.open(b); opened = true; }
+  if (!opened) { t.open(b); opened = true; watchSight(b); }
   t.options.theme = themeNow();
   watching?.disconnect();
   watching = new ResizeObserver(() => fitNow());
   watching.observe(el);
+  // (moved from one place to another at once, it was never out of view, and nothing more is said of it)
   requestAnimationFrame(() => fitNow());
 }
 /** the terminal taken out of `el` (its tab is no longer shown): it goes on running, and keeps what it wrote */
@@ -164,4 +185,4 @@ export function terminalText(): string {
   return lines.join('\n');
 }
 /** everything taken down (the tests' page goes) */
-export function disposeTerminal(): void { for (const u of unsub) u(); unsub = []; watching?.disconnect(); term?.dispose(); term = null; fit = null; box = null; opened = false; host = null; }
+export function disposeTerminal(): void { for (const u of unsub) u(); unsub = []; watching?.disconnect(); sight?.disconnect(); sight = null; inView = true; term?.dispose(); term = null; fit = null; box = null; opened = false; host = null; }

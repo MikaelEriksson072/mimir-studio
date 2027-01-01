@@ -249,6 +249,59 @@ test('MCP tab: SidTracker has the same terminal beside the song, where one talks
   });
 });
 
+test('MCP tab: the terminal moved to a place of another height shows its last lines and can be scrolled, on a busy computer too', async ({ page }) => {
+  test.setTimeout(120_000);
+  await waitForListing(page);
+  // (out of view, xterm holds its drawing until the browser says that it is in view again or has time to spare. Both mostly
+  // come before the next frame, and now and then after it, when the computer is busy: here they always come after it)
+  await page.evaluate(() => {
+    const Own = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Own {
+      constructor(told: IntersectionObserverCallback, o?: IntersectionObserverInit) {
+        let late = 0;
+        super((seen, own) => { window.clearTimeout(late); if (seen[seen.length - 1].isIntersecting) late = window.setTimeout(() => told(seen, own), 200); else told(seen, own); }, o);
+      }
+    };
+    window.requestIdleCallback = run => window.setTimeout(() => run({ didTimeout: false, timeRemaining: () => 10 }), 200);
+    window.cancelIdleCallback = id => window.clearTimeout(id);
+  });
+  await setUp(page, await freePort(), { on: true, command: '1..24 | ForEach-Object { "row $_ of 24" }' });
+  const tab = page.getByRole('region', { name: 'MCP terminal' }), screen = terminalOf(tab), rows = () => screen.locator('> div').count();
+  const view = (name: string) => page.getByRole('tab', { name, exact: true }).click(), panels = page.getByRole('region', { name: 'Panels' });
+  await view('SidTracker');
+  await page.getByRole('toolbar', { name: 'The song' }).getByRole('button', { name: 'MCP', exact: true }).click();
+  await expect(screen).toContainText('row 24 of 24', { timeout: 30_000 });
+  const tall = await rows();
+
+  await test.step('from beside the song to the panel under the listing, which has room for a few lines: the last ones', async () => {
+    await view('Listing');
+    await expect(tab).toHaveCount(0);
+    await panels.getByRole('tab', { name: 'MCP', exact: true }).click();
+    await expect.poll(rows).toBeLessThan(tall / 2);
+    await expect(screen).toContainText('row 24 of 24');
+    await expect(screen).not.toContainText('row 1 of 24');
+  });
+
+  await test.step('the wheel goes to the first ones and back', async () => {
+    const wheel = async (by: number) => { for (let i = 0; i < 15; i++) await page.mouse.wheel(0, by); };
+    await typeIn(tab).hover();
+    await wheel(-120);
+    await expect(screen).toContainText('row 1 of 24');
+    await wheel(120);
+    await expect(screen).toContainText('row 24 of 24');
+  });
+
+  await test.step('back beside the song it has all of its height, and it goes straight to the panel when its tab is the one there', async () => {
+    await view('SidTracker');
+    await expect.poll(rows).toBe(tall);
+    await expect(screen).toContainText('row 24 of 24');
+    await view('Listing');
+    await expect.poll(rows).toBeLessThan(tall / 2);
+    await expect(screen).toContainText('row 24 of 24');
+    await expect(screen).not.toContainText('row 1 of 24');
+  });
+});
+
 test.describe('an Assembler project', () => {
   test.use({ start: 'none' });
 
