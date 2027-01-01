@@ -1,6 +1,7 @@
 /* SidTracker's bar (spec 10.10): the menus (TrkMenus.tsx), the song's name, the transport and where the song is, the tempo, the three views,
- * what is typed with (octave and step), undo, the SIDs and the sound's volume. One row at any width: what a narrow
- * window has no room for is in the box of the last button. The dialogs of the song's file are drawn from here too. */
+ * in Edit what its rows are written with (the step, and whether they follow the song), undo, the SIDs and the sound's volume.
+ * One row at any width: what a narrow window has no room for is in the box of the last button. The dialogs of the song's file
+ * are drawn from here too. */
 import React, { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isSidAddress, trkBpm, trkSetSids, type TrkSong } from '@mimir/core';
 import { do_, edit, editDone, loopSong, playSong, redo, setPref, stopSong, trk, undo, useTracker, useTrkNow, type TrkView } from '../../store/tracker';
@@ -17,13 +18,13 @@ import { rangeNow, sayRange } from '../../lib/tracker-range';
 import { goView } from '../../lib/tracker-roll';
 import { showTrkMcp, useTrkMcp } from '../../lib/tracker-mcp';
 import { knobsBack, useTurns } from '../../lib/tracker-turns';
-import { followSong, useAway } from '../../lib/tracker-typing';
 import { backToKeys, onePress, putAway, trkUi } from '../../lib/tracker-ui';
 import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { TrkDialog } from './TrkDialog';
 import { TrkDouble } from './TrkDouble';
 import { TrkExport } from './TrkExport';
+import { FollowButton } from './TrkFollow';
 import { TrkImport } from './TrkImport';
 import { TrkMenus } from './TrkMenus';
 import { TrkSongInfo } from './TrkSongInfo';
@@ -32,9 +33,10 @@ const h4 = (a: number) => a.toString(16).toUpperCase().padStart(4, '0');
 
 /** `menu`: the window's menu that is open, by what opened it */
 export function TrkBar({ mcp, menu }: { mcp: boolean; menu: string | null }) {
-  // (live, what plays is started, timed and heard with the live view's own large buttons, and the piano has the octave:
-  // here are those it does not have)
-  const live = useTracker(s => s.view === 'live');
+  // (live, what plays is started, timed and heard with the live view's own large buttons: here are those it does not have.
+  // The octave is at the foot in all three, beside the voices the keys play, and the piano roll follows the song by its own
+  // tools)
+  const live = useTracker(s => s.view === 'live'), rows = useTracker(s => s.view === 'edit');
   return (
     <>
       <div className="trk-barbox">
@@ -49,11 +51,11 @@ export function TrkBar({ mcp, menu }: { mcp: boolean; menu: string | null }) {
           <span className="trk-bar-grow" />
           <ViewSwitch />
           <span className="trk-bar-grow" />
-          {!live && <div className="trk-bar-hand"><Hand /></div>}
+          {!live && <div className={cx('trk-bar-hand', !rows && 'kept')}><Hand /></div>}
           <UndoButtons />
           <Sids />
           <Volume live={live} />
-          {!live && <More />}
+          {rows && <More />}
           {mcp && <McpButton />}
         </div>
       </div>
@@ -270,14 +272,13 @@ function ViewSwitch() {
   );
 }
 
-// ---- what the keys do -----------------------------------------------------------------------------------------------
+// ---- what the rows are written with, in Edit ------------------------------------------------------------------------
 function Hand() {
-  const octave = useTracker(s => s.octave), step = useTracker(s => s.step), away = useAway(), follow = useTracker(s => s.follow) && !away, roll = useTracker(s => s.view === 'roll'), what = roll ? 'roll' : 'pattern', stays = roll ? 'where it is' : 'where the cursor is';
+  const step = useTracker(s => s.step);
   return (
     <>
-      <Stepper label="Octave" title="The octave the computer's keys play in (the , and . keys; the wheel turns it too)" value={octave} min={0} max={7} onSet={v => setPref('octave', v)} />
-      {!roll && <Stepper label="Step" title="The rows the cursor goes down after a note is written; 0: it stays" value={step} min={0} max={16} onSet={v => setPref('step', v)} />}
-      <button className={cx('trk-tool', follow && 'on', away && 'away')} aria-pressed={follow} aria-label="Follow the song" title={follow ? `The ${what} follows the song as it plays: click to stay ${stays} (F8)` : `The ${what} stays ${stays}${away ? ' while the song plays on' : ''}: click to follow the song${away ? ' again' : ' as it plays'} (F8)`} onClick={() => followSong()}><Icon name="tocursor" size={15} /></button>
+      <Stepper label="Step" title="The rows the cursor goes down after a note is written; 0: it stays (the wheel turns it too)" value={step} min={0} max={16} onSet={v => setPref('step', v)} />
+      <FollowButton className="trk-chip" />
     </>
   );
 }
@@ -285,8 +286,8 @@ function UndoButtons() {
   const back = useTracker(s => s.past[s.past.length - 1]?.what), on = useTracker(s => s.future[s.future.length - 1]?.what);
   return (
     <div className="trk-undo">
-      <button className="trk-tool" disabled={!back} aria-label={back ? `Undo: ${back}` : 'Undo'} title={back ? `Undo: ${back} (Ctrl+Z)` : 'Nothing to undo'} onClick={undo}><Icon name="undo" size={15} /></button>
-      <button className="trk-tool" disabled={!on} aria-label={on ? `Redo: ${on}` : 'Redo'} title={on ? `Redo: ${on} (Ctrl+Y)` : 'Nothing to do again'} onClick={redo}><Icon name="redo" size={15} /></button>
+      <button className="trk-chip" disabled={!back} aria-label={back ? `Undo: ${back}` : 'Undo'} title={back ? `Undo: ${back} (Ctrl+Z)` : 'Nothing to undo'} onClick={undo}><Icon name="undo" size={15} /><span>Undo</span></button>
+      <button className="trk-chip" disabled={!on} aria-label={on ? `Redo: ${on}` : 'Redo'} title={on ? `Redo: ${on} (Ctrl+Y)` : 'Nothing to do again'} onClick={redo}><Icon name="redo" size={15} /><span>Redo</span></button>
     </div>
   );
 }

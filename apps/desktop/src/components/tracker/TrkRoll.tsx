@@ -20,7 +20,8 @@ import { Icon, type IconName } from '../../lib/icons';
 import { cx } from '../../lib/util';
 import { NamePattern, TrkPop } from './TrkArrange';
 import { playDemo, TrkFirst, useFirst } from './TrkFirst';
-import { FollowChip, RowCommand } from './TrkPattern';
+import { FollowButton, FollowChip } from './TrkFollow';
+import { RowCommand } from './TrkPattern';
 import { FxBox, Sign } from './TrkRollFx';
 import { RollGrid, useAlong, zoomers } from './TrkRollGrid';
 
@@ -56,13 +57,13 @@ function Tab({ ch, n }: { ch: number; n: number }) {
     <div className={cx('trk-rt-tab', on && 'on', muted && 'muted')} style={css({ '--c': trkColour(ch, n) })} onContextMenu={menu}>
       {on ? <span className="trk-rt-eye" title={`You draw in ${name}`}><Icon name="pencil" size={14} /></span>
         : <button className={cx('trk-ph-b trk-rt-eye', hidden && 'shut')} aria-pressed={!hidden} onClick={() => rollSize('rollHide', (trk().sizes.rollHide ?? 0) ^ hide)} title={samples || lanes ? (hidden ? `Show where ${samples ? 'the samples start' : `the notes of ${name} sound`}, at the foot` : `Where ${samples ? 'the samples start' : `the notes of ${name} sound`} is shown at the foot: click to hide it`) : hidden ? `Show the notes of ${name} behind those of the voice you draw in` : `The notes of ${name} are shown shaded behind: click to hide them`} aria-label={`Show the notes of ${name}`}><Icon name={hidden ? 'eye-off' : 'eye'} size={14} /></button>}
-      <button className="trk-rt-name" aria-pressed={on} title={on ? `You draw in ${name}` : `Draw in ${name} (Tab: the next voice)`} onClick={() => pickVoice(ch)}><span className="w">{name}</span><span className="n">{samples ? 'S' : ch + 1}</span></button>
+      <button className="trk-rt-name" aria-pressed={on} aria-label={name} title={on ? `You draw in ${name}` : `Draw in ${name} (Tab: the next voice)`} onClick={() => pickVoice(ch)}><span className="w">{name}</span><span className="n">{samples ? 'S' : ch + 1}</span></button>
       <button className={cx('trk-ph-b', muted && 'mute')} aria-pressed={muted} onClick={mute} title={muted ? `${name} is silent: hear it again` : `Mute: ${name} is not heard`} aria-label={`Mute ${name}`}>M</button>
       <button className={cx('trk-ph-b trk-rt-solo', alone && 'solo')} aria-pressed={alone} onClick={only} title={alone ? 'Hear all channels again' : `Solo: ${name} alone`} aria-label={`Solo ${name}`}>S</button>
     </div>
   );
 }
-/** the pattern that is drawn in: which it is, where else it plays, what of it this scene does not play, and its menu */
+/** the pattern that is drawn in: which it is with its menu, where else it plays, and what of it this scene does not play */
 function Where() {
   const song = useTracker(s => s.song), scene = useTracker(s => s.scene), ch = useTracker(s => s.cursor.ch), naming = useTrkEdit(s => s.naming === ch), cell = song.scenes[scene].cells[ch], p = cell && song.patterns[cell.pattern], name = trkChannelName(ch, trkChannels(song));
   const uses = useMemo(() => (cell ? trkCountUses(song).patterns[cell.pattern] : 0), [song, cell]), long = song.scenes[scene].rows, past = useMemo(() => (p && p.rows.length > long ? rollBlocks(rollHere()).filter(b => b.row >= long).length : 0), [song, scene, ch, p, long]);
@@ -70,12 +71,15 @@ function Where() {
   const own = (e: React.MouseEvent) => { const r = rectOf(e.currentTarget); trkUi.menu(r.left, r.bottom + 4, [{ header: `What is drawn is heard in ${uses === 2 ? 'both' : `all ${uses}`} places` }, { label: 'Make its own copy here', icon: 'split', run: () => edit('Make a pattern its own', (s: TrkSong) => trkUniquePattern(s, scene, ch)) }]); };
   return (
     <>
+      {p && <span className="trk-rt-word">Pattern</span>}
+      <span className="trk-rt-p" role="group" aria-label="Pattern">
+        {naming && p ? <NamePattern pattern={cell!.pattern} className="trk-rt-pat" />
+          : <button className={cx('btn small trk-rt-pat', !p && 'none')} aria-haspopup="dialog" title={p && cell ? `The pattern that is drawn in: ${patternName(p, cell.pattern)}, ${sayRows(p.rows.length)}${uses > 1 ? `, used in ${uses} places` : ''}${past ? `, ${sayNotes(past)} of it after the scene's end` : ''}${cell.transpose ? `; its notes sound ${sayMoved(cell.transpose)} in this scene` : ''}. Click: another one` : 'No pattern here yet: the first note makes one. Click: choose one'}
+            onClick={e => useTrkEdit.setState({ picker: { scene, ch, at: rectOf(e.currentTarget) } })}>{p && cell ? <><b>{patternNo(cell.pattern)}</b><span>{patternName(p, cell.pattern)}</span></> : <span>No pattern yet</span>}<Icon name="down" size={11} /></button>}
+        <button className="btn small trk-rt-menu" aria-haspopup="menu" onClick={menu} title="What can be done with the pattern: a new one, a copy, its name and length, transpose, clear" aria-label={`Menu of ${name}`}><Icon name="more" size={13} /></button>
+      </span>
+      {uses > 1 && <button className="btn small ghost trk-rt-uses" aria-haspopup="menu" aria-label={`Used in ${uses} places`} title={`The pattern is used in ${uses} places of the song, and what is drawn is heard in ${uses === 2 ? 'both' : 'all'} of them. Click: a copy of its own for this one`} onClick={own}><span className="w"><span className="u">used </span>in {uses} places</span><span className="n">×{uses}</span></button>}
       {past > 0 && <span className="trk-rt-past" title={`The pattern has ${sayRows(p!.rows.length)} and the scene ${sayRows(long)}: ${past === 1 ? 'a note' : `${past} notes`} further on in it ${past === 1 ? 'is' : 'are'} not played here`}>{past === 1 ? '1 note' : `${past} notes`} after the scene's end</span>}
-      {uses > 1 && <button className="btn small ghost trk-rt-uses" aria-haspopup="menu" title={`The pattern is played in ${uses} places, and what is drawn is heard in ${uses === 2 ? 'both' : 'all'} of them. Click: a copy of its own for this one`} onClick={own}>in {uses} places</button>}
-      {naming && p ? <NamePattern pattern={cell!.pattern} className="trk-rt-pat" />
-        : <button className={cx('btn small ghost trk-rt-pat', !p && 'none')} aria-haspopup="dialog" title={p && cell ? `The pattern that is drawn in: ${patternName(p, cell.pattern)}, ${sayRows(p.rows.length)}${uses > 1 ? `, played in ${uses} places` : ''}${past ? `, ${sayNotes(past)} of it after the scene's end` : ''}${cell.transpose ? `; its notes sound ${sayMoved(cell.transpose)} in this scene` : ''}. Click: another one` : 'No pattern here yet: the first note makes one. Click: choose one'}
-          onClick={e => useTrkEdit.setState({ picker: { scene, ch, at: rectOf(e.currentTarget) } })}>{p && cell ? <><b>{patternNo(cell.pattern)}</b><span>{patternName(p, cell.pattern)}</span></> : <span>No pattern</span>}<Icon name="down" size={11} /></button>}
-      <button className="trk-ph-b trk-rt-menu" onClick={menu} title="The pattern: new, a copy, its length, transpose, clear" aria-label={`Menu of ${name}`}><Icon name="more" size={13} /></button>
     </>
   );
 }
@@ -98,9 +102,10 @@ function Tools() {
       <Quantize />
       <button className={cx('btn small trk-ro-fx', fx && 'on')} aria-pressed={fx} aria-label="Effects" title={fx ? 'Effects are shown: slides, glides and vibrato over the notes, all of them in the lane under the notes, and what the wheels and knobs did. Click: hide them' : 'Show the effects: slides, glides and vibrato over the notes, all of them in a lane under the notes, and what the wheels and knobs did'} onClick={() => showFx(!fx)}><Icon name="effects" size={14} /><span>Effects</span></button>
       <span className="trk-ro-grow" />
+      <FollowButton className="btn small" />
       <div className="trk-ro-zoom">
-        <button className="icon-btn" title="Further away: more of the scene (Ctrl+wheel)" aria-label="Further away" disabled={whole} onClick={() => zoomers.by(-1)}><Icon name="minus" size={13} /></button>
-        <button className="icon-btn" title="Closer (Ctrl+wheel)" aria-label="Closer" disabled={near} onClick={() => zoomers.by(1)}><Icon name="plus" size={13} /></button>
+        <button className="icon-btn" title={whole ? 'Zoom out: all of the scene is seen already' : 'Zoom out: more of the scene is seen (Ctrl+wheel)'} aria-label="Zoom out" disabled={whole} onClick={() => zoomers.by(-1)}><Icon name="zoomout" size={16} /></button>
+        <button className="icon-btn" title={near ? 'Zoom in: the notes are as large as they can be' : 'Zoom in: the notes are larger (Ctrl+wheel)'} aria-label="Zoom in" disabled={near} onClick={() => zoomers.by(1)}><Icon name="zoomin" size={16} /></button>
       </div>
       <button className={cx('btn small trk-ro-side trk-ro-whole', whole && asked && 'on')} aria-pressed={whole} aria-label="Whole scene" disabled={whole && !asked} title={!whole ? 'See all of the scene at once' : asked ? 'All of the scene is seen: click for as much of it as is easy to draw in' : 'All of the scene is seen'} onClick={() => rollSize('rollBars', whole ? 0 : 1000)}><Icon name="wide" size={14} /><span>Whole scene</span></button>
       <button className={cx('btn small trk-ro-side', !off && 'on')} aria-pressed={!off} aria-label="Show the instrument" title={off ? 'Show the instrument that is picked, to shape its sound (F7)' : 'Fold the instrument away (F7)'} onClick={() => foldFoot(!off)}><Icon name="sliders" size={14} /><span>Instrument</span></button>

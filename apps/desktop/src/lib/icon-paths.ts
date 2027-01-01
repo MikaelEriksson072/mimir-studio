@@ -10,8 +10,10 @@ export const ICONS = {
   download: 'M12 4v11M7 10.5l5 5 5-5M5 20h14', import: 'M10 17l5-5-5-5M15 12H3M15 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4', upload: 'M12 20V9M7 13.5l5-5 5 5M5 4h14',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11', redo: 'M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
   search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM20 20l-4.6-4.6',
-  // a magnifying glass with a plus: seen larger (the script's C64 screen shown large)
+  // a magnifying glass with a plus: seen larger (the script's C64 screen shown large, SidTracker's piano roll closer); and
+  // with a minus: further away
   zoomin: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM20 20l-4.6-4.6M10.5 7.75v5.5M7.75 10.5h5.5',
+  zoomout: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0zM20 20l-4.6-4.6M7.75 10.5h5.5',
   // a loudspeaker with its waves, and one crossed out: the C64's sound heard or not
   speaker: 'M11 5 6.5 9H3v6h3.5L11 19zM15.2 9a4.2 4.2 0 0 1 0 6M17.8 6.2a8.2 8.2 0 0 1 0 11.6',
   'speaker-off': 'M11 5 6.5 9H3v6h3.5L11 19zM15.5 9.5l5 5M20.5 9.5l-5 5',
@@ -99,6 +101,8 @@ export const ICONS = {
   stop: 'M7 7h10v10H7z',
   // SidTracker's metronome: its case, and the arm to one side
   metronome: 'M12.5 3.5H9.3L5 20.5h14l-2.2-8.7M6.6 15.5h10.8M11 15.5 18.5 5',
+  // the line that plays, as it stands on the bars, and where it goes: the view goes along with the song (SidTracker)
+  follow: 'M6.5 8v12M3.5 4h6l-3 4zM12 13h8.5M17 9.5l3.5 3.5-3.5 3.5',
   // SidTracker's piano roll (spec 10.10): some keys of a piano, and its tools: a brush, a frame drawn round notes, scissors,
   // an eraser, a magnet (the notes put on the beat), a pitch that slides and swings (the effects), a wheel or a knob
   // that was turned (a pattern's movements), two ends drawn apart (the whole scene seen); an eye open and shut (another

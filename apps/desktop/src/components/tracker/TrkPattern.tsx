@@ -14,8 +14,8 @@ import type { MenuItem } from '../../lib/types';
 import { cx } from '../../lib/util';
 import { trkChannelName, trkColour, trkUi } from '../../lib/tracker-ui';
 import {
-  CMD_GROUPS, CMD_PARTS, CMD_WORDS, COL_AT, COL_WIDE, clearMarked, cmdOf, colAt, copyMarked, cursorPlace, cutMarked, duplicateMarked, following, followSong, goTo, hex, interpolateMarked, isCopied, isQuiet, letFree, markAll, pasteHere, patternName, patternNo, picNotes, picSpan, pickInstrument, pickVoice,
-  alongSong, rangeOf, sayArg, sayMoved, sayRows, setArg, setCommand, transposeMarked, useAway, useTrkEdit, voiceSound, type CmdPart, type CmdPlace, type PopAt,
+  CMD_GROUPS, CMD_PARTS, CMD_WORDS, COL_AT, COL_WIDE, clearMarked, cmdOf, colAt, copyMarked, cursorPlace, cutMarked, duplicateMarked, following, goTo, hex, interpolateMarked, isCopied, isQuiet, letFree, markAll, pasteHere, patternName, patternNo, picNotes, picSpan, pickInstrument, pickVoice,
+  alongSong, rangeOf, sayArg, sayMoved, sayRows, setArg, setCommand, transposeMarked, useTrkEdit, voiceSound, type CmdPart, type CmdPlace, type PopAt,
 } from '../../lib/tracker-typing';
 import { FX_WORDS } from '../../lib/tracker-fx';
 import { sayMoves } from '../../lib/tracker-moves';
@@ -24,6 +24,7 @@ import { fxChoose, fxFor, fxShown } from '../../lib/tracker-roll-fx';
 import { cellMenu } from '../../lib/tracker-scenes';
 import { NamePattern, TrkPop } from './TrkArrange';
 import { playDemo, TrkFirst, useFirst } from './TrkFirst';
+import { FollowChip } from './TrkFollow';
 
 /** a row's height (tracker.css: --trk-row), how many are drawn together, and where a channel's text begins */
 const ROW = 19, CHUNK = 16, PAD = 12;
@@ -160,18 +161,6 @@ export function TrkPattern() {
     </section>
   );
 }
-/** The song plays on and the editor stays where it was put, or where it was as Follow was turned off: where the song is, and
- *  the way there. In the colour of the scene that plays, which is the other way. */
-export function FollowChip() {
-  const away = useAway(), shown = useTracker(s => s.scene), at = useTrkNow(s => (s.mode === 'song' ? s.scene : -1)), name = useTracker(s => s.song.scenes[at]?.name);
-  if (!away) return null;
-  return (
-    <button className="trk-refollow" onClick={() => followSong(true)} title="This stays where it is while the song plays on. Click, or F8: go along with the song again. So does a click on the scene that plays">
-      <Icon name="tocursor" size={15} /><b>Follow the song</b>{at !== shown && at >= 0 && <span>now in {at + 1}{name ? ` ${name}` : ''}</span>}<kbd aria-hidden="true">F8</kbd>
-    </button>
-  );
-}
-
 /** The row that sounds, the meters, and the editor going along with the song: drawn sixty times a second, without React. */
 function useFollow(scroller: React.RefObject<HTMLDivElement | null>, heads: React.RefObject<HTMLDivElement | null>, body: React.RefObject<HTMLDivElement | null>): void {
   useEffect(() => {

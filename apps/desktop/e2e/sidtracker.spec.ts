@@ -144,7 +144,9 @@ test('a scene clicked as the song plays is shown, and there are many ways back t
   await openTracker(page);
   await fromTrkFile(page, 'Open the demo song');
   await expect(title(page)).toHaveAccessibleName('Song info: Ratatosk');
-  const scene = (n: number) => page.getByRole('option', { name: new RegExp(`^Scene ${n}, `) }), back = page.getByRole('button', { name: /^Follow the song now in \d+ / }), follow = bar(page).getByRole('button', { name: 'Follow the song', exact: true });
+  const scene = (n: number) => page.getByRole('option', { name: new RegExp(`^Scene ${n}, `) }), back = page.getByRole('button', { name: /^Follow the song now in \d+ / });
+  // (in Edit it is in the bar, in the piano roll among its own tools, beside the zoom)
+  const inBar = bar(page).getByRole('button', { name: 'Follow the song', exact: true }), inTools = page.getByRole('toolbar', { name: 'Tools of the piano roll' }).getByRole('button', { name: 'Follow the song', exact: true }), follow = inBar.or(inTools);
   /** the scene that plays is the one that is shown, and that is said */
   const along = async (n: number) => { await expect(scene(n)).toHaveClass(/playing/); await expect(scene(n)).toHaveAttribute('aria-selected', 'true'); await expect(follow).toHaveAttribute('aria-pressed', 'true'); await expect(back).toHaveCount(0); };
   const slip = async (n: number) => { await scene(n).click({ position: { x: 60, y: 14 } }); await expect(scene(n)).toHaveAttribute('aria-selected', 'true'); await expect(back).toContainText('now in 1 Intro'); await expect(follow).toHaveAttribute('aria-pressed', 'false'); };
@@ -154,6 +156,8 @@ test('a scene clicked as the song plays is shown, and there are many ways back t
 
   for (const view of ['Edit', 'Piano roll']) await test.step(view, async () => {
     if (view !== 'Edit') { await page.keyboard.press('F3'); await expect(page.getByRole('region', { name: view, exact: true })).toBeVisible(); }
+    await expect(view === 'Edit' ? inBar : inTools).toBeVisible();
+    await expect(view === 'Edit' ? inTools : inBar).toHaveCount(0);
     await slip(5);
     await back.click();
     await along(1);

@@ -88,13 +88,12 @@ callouts:
 9. the place in the song
 10. the tempo
 11. the three views
-12. Octave
-13. Step
-14. Follow the song
-15. Undo and Redo
-16. the SIDs
-17. the volume
-18. MCP
+12. Step
+13. Follow the song
+14. Undo and Redo
+15. the SIDs
+16. the volume
+17. MCP
 -->
 ![SidTracker's bar while the demo song plays](images/sidtracker-bar.png)
 
@@ -113,18 +112,18 @@ callouts:
 9. **The place** — the scene, the bar and the beat, and the time.
 10. **Tempo** — see [below](#tempo).
 11. **Edit**, **Piano roll** and **Live** — the three views (`F3`: the next one, `Shift+F3`: the one before).
-12. **Octave** — the octave of the lower row of keys, 0 to 7.
-13. **Step** — how many rows the cursor goes down after a note, 0 to 16.
-14. **Follow the song** (`F8`) — lit, the view goes along with what plays. In orange, it stays while the song plays on:
-    click it to go along again. See [Follow the song](#follow-the-song).
-15. **Undo** and **Redo** — their tips say what they take back. The last 300 changes can be undone.
-16. **The SIDs** — one or two, the model of each, and PAL or NTSC. See [Two SIDs](#two-sids).
-17. **The volume** — the volume in Mimir and a level meter. It is not a part of the song.
-18. **MCP** — the AI client in a terminal beside the song. See [below](#the-ai-client-beside-the-song).
+12. **Step** — in **Edit**: how many rows the cursor goes down after a note, 0 to 16.
+13. **Follow the song** (`F8`) — lit, the view goes along with what plays. In orange, it stays while the song plays on:
+    click it to go along again. The piano roll has it among [its own tools](#the-piano-roll). See
+    [Follow the song](#follow-the-song).
+14. **Undo** and **Redo** — their tips say what they take back. The last 300 changes can be undone.
+15. **The SIDs** — one or two, the model of each, and PAL or NTSC. See [Two SIDs](#two-sids).
+16. **The volume** — the volume in Mimir and a level meter. It is not a part of the song.
+17. **MCP** — the AI client in a terminal beside the song. See [below](#the-ai-client-beside-the-song).
 
 The loudspeaker, **Sound**, has the same volume, the [metronome](#the-metronome) and its volume, the **Delay** from a key to its sound, and with two SIDs their
 **Width**. A short delay is best to play by hand. If the sound crackles, make it longer. In a narrow window some of the
-bar's parts are in **More**.
+bar's parts are in **More**. The octave of the keys is at the foot of the tab, beside [the piano](#the-piano-and-midi).
 
 ### The Scene and Pattern menus
 
@@ -183,9 +182,9 @@ callouts:
 2. **The scene that is shown** — it has the frame.
 3. **Follow the song** — click it, or press `F8`, to go along again.
 
-**Follow the song** in the bar does the same. It is lit as long as the view goes along; press it then, or `F8`, to stay
-where you are. It also goes along again when you play from somewhere: from the start (`F1`), from a scene or from the
-cursor.
+**Follow the song** in the bar of **Edit**, or beside the zoom of the piano roll, does the same. It is lit as long as
+the view goes along; press it then, or `F8`, to stay where you are. It also goes along again when you play from
+somewhere: from the start (`F1`), from a scene or from the cursor.
 
 In the piano roll `Space` plays the scene that is shown round and round, so the song does not go on to the next one.
 Press `F1` or `F2` to hear the song go on, or turn **Loop the scene** off in the bar.
@@ -312,7 +311,7 @@ the same on every keyboard:
 
 | Keys | Notes |
 |---|---|
-| `Z` `S` `X` `D` `C` `V` `G` `B` `H` `N` `J` `M` | C to B in the octave of the bar |
+| `Z` `S` `X` `D` `C` `V` `G` `B` `H` `N` `J` `M` | C to B in the octave that is set at the foot, after **in octave** |
 | `Q` `2` `W` `3` `E` `R` `5` `T` `6` `Y` `7` `U` `I` `9` `O` `0` `P` | from C in the octave above |
 | `1`, `=` or `CapsLock` | let the note go (`===`) |
 
@@ -383,41 +382,46 @@ area: the piano roll
 callouts:
 1. the voices
 2. the eye
-3. the tools
-4. the grid
-5. Quantize
-6. Effects
-7. closer and further away
-8. the whole scene
-9. the bars and the line
-10. the keys
-11. a note that is marked
-12. a note of another voice
-13. the lane of the effects
-14. the foot
+3. the pattern
+4. the tools
+5. the grid
+6. Quantize
+7. Effects
+8. Follow the song
+9. Zoom out and Zoom in
+10. the whole scene
+11. the bars and the line
+12. the keys
+13. a note that is marked
+14. a note of another voice
+15. the lane of the effects
+16. the foot
 -->
 ![The piano roll of voice 3 in the demo song, the notes of voices 1 and 2 shaded behind](images/sidtracker-roll.png)
 
-1. **The voices** — click one to draw in it. `Tab` goes to the next. **M** and **S** mute a voice, or play only it. At
-   the right end is the pattern that is drawn in, and three dots with its menu.
+1. **The voices** — click one to draw in it. `Tab` goes to the next. **M** and **S** mute a voice, or play only it.
 2. **The eye** — hides the notes of a voice, or shows them again.
-3. **The tools** — see [below](#the-tools).
-4. **Grid** — the lines that notes are drawn, moved and cut on. Hold `Alt` to go by single rows.
-5. **Quantize** — puts notes [on the beat](#quantize).
-6. **Effects** — shows the [effects](#effects), or hides them.
-7. **Further away** and **Closer** — how much of the scene is seen; `Ctrl` and the wheel do the same. **Whole scene**
-   shows all of it. The last button shows the instrument's designer (`F7`), which is folded away here until you ask for
-   it.
-8. **The whole scene, small** — drag its frame to go to another place, or an end of the frame to see more or less.
-9. **The bars** — click to put the line there. Notes you play on the keys are written at the line. The left button is
-   also where [a part of the scene](#play-a-part-of-the-scene) begins, and the right one where it ends.
-10. **The keys** — press them to hear a note, or slide over them. The wheel goes to higher and lower notes, with
+3. **Pattern** — the pattern you draw in. Click its name to choose another one, or the three dots for its menu. Beside it
+   is said in how many places of the song it is used: see [below](#what-the-drawing-tells).
+4. **The tools** — see [below](#the-tools).
+5. **Grid** — the lines that notes are drawn, moved and cut on. Hold `Alt` to go by single rows.
+6. **Quantize** — puts notes [on the beat](#quantize).
+7. **Effects** — shows the [effects](#effects), or hides them.
+8. **Follow the song** (`F8`) — lit, the piano roll goes along with the song as it plays: see
+   [above](#follow-the-song).
+9. **Zoom out** and **Zoom in** — how much of the scene is seen; `Ctrl` and the wheel do the same. **Whole scene** beside
+   them shows all of it. The last button shows the instrument's designer (`F7`), which is folded away here until you ask
+   for it.
+10. **The whole scene, small** — drag its frame to go to another place, or an end of the frame to see more or less.
+11. **The bars** — click to put the line there. Notes you play on the keys are written at the line. The left button is
+    also where [a part of the scene](#play-a-part-of-the-scene) begins, and the right one where it ends.
+12. **The keys** — press them to hear a note, or slide over them. The wheel goes to higher and lower notes, with
     `Shift` along the scene. A chip at the edge says when there are notes higher up or further down; click it to go
     there.
-11. **A marked note** — what the foot, the arrow keys and `Delete` work on.
-12. **A note of another voice** — with **Select**, a click goes to that voice.
-13. **The lane of the effects** — a sign for each effect of the voice. Click where it is empty to put one there.
-14. **The foot** — what is marked and what can be done with it. With nothing marked: the voice, the sound of the next
+13. **A marked note** — what the foot, the arrow keys and `Delete` work on.
+14. **A note of another voice** — with **Select**, a click goes to that voice.
+15. **The lane of the effects** — a sign for each effect of the voice. Click where it is empty to put one there.
+16. **The foot** — what is marked and what can be done with it. With nothing marked: the voice, the sound of the next
     note and how long it will be. At its right end it says what the mouse does where it points.
 
 ### Drawing notes
@@ -645,7 +649,8 @@ speed and the volume are those that the scene has where the part begins.
 - **A note with an open right end** sounds on into what comes after the pattern. Drag an end past the pattern's end for
   that.
 - **A small mark at a note's foot** is an [effect](#effects), whose sign is in the lane. **Effects** hides the marks too.
-- **in 3 places** beside the pattern's name: what you draw is heard in all of them. Click it for a copy of its own.
+- **used in 3 places** beside the pattern's name (**in 3 places** or **×3** where there is little room): what you draw is
+  heard in all of them. Click it for a copy of its own.
 - **The lane at the very bottom** has the samples. In **Samples** itself each sample has a line of its own instead of the
   keys, and the voices are in lanes under them. **Paint** goes round the hits that are there: samples are played one at
   a time.
@@ -945,7 +950,8 @@ The strip at the foot has the keys that play and the channel they play on.
 
 - **Keys play** — the voice you hear when you play, or **S** for the samples: see [Choose what the keys
   play](#choose-what-the-keys-play).
-- **Octave** — also `,` and `.`, in all three views.
+- **in octave** — the octave the computer's keys play in, 0 to 7: `Z` is its C. `,` and `.` change it in all three views,
+  and so does the wheel over it. A MIDI keyboard has octaves of its own.
 - **MIDI** — turn it on, and your MIDI keyboard plays as the keys do. Middle C (key 60) is `C-4`.
 - **Pitch** and **Mod** — the two wheels of a MIDI keyboard, to drag up and down with the mouse. You can use them
   without a keyboard: hold a note key, such as `Q`, or press **Hold** in the designer, and drag a wheel. The pitch wheel

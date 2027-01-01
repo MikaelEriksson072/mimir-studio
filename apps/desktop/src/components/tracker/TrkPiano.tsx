@@ -49,11 +49,12 @@ function Arms() {
     </div>
   );
 }
+/** (read on from the voices beside it: the keys play voice 2, in octave 4) */
 function Octave() {
   const octave = useTracker(s => s.octave);
   return (
-    <div className="trk-pno-oct" role="group" aria-label="Octave">
-      <span>Octave</span>
+    <div className="trk-pno-oct" role="group" aria-label="Octave" title={`The octave the computer's keys play in, and the piano here: now from C${octave} up. The wheel turns it too. A MIDI keyboard has its own`} onWheel={e => { if (e.deltaY) octaveBy(e.deltaY < 0 ? 1 : -1); }}>
+      <span>in octave</span>
       <button aria-label="An octave down" title="An octave down (, or − of the numeric keys)" disabled={octave <= 0} onClick={() => octaveBy(-1)}><Icon name="minus" size={12} /></button>
       <b>{octave}</b>
       <button aria-label="An octave up" title="An octave up (. or + of the numeric keys)" disabled={octave >= 7} onClick={() => octaveBy(1)}><Icon name="plus" size={12} /></button>

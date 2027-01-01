@@ -10021,8 +10021,9 @@ Kärnan är `packages/core/src/tracker/` (ren data och ren TypeScript, inget fö
   mallen *SID tune macro* (10.8) spelar den från egen kod, också i en C64 med en SID.
 
 **Fliken** har en rad överst, instrumenten och samplingarna till höger (eller till vänster, se *Instrumentlistan*),
-pianot nederst (tangenter, mus, MIDI) och **instrumentets ritbord** under de tre vyerna. Raden har menyerna *File*, *Scene* och *Pattern* (*Menyerna Scene och
-Pattern* nedan), låtens namn (en prick när den har ändringar som inte är sparade), Play, var låten är, farten, *Edit*/*Piano roll*/*Live*, oktav, steg, följ, ångra, SID:arna och ljudet
+pianot nederst (tangenter och deras oktav, mus, MIDI) och **instrumentets ritbord** under de tre vyerna. Raden har menyerna *File*, *Scene* och *Pattern* (*Menyerna Scene och
+Pattern* nedan), låtens namn (en prick när den har ändringar som inte är sparade), Play, var låten är, farten, *Edit*/*Piano roll*/*Live*, i *Edit* också steget och *Follow the song* (*Oktaven, Follow och
+mönstret* nedan), ångra, SID:arna och ljudet
 (*Sound*: volym, bredd, fördröjning 10–200 ms) och sist *MCP* (AI-klienten bredvid låten, se nedan); det som inte får
 plats i ett smalt fönster ligger under *More*, utom *MCP*, som alltid syns.
 Projektets sidopanel och bottenpanel är infällda där, som på *Scripts*: låten hör inte till projektet. Inspektorns plats har
@@ -10056,7 +10057,7 @@ genvägarna (*Genvägarna* nedan).
     en ruta under menyn, för *Live* har ingen plats för det.
   - Raden fick ungefär 140 px mindre över. Bredderna där den lämnar bort något (`tracker-files.css`) är uppmätta med allt som
     kan finnas i den, från 760 px: först går menyernas pilar, sedan *speed*, strecken och scenens namn i rutan för var låten är.
-    I fönstret som det kommer (1480) är *Octave*, *Step* och *Follow the song* kvar i den.
+    I fönstret som det kommer (1480) är *Step* och *Follow the song* kvar i den.
 
   Mina val, inte användarens ord: att menyerna följer det man är i, att inget frågas, *Delete the patterns no scene has*,
   *Duplicate with copies of its patterns*, *Take all patterns out of it*, och att det inte finns några nya tangenter. En
@@ -10066,7 +10067,7 @@ genvägarna (*Genvägarna* nedan).
   och pianorullen går med det som ljuder, och stannar där användaren klickar eller skriver (`useTrkEdit.free`). Förut lyste
   *Follow the song* i raden också då. Ett tryck på den stängde av följandet och tog bort knappen tillbaka, och ett till
   tände den men lät vyn stå. Nu är den tänd bara när vyn går med (`following`), orange när låten spelar och vyn står
-  (`useAway`), och ett tryck räcker alltid (`followSong`; `F8` gör samma sak, inte i *Live*). Vägarna tillbaka:
+  (`useAway`), och ett tryck räcker alltid (`followSong`; `F8` gör samma sak, inte i *Live*). Var knappen är: nästa punkt. Vägarna tillbaka:
   - den orange knappen över vyns fot, *Follow the song · now in 1 Intro* (`FollowChip`). Den finns också när följandet är
     avstängt, annars vore det kvar avstängt utan att det syns. I pianorullen finns den bara när låten kan vara utom synhåll;
   - ett klick på scenen som spelar, när en annan visas (`clickScene`; också i den infällda listan). Piltangenterna gör det
@@ -10074,6 +10075,26 @@ genvägarna (*Genvägarna* nedan).
   - att spela från början, en scen eller markören, också medan låten redan spelar: då börjar den spelade tiden om, och
     det är tecknet (`n.seconds < was.seconds`). Vyn går med först när det hörs, annars visades den förra scenen en stund,
     och scenen före den som spelas från räknas inte som en som ljudit (`songPlaces`).
+- **Oktaven, Follow och mönstret** (2027-01-01, användarens ord, med en bild av radens högra ände och av pianorullens två
+  rader: "denna del tycker jag är otydlig, 1. octave på vad? 2. vänster/höger pil gör vad? flytta in den i piano roll rutan
+  med förstorings glas symboler. Vill ha det mer tydligt överlag, att det handlar om patterns(på den sista delen till
+  höger)"). Varje knapp står nu vid det den gäller och säger vad den gör:
+  - **Oktaven** är tangentbordets. Den stod i raden och en gång till vid pianot. Nu står den bara där, läst vidare från
+    rösterna: *Keys play 1 2 3 S in octave 4* (`TrkPiano.tsx`). Hjulet över den ändrar den också; `,` och `.` som förut.
+  - **Pilen** var *Follow the song*, som bara hade en ikon (en pil mot ett streck). Den har låtens linje med en pil framåt,
+    ordet *Follow the song* (*Follow* där det är trångt) och en ruta som säger vad den gör (`TrkFollow.tsx`). I pianorullen är
+    den bland verktygen, bredvid *Zoom out* och *Zoom in*, som är förstoringsglas (de var `−` och `+`). *Edit* har inga
+    egna verktyg, så där är den kvar i raden, bredvid *Step*, som bara gäller raderna i *Edit*.
+  - **Mönstret** längst till höger bland rösterna har ordet *Pattern* framför sig, och de tre punkterna sitter ihop med dess
+    namn: det är mönstrets meny och inte radens. *in 3 places* är *used in 3 places*, kortare där det är trångt (*in 3
+    places*, `×3`). En röst utan mönster säger *No pattern yet*.
+  - Pilarna för ångra och gör om i raden har orden *Undo* och *Redo* i ett fönster med plats för dem (från ungefär 1640 px).
+  - *Edit* och *Piano roll* ligger still när man går mellan dem: platsen för *Step* och *Follow* är kvar, tom, i pianorullen.
+
+  Mina val, inte användarens ord: att "vänster/höger pil" är *Follow the song* (bilden hade också pilarna för ångra och gör
+  om, som därför fick ord); att oktaven togs bort ur raden och inte bara fick ett annat namn; att *Follow* är kvar i raden i
+  *Edit*; orden. Bredderna där något kortas är uppmätta för raden och för pianorullens båda rader, och testet går igenom
+  varje bredd.
 - **Ritbordet** har sju rutor: *Waveform*, *Envelope*, *Steps*, *Pulse width*, *Filter*, *Pitch curve* och *Pitch*
   (finstämningen och vibratot). Varje form ändras med
   handtag, med musen eller piltangenterna, envelopens tal också genom att dra i dem, och det som ljuder ritas i sin rösts
@@ -10138,7 +10159,7 @@ genvägarna (*Genvägarna* nedan).
   funktion som rättar fel satta block ... lätt överskådligt och lätt att skapa med"): samma låt ritad, i mönstrens
   ställe. En flik per röst och en för samplingarna, alla med `M` och `S` och på samma plats vilken som än är vald;
   rösten som är vald ritas i sin färg och de andras noter skuggade bakom, tills ögat i deras flik stänger dem. Längst
-  till höger står mönstret som det ritas i, var mer det spelas (*in 3 places*) och dess meny. Överst en remsa med hela
+  till höger står mönstret som det ritas i, med dess meny, och var mer det används (*used in 3 places*). Överst en remsa med hela
   scenen, sedan takterna och linjen (där noter från tangenterna skrivs), till vänster tangenterna, underst effekterna
   (nedan) och samplingarna som streck, och en rad som säger vad som är markerat, vad som går att göra med det och vad
   musen gör där den pekar. `TrkRoll.tsx` har flikarna, verktygen och foten, `TrkRollGrid.tsx` det som ritas,

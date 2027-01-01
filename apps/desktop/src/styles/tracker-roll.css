@@ -4,7 +4,6 @@
 .trk-body:has(> .trk-roll) { flex-basis: 340px; }
 
 /* the voices */
-.trk-rt-menu { align-self: center; }
 .trk-rt { flex: none; display: flex; align-items: flex-end; gap: 2px; height: 34px; padding: 0 10px 0 46px; box-sizing: border-box; border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
 /* (all as wide as they are when they are picked, so that none moves) */
 .trk-rt-tab { flex: none; display: flex; align-items: center; gap: 1px; height: 33px; padding: 0 5px; box-sizing: border-box; border-radius: 6px 6px 0 0; }
@@ -16,13 +15,16 @@
 .trk-rt-eye { color: var(--c); } .trk-rt-eye:hover { color: var(--c); } span.trk-rt-eye { display: inline-grid; place-items: center; width: 21px; height: 20px; }
 .trk-rt-eye.shut { color: var(--fg-3); }
 .trk-rt-grow, .trk-ro-grow { flex: 1; }
-.trk-rt-past, .trk-rt-uses { align-self: center; font-size: 11.5px; color: var(--fg-3); }
-.trk-rt-uses { padding: 0 6px; }
-.trk-rt-pat { flex: 0 1 auto; align-self: center; min-width: 0; max-width: 220px; margin-left: 2px; color: var(--fg); }
+/* (the pattern that is drawn in: its name and its menu are one thing, and what is beside them is said of it) */
+.trk-rt-word { align-self: center; margin: 0 5px 0 8px; color: var(--fg-2); font-size: 12px; }
+.trk-rt-p { display: inline-flex; flex: 0 1 auto; align-self: center; min-width: 0; }
+.trk-rt-past, .trk-rt-uses { flex: none; align-self: center; margin-left: 4px; font-size: 11.5px; color: var(--fg-2); }
+.trk-rt-uses { padding: 0 6px; } .trk-rt-uses .n { display: none; }
+.trk-rt-pat { flex: 0 1 auto; min-width: 0; max-width: 220px; }
 .trk-rt-pat b { flex: none; font: 500 11.5px var(--font-code); color: var(--fg-2); }
 .trk-rt-pat span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .trk-rt-pat .icon { flex: none; color: var(--fg-3); }
-.trk-rt-pat.none { color: var(--fg-3); }
+.trk-rt-pat.none { color: var(--fg-2); }
 input.trk-rt-pat { width: 180px; height: 24px; padding: 0 7px; box-sizing: border-box; border: 1px solid var(--accent); border-radius: 6px; background: var(--panel-2); font: 12px var(--font-ui); outline: none; user-select: text; }
 
 /* the tools */
@@ -33,9 +35,9 @@ input.trk-rt-pat { width: 180px; height: 24px; padding: 0 7px; box-sizing: borde
 .trk-ro-word, .trk-ro-gridb span { color: var(--fg-2); font-size: 12px; }
 .trk-ro-gridb { display: none !important; } .trk-ro-gridb .icon { color: var(--fg-3); }
 .trk-ro-q { display: inline-flex; flex: none; margin-left: 4px; }
-.trk-ro-q .btn:first-child { border-radius: 6px 0 0 6px; } .trk-ro-q .btn:last-child { padding: 0 5px; border-left: 0; border-radius: 0 6px 6px 0; }
+.trk-ro-q .btn:first-child, .trk-rt-p > :first-child { border-radius: 6px 0 0 6px; } .trk-ro-q .btn:last-child, .trk-rt-p .btn:last-child { flex: none; padding: 0 5px; border-left: 0; border-radius: 0 6px 6px 0; }
 .trk-ro-q small { color: var(--fg-3); font-size: 11.5px; }
-.trk-ro-zoom { display: inline-flex; flex: none; } .trk-ro-zoom .icon-btn { width: 24px; height: 24px; }
+.trk-ro-zoom { display: inline-flex; flex: none; } .trk-ro-zoom .icon-btn { width: 26px; height: 24px; }
 .trk-ro-side:disabled { opacity: 0.45; }
 
 /* what Quantize would do */
@@ -167,26 +169,43 @@ input.trk-rt-pat { width: 180px; height: 24px; padding: 0 7px; box-sizing: borde
 .trk-roll > .trk-first { z-index: 10; left: auto; right: 14px; top: auto; bottom: 48px; width: 336px; height: 244px; }
 
 /* what a narrow window has no room for */
-@container trkroll (max-width: 1300px) { .trk-rt.many .trk-rt-name .w { display: none; } .trk-rt.many .trk-rt-name .n { display: inline; } }
-/* (the row of tools: each step comes where what is before it no longer fits, with the grid's longest names, 1/12 beat) */
-@container trkroll (max-width: 1218px) { .trk-ro:has(.trk-ro-grid.many) .trk-ro-word, .trk-ro-grid.many { display: none; } .trk-ro-grid.many + .trk-ro-gridb { display: inline-flex !important; } }
-@container trkroll (max-width: 1130px) { .trk-ro-word, .trk-ro-grid { display: none; } .trk-ro-gridb { display: inline-flex !important; } }
-@container trkroll (max-width: 1030px) { .trk-ro-side span { display: none; } }
-@container trkroll (max-width: 890px) { .trk-ro-fx span { display: none; } }
-@container trkroll (max-width: 848px) { .trk-ro-q small { display: none; } }
-@container trkroll (max-width: 800px) { .trk-ro-tools span { display: none; } }
-@container trkroll (max-width: 622px) { .trk-ro-gridb span { display: none; } }
-@container trkroll (max-width: 594px) { .trk-ro-q .btn > span { display: none; } }
-@container trkroll (max-width: 538px) { .trk-ro-zoom { display: none; } }
-@container trkroll (max-width: 486px) { .trk-ro .trk-bar-sep { display: none; } .trk-ro { gap: 3px; padding: 0 6px; } .trk-ro-tools { gap: 1px; } .trk-ro .btn { padding: 0 6px; } .trk-ro-q { margin-left: 0; } }
-@container trkroll (max-width: 396px) { .trk-ro-whole { display: none; } }
-@container trkroll (max-width: 360px) { .trk-ro { flex-wrap: wrap; height: auto; min-height: 36px; padding: 4px 6px; } .trk-ro-grow { flex: none; } }
-/* (the tabs and the foot) */
-@container trkroll (max-width: 1045px) { .trk-rt-past { display: none; } }
-@container trkroll (max-width: 912px) { .trk-rt.many .trk-rt-solo { display: none; } }
-@container trkroll (max-width: 775px) { .trk-rt-solo { display: none; } .trk-rt.many .trk-rt-tab .trk-ph-b:not(.trk-rt-eye) { display: none; } }
-@container trkroll (max-width: 640px) { .trk-rt:not(.many) .trk-rt-uses { display: none; } }
-@container trkroll (max-width: 600px) { .trk-rt-uses, .trk-rt-name .w { display: none; } .trk-rt-name .n { display: inline; } }
+/* (the row of tools: each step comes where what is before it no longer fits, with the grid's longest names, 1/12 beat. In the
+ * window as it comes the roll is 868 wide, and 844 in one of 1440: there each tool has its word still, and so has Follow) */
+@container trkroll (max-width: 1349px) { .trk-ro:has(.trk-ro-grid.many) .trk-ro-word, .trk-ro-grid.many { display: none; } .trk-ro-grid.many + .trk-ro-gridb { display: inline-flex !important; } }
+@container trkroll (max-width: 1259px) { .trk-ro { gap: 4px; } .trk-ro-tools { gap: 2px; } .trk-ro .btn { padding: 0 6px; } .trk-ro-q .btn:last-child { padding: 0 4px; } .trk-ro .trk-bar-sep { margin: 0 2px; } }
+@container trkroll (max-width: 1195px) { .trk-ro .trk-follow-song { display: none; } }
+@container trkroll (max-width: 1146px) { .trk-ro-word, .trk-ro-grid { display: none; } .trk-ro-gridb { display: inline-flex !important; } }
+@container trkroll (max-width: 1045px) { .trk-ro:has(.trk-ro-grid.many) .trk-ro-side span { display: none; } }
+@container trkroll (max-width: 1015px) { .trk-ro-side span { display: none; } }
+@container trkroll (max-width: 905px) { .trk-ro-q small { display: none; } }
+@container trkroll (max-width: 849px) { .trk-ro-fx span { display: none; } }
+@container trkroll (max-width: 802px) { .trk-ro:has(.trk-ro-grid.many) .trk-ro-tools span { display: none; } }
+@container trkroll (max-width: 784px) { .trk-ro-tools span { display: none; } }
+@container trkroll (max-width: 638px) { .trk-ro-gridb span { display: none; } }
+@container trkroll (max-width: 610px) { .trk-ro-q .btn > span { display: none; } }
+@container trkroll (max-width: 557px) { .trk-ro .trk-follow > span { display: none; } }
+@container trkroll (max-width: 517px) { .trk-ro-zoom { display: none; } }
+@container trkroll (max-width: 461px) { .trk-ro .trk-bar-sep { display: none; } .trk-ro { gap: 3px; padding: 0 6px; } .trk-ro-tools { gap: 1px; } .trk-ro-q { margin-left: 0; } }
+@container trkroll (max-width: 425px) { .trk-ro-whole { display: none; } }
+@container trkroll (max-width: 394px) { .trk-ro { flex-wrap: wrap; height: auto; min-height: 36px; padding: 4px 6px; } .trk-ro-grow { flex: none; } }
+/* (the tabs: with two SIDs there are seven. What is said of the pattern gets shorter before its name does) */
+@container trkroll (max-width: 1436px) { .trk-rt.many .trk-rt-past { display: none; } }
+@container trkroll (max-width: 1275px) { .trk-rt.many .trk-rt-name .w { display: none; } .trk-rt.many .trk-rt-name .n { display: inline; } }
+@container trkroll (max-width: 1058px) { .trk-rt-past { display: none; } }
+@container trkroll (max-width: 1036px) { .trk-rt.many .trk-rt-uses .u { display: none; } }
+@container trkroll (max-width: 1006px) { .trk-rt.many .trk-rt-uses .w { display: none; } .trk-rt.many .trk-rt-uses .n { display: inline; } }
+@container trkroll (max-width: 964px) { .trk-rt.many .trk-rt-solo { display: none; } }
+@container trkroll (max-width: 897px) { .trk-rt-uses .u { display: none; } }
+/* (×3 until the voices have only their numbers, which leaves room for "in 3 places" again) */
+@container trkroll ((min-width: 801px) and (max-width: 860px)) or (max-width: 730px) { .trk-rt-uses .w { display: none; } .trk-rt-uses .n { display: inline; } }
+@container trkroll (max-width: 800px) { .trk-rt-name .w { display: none; } .trk-rt-name .n { display: inline; } }
+@container trkroll (max-width: 780px) { .trk-rt.many .trk-rt-tab .trk-ph-b:not(.trk-rt-eye) { display: none; } }
+@container trkroll (max-width: 684px) { .trk-rt-solo { display: none; } }
+@container trkroll (max-width: 656px) { .trk-rt.many .trk-rt-uses { display: none; } }
+@container trkroll (max-width: 603px) { .trk-rt.many .trk-rt-word { display: none; } }
+@container trkroll (max-width: 597px) { .trk-rt-uses { display: none; } }
+@container trkroll (max-width: 544px) { .trk-rt-word { display: none; } }
+/* (the foot) */
 @container trkroll (max-width: 460px) { .trk-rt { padding: 0 4px; } .trk-rt.many .trk-rt-eye { display: none; } }
 /* (a command's sliders share what room there is, without their words) */
 @container trkroll (max-width: 480px) { .trk-rf .trk-rl-parts { flex: 1 1 0; } .trk-rf .trk-rl-part { flex: 1 1 0; min-width: 24px; gap: 0; font-size: 0; } .trk-rf .trk-rl-part input { flex: 1 1 0; width: 0; min-width: 0; } .trk-rf .trk-rl-bits { flex: 3 1 0; min-width: 0; } .trk-rf .trk-rl-bits button { flex: 1 1 auto; min-width: 0; padding: 0 2px; overflow: hidden; } }
