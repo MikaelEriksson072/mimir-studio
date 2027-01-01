@@ -44,7 +44,9 @@ Var delarna ligger, så att agenter kan ta varsin:
 
 ## Aktuell status
 - **Senast uppdaterad av:** Claude (2027-01-01)
-- **Precis gjort:** Projektöversikten i den här filen är skriven efter hur projektet ser ut idag: mål, teknik/struktur och var delarna ligger. Filen ligger nu i git.
+- **Pågår just nu:** En rad per agent: vem, när, vad och vilka filer. Skriv din rad innan du börjar och ta bort den när du är klar.
+  - Inget pågår.
+- **Precis gjort:** `AGENTS.md` har fått projektöversikten (mål, teknik/struktur och var delarna ligger) och raden *Pågår just nu*.
   - Innan dess: Ett nytt Assembler-projekt kan vara ett program eller en cartridge (Standard 8K/16K, Magic Desk, EasyFlash, Ocean, C64GS). En cartridge får källor som startar direkt, och fliken Cartridge bygger den. Spec 10.7 *Cartridge-projekt*. Installerad, committad (2c099844) och pushad.
   - Även: FTP-testet för en firmware med bara LIST föll sedan 1 januari 2027, för den påhittade serverns klocka stod fast på 2026. Den följer nu datorns. Bara `packages/core/test/ftp.test.ts` och `test/helpers/fake-ftp.ts` är ändrade. Committad (31ea9ccd).
 - **Nästa steg:** Användaren provar cartridge-projekten; fler projekttyper läggs till som rader i `AsmProjectType.tsx`.
