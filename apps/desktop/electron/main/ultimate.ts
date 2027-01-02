@@ -13,9 +13,10 @@
  * device on Wi-Fi alone has none to send. Its screen is then drawn from the C64's memory (core Ultimate.picture), a
  * few times a second, and sent to the window as the same `frame` events; there is no sound that way. */
 import type { WebContents } from 'electron';
-import { findUltimates, Ultimate, UltimateError, UltimatePictures, UltimateStreams } from '@mimir/core/node';
+import { findUltimates, FtpClient, FtpError, Ultimate, UltimateError, UltimatePictures, ultimateSetPalette, UltimateStreams } from '@mimir/core/node';
 import type { ToolchainSettings, UltimateInputEvent } from '@mimir/core';
 import { CHANNELS, type UltimateRequest, type UltimateResult, type UltimateStreamEvent } from '../../shared/ipc';
+import { ftpHost, ftpPort } from './files';
 
 type Nav = (...args: unknown[]) => void;
 interface Watching { streams: { close(): Promise<void> } | null; to: WebContents; quiet: ReturnType<typeof setTimeout> | null; gone: () => void; nav: Nav }
@@ -151,12 +152,18 @@ export async function ultimateCall(req: UltimateRequest, settings: ToolchainSett
       case 'input': return { ok: true, at: u.shown, input: await u.input(req.events as UltimateInputEvent[]) };
       // (a key at a time, typed by hand: a program that does not take it is said after half a second, not three)
       case 'key': return { ok: true, at: u.shown, typed: await u.typeCodes(req.codes, 500) };
+      // (Paint's palette: over FTP, as its files go, and then chosen in the device's settings)
+      case 'palette': {
+        const host = ftpHost(settings), ftp = await FtpClient.connect({ host, port: ftpPort(), password: settings.ultimatePassword, shown: `The C64 Ultimate at ${host}` });
+        try { return { ok: true, at: u.shown, palette: await ultimateSetPalette(u, ftp, req.file, req.bytes, req.keep) }; } finally { ftp.close(); }
+      }
       case 'watch':
         if (!from) return { ok: false, kind: 'refused', error: 'No window to show the picture in' };
         return await inTurn(() => watch(u, req.video, req.audio, from, req.memory));
     }
   } catch (e) {
     if (e instanceof UltimateError) return { ok: false, kind: e.kind, error: e.message };
+    if (e instanceof FtpError) return { ok: false, kind: e.kind === 'password' || e.kind === 'timeout' || e.kind === 'unreachable' ? e.kind : 'refused', error: e.message };
     return { ok: false, kind: 'answer', error: e instanceof Error ? e.message : String(e) };
   }
 }

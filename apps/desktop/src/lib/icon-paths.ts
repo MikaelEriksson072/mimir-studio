@@ -112,6 +112,30 @@ export const ICONS = {
   // a pipette: a colour of a picture picked (Convert picture's see-through colour)
   pipette: 'M4 20l1-4 8.5-8.5 3 3L8 19zM11.8 5.8l6.4 6.4M14.6 8.6l3-3a2.1 2.1 0 0 1 3 3l-3 3',
   select: 'M4 8V4h4M11 4h2M16 4h4v4M20 11v2M20 16v4h-4M13 20h-2M8 20H4v-4M4 13v-2',
+  // Paint's tools (spec 10.12): a can that sprays, a ball with its shade, a bucket that is poured, a field that goes from full
+  // to empty, a line, a bent one, a rectangle, an ellipse, a star, a cell of the C64 with a colour in it, a stamp, a finger
+  // that pulls, a lasso, a wand, a cross of arrows, a hand; and its switches: a mirror, two sheets of film, two arrows that
+  // change places, a pile of sheets that is turned
+  'pnt-spray': 'M8 9.5h6a2 2 0 0 1 2 2V20H6v-8.5a2 2 0 0 1 2-2zM9 9.5V6.5h4v3M16.5 6h.01M19.5 4h.01M19.5 7h.01M19.5 10h.01M6 14h10',
+  'pnt-shade': 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM18.5 8a8.5 8.5 0 0 1-11 11.2M15 19.9v-1.4M17.5 18.4v-3.2M20 15.2v-4.6M12.5 20.4v-.9',
+  'pnt-fill': 'M10 4 3.5 10.5a1.6 1.6 0 0 0 0 2.3l5.7 5.7a1.6 1.6 0 0 0 2.3 0L18 12zM10 4 7.5 1.8M4 12h14M20 14.5s2 2.6 2 4a2 2 0 1 1-4 0c0-1.4 2-4 2-4z',
+  'pnt-gradient': 'M4 5h16v14H4zM8 5v14M7 5v14M6 5v14M5 5v14M11.5 8v.01M11.5 12v.01M11.5 16v.01M14.5 10v.01M14.5 14v.01M17.5 12v.01M11.5 10v.01M11.5 14v.01',
+  'pnt-line': 'M5 19 19 5M5 19h.01M19 5h.01', 'pnt-curve': 'M4 19C5 8 13 20 20 5M4 19h.01M20 5h.01',
+  'pnt-rect': 'M4 6h16v12H4z', 'pnt-ellipse': 'M12 18.5c5 0 8.5-2.9 8.5-6.5S17 5.5 12 5.5 3.5 8.4 3.5 12s3.5 6.5 8.5 6.5z',
+  'pnt-shape': 'M12 3.5l2.6 5.5 6 .7-4.5 4.1 1.2 6L12 16.9l-5.3 2.9 1.2-6L3.4 9.7l6-.7z',
+  'pnt-cell': 'M4 4h16v16H4zM12 4v16M4 12h16M6.5 15h3M6.5 17.5h3M6.5 14v3.5M8 14v3.5M9.5 14v3.5',
+  'pnt-stamp': 'M9 13c.6-2.3-1.5-3.6-1.5-6a4.5 4.5 0 1 1 9 0c0 2.4-2.1 3.7-1.5 6M5 13h14v4H5zM6 20.5h12',
+  'pnt-smear': 'M3.5 16c3-1 4-5 7-5.5M3.5 19.5c5-.5 5.5-5 9-6M10.5 10.5 15 5a1.9 1.9 0 0 1 3 2.3l-1.2 1.9 2.4 1.6a3 3 0 0 1 .9 3.9L19 17.5a4 4 0 0 1-5.4 1.6l-1.1-.6M16.8 9.2 14.5 13',
+  'pnt-lasso': 'M12 14.5c4.7 0 8.5-2.2 8.5-5S16.7 4.5 12 4.5 3.5 6.7 3.5 9.5c0 2 1.9 3.700 4.700 4.500M8.200 14a1.900 1.900 0 1 1-2.700 2.200M8 17.600c.400 1.300-.300 2.700-2 3.400',
+  'pnt-wand': 'M4 20 14.500 9.500M13 8l3 3M18 3v3M16.500 4.500h3M20.500 8.500v2.500M19.200 9.800h2.600M11.500 3.500v2M10.500 4.500h2',
+  'pnt-move': 'M12 3v18M3 12h18M9.500 5.500 12 3l2.500 2.500M9.500 18.500 12 21l2.500-2.500M5.500 9.500 3 12l2.500 2.500M18.500 9.500 21 12l-2.500 2.500',
+  'pnt-hand': 'M8 12.500V6a1.500 1.500 0 0 1 3 0v5M11 11V4.500a1.500 1.500 0 0 1 3 0V11M14 11V6a1.500 1.500 0 0 1 3 0v6.500M17 9.500a1.500 1.500 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.500a6 6 0 0 1-4.700-2.300L4.300 14.500A1.600 1.600 0 0 1 6.700 12.400L8 13.700',
+  'pnt-mirror': 'M12 3v3M12 8.500v3M12 14v3M12 19.500V21M9 7.500 4 17h5zM15 7.500 20 17h-5z',
+  'pnt-onion': 'M8 8h12v12H8zM5 17V5h12M2.500 14V2.500H14',
+  'pnt-swap': 'M7 8h12M16 5l3 3-3 3M17 16H5M8 13l-3 3 3 3',
+  'pnt-tile': 'M4 4h16v16H4zM4 9l5-5M4 20 20 4M15 20l5-5',
+  'pnt-tv': 'M4 8h16v11H4zM8.500 3.500 12 8l3.500-4.500M7 11h7M7 13.500h7M7 16h7M17 11.500v.01M17 14.500v.01',
+  'pnt-turns': 'M12 12 12 4M12 12l6.900 4M12 12l-6.900 4M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17z',
   scissors: 'M8.5 8.5 20 17M8.5 15.5 20 7M9 6.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z',
   eraser: 'M8 19.5 3.5 15a1.5 1.5 0 0 1 0-2.1L12.4 4a1.5 1.5 0 0 1 2.1 0l5.5 5.5a1.5 1.5 0 0 1 0 2.1L12 19.5zM8.5 8l7.5 7.5M8 19.5h12',
   magnet: 'M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4',

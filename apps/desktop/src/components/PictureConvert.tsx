@@ -3,19 +3,22 @@
  * where the part to convert is marked (PictureArea.tsx); what it is made, as a C64 shows it, drawn again for every setting
  * that is moved; and the settings (PictureSettings.tsx). Convert writes the file beside the picture or on the other side;
  * with several pictures marked, Convert all writes each of them with the same settings. Add to library puts what is made,
- * or all of them, in the library (spec 10.6) with nothing written beside the picture.
+ * or all of them, in the library (spec 10.6) with nothing written beside the picture, and To Paint opens it there (10.12).
+ * Opened from Paint (PntConvert.tsx) it writes nothing: what it makes is a picture there, a layer of the one that is open, or
+ * the frames of one.
  *
  * The conversion itself is the core's (c64/picture-convert.ts, picture-sprites.ts, picture-chars.ts), run in a worker of
  * its own. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Comlink from 'comlink';
-import { BORDERED, C64_COLOR_NAMES, CHAR_MODES, CONV_DITHERS, CONV_FORMATS, CONV_MODES, CONV_PALETTES, convArea, fileStem, libraryStem, LIBRARY_FOLDERS, makePrg, matShape, matSize, readLibraryFile, type BorderMove, type ConvArea, type ConvDither, type Rgba } from '@mimir/core';
+import { BORDERED, C64_COLOR_NAMES, CHAR_MODES, CONV_DITHERS, CONV_FORMATS, CONV_MODES, convArea, convColors, fileStem, libraryStem, LIBRARY_FOLDERS, makePrg, matShape, matSize, readLibraryFile, type BorderMove, type ConvArea, type ConvDither, type Rgba } from '@mimir/core';
 import type { FmResult } from '../../shared/ipc';
 import { PictureArea } from './PictureArea';
 import { BorderLines, useBorderMove } from './PictureBorder';
 import { HAS_BG, PictureSettings, Slide } from './PictureSettings';
 import { Icon, type IconName } from '../lib/icons';
 import { libraryItems, madeText, type Made, type MadeData, type MadeFile, type Shown } from '../lib/convmade';
+import { alike, docOfMade, type ConvHow, type PutAs, type ToPaint } from '../lib/paint-made';
 import { bordersMissed, CENTRED, CONV_KINDS, CONV_PREFS, convLines, endsShort, hasBorder, jobOf, keepConvPrefs, keptConvPrefs, liesFree, madeName, madeNames, madeSize, movedTo, outOf, overJobOf, overStep, readPcPicture, zonesOfJob, type ConvJob, type ConvKey, type ConvKind, type ConvPrefs } from '../lib/picconv';
 import { convLayout, shapedArea, type Size } from '../lib/picarea';
 import type { ToastKind } from '../lib/types';
@@ -40,6 +43,21 @@ export interface PictureConvertProps {
   toast: Toast;
   /** `made`: the file written last, and where */
   onClose: (made: { to: 'here' | 'other'; name: string } | null) => void;
+  /** what is made put in Paint; true: it is there, and this view is done with */
+  toPaint?: (as: PutAs, list: ToPaint[]) => Promise<boolean>;
+  /** opened from Paint: nothing is written */
+  from?: FromPaint;
+}
+export interface FromPaint {
+  /** how it is set at first, and where that is kept */
+  start: ConvHow; keep: (p: ConvPrefs) => void;
+  /** a layer is made anew, in its own place */
+  again: boolean;
+  /** the picture that is open there: its name, whether something is in it, its palette, the settings that make what it can have as a layer, and why it cannot have what
+   *  these make (null: it can) */
+  into: string; drawn: boolean; palette: ConvPrefs['tone']['palette']; like: (p: ConvPrefs) => ConvPrefs; why: (p: ConvPrefs) => string | null;
+  /** how long each picture is shown, of those that are the frames of an animated one */
+  ticks: Map<string, number>;
 }
 
 const h4 = (n: number) => n.toString(16).padStart(4, '0').toUpperCase();
@@ -56,15 +74,15 @@ interface Job { name: string; source: string; made: MadeData }
 interface OutFile { name: string; bytes: Uint8Array }
 const cut3 = (l: string[]) => `${l.slice(0, 3).join('; ')}${l.length > 3 ? `; and ${l.length - 3} more` : ''}`;
 
-export function PictureConvert({ list, read, here, other, otherInside, put, toast, onClose }: PictureConvertProps) {
-  const [prefs, setPrefs] = useState<ConvPrefs>(keptConvPrefs);
+export function PictureConvert({ list, read, here, other, otherInside, put, toast, onClose, toPaint, from }: PictureConvertProps) {
+  const [prefs, setPrefs] = useState<ConvPrefs>(() => from?.start.prefs ?? keptConvPrefs());
   const [at, setAt] = useState(0);
   const [got, setGot] = useState<{ id: string; width: number; height: number; bmp: ImageBitmap } | null>(null);
   /** the part marked in each picture */
-  const [areas, setAreas] = useState<Record<string, ConvArea | null>>({});
+  const [areas, setAreas] = useState<Record<string, ConvArea | null>>(() => (from?.start.area && list[0] ? { [list[0].id]: from.start.area } : {}));
   /** how each lies over the screen and its border, when it has sprites there or is a mat over all of it */
-  const [moves, setMoves] = useState<Record<string, BorderMove>>({});
-  const [clear, setClear] = useState<ConvKey | null>(null);
+  const [moves, setMoves] = useState<Record<string, BorderMove>>(() => (from?.start.move && list[0] ? { [list[0].id]: from.start.move } : {}));
+  const [clear, setClear] = useState<ConvKey | null>(from?.start.clear ?? null);
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [made, setMade] = useState<(Made & { job: ConvJob }) | null>(null);
@@ -82,7 +100,8 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
   // (the picture of the one chosen: another's is put away as soon as it is no longer the one)
   const src = got && got.id === entry?.id ? got : null;
   const o = prefs.picture, info = CONV_FORMATS[o.format], mode = info.mode, m = CONV_MODES[mode];
-  useEffect(() => { keepConvPrefs(prefs); }, [prefs]);
+  const keep = from?.keep ?? keepConvPrefs;
+  useEffect(() => { keep(prefs); }, [prefs, keep]);
   const whole = useMemo<Size>(() => ({ width: src?.width ?? 320, height: src?.height ?? 200 }), [src]);
   // (made anew only when something of it changes: a conversion is asked for each new one)
   const own = prefs[kind], tone = prefs.tone;
@@ -175,7 +194,7 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
   const shownLook = made && look !== 'all' && (look === 'set' ? !!made.set : !!made.layers[look]) ? look : 'all';
   const escMove = useRef<(() => boolean) | null>(null), moving = useBorderMove({ cv, job: overJob, picture: src?.bmp ?? null, move, onMove: setMove, fresh, onPeek: setPeek, esc: escMove });
   const pic: Shown | null = !made ? null : peek ? made.aim : shownLook === 'set' ? made.set : shownLook === 'all' ? made.c64 : made.layers[shownLook];
-  const rgb = CONV_PALETTES[made?.job.opts.palette ?? tone.palette].rgb;
+  const rgb = convColors(made?.job.opts.palette ?? tone.palette);
   const flicker = prefs.flicker && !!made && made.frames.length === 2 && !peek;
   useLayoutEffect(() => {
     const c = cv.current, ctx = c?.getContext('2d');
@@ -276,27 +295,46 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
     void filesOf(j, where).then(f => write(f, where, 'ask', saidOf(j))).catch(failed);
   };
   /** every picture of the list converted with the settings as they are, each under its own name (null: the view was
-   *  closed meanwhile); what was not converted is said */
-  const eachConverted = async (): Promise<Job[] | null> => {
+   *  closed meanwhile); what was not converted is said. `frames`: as the frames of one picture, with the colours they share as
+   *  the first one has them, and the part of it and the place of the one that is shown where they have none of their own */
+  const eachConverted = async (frames = false): Promise<(Job & { id: string })[] | null> => {
     const api = remote.current;
     if (!api) return null;
-    const jobs: Job[] = [], not: string[] = [];
+    const jobs: (Job & { id: string })[] = [], not: string[] = [];
+    let set = frames ? alike(prefs, null) : prefs;
     for (const [k, e] of list.entries()) {
       setBusy(`Converting ${e.name} (${k + 1} of ${list.length})`);
       try {
-        if (k === at && made && fresh) { jobs.push({ ...mine(), name: nameOk(name) ? name.trim() : madeName(e.name, prefs) }); continue; }
+        if (!frames && k === at && made && fresh) { jobs.push({ ...mine(), id: e.id, name: nameOk(name) ? name.trim() : madeName(e.name, prefs) }); continue; }
         const bytes = await reader.current(e.id);
         if (!alive.current) return null;
         if (!bytes) { not.push(`${e.name}: not read`); continue; }
         const img = await readPcPicture(bytes, e.name);
         if ('problem' in img) { not.push(`${e.name}: ${img.problem}`); continue; }
-        const job1 = jobOf(prefs, img, areas[e.id] ?? null, clear, moves[e.id]);
-        jobs.push({ name: madeName(e.name, prefs), source: e.name, made: await api.once(Comlink.transfer(img, [img.data.buffer as ArrayBuffer]), job1) });
+        const job1 = jobOf(set, img, areas[e.id] ?? (frames ? area : null), clear, moves[e.id] ?? (frames ? move : undefined)), it = { id: e.id, name: madeName(e.name, prefs), source: e.name, made: await api.once(Comlink.transfer(img, [img.data.buffer as ArrayBuffer]), job1) };
+        if (frames && !jobs.length) set = alike(prefs, docOfMade(forPaint(it, null)));
+        jobs.push(it);
       } catch (err) { not.push(`${e.name}: ${errorText(err)}`); }
       if (!alive.current) return null;
     }
     if (not.length) toast(`Not converted: ${cut3(not)}`, 'warn');
     return jobs;
+  };
+  /** what was made, as Paint takes it; `bytes`: the picture's own file, which a layer keeps to be made from again */
+  const forPaint = (j: Job & { id: string }, bytes: Uint8Array | null): ToPaint => ({
+    name: fileStem(j.name), source: j.source, bytes, made: j.made, ticks: from?.ticks.get(j.id) ?? null,
+    how: { prefs, area: areas[j.id] ?? null, move: free ? moves[j.id] ?? null : null, clear: kind === 'picture' ? null : clear },
+  });
+  const putThere = async (as: PutAs) => {
+    if (busy || !toPaint || !src || (as !== 'frames' && (!made || !fresh))) return;
+    setBusy('Putting it in Paint');
+    try {
+      const jobs = as === 'frames' ? await eachConverted(true) : [{ ...mine(), id: entry.id, name: nameOk(name) ? name.trim() : entry.name }];
+      if (!jobs) return;
+      setBusy('Putting it in Paint');
+      if (jobs.length && await toPaint(as, jobs.length === 1 && as !== 'frames' ? [forPaint(jobs[0], await reader.current(entry.id))] : jobs.map(j => forPaint(j, null)))) return;
+    } catch (e) { toast(`It could not be put in Paint: ${errorText(e)}`, 'err'); }
+    if (alive.current) setBusy(null);
   };
   const convertAll = async () => {
     if (busy || !target || noText) return;
@@ -355,17 +393,17 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
   const esc = useRef<(() => boolean) | null>(null);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      // (a number half typed is put back by its own field)
-      if (e.key !== 'Escape' || (e.target instanceof HTMLElement && e.target.dataset.draft != null)) return;
+      // (a number half typed is put back by its own field; while it works there is nothing to leave, and Paint may be asking something)
+      if (e.key !== 'Escape' || busy || (e.target instanceof HTMLElement && e.target.dataset.draft != null)) return;
       e.preventDefault(); e.stopPropagation();
-      if (over) setOver(null); else if (escMove.current?.() || esc.current?.()) return; else if (picking) setPicking(false); else if (!busy) close();
+      if (over) setOver(null); else if (escMove.current?.() || esc.current?.()) return; else if (picking) setPicking(false); else close();
     };
     window.addEventListener('keydown', k, true);
     return () => window.removeEventListener('keydown', k, true);
   }, [over, busy, picking, close]);
 
   /** the settings as they are at first; what is made of the picture and written stays */
-  const first: ConvPrefs = { ...prefs, tone: CONV_PREFS.tone, ...(kind === 'picture' ? { picture: { ...CONV_PREFS.picture, format: o.format, border: { ...CONV_PREFS.picture.border, side: o.border.side, ends: o.border.ends } } } : kind === 'sprites' ? { sprites: CONV_PREFS.sprites } : { chars: { ...CONV_PREFS.chars, mode: prefs.chars.mode } }) };
+  const first: ConvPrefs = { ...prefs, tone: from ? { ...CONV_PREFS.tone, palette: from.palette } : CONV_PREFS.tone, ...(kind === 'picture' ? { picture: { ...CONV_PREFS.picture, format: o.format, border: { ...CONV_PREFS.picture.border, side: o.border.side, ends: o.border.ends } } } : kind === 'sprites' ? { sprites: CONV_PREFS.sprites } : { chars: { ...CONV_PREFS.chars, mode: prefs.chars.mode } }) };
   const changed = JSON.stringify([first.tone, first[kind]]) !== JSON.stringify([tone, own]) || (kind !== 'picture' && !!clear) || (free && !!entry && !!moves[entry.id] && move !== CENTRED);
   const usedN = made ? Array.from({ length: 16 }, (_, c) => (made.used >> c) & 1).reduce<number>((a, b) => a + b, 0) : 0;
   const cut = inC64 && !noText && names.some((n, i) => [...(i || !/\.prg$/i.test(n) ? n : n.slice(0, -4))].length > 16);
@@ -396,11 +434,12 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
     return rows.map(([t, v]) => <div key={t}><dt>{t}</dt><dd>{v}</dd></div>);
   };
 
-  const layers = kind === 'sprites' && made ? made.layers.length : 0;
+  const layers = kind === 'sprites' && made ? made.layers.length : 0, noLayer = from?.why(prefs) ?? null, layerFirst = !!from && (from.again || (from.drawn && !noLayer));
+  const resetBtn = <button className="btn" disabled={!changed} onClick={() => { setPrefs(first); setClear(null); if (entry) setMoves(s => { const { [entry.id]: _, ...rest } = s; return rest; }); }} title={`Every setting as it was at first; ${kind === 'picture' ? 'the mode and the file stay' : kind === 'chars' ? 'the mode and what is written stay' : 'what is written stays'}, and so does the part marked`}><Icon name="reset" size={13} /> Reset</button>;
   return (
     <div className="pcv" role="group" aria-label="Convert picture">
       <div className="pcv-head">
-        <button className="btn small" onClick={close} disabled={!!busy} title="Back to the files (Esc)"><Icon name="left" size={13} /> Files</button>
+        {!from && <button className="btn small" onClick={close} disabled={!!busy} title="Back to the files (Esc)"><Icon name="left" size={13} /> Files</button>}
         <b>Convert to</b>
         <span className="seg pcv-kinds" role="radiogroup" aria-label="What the picture is made">
           {CONV_KINDS.map(k => <button key={k} type="button" role="radio" aria-checked={kind === k} className={cx(kind === k && 'on')} title={KINDS[k].title} onClick={() => { setPicking(false); setPrefs(s => ({ ...s, kind: k })); }}><Icon name={KINDS[k].icon} size={13} /> {KINDS[k].label}</button>)}
@@ -478,7 +517,19 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
               </>
             )}
           </div>
-          <div className="pcv-write">
+          {from ? <div className="pcv-write">
+            <p className="pcv-what" data-why={noLayer ?? ''}>{noLayer ? <>No layer of {from.into}: {noLayer}. <button type="button" className="btn tiny" disabled={!!busy} onClick={() => { setPicking(false); setPrefs(s => from.like(s)); }} title={`The mode, the size, the shared colours and the palette of ${from.into}, so that what is made can be a layer of it`}>As {from.into} is</button></> : from.again ? `In the layer's own place in ${from.into}, or a picture of its own.` : `A picture of its own, or a layer of ${from.into}.`}</p>
+            <div className="pcv-btns">
+              {from.again && <button className="btn primary" disabled={!fresh || !!busy || !!noLayer} onClick={() => void putThere('layer')} title="What the layer was made as before gives way to this; its place, its name and the other layers stay">Make the layer again</button>}
+              <button className={cx('btn', !layerFirst && 'primary')} disabled={!fresh || !!busy} onClick={() => void putThere('new')} title={`A picture of its own, in place of ${from.into}: what is not saved of that is asked about`}>New picture</button>
+              {!from.again && <button className={cx('btn', layerFirst && 'primary')} disabled={!fresh || !!busy || !!noLayer} onClick={() => void putThere('layer')} title={noLayer ?? `A layer of ${from.into}, over the one that is drawn in`}>A layer</button>}
+              {list.length > 1 && <button className="btn" disabled={!!busy || !src} onClick={() => void putThere('frames')} title="Every one of the pictures converted with these settings, as the frames of one picture; the colours that all of it shares are those of the first">{list.length} frames</button>}
+              {resetBtn}
+              <span className="grow" />
+              <button className="btn" onClick={close} disabled={!!busy}>Cancel</button>
+            </div>
+            {busy && <p className="pcv-what" role="status">{busy}…</p>}
+          </div> : <div className="pcv-write">
             <label className="pcv-pick"><span>Name</span>
               <input className="mono" aria-label="The file's name" value={name} maxLength={200} spellCheck={false} aria-invalid={!nameOk(name)} onChange={e => { typed.current = true; setName(e.target.value); }}
                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); convert(); } }} /></label>
@@ -496,14 +547,16 @@ export function PictureConvert({ list, read, here, other, otherInside, put, toas
               {list.length > 1 && <button className="btn" disabled={!!busy || !can || !src} onClick={() => void convertAll()} title="Every picture marked converted with these settings, each written under its own name; the part marked is each picture's own">Convert all {list.length}</button>}
               <button className="btn" disabled={!fresh || !!busy || !nameOk(name)} onClick={addToLibrary} title={kind === 'picture' ? `Put the C64 picture in the library's Bitmaps as ${info.label} (.${info.ext})${borders ? ' and the border\'s sprites in its Sprites' : ''}: the Library tab shows ${borders ? 'them' : 'it'}, in every project` : kind === 'sprites' ? 'Put the sprites in the library\'s Sprites as one file (.mspr) with all their layers and colours: the Library tab shows them as the picture they are, in every project, and exports them' : 'Put the picture in the library\'s Chars as one file (.mchr) with its charset, its screen and its colours: the Library tab shows it, in every project, and exports it'}><Icon name="library" size={13} /> Add to library</button>
               {list.length > 1 && <button className="btn" disabled={!!busy || !src} onClick={() => void addAllToLibrary()} title="Every picture marked converted with these settings and put in the library, each under its own name">Add all {list.length} to library</button>}
-              <button className="btn" disabled={!changed} onClick={() => { setPrefs(first); setClear(null); if (entry) setMoves(s => { const { [entry.id]: _, ...rest } = s; return rest; }); }} title={`Every setting as it was at first; ${kind === 'picture' ? 'the mode and the file stay' : kind === 'chars' ? 'the mode and what is written stay' : 'what is written stays'}, and so does the part marked`}><Icon name="reset" size={13} /> Reset</button>
+              {toPaint && <button className="btn" disabled={!fresh || !!busy} onClick={() => void putThere('new')} title="Open what is made in Paint, to draw on: nothing is written"><Icon name="brush" size={13} /> Open in Paint</button>}
+              {toPaint && list.length > 1 && <button className="btn" disabled={!!busy || !src} onClick={() => void putThere('frames')} title="Every picture marked converted with these settings and opened in Paint, as the frames of one picture">All {list.length} as frames</button>}
+              {resetBtn}
               <span className="grow" />
               <button className="btn" onClick={close} disabled={!!busy}>Close</button>
             </div>
             {busy && <p className="pcv-what" role="status">{busy}…</p>}
-          </div>
+          </div>}
         </div>
-        <PictureSettings prefs={prefs} onPrefs={setPrefs} part={part} over={overJob ? { zones, short, missed, move: moving.now, step: overStep(overJob), onMove: v => setMove(movedTo(overJob, whole, v)) } : null} used={made && fresh ? made.used : null} tried={shownTried ? { ...shownTried, best } : null} onCompare={() => void tryAll()} />
+        <PictureSettings unwritten={!!from} prefs={prefs} onPrefs={setPrefs} part={part} over={overJob ? { zones, short, missed, move: moving.now, step: overStep(overJob), onMove: v => setMove(movedTo(overJob, whole, v)) } : null} used={made && fresh ? made.used : null} tried={shownTried ? { ...shownTried, best } : null} onCompare={() => void tryAll()} />
       </div>
       {over && (
         <div className="fm-ask-back" onMouseDown={() => setOver(null)}>

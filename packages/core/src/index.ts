@@ -168,8 +168,8 @@ export { ASM_DISK_INFO, asmDiskBlocks, asmDiskBytes, asmDiskDefaults, asmDiskIma
 export { asmCallLines, asmKernalHeader, asmKernalLabel, inJumpTable, kernalCalls } from './asm-calls';
 export { C64_RGB, rgbCharset, rgbPicture, rgbSprites, type Rgba, type RgbCells } from './c64/rgb-picture';
 export {
-  CONV_DEFAULTS, CONV_DITHERS, CONV_FITS, CONV_FORMATS, CONV_FORMAT_LIST, CONV_METRICS, CONV_MODES, CONV_MODE_LIST, CONV_PALETTES, convAim, convArea, convertPicture, convFile, convFileName, convFormatName, convFormatsOf, convFrames, convRgba, placed, screenFrame,
-  type ConvArea, type ConvBase, type ConvDither, type ConvFit, type ConvFormat, type ConvFormatInfo, type ConvFrame, type ConvMetric, type ConvMode, type ConvModeInfo, type ConvOptions, type ConvPalette, type ConvPicture, type ConvPlace, type ConvResult,
+  CONV_DEFAULTS, CONV_DITHERS, CONV_FITS, CONV_FORMATS, CONV_FORMAT_LIST, CONV_METRICS, CONV_MODES, CONV_MODE_LIST, CONV_PALETTES, convAim, convArea, convColors, convertPicture, convFile, convFileName, convFormatName, convFormatsOf, convFrames, convRgba, isConvPalette, ownPalette, placed, screenFrame,
+  type Colors16, type ConvArea, type ConvBase, type ConvDither, type ConvFit, type ConvFormat, type ConvFormatInfo, type ConvFrame, type ConvMetric, type ConvMode, type ConvModeInfo, type ConvOptions, type ConvPalette, type ConvPicture, type ConvPlace, type ConvResult,
 } from './c64/picture-convert';
 export { convertSprites, MAT_LINE, matEmpty, matFrame, matMaxCols, matMaxRows, matOwn, matPixels, matRgba, matShape, matSize, matSprite, MOVED_SIZES, SPRITE_DEFAULTS, spriteAim, spriteOptions, wholeMoved, wholePlace, type MatShape, type SpriteMat, type SpriteOptions, type SpriteResult } from './c64/picture-sprites';
 export { matRowColours } from './c64/sprite-mat';
@@ -303,6 +303,7 @@ export { charsetFile, fileStem, isLibraryFileName, isLibraryFolderName, isLibrar
 export { LIBRARY_IMPORT_EXT, libraryImport, libraryImportKinds, type LibraryImport } from './library-import';
 export { isLibraryTable, libraryColourRows, libraryTableBlock, libraryTableText, libraryTableValues, lohiWords, looksLikeColours, type LibraryTable, type LibraryTableKind } from './library-tables';
 export * from './tracker';
+export * from './paint';
 export { knownRoutines, learnable, learnProject, learnRoutine, readRoutineLibrary, ROUTINE_MAX, ROUTINE_MIN, routineAt, routineSuggestions, sameRoutine, startsRoutine, type KnownRoutine, type Routine, type RoutineMatch } from './routines';
 export { DISK_KINDS, DiskEdit, diskKindOf, diskName, type DiskEntry, type DiskFileType, type DiskKind } from './c64/diskedit';
 export { isLnx, lnxFileBytes, makeLnx, readLnx, type LnxArchive, type LnxFile, type LnxType } from './c64/lnx';

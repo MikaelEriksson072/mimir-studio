@@ -6,7 +6,8 @@
 import { checkAsm } from './asm-project';
 import { toTass } from './asm-templates';
 import type { ScriptLang } from './types';
-import { MAT_SLIDE, MAT_TIMER } from './c64/sprite-mat';
+import type { RasterPart, RasterStep } from './c64/raster-time';
+import { LINE, MAT_SLIDE, MAT_TIMER } from './c64/sprite-mat';
 
 export const h2 = (n: number) => `$${(n & 0xff).toString(16).padStart(2, '0')}`;
 export const h4 = (n: number) => `$${(n & 0xffff).toString(16).padStart(4, '0')}`;
@@ -76,8 +77,37 @@ export const timerStart = (x: string): string[] => [
   L('ldx #$1e'), `${x}_timer_line:`, L('cpx $d012', 'line $11e'), L(`bne ${x}_timer_line`),
   L('inx'), ...wait(47), ...half(4), L('inx'), ...wait(33), ...half(2), L('inx'), ...wait(42), ...half(1), ...wait(TIMER_WAIT), L('lda #$11'), L('sta $dd0f'), L('rts'), '',
 ];
+/** An interrupt's steps as code (raster-time.ts), each as `one` writes it: a raster line's from the write that opens its
+ *  side; those alike under each other in a loop. */
+export function rasterCode<V>(part: RasterPart<V>, one: (s: RasterStep<V>) => string[]): string[] {
+  const groups: { line: number; code: string[] }[] = [{ line: -1, code: [] }], code: string[] = [];
+  for (const s of part.steps) {
+    if (s.op === 'off' || s.op === 'dec' || s.op === 'side') groups.push({ line: Math.floor(s.at / LINE), code: [] });
+    groups[groups.length - 1].code.push(...wait(s.wait), ...one(s));
+  }
+  for (let i = 0; i < groups.length;) {
+    const g = groups[i], same = g.code.join('\n');
+    let n = 1;
+    while (g.line >= 0 && groups[i + n]?.code.join('\n') === same) n++;
+    const no = g.line % 312;
+    if (g.line >= 0) code.push(`        // line ${no}${n > 1 ? ` to ${no + n - 1}` : ''}`);
+    code.push(...(n > 1 ? [`        .for (var line = ${no}; line < ${no + n}; line++) {`, ...g.code, '        }'] : g.code));
+    i += n;
+  }
+  return code;
+}
+/** a step that has to do with the side border alone (X has 38 columns' value of $d016, Y the one of 40); null: another */
+export function sideCode<V>(s: RasterStep<V>, d016: number): string[] | null {
+  if (s.op === 'off') return [L('stx $d016')];
+  if (s.op === 'dec') return [L('dec $d016')];
+  if (s.op === 'on') return [L('sty $d016')];
+  if (s.op === 'x38') return [L(`ldx #${h2(d016 & 0xf7)}`, '38 columns again')];
+  if (s.op === 'load') return [L(`lda #${h2(d016)}`, '40 columns, for the line above a bad line')];
+  // (STA with X takes five cycles always: the one more there has to be before the bad line stops the CPU)
+  return s.op === 'slow' ? [L(`sta $d016 - ${h2(d016 & 0xf7)},x`)] : null;
+}
 /** how late an interrupt came taken out: the timer read, and what it says is missing waited */
-export const latenessOut = (lead: number, base: number): string[] => [
+export const latenessOut = (lead: number, base: number, slide = MAT_SLIDE): string[] => [
   ...wait(lead), L('lda $dd06', `${MAT_TIMER} less the cycle of the line, to 55`), L('sec'), L(`sbc #${base}`), L('tax'),
-  ...Array.from({ length: MAT_SLIDE }, (_, k) => L(`lda $${(0x2ff - k).toString(16).padStart(4, '0')},x`)),
+  ...Array.from({ length: slide }, (_, k) => L(`lda $${(0x2ff - k).toString(16).padStart(4, '0')},x`)),
 ];

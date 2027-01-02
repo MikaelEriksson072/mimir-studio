@@ -68,6 +68,21 @@ function dataUrls(): Plugin {
   };
 }
 
+/**
+ * The workers' bundles made one at a time. Each has most of core in it, and Vite begins them all at once: with twelve of them
+ * that was more than the 4 GB Node has for itself ("JavaScript heap out of memory"). One after the other takes as long.
+ */
+let bundled: Promise<void> = Promise.resolve();
+function oneWorkerAtATime(): Plugin {
+  let done: () => void = () => undefined;
+  return {
+    name: 'mimir-one-worker-at-a-time',
+    async buildStart() { const before = bundled; bundled = new Promise(r => { done = r; }); await before; },
+    // (after an error too)
+    closeBundle() { done(); },
+  };
+}
+
 export default defineConfig({
   main: {
     // @mimir/core is TypeScript source in the workspace: bundle it into the main process; Brokkr packs in a worker
@@ -86,7 +101,7 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, 'src'),
     plugins: [react(), devCsp(), pyodideFiles(), dataUrls()],
-    worker: { format: 'es' },
+    worker: { format: 'es', plugins: () => [oneWorkerAtATime()] },
     // (an AudioWorklet's module is a file of its own however small: as a data: URL the page's CSP, script-src 'self',
     // would not let it load. The SID player's sound output, workers/sid-out.worklet.js)
     build: { assetsInlineLimit: file => (file.endsWith('.worklet.js') ? false : undefined), rollupOptions: { input: { index: resolve(__dirname, 'src/index.html') } } },

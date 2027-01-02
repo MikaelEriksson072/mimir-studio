@@ -67,6 +67,13 @@ the title bar, and it saves as one PDF.
   hands. A set is recorded as it was heard, to save as a `.wav`, and as scenes of the song. One SID or two, samples
   through the volume register, a MIDI keyboard whose wheels, knobs and pads do what you set them to, with what you turn
   recorded into the song beside the notes, and `.sid` files written and read, also other people's.
+- **Paint**, a drawing program for the C64's own pictures: bitmaps (hires, multicolour, interlace, FLI, AFLI and IFLI),
+  characters and sprites, in layers, with sprites over the picture and out in the border. It has the tools of a modern
+  paint program, each a key away or on a wheel under the pointer, with dithered gradients, mirrored strokes and
+  selections that move and turn. When a cell has no room for another colour nothing you drew is lost: Paint marks it and
+  has ways around it, such as sprites over the place. Pictures move, in frames on a timeline and with brushes that are
+  animated themselves. Your computer's pictures are converted into it, a palette of your own can be sent to a C64
+  Ultimate, and a picture leaves as its C64 file, as source, or as a program that shows it.
 - **A screen editor** for the C64's text screen: draw and type 40 × 25 characters with the character set and the 16
   colours. In an Assembler project the screen is source (`.byte` rows under a label, written back as you apply);
   while debugging it is the machine's own screen, written as you draw, and the colours the program changes with the

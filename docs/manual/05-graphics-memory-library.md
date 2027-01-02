@@ -179,7 +179,8 @@ In **Bitmaps** both pictures are offered; the one that fits **Multicolor** comes
 | **Image as shown here (.png)** | a PNG of the selection as it is drawn |
 | **Kick Assembler source, .byte rows (.asm)** | the bytes as source |
 
-**Add to library** keeps a copy of characters, sprites or a bitmap in the [library](#the-library).
+**Add to library** keeps a copy of characters, sprites or a bitmap in the [library](#the-library). **Open in Paint** opens a copy
+in [Paint](18-paint.md), to draw on; the program is not changed.
 
 ### Sprite colours
 
@@ -486,7 +487,8 @@ You can add the block at the cursor from several places:
 
 A picture of your computer's goes in as a C64 picture, as sprites or as characters from the Files window, with **Add to
 library** in [Convert picture](12-file-manager.md#keeping-it-in-the-library). Sprites and characters made there are kept as
-[one file with their colours](#pictures-of-characters-and-of-sprites).
+[one file with their colours](#pictures-of-characters-and-of-sprites). What you draw in [Paint](18-paint.md) goes in with **File →
+Add to library** there.
 
 Colour tables and sine tables have [more places to add them from](#colour-tables-and-sine-tables). SidTracker's songs and
 instruments are [added in SidTracker](#sidtrackers-songs-and-instruments).
@@ -576,6 +578,7 @@ The cards are newest first. Click a card to show it in detail beside the cards. 
 | **Debug from it**, **Open as a project** | (snapshots) see below |
 | **Open in SidTracker**, **Play** | (SidTracker's songs) opens the song, or plays it here |
 | **Put it in SidTracker's song**, **Move to folder** | (instruments) see [below](#sidtrackers-songs-and-instruments) |
+| **Open in Paint** | (sprites, characters and bitmaps) opens a copy to draw on. See [Paint](18-paint.md) |
 | **Insert in the source as a block…** | (Assembler projects) puts the item into your source as a block |
 | **Copy as source (to paste in the Assembler)** | (colour tables and tables) copies its lines |
 | **Show it beside the cards** | shows its details |

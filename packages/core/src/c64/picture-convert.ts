@@ -43,7 +43,8 @@ export type ConvMode = 'hires' | 'mc' | 'mci' | 'fli' | 'afli' | 'ifli';
 export type ConvFormat = 'koala' | 'ocp' | 'art' | 'doodle' | 'drl' | 'fli' | 'bml' | 'afl' | 'gun' | 'fp2';
 export type ConvDither = 'none' | 'floyd' | 'atkinson' | 'jarvis' | 'stucki' | 'sierra' | 'bayer2' | 'bayer4' | 'bayer8' | 'checker' | 'lines' | 'noise';
 export type ConvMetric = 'oklab' | 'lab' | 'yuv' | 'rgb';
-export type ConvPalette = 'pepto' | 'colodore';
+/** a palette of Mimir's, or one of the user's own (Paint, spec 10.12): # and its 16 colours, six hexadecimal digits each */
+export type ConvPalette = 'pepto' | 'colodore' | `#${string}`;
 export type ConvFit = 'fit' | 'fill' | 'stretch' | 'exact' | 'double';
 
 export interface ConvModeInfo { label: string; what: string; /** pixels two wide */ wide: boolean; /** two frames shown in turn */ frames: 1 | 2; /** the first three columns cannot be drawn */ bug: boolean }
@@ -121,10 +122,24 @@ const COLODORE: readonly (readonly [number, number, number])[] = [
   [0x00, 0x00, 0x00], [0xff, 0xff, 0xff], [0x81, 0x33, 0x38], [0x75, 0xce, 0xc8], [0x8e, 0x3c, 0x97], [0x56, 0xac, 0x4d], [0x2e, 0x2c, 0x9b], [0xed, 0xf1, 0x71],
   [0x8e, 0x50, 0x29], [0x55, 0x38, 0x00], [0xc4, 0x6c, 0x71], [0x4a, 0x4a, 0x4a], [0x7b, 0x7b, 0x7b], [0xa9, 0xff, 0x9f], [0x70, 0x6d, 0xeb], [0xb2, 0xb2, 0xb2],
 ];
-export const CONV_PALETTES: Record<ConvPalette, { label: string; rgb: readonly (readonly [number, number, number])[] }> = {
+/** the C64's 16 colours, each red, green and blue */
+export type Colors16 = readonly (readonly [number, number, number])[];
+export const CONV_PALETTES: Record<'pepto' | 'colodore', { label: string; rgb: Colors16 }> = {
   pepto: { label: 'Pepto (as Mimir and VICE show them)', rgb: C64_RGB },
   colodore: { label: 'Colodore', rgb: COLODORE },
 };
+const OWN = /^#[0-9a-f]{96}$/, owns = new Map<string, Colors16>();
+/** whether `v` names a palette: one of Mimir's, or 16 colours of somebody's own */
+export const isConvPalette = (v: unknown): v is ConvPalette => typeof v === 'string' && (Object.hasOwn(CONV_PALETTES, v) || OWN.test(v));
+/** the colours of a palette (one that is none: Pepto's) */
+export function convColors(p: ConvPalette): Colors16 {
+  if (p[0] !== '#') return CONV_PALETTES[p as 'pepto']?.rgb ?? C64_RGB;
+  let c = owns.get(p);
+  if (!c) { if (!OWN.test(p)) return C64_RGB; c = Array.from({ length: 16 }, (_, i) => [0, 2, 4].map(k => parseInt(p.slice(1 + i * 6 + k, 3 + i * 6 + k), 16)) as unknown as readonly [number, number, number]); owns.set(p, c); }
+  return c;
+}
+/** 16 colours as the name of a palette */
+export const ownPalette = (rgb: Colors16): ConvPalette => `#${Array.from({ length: 16 }, (_, i) => [0, 1, 2].map(k => Math.max(0, Math.min(255, Math.round(rgb[i]?.[k] ?? 0))).toString(16).padStart(2, '0')).join('')).join('')}`;
 
 /** a part of a picture, in its pixels: from column x and row y on, w × h of them */
 export interface ConvArea { x: number; y: number; w: number; h: number }
@@ -390,7 +405,7 @@ export interface Ctx {
   allowed: number[];
 }
 export function ctxOf(o: ConvBase): Ctx {
-  const rgb = CONV_PALETTES[o.palette]?.rgb ?? C64_RGB, space = spaceOf(o.metric, o.luma);
+  const rgb = convColors(o.palette), space = spaceOf(o.metric, o.luma);
   const L = new Float32Array(48), P = new Float32Array(48), D = new Float32Array(256), M = new Float32Array(256 * (STEPS + 1) * 3);
   for (let c = 0; c < 16; c++) { for (let k = 0; k < 3; k++) L[c * 3 + k] = LIN[rgb[c][k]]; space(L[c * 3], L[c * 3 + 1], L[c * 3 + 2], P, c * 3); }
   for (let a = 0; a < 16; a++) for (let b = 0; b < 16; b++) {
@@ -703,13 +718,14 @@ export function frameOf(mode: ConvMode, s: Solved, idx: Uint8Array): Frame {
 /** What the C64 shows of a frame: the colour of each of its 320 × 200 pixels. `shift`: the frame is drawn so many
  *  pixels to the right ($d016), the background in the columns it leaves. In the FLI modes' first three columns the
  *  VIC-II reads $ff for the screen: light grey whatever the bitmap has, but the background where a multicolour
- *  bitmap has %00; and the last three lines have the colours of the 197th. */
+ *  bitmap has %00 (not on the first line, whose bad line is one that comes by itself and in time); and the last three
+ *  lines have the colours of the 197th. */
 function shown(mode: ConvMode, f: Frame, one: number, shift = 0, bgs?: Uint8Array): Uint8Array {
   const out = new Uint8Array(N), wide = CONV_MODES[mode].wide, first = firstCol(mode), eight = f.screens.length === 8;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const sx = x - shift, bg = bgs ? bgs[Math.min(y, 196)] & 15 : one;
     if (sx < 0) { out[y * W + x] = bg; continue; }
-    const cell = (y >> 3) * COLS + (sx >> 3), byte = f.bitmap[cell * 8 + (y & 7)], bug = (sx >> 3) < first;
+    const cell = (y >> 3) * COLS + (sx >> 3), byte = f.bitmap[cell * 8 + (y & 7)], bug = y > 0 && (sx >> 3) < first;
     const scr = bug ? 0xff : f.screens[eight ? (y > 196 ? 4 : y & 7) : 0][cell];
     if (wide) { const v = (byte >> (~sx & 6)) & 3; out[y * W + x] = v === 0 ? bg : v === 1 ? scr >> 4 : v === 2 ? scr & 15 : bug ? 15 : f.color[cell]; }
     else out[y * W + x] = (byte >> (~sx & 7)) & 1 ? scr >> 4 : scr & 15;
@@ -726,7 +742,7 @@ export function convFrames(p: ConvPicture): Uint8Array[] {
 
 /** The picture as the C64 shows it, 320 × 200: two frames shown in turn are the mean of their light. */
 export function convRgba(p: ConvPicture, palette: ConvPalette = 'pepto'): Rgba {
-  const rgb = CONV_PALETTES[palette]?.rgb ?? C64_RGB, [a, b] = convFrames(p), data = new Uint8ClampedArray(N * 4);
+  const rgb = convColors(palette), [a, b] = convFrames(p), data = new Uint8ClampedArray(N * 4);
   for (let i = 0; i < N; i++) {
     const ca = rgb[a[i]], cb = b ? rgb[b[i]] : ca;
     for (let k = 0; k < 3; k++) data[i * 4 + k] = ca === cb ? ca[k] : Math.round(enc((LIN[ca[k]] + LIN[cb[k]]) / 2) * 255);
@@ -871,12 +887,13 @@ export function convFile(p: ConvPicture, format: ConvFormat): Uint8Array {
   switch (format) {
     case 'drl': put(p.color, 0); put(p.screens[0], 0x400); put(p.bitmap, 0x800); body[0x2740] = bg; body[0x2742] = 1; put(p.bitmap2!, 0x2800); break;
     case 'fli': put(p.color, 0); screens(p.screens, 0x400); put(p.bitmap, 0x2400); break;
-    case 'bml': body.fill(bg, 0, 0x100); put(p.color, 0x100); screens(p.screens, 0x500); put(p.bitmap, 0x2500); break;
+    case 'bml': body.fill(bg, 0, 0x100); if (p.bgs) put(p.bgs.subarray(0, 197), 0); put(p.color, 0x100); screens(p.screens, 0x500); put(p.bitmap, 0x2500); break;
     case 'afl': screens(p.screens, 0); put(p.bitmap, 0x2000); break;
     case 'gun':
       screens(p.screens, 0); text('GUNPAINT (JZ)   ', 0x3e8); put(p.bitmap, 0x2000);
       // (the background of each raster line: 177 after the first bitmap, 20 after the second frame's first screen)
       body.fill(bg, 0x3f4f, 0x4000); put(p.color, 0x4000); screens(p.screens2!, 0x4400); body.fill(bg, 0x47e8, 0x47fc); put(p.bitmap2!, 0x6400);
+      if (p.bgs) { put(p.bgs.subarray(0, 177), 0x3f4f); put(p.bgs.subarray(177, 197), 0x47e8); }
       break;
     case 'fp2': text('FUNPAINT (MT) ', 0); screens(p.screens, 0x10); put(p.bitmap, 0x2010); put(p.color, 0x4010); screens(p.screens2!, 0x43f8); put(p.bitmap2!, 0x63f8); break;
   }

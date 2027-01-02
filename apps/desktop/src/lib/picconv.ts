@@ -2,7 +2,7 @@
  * C64 picture, sprites, characters), what that is written as, and how each was last set (kept in localStorage,
  * kr.files.convert). */
 import {
-  BORDER_DEFAULTS, BORDERED, borderFrame, borderMode, borderMoved, borderPlace, borderRoom, borderShape, borderZones, CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_ROWS, charFrame, charOptions, CONV_DEFAULTS, CONV_DITHERS, CONV_FITS, CONV_FORMATS, CONV_METRICS, CONV_MODES, CONV_PALETTES, convArea, convFileName, decodePicture, MAT_LINE, matFrame, matMaxCols, matMaxRows,
+  BORDER_DEFAULTS, BORDERED, borderFrame, borderMode, borderMoved, borderPlace, borderRoom, borderShape, borderZones, CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_ROWS, charFrame, charOptions, CONV_DEFAULTS, CONV_DITHERS, CONV_FITS, CONV_FORMATS, CONV_METRICS, CONV_MODES, convArea, convFileName, decodePicture, isConvPalette, MAT_LINE, matFrame, matMaxCols, matMaxRows,
   matShape, matSize, PC_PICTURE_SIDE, placed, screenFrame, SPRITE_DEFAULTS, spriteOptions, wholeMoved, wholePlace, wholeZone, type BorderAsk, type BorderMove, type BorderOptions, type BorderShape, type BorderZone, type ConvPlace, type CharOptions, type ConvArea, type ConvBase, type ConvFit, type ConvFormat, type ConvFrame, type ConvOptions, type Rgba, type SpriteOptions,
 } from '@mimir/core';
 import { CHAR_OUTS, SPRITE_OUTS, type CharOut, type ConvOut, type SpriteOut } from './convouts';
@@ -138,7 +138,7 @@ const rec = (v: unknown): Raw => (v && typeof v === 'object' ? v as Raw : {});
 export function toneOf(raw: unknown): ConvTone {
   const o = rec(raw), d = CONV_DEFAULTS;
   return {
-    metric: oneOf(o.metric, CONV_METRICS.map(f => f.value), d.metric), palette: oneOf(o.palette, Object.keys(CONV_PALETTES) as ConvTone['palette'][], d.palette),
+    metric: oneOf(o.metric, CONV_METRICS.map(f => f.value), d.metric), palette: isConvPalette(o.palette) ? o.palette : d.palette,
     brightness: within(o.brightness, -1, 1, 0), contrast: within(o.contrast, -1, 1, 0), saturation: within(o.saturation, -1, 1, 0),
     gamma: within(o.gamma, 0.4, 2.5, 1), sharpen: within(o.sharpen, 0, 1, 0), smooth: within(o.smooth, 0, 1, 0), levels: o.levels === true,
   };
@@ -203,11 +203,12 @@ export function convPrefsOf(raw: unknown): ConvPrefs {
 }
 export const CONV_PREFS: ConvPrefs = convPrefsOf(null);
 
-export function keptConvPrefs(): ConvPrefs {
-  try { return convPrefsOf(JSON.parse(localStorage.getItem(KEY) ?? 'null')); } catch { return convPrefsOf(null); }
+/** (`key`: another window's own, which begins as the file manager's is) */
+export function keptConvPrefs(key = KEY): ConvPrefs {
+  try { return convPrefsOf(JSON.parse(localStorage.getItem(key) ?? localStorage.getItem(KEY) ?? 'null')); } catch { return convPrefsOf(null); }
 }
-export function keepConvPrefs(p: ConvPrefs): void {
-  try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* not kept */ }
+export function keepConvPrefs(p: ConvPrefs, key = KEY): void {
+  try { localStorage.setItem(key, JSON.stringify(p)); } catch { /* not kept */ }
 }
 
 /** a colour of the picture that is see-through, as red, green and blue */

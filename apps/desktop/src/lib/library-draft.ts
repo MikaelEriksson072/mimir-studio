@@ -2,8 +2,8 @@
  * charset, a bitmap with the memory its colours are looked for in. Add to library's dialog starts from it, and so does
  * the MCP tool library_add (lib/mcp-library.ts), so both add the same files. Pure, so the tests share it. */
 import {
-  charsetFile, lohiWords, looksLikeColours, asmBlockMarks, asmLineSpans, asmLabel, asmTypeTarget, commentLabelAt, findBlock, findPictureColors, flatColors, h4, musicSidFile, picture, spaceAddr, spriteFile,
-  type Addr, type AsmScriptBlock, type AsmCheck, type AsmDataAs, type AsmTypeTarget, type ScriptLang, type AnalysisResult, type Block, type C64Picture, type LibraryColors, type LibraryDigi, type LibraryKind, type LibrarySource, type MusicPlayData, type PictureColorsAt, type PictureFormat, type RenderResult,
+  charsetFile, lohiWords, looksLikeColours, asmBlockMarks, asmLineSpans, asmLabel, asmTypeTarget, commentLabelAt, findBlock, findPictureColors, flatColors, h4, musicSidFile, picture, pictureData, spaceAddr, spriteFile,
+  type Addr, type AsmScriptBlock, type AsmCheck, type AsmDataAs, type AsmTypeTarget, type ScriptLang, type AnalysisResult, type Block, type C64Picture, type LibraryColors, type LibraryDigi, type LibraryItem, type LibraryKind, type LibrarySource, type MusicPlayData, type PictureColorsAt, type PictureFormat, type RenderResult,
 } from '@mimir/core';
 import { blockMc, spritePairColors } from './gfxlines';
 import { libraryKindOf, libraryTableKindOf } from './library';
@@ -109,6 +109,19 @@ export interface PictureSet extends LibraryColors { mc: boolean; screen: Addr | 
 export function draftPicture(p: PictureDraft, s: PictureSet): C64Picture {
   const flat = flatColors(s.mc, s), col = s.mc ? s.color : null;
   return picture({ mc: s.mc, bitmap: p.bitmap, screen: s.screen != null ? p.mem.subarray(s.screen, s.screen + 1000) : flat.screen, color: col != null ? p.mem.subarray(col, col + 1000) : flat.color, bg: s.bg });
+}
+
+/** what the Graphics tab gives of a selection, as bytes of the analysis; `g`: an address of the bank it shows as the analysis has it */
+export const gfxDraft = (g: (a: Addr) => Addr, r: { start: Addr; end: Addr }, kind: DraftGfx['kind'], mc: boolean, colors: LibraryColors, bitmap?: Uint8Array, mem?: NonNullable<DraftGfx['colorMem']>): DraftGfx => ({
+  start: g(r.start), end: g(r.end), kind, mc, colors: { ...colors }, ...(bitmap ? { bitmap } : {}), ...(mem ? { colorMem: { screen: mem.screen != null ? g(mem.screen) : null, color: mem.color != null ? g(mem.color) : null } } : {}),
+});
+/** a draft as Paint opens it (spec 10.12): a bitmap in the colours the dialog begins with (null: it is no picture) */
+export function draftThing(d: LibraryDraft): Pick<LibraryItem, 'kind' | 'name' | 'data' | 'mc' | 'colors'> | null {
+  if (d.kind !== 'bitmaps' && d.kind !== 'chars' && d.kind !== 'sprites') return null;
+  const mc = !!d.mc, c = d.colors ?? { bg: 0, fg: 1, mc1: 11, mc2: 12 };
+  if (!d.pic) return { kind: d.kind, name: d.name, data: d.data, mc, colors: c };
+  const f = d.pic.find(mc);
+  return { kind: d.kind, name: d.name, data: pictureData(draftPicture(d.pic, { ...c, mc, screen: f.screen, color: f.color, bg: f.bg ?? c.bg })), mc };
 }
 
 /** the draft of a table: its bytes from the program or the machine (`show`), what it is taken as when nothing says it

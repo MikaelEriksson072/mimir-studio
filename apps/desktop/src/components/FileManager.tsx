@@ -29,18 +29,18 @@
  * With the cursor on a picture (clicked, or come to with the arrow keys) the picture is shown small in a corner of the
  * side: this computer's, a C64's and Mimir's own (FilePreview.tsx). */
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react';
-import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, dirArtDrawn, fileOwnName, filePackedName, fileUnpackedName, isPcPicture, PC_PICTURE_EXT, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
+import { C64_PACKED, C64_UNPACKED, c64PackedName, c64UnpackedName, CONTAINER_KINDS, dirArtDrawn, fileOwnName, filePackedName, fileUnpackedName, isPcPicture, maybePicture, paintTakes, PC64_HEADER, PC_PICTURE_EXT, ultimateDiskType, ultimateFileKind, ultimateTitle, type FilesLook, type PackEffort, type PackFormat, type UltimateFound } from '@mimir/core';
 import type { FmEntry, FmListing, FmNewKind, FmPlace, FmProgress, FmReport, FmRequest, FmResult, FmStart } from '../../shared/ipc';
 import { FAV_LABEL_MAX, FAVS_MAX, cleanPlace, favAt, favMove, favsOf, favToggle, favWhere, placePath, samePlace, type FmFav } from '../lib/fmfavs';
 import { Icon } from '../lib/icons';
-import { mimirOpenKind, mimirOpenText, type MimirOpenFile } from '../lib/openkind';
+import { mimirOpenKind, mimirOpenText, type MimirOpenFile, type MimirOpenKind } from '../lib/openkind';
 import type { ContextMenuState, MenuItem, ToastKind } from '../lib/types';
 import { ultimateAsk, ultimateDo, ultimateDriveSaid, ultimateMountDisk, ultimateName, useUltimate } from '../lib/ultimate';
 import { cx, errorText } from '../lib/util';
 import { ContextMenu } from './ContextMenu';
 import { DirArt } from './DirArt';
 import { RowPreview } from './FilePreview';
-import { PictureConvert } from './PictureConvert';
+import { PictureConvert, type PictureConvertProps } from './PictureConvert';
 import { PetsciiName, useCharRom } from './PetsciiName';
 
 type Toast = (msg: string, kind?: ToastKind) => void;
@@ -54,6 +54,8 @@ export interface FileManagerProps {
   /** files opened in Mimir by what each is (Open in Mimir): a program analysed, a disk or a tape put in, a source in the
    *  Assembler, a project file opened */
   onOpen: (files: MimirOpenFile[]) => void;
+  /** what Convert makes opened in Paint (spec 10.12); true: it is there, and this window is done with (missing: not here) */
+  onMade?: NonNullable<PictureConvertProps['toPaint']>;
   /** the C64 Ultimate window (its address, its password) */
   onUltimate: () => void;
   onClose: () => void;
@@ -99,9 +101,11 @@ const FORMATS: { value: PackFormat; label: string }[] = [
 const EFFORTS: { value: PackEffort; label: string }[] = [
   { value: 'fast', label: 'Fast' }, { value: 'normal', label: 'Normal' }, { value: 'max', label: 'Max: much slower to pack, a little smaller' },
 ];
-/** a program a Pack or an Unpack takes: a PRG in a disk image or a tape, a .prg or a PC64 .p00 file in a folder */
 /** a picture of this computer's that Convert picture takes (spec 13.5w): a file of a folder, by its name */
 const isPicture = (e: FmEntry): boolean => e.kind === 'file' && !e.holds && isPcPicture(e.name);
+/** one that Paint opens (spec 10.12): a picture of a C64's or of this computer's by its name, or a program as long as one is */
+const inPaint = (e: FmEntry): boolean => (e.kind === 'c64' ? e.type === 'PRG' && e.readable !== false && maybePicture(e.blocks) : e.kind === 'file' && !e.holds && (!!paintTakes(e.name) || (/\.(prg|p00)$/i.test(e.name) && e.size != null && maybePicture(Math.ceil((e.size - (/\.p00$/i.test(e.name) ? PC64_HEADER : 0)) / 254)))));
+/** a program a Pack or an Unpack takes: a PRG in a disk image or a tape, a .prg or a PC64 .p00 file in a folder */
 const isProgram = (e: FmEntry): boolean => (e.kind === 'c64' ? e.type === 'PRG' && !e.sub && e.readable !== false : e.kind === 'file' && /\.(prg|p\d\d)$/i.test(e.name));
 /** an address as typed: $080d or 0x080d in hex, 2061 as a SYS has it; null: none; NaN: not one */
 export function fmAddress(text: string): number | null {
@@ -191,7 +195,7 @@ function shownOf(p: Pane): FmEntry[] {
   return [...list].sort((a, b) => Number(b.kind === 'dir') - Number(a.kind === 'dir') || cmp(a, b));
 }
 
-export function FileManager({ host, password, onAddress, toast, onOpen, onUltimate, onClose, start, onStart, pictures }: FileManagerProps) {
+export function FileManager({ host, password, onAddress, toast, onOpen, onMade, onUltimate, onClose, start, onStart, pictures }: FileManagerProps) {
   const [panes, setPanes] = useState<[Pane, Pane]>(() => {
     const k = kept();
     const two: [Pane, Pane] = [emptyPane(k?.places[0] ?? { dev: host.trim() ? 'ult' : 'pc', path: host.trim() ? '/' : '' }), emptyPane(k?.places[1] ?? { dev: 'pc', path: '' })];
@@ -313,7 +317,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     if (isPicture(e)) { askConvert([e], i); return; }
     // (a program, a source or a .sid: opened in Mimir as Open in Mimir opens it; anything else is said by Info)
     const k = mimirOpenKind(e);
-    if ((e.kind === 'c64' && e.type === 'PRG' && e.readable !== false) || (e.kind === 'file' && (/\.(prg|p00|crt|vsf)$/i.test(e.name) || k.mode === 'source' || k.mode === 'tracker' || (k.mode === 'analyse' && k.as === 'sid')))) { void openInMimir([e], i); return; }
+    if ((e.kind === 'c64' && e.type === 'PRG' && e.readable !== false) || (e.kind === 'file' && (/\.(prg|p00|crt|vsf)$/i.test(e.name) || k.mode === 'source' || k.mode === 'tracker' || k.mode === 'paint' || (k.mode === 'analyse' && k.as === 'sid')))) { void openInMimir([e], i); return; }
     info(e, i);
   };
   const join = (p: FmPlace, name: string): string => (p.dev === 'ult' ? `${p.path.replace(/\/+$/, '')}/${name}` : `${p.path.replace(/[\\/]+$/, '')}${p.path.includes('/') && !p.path.includes('\\') ? '/' : '\\'}${name}`);
@@ -547,13 +551,15 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
   };
   /** the files opened in Mimir as what they are (lib/openkind.ts): read, with their path on this computer; what Mimir
    *  does not open is not read, and when that is all of them it is said here and the window stays */
-  const openInMimir = async (list: FmEntry[], i: 0 | 1 = active) => {
+  const openInMimir = async (list: FmEntry[], i: 0 | 1 = active, paint = false) => {
     const files = list.filter(e => e.kind !== 'dir');
     if (!files.length) { toast('Put the cursor on a file to open in Mimir', 'info'); return; }
-    if (files.length > 16) { toast('16 files at most are opened at once', 'warn'); return; }
+    // (in Paint each of them is a frame of an animation)
+    const most = paint ? 200 : 16;
+    if (files.length > most) { toast(`${most} files at most are opened at once`, 'warn'); return; }
     const p = live.current[i].place, out: MimirOpenFile[] = [];
     for (const e of files) {
-      const kind = mimirOpenKind(e);
+      const kind: MimirOpenKind = paint ? { mode: 'paint', as: isPicture(e) ? 'convert' : 'picture' } : mimirOpenKind(e);
       if (kind.mode === 'none') { out.push({ name: e.name, bytes: new Uint8Array(0), kind, path: null }); continue; }
       // (a program of a .d64 or a .g64 comes with its disk, which is mounted with it as the Explorer's Open has it)
       const f = await read(i, e, e.kind === 'c64' && kind.mode === 'analyse');
@@ -683,6 +689,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
     const items: MenuItem[] = [{ header: n > 1 ? `${n} marked` : e.name }];
     if (e.kind === 'dir' || e.holds || e.sub) items.push({ label: 'Go into it', key: 'Enter', icon: 'folder', run: () => enter(i, e) });
     if (files.length) items.push({ label: `Open in Mimir${many}`, icon: 'doc', run: () => void openInMimir(files, i) });
+    if (files.length && files.every(inPaint)) items.push({ label: `Open in Paint${many}`, icon: 'brush', run: () => void openInMimir(files, i, true) });
     if (of.some(isPicture)) items.push({ label: `Convert picture${many}…`, key: 'Alt+F6', icon: 'image', run: () => askConvert(of, i) });
     items.push({ sep: true },
       { label: `Copy to the other side${many}`, key: 'F5', run: () => void copy(false, i, ids) },
@@ -916,6 +923,7 @@ export function FileManager({ host, password, onAddress, toast, onOpen, onUltima
           <DirArt at={art.at} name={art.name} toast={toast} onClose={(changed) => { setArt(null); if (changed) { void reload(0); void reload(1); } }} />
         ) : conv ? (
           <PictureConvert list={conv.list} here={conv.here} other={conv.other} otherInside={conv.otherInside} toast={toast}
+            toPaint={onMade && (async (as, list) => { const there = await onMade(as, list); if (there) onClose(); return there; })}
             read={async (id) => { const r = await ask({ op: 'read', at: live.current[conv.from].place, id }); if (!r.ok) { toast(r.error, 'err'); return null; } return r.bytes ?? null; }}
             put={(to, name, bytes, over) => ask({ op: 'put', at: live.current[to === 'here' ? conv.from : conv.from === 0 ? 1 : 0].place, name, bytes, over })}
             onClose={(made) => {

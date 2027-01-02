@@ -4,7 +4,7 @@
  * the picture itself is drawn over the screen, with the border drawn over it: closed, as its colour; opened, a shade of
  * it. What a C64 makes of it is shown as soon as it is converted. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject, type PointerEvent, type RefObject } from 'react';
-import { BORDERED, borderOpen, CONV_PALETTES, zoneHigh, type BorderMove, type BorderZone } from '@mimir/core';
+import { BORDERED, borderOpen, convColors, zoneHigh, type BorderMove, type BorderZone } from '@mimir/core';
 import { movedTo, MOVE_SIZES, openOf, overPlace, overStep, type OverJob } from '../lib/picconv';
 
 const { width: W, height: H, left: LEFT, top: TOP } = BORDERED;
@@ -13,7 +13,7 @@ const sized = (v: number) => Math.min(MOVE_SIZES[1], Math.max(MOVE_SIZES[0], Mat
 
 /** the picture itself over the screen, lying as `m` says, and the border over it */
 function drawOver(ctx: CanvasRenderingContext2D, bmp: ImageBitmap, j: OverJob, m: BorderMove): void {
-  const o = openOf(j), p = overPlace(j, bmp, m), shut = CONV_PALETTES[j.opts.palette].rgb[o.border];
+  const o = openOf(j), p = overPlace(j, bmp, m), shut = convColors(j.opts.palette)[o.border];
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bmp, p.sx, p.sy, p.sw, p.sh, p.dx, p.dy, p.dw, p.dh);

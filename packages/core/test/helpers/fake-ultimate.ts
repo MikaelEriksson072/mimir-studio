@@ -52,6 +52,8 @@ export interface FakeUltimate {
   /** a reset ends at READY (the cursor blinking); false: a cartridge's own screen, the cursor never comes */
   comesToReady: boolean;
   config: Record<string, Record<string, string | number>>;
+  /** its settings as they were saved last (configs:save_to_flash); null: not since it was turned on */
+  flash: Record<string, Record<string, string | number>> | null;
   /** where each data stream is sent (`ip` or `ip:port`, as it was asked for); null: not started. A started video
    *  stream sends a frame every 20 ms: the border in $D020's colour around a screen (320 × 200 from pixel 32, line 36)
    *  in $D021's; the audio stream a 440 Hz tone */
@@ -94,7 +96,7 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
     },
     paused: false, ran: null, resets: 0, menu: false, off: false, typed: [], takesKeys: true, comesToReady: true,
     streams: { video: null, audio: null }, framesSent: 0, silent: false, noCable: false, held: { keys: [], joy: [[], []] }, taps: [], noInput: false, readMost: 0, fileAt: null,
-    config: { 'Drive A Settings': { Drive: 'Enabled', 'Drive Type': '1541', 'Drive Bus ID': 8 }, 'Audio Mixer': { 'Vol UltiSid 1': '0 dB' } },
+    config: { 'Drive A Settings': { Drive: 'Enabled', 'Drive Type': '1541', 'Drive Bus ID': 8 }, 'Audio Mixer': { 'Vol UltiSid 1': '0 dB' } }, flash: null,
     close: async () => undefined,
   };
 
@@ -206,6 +208,7 @@ export async function fakeUltimate(o: FakeUltimateOptions = {}): Promise<FakeUlt
     }
 
     if (is('GET', 'configs')) return ok(res, { categories: Object.keys(u.config) });
+    if (is('PUT', 'configs:save_to_flash')) { u.flash = structuredClone(u.config); return ok(res); }
     const cfg = /^configs\/([^/]+)(?:\/(.+))?$/.exec(route);
     if (cfg) {
       const cat = u.config[cfg[1]];

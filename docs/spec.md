@@ -121,9 +121,10 @@ Fyra designprinciper bär hela arkitekturen:
 - Strikt CSP i renderern: inga fjärrskript; Monaco och typsnitt paketeras lokalt.
 - IPC-kanaler är en uttömmande allowlist (se 13.4). Sökvägar normaliseras och begränsas till användarvalda projektmappar; körbara filer (`java`, `x64sc`) anges explicit i inställningarna och startas med argumentlista, aldrig via shell-strängar.
 - Projektfiler är JSON med schema-validering (zod) vid inläsning.
-- Av webbsidans behörigheter har bara appens egen sida två: att skriva till urklipp och att höra MIDI-klaviaturer
-  (SidTracker, 10.10). Chromium frågar efter MIDI med systemmeddelanden (`midiSysex`) också när sidan bara vill ha
-  MIDI, så båda tillåts; sidan ber om MIDI utan dem och får inga. Kamera, plats, notiser och allt annat nekas.
+- Av webbsidans behörigheter har bara appens egen sida tre: att skriva till urklipp, att läsa det (Paint, 10.12: en bild
+  som kopierats i ett annat program klistras in, och läses bara då) och att höra MIDI-klaviaturer (SidTracker, 10.10).
+  Chromium frågar efter MIDI med systemmeddelanden (`midiSysex`) också när sidan bara vill ha MIDI, så båda tillåts; sidan
+  ber om MIDI utan dem och får inga. Kamera, plats, notiser och allt annat nekas.
 - **MCP-servern** (13.11) är det enda i appen som lyssnar på en port, och bara när den är påslagen i
   inställningarna (av som appen kommer). Den binder `127.0.0.1` (inget på nätverket når den), tar bara emot
   sökvägen `/mcp`, avvisar en `Host` eller `Origin` som inte är den här datorns (403: en webbsida i en webbläsare
@@ -207,7 +208,10 @@ mimir-studio/
 │     ├─ store/tracker.ts, lib/tracker-*.ts   SidTracker: låten och dess steg, tangenterna, MIDI, det som vrids, inspelningen, den hållna låten, filerna, det som ritas (10.10)
 │     ├─ components/LibraryTracker.tsx, lib/tracker-library.ts   SidTracker i biblioteket: låtarna, instrumenten i sina mappar, hörda med ett tryck; markerade instrument till biblioteket (10.6)
 │     ├─ lib/mcp-tracker.ts        SidTrackers MCP-verktyg i fönstret: låten ändrad, spelad, mätt och dess filer (13.11)
-│     ├─ components/TabSound.tsx, lib/tab-keys.ts   flikens tecken att SidTracker spelar, med Stop, och tangenterna som är trackerns var fokus än står (10.10)
+│     ├─ components/TabSound.tsx, lib/tab-keys.ts   flikens tecken att SidTracker spelar, med Stop, och tangenterna som är trackerns (och Paints) var fokus än står (10.10)
+│     ├─ components/paint/                Paint: fliken, rityta, verktyg, färger, lager, penslar, tidslinje, paletten, Adjust, effekterna, export (10.12)
+│     ├─ store/paint.ts, lib/paint-*.ts   Paint: bilden och dess steg, kommandona och tangenterna, pekaren, verktygen, det som flyter, det som syns, filerna, det som hålls (10.12)
+│     ├─ workers/paint.worker.ts   Paint: det som tar längre tid än en bildruta av skärmen, vid sidan av fönstret (10.12)
 │     ├─ workers/{tracker, tracker-files}.worker.ts   SidTracker: ljudet och inspelningen av det, och export och import vid sidan av fönstret (10.10)
 │     ├─ store/asmlink.ts          Assembler-projektet i projektfönstret: programmet till vyerna, visa en rad, Run (10.7)
 │     ├─ components/{CodeLibView, CodeLibDialog, CodeLibExportDialog}.tsx, store/codelib.ts   makro- och kodbiblioteken: vyn, dialogen och exporten (10.8)
@@ -239,6 +243,10 @@ mimir-studio/
 │  ├─ src/screen-doc.ts            skärmeditorn: en textskärm som dokument, verktygen, stegen, källkoden, en skärm i källan och i en debuggad maskin (10.9)
 │  ├─ src/tracker/                 SidTracker: låten, motorn, ljudet, 6510-spelaren, export och import av .sid, tagningarna, de färdiga ljuden (10.10)
 │  ├─ src/mcp-tracker.ts, mcp-tracker-form.ts   SidTrackers MCP-verktyg: vad en klient ber om blir en låt; noterna och instrumenten som text (13.11)
+│  ├─ src/paint/                   Paint: dokumentet, C64:ans gränser cell för cell, verktygen, markeringen, penslarna, effekterna, paletterna, filerna, programmet som visar bilden (10.12)
+│  ├─ src/c64/raster-time.ts       skrivningar lagda på sina cykler, för program som går med strålen (10.12, 13.5w)
+│  ├─ src/c64/inflate.ts           det deflate packat, uppackat: Paints filer (10.12)
+│  ├─ src/node/ultimate-palette.ts en palett till C64 Ultimate: filen över FTP, inställningen över REST (10.12)
 │  ├─ src/library-import.ts        bibliotekets Import: vilka sorter en fil kan vara, och filen som biblioteket har den (10.6)
 │  ├─ src/library-tables.ts        bibliotekets färgtabeller och tabeller: ramarna, värdena, som block och som rader i en källa (10.6)
 │  ├─ src/code-library.ts          makro- och kodbiblioteken: filformatet, makrona i en kod, kod gjord till makro, anropen, bokstavsgrupperna, sökningen (10.8)
@@ -2934,7 +2942,7 @@ out here*, *Remove the runs*, ångra och Sindris körning ur paletten; Unpack so
 | Minneskonfiguration / VIC-bank | högerklick → *Memory banking* (rubrikerna *Memory configuration ($01)* och *VIC bank*), inspektorn för kodblock | Koden i markeringen (eller från raden till blockets slut) körs med det valda `$01`-värdet eller den valda banken (8.7b); *Detected* tar bort valet |
 | Kopiera rader | `Ctrl+C` i listningen, högerklick → *Copy N selected lines* / *Copy line*, kommandopaletten | Markeringens rader som källkoden skriver dem, i ordning och med indrag: instruktioner och data, etiketter och kommentarsrader inuti den, och rubriken på ett block som markeringen täcker helt. Ett ihopfällt block i markeringen följer med helt. Utan markering kopieras raden vid markören. Text som markerats med musen någon annanstans (loggen, inspektorn) kopieras som vanligt |
 | Ångra / gör om | `Ctrl+Z` / `Ctrl+Y` | Hela projektet; senaste åtgärden visas i tooltip |
-| Kommandopalett | `Ctrl+Shift+P`, `F1` | Alla kommandon sökbara. På fliken *SidTracker* spelar `F1` låten, och paletten är bara `Ctrl+Shift+P` (10.10) |
+| Kommandopalett | `Ctrl+Shift+P`, `F1` | Alla kommandon sökbara. På fliken *SidTracker* spelar `F1` låten (10.10) och på *Paint* visar den Paints tangenter (10.12): där är paletten bara `Ctrl+Shift+P` |
 | Verifiera / bygg och kör | `F7` / `F5` | Round-trip / KickAss + Mimirs C64 (eller VICE, valt i menyn vid *Build & Run*, 13.2) |
 | Bygg och kör i en debugger | `Shift+F5` | KickAss + Retro Debugger eller C64 Debugger, startat som i VICE (13.2b) |
 | Brytpunkt för debuggern på raden | `F8` | sätts eller tas bort på en instruktionsrad (13.2b) |
@@ -4621,11 +4629,11 @@ $06, $08` i `.asm`-filen efter en körning.
 - **Användarmanualen** (`docs/manual`, `lib/manual.ts`, `lib/manual-docs.ts`, `components/Manual.tsx`,
   2026-12-16; användaren: "skapa en omfattande användarmanual, delad i dom olika delarna. Med förklarande bilder,
   skripts behöver du inte gå in på detaljerna efter som den redan har en manual. Precis som skripts skall du kunna spara
-  ut den som en pdf."): manualen för hela Mimir, på engelska som guiden och appen, i **17 delar**, en fil var
+  ut den som en pdf."): manualen för hela Mimir, på engelska som guiden och appen, i **18 delar**, en fil var
   (`NN-namn.md`, i nummerordning; `README.md` är innehållet på GitHub): att komma igång, att öppna program, diskar och
   band, listningen, panelerna, grafik/minne/musik/biblioteket, packa upp och packa, export och bygge, debuggern,
   fusk, Assemblern, skärmeditorn, filhanteraren, C64 Ultimate, skript (en översikt med länkar in i skriptguiden),
-  tangenterna, AI-klienter och SidTracker. Delarna har **bilder av appen** med numrerade markeringar och en lista under varje bild med en rad per
+  tangenterna, AI-klienter, SidTracker och Paint. Delarna har **bilder av appen** med numrerade markeringar och en lista under varje bild med en rad per
   markering; bildtexten är bildens alt-text.
   - **I appen**: knappen **?** (*User manual*) i titelraden, i båda lägena, och *Open the user manual* i paletten
     öppnar manualen som en flik (`manual`) bredvid koden, som guidens flik: innehållet till vänster (delarna numrerade,
@@ -5122,7 +5130,7 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   (`libraryImportKinds`, `libraryImport`), i appen `lib/library-import.ts` och `components/LibraryImport.tsx`.
   Spellistor importeras inte.
 - **Titta och lyssna.** Biblioteket visas i fliken *Library*, som alltid står i flikraden: efter den genererade
-  källkodens flik (i ett Assembler-projekt efter *Git*), före *SidTracker* (10.10) och flikarna som bara står där medan
+  källkodens flik (i ett Assembler-projekt efter *Git*), före *SidTracker* (10.10), *Paint* (10.12) och flikarna som bara står där medan
   de används (*SPEC.md*,
   *Cheats*, skriptguiden). Aktivitetsfältet har ingen knapp för det och sidopanelen ingen vy (2026-12-15, användarens
   önskan om aktivitetsfältets knapp *Library*: "flytta library från vänster panelen upp till tab menyn"; samma dag hade
@@ -5150,7 +5158,8 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
   bildruta, en RSID med de avbrott init startar. Högerklick spelar, visar filen, flyttar den till papperskorgen;
   på en låt öppnar *Open in SidTracker*, också en knapp bredvid spelknapparna (2026-12-28, användaren: "I library/sids
   lägg till 'open in sidtracker' bland dom andra spel varianterna."), den i trackern (10.10), vars export lägger sina
-  `.sid` i biblioteket. Knappen tar med låten som är vald där: importrutan börjar på den.
+  `.sid` i biblioteket. Knappen tar med låten som är vald där: importrutan börjar på den. Sprites, tecken och bitmappar
+  har *Open in Paint* i samma meny (10.12): en kopia att rita i, och biblioteket har sin kvar.
 - **Verklig storlek** (2026-12-26, användaren: "När man klickar på en bild i library, så öppnas en förhandsvisning av
   bilden. Jag vill att om man klickar på den ska man se bilden i sin verkliga storlek på en c64. Jag vill också ha en
   emulering av IFLI flimmer om det är en interlace fli."): ett klick på en bitmapps bild i detaljen, eller knappen
@@ -5456,7 +5465,7 @@ och appen visar den (`components/AssemblerView.tsx`, `AsmTree.tsx`, `AsmOutput.t
   (`assembler.json` i användarmappen) och öppnas igen utan dialog; en mapp som inte finns längre är överstruken.
   Projektet står också bland *Recent projects* och öppnas där som vilket projekt som helst; projektmenyn stänger det.
 - **I projektfönstret** är flikarna *Assembler* (först), *Spindle* och *Cartridge* (bara den ena när projektet har den), *Graphics*, *Memory*, *Scripts* och *Git* (och
-  *Library* och *SidTracker*); *Listing*, *Drive code* och den genererade källan finns inte. Assembler-fliken tar fönstret som
+  *Library*, *SidTracker* och *Paint*); *Listing*, *Drive code* och den genererade källan finns inte. Assembler-fliken tar fönstret som
   Scripts-fliken gör (sidopanelen, panelen under och inspektorn fälls in och kommer tillbaka på en annan flik) och står
   öppen bakom de andra flikarna, med sina filer och sin debugger. Titelraden har *Terminal* (en ikon, 14.1 *Titelraden*), inte översikten, Verify,
   Export, Editor eller *Run* (2026-12-01; den fanns där också, en gång för mycket: *Run* står i Assemblerns egen
@@ -10856,7 +10865,7 @@ allt annat relevant sparas i projektet. Låt användaren skapa en git för proje
   (`lookAgain`), och en ändrad låt läses om. Är den ändrad på båda hållen är Mimirs den som ligger kvar under namnet, och
   den andra sparas som `<namn> (other).mtrk`. En fil som inte går att läsa (en konflikt i git) lämnas som den är, och nästa
   låt öppnas.
-- **Fönstret** (`trkMode` i `App.tsx`): flikarna *SidTracker*, *Library* och *Git* (och handböckerna när de är öppna),
+- **Fönstret** (`trkMode` i `App.tsx`): flikarna *SidTracker*, *Library*, *Git* och *Paint* (och handböckerna när de är öppna),
   ingen sidopanel, ingen inspektor (på *SidTracker* har dess plats genvägarna, 10.10) och inget av det som hör till ett program. Titelradens File-meny har låten och
   projektet, statusraden låtens fil. Ett program som öppnas lämnar projektet, sparat, för ett arbete utan projekt.
 - **MCP** (13.11): `project_overview` säger att det är ett SidTracker-projekt och vilken låt som är öppen, `annotate` nekar,
@@ -10865,6 +10874,238 @@ allt annat relevant sparas i projektet. Låt användaren skapa en git för proje
 **Test:** `packages/core/test/tracker-project.test.ts` (projektfilen, MCP), `test/tracker-project.test.ts` (sparandet,
 inställningarna, låtarna, bytet in och ut, en låt ändrad på båda hållen, en full disk), `test/main.test.ts` (sorten i listan),
 `e2e/tracker-project.spec.ts` (hela vägen i appen, med git och en omstart).
+
+### 10.12 Paint
+
+Användaren (2027-01-01): *"Nu är det tid för nästa större del i mimir, Paint delen. Detta program skall ha stöd för alla
+c64 format vi känner till i mimir. Den skall ha full support för sprite layers och border sprites. Borden skall vara
+möjlig att se som ett skuggat område i rit fältet. Mycket som finns i convertern skall även finnas i rit programmet,
+dirther filter och färgsättningar. Du skall ha tillgång till alla moderna rit verktygen som är industristandard i dagens
+läge. Det skall även finnas en fullt utvecklad animerings del, du skall till exempel ha brushers som kan animeras. Det
+skall även finnas hjälpmedel för att komma runt c64 färg begränsningar på bästa sätt. Du skall kunna rita char , sprite
+och alla bitmap lägen vi stöder. Det skall även finnas möjlighet att skapa egna färg paletter(förändra c64 inbyggda), som
+skall kunna exporteras till ultimate c64. Stort fokus skall sättas på lätt användarhet och ett snabbt sätt att byta
+ritverktyg."*
+
+*Paint* är en flik efter *SidTracker*, också en knapp på startskärmen och ett kommando i paletten. Den behöver inget
+projekt: bilden ligger bredvid det som är öppet, hålls av Mimir och är där igen nästa gång. Motorn är ren TypeScript i
+`packages/core/src/paint/`, fönstret `components/paint/`, `lib/paint-*.ts` och `store/paint.ts`.
+
+**Dokumentet** (`doc.ts`). Det som ritas är färgerna, inte C64:ans byte. `compile.ts` gör byten och säger vad en C64 inte
+kan visa.
+
+- **Lägena** (`PAINT_MODES`): bitmappar i multicolour, hires, FLI, AFLI, interlace-FLI och multicolour-interlace, i samma
+  filformat som Convert picture har (13.5w); tecken i multicolour, hires och ECM; och en matta av sprites. Tecken är antingen
+  *en skärm* (upp till 40 × 25, och Mimir gör teckenuppsättningen av det som ritats, varje tecken använt så ofta det går)
+  eller *en teckenuppsättning* (`sheet`: ruta n är tecken n, sexton i en rad).
+- **Lagren** (högst 40, det bakersta först) är bildens egna eller av sprites. Ett lager av sprites har hur många de är på
+  bredden och höjden (8 × 13 som mest), hires eller multicolour, dubbel bredd och höjd, framför eller bakom det ritade
+  (`$d01b`) och sin plats, också i bordern. Ett lager kan vara dolt, låst eller *samma i varje bildruta* (`still`).
+- **Bildrutorna** (`frames`, högst 600) har en *cel* per lager: pixlarna, i lägen med två bilder också den andra bildens, och
+  för sprites en egen plats. Tiden är i femtiondelar av en sekund, en PAL-skärm var. **Klipp** (`clips`) är några av rutorna
+  med ett namn och ett sätt att gå: runt, baklänges, fram och tillbaka eller en gång.
+- Ett dokument ändras aldrig. Varje funktion ger ett nytt som delar allt som är lika med det gamla. Ångra är att gå tillbaka
+  till det förra (högst 400 steg, och högst 256 MB pixlar som bara stegen har), och det som räknats ut för en ruta gäller så
+  länge rutan finns (`WeakMap`).
+- **Bordern**: platser är skärmens pixlar från dess övre vänstra hörn. Bordern är till vänster om och ovanför 0. Bilden med
+  border är 384 × 272, som VICE visar den.
+
+**När en ruta är full** (`compile.ts`, `cells.ts`). Listan *Full cell* i raden överst säger vad ett drag gör där rutan inte
+har plats för färgen (`PAINT_RULES`):
+
+| Regel | Vad den gör |
+|---|---|
+| *Best fit* (från början) | allt som ritas behålls, och C64:an visar varje ruta i de färger som passar den bäst; rutor med för många färger märks |
+| *Nearest colour* | det ritade tar den närmaste av rutans färger när det inte finns plats för en ny |
+| *New colour wins* | en ny färg tar platsen av den rutan saknar minst, som i de gamla ritprogrammen |
+| *Do not draw* | inget ritas där färgen saknar plats |
+
+Att *Best fit* är det som gäller från början är valt här: inget av det man ritat går förlorat, och det går att se *som det
+ritades* (`N`) och *som C64:an visar det* när som helst. Vilka färger som får plats väljs efter hur nära rutan blir (Oklab,
+samma mått som Convert picture).
+
+**Fönstret.** Överst menyerna, ångra, bildens namn och läge, regeln, hur många ställen som inte får plats, paletten, *Convert…*
+och *Export…*. Till vänster alla verktyg i två kolumner, var och ett ett tryck bort, med sin tangent i hörnet och de två
+färgerna under sig. Över bilden en rad som bara har det valda verktygets inställningar. Under bilden raden med platsen,
+rasterraden, färgen och vad som visas, och under den tidslinjen. Till höger färgerna, rutan under pekaren, lagren och
+penslarna; varje del går att fälla ihop. `§` visar bilden ensam.
+
+- **Bilden** ritas i hela bildpunkter av skärmen, så att C64:ans pixlar är lika stora, vid vilken skalning Windows än har.
+  Hjulet går närmare och bort, mittknappen, mellanslag och handen flyttar. *Fit in the window* (`Home`) visar den så stor som
+  den får plats. Av bordern räknas då bara de tolv pixlarna närmast skärmen och de sprites som ligger längre ut: yttersta
+  kanten visar en TV inte heller, och utan den blir bilden ofta en storlek större. Får raden över bilden en rad till ligger
+  bilden kvar där den är på skärmen, för en penna kan vara mitt i ett drag.
+- **Bordern** visas som ett skuggat område runt bilden (`Shift+B`): mörkt där den är stängd, ljusare där den är öppnad och
+  sprites syns. Den öppnas uppe och nere eller på sidorna i menyn *Picture*. Ligger sprites där den är stängd säger lagret det,
+  med en länk som öppnar den.
+- **Det som syns**: linjer mellan rutorna och mellan pixlarna, hörn på rutor med för många färger, en karta över hur många
+  färger varje ruta har, som på en TV, och de två bilderna i interlace-lägena mixade, i tur och ordning eller en i taget.
+
+**Att byta verktyg snabbt**, det användaren la stort fokus på:
+
+- varje verktyg har en tangent utan modifierare. Har flera samma går tangenten till det som användes sist, och ett tryck till
+  till nästa;
+- **hållen** medan man ritar är tangenten verktyget bara så länge, och det förra kommer tillbaka när den släpps;
+- **snabbhjulet** (`Q`) öppnas vid pekaren med de sexton färgerna och fjorton verktyg runt om. Hållen väljer den det pekaren är
+  på när tangenten släpps; tryckt och släppt står hjulet kvar till nästa tryck;
+- `1`–`8` och `Shift+1`–`8` är färgerna som de står på C64:ans egna tangenter. Höger musknapp ritar med den andra färgen, `Alt`
+  är pipetten och `X` byter färgerna;
+- verktygen minns sin storlek var för sig, och `F1` listar alla tangenter med en sökruta. Menyerna, tangenterna och listan
+  kommer ur samma tabell (`lib/paint-commands.ts`), så de säger samma sak.
+
+**Vad som gäller medan något är påbörjat** (`store/paint.ts`, `settleWith`; `lib/paint-ui.ts`, `heldBack`). Inget av det ska
+behöva tänkas på, och inget ska gå förlorat:
+
+- Det som lyfts, klistrats in eller skrivits *flyter* över lagret tills det läggs ned. Det läggs ned av vad man än gör
+  härnäst: tar ett annat verktyg, går till ett annat lager, sparar. En linje som böjs, en form hörn för hörn och en text görs
+  klara på samma sätt. *Undo* tar bort det som flyter, `Esc` lägger det tillbaka. *Delete* och *Cut* tar bara det, och *Copy*
+  kopierar det som det ligger, vridet och förstorat.
+- Det som bara *prövas*, *Adjust and dither*, effekterna, flyttningen över rutorna, hålls för sig. Verktyg och färger går att
+  välja under tiden, men ritas det sägs det att det öppna kommer först, och *Undo* lämnar det. *Room for the colours* är
+  undantaget: den följer med medan man ritar, ångrar och sparar.
+- Ett **låst lager** ändras inte av något: inte av verktygen, *Adjust*, effekter och flyttningar, inte av sina sprites'
+  inställningar, *Merge*, *Delete* eller *The same in every frame*. Det sägs vilket lager som är låst.
+- *Into: Every frame* gäller också det som flyttas, klipps ut och klistras in: en bit för varje ruta, så att det som rör sig
+  i dem fortsätter röra sig. Rutorna ett drag går in i har en linje i tidslinjen.
+- **Pilarna** hör till det pekaren är över. Över bilden flyttar de det markerade (med *Move* allt i lagret, när inget är
+  markerat), också när en lista bredvid trycktes sist; annars går de i listan.
+- Ett drag som bara gick utanför det markerade ritar inget, och det sägs, med hur det markerade släpps.
+
+**Verktygen** (`draw.ts`, `select.ts`, `lib/paint-draw.ts`, `paint-select.ts`, `paint-float.ts`):
+
+- *pensel* (sex spetsar, utjämnad hand, jämn linje, tryck från en penna, eller en bild), *suddgummi*, *spray*, *skuggning*
+  (ett steg ljusare eller mörkare längs en rad av nyanser), *klonstämpel* och *utsmetning*;
+- *linje*, *kurva*, *rektangel* (också med runda hörn), *ellips*, *former* (månghörningar, stjärnor, pilar, hörn för hörn), som
+  linje, fyllda eller båda;
+- *fyllning* (det som hänger ihop, överallt, genom hörn, till det som syns, med penselns bild) och *toning* (rak, åt båda
+  hållen, rund, i ruter eller runt om, genom nyanserna mellan två färger, med samma dither som Convert picture);
+- *text* i C64:ans egna bokstäver eller datorns typsnitt, flyttbar tills den läggs ned. C64:ans står i rutorna (*In the
+  cells*, på från början), så att var och en bara tar en ruta i anspråk;
+- *cellfärg* byter en färg i en enda ruta eller sprite, och *pipetten* tar en färg;
+- *markering* med rektangel, ellips, lasso och trollstav, lagd till, dragen ifrån eller delad, i hela rutor om man vill. Det
+  markerade flyttas, kopieras, vrids, skalas, lutas och vänds innan det läggs ned. *Move and turn* visar handtagen redan när
+  verktyget väljs, runt det markerade eller allt i lagret. Urklipp går till och från andra program som PNG. Det som
+  kopierats här känns igen på sina pixlar när det klistras in, och är då precis det som kopierades;
+- var ett drag får rita: överallt, bara på det ritade, bara där inget är, bara på den andra färgen; speglat i sidled, i höjdled
+  eller runt en mittpunkt; över kanterna, för mönster som läggs kant i kant; i den ena eller båda bilderna i interlace-lägena;
+- två färger *mixade* i prickar (eller en i var bild), med en lista över vilka par som ser ut som en färg till.
+
+**Penslar** (`brush.ts`). En pensel är en bild eller flera (högst 64, 128 × 128 pixlar). Vilken av dem som sätts ned säger
+penseln: den för rutan som ritas, nästa, en på måfå eller den för riktningen pekaren går. Ritad i *alla rutor på en gång*
+lämnar en pensel som följer animationen en annan bild i varje ruta, så att det som ritas rör sig. Mimir har eld, rök, regn,
+snö, glitter, stjärnor, bubblor, explosion, vatten, ringar, gräs, löv, blixt och fler, gjorda i så många bilder som rutorna
+är så att den sista går in i den första. Var och en har en egen färg (`ink`) och dess nyanser tills man väljer en för den:
+eld är orange, och ritad i blått är den blå eld (*In my colours* växlar). Höger knapp ritar i den andra färgen. Egna penslar
+görs av det markerade i en ruta, i varje ruta av ett klipp eller av bilder sida vid sida, och hålls av Mimir mellan starter.
+Kan de sparade inte läsas (som de egna paletterna nedan) skrivs inget över dem.
+
+**Animation** (`anim.ts`, `PntTime.tsx`, `PntAnim.tsx`):
+
+- tidslinjen har rutorna med sina tider, klippen som band över dem och, när man vill, en rad per lager. Rutor markeras med
+  `Shift`, dras till en annan plats (markeringen följer med), kopieras, töms, vänds och får sin tid. Bara de rutor som syns
+  ritas, så sexhundra är inte långsammare än sex, och fler än så blir det inte. Lökskal visar upp till fyra rutor före och
+  efter;
+- ett drag går in i *den här rutan*, i *varje ruta* eller *längs rutorna*: då fortsätter draget från ruta till ruta, så att
+  en linje ritar sig själv och en pensel går den väg man drar;
+- **effekter** (fjorton): färger som går runt, tona in och ut, lös upp in och ut, svep in, rulla, våg, krusning, gung, skak,
+  vrid runt, väx, blink. De visas i bilden medan de ställs in, över markerade rutor, klippet eller nya rutor, med sju sätt
+  att fördela farten. **Flytta över rutorna** för det markerade, eller sprites, från en plats till en annan med vridning och
+  storlek;
+- bildrutor kan komma ur filer: C64-bilder i rad, datorns bilder, en animerad GIF och Paints egna filer, med sina lager och
+  klipp. Det som inte går att ta med (ett annat läge, en annan storlek, för många lager eller rutor) sägs, med hur många det
+  är.
+
+**Hjälp med färgerna** (`aids.ts`):
+
+- *Cell* visar färgerna i rutan under pekaren, var var och en ligger (skärmen, färg-RAM, bakgrunden …), hur många till som får
+  plats och vad som inte fick det, med två sätt att rätta den rutan: närmaste färg eller prickar av två;
+- räknaren överst går till nästa ställe. *Room for the colours* rättar allt: i rutornas färger, som prickar, med en annan
+  bakgrund eller andra delade färger (alla provade, antalet för var och en visat), i ett annat läge (alla provade), eller
+  genom att **lyfta det som inte får plats till sprites ovanpå** (`liftRest`), i den färg som saknas mest i var och en. Som
+  prickar går det med de ordnade mönstren, som är lika från ruta till ruta. Ett läge med färre pixlar säger också på hur många
+  ställen detaljer försvinner;
+- bakgrundens och de delade färgernas väljare visar hur många ställen som skulle bli för fulla med var och en av de sexton;
+- rader av nyanser från mörkt till ljust, egna rader, och blandningar: vilka två färger som tillsammans ser ut som en tredje;
+- VIC:ens gräns på åtta sprites på en rad räknas för varje ruta och sägs i lagret.
+
+**Adjust and dither** (`adjust.ts`) är Convert pictures motor på det som är ritat i ett lager eller i det markerade: ljus,
+kontrast, färg, mellantoner, skärpa, utjämning, tillåtna färger, mått och dither, inom det rutorna har plats för eller utan
+gränsen. Bilden visar det medan det ställs in, och det räknas i en egen tråd (`workers/paint.worker.ts`), en ruta i taget när
+det är flera. Det som blir bakgrundens färg ritas i den, och en delad färg som inte är tillåten tas inte.
+
+**Egna färgpaletter** (`palette.ts`, `PntPalette.tsx`). De sexton färgerna kan bytas mot andra: en färg i taget (hjul, hex,
+från skärmen) eller alla på en gång (ljus, kontrast, färg, ton, värme). Mimirs två, Pepto och Colodore, ändras aldrig: den
+första ändringen gör en egen palett. En palett kan också göras av en bilds färger.
+
+- Den sparas och läses som VICE:s och C64 Ultimatens `.vpl`, GIMP:s `.gpl`, Paint Shop Pros `.pal`, Photoshops `.act` och
+  `.hex`. Egna paletter står också i Convert pictures lista, och ligger i bildens `.mpnt`. En C64-fil har ingen palett.
+- **Till C64 Ultimate** (`node/ultimate-palette.ts`, `op: 'palette'`): filen skrivs över FTP i enhetens mapp `Flash/data` och
+  väljs i inställningen *Palette Definition* över REST. Inställningens grupp heter olika på olika modeller, så den letas upp
+  efter sitt namn. *Keep it when it is turned off* sparar enhetens inställningar. Går det inte att välja den härifrån sägs
+  hur det görs på enheten. Källa: [Custom palettes](https://1541u-documentation.readthedocs.io/en/latest/howto/palette.html)
+  och [API calls](https://1541u-documentation.readthedocs.io/en/latest/api/api_calls.html). Det kräver firmware 3.10 för
+  paletten och 3.11 för REST. Prövat mot den påhittade enheten i testerna, **inte mot en riktig**.
+
+**Filerna** (`file.ts`, `from.ts`, `export.ts`, `lib/paint-files.ts`):
+
+- **`.mpnt`** är Paints egen: `MIMIRPNT`, versionen (1) och delar med fyra bokstäver, längd och innehåll. `HEAD` är
+  dokumentet som JSON, `DATA` pixlarna packade med zlib; samma pixlar i flera rutor finns en gång. En del med okänt namn
+  hoppas över. Inget i filen tas på ordet: storlekar, färger och lager prövas, och en fil som inte håller ihop öppnas inte.
+- **Öppnas**: alla bildformat Mimir känner (också som `.prg` och `.p00`), `.mchr`, `.mspr`, `.spr`, `.64c`, `.chr`, datorns
+  bilder (genom Convert picture) och bibliotekets. En bild heter som sin fil. Det går från *Open…*, *Open recent*, Files,
+  biblioteket, Graphics, listningen, Assemblerns fillista och genom att släppa filer på fliken; flera på en gång (från Files
+  upp till tvåhundra) är rutorna i en bild.
+- **Save** skriver `.mpnt`, men en bild som öppnats ur en C64-fil sparas i den filen, i dess format, så länge den har plats
+  för allt som finns i bilden. Är inget ändrat blir det samma byte. Har den inte det (två lager, flera rutor, ett klipp,
+  sprites, ett dolt lager, ett ställe som en C64 inte kan visa) blir den Paints egen fil, och **varför sägs**. I rutan *Save
+  as…* skrivs den sort som filen får namn efter (`FileSaveRequest.kinds`): `.kla` är en Koala-bild. Har den sorten inte
+  plats, eller är det en sort som görs under *Export*, skrivs inget, och det sägs vad som fattas.
+- Finns annat osparat frågas det innan en annan bild öppnas. Bilden som är öppen skrivs också i Mimirs egen databas strax
+  efter varje ändring och är där vid nästa start, sparad eller inte.
+- **Export**: bilden som C64-fil, tecken, skärm och färger, sprites med eller utan färger, varje lager av sprites för sig;
+  PNG, ett ark med alla rutor och animerad GIF; till biblioteket; och **ett program**. Vad filen blir och hur stor den är
+  visas innan den sparas. Flera rutor blir en fil var, numrade.
+
+**Ett program som visar bilden** (`show.ts`, `show-plan.ts`, `show-code.ts`): `.prg`, eller källan till den för Kick
+Assembler eller 64tass med all data i sig. Det är ett tillägg som valts här, för att sprites i bordern och animationer annars
+inte går att visa på en C64 utan egen kod.
+
+- En bild i ett läge utan annat i sig visas av lägets mall (10.8), och en still matta som Convert picture visar en.
+- Med högst åtta sprites i en ruta och sidoborden stängd är varje sprite en av VIC:ens egna och registren skrivs när rutan
+  kommer. Annars används de igen längre ner, eller sidoborden öppnas: då går avbrott med strålen, och varje skrivning har en
+  plats räknad i cykler (`c64/raster-time.ts`), med de cykler VIC:en tar.
+- En animation har det som är nytt i varje ruta, inte rutorna. Sprites har alla sina bilder i banken när de får plats.
+- Det en C64 inte har tid med visas så nära det går, räknas (`off`) och **sägs** innan det sparas. Det som inte går nekas med
+  skälet: mer än åtta sprites på en rad, mer nytt i en ruta än det finns plats eller tid för, FLI- och interlace-lägena
+  tillsammans med sprites eller flera rutor.
+- `F5` visar det i VICE och `Alt+F5` på C64 Ultimaten, som med egna program.
+
+**Resten av Mimir**:
+
+- *Convert picture* (13.5w) öppnas i Paint med *Convert…*: det som görs blir en ny bild, ett lager av den som är öppen, eller
+  rutor. Ett lager minns bilden det kom av och hur den var inställd, och görs igen från det (*Convert again…*). I Files har
+  vyn *Open in Paint* och *All N as frames*.
+- *Open in Paint* finns i Files radmeny (13.5u), på ett kort i biblioteket (10.6), i Graphics (14.5), på ett blocks rubrik i
+  listningen, och i Assemblerns fillista (10.7), där *Save* skriver filen i projektet igen. *Add to library* lägger bilden i
+  biblioteket, varifrån *Insert block* har den. Graphics ger det minne den visar, också en C64:as som står i debuggern; dess
+  *Add to library* gör nu detsamma.
+- Filer som släpps i fönstret: `.mpnt` öppnas i Paint från alla flikar; på Paints flik gör alla bilder det, och på tidslinjen
+  blir de rutor.
+
+**Byggets minne.** Med Paints arbetstråd blev det tolv workers, och `electron-vite build` band ihop alla på samma gång. Det tog
+mer än de 4 GB Node har, och fönstret byggdes inte (*JavaScript heap out of memory*). `electron.vite.config.ts` gör dem nu en i
+taget (`oneWorkerAtATime`), vilket är lika snabbt och tar hälften så mycket minne. Det gäller varje worker som läggs till.
+
+**Inte gjort**: ett Paint-projekt som egen projektsort (bilder läggs i ett Assembler-projekts mapp, eller var man vill),
+*undo* kvar efter en omstart, och ritning över MCP.
+
+**Test:** core `paint.test.ts` (dokumentet, cellerna, reglerna, lägena), `paint-tools.test.ts` (verktygen, penslarna,
+effekterna, filerna), `paint-adjust.test.ts`, `paint-from.test.ts`, `paint-aids.test.ts`, `paint-kept.test.ts` (det som ska
+vara som det var), `paint-show.test.ts` (programmen körda i Mimirs C64 och jämförda med bilden, pixel för pixel),
+`paint-show.integration.test.ts` (källan i Kick Assembler och 64tass, och programmen i VICE), `ultimate-palette.test.ts`;
+desktop `paint-store.test.ts` (stegen, det som är påbörjat), `paint-files.test.ts` (vad som sparas som vad),
+`paint-made.test.ts`, `openkind.test.ts`, `files.test.ts`; e2e `paint.spec.ts`, `paint-tools.spec.ts`,
+`paint-motion.spec.ts`, `paint-around.spec.ts`, `paint-edit.spec.ts` och `paint-hold.spec.ts`.
 
 ## 11. Kick Assembler-generatorn
 
@@ -12793,6 +13034,8 @@ programmet har dem inbankade, inte RAM under dem. CIA:ernas avbrottsregister (`$
 kollisionsregister (`$D01E`, `$D01F`) läses inte (en läsning ändrar dem); de ges som 0. `$00`/`$01` kan inte
 skrivas den vägen.
 
+**Dess färger** ges från Paint (10.12): en egen palett skrivs som `.vpl` på enheten och väljs i dess inställningar.
+
 **Build & Run på den (Alt+F5).** Build-menyn har rubriken *On a real C64, over the network* med *C64 Ultimate at
 <adress>: build with Kick Assembler and run on it* (Alt+F5), paletten har samma och fönstrets delar, och i ett
 Assembler-projekt står valet i menyn
@@ -13171,9 +13414,9 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `project:forget` | renderer → main | `{ file }` → listan: ett projekt struket ur listan över de senaste (mappen rörs inte) |
 | `prg:open` | renderer → main | `{ paths?, zeroPage? }` → `OpenedPrg[]` (`LoadedFile`, för en VICE-snapshot också `vsf`, `entries`, `start` och `snapshot`, 13.7) |
 | `disk:open` | renderer → main | `{ path? }` → `{ path, name, bytes }` för en `.d64` (dialog om sökväg saknas; `null` om den avbryts) |
-| `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); kastar aldrig, felet kommer i ord |
+| `ultimate:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, kind, error }`: ett anrop till C64 Ultimaten på adressen i inställningarna (13.2i). `op`: `info` (med `host`/`password` för en adress som inte sparats), `find`, `machine`, `start`, `play`, `mount`, `mountPath` (en avbild som är en fil på enheten, 13.5u), `drive`, `read`, `write`, `type`, `watch` (enhetens bild och ljud, eller med `memory` bilden ritad ur minnet, 13.2j); `input` och `key` (tangenter och joystick, 13.2k); `palette` (`file`, `bytes` och `keep`: en palett ur Paint skriven över FTP och vald i enhetens inställningar, 10.12); kastar aldrig, felet kommer i ord |
 | `ultimate:stream` | main → renderer | det som kommer av en bevakad C64 Ultimate (13.2j): `{ kind: 'frame', number, width, height, pixels, lost }`, `{ kind: 'sound', samples, rate }`, `{ kind: 'note', text }` eller `{ kind: 'end', error? }`, till fönstret som bad om det |
-| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `mkpart` (en partition där: `name`, `blocks`, `from?` spår och sektor), `format` (en 1581:s partition `id` formaterad som en tom underkatalog), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla, i `ids` ordning; `name` är ett eget namn på den enda filen som skrivs), `packlook` (programmen lästa före en sådan packning: svaret har `look`), `put` (en fil som fönstret självt har gjort, en konverterad bild (13.5w), skriven i `at` under `name`: en fil i en mapp eller ett PRG i en avbild; `over: 'ask'` skriver inte över utan svarar med `exists`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
+| `files:call` | renderer → main | `{ op, … }` → `{ ok, … }` eller `{ ok: false, error, kind? }`: filhanteraren (13.5u). En plats är `{ dev: 'pc' \| 'ult', path, inside?, sub? }` (en mapp på datorn, en på C64 Ultimaten över FTP, eller med `inside` en fil där som håller C64-filer; `sub`: i en 1581-avbild underkatalogerna nedåt, var och en med spåret den börjar på och sitt namns byte). `op`: `places`, `list`, `copy` (`from`, `ids`, `to`, `move?`, `over?: 'ask' \| 'yes' \| 'skip'`, `as?: 'plain' \| 'pc64'`, `job?`; med `ask` och namn som redan finns görs inget och de kommer i `exists`), `cancel`, `delete`, `mkdir` (i en 1581-avbild en underkatalog om `tracks` spår), `mkpart` (en partition där: `name`, `blocks`, `from?` spår och sektor), `format` (en 1581:s partition `id` formaterad som en tom underkatalog), `rename`, `new` (en tom avbild), `locate` (mappen en släppt fil ligger i; med `dialogs` också var fildialogerna av filens slag öppnas härnäst, `tracker` eller `paint`: den flikens), `read`, `dir` och `setdir` (en disks katalog som den står), `validate`, `reveal`, `pack` och `unpack` (program packade med Brokkr och uppackade med Sindri där de ligger, det som görs skrivet i `to`; svaret har `report`; `pack` med `one` gör en fil av alla, i `ids` ordning; `name` är ett eget namn på den enda filen som skrivs), `packlook` (programmen lästa före en sådan packning: svaret har `look`), `put` (en fil som fönstret självt har gjort, en konverterad bild (13.5w), skriven i `at` under `name`: en fil i en mapp eller ett PRG i en avbild; `over: 'ask'` skriver inte över utan svarar med `exists`). Undantaget från sökvägspolicyn (4.2): vilken mapp som helst på datorn; det som tas bort där går till papperskorgen |
 | `picker:ask` | main → renderer | `{ id, title, folder, many, filters, start, name, save?, run? }`: filer (eller en mapp) att välja i Mimirs egna filväljare (13.5v) |
 | `picker:answer` | renderer → main | `{ id, paths: string[] \| null, windows?, run? }`: väljarens svar, kontrollerat mot frågan (picker.ts); `windows`: Windows dialog i dess ställe; `run`: Auto Run (13.5v) |
 | `files:progress` | main → renderer | `{ job, name, done, total }`: hur långt en kopiering eller borttagning kommit, till fönstret som bad om den |
@@ -13193,9 +13436,9 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `vice:quicksave-favourite` | renderer → main | `{ id, on }` → listan: en sparad quicksave gjord till favorit, eller inte längre |
 | `vice:chargen` | renderer → main | → `{ found, path, bytes? }`: C64-tecken-ROM:en (4 KB) ur den VICE som står i inställningarna, för skärmar i Graphics (14.5); sökvägen kommer aldrig från renderaren |
 | `vice:quicksaved` | main → renderer | `{ path, saved }`: VICE skrev en ny quicksave |
-| `file:save` | renderer → main | `{ name, bytes, title?, from?, to?, more?, beside? }` → `{ path, more?, beside? }` med en spara-dialog (`null` om den avbryts). `beside` (10.6): fler filer, `{ ext, bytes }`, som skrivs bredvid med samma namn; finns någon redan frågas det först, och nej skriver ingenting. `from: "tracker"` (10.10): en egen senaste mapp och högst 256 MB (annars 4); `to`: låtens fil, som skrivs igen utan dialog när den finns och börjar som en SidTracker-låt (annars öppnas dialogen i dess mapp); `more: true` (bara från trackern): det här är de första byten, och svarets `more` är numret resten skickas med |
+| `file:save` | renderer → main | `{ name, bytes, title?, from?, to?, more?, beside?, series? }` → `{ path, more?, beside? }` med en spara-dialog (`null` om den avbryts). `beside` (10.6): fler filer, `{ ext, bytes }`, som skrivs bredvid med samma namn; finns någon redan frågas det först, och nej skriver ingenting. `from: "tracker"` (10.10): en egen senaste mapp och högst 256 MB (annars 4); `to`: låtens fil, som skrivs igen utan dialog när den finns och börjar som en SidTracker-låt (annars öppnas dialogen i dess mapp); `more: true` (bara från trackern): det här är de första byten, och svarets `more` är numret resten skickas med. `from: "paint"` (10.12): likadant, där `to` är en `.mpnt`, en fil som Paints dialoger gett eller en bild i en mapp som är öppen; `series` (bara därifrån): rutorna efter den första, högst 600, en fil var med sitt nummer i namnet |
 | `file:save-more` | renderer → main | `{ id, bytes?, last? }` → `{ path }` med den sista delen, annars `null`: resten av en fil som skrivs i delar (10.10), högst 64 MB per del och 4 GB i allt. Den skrivs som `<namn>.part` bredvid och får sitt namn när allt är där; utan `bytes` ges den upp, och det som fanns är kvar |
-| `file:pick` | renderer → main | `{ title?, many?, filters?, from?, near? }` → `{ files: [{ name, bytes, path? }], skipped }` med en öppna-dialog (`null` om den avbryts): filer ett skript ber om med `gui.openFile` (10.3), och de andra som `from` säger: vems senaste mapp dialogen öppnar i (`script`, `disk`, `ultimate`, `library`, `tracker`; `path` bara till trackern, som sparar låten där igen); högst 16 MB per fil och 48 MB i allt, det som är större står i `skipped` |
+| `file:pick` | renderer → main | `{ title?, many?, filters?, from?, near? }` → `{ files: [{ name, bytes, path? }], skipped }` med en öppna-dialog (`null` om den avbryts): filer ett skript ber om med `gui.openFile` (10.3), och de andra som `from` säger: vems senaste mapp dialogen öppnar i (`script`, `disk`, `ultimate`, `library`, `tracker`, `paint`; `path` bara till trackern och Paint, som sparar låten eller bilden där igen); högst 16 MB per fil och 48 MB i allt, det som är större står i `skipped` |
 | `guide:pdf` | renderer → main | `{ html, name }` → `{ path, pages }` eller `null`: skriptguiden som PDF dit spara-dialogen säger (10.3); sidan skrivs ut i ett dolt fönster utan skript, i en session som bara laddar den |
 | `terminal:open` | renderer → main | `{ dir? }` → `{ dir }`: ett terminalfönster (13.6) |
 | `vice:attach` / `vice:command` | renderer → main | monitorkommandon → svar |
@@ -16160,7 +16403,9 @@ huvud som laddadress, en `.p00` med sitt), och i ett Assembler-projekt kopierade
 | en textfil (`ASM_TEXT`: `.txt`, `.bat`, `Makefile` …) på datorn | Assemblern, när den ligger i ett Assembler-projekts mapp |
 | `.json` | projektet |
 | `.mtrk`, `.mins` | SidTracker (10.10): låten i stället för den som är öppen (frågar först när den inte är sparad), instrumentet i låten |
-| `.d71`, `.d81`, `.lnx`, en SEQ/USR/REL, `.s00`, en bild från datorn, ett arkiv, en `.exe`, ett dokument, ljud | öppnas inte; sägs, med varför |
+| `.mpnt`, `.mchr`, `.mspr`, `.spr` | Paint (10.12): bilden i stället för den som är öppen (frågar först när den inte är sparad); flera på en gång är rutorna i en bild |
+| en bild från datorn (`.png`, `.jpg`, `.gif` …) | Paint, där Convert picture gör den till en C64-bild först (10.12). `Enter` i listan är fortfarande *Convert picture…* (13.5w) |
+| `.d71`, `.d81`, `.lnx`, en SEQ/USR/REL, `.s00`, ett arkiv, en `.exe`, ett dokument, ljud | öppnas inte; sägs, med varför |
 
 Ett **program** analyseras utan projekt och **översikten** (14.1b) öppnas när analysen är klar, också när den är
 avslagen i inställningarna (`addFiles` med `overview`, `overviewFor.force`). Är ett **Assembler-projekt** öppet
@@ -16388,6 +16633,9 @@ Targa, PCX, Amigans IFF ILBM/PBM med EHB och HAM6/HAM8, PNM P1–P6, TIFF okompr
 mer än 4096 punkter på en sida görs mindre först; en SVG ritas minst 1280 punkter på sin längsta sida. En fil som inte
 går att läsa sägs i verktyget, med varför.
 
+**I Paint** (10.12). Med en bild gjord öppnar *Open in Paint* den där, att rita i, och *All N as frames* alla markerade som rutorna
+i en bild; inget skrivs. Samma vy öppnas från Paint med *Convert…*, och det som görs blir en bild där, ett lager eller rutor.
+
 **Convert… i titelradens meny Tools** (2026-12-24, användaren: "I tools meny(längst upp), lägg till Convert.. , den skall
 starta file commander med filter satt till alla format som kan konverteras") öppnar Files med en sida som bara visar
 mappar och de bilder verktyget tar (`isPcPicture`); paletten har det också (*Convert pictures to C64 pictures, sprites or
@@ -16398,7 +16646,7 @@ upp filändelserna): det gäller tillsammans med texten i *Filter*, står kvar f
 gång fönstret öppnas. Sidfoten säger *3 pictures, other files hidden*; en plats utan bilder säger det, med *Show every
 file*. En fil som släpps på sidan och inte är en bild, och en ny avbild (*New disk…*), visar allt igen, så att den syns.
 
-**Radens meny** (höger musknapp, ny med detta): kommandona för raden – Go into it, Open in Mimir, Convert picture…,
+**Radens meny** (höger musknapp, ny med detta): kommandona för raden – Go into it, Open in Mimir, Open in Paint (bilder, 10.12), Convert picture…,
 Copy/Move to the other side, Rename…, Delete…, Pack…/Unpack… (program), Edit directory… (en diskavbild), Copy its path,
 Info – med sina tangenter. På en markerad rad gäller menyn alla markerade rader (markeringen står kvar), på en annan
 rad bara den. Menyn är appens vanliga (ContextMenu), ritad i Files-fönstret.
@@ -16645,7 +16893,7 @@ blandning kommer närmast, med ett straff för korn (färger långt isär syns s
 ena ligger bland många av den andra – som i Yliluomas algoritm). **Strength** 0–100 %. **Compare** prövar alla metoder
 med inställningarna som de är och skriver avståndet för var och en i listan; **Take the nearest** väljer den närmaste.
 
-**Färger**: palett Pepto (som Mimir och VICE visar) eller Colodore; färgrum Oklab (med Ottossons ljushetskorrektion
+**Färger**: palett Pepto (som Mimir och VICE visar), Colodore eller en egen gjord i Paint (10.12); färgrum Oklab (med Ottossons ljushetskorrektion
 Lr, så att mörka toner inte tas för ljusare än de är), CIELAB, YUV, RGB; **Brightness first** (hur mycket ljushet
 räknas mot färg, ×0,25–4); **Background** (automatisk eller en av de 16); de 16 färgerna som rutor – klick tar bort
 en färg ur bilden eller släpper in den igen (minst två), en prick visar vilka bilden använder, **All** och **Greys**.
@@ -17391,7 +17639,7 @@ project** gör sin mapp till projektets, också för filer sparade före projekt
 arbetet utan projekt; knappen har fokus så Enter fortsätter), **New project…** (först vilken typ av projekt, nedan, sedan
 namn och mappen det läggs i: först `Dokument\Mimir`, sedan där det senaste lades; `Change…` väljer en annan i en
 mappdialog), **Open project…**,
-**Without a project**, **Quick work**, **Disk tools…** (nedan), **Assembler…** (10.7), **SidTracker** (10.10: rakt till dess flik, med låten som var där sist; arbetet utan projekt som fönstret höll är kvar bakom) och de senast öppnade projekten (högst 10; ett som inte finns kvar är överstruket, × stryker det
+**Without a project**, **Quick work**, **Disk tools…** (nedan), **Assembler…** (10.7), **SidTracker** (10.10: rakt till dess flik, med låten som var där sist; arbetet utan projekt som fönstret höll är kvar bakom), **Paint** (10.12: på samma sätt, med bilden som var där sist) och de senast öppnade projekten (högst 10; ett som inte finns kvar är överstruket, × stryker det
 ur listan). Namnet prövas som Windows prövar ett mappnamn (inga `<>:"/\|?*`, inte en enhet som `CON`, inte slut på
 punkt); finns redan ett projekt med namnet i mappen skapas inget. Ett nytt projekt är tomt: listningen visar **Open
 PRG…**, **Mount D64…** och **VICE quicksave**. Laddas fönstret om fortsätter det med det som valts i körningen, utan
@@ -18467,16 +18715,17 @@ markering) visas ingen färgrad och Graphics-flikens färger används.
 
 Editorns flikrad anpassar sig efter editorns egen bredd (CSS container queries på `.main`), inte fönstrets, eftersom
 sidopanelen och inspektorn tar sin del:
-- **Under 1250 px:** verktygens tangenttips (`Ctrl+F5`, `G`, `Ctrl+F`) försvinner; de står kvar i verktygstipsen.
-- **Under 1100 px:** listningens verktyg (*Debug*, bakåt, framåt, föregående och nästa block, *Go to*, *Find*) visar
+- **Under 1530 px:** verktygens tangenttips (`Ctrl+F5`, `G`, `Ctrl+F`) försvinner; de står kvar i verktygstipsen.
+- **Under 1380 px:** listningens verktyg (*Debug*, bakåt, framåt, föregående och nästa block, *Go to*, *Find*) visar
   bara sina ikoner. Namnen finns kvar för skärmläsare och i verktygstipsen.
-- **Under 980 px:** flikarna blir smalare (5 px på var sida om innehållet, flikarna med bara en ikon 4 px). Scripts och
-  Git visar bara sina ikoner när de inte är valda, och källfliken början av sitt namn.
-- **Under 715 px:** knapparna för föregående och nästa block lämnar raden (`Ctrl+↑` / `Ctrl+↓` och kommandopaletten
+- **Under 1260 px:** flikarna blir smalare (5 px på var sida om innehållet, flikarna med bara en ikon 4 px). Spindle,
+  Scripts, Git, Library, SidTracker, Paint och Cheats visar bara sina ikoner när de inte är valda, och källfliken början
+  av sitt namn.
+- **Under 760 px:** knapparna för föregående och nästa block lämnar raden (`Ctrl+↑` / `Ctrl+↓` och kommandopaletten
   finns kvar).
 - **SPEC.md** har varken en flik i raden eller en knapp i aktivitetsfältet: kommandopaletten (*Open the technical
   specification*) öppnar den, och fliken står i raden bara medan den är öppen.
-- **Under 655 px:** verktygen flyttar in i menyn **⋯** (*Listing tools*), och samma knapp stänger menyn. Listningens
+- **Under 700 px:** verktygen flyttar in i menyn **⋯** (*Listing tools*), och samma knapp stänger menyn. Listningens
   vy står kvar i listningens hörn.
 
 Gränserna är mätta med demons flikar och lite marginal för ett längre filnamn. När fliken *Drive code* (8.11i) kom till
@@ -18495,7 +18744,13 @@ flikar behöver den 1207 px med verktygens tangenttips och namn, 1058 utan tipse
 flikarna och 614 utan blockknapparna, och gränserna blev 1250, 1100, 980, 715 och 655 px (förut 1780, 1610, 1300, 1245
 och 820 i CSS:en; listan ovan hade inte följt med), runt 40 px över för ett längre filnamn. Standardfönstret (editorn
 824 px) och en skärm på 1366 px (editorn 710 px) har verktygen i raden; under ett fönster på runt 1310 px går de in i ⋯.
-- **Under 536 px:** de andra flikarna än den valda visar bara sin ikon, med namnet som verktygstips.
+Flikarna *Library* och *SidTracker* (2026-12-24) och *Paint* (10.12, 2027-01-02) flyttade gränserna igen, och talen i
+listan är de som gäller nu: raden behöver 1481 px med verktygens tangenttips och namn, 1333 utan tipsen, 1216 utan
+namnen, 743 med de smala flikarna, 683 utan blockknapparna, 592 med verktygen i ⋯ (SidTracker vald) och 311 med bara
+ikonerna. De två fönstren ovan har kvar verktygen i raden, och ⋯ kommer under ett fönster på runt 1360 px.
+- **Under 600 px:** de andra flikarna än den valda visar bara sin ikon, med namnet som verktygstips.
+- **Under 325 px:** ikonerna står tätare, och under 300 px visar också den valda fliken bara sin ikon. Så smal är
+  editorn bara mellan båda sidopanelerna i ett fönster på drygt 900 px.
 
 Källflikens filnamn kortas med "…" (högst 12 em, 8 em på smal rad). Verktygen syns därmed också i smala fönster, där
 de tidigare var dolda.
@@ -18675,7 +18930,7 @@ Det finns fem lägen:
   cellens storlek (*160×64*), raden bredvid hur många byte som ritas och delens storlek (*1280 bytes each · 8 rows × 20
   columns*), och under vyn står teckenrad och kolumn i bitmappen (`row 8, column 10 of the bitmap at $4000`), så att man
   ser var bilden börjar och slutar. Adressen överst står kvar när delen byts. En PNG blir delens storlek per ram, och en
-  Koala- eller Art Studio-bild och *Add to library* tar bitmappens 8000 byte med bara delens byte i (resten 0), så att
+  Koala- eller Art Studio-bild, *Add to library* och *Open in Paint* (10.12) tar bitmappens 8000 byte med bara delens byte i (resten 0), så att
   bilden visar det som ritas. Delen sparas med de andra valen (`GfxPrefs.bitmapTop`, `bitmapRows`, `bitmapLeft`,
   `bitmapCols`, `lib/gfxview` `BitmapWindow`), och ett sparat värde som inte får plats blir det som får plats: en första
   rad eller kolumn utanför bitmappen blir 0, för många rader eller kolumner blir resten från där (`bitmapWindowOf`). Ett

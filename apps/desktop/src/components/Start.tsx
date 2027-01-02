@@ -347,11 +347,11 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
     await kr?.workUnsaved();
     onStarted(note);
   };
-  /** SidTracker (spec 10.10), straight to its tab: a song needs no project, so the work without a project the window
-   *  kept stays as it is behind it (none: an empty one). `files`: a song opened from Disk tools */
-  const sidTracker = async (files?: MimirOpenFile[]) => {
+  /** SidTracker (spec 10.10) or Paint (10.12), straight to its tab: a song or a picture needs no project, so the work without a
+   *  project the window kept stays as it is behind it (none: an empty one). `files`: what was opened from Disk tools */
+  const straightTo = async (tab: 'tracker' | 'paint', files?: MimirOpenFile[]) => {
     const kept = unsavedWork();
-    useUi.getState().set({ tab: 'tracker' });
+    useUi.getState().set({ tab });
     enter(kept ?? createProject({ name: QUICK_WORK, files: [], settings: settings() }), null, !!kept && unsavedWorkChanged());
     await kr?.workUnsaved();
     onStarted(undefined, files);
@@ -388,9 +388,10 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
    *  opens them in as it starts; a project file as its project; sources with the Assembler project of their folder. What
    *  does not open is said here, and the start screen stays */
   const openFiles = (list: MimirOpenFile[]) => {
-    const { sources, projects, programs, songs, problem } = mimirOpenGroups(list);
+    const { sources, projects, programs, songs, pictures, problem } = mimirOpenGroups(list);
     if (problem) { toast(problem, 'warn'); return; }
-    if (songs.length) { void run(() => sidTracker(songs)); return; }
+    if (songs.length) { void run(() => straightTo('tracker', songs)); return; }
+    if (pictures.length) { void run(() => straightTo('paint', pictures)); return; }
     if (programs.length) {
       // (all of the list: the workspace says what of it Mimir does not open)
       inPlaceOfWork(programs.length === 1 ? programs[0].name : `${programs[0].name} and ${programs.length - 1} more`, async note => {
@@ -567,7 +568,8 @@ export function StartScreen({ resume, onStarted }: StartScreenProps) {
             <button className="btn ghost" disabled={busy} onClick={startQuickWork} title="An empty Mimir without a project: no files, no project folder, neither the demo nor the work kept from last time. It is the work without a project Mimir keeps from then on"><Icon name="play" size={14} />Quick work</button>
             <button className="btn ghost" disabled={busy} onClick={() => void run(openTools)} title="Mimir's file manager (Files): this computer and the C64 Ultimate side by side, disk images and tapes gone into as folders, files copied and moved, new disks, directory art, programs packed and unpacked, pictures converted"><Icon name="files" size={14} />Disk tools…</button>
             <button className="btn ghost start-asm" disabled={busy} onClick={() => setAssembling(true)} title="Write a C64 program in Kick Assembler or 64tass: an Assembler project, a folder of sources opened in Mimir's window with the files beside the code, checked as you type, built and started in VICE, debugged a step at a time in Mimir, the program shown in Graphics and Memory"><Icon name="code" size={14} />Assembler…</button>
-            <button className="btn ghost" disabled={busy} onClick={() => void run(() => sidTracker())} title="Write SID music and play it live: patterns and clips, instruments drawn as curves with handles that can be changed while the song plays. It needs no project (New project… makes one for songs), and the song you had last is there again"><Icon name="music" size={14} />SidTracker</button>
+            <button className="btn ghost" disabled={busy} onClick={() => void run(() => straightTo('tracker'))} title="Write SID music and play it live: patterns and clips, instruments drawn as curves with handles that can be changed while the song plays. It needs no project (New project… makes one for songs), and the song you had last is there again"><Icon name="music" size={14} />SidTracker</button>
+            <button className="btn ghost" disabled={busy} onClick={() => void run(() => straightTo('paint'))} title="Draw for the C64: pictures in every mode, characters, sprites in layers and over the border, and animations of them. It needs no project, and the picture you had last is there again"><Icon name="brush" size={14} />Paint</button>
           </div>
           {recent.length > 0 && <section className="start-recent" aria-label="Recent projects">
             <h2>Recent projects</h2>

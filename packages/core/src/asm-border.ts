@@ -12,9 +12,9 @@
  * the same cycle of every line: a line whose code is the one above's is written once, in a loop the assembler unrolls.
  * ===================================================================== */
 import { irqOn } from './asm-templates';
-import { bytes, h2, h4, L, latenessOut, next, plural, program, showUntilKey, source, timerStart, wait, type ShowOptions } from './asm-show';
+import { bytes, h2, h4, L, latenessOut, next, plural, program, rasterCode, showUntilKey, sideCode, source, timerStart, wait, type ShowOptions } from './asm-show';
 import type { ScriptLang } from './types';
-import { BORDER_AT, borderPlan, wholePlan, zoneVic, type BorderPart, type BorderPlan, type BorderPoke, type BorderStep, type BorderValue } from './c64/border-plan';
+import { BORDER_AT, borderPlan, wholePlan, zoneVic, type BorderPlan, type BorderPoke, type BorderStep, type BorderValue } from './c64/border-plan';
 import { borderBack, type BorderPicture } from './c64/picture-border';
 import type { ConvPicture } from './c64/picture-convert';
 import type { SpriteMat } from './c64/picture-sprites';
@@ -108,7 +108,7 @@ function lines(p: Shown): string[] {
       `// from raster line ${part.line}: ${sides ? 'the borders opened, line by line, and the sprites\' next rows' : i ? 'the lower border opened, the rows in it, and the first rows of the next frame' : 'the second row above the picture'}. First how late the`, '// interrupt came is taken out, so that all after it is on the same cycle each time: each LDA takes a cycle more when', '// X reaches the next page.',
       `${handler(i)}:`, ...latenessOut(part.lead, part.base),
       ...(sides ? [L(`ldx #${h2(d016 & 0xf7)}`, '38 columns: past where they end, the side border stays open'), L(`ldy #${h2(d016)}`, '40 columns')] : wait(4)),
-      ...stepLines(part), ...next(handler(to), h2(plan.parts[to].line), `then from line ${plan.parts[to].line}`),
+      ...rasterCode(part, one), ...next(handler(to), h2(plan.parts[to].line), `then from line ${plan.parts[to].line}`),
       // (the keyboard once a frame, where there is the most time for it)
       ...(tight && last ? [
         '// The keyboard. With a key down the KERNAL\'s scan takes longer than there is, so the next interrupt can come in it:', '// that one leaves the keyboard alone, and the scan goes on after it.',
@@ -131,34 +131,11 @@ function lines(p: Shown): string[] {
   if (picture) add('', `* = ${h4(BORDER_AT.bitmap)} "the bitmap"`, 'pic_bitmap:', `// @block bitmap ${wide ? 'multicolor' : 'hires'}`, ...bytes(picture.bitmap, 320, r => `row ${r + 1}`), '// @end');
   return out;
 
-  /** the steps as code: a raster line's from the write that opens its side; those alike under each other in a loop */
-  function stepLines(part: BorderPart): string[] {
-    const groups: { line: number; code: string[] }[] = [{ line: -1, code: [] }];
-    for (const s of part.steps) {
-      if (s.op === 'off' || s.op === 'dec') groups.push({ line: Math.floor(s.at / 63), code: [] });
-      groups[groups.length - 1].code.push(...wait(s.wait), ...one(s));
-    }
-    const code: string[] = [];
-    for (let i = 0; i < groups.length;) {
-      const g = groups[i], same = g.code.join('\n');
-      let n = 1;
-      while (g.line >= 0 && groups[i + n]?.code.join('\n') === same) n++;
-      if (g.line >= 0) code.push(`        // line ${g.line}${n > 1 ? ` to ${g.line + n - 1}` : ''}`);
-      code.push(...(n > 1 ? [`        .for (var line = ${g.line}; line < ${g.line + n}; line++) {`, ...g.code, '        }'] : g.code));
-      i += n;
-    }
-    return code;
-  }
   function one(s: BorderStep): string[] {
-    if (s.op === 'off') return [L('stx $d016')];
-    if (s.op === 'dec') return [L('dec $d016')];
-    if (s.op === 'on') return [L('sty $d016')];
+    const side = sideCode(s, d016);
+    if (side) return side;
     if (s.op === 'ldx' || s.op === 'lda') return [L(`${s.op} #${h2(numberOf(p, s.value!))}`, s.op === 'ldx' ? 'the next row\'s shared colours, written first on its line' : '')];
-    if (s.op === 'x38') return [L(`ldx #${h2(d016 & 0xf7)}`, '38 columns again')];
     if (s.op === 'stx') return [pokeOf(s.poke!, 'stx')];
-    if (s.op === 'load') return [L(`lda #${h2(d016)}`, '40 columns, for the line above a bad line')];
-    // (STA with X takes five cycles always: the one more there has to be before the bad line stops the CPU)
-    if (s.op === 'slow') return [L(`sta $d016 - ${h2(d016 & 0xf7)},x`)];
     const k = s.poke!;
     return s.held ? [pokeOf(k, 'sta')] : [L(`lda #${h2(numberOf(p, k.value))}`), pokeOf(k, 'sta')];
   }

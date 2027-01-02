@@ -67,7 +67,7 @@ project opens in place of the old one, which is saved and left as it is. A cartr
 ### What is different in an Assembler project
 
 - The editor tabs are **Assembler** (first), **Spindle**, **Cartridge**, **Graphics**, **Memory**, **Scripts**, **Git**,
-  **Library** and **[SidTracker](17-sidtracker.md)**. A project that is a cartridge has no **Spindle**, and one with
+  **Library**, **[SidTracker](17-sidtracker.md)** and **[Paint](18-paint.md)**. A project that is a cartridge has no **Spindle**, and one with
   Spindle no **Cartridge**. There is no listing and no **Drive code** tab. The Assembler tab stays open
   behind the others with its files and its debugger, and gets the room as the Scripts tab does: the side panel and
   the bottom panel fold away while it is shown and come back on another tab.
@@ -186,6 +186,7 @@ Right-click a file or folder (or its ⋯) for its menu:
 | **Open** | Opens the file in a tab of its own. |
 | **Open in the split** | Opens it in the second editor (`Alt+click` in the list does the same). |
 | **Main file: Run and Build build it** | Makes this source the main file (sources only). |
+| **Open in Paint** | For a picture's file, `.mchr`, `.mspr`, `.spr` and the like: opens it in [Paint](18-paint.md), where **Save** writes it in the project again. A PNG, a JPG or a GIF has **Convert in Paint…**. |
 | **Mount in drive 8** | For a `.d64` or `.g64`: mounts it, so Debug's whole C64 has it in drive 8. |
 | **New file…**, **New folder…** | Makes one in that folder. |
 | **Import here…** | Import into that folder. |
@@ -202,7 +203,7 @@ folder selected has everything in it. The header then says how many are selected
 What you type is written to its file half a second after the last key; `Ctrl+S` writes at once, and everything is
 written before the project or the window closes. A file changed outside Mimir (in another editor, by git) is read
 again; if it has changes of yours not yet written, they are kept. A file that is not text shows its size and **Show in
-folder**: a source loads it with `.import binary` (64tass `.binary`) or `LoadSid`.
+folder**, and **Open in Paint** if it is a picture: a source loads it with `.import binary` (64tass `.binary`) or `LoadSid`.
 
 ### New files
 

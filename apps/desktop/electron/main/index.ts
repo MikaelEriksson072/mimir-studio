@@ -100,11 +100,11 @@ function buildMenu() {
 
 app.whenReady().then(() => {
   if (handedOver) return;
-  // the app's own page may write to the clipboard ("Copy file", "Copy command") and hear MIDI keyboards (SidTracker);
-  // everything else (camera, notifications, geolocation …) is denied. Chromium asks for 'midiSysex' for any MIDI, also
-  // where the page wants no system messages (found with Electron 44: with 'midi' alone no keyboard was ever heard). The
-  // page asks for MIDI without them (lib/tracker-midi.ts), and is then given none.
-  const allowed = new Set<string>(['clipboard-sanitized-write', 'midi', 'midiSysex']);
+  // the app's own page may write to the clipboard ("Copy file", "Copy command"), read it (Paint: a picture copied in another
+  // program is pasted) and hear MIDI keyboards (SidTracker); everything else (camera, notifications, geolocation …) is denied.
+  // Chromium asks for 'midiSysex' for any MIDI, also where the page wants no system messages (found with Electron 44: with
+  // 'midi' alone no keyboard was ever heard). The page asks for MIDI without them (lib/tracker-midi.ts), and is then given none.
+  const allowed = new Set<string>(['clipboard-sanitized-write', 'clipboard-read', 'midi', 'midiSysex']);
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => callback(allowed.has(permission) && isTrustedUrl(wc.getURL())));
   // told to the app's own windows (not DeepSID's) that are still there (tellWindows: one that is closing is left out)
   const tell = (channel: string, value: unknown) => tellWindows(BrowserWindow.getAllWindows(), isTrustedUrl, channel, value);
@@ -141,7 +141,7 @@ app.whenReady().then(() => {
     // (Open in Mimir on a project or a source: its folder, as the project or the Assembler opens it there)
     allow: dir => { policy.allow(dir); },
     settings: () => settings.get(), trash: p => shell.trashItem(p), reveal: (p) => { void shell.openPath(p); },
-    dropped: (dir, name, tracker) => recent.remember(tracker ? 'tracker' : name ? recentKindOfFile(name) : 'prg', dir),
+    dropped: (dir, name, tab) => recent.remember(tab ?? (name ? recentKindOfFile(name) : 'prg'), dir),
     // Pack and Unpack: Brokkr and Sindri, each in a worker thread; Sindri with the user's VICE's ROMs, as in the app
     pack: req => packInWorker(req), unpack: (prg, disk) => unpackInWorker(prg, c64Roms(settings.get().vicePath), disk),
     folders: () => [

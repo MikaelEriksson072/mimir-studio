@@ -3,10 +3,11 @@
  * have: the colours that are shared, how the picture is fitted and adjusted, the dither, and the colours it may use. */
 import { useState, type ReactNode } from 'react';
 import {
-  borderMode, C64_COLOR_NAMES, CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_MODES, CHAR_ROWS, CONV_DEFAULTS, CONV_DITHERS, CONV_FORMATS, CONV_METRICS, CONV_MODE_LIST, CONV_MODES, CONV_PALETTES, convFormatsOf, MAT_LINE, matMaxCols, matMaxRows, matRowColours, matShape,
+  borderMode, C64_COLOR_NAMES, CHAR_COLS, CHAR_DEFAULTS, CHAR_MODE_LIST, CHAR_MODES, CHAR_ROWS, CONV_DEFAULTS, CONV_DITHERS, CONV_FORMATS, CONV_METRICS, CONV_MODE_LIST, CONV_MODES, convColors, convFormatsOf, MAT_LINE, matMaxCols, matMaxRows, matRowColours, matShape,
   matSize, SPRITE_DEFAULTS, type BorderAsk, type BorderMove, type BorderZone, type CharMode, type ConvDither, type ConvFormat, type ConvMode,
 } from '@mimir/core';
 import { BORDER_OUTS, CHAR_OUTS, fitShown, fitsOf, hasBorder, liesFree, madeShape, MOVE_SIZES, outOf, SPRITE_OUTS, type BorderOut, type BorderSet, type CharOut, type CharSet, type ConvPrefs, type ConvTone, type MadeFit, type PictureSet, type SpriteOut, type SpriteSet } from '../lib/picconv';
+import { paletteList, useLoadedPalettes } from '../lib/paint-palettes';
 import { cx } from '../lib/util';
 
 const pct = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`;
@@ -85,9 +86,11 @@ export interface PictureSettingsProps {
   /** the dithers compared: how far off each is, and which is the nearest */
   tried: { diffs: Partial<Record<ConvDither, number>>; going: boolean; best?: ConvDither } | null;
   onCompare: () => void;
+  /** nothing is written of it: what it is written as is not asked */
+  unwritten?: boolean;
 }
 
-export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCompare }: PictureSettingsProps) {
+export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCompare, unwritten }: PictureSettingsProps) {
   const { kind, tone } = prefs, own = prefs[kind], d = kind === 'sprites' ? SPRITE_DEFAULTS : kind === 'chars' ? CHAR_DEFAULTS : CONV_DEFAULTS;
   const setTone = (p: Partial<ConvTone>) => onPrefs(s => ({ ...s, tone: { ...s.tone, ...p } }));
   const setPic = (p: Partial<PictureSet>) => onPrefs(s => ({ ...s, picture: { ...s.picture, ...p } }));
@@ -107,7 +110,7 @@ export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCom
     );
   };
   const out = outOf(prefs);
-  const written = out && (
+  const written = out && !unwritten && (
     <>
       <label className="pcv-pick"><span>Written as</span>
         <select aria-label="What is written" value={out.value} title={out.what} onChange={e => onPrefs(s => ({ ...s, out: { ...s.out, [kind === 'picture' ? 'border' : kind]: e.target.value as SpriteOut & CharOut & BorderOut } }))}>
@@ -310,7 +313,7 @@ export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCom
     <Slide label="Strength" title="How much of the dither: none of it is the nearest colour for each pixel." value={own.strength} min={0} max={1} step={0.05} base={d.strength} disabled={own.dither === 'none'} show={hundred} onChange={v => set({ strength: v })} />
     {kind === 'picture' && CONV_MODES[CONV_FORMATS[prefs.picture.format].mode].frames === 2 && <Slide label="Interlace" title="How much the second frame makes up for what the first is off by: more gives more mixed colours, and more flicker." value={prefs.picture.mix} min={0} max={1} step={0.05} base={CONV_DEFAULTS.mix} show={hundred} onChange={v => setPic({ mix: v })} />}
   </>);
-  const allowed = (own.colors & 0xffff) || 0xffff, rgb = CONV_PALETTES[tone.palette].rgb;
+  const allowed = (own.colors & 0xffff) || 0xffff, rgb = convColors(tone.palette), palettes = paletteList(useLoadedPalettes(), tone.palette);
   const toggle = (c: number) => { const n = allowed ^ (1 << c); let bits = 0; for (let k = 0; k < 16; k++) bits += (n >> k) & 1; if (bits >= 2) set({ colors: n }); };
   const background = () => {
     const o = prefs.picture, info = CONV_FORMATS[o.format], noBg = !HAS_BG.includes(info.mode), black = !!info.black;
@@ -322,7 +325,7 @@ export function PictureSettings({ prefs, onPrefs, part, over, used, tried, onCom
   const colours = () => group('Colours', <>
     <label className="pcv-pick"><span>Palette</span>
       <select aria-label="Palette" value={tone.palette} title="The colours a C64 is taken to show: what the picture's colours are matched to" onChange={e => setTone({ palette: e.target.value as ConvTone['palette'] })}>
-        {(Object.keys(CONV_PALETTES) as ConvTone['palette'][]).map(k => <option key={k} value={k}>{CONV_PALETTES[k].label}</option>)}
+        {palettes.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select></label>
     <label className="pcv-pick"><span>Compare as</span>
       <select aria-label="How colours are compared" value={tone.metric} title={CONV_METRICS.find(x => x.value === tone.metric)?.what} onChange={e => setTone({ metric: e.target.value as ConvTone['metric'] })}>

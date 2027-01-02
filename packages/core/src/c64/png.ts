@@ -98,6 +98,16 @@ function chunk(type: string, data: Uint8Array | number[]): number[] {
   return [...be32(data.length), ...body, ...be32(crc32(body))];
 }
 
+/** The same with as many as 256 colours, and one of them see-through (`clear`, an index of the palette): a byte a pixel when
+ *  they are more than 16. */
+export function pngColours(width: number, height: number, pixels: Uint8Array, palette: readonly (readonly [number, number, number])[], clear: number | null = null): Uint8Array {
+  if (palette.length < 1 || palette.length > 256) throw new RangeError('a PNG with a palette has 1-256 colours');
+  const four = palette.length <= 16, row = 1 + (four ? (width + 1) >> 1 : width), raw = new Uint8Array(row * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (four) raw[y * row + 1 + (x >> 1)] |= (pixels[y * width + x] & 15) << (x & 1 ? 0 : 4); else raw[y * row + 1 + x] = pixels[y * width + x];
+  const ihdr = [...be32(width), ...be32(height), four ? 4 : 8, 3, 0, 0, 0];
+  return Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk('IHDR', ihdr), ...chunk('PLTE', palette.flatMap(c => [...c])), ...(clear == null ? [] : chunk('tRNS', Array.from({ length: clear + 1 }, (_, i) => (i === clear ? 0 : 255)))), ...chunk('IDAT', zlibDeflate(raw)), ...chunk('IEND', [])]);
+}
+
 /**
  * A PNG of `pixels` (an index of `palette` each, row by row; 16 colours at the most): 4 bits a pixel, the rows
  * unfiltered, deflated.

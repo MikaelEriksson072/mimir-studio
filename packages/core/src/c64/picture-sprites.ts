@@ -25,7 +25,7 @@
  * ===================================================================== */
 import type { Rgba } from './rgb-picture';
 import {
-  aimed, AS_GOOD, clamp01, CONV_BASE, CONV_PALETTES, costsOf, ctxOf, dithered, edgeColour, GRAIN, hasClear, KERNELS, nearestCounts, reachOf, seenDiff, STEPS, stillSeen, thresholdOf, WB, WG, WR,
+  aimed, AS_GOOD, clamp01, CONV_BASE, convColors, costsOf, ctxOf, dithered, edgeColour, GRAIN, hasClear, KERNELS, nearestCounts, reachOf, seenDiff, STEPS, stillSeen, thresholdOf, WB, WG, WR,
   placed, type Aimed, type ConvBase, type ConvClear, type ConvFrame, type ConvPalette, type ConvPlace, type Ctx, type Layer,
 } from './picture-convert';
 import { matRowColours } from './sprite-mat';
@@ -576,7 +576,7 @@ export function matPixels(m: SpriteMat, only: number | null = null): Int8Array {
 /** The mat as a picture of the screen's pixels (an expanded one's twice as wide or high; one over the whole screen as much
  *  as is seen of it): see-through where no sprite draws, or with `behind` the background there. */
 export function matRgba(m: SpriteMat, palette: ConvPalette = 'pepto', only: number | null = null, behindToo = true): Rgba {
-  const px = matPixels(m, only), kx = m.wide ? 2 : 1, ky = m.tall ? 2 : 1, w = m.cols * 24, { width, height } = matSize(m), rgb = CONV_PALETTES[palette].rgb, data = new Uint8ClampedArray(width * height * 4), over = m.whole ? WHOLE_OVER : 0;
+  const px = matPixels(m, only), kx = m.wide ? 2 : 1, ky = m.tall ? 2 : 1, w = m.cols * 24, { width, height } = matSize(m), rgb = convColors(palette), data = new Uint8ClampedArray(width * height * 4), over = m.whole ? WHOLE_OVER : 0;
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const v = px[Math.floor((y + over) / ky) * w + Math.floor(x / kx)], o = (y * width + x) * 4;
     if (v < 0 && !behindToo) continue;

@@ -2,8 +2,9 @@
  * tape or an archive by its C64 type). A program is analysed in the re-assembler, as are what loads like one (a
  * picture's file, a PC64 file's program, a .sid's music) and a VICE snapshot or a cartridge; a disk or a tape goes in
  * Mimir's drive or datasette; a source opens in the Assembler, a project as a project, a song or an
- * instrument of SidTracker's in SidTracker; and what Mimir does not open is said, with why. */
-import { ASM_SOURCE, ASM_TEXT, opensAsProject, pc64TypeOf, PICTURE_READS } from '@mimir/core';
+ * instrument of SidTracker's in SidTracker, a picture of Paint's or of this computer's in Paint; and what Mimir does not open is
+ * said, with why. */
+import { ASM_SOURCE, ASM_TEXT, isPcPicture, opensAsProject, pc64TypeOf, PICTURE_READS } from '@mimir/core';
 
 export type MimirOpenKind =
   /** analysed in the re-assembler: a program (also a picture's file and a file whose name says nothing), a PC64 file's
@@ -17,6 +18,9 @@ export type MimirOpenKind =
   | { mode: 'project' }
   /** a song (.mtrk) or an instrument (.mins) of SidTracker's, in its tab (spec 10.10) */
   | { mode: 'tracker'; as: 'song' | 'instrument' }
+  /** Paint (spec 10.12): a picture of its own (.mpnt), characters or sprites with their colours (.mchr, .mspr), sprites
+   *  (.spr), or any C64 picture when Paint is asked for; `convert`: a picture of this computer's, made a C64's there first */
+  | { mode: 'paint'; as: 'picture' | 'convert' }
   | { mode: 'none'; why: string };
 
 /** the name's extension, lower case, without its dot ('' for none) */
@@ -24,7 +28,6 @@ const extOf = (name: string): string => { const m = /\.([^.\\/]+)$/.exec(name); 
 
 /** files of this computer's own: what each is, for the reason Mimir does not open it */
 const PC_ONLY: [RegExp, string][] = [
-  [/^(png|jpe?g|jfif|gif|bmp|webp|avif|ico|svg|tiff?|tga|pcx|iff|ilbm|lbm|ppm|pgm|pbm|pnm)$/, 'a picture of this computer\'s: Mimir opens C64 pictures (Koala, Art Studio, Doodle …), and Convert… in Files makes it one'],
   [/^(zip|7z|rar|gz|tgz|bz2|xz|lha|lzh|cab)$/, 'an archive: unpack it first, then open its files'],
   [/^(exe|dll|msi)$/, 'a program of this computer\'s, not of a C64'],
   [/^(pdf|docx?|xlsx?|pptx?|odt|ods|rtf|html?)$/, 'a document'],
@@ -49,6 +52,8 @@ export function mimirOpenKind(e: { name: string; kind: 'dir' | 'file' | 'c64'; t
   if (ext === 'crt') return { mode: 'analyse', as: 'crt' };
   if (ext === 'sid') return { mode: 'analyse', as: 'sid' };
   if (ext === 'mtrk' || ext === 'mins') return { mode: 'tracker', as: ext === 'mtrk' ? 'song' : 'instrument' };
+  if (ext === 'mpnt' || ext === 'mchr' || ext === 'mspr' || ext === 'spr') return { mode: 'paint', as: 'picture' };
+  if (isPcPicture(e.name)) return { mode: 'paint', as: 'convert' };
   if (ASM_SOURCE.test(e.name)) return { mode: 'source' };
   if (ASM_TEXT.test(e.name)) return { mode: 'text' };
   const pc = PC_ONLY.find(([re]) => re.test(ext));
@@ -77,19 +82,20 @@ export function mimirOpenText(name: string, k: MimirOpenKind): string {
     case 'text': return `${name} opens in the Assembler, when it is in the folder of an Assembler project`;
     case 'project': return `${name} opens as the project`;
     case 'tracker': return k.as === 'instrument' ? `${name} goes into the song in SidTracker, as an instrument of its own` : `${name} opens in SidTracker, in place of the song that is there (it asks first when that one is not saved)`;
+    case 'paint': return k.as === 'convert' ? `${name} is a picture of this computer's: it opens in Paint, where Convert makes it a C64's first` : `${name} opens in Paint, in place of the picture that is there (it asks first when that one is not saved)`;
     case 'none': return `${name} is not opened in Mimir: ${k.why}`;
   }
 }
 
 /** The files to open by where they open: sources (and text files) in the Assembler, a project file as the project, a
- *  song or an instrument in SidTracker, the rest (programs, disks and tapes) in the re-assembler; `problem`: they are of several kinds, or several projects,
+ *  song or an instrument in SidTracker, pictures in Paint, the rest (programs, disks and tapes) in the re-assembler; `problem`: they are of several kinds, or several projects,
  *  and only one kind is opened at a time. What Mimir does not open is in none of them. */
-export function mimirOpenGroups(list: readonly MimirOpenFile[]): { sources: MimirOpenFile[]; projects: MimirOpenFile[]; programs: MimirOpenFile[]; songs: MimirOpenFile[]; problem: string | null } {
+export function mimirOpenGroups(list: readonly MimirOpenFile[]): { sources: MimirOpenFile[]; projects: MimirOpenFile[]; programs: MimirOpenFile[]; songs: MimirOpenFile[]; pictures: MimirOpenFile[]; problem: string | null } {
   const of = (...modes: MimirOpenKind['mode'][]) => list.filter(f => modes.includes(f.kind.mode));
-  const sources = of('source', 'text'), projects = of('project'), programs = of('analyse', 'disk', 'tape'), songs = of('tracker');
-  const mixed = [sources, projects, programs, songs].filter(x => x.length).length > 1 || projects.length > 1 || songs.length > 1;
-  return { sources, projects, programs, songs, problem: mixed
-    ? `Open one kind at a time: ${[sources.length && `sources (${sources[0].name}) open in the Assembler`, projects.length && `a project file (${projects[0].name}) as its project`, programs.length && `programs, disks and tapes (${programs[0].name}) in the re-assembler`, songs.length && `${songs[0].kind.mode === 'tracker' && songs[0].kind.as === 'instrument' ? 'an instrument' : 'a song'} (${songs[0].name}) in SidTracker`].filter(Boolean).join(', ')}. Mark only one kind`
+  const sources = of('source', 'text'), projects = of('project'), programs = of('analyse', 'disk', 'tape'), songs = of('tracker'), pictures = of('paint');
+  const mixed = [sources, projects, programs, songs, pictures].filter(x => x.length).length > 1 || projects.length > 1 || songs.length > 1;
+  return { sources, projects, programs, songs, pictures, problem: mixed
+    ? `Open one kind at a time: ${[sources.length && `sources (${sources[0].name}) open in the Assembler`, projects.length && `a project file (${projects[0].name}) as its project`, programs.length && `programs, disks and tapes (${programs[0].name}) in the re-assembler`, songs.length && `${songs[0].kind.mode === 'tracker' && songs[0].kind.as === 'instrument' ? 'an instrument' : 'a song'} (${songs[0].name}) in SidTracker`, pictures.length && `pictures (${pictures[0].name}) in Paint`].filter(Boolean).join(', ')}. Mark only one kind`
     : null };
 }
 

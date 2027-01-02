@@ -381,6 +381,8 @@ export class Ultimate {
   async setConfig(category: string, item: string, value: string | number): Promise<void> {
     await this.json('PUT', `configs/${category}/${item}`, { value });
   }
+  /** all its settings as they are now saved in its flash: they are there when it is turned on again */
+  async keepConfig(): Promise<void> { await this.json('PUT', 'configs:save_to_flash'); }
 }
 
 function errorsOf(a: Answer): string[] {

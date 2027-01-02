@@ -318,6 +318,7 @@
 .pcv-col-btns .pcv-what { flex: 1 1 auto; }
 /* under the pictures, at the left: the toasts come up at the right */
 .pcv-write { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.pcv-write .pcv-pick { grid-template-columns: auto minmax(0, 1fr); flex: 0 1 300px; }
+/* (narrower before the buttons go to a line of their own, and the pictures get smaller) */
+.pcv-write .pcv-pick { grid-template-columns: auto minmax(0, 1fr); flex: 1 1 220px; max-width: 300px; }
 .pcv-write .pcv-what { flex: 0 1 auto; }
 .pcv-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 auto; }

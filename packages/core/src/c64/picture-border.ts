@@ -16,7 +16,7 @@
 import type { Rgba } from './rgb-picture';
 import { BORDERED, borderOpen, borderPlan, borderStrip, endsAt, sideSprites, zoneHigh, zoneSprite, type BorderPlan, type BorderShape, type BorderStrip, type BorderZone } from './border-plan';
 import {
-  aimed, backgrounds, CONV_DEFAULTS, CONV_FORMATS, CONV_MODES, CONV_PALETTES, convFrames, costsOf, ctxOf, dithered, frameOf, layerOf, placed, seenDiff, setMap, solve, stillSeen,
+  aimed, backgrounds, CONV_DEFAULTS, CONV_FORMATS, CONV_MODES, convColors, convFrames, costsOf, ctxOf, dithered, frameOf, layerOf, placed, seenDiff, setMap, solve, stillSeen,
   type ConvArea, type ConvFrame, type ConvMode, type ConvOptions, type ConvPalette, type ConvPicture, type ConvPlace, type Ctx, type Layer, type Solved,
 } from './picture-convert';
 import { CLEAR, inTurn, OTHER, own, PAIRS, PAIRS_TRIED, pairsOf, placesOf, quick, settled, spritesDrawn, withHoles, type Place } from './picture-sprites';
@@ -238,14 +238,14 @@ export function borderPixels(p: BorderPicture): Uint8Array {
 }
 /** That as a picture. */
 export function borderRgba(p: BorderPicture, palette: ConvPalette = 'pepto'): Rgba {
-  const px = borderPixels(p), rgb = CONV_PALETTES[palette].rgb, data = new Uint8ClampedArray(px.length * 4);
+  const px = borderPixels(p), rgb = convColors(palette), data = new Uint8ClampedArray(px.length * 4);
   for (let i = 0; i < px.length; i++) { const c = rgb[px[i]]; data[i * 4] = c[0]; data[i * 4 + 1] = c[1]; data[i * 4 + 2] = c[2]; data[i * 4 + 3] = 255; }
   return { width: BW, height: BH, data };
 }
 /** The picture a conversion aims at, lying over the screen and its borders and adjusted, before any of the C64's limits;
  *  the border's colour where that is closed. */
 export function borderAim(img: Rgba, opts: Partial<BorderOptions> = {}): Rgba {
-  const o: BorderOptions = { ...BORDER_DEFAULTS, ...opts }, { g } = aimed(img, o, borderFrame(o)), shut = CONV_PALETTES[o.palette].rgb[o.border & 15], data = new Uint8ClampedArray(BW * BH * 4);
+  const o: BorderOptions = { ...BORDER_DEFAULTS, ...opts }, { g } = aimed(img, o, borderFrame(o)), shut = convColors(o.palette)[o.border & 15], data = new Uint8ClampedArray(BW * BH * 4);
   for (let y = 0; y < BH; y++) for (let x = 0; x < BW; x++) { const i = y * BW + x, open = borderOpen(o, x, y); for (let k = 0; k < 3; k++) data[i * 4 + k] = open ? Math.round(g[i * 3 + k] * 255) : shut[k]; data[i * 4 + 3] = 255; }
   return { width: BW, height: BH, data };
 }

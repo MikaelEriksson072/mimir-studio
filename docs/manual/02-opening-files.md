@@ -146,6 +146,7 @@ Drop files anywhere on Mimir's window. While you drag, the window says what it w
   project of it. If the work you have has changes, Mimir asks first.
 - A song (`.mtrk`) or an instrument (`.mins`) opens in [SidTracker](17-sidtracker.md). On its tab, a `.sid` opens there
   too, and a sound file becomes a sample.
+- A picture of [Paint](18-paint.md)'s (`.mpnt`) opens there. On its tab, C64 pictures and pictures of your computer do too.
 - Hold `Shift` as you drop to add the programs to the project you have open.
 
 A disk and a tape dropped together both stay. Several disks dropped together are all mounted, and several tapes are

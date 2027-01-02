@@ -510,7 +510,7 @@ test('Escape closes the right-click menu, and only that: the listing does not go
   const hot = page.locator('.ctx-item.hot');
   // (a charset's menu starts with Add to library, 10.6)
   await page.keyboard.press('ArrowDown');
-  await expect(hot).toHaveText('Add to library (Chars)…');
+  await expect(hot).toHaveText('Add to library (Chars)…'); await page.keyboard.press('ArrowDown'); await expect(hot).toHaveText('Open in Paint (a copy, to draw on)');
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
   await expect(hot).toHaveText('Insert above');
   await page.keyboard.press('ArrowRight');

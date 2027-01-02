@@ -308,6 +308,11 @@ To hear a tune on the real SID chip:
 
 The device's own player plays it.
 
+## Its colours
+
+In [Paint](18-paint.md) you can change how the sixteen colours look, and send the palette to the device: see
+[To the C64 Ultimate](18-paint.md#to-the-c64-ultimate). `Alt+F5` in Paint shows the picture you draw on the device.
+
 ## Messages
 
 | Message | What to do |

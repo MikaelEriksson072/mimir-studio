@@ -37,7 +37,7 @@ import { programMemory } from '../lib/program-memory';
 import { newWatchState, RunBack, VIC_SCREEN, type BackEnd, type BackFrame, type BackStops, type FilmMarks } from '@mimir/core';
 import { asmSnapshotStart, buildHash, pickedSids, programSids, viceArgsWithSids, type AsmSnapshotStart } from '@mimir/core';
 import { sidsNamed } from '../lib/c64-sids';
-import { asmFlowProgram } from '@mimir/core';
+import { asmFlowProgram, paintTakes } from '@mimir/core';
 import { asmOnProjectDisk, asmProjectDisk, loadStopChoices, loadStopText, sameLoadStop, type LoadStop } from '@mimir/core';
 import { asmDriveCode, asmLineStatement, asmRunLineAt, asmRunOf, assembleIn, drivePeek, DRIVE_RAM_END, MODE_LEN, OPC, tidyDriveBreaks, type AsmDriveBlock, type AsmDriveRow } from '@mimir/core';
 import type { MediaTimeline, ScriptAssemblerData, ScriptAssemblerRequest, ScriptDebugRequest, Settings } from '@mimir/core';
@@ -458,6 +458,8 @@ export interface AssemblerTabProps {
   onMemory?: (a: Addr) => void;
   /** a disk image of the folder mounted in Mimir, in drive 8 (its file's menu, Mount in drive 8) */
   onMount?: (name: string, path: string, bytes: Uint8Array) => void;
+  /** a picture of the folder's opened in Paint, and saved here again (its file's menu, spec 10.12) */
+  onPaint?: (file: { name: string; path: string; bytes: Uint8Array }) => void;
 }
 
 /** The disks mounted in Mimir by their file names, the one in drive 8 (-1: none) and its bytes (null: none); one of
@@ -529,7 +531,7 @@ interface WorkspaceProps extends AssemblerTabProps {
   onFolder: (f: AsmFolder) => void;
 }
 
-function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, onClose, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onLibraryTable, onLibraryBlock, onScriptSource, libDock, media = null, onMemory, onMount }: WorkspaceProps) {
+function AsmWorkspace({ folder, onFolder, name, info, onInfo, active, toast, onMenu, menuOwner, messages, onClearMessages, mcp, onRelease, onClose, toolArgs, tools, onSettings, onFormatRules, hw, onBookmark, onBookmarkSelect, onBookmarkLines, onBreakLines, onBookmarksRenamed, onPick, scripts, onAddBlockScript, onOpenScript, onLibraryTable, onLibraryBlock, onScriptSource, libDock, media = null, onMemory, onMount, onPaint }: WorkspaceProps) {
   const dir = folder.dir;
   const ui = useAssembler();
   const activeRef = useRef(active); activeRef.current = active;
@@ -1640,6 +1642,9 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     if (!bytes) { toast(`${path} was not read`, 'err'); return; }
     onMount(baseName(path), joinDir(dir, path), bytes);
   };
+  const paintFile = async (path: string) => {
+    try { const { bytes } = await kr!.assemblerRead({ dir, path, as: 'bytes' }); if (bytes) onPaint?.({ name: baseName(path), path: joinDir(dir, path), bytes }); } catch (err) { toast(`${path} was not read: ${errorText(err)}`, 'err'); }
+  };
   const rowMenu = (x: number, y: number, e: AsmEntry | null) => {
     // (on one of several chosen: what is done with them all; on another row it is that row's, and they are left)
     if (e && picked.size && pickOf(picked, e.path) != null) {
@@ -1658,6 +1663,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       ...(source ? [{ label: 'Main file: Run and Build build it', checked: e!.path === main, run: () => { onInfo('Main file', { main: e!.path }); toast(`${e!.path} is the main file: Run and Build build it`, 'ok'); } }] : []),
       // (a disk image of the folder: mounted in Mimir, in drive 8, where Debug's whole C64 has it: spec 10.7)
       ...(e && !e.dir && onMount && /\.[dg]64$/i.test(e.path) ? [{ label: 'Mount in drive 8', icon: 'disk' as const, run: () => void mountFile(e.path) }] : []),
+      ...(e && !e.dir && onPaint && paintTakes(e.path) ? [{ label: paintTakes(e.path) === 'convert' ? 'Convert in Paint…' : 'Open in Paint', icon: 'brush' as const, run: () => void paintFile(e.path) }] : []),
       ...(e ? [{ sep: true } as const] : []),
       { label: 'New file…', icon: 'plus', run: () => newIn(folderOf(e), 'file') },
       { label: 'New folder…', icon: 'folder', run: () => newIn(folderOf(e), 'folder') },
@@ -5681,7 +5687,10 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
                     <Icon name={shownEntry?.dir ? 'folder' : fileIcon(shown)} size={28} />
                     <h3>{baseName(shown)}</h3>
                     <p className="muted">{shownEntry ? `${fmtBytes(shownEntry.size)}: not a text file the editor opens.` : 'The file is not there any more.'} A source loads it with <span className="mono">{lang === '64tass' ? '.binary' : '.import binary'}</span>{lang === '64tass' ? '' : ' or LoadSid'}.</p>
-                    <button className="btn small" onClick={() => void kr?.assemblerReveal({ dir, path: shown })}><Icon name="folder" size={13} />Show in folder</button>
+                    <div className="asm-binary-do">
+                      {onPaint && shownEntry && !shownEntry.dir && paintTakes(shown) && <button className="btn small primary" onClick={() => void paintFile(shown)} title={paintTakes(shown) === 'convert' ? 'A picture of this computer: Convert makes it a C64\'s, in Paint' : 'Draw in it: Save (Ctrl+S) in Paint writes it here again'}><Icon name="brush" size={13} />{paintTakes(shown) === 'convert' ? 'Convert in Paint…' : 'Open in Paint'}</button>}
+                      <button className="btn small" onClick={() => void kr?.assemblerReveal({ dir, path: shown })}><Icon name="folder" size={13} />Show in folder</button>
+                    </div>
                   </div>}
                   {!shown && loaded && <div className="asm-binary" role="note"><Icon name="code" size={28} /><h3>No file open</h3><p className="muted">Click a file in the list to open it (a double-click keeps its tab open), or + to make a source.</p></div>}
                 </div>

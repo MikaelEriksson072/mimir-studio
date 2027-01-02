@@ -30,7 +30,8 @@
  *
  * Cycles are counted from 0, as sprite-mat.ts counts them; a time is the raster line × 63 + the cycle.
  * ===================================================================== */
-import { ENTRY, LINE, MAT_LATE, MAT_SLIDE, MAT_SPARE, MAT_TIMER } from './sprite-mat';
+import { rasterTime, type RasterFirsts, type RasterPart, type RasterPoke, type RasterStep, type RasterTask } from './raster-time';
+import { LINE } from './sprite-mat';
 import { VIC_SCREEN } from './vicscreen';
 
 /** The picture with its borders: 384 × 272 pixels, the screen's 320 × 200 in them from (32, 35) on. */
@@ -127,15 +128,10 @@ export function borderOpen(s: { side: unknown; ends: unknown }, x: number, y: nu
 /** what a register is written with: a number, or something of the picture's: a sprite's own colour or its block (`zone`,
  *  its number there), a shared colour of a pair */
 export type BorderValue = { kind: 'number'; v: number } | { kind: 'own'; zone: number; sprite: number } | { kind: 'pointer'; zone: number; sprite: number } | { kind: 'mc1' | 'mc2'; band: number };
-export interface BorderPoke { reg: number; value: BorderValue; note: string }
-/** One step of the program: `wait` cycles, then a poke (LDA # and STA; `held`: A has the value already, STA alone), or
- *  40 columns off (STX $d016; DEC where sprite 0 would stop an STX) or on again (STY; `slow`: with an STA that takes a cycle
- *  more, which a bad line can need; A was given the value with a `load`). `ldx` and `lda` give X and A a `value`, `stx` pokes
- *  what X has, and `x38` gives it the 38 columns' value again. `at`: when it is written. */
-export interface BorderStep { op: 'poke' | 'off' | 'dec' | 'on' | 'slow' | 'load' | 'ldx' | 'lda' | 'stx' | 'x38'; wait: number; at: number; held?: boolean; poke?: BorderPoke; value?: BorderValue }
-/** What an interrupt does: it comes on `line`, waits `lead` cycles before it reads the timer, takes `base` from it to
- *  wait for the rest (as the mat's does), and goes on with the steps, each on its cycle. */
-export interface BorderPart { line: number; lead: number; base: number; steps: BorderStep[]; /** the time after the last */ end: number }
+export type BorderPoke = RasterPoke<BorderValue>;
+export type BorderStep = RasterStep<BorderValue>;
+export type BorderPart = RasterPart<BorderValue>;
+type Task = RasterTask<BorderValue>;
 export interface BorderPlan {
   zones: BorderZone[];
   /** how many pairs of shared colours there are */
@@ -155,10 +151,6 @@ export interface BorderPlan {
 export const BORDER_AT = { screens: [0x4000, 0x4400], sprites: 0x4800, color: 0x5c00, bitmap: 0x6000 } as const;
 /** $d018 for each of the two screens, the bitmap at $6000 */
 const D018 = [0x08, 0x18];
-/** the cycle a side border is opened in, and those 40 columns can come back in: after it on the line, or on the next
- *  before that is looked at again */
-const OPEN = 55, BACK: readonly [number, number] = [OPEN + 2, LINE + OPEN - 3];
-
 const plans = new Map<string, BorderPlan>();
 /** The plan of a shape. */
 export const borderPlan = (s: BorderShape): BorderPlan => kept(borderZones(s));
@@ -171,12 +163,6 @@ function kept(zones: BorderZone[]): BorderPlan {
   return p;
 }
 
-/** a poke with its time: not before `from`, not after `to`, best by `due`; never where `busy` */
-interface Task { poke: BorderPoke; from: number; to: number; due: number; busy?: (t: number) => boolean }
-/** two pokes right after the side is opened on a line, by that line, with their values in X and A since before that: none of
- *  them before `from`, and both before `to` */
-type Firsts = Map<number, { pokes: BorderPoke[]; from: number; to: number }>;
-
 function planned(zones: BorderZone[]): BorderPlan {
   const side = zones.findIndex(z => z.what === 'side'), mat = zones.findIndex(z => z.what === 'mat');
   /** the borders that are open: the sides, and the upper and the lower one */
@@ -187,10 +173,6 @@ function planned(zones: BorderZone[]): BorderPlan {
   const taken = new Uint8Array(314 * LINE), stop = (from: number, to: number) => { for (let t = Math.max(0, from); t <= to; t++) taken[t] = 1; };
   if (mat < 0) for (let l = 51; l < 248; l += 8) stop(l * LINE + 11, l * LINE + 53);
   for (const z of zones) for (const first of z.lines) for (let k = 0; k < (z.hires + z.multi) * z.cols; k++) for (let l = first - 1; l < first + zoneHigh(z) - 1; l++) stop(l * LINE + 54 + 2 * (z.first + k), l * LINE + 58 + 2 * (z.first + k));
-  /** cycles run from t on, r a read and w a write: the one the last is done in */
-  const run = (t: number, cycles: string): number => { let at = t; for (const c of cycles) { if (c === 'r') while (taken[t]) t++; at = t++; } return at; };
-  const waited = (t: number, n: number): number => (n ? run(t, 'r'.repeat(n)) + 1 : t);
-
   /* the cycles the beam is on a column's sprites (with one to spare on each side) */
   const cols = zones.map(z => z.xs.map(x => [Math.ceil((x + 96) / 8) - 1, Math.ceil((x + widthOf(z) + 96) / 8) + 1] as const));
   const shown = (z: BorderZone, line: number) => z.lines.some(l => line >= l && line < l + zoneHigh(z));
@@ -198,7 +180,7 @@ function planned(zones: BorderZone[]): BorderPlan {
   const onAny = (t: number): boolean => zones.some((z, zi) => z.multi > 0 && z.xs.some((_, col) => onColumn(zi, col)(t)));
 
   /* what there is to write, row by row */
-  const num = (v: number): BorderValue => ({ kind: 'number', v }), tasks: Task[] = [], start: BorderPoke[] = [], firsts: Firsts = new Map();
+  const num = (v: number): BorderValue => ({ kind: 'number', v }), tasks: Task[] = [], start: BorderPoke[] = [], firsts: RasterFirsts<BorderValue> = new Map();
   /** the first line below what is seen: from there on it is the next frame's */
   const hidden = ends ? 288 : 251;
   const add = (reg: number, value: BorderValue, note: string, from: number, to: number, due = to, busy?: Task['busy']) => { tasks.push({ poke: { reg, value, note }, from, to, due, busy }); };
@@ -269,6 +251,8 @@ function planned(zones: BorderZone[]): BorderPlan {
     }
   }
 
+  const { synced, stepped } = rasterTime<BorderValue>(taken, { same: (a, b) => a.kind === 'number' && b.kind === 'number' && a.v === b.v, firsts, x38: mat < 0 });
+
   /* the parts: the sides are opened on every line from the first one seen to the last; without them the rows above and
    * those below have a part each */
   const opens = !sides ? [] : both ? every(273, 15, 1) : every(199, 51, 1);
@@ -277,99 +261,6 @@ function planned(zones: BorderZone[]): BorderPlan {
     const { lead, base, t } = synced(line), mine = tasks.filter(k => k.from < to * LINE && (i === 0 || k.from >= cuts[i - 1].to * LINE));
     return { line, lead, base, ...stepped(mine, opens, t) };
   });
-
-  /** the waits that take an interrupt's lateness out, and the time all is steady from */
-  function synced(line: number): { lead: number; base: number; t: number } {
-    for (let lead = 0; lead < 64; lead++) {
-      if (lead === 1) continue;
-      const read = every(MAT_LATE + 1, 0, 1).map(late => run(waited(run(line * LINE + 1 + late, ENTRY) + 1, lead), 'rrrr')), a = read[0], b = read[MAT_LATE];
-      if (b - a !== MAT_LATE || b % LINE < a % LINE || b % LINE > 50) continue;
-      // (the timer's value less base in X, waited; and X and Y with $d016's two values)
-      return { lead, base: MAT_TIMER - (b % LINE) - MAT_SPARE, t: waited(b + 1, 6 + 4 * MAT_SLIDE + MAT_SPARE + 4) };
-    }
-    throw new Error('no time to read the timer');
-  }
-
-  /** the tasks put in order, each on the first cycle it can be in, between the writes that open the sides */
-  function stepped(list: Task[], lines: readonly number[], t: number): { steps: BorderStep[]; end: number } {
-    const steps: BorderStep[] = [], left = [...list].sort((a, b) => a.due - b.due || a.from - b.from);
-    /** what A has: a value, or 40 columns' for `slow` */
-    let held: BorderValue | 'on' | null = null, k = 0, on: { from: number; to: number } | null = null;
-    const same = (a: BorderValue | 'on' | null, b: BorderValue) => a !== 'on' && a?.kind === 'number' && b.kind === 'number' && a.v === b.v;
-    /** the write that opens the side on line k, or the wait for it to land on its cycle (null: it is too late for it) */
-    const offOf = (i: number) => (firsts.has(lines[i]) || taken[lines[i] * LINE + 54] && !(taken[lines[i] * LINE + 53] && taken[lines[i] * LINE + 52]) ? 'dec' : 'off') as 'dec' | 'off';
-    const waitFor = (from: number, i: number): number | null => {
-      if (i >= lines.length) return Infinity;
-      const aim = lines[i] * LINE + OPEN, cycles = offOf(i) === 'dec' ? 'rrrrww' : 'rrrw';
-      for (let w = 0; ; w++) { if (w === 1) continue; const at = run(waited(from, w), cycles); if (at === aim) return w; if (at > aim) return null; }
-    };
-    /** the write of 40 columns again from `from` on, with the time left to open line i; `slow`: the longer one */
-    const onAgain = (from: number, o: { from: number; to: number }, i: number, slow: boolean): number | null => {
-      for (let w = 0; ; w++) { if (w === 1) continue; const at = run(waited(from, w), slow ? 'rrrrw' : 'rrrw'); if (at > o.to) return null; if (at >= o.from && waitFor(at + 1, i) != null) return w; }
-    };
-    const backAt = (i: number) => ({ from: lines[i] * LINE + BACK[0], to: lines[i] * LINE + BACK[1] });
-    /** the lines whose 40 columns only the longer write brings back in time for the next: A has to have them before */
-    const slow = lines.map((_, i) => i + 1 < lines.length && onAgain(lines[i] * LINE + OPEN + 1, backAt(i), i + 1, false) == null);
-    /** from `from` on, with `a` in A, there is the time for all that has to be done for line k */
-    const inTime = (from: number, a: typeof held): boolean => {
-      if (on) { const s = slow[k - 1], w = s && a !== 'on' ? null : onAgain(from, on, k, s); if (w == null) return false; from = run(waited(from, w), s ? 'rrrrw' : 'rrrw') + 1; }
-      return opened(from, a) != null;
-    };
-    /** the wait there is before line k's side is opened, with what A and X have to be given before that */
-    const opened = (from: number, a: typeof held): number | null => waitFor(firsts.has(lines[k]) ? run(from, 'rrrr') + 1 : slow[k] && a !== 'on' ? run(from, 'rr') + 1 : from, k);
-    while (left.length || k < lines.length || on) {
-      const last = opened(t, 'on');
-      if (last == null) throw new Error(`no time to open the border on line ${lines[k]}`);
-      let found = null as { step: BorderStep; next: number; i: number } | null;
-      for (let w = 0; !found && w <= Math.min(last, 40 * LINE); w++) {
-        if (w === 1) continue;
-        const from = waited(t, w);
-        /** the first of the tasks that can be done now (`urgent`: only one that soon cannot) */
-        const task = (urgent: boolean) => {
-          for (let i = 0; i < left.length; i++) {
-            const x = left[i];
-            if (x.from > from + 3 * LINE || (urgent && x.to > from + 24)) continue;
-            const kept = same(held, x.poke.value), at = run(from, kept ? 'rrrw' : 'rrrrrw');
-            if (at < x.from || at > x.to || x.busy?.(at) || !inTime(at + 1, kept ? held : x.poke.value)) continue;
-            found = { step: { op: 'poke', wait: w, at, poke: x.poke, ...(kept ? { held: true } : {}) }, next: at + 1, i };
-            return;
-          }
-        };
-        task(true);
-        if (!found && on) {
-          const s = slow[k - 1], at = run(from, s ? 'rrrrw' : 'rrrw');
-          if (at >= on.from && at <= on.to && waitFor(at + 1, k) != null) found = { step: { op: s ? 'slow' : 'on', wait: w, at }, next: at + 1, i: -1 };
-        }
-        if (!found) task(false);
-      }
-      if (found) {
-        steps.push(found.step); t = found.next;
-        if (found.i < 0) on = null; else { held = found.step.poke!.value; left.splice(found.i, 1); }
-        continue;
-      }
-      if (slow[k] && held !== 'on') { const at = run(t, 'rr'); steps.push({ op: 'load', wait: 0, at }); t = at + 1; held = 'on'; continue; }
-      if (on) throw new Error(`no time for 40 columns again before line ${lines[k]}`);
-      if (k >= lines.length) throw new Error(`no time for ${left.map(x => x.poke.note || h(x.poke.reg)).join(', ')}`);
-      const at = lines[k] * LINE + OPEN, two = firsts.get(lines[k]);
-      if (two) {
-        // (X is free for it: this line is opened with DEC)
-        const x = run(t, 'rr'), a = run(x + 1, 'rr');
-        steps.push({ op: 'ldx', wait: 0, at: x, value: two.pokes[0].value }, { op: 'lda', wait: 0, at: a, value: two.pokes[1].value });
-      }
-      steps.push({ op: offOf(k), wait: last, at });
-      t = at + 1; on = backAt(k); k++;
-      if (two) {
-        let w = 0;
-        while (w === 1 || run(waited(t, w), 'rrrw') < two.from) w++;
-        const x = run(waited(t, w), 'rrrw'), a = run(x + 1, 'rrrw');
-        if (a >= two.to) throw new Error(`no time for the shared colours after line ${lines[k - 1]}`);
-        steps.push({ op: 'stx', wait: w, at: x, poke: two.pokes[0] }, { op: 'poke', held: true, wait: 0, at: a, poke: two.pokes[1] });
-        t = a + 1; held = two.pokes[1].value;
-        if (mat < 0) { const back = run(t, 'rr'); steps.push({ op: 'x38', wait: 0, at: back }); t = back + 1; }
-      }
-    }
-    return { steps, end: t };
-  }
 
   /* which colours are where: what each register has when the beam comes to a column */
   const writes = new Map<number, { at: number; value: BorderValue }[]>();

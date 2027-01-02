@@ -2,7 +2,7 @@
  * sprites it gets, pictures of sprites' colours kept as they are, what a closed border shows, and the plan of writes. */
 import { describe, expect, it } from 'vitest';
 import {
-  BORDER_DEFAULTS, BORDERED, borderAim, borderBusy, borderCount, borderMode, borderMoved, borderOpen, borderPixels, borderPlace, borderPlan, borderRgba, borderShape, C64_RGB, CONV_PALETTES, convertBordered, convertPicture, convRgba, zoneSprite,
+  BORDER_DEFAULTS, BORDERED, borderAim, borderBusy, borderCount, borderMode, borderMoved, borderOpen, borderPixels, borderPlace, borderPlan, borderRgba, borderShape, C64_RGB, convColors, convertBordered, convertPicture, convRgba, zoneSprite,
   type BorderAsk, type BorderOptions, type BorderStrip, type Rgba,
 } from '../src';
 import { shapeOf } from './helpers/border';
@@ -79,7 +79,7 @@ describe('convertBordered', () => {
       expect(made.sprites.length).toBe(1);
       expect(wrong(px, () => 9, (x, y) => !borderOpen(made.shape, x, y))).toBe(0);
       expect(wrong(borderPixels({ ...made, border: 2 }), () => 2, (x, y) => !borderOpen(made.shape, x, y))).toBe(0);
-      const aim = borderAim(src, { ...o, border: 9 }), shut = o.side === null ? 4 * (100 * W) : 0, rgb = CONV_PALETTES[BORDER_DEFAULTS.palette].rgb[9];
+      const aim = borderAim(src, { ...o, border: 9 }), shut = o.side === null ? 4 * (100 * W) : 0, rgb = convColors(BORDER_DEFAULTS.palette)[9];
       expect([...aim.data.subarray(shut, shut + 3)]).toEqual([...rgb]);
     }
   });

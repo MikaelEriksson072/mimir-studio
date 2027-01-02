@@ -3,7 +3,7 @@
   - **Re-assembler:** öppnar program, diskar, band, cartridges och VICE-snapshots. Hittar kod, grafik, musik och text, och exporterar till Kick Assembler eller 64tass.
   - **Assembler:** egna projekt i Kick Assembler eller 64tass. Ett projekt blir ett program, en cartridge eller en disk som laddas i delar med Spindle.
   - **Debugger:** en hel emulerad C64 med diskdrive och datasette. Stegar framåt och bakåt, med brytpunkter, snapshots, rastervyer och sökning efter fusk.
-  - **Paint:** sprites, tecken och bitmaps ritas direkt i sina bilder, textskärmar i skärmeditorn, och PC-bilder görs om till C64-bilder.
+  - **Paint:** ett ritprogram för alla bildlägen Mimir känner till. Bitmaps, tecken och sprites ritas i lager, också i bordern, och blir animationer. Där finns penslar som rör sig, hjälp när en ruta får för många färger, och egna färgpaletter som går att skicka till en C64 Ultimate. Textskärmar ritas i skärmeditorn, och PC-bilder görs om till C64-bilder.
   - **SID:** SidTracker med egna projekt, en egen SID-spelare, och `.sid`-filer både in och ut.
   - **Disk och band:** filhanterare, avbilder som kan ändras, igenkänning av laddare och kopieringsskydd, uppackaren Sindri och packaren Brokkr.
   - **Runtomkring:** skript i 6510-assembler, JavaScript och Python, bibliotek, Git, C64 Ultimate över nätverket och en MCP-server för AI-klienter.
@@ -29,7 +29,7 @@ Var delarna ligger, så att agenter kan ta varsin:
 | Re-assembler | `analyze/`, `render/`, `verify/`, `project.ts` | `components/{Listing,SourceView,Inspector}.tsx`, `store/project.ts` | 8–12 |
 | Assembler | `asm-*.ts`, `spindle/`, `cart-project/` | `components/{AssemblerView,SpindleView,CartView}.tsx`, `components/Asm*.tsx`, `store/asmlink.ts` | 10.7 |
 | Debugger | `asm-c64.ts`, `reasm-debug.ts`, `cheats.ts`, `c64/vic-*.ts` | `components/{ReasmDebug,ScriptDebug,ScriptScreen,CheatsView}.tsx` | 10.7, 13.2c–13.2h, 13.2m |
-| Paint | `screen-doc.ts`, `gfx-pic.ts`, `c64/picture-*.ts` | `components/{MemoryGfx,ScreenEdit,PictureConvert}.tsx` | 10.9, 13.5w, 14.5 |
+| Paint | `paint/`, `screen-doc.ts`, `gfx-pic.ts`, `c64/picture-*.ts` | `components/paint/`, `lib/paint-*.ts`, `store/paint.ts`, `components/{MemoryGfx,ScreenEdit,PictureConvert}.tsx` | 10.9, 10.12, 13.5w, 14.5 |
 | SID | `tracker/`, `c64/sid-*.ts`, `c64/tune-player.ts` | `components/tracker/`, `lib/tracker-*.ts`, `store/tracker.ts` | 8.6, 10.10, 10.11 |
 | Disk och band | `c64/{d64,diskedit,tap,t64,container}.ts`, `analyze/loaders.ts` | `components/{FileManager,FilePicker,DirArt}.tsx` | 8.11c, 13.5 |
 | Skript | `script*.ts` | `components/Script*.tsx`, `workers/script.worker.ts` | 10.3 |
@@ -43,10 +43,13 @@ Var delarna ligger, så att agenter kan ta varsin:
 - Uppdatera alltid avsnittet "Aktuell status" längst ner när du är klar.
 
 ## Aktuell status
-- **Senast uppdaterad av:** Claude (2027-01-01)
+- **Senast uppdaterad av:** Claude (2027-01-02)
 - **Pågår just nu:** En rad per agent: vem, när, vad och vilka filer. Skriv din rad innan du börjar och ta bort den när du är klar.
   - Inget pågår.
-- **Precis gjort:** Sindris eget projekt har fått ändringarna som gjorts i `packages/sindri` sedan 18 december, till och med f5c98633. `src/`, `test/` och `data/` är lika i båda igen. Committad där (c078438) och pushad.
+- **Precis gjort:** Punkt 9 för **Cartridge-projekt** klar (Gemini; committad a0ccd56e och pushad, men inte med i den installerade versionen): inaktuell `Show Spindle`/`Show Cartridge` filtreras nu bort ur Command Palette med samma villkor som flikraden (`apps/desktop/src/App.tsx`), och täcks av e2e-tester för cartridge-, program- och Spindle-projekt (`apps/desktop/e2e/cartridge-project.spec.ts`, `apps/desktop/e2e/spindle.spec.ts`). Verifierat 2027-01-02 med `pnpm typecheck`, cartridge-enhetstester (105/105) samt `cartridge-project.spec.ts` + `spindle.spec.ts` (10/10). Alla 9 review-punkter för Cartridge-projekt är nu klara.
+  - Innan dess: **Paint** är byggt (spec 10.12, manual del 18): ett ritprogram i en egen flik i alla projekt, med alla bildlägen, lager av sprites, bordern, animation, penslar som rör sig, hjälp med färggränserna, egna paletter, och export som program eller källkod. Motorn ligger i `packages/core/src/paint/` och fönstret i `components/paint/`, `lib/paint-*.ts` och `store/paint.ts`. Flikraden har fått nya gränser (`styles/app.css`, spec 14.1), för Paint är en flik till. Typkontroll, enhetstester och e2e går igenom 2027-01-02, också med cartridge-fixarna nedan. Installerat hos användaren 2027-01-02, tillsammans med de åtta första cartridge-fixarna. Committat och pushat samma dag. Ej provat på en riktig C64 eller C64 Ultimate.
+  - Innan dess: Åtgärdade 8 review-punkter för **Cartridge-projekt** (Gemini; committade a0ccd56e och pushade): borttagna/omdöpta etiketter rensas ur `cart.asm` (`include.ts`); `Window`/`Bank` förblir redigerbara vid byte av cartridge-typ (`CartView.tsx`); Ocean med automatisk storlek som växer till 512 KB räknar om BASIC-layouten och `cartOfProgram` skiljer 32/128 KB från 512 KB (`project.ts`, `profiles.ts`); `Window: ROML` med explicit offset tillåter inte spill in i ROMH (`project.ts`); egen EasyFlash Ultimax-start (`ownStart`) går nu att debugga (`project.ts`, `debug.ts`, `asm-c64.ts`, `useCartWork.ts`); varning vid RAM-start under KERNAL/BASIC och bredare tester (`project.ts`, `cart-project*.test.ts`); null-skydd i `startMade`/`PartsWorkIn.start` och byte-exakt span-kontroll vid extern assembler (`useParts.ts`, `useCartWork.ts`, `AssemblerView.tsx`); NFD-normalisering i `cartTitle`, direkt `of` från `room.clash` samt stabilare radnycklar och icke-negativ `Offset`-placeholder (`project.ts`, `CartView.tsx`).
+  - Innan dess: Sindris eget projekt har fått ändringarna som gjorts i `packages/sindri` sedan 18 december, till och med f5c98633. `src/`, `test/` och `data/` är lika i båda igen. Committad där (c078438) och pushad.
   - Innan dess: Ett nytt Assembler-projekt kan vara ett program eller en cartridge (Standard 8K/16K, Magic Desk, EasyFlash, Ocean, C64GS). En cartridge får källor som startar direkt, och fliken Cartridge bygger den. Spec 10.7 *Cartridge-projekt*. Installerad, committad (2c099844) och pushad.
   - Även: FTP-testet för en firmware med bara LIST föll sedan 1 januari 2027, för den påhittade serverns klocka stod fast på 2026. Den följer nu datorns. Bara `packages/core/test/ftp.test.ts` och `test/helpers/fake-ftp.ts` är ändrade. Committad (31ea9ccd).
-- **Nästa steg:** Användaren provar cartridge-projekten; fler projekttyper läggs till som rader i `AsmProjectType.tsx`.
+- **Nästa steg:** Användaren provar Paint och cartridge-projekten. Den installerade versionen paketerades 06:09 den 2 januari och saknar punkt 9: paketera och installera på nytt när användaren vill. Fler projekttyper läggs till som rader i `AsmProjectType.tsx`.

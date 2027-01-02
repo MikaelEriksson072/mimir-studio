@@ -26,13 +26,21 @@ describe('what Open in Mimir opens a file as', () => {
     expect([mode('demo.mimir'), mode('demo.mimir.json'), mode('project.json')]).toEqual(['project', 'project', 'project']);
   });
 
+  it('opens in Paint what is Paint\'s, and a picture of this computer in its Convert', () => {
+    expect(['Dragon.mpnt', 'Town.MCHR', 'Ship.mspr', 'bullets.spr'].map(n => file(n))).toEqual(Array(4).fill({ mode: 'paint', as: 'picture' }));
+    expect(['shot.png', 'photo.JPG', 'anim.gif', 'deluxe.iff'].map(n => file(n))).toEqual(Array(4).fill({ mode: 'paint', as: 'convert' }));
+    // (a program in a disk image is one, whatever it is called)
+    expect(mimirOpenKind({ name: 'SHOT.PNG', kind: 'c64', type: 'PRG' })).toEqual({ mode: 'analyse', as: 'prg' });
+    expect(mimirOpenText('Dragon.mpnt', file('Dragon.mpnt'))).toMatch(/^Dragon\.mpnt opens in Paint/);
+    expect(mimirOpenText('shot.png', file('shot.png'))).toMatch(/^shot\.png is a picture of this computer's: it opens in Paint, where Convert/);
+  });
+
   it('says why it does not open what it cannot', () => {
     const why = (name: string, holds?: string) => { const k = file(name, holds); return k.mode === 'none' ? k.why : null; };
     expect(why('big.d81', 'd81')).toMatch(/Mimir's drive is a 1541, for \.d64 and \.g64: Enter goes into big\.d81 in Files/);
     expect(why('two.d71', 'd71')).toMatch(/a 1541/);
     expect(why('arc.lnx', 'lnx')).toMatch(/Enter goes into arc\.lnx/);
     expect(why('text.s00')).toBe('it is a SEQ file (PC64), not a program: Mimir opens programs');
-    expect(why('shot.png')).toMatch(/a picture of this computer's: Mimir opens C64 pictures/);
     expect(why('games.zip')).toMatch(/an archive/);
     expect(why('setup.exe')).toMatch(/not of a C64/);
     expect(why('manual.pdf')).toBe('a document');
@@ -50,10 +58,12 @@ describe('what Open in Mimir opens a file as', () => {
   it('takes one kind at a time: programs with disks and tapes, sources, or one project', () => {
     const of = (...names: string[]): MimirOpenFile[] => names.map(name => ({ name, bytes: new Uint8Array(0), kind: file(name), path: null }));
     const names = (l: MimirOpenFile[]) => l.map(f => f.name);
-    const g = mimirOpenGroups(of('game.prg', 'side1.d64', 'shot.png', 'game.tap'));
+    const g = mimirOpenGroups(of('game.prg', 'side1.d64', 'games.zip', 'game.tap'));
     expect([names(g.programs), g.sources, g.projects, g.problem]).toEqual([['game.prg', 'side1.d64', 'game.tap'], [], [], null]);
     expect(names(mimirOpenGroups(of('main.asm', 'irq.asm')).sources)).toEqual(['main.asm', 'irq.asm']);
     expect(names(mimirOpenGroups(of('Ratatosk.mtrk')).songs)).toEqual(['Ratatosk.mtrk']);
+    expect(names(mimirOpenGroups(of('a.mpnt', 'shot.png')).pictures)).toEqual(['a.mpnt', 'shot.png']);
+    expect(mimirOpenGroups(of('game.prg', 'shot.png')).problem).toBe('Open one kind at a time: programs, disks and tapes (game.prg) in the re-assembler, pictures (shot.png) in Paint. Mark only one kind');
     expect(mimirOpenGroups(of('main.asm', 'game.prg')).problem).toBe('Open one kind at a time: sources (main.asm) open in the Assembler, programs, disks and tapes (game.prg) in the re-assembler. Mark only one kind');
     expect(mimirOpenGroups(of('a.mimir', 'b.mimir')).problem).toMatch(/^Open one kind at a time: a project file \(a\.mimir\)/);
   });
@@ -68,6 +78,6 @@ describe('what Open in Mimir opens a file as', () => {
     expect(mimirOpenText('Commando.sid', file('Commando.sid'))).toMatch(/^Commando\.sid: its music, at the address the \.sid loads it to, with init and play as entry points analysed/);
     expect(mimirOpenText('side1.d64', file('side1.d64', 'd64'))).toBe('side1.d64 goes in Mimir\'s drive (8), and its directory is in the Explorer');
     expect(mimirOpenText('main.asm', file('main.asm'))).toMatch(/^main\.asm opens in the Assembler: the Assembler project of its folder/);
-    expect(mimirOpenText('shot.png', file('shot.png'))).toMatch(/^shot\.png is not opened in Mimir: a picture/);
+    expect(mimirOpenText('games.zip', file('games.zip'))).toMatch(/^games\.zip is not opened in Mimir: it is an archive|^games\.zip is not opened in Mimir: an archive/);
   });
 });

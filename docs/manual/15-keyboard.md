@@ -2,7 +2,7 @@
 
 Almost everything in Mimir has a key. This part lists them by where they work: the whole window, the listing, the
 debugger, the C64 screen, the Graphics and Memory tabs, the Assembler, the screen editor, the file manager, the
-scripts and SidTracker.
+scripts, SidTracker and Paint.
 
 You do not have to learn them from here. The command palette (`Ctrl+Shift+P`) lists every command with its key, the
 listing shows its own keys when you press `?`, and buttons say their key when you point at them.
@@ -11,7 +11,7 @@ listing shows its own keys when you press `?`, and buttons say their key when yo
 
 These keys work wherever you are, unless a text field or an editor has the focus and uses the key itself. The
 SidTracker tab has keys of its own instead: `F1` plays the song there, and `Ctrl+S` saves it (see
-[SidTracker](#sidtracker)).
+[SidTracker](#sidtracker)). So has the Paint tab (see [Paint](#paint)).
 
 ### Commands and panels
 
@@ -402,6 +402,80 @@ With the SidTracker tab shown, the keys are the tracker's wherever the focus is.
 
 The keys of the patterns, the piano roll, the scenes, the pads and the designer are in
 [SidTracker's own table](17-sidtracker.md#keys).
+
+## Paint
+
+With the Paint tab shown, the keys are Paint's wherever the focus is. Of the window's own, `Ctrl+Shift+P` (the command palette),
+`Shift+F1`, `Ctrl+Shift+M`, `Ctrl+Shift+B` and `Ctrl+,` work there. `F1` shows all of Paint's keys, with a search.
+
+**The tools.** A key held is its tool for as long as you hold it. A key with two tools goes to the next when it is pressed again.
+
+| Key | Tool | Key | Tool |
+|---|---|---|---|
+| `B` | Brush | `T` | Text |
+| `E` | Eraser | `K` | Cell colour |
+| `A` | Spray | `I`, or `Alt` held | Pick a colour |
+| `D` | Shade | `S` | Clone stamp, Smear |
+| `G` | Fill, Gradient | `M` | Select, Lasso |
+| `L` | Line, Curve | `W` | Wand |
+| `R` | Rectangle | `V` | Move and turn |
+| `O` | Ellipse | `H`, or `Space` held | Hand |
+| `P` | Shapes | `Z` | Zoom |
+
+**Drawing and colours**
+
+| Key | What it does |
+|---|---|
+| `Q` | the quick wheel with the tools and the colours, where the pointer is |
+| `1` … `8` / `Shift+1` … `Shift+8` | the first colour: one of the first eight / one of the last eight |
+| `0` | nothing as the first colour: see-through |
+| `X` / `Shift+X` | the two colours change places / draw with both of them mixed |
+| `[` / `]`, `Alt` and the wheel | a smaller / a larger tip |
+| `Shift` / `Ctrl` held | a line level, a shape even / from its middle |
+| `Y` / `Shift+Y` | mirror left and right / up and down |
+| `Shift+T` | draw over the edges |
+| `Esc` | leave what is begun; then let go of what is selected |
+
+**What is selected**
+
+| Key | What it does |
+|---|---|
+| `Ctrl+A` / `Ctrl+D` / `Ctrl+Shift+I` | all / nothing / all but what is selected |
+| `Shift+M` | keep to the C64's cells |
+| `↑` `↓` `←` `→` | move it a pixel (with `Shift` eight); with nothing selected, move the view |
+| `Enter` | put it down where it is |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | copy / cut / paste |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | copy as it is seen, all layers / paste where it was |
+| `Delete` / `Ctrl+Enter` | clear it / fill it with the first colour |
+| `Shift+H` / `Shift+V` | flip it across / upside down |
+| `Shift+R` / `Ctrl+Shift+R` | turn it right / left |
+| `Ctrl+B` | a brush of it |
+
+**Layers and frames**
+
+| Key | What it does |
+|---|---|
+| `Shift+N` / `Ctrl+J` / `Ctrl+E` | a new layer / copy the layer / merge it with the one under it |
+| `PageUp` / `PageDown` | the layer above / below (with `Ctrl`: move this one there) |
+| `F` / `Shift+F` / `Shift+Delete` | a new frame, a copy of this / an empty one / delete the frame |
+| `,` / `.` | the frame before / after (with `Shift`: the first / the last) |
+| `Enter` | play, stop |
+| `U` | onion skin |
+
+**The picture and the view**
+
+| Key | What it does |
+|---|---|
+| `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | new / open / save / save as |
+| `Ctrl+Shift+E` / `Ctrl+P` | export / the palette |
+| `F5` / `Alt+F5` | show it in VICE / on the C64 Ultimate |
+| `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` | undo / redo |
+| the wheel, `+` / `-` | closer / further away |
+| `Home` / `Shift+Home` | all of the picture / what is selected |
+| `C` / `Shift+C` | lines between the cells / between the pixels |
+| `Shift+B` / `Shift+K` / `Shift+J` | the border shaded / the marks for too many colours / how many colours each cell has |
+| `N` / `J` | as it was drawn / as on a TV |
+| `§` | the picture alone, and back |
 
 ## Lists and dialogs
 

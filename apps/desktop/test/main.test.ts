@@ -727,6 +727,9 @@ describe('schemas', () => {
     const beside = (ext: string, n: number, more = {}) => fileSaveSchema.safeParse({ name: 'cat.64c', bytes: Uint8Array.of(1), beside: [{ ext, bytes: new Uint8Array(n) }], ...more }).success;
     expect([beside('scr', 1000), beside('../x', 1000), beside('a\\b', 1), beside('scr', 0), beside('scr', 0x10001), beside('scr', 1, { from: 'tracker' })]).toEqual([true, false, false, false, false, false]);
     expect([{ from: 'tracker' }, {}].map(x => fileSaveSchema.safeParse({ name: 'set.wav', bytes: Uint8Array.of(1), more: true, ...x }).success)).toEqual([true, false]);
+    // (a picture of Paint's as one of several kinds of file)
+    const kinds = (ext: string, n: number, more = {}) => fileSaveSchema.safeParse({ name: 'cat.mpnt', bytes: Uint8Array.of(1), from: 'paint', kinds: [{ ext, bytes: new Uint8Array(n) }], ...more }).success;
+    expect([kinds('kla', 10003), kinds('../x', 1), kinds('kla', 0), kinds('kla', 1, { from: 'tracker' }), kinds('kla', 1, { series: [Uint8Array.of(1)] })]).toEqual([true, false, false, false, false]);
     expect(filePickSchema.safeParse({ from: 'tracker' }).success).toBe(true);
     // files a script asks for (gui.openFile): nothing said is any file; a kind of file is letters and digits, or *
     expect(filePickSchema.parse(undefined)).toEqual({});

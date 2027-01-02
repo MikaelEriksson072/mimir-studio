@@ -28,6 +28,7 @@ pictures, as one PDF where you choose; the command palette's "Save the user manu
 | [15. Keyboard shortcuts](15-keyboard.md) | Every key, by where it works |
 | [16. AI clients (MCP)](16-ai-clients.md) | Letting an AI assistant (Claude Code, Codex, Cursor) read the project, name and comment what it finds, and compose in SidTracker |
 | [17. SidTracker](17-sidtracker.md) | Writing SID music in patterns or drawing it in a piano roll, shaping its sounds with handles, playing it live and making a `.sid` of it |
+| [18. Paint](18-paint.md) | Drawing C64 pictures, characters and sprites, animating them, and making a palette of your own |
 
 ## For those who change Mimir
 

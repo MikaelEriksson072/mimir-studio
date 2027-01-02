@@ -82,6 +82,8 @@ export function snapInfo(item: Pick<LibraryItem, 'kind' | 'data'>): SnapInfo | n
 }
 
 /** the library a block of this type goes in: music, sprite data, a charset and a bitmap (null: none) */
+/** a kind that Paint opens (spec 10.12) */
+export const isPaintable = (k: LibraryKind | null): boolean => k === 'sprites' || k === 'chars' || k === 'bitmaps';
 export const libraryKindOf = (type: BlockKind): LibraryKind | null => (type === 'music' ? 'sid' : type === 'sprite' ? 'sprites' : type === 'charset' ? 'chars' : type === 'bitmap' ? 'bitmaps' : null);
 
 /** the library a block of values goes in (Add to library's table: spec 10.6, Färgtabeller och tabeller): a colour table

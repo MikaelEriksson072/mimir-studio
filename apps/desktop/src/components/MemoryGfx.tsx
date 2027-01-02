@@ -82,6 +82,8 @@ export interface MemoryGfxProps {
   /** the selection as characters, sprites or a bitmap to the library (spec 10.6), drawn as here; a part of a bitmap is
    *  its 8000 bytes (`range`) with only that part's in `bitmap` */
   onLibrary?: (range: { start: Addr; end: Addr }, kind: 'chars' | 'sprites' | 'bitmap', mc: boolean, colors: GfxColors, bitmap?: Uint8Array, colorMem?: GfxColorMem) => void;
+  /** the same opened in Paint, as a picture of its own (spec 10.12) */
+  onPaint?: NonNullable<MemoryGfxProps['onLibrary']>;
   /** a cartridge's banks: the one shown and picking another (null without a cartridge) */
   bank?: BankPickProps | null;
   /** where the editor was in memory (14.6b): the tab opens with it at the top (null: at the cursor) */
@@ -137,7 +139,7 @@ const VIC_COLOURS_OF: Record<GfxKind, string> = {
   bitmap: 'the background $d021 and the colours most cells of its screen and colour RAM give',
 };
 
-export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, sel, onSelect, onClear, onMark, onMulticolor, onUnmark, onShow, onSave, onLibrary, bank, start, goTo, onView, parts, fmt = plainAddr, resolve }: MemoryGfxProps) {
+export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, sel, onSelect, onClear, onMark, onMulticolor, onUnmark, onShow, onSave, onLibrary, onPaint, bank, start, goTo, onView, parts, fmt = plainAddr, resolve }: MemoryGfxProps) {
   const prefs = useUi(s => s.gfx), setUi = useUi(s => s.set);
   // a scroll just made is taken before the view changes (its event may not have come yet)
   const set = (p: Partial<GfxPrefs>) => { keepTop(); setUi({ gfx: { ...useUi.getState().gfx, ...p } }); };
@@ -553,6 +555,13 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
       : kind === 'screens' ? { label: 'With the sprite pointers (1 KB)', title: 'The screen and the 24 bytes after it: 16 unused and the 8 sprite pointers', of: (a: Addr) => ({ start: a, end: a + 0x400 }) }
         : kind === 'fontrows' ? { label: `All ${L.rows} rows`, title: 'The fonts of every row, from the first to the last', of: () => ({ start: L.offset, end: rowAddr(L, L.rows) }) } : null;
   const wholeOf = whole && range ? (r => ({ start: r.start, end: Math.min(L.size, r.end) }))(whole.of(range.start)) : null;
+  /** the selection, in the colours it is drawn in, to the library or to Paint (a part of a bitmap: the bitmap's 8000 bytes with only that part's) */
+  const give = (to: NonNullable<MemoryGfxProps['onLibrary']>) => {
+    if (!range || (kind !== 'chars' && kind !== 'sprites' && kind !== 'bitmap')) return;
+    const fromMem = kind === 'bitmap' && memCells ? { screen: colorMem.screen, color: colorMem.color } : undefined;
+    if (kind === 'bitmap' && !wholeWin) { const f = frameOf(range.start); to({ start: f, end: f + BITMAP_BYTES }, kind, mc, colors, windowBitmap(A.mem, f, win), fromMem); }
+    else to(range, kind, mc, colors, undefined, fromMem);
+  };
   const takeWhole = () => {
     if (!wholeOf) return;
     if (kind === 'bitmap' && !wholeWin) {
@@ -675,12 +684,8 @@ export function MemoryGfx({ source = false, live = null, onDraw, A, R, cursor, s
           {!source && <button className="btn small" disabled={!gfxIn.length} title={unmarkTitle} onClick={() => onUnmark(range)}>Unmark</button>}
           {onLibrary && (kind === 'chars' || kind === 'sprites' || kind === 'bitmap') && <button className="btn small" title={kind === 'bitmap' ? 'Keep a copy of the bitmap the selection starts as a picture in the library (the Library tab), for every project: its screen and colour RAM from where they are found in memory, or in these colours'
             : `Keep a copy of the selection as ${kind === 'chars' ? 'a charset' : 'sprites'} in the library (the Library tab), in these colours, for every project`}
-            onClick={() => {
-              // a part of a bitmap: the bitmap's 8000 bytes with only that part's
-              const fromMem = kind === 'bitmap' && memCells ? { screen: colorMem.screen, color: colorMem.color } : undefined;
-              if (kind === 'bitmap' && !wholeWin) { const f = frameOf(range.start); onLibrary({ start: f, end: f + BITMAP_BYTES }, kind, mc, colors, windowBitmap(A.mem, f, win), fromMem); }
-              else onLibrary(range, kind, mc, colors, undefined, fromMem);
-            }}><Icon name="library" size={13} />Add to library</button>}
+            onClick={() => give(onLibrary)}><Icon name="library" size={13} />Add to library</button>}
+          {onPaint && (kind === 'chars' || kind === 'sprites' || kind === 'bitmap') && <button className="btn small" title={`A copy of the ${kind === 'bitmap' ? 'bitmap the selection starts' : 'selection'}, in these colours, opened in Paint to draw on: the program stays as it is`} onClick={() => give(onPaint)}><Icon name="brush" size={13} />Open in Paint</button>}
           <span className="gfxv-save" ref={saveRef}>
             <button className="btn small" aria-haspopup="menu" aria-expanded={saveOpen} onClick={() => setSaveOpen(o => !o)} title="Save the selection as a file"><Icon name="download" size={13} />Save…</button>
             {saveOpen && <div className="gfxv-menu" role="menu" aria-label="Save the selection as">

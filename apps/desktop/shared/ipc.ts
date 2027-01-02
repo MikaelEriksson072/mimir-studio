@@ -371,13 +371,17 @@ export interface PackResponse {
 
 /** Save a file with a save dialog (the packed PRG); null: the dialog was cancelled. `from`: SidTracker's, which has a
  *  folder of its own (spec 10.10); `to`: the song's file, written again with no dialog when it is there and is a
- *  SidTracker song (else the dialog opens in its folder); `more`: these are its first bytes, and the rest follow with
+ *  SidTracker song (else the dialog opens in its folder; from Paint, spec 10.12: a picture of its own, or a file its
+ *  dialogs gave it since Mimir was started); `more`: these are its first bytes, and the rest follow with
  *  `saveFileMore` under the number the answer has. */
 /** `beside`: files that go with it, written beside it under the name it gets with their own extensions (a charset's screen
  *  and colours); when some are there already the user is asked, and nothing is written when the answer is no. The answer has
  *  their names. */
-export interface FileSaveRequest { name: string; bytes: Uint8Array; title?: string; from?: 'tracker'; to?: string; more?: boolean; beside?: { ext: string; bytes: Uint8Array }[] }
-export interface FileSaveResult { path: string; more?: number; beside?: string[] }
+/** `kinds` (Paint's): the same picture as other kinds of file, which the dialog offers too. The one is written whose extension the
+ *  file is given; given one that is none of them nothing is, and the answer says so (`unwritten`). */
+/** `series` (Paint's): the frames after this one, a file each beside it: its name with -2, -3 … (or -02 …, as many digits as the last has, or as the first was given) */
+export interface FileSaveRequest { name: string; bytes: Uint8Array; title?: string; from?: 'tracker' | 'paint'; to?: string; more?: boolean; beside?: { ext: string; bytes: Uint8Array }[]; series?: Uint8Array[]; kinds?: { ext: string; bytes: Uint8Array }[] }
+export interface FileSaveResult { path: string; more?: number; beside?: string[]; unwritten?: boolean }
 /** One more part of a file; `last`: it is all there now, and has its name. No bytes: it is given up, and what was there
  *  before stays. */
 export interface FileSaveMoreRequest { id: number; bytes?: Uint8Array; last?: boolean }
@@ -385,9 +389,9 @@ export interface FileSaveMoreRequest { id: number; bytes?: Uint8Array; last?: bo
  *  kinds of file the dialog offers (All files is always there). null: the dialog was cancelled. `skipped`: what was
  *  not read (larger than a script is given), by name. */
 /** `from`: whose last folder the dialog opens in and is kept as (a script's dialogs; the disk images'; the files sent
- *  to a C64 Ultimate; those imported in the library; SidTracker's songs); `near`: a file whose folder it opens in instead, where that folder is still there */
-export interface FilePickRequest { title?: string; many?: boolean; filters?: { name: string; extensions: string[] }[]; from?: 'script' | 'disk' | 'ultimate' | 'library' | 'tracker'; near?: string }
-/** `path`: where the file is, for a dialog of SidTracker's (its song is saved there again) */
+ *  to a C64 Ultimate; those imported in the library; SidTracker's songs; Paint's pictures); `near`: a file whose folder it opens in instead, where that folder is still there */
+export interface FilePickRequest { title?: string; many?: boolean; filters?: { name: string; extensions: string[] }[]; from?: 'script' | 'disk' | 'ultimate' | 'library' | 'tracker' | 'paint'; near?: string }
+/** `path`: where the file is, for a dialog of SidTracker's or Paint's (what was opened is saved there again) */
 export interface FilePickResult { files: { name: string; bytes: Uint8Array; path?: string }[]; skipped: string[] }
 
 /** The scripting guide (spec 10.3) or the user manual (`doc` 'manual') saved as a PDF: the page to print
@@ -443,9 +447,11 @@ export type UltimateRequest =
   | { op: 'input'; events: UltimateInputEvent[] }
   | { op: 'key'; codes: number[] }
   /** a disk image that is a file on the device put in a drive: the file itself, not a copy (the file manager, 13.5u) */
-  | { op: 'mountPath'; drive: 'a' | 'b'; path: string; mode?: UltimateMountMode };
+  | { op: 'mountPath'; drive: 'a' | 'b'; path: string; mode?: UltimateMountMode }
+  /** Paint's palette (spec 10.12): a .vpl file written in the device's folder for them and chosen; `keep`: its settings saved */
+  | { op: 'palette'; file: string; bytes: Uint8Array; keep: boolean };
 export type UltimateResult =
-  | { ok: true; /** the address asked, as Mimir names it */ at?: string; /** where the device sends each stream: `ip` or `ip:port` of this computer */ watching?: { video: string | null; audio: string | null }; info?: UltimateInfo; drives?: UltimateDrive[]; found?: UltimateFound[]; did?: string[]; bytes?: Uint8Array; typed?: number; /** what the device holds down after `input` */ input?: UltimateInputState }
+  | { ok: true; /** the address asked, as Mimir names it */ at?: string; /** where the device sends each stream: `ip` or `ip:port` of this computer */ watching?: { video: string | null; audio: string | null }; info?: UltimateInfo; drives?: UltimateDrive[]; found?: UltimateFound[]; did?: string[]; bytes?: Uint8Array; typed?: number; /** what the device holds down after `input` */ input?: UltimateInputState; /** how `palette` went */ palette?: { folder: string; chosen: boolean; kept: boolean; problem?: string } }
   | { ok: false; kind: UltimateFail; error: string };
 
 /** VICE binary monitor (milestone M3); the channels exist so the contract is complete. */
@@ -531,8 +537,8 @@ export type FmRequest =
   /** where a file or a folder of this computer is (one dropped on the window): the folder it is in, listed, and its
    *  name there; a folder's own listing with no name */
   /** `dialogs`: the folder is also where the file dialogs of the file's kind open next (a file dropped on Mimir's window);
-   *  'tracker': where SidTracker's do (dropped on its tab) */
-  | { op: 'locate'; path: string; dialogs?: boolean | 'tracker' }
+   *  'tracker', 'paint': where SidTracker's or Paint's do (dropped on its tab) */
+  | { op: 'locate'; path: string; dialogs?: boolean | 'tracker' | 'paint' }
   /** a file of this computer opened in Mimir by its path (Open in Mimir): a project file, a source or a text file. A
    *  project's folder is one the other channels may use from then on; a source's or a text file's answer says the
    *  Assembler project it belongs to (`asm`) */

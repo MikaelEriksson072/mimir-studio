@@ -89,7 +89,9 @@ describe('convertPicture: pictures the C64 can show are kept as they are', () =>
     const res = convertPicture(img(W, H, at), { ...plain, format: 'afl' }), f = convFrames(res.picture)[0];
     expect(res.diff).toBe(0);
     expect(differ(f, Array.from({ length: W * H }, (_, i) => at(i % W, Math.floor(i / W))), 24)).toBe(0);
-    expect(f[0]).toBe(15);
+    // (the first line's bad line comes by itself, and in time: what the screen has there, which is 0)
+    expect([f[0], f[23]]).toEqual([0, 0]);
+    expect(f[W]).toBe(15);
     expect(f[199 * W + 23]).toBe(15);
   });
 

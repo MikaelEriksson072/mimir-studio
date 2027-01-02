@@ -76,9 +76,10 @@ area: the start screen
 6. **Disk tools…** — Mimir's file manager, for files, disk images and tapes, without a project.
 7. **Assembler…** — starts or opens an Assembler project, for writing a program of your own.
 8. **SidTracker** — writes and plays SID music. It needs no project, but can have one. See [SidTracker](17-sidtracker.md).
-9. **Recent projects** — the projects you opened before, the newest first. An Assembler project is orange, with a
+9. **Paint** — draws pictures, characters, sprites and animations. It needs no project. See [Paint](18-paint.md).
+10. **Recent projects** — the projects you opened before, the newest first. An Assembler project is orange, with a
    code icon, and a SidTracker project violet, with a note.
-10. **Show this window when Mimir starts** — turn it off to go straight on with what you worked on last.
+11. **Show this window when Mimir starts** — turn it off to go straight on with what you worked on last.
 
 ### Going on with what you did
 
@@ -242,7 +243,7 @@ The **Build & Run** arrow menu chooses where `F5` runs the program (Mimir's C64 
 
 In an Assembler project, the title bar has only **Files**, **Ultimate**, **Terminal**, **User manual** and **Settings**
 on its right, and its menus have what an Assembler project has (see each menu below). In a SidTracker project it is the same, and the window has only
-the tabs that music needs: **SidTracker**, **Library** and **Git**. The side panel and the inspector are not there.
+the tabs that music needs, **SidTracker**, **Library** and **Git**, and **Paint**. The side panel and the inspector are not there.
 
 #### The menus
 
@@ -380,6 +381,7 @@ The tabs above the listing are the main work areas:
 | The source | The `.asm` file the export writes, named after it. |
 | **Library** | Music, sprites, characters, bitmaps and snapshots you keep. See [Graphics, Memory and the Library](05-graphics-memory-library.md). |
 | **SidTracker** | SID music, written in patterns or drawn in a piano roll, and played live. See [SidTracker](17-sidtracker.md). |
+| **Paint** | Pictures, characters, sprites and animations for the C64. See [Paint](18-paint.md). |
 
 When there is no room for every tab's name, some show only their picture: point at one to see its name.
 

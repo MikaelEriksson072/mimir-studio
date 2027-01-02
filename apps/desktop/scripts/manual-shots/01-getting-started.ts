@@ -38,6 +38,7 @@ export const SHOTS: Shot[] = [
       page => button(page, 'Disk tools…'),
       page => button(page, 'Assembler…'),
       page => button(page, 'SidTracker'),
+      page => button(page, 'Paint'),
       { at: page => page.locator('.start-recent'), place: 'left' },
       { at: page => page.locator('.start-toggle'), place: 'left' },
     ],

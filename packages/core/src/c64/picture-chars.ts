@@ -22,7 +22,7 @@
  * What is see-through in the picture is the background ($d021).
  * ===================================================================== */
 import type { Rgba } from './rgb-picture';
-import { aimed, AS_GOOD, CONV_BASE, CONV_PALETTES, costsOf, ctxOf, dithered, edgeColour, hasClear, seenDiff, wanted, type ConvBase, type ConvClear, type ConvFrame, type ConvPalette, type Ctx, type Layer } from './picture-convert';
+import { aimed, AS_GOOD, CONV_BASE, convColors, costsOf, ctxOf, dithered, edgeColour, hasClear, seenDiff, wanted, type ConvBase, type ConvClear, type ConvFrame, type ConvPalette, type Ctx, type Layer } from './picture-convert';
 import { aimRgba } from './picture-sprites';
 
 export type CharMode = 'hires' | 'multi' | 'ecm';
@@ -175,7 +175,8 @@ function choose(c: Ctx, o: CharOptions, { l: fine, see, pc }: Pixels, wide: Pixe
   const fixed = [back, given(1), given(2)], must = [...new Set(fixed.filter((x): x is number => x != null))];
   const px = new Int32Array(w.l.w * w.l.h).map((_, i) => i).filter(i => !w.see[i]), most = wanted(pw, px, c.allowed, must.reduce((m, k) => m | (1 << k), 0), SHARED_TRIED);
   for (const k of c.allowed) if (most.length < 3 && !most.includes(k) && !must.includes(k)) most.push(k);
-  const need = Math.min(3 - must.length, most.length);
+  // (as many as are not given: two that are given can be the same colour)
+  const need = Math.min(fixed.filter(x => x == null).length, most.length);
   let best: { three: number[]; bg: number; own: Uint8Array; hires: Uint8Array } | null = null, bc = Infinity;
   const base = new Float32Array(32), cost4 = new Float32Array(cells), own4 = new Uint8Array(cells);
   const at = (three: readonly number[]) => {
@@ -522,7 +523,7 @@ export function charsetRgba(p: CharPicture, palette: ConvPalette = 'pepto', acro
   return inkRgba(px, w, rows * 8, palette);
 }
 function inkRgba(px: Uint8Array, width: number, height: number, palette: ConvPalette): Rgba {
-  const rgb = CONV_PALETTES[palette].rgb, data = new Uint8ClampedArray(width * height * 4);
+  const rgb = convColors(palette), data = new Uint8ClampedArray(width * height * 4);
   for (let i = 0; i < px.length; i++) { const k = rgb[px[i]]; data[i * 4] = k[0]; data[i * 4 + 1] = k[1]; data[i * 4 + 2] = k[2]; data[i * 4 + 3] = 255; }
   return { width, height, data };
 }

@@ -89,6 +89,8 @@ describe('convertChars: colours and what is see-through', () => {
     const m = convertChars(pic, { fit: 'stretch', mode: 'multi', bgs: [6, null, 1, null] }).pic;
     expect([m.bgs[0], m.bgs[2]]).toEqual([6, 1]);
     expect(m.bgs[1]).not.toBe(6);
+    // (the same colour given for two of them, or for all: a cell's own colour does the rest)
+    for (const bgs of [[0, 0, 0, 0], [0, 11, 11, 0], [0, 0, 11, 0]]) { const s = convertChars(img(320, 200, x => (x < 160 ? 0 : 1)), { fit: 'stretch', mode: 'multi', dither: 'none', bgs }).pic; expect([...new Set(charPixels(s))].sort(), bgs.join()).toEqual([0, 1]); expect([...s.bgs.subarray(0, 3)]).toEqual(bgs.slice(0, 3)); }
     const e = convertChars(pic, { fit: 'stretch', mode: 'ecm', bgs: [null, 5, null, 9] }).pic;
     expect([e.bgs[1], e.bgs[3]]).toEqual([5, 9]);
     expect(new Set(e.bgs).size).toBe(4);

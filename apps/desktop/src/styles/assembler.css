@@ -396,6 +396,7 @@
 .asm-binary h3 { margin: 0; font: 600 14px var(--font-code); color: var(--fg); }
 .asm-binary p { margin: 0 0 6px; max-width: 460px; }
 .asm-binary > .icon { color: var(--fg-3); }
+.asm-binary-do { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .asm-pane-scroll { flex: 1; min-height: 0; overflow: auto; padding: 6px 12px 10px; }
 .asm-out-head { margin: 8px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-3); }
 .asm-out-head .muted { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }

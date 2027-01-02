@@ -52,7 +52,7 @@ test.describe('a SidTracker project', () => {
 
     await test.step('it has SidTracker\'s tabs, and nothing of a program', async () => {
       const tabs = page.locator('.main-tabs').getByRole('tab');
-      await expect(tabs).toHaveText([/SidTracker/, /Library/, /Git/]);
+      await expect(tabs).toHaveText([/SidTracker/, /Library/, /Git/, /Paint/]);
       await expect(page.locator('.statusbar')).toContainText('my tunes.mtrk');
       await expect(page.locator('.sidebar, .activity, .insp-col').filter({ visible: true })).toHaveCount(0);
       await page.screenshot({ path: test.info().outputPath('project.png') });

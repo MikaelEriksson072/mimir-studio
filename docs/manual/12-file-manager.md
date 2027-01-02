@@ -82,7 +82,7 @@ Click a row to put the cursor on it, double-click it to go into it (or open it).
 | `↑` `↓` | move the cursor (with `Shift`: mark the rows on the way) |
 | `PageUp` `PageDown` | move 15 rows |
 | `Home` `End` | the first row, the last row |
-| `Enter` | go into a folder, a disk image, a tape, an archive or a sub-directory; on a program, a source, a `.sid` or a SidTracker song: open it in Mimir; on a picture of this computer's: convert it |
+| `Enter` | go into a folder, a disk image, a tape, an archive or a sub-directory; on a program, a source, a `.sid`, a SidTracker song or a picture of Paint's: open it in Mimir; on a picture of this computer's: convert it |
 | `Backspace` | up one level, with the cursor on the place you came from |
 | `Insert` or `Space` | mark or unmark the row, and move down |
 | `Ctrl+A` | mark every row |
@@ -340,7 +340,7 @@ file asked for set as the filter and the favourites of both sides in its Go to�
 ## Opening files in Mimir
 
 **Open in Mimir** opens the files under the cursor (or marked) in Mimir, each as what it is, and closes the window.
-`Enter` (or a double-click) on a program, a source, a `.sid` or a SidTracker song does the same. Point at the button
+`Enter` (or a double-click) on a program, a source, a `.sid`, a SidTracker song or a picture of Paint's does the same. Point at the button
 to see what the file under the cursor will be opened as.
 
 | The file | Opens as |
@@ -354,7 +354,8 @@ to see what the file under the cursor will be opened as.
 | a text file (`.txt`, `.bat`, `Makefile` …) on this computer | the Assembler, when it is in an Assembler project's folder |
 | `.mimir`, `.json` | the project |
 | `.mtrk`, `.mins` | a song in [SidTracker](17-sidtracker.md), an instrument put in the song that is open there |
-| `.d71`, `.d81`, `.lnx`, a SEQ, USR or REL file, a picture from this computer, an archive, a program for Windows, a document | not opened: a message says why |
+| `.mpnt`, `.mchr`, `.mspr`, `.spr` | a picture in [Paint](18-paint.md) ([below](#pictures-in-paint)) |
+| `.d71`, `.d81`, `.lnx`, a SEQ, USR or REL file, an archive, a program for Windows, a document | not opened: a message says why |
 
 - **A program** is analysed without a project, and the [analysis overview](02-opening-files.md) opens when the
   analysis is done, even if the overview is turned off in Settings. If an Assembler project is open, it is closed
@@ -369,6 +370,12 @@ to see what the file under the cursor will be opened as.
   into the open Assembler project.
 - Files of different kinds marked together are not opened: a message says what each kind does, so that you can open
   them one kind at a time. At most 16 files open at once.
+
+### Pictures in Paint
+
+Right-click a picture and choose **Open in Paint** to draw on it in [Paint](18-paint.md). That goes for C64 pictures (**Open in
+Mimir** takes them for programs), for characters and sprites, and for a PNG, a JPG or a GIF, which Paint converts first.
+Several pictures marked become the frames of one.
 
 See [the Assembler](10-assembler.md) and [opening programs, disks and tapes](02-opening-files.md) for what comes next.
 
@@ -641,7 +648,8 @@ callouts:
 9. **Name** and **Written** — the file's name, and *Beside the picture* or *On the other side*. Into a disk image the
    file goes as a program (PRG), its name cut to 16 characters.
 10. **Convert** — writes the file. If one of that name is there, Mimir asks before it writes over it.
-    **Add to library**, beside it, puts what is made in your library instead ([below](#keeping-it-in-the-library)).
+    **Add to library**, beside it, puts what is made in your library instead ([below](#keeping-it-in-the-library)), and
+    **Open in Paint** opens it to draw on.
 
 **Close** (or `Esc`, or **Files** at the top left) goes back to the two sides, with the cursor on the file that was
 written. The settings are kept until next time; **Reset** puts them back as they were at first. A click on the name of a
@@ -997,7 +1005,8 @@ mixed colours, and more flicker.
 
 ### Colours
 
-- **Palette** — the colours a C64 is taken to show (*Pepto*, as Mimir and VICE show them, or *Colodore*).
+- **Palette** — the colours a C64 is taken to show (*Pepto*, as Mimir and VICE show them, *Colodore*, or
+  [one of your own](18-paint.md#your-own-palette)).
 - **Compare as** — how two colours are compared: *Oklab* or *CIELAB* (as the eye sees them), *YUV* or *RGB*.
 - **Brightness first** — how much brightness counts beside colour. More keeps the picture's shapes, less its colours.
 - **Background** — the background colour of the modes that have one. *The one it is drawn best with* lets Mimir
@@ -1010,7 +1019,7 @@ mixed colours, and more flicker.
 
 With several pictures marked, the arrows at the top step through them (*1 of 3*), each shown with the same
 settings. The part marked is each picture's own. **Convert all n** converts every one of them with the settings as they
-are and writes each under its own name.
+are and writes each under its own name. **All n as frames** opens them in [Paint](18-paint.md#animation) as one animation.
 
 ### Keeping it in the library
 

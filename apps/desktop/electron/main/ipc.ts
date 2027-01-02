@@ -27,7 +27,7 @@ import { ultimateCall } from './ultimate';
 import type { Files } from './files';
 import { htmlToPdf, pdfPages } from './print-pdf';
 import { findInFolder, startFolder, toolLook } from './locate';
-import { openC64File, PICTURE_FILE_EXT, TRK_FORMAT } from '@mimir/core';
+import { isPaintFile, openC64File, PAINT_OPENS, PICTURE_FILE_EXT, TRK_FORMAT } from '@mimir/core';
 import { writeFileSafe } from './safe-write';
 import { PartSaver } from './save-parts';
 import { findEditors } from '@mimir/core/node';
@@ -102,6 +102,9 @@ const SAVE_KINDS: Record<string, string> = {
   d64: 'Disk image (1541)', d81: 'Disk image (1581)',
   // (SidTracker, spec 10.10)
   mtrk: 'SidTracker song', mins: 'SidTracker instrument', sid: 'SID music', wav: 'Sound (WAV)',
+  // (Paint, spec 10.12)
+  mpnt: 'Paint picture', koa: 'Koala Painter picture', mpic: 'Art Studio picture', ddl: 'Doodle picture', ifl: 'IFLI picture', fun: 'FunPaint II picture', mchr: 'Picture made of characters', mspr: 'Picture made of sprites', gif: 'Animated GIF', dd: 'Doodle picture', ocp: 'Advanced Art Studio picture', drl: 'Drazlace picture', fli: 'FLI Designer picture', bml: 'Blackmail FLI picture', afl: 'AFLI picture', gun: 'Gunpaint picture', fp2: 'FunPaint II picture',
+  scr: 'Screen', col: 'Colours', vpl: 'VICE and C64 Ultimate palette', gpl: 'GIMP palette', pal: 'Palette (JASC)', act: 'Photoshop palette', hex: 'Palette as text',
 };
 
 /** whether the file is one of SidTracker's songs (spec 10.10), by its name and how it begins: the only files saved over
@@ -111,6 +114,19 @@ function isTrackerSong(path: string): boolean {
   try {
     const f = openSync(path, 'r');
     try { const b = Buffer.alloc(80), n = readSync(f, b, 0, 80, 0); return b.toString('utf8', 0, n).includes(`"format": "${TRK_FORMAT}"`); } finally { closeSync(f); }
+  } catch { return false; }
+}
+
+/** The pictures Paint's dialogs gave it since Mimir was started, which it may write again with no dialog (spec 10.12), and those in
+ *  a folder that is open (a picture of an Assembler project's); a file of its own kind it may as well, known by its name and how
+ *  it begins. */
+const paintPaths = new Set<string>();
+function isPaintPicture(path: string, policy: PathPolicy): boolean {
+  if (paintPaths.has(path.toLowerCase()) || (policy.isAllowed(path) && PAINT_OPENS.includes(extname(path).slice(1).toLowerCase()))) return existsSync(path);
+  if (!/\.mpnt$/i.test(path)) return false;
+  try {
+    const f = openSync(path, 'r');
+    try { const b = Buffer.alloc(9), n = readSync(f, b, 0, 9, 0); return n === 9 && isPaintFile(new Uint8Array([...b, 0])); } finally { closeSync(f); }
   } catch { return false; }
 }
 
@@ -429,27 +445,34 @@ export function registerIpc(deps: IpcDeps): void {
   });
   handle(CHANNELS.fileSave, fileSaveSchema, async (req, e): Promise<FileSaveResult | null> => {
     // (SidTracker's song in the file it has: no dialog, when that file is a song of its own)
-    if (req.to && isAbsolute(req.to) && isTrackerSong(req.to)) { await writeFileSafe(req.to, req.bytes); return { path: req.to }; }
+    // (and Paint's picture in its)
+    if (req.to && isAbsolute(req.to) && (req.from === 'paint' ? isPaintPicture(req.to, policy) : isTrackerSong(req.to))) { await writeFileSafe(req.to, req.bytes); return { path: req.to }; }
     // a project's files are saved in its folder unless the user goes elsewhere; SidTracker's in its own last one, and in
     // the folder of a SidTracker project
     const near = req.to && isAbsolute(req.to) && existsSync(dirname(req.to)) ? dirname(req.to) : null;
     const start = req.from ? near ?? (req.from === 'tracker' ? projects.songs : null) ?? recent.folder(req.from) : projects.current?.dir ?? recent.folder('pack') ?? recent.folder('export');
     const ext = /\.(\w+)$/.exec(req.name)?.[1].toLowerCase() ?? 'prg';
-    const options = { title: req.title ?? 'Save packed file', defaultPath: start ? join(start, req.name) : req.name, filters: [{ name: SAVE_KINDS[ext] ?? 'C64 file', extensions: [ext] }, { name: 'All files', extensions: ['*'] }] };
+    // (Paint's: which kind of file it is goes by the name it is given)
+    const kinds = new Map([[ext, req.bytes], ...(req.kinds ?? []).map((k): [string, Uint8Array] => [k.ext, k.bytes])]);
+    const options = { title: req.title ?? 'Save packed file', defaultPath: start ? join(start, req.name) : req.name, filters: [...[...kinds.keys()].map(x => ({ name: SAVE_KINDS[x] ?? 'C64 file', extensions: [x] })), { name: 'All files', extensions: ['*'] }] };
     const r = await saveDialog(e, options);
     if (r.canceled || !r.filePath) return null;
     // (the files that go with it take its name: what the dialog asked about is the first one alone)
-    const stem = r.filePath.slice(0, r.filePath.length - extname(r.filePath).length), beside = (req.beside ?? []).map(f => ({ path: `${stem}.${f.ext}`, bytes: f.bytes }));
+    const stem = r.filePath.slice(0, r.filePath.length - extname(r.filePath).length), first = stem.replace(/-0*1$/, ''), digits = Math.max(String((req.series?.length ?? 0) + 1).length, /-(0*1)$/.exec(stem)?.[1].length ?? 1);
+    const beside = [...(req.beside ?? []).map(f => ({ path: `${stem}.${f.ext}`, bytes: f.bytes })), ...(req.series ?? []).map((bytes, i) => ({ path: `${first}-${String(i + 2).padStart(digits, '0')}${extname(r.filePath!)}`, bytes }))];
     if (beside.some(f => f.path.toLowerCase() === r.filePath!.toLowerCase())) throw new Error(`${basename(r.filePath)} is what one of the files that go with it is called: give it another name`);
     const there = beside.filter(f => existsSync(f.path)).map(f => basename(f.path));
     if (there.length) {
-      const win = windowOf(e.sender), ask = { type: 'question' as const, title: req.title ?? 'Save', message: `${there.join(' and ')} ${there.length === 1 ? 'is' : 'are'} there already. Replace ${there.length === 1 ? 'it' : 'them'}?`, detail: `They go with ${basename(r.filePath)}, in ${dirname(r.filePath)}.`, buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true };
+      const win = windowOf(e.sender), ask = { type: 'question' as const, title: req.title ?? 'Save', message: `${there.length > 4 ? `${there.slice(0, 3).join(', ')} and ${there.length - 3} more` : there.join(' and ')} ${there.length === 1 ? 'is' : 'are'} there already. Replace ${there.length === 1 ? 'it' : 'them'}?`, detail: `They go with ${basename(r.filePath)}, in ${dirname(r.filePath)}.`, buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true };
       if ((win ? await dialog.showMessageBox(win, ask) : await dialog.showMessageBox(ask)).response !== 0) return null;
     }
     chose(dirname(r.filePath), req.from ?? 'pack');
+    const bytes = req.kinds ? kinds.get(extname(r.filePath).slice(1).toLowerCase()) : req.bytes;
+    if (!bytes) return { path: r.filePath, unwritten: true };
     if (req.more) return { path: r.filePath, more: await parts.begin(r.filePath, req.bytes) };
-    await writeFile(r.filePath, req.bytes);
+    await writeFile(r.filePath, bytes);
     for (const f of beside) await writeFile(f.path, f.bytes);
+    if (req.from === 'paint') paintPaths.add(r.filePath.toLowerCase());
     return { path: r.filePath, ...(beside.length ? { beside: beside.map(f => basename(f.path)) } : {}) };
   });
   // files a script asks for (gui.openFile, 10.3): picked in a dialog and read; the script gets their names and bytes
@@ -470,7 +493,8 @@ export function registerIpc(deps: IpcDeps): void {
       const s = statSync(path);
       if (!s.isFile() || s.size > FILE_PICK_MAX || total + s.size > FILE_PICK_TOTAL) { skipped.push(basename(path)); continue; }
       total += s.size;
-      files.push({ name: basename(path), bytes: new Uint8Array(await readFile(path)), ...(kind === 'tracker' ? { path } : {}) });
+      files.push({ name: basename(path), bytes: new Uint8Array(await readFile(path)), ...(kind === 'tracker' || kind === 'paint' ? { path } : {}) });
+      if (kind === 'paint') paintPaths.add(path.toLowerCase());
     }
     return { files, skipped };
   });

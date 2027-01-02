@@ -7,18 +7,18 @@ import { z } from 'zod';
 import { opensAsProject } from '@mimir/core';
 import { writeFileSafeSync } from './safe-write';
 
-export type RecentKind = 'prg' | 'crt' | 'vsf' | 'disk' | 'tape' | 'project' | 'export' | 'pack' | 'snapshot' | 'asm' | 'asmdata' | 'asmimport' | 'smart' | 'tool' | 'codelib' | 'pdf' | 'script' | 'ultimate' | 'library' | 'tracker';
+export type RecentKind = 'prg' | 'crt' | 'vsf' | 'disk' | 'tape' | 'project' | 'export' | 'pack' | 'snapshot' | 'asm' | 'asmdata' | 'asmimport' | 'smart' | 'tool' | 'codelib' | 'pdf' | 'script' | 'ultimate' | 'library' | 'tracker' | 'paint';
 
-const KINDS = ['prg', 'crt', 'vsf', 'disk', 'tape', 'project', 'export', 'pack', 'snapshot', 'asm', 'asmdata', 'asmimport', 'smart', 'tool', 'codelib', 'pdf', 'script', 'ultimate', 'library', 'tracker'] as const satisfies readonly RecentKind[];
+const KINDS = ['prg', 'crt', 'vsf', 'disk', 'tape', 'project', 'export', 'pack', 'snapshot', 'asm', 'asmdata', 'asmimport', 'smart', 'tool', 'codelib', 'pdf', 'script', 'ultimate', 'library', 'tracker', 'paint'] as const satisfies readonly RecentKind[];
 const folder = z.string().min(1).max(4096);
 const fileSchema = z.object({ last: folder.optional(), ...Object.fromEntries(KINDS.map(k => [k, folder.optional()])) }).partial();
 
 /** the dialog of its own a file of this name is opened with: a disk image the disks', a tape the tapes', a cartridge
  *  the cartridges', a VICE snapshot the snapshots', a program the programs', a song or an instrument of SidTracker's
- *  the tracker's; null: none of those */
+ *  the tracker's, a picture of Paint's its own; null: none of those */
 export function recentKindOfPicked(name: string): RecentKind | null {
   return /\.(d64|g64|d71|g71|d81)$/i.test(name) ? 'disk' : /\.(tap|t64)$/i.test(name) ? 'tape' : /\.crt$/i.test(name) ? 'crt'
-    : /\.vsf$/i.test(name) ? 'vsf' : /\.(prg|p\d\d)$/i.test(name) ? 'prg' : /\.(mtrk|mins)$/i.test(name) ? 'tracker' : null;
+    : /\.vsf$/i.test(name) ? 'vsf' : /\.(prg|p\d\d)$/i.test(name) ? 'prg' : /\.(mtrk|mins)$/i.test(name) ? 'tracker' : /\.mpnt$/i.test(name) ? 'paint' : null;
 }
 
 /** whose dialog a file of this name is opened with: those of recentKindOfPicked, a project the projects', any other

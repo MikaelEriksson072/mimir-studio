@@ -709,6 +709,7 @@ The menu's items, top to bottom:
 |---|---|
 | **Play music in Mimir** (or in VICE or DeepSID) | On a music block: plays the tune. |
 | **Add to library (…)…** | On sprites, a charset, a bitmap, a colour table, another table or music: keeps it in your library. See [Graphics, memory, music and the library](05-graphics-memory-library.md). |
+| **Open in Paint (a copy, to draw on)** | On sprites, a charset or a bitmap: a copy of it in [Paint](18-paint.md). The program is not changed. |
 | **Add to library as a table…** / **Add the n bytes selected to library as a table…** | On a data block, or on the bytes selected in data or a table: keeps them as a table, to put in a program of your own. See [Colour tables and sine tables](05-graphics-memory-library.md#colour-tables-and-sine-tables). |
 | **Patch "name"** | On a patched line: **Edit patch…**, **Switch on** / **Switch off**, **Save as PRG…**, **Remove patch**. |
 | **Rename …** / **Add label at $xxxx…** | Renames the line's label (`N`). |

@@ -240,7 +240,7 @@ test('the file manager on this computer: a disk image made and gone into, files 
   });
 });
 
-test('Open in Mimir opens each file as what it is: a program or a .sid analysed with the overview, a source in the Assembler with its folder\'s project, a project file as the project; what Mimir does not open is said', async ({ page, workDir }) => {
+test('Open in Mimir opens each file as what it is: a program or a .sid analysed with the overview, a source in the Assembler with its folder\'s project, a project file as the project, a picture of this computer\'s in Paint; what Mimir does not open is said', async ({ page, workDir }) => {
   writeFileSync(join(workDir, 'spin.prg'), Uint8Array.from(SPIN));
   // (init rts at $1000, play inc $d020 / rts at $1003)
   writeFileSync(join(workDir, 'tune.sid'), makePsid(Uint8Array.from([0x60, 0xea, 0xea, 0xee, 0x20, 0xd0, 0x60]), 0x1000, 0x1000, 0x1003, 'Tune'));
@@ -301,16 +301,21 @@ test('Open in Mimir opens each file as what it is: a program or a .sid analysed 
     await waitForListing(page);
   });
 
-  await test.step('the project file opens the project again; a picture of this computer\'s and two kinds marked together are said', async () => {
+  await test.step('the project file opens the project again; a picture of this computer\'s opens Convert in Paint; two kinds marked together are said', async () => {
     await open(join(workDir, 'asmdemo'), 'asmdemo.mimir');
     await command(page, 'Open in Mimir').click();
     await expect(toast(page, `Opened the project asmdemo (${join(workDir, 'asmdemo')})`)).toBeVisible();
     await expect(shownTab).toContainText('irq.asm');
     await open(workDir, 'shot.png');
     await command(page, 'Open in Mimir').click();
-    await expect(toast(page, /^shot\.png is not opened in Mimir: a picture of this computer's: Mimir opens C64 pictures/)).toBeVisible();
-    await expect(win(page)).toBeVisible();
-    // (Enter on it is Convert picture, spec 13.5w: this file has a picture's name and is none, which is said there)
+    // (spec 10.12: this file has a picture's name and is none, which is said there)
+    await expect(win(page)).toBeHidden();
+    const inPaint = page.getByRole('dialog', { name: 'Convert a picture', exact: true });
+    await expect(inPaint.getByRole('alert')).toContainText('shot.png: it is not a picture Mimir reads');
+    await page.keyboard.press('Escape');
+    await expect(inPaint).toHaveCount(0);
+    // (Enter on it is Files' own Convert picture, spec 13.5w)
+    await open(workDir, 'shot.png');
     await files(page, 'Left').focus();
     await page.keyboard.press('Enter');
     const conv = win(page).getByRole('group', { name: 'Convert picture', exact: true });

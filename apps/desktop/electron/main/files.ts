@@ -57,8 +57,9 @@ export interface FilesDeps {
   /** the user's folders to start from (Desktop, Documents …) */
   folders: () => { label: string; path: string }[];
   /** a file dropped on Mimir's own window was found in `dir` (`name`: the file; '' for a folder): where the file
-   *  dialogs of its kind open next. It reads nothing and allows nothing */
-  dropped?: (dir: string, name: string, tracker: boolean) => void;
+   *  dialogs of its kind open next; `tab`: those of SidTracker's or Paint's, on whose tab it was dropped. It reads nothing
+   *  and allows nothing */
+  dropped?: (dir: string, name: string, tab: 'tracker' | 'paint' | null) => void;
   /** Brokkr on a program, off this thread (Pack); without it the file manager packs nothing */
   pack?: (req: PackRequest) => Promise<BrokkrPack>;
   /** Sindri on a program, off this thread (Unpack): `disk`, the D64 or G64 the file is on, is in its drive */
@@ -166,9 +167,9 @@ async function drives(): Promise<FmStart[]> {
 /* ---- the C64 Ultimate, over FTP ---- */
 
 /** the address of the settings as FTP wants it: the host alone */
-const ftpHost = (s: ToolchainSettings): string => s.ultimateHost.trim().replace(/^[a-z]+:\/\//i, '').replace(/[:/].*$/, '');
+export const ftpHost = (s: ToolchainSettings): string => s.ultimateHost.trim().replace(/^[a-z]+:\/\//i, '').replace(/[:/].*$/, '');
 /** the port of the device's FTP server; another one only for the tests, whose made device is not on port 21 */
-const ftpPort = (): number => { const n = Number(process.env.MIMIR_ULTIMATE_FTP_PORT); return Number.isInteger(n) && n > 0 && n < 65536 ? n : 21; };
+export const ftpPort = (): number => { const n = Number(process.env.MIMIR_ULTIMATE_FTP_PORT); return Number.isInteger(n) && n > 0 && n < 65536 ? n : 21; };
 
 function ultimate(deps: FilesDeps): Dev & { close(): void } {
   let client: FtpClient | null = null, key = '', opening: Promise<FtpClient> | null = null;
@@ -949,7 +950,7 @@ export function createFiles(deps: FilesDeps): Files {
           if (!np.isAbsolute(req.path)) return { ok: false, error: `Not a path of this computer: ${req.path}` };
           const path = np.resolve(req.path), s = await pc.stat(path);
           if (!s) return { ok: false, error: `${path} is not there` };
-          if (req.dialogs) deps.dropped?.(s.dir ? path : np.dirname(path), s.dir ? '' : np.basename(path), req.dialogs === 'tracker');
+          if (req.dialogs) deps.dropped?.(s.dir ? path : np.dirname(path), s.dir ? '' : np.basename(path), typeof req.dialogs === 'string' ? req.dialogs : null);
           if (s.dir) return { ok: true, listing: await listing({ dev: 'pc', path }) };
           return { ok: true, listing: await listing({ dev: 'pc', path: np.dirname(path) }), name: np.basename(path) };
         }

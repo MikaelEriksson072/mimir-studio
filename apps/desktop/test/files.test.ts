@@ -13,7 +13,7 @@ import { filesSchema, ultimateSchema } from '../electron/main/schemas';
 import type { FmListing, FmPlace, FmRequest, FmResult } from '../shared/ipc';
 
 let root = '', ftp: FakeFtp, files: Files;
-const trashed: string[] = [], droppedAt: [string, string, boolean][] = [], unpackedWith: (number | null)[] = [], allowed: string[] = [];
+const trashed: string[] = [], droppedAt: [string, string, string | null][] = [], unpackedWith: (number | null)[] = [], allowed: string[] = [];
 const settings: ToolchainSettings = { ...DEFAULT_SETTINGS, ultimateHost: '127.0.0.1', ultimatePassword: 'secret' };
 const prg = (load: number, n: number, fill = 0xea) => { const b = new Uint8Array(n + 2).fill(fill); b[0] = load & 255; b[1] = load >> 8; return b; };
 const here = (...parts: string[]): FmPlace => ({ dev: 'pc', path: join(root, ...parts) });
@@ -34,7 +34,7 @@ beforeAll(async () => {
   files = createFiles({
     settings: () => settings, reveal: () => undefined, folders: () => [{ label: 'Test', path: root }, { label: 'Gone', path: join(root, 'no-such') }],
     trash: async (p) => { trashed.push(p); await rm(p, { recursive: true }); },
-    dropped: (dir, name, tracker) => { droppedAt.push([dir, name, tracker]); },
+    dropped: (dir, name, tab) => { droppedAt.push([dir, name, tab]); },
     allow: dir => { allowed.push(dir); },
     // (the app runs these in worker threads; here they run in the test, Sindri with its stand-in ROMs)
     pack: req => packWithBrokkr(req.files, req.prefs),
@@ -376,7 +376,7 @@ describe('the file manager on this computer', () => {
     await expect(ask({ op: 'locate', path: join(root, 'work', 'no-such.d64'), dialogs: true })).rejects.toThrow(/is not there/);
     // (on SidTracker's tab: for its dialogs, whatever the file is)
     await ask({ op: 'locate', path: join(root, 'work', 'first.prg'), dialogs: 'tracker' });
-    expect(droppedAt).toEqual([[join(root, 'work'), 'game.d64', false], [join(root, 'work', 'sub'), '', false], [join(root, 'work'), 'first.prg', true]]);
+    expect(droppedAt).toEqual([[join(root, 'work'), 'game.d64', null], [join(root, 'work', 'sub'), '', null], [join(root, 'work'), 'first.prg', 'tracker']]);
     expect(['a.d64', 'B.G64', 'c.d71', 'd.d81', 'e.tap', 'f.T64', 'g.mimir', 'h.prg', 'i.vsf', 'j.crt', 'k'].map(recentKindOfFile)).toEqual(['disk', 'disk', 'disk', 'disk', 'tape', 'tape', 'project', 'prg', 'vsf', 'crt', 'prg']);
     expect(filesSchema.safeParse({ op: 'locate', path: 'C:\\x', dialogs: 'yes' }).success).toBe(false);
   });
