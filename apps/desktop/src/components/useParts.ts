@@ -35,7 +35,7 @@ export interface PartsWorkIn<Then, Built> extends PartsIn {
   /** another source built by itself: its program, or null (said why) */
   buildPart: (path: string) => Promise<Uint8Array | null>;
   /** what was built started */
-  start: (then: Then, made: Built) => Promise<void>;
+  start: (then: Then, made: Built | null) => Promise<void>;
   toast: (text: string, kind?: 'ok' | 'warn' | 'err' | 'info') => void;
   /** the build that went well so far did not come to a disk or a cartridge: said, and kept with the build */
   failed: (text: string) => void;
@@ -134,10 +134,14 @@ export function useParts(o: PartsIn, paths: readonly string[]) {
   }, [key, quiet, bins, imported, lang, args, loaded]);
 
   const spans = (c: AsmCheck) => c.ranges.map(r => [r.start, r.end] as const), sids = (c: AsmCheck) => programSids(c.asm);
+  const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
   /** a file's bytes; `built`: the programs as the project's assembler made them */
   const reader = (built?: Record<string, Uint8Array>) => (path: string): PartBytes => {
     const c = now.current.check, part = partsRef.current[path], mine = path === '' ? c : part?.ok ? part.check : null;
-    if (built?.[path]) return { bytes: built[path], prg: true, entry: mine?.entry ?? null, ...(mine ? { sids: sids(mine) } : {}), ...(mine && mine.asm.prg?.length === built[path].length ? { spans: spans(mine) } : {}) };
+    if (built?.[path]) {
+      const exact = !!mine?.asm.prg && same(mine.asm.prg, built[path]);
+      return { bytes: built[path], prg: true, entry: exact ? mine!.entry : null, ...(mine ? { sids: sids(mine) } : {}), ...(exact ? { spans: spans(mine!) } : {}) };
+    }
     if (path === '') {
       if (!now.current.main) return { problem: 'there is no main source' };
       if (!c) return null;

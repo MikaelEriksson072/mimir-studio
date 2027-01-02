@@ -28,7 +28,7 @@ export const CART_PROFILES: readonly CartProfile[] = [
   { key: 'standard16', title: 'Standard 16K', text: '16 KB at $8000-$BFFF, and nothing to switch. BASIC is not there.', hw: 0, layout: 'normal', sizes: [16], bankSize: 0x4000, banking: null, off: false },
   { key: 'magicdesk', title: 'Magic Desk', text: 'Banks of 8 KB at $8000-$9FFF, from 32 KB to 1 MB. For a game of any size.', hw: 19, layout: 'md', sizes: [32, 64, 128, 256, 512, 1024], bankSize: 0x2000, banking: 'the bank\'s number, 0 to 127, written to $DE00; $80 takes the cartridge away', off: true },
   { key: 'easyflash', title: 'EasyFlash', text: '64 banks of 16 KB at $8000-$BFFF, 1 MB in all, and 256 bytes of RAM at $DF00.', hw: 32, layout: 'easy', sizes: [1024], bankSize: 0x4000, banking: 'the bank\'s number, 0 to 63, written to $DE00; $DE02 says how the cartridge is seen ($87: 16 KB, $04: not at all)', off: true },
-  { key: 'ocean', title: 'Ocean', text: 'Banks of 8 KB at $8000-$9FFF, from 32 to 512 KB. As the games from Ocean.', hw: 5, layout: 'ocean', sizes: [32, 128, 512], bankSize: 0x2000, banking: 'the bank\'s number, 0 to 63, with $80 added, written to $DE00', off: false },
+  { key: 'ocean', title: 'Ocean', text: 'Banks of 8 KB at $8000-$9FFF, from 32 to 512 KB. No BASIC at 32 or 128 KB; BASIC at 512 KB.', hw: 5, layout: 'ocean', sizes: [32, 128, 512], bankSize: 0x2000, banking: 'the bank\'s number, 0 to 63, with $80 added, written to $DE00', off: false },
   { key: 'c64gs', title: 'C64 Games System', text: '64 banks of 8 KB at $8000-$9FFF, 512 KB in all. As the games for the C64GS.', hw: 15, layout: 'gs', sizes: [512], bankSize: 0x2000, banking: 'a write to $DE00 + the bank\'s number, 0 to 63', off: false },
 ];
 

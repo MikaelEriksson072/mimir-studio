@@ -68,7 +68,7 @@ describe('the routines', () => {
     const vfs: Record<string, string | Uint8Array> = {}, p = newCart('loads', 'cart.asm', profile.key), want: { at: number; bytes: Uint8Array; packed: boolean }[] = [];
     sizes.forEach((n, i) => [false, true].forEach(packed => {
       const k = want.length, bytes = packed ? mixed(n, k + 3) : noise(n, k + 3);
-      let at = places[(i * 3 + (packed ? 4 : 0)) % places.length];
+      let at = places[(i * 4 + (packed ? 3 : 0)) % places.length];
       const end = at + n;
       if (at < 0xc000 && end > 0xc000) at = 0xc000 - n;                // (the routines are at $c000)
       if (at >= 0xe000 && end > 0xfff0) at = 0xfff0 - n;
@@ -235,6 +235,15 @@ start:  lda #'!'
       expect(screen(m).filter(Boolean)).toEqual(['HI', ' 42', 'READY.']);
     }
     expect(alone('standard16', 'wrapped', 'start: rts', { 'basic.prg': basic }, 'basic.prg').plan.notes).toMatchObject([{ level: 'err', text: expect.stringContaining('choose Magic Desk') }]);
+    // an auto-sized Ocean that grows to 512 KB has BASIC (game = 1), unlike 32 and 128 KB
+    const p = newCart('ram', 'cart.asm', 'ocean', 'wrapped');
+    p.placements[0].path = 'basic.prg';
+    p.resources.push(res('far', 'far.bin', 0x4000, false, 16));
+    const s = good(cartSettle(p, { vfs: { 'main.asm': 'start: rts', 'basic.prg': basic, 'far.bin': Uint8Array.of(1, 2, 3) }, main: 'main.asm', lang: 'kickass' }));
+    expect(s.plan.kb).toBe(512);
+    const m = powerOn(s.plan.image!);
+    run(m, 1_500_000);
+    expect(screen(m).filter(Boolean)).toEqual(['HI', ' 42', 'READY.']);
   });
 
   for (const key of ['magicdesk', 'easyflash', 'ocean'] as const) it.skipIf(!roms)(`can fill the memory from $0801 to $cfff: ${key}`, () => {
@@ -256,14 +265,16 @@ loop:   jmp loop
     expect(m.vic.regs[0x11] & 0x10).toBe(0x10);
   });
 
-  it.skipIf(!roms)('starts where there is no BASIC line: at its start label, and under the KERNAL', () => {
+  it.skipIf(!roms)('starts where there is no BASIC line: at its start label, and warns when entry is under a ROM', () => {
     for (const key of ['standard16', 'magicdesk'] as const) {
       const m = powerOn(good(alone(key, 'loader', `* = $c800\n        .byte 1, 2, 3\nstart:  inc $0350\n        rts\n`)).plan.image!);
       run(m, 1_500_000);
       expect(m.ram[0x350]).toBe(1);
       expect(screen(m).includes('READY.')).toBe(key === 'magicdesk');
     }
+    // bytes at $e000 are unpacked into RAM under the KERNAL, and a warning says $01 is still $37 at jump time
     const s = alone('magicdesk', 'wrapped', `* = $e000\nstart:  inc $0350\n        jmp *\n.import binary "rest.bin"\n`, { 'rest.bin': mixed(6000, 7) });
+    expect(s.plan.notes.map(n => [n.level, n.text])).toEqual([['warn', expect.stringContaining('under the KERNAL ROM')]]);
     const m = powerOn(s.plan.image!), prg = s.checks.get('main.asm')!.asm.prg!;
     run(m, 1_500_000);
     expect(same(m.ram.subarray(0xe000, 0xe000 + prg.length - 2), prg.subarray(2))).toBe(true);

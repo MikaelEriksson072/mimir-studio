@@ -72,18 +72,19 @@ export const CART_ROLES: readonly CartRole[] = ['boot', 'code', 'data', 'asset']
 export const CART_ALIGNS: readonly number[] = [1, 2, 8, 64, 256, 1024, 2048, 4096, 8192];
 
 /** a name as a .crt's: up to 32 characters, capitals */
-export const cartTitle = (s: string): string => s.toUpperCase().replace(/[^\x20-\x5f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 32).trim() || 'CARTRIDGE';
+export const cartTitle = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^\x20-\x5f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 32).trim() || 'CARTRIDGE';
 
 export const cartRunsInRam = (p: Pick<CartPlacement, 'form'>): boolean => p.form === 'loader' || p.form === 'wrapped';
 /** the placement the C64 starts with */
 export const cartBootOf = (p: Pick<CartProject, 'placements'>): CartPlacement | null => p.placements.find(x => x.role === 'boot') ?? null;
 
 /** how the program of a cartridge project is in it (asmC64Notes, asmLint); null: nothing starts it */
-export function cartOfProgram(p: CartProject): AsmInCart | null {
+export function cartOfProgram(p: CartProject, kb = p.size || cartProfile(p.profile).sizes[0]): AsmInCart | null {
   const boot = cartBootOf(p), profile = cartProfile(p.profile);
   if (!boot || boot.path !== CART_PROGRAM) return null;
   const ram = cartRunsInRam(boot), off = ram && p.placements.length === 1 && !p.resources.length && profile.off;
-  return { rom: !ram, end: off ? null : 0x8000 + profile.bankSize };
+  const size = profile.sizes.includes(kb) ? kb : profile.sizes[0];
+  return { rom: !ram, end: off ? null : cartHasBasic(profile, size) ? 0xa000 : 0xc000 };
 }
 
 export function newCart(name: string, file: string, profile: CartProfileKey, form: CartForm = 'payload'): CartProject {
@@ -225,9 +226,9 @@ const count = (n: number): string => `${n.toLocaleString('en-US')} byte${n === 1
 class Room {
   readonly used: { from: number; to: number; of: CartOf; name: string }[] = [];
   constructor(readonly bankSize: number, readonly banks: number) {}
-  clash(from: number, to: number): { name: string; at: number } | null {
+  clash(from: number, to: number): { name: string; at: number; of: CartOf } | null {
     const u = this.used.find(x => x.from < to && x.to > from);
-    return u ? { name: u.name, at: Math.max(u.from, from) } : null;
+    return u ? { name: u.name, at: Math.max(u.from, from), of: u.of } : null;
   }
   take(from: number, to: number, of: CartOf, name: string): void {
     const i = this.used.findIndex(x => x.from > from);
@@ -273,6 +274,10 @@ function roomInRam(at: Addr, end: number, size: number, wish: Addr): { at: Addr;
 
 /** What a cartridge project comes to. */
 export function cartPlan(p: CartProject, read: CartRead, pack: CartPack): CartPlan {
+  return planCart(p, read, pack, null);
+}
+
+function planCart(p: CartProject, read: CartRead, pack: CartPack, sizeHint: number | null): CartPlan {
   const profile = cartProfile(p.profile), S = profile.bankSize, notes: CartNote[] = [];
   const most = cartBanks(profile, p.size || profile.sizes[profile.sizes.length - 1]), banked = profile.banking != null;
   const say = (level: CartNote['level'], text: string, of?: CartOf) => { notes.push({ level, text, ...(of ? { of } : {}) }); };
@@ -307,7 +312,7 @@ export function cartPlan(p: CartProject, read: CartRead, pack: CartPack): CartPl
   const inRam = boot < 0 ? null : cartRunsInRam(p.placements[boot]);
   /** nothing else is in it than a program that is copied to RAM: then the cartridge goes away as it starts, if it can */
   const alone = !!inRam && p.placements.length === 1 && !p.resources.length, off = alone && profile.off;
-  const wish = p.size || profile.sizes[0], basicThere = off || cartHasBasic(profile, wish), coverEnd = cartHasBasic(profile, wish) ? 0xa000 : 0xc000;
+  const wish = p.size || sizeHint || profile.sizes[0], basicThere = off || cartHasBasic(profile, wish), coverEnd = cartHasBasic(profile, wish) ? 0xa000 : 0xc000;
   interface Program { at: Addr; data: Uint8Array; entry: Addr; /** it has a BASIC line, and is started by RUN */ run: boolean }
   let program: Program | null = null;
   /** those with no place said: Mimir finds one when all of the others have theirs */
@@ -339,6 +344,7 @@ export function cartPlan(p: CartProject, read: CartRead, pack: CartPack): CartPl
         else {
           program = { at: load, data, entry, run };
           if (!off && load < coverEnd && end > 0x8000) say('warn', `${what} (${range(load, end)}) goes on under the cartridge, which is seen at ${range(0x8000, coverEnd)}: what it has there is only seen with the cartridge switched out ($01).`, of);
+          if (!run && (entry >= 0xe000 || (entry >= 0xa000 && entry < 0xc000 && basicThere))) say('warn', `${what} starts at ${$4(entry)}, under the ${entry >= 0xe000 ? 'KERNAL' : 'BASIC'} ROM: the cartridge starts it with $01 = $37, so the CPU runs the ROM there. Start from a stub in RAM that writes $01 first.`, of);
         }
       }
       return;
@@ -382,8 +388,8 @@ export function cartPlan(p: CartProject, read: CartRead, pack: CartPack): CartPl
     if (bytes.length > S) { say('err', `${what} is ${count(bytes.length)}, and the C64 sees ${S / 1024} KB at a time: make it a resource, which goes on from bank to bank and is brought to RAM.`, of); return; }
     // (the whole of a cartridge's bank, from another tool: it begins with the header)
     if (x.offset == null && i !== boot) { out.found = true; floating.push({ i, bytes }); return; }
-    const from = (x.window === 'romh' ? 0x2000 : 0) + (x.offset ?? 0);
-    if (from + bytes.length > S) { say('err', `${what} is ${count(bytes.length)}, and ends past the bank's end from offset ${$4(x.offset ?? 0)}.`, of); return; }
+    const from = (x.window === 'romh' ? 0x2000 : 0) + (x.offset ?? 0), limit = x.window === 'roml' ? 0x2000 : S;
+    if (from + bytes.length > limit) { say('err', `${what} is ${count(bytes.length)}, and ends past ${x.window !== 'auto' && S === 0x4000 ? `${x.window.toUpperCase()}'s` : 'the bank\'s'} end from offset ${$4(x.offset ?? 0)}.`, of); return; }
     if (x.form === 'payload' && addressed && (x.role === 'code' || x.role === 'boot') && load !== 0x8000 + from) say('warn', `${what} is assembled to ${$4(load)} and lies at ${$4(0x8000 + from)}: its jumps and addresses are of the other place.`, of);
     settle(i, x.bank ?? 0, [{ off: from, bytes }]);
   });
@@ -402,7 +408,7 @@ export function cartPlan(p: CartProject, read: CartRead, pack: CartPack): CartPl
   const own = (index: number): CartOf => ({ list: 'mimir', index });
   const ours = (index: number, from: number, bytes: Uint8Array): boolean => {
     const hit = room.clash(from, from + bytes.length);
-    if (hit) { say('err', `${hit.name} is in ${place(hit.at)}, where ${CART_OWN[index].replace(/^The/, 'the')} has to be (${range(0x8000 + (from % S), 0x8000 + (from % S) + bytes.length)}).`, room.used.find(u => u.name === hit.name)?.of); return false; }
+    if (hit) { say('err', `${hit.name} is in ${place(hit.at)}, where ${CART_OWN[index].replace(/^The/, 'the')} has to be (${range(0x8000 + (from % S), 0x8000 + (from % S) + bytes.length)}).`, hit.of); return false; }
     store(from, bytes, own(index), CART_OWN[index]);
     return true;
   };
@@ -523,11 +529,18 @@ export function cartPlan(p: CartProject, read: CartRead, pack: CartPack): CartPl
   /* ---- the cartridge ---- */
   const need = Math.max(1, ...room.used.map(u => Math.ceil(u.to / S)));
   const kb = p.size || (profile.sizes.find(s => cartBanks(profile, s) >= need) ?? profile.sizes[profile.sizes.length - 1]), banks = cartBanks(profile, kb);
+  // (when an automatic size grows into another BASIC layout, e.g. Ocean 32/128 KB to 512 KB, plan again for that size)
+  if (!p.size && sizeHint == null && cartHasBasic(profile, kb) !== cartHasBasic(profile, wish)) return planCart(p, read, pack, kb);
   const all = new Uint8Array(banks * S).fill(p.fill);
   for (const x of parts) all.set(x.bytes.subarray(0, Math.max(0, all.length - x.from)), x.from);
   let entry: Addr | null = program ? (program as Program).entry : null;
-  if (boot >= 0 && !inRam && !ownStart && placements[boot].at != null && !waits) {
-    if (!CBM80.every((v, i) => all[4 + i] === v)) say('err', `Bank 0 does not begin with what the C64 looks for in a cartridge: its two start addresses at $8000, and CBM80. CartHeader(start), first after * = $8000, writes them.`, { list: 'placements', index: boot });
+  if (boot >= 0 && !inRam && placements[boot].at != null && !waits) {
+    if (ownStart) {
+      const reset = all[0x3ffc] | (all[0x3ffd] << 8);
+      entry = reset;
+      const off = reset >= 0xe000 ? 0x2000 + (reset & 0x1fff) : reset >= 0x8000 && reset < 0xa000 ? reset - 0x8000 : -1;
+      if (off < 0 || !room.clash(off, off + 1)) say('err', `The cartridge starts at ${$4(reset)}, where nothing is.`, { list: 'placements', index: boot });
+    } else if (!CBM80.every((v, i) => all[4 + i] === v)) say('err', `Bank 0 does not begin with what the C64 looks for in a cartridge: its two start addresses at $8000, and CBM80. CartHeader(start), first after * = $8000, writes them.`, { list: 'placements', index: boot });
     else {
       const cold = all[0] | (all[1] << 8), off = cold - 0x8000;
       entry = cold;

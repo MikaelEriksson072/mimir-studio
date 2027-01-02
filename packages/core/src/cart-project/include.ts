@@ -131,7 +131,7 @@ export function cartInclude(p: CartProject, plan: CartPlan, o: CartIncludeIn, la
     const at = o.labels.get(stem);
     for (const n of [...o.uses].sort()) {
       if (taken.has(n) || owner(n) !== stem) continue;
-      const now = at?.get(n.slice(stem.length + 1)), was = /_(BANK|AT|SIZE|ID)$/.test(n) ? undefined : last.get(n), v = o.unsure?.has(stem) ? was ?? now : now ?? was;
+      const now = at?.get(n.slice(stem.length + 1)), was = /_(BANK|AT|SIZE|ID)$/.test(n) ? undefined : last.get(n), v = !at || o.unsure?.has(stem) ? was ?? now : now;
       if (v != null && v >= 0 && v <= 0xffff) def(n, v, as);
     }
   };

@@ -1,7 +1,7 @@
 /* A cartridge project in the debugger's C64 (spec 10.7, Cartridge): it stands where the program starts, knows each source's
  * lines by the bank that is in, and the project file keeps the cartridge. */
 import { describe, expect, it } from 'vitest';
-import { analyze, type CartProfileKey, asmCallSite, asmProfile, cartSpaces, type AsmCheck, type Profile, asmAddrOf, asmBlockMarks, asmC64Notes, asmLineAt, asmLint, asmProgram, cartOfProgram, cartStems, cartUses, cartBetween, cartC64, cartFileText, cartLabelsOf, cartPacker, makePsid, cartFoundation, cartFront, cartIsHere, cartNames, cartNamesIn, cartParts, cartPlan, cartRenamed, cartSettle, CART_HOMES, CART_PROFILES, createProject, deserializeProject, newCart, serializeProject, spindleCheck, tidyCart, type AsmC64 } from '../src';
+import { analyze, type CartProfileKey, asmCallSite, asmProfile, cartHasBasic, cartSpaces, type AsmCheck, type Profile, asmAddrOf, asmBlockMarks, asmC64Notes, asmLineAt, asmLint, asmProgram, cartOfProgram, cartStems, cartUses, cartBetween, cartC64, cartFileText, cartLabelsOf, cartPacker, makePsid, cartFoundation, cartFront, cartIsHere, cartNames, cartNamesIn, cartParts, cartPlan, cartRenamed, cartSettle, CART_HOMES, CART_PROFILES, createProject, deserializeProject, newCart, serializeProject, spindleCheck, tidyCart, type AsmC64 } from '../src';
 import { findC64Roms } from '../src/node';
 import { psidFile } from '../src/c64/psid';
 
@@ -38,14 +38,49 @@ describe('a cartridge in the debugger', () => {
     expect(go(m, () => m.cpu.pc >= 0xe000 && m.romBank() == null)).toBe(true);
     expect(cartFront(parts, m, m.cpu.pc)).toBe(null);
   });
+  it.skipIf(!roms)('EasyFlash with its own Ultimax start stops at its reset vector and maps both $e000 and $a000', () => {
+    const p = newCart('ef', 'cart.asm', 'easyflash', 'payload');
+    const src = `* = $8000
+enter:  lda #$87
+        sta $de02
+low:    jsr high
+        jmp low
+* = $a000
+high:   inc $d020
+        rts
+* = $ff80
+reset:  sei
+        ldx #$ff
+        txs
+        jmp enter
+* = $fffa
+        .word reset, reset, reset
+`;
+    const s = cartSettle(p, { vfs: { 'main.asm': src }, main: 'main.asm', lang: 'kickass' });
+    expect(s.plan.notes).toEqual([]);
+    expect(s.plan.entry).toBe(0xff80);
+    const main = s.checks.get('main.asm')!, parts = cartParts(s.plan, p, () => main), spaces = cartSpaces(parts, s.plan.profile.bankSize);
+    const m = cartC64(main, s.plan.image!, s.plan, parts, { roms: roms! }, spaces);
+    // stops right at $ff80 in Ultimax mode, with main recognised as the active source
+    expect(go(m, () => m.cpu.pc === s.plan.entry && cartIsHere(parts[0], m, m.cpu.pc), 1000)).toBe(true);
+    expect(m.here(0xff80)).toBe(0x1ff80);
+    expect(cartFront(parts, m, 0xff80)).toBe(main);
+    expect(spaces.at(0x1ff80)).toEqual({ c: main, a: 0xff80 });
+    // switches to 16K mode and runs both ROML ($8000) and ROMH ($a000)
+    expect(go(m, () => m.cpu.pc === 0xa000 && cartIsHere(parts[0], m, 0xa000), 1000)).toBe(true);
+    expect(m.here(0xa000)).toBe(0x1a000);
+    expect(cartFront(parts, m, 0xa000)).toBe(main);
+    const prof = asmProfile(spaces.program(main), m.profile);
+    expect(prof.routines.map(r => r.name)).toEqual(expect.arrayContaining(['reset', 'enter']));
+  });
 });
 
 describe('a new project', () => {
   for (const lang of ['kickass', '64tass'] as const) for (const profile of CART_PROFILES) it(`has nothing to remark on: ${profile.title}, ${lang}`, () => {
     for (const home of CART_HOMES) {
       const f = cartFoundation({ name: 'My game', lang, profile: profile.key, home: home.key }), vfs = Object.fromEntries(f.files.map(x => [x.path, x.text])), s = cartSettle(f.cart, { vfs, main: f.main, lang });
-      const c = s.checks.get(f.main)!, at = cartOfProgram(f.cart)!, st = cartStems(f.cart), stems = [...st.placements, ...st.resources];
-      expect(at).toEqual({ rom: home.key === 'rom', end: home.key === 'ram' && profile.off && !f.cart.resources.length ? null : 0x8000 + profile.bankSize });
+      const c = s.checks.get(f.main)!, at = cartOfProgram(f.cart, s.plan.kb)!, st = cartStems(f.cart), stems = [...st.placements, ...st.resources];
+      expect(at).toEqual({ rom: home.key === 'rom', end: home.key === 'ram' && profile.off && !f.cart.resources.length ? null : cartHasBasic(profile, s.plan.kb) ? 0xa000 : 0xc000 });
       for (const x of s.checks.values()) expect(asmLint(x, f.files, lang, { rom: at.rom, stems })).toEqual([]);
       expect([...cartUses(f.files.filter(x => x.path !== 'cart.asm').map(x => x.text), stems)].every(n => s.include.includes(n))).toBe(true);
       const prog = asmProgram(c, f.main, asmBlockMarks(f.files).marks);
@@ -147,6 +182,20 @@ describe('what is put in it', () => {
       'table is a program for $c000-$c1f3, and the C64 sees a bank at $8000-$9fff: make it a resource, which is put there in RAM.',
     ]);
   });
+  it('Window ROML on a 16 KB cartridge does not spill into ROMH with an explicit offset', () => {
+    const ef = { ...newCart('x', 'cart.asm', 'easyflash', 'payload') };
+    const r1 = plan({ ...ef, placements: [...ef.placements, at('font', 'font.64c', 'asset', { window: 'roml', bank: 1, offset: 0x1c00 })] });
+    expect(r1.notes.filter(n => n.level === 'err').map(n => n.text)).toEqual([expect.stringContaining('ends past ROML\'s end from offset $1c00')]);
+    const r2 = plan({ ...ef, placements: [...ef.placements, at('table', 'table.prg', 'data', { window: 'roml', bank: 1, offset: 0x2100 })] });
+    expect(r2.notes.filter(n => n.level === 'err').map(n => n.text)).toEqual([expect.stringContaining('ends past ROML\'s end from offset $2100')]);
+    // within ROML ($1800 + 2048 = $2000) fits cleanly
+    const ok = plan({ ...ef, placements: [...ef.placements, at('font', 'font.64c', 'asset', { window: 'roml', bank: 1, offset: 0x1800 })] });
+    expect(ok.ok).toBe(true);
+    expect(ok.placements[1]).toMatchObject({ bank: 1, at: 0x9800, size: 2048 });
+    // clash with EasyFlash's own start reports the offending placement even when two share a name
+    const dup = plan({ ...ef, placements: [...ef.placements, at('dup', 'table.prg', 'data', { bank: 0, offset: 0x1000 }), at('dup', 'table.prg', 'data', { bank: 0, window: 'romh', offset: 0x1e00 })] });
+    expect(dup.notes.find(n => n.level === 'err')).toMatchObject({ of: { list: 'placements', index: 2 }, text: expect.stringContaining('EasyFlash\'s start') });
+  });
   it('a tune for a second SID where the cartridge has its register is said, a source\'s too', () => {
     const tune = (second?: number) => ({ bytes: psidFile({ data: new Uint8Array(900).fill(5), load: 0x1000, init: 0x1000, play: 0x1003, title: 'Tune', author: '', released: '', sids: [{ address: 0xd400 }, ...(second ? [{ address: second }] : [])] }) });
     const said = (profile: CartProfileKey, second: number | undefined, as: 'sid' | 'source') => {
@@ -180,7 +229,7 @@ describe('what is put in it', () => {
 describe('the settings', () => {
   it('are kept in the project file, and mended as they are read', () => {
     const cart = { ...newCart('Ångström & co', 'cart.asm', 'magicdesk'), size: 128, resources: [{ name: 'level', path: 'data/level.bin', whole: false, packed: true, at: 0x4000, bank: null }] };
-    expect(cart.name).toBe('NGSTR M & CO');
+    expect(cart.name).toBe('ANGSTROM & CO');
     const p = createProject({ name: 'x', files: [], asm: { lang: 'kickass', main: 'main.asm', cart } });
     expect(p.asm?.cart).toEqual(cart);
     expect(deserializeProject(JSON.parse(JSON.stringify(serializeProject(p)))).asm?.cart).toEqual(cart);
@@ -230,6 +279,15 @@ describe('what the sources are told', () => {
     expect(now.plan.notes.map(n => n.text)).toEqual([expect.stringContaining('Part2.asm: it does not assemble (part2.asm line 2')]);
     expect(now.include).toBe(was.include);
   });
+  it('a label that is renamed or removed in a valid part is dropped from the file', () => {
+    const was = cartSettle(cart, { vfs: game('* = $4000\nshow: rts\n'), main: 'main.asm', lang: 'kickass' });
+    expect(was.plan.notes).toEqual([]);
+    expect(was.include).toContain('PART2_show');
+    const now = cartSettle(cart, { vfs: { ...game('* = $4000\ndraw: rts\n'), 'cart.asm': was.include }, main: 'main.asm', lang: 'kickass' });
+    expect(now.checks.get('part2.asm')!.problems).toEqual([]);
+    expect(now.include).not.toContain('PART2_show');
+    expect(now.checks.get('main.asm')!.problems).toEqual([expect.objectContaining({ msg: expect.stringContaining('PART2_show') })]);
+  });
   it('the names a program can use, and a program alone in RAM has no macros', () => {
     const s = cartSettle(cart, { vfs: game('* = $4000\nshow: rts\nother: rts\n'), main: 'main.asm', lang: 'kickass' });
     const labels = new Map([['PART2', new Map([['show', 0x4000], ['other', 0x4001]])], ['FX', new Map([['go', 0x8000]])]]);
@@ -251,5 +309,20 @@ describe('what the sources are told', () => {
     const plan = cartPlan(none, () => null, b => b);
     expect(plan.notes.map(n => n.text)).toEqual(['Nothing starts: one of the placements has to have the role Boot.']);
     expect(plan.image).toBe(null);
+  });
+  it('Ocean 32/128 KB covers $8000-$bfff while 512 KB leaves BASIC at $a000', () => {
+    const ocean = newCart('x', 'cart.asm', 'ocean', 'wrapped');
+    expect(cartOfProgram(ocean)).toEqual({ rom: false, end: 0xc000 });
+    expect(cartOfProgram({ ...ocean, size: 128 })).toEqual({ rom: false, end: 0xc000 });
+    expect(cartOfProgram({ ...ocean, size: 512 })).toEqual({ rom: false, end: 0xa000 });
+    expect(cartOfProgram(ocean, 512)).toEqual({ rom: false, end: 0xa000 });
+    // a RAM program at $a000 warns about the cartridge on 32 KB Ocean, and about BASIC ROM once automatic sizing grows it to 512 KB
+    const prg = Uint8Array.from([0x00, 0xa0, 0x60]);
+    const small = cartPlan(ocean, () => ({ bytes: prg, prg: true, entry: 0xa000 }), b => b);
+    expect(small.kb).toBe(32);
+    expect(small.notes.map(n => [n.level, n.text])).toEqual([['warn', expect.stringContaining('$8000-$bfff')]]);
+    const big = cartPlan({ ...ocean, resources: [{ name: 'far', path: 'far.bin', whole: false, packed: false, at: 0x4000, bank: 16 }] }, path => (path ? { bytes: Uint8Array.of(1) } : { bytes: prg, prg: true, entry: 0xa000 }), b => b);
+    expect(big.kb).toBe(512);
+    expect(big.notes.map(n => [n.level, n.text])).toEqual([['warn', expect.stringContaining('under the BASIC ROM')]]);
   });
 });

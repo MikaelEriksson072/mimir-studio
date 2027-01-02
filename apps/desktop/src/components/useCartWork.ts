@@ -155,7 +155,7 @@ export function useCartWork(o: CartWorkIn) {
       const crt = then === 'debug' ? null : await buildCart(then !== 'none');
       if (!crt && then !== 'debug') return;
       if (then === 'none') { now.current.toast(`Made ${crt!.path}: ${Math.round(crt!.bytes.length / 1024)} KB`, 'ok'); return; }
-      await now.current.start(then, crt!);
+      await now.current.start(then, crt);
     },
     begin: async (profile: CartProfileKey) => {
       const n = now.current;
@@ -200,7 +200,7 @@ export function useCartWork(o: CartWorkIn) {
         check: spindleCheck(all[0] ?? c, all.slice(1)), all: all.length ? all : [c],
         machine: (x, m) => cartC64(x, crt, plan, list, m, spaces),
         // (the C64 stands at the first instruction in the cartridge: of a program that is copied to RAM the one that does)
-        atStart: m => m.cpu.pc === plan.entry && (!list.length || cartIsHere(list[0], m, m.cpu.pc)),
+        atStart: m => m.cpu.pc === plan.entry && (!list.length || cartIsHere(list[0], m, m.cpu.pc) || (!plan.inRam && list.some(p => p.bank === 0 && cartIsHere(p, m, m.cpu.pc)))),
         isHere: (x, m, pc) => { const p = list.find(y => y.check === x); return p ? cartIsHere(p, m, pc) : list.some(y => cartIsHere(y, m, pc)); },
         front: m => cartFront(list, m, m.cpu.pc),
         between: pc => cartBetween(plan, pc),

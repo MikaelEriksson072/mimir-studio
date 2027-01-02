@@ -6875,8 +6875,8 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   const asmTool2 = stored.asm?.lang === '64tass' ? '64tass' : 'KickAss.jar';
   const commands: Command[] = asmMode ? [
     { id: 'tab-asm', label: 'Show the Assembler: the project\'s sources, checked as you type', run: () => setUi({ tab: 'asm' }) },
-    { id: 'tab-spindle', label: 'Show Spindle: the program loaded in parts from a disk, what is on the disk and how much room is left', run: () => setUi({ tab: 'spin' }) },
-    { id: 'tab-cartridge', label: 'Show Cartridge: the program built as a cartridge, what is in its banks and how much room is left', run: () => setUi({ tab: 'cart' }) },
+    ...(stored.asm?.cart && !stored.asm.spindle ? [] : [{ id: 'tab-spindle', label: 'Show Spindle: the program loaded in parts from a disk, what is on the disk and how much room is left', run: () => setUi({ tab: 'spin' }) }]),
+    ...(stored.asm?.spindle ? [] : [{ id: 'tab-cartridge', label: 'Show Cartridge: the program built as a cartridge, what is in its banks and how much room is left', run: () => setUi({ tab: 'cart' }) }]),
     { id: 'build', label: `Run: build the main file with ${asmTool2} and start it in ${ui.runIn === 'vice' ? 'VICE' : 'Mimir\'s C64 (Debug going on, the whole C64)'}`, key: 'F5', run: () => asmAsk('run') },
     { id: 'build-other', label: `Run: build the main file with ${asmTool2} and start it in ${ui.runIn === 'vice' ? 'Mimir\'s C64 (Debug going on, the whole C64)' : 'VICE'}, and F5 from now on`, run: () => { setUi({ runIn: ui.runIn === 'vice' ? 'mimir' : 'vice' }); asmAsk('run'); } },
     { id: 'asm-build', label: `Build the main file with ${asmTool2}, without starting it`, run: () => asmAsk('build') },

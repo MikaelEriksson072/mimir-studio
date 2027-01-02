@@ -1745,17 +1745,17 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     } catch (e) { toast(`${tool} did not run: ${errorText(e)}`, 'err'); }
     return null;
   };
-  const spinDebug = useRef<(go: boolean) => Promise<void>>(() => Promise.resolve()), madeStart = useRef<(then: SpindleThen, made: PartsBuilt) => Promise<void>>(() => Promise.resolve());
+  const spinDebug = useRef<(go: boolean) => Promise<void>>(() => Promise.resolve()), madeStart = useRef<(then: SpindleThen, made: PartsBuilt | null) => Promise<void>>(() => Promise.resolve());
   /** Spindle's disk or the cartridge started, as it was built (the buttons of the tabs Spindle and Cartridge, and Run in a
    *  project that has one) */
-  const startMade = async (then: SpindleThen, made: PartsBuilt) => {
-    const crt = /\.crt$/i.test(made.name);
+  const startMade = async (then: SpindleThen, made: PartsBuilt | null) => {
     if (dbgRef.current) { stopDbg(true); await new Promise(ok => setTimeout(ok, 60)); }
     if (then === 'mimir' || then === 'debug') {
       useUi.getState().set({ tab: 'asm' });
       // (as the tab is now: the build took a while, and the sources may have been checked again meanwhile)
       await spinDebug.current(then === 'mimir');
-      if (then === 'mimir' && dbgRef.current) {
+      if (then === 'mimir' && made && dbgRef.current) {
+        const crt = /\.crt$/i.test(made.name);
         setBuild(x => x && { ...x, vice: `Mimir's C64 runs it (${crt ? 'turned on with the cartridge in' : 'LOAD"*",8,1 and RUN'})` });
         // (the cartridge that runs is of what Mimir assembles, as every Debug is: said when the build's has other bytes)
         const own = crt ? useCart.getState().plan?.image : null;
@@ -1764,6 +1764,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       }
       return;
     }
+    if (!made) return;
+    const crt = /\.crt$/i.test(made.name);
     if (then === 'ultimate') {
       if (!useUltimate.getState().host) { ultimateWindow(); toast('No C64 Ultimate is set yet: give its address here (or find it on the network), then run on it', 'info'); return; }
       const r = await ultimateDo(`Sending ${made.name}`, { op: 'start', start: crt ? { crt: made.bytes } : { disk: { bytes: made.bytes, type: 'd64', name: made.name }, type: 'load"*",8,1\n' } });

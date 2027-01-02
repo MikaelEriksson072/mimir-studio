@@ -145,6 +145,8 @@ function Work({ p, dir, info, onInfo, toast }: CartViewProps & { p: CartProject 
   const notesOf = (list: List, i: number): CartNote[] => { const k = at[list][i]; return k < 0 ? [] : notes.filter(n => n.of?.list === list && n.of.index === k); };
   const itemOf = (list: List, i: number): CartPlanItem | undefined => (at[list][i] < 0 ? undefined : plan?.[list][at[list][i]]);
   const S = profile.bankSize, banked = profile.banking != null;
+  const rowKeys = (items: readonly { path: string }[]): string[] => { const seen = new Map<string, number>(); return items.map(x => { const n = seen.get(x.path) ?? 0; seen.set(x.path, n + 1); return `${x.path}\0${n}`; }); };
+  const pKeys = rowKeys(p.placements), rKeys = rowKeys(p.resources);
   const build = (then: CartThen) => { void st.acts?.build(then); };
 
   const over = (e: DragEvent) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } };
@@ -180,7 +182,7 @@ function Work({ p, dir, info, onInfo, toast }: CartViewProps & { p: CartProject 
   };
   const bankField = (x: CartPlacement | CartResource, q: CartPlanItem | undefined, take: (bank: number | null) => void, label = 'Bank') => (
     <label><span>{label}</span><Field value={x.bank != null ? String(x.bank) : ''} placeholder={q?.bank != null ? String(q.bank) : 'any'} width="4em" label={`${label} of ${x.name}`} title={x.bank == null ? 'Empty: where there is room, now as shown' : 'Empty: where there is room'}
-      take={t => { if (!t.trim()) { take(null); return true; } const n = numOf(t), last = cartBanks(profile, p.size || profile.sizes[profile.sizes.length - 1]) - 1; if (n == null || n > last) return `a bank from 0 to ${last}`; take(n); return true; }} /></label>
+      take={t => { if (!t.trim()) { take(null); return true; } const n = numOf(t), last = cartBanks(profile, p.size || profile.sizes[profile.sizes.length - 1]) - 1; if (n == null || n > last) return last ? `a bank from 0 to ${last}` : '0, or empty'; take(n); return true; }} /></label>
   );
 
   return (
@@ -218,17 +220,17 @@ function Work({ p, dir, info, onInfo, toast }: CartViewProps & { p: CartProject 
                   {x.role === 'code' && banked && <button className="icon-btn" title={`Put the call of a routine in it where the caret is in the Assembler${called ? ` (${called})` : ''}`} aria-label={`Insert a call of ${x.name}`} onClick={() => callMacro('CartCall', [`${stems.placements[i]}_BANK`, called ?? `\${1:${stems.placements[i]}_routine}`])}><Icon name="codelib" /></button>}
                   {!boot && <button className="icon-btn" title="Make it a resource: packed, and brought to RAM when the program asks for it" aria-label={`Make ${x.name} a resource`} onClick={() => toResource(i)}><Icon name="chip" /></button>}
                 </>, places.step);
-                const wStart = x.window === 'romh' ? 0x2000 : 0;
+                const wStart = x.window === 'romh' ? 0x2000 : 0, offAt = q?.at != null ? q.at - 0x8000 - wStart : -1;
                 return (
-                  <li key={i} {...h.li} aria-label={`Placement ${x.name}`}>
+                  <li key={pKeys[i]} {...h.li} aria-label={`Placement ${x.name}`}>
                     {h.head}
                     <div className="crtp-set">
                       <label><span>Role</span><select value={x.role} aria-label={`Role of ${x.name}`} title={ROLE_TEXT[x.role]} onChange={e => setRole(i, e.target.value as CartRole)}>{CART_ROLES.map(r => <option key={r} value={r} title={ROLE_TEXT[r]}>{ROLES[r]}</option>)}</select></label>
                       <label><span>Bytes</span><select value={x.form} aria-label={`Bytes of ${x.name}`} title={FORM_TEXT[x.form]} onChange={e => setPlace(`${x.name}: ${FORMS[e.target.value as CartForm]}`, i, { form: e.target.value as CartForm })}>
                         {(Object.keys(FORMS) as CartForm[]).filter(f => boot || f === 'payload' || f === 'raw' || f === x.form).map(f => <option key={f} value={f} title={FORM_TEXT[f]}>{FORMS[f]}</option>)}</select></label>
-                      {!ram && S === 0x4000 && <label><span>Window</span><select value={x.window} aria-label={`Window of ${x.name}`} title="Which half of the 16 KB the C64 sees it is in: ROML is $8000-$9FFF, ROMH is $A000-$BFFF" onChange={e => setPlace(`${x.name}: ${e.target.value}`, i, { window: e.target.value as CartWindow })}><option value="auto">Auto</option><option value="roml">ROML</option><option value="romh">ROMH</option></select></label>}
-                      {!ram && !boot && banked && bankField(x, q, bank => setPlace(bank == null ? `${x.name} in any bank` : `${x.name} in bank ${bank}`, i, { bank }))}
-                      {!ram && <label><span>Offset</span><Field value={x.offset != null ? `$${h4(x.offset)}` : ''} placeholder={q?.at != null ? `$${h4(q.at - 0x8000 - wStart)}` : 'auto'} width="5em" label={`Offset of ${x.name}`} title={own ? 'How far into the window it lies. Empty: where the source is assembled to (* = $8000 is offset $0000)' : 'How far into the window it lies. Empty: where there is room'}
+                      {!ram && (S === 0x4000 || x.window === 'romh') && <label><span>Window</span><select value={x.window} aria-label={`Window of ${x.name}`} title="Which half of the 16 KB the C64 sees it is in: ROML is $8000-$9FFF, ROMH is $A000-$BFFF" onChange={e => setPlace(`${x.name}: ${e.target.value}`, i, { window: e.target.value as CartWindow })}><option value="auto">Auto</option><option value="roml">ROML</option><option value="romh">ROMH</option></select></label>}
+                      {((!ram && !boot && banked) || !!x.bank) && bankField(x, q, bank => setPlace(bank == null ? `${x.name} in any bank` : `${x.name} in bank ${bank}`, i, { bank }))}
+                      {!ram && <label><span>Offset</span><Field value={x.offset != null ? `$${h4(x.offset)}` : ''} placeholder={offAt >= 0 ? `$${h4(offAt)}` : 'auto'} width="5em" label={`Offset of ${x.name}`} title={own ? 'How far into the window it lies. Empty: where the source is assembled to (* = $8000 is offset $0000)' : 'How far into the window it lies. Empty: where there is room'}
                         take={t => { if (!t.trim()) { setPlace(`${x.name} where it belongs`, i, { offset: null }); return true; } const n = addrOf(t), most = x.window === 'auto' ? S : 0x2000; if (n == null || n >= most) return `from $0000 to $${h4(most - 1)}`; setPlace(`${x.name} at offset $${h4(n)}`, i, { offset: n }); return true; }} /></label>}
                       {!ram && !boot && x.offset == null && !own && (q?.found ?? true) && <label><span>Align</span><select value={x.align} aria-label={`Align ${x.name}`} title="It begins at an address this goes into: 256 for a table in a page, 2048 for a charset" onChange={e => setPlace(`${x.name} aligned to ${e.target.value}`, i, { align: Number(e.target.value) })}>{CART_ALIGNS.map(a => <option key={a} value={a}>{a}</option>)}</select></label>}
                       {boot && <p>{ram ? `${FORM_TEXT[x.form]}.` : 'It runs where it lies, in bank 0.'}</p>}
@@ -252,13 +254,13 @@ function Work({ p, dir, info, onInfo, toast }: CartViewProps & { p: CartProject 
                   <button className="icon-btn" title="Make it a placement: used where it lies in the cartridge" aria-label={`Make ${x.name} a placement`} onClick={() => toPlacement(i)}><Icon name="cartridge" /></button>
                 </>, loads.step);
                 return (
-                  <li key={i} {...h.li} aria-label={`Resource ${x.name}`}>
+                  <li key={rKeys[i]} {...h.li} aria-label={`Resource ${x.name}`}>
                     {h.head}
                     <div className="crtp-set">
                       <label><span>In RAM at</span><Field value={x.at != null ? `$${h4(x.at)}` : ''} placeholder={q?.ram ? `$${h4(q.ram.at)}` : 'address'} width="5em" label={`Where in RAM ${x.name} is put`} title={own || cartHasAddress(x.path) ? 'Empty: where its load address says' : 'The file does not say where it goes'}
                         take={t => { if (!t.trim()) { setRes(`${x.name} where it says`, i, { at: null }); return true; } const n = addrOf(t); if (n == null) return 'an address, $0200 to $ffff'; setRes(`${x.name} at $${h4(n)}`, i, { at: n }); return true; }} /></label>
                       {q && !q.ram && !q.waits && x.at == null && !own && sizeOf(x.path) > 0 && <button className="btn tiny" title="The first place in RAM that nothing of the cartridge's is put in" onClick={() => { const n = roomInRam(sizeOf(x.path), inRam()); if (n == null) toast('No place in RAM is free of all the others: say yourself which it may write over', 'warn'); else setRes(`${x.name} at $${h4(n)}`, i, { at: n }); }}>Find a place</button>}
-                      {banked && bankField(x, q, bank => setRes(bank == null ? `${x.name} from any bank` : `${x.name} from bank ${bank}`, i, { bank }), 'From bank')}
+                      {(banked || !!x.bank) && bankField(x, q, bank => setRes(bank == null ? `${x.name} from any bank` : `${x.name} from bank ${bank}`, i, { bank }), 'From bank')}
                       <label className="check"><input type="checkbox" checked={x.packed} aria-label={`Pack ${x.name}`} onChange={e => setRes(e.target.checked ? `Pack ${x.name}` : `${x.name} as it is`, i, { packed: e.target.checked })} />Packed</label>
                       {!own && cartHasAddress(x.path) && !q?.tune && <label className="check" title="Its two first bytes are its load address: they are left out, unless they are wanted too"><input type="checkbox" checked={x.whole} aria-label={`The load address of ${x.name} too`} onChange={e => setRes(e.target.checked ? `All of ${x.name}` : `${x.name} without its load address`, i, { whole: e.target.checked })} />With its load address</label>}
                     </div>

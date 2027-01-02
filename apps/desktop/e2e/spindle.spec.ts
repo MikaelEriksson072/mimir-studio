@@ -38,6 +38,13 @@ test('Spindle put around a program: its macros imported, files made loads, the d
   await shot(page, 'spindle-begin');
   await page.getByRole('button', { name: 'Use Spindle with main.asm' }).click();
   await expect(load(page, 0)).toContainText('main.asm');
+  await expect(page.locator('.main-tabs').getByRole('tab', { name: 'Cartridge' })).toHaveCount(0);
+  await page.keyboard.press('Control+Shift+p');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByRole('textbox').fill('Show ');
+  await expect(palette).toContainText('Show Spindle');
+  await expect(palette).not.toContainText('Show Cartridge');
+  await page.keyboard.press('Escape');
   await expect(page.locator('.spdl-state')).toHaveText('The disk is ready to build');
   const text = (f: string) => readFileSync(join(dir, f), 'utf8');
   await expect.poll(() => existsSync(join(dir, 'spindle.asm')) && text('main.asm')).toContain('#import "spindle.asm"');

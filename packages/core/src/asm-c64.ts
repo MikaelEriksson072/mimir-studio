@@ -175,7 +175,7 @@ export const NOWHERE = 0x1000_0000;
  *  its reset with the program in memory, and nothing is typed). */
 export interface AsmC64Cart {
   image: CartImage;
-  bases: ReadonlyMap<number, { lo: Addr; hi: Addr }>;
+  bases: ReadonlyMap<number, { lo: Addr; hi: Addr; ultimax?: Addr }>;
   ram?: Uint8Array | null;
   attached?: string | null;
   own?: boolean;
@@ -421,7 +421,7 @@ export class AsmC64 {
   /** the cartridge in the expansion port (null: none), where the listing has its banks, and the RAM that is the
    *  program's own beside it */
   readonly cart: Cart | null;
-  private readonly bases: ReadonlyMap<number, { lo: Addr; hi: Addr }> | null = null;
+  private readonly bases: ReadonlyMap<number, { lo: Addr; hi: Addr; ultimax?: Addr }> | null = null;
   private readonly ramOwn: Uint8Array | null = null;
   /** the cartridge in the port is not the program's own but one attached beside it (AsmC64Cart.attached): what it is,
    *  in words; null: no cartridge, or the program's */
@@ -1251,7 +1251,7 @@ export class AsmC64 {
     if (k !== ROML && k !== ROMH) return a;
     // (a freezer's RAM in the ROM's place: what runs there is in no chip)
     if (k === ROML ? c.ramAtLo : c.ramAtHi) return NOWHERE + a;
-    const b = this.bases!.get(c.bank), base = b ? (k === ROML ? b.lo : b.hi) : -1;
+    const b = this.bases!.get(c.bank), base = b ? (k === ROML ? b.lo : a >= 0xe000 && b.ultimax != null ? b.ultimax : b.hi) : -1;
     return base < 0 ? NOWHERE + a : base + (a & 0x1fff);
   }
 

@@ -15,6 +15,14 @@ const roms = () => !!process.env.C64_ROMS || (existsSync(VICE) && readdirSync(VI
 const state = (page: Page) => page.locator('.spdl-state');
 const cartTab = (page: Page) => page.locator('.main-tabs').getByRole('tab', { name: 'Cartridge' }).click();
 const asmTab = (page: Page) => page.locator('.main-tabs').getByRole('tab', { name: 'Assembler' }).click();
+async function paletteTabs(page: Page, has: string[], lacks: string[]) {
+  await page.keyboard.press('Control+Shift+p');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByRole('textbox').fill('Show ');
+  for (const t of has) await expect(palette).toContainText(t);
+  for (const t of lacks) await expect(palette).not.toContainText(t);
+  await page.keyboard.press('Escape');
+}
 
 /** one of the cards chosen (the card is the radio button's label) */
 async function choose(at: Locator, name: string) {
@@ -54,6 +62,7 @@ test('New project asks what an Assembler project is built as, and a cartridge st
   await shot(page, 'cart-tab');
   for (const t of ['Names', 'Runtime', 'Macros']) { await page.locator('.spdl-tabs').getByRole('tab', { name: t }).click(); await shot(page, `cart-${t.toLowerCase()}`); }
   await expect(page.locator('.main-tabs').getByRole('tab', { name: 'Spindle' })).toHaveCount(0);
+  await paletteTabs(page, ['Show Cartridge'], ['Show Spindle']);
 });
 
 /** a file shown in the editor, and a breakpoint set on the line with a text */
@@ -229,12 +238,14 @@ test('a program that is there already made a cartridge, kept when the project is
   await stubDialogs(app, { open: [dir] });
   await page.getByRole('button', { name: 'Open folder…' }).click();
   await expect(page.locator('.scr-check')).toContainText('Ready');
+  await paletteTabs(page, ['Show Spindle', 'Show Cartridge'], []);
   await cartTab(page);
   await expect(page.getByRole('heading', { name: 'Build your program as a cartridge' })).toBeVisible();
   await choose(page.locator('.spdl-begin'), 'Cartridge: Standard 8K');
   await shot(page, 'cart-begin');
   await page.getByRole('button', { name: 'Make main.asm a cartridge' }).click();
   await expect(state(page)).toHaveText('The cartridge is ready to build');
+  await paletteTabs(page, ['Show Cartridge'], ['Show Spindle']);
   await expect(page.getByRole('listitem', { name: 'Placement main' })).toContainText('The program is packed');
   await shot(page, 'cart-made');
   expect(readFileSync(join(dir, 'main.asm'), 'utf8')).toBe(MAIN);
@@ -265,4 +276,5 @@ test('a program that is there already made a cartridge, kept when the project is
   await expect(begin).toBeVisible();
   await expect.poll(kept).toBeUndefined();
   expect(readFileSync(join(dir, 'main.asm'), 'utf8')).toBe(MAIN);
+  await paletteTabs(page, ['Show Spindle', 'Show Cartridge'], []);
 });

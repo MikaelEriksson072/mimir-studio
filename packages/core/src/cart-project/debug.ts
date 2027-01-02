@@ -42,7 +42,7 @@ export const cartBetween = (plan: Pick<CartPlan, 'routines'>, pc: Addr): boolean
  *  bank's space over them ($18000 the first byte of the first of the banks that have a source, $28000 the second's). */
 export interface CartSpaces {
   /** where each of those banks is (AsmC64's cart.bases) */
-  bases: Map<number, { lo: number; hi: number }>;
+  bases: Map<number, { lo: number; hi: number; ultimax?: number }>;
   /** the bytes that are the sources' */
   written: Uint8Array;
   /** with their lines and names, for the profile. `c`: the sources as one (spindleCheck), whose lines RAM's addresses
@@ -71,7 +71,10 @@ export function cartSpaces(parts: readonly CartPart[], bankSize: number): CartSp
     return was;
   };
   return {
-    bases: new Map(banks.map((b, i) => { const lo = (i + 1) * 0x10000 + 0x8000; return [b, { lo, hi: bankSize === 0x4000 ? lo + 0x2000 : lo }]; })),
+    bases: new Map(banks.map((b, i) => {
+      const sp = (i + 1) * 0x10000, lo = sp + 0x8000;
+      return [b, { lo, hi: bankSize === 0x4000 ? lo + 0x2000 : lo, ...(bankSize === 0x4000 ? { ultimax: sp + 0xe000 } : {}) }];
+    })),
     written, program,
     at: a => {
       if (a < 0x10000) return null;
