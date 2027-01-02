@@ -7,7 +7,10 @@
  * place, moved to another or out to a file of its own, taken out (to the Recycle Bin as a file of its own). Files are
  * put in a library from anywhere (imported: the code as it is, the line at the top added), and macros exported to a
  * file anywhere or to a collection; where an item was exported to (or imported from) is remembered here, with what
- * was written there, so Export again writes there and says so when the file was changed since. */
+ * was written there, so Export again writes there and says so when the file was changed since.
+ *
+ * What is there already, here or where a macro is exported to, is never written over where it lies, but beside it and
+ * then put in its place (safe-write.ts). A new item's file is written at once, and never over one that is there (wx). */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
@@ -19,6 +22,7 @@ import {
   codeLibSubs, codeLibSubText, codeLibTakeOutSub, isCodeLibFileName, macroName, readCodeLibFile, type CodeLibItem, type CodeLibKind, type CodeLibMeta, type CodeLibSub, type ScriptLang,
 } from '@mimir/core';
 import type { CodeLibChange, CodeLibExportRequest, CodeLibExportResult, CodeLibFileRequest, CodeLibImportResult, CodeLibListing, CodeLibSaveRequest } from '../../shared/ipc';
+import { writeFileSafe } from './safe-write';
 
 /** where each item was exported to (or imported from), by `kind/file`, and the hash of what is there as Mimir left it */
 const stateSchema = z.record(z.string().max(200), z.object({ path: z.string().min(1).max(4096), hash: z.string().max(128), lines: z.boolean() }));
@@ -49,33 +53,46 @@ export class CodeLibStore {
   }
 
   /* ---- where items were exported to ---- */
+  /** what the file of them has (read once); nothing when there is no such file, or what is in it is not that. One that
+   *  cannot be read now, as another program holds it, is read again the next time. */
   private exports(): ExportState {
     if (this.exportsSeen) return this.exportsSeen;
-    this.exportsSeen = {};
-    try { if (this.stateFile && existsSync(this.stateFile)) this.exportsSeen = stateSchema.parse(JSON.parse(readFileSync(this.stateFile, 'utf8'))); } catch { /* unreadable: nothing remembered */ }
+    let text = '';
+    try { if (this.stateFile) text = readFileSync(this.stateFile, 'utf8'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return {}; }
+    try { this.exportsSeen = stateSchema.parse(JSON.parse(text)); } catch { this.exportsSeen = {}; }
     return this.exportsSeen;
   }
   private async remember(key: string, value: ExportState[string] | null, to?: string): Promise<void> {
     const s = this.exports();
     if (to && s[key]) { s[to] = s[key]; delete s[key]; } else if (value) s[key] = value; else if (s[key]) delete s[key]; else return;
-    if (this.stateFile) await writeFile(this.stateFile, JSON.stringify(s, null, 1), 'utf8').catch(() => undefined);
+    // (not while what it has cannot be read: this one alone would take the place of them all)
+    if (this.stateFile && s === this.exportsSeen) await writeFileSafe(this.stateFile, JSON.stringify(s, null, 1)).catch(() => undefined);
   }
 
   /* ---- reading ---- */
+  /** An item as its file has it; null: there is no such file, or it is none of the libraries'. One that is there and
+   *  cannot be read now, as another program holds it, is an error. A change of an item asks for this before it writes:
+   *  the write waits for that program (safe-write.ts), and what only the file says (when it was made, that it is a
+   *  collection) would be gone. */
   private async readItem(kind: CodeLibKind, file: string): Promise<CodeLibItem | null> {
     try {
       const p = this.path(kind, file), st = await stat(p);
       if (!st.isFile() || st.size > CODE_LIB_FILE_MAX) return null;
       return readCodeLibFile(kind, file, await readFile(p, 'utf8'), { changed: st.mtimeMs, born: st.birthtimeMs });
-    } catch { return null; }
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    }
+  }
+  /** the files in a kind's folder, by their names */
+  private async names(kind: CodeLibKind): Promise<string[]> {
+    try { return (await readdir(this.folder(kind))).filter(isCodeLibFileName); } catch { return []; }
   }
   private async items(kind: CodeLibKind): Promise<CodeLibItem[]> {
-    let names: string[] = [];
-    try { names = await readdir(this.folder(kind)); } catch { return []; }
     const out: CodeLibItem[] = [];
-    for (const file of names) {
-      if (!isCodeLibFileName(file)) continue;
-      const item = await this.readItem(kind, file);
+    for (const file of await this.names(kind)) {
+      // (one that cannot be read now is not in the list)
+      const item = await this.readItem(kind, file).catch(() => null);
       if (item) out.push(item);
     }
     return out;
@@ -102,7 +119,7 @@ export class CodeLibStore {
   private async rewrite(item: CodeLibItem, code: string): Promise<void> {
     const text = codeLibFileText(metaOf(item), code);
     if (text.length > CODE_LIB_FILE_MAX) throw new Error(`${item.name} would be too long for the library`);
-    await writeFile(this.path(item.kind, item.file), text, 'utf8');
+    await writeFileSafe(this.path(item.kind, item.file), text);
   }
   /** a new file in a kind's folder, under a name made unique there */
   private async create(kind: CodeLibKind, name: string, meta: CodeLibMeta, code: string): Promise<string> {
@@ -138,7 +155,11 @@ export class CodeLibStore {
       return c;
     }
     const stem = codeLibStem(into.name).toLowerCase();
-    return (await this.items('macro')).find(i => i.name.toLowerCase() === stem) ?? null;
+    for (const file of await this.names('macro')) {
+      const c = codeLibNameOf(file).toLowerCase() === stem ? await this.readItem('macro', file) : null;
+      if (c) return c;
+    }
+    return null;
   }
   /** a file of one macro, whose line at the top holds that macro's description and colour */
   private static single(f: CodeLibItem): boolean { return !f.collection && (f.macros?.length ?? 0) <= 1; }
@@ -188,7 +209,8 @@ export class CodeLibStore {
       const p = join(folder, file);
       // (a rename where only the letters' case changed too)
       if (old && old !== p) await rename(old, p);
-      await writeFile(p, text, { encoding: 'utf8', ...(old ? {} : { flag: 'wx' }) });
+      // (wx: a new one is never written over a file of its name that has come there meanwhile)
+      if (old) await writeFileSafe(p, text); else await writeFile(p, text, { encoding: 'utf8', flag: 'wx' });
       if (was && keyOf(was.kind, was.file) !== keyOf(req.kind, file)) await this.remember(keyOf(was.kind, was.file), null, keyOf(req.kind, file));
       return this.change({ kind: req.kind, file });
     });
@@ -373,7 +395,7 @@ export class CodeLibStore {
       // (a file that has CRLF line ends keeps them)
       const crlf = existsSync(path) && (await readFile(path, 'utf8')).includes('\r\n');
       const out = crlf ? text.replace(/\r?\n/g, '\r\n') : text;
-      await writeFile(path, out, 'utf8');
+      await writeFileSafe(path, out);
       if (key) await this.remember(key, { path, hash: hashOf(Buffer.from(out, 'utf8')), lines });
       return { listing: await this.read(), count, path };
     });

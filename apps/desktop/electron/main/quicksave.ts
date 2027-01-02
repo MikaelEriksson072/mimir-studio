@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { isVsf, openC64File, parseVsf } from '@mimir/core';
 import type { QuicksaveEntry, QuicksaveEvent, QuicksaveInfo, QuicksaveResult } from '../../shared/ipc';
 import { openedPrg } from './project-fs';
+import { writeFileSafe } from './safe-write';
 
 /** the machines whose quicksave the app reads: x64sc, then x64 */
 export const QUICKSAVE_NAMES = ['C64SC.vsf', 'C64.vsf'];
@@ -92,15 +93,22 @@ export class QuicksaveHistory {
   private run<T>(fn: () => Promise<T>): Promise<T> { const p = this.queue.then(fn, fn); this.queue = p.catch(() => undefined); return p; }
   /** where the kept quicksave is (an id from the list only) */
   file(id: string): string { return join(this.dir, `${entryId.parse(id)}.vsf`); }
+  /** What index.json has: nothing when there is no such file, or what is in it is not that. One that is there and cannot be
+   *  read now, as another program holds it, is an error, and each change asks for that before it does anything: the write
+   *  that ends the change waits for that program (safe-write.ts), and would put the one quicksave it is of, or none, in
+   *  place of all, and the names given them and the favourites would be gone. */
   private async read(): Promise<QuicksaveEntry[]> {
-    try {
-      const list = indexSchema.parse(JSON.parse(await readFile(join(this.dir, 'index.json'), 'utf8')));
-      return list.filter(e => existsSync(this.file(e.id)));
-    } catch { return []; }
+    let text: string;
+    try { text = await readFile(join(this.dir, 'index.json'), 'utf8'); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw e;
+    }
+    try { return indexSchema.parse(JSON.parse(text)).filter(e => existsSync(this.file(e.id))); } catch { return []; }
   }
+  /** index.json written beside the one there is, which it then takes the place of: half of one is read as an empty one */
   private async write(list: QuicksaveEntry[]): Promise<void> {
     await mkdir(this.dir, { recursive: true });
-    await writeFile(join(this.dir, 'index.json'), JSON.stringify(list, null, 1));
+    await writeFileSafe(join(this.dir, 'index.json'), JSON.stringify(list, null, 1));
   }
 
   /** the kept quicksaves, the favourites among them, the newest first */

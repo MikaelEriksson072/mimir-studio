@@ -1,10 +1,13 @@
 /* The library of scripts as files (spec 10.3): the folder Scripts in the library's folder, a file a script (its code,
  * with a line at the top that says the rest: core's script-file.ts). Only this store touches the folder; the renderer
- * names a file by its plain name there. One change at a time (a queue), as the library's other files. */
-import { mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
+ * names a file by its plain name there. One change at a time (a queue), as the library's other files. A script is the
+ * user's own work, and may be nowhere else: it is never written over where it lies, but beside it and then put in its
+ * place (safe-write.ts). */
+import { mkdir, readdir, readFile, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isScriptFileName, SCRIPT_FILE_MAX, SCRIPT_FOLDER } from '@mimir/core';
 import type { ScriptsListing } from '../../shared/ipc';
+import { writeFileSafe } from './safe-write';
 
 /** whether the file (or the folder) is not there, by what the system says: all else it can say is of one that is */
 const isGone = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === 'ENOENT';
@@ -55,7 +58,8 @@ export class ScriptStore {
       if (Buffer.byteLength(req.text) > SCRIPT_FILE_MAX) throw new Error('the script is too long for the library');
       await mkdir(this.dir(), { recursive: true });
       const before = req.keep ? await stat(p).catch(() => null) : null;
-      await writeFile(p, req.text, 'utf8');
+      await writeFileSafe(p, req.text);
+      // (it is a new file in the old one's place: its time is set after that)
       if (before) await utimes(p, before.atime, before.mtime);
       if (req.was && req.was.toLowerCase() !== req.file.toLowerCase()) { try { await this.trash(this.path(req.was)); } catch { /* it was not there */ } }
       return this.read();

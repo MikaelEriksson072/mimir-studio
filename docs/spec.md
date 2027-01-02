@@ -148,7 +148,7 @@ Fyra designprinciper bär hela arkitekturen:
   nya. Kan filen inte bytas (ett annat program håller den längre än fem försök på 30–150 ms, eller ingen fil kan
   göras i mappen) skrivs den på det vanliga sättet, och ett fel är då den skrivningens. En fil bredvid som blivit
   kvar efter en avbruten sparning visas inte i Assemblerns fillista (`isSafeWriteTemp`). Inte så skrivna: exporten,
-  byggets och packningens filer (de görs om), makro- och kodbibliotekens filer (10.8) och filhanterarens kopior. Testat:
+  byggets och packningens filer (de görs om) och filhanterarens kopior. Testat:
   `apps/desktop/test/safe-write.test.ts` (fem tester: ny och ersatt fil utan något kvar bredvid, läsaren som aldrig
   ser en halv fil, 25 skrivningar på en gång där den sista blir filen, det vanliga sättet när filen inte kan bytas
   och felet när mappen saknas, Assemblerns källor och fillistan).
@@ -174,6 +174,19 @@ Fyra designprinciper bär hela arkitekturen:
     - Testat: vilka poster som står kvar i `packages/core/test/library.test.ts`. Med filer och mappar låsta på riktigt:
       `apps/desktop/test/main.test.ts` (mappen), `library-store.test.ts` (fönstrets listor) och
       `apps/desktop/e2e/library.spec.ts` (en SID och `playlists.json` låsta när appen startar).
+  - **Skripten, makro- och kodbiblioteken och quicksaverna** skriver så sedan 2027-01-02: ett skript i bibliotekets
+    mapp (10.3), en fil med makron eller kod som ändras, filen den exporteras till och listan över vart
+    (`codelib-files.json`, 10.8), och `index.json` för quicksaverna (13.7b). Ett skript finns kanske ingen annanstans,
+    och en halv `index.json` lästes som en tom: nästa quicksave skrev då ett index med bara sig själv, och namnen och
+    favoriterna var borta. Ett nytt makro skrivs direkt, och aldrig över en fil som finns (`wx`). En fil bredvid som
+    blivit kvar är varken skript, makro eller kod: mapparna läser bara sina egna ändelser. En ändring läser först, som i
+    biblioteket, och bara en fil som saknas eller inte går att tolka räknas som tom. Går den inte att läsa blir det ett
+    fel och ingenting ändras: annars hade `index.json` fått bara den nya quicksaven, och makrofilen glömt när den
+    gjordes och att den är en samling. Hålls listan över exporterna görs exporten ändå, men kommer inte med i listan,
+    som annars hade fått bara den. Ett skripts tid sätts efter skrivningen när bara dess färg ändras, för det är en ny
+    fil som står där. Testat i `apps/desktop/test/safe-write.test.ts` med åtta tester till: en hård länk till filen
+    visar att den gamla är hel när den nya har tagit dess plats, filen bredvid finns i ingen lista, `wx` säger nej, och
+    ingenting ändras medan filen hålls.
 
 ### 4.3 Dataflöde
 
