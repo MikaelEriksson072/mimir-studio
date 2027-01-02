@@ -7,8 +7,8 @@ of the program, searches them, and reads this manual. It can name what it finds,
 It can run the program in Mimir's debugger, step through it and look at the C64's screen. In an
 [Assembler project](10-assembler.md) it can read the source files, check them, change them, and build and run the
 program. For what no tool does, it can write a [script](14-scripts.md) and run it in Mimir. It can also compose music
-in [SidTracker](17-sidtracker.md): make instruments, write the notes and put the song together. Mimir asks you before
-anything of yours is changed.
+in [SidTracker](17-sidtracker.md): make instruments, write the notes and put the song together. In [Paint](18-paint.md)
+it can look at your picture, draw in it and animate it. Mimir asks you before anything of yours is changed.
 
 Use this part when you want help taking a program apart: ask the assistant what a routine does, let it find where the
 lives are counted, or let it name and comment a loader while you look at something else. In an Assembler project,
@@ -19,7 +19,7 @@ ask it why the program does not do what you meant: it can run it, see the screen
 
 ## What a client can do
 
-Mimir gives a client twenty-six tools, in seven groups.
+Mimir gives a client thirty-three tools, in eight groups.
 
 **Reading the program.** These nine work on the program as it is analysed. All but the last only read.
 
@@ -86,8 +86,21 @@ alike. See [Running and debugging](#running-and-debugging) below.
 | `tracker_play` | Plays the song, one scene round and round, or a single note to you, and stops it. |
 | `tracker_file` | A new song, the demo song, open, save, export as `.sid`, `.prg`, `.asm` or `.wav`, and add to the library. |
 
+**Drawing.** These work on the picture that is open in [Paint](18-paint.md), with any project open. See
+[Pictures in Paint](#pictures-in-paint) below.
+
+| Tool | What it gives or does |
+|---|---|
+| `paint_picture` | The picture in words: its mode and size, its colours, layers, frames and clips, what you have selected, and where it has more colours than a C64 shows. |
+| `paint_look` | The picture as an image, all of it or a part enlarged, with lines and numbers to find places by, or several frames on one sheet. Also its pixels as text. |
+| `paint_kit` | What there is to draw with: the steps, modes, brushes, patterns, effects, fonts and palettes, and how a good picture is made within the C64's limits. |
+| `paint_draw` | Draws: single pixels, shapes, lines, text, fills, gradients, brushes, or a whole picture written as SVG. |
+| `paint_edit` | Changes the rest: the background and border, mode, size and palette, layers, frames and clips, effects and movements, and places with too many colours. |
+| `paint_play` | Plays the animation to you, stops it, or shows you a frame, a layer or a part of the picture. |
+| `paint_file` | A new picture, open, save, export, add to the library, and show it in VICE or on a C64 Ultimate. |
+
 A client cannot delete or rename files, write outside the project's folder, take anything out of the library, start
-VICE or a real C64, run the scripts of your project or change settings.
+your program in VICE or on a real C64, run the scripts of your project or change settings.
 
 ## Switching it on
 
@@ -130,8 +143,9 @@ Mimir. As Mimir comes, the client is Claude Code.
 <!-- shot: the MCP tab in the re-assembler's panel the first time it is shown, with the server off: what it starts, the row that offers to switch the server on, and the buttons -->
 ![The MCP tab, before the server is switched on](images/mcp-tab.png)
 
-1. The **MCP** tab. The Assembler has the same tab in its output, and SidTracker opens it beside the song with **MCP** in
-   [its bar](17-sidtracker.md#the-ai-client-beside-the-song). It is the same terminal in all three.
+1. The **MCP** tab. The Assembler has the same tab in its output. SidTracker opens it [beside the
+   song](17-sidtracker.md#the-ai-client-beside-the-song) and Paint [beside the
+   picture](18-paint.md#the-ai-client-beside-the-picture), both with **MCP** in the bar. It is the same terminal in them all.
 2. What runs: the client, and *connected to Mimir* when it has Mimir's tools. Beside it, once it runs, the folder it
    runs in.
 3. **Switch the server on and start Claude Code**: the server is switched on (as in Settings) and the client starts.
@@ -242,17 +256,18 @@ Three tools change your project: `annotate` (names, comments and types in a re-a
 (the files of an Assembler project) and `script_block` (a script block in one of its sources). A fourth does when the client asks it to: `run_script`, with what its script's
 run changed. One more changes nothing in the project but writes files of yours: `library_add`, which adds to the
 library. Two work on the song in SidTracker, which is not part of the project: `tracker_edit` changes it, and
-`tracker_file` opens and saves it. Three tools run or play something and change nothing: `debug`, `build_run` and
-`tracker_play`. What happens when a client calls them is set by **What clients may do**:
+`tracker_file` opens and saves it. Three do the same with the picture in Paint: `paint_draw` and `paint_edit` change it, and
+`paint_file` opens, saves and exports it. Four tools run or show something and change nothing: `debug`, `build_run`,
+`tracker_play` and `paint_play`. What happens when a client calls them is set by **What clients may do**:
 
-| Setting | `annotate`, `asm_write`, `script_block`, `library_add`, `tracker_edit`, `tracker_file`, and the changes of `run_script` | `debug`, `build_run`, `tracker_play`, and a script's run |
+| Setting | `annotate`, `asm_write`, `script_block`, `library_add`, `tracker_edit`, `tracker_file`, `paint_draw`, `paint_edit`, `paint_file`, and the changes of `run_script` | `debug`, `build_run`, `tracker_play`, `paint_play`, and a script's run |
 |---|---|---|
 | **Read only** | Refused. The client is told that Mimir is set to read only. | Refused, with the same message. |
 | **Ask before each change** | Mimir shows you the changes and makes them when you choose **Apply**. This is how Mimir comes. | Done without asking. |
 | **Change without asking** | Made at once. A notice in the corner says so. | Done without asking. |
 
 > **Note:** With the last two settings a client starts the debugger, sets breakpoints, builds the project, plays the
-> song in SidTracker and runs scripts it writes without asking you. That changes nothing in your project but its breakpoints. Choose **Read only**
+> song in SidTracker and the animation in Paint, and runs scripts it writes without asking you. That changes nothing in your project but its breakpoints. Choose **Read only**
 > when you want a client to look and do nothing.
 
 With **Ask before each change**, this dialog comes up over the window:
@@ -306,8 +321,8 @@ look at pictures sees what the program draws, sprites and bitmaps included.
 
 `build_run` does what [**Build & Run**](07-export-build.md) does with Mimir's C64 picked. A re-assembled program is built with Mimir's own
 assembler and verified to be byte for byte the original first. An Assembler project is built with the assembler you
-have set up, and what is not saved is written first. The program then runs in Mimir's C64 with the debugger on. A
-client never starts VICE or a real C64.
+have set up, and what is not saved is written first. The program then runs in Mimir's C64 with the debugger on, and
+never in VICE or on a real C64.
 
 > **Tip:** A typical round in an Assembler project: the client reads the file, changes lines with `asm_write`, calls
 > `build_run`, looks at `screen`, and goes round again.
@@ -528,6 +543,54 @@ play, stop nor open another song. While clips play without being recorded, it ca
 > **Tip:** Ask for a little at a time: first the bass and the drums of one scene, then the chords, then the melody. Play
 > it after each, and say what you want different.
 
+## Pictures in Paint
+
+A client can draw with you in [Paint](18-paint.md). Open it there with **MCP** at the end of the bar, to have it
+[beside the picture](18-paint.md#the-ai-client-beside-the-picture). Tell it what you are after: "Draw a castle on a hill at night",
+"Make the hero walk, eight frames", "Put a cloud over the left tower", "Why are these cells red?". It works on the picture
+that is open there, and the picture need not be shown.
+
+**How it sees.** A client that can look at pictures sees yours with `paint_look`: as the C64 shows it, enlarged, with the cells'
+lines and the pixels' numbers when it needs to know where things are. It also sees what you have selected, so "make
+this darker" works: select the part first.
+
+**How it draws.** With `paint_draw` the client gives a list of steps, and each is drawn with Paint's own tools: pixels row by
+row for a sprite, shapes and gradients for what is large, brushes, text, or a whole picture written as SVG. `paint_edit`
+does the rest: layers, sprites over the border, frames, effects, and [cells that are too
+full](18-paint.md#when-a-cell-is-full). After each call it is given the picture, so that it sees what it made and can put it right.
+
+With **Ask before each change**, this dialog comes up over the window:
+
+<!-- shot: the dialog that asks before a client changes the picture in Paint: who asks, its reason, the picture as it is and as it would be, a line for each step, Decline and Apply -->
+![The dialog that asks before a client changes the picture in Paint](images/mcp-approve-paint.png)
+
+1. Who asks: the client, as it names itself.
+2. Its reason, in its own words.
+3. The picture as it is. When only a part of it changes, that part is shown, enlarged.
+4. The same as it would be. When several frames change, they are played.
+5. What is done, step by step. Under it is what is worth knowing, such as cells that get more colours than the C64 has room
+   for.
+6. **Decline** changes nothing and tells the client so. It has the focus, and `Esc` does the same.
+7. **Apply** makes them all.
+
+The changes of one call are one step, and `Ctrl+Z` in Paint takes them back. The client can take back its own last change
+too, but never what you have done. If anything in a call is wrong, such as a layer that is not there, nothing is drawn, and the
+client is told all that is wrong.
+
+**You can draw at the same time.** A call waits until your stroke is done, and both are in the picture. While **Adjust and
+dither**, **Effects…** or **Move…** is open, nothing is changed, and the client is told to ask you to finish.
+
+**The picture's files.** The client can open graphics from the library, from the program you have open, and from the folder of an
+open [Assembler project](10-assembler.md). Any other file is yours to choose, in Windows' own dialog, and so is where a picture is
+saved or exported. Once the picture has a file, the client can ask to save over it. In the Assembler project's folder it can also
+name the file it exports to, as `gfx/title.kla`, for the source to import; it writes over a file there only when it says that it
+means to. When another picture is to take the place of one that is not saved, Paint asks **Save the picture first?**, also with
+**Change without asking**.
+
+> **Tip:** Go from large to small, as you would yourself: first the sky and the ground, then the figures, then the light on them.
+> Say what you want different after each. With **Change without asking** the client draws on without a question for every
+> step, and you see the picture grow.
+
 ## Seeing what clients asked
 
 Click **MCP** in the title bar. The dot is green while the server runs, blinks while a client is being answered, and
@@ -551,7 +614,7 @@ The list is kept while Mimir runs, the newest 200 calls.
 - Every call must carry the key. A web page in a browser is refused even with it.
 - A client gets what the tools give: the program's listing, bytes, names and comments, the debugger's state, the
   C64's screen as text and as a picture, an Assembler project's files, the project's name and folder, the song in
-  SidTracker with the place of its file, and this manual.
+  SidTracker and the picture in Paint with the place of their files, and this manual.
   A script it runs can also print what is on the mounted disk and tape, in the library and in the project's scripts.
   The client sends what it reads to its AI service, as it does with anything else you show it.
 - The MCP tab gives its client the key in a file in Mimir's settings folder (`mcp-client.json`) or in its
@@ -568,6 +631,7 @@ The list is kept while Mimir runs, the newest 200 calls.
 | *Port … is taken (by another program, or by another Mimir Studio that is running): choose another port* | Something else listens there. Change **Port**, save, and give the clients the new address. |
 | *No project is open in Mimir: its start screen is shown* | The client called while the start screen was up. Open a project or a file. |
 | *Mimir shows its start screen, where SidTracker is not open* | The client asked for the song while the start screen was up. Choose **SidTracker** there; it needs no project. |
+| *Mimir shows its start screen, where Paint is not open* | The client asked for the picture while the start screen was up. Choose **Paint** there; it needs no project. |
 | *The user declined the changes in Mimir: none was made* | What the client is told after **Decline**. |
 | *Mimir is set to let MCP clients read only* | What the client is told when **What clients may do** is **Read only**. |
 | *The project was changed in Mimir while the changes waited for the user* | The project changed between the question and your answer, so nothing was made. The client can ask again. |
@@ -584,6 +648,11 @@ The list is kept while Mimir runs, the newest 200 calls.
 | *… only a music, sprite, charset or bitmap block goes in the library as it is* | The client asked to add a block that is not music, sprites, a charset or a bitmap. |
 | *The song was changed in SidTracker while the user was asked* | You changed the song between the question and your answer, so nothing was made. The client can read it and ask again. |
 | *The user kept the song that is open* | You chose **Cancel** when a new song was to take the place of one that is not saved. |
+| *The user has Adjust and dither open beside the picture in Paint* | What you see is only tried so far, and nothing else is changed meanwhile. Press **Done** or **Cancel** there. The same is said of an effect and a movement. |
+| *The picture was changed in Paint while this was made ready* | You drew something between the question and your answer, so nothing was changed. The client can look at it and ask again. |
+| *The last thing done in Paint is not yours* | The client asked to take back its last change, but you have done something after it. |
+| *The user kept the picture that is open* | You chose **Cancel** when another picture was to take the place of one that is not saved. |
+| *The Assembler project has … already* | The client was to export over a file that is there, and did not say that it meant to. |
 | *Mimir's MCP server is off: … would not reach the project* | Shown in the MCP tab. Choose **Switch the server on and start …**, or **Start without it**. |
 | *… is not on this computer* | The MCP tab's client is not installed, or not where PowerShell finds programs. Choose **Install …**, or another client in Settings. |
 | *Mimir's key has changed since … started* | You made a new key while the MCP tab's client ran. Choose **Restart**. |
@@ -592,15 +661,17 @@ The list is kept while Mimir runs, the newest 200 calls.
 
 - In an [Assembler project](10-assembler.md), `annotate` is refused: the names and comments are in the source files,
   which `asm_write` changes.
-- A client cannot delete or rename a file, write a data file, a batch file, a shell script, a makefile or a script,
-  or write outside the project's folder.
-- A client cannot open another project or file, mount a disk, export the program, run a script of your project, or start VICE or
-  a real C64. A script it writes itself can ask for some of this, and it is not done.
+- A client cannot delete or rename a file, write a batch file, a shell script, a makefile or a script, or write outside the
+  project's folder. The only data files it writes there are pictures exported from Paint.
+- A client cannot open another project, mount a disk, export the program, run a script of your project, or start the program in
+  VICE or on a real C64. A script it writes itself can ask for some of this, and it is not done.
 - A client's script block calls a script of your project, of the script library or a template. It cannot give a
   block a script it wrote itself, and it cannot change or remove a script of your project.
-- A client adds to the library only what is in the open program: not a file of your computer, and not bytes it
-  made itself. It cannot remove, rename or change a file of the library, or its playlists and snapshots.
+- With `library_add` a client adds only what is in the open program: not a file of your computer, and not bytes it
+  made itself. Beside that it can add the song in SidTracker and the picture in Paint. It cannot remove, rename or change a file of the library, or its playlists and snapshots.
 - In SidTracker a client cannot start clips in the Live view, record a set, or bring in a sound file as a sample: it has
   the four ready-made samples and those the song has. When it asks you to open somebody else's `.sid`, you choose in
   the import's own dialog what is made of it.
+- In Paint a client cannot delete your own brushes and palettes. A file that is not in the library or in the open Assembler
+  project it cannot open itself: it asks, and you choose the file.
 - A client cannot change watchpoints or a breakpoint's condition, only put breakpoints in and take them away.

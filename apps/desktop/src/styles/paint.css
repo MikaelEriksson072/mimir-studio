@@ -40,13 +40,14 @@ button.pnt-sw { cursor: pointer; }
 .pnt-bar { flex: none; display: flex; align-items: center; gap: var(--pnt-gap); min-height: 40px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap; overflow: hidden; }
 /* (the narrower it is, the less it says: the palette's name goes first, then the words beside the buttons) */
 .pnt-bar { container: pntbar / inline-size; }
-@container pntbar (max-width: 1440px) { .pnt-w4 { display: none; } }
-@container pntbar (max-width: 1250px) { .pnt-w3, .pnt-bar .pnt-sel > span { display: none; } }
-@container pntbar (max-width: 1130px) { .pnt-w2 { display: none; } }
-@container pntbar (max-width: 1020px) { .pnt-bar .pnt-sel select { max-width: 110px; } }
-@container pntbar (max-width: 930px) { .pnt-w1 { display: none; } .pnt-menus > button { padding: 0 5px; } }
-/* (in the smallest window: both are in the menus, and the palette beside the colours too) */
-@container pntbar (max-width: 790px) { .pnt-bar > .pnt-palbtn, .pnt-bar > .pnt-toconvert { display: none; } }
+@container pntbar (max-width: 1540px) { .pnt-w4 { display: none; } }
+@container pntbar (max-width: 1330px) { .pnt-w3, .pnt-bar .pnt-sel > span { display: none; } }
+@container pntbar (max-width: 1225px) { .pnt-w2 { display: none; } }
+@container pntbar (max-width: 1095px) { .pnt-bar .pnt-sel select { max-width: 110px; } .pnt-mcp-b .icon { display: none; } }
+@container pntbar (max-width: 1070px) { .pnt-w1 { display: none; } .pnt-menus > button { padding: 0 5px; } }
+/* (in the smallest windows: both are in the menus, and the palette beside the colours too) */
+@container pntbar (max-width: 900px) { .pnt-bar > .pnt-palbtn, .pnt-bar > .pnt-toconvert { display: none; } }
+@container pntbar (max-width: 790px) { .pnt-bar > .pnt-sep { display: none; } .pnt-bar .pnt-sel select { max-width: 84px; } .pnt-menus > button { padding: 0 3px; } }
 .pnt-menus { display: flex; gap: 1px; }
 .pnt-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--fg-2); font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .pnt-chip:hover:not(:disabled), .pnt-chip.on { background: var(--row-hover); color: var(--fg); }
@@ -124,6 +125,16 @@ button.pnt-sw { cursor: pointer; }
 /* ---------- the column at the right ---------- */
 .splitter.pnt-split { flex: none; width: 4px; }
 .pnt-side { flex: none; min-width: 0; overflow: hidden auto; background: var(--panel); scrollbar-width: thin; }
+/* (the MCP terminal at the right of it, when it is open: it gives way before the picture does, and the column is folded where there is little room) */
+.pnt-main:has(> .pnt-mcp) > .pnt-mid { min-width: min(240px, 40%); }
+.splitter.pnt-mcp-split { flex: none; width: 4px; }
+.pnt-mcp { flex: 0 1 auto; width: clamp(380px, 34%, 620px); min-width: 0; min-height: 0; overflow: hidden; background: var(--panel); }
+.pnt-mcp-on .toasts { right: calc(var(--pnt-mcp, 0px) + 16px); }
+.pnt-sidefold { flex: none; width: 26px; padding: 10px 0; display: flex; justify-content: center; border: 0; border-left: 1px solid var(--line); background: var(--panel); color: var(--fg-2); font: 500 11.5px var(--font-ui); cursor: pointer; }
+.pnt-sidefold:hover { background: var(--row-hover); color: var(--fg); }
+.pnt-sidefold span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; }
+/* (a narrow window has no edges to draw in, app.css) */
+@media (max-width: 900px) { .pnt-mcp { border-left: 1px solid var(--line); } }
 .pnt-panel { border-bottom: 1px solid var(--line); }
 .pnt-panel > header { display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 6px 0 4px; }
 .pnt-fold { flex: 1 1 auto; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 4px; border: 0; background: none; color: var(--fg); font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }

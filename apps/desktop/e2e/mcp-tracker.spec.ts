@@ -68,7 +68,7 @@ test('MCP: an AI client composes in SidTracker: shown first, made in one step, m
 
   await test.step('the six tools are listed, and the song and the sounds are read though the tab was never shown', async () => {
     const { tools } = await client.listTools();
-    expect(tools.map(t => t.name).slice(20)).toEqual(['tracker_song', 'tracker_sounds', 'tracker_edit', 'tracker_listen', 'tracker_play', 'tracker_file']);
+    expect(tools.map(t => t.name).slice(20, 26)).toEqual(['tracker_song', 'tracker_sounds', 'tracker_edit', 'tracker_listen', 'tracker_play', 'tracker_file']);
     expect(tools.filter(t => t.name.startsWith('tracker_') && t.annotations?.readOnlyHint).map(t => t.name)).toEqual(['tracker_song', 'tracker_sounds', 'tracker_listen']);
     const r = await call('tracker_song');
     expect(r.isError, r.text).toBe(false);

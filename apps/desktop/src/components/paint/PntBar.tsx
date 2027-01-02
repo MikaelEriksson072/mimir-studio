@@ -7,6 +7,7 @@ import { setPaint, shownFrame, usePaint, usePaintLive, usePaintPlay } from '../.
 import { COMMANDS, runPaint, type CommandGroup } from '../../lib/paint-commands';
 import { openPaintRecent, pntDesktop } from '../../lib/paint-files';
 import { keyLabel } from '../../lib/paint-keys';
+import { showPntMcp, usePntMcp } from '../../lib/paint-mcp';
 import { palettesOf, useLoadedPalettes } from '../../lib/paint-palettes';
 import { openPnt, pntUi, usePntBusy } from '../../lib/paint-ui';
 import { seenNow, sightOn } from '../../lib/paint-view';
@@ -62,8 +63,13 @@ function Wrong() {
     </button>
   );
 }
-/** `menu`: which of the window's menus is open, by what opened it */
-export function PntBar({ menu }: { menu: string | null }) {
+/** the MCP terminal beside the picture, open or not; it is at the row's end, over where it opens */
+function McpButton() {
+  const on = usePntMcp(s => s.on);
+  return <button type="button" className={cx('pnt-chip pnt-mcp-b', on && 'on')} aria-pressed={on} title={on ? 'Close the terminal: the AI client in it goes on, and is there again when it is opened' : 'The AI client of Settings → MCP (Claude Code as the app comes) in a terminal beside the picture: ask it for a drawing, an animation or a change, and see what it makes'} onClick={() => showPntMcp()}><Icon name="prompt" size={14} />MCP</button>;
+}
+/** `menu`: which of the window's menus is open, by what opened it; `mcp`: there is a terminal with an AI client to open */
+export function PntBar({ menu, mcp }: { menu: string | null; mcp: boolean }) {
   const st = usePaint(), { doc: d } = st, busy = usePntBusy(s => s.what), held = usePaintLive(s => s.held), own = useLoadedPalettes(), kind = paintKind(d), undo = st.past[st.past.length - 1]?.what, redo = st.future[st.future.length - 1]?.what;
   const what = `${d.format ? ` · ${formatLabel(d.format)}` : d.sheet ? ' · charset' : kind === 'chars' ? ` · ${d.w / 8} × ${d.h / 8}` : ` · ${d.mat!.cols} × ${d.mat!.rows}`}`;
   return (
@@ -81,6 +87,7 @@ export function PntBar({ menu }: { menu: string | null }) {
       <button type="button" className="pnt-chip pnt-palbtn" title="The palette: another one, or colours of your own, for the C64 Ultimate too (Ctrl+P)" onClick={() => openPnt('palette')}><span className="pnt-pal16" aria-hidden="true">{Array.from({ length: 16 }, (_, c) => <Swatch key={c} c={c} palette={d.palette} />)}</span><span className="pnt-w4">{palettesOf(own, d.palette, d.paletteName).now.name}</span></button>
       <button type="button" className="btn small pnt-toconvert" title="Pictures of this computer, or a part of one, made a C64's: a picture of its own, a layer of this one, or its frames" onClick={() => runPaint('convert')}><Icon name="image" size={14} /><span className="pnt-w3">Convert…</span></button>
       <button type="button" className="btn small" title={`Save frame ${shownFrame() + 1} or all of them as C64 files, programs, PNG or GIF (Ctrl+Shift+E)`} onClick={() => openPnt('export')}><Icon name="upload" size={14} /><span className="pnt-w1">Export…</span></button>
+      {mcp && <McpButton />}
       <Ico icon="help" label="Paint's keys" title="Paint's keys (F1)" onClick={() => openPnt('help')} />
     </div>
   );

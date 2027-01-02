@@ -48,7 +48,7 @@ function balloon(): { body: Uint8Array; light: Uint8Array } {
   return { body, light };
 }
 /** all of it: eight frames, a clip, the border open above and below; `still`: the picture alone, one frame */
-function sunset(o: { still?: boolean } = {}): PaintDoc {
+export function sunset(o: { still?: boolean } = {}): PaintDoc {
   let d = newPaint({ mode: 'mc', name: 'Sunset', bg: 0, border: 6 });
   const sky = d.layers[0].id;
   d = setLayer(d, sky, { name: 'Evening' }, 0);
@@ -72,7 +72,7 @@ function tooMany(): PaintDoc {
 }
 
 /** the Paint tab with a picture of ours in it, all of it in the window */
-async function opened({ app, page, work }: Ctx, doc: PaintDoc): Promise<void> {
+export async function opened({ app, page, work }: Ctx, doc: PaintDoc): Promise<void> {
   const file = join(work, `${doc.name}.mpnt`);
   writeFileSync(file, writePaint(doc));
   await stubDialogs(app, { open: [file] });
@@ -99,6 +99,25 @@ async function mark(page: Page, name: string, at: (x: number, y: number) => { x:
 const marked = (name: string) => (page: Page) => page.locator(`[data-shot="${name}"]`);
 
 export const SHOTS: Shot[] = [
+  {
+    // (the server off, as the app comes: nothing is started)
+    name: 'paint-mcp',
+    start: 'empty',
+    setup: async (ctx) => {
+      const { page } = ctx;
+      await opened(ctx, sunset());
+      await bar(page).getByRole('button', { name: 'MCP', exact: true }).click();
+      await page.getByRole('region', { name: 'MCP terminal' }).getByRole('button', { name: /^Switch the server on and start/ }).waitFor();
+      await page.keyboard.press('Home');
+      await page.waitForTimeout(600);
+    },
+    callouts: [
+      { at: page => bar(page).getByRole('button', { name: 'MCP', exact: true }), place: 'bottom' },
+      { at: page => page.getByRole('region', { name: 'MCP terminal' }).getByRole('status'), place: 'right' },
+      { at: page => page.getByRole('button', { name: /^Switch the server on and start/ }), place: 'bottom' },
+      { at: page => page.locator('.pnt-mcp-split'), place: 'right' },
+    ],
+  },
   {
     name: 'paint-window',
     start: 'empty',

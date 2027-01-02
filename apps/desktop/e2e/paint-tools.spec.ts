@@ -161,8 +161,14 @@ test('what is drawn is mirrored, goes over the edges and is mixed of two colours
     await stroke(page, [[1, 100], [10, 100]]);
     const d = await now();
     expect([inkAt(d, 4, 100), inkAt(d, 318, 100)]).toEqual([2, 2]);
+    // (and a shape that is drawn out over the edge)
+    await block(page, 5, 304, 140, 32, 8);
+    const s = await now();
+    expect([inks(s, 304, 140, 16, 8).get(5), inks(s, 0, 140, 16, 8).get(5), inks(s, 0, 0, 320, 200).get(5)]).toEqual([128, 128, 256]);
     await field(page).hover();
     await page.keyboard.press('Shift+T');
+    await page.keyboard.press('b');
+    await colour(page, 2);
   });
   await test.step('two colours mixed in dots', async () => {
     await page.getByRole('group', { name: 'The sixteen colours' }).getByRole('button', { name: /^blue/i }).click({ button: 'right' });

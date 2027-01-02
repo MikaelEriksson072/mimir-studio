@@ -8,6 +8,7 @@ export * from './select';
 export * from './brush';
 export * from './palette';
 export * from './anim';
+export * from './tools';
 export * from './aids';
 export * from './adjust';
 export * from './from';

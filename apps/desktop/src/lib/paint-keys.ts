@@ -8,6 +8,7 @@ import { COMMANDS, runPaint, takeTool, toolOfKey } from './paint-commands';
 import { isFloating, liftNow, movesSprites, nudgeFloat, nudgeSprites } from './paint-float';
 import { handNow } from './paint-hands';
 import { stopPaint } from './paint-play';
+import { inTerminal } from './paint-mcp';
 import { cancelPointer, heldChanged, pointerBusy, usePntHeld, whenLetGo } from './paint-pointer';
 import { docked, inField, leaveDock, onlyLooking, overPicture, usePntAsk, usePntDialog, usePntWheel } from './paint-ui';
 import { panSight, sight } from './paint-view';
@@ -26,7 +27,7 @@ const HELD_MS = 350;
 
 /** the window's keys while the tab is shown (lib/tab-keys.ts) */
 export function takePaintKey(e: KeyboardEvent): void {
-  if ((usePntDialog.getState().name && !docked()) || usePntAsk.getState().ask || e.isComposing) return;
+  if ((usePntDialog.getState().name && !docked()) || usePntAsk.getState().ask || e.isComposing || inTerminal(e.target)) return;
   const key = keyName(e), take = (): void => { e.preventDefault(); e.stopPropagation(); };
   if (e.key === 'Alt') { usePntHeld.setState({ alt: true }); heldChanged(e); e.preventDefault(); return; }
   if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Meta') { heldChanged(e); return; }

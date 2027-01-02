@@ -14,10 +14,10 @@ const wrongs = (s: TrkSong, input: unknown): string[] => { const p = mcpTrackerP
 const idle = { file: null, dirty: false, playing: null };
 
 describe('the tools', () => {
-  it('are the last six: three that read, one that acts, two that change', () => {
+  it('are six together, before Paint\'s: three that read, one that acts, two that change', () => {
     expect(MCP_TRACKER_TOOLS.map(t => t.name)).toEqual(['tracker_song', 'tracker_sounds', 'tracker_edit', 'tracker_listen', 'tracker_play', 'tracker_file']);
-    expect(MCP_TOOLS).toHaveLength(26);
-    expect(MCP_TOOLS.slice(20)).toEqual([...MCP_TRACKER_TOOLS]);
+    expect(MCP_TOOLS).toHaveLength(33);
+    expect(MCP_TOOLS.slice(20, 26)).toEqual([...MCP_TRACKER_TOOLS]);
     expect(MCP_TRACKER_TOOLS.filter(t => t.write).map(t => t.name)).toEqual(['tracker_edit', 'tracker_file']);
     expect(MCP_TRACKER_TOOLS.filter(t => t.act).map(t => t.name)).toEqual(['tracker_play']);
     for (const t of MCP_TRACKER_TOOLS) { expect(t.inputSchema, t.name).toMatchObject({ type: 'object', additionalProperties: false }); expect(t.title).toMatch(/^SidTracker: /); expect(MCP_INSTRUCTIONS).toContain(t.name); }

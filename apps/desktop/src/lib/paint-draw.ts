@@ -3,8 +3,8 @@
  * frame or into all of a clip, and an animated brush leaves another of its pictures in each. Nothing of it is in the picture until
  * the pointer is let go, and then as one step to undo. What selects, moves and types is in paint-select.ts and paint-float.ts. */
 import {
-  arrowPoints, brushFrame, builtBrushes, chance, curvePoints, dabPicture, dabTip, ellipsePixels, fieldGrid, fieldsOf, floodMask, gradientAt, gradientStroke, inkAt, inksOf, layerGrid, layerOf, linePixels, mirrored, NONE, obey, oneInk, paintField, paletteSpace, pixelPerfect, polygonPixels, rectPixels,
-  rampOf, selOn, shaded, starPoints, straightened, Stroke, strokeCel, tipOf, toGrid, UNTOUCHED, wayFrame, withCels, celOf, type Cel, type ConvPalette, type Grid, type Ink, type OverCel, type PaintBrush, type PaintDoc, type PaintLayer, type PaintView, type Point, type StrokeHow, type Tip, type TipShape,
+  alongPath, arrowPoints, brushFrame, BrushPen, builtBrushes, cellOf, chance, curvePoints, dabPicture, dabTip, ellipsePixels, fieldGrid, fieldsOf, floodMask, gradientAt, gradientStroke, inkAt, inksOf, layerGrid, layerOf, linePixels, mirrored, mirrorStroke, NONE, obey, oneInk, paintField, pixelPerfect, polygonPixels, rectPixels,
+  roomy, seenGrid as gridSeen, selOn, shaded, shadesBetween, smearStroke, starPoints, straightened, Stroke, strokeCel, tilesOf, tipAt, tipOf, toGrid, UNTOUCHED, wayFrame, withCels, celOf, type Cel, type Grid, type Ink, type OverCel, type PaintBrush, type PaintDoc, type PaintLayer, type PaintMark, type PaintView, type Point, type StrokeHow, type Tip, type TipShape,
 } from '@mimir/core';
 import { create } from 'zustand';
 import { editPaint, live, framesInto, ontoOf, ownColours, paint, putLive, setPaint, settled, settlePaint, settleWith, shownFrame, whichPicture, type PaintState, type PaintTool, type Unsettled } from '../store/paint';
@@ -45,7 +45,7 @@ export function inkOf(st: PaintState, right: boolean): Ink { const a = right ? s
 const plot = (st: PaintState, right: boolean): InkOf => { const k = inkOf(st, right), two = fieldsOf(st.doc) === 2, f = inkAt(k, two); return f as InkOf; };
 
 // ---- a stroke, over one frame or several --------------------------------------------------------------------------
-export type Mark = (s: Stroke, frame: number) => void;
+export type Mark = PaintMark;
 /** whether a layer may be changed; why it may not is said */
 export function mayChange(layer: PaintLayer): boolean {
   if (layer.locked) pntUi.toast(`‘${layer.name}’ is locked: unlock it in the list of layers to change it`, 'warn');
@@ -115,18 +115,9 @@ function jobFor(what: string, how: StrokeHow = {}, stroke = false): Job | null {
 }
 
 // ---- tips and pictures put down -----------------------------------------------------------------------------------
-/** the pixel a tip is put down at, so that its middle is at the place */
-function tipAt(g: Grid, t: Tip, x: number, y: number): [number, number] {
-  const u = (x - g.x) / g.pw, v = (y - g.y) / g.ph;
-  return [t.w % 2 ? Math.floor(u) : Math.round(u) - 1, t.h % 2 ? Math.floor(v) : Math.round(v) - 1];
-}
 const turnedOver: Partial<Record<TipShape, TipShape>> = { slash: 'backslash', backslash: 'slash' };
 /** the places around the picture where the same is drawn when it is a tile */
-function tiled(st: PaintState): readonly (readonly [number, number])[] {
-  if (!st.tile) return [[0, 0]];
-  const { w, h } = st.doc;
-  return [-1, 0, 1].flatMap(j => [-1, 0, 1].map(i => [i * w, j * h] as const));
-}
+const tiled = (st: PaintState): readonly Point[] => tilesOf(st.tile, st.doc.w, st.doc.h);
 /** A tip drawn from one place to another, and everywhere that is mirrored to. */
 function tipLine(st: PaintState, from: Point, to: Point, size: number, ink: InkOf, o: { first?: boolean; each?: (s: Stroke, f: number, x: number, y: number, t: Tip) => void } = {}): Mark {
   return (s, f) => {
@@ -142,61 +133,14 @@ function tipLine(st: PaintState, from: Point, to: Point, size: number, ink: InkO
 }
 /** the pixels of a shape's outline, each with the tip on it */
 const outline = (st: PaintState, size: number, ink: InkOf, draw: (g: Grid, put: (x: number, y: number) => void) => void): Mark => s => { const t = tipOf(st.tip, size, s.g); draw(s.g, (x, y) => dabTip(s, t, x, y, ink)); };
-/** What marks draw, and the same everywhere it is mirrored or turned to: each pixel there takes the one it comes from, so that
- *  nothing is left out of a shape that is turned. */
+/** What marks draw, and the same everywhere it is mirrored or turned to. */
 function mirroredMarks(st: PaintState, marks: readonly Mark[]): Mark[] {
   if (!st.sym.x && !st.sym.y && st.sym.turns < 2 && !st.tile) return [...marks];
-  return [(s, f) => {
-    const one = new Stroke(s.g, !!s.b), g = s.g;
-    for (const m of marks) m(one, f);
-    if (one.empty) return;
-    const { x0, y0, x1, y1 } = one.box, at = (x: number, y: number): Point => [g.x + x * g.pw, g.y + y * g.ph], corners = [at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)];
-    const turns = Math.max(1, st.sym.turns);
-    for (const [tx, ty] of tiled(st)) for (let k = 0; k < mirrored(st.sym, 0, 0).length; k++) {
-      const to = corners.map(c => mirrored(st.sym, c[0], c[1])[k]), xs = to.map(c => c.x + tx), ys = to.map(c => c.y + ty), m = to[0], a = -m.a, cos = Math.cos(a), sin = Math.sin(a);
-      const px0 = Math.max(0, Math.floor((Math.min(...xs) - g.x) / g.pw)), px1 = Math.min(g.w, Math.ceil((Math.max(...xs) - g.x) / g.pw)), py0 = Math.max(0, Math.floor((Math.min(...ys) - g.y) / g.ph)), py1 = Math.min(g.h, Math.ceil((Math.max(...ys) - g.y) / g.ph));
-      for (let py = py0; py < py1; py++) for (let px = px0; px < px1; px++) {
-        let x = g.x + (px + 0.5) * g.pw - tx, y = g.y + (py + 0.5) * g.ph - ty;
-        if (m.fx) x = 2 * st.sym.cx - x;
-        if (m.fy) y = 2 * st.sym.cy - y;
-        if (turns > 1 && m.a) { const dx = x - st.sym.cx, dy = y - st.sym.cy; x = st.sym.cx + dx * cos - dy * sin; y = st.sym.cy + dx * sin + dy * cos; }
-        const [sx, sy] = toGrid(g, x, y);
-        if (sx < 0 || sy < 0 || sx >= g.w || sy >= g.h) continue;
-        const i = sy * g.w + sx, v = one.a[i], w = one.b?.[i];
-        if (v !== UNTOUCHED) s.one(0, px, py, v);
-        if (w != null && w !== UNTOUCHED) s.one(1, px, py, w);
-      }
-    }
-  }];
+  return [(s, f) => { const one = new Stroke(st.tile ? roomy(s.g, st.doc.w, st.doc.h) : s.g, !!s.b); for (const m of marks) m(one, f); mirrorStroke(one, s, st.sym, tiled(st)); }];
 }
 
-/** A brush's pictures put down one after another along a path. */
-class PicturePen {
-  private left = 0; private n = 0; private last: Point | null = null; private readonly rnd = chance(((Date.now() & 0xffff) << 8) ^ 0x5bd1);
-  private readonly inks: Uint8Array;
-  constructor(readonly st: PaintState, readonly b: PaintBrush, readonly right: boolean, readonly frames: readonly number[]) { this.inks = penInks(st, right); }
-  /** one at a place; `dx`, `dy`: the way the pointer goes */
-  dab(x: number, y: number, dx: number, dy: number): Mark {
-    const { st, b } = this, n = b.frames.length, k = this.n++, from = b.apart ? Math.floor(this.rnd() * n) : 0, any = Math.floor(this.rnd() * n), turn = this.rnd() * 2 * Math.PI, far = Math.sqrt(this.rnd()) * b.scatter * st.brushScale;
-    const at: Point = [x + Math.cos(turn) * far, y + Math.sin(turn) * far], first = this.frames[0], all = this.frames.length;
-    return (s, f) => {
-      // (in one frame alone an animated brush shows the picture that frame would have if the whole animation was drawn)
-      const pic = b.step === 'random' ? any : b.step === 'next' ? k % n : b.step === 'way' ? wayFrame(n, dx, dy) : all > 1 ? brushFrame(n, f - first, all, from) : (f + from) % n;
-      for (const m of mirrored(st.sym, at[0], at[1])) for (const [tx, ty] of tiled(st)) dabPicture(s, b.w, b.h, b.frames[pic], m.x + tx, m.y + ty, this.inks, { fx: m.fx, fy: m.fy, scale: st.brushScale, ...(s.b ? {} : { fields: [0] as const }) });
-    };
-  }
-  start(p: Point): Mark[] { this.last = p; this.left = this.gap; return [this.dab(p[0], p[1], 1, 0)]; }
-  private get gap(): number { return this.b.spacing ? Math.max(1, this.b.spacing * this.st.brushScale) : 0; }
-  to(p: Point): Mark[] {
-    const a = this.last ?? p, out: Mark[] = [], dx = p[0] - a[0], dy = p[1] - a[1], len = Math.hypot(dx, dy), gap = this.gap;
-    if (!len) return out;
-    if (!gap) { this.last = p; return [this.dab(p[0], p[1], dx, dy)]; }
-    let at = this.left;
-    for (; at <= len; at += gap) out.push(this.dab(a[0] + (dx * at) / len, a[1] + (dy * at) / len, dx, dy));
-    this.left = at - len; this.last = p;
-    return out;
-  }
-}
+/** A brush's pictures put down one after another along a path, in the colours that are chosen. */
+const picturePen = (st: PaintState, brush: PaintBrush, right: boolean, frames: readonly number[]): BrushPen => new BrushPen({ brush, inks: penInks(st, right), scale: st.brushScale, sym: st.sym, tiles: tiled(st), frames, seed: ((Date.now() & 0xffff) << 8) ^ 0x5bd1 });
 /** The colours a brush's picture is drawn in. One of Mimir's: its own, until a colour is chosen for it (`mine`) or with the right
  *  button, and then that one and its shades. One that was made of what is drawn: as it was, or all of it in the colour chosen. */
 export function brushInks(st: PaintState, own: PaintBrush | null, right = false, mine = st.brushInk): Uint8Array {
@@ -210,14 +154,7 @@ ownColours.now = (p) => { const st = { ...paint(), ...p }; return (st.tool === '
 // ---- where the colours come from ----------------------------------------------------------------------------------
 /** what is seen of the picture (`v`: of another frame than the one that is shown) at a layer's pixels, a colour each: one picture,
  *  or the two in turn */
-export function seenGrid(st: PaintState, g: Grid, two: boolean, v: PaintView = seenNow(st).v): { px: Uint8Array; px2?: Uint8Array } {
-  const { field: f } = v, out = (src: Uint8Array, shift: 0 | 1): Uint8Array => {
-    const px = new Uint8Array(g.w * g.h).fill(NONE), q = fieldGrid(g, shift);
-    for (let y = 0; y < g.h; y++) { const sy = q.y + y * g.ph + (g.ph >> 1) - f.y; if (sy < 0 || sy >= f.h) continue; for (let x = 0; x < g.w; x++) { const sx = Math.min(f.w - 1, q.x + x * g.pw + (g.pw >> 1) - f.x); if (sx >= 0) px[y * g.w + x] = src[sy * f.w + sx]; } }
-    return px;
-  };
-  return { px: out(v.a, 0), ...(two && v.b ? { px2: out(v.b, 1) } : {}) };
-}
+export const seenGrid = (st: PaintState, g: Grid, two: boolean, v: PaintView = seenNow(st).v): { px: Uint8Array; px2?: Uint8Array } => gridSeen(v, g, two);
 /** the colour (or the two in turn) at a place: as it is seen, or of the layer alone */
 export function colourAt(st: PaintState, x: number, y: number, seen: boolean): { a: number; b: number } | null {
   const sx = Math.floor(x), sy = Math.floor(y);
@@ -246,7 +183,7 @@ const near = (p: PaintPoint): Point => [p.x, p.y];
 
 /** Brush, eraser and shade: drawn as the pointer goes. */
 function pen(what: string, kind: 'brush' | 'eraser' | 'shade' | 'clone' | 'smear'): PaintHand {
-  let job: Job | null = null, at: Point = [0, 0], path: Point[] = [], pics: PicturePen | null = null, step: (to: Point, p: PaintPoint, first: boolean) => void = () => undefined, along = false;
+  let job: Job | null = null, at: Point = [0, 0], path: Point[] = [], pics: BrushPen | null = null, step: (to: Point, p: PaintPoint, first: boolean) => void = () => undefined, along = false;
   const begin = (p: PaintPoint): void => {
     const own = kind === 'brush' ? brushOf(paint().brush) : null;
     // (where the others draw is not asked of the eraser: it takes away whatever there is)
@@ -261,8 +198,7 @@ function pen(what: string, kind: 'brush' | 'eraser' | 'shade' | 'clone' | 'smear
        * it ends, and a plain tip leaves what it has drawn up to there, so that the line draws itself */
       const ink = plot(st, p.right), sz = size(p), inks = own && penInks(st, p.right), b = own;
       const draw = (): void => {
-        const pts = path.slice(), legs = pts.map((q, i) => (i ? Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) : 0)), all = legs.reduce((x, y) => x + y, 0);
-        const on = (share: number): { i: number; x: number; y: number; dx: number; dy: number } => { let d = share * all; for (let i = 1; i < pts.length; i++) { if (d <= legs[i] || i === pts.length - 1) { const t = legs[i] ? Math.min(1, d / legs[i]) : 1; return { i, x: pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, y: pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t, dx: pts[i][0] - pts[i - 1][0], dy: pts[i][1] - pts[i - 1][1] }; } d -= legs[i]; } return { i: 0, x: pts[0][0], y: pts[0][1], dx: 1, dy: 0 }; };
+        const pts = path.slice(), on = alongPath(pts);
         j.set([(s, f) => {
           const k = j.frames.indexOf(f), q = on(k / (j.frames.length - 1));
           if (!b || !inks) {
@@ -280,7 +216,7 @@ function pen(what: string, kind: 'brush' | 'eraser' | 'shade' | 'clone' | 'smear
       return;
     }
     if (own) {
-      const pn = pics = new PicturePen(st, own, p.right, j.frames);
+      const pn = pics = picturePen(st, own, p.right, j.frames);
       step = (to, _q, first) => j.add(...(first ? pn.start(to) : pn.to(to)));
     } else if (kind === 'brush' && st.exact && sizeOf(st) <= 2) {
       const ink = plot(st, p.right), sz = size(p), g0 = j.grid(j.frames[0]);
@@ -351,23 +287,7 @@ function cloneEach(j: Job, at: Point): ((s: Stroke, f: number, x: number, y: num
   };
 }
 /** pixels pulled along: under the tip each takes the one that lay a step behind */
-function smearLine(j: Job, from: Point, to: Point, size: number): Mark {
-  return (s, f) => {
-    const g = s.g, was = j.base(f), t = tipOf(j.st.tip, size, g), a = tipAt(g, t, from[0], from[1]), b = tipAt(g, t, to[0], to[1]);
-    let last: Point = a;
-    linePixels(a[0], a[1], b[0], b[1], (x, y) => {
-      const dx = x - last[0], dy = y - last[1], put: [number, number, number, number][] = [];
-      last = [x, y];
-      for (let i = 0; i < t.h; i++) for (let k = 0; k < t.w; k++) {
-        const px = x - t.ox + k, py = y - t.oy + i, sx = px - dx, sy = py - dy;
-        if (!t.on[i * t.w + k] || sx < 0 || sy < 0 || sx >= g.w || sy >= g.h) continue;
-        const n = sy * g.w + sx, one = s.a[n] === UNTOUCHED ? was.px[n] : s.a[n], two = s.b ? (s.b[n] === UNTOUCHED ? (was.px2 ?? was.px)[n] : s.b[n]) : one;
-        put.push([px, py, one, two]);
-      }
-      for (const [px, py, v, w] of put) s.put(px, py, v, w);
-    }, true);
-  };
-}
+const smearLine = (j: Job, from: Point, to: Point, size: number): Mark => (s, f) => smearStroke(s, j.base(f), j.st.tip, size, from, to);
 
 /** Spray: dots around the pointer for as long as it is held. */
 function spray(): PaintHand {
@@ -413,7 +333,7 @@ function shape(what: () => string, draw: (st: PaintState, a: Point, b: Point, ri
 /** a line, with the tip or with a brush's pictures along it */
 function lineMarks(st: PaintState, pts: readonly Point[], right: boolean, frames: readonly number[]): Mark[] {
   const b = brushOf(st.brush), plain = { ...st, sym: { ...st.sym, x: false, y: false, turns: 1 }, tile: false };
-  if (b) { const p = new PicturePen(plain, b, right, frames); return [...p.start(pts[0]), ...pts.slice(1).flatMap(q => p.to(q))]; }
+  if (b) { const p = picturePen(plain, b, right, frames); return [...p.start(pts[0]), ...pts.slice(1).flatMap(q => p.to(q))]; }
   const ink = plot(st, right), size = sizeOf(st);
   return pts.slice(1).map((q, i) => tipLine(plain, pts[i], q, size, ink, { first: !i }));
 }
@@ -511,23 +431,8 @@ const fillHand: PaintHand = {
     j.commit();
   },
 };
-/** the colours a gradient goes through from one to another: those that lie between them, in order */
-export function between(p: ConvPalette, a: number, b: number): number[] {
-  if (a === b || a === NONE || b === NONE) return [a, b];
-  const { P } = paletteSpace(p), at = (c: number) => [P[c * 3], P[c * 3 + 1], P[c * 3 + 2]], A = at(a), B = at(b), d = B.map((v, i) => v - A[i]), l2 = d.reduce((n, v) => n + v * v, 0) || 1, len = Math.sqrt(l2);
-  const mid = Array.from({ length: 16 }, (_, c) => c).filter(c => c !== a && c !== b).map((c) => { const v = at(c).map((x, i) => x - A[i]), t = v.reduce((n, x, i) => n + x * d[i], 0) / l2, off = Math.hypot(...v.map((x, i) => x - t * d[i])); return { c, t, off }; }).filter(m => m.t > 0.12 && m.t < 0.88 && m.off < len * 0.3).sort((x, y) => x.t - y.t);
-  // (of two at the same place along it the one nearer the line)
-  const out: typeof mid = [];
-  for (const m of mid) { const last = out[out.length - 1]; if (last && m.t - last.t < 0.12) { if (m.off < last.off) out[out.length - 1] = m; } else out.push(m); }
-  return [a, ...out.map(m => m.c), b];
-}
 /** the colours of a gradient from `a` to `b`: along the row of shades that has both, else through what lies between */
-export function gradientRow(st: PaintState, a: number, b: number): number[] {
-  if (!st.gradRow || a === NONE || b === NONE) return [a, b];
-  const p = st.doc.palette, row = [rowOf(st, a), rampOf(p, a), rampOf(p, b)].find(r => r?.includes(a) && r.includes(b));
-  if (row) { const i = row.indexOf(a), k = row.indexOf(b); return i < k ? row.slice(i, k + 1) : row.slice(k, i + 1).reverse(); }
-  return between(st.doc.palette, a, b);
-}
+export const gradientRow = (st: PaintState, a: number, b: number): number[] => (st.gradRow ? shadesBetween(st.doc.palette, a, b, rowOf(st, a)) : [a, b]);
 function gradient(): PaintHand {
   let job: Job | null = null, from: PaintPoint | null = null, masks = new Map<number, Uint8Array>();
   const show = (p: PaintPoint): void => {
@@ -549,11 +454,6 @@ function gradient(): PaintHand {
 }
 const straight = (a: Point, b: Point): Point => { const dx = b[0] - a[0], dy = b[1] - a[1]; return Math.abs(dx) > 2 * Math.abs(dy) ? [b[0], a[1]] : Math.abs(dy) > 2 * Math.abs(dx) ? [a[0], b[1]] : (() => { const d = Math.min(Math.abs(dx), Math.abs(dy)); return [a[0] + Math.sign(dx) * d, a[1] + Math.sign(dy) * d] as Point; })(); };
 
-/** the cell of the C64 a pixel is in: from where, and how many of the layer's pixels */
-export function cellOf(d: PaintDoc, l: PaintLayer, gx: number, gy: number, g: Grid): { x: number; y: number; w: number; h: number } {
-  const w = l.sprites ? (l.sprites.mc ? 12 : 24) : 8 / g.pw, h = l.sprites ? 21 : 8;
-  return { x: Math.floor(gx / w) * w, y: Math.floor(gy / h) * h, w, h };
-}
 /** Cell colour: all the pixels of a cell that have the colour that is pressed on take the button's, in each cell the pointer goes
  *  over. */
 function cellColour(): PaintHand {
@@ -562,7 +462,7 @@ function cellColour(): PaintHand {
     if (!job || !of) return;
     const j = job, { st } = j, g = j.grid(shownFrame()), [x, y] = toGrid(g, p.x, p.y), from = of;
     if (x < 0 || y < 0 || x >= g.w || y >= g.h) return;
-    const c = cellOf(j.doc, j.layer, x, y, g), key = `${c.x},${c.y}`, to = p.right ? st.b : st.a;
+    const c = cellOf(j.layer, x, y, g), key = `${c.x},${c.y}`, to = p.right ? st.b : st.a;
     if (done.has(key)) return;
     done.add(key);
     j.add((s, f) => { const was = j.base(f); for (let cy = c.y; cy < c.y + c.h; cy++) for (let cx = c.x; cx < c.x + c.w; cx++) { const i = cy * g.w + cx; if (was.px[i] === from.a) s.one(0, cx, cy, to); if (was.px2 && was.px2[i] === from.b) s.one(1, cx, cy, to); } });

@@ -89,7 +89,9 @@ export function stopMcpScript(): void { if (useScripts.getState().running === MC
 async function answer(e: McpCallEvent): Promise<McpAnswer> {
   if (!mcpTool(e.tool)) return { text: `Mimir has no tool "${e.tool.slice(0, 64)}"`, isError: true };
   if (e.tool === 'help') return mcpHelp(e.args);
-  if (!host && e.tool.startsWith('tracker_')) return { text: 'Mimir shows its start screen, where SidTracker is not open. Ask the user to press SidTracker there (it needs no project), or to open a project, then call again.', isError: true };
+  // (these need no project, and are in the window once one of them is opened)
+  const own = e.tool.startsWith('tracker_') ? 'SidTracker' : e.tool.startsWith('paint_') ? 'Paint' : null;
+  if (!host && own) return { text: `Mimir shows its start screen, where ${own} is not open. Ask the user to press ${own} there (it needs no project), or to open a project, then call again.`, isError: true };
   if (!host) return { text: 'No project is open in Mimir: its start screen is shown. Ask the user to open or create a project there (or to open a file), then call again.', isError: true };
   return host(e);
 }

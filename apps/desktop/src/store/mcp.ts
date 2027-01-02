@@ -2,7 +2,7 @@
  * made, and the changes that wait for the user's yes. The calls are answered in lib/mcp-host.ts; this is what is
  * shown of them: the title bar's chip, the activity window and the dialog that asks. */
 import { create } from 'zustand';
-import type { McpAnnotatePlan, McpAsmWritePlan, McpBlockPlan, McpLibraryPlan, McpScriptPlan, McpTrackerPlan } from '@mimir/core';
+import type { McpAnnotatePlan, McpAsmWritePlan, McpBlockPlan, McpLibraryPlan, McpPaintPlan, McpScriptPlan, McpTrackerPlan, Rgba } from '@mimir/core';
 import type { McpStatus } from '../../shared/mcp';
 
 /** how a call stands: being answered, waiting for the user, answered, answered with an error (the tool could not do
@@ -13,11 +13,17 @@ export interface McpCall { id: number; at: number; client: string; tool: string;
 /** what a client asks of SidTracker's song (`song`: what it is called): a change to it (`plan`), or something of its files
  *  (`text`: what, after "asks to"; `yes`: what the button that does it says) */
 export interface McpTrackerAsk { song: string; reason: string; plan?: McpTrackerPlan; text?: string; yes?: string }
+/** the picture in Paint before and after a change: its frames that are another, each shown for `ms`; `part`: of a small change, where
+ *  in the picture it is, which is shown larger; `where`: which frames, in words ('': there is one) */
+export interface McpPaintShown { before: Rgba[]; after: Rgba[]; ms: number[]; part: { x: number; y: number; w: number; h: number } | null; where: string }
+/** what a client asks of Paint's picture (`picture`: what it is called): a change to it (`plan`, `shown`), or something of its files
+ *  (`text`: what, after "asks to"; `yes`: what the button that does it says) */
+export interface McpPaintAsk { picture: string; reason: string; plan?: McpPaintPlan; shown?: McpPaintShown | null; text?: string; yes?: string }
 /** changes that wait for the user's yes: `answer` says it (true: apply them). `plan`: annotate's, changes to the
  *  project; `write`: asm_write's, changes to an Assembler project's files; `script`: run_script's, what a script's
  *  run changes in the project; `library`: library_add's, the files the library would get; `block`: script_block's,
- *  the lines a script block's run would write; `tracker`: SidTracker's (one of the six) */
-export interface McpAsk { id: number; client: string; plan?: McpAnnotatePlan; write?: McpAsmWritePlan; script?: McpScriptPlan; library?: McpLibraryPlan; block?: McpBlockPlan; tracker?: McpTrackerAsk; answer: (apply: boolean) => void }
+ *  the lines a script block's run would write; `tracker`: SidTracker's; `paint`: Paint's (one of the seven) */
+export interface McpAsk { id: number; client: string; plan?: McpAnnotatePlan; write?: McpAsmWritePlan; script?: McpScriptPlan; library?: McpLibraryPlan; block?: McpBlockPlan; tracker?: McpTrackerAsk; paint?: McpPaintAsk; answer: (apply: boolean) => void }
 
 /** the calls kept in the list */
 export const MCP_LOG_MAX = 200;

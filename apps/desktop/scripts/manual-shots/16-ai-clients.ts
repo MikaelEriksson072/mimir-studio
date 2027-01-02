@@ -8,11 +8,13 @@ import type { Locator, Page } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { button, stubDialogs, type Shot } from '../manual-shots';
 import { ready } from './10-assembler';
+import { opened, sunset } from './18-paint';
 
 const settings = (page: Page): Locator => page.getByRole('dialog', { name: 'Settings' });
 const approve = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to change the project' });
 const approveLibrary = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to add to the library' });
 const approveTracker = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to change the song in SidTracker' });
+const approvePaint = (page: Page): Locator => page.getByRole('alertdialog', { name: 'An AI client asks to change the picture in Paint' });
 const activity = (page: Page): Locator => page.getByRole('dialog', { name: 'MCP: what AI clients asked' });
 const panels = (page: Page): Locator => page.getByRole('region', { name: 'Panels' });
 const term = (page: Page): Locator => page.getByRole('region', { name: 'MCP terminal' });
@@ -60,6 +62,18 @@ const LIBRARY = {
   ],
 };
 /** tracker_edit's picture: a short tune with its sounds, asked for in the empty song */
+/** a sailing boat on the sea of the sunset, drawn as a client does it */
+const BOAT = {
+  reason: 'A sailing boat in front of the island to the right, as you asked, with its light on the water',
+  layer: 'Evening',
+  steps: [
+    { do: 'path', d: 'M212 138 H268 L260 148 H220 Z', fill: 'brown', color: 'black' },
+    { do: 'line', points: '240,92 240,138', color: 'brown', size: 2 },
+    { do: 'path', d: 'M244 94 L266 132 H244 Z', fill: 'white' },
+    { do: 'path', d: 'M236 98 L218 132 H236 Z', fill: 'light grey' },
+    { do: 'rect', x: 220, y: 150, w: 40, h: 6, fill: '6+1:30' },
+  ],
+};
 const MUSIC = {
   reason: 'A short tune in D minor, as you asked: a bass, chords as an arpeggio, and a melody from the second scene on',
   song: { title: 'Bifrost', author: 'Mimir', bpm: 125 },
@@ -269,6 +283,30 @@ export const SHOTS: Shot[] = [
       { at: page => approveTracker(page).getByLabel('Changes', { exact: true }), place: 'left' },
       page => approveTracker(page).getByRole('button', { name: 'Decline' }),
       page => approveTracker(page).getByRole('button', { name: 'Apply' }),
+    ],
+  },
+  {
+    name: 'mcp-approve-paint',
+    start: 'empty',
+    settings: { mcpOn: true, mcpPort: 6474 },
+    setup: async (ctx) => {
+      const { page } = ctx;
+      await opened(ctx, sunset({ still: true }));
+      const client = await connect(page);
+      // (not waited for, as above)
+      void client.callTool({ name: 'paint_draw', arguments: BOAT }).catch(() => undefined);
+      await approvePaint(page).waitFor();
+      await page.waitForTimeout(300);
+    },
+    area: page => approvePaint(page),
+    callouts: [
+      { at: page => approvePaint(page).locator('.modal-head span').first(), place: 'left' },
+      { at: page => approvePaint(page).locator('.mcp-reason'), place: 'left' },
+      { at: page => approvePaint(page).getByRole('img', { name: 'As it is' }), bare: true },
+      { at: page => approvePaint(page).getByRole('img', { name: 'As it would be' }), bare: true },
+      { at: page => approvePaint(page).getByLabel('Changes', { exact: true }), place: 'left' },
+      page => approvePaint(page).getByRole('button', { name: 'Decline' }),
+      page => approvePaint(page).getByRole('button', { name: 'Apply' }),
     ],
   },
   {

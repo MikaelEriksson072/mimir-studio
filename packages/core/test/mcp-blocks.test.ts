@@ -69,7 +69,7 @@ const flat = (s: string) => s.replace(/ +/g, ' ');
 describe('the tools', () => {
   it('are the two after it: one that reads, one that changes the project\'s files', () => {
     expect(MCP_BLOCK_TOOLS.map(t => t.name)).toEqual(['script_blocks', 'script_block']);
-    expect(MCP_TOOLS).toHaveLength(26);
+    expect(MCP_TOOLS).toHaveLength(33);
     expect(MCP_TOOLS.slice(18, 20)).toEqual([...MCP_BLOCK_TOOLS]);
     const read = mcpTool('script_blocks')!, write = mcpTool('script_block')!;
     expect([read.write, read.act, write.write, write.act]).toEqual([undefined, undefined, true, undefined]);

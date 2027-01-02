@@ -52,7 +52,8 @@ export interface Editing { kind: 'label' | 'comment' | 'note'; addr: Addr; value
 /** `stay`: the listing does not scroll to the address (a value picked in a graph, which would move away from the pointer) */
 export interface NavOptions { center?: boolean; listing?: boolean; noHistory?: boolean; keepSel?: boolean; fromSource?: boolean; end?: Addr; stay?: boolean }
 export type ToastKind = 'info' | 'ok' | 'warn' | 'err';
-export interface Toast { id: string; msg: string; kind: ToastKind }
+/** `of`: what it is about; a newer one about the same takes its place */
+export interface Toast { id: string; msg: string; kind: ToastKind; of?: string }
 /** what a toast said, kept for the run in the Messages tab: when it was said */
 export interface Message extends Toast { at: number }
 

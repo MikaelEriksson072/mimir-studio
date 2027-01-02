@@ -208,6 +208,7 @@ mimir-studio/
 │     ├─ store/tracker.ts, lib/tracker-*.ts   SidTracker: låten och dess steg, tangenterna, MIDI, det som vrids, inspelningen, den hållna låten, filerna, det som ritas (10.10)
 │     ├─ components/LibraryTracker.tsx, lib/tracker-library.ts   SidTracker i biblioteket: låtarna, instrumenten i sina mappar, hörda med ett tryck; markerade instrument till biblioteket (10.6)
 │     ├─ lib/mcp-tracker.ts        SidTrackers MCP-verktyg i fönstret: låten ändrad, spelad, mätt och dess filer (13.11)
+│     ├─ lib/mcp-paint.ts          Paints MCP-verktyg i fönstret: bilden ändrad, visad för användaren och dess filer (13.11)
 │     ├─ components/TabSound.tsx, lib/tab-keys.ts   flikens tecken att SidTracker spelar, med Stop, och tangenterna som är trackerns (och Paints) var fokus än står (10.10)
 │     ├─ components/paint/                Paint: fliken, rityta, verktyg, färger, lager, penslar, tidslinje, paletten, Adjust, effekterna, export (10.12)
 │     ├─ store/paint.ts, lib/paint-*.ts   Paint: bilden och dess steg, kommandona och tangenterna, pekaren, verktygen, det som flyter, det som syns, filerna, det som hålls (10.12)
@@ -243,6 +244,7 @@ mimir-studio/
 │  ├─ src/screen-doc.ts            skärmeditorn: en textskärm som dokument, verktygen, stegen, källkoden, en skärm i källan och i en debuggad maskin (10.9)
 │  ├─ src/tracker/                 SidTracker: låten, motorn, ljudet, 6510-spelaren, export och import av .sid, tagningarna, de färdiga ljuden (10.10)
 │  ├─ src/mcp-tracker.ts, mcp-tracker-form.ts   SidTrackers MCP-verktyg: vad en klient ber om blir en låt; noterna och instrumenten som text (13.11)
+│  ├─ src/mcp-paint.ts, mcp-paint-{draw,edit,look,form}.ts   Paints MCP-verktyg: vad en klient ber om blir en bild; bilden i ord, som PNG och som rader av pixlar (13.11)
 │  ├─ src/paint/                   Paint: dokumentet, C64:ans gränser cell för cell, verktygen, markeringen, penslarna, effekterna, paletterna, filerna, programmet som visar bilden (10.12)
 │  ├─ src/c64/raster-time.ts       skrivningar lagda på sina cykler, för program som går med strålen (10.12, 13.5w)
 │  ├─ src/c64/inflate.ts           det deflate packat, uppackat: Paints filer (10.12)
@@ -10924,11 +10926,12 @@ Att *Best fit* är det som gäller från början är valt här: inget av det man
 ritades* (`N`) och *som C64:an visar det* när som helst. Vilka färger som får plats väljs efter hur nära rutan blir (Oklab,
 samma mått som Convert picture).
 
-**Fönstret.** Överst menyerna, ångra, bildens namn och läge, regeln, hur många ställen som inte får plats, paletten, *Convert…*
-och *Export…*. Till vänster alla verktyg i två kolumner, var och ett ett tryck bort, med sin tangent i hörnet och de två
+**Fönstret.** Överst menyerna, ångra, bildens namn och läge, regeln, hur många ställen som inte får plats, paletten, *Convert…*,
+*Export…* och *MCP*. Till vänster alla verktyg i två kolumner, var och ett ett tryck bort, med sin tangent i hörnet och de två
 färgerna under sig. Över bilden en rad som bara har det valda verktygets inställningar. Under bilden raden med platsen,
 rasterraden, färgen och vad som visas, och under den tidslinjen. Till höger färgerna, rutan under pekaren, lagren och
-penslarna; varje del går att fälla ihop. `§` visar bilden ensam.
+penslarna; varje del går att fälla ihop. `§` visar bilden ensam. *MCP* öppnar AI-klientens terminal till höger om alltihop (13.11,
+*Paint*); är det för trångt för båda fälls kolumnen till höger ihop till en list, *Colours and layers*, som öppnar den.
 
 - **Bilden** ritas i hela bildpunkter av skärmen, så att C64:ans pixlar är lika stora, vid vilken skalning Windows än har.
   Hjulet går närmare och bort, mittknappen, mellanslag och handen flyttar. *Fit in the window* (`Home`) visar den så stor som
@@ -10987,7 +10990,7 @@ behöva tänkas på, och inget ska gå förlorat:
   verktyget väljs, runt det markerade eller allt i lagret. Urklipp går till och från andra program som PNG. Det som
   kopierats här känns igen på sina pixlar när det klistras in, och är då precis det som kopierades;
 - var ett drag får rita: överallt, bara på det ritade, bara där inget är, bara på den andra färgen; speglat i sidled, i höjdled
-  eller runt en mittpunkt; över kanterna, för mönster som läggs kant i kant; i den ena eller båda bilderna i interlace-lägena;
+  eller runt en mittpunkt; över kanterna, för mönster som läggs kant i kant, också former; i den ena eller båda bilderna i interlace-lägena;
 - två färger *mixade* i prickar (eller en i var bild), med en lista över vilka par som ser ut som en färg till.
 
 **Penslar** (`brush.ts`). En pensel är en bild eller flera (högst 64, 128 × 128 pixlar). Vilken av dem som sätts ned säger
@@ -11089,6 +11092,8 @@ inte går att visa på en C64 utan egen kod.
   listningen, och i Assemblerns fillista (10.7), där *Save* skriver filen i projektet igen. *Add to library* lägger bilden i
   biblioteket, varifrån *Insert block* har den. Graphics ger det minne den visar, också en C64:as som står i debuggern; dess
   *Add to library* gör nu detsamma.
+- En AI-klient ser, ritar, animerar och sparar bilder över MCP, och *MCP* i raden öppnar dess terminal bredvid bilden (13.11,
+  *Paint*).
 - Filer som släpps i fönstret: `.mpnt` öppnas i Paint från alla flikar; på Paints flik gör alla bilder det, och på tidslinjen
   blir de rutor.
 
@@ -11096,8 +11101,8 @@ inte går att visa på en C64 utan egen kod.
 mer än de 4 GB Node har, och fönstret byggdes inte (*JavaScript heap out of memory*). `electron.vite.config.ts` gör dem nu en i
 taget (`oneWorkerAtATime`), vilket är lika snabbt och tar hälften så mycket minne. Det gäller varje worker som läggs till.
 
-**Inte gjort**: ett Paint-projekt som egen projektsort (bilder läggs i ett Assembler-projekts mapp, eller var man vill),
-*undo* kvar efter en omstart, och ritning över MCP.
+**Inte gjort**: ett Paint-projekt som egen projektsort (bilder läggs i ett Assembler-projekts mapp, eller var man vill), och
+*undo* kvar efter en omstart.
 
 **Test:** core `paint.test.ts` (dokumentet, cellerna, reglerna, lägena), `paint-tools.test.ts` (verktygen, penslarna,
 effekterna, filerna), `paint-adjust.test.ts`, `paint-from.test.ts`, `paint-aids.test.ts`, `paint-kept.test.ts` (det som ska
@@ -11105,7 +11110,8 @@ vara som det var), `paint-show.test.ts` (programmen körda i Mimirs C64 och jäm
 `paint-show.integration.test.ts` (källan i Kick Assembler och 64tass, och programmen i VICE), `ultimate-palette.test.ts`;
 desktop `paint-store.test.ts` (stegen, det som är påbörjat), `paint-files.test.ts` (vad som sparas som vad),
 `paint-made.test.ts`, `openkind.test.ts`, `files.test.ts`; e2e `paint.spec.ts`, `paint-tools.spec.ts`,
-`paint-motion.spec.ts`, `paint-around.spec.ts`, `paint-edit.spec.ts` och `paint-hold.spec.ts`.
+`paint-motion.spec.ts`, `paint-around.spec.ts`, `paint-edit.spec.ts` och `paint-hold.spec.ts`. Verktygen över MCP och
+terminalen bredvid bilden har sina i 13.11.
 
 ## 11. Kick Assembler-generatorn
 
@@ -17890,8 +17896,9 @@ om steg 3: "`run_script`, och eventuellt `mimir mcp` på kommandoraden för anal
 verktyget: "ett JavaScript- eller Python-skript med hela skript-API:t", "Det körs i safe mode som standard och svarar
 med utskriften och listan över vad det skulle göra". Efter de tre stegen kom `library_add`, som lägger programmets
 musik och grafik i biblioteket (*Biblioteket* nedan, 2026-12-20), `script_blocks` och `script_block`, som läser
-och skriver Assemblerns skriptblock (*Skriptblock* nedan, 2026-12-21), och sex verktyg för SidTracker, som låter en
-klient göra instrument och komponera (*SidTracker* nedan, 2026-12-26).
+och skriver Assemblerns skriptblock (*Skriptblock* nedan, 2026-12-21), sex verktyg för SidTracker, som låter en
+klient göra instrument och komponera (*SidTracker* nedan, 2026-12-26), och sju för Paint, som låter den se, rita och animera
+bilder (*Paint* nedan, 2027-01-02).
 
 **Servern** (`electron/main/mcp.ts`, `McpService`). HTTP på `127.0.0.1`, port 6464 om inget annat ställs in,
 sökvägen `/mcp` ("streamable HTTP"). Protokollet är det officiella SDK:t `@modelcontextprotocol/server` 2.6
@@ -18280,8 +18287,8 @@ tjugo), bara i ett Assembler-projekt.
 
 **SidTracker: `tracker_song`, `tracker_sounds`, `tracker_edit`, `tracker_listen`, `tracker_play` och `tracker_file`**
 (tillagt 2026-12-26; användarens ord: "integrera SidTracker med mcp alla grundläggande funktioner. Inklusive skapa
-music och instrument."). Sex verktyg till (`packages/core/src/mcp-tracker.ts`: `MCP_TRACKER_TOOLS`, sist i
-`MCP_TOOLS`, som är tjugosex) arbetar på låten som är öppen i SidTracker (10.10). Låten hör inte till projektet, så
+music och instrument."). Sex verktyg till (`packages/core/src/mcp-tracker.ts`: `MCP_TRACKER_TOOLS`, i
+`MCP_TOOLS` före Paints) arbetar på låten som är öppen i SidTracker (10.10). Låten hör inte till projektet, så
 de fungerar med vilket projekt som helst öppet, också ett Assembler-projekt, och utan att fliken visas.
 - **`tracker_song` läser.** Utan argument: titeln, filen och om den är sparad, tempot, längden, vad som spelar,
   scenerna i ordning med rösternas mönster, mönstren, instrumenten och samplingarna. Med `scene`, `patterns` eller
@@ -18334,7 +18341,7 @@ de fungerar med vilket projekt som helst öppet, också ett Assembler-projekt, o
   allt eller inget; `tracker_listen` (användaren bad inte om det, men utan det vet en klient inte att en röst är tyst);
   att uppspelning inte frågas om; att klienten aldrig anger en sökväg; att fliken visas efteråt men inte framför
   terminalen; gränserna (64 instrument och 64 mönster i ett anrop); att `mimir mcp` inte har verktygen.
-- **Tester.** `packages/core/test/mcp-tracker.test.ts` (27: verktygen sist bland de tjugosex; noterna lästa, skrivna
+- **Tester.** `packages/core/test/mcp-tracker.test.ts` (27: verktygen på sin plats; noterna lästa, skrivna
   och lästa igen på slumpade mönster, och allt som är fel i dem med var det står; varje färdigt instrument och slumpade
   andra tillbaka som sig själva; ett mönsters rörelser kvar när noterna ändras; ett helt stycke i ett anrop, tempot, två
   SID:ar, samplingarna, ordningen, det som tas bort; 200 slumpade anrop som alltid lämnar en låt i ordning; mätningen av
@@ -18345,12 +18352,90 @@ de fungerar med vilket projekt som helst öppet, också ett Assembler-projekt, o
   som spelas in får vara i fred; *Read only* vägrar men läser och mäter). Räkningen av verktyg är ändrad i de andra
   MCP-testen. Inte provat: ett anrop från den riktiga Claude Code, och ingen har lyssnat på det en klient gjort.
 
+**Paint: `paint_picture`, `paint_look`, `paint_kit`, `paint_draw`, `paint_edit`, `paint_play` och `paint_file`**
+(tillagt 2027-01-02; användarens ord: "inför full mcp support till paint"). Sju verktyg till
+(`packages/core/src/mcp-paint.ts`: `MCP_PAINT_TOOLS`, sist i `MCP_TOOLS`, som är trettiotre) arbetar på bilden som är öppen
+i Paint (10.12). Den hör inte till projektet, så de fungerar med vilket projekt som helst öppet och utan att fliken visas.
+- **`paint_picture` läser** bilden i ord: läget och storleken, filen och om den är sparad, bakgrunden, bordern och de delade
+  färgerna, lagren med vad vart och ett har, rutorna och klippen, vad användaren har markerat och var det är fler färger än en
+  C64 visar. Med `layer`: det lagret ruta för ruta.
+- **`paint_look` visar** bilden som en PNG, förstorad: som C64:an visar den eller som den ritades, hel eller en del av den, ett
+  lager för sig, med bordern, med rutnät och pixlarnas nummer i kanten (`grid`), och flera bildrutor som ett ark med numret över
+  var och en. `pixels` ger pixlarna som text, i rader som `paint_draw` tar; `cell` säger vilka färger en ruta har och har plats
+  för; `data` ger sprites och tecken som `.byte`-rader.
+- **`paint_kit`**: allt `paint_draw` och `paint_edit` kan göra steg för steg, lägena, penslarna (Mimirs och användarens),
+  mönstren, effekterna, typsnitten, paletterna, färgerna med sina nyanser från mörkt till ljust, och råd om hur en bra bild
+  görs inom C64:ans gränser.
+- **`paint_draw` ritar**: en lista av steg med Paints egna verktyg (`mcp-paint-draw.ts`, `PNT_DRAWS`). `pixels` är rader av text
+  med ett tecken per pixel, det bästa för sprites och tecken; `rect`, `ellipse`, `polygon`, `path` (som i SVG), `star`, `arrow`
+  och `line` är former; `flood`, `gradient`, `text`, `brush`, `stamp`, `spray`, `shade`, `smear`, `recolor`, `clear` och `piece`
+  (en bit flyttad eller kopierad) är verktygen; och `picture` lägger in en hel SVG eller en bildfil genom Convert pictures
+  motor. Varje steg kan säga lager, bildrutor, en del av bilden, vad det får rita på, spegling, varv runt en punkt, över
+  kanterna och hur mycket längre fram det ritas i varje ruta; det som är lika för alla steg sägs en gång.
+  - *Platser* är skärmens pixlar från bildens övre vänstra hörn, i bordern negativa eller större än skärmen. Med `origin` räknas de i
+    stället i lagrets egna pixlar: från lagrets hörn, eller från en sprite, ett tecken eller en ruta, och då ritas inget utanför den.
+  - *Färger* är numret, namnet eller två i prickar: `6+14`, `6+14:30` (trettio procent av den andra).
+  - `rule` är Paints regel för fulla rutor (10.12), *Best fit* när den inte sägs.
+- **`paint_edit` ändrar allt annat** (`mcp-paint-edit.ts`, `PNT_EDITS`): bildens namn, bakgrund, border och delade färger, läget,
+  storleken, paletten, lagren, bildrutorna och deras tider, klippen, effekterna, flyttningen över rutorna, det som inte får plats
+  rättat (`fix`: närmaste färg, prickar, sprites ovanpå, en annan bakgrund eller andra delade färger), *Adjust and dither*, och
+  egna penslar. Med bara `undo: true` tas klientens egen senaste ändring tillbaka, så länge inget gjorts efter den.
+- **`paint_play`** spelar animationen eller ett klipp för användaren, stoppar den, eller går till en ruta, ett lager eller en del
+  av bilden, som markeras.
+- **`paint_file`**: `new`, `open` (ur biblioteket, ur programmet som är öppet, ur Assembler-projektets filer, eller en fil
+  användaren väljer), `frames` (filer som blir bildrutor), `save`, `save_as`, `export` (allt rutan *Export* gör), `library`,
+  `vice`, `ultimate` och `palette`.
+- **Ett anrop är allt eller inget, och ett steg i Undo** (*MCP: 4 changes by …*). Är något fel görs inget, och svaret räknar upp
+  allt som är fel, med vilket steg det är i; är det ett steg som gör lager, rutor eller klipp sägs det att felen efter det kan komma
+  av det. Svaret på en ändring har bilden efteråt, så att klienten ser vad den gjort, och säger hur stor en text blev (C64:ans egna
+  bokstäver är dubbelt så breda i multicolour) och hur stor rutan är som något ritades i. En egen pensel eller palett läggs till
+  användarens, och är det enda som inte hör till steget.
+- **Var filer hamnar är användarens sak**, som för SidTracker: i Windows dialog, utom för `save` till bildens egen fil. Ett undantag:
+  är ett Assembler-projekt öppet får `export` säga en fil i dess mapp (`file: "gfx/title.kla"`), med sortens egen ändelse, aldrig i
+  `.git`, och över en fil som finns bara med `replace: true`. En osparad bild släpps aldrig utan Paints egen fråga (*Save the
+  picture first?*), vad inställningen än säger.
+- **Det användaren håller på med rörs inte.** Mitt i ett drag väntar anropet tills pekaren släpps, och båda finns sedan i bilden. Står
+  *Adjust and dither*, en effekt eller en flyttning öppen, eller Paints fråga, görs inget, och klienten får veta vad den ska be
+  användaren om. Det som flyter läggs ned först, som inför varje annat kommando. Anrop som kommer samtidigt görs ett i taget.
+- **Rättigheten.** `paint_draw`, `paint_edit` och `paint_file` ändrar (`write`): vägras med *Read only*, frågas om med *Ask before
+  each change*, görs direkt med *Change without asking*. `paint_play` (`act`) vägras bara med *Read only*. Dialogen
+  (`McpApprovePaint` i `Mcp.tsx`, `McpAsk.paint`) visar bilden **som den är och som den skulle bli**, sida vid sida: är det en liten
+  del som ändras den delen större, och ändras flera rutor spelas de (högst 24). Under dem står stegen i ord, skälet och det som är
+  värt att veta. Ändrade användaren bilden medan frågan var uppe görs inget; utan fråga räknas ändringen om på bilden som den är nu.
+  `vice` frågas inte om (som `build_run`); `ultimate`, `library` och en palett till C64 Ultimate gör det.
+- **I fönstret** (`apps/desktop/src/lib/mcp-paint.ts`, laddad med första anropet; `mcpInPaint` i `App.tsx`): typsnitten, bildfilerna och det
+  som tar tid görs med Paints egna delar och arbetstråd. Fliken visas när användaren svarat ja, och utan fråga en gång per bild: en
+  klient som ritar gör det i många anrop, och användaren ska kunna vara någon annanstans. Notiserna om ändringarna ersätter
+  varandra (`toast` med `of`), så att det står en i hörnet. Med startskärmen uppe säger svaret att användaren kan välja Paint där.
+- **Terminalen bredvid bilden.** *MCP* i Paints rad öppnar MCP-flikens terminal till höger (`PntMcp.tsx`, `lib/paint-mcp.ts`), också ett
+  kommando i paletten. Det som skrivs där är terminalens: inga verktyg byts. Kanten går att dra. Är det för trångt fälls kolumnen med
+  färger och lager ihop till en smal list som öppnar den, och notiserna står bredvid terminalen, inte över raden man skriver på.
+- **Gränser** (`MCP_PAINT_LIMITS`): 200 steg i ett anrop och 6 000 lager och rutor sammanlagt att rita i; 400 rader i `pixels`;
+  900 000 tecken för en bild som skickas med; 48 rutor i ett ark; 1 200 pixlar på en sida av bilden i ett svar, och högst 2 400 när
+  klienten säger skalan; 40 000 pixlar som text.
+- **Mina val, inte användarens ord:** att "full" är allt i Paint utom det som är användarens egen hand: inte trycket från en penna,
+  och inte att ta bort användarens penslar och paletter; sju verktyg och deras namn; att klienten skriver bilder som pixlar i text,
+  former och SVG; allt eller inget; att svaret har bilden; bilderna före och efter i dialogen; att bara den egna senaste ändringen
+  går att ta tillbaka; att en fil i ett Assembler-projekt är det enda ställe en klient får namnge; att fliken visas en gång per bild
+  utan fråga; terminalen bredvid bilden; gränserna; att `mimir mcp` inte har verktygen.
+- **Rättat på vägen:** *Over the edges* gällde inte former, fast manualen sa det: en rektangel som drogs ut över kanten kom inte in på
+  andra sidan (`roomy` i `paint/tools.ts`, som verktygen för hand och över MCP nu delar).
+- **Tester.** `packages/core/test/mcp-paint-draw.test.ts` (31: varje steg mot pixlarna det ska ge, platserna, färgerna, prickarna, det som
+  begränsar, speglat, varv, över kanterna, rutorna, reglerna, allt som är fel sagt på en gång, och 200 slumpade anrop som aldrig kraschar
+  eller skriver i det som var), `mcp-paint-edit.test.ts` (21: lagren, rutorna, klippen, effekterna, läget, paletten, rättningen, penslarna)
+  och `mcp-paint.test.ts` (23: verktygen sist, scheman mot stegen, läsningen, PNG:n läst pixel för pixel, arken, filerna).
+  `e2e/mcp-paint.spec.ts` (5, den byggda appen och den officiella klienten: läst utan att fliken visats; nekad med Esc, gjord med
+  **Apply**, ångrad och gjord om; klientens egen *undo* och dess nej efter användarens drag; lager, rutor och klipp; spelad och stoppad;
+  sparad, exporterad, lagd i biblioteket; en ny bild där Paint frågar; *Change* och *Read only*; ett anrop mitt i ett drag; fem på en gång;
+  *Adjust* öppen; grafik ur programmet; i ett Assembler-projekt en fil öppnad, ritad i och sparad, och en exporterad i mappen; från
+  startskärmen) och `e2e/mcp-tab.spec.ts` (terminalen bredvid bilden). Inte provat: ett anrop från den riktiga Claude Code.
+
 **MCP-fliken: en AI-klient i en terminal** (tillagd 2026-12-19; användarens ord: "lägg till en mcp tab på både
 re-assembler och assembler. Det skall vara ett terminal fönster, I settings skall användaren kunna sätta vilken llm
 client som skall användas och då starta med rätt klient, claude skall vara standard. Om du inte vet hur man starta
 upp dom andra, låt användaren då skriva in i settings hur det skall starta upp."). Fliken **MCP** finns i
 återassemblerarens bottenpanel (efter de andra, `BottomTab` `'mcp'`) och i Assemblerns utdata (`AsmOutTab` `'mcp'`,
-sist); i SidTracker öppnar *MCP* i raden samma terminal bredvid låten (10.10, 2026-12-26). Den är en terminal i fönstret (`components/McpTerminal.tsx`, `lib/terminal.ts`: xterm.js 6 med
+sist); i SidTracker öppnar *MCP* i raden samma terminal bredvid låten (10.10, 2026-12-26), och i Paint bredvid bilden (10.12, 2027-01-02). Den är en terminal i fönstret (`components/McpTerminal.tsx`, `lib/terminal.ts`: xterm.js 6 med
 `@xterm/addon-fit`) med den AI-klient Settings säger, startad i projektets mapp och redan kopplad till Mimirs
 MCP-server.
 - **Terminalen** (`electron/main/pty.ts`, `PtyService`): ett skal i en pseudoterminal (`node-pty` 1.1, ConPTY på
@@ -18395,7 +18480,7 @@ MCP-server.
   installationskommandot i terminalen och kör det; **Another client…**), inställningarna har ändrats sedan start,
   servern har slagits på eller av sedan dess, nyckeln har bytts (klienten avvisas tills den startas om), eller
   projektet som är öppet är ett annat än mappen den kör i. Terminalen är en för hela fönstret: den flyttas mellan
-  de två flikarna och SidTracker och kör vidare när fliken inte visas (en annan flik, ett annat projekt). Där den kommer
+  de två flikarna, SidTracker och Paint och kör vidare när fliken inte visas (en annan flik, ett annat projekt). Där den kommer
   visar den sina sista rader, och den får platsens storlek först när webbläsaren har sagt att den syns (`watchSight`,
   rättat 2027-01-01, användarens ord: "Rätta terminalen"): xterm håller sin ritning tills dess, och fick den storleken
   innan rullade den efter sin gamla höjd. Flyttad från SidTracker till den lägre panelen under listningen kunde den då
@@ -18423,14 +18508,14 @@ registrets `PATH` efter appens utan dubbletter, inloggningsskalet utanför Windo
 `.ps1`, `reg.exe`:s svar med variablerna satta).
 `apps/desktop/test/pty.test.ts` (5: fyra med en låtsad pty: filerna och kommandoraden, nyckeln aldrig på raden,
 servern av, en ny start som avslutar den förra, ägaren, utdata samlad, slut; och en med den riktiga `node-pty` och
-PowerShell). `e2e/mcp-tab.spec.ts` (4, den byggda appen: i återassembleraren servern av, **Switch the server on and
+PowerShell). `e2e/mcp-tab.spec.ts` (5, den byggda appen: i återassembleraren servern av, **Switch the server on and
 start Other**, ett eget kommando som anropar `project_overview` med `MIMIR_MCP_KEY` och får 200, nyckeln inte
 synlig, anropet i aktivitetslistan, skrivet i terminalen, F1 öppnar inte kommandopaletten, en annan flik och
 tillbaka med texten kvar, Stop och Restart, ändrade inställningar och Restart; i ett Assembler-projekt fliken i
 utdata som startar i projektets mapp, svaret och skrivet; i SidTracker *MCP* i raden, klienten som startar bredvid
 låten, skrivet utan att en not kommer till, en ändring som godkänns och ses bredvid, tangenterna som är terminalens
 efter Mimirs och trackerns frågor, kanten, samma terminal i bottenpanelen och tillbaka, listorna som fälls in i ett
-mindre fönster, stängd med *Space* som spelar; flyttad till en lägre plats de sista raderna och hjulet till de första
+mindre fönster, stängd med *Space* som spelar; i Paint detsamma bredvid bilden; flyttad till en lägre plats de sista raderna och hjulet till de första
 och tillbaka, med en webbläsare som alltid är sen att säga att terminalen syns). Provat för hand med den riktiga Claude Code 2.1.353 i
 den byggda appen: fliken startade den med `--mcp-config`, och `/mcp` visade `mimir` med 17 verktyg.
 
@@ -18603,6 +18688,8 @@ läsas. Ett fel stannar tills det stängs med sitt kryss (*Dismiss the message*)
 Toasterna tar inga andra klick: det under dem går att klicka på. Allt som toasterna sagt under körningen (de senaste 200)
 finns i bottenpanelens flik **Messages**, det nyaste först med tiden, och *Clear* tömmer den. Statusraden visar hur
 många meddelanden det är (fetstilt med en felikon när ett fel finns bland dem), och ett klick öppnar fliken.
+Säger ett meddelande vad det handlar om (`of`) tar det platsen för det förra om samma sak, så att det som kommer ofta (en
+AI-klient som ritar, 13.11) inte staplas.
 
 **Statusraden gör det den visar:** antalet filer visar *Files* i Explorer, markörens adress öppnar *Go to*, antalet
 meddelanden fliken Messages, analystiden fliken Analysis log, verifieringsstatusen kör Verify (som F7) och *Kick

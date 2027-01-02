@@ -213,32 +213,41 @@ function screenCode(ch: string, low: boolean): number | null {
   if (c === 91) return 27; if (c === 163) return 28; if (c === 93) return 29; if (c === 94) return 30; if (c === 95) return low ? 100 : 100;
   return c >= 32 && c <= 63 ? c : null;
 }
-let asked = 0;
-/** the text as a piece of picture, its corner at (x, y): each of its letters' pixels one of the layer's */
-async function textPiece(st: PaintState, text: string, x: number, y: number, right: boolean): Promise<Piece | null | { problem: string }> {
-  const g = gridNow(st), lines = text.split('\n'), ink = inkOf(st, right), two = fieldsOf(st.doc) === 2, colour = inkAt(ink, two), low = st.font === 'c64low';
-  let w = 0, h = 0, on: (px: number, py: number) => boolean;
-  if (st.font === 'c64' || low) {
+/** A text's letters, each of their pixels one of a layer's (pw × ph of the screen's): which of w × h are letters. null: there are
+ *  none, or more than a picture has room for. */
+export async function textMask(t: { text: string; font: string; size: number; bold: boolean }, g: Pick<Grid, 'pw' | 'ph'>): Promise<{ w: number; h: number; on: Uint8Array } | null | { problem: string }> {
+  const lines = t.text.split('\n'), low = t.font === 'c64low';
+  let w = 0, h = 0, at: (px: number, py: number) => boolean;
+  if (t.font === 'c64' || low) {
     const rom = await charRom();
     if (!rom?.found || !rom.bytes) return { problem: 'The C64’s letters are read from VICE’s character ROM: say where VICE is in Settings → Toolchain, or choose another font' };
-    const k = Math.max(1, Math.round(st.textSize / 8)), bytes = rom.bytes, codes = lines.map(l => [...l].map(c => screenCode(c, low) ?? 63));
+    const k = Math.max(1, Math.round(t.size / 8)), bytes = rom.bytes, codes = lines.map(l => [...l].map(c => screenCode(c, low) ?? 63));
     w = Math.max(0, ...codes.map(l => l.length)) * 8 * k; h = codes.length * 8 * k;
-    on = (px, py) => { const row = codes[Math.floor(py / (8 * k))], c = row?.[Math.floor(px / (8 * k))]; return c != null && ((bytes[(low ? 2048 : 0) + c * 8 + (Math.floor(py / k) & 7)] >> (7 - (Math.floor(px / k) & 7))) & 1) === 1; };
+    at = (px, py) => { const row = codes[Math.floor(py / (8 * k))], c = row?.[Math.floor(px / (8 * k))]; return c != null && ((bytes[(low ? 2048 : 0) + c * 8 + (Math.floor(py / k) & 7)] >> (7 - (Math.floor(px / k) & 7))) & 1) === 1; };
   } else {
-    const font = `${st.textBold ? 'bold ' : ''}${st.textSize}px ${FONTS.find(f => f.value === st.font)?.css ?? `"${st.font}"`}, sans-serif`;
+    const font = `${t.bold ? 'bold ' : ''}${t.size}px ${FONTS.find(f => f.value === t.font)?.css ?? `"${t.font}"`}, sans-serif`;
     try { await document.fonts.load(font); } catch { /* (a font of the computer's own is there already) */ }
-    const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true })!, high = Math.ceil(st.textSize * 1.3);
+    const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true })!, high = Math.ceil(t.size * 1.3);
     ctx.font = font;
     const width = Math.ceil(Math.max(1, ...lines.map(l => ctx.measureText(l).width))) + 4;
     w = c.width = Math.max(1, Math.ceil(width / g.pw)); h = c.height = Math.max(1, Math.ceil((high * lines.length) / g.ph));
     ctx.font = font; ctx.textBaseline = 'alphabetic'; ctx.scale(1 / g.pw, 1 / g.ph); ctx.fillStyle = '#fff';
-    lines.forEach((l, i) => ctx.fillText(l, 1, i * high + st.textSize));
+    lines.forEach((l, i) => ctx.fillText(l, 1, i * high + t.size));
     const d = ctx.getImageData(0, 0, w, h).data;
-    on = (px, py) => d[(py * w + px) * 4 + 3] > 127;
+    at = (px, py) => d[(py * w + px) * 4 + 3] > 127;
   }
   if (!w || !h || w * h > 800 * 800) return null;
-  const px = new Uint8Array(w * h).fill(NONE), px2 = two ? new Uint8Array(w * h).fill(NONE) : null, on8 = (v: number) => (textInCells(st) ? Math.floor(v / 8) * 8 : v), at = [Math.floor((on8(x) - g.x) / g.pw), Math.floor((on8(y) - g.y) / g.ph)];
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (on(i, j)) { px[j * w + i] = colour(i + at[0], j + at[1], 0); if (px2) px2[j * w + i] = colour(i + at[0], j + at[1], 1); }
+  const on = new Uint8Array(w * h);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) if (at(x, y)) on[i] = 1;
+  return { w, h, on };
+}
+let asked = 0;
+/** the text as a piece of picture, its corner at (x, y), in the colours that are drawn with */
+async function textPiece(st: PaintState, text: string, x: number, y: number, right: boolean): Promise<Piece | null | { problem: string }> {
+  const g = gridNow(st), two = fieldsOf(st.doc) === 2, colour = inkAt(inkOf(st, right), two), m = await textMask({ text, font: st.font, size: st.textSize, bold: st.textBold }, g);
+  if (!m || 'problem' in m) return m;
+  const { w, h, on } = m, px = new Uint8Array(w * h).fill(NONE), px2 = two ? new Uint8Array(w * h).fill(NONE) : null, on8 = (v: number) => (textInCells(st) ? Math.floor(v / 8) * 8 : v), at = [Math.floor((on8(x) - g.x) / g.pw), Math.floor((on8(y) - g.y) / g.ph)];
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (on[j * w + i]) { px[j * w + i] = colour(i + at[0], j + at[1], 0); if (px2) px2[j * w + i] = colour(i + at[0], j + at[1], 1); }
   return { g: { w, h, pw: g.pw, ph: g.ph, x: at[0] * g.pw + g.x, y: at[1] * g.ph + g.y }, px, ...(px2 ? { px2 } : {}) };
 }
 /** the text that is typed: it is put down where it lies as soon as anything else is done, and Undo leaves it */

@@ -3,20 +3,25 @@
  * changes is seen as it is changed: the picture is only looked at meanwhile, moved and brought closer as always. */
 import React, { useEffect, useRef, type ReactNode } from 'react';
 import { Icon, type IconName } from '../../lib/icons';
+import { inTerminal } from '../../lib/paint-mcp';
 import { inField, pntDock, pntKeys } from '../../lib/paint-ui';
+import { focusTerminal } from '../../lib/terminal';
 import { cx } from '../../lib/util';
 import { Modal } from '../Modal';
 
 const STOPS = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]';
 /** `onDone`: what Enter does in a field or on nothing, with what was typed in the field */
 export function PntDialog({ title, onClose, onDone, className, children }: { title: string; onClose: () => void; onDone?: () => void; className?: string; children: ReactNode }) {
-  const box = useRef<HTMLDivElement>(null), close = useRef(onClose), done = useRef(onDone);
+  const box = useRef<HTMLDivElement>(null), close = useRef(onClose), done = useRef(onDone), typing = useRef<boolean | null>(null);
   close.current = onClose; done.current = onDone;
+  // (opened while the MCP terminal had the keys, by what the client in it asked for: they are its again afterwards)
+  typing.current ??= inTerminal();
   const modal = (): HTMLElement | null => box.current?.querySelector<HTMLElement>('.modal') ?? null;
   useEffect(() => {
     const m = modal();
     if (m && !m.contains(document.activeElement)) { m.tabIndex = -1; (m.querySelector<HTMLElement>('[data-first]') ?? m.querySelector<HTMLElement>('.btn.primary:not(:disabled)') ?? m).focus({ preventScroll: true }); }
-    return () => { const a = document.activeElement; if (!a || a === document.body || !a.isConnected) pntKeys(); else setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) pntKeys(); }); };
+    const back = (): void => { if (typing.current) focusTerminal(); else pntKeys(); };
+    return () => { const a = document.activeElement; if (!a || a === document.body || !a.isConnected) back(); else setTimeout(() => { if (!document.activeElement || document.activeElement === document.body) back(); }); };
   }, []);
   // (a button that was pressed and is off now leaves the keys on nothing: they are the dialog's all the same)
   useEffect(() => {

@@ -42,7 +42,7 @@ export function cellReport(d: PaintDoc, f: number, id: string | null, x: number,
     const mine = got[own] > 0 && !(k.mc && (own === m1 || own === m2)), set = k.mc ? [m1, m2, own] : [own], lost = bitsOf(got.reduce((m, v, i) => (v ? m | (1 << i) : m), 0)).filter(v => !set.includes(v));
     return {
       what: `Sprite ${n + 1}`, x: g.x + col * cw * g.pw, y: g.y + row * 21 * g.ph, w: cw * g.pw, h: 21 * g.ph,
-      slots: [...(k.mc ? [{ where: '$d025, all sprites\'', colour: m1, pixels: got[m1], shared: true }, { where: '$d026, all sprites\'', colour: m2, pixels: got[m2], shared: true }] : []), ...(mine ? [{ where: 'its own', colour: own, pixels: got[own], shared: false }] : [])],
+      slots: [...(k.mc ? ['$d025', '$d026'].map((r, i) => ({ where: `${r}, ${k.pairs ? 'this layer\'s' : 'all sprites\''}`, colour: [m1, m2][i], pixels: got[[m1, m2][i]], shared: true })) : []), ...(mine ? [{ where: 'its own', colour: own, pixels: got[own], shared: false }] : [])],
       lost: lost.map(v => ({ colour: v, as: set.reduce((a, b) => (D[v * 16 + b] < D[v * 16 + a] ? b : a)), pixels: got[v] })), free: mine || lost.length ? 0 : 1, note: '', info: '',
     };
   }

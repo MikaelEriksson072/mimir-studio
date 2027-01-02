@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { live, settlePaint } from '../store/paint';
 import type { ContextMenuState, MenuItem, ToastKind } from './types';
 
-export const pntUi: { toast: (msg: string, kind?: ToastKind) => void; menu: (x: number, y: number, items: MenuItem[], of?: Pick<ContextMenuState, 'owner' | 'side'>) => void; noMenu: () => void;
+export const pntUi: { toast: (msg: string, kind?: ToastKind, of?: string) => void; menu: (x: number, y: number, items: MenuItem[], of?: Pick<ContextMenuState, 'owner' | 'side'>) => void; noMenu: () => void;
   /** the manual's part about Paint, in its tab */
   manual?: () => void;
   /** Convert picture opened on pictures of this computer (null: they are picked), and what it makes put in Paint (paint-convert.ts) */

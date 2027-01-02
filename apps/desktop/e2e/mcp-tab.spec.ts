@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { expect, test } from './fixtures';
-import { stubDialogs, waitForListing } from './helpers';
+import { stubDialogs, toast, waitForListing } from './helpers';
 
 const freePort = () => new Promise<number>((done, fail) => {
   const s = createServer();
@@ -246,6 +246,115 @@ test('MCP tab: SidTracker has the same terminal beside the song, where one talks
     await page.keyboard.press('Space');
     await expect(bar.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
     await page.keyboard.press('Space');
+  });
+});
+
+test('MCP tab: Paint has the same terminal beside the picture, where one talks to the client and sees what it draws', async ({ app, page }) => {
+  test.setTimeout(120_000);
+  await waitForListing(page);
+  await setUp(page, await freePort(), { on: true });
+  await page.getByRole('tab', { name: 'Paint', exact: true }).click();
+  const bar = page.getByRole('toolbar', { name: 'Paint', exact: true }), button = bar.getByRole('button', { name: 'MCP', exact: true }), tool = (name: string) => page.getByRole('radiogroup', { name: 'Tool', exact: true }).getByRole('radio', { name, exact: true });
+  const tab = page.getByRole('region', { name: 'MCP terminal' }), screen = terminalOf(tab), side = page.getByRole('complementary', { name: 'Colours and layers' }), ask = page.getByRole('alertdialog', { name: 'An AI client asks to change the picture in Paint' });
+  const typed = async (a: string, b: string) => { await page.keyboard.type(`Write-Output ("${a}" + "${b}")`); await page.keyboard.press('Enter'); await expect(screen).toContainText(a + b); };
+
+  await test.step('MCP in the bar opens it at the right, and starts the client; all of Paint is there beside it', async () => {
+    await expect(button).toHaveAttribute('aria-pressed', 'false');
+    await expect(tab).toHaveCount(0);
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    await expect(screen).toContainText('ANSWER 200 True', { timeout: 30_000 });
+    const [t, s, p] = [(await tab.boundingBox())!, (await side.boundingBox())!, (await page.locator('.pnt-stage').boundingBox())!];
+    expect([t.x >= s.x + s.width, s.x >= p.x + p.width, t.width > 370, p.width > 400]).toEqual([true, true, true, true]);
+    await shot(page, 'mcp-tab-paint');
+  });
+
+  await test.step('what is typed in it is the terminal\'s: no tool is taken, nothing opens and nothing is drawn', async () => {
+    await typeIn(tab).click();
+    await typed('beg', '-typed');
+    for (const k of ['F1', 'Control+Shift+E', 'Alt', 'Escape']) await page.keyboard.press(k);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(tool('Brush')).toBeChecked();
+    await expect(bar.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+  });
+
+  await test.step('a change of the client\'s is seen beside it, and the terminal has the keys again once it is answered', async () => {
+    const s = await page.evaluate(() => (window as unknown as { kr: { mcpStatus(): Promise<{ url: string; token: string }> } }).kr.mcpStatus());
+    const client = new Client({ name: 'tab-client', version: '1.0' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+    await client.connect(new StreamableHTTPClientTransport(new URL(s.url), { requestInit: { headers: { Authorization: `Bearer ${s.token}` } } }));
+    const asked = client.callTool({ name: 'paint_draw', arguments: { steps: [{ do: 'ellipse', cx: 160, cy: 100, r: 60, fill: 7 }] } });
+    await ask.getByRole('button', { name: 'Apply' }).click();
+    expect((await asked).isError ?? false).toBe(false);
+    await expect(bar.getByRole('button', { name: 'Undo', exact: true })).toHaveAttribute('title', 'Undo: MCP: 1 change by tab-client 1.0 (Ctrl+Z)');
+    // (what Mimir says of it is not said over the line that is typed in)
+    const note = (await toast(page, /^tab-client 1\.0 made 1 change to the picture in Paint over MCP/).boundingBox())!;
+    expect(note.x + note.width).toBeLessThan((await tab.boundingBox())!.x);
+    await shot(page, 'mcp-tab-paint-drawn');
+    await typed('next', '-words');
+    // (a picture that is not saved: Paint asks, and gives the keys back to where they were too)
+    const fresh = client.callTool({ name: 'paint_file', arguments: { do: 'new' } });
+    await page.getByRole('dialog', { name: 'Save the picture first?' }).getByRole('button', { name: 'Cancel', exact: true }).click();
+    expect((await fresh).isError).toBe(true);
+    await typed('and', '-more');
+    await client.close();
+  });
+
+  await test.step('it is drawn wider by its edge, and as it was with a double-click', async () => {
+    const edge = page.getByRole('separator', { name: 'The width of the MCP terminal' }), was = (await tab.boundingBox())!.width, at = (await edge.boundingBox())!;
+    await page.mouse.move(at.x + 1, at.y + 200);
+    await page.mouse.down();
+    await page.mouse.move(at.x - 59, at.y + 200, { steps: 4 });
+    await page.mouse.up();
+    await expect.poll(async () => Math.round((await tab.boundingBox())!.width - was)).toBe(60);
+    await edge.dblclick();
+    await expect.poll(async () => Math.round((await tab.boundingBox())!.width - was)).toBe(0);
+  });
+
+  await test.step('in a smaller window the colours and layers are folded while it is open, until they are asked for', async () => {
+    const size = (w: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setSize(w, 920), w), strip = page.getByRole('button', { name: 'Colours and layers' });
+    await expect(strip).toHaveCount(0);
+    await size(1000);
+    await expect(strip).toHaveAttribute('aria-expanded', 'false');
+    await expect(side).toHaveCount(0);
+    await shot(page, 'mcp-tab-paint-narrow');
+    await strip.click();
+    await expect(side).toBeVisible();
+    await expect(strip).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => (await page.locator('.pnt-stage').boundingBox())!.width).toBeGreaterThan(230);
+    await strip.click();
+    await expect(side).toHaveCount(0);
+    await expect.poll(async () => (await page.locator('.pnt-stage').boundingBox())!.width).toBeGreaterThan(400);
+    // (and in the smallest window the row over the picture has room for all its buttons)
+    await size(760);
+    await expect(bar.getByRole('button', { name: 'Paint\'s keys' })).toBeInViewport({ ratio: 1 });
+    await expect(tab).toBeInViewport({ ratio: 1 });
+    await size(1000);
+    // (closed, they are there)
+    await button.click();
+    await expect(side).toBeVisible();
+    await expect(strip).toHaveCount(0);
+    await size(1480);
+    await button.click();
+    await expect(screen).toContainText('and-more');
+  });
+
+  await test.step('it goes on in the panel under the listing, and is there again in Paint; closed, Paint has the keys', async () => {
+    await page.getByRole('tab', { name: 'Listing', exact: true }).click();
+    await page.getByRole('region', { name: 'Panels' }).getByRole('tab', { name: 'MCP', exact: true }).click();
+    await expect(screen).toContainText('and-more');
+    await page.getByRole('tab', { name: 'Paint', exact: true }).click();
+    await expect(tab).toHaveCount(1);
+    await expect(screen).toContainText('and-more');
+    await button.click();
+    await expect(tab).toHaveCount(0);
+    await page.keyboard.press('e');
+    await expect(tool('Eraser')).toBeChecked();
+    // (and from the command palette it is opened too)
+    await page.keyboard.press('Control+Shift+P');
+    await page.keyboard.type('terminal beside the picture');
+    await page.keyboard.press('Enter');
+    await expect(tab).toHaveCount(1);
+    await typed('from', '-palette');
   });
 });
 

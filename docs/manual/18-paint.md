@@ -55,7 +55,7 @@ callouts:
 
 1. **The tab** — the picture stays as it is when you look at another tab.
 2. **The bar** — the menus, undo, the picture's name and mode, what happens when a cell is full, the palette,
-   **Convert…** and **Export…**.
+   **Convert…**, **Export…** and [**MCP**](#the-ai-client-beside-the-picture).
 3. **The tools** — each has its key in its corner. Under them are the two colours you draw with.
 4. **How the tool is set** — only what the chosen tool has.
 5. **The picture** — as the C64 shows it, or as you drew it (`N`).
@@ -478,6 +478,35 @@ sprites or several frames.
 | [The Graphics tab](05-graphics-memory-library.md) | Select something, then **Open in Paint**. |
 | [The listing](03-listing.md) | Right-click the header of a sprite, charset or bitmap block: **Open in Paint (a copy, to draw on)**. The program is not changed. |
 | [The Assembler](10-assembler.md) | Right-click a picture among the files: **Open in Paint**. **Save** writes it there again. |
+
+## The AI client beside the picture
+
+An AI client can look at your picture, draw in it and animate it. Click **MCP** at the end of the bar. A terminal opens at the
+right with the AI client chosen in Settings: Claude Code, as Mimir comes. Write to it as in a chat, "Draw a lighthouse on the
+cliff", and see what it makes in the picture beside it. Click **MCP** again to close the terminal.
+
+<!-- shot: paint-mcp
+setup: as paint-window, then MCP in the bar, with the server off as Mimir comes
+area: the whole window
+callouts:
+1. MCP in the bar
+2. what runs in the terminal
+3. switch the server on and start the client
+4. the edge between Paint and the terminal
+-->
+![Paint with the MCP terminal open beside the sunset, before the server is switched on](images/paint-mcp.png)
+
+1. **MCP** — opens and closes the terminal.
+2. What runs in it: the client, and *connected to Mimir* when it has Mimir's tools.
+3. **Switch the server on and start …** — the first time only. From then on the client starts by itself when you open the
+   terminal.
+4. **The edge** — drag it to give the terminal more or less room. A double-click puts it back.
+
+What you type in the terminal goes to the client, and takes no tool. Click the picture to draw again. In a narrow window the colours
+and layers are folded while the terminal is open: **Colours and layers** at the edge shows them.
+
+What the client can do, what it asks you first, and how you take its changes back is in [Pictures in
+Paint](16-ai-clients.md#pictures-in-paint).
 
 ## Questions
 

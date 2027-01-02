@@ -2,13 +2,13 @@
  * window with the calls AI clients made, the dialog that asks before a client's changes are made, and the box of
  * Settings → MCP with how a client is set up. The calls themselves are answered in lib/mcp-host.ts. */
 import { useEffect, useRef, useState } from 'react';
-import { mcpLibraryNot, mcpNotDone, mcpScriptChanges, mcpScriptNot, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpBlockPlan, type McpLibraryPlan, type McpScriptPlan } from '@mimir/core';
+import { mcpLibraryNot, mcpNotDone, mcpScriptChanges, mcpScriptNot, mcpWriteCheck, mcpWriteLine, type McpAsmWritePlan, type McpBlockPlan, type McpLibraryPlan, type McpScriptPlan, type Rgba } from '@mimir/core';
 import { CLAUDE_INSTALL, claudeCommand, mcpJson } from '../../shared/mcp';
 import { Modal } from './Modal';
 import { Icon } from '../lib/icons';
 import { cx } from '../lib/util';
 import { focusTerminal } from '../lib/terminal';
-import { refreshMcp, useMcp, type McpAsk, type McpCall, type McpTrackerAsk } from '../store/mcp';
+import { refreshMcp, useMcp, type McpAsk, type McpCall, type McpPaintAsk, type McpPaintShown, type McpTrackerAsk } from '../store/mcp';
 import { stopMcpScript } from '../lib/mcp-host';
 import { LIB_COLORS } from '../lib/library';
 import { LibraryThumb } from './LibraryThumb';
@@ -99,6 +99,7 @@ export function McpApprove() {
   if (ask.script) return <McpApproveScript ask={ask} plan={ask.script} more={more} />;
   if (ask.library) return <McpApproveLibrary ask={ask} plan={ask.library} more={more} />;
   if (ask.tracker) return <McpApproveTracker ask={ask} of={ask.tracker} more={more} />;
+  if (ask.paint) return <McpApprovePaint ask={ask} of={ask.paint} more={more} />;
   const plan = ask.plan;
   if (!plan) return null;
   const made = plan.plan.done, not = mcpNotDone(plan);
@@ -224,6 +225,58 @@ function McpApproveTracker({ ask, of, more }: { ask: McpAsk; of: McpTrackerAsk; 
               {n > CHANGES_SHOWN && <li className="muted">… and {plural(n - CHANGES_SHOWN, 'more change')}</li>}
             </ul>
           </>}
+          {more > 0 && <p className="muted small" role="status">{plural(more, 'more request')} {more === 1 ? 'is' : 'are'} waiting after this one.</p>}
+        </div>
+        <div className="modal-foot">
+          <span className="grow">{n ? `Apply ${n === 1 ? 'this change' : `these ${n} changes`}?` : ''}</span>
+          <button className="btn" onClick={() => ask.answer(false)} autoFocus>Decline</button>
+          <button className="btn primary" onClick={() => ask.answer(true)}>{of.yes ?? 'Apply'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** a picture of Paint's as it was, or as it would be: its frames one after the other, the part of it that is changed */
+function AskedPicture({ of, ms, part, label }: { of: readonly Rgba[]; ms: readonly number[]; part: McpPaintShown['part']; label: string }) {
+  const box = useRef<HTMLCanvasElement>(null), at = part ?? { x: 0, y: 0, w: of[0].width, h: of[0].height };
+  useEffect(() => {
+    const ctx = box.current?.getContext('2d');
+    if (!ctx) return undefined;
+    let i = 0, timer = 0;
+    const draw = () => { const p = of[i]; ctx.putImageData(new ImageData(new Uint8ClampedArray(p.data), p.width, p.height), -at.x, -at.y); };
+    const next = () => { timer = window.setTimeout(() => { i = (i + 1) % of.length; draw(); next(); }, Math.max(20, ms[i] ?? 100)); };
+    draw();
+    // (one who wants nothing to move by itself sees the first of them)
+    if (of.length > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) next();
+    return () => window.clearTimeout(timer);
+  }, [of, ms, part]);
+  return <figure><canvas ref={box} width={at.w} height={at.h} role="img" aria-label={label} /><figcaption>{label}</figcaption></figure>;
+}
+/** the same dialog for Paint's picture: what a client asks to draw in it or to change, a line for each step, with the picture as it
+ *  is and as it would be; or what it asks to do with its files */
+function McpApprovePaint({ ask, of, more }: { ask: McpAsk; of: McpPaintAsk; more: number }) {
+  const lines = of.plan?.lines ?? [], n = lines.length, notes = of.plan?.notes ?? [], s = of.shown;
+  return (
+    <div className="modal-back mcp-back">
+      <div className={cx('modal mcp-approve', n > 0 && 'wide')} role="alertdialog" aria-modal="true" aria-label="An AI client asks to change the picture in Paint">
+        <div className="modal-head"><span><Icon name="brush" size={14} /> {ask.client} asks {n ? 'to change the picture in Paint' : 'something of Paint'}</span></div>
+        <div className="modal-body">
+          {n ? <p>An AI client connected to Mimir's MCP server asks for {plural(n, 'change')} to <b>{of.picture}</b>. Nothing is changed until you apply {n === 1 ? 'it' : 'them'}{s ? <>, and Ctrl+Z in Paint undoes {n === 1 ? 'it' : 'them all in one step'}</> : ''}.</p>
+            : <p>An AI client connected to Mimir's MCP server asks to {of.text}</p>}
+          {of.reason && <p className="mcp-reason"><span className="muted">Its reason, in its own words:</span> <q>{of.reason}</q></p>}
+          {s && <>
+            <div className="mcp-paint"><AskedPicture of={s.before} ms={s.ms} part={s.part} label="As it is" /><AskedPicture of={s.after} ms={s.ms} part={s.part} label="As it would be" /></div>
+            {(s.part || s.where) && <p className="muted small mcp-paint-at">{s.part ? `The part of the picture that is changed, larger${s.where ? `; it is changed ${s.where}` : ''}.` : `It is changed ${s.where}.`}</p>}
+          </>}
+          {n > 0 && <>
+            <div className="mcp-sub">{plural(n, 'change')}</div>
+            <ul className="mcp-changes" aria-label="Changes">
+              {lines.slice(0, CHANGES_SHOWN).map((d, i) => <li key={i}>{d}</li>)}
+              {n > CHANGES_SHOWN && <li className="muted">… and {plural(n - CHANGES_SHOWN, 'more change')}</li>}
+            </ul>
+          </>}
+          {notes.length > 0 && <p className="muted small mcp-paint-notes">{notes.slice(0, 6).join('. ')}.</p>}
           {more > 0 && <p className="muted small" role="status">{plural(more, 'more request')} {more === 1 ? 'is' : 'are'} waiting after this one.</p>}
         </div>
         <div className="modal-foot">

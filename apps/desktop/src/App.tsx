@@ -112,7 +112,7 @@ import { refreshMcp, useMcp } from './store/mcp';
 import type { McpCallEvent } from '../shared/mcp';
 import { isLibraryTable, libraryTableText, mcpLibraryAnswer, mcpLibraryAsk, type LibraryDigi } from '@mimir/core';
 import { applyActionsPlan, applyScriptPlan, mcpAnnotateAnswer, mcpAnnotatePlan, mcpRead, mcpScriptAnswer, mcpScriptAsk, mcpScriptCount, mcpScriptNotRun, mcpScriptOf, mcpScriptPlan, type McpAnswer, type McpContext } from '@mimir/core';
-import { MCP_BLOCK_TOOLS, MCP_TRACKER_TOOLS, mcpBlockAnswer, mcpBlockAsk, mcpBlockPlan, mcpScriptBlocks, MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
+import { MCP_BLOCK_TOOLS, MCP_PAINT_TOOLS, MCP_TRACKER_TOOLS, mcpBlockAnswer, mcpBlockAsk, mcpBlockPlan, mcpScriptBlocks, MCP_LIVE_TOOLS, MCP_READ_ONLY, mcpAsmCheck, mcpAsmRead, mcpAsmWriteAnswer, mcpAsmWritePlan, mcpBreakpointsOf, mcpBuildAnswer, mcpDebugAnswer, mcpDebugPlan, mcpDebuggerText, mcpNames, mcpScreen, type McpBuildResult, type McpDebugCtx, type McpDebugInfo, type McpHeard } from '@mimir/core';
 import { asmMachineOf, useAssembler, type AsmOutTab } from './store/assembler';
 import { runDebugCommands } from './lib/scriptdebug';
 import type { LibraryMedia } from '@mimir/core';
@@ -252,10 +252,10 @@ const NO_CONDS: Readonly<Record<number, BreakCond>> = {};
 const NO_BREAK_INFO: Readonly<Record<string, BreakInfo>> = {};
 /** an Assembler project's commands: those that are not of the analysis, the re-assembly or the listing (its own Run,
  *  Build and Debug come first) */
-const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'project-rename', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'tab-paint', 'paint-new', 'paint-open', 'paint-convert', 'tab-tracker', 'tracker-new', 'tracker-open', 'tracker-library', 'tracker-stop', 'tracker-import', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
+const ASM_COMMANDS = new Set(['mount', 'tape', 'side-panel', 'inspector-show', 'inspector-mode', 'panel', 'library-show', 'library-add', 'save', 'save-copy', 'openproj', 'project-rename', 'reveal', 'start-screen', 'settings', 'theme', 'undo', 'redo', 'tab-gfx', 'tab-mem', 'tab-scripts', 'script-full', 'tab-git', 'tab-paint', 'paint-new', 'paint-open', 'paint-convert', 'paint-mcp', 'tab-tracker', 'tracker-new', 'tracker-open', 'tracker-library', 'tracker-stop', 'tracker-import', 'script-new', 'tab-spec', 'pack-view', 'pack-run', 'pack-save', 'gfx-pictures']);
 
 /** a SidTracker project's commands: SidTracker's, the library's and the project's */
-const TRK_COMMANDS = new Set(['library-show', 'library-add', 'library-tracker', 'save', 'save-copy', 'openproj', 'reveal', 'start-screen', 'settings', 'theme', 'panel', 'tab-git', 'tab-paint', 'paint-new', 'paint-open', 'paint-convert', 'tab-tracker', 'tracker-mcp', 'tracker-new', 'tracker-open', 'tracker-library-song', 'tracker-library', 'tracker-stop', 'tracker-import', 'tab-spec', 'manual', 'manual-pdf']);
+const TRK_COMMANDS = new Set(['library-show', 'library-add', 'library-tracker', 'save', 'save-copy', 'openproj', 'reveal', 'start-screen', 'settings', 'theme', 'panel', 'tab-git', 'tab-paint', 'paint-new', 'paint-open', 'paint-convert', 'paint-mcp', 'tab-tracker', 'tracker-mcp', 'tracker-new', 'tracker-open', 'tracker-library-song', 'tracker-library', 'tracker-stop', 'tracker-import', 'tab-spec', 'manual', 'manual-pdf']);
 /** puts what SidTracker has not saved yet in the project that is open (lib/tracker-project.ts, there with such a project) */
 let flushTrk: (() => Promise<void>) | null = null;
 /** looks whether its song was changed by something else, and reads it again then */
@@ -588,10 +588,11 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
   }, [A]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** a notice in the corner, kept in the Messages tab: an error stays until it is dismissed (or four newer ones push it
-   *  out), the others go after 4.2 s, a long one after up to 9 s, so there is time to read it */
-  const toast = useCallback((msg: string, kind: ToastKind = 'info') => {
+   *  out), the others go after 4.2 s, a long one after up to 9 s, so there is time to read it. `of`: what it is about,
+   *  where the same is said time after time: the newest takes the place of the one before it */
+  const toast = useCallback((msg: string, kind: ToastKind = 'info', of?: string) => {
     const id = uid();
-    setToasts(t => [...t.slice(-3), { id, msg, kind }]);
+    setToasts(t => [...t.filter(x => !of || x.of !== of).slice(-3), { id, msg, kind, of }]);
     setMessages(m => [...m.slice(-199), { id, msg, kind, at: Date.now() }]);
     // (an AI client's tool that acts is told what the app said while it was carried out, spec 13.11)
     mcpSaid(msg, kind);
@@ -4385,6 +4386,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     if (e.tool === 'run_script') return mcpScript(e);
     if (e.tool === 'library_add') return mcpLibrary(e);
     if (MCP_TRACKER_TOOLS.some(t => t.name === e.tool)) return mcpSidTracker(e);
+    if (MCP_PAINT_TOOLS.some(t => t.name === e.tool)) return mcpInPaint(e);
     await analysisSettled();
     const { A: a, R: r, project: p, S: st } = latest.current;
     const ctx: McpContext = { project: p, A: a, R: r, S: st, home: useProject.getState().home, asm: asmModeRef.current, liveMem: () => mcpDebuggerRef.current().info.live?.mem ?? null };
@@ -4507,6 +4509,43 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         // (a call its client gave up is said so, not as declined; one that was allowed goes on)
         if (useMcp.getState().calls.find(c => c.id === e.id)?.state === 'asking') useMcp.getState().moved(e.id, yes ? 'running' : 'declined');
         return yes;
+      },
+    });
+  };
+  /** Paint's tools (lib/mcp-paint.ts, which comes with the tab): the picture there is read, changed as annotate changes the project,
+   *  shown, opened and saved, and written in the folder of the Assembler project that is open. It is in view afterwards by the
+   *  same rule as SidTracker's song. */
+  const mcpInPaint = async (e: McpCallEvent): Promise<McpAnswer> => {
+    const [t, u] = await Promise.all([import('./lib/mcp-paint'), import('./lib/paint-ui'), import('./lib/paint-convert')]), dir = asmModeRef.current ? useProject.getState().home?.dir : null, link = () => useAsmLink.getState();
+    u.pntUi.toast = toast;
+    const has = (path: string): string | null => { const k = path.replace(/\\/g, '/').toLowerCase(); return link().scriptData()?.paths.find(f => f.path.toLowerCase() === k)?.path ?? null; };
+    return t.mcpPaint(e, {
+      access: latest.current.S.mcpAccess,
+      show: must => { if (!must && document.querySelector('.mcp-term')?.getClientRects().length) return useUi.getState().tab === 'paint'; setUi({ tab: 'paint' }); setDrawer(null); return true; },
+      yes: async paint => {
+        const log = useMcp.getState();
+        log.moved(e.id, 'asking');
+        const yes = await new Promise<boolean>(answer => { log.ask({ id: e.id, client: e.client, paint, answer }); });
+        useMcp.getState().asked(e.id);
+        if (useMcp.getState().calls.find(c => c.id === e.id)?.state === 'asking') useMcp.getState().moved(e.id, yes ? 'running' : 'declined');
+        return yes;
+      },
+      // (named as library_add's items are, and taken as it takes them)
+      program: async item => {
+        if (asmModeRef.current) return 'The project open in Mimir is an Assembler project, and no program that is taken apart: from: "assembler" opens a file of it. Nothing was opened.';
+        await analysisSettled();
+        const { A: a, R: r, project: p, S: st } = latest.current;
+        if (!a.files.length) return 'No program is open in Mimir: there are no graphics of one to open. Nothing was opened.';
+        const ask = mcpLibraryAsk({ items: [item] }, mcpNames({ project: p, A: a, R: r, S: st }));
+        if ('error' in ask) return ask.error;
+        const plan = mcpLibraryPlan({ ...draftEnv(), items: [] }, ask), add = plan.adds[0];
+        return !add ? `${plan.refused[0]?.why ?? 'Mimir could not take the bytes'}. Nothing was opened.` : add.kind === 'sid' ? 'That is music, and no picture. Nothing was opened.' : add;
+      },
+      folder: !dir || !kr ? null : {
+        has,
+        read: async path => { const at = has(path), got = at && await kr.assemblerRead({ dir, path: at, as: 'bytes' }).catch(() => null); return at && got && got.bytes ? { bytes: got.bytes, path: `${dir.replace(/[\\/]+$/, '')}${dir.includes('\\') ? `\\${at.replace(/\//g, '\\')}` : `/${at}`}` } : null; },
+        // (a source as text: it may be open in an editor)
+        write: files => link().scriptDo({ writes: files.map(f => (/\.(asm|s|a|inc|src)$/i.test(f.path) ? { path: f.path, text: new TextDecoder().decode(f.bytes), isNew: f.isNew } : f)), removes: [] }, e.client),
       },
     });
   };
@@ -6897,6 +6936,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'paint-new', label: 'Paint: a new picture…', run: () => inPaint(async () => (await import('./lib/paint-commands')).runPaint('new')) },
     { id: 'paint-open', label: 'Paint: open a picture… (.mpnt, a C64\'s picture, characters, sprites, or a picture of this computer)', run: () => inPaint(p => p.openPaintFile()) },
     { id: 'paint-convert', label: 'Paint: convert pictures of this computer… (each a picture, a layer or a frame)', run: () => inPaint(async () => (await import('./lib/paint-convert')).convertForPaint(null)) },
+    ...(kr ? [{ id: 'paint-mcp', label: 'Paint: the AI client in a terminal beside the picture (MCP)', run: () => { setUi({ tab: 'paint' }); setDrawer(null); void import('./lib/paint-mcp').then(t => t.showPntMcp(true)); } }] : []),
     { id: 'tab-tracker', label: 'Open SidTracker: write SID music and play it live, with instruments drawn as curves', run: () => { setUi({ tab: 'tracker' }); setDrawer(null); } },
     ...(kr ? [{ id: 'tracker-mcp', label: 'SidTracker: the AI client in a terminal beside the song (MCP)', run: () => { setUi({ tab: 'tracker' }); setDrawer(null); void import('./lib/tracker-mcp').then(t => t.showTrkMcp(true)); } }] : []),
     { id: 'tracker-stop', label: 'SidTracker: stop what plays', run: () => useTabSound.getState().stop?.() },
@@ -8100,7 +8140,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
                 onExample={x => { addTemplateScript(exampleTemplate(x), 'guide'); setUi({ tab: 'scripts' }); }} onSavePdf={kr ? saveScriptGuidePdf : null} />}
               {tab === 'manual' && <Manual onClose={closeManual} onSavePdf={kr ? saveManualPdf : null} ask={manualAsk} onGuide={(doc, anchor) => openGuideTab(anchor ? { anchor, doc } : null)} />}
               {tab === 'tracker' && <SidTracker toast={toast} onMenu={setMenu} menu={menu?.owner ?? null} mcp={kr ? () => mcpTerminal(true) : undefined} onProject={kr && !trkMode ? askSongProject : undefined} />}
-              {tab === 'paint' && <Paint toast={toast} onMenu={setMenu} menu={menu?.owner ?? null} onManual={() => openManual(partId('18'))} />}
+              {tab === 'paint' && <Paint toast={toast} onMenu={setMenu} menu={menu?.owner ?? null} mcp={kr ? () => mcpTerminal(true) : undefined} onManual={() => openManual(partId('18'))} />}
               {tab === 'spin' && asmMode && home && stored.asm && <SpindleView outDir={toolchain.outDir || 'out'} dir={home.dir} info={stored.asm} toast={toast} onInfo={(label, c) => update(label, d => { if (d.asm) Object.assign(d.asm, c); })} />}
               {tab === 'cart' && asmMode && home && stored.asm && <CartView dir={home.dir} info={stored.asm} toast={toast} onInfo={(label, c) => update(label, d => { if (d.asm) Object.assign(d.asm, c); })} />}
               {tab === 'git' && <GitView home={home} saveNow={saveNow} onCreateProject={() => setModal('project')} onTerminal={() => void openTerminal()} toast={toast} />}
