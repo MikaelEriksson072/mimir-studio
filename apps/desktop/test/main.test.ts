@@ -1,10 +1,12 @@
 /* Main-process logic without Electron: path policy, settings store, IPC schemas, toolchain runner. */
 import { describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { closeSync, constants, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cartFoundation, writeGfxPic, type GfxPic, instrumentText, newInstrument, newSpindle, newSong, readInstrument, readSong, songText, analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_MAX_BYTES, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
+import { cartFoundation, writeGfxPic, type GfxPic, instrumentText, newInstrument, newSpindle, newSong, readInstrument, readSong, songText, analyze, AsmC64, checkAsm, createProject, DEFAULT_PACK, demoProject, isProjectFile, opensAsProject, packWithBrokkr as packWithBrokkrCore, deserializeProject, LEGACY_PROJECT_FORMAT, LIBRARY_KINDS, LIBRARY_MAX_BYTES, type LibraryKind, makeD64, makePsid, parseVsf, picture, render, serializeProject, snapshotNoteOf, writePicture, writeSnapshot, type SerializedProject, type ToolchainSettings } from '@mimir/core';
 import { findC64Roms, findKickAssJar, writeVfs } from '@mimir/core/node';
 import { CHANNELS } from '../shared/ipc';
 import { assertEntryName, PathPolicy } from '../electron/main/paths';
@@ -20,6 +22,7 @@ import { readDiskImage, readPrgFiles, readProjectFile, restoreMedia, writeProjec
 import { KnownMedia } from '../electron/main/media-known';
 import { charRomFiles, readCharRom } from '../electron/main/chargen';
 import { defaultLibraryDir, LibraryStore } from '../electron/main/library';
+import { isSafeWriteTemp } from '../electron/main/safe-write';
 import { CodeLibStore } from '../electron/main/code-library';
 import { createProjectFolder, gatherWork, homeOf, isAsmProjectFile, isOwnTemp, nearestFolder, projectOfArgs, ProjectStore, RECENT_PROJECTS, renameProjectFile } from '../electron/main/projects';
 import { projectFileIn, projectFileName, projectNameOf, projectNameProblem } from '../shared/projects';
@@ -1419,6 +1422,13 @@ const c64Roms = findC64Roms();
 describe('the library (spec 10.6)', () => {
   const tune = () => makePsid(new Uint8Array([0x60, 0x60, 0x60]), 0x1000, 0x1000, 0x1001, 'Tune');
   const store = (dir: string, trashed: string[] = []) => new LibraryStore(() => dir, async p => { trashed.push(p); rmSync(p); });
+  /** A second name for the file as it is on the disk now (a hard link), read by what is returned. A plain write empties
+   *  that very file and fills it again, which the second name shows, and a crash in between leaves half of it; a new file
+   *  put in its place leaves the old one whole under the second name. */
+  const secondName = (file: string): (() => Buffer) => { const to = join(tmp(), 'second name'); linkSync(file, to); return () => readFileSync(to); };
+  /** A file or a folder held as by a program that has it open for itself alone: what reads it is told EBUSY until it is let
+   *  go of, with what is returned. (libuv's O_EXLOCK, no sharing on Windows, which Node has no name for) */
+  const hold = (path: string): (() => void) => { const fd = openSync(path, constants.O_RDONLY | 0x10000000); return () => closeSync(fd); };
 
   it('is empty before anything is added, and writes nothing then', async () => {
     const dir = join(tmp(), 'Library');
@@ -1472,11 +1482,11 @@ describe('the library (spec 10.6)', () => {
     await lib.update({ kind: 'sid', file: one.file, name: 'One', stem: 'First' });
     const renamed = (await lib.list());
     expect(renamed.items.map(i => i.file).sort()).toEqual(['First.sid', 'Two.sid']);
-    expect(renamed.playlists[0].tunes.map(t => t.file)).toEqual(['Two.sid', 'First.sid', 'Gone.sid']);
-    expect(renamed.playlists[0].tunes[1]).toMatchObject({ song: 0, hash: renamed.items.find(i => i.file === 'First.sid')!.hash });
+    expect(renamed.playlists![0].tunes.map(t => t.file)).toEqual(['Two.sid', 'First.sid', 'Gone.sid']);
+    expect(renamed.playlists![0].tunes[1]).toMatchObject({ song: 0, hash: renamed.items.find(i => i.file === 'First.sid')!.hash });
     // a file renamed by hand is found by its bytes
     renameSync(join(dir, 'SIDs', 'Two.sid'), join(dir, 'SIDs', 'Second.sid'));
-    expect((await lib.list()).playlists[0].tunes.map(t => t.file)).toEqual(['Second.sid', 'First.sid', 'Gone.sid']);
+    expect((await lib.list()).playlists![0].tunes.map(t => t.file)).toEqual(['Second.sid', 'First.sid', 'Gone.sid']);
     expect(JSON.parse(readFileSync(join(dir, 'playlists.json'), 'utf8')).playlists[0].tunes[0].file).toBe('Second.sid');
     // moved to the Recycle Bin in the app: out of the playlists; the tune whose file was never there stays
     expect((await lib.remove({ kind: 'sid', file: 'First.sid' })).playlists).toEqual([{ name: 'Mine', tunes: [{ file: 'Second.sid', hash: two.hash }, { file: 'Gone.sid', hash: '00000000' }] }, { name: 'Empty', tunes: [] }]);
@@ -1600,7 +1610,9 @@ describe('the library (spec 10.6)', () => {
     expect(item.media).toEqual(media);
     expect(item).toMatchObject({ kind: 'snapshots', file: 'demo - Border.vsf', name: 'Border', from: { project: 'demo' } });
     expect(new Uint8Array(readFileSync(join(dir, 'Snapshots', 'demo - Border.vsf')))).toEqual(bytes);
+    const old = secondName(join(dir, 'Snapshots', item.file));
     const r = await lib.update({ kind: 'snapshots', file: item.file, name: 'Red border', stem: 'demo - Red border' });
+    expect(old().equals(bytes), 'the name is written in a new file, and the old one is whole until that has its place').toBe(true);
     expect(r.item.media).toEqual(media);
     expect(r.item).toMatchObject({ file: 'demo - Red border.vsf', name: 'Red border', from: { project: 'demo' } });
     const file = new Uint8Array(readFileSync(join(dir, 'Snapshots', 'demo - Red border.vsf')));
@@ -1615,6 +1627,106 @@ describe('the library (spec 10.6)', () => {
     expect((await lib.list()).items.map(i => [i.file, i.name, !!i.own])).toEqual([['demo - Red border.vsf', 'Red border', false], ['from vice.vsf', 'from vice', true]]);
     expect(libraryFileSchema.safeParse({ kind: 'snapshots', file: 'demo - Border.vsf' }).success).toBe(true);
     expect(libraryFileSchema.safeParse({ kind: 'snapshots', file: 'demo - Border.sid' }).success).toBe(false);
+  });
+
+  it('writes over no file where it lies: library.json, playlists.json and a .sid given another name are whole until the new one has their place', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir), files = ['library.json', 'playlists.json', join('SIDs', 'Tune.sid')];
+    const { item } = await lib.add({ kind: 'sid', stem: 'Tune', bytes: tune(), entry: { name: 'Tune', from: { text: 'Game' } } });
+    await lib.setPlaylists([{ name: 'Mine', tunes: [{ file: item.file, hash: item.hash }] }]);
+    const was = files.map(f => readFileSync(join(dir, f))), old = files.map(f => secondName(join(dir, f)));
+    expect((await lib.update({ kind: 'sid', file: item.file, name: 'Title tune' })).item).toMatchObject({ file: 'Tune.sid', name: 'Title tune', from: { text: 'Game' } });
+    files.forEach((f, i) => {
+      expect(old[i]().equals(was[i]), `${f}: the old one is whole`).toBe(true);
+      expect(readFileSync(join(dir, f)).equals(was[i]), `${f}: the new one is there`).toBe(false);
+    });
+    // and nothing is left beside them
+    expect([readdirSync(dir).sort(), readdirSync(join(dir, 'SIDs'))]).toEqual([['SIDs', 'library.json', 'playlists.json'], ['Tune.sid']]);
+  });
+
+  it('does not take a library.json that another program holds for an empty one: no change is made then, and what it says stays', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir), index = join(dir, 'library.json');
+    const add = (stem: string) => lib.add({ kind: 'sid', stem, bytes: tune(), entry: { name: `${stem} of a game`, from: { text: 'Game' } } });
+    await add('Title');
+    const all = () => [readFileSync(index, 'utf8'), readdirSync(dir, { recursive: true }).sort()], was = all(), { readFile } = fsp;
+    // (held for a moment, here when it is read: the write that ends a change waits for it, and would have put the one entry in
+    // place of all; `free`: so many reads come before it)
+    let free = 0;
+    const spy = vi.spyOn(fsp, 'readFile').mockImplementation(((path: string, ...o: []) => (path === index && !(free-- > 0) ? Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })) : readFile(path, ...o))) as typeof readFile);
+    syncBuiltinESMExports();
+    try {
+      for (const change of [() => add('Ending'), () => lib.update({ kind: 'sid', file: 'Title.sid', name: 'Intro', stem: 'Intro' }), () => lib.remove({ kind: 'sid', file: 'Title.sid' })]) await expect(change()).rejects.toThrow('EBUSY');
+      // the files are listed all the same, by their own names
+      expect((await lib.list()).items.map(i => [i.name, i.own])).toEqual([['Title', true]]);
+      expect(all()).toEqual(was);
+      // (from the middle of a change on: all that it needs is read before anything is written)
+      free = 1;
+      await lib.update({ kind: 'sid', file: 'Title.sid', name: 'Intro of a game', stem: 'Title' });
+    } finally { spy.mockRestore(); syncBuiltinESMExports(); }
+    expect((await add('Ending')).listing.items.map(i => [i.file, i.name, i.from?.text])).toEqual([['Ending.sid', 'Ending of a game', 'Game'], ['Title.sid', 'Intro of a game', 'Game']]);
+  });
+
+  it('strikes nothing out of library.json for a file or a folder that another program holds: it is not listed for as long, and comes back with all that was kept', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir), index = join(dir, 'library.json'), lead = join(lib.folder('instruments'), 'Lead');
+    const sid = (stem: string) => lib.add({ kind: 'sid', stem, bytes: makePsid(new Uint8Array([0x60, 0x60, 0x60]), 0x1000, 0x1000, 0x1001, stem), entry: { name: `${stem} of a game`, from: { text: 'Game' } } });
+    await sid('Ending');
+    const { item } = await sid('Title');
+    await lib.add({ kind: 'instruments', stem: 'Acid', folder: 'Lead', bytes: new TextEncoder().encode(instrumentText(newInstrument('Acid'))), entry: { name: 'Acid', from: { project: 'Demo' } } });
+    // (one of the same bytes, put there by hand: the playlist's tune is not that one while its own file is held)
+    copyFileSync(join(dir, 'SIDs', item.file), join(dir, 'SIDs', 'Copy.sid'));
+    await lib.setPlaylists([{ name: 'Mine', tunes: [{ file: item.file, hash: item.hash }] }]);
+    const whole = await lib.list(), was = readFileSync(index, 'utf8');
+    expect(whole.items.map(i => [i.name, !!i.own])).toEqual([['Copy', true], ['Ending of a game', false], ['Title of a game', false], ['Acid', false]]);
+    for (const [path, left] of [[join(dir, 'SIDs', item.file), ['Copy', 'Ending of a game', 'Acid']], [join(dir, 'SIDs'), ['Acid']], [lead, ['Copy', 'Ending of a game', 'Title of a game']]] as const) {
+      const letGo = hold(path);
+      let held: Awaited<ReturnType<typeof lib.list>>;
+      try { held = await lib.list(); } finally { letGo(); }
+      expect([held.items.map(i => i.name), held.playlists], path).toEqual([left, whole.playlists]);
+      expect(readFileSync(index, 'utf8'), path).toBe(was);
+      expect(await lib.list(), path).toEqual(whole);
+    }
+    // what is gone is struck out: a file, and a folder with all in it, also when a file has its name now
+    const kept = async () => { await lib.list(); return (JSON.parse(readFileSync(index, 'utf8')) as { items: { file: string }[] }).items.map(i => i.file); };
+    rmSync(join(dir, 'SIDs', 'Ending.sid'));
+    expect(await kept()).toEqual(['Title.sid', 'Lead/Acid.mins']);
+    for (const [path, left] of [[lead, ['Title.sid']], [join(dir, 'SIDs'), []]] as const) {
+      const was = readFileSync(index);
+      rmSync(path, { recursive: true });
+      expect(await kept()).toEqual(left);
+      writeFileSync(index, was);
+      writeFileSync(path, 'no folder');
+      expect(await kept()).toEqual(left);
+    }
+  });
+
+  it('says that the playlists cannot be read while another program holds playlists.json, and changes no .sid then: they could not follow it', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir), lists = join(dir, 'playlists.json');
+    const { item } = await lib.add({ kind: 'sid', stem: 'Title', bytes: tune(), entry: { name: 'Title', from: { text: 'Game' } } }), mine = [{ name: 'Mine', tunes: [{ file: item.file, hash: item.hash }] }];
+    await lib.setPlaylists(mine);
+    const all = () => [readFileSync(lists, 'utf8'), readFileSync(join(dir, 'library.json'), 'utf8'), readdirSync(dir, { recursive: true }).sort()], was = all();
+    const rename = () => lib.update({ kind: 'sid', file: item.file, name: 'Intro', stem: 'Intro' }), letGo = hold(lists);
+    try {
+      const { items, playlists } = await lib.list();
+      expect([items.map(i => i.name), playlists]).toEqual([['Title'], null]);
+      for (const change of [rename, () => lib.remove({ kind: 'sid', file: item.file })]) await expect(change()).rejects.toThrow('EBUSY');
+    } finally { letGo(); }
+    expect(all()).toEqual(was);
+    const r = await rename();
+    expect(r.listing.playlists).toEqual([{ name: 'Mine', tunes: [{ file: 'Intro.sid', hash: r.item.hash }] }]);
+  });
+
+  it('takes a file that a write cut off has left beside another for no entry, in the folder of any kind', async () => {
+    const dir = join(tmp(), 'Library'), lib = store(dir), enc = (s: string) => new TextEncoder().encode(s);
+    const add = (kind: LibraryKind, bytes: Uint8Array) => ({ kind, stem: kind, bytes, entry: { name: kind } });
+    const koala = writePicture('koala', picture({ mc: true, bitmap: new Uint8Array(8000), screen: new Uint8Array(1000), color: new Uint8Array(1000), bg: 0 }));
+    const r = await lib.import([add('sid', tune()), add('sprites', new Uint8Array(64)), add('chars', new Uint8Array(2050)), add('bitmaps', koala), add('colours', new Uint8Array(8)), add('tables', new Uint8Array(8)),
+      add('snapshots', new Uint8Array(readFileSync(join(__dirname, '../../../fixtures/vsf/raster-demo.vsf')))), add('songs', enc(songText(newSong()))), { ...add('instruments', enc(instrumentText(newInstrument('instruments')))), folder: 'Lead' }]);
+    expect(r.failed).toEqual([]);
+    expect(r.listing.items.map(i => i.kind)).toEqual(LIBRARY_KINDS);
+    // (whole copies of the files: the name alone says what they are)
+    const beside = (p: string) => `${p}.1234.mimir-tmp`;
+    expect(isSafeWriteTemp(beside('sid.sid'))).toBe(true);
+    for (const p of readdirSync(dir, { recursive: true, encoding: 'utf8' })) if (statSync(join(dir, p)).isFile()) copyFileSync(join(dir, p), join(dir, beside(p)));
+    expect(await lib.list()).toEqual(r.listing);
   });
 
   it('takes only plain file names of the kind over IPC', () => {

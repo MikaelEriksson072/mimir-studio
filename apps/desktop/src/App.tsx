@@ -5582,7 +5582,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
         // a playlist of the library's SIDs (the Library tab's Playlists): this tune put last in one, or in a new one
         { label: 'Add to playlist', icon: 'plus', children: [
           ...(libState().listing?.playlists ?? []).map(l => ({ label: `${l.name} (${l.tunes.length})`, run: () => { addToPlaylist(item, l.name).then(r => toast(r.text, r.added ? 'ok' : 'info'), e => toast(`Could not add it to the playlist: ${errorText(e)}`, 'err')); } })),
-          ...((libState().listing?.playlists.length ?? 0) ? [{ sep: true } as MenuItem] : []),
+          ...((libState().listing?.playlists?.length ?? 0) ? [{ sep: true } as MenuItem] : []),
           { label: 'A new playlist', icon: 'plus', run: () => { addToPlaylist(item, null).then(r => toast(r.text, r.added ? 'ok' : 'info'), e => toast(`Could not add it to the playlist: ${errorText(e)}`, 'err')); } },
         ] },
         { sep: true },

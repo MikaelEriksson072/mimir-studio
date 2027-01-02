@@ -2,7 +2,7 @@
  * folder (playlists.json). The playlists are listed at the left, with a field that makes a new one; the one picked
  * shows its tunes in order beside them: a tune is added from the library's SIDs, moved up and down, taken out, and
  * played. A playlist plays in Mimir's own SID player, whose arrows go to the tune before and the next one. */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { addPlaylist, addPlaylistTunes, movePlaylistTune, playlistName, playlistOf, removePlaylist, removePlaylistTune, renamePlaylist, type LibraryItem, type LibraryPlaylist, type PlaylistTune } from '@mimir/core';
 import { Icon } from '../lib/icons';
 import { cx, errorText } from '../lib/util';
@@ -13,8 +13,10 @@ import { playPlaylist, useSidPlayer } from '../lib/sid-player';
 type Toast = (msg: string, kind?: 'info' | 'ok' | 'warn' | 'err') => void;
 
 export function LibraryPlaylists({ desktop, toast }: { desktop: boolean; toast: Toast }) {
-  const { listing, playlist, set, editPlaylists } = useLibrary();
+  const { listing, playlist, set, load, editPlaylists } = useLibrary();
   const lists = listing?.playlists ?? [];
+  // (the listing may be of when the app started: a program that had playlists.json open then is often done with it)
+  useEffect(() => { if (useLibrary.getState().listing?.playlists === null) void load(); }, [load]);
   const sids = useMemo(() => libraryOrder((listing?.items ?? []).filter(i => i.kind === 'sid')), [listing]);
   const byFile = useMemo(() => new Map(sids.map(i => [i.file.toLowerCase(), i])), [sids]);
   const cur = (playlist ? playlistOf(lists, playlist) : undefined) ?? lists[0] ?? null;
@@ -66,7 +68,9 @@ export function LibraryPlaylists({ desktop, toast }: { desktop: boolean; toast: 
               <Icon name="music" size={13} /><span className="lib-pl-name-text">{l.name}</span><span className="lib-n">{l.tunes.length}</span>
             </button>
           ))}
-          {!lists.length && <p className="muted small lib-pl-none">No playlists yet. Name one above, then add tunes of the library's SIDs to it.</p>}
+          {!lists.length && (listing && !listing.playlists
+            ? <><p className="muted small lib-pl-none">The playlists cannot be read now: another program has playlists.json open.</p><button type="button" className="btn small" onClick={() => void load()}>Try again</button></>
+            : <p className="muted small lib-pl-none">No playlists yet. Name one above, then add tunes of the library's SIDs to it.</p>)}
         </div>
       </div>
       {cur && <section className="lib-pl-show" aria-label={`The playlist ${cur.name}`}>

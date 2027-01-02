@@ -363,21 +363,25 @@ const key = (kind: LibraryKind, file: string) => `${kind}/${file.toLowerCase()}`
  * The library as the folders hold it: each file with its entry, found by its name, or (a file renamed by hand) by its
  * bytes' hash among the entries whose file is gone; a file with no entry is one put there by hand (`own`), named after
  * the file (a song and an instrument by the name in them), added when it was last written. Entries whose file is gone
- * are dropped from the index. Files that are not of their kind (a .bin that is no charset) are left out. `changed`: the
- * index is not as it was read.
+ * are dropped from the index. Files that are not of their kind (a .bin that is no charset) are left out. `unread`: what is
+ * there and cannot be read now, as another program holds it: a file, or a folder ('' a kind's own, 'Lead/' one of the
+ * instruments'). It gives no items, and no entry is dropped whose file it may be. `changed`: the index is not as it was read.
  */
-export function libraryItems(index: readonly LibraryEntry[], files: readonly LibraryFile[]): { items: LibraryItem[]; index: LibraryEntry[]; changed: boolean } {
+export function libraryItems(index: readonly LibraryEntry[], files: readonly LibraryFile[], unread: readonly Pick<LibraryEntry, 'kind' | 'file'>[] = []): { items: LibraryItem[]; index: LibraryEntry[]; changed: boolean } {
   const byFile = new Map(index.map(e => [key(e.kind, e.file), e]));
   const present = new Set(files.map(f => key(f.kind, f.file)));
+  const held = (e: LibraryEntry) => unread.some(u => { const k = key(u.kind, u.file); return k.endsWith('/') ? key(e.kind, e.file).startsWith(k) : key(e.kind, e.file) === k; });
+  const away = index.filter(e => !present.has(key(e.kind, e.file)));
   // entries whose file is not there any more, by their hash: a file renamed by hand finds its entry again
-  const lost = index.filter(e => !present.has(key(e.kind, e.file)));
+  const lost = away.filter(e => !held(e));
   const items: LibraryItem[] = [], next: LibraryEntry[] = [];
   let changed = false;
   for (const f of files) {
     const r = readLibraryFile(f.kind, f.file, f.bytes);
-    if ('problem' in r) continue;
-    const hash = libraryItemHash(r, f.bytes);
     let e = byFile.get(key(f.kind, f.file));
+    // (a file with an entry may be half of what it will be, as another program writes it: its entry stays)
+    if ('problem' in r) { if (e) next.push(e); continue; }
+    const hash = libraryItemHash(r, f.bytes);
     if (!e) {
       const i = lost.findIndex(x => x.kind === f.kind && x.hash === hash);
       if (i >= 0) { e = { ...lost[i], file: f.file }; lost.splice(i, 1); changed = true; }
@@ -391,6 +395,8 @@ export function libraryItems(index: readonly LibraryEntry[], files: readonly Lib
       items.push({ ...e, data: r.data, ...(r.load != null ? { load: r.load } : {}), ...mc });
     } else items.push({ kind: f.kind, file: f.file, name: r.name || fileStem(f.file), added: f.mtime, hash, data: r.data, ...(r.load != null ? { load: r.load } : {}), ...mc, own: true });
   }
+  // (a file that cannot be read and has no entry may be one of the lost, renamed by hand)
+  next.push(...away.filter(held), ...lost.filter(e => unread.some(u => u.kind === e.kind && !byFile.has(key(u.kind, u.file)))));
   if (next.length !== index.length) changed = true;
   return { items, index: next, changed };
 }

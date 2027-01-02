@@ -1676,12 +1676,13 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     `removePlaylistTune`); they are in `playlists.json` in the library's folder, a file of their own, since
     `library.json` is written whole at every change. `LibraryStore.read()` gives them in `LibraryListing.playlists`
     as the SIDs are now (`playlistsNow`: a file renamed by hand is found by its hash, one that is gone stays in its
-    list), `update()` and `remove()` of a .sid keep them in step, and `library:playlists` writes them all. An IPC
-    request is an object, never a bare array (the preload's `invoke` refuses it: "expected an object argument"), so
-    the request is `{ playlists }`. The window changes them through `useLibrary().editPlaylists(change)`, a queue:
-    each change is given the playlists as they are when its turn comes. Changes worked out from what a component
-    showed lost each other when three tunes were added quickly (the e2e test found it). The view is
-    `components/LibraryPlaylists.tsx` (the Library tab's kind `'playlists'`). The player's list is
+    list), or null while another program holds the file: they are written whole, so none may be made of a listing that
+    could not read them. `update()` and `remove()` of a .sid keep them in step, and `library:playlists` writes them
+    all. An IPC request is an object, never a bare array (the preload's `invoke` refuses it: "expected an object
+    argument"), so the request is `{ playlists }`. The window changes them through
+    `useLibrary().editPlaylists(change)`, a queue: each change is given the playlists as they are when its turn comes.
+    Changes worked out from what a component showed lost each other when three tunes were added quickly (the e2e test
+    found it). The view is `components/LibraryPlaylists.tsx` (the Library tab's kind `'playlists'`). The player's list is
     `SidPlayerState.list` (`PlayerList` in `lib/player-tune.ts`, which has what needs no window: `tuneOfLibrary`,
     `playlistTunes`, `stepOf`; the tests' TypeScript project has no DOM, so a test cannot import
     `lib/sid-player.ts`); `sidPlayList` starts one, `sidStep` goes on in it, `sidPlay` of another tune drops it.
@@ -1696,9 +1697,11 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     user paused it). The player's C64 button (`quietRuns`, `sidQuietRuns`) mutes the run instead while a tune
     plays; e2e `assembler.spec.ts`.
     The manual's picture `lib-playlists` writes its tunes and playlists into the profile's library in `prepare`.
-    Tests: core `test/library.test.ts`, desktop `test/main.test.ts` and `test/library.test.ts`, e2e
-    `library.spec.ts` (the player's window is dragged off the playlist first: where it comes at first it covers the
-    playlist's buttons).
+    Tests: core `test/library.test.ts`, desktop `test/main.test.ts`, `test/library.test.ts` and
+    `test/library-store.test.ts` (the window's store on the main process's), e2e `library.spec.ts` (the player's window
+    is dragged off the playlist first: where it comes at first it covers the playlist's buttons). A file or a folder is
+    held in them as another program holds it with `openSync(path, O_RDONLY | 0x10000000)`, libuv's O_EXLOCK, which
+    Node has no name for: what reads it gets EBUSY until it is closed.
 77. The sound of Mimir's C64 played (spec 13.2m): `lib/c64-sound.ts` hands each animation frame's samples to an
     AudioWorklet (`src/workers/c64-out.worklet.js`, plain JavaScript and a module, built as a file of its own as the
     SID player's is), which plays them as one stream (`C64Stream`, exported for `test/c64-out.test.ts`; its types in

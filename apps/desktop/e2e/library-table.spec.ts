@@ -18,7 +18,8 @@ const card = (page: Page, name: string) => page.locator('.lib-tab .lib-card').fi
 const add = async (page: Page, name: string, folder: string) => {
   await addDialog(page).getByLabel('Name', { exact: true }).fill(name);
   await addDialog(page).getByRole('button', { name: 'Add to library' }).click();
-  await expect(toast(page, `Added to the library: ${folder}\\`).last()).toBeVisible();
+  // (by its name: the message of the one before, in the same folder, is still up, and the dialog is gone before the file is there)
+  await expect(toast(page, new RegExp(`^Added to the library: ${folder}\\\\.*\\b${name}\\b`)).last()).toBeVisible();
   await expect(addDialog(page)).toBeHidden();
 };
 

@@ -2,7 +2,9 @@
  * Snapshots, SidTracker) with the files the user added and library.json, which keeps where each was taken from;
  * playlists.json has the playlists of its SIDs. SidTracker's instruments are in SidTracker\Instruments, in a folder for
  * each kind of sound. Only this store touches the folder; the renderer names a file by its kind and its plain name in
- * that kind's folder (an instrument's "Lead/Acid.mins"). One change at a time (a queue), as the quicksaves' history. */
+ * that kind's folder (an instrument's "Lead/Acid.mins"). One change at a time (a queue), as the quicksaves' history.
+ * What is there already is never written over where it lies, but beside it and then put in its place (safe-write.ts):
+ * half a library.json is read as an empty one, and the next change would make that so for good. */
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -34,57 +36,64 @@ export class LibraryStore {
     return join(this.folder(kind), file);
   }
 
-  private async readIndex(): Promise<LibraryEntry[]> {
-    try { return readLibraryIndex(JSON.parse(await readFile(join(this.dirOf(), LIBRARY_INDEX), 'utf8'))); } catch { return []; }
+  /** What library.json or playlists.json has: nothing when there is no such file, or what is in it is not that. One that is
+   *  there and cannot be read now, as another program holds it, is an error, and a change reads all it needs before it does
+   *  anything: the write that ends it waits for that program (safe-write.ts), and would put the little it is of in place of
+   *  all. (The window makes no playlist either of a listing that could not read them: store/library.ts) */
+  private async kept<T>(file: string, read: (v: unknown) => T[]): Promise<T[]> {
+    let text: string;
+    try { text = await readFile(join(this.dirOf(), file), 'utf8'); } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw e;
+    }
+    try { return read(JSON.parse(text)); } catch { return []; }
   }
+  private readIndex(): Promise<LibraryEntry[]> { return this.kept(LIBRARY_INDEX, readLibraryIndex); }
   private async writeIndex(entries: readonly LibraryEntry[]): Promise<void> {
     await mkdir(this.dirOf(), { recursive: true });
-    await writeFile(join(this.dirOf(), LIBRARY_INDEX), libraryIndexJson(entries));
+    await writeFileSafe(join(this.dirOf(), LIBRARY_INDEX), libraryIndexJson(entries));
   }
-  /** the playlists as playlists.json has them (none when it is not there or not read) */
-  private async readPlaylists(): Promise<LibraryPlaylist[]> {
-    try { return readPlaylists(JSON.parse(await readFile(join(this.dirOf(), LIBRARY_PLAYLISTS), 'utf8'))); } catch { return []; }
-  }
+  private readPlaylists(): Promise<LibraryPlaylist[]> { return this.kept(LIBRARY_PLAYLISTS, readPlaylists); }
   private async writePlaylists(lists: readonly LibraryPlaylist[]): Promise<void> {
     await mkdir(this.dirOf(), { recursive: true });
-    await writeFile(join(this.dirOf(), LIBRARY_PLAYLISTS), playlistsJson(lists));
+    await writeFileSafe(join(this.dirOf(), LIBRARY_PLAYLISTS), playlistsJson(lists));
   }
-  /** the files' names in a kind's folder; the instruments' with the folder each is in */
-  private async names(kind: LibraryKind): Promise<string[]> {
-    const names = await readdir(this.folder(kind)), out = [...names];
-    if (kind === 'instruments') for (const f of names.filter(isLibraryFolderName)) {
-      try { out.push(...(await readdir(join(this.folder(kind), f))).map(n => `${libraryFolderName(f)}/${n}`)); } catch { /* a file and no folder */ }
-    }
-    return out;
-  }
-  /** the files in the kinds' folders (none that are too large, or not files) */
-  private async files(): Promise<LibraryFile[]> {
-    const out: LibraryFile[] = [];
+  /** The files in the kinds' folders (none that are too large, or not files; an instrument with the folder it is in), and
+   *  what is there and cannot be read now, as another program holds it: a file, or a folder ('' a kind's own, 'Lead/'). */
+  private async files(): Promise<{ files: LibraryFile[]; unread: LibraryFileRequest[] }> {
+    const files: LibraryFile[] = [], unread: LibraryFileRequest[] = [];
     for (const kind of LIBRARY_KINDS) {
-      let names: string[] = [];
-      try { names = await this.names(kind); } catch { continue; }
-      for (const file of names.sort((a, b) => a.localeCompare(b))) {
+      // (not there, or a file where a folder would be: there is nothing of it to read)
+      const failed = (file: string, e: unknown) => { if (!['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '')) unread.push({ kind, file }); };
+      const names = async (sub: string) => { try { return await readdir(join(this.folder(kind), sub)); } catch (e) { failed(sub, e); return []; } };
+      const all = await names('');
+      if (kind === 'instruments') for (const f of all.filter(isLibraryFolderName)) { const sub = `${libraryFolderName(f)}/`; all.push(...(await names(sub)).map(n => sub + n)); }
+      for (const file of all.sort((a, b) => a.localeCompare(b))) {
         if (!isLibraryFileName(kind, file)) continue;
         try {
           const p = join(this.folder(kind), file), st = await stat(p);
           if (!st.isFile() || st.size > libraryMaxBytes(kind)) continue;
-          out.push({ kind, file, bytes: new Uint8Array(await readFile(p)), mtime: st.mtimeMs });
-        } catch { /* gone, or not readable: not in the list */ }
+          files.push({ kind, file, bytes: new Uint8Array(await readFile(p)), mtime: st.mtimeMs });
+        } catch (e) { failed(file, e); }
       }
     }
-    return out;
+    return { files, unread };
   }
-  /** the library as the folders hold it; library.json is written again when a file was renamed or removed by hand */
-  private async read(): Promise<LibraryListing> {
+  /** The library as the folders hold it, and library.json's entries then: it is written again when a file was renamed or
+   *  removed by hand. `index`: what it has, when that is read already. */
+  private async look(index?: LibraryEntry[]): Promise<{ listing: LibraryListing; index: LibraryEntry[] }> {
     const dir = this.dirOf(), exists = existsSync(dir);
-    if (!exists) return { dir, exists, items: [], playlists: [] };
-    const r = libraryItems(await this.readIndex(), await this.files());
+    if (!exists) return { listing: { dir, exists, items: [], playlists: [] }, index: [] };
+    // (library.json cannot be read now: the files are listed all the same, by their own names, and it is left as it is)
+    const has = index ?? await this.readIndex().catch(() => []), { files, unread } = await this.files(), r = libraryItems(has, files, unread);
     if (r.changed) await this.writeIndex(r.index).catch(() => undefined);
-    // the playlists' tunes follow a .sid renamed by hand (found by its bytes); one whose file is gone stays in its list
-    const p = playlistsNow(await this.readPlaylists(), r.items.filter(i => i.kind === 'sid'));
-    if (p.changed) await this.writePlaylists(p.playlists).catch(() => undefined);
-    return { dir, exists, items: r.items, playlists: p.playlists };
+    // the playlists' tunes follow a .sid renamed by hand (found by its bytes); one whose file is gone stays in its list, and
+    // so does one that cannot be read now (in the index, not among the items)
+    const lists = await this.readPlaylists().catch(() => null), p = lists && playlistsNow(lists, [...r.items, ...r.index].filter(i => i.kind === 'sid'));
+    if (p?.changed) await this.writePlaylists(p.playlists).catch(() => undefined);
+    return { listing: { dir, exists, items: r.items, playlists: p && p.playlists }, index: r.index };
   }
+  private async read(): Promise<LibraryListing> { return (await this.look()).listing; }
 
   list(): Promise<LibraryListing> { return this.run(() => this.read()); }
 
@@ -133,14 +142,15 @@ export class LibraryStore {
     const r = readLibraryFile(req.kind, `x.${ext}`, req.bytes);
     if ('problem' in r) throw new Error(isLibraryTracker(req.kind) ? r.problem.replace(/^./, c => c.toUpperCase()) : `Not a ${LIBRARY_FOLDERS[req.kind]} file: ${r.problem}`);
     const sub = await this.sub(req.kind, req.folder ?? LIBRARY_UNSORTED), folder = join(this.folder(req.kind), sub);
-    const name = uniqueLibraryName(safeFileName(req.stem), ext, await readdir(folder)), file = sub + name;
+    const name = uniqueLibraryName(safeFileName(req.stem), ext, await readdir(folder)), file = sub + name, index = await this.readIndex();
+    // (wx: one of the name that has come there meanwhile is an error, and not written over as writeFileSafe would)
     await writeFile(join(folder, name), req.bytes, { flag: 'wx' });
     // (a picture is multicolour as its format is)
     const mc = r.mc ?? req.entry.mc, media = req.kind === 'snapshots' ? tidyLibraryMedia(req.entry.media) : undefined;
     const entry: LibraryEntry = { kind: req.kind, file, name: req.entry.name.trim() || name.replace(/\.[^.]+$/, ''), added: Date.now(), hash: libraryItemHash(r, req.bytes),
       ...(req.entry.from ? { from: req.entry.from } : {}), ...(mc != null ? { mc } : {}), ...(req.entry.colors ? { colors: req.entry.colors } : {}),
       ...(req.entry.digi ? { digi: req.entry.digi } : {}), ...(req.entry.busy?.length ? { busy: req.entry.busy } : {}), ...tidyLibraryTable(req.kind, req.entry), ...(media ? { media } : {}) };
-    await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === entry.kind && e.file.toLowerCase() === file.toLowerCase())), entry]);
+    await this.writeIndex([...index.filter(e => !(e.kind === entry.kind && e.file.toLowerCase() === file.toLowerCase())), entry]);
     return entry;
   }
 
@@ -150,18 +160,19 @@ export class LibraryStore {
     return this.run(async () => {
       const p = this.path(req.kind, req.file);
       if (!existsSync(p)) throw new Error(`${req.file} is not in the library's ${called(req.kind)} any more`);
-      const { items } = await this.read();
-      const item = items.find(i => i.kind === req.kind && i.file === req.file);
+      // (what cannot be read now is an error here, before the file is changed; the writes after that wait for who holds it)
+      const { listing, index } = await this.look(await this.readIndex()), lists = req.kind === 'sid' ? await this.readPlaylists() : [];
+      const item = listing.items.find(i => i.kind === req.kind && i.file === req.file);
       if (!item) throw new Error(`${req.file} is not a ${called(req.kind)} file Mimir reads`);
       let file = req.file, data = item.data;
       if (req.kind === 'sid' && req.name != null && req.name.trim()) {
         data = sidWithTexts(item.data, { name: req.name });
-        await writeFile(p, data);
+        await writeFileSafe(p, data);
       }
       // (a snapshot Mimir wrote says its name in the file too; one of VICE's is left as it is)
       if (req.kind === 'snapshots' && req.name != null && req.name.trim()) {
         data = withSnapshotNote(item.data, { name: req.name.trim() });
-        if (data !== item.data) await writeFile(p, data);
+        if (data !== item.data) await writeFileSafe(p, data);
       }
       if (isLibraryTracker(req.kind) && req.name != null && req.name.trim()) {
         // (a song is the user's own work, and may be nowhere else)
@@ -178,10 +189,10 @@ export class LibraryStore {
       const entry: LibraryEntry = { ...was, file, hash: data === item.data ? was.hash : libraryHash(data),
         ...(req.name != null && req.name.trim() ? { name: req.name.trim() } : {}), ...(req.mc != null ? { mc: req.mc } : {}), ...(req.colors ? { colors: req.colors } : {}),
         ...tidyLibraryTable(req.kind, { row: req.row === undefined ? item.row : req.row, as: req.as ?? item.as }) };
-      await this.writeIndex([...(await this.readIndex()).filter(e => !(e.kind === req.kind && e.file.toLowerCase() === req.file.toLowerCase())), entry]);
+      await this.writeIndex([...index.filter(e => !(e.kind === req.kind && e.file.toLowerCase() === req.file.toLowerCase())), entry]);
       // (a .sid renamed, or with another name in it: the playlists' tunes are still that file)
-      if (req.kind === 'sid' && (file !== req.file || entry.hash !== item.hash)) {
-        const lists = await this.readPlaylists(), next = playlistsFileChanged(lists, req.file, file, entry.hash);
+      if (file !== req.file || entry.hash !== item.hash) {
+        const next = playlistsFileChanged(lists, req.file, file, entry.hash);
         if (lists.some((l, i) => l !== next[i])) await this.writePlaylists(next);
       }
       return this.changed(req.kind, file);
@@ -191,16 +202,13 @@ export class LibraryStore {
   /** the file to the Recycle Bin, its entry out of library.json */
   remove(req: LibraryFileRequest): Promise<LibraryListing> {
     return this.run(async () => {
-      const p = this.path(req.kind, req.file);
+      const p = this.path(req.kind, req.file), index = await this.readIndex(), lists = req.kind === 'sid' ? await this.readPlaylists() : [];
       if (existsSync(p)) await this.trash(p);
-      const index = await this.readIndex();
       const next = index.filter(e => !(e.kind === req.kind && e.file.toLowerCase() === req.file.toLowerCase()));
       if (next.length !== index.length) await this.writeIndex(next);
       // (a .sid moved to the Recycle Bin here is taken out of the playlists)
-      if (req.kind === 'sid') {
-        const lists = await this.readPlaylists(), left = playlistsFileRemoved(lists, req.file);
-        if (lists.some((l, i) => l !== left[i])) await this.writePlaylists(left);
-      }
+      const left = playlistsFileRemoved(lists, req.file);
+      if (lists.some((l, i) => l !== left[i])) await this.writePlaylists(left);
       return this.read();
     });
   }

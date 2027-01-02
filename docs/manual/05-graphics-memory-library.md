@@ -760,7 +760,8 @@ A playlist always plays in Mimir's own player, whatever player Settings picks.
 A tune you rename in the library stays in its playlists, and one you move to the Recycle Bin there is taken out of
 them. A tune whose file was taken away outside Mimir stays in the playlist, struck out; the playlist plays the others.
 
-The playlists are kept in `playlists.json` in the library's folder.
+The playlists are kept in `playlists.json` in the library's folder. While another program has that file open, the tab says
+that they cannot be read, and none is made or changed. **Try again** reads them once more.
 
 ### Library settings
 

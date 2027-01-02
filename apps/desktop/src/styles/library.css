@@ -226,6 +226,7 @@
 .lib-pl-name .icon { flex: none; color: var(--fg-3); }
 .lib-pl-name-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-pl-none { margin: 10px 8px; line-height: 1.5; }
+.lib-pl-none + .btn { align-self: flex-start; margin: 0 8px; }
 .lib-pl-show { min-width: 0; min-height: 0; overflow: auto; padding: 10px 14px 16px; }
 .lib-pl-count { flex: none; }
 .lib-pl-add { margin: 0 0 8px; }

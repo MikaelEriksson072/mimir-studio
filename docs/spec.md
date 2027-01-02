@@ -148,10 +148,32 @@ Fyra designprinciper bär hela arkitekturen:
   nya. Kan filen inte bytas (ett annat program håller den längre än fem försök på 30–150 ms, eller ingen fil kan
   göras i mappen) skrivs den på det vanliga sättet, och ett fel är då den skrivningens. En fil bredvid som blivit
   kvar efter en avbruten sparning visas inte i Assemblerns fillista (`isSafeWriteTemp`). Inte så skrivna: exporten,
-  byggets och packningens filer (de görs om), bibliotekets filer och filhanterarens kopior. Testat:
+  byggets och packningens filer (de görs om), makro- och kodbibliotekens filer (10.8) och filhanterarens kopior. Testat:
   `apps/desktop/test/safe-write.test.ts` (fem tester: ny och ersatt fil utan något kvar bredvid, läsaren som aldrig
   ser en halv fil, 25 skrivningar på en gång där den sista blir filen, det vanliga sättet när filen inte kan bytas
   och felet när mappen saknas, Assemblerns källor och fillistan).
+  - **Biblioteket** (10.6) skriver så sedan 2027-01-02: `library.json`, `playlists.json` och en post som får ett nytt
+    namn i sin fil (`.sid`, `.vsf`, `.mtrk`, `.mins`). En halv `library.json` lästes som en tom, och nästa ändring
+    gjorde det slutgiltigt: namnen, var posterna togs och vilka diskar en snapshot monterar var borta. Det syntes när
+    ett e2e-test läste filen medan den skrevs. Mätt med en läsare bredvid ändringarna var 291 av 17 988 läsningar en
+    halv fil, och nu ingen av 28 329. En ny fil skrivs direkt, och aldrig över en som finns (`wx`). En fil bredvid som
+    blivit kvar är ingen post: mapparna läser bara sina egna ändelser. Testat: `apps/desktop/test/main.test.ts` (den
+    gamla filen är hel tills den nya har dess plats, och filen bredvid är ingen post i mappen för någon sort).
+  - **Det biblioteket inte kan läsa nu är varken tomt eller borta** (2027-01-02). Skrivningen väntar ut ett program som
+    håller filen, men läsningen före den gör det inte, och det som lästes som ingenting skrevs förut som ingenting:
+    - **En ändring** läser först allt den behöver av `library.json` och, för en SID, `playlists.json`. Går det inte
+      görs den inte alls och felet sägs. Annars hade den nya posten ensam hamnat i de gamlas ställe, eller en SID som
+      döps om tappat sin plats i spellistorna.
+    - **Listningen** stryker en post bara när dess fil är borta. En fil eller en mapp som inte går att läsa behåller
+      sina poster (`unread` i `libraryItems`), också en som döpts om för hand, och visas igen när den går att läsa.
+      Detsamma gäller en fil som just då är en halv. Förut var namnet och källan borta efter en enda listning, till
+      exempel den när appen startar. Går `library.json` inte att läsa visas filerna under sina egna namn.
+    - **Spellistorna** är då `null` i svaret och inte inga. Fliken säger att de inte går att läsa (*Try again*), och
+      fönstret läser dem igen innan en lista görs eller ändras, också när bibliotekets mapp inte fanns vid förra
+      läsningen (en disk som inte var ansluten). Förut ersatte nästa nya spellista alla de andra.
+    - Testat: vilka poster som står kvar i `packages/core/test/library.test.ts`. Med filer och mappar låsta på riktigt:
+      `apps/desktop/test/main.test.ts` (mappen), `library-store.test.ts` (fönstrets listor) och
+      `apps/desktop/e2e/library.spec.ts` (en SID och `playlists.json` låsta när appen startar).
 
 ### 4.3 Dataflöde
 
@@ -5110,7 +5132,8 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
 - **library.json** håller det filen inte kan säga: namnet, när den lades till, var den togs (texten, projektet, filen,
   disken, adresserna), hur sprites och tecken ritas (multicolor och färger) och för en samplingsspelare dess avbrott
   (som VICE-spelaren behöver). Varje post har bytenas hash, så en fil som döpts om utanför Mimir hittar sin post igen;
-  poster vars fil är borta tas bort, och en fil utan post visas som *put in the folder by hand* (`libraryItems`).
+  poster vars fil är borta tas bort (men inte när den bara inte går att läsa just då, 4.2), och en fil utan post visas
+  som *put in the folder by hand* (`libraryItems`).
 - **Lägga till.** Ett musik-, sprite-, teckenset- eller bitmappsblock: högerklick → *Add to library (SIDs/Sprites/Chars/Bitmaps)…*,
   knappen *Add to library* i inspektorn (vid *Play in VICE*, under förhandsvisningen av grafik), kommandopaletten (*Add
   the block at the cursor to the library*), och i Graphics-fliken ett urval som visas som tecken, sprites eller en
@@ -5365,7 +5388,7 @@ filformat, indexet) står i `packages/core/src/library.ts`; mappen läses och sk
     skrivs då om. En låt vars fil är borta **står kvar** i listan, överstruken (*its file is not in the library's SIDs
     any more*), och spelas inte: listan är användarens arbete och filen kan komma tillbaka. Döps en SID om i appen
     följer listorna med (`playlistsFileChanged`); läggs den i papperskorgen i appen tas den ur dem
-    (`playlistsFileRemoved`).
+    (`playlistsFileRemoved`). Håller ett annat program filen säger fliken det, och ingen lista görs eller ändras (4.2).
   - **Library-fliken**: *Playlists* sist bland sorterna, med antalet. Till vänster ett fält och *New playlist* (Enter
     gör detsamma) och listorna med antal låtar; till höger den valda listans låtar i ordning med namn, upphovsman och
     utgivning. *Add a tune* lägger en av bibliotekets SID:ar sist; varje rad har spela härifrån, upp, ner och ta ut;
@@ -5434,11 +5457,12 @@ Test: `packages/core/test/library.test.ts` (namnen, filformaten, `.sid`-texterna
 om, ändrats och lagts dit för hand; spellistorna: namn, låtar, filen läst, filerna som döps om och försvinner), `packages/core/test/pictures.test.ts` (de fyra bildformaten skrivna och lästa,
 var en bitmapps skärm och färg-RAM hittas, showcasens logga; Spindles tre Koala-bilder lästes och skrevs byte för byte
 lika och hittades som Koala när det byggdes), `apps/desktop/test/main.test.ts` (mappen: lägga till, en bitmapp i valt
-format, döpa om, papperskorgen, IPC-scheman; `playlists.json` genom omdöpning, papperskorg och en fil döpt om för hand), `apps/desktop/test/library.test.ts` (vad som får läggas till, sökningen,
+format, döpa om, papperskorgen, IPC-scheman; `playlists.json` genom omdöpning, papperskorg och en fil döpt om för hand; de säkra skrivningarna och det som inte går att läsa, 4.2), `library-store.test.ts` bredvid (spellistorna i fönstret, 4.2), `apps/desktop/test/library.test.ts` (vad som får läggas till, sökningen,
 samma byte, bilderna, en bitmapps celler) och `apps/desktop/e2e/library.spec.ts` (också: formatet i Settings, loggan
 från listningen och Graphics-fliken med skärmen $6000 och färg-RAM från `logo_colors`; spellistorna: *playlists of
 the library's SIDs are made in the Library tab and play in Mimir's SID player, whose arrows play the next tune and the
-one before*, med remsans pilar, PageUp/PageDown och en fil borttagen för hand). SidTrackers: `tracker-kinds.test.ts` och
+one before*, med remsans pilar, PageUp/PageDown och en fil borttagen för hand; filer som ett annat program håller när
+appen startar, 4.2). SidTrackers: `tracker-kinds.test.ts` och
 `library-tracker.test.ts` i core (mappen för varje färdigt ljud, tonerna, filnamnen, namnet i filen, Import),
 `apps/desktop/test/tracker-library.test.ts` (filerna av de markerade, markeringarna när listan ändras), `main.test.ts`
 (mapparna på disken) och `apps/desktop/e2e/library-tracker.spec.ts` (allt i den riktiga appen, också att ljudet hörs så
@@ -13469,7 +13493,7 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `git:remote` | renderer → main | `{ url }`: origin läggs till, eller får en ny URL |
 | `git:diff` | renderer → main | `{ path, from?, staged?, range? }` → `{ text, truncated, binary }`: en fils ändringar, stagade eller inte, eller mellan `range`:s två punkter; en ospårad fil visas hel |
 | `git:compare` | renderer → main | `{ from, to }` → `{ range, files }`: filerna som inte är lika mellan två punkter, med ändring och rader (`from` en commits hash eller `null`: ingenting; `to` en commits hash eller `null`: mappen nu, med ospårade filer) |
-| `library:list` | renderer → main | → `{ dir, exists, items }`: bibliotekets mapp och dess filer med deras poster i `library.json` (10.6) |
+| `library:list` | renderer → main | → `{ dir, exists, items, playlists }`: bibliotekets mapp och dess filer med deras poster i `library.json` (10.6), och spellistorna (`null`: `playlists.json` går inte att läsa nu, 4.2) |
 | `library:add` | renderer → main | `{ kind, stem, format?, folder?, bytes, entry }` → `{ item, listing }`: filen skriven i sortens mapp under ett säkert, unikt namn (en bitmapp med `format`s ändelse, ett instrument i mappen `folder`) |
 | `library:import` | renderer → main | `{ items }` (högst 256, var och en som `library:add`:s) → `{ added, failed, listing }`: filerna skrivna i ett svep; en som inte går stoppar ingen annan |
 | `library:update` | renderer → main | `{ kind, file, name?, stem?, folder?, mc?, colors? }` → `{ item, listing }`: namnet (filen döps om till `stem`), mappen (ett instrument flyttas dit), hur den ritas |

@@ -3,9 +3,10 @@
  * Library tab, always in the tab row (the activity bar has no Library button), lists, shows and plays them; a file is
  * renamed, moved to the Recycle Bin, and one put in the folder by hand is in the library too. The library is in the
  * test's profile (fixtures.ts), never in the documents folder. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { libraryHash, libraryIndexJson, makePsid, playlistsJson } from '@mimir/core';
 import { expect, test } from './fixtures';
 import { goTo, headerRow, listing, statusBar, toast, waitForListing, playMusicIn } from './helpers';
 
@@ -605,4 +606,41 @@ test('playlists of the library\'s SIDs are made in the Library tab and play in M
     await tunes('My favourites').nth(0).getByRole('button', { name: 'Take Gamma out of the playlist' }).click();
     await expect.poll(() => names('My favourites')).toEqual(['Beta', 'Alpha']);
   });
+});
+
+test('what another program held open when Mimir started is not taken for gone: a SID keeps what library.json says of it, and a new playlist comes beside those there are', async ({ page, userData }) => {
+  const lib = join(userData, 'library'), lists = join(lib, 'playlists.json'), index = join(lib, 'library.json'), sid = join(lib, 'SIDs', 'Title.sid');
+  const tab = page.locator('.lib-tab'), playlists = tab.getByRole('tab', { name: /^Playlists/ }), options = tab.getByRole('listbox', { name: 'Playlists' }).getByRole('option');
+  const names = (file: string, key: string) => (JSON.parse(readFileSync(file, 'utf8')) as Record<string, { name: string }[]>)[key].map(x => x.name);
+  mkdirSync(join(lib, 'SIDs'), { recursive: true });
+  const bytes = makePsid(new Uint8Array([0x60, 0x60]), 0x1000, 0x1000, 0x1001, 'Title');
+  writeFileSync(sid, bytes);
+  writeFileSync(index, libraryIndexJson([{ kind: 'sid', file: 'Title.sid', name: 'Title of a game', added: 1, hash: libraryHash(bytes), from: { text: 'Game' } }]));
+  writeFileSync(lists, playlistsJson([{ name: 'One', tunes: [] }, { name: 'Two', tunes: [] }]));
+  // (open for that program alone: libuv's O_EXLOCK, no sharing on Windows)
+  const held = [lists, sid].map(f => openSync(f, constants.O_RDONLY | 0x10000000));
+  try {
+    // (the library is listed as the window loads, and that listing is kept)
+    await page.reload();
+    await waitForListing(page);
+    await page.getByRole('tab', { name: 'Library', exact: true }).click();
+    await expect(tab.locator('.lib-card')).toHaveCount(0);
+    await playlists.click();
+    await expect(playlists).toHaveText('Playlists ?');
+    await expect(tab).toContainText('The playlists cannot be read now: another program has playlists.json open.');
+    await expect(tab).not.toContainText('No playlists yet');
+    if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, 'library-playlists-held.png') });
+    await tab.getByLabel('The new playlist\'s name').fill('Three');
+    await tab.getByRole('button', { name: 'New playlist' }).click();
+    await expect(toast(page, 'The playlists cannot be read now: another program has playlists.json open. Try again in a moment')).toBeVisible();
+  } finally { held.forEach(fd => closeSync(fd)); }
+  expect([names(index, 'items'), names(lists, 'playlists')]).toEqual([['Title of a game'], ['One', 'Two']]);
+  await tab.getByRole('button', { name: 'Try again' }).click();
+  await expect(options).toHaveText(['One0', 'Two0']);
+  await tab.getByRole('button', { name: 'New playlist' }).click();
+  await expect(options).toHaveText(['One0', 'Two0', 'Three0']);
+  expect(names(lists, 'playlists')).toEqual(['One', 'Two', 'Three']);
+  await tab.getByRole('tab', { name: /^SIDs/ }).click();
+  await expect(tab.locator('.lib-card')).toContainText(['Title of a game']);
+  await expect(tab.locator('.lib-card')).toContainText(['Game']);
 });

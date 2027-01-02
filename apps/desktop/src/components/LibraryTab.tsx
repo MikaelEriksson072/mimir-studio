@@ -97,7 +97,7 @@ export function LibraryTab({ desktop, player, onPlay, onOpenSnapshot, onInsert, 
             ))}
             <button role="tab" aria-selected={tracker} className={cx(tracker && 'on')} title="SidTracker's songs, and its instruments in a folder for each kind of sound"
               onClick={() => { if (!tracker) set({ kind: trackerItems.some(i => i.kind === 'songs') || !trackerItems.length ? 'songs' : 'instruments' }); }}>SidTracker <span className="lib-n">{trackerItems.length}</span></button>
-            <button role="tab" aria-selected={lists} className={cx(lists && 'on')} title="Lists of the library's SIDs in an order of your own, played one after the other in Mimir's SID player" onClick={() => set({ kind: 'playlists' })}>Playlists <span className="lib-n">{listing?.playlists.length ?? 0}</span></button>
+            <button role="tab" aria-selected={lists} className={cx(lists && 'on')} title="Lists of the library's SIDs in an order of your own, played one after the other in Mimir's SID player" onClick={() => set({ kind: 'playlists' })}>Playlists <span className="lib-n">{listing?.playlists?.length ?? (listing ? '?' : 0)}</span></button>
           </div>
           {!lists && <div className="side-search lib-search"><Icon name="search" size={14} /><label htmlFor="lib-tab-q" className="sr-only">Filter the library</label><input id="lib-tab-q" value={q} onChange={e => set({ q: e.target.value })} placeholder="Filter by name, source or author" /></div>}
           <span className="grow" />

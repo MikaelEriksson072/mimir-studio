@@ -5,7 +5,7 @@ import { colourfulPicture } from './helpers/picture';
 import {
   CONV_FORMATS, CONV_FORMAT_LIST, convFile, CONV_DEFAULTS, convertPicture, convFrames, libraryExt, pictureFromData, readPictureFile, type ConvFormat,
   charsetFile, isLibraryFileName, libraryHash, libraryIndexJson, libraryItems, librarySourceText, libraryStem, makePsid, parsePsid, readLibraryFile, readLibraryIndex,
-  safeFileName, sidWithTexts, spriteFile, uniqueLibraryName, type LibraryEntry,
+  safeFileName, sidWithTexts, spriteFile, uniqueLibraryName, type LibraryEntry, type LibraryFile, instrumentText, newInstrument,
   addPlaylist, addPlaylistTunes, movePlaylistTune, newPlaylistName, playlistName, playlistOf, playlistsFileChanged, playlistsFileRemoved, playlistsJson, playlistsNow, readPlaylists, removePlaylist, removePlaylistTune,
   renamePlaylist, PLAYLIST_NAME_MAX, type LibraryPlaylist,
 } from '../src';
@@ -150,6 +150,27 @@ describe('library.json and the folders', () => {
     expect(r.items).toHaveLength(1);
     expect(r.items[0]).toMatchObject({ file: 'renamed.sid', name: 'Tune', from: { text: 'Game' } });
     expect(r.index).toEqual([entry({ file: 'renamed.sid', from: { text: 'Game' } })]);
+  });
+
+  it('drops no entry while its file may be one that cannot be read now', () => {
+    const game = entry({ from: { text: 'Game' } }), acid = entry({ kind: 'instruments', file: 'Lead/Acid.mins' });
+    const other = entry({ file: 'other.sid', hash: 'eeeeeeee' }), gone = entry({ kind: 'chars', file: 'gone.64c', hash: 'ffffffff' });
+    const sid = (file: string, bytes = tune): LibraryFile => ({ kind: 'sid', file, bytes, mtime: 9 });
+    const now = (index: LibraryEntry[], files: LibraryFile[], ...unread: Pick<LibraryEntry, 'kind' | 'file'>[]) => { const r = libraryItems(index, files, unread); return [r.items.map(i => [i.file, !!i.own]), r.index, r.changed]; };
+    // it is not listed, its entry stays as it is, and another file of the same bytes is not taken for it
+    expect(now([game], [sid('copy.sid')], { kind: 'sid', file: 'Tune.sid' })).toEqual([[['copy.sid', true]], [game], false]);
+    // renamed by hand and not to be read: the entry waits, and is the file's again when it can be
+    expect(now([game], [], { kind: 'sid', file: 'renamed.sid' })).toEqual([[], [game], false]);
+    expect(now([game], [sid('renamed.sid')])).toEqual([[['renamed.sid', false]], [{ ...game, file: 'renamed.sid' }], true]);
+    // a folder that cannot be listed: a kind's own, and one of the instruments'; nothing there can be the .64c, which is gone
+    expect(now([game, acid, gone], [], { kind: 'sid', file: '' }, { kind: 'instruments', file: 'Lead/' })).toEqual([[], [game, acid], true]);
+    // (and another folder's instrument of the same bytes is not the one in there)
+    const bytes = new TextEncoder().encode(instrumentText(newInstrument('Acid'))), same = { ...acid, hash: libraryHash(bytes) };
+    expect(now([same], [{ kind: 'instruments', file: 'Bass/Acid.mins', bytes, mtime: 9 }], { kind: 'instruments', file: 'Lead/' })).toEqual([[['Bass/Acid.mins', true]], [same], false]);
+    // nor can a file with an entry of its own be another one's
+    expect(now([game, other], [], { kind: 'sid', file: 'tune.sid' })).toEqual([[], [game], true]);
+    // what is there and no .sid now: half of one, while another program writes it
+    expect(now([game], [sid('tune.sid', tune.slice(0, 40))])).toEqual([[], [game], false]);
   });
 
   it('takes a file changed by hand with its new bytes', () => {

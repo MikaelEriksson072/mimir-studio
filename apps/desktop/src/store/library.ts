@@ -75,8 +75,16 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   editPlaylists: change => {
     const run = async () => {
       if (!kr) throw new Error('The library needs the desktop app');
-      if (!get().listing) await get().load();
-      const was = get().listing?.playlists ?? [], next = change(was);
+      // (they are written whole: those of a listing that could not read them, or of a library that was not there then, on a
+      // disk that was not connected, are not none)
+      if (!get().listing?.exists || !get().listing?.playlists) {
+        await get().load();
+        const { error } = get();
+        if (error) throw new Error(error);
+      }
+      const was = get().listing?.playlists;
+      if (!was) throw new Error('The playlists cannot be read now: another program has playlists.json open. Try again in a moment');
+      const next = change(was);
       if (next !== was) set({ listing: await kr.libraryPlaylists({ playlists: next }), error: null });
     };
     const done = editing.then(run, run);
