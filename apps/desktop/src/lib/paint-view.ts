@@ -4,7 +4,7 @@
  * all of one size. */
 import { create } from 'zustand';
 import {
-  borderOpen, BORDERED, cellHeat, celOf, compile, convColors, layerGrid, layerOf, NONE, paintField, PAINT_MODES, paintView, selEdges, spriteLines, viewRgba, wrongPlaces, type Compiled, type PaintDoc, type PaintField, type PaintLayer, type PaintSel, type PaintView, type Rgba,
+  borderOpen, BORDERED, cellHeat, celOf, compile, convColors, layerGrid, layerOf, NONE, paintField, PAINT_MODES, paintView, selEdges, spriteLines, viewRgba, wrongPlaces, type Compiled, type Grid, type PaintDoc, type PaintField, type PaintLayer, type PaintSel, type PaintView, type Rgba,
 } from '@mimir/core';
 import { framesOfClip, live, overOf, paint, shownFrame, usePaint, usePaintPlay, type PaintBox, type PaintGuide, type PaintState } from '../store/paint';
 import { cssVar } from './util';
@@ -189,6 +189,11 @@ function grid(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h:
   for (let k = Math.max(0, Math.ceil(-px / (dx * s.z))) * dx; k <= w; k += dx) { const at = px + k * s.z; if (at > s.w) break; ctx.fillRect(at, py, 1, H); }
   for (let k = Math.max(0, Math.ceil(-py / (dy * s.z))) * dy; k <= h; k += dy) { const at = py + k * s.z; if (at > s.h) break; ctx.fillRect(px, at, W, 1); }
 }
+/** a frame round a layer's sprites, outside their own pixels: light between two dark lines, so that it is seen on every colour */
+function frameRound(ctx: CanvasRenderingContext2D, g: Grid): void {
+  const s = sight(), [x, y] = onCanvas(g.x, g.y), w = g.w * g.pw * s.z, h = g.h * g.ph * s.z, t = Math.max(1, Math.round(1.5 * s.dpr));
+  for (const [out, wide, colour] of [[0, 1, 'rgba(0,0,0,.8)'], [1, t, '#ffcd5a'], [1 + t, 1, 'rgba(0,0,0,.8)']] as const) { const far = out + wide / 2; ctx.strokeStyle = colour; ctx.lineWidth = wide; ctx.strokeRect(x - far, y - far, w + 2 * far, h + 2 * far); }
+}
 /** a line that is seen over every colour: light on dark */
 function twice(ctx: CanvasRenderingContext2D, path: () => void, colour = '#fff', width = 1): void {
   ctx.beginPath(); path(); ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = width + 2; ctx.stroke();
@@ -235,9 +240,13 @@ export function drawOver(ctx: CanvasRenderingContext2D, t: number): void {
     if (st.pixels && s.z >= 10 && !l?.sprites && cell) grid(ctx, 0, 0, doc.w, doc.h, PAINT_MODES[doc.mode].pw, 1, 'rgba(140,140,160,.20)');
     if (st.cells && s.z >= 2 && cell && !l?.sprites) grid(ctx, 0, 0, doc.w, doc.h, cell, cell, `rgba(150,150,175,${s.z >= 4 ? 0.42 : 0.24})`);
     if (l?.sprites) {
-      const over = overOf(frame), g = layerGrid(doc, l, over?.id === l.id ? over.cel : celOf(doc, frame, l)), cw = l.sprites.mc ? 12 : 24;
+      const over = overOf(frame), g = layerGrid(doc, l, over?.id === l.id ? over.cel : celOf(doc, frame, l)), cw = (l.sprites.mc ? 12 : 24) * g.pw, ch = 21 * g.ph, w = g.w * g.pw, h = g.h * g.ph;
       if (st.pixels && s.z >= 10) grid(ctx, g.x, g.y, g.w * g.pw, g.h * g.ph, g.pw, g.ph, 'rgba(140,140,160,.20)');
-      if (st.cells) grid(ctx, g.x, g.y, g.w * g.pw, g.h * g.ph, cw * g.pw, 21 * g.ph, 'rgba(255,205,90,.6)');
+      // (over a picture only those between two of them: what is round all of them is the frame, which is a switch of its own)
+      if (st.cells && doc.mat) grid(ctx, g.x, g.y, w, h, cw, ch, 'rgba(255,205,90,.6)');
+      else if (st.cells) { const [x, y] = onCanvas(g.x, g.y); ctx.fillStyle = 'rgba(255,205,90,.6)'; for (let k = 1; k < l.sprites.cols; k++) ctx.fillRect(x + k * cw * s.z, y, 1, h * s.z); for (let k = 1; k < l.sprites.rows; k++) ctx.fillRect(x, y + k * ch * s.z, w * s.z, 1); }
+      // (and while they are moved it is always there: one with nothing drawn in it would not be seen)
+      if (!doc.mat && (st.spriteBox || guide?.place)) frameRound(ctx, g);
     }
     if (st.marks) {
       // (a corner of each place where something was drawn that the C64 has no room for)
@@ -264,7 +273,10 @@ export function drawOver(ctx: CanvasRenderingContext2D, t: number): void {
     if (guide.text && guide.at) {
       const [x, y] = onCanvas(...guide.at), size = 12 * s.dpr;
       ctx.font = `${size}px ${cssVar('--font-ui') || 'sans-serif'}`;
-      const w = ctx.measureText(guide.text).width + 12 * s.dpr, bx = Math.min(s.w - w - 4, x + 14 * s.dpr), by = Math.min(s.h - size * 2, y + 14 * s.dpr);
+      const w = ctx.measureText(guide.text).width + 12 * s.dpr;
+      let bx = Math.min(s.w - w - 4, x + 14 * s.dpr), by = Math.min(s.h - size * 2, y + 14 * s.dpr);
+      // (where sprites are is said over them, or under them when there is no room: beside the pointer it would hide them)
+      if (guide.place && l?.sprites) { const [X, Y] = onCanvas(...guide.place), g = layerGrid(doc, l), up = Y - size * 1.7 - 8 * s.dpr; bx = Math.max(4, Math.min(s.w - w - 4, X)); by = up >= 4 ? up : Math.min(s.h - size * 2, Y + g.h * g.ph * s.z + 8 * s.dpr); }
       ctx.fillStyle = 'rgba(15,14,24,.86)'; ctx.fillRect(bx, by, w, size * 1.7); ctx.fillStyle = '#fff'; ctx.fillText(guide.text, bx + 6 * s.dpr, by + size * 1.22);
     }
   }

@@ -5,7 +5,7 @@ import { BRUSH_STEPS, CONV_DITHERS, fieldsOf, GRADIENT_SHAPES, layerOf, PAINT_MO
 import { framesInto, ontoOf, paint, selectPaint, setPaint, usePaint, usePaintLive, type PaintOnto, type PaintPrefs, type PaintTool, type PaintWhere } from '../../store/paint';
 import { runPaint, toolInfo } from '../../lib/paint-commands';
 import { brushOf, rowOf, setSize, sizeOf, SIZES, useBrushes, useClone } from '../../lib/paint-draw';
-import { dropFloat, flipFloat, floatBox, movesSprites, placeFloat, placeSprites, putDown, quarterFloat, spritesNow, stampFloat, turnFloat, useFloat } from '../../lib/paint-float';
+import { dropFloat, flipFloat, floatBox, movesSprites, placeFloat, putDown, quarterFloat, stampFloat, turnFloat, useFloat } from '../../lib/paint-float';
 import { drawText, endText, fontsHere, useText } from '../../lib/paint-select';
 import { usePenSeen } from '../../lib/paint-pointer';
 import { heldBack, pntKeys } from '../../lib/paint-ui';
@@ -14,6 +14,7 @@ import { Icon } from '../../lib/icons';
 import { cx } from '../../lib/util';
 import { Check, Ico, Num, Seg, Sel } from './PntParts';
 import { BrushPic } from './PntBrushes';
+import { SpritePlace } from './PntPlace';
 
 const TIPPED: readonly PaintTool[] = ['brush', 'eraser', 'shade', 'line', 'curve', 'rect', 'ellipse', 'shape'];
 const DRAWS: readonly PaintTool[] = ['brush', 'eraser', 'spray', 'shade', 'clone', 'smear', 'line', 'curve', 'rect', 'ellipse', 'shape', 'fill', 'gradient', 'text'];
@@ -150,8 +151,8 @@ function FloatOptions() {
 function MoveOptions() {
   const st = usePaint(), l = layerOf(st.doc, st.layer), s = l?.sprites;
   if (s && movesSprites(st)) {
-    const [x, y] = spritesNow(st, l), n = framesInto(st).length;
-    return <><span className="pnt-note">The sprites of {l.name} are moved{st.doc.frames.length < 2 ? '' : l.still ? ', in every frame' : n > 1 ? `, in ${n} frames` : ', in this frame'}</span><Num label="X" slider={false} value={x} min={-32} max={344} onChange={v => placeSprites(Math.round(v), null)} title={`$D000: ${x + 24}`} /><Num label="Y" slider={false} value={y} min={-50} max={232} onChange={v => placeSprites(null, Math.round(v))} title={`$D001: ${y + 50}`} /></>;
+    const n = framesInto(st).length;
+    return <><span className="pnt-note">The sprites of {l.name} are moved{st.doc.frames.length < 2 ? '' : l.still ? ', in every frame' : n > 1 ? `, in ${n} frames` : ', in this frame'}</span><SpritePlace l={l} s={s} /></>;
   }
   return <><span className="pnt-note">{st.sel ? 'What is selected' : 'All that is drawn in the layer'} is moved: drag it, or its handles</span><Check label="Whole cells" on={st.snap} onChange={set('snap')} title="Keep to the cells of the C64 (Shift+M)" /><Ico icon="pnt-mirror" label="Flip across" title="Flip across (Shift+H)" onClick={() => runPaint('flipx')} /><Ico icon="pnt-mirror" label="Flip upside down" title="Flip upside down (Shift+V)" className="turned" onClick={() => runPaint('flipy')} /></>;
 }

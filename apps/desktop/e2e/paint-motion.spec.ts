@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { celOf, layerGrid, NONE, openPaint, paintBytes, paintShow, type PaintDoc } from '@mimir/core';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { bar, colour, dialog, dock, field, frameList, fromMenu, inkAt, inks, layers, newPicture, paintTab, savedAs, setNumber, stroke, tool } from './paint-helpers';
+import { bar, colour, dialog, dock, field, frameList, fromMenu, inkAt, inks, layers, newPicture, number, paintTab, places, savedAs, setNumber, stroke, tool } from './paint-helpers';
 import { stubDialogs, toast } from './helpers';
 
 const options = '.pnt-options';
@@ -48,8 +48,9 @@ test('sprites in a layer of their own, in a border that is opened for them, and 
     await expect(layers(page)).toHaveCount(2);
     await setNumber(panel, 'Across', 1);
     await setNumber(panel, 'Down', 1);
-    await setNumber(panel, 'X', -26);
-    await setNumber(panel, 'Y', 90);
+    // (as the VIC counts: 496 to 503 are left of 0, in the outermost part of the border)
+    await setNumber(panel, 'X', 502);
+    await setNumber(panel, 'Y', 140);
     await field(page).hover();
     await page.keyboard.press('3');
     await stroke(page, [[-20, 100], [-10, 100]]);
@@ -75,6 +76,69 @@ test('sprites in a layer of their own, in a border that is opened for them, and 
     const size = Buffer.from(png);
     expect([size.toString('latin1', 1, 4), size.readUInt32BE(16), size.readUInt32BE(20)]).toEqual(['PNG', 768, 544]);
   });
+});
+
+/** the frame round the sprites, found by its colour on the canvas over the picture: its corner and its size in the screen's pixels
+ *  (null: there is none) */
+async function frameSeen(page: Page): Promise<{ x: number; y: number; w: number; h: number } | null> {
+  const at = await places(page), o = at(0, 0), z = at(1, 0).x - o.x;
+  return page.locator('canvas.pnt-over').evaluate((c: HTMLCanvasElement, { o, z }) => {
+    const { width: w, height: h } = c, d = c.getContext('2d')!.getImageData(0, 0, w, h).data, box = c.getBoundingClientRect(), k = w / box.width;
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let i = 0; i < w * h; i++) if (d[i * 4] === 255 && d[i * 4 + 1] === 205 && d[i * 4 + 2] === 90 && d[i * 4 + 3] === 255) { const x = i % w, y = (i - x) / w; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    // (it lies outside of the sprites: a dark line and its own width on each side)
+    const t = 1 + Math.max(1, Math.round(1.5 * window.devicePixelRatio)), px = (v: number, from: number, side: number) => Math.round((v / k + side - from) / z + 0.5);
+    return x1 < 0 ? null : { x: px(x0 + t, o.x, box.left), y: px(y0 + t, o.y, box.top), w: Math.round((x1 + 1 - x0 - 2 * t) / k / z), h: Math.round((y1 + 1 - y0 - 2 * t) / k / z) };
+  }, { o, z });
+}
+test('where sprites are: a frame round them in the picture, X and Y as the VIC counts them, and their place pointed out in the picture', async ({ page, app, workDir }) => {
+  const panel = page.getByRole('region', { name: 'Layers', exact: true }), point = panel.getByRole('button', { name: 'Point it out' }), X = number(panel, 'X'), Y = number(panel, 'Y');
+  await paintTab(page);
+  await newPicture(page, 'Multicolour');
+  await page.getByRole('button', { name: 'New layer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Multicolour sprites' }).click();
+  await setNumber(panel, 'Down', 2);
+  await test.step('24, 50 is the screen\'s corner, and 0, 0 is outside of it', async () => {
+    await setNumber(panel, 'X', 24); await setNumber(panel, 'Y', 50);
+    expect(await frameSeen(page)).toEqual({ x: 0, y: 0, w: 24, h: 42 });
+    await setNumber(panel, 'X', 0); await setNumber(panel, 'Y', 20);
+    expect(await frameSeen(page)).toEqual({ x: -24, y: -30, w: 24, h: 42 });
+    // (left of 0 comes the last place of a line, by the arrow keys too, and back)
+    await X.focus(); await page.keyboard.press('ArrowDown'); await expect(X).toHaveValue('503');
+    await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp'); await expect(X).toHaveValue('1');
+    await page.keyboard.press('Enter');
+  });
+  await test.step('the frame is taken away and put back, in the panel and by its key', async () => {
+    const box = panel.getByRole('checkbox', { name: 'Frame in the picture' });
+    await expect(box).toBeChecked();
+    await box.uncheck(); expect(await frameSeen(page)).toBeNull();
+    await field(page).hover(); await page.keyboard.press('Shift+S'); await expect(box).toBeChecked(); expect(await frameSeen(page)).not.toBeNull();
+  });
+  await test.step('pointed out: they follow the pointer, with where they are in the fields, and stay where it is pressed; nothing is drawn', async () => {
+    const at = await places(page), to = async (x: number, y: number) => { const p = at(x, y); await page.mouse.move(p.x, p.y); };
+    await page.keyboard.press('b');
+    await point.click(); await expect(point).toHaveAttribute('aria-pressed', 'true');
+    await to(200, 100); await expect(X).toHaveValue('224'); await expect(Y).toHaveValue('150');
+    await to(-20, -10); await expect(X).toHaveValue('4'); await expect(Y).toHaveValue('40');
+    await page.mouse.down(); await to(120, 60); await page.mouse.up();
+    await expect(point).toHaveAttribute('aria-pressed', 'false'); await expect(X).toHaveValue('144'); await expect(Y).toHaveValue('110');
+    expect(await frameSeen(page)).toEqual({ x: 120, y: 60, w: 24, h: 42 });
+  });
+  await test.step('by its key too, and left with Esc they are where they were', async () => {
+    const p = (await places(page))(40, 40);
+    await page.mouse.move(p.x, p.y); await page.keyboard.press('Shift+P'); await expect(point).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.move(p.x + 3, p.y); await expect(Y).toHaveValue('90');
+    await page.keyboard.press('Escape'); await expect(point).toHaveAttribute('aria-pressed', 'false'); await expect(X).toHaveValue('144'); await expect(Y).toHaveValue('110');
+  });
+  await test.step('the Move tool says the same, and it is one step to undo', async () => {
+    await page.keyboard.press('v');
+    await expect(number(page.locator(options), 'X')).toHaveValue('144');
+    await page.keyboard.press('Control+z'); await expect(number(page.locator(options), 'X')).toHaveValue('1');
+    await page.keyboard.press('Control+y'); await expect(number(page.locator(options), 'X')).toHaveValue('144');
+  });
+  const d = await savedAs(page, app, join(workDir, 'where.mpnt'));
+  expect(d.layers[1].sprites).toMatchObject({ x: 120, y: 60, cols: 1, rows: 2, mc: true });
+  expect(drawn(d, 0, 1)).toBe(0);
 });
 
 test('an animation: frames, an onion skin, effects that can be left, a movement, a clip, and what it is saved as', async ({ page, app, workDir }) => {

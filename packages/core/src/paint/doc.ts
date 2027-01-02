@@ -230,10 +230,27 @@ export function addLayer(d: PaintDoc, o: { name?: string; sprites?: Partial<Pain
   const i = d.layers.findIndex(x => x.id === o.over), at = i < 0 ? d.layers.length : i + 1;
   return { doc: withLayers(d, [...d.layers.slice(0, at), l, ...d.layers.slice(at)]), id };
 }
+/** the places a layer of sprites can lie at, as the screen counts: some of it is over the screen or its border */
+export function spriteRoom(s: Pick<PaintSprites, 'cols' | 'rows' | 'wide' | 'tall'>): { x0: number; x1: number; y0: number; y1: number } {
+  const w = s.cols * 24 * (s.wide ? 2 : 1), h = s.rows * 21 * (s.tall ? 2 : 1);
+  return { x0: -BORDERED.left - w + 8, x1: BORDERED.width - BORDERED.left - 8, y0: -BORDERED.top - h + 8, y1: BORDERED.height - BORDERED.top - 8 };
+}
+/* A sprite's place as the VIC counts it, and as the user reads and types it: the screen's upper left corner is 24, 50, so that one
+ * at 0, 0 is hidden outside the picture. Left of 0 a PAL VIC counts down from 503, the last of its 504 places on a line: the
+ * outermost eight pixels of the border at the left are 496 to 503. */
+const VIC_X = 24, VIC_Y = 50, VIC_LINE = 504;
+/** the VIC's X of a sprite whose left edge is at the screen's `x`. (Left of all that is seen, where the first of several across can
+ *  be, no X has it: it is below 0 then.) */
+export const spriteX = (x: number, wide = false): number => (x < -VIC_X && x + (wide ? 48 : 24) > -BORDERED.left ? x + VIC_X + VIC_LINE : x + VIC_X);
+/** and the screen's of the VIC's: what is further to the right than any sprite is seen is at the left */
+export const xOfSprite = (X: number): number => (X > (BORDERED.width + VIC_LINE - 48) / 2 ? X - VIC_LINE : X) - VIC_X;
+/** The VIC's Y of a sprite whose first line is the screen's `y`. From 256 on, in the lower border, $d001 has it less 256. */
+export const spriteY = (y: number): number => y + VIC_Y;
+export const yOfSprite = (Y: number): number => Y - VIC_Y;
 /** sprites as a C64 can show them: whole numbers, eight across at most, and some of them over the screen or its border */
 export function tidySprites(s: PaintSprites): PaintSprites {
-  const cols = whole(s.cols, 1, MAT_LINE, 1), rows = whole(s.rows, 1, OVER_ROWS_MAX, 1), w = cols * 24 * (s.wide ? 2 : 1), h = rows * 21 * (s.tall ? 2 : 1);
-  return { ...(s.mc && s.pairs?.length ? { pairs: Array.from({ length: rows * 2 }, (_, i) => (s.pairs![i] ?? s.pairs![i & 1]) & 15) } : {}), cols, rows, mc: !!s.mc, wide: !!s.wide, tall: !!s.tall, behind: !!s.behind, x: whole(s.x, -BORDERED.left - w + 8, BORDERED.width - BORDERED.left - 8, 0), y: whole(s.y, -BORDERED.top - h + 8, BORDERED.height - BORDERED.top - 8, 0) };
+  const cols = whole(s.cols, 1, MAT_LINE, 1), rows = whole(s.rows, 1, OVER_ROWS_MAX, 1), r = spriteRoom({ cols, rows, wide: !!s.wide, tall: !!s.tall });
+  return { ...(s.mc && s.pairs?.length ? { pairs: Array.from({ length: rows * 2 }, (_, i) => (s.pairs![i] ?? s.pairs![i & 1]) & 15) } : {}), cols, rows, mc: !!s.mc, wide: !!s.wide, tall: !!s.tall, behind: !!s.behind, x: whole(s.x, r.x0, r.x1, 0), y: whole(s.y, r.y0, r.y1, 0) };
 }
 export function removeLayer(d: PaintDoc, id: string): PaintDoc {
   if (d.layers.length < 2) return d;

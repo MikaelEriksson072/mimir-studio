@@ -4,8 +4,8 @@
 import { create } from 'zustand';
 import { live, paint, putLive, setPaint, usePaintPlay, type PaintTool } from '../store/paint';
 import { drawHands, setSize, sizeOf, SIZES, type PaintHand, type PaintPoint } from './paint-draw';
-import { gripAt, gripCursor, movesSprites } from './paint-float';
-import { handOf } from './paint-hands';
+import { gripAt, gripCursor, isPlacing, movesSprites, placeAway } from './paint-float';
+import { handNow, handOf } from './paint-hands';
 import { stopToDraw } from './paint-play';
 import { heldBack, onlyLooking, pntDrag, pntKeys, pntLater, pntUi } from './paint-ui';
 import { panSight, placeAt, sight, sightOn, zoomSight } from './paint-view';
@@ -36,7 +36,8 @@ const picks = (alt: boolean, t = paint().tool): boolean => t === 'pick' || (alt 
 export function signOf(p: { x: number; y: number } | null, alt = usePntHeld.getState().alt): string {
   const st = paint();
   if (hold?.by === 'pan') return 'grabbing';
-  if (usePntHeld.getState().space || (st.tool === 'hand' && !onlyLooking())) return 'grab';
+  if (usePntHeld.getState().space || (st.tool === 'hand' && !onlyLooking() && !isPlacing())) return 'grab';
+  if (isPlacing()) return 'crosshair';
   if (onlyLooking()) return pntDrag.to ? 'move' : 'grab';
   if (st.tool === 'zoom') return alt ? 'zoom-out' : 'zoom-in';
   const grip = p && (live().floating || st.tool === 'move') ? gripCursor(gripAt(p)) : null;
@@ -52,16 +53,16 @@ export function pointerDown(e: PointerEvent, el: HTMLElement): void {
   if (hold || (e.pointerType === 'mouse' && e.button > 2)) return;
   e.preventDefault();
   pntUi.noMenu();
-  if (paint().tool !== 'text') pntKeys();
-  const [px, py] = device(e, el), { tool } = paint();
+  const [px, py] = device(e, el), { tool } = paint(), placing = isPlacing();
+  if (tool !== 'text' || placing) pntKeys();
   if (e.pointerType === 'pen' && !usePenSeen.getState().seen) usePenSeen.setState({ seen: true });
   pointer = e.pointerId;
   try { el.setPointerCapture(pointer); } catch { /* (a pointer that is gone already) */ }
   if (onlyLooking() && e.button === 0 && pntDrag.to && !usePntHeld.getState().space) { const p = placeAt(px, py); hold = { by: 'drag', x: p.x, y: p.y }; pntDrag.to(0, 0, 'down'); return; }
-  if (e.button === 1 || usePntHeld.getState().space || tool === 'hand' || onlyLooking()) { hold = { by: 'pan', x: px, y: py, drew: e.button !== 1 && !usePntHeld.getState().space && tool !== 'hand' }; sign(el); return; }
-  if (tool === 'zoom') { hold = { by: 'zoom', x: px, y: py, out: e.button === 2 || e.altKey, to: null }; return; }
+  if (e.button === 1 || usePntHeld.getState().space || (tool === 'hand' && !placing) || onlyLooking()) { hold = { by: 'pan', x: px, y: py, drew: e.button !== 1 && !usePntHeld.getState().space && tool !== 'hand' }; sign(el); return; }
+  if (tool === 'zoom' && !placing) { hold = { by: 'zoom', x: px, y: py, out: e.button === 2 || e.altKey, to: null }; return; }
   // (the other end of a pen rubs out)
-  const rub = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0), p = pointOf(e, el, e.button === 2), hand = rub ? handOf('eraser') : picks(e.altKey) ? drawHands.pick : handOf(tool);
+  const rub = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0), p = pointOf(e, el, e.button === 2), hand = rub ? handOf('eraser') : picks(e.altKey) && !placing ? drawHands.pick : handNow();
   if (!hand) return;
   stopToDraw();
   if (rub) setPaint({ tool: 'eraser' });
@@ -90,7 +91,7 @@ export function pointerMove(e: PointerEvent, el: HTMLElement): void {
     hand.move?.(p, all.length ? all : [p]);
     return;
   }
-  if (!usePntHeld.getState().space && !onlyLooking()) handOf(paint().tool)?.over?.(pointOf(e, el, false));
+  if (!usePntHeld.getState().space && !onlyLooking()) handNow()?.over?.(pointOf(e, el, false));
   sign(el);
 }
 export function pointerUp(e: PointerEvent, el: HTMLElement): void {
@@ -118,7 +119,7 @@ export function cancelPointer(): boolean {
   free();
   return true;
 }
-export const pointerGone = (): void => { if (!hold) putLive({ at: null }); };
+export const pointerGone = (): void => { if (!hold) { putLive({ at: null }); placeAway(); } };
 /** Shift, Ctrl or Alt pressed or let go: what is being drawn is as it is with them, and the pointer's sign too */
 export function heldChanged(e: Pick<KeyboardEvent, 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>): void {
   if (hold?.by === 'hand') { const p: PaintPoint = { ...hold.last, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey }; hold.last = p; hold.hand.move?.(p, [p]); }
@@ -144,4 +145,4 @@ export function pointerWheel(e: WheelEvent, el: HTMLElement): void {
   panSight(-e.deltaX * dpr, -e.deltaY * dpr);
 }
 /** pressed twice: what goes on is done (a shape of corners, a text, what lies over the picture) */
-export function pointerTwice(): void { if (!usePaintPlay.getState().on && !onlyLooking()) handOf(paint().tool)?.finish?.(); }
+export function pointerTwice(): void { if (!usePaintPlay.getState().on && !onlyLooking()) handNow()?.finish?.(); }

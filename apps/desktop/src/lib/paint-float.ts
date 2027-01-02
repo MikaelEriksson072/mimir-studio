@@ -4,10 +4,11 @@
  * places and not what is drawn in them. */
 import { create } from 'zustand';
 import {
-  celOf, clearSel, flipPiece, gridSel, layerGrid, layerOf, liftPiece, movePiece, NONE, obey, putPiece, setLayer, tidySprites, turnPiece, withCels, type Cel, type Grid, type OverCel, type PaintDoc, type PaintLayer, type PaintSel, type Piece, type PieceTurn, type Point,
+  celOf, clearSel, flipPiece, gridSel, layerGrid, layerOf, liftPiece, movePiece, NONE, obey, putPiece, setLayer, spriteX, spriteY, tidySprites, turnPiece, withCels, type Cel, type Grid, type OverCel, type PaintDoc, type PaintLayer, type PaintSel, type Piece, type PieceTurn, type Point,
 } from '@mimir/core';
-import { editPaint, framesInto, live, paint, putLive, settlePaint, settleWith, shownFrame, unsettlePaint, type PaintBox, type PaintState, type Unsettled } from '../store/paint';
-import { drawnIn, type PaintPoint } from './paint-draw';
+import { editPaint, framesInto, live, paint, putLive, settled, settlePaint, settleWith, shownFrame, unsettlePaint, type PaintBox, type PaintState, type Unsettled } from '../store/paint';
+import { drawnIn, type PaintHand, type PaintPoint } from './paint-draw';
+import { stopPaint } from './paint-play';
 import { heldBack, onlyLooking } from './paint-ui';
 import { handlesOf, onCanvas, sight, toTake } from './paint-view';
 
@@ -228,34 +229,76 @@ export function ungripFloat(): boolean { if (!grip) return false; const { was } 
 // ---- sprites' places ----------------------------------------------------------------------------------------------
 /** whether the layer is moved as sprites: one over a picture, with nothing selected */
 export const movesSprites = (st: PaintState = paint()): boolean => { const l = st.doc.layers.find(x => x.id === st.layer); return !!l?.sprites && !st.doc.mat && !st.sel; };
-let sprites: { from: PaintPoint; st: PaintState; layer: PaintLayer; frames: readonly number[]; at: Map<number, Point>; by: Point } | null = null;
+/** sprites on their way: where they were in each of the frames, and how far they are from there */
+interface Moving { st: PaintState; layer: PaintLayer; frames: readonly number[]; at: ReadonlyMap<number, Point>; shown: number; by: Point }
+function movingOf(st: PaintState, layer: PaintLayer, frames: readonly number[]): Moving {
+  const at = new Map(frames.map((f) => { const g = layerGrid(st.doc, layer, celOf(st.doc, f, layer)); return [f, [g.x, g.y] as Point]; }));
+  return { st, layer, frames, at, shown: frames.includes(shownFrame()) ? shownFrame() : frames[0], by: [0, 0] };
+}
+const spritesAt = (s: Moving, f: number, by: Point): Point => { const [x, y] = s.at.get(f)!, t = tidySprites({ ...s.layer.sprites!, x: x + by[0], y: y + by[1] }); return [t.x, t.y]; };
+/** they are seen so far from where they were, and where that is, as the VIC counts, is said at the pointer */
+function showMoved(s: Moving, by: Point, p: PaintPoint): void {
+  const place = spritesAt(s, s.shown, by), had = new Map<number, OverCel>();
+  s.by = by;
+  putLive({
+    over: (f) => { if (!s.frames.includes(f)) return null; let o = had.get(f); if (!o) { const [x, y] = spritesAt(s, f, by); o = { id: s.layer.id, cel: { ...celOf(s.st.doc, f, s.layer), x, y } }; had.set(f, o); } return o; },
+    guide: { text: `X ${spriteX(place[0], s.layer.sprites!.wide)}, Y ${spriteY(place[1])}`, at: [p.x, p.y], place },
+  });
+}
+/** they are where they were moved to, as one step */
+function movedSprites(s: Moving): void { if ((s.by[0] || s.by[1]) && paint().doc === s.st.doc) moveSprites(s.st.doc, s.layer, s.frames, f => spritesAt(s, f, s.by)); }
+let sprites: (Moving & { from: PaintPoint }) | null = null;
 export function holdSprites(p: PaintPoint): void {
   const st = paint(), d = drawnIn(st);
-  if (!d?.layer.sprites) return;
-  sprites = { from: p, st, layer: d.layer, frames: d.frames, at: new Map(d.frames.map((f) => { const g = layerGrid(st.doc, d.layer, celOf(st.doc, f, d.layer)); return [f, [g.x, g.y] as Point]; })), by: [0, 0] };
+  if (d?.layer.sprites) sprites = { ...movingOf(st, d.layer, d.frames), from: p };
 }
-const spritesAt = (s: NonNullable<typeof sprites>, f: number, by: Point): Point => { const [x, y] = s.at.get(f)!, t = tidySprites({ ...s.layer.sprites!, x: x + by[0], y: y + by[1] }); return [t.x, t.y]; };
 export function dragSprites(p: PaintPoint): void {
   const s = sprites;
   if (!s) return;
   let dx = Math.round(p.x - s.from.x), dy = Math.round(p.y - s.from.y);
   if (p.shift) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-  const [x0, y0] = s.at.get(s.frames.includes(shownFrame()) ? shownFrame() : s.frames[0])!;
+  const [x0, y0] = s.at.get(s.shown)!;
   if (s.st.snap) { dx = snapped(x0 + dx, 8) - x0; dy = snapped(y0 + dy, 8) - y0; }
-  s.by = [dx, dy];
-  putLive({
-    over: (f) => { if (!s.frames.includes(f)) return null; const [x, y] = spritesAt(s, f, s.by); return { id: s.layer.id, cel: { ...celOf(s.st.doc, f, s.layer), x, y } }; },
-    guide: { text: (() => { const [x, y] = spritesAt(s, s.frames.includes(shownFrame()) ? shownFrame() : s.frames[0], s.by); return `x ${x}, y ${y}: $d000 ${(x + 24) & 511}, $d001 ${y + 50}`; })(), at: [p.x, p.y] },
-  });
+  showMoved(s, [dx, dy], p);
 }
 export function letSprites(): void {
   const s = sprites;
   sprites = null;
   putLive({ over: null, guide: null });
-  if (!s || (!s.by[0] && !s.by[1]) || paint().doc !== s.st.doc) return;
-  moveSprites(s.st.doc, s.layer, s.frames, f => spritesAt(s, f, s.by));
+  if (s) movedSprites(s);
 }
 export const unholdSprites = (): boolean => { if (!sprites) return false; sprites = null; putLive({ over: null, guide: null }); return true; };
+/** whether the next press in the picture says where the sprites of the layer are, whatever the tool is */
+export const usePlacing = create<{ on: boolean }>(() => ({ on: false }));
+export const isPlacing = (): boolean => usePlacing.getState().on;
+function placed(): void { usePlacing.setState({ on: false }); settled(aiming); putLive({ over: null, guide: null }); }
+/** (whatever else is done with the picture leaves it, and the sprites are where they were) */
+const aiming: Unsettled = { put: placed, drop: placed };
+/** their upper left corner at the pointer, in all the frames that are drawn in as far to the same side */
+function aim(p: PaintPoint): Moving | null {
+  const st = paint(), l = layerOf(st.doc, st.layer);
+  if (!isPlacing() || !l?.sprites) return null;
+  const s = movingOf(st, l, framesInto(st)), [x, y] = s.at.get(s.shown)!, k = st.snap ? 8 : 1;
+  showMoved(s, [Math.floor(p.x / k) * k - x, Math.floor(p.y / k) * k - y], p);
+  return s;
+}
+/** What the pointer does meanwhile: they follow it, pressed or not, and stay where it is let go. The right button leaves it. */
+export const placeHand: PaintHand = {
+  over: (p) => { aim(p); }, down: (p) => { if (p.right) placed(); else aim(p); }, move: (p) => { aim(p); },
+  up: (p) => { const s = aim(p); if (!s) return; placed(); movedSprites(s); },
+  cancel: () => { const was = isPlacing(); if (was) placed(); return was; },
+};
+/** the pointer is not over the picture: they are seen where they are */
+export const placeAway = (): void => { if (isPlacing()) putLive({ over: null, guide: null }); };
+/** the place of the layer's sprites is pointed out in the picture; asked for once more it is left */
+export function placeByPointer(): void {
+  if (isPlacing()) { placed(); return; }
+  if (heldBack()) return;
+  settlePaint(); stopPaint();
+  const d = paint().doc.mat ? null : drawnIn();
+  if (!d?.layer.sprites) return;
+  settleWith(aiming); usePlacing.setState({ on: true });
+}
 /** The sprites' places changed: in some frames, or (when all of them have them where the layer says) of the layer itself. */
 export function moveSprites(doc: PaintDoc, layer: PaintLayer, frames: readonly number[], to: (f: number) => Point, merge?: string): void {
   const own = doc.frames.some(f => f.cels[layer.id]?.x != null || f.cels[layer.id]?.y != null);

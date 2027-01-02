@@ -457,6 +457,7 @@ With the Paint tab shown, the keys are Paint's wherever the focus is. Of the win
 |---|---|
 | `Shift+N` / `Ctrl+J` / `Ctrl+E` | a new layer / copy the layer / merge it with the one under it |
 | `PageUp` / `PageDown` | the layer above / below (with `Ctrl`: move this one there) |
+| `Shift+P` / `Shift+S` | point out where the layer's sprites are / the frame round them |
 | `F` / `Shift+F` / `Shift+Delete` | a new frame, a copy of this / an empty one / delete the frame |
 | `,` / `.` | the frame before / after (with `Shift`: the first / the last) |
 | `Enter` | play, stop |

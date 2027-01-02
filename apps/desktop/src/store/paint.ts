@@ -44,6 +44,8 @@ export interface PaintPrefs {
   /** what is seen: as the C64 shows it or as it was drawn; two pictures in turn mixed, one of them, or in turn; as on a TV */
   view: 'c64' | 'drawn'; eye: 'mix' | 'first' | 'second' | 'flicker'; tv: boolean;
   cells: boolean; pixels: boolean; border: 'shade' | 'plain' | 'off'; marks: boolean; heat: boolean;
+  /** a frame round the sprites of the layer that is chosen, over a picture */
+  spriteBox: boolean;
   onion: boolean; onionBack: number; onionAhead: number; onionShare: number;
   loop: boolean;
   /** the timeline is open; the sizes of the parts, px; the parts at the right that are folded */
@@ -74,7 +76,7 @@ const TIDY: { [K in keyof PaintPrefs]: (v: unknown) => PaintPrefs[K] } = {
   selShape: one(['rect', 'ellipse'] as const, 'rect'), selHow: one(['new', 'add', 'less', 'both'] as const, 'new'), snap: yes(false), wandAll: yes(false), wandCorners: yes(false), wandSeen: yes(false), pickSeen: yes(true), cloneSeen: yes(false),
   rule: one(PAINT_RULES.map(r => r.value), 'free'), where: one(['all', 'lock', 'under', 'only'] as const, 'all'), into: one(['both', 'first', 'second'] as const, 'both'),
   sym: (v) => { const s = (v ?? {}) as Partial<Symmetry>; return { x: s.x === true, y: s.y === true, turns: Math.round(num(1, 12, 1)(s.turns)), cx: num(-32, 352, 160)(s.cx), cy: num(-35, 237, 100)(s.cy) }; }, tile: yes(false),
-  view: one(['c64', 'drawn'] as const, 'c64'), eye: one(['mix', 'first', 'second', 'flicker'] as const, 'mix'), tv: yes(false), cells: yes(true), pixels: yes(true), border: one(['shade', 'plain', 'off'] as const, 'shade'), marks: yes(true), heat: yes(false),
+  view: one(['c64', 'drawn'] as const, 'c64'), eye: one(['mix', 'first', 'second', 'flicker'] as const, 'mix'), tv: yes(false), cells: yes(true), pixels: yes(true), border: one(['shade', 'plain', 'off'] as const, 'shade'), marks: yes(true), heat: yes(false), spriteBox: yes(true),
   onion: yes(false), onionBack: num(0, 4, 1), onionAhead: num(0, 4, 1), onionShare: num(0.1, 0.9, 0.35), loop: yes(true),
   time: yes(true), parts: obj<number>((_k, v) => typeof v === 'number' && Number.isFinite(v)), folded: obj<boolean>((_k, v) => typeof v === 'boolean'), rows: obj<number[][]>((_k, v) => Array.isArray(v) && v.length <= 12 && v.every(isRow)),
   recent: v => (Array.isArray(v) ? v.filter(r => r && typeof r.name === 'string' && typeof r.path === 'string').slice(0, 12) : []), save: v => (typeof v === 'string' ? v : 'c64'), scale: num(1, 8, 2), withBorder: yes(true), clear: yes(false), across: num(1, 64, 8),
@@ -119,8 +121,9 @@ export function setPaint(p: Partial<PaintPrefs>): void {
 }
 
 // ---- what is going on ---------------------------------------------------------------------------------------------
-/** lines and words drawn over the picture while a tool is at work, in the screen's pixels */
-export interface PaintGuide { lines?: readonly (readonly [number, number, number, number])[]; dots?: readonly (readonly [number, number])[]; box?: PaintBox | null; sel?: PaintSel | null; text?: string; at?: readonly [number, number] }
+/** Lines and words drawn over the picture while a tool is at work, in the screen's pixels. `place`: where the sprites of the layer
+ *  are while they are moved. */
+export interface PaintGuide { place?: readonly [number, number]; lines?: readonly (readonly [number, number, number, number])[]; dots?: readonly (readonly [number, number])[]; box?: PaintBox | null; sel?: PaintSel | null; text?: string; at?: readonly [number, number] }
 /** the box round what is moved: its corners in turn, from the one that was up and left */
 export interface PaintBox { corners: readonly (readonly [number, number])[]; middle: readonly [number, number] }
 export interface PaintLive {

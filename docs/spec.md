@@ -11000,6 +11000,21 @@ penslarna; varje del går att fälla ihop. `§` visar bilden ensam. *MCP* öppna
 - **Bordern** visas som ett skuggat område runt bilden (`Shift+B`): mörkt där den är stängd, ljusare där den är öppnad och
   sprites syns. Den öppnas uppe och nere eller på sidorna i menyn *Picture*. Ligger sprites där den är stängd säger lagret det,
   med en länk som öppnar den.
+- **Var sprites är** (användaren 2027-01-02: *"skulle jag vilja möjligheten att sätta på/av en visuell ruta där spriten befinner
+  sig, så man ser vart i bilden spriten befinner sig och ett bättre sätt att sätta x/y positioner(peka direkt på bilden för att
+  sätta positionerna). Sen är x och y inte sanna värden från c64 perspektiv."*):
+  - **Ramen** (*Frame in the picture* under lagren, `Shift+S`, på från början) ligger runt det valda lagrets sprites, utanför
+    deras egna pixlar, så att ett lager där inget är ritat också syns. `C` ger linjerna mellan dem. Medan de flyttas finns ramen
+    alltid.
+  - **X och Y** är VIC:ens egna (`spriteX`, `spriteY` och tillbaka i `doc.ts`), i lagret, hos *Move and turn*, vid pekaren och på
+    raden under bilden: 24, 50 är skärmens övre vänstra hörn, och 0, 0 ligger utanför bilden. Vänster om 0 kommer 503 och nedåt,
+    för en PAL-VIC har 504 platser på en rad: borderns yttersta åtta pixlar är 496–503. I den nedre bordern går Y över 255, och
+    tipset säger vad `$D001` får då. Är den första av flera på bredden helt utanför till vänster har den inget X på en C64, och
+    talet är under 0. Dokumentet, filen och MCP-verktygen (13.11) räknar som förut från skärmens hörn.
+  - **Pekas ut** (*Point it out*, `Shift+P`, vilket verktyg som än är valt): sprites följer pekaren med sitt övre vänstra hörn, och
+    fälten visar var de är. Ett tryck lägger dem där, och hålls knappen nere följer de med tills den släpps. Det är ett steg att
+    ångra. `Esc`, höger knapp, knappen en gång till eller vad som helst annat som görs lämnar dem där de var. De går till rutornas
+    hörn när *Whole cells* är på, och i en animation lika långt i alla rutor som *Into* säger.
 - **Det som syns**: linjer mellan rutorna och mellan pixlarna, hörn på rutor med för många färger, en karta över hur många
   färger varje ruta har, som på en TV, och de två bilderna i interlace-lägena mixade, i tur och ordning eller en i taget.
 
@@ -18431,7 +18446,8 @@ i Paint (10.12). Den hör inte till projektet, så de fungerar med vilket projek
   (en bit flyttad eller kopierad) är verktygen; och `picture` lägger in en hel SVG eller en bildfil genom Convert pictures
   motor. Varje steg kan säga lager, bildrutor, en del av bilden, vad det får rita på, spegling, varv runt en punkt, över
   kanterna och hur mycket längre fram det ritas i varje ruta; det som är lika för alla steg sägs en gång.
-  - *Platser* är skärmens pixlar från bildens övre vänstra hörn, i bordern negativa eller större än skärmen. Med `origin` räknas de i
+  - *Platser* är skärmens pixlar från bildens övre vänstra hörn, i bordern negativa eller större än skärmen. Fönstret visar sprites'
+    platser som VIC:en räknar dem (x + 24, y + 50, 10.12), och det står i verktygets beskrivning. Med `origin` räknas de i
     stället i lagrets egna pixlar: från lagrets hörn, eller från en sprite, ett tecken eller en ruta, och då ritas inget utanför den.
   - *Färger* är numret, namnet eller två i prickar: `6+14`, `6+14:30` (trettio procent av den andra).
   - `rule` är Paints regel för fulla rutor (10.12), *Best fit* när den inte sägs.

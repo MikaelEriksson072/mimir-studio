@@ -242,7 +242,12 @@ A layer can be made of sprites. They have colours of their own, so they are also
 has no room. Under the list of layers you set them:
 
 - **Hires** (one colour a sprite, small pixels) or **Multicolour** (three, two of them shared by all the sprites).
-- **Across** and **Down**: how many there are. **X** and **Y**: where they are. The **Move** tool (`V`) drags them.
+- **Across** and **Down**: how many there are.
+- **X** and **Y**: where they are, in the numbers your program uses. 24, 50 is the upper left corner of the screen, and a
+  sprite at 0, 0 is hidden outside the picture. At the far left of the border X goes from 0 to 503 and down to 496.
+- **Point it out** (`Shift+P`): the sprites follow the pointer, and stay where you press. `Esc` leaves them where they were.
+  The **Move and turn** tool (`V`) drags them from where they are.
+- **Frame in the picture** (`Shift+S`): a yellow frame shows where they are, also when nothing is drawn in them yet.
 - **Twice as wide**, **Twice as high**, and **Behind what is drawn**: they are seen where the background is.
 
 The C64 shows eight sprites on a line. Paint counts them, and says so when there are more.
@@ -266,7 +271,7 @@ callouts:
 
 1. **Open** — lighter: sprites are seen here.
 2. **Closed** — dark: a C64 shows only the border's colour.
-3. **The sprites** lie over both the picture and the border.
+3. **The sprites** lie over both the picture and the border. The yellow frame round them is **Frame in the picture**.
 4. **Their layer** — what kind they are, how many, and where.
 
 `Shift+B` takes the shade away, so that you see the border as it is on a C64.

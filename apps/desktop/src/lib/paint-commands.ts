@@ -9,7 +9,7 @@ import type { IconName } from './icon-paths';
 import { quickBrush } from './paint-brushes';
 import { drawnIn, mayChange, setSize, sizeOf } from './paint-draw';
 import { addFilesAsFrames } from './paint-frames';
-import { flipNow } from './paint-float';
+import { flipNow, isPlacing, placeByPointer } from './paint-float';
 import { addPaintToLibrary } from './paint-library';
 import { openPaintFile, pntDesktop, savePaint, savePaintAs } from './paint-files';
 import { stepFrame, togglePaint } from './paint-play';
@@ -64,7 +64,7 @@ export interface PntCommand {
   /** a line before it in its menu */
   sep?: boolean;
 }
-const many = (st: PaintState): boolean => st.doc.frames.length > 1, layer = (st: PaintState) => layerOf(st.doc, st.layer), flip = (k: 'cells' | 'pixels' | 'marks' | 'heat' | 'tv' | 'onion' | 'tile' | 'snap') => (): void => setPaint({ [k]: !paint()[k] });
+const many = (st: PaintState): boolean => st.doc.frames.length > 1, layer = (st: PaintState) => layerOf(st.doc, st.layer), over = (st: PaintState): boolean => !st.doc.mat && !!layer(st)?.sprites, flip = (k: 'cells' | 'spriteBox' | 'pixels' | 'marks' | 'heat' | 'tv' | 'onion' | 'tile' | 'snap') => (): void => setPaint({ [k]: !paint()[k] });
 const size = (by: 1 | -1): void => { const st = paint(), n = sizeOf(st); setSize(by > 0 ? (n < 8 ? n + 1 : n < 32 ? n + 2 : n + 8) : n <= 8 ? n - 1 : n <= 32 ? n - 2 : n - 8); };
 /** whether there is room for a layer more; that there is none is said */
 function roomForLayer(): boolean { const ok = paint().doc.layers.length < PAINT_LAYERS_MAX; if (!ok) pntUi.toast(`A picture has ${PAINT_LAYERS_MAX} layers at most`, 'info'); return ok; }
@@ -157,6 +157,7 @@ export const COMMANDS: readonly PntCommand[] = [
   { id: 'layerdown', group: 'Layer', label: 'Go to the one below', key: 'PageDown', run: () => layerBy(-1), when: st => st.doc.layers.length > 1 },
   { id: 'raise', group: 'Layer', label: 'Move it up', key: 'Ctrl+PageUp', run: () => moveBy(1), when: st => st.doc.layers.length > 1 },
   { id: 'lower', group: 'Layer', label: 'Move it down', key: 'Ctrl+PageDown', run: () => moveBy(-1), when: st => st.doc.layers.length > 1 },
+  { id: 'place', group: 'Layer', label: 'Point out where its sprites are', key: 'Shift+P', icon: 'target', run: placeByPointer, on: () => isPlacing(), when: over, sep: true },
   { id: 'still', group: 'Layer', label: 'The same in every frame', run: stillTheLayer, on: st => !!layer(st)?.still, when: many, sep: true },
 
   { id: 'play', group: 'Frames', label: 'Play and stop', key: 'Enter', icon: 'play', run: togglePaint, when: many },
@@ -180,6 +181,7 @@ export const COMMANDS: readonly PntCommand[] = [
   { id: 'onsel', group: 'View', label: 'What is selected', key: 'Shift+Home', run: () => { const { sel } = paint(); if (sel) sightOn(sel); }, when: st => !!st.sel },
   { id: 'one', group: 'View', label: 'One to one', run: () => zoomSight(Math.max(1, Math.round(usePaintSight.getState().dpr))) },
   { id: 'cells', group: 'View', label: 'Lines between the cells', key: 'C', icon: 'grid', run: flip('cells'), on: st => st.cells, sep: true },
+  { id: 'spritebox', group: 'View', label: 'A frame round the layer\'s sprites', key: 'Shift+S', run: flip('spriteBox'), on: st => st.spriteBox, when: over },
   { id: 'pixels', group: 'View', label: 'Lines between the pixels, when they are large', key: 'Shift+C', run: flip('pixels'), on: st => st.pixels },
   { id: 'border', group: 'View', label: 'The border shaded', key: 'Shift+B', run: () => setPaint({ border: paint().border === 'shade' ? 'plain' : 'shade' }), on: st => st.border === 'shade', when: st => hasPaintBorder(st.doc) },
   { id: 'marks', group: 'View', label: 'Mark where there are too many colours', key: 'Shift+K', run: flip('marks'), on: st => st.marks },

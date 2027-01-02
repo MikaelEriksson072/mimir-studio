@@ -2,10 +2,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   addLayer, BACK_LINES, backAt, backsTried, cellReport, changeMode, charPixels, chance, compile, CONV_FORMAT_LIST, CONV_FORMATS, CONV_MODES, convFile, convFrames, colourDistances, layerGrid, liftRest, matPixels, modesTried, mergeDown, newPaint, NONE, NO_CHAR, obey, openPaint,
-  PAINT_MODES, paintBytes, paintChars, paintMatOf, paintOfChars, paintOfMat, paintOfPicture, paintPicture, paintView, pictureCel, putRight, resizePaint, readPaint, setBack, setLayer, sharedCharset, sharedTried, spriteLines, troubles, UNSEEN, withCel,
-  wrongPlaces, writePaint, type Cel, type ConvMode, type ConvPicture, type PaintDoc, type PaintMode, type PaintRule, type SpriteMat,
+  PAINT_MODES, paintBytes, paintChars, paintMatOf, paintOfChars, paintOfMat, paintOfPicture, paintPicture, paintView, pictureCel, putRight, resizePaint, readPaint, setBack, setLayer, sharedCharset, sharedTried, spriteLines, spriteRoom, spriteX, spriteY, tidySprites, troubles, UNSEEN, withCel,
+  wrongPlaces, writePaint, xOfSprite, yOfSprite, type Cel, type ConvMode, type ConvPicture, type PaintDoc, type PaintMode, type PaintRule, type SpriteMat,
 } from '../src';
+import { BORDERED } from '../src/c64/border-plan';
 import { charsCel, fitPicture } from '../src/paint/cells';
+import { vicX } from '../src/paint/show-plan';
 
 const bytes = (n: number, r: () => number, max = 256) => Uint8Array.from({ length: n }, () => Math.floor(r() * max));
 function anyPicture(mode: ConvMode, r: () => number, lines = false): ConvPicture {
@@ -16,6 +18,29 @@ function anyPicture(mode: ConvMode, r: () => number, lines = false): ConvPicture
 const drawn = (d: PaintDoc, f: (x: number, y: number, field: 0 | 1) => number): PaintDoc => { const l = d.layers[0], g = layerGrid(d, l), one = (k: 0 | 1) => Uint8Array.from({ length: g.w * g.h }, (_, i) => f(i % g.w, Math.floor(i / g.w), k)); return withCel(d, 0, l.id, { px: one(0), ...(PAINT_MODES[d.mode].fields === 2 ? { px2: one(1) } : {}) }); };
 const BITMAPS: ConvMode[] = ['hires', 'mc', 'fli', 'afli', 'ifli', 'mci'];
 
+describe('where a sprite is, as the VIC counts', () => {
+  const one = { cols: 1, rows: 1, mc: false, wide: false, tall: false, behind: false };
+  it('24, 50 is the corner of the screen, and 0, 0 is outside the picture', () => {
+    expect([spriteX(0), spriteY(0), xOfSprite(24), yOfSprite(50)]).toEqual([24, 50, 0, 0]);
+    expect([xOfSprite(0), yOfSprite(0)]).toEqual([-24, -50]);
+    // (beside the ninth bit, and in the lower border)
+    expect([spriteX(300), spriteY(220)]).toEqual([324, 270]);
+  });
+  it.each([false, true])('the X a program that shows it writes, wherever one can be seen (twice as wide: %s)', (wide) => {
+    const { x0, x1 } = spriteRoom({ ...one, wide });
+    for (let x = x0; x <= x1; x++) { expect(spriteX(x, wide)).toBe(vicX(x + BORDERED.left)); expect(xOfSprite(spriteX(x, wide))).toBe(x); }
+  });
+  it('of several across whose first is not seen it goes on below 0, and is read back all the same', () => {
+    const { x0, x1, y0, y1 } = spriteRoom({ ...one, cols: 8, rows: 3 });
+    expect([spriteX(x0), spriteX(-57), spriteX(-55)]).toEqual([x0 + 24, -33, 473]);
+    for (let x = x0; x <= x1; x++) expect(xOfSprite(spriteX(x))).toBe(x);
+    for (let y = y0; y <= y1; y++) expect(yOfSprite(spriteY(y))).toBe(y);
+  });
+  it('the places there are, are those a layer of them is kept within', () => {
+    const r = spriteRoom(one), far = (v: number) => tidySprites({ ...one, x: v, y: v });
+    expect([far(-999).x, far(-999).y, far(999).x, far(999).y]).toEqual([r.x0, r.y0, r.x1, r.y1]);
+  });
+});
 describe('a picture\'s file', () => {
   it.each(CONV_FORMAT_LIST)('%s is saved with the bytes it was opened with, whatever they are', (format) => {
     const r = chance(7 + CONV_FORMAT_LIST.indexOf(format)), info = CONV_FORMATS[format], p = anyPicture(info.mode, r, format === 'bml' || format === 'gun');

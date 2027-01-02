@@ -28,11 +28,12 @@ export function Sel<T extends string>({ label, value, of, onChange, title, width
     </label>
   );
 }
-/** A number: dragged, or typed. Typed, it is taken as Enter is pressed or the field is left. */
-export function Num({ label, value, min, max, step = 1, unit, onChange, slider = true, show, title, hide }: { label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; slider?: boolean; show?: (v: number) => number; title?: string; hide?: boolean }) {
-  const k = show ? show(1) : 1, shown = Math.round(value * k * 100) / 100, [text, setText] = useState<string | null>(null), typed = useRef<string | null>(null);
+/** A number: dragged, or typed. Typed, it is taken as Enter is pressed or the field is left. `as`: it is read and typed as another
+ *  (and `value`, `min` and `max` are what it stands for). */
+export function Num({ label, value, min, max, step = 1, unit, onChange, slider = true, show, as, title, hide }: { as?: { show: (v: number) => number; read: (v: number) => number }; label: string; value: number; min: number; max: number; step?: number; unit?: string; onChange: (v: number) => void; slider?: boolean; show?: (v: number) => number; title?: string; hide?: boolean }) {
+  const k = show ? show(1) : 1, shown = as ? as.show(value) : Math.round(value * k * 100) / 100, [text, setText] = useState<string | null>(null), typed = useRef<string | null>(null);
   const type = (t: string | null): void => { typed.current = t; setText(t); };
-  const take = (): void => { const t = typed.current, v = Number(t?.replace(',', '.')); type(null); if (t?.trim() && Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v / k))); };
+  const take = (): void => { const t = typed.current, v = Number(t?.replace(',', '.')); type(null); if (t?.trim() && Number.isFinite(v)) onChange(Math.max(min, Math.min(max, as ? as.read(v) : v / k))); };
   return (
     <label className="pnt-num" title={title}>{!hide && <span>{label}</span>}
       {slider && <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={e => onChange(Number(e.target.value))} onPointerUp={e => letGo(e.currentTarget)} />}

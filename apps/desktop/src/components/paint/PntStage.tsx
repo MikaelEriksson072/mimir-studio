@@ -2,11 +2,12 @@
  * something of them has changed. The pointer is paint-pointer.ts's; under the field is the line that says where it is, with the
  * switches for what is seen. */
 import React, { useEffect, useRef } from 'react';
-import { colourName, convColors, fieldsOf, layerOf, NONE } from '@mimir/core';
+import { colourName, convColors, fieldsOf, layerOf, NONE, spriteX, spriteY } from '@mimir/core';
 import { hasPaintBorder, paint, setPaint, usePaint, usePaintLive, usePaintPlay } from '../../store/paint';
 import { interlaceClock } from '../../lib/interlace';
 import { COMMANDS, runPaint } from '../../lib/paint-commands';
 import { colourAt, drawUnder, useBrushes } from '../../lib/paint-draw';
+import { usePlacing } from '../../lib/paint-float';
 import { keyLabel } from '../../lib/paint-keys';
 import { pointerBusy, pointerDown, pointerGone, pointerMove, pointerTwice, pointerUp, pointerWheel, cancelPointer, usePntHeld } from '../../lib/paint-pointer';
 import { drawOver, drawPicture, sizeSight, underPointer, usePaintSight, zoomSight, ZOOMS } from '../../lib/paint-view';
@@ -29,7 +30,7 @@ export function PntStage() {
       if (flick || ants) ask();
     }
     const both = (): void => { doP = doO = true; ask(); }, top = (): void => { doO = true; ask(); };
-    underPointer.draw = (ctx) => { const { at } = usePaintLive.getState(); if (!usePntHeld.getState().space && !usePntHeld.getState().alt) drawUnder(ctx, at, convColors(paint().doc.palette), pointerBusy()); };
+    underPointer.draw = (ctx) => { const { at } = usePaintLive.getState(); if (!usePntHeld.getState().space && !usePntHeld.getState().alt && !usePlacing.getState().on) drawUnder(ctx, at, convColors(paint().doc.palette), pointerBusy()); };
     let low: number | null = null;
     const size = new ResizeObserver(([e]) => {
       // (the strip over it, with how the tool is set, has one line or two: the lower edge is where it was then)
@@ -43,7 +44,7 @@ export function PntStage() {
       doP = doO = true; cancelAnimationFrame(raf); draw(performance.now());
     });
     try { size.observe(el, { box: 'device-pixel-content-box' }); } catch { size.observe(el); }
-    const subs = [usePaint.subscribe(both), usePaintSight.subscribe(both), usePaintPlay.subscribe(both), useBrushes.subscribe(top), usePntHeld.subscribe(top), usePaintLive.subscribe((s, was) => { if (s.over !== was.over) doP = true; top(); })];
+    const subs = [usePaint.subscribe(both), usePaintSight.subscribe(both), usePaintPlay.subscribe(both), useBrushes.subscribe(top), usePntHeld.subscribe(top), usePlacing.subscribe(top), usePaintLive.subscribe((s, was) => { if (s.over !== was.over) doP = true; top(); })];
     const wheel = (e: WheelEvent): void => pointerWheel(e, O);
     el.addEventListener('wheel', wheel, { passive: false });
     ask();
@@ -65,7 +66,7 @@ function Where() {
   const x = Math.floor(at.x), y = Math.floor(at.y), inside = x >= 0 && y >= 0 && x < d.w && y < d.h, c = colourAt(st, at.x, at.y, true), sprites = layerOf(d, st.layer)?.sprites;
   return (
     <span className="pnt-where">
-      <b>{x}, {y}</b>{inside && !d.mat && <span>cell {x >> 3}, {y >> 3}</span>}{hasPaintBorder(d) && <span title="The raster line it is on, and where a sprite's corner would be">line {y + 51}{sprites ? ` · sprite ${x + 24}, ${y + 50}` : ''}</span>}
+      <b>{x}, {y}</b>{inside && !d.mat && <span>cell {x >> 3}, {y >> 3}</span>}{hasPaintBorder(d) && <span title="The raster line it is on, and the X and Y of a sprite with its corner there">line {y + 51}{sprites ? ` · sprite ${spriteX(x, sprites.wide)}, ${spriteY(y)}` : ''}</span>}
       {c && <span className="pnt-there"><Swatch c={c.a} palette={d.palette} />{c.b !== c.a && <Swatch c={c.b} palette={d.palette} />}{c.a === NONE ? 'nothing' : c.b === c.a || c.b === NONE ? colourName(c.a) : `${colourName(c.a)} and ${colourName(c.b)}`}</span>}
     </span>
   );

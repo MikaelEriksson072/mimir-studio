@@ -3,17 +3,17 @@
  * the chosen one is: the same in every frame or not, and for sprites how many, how large and where. */
 import React, { useMemo, useState } from 'react';
 import { compile, hiddenInBorder, layerOf, matRoomFor, moveLayer, OVER_ROWS_MAX, setLayer, spriteLines, type PaintDoc, type PaintLayer, type PaintSprites } from '@mimir/core';
-import { atLayer, doPaint, framesInto, hasPaintBorder, paint, shownFrame, usePaint } from '../../store/paint';
+import { atLayer, doPaint, hasPaintBorder, paint, setPaint, shownFrame, usePaint } from '../../store/paint';
 import { convertAgain } from '../../lib/paint-convert';
 import { newLayer, openHidden, runPaint } from '../../lib/paint-commands';
 import { mayChange } from '../../lib/paint-draw';
-import { placeSprites } from '../../lib/paint-float';
 import { overPicture, pntUi } from '../../lib/paint-ui';
 import { frameThumb } from '../../lib/paint-view';
 import type { MenuItem } from '../../lib/types';
 import { Icon } from '../../lib/icons';
 import { cx } from '../../lib/util';
 import { Check, Ico, NameField, Num, Panel, Pic, Seg } from './PntParts';
+import { SpritePlace } from './PntPlace';
 
 const change = (what: string, id: string, p: Parameters<typeof setLayer>[2], merge?: string): void => doPaint(what, s => setLayer(s.doc, id, p, shownFrame()), merge ? { merge } : {});
 /** what can be done with a layer, as in the menu Layer */
@@ -48,16 +48,15 @@ function Lines({ d, frame }: { d: PaintDoc; frame: number }) {
   if (!n.most) return null;
   return <p className={cx('pnt-note', n.over.length > 0 && 'bad')} title="The VIC shows eight sprites on a raster line">{n.over.length ? `${n.most} sprites on line ${n.over[0].from}${n.over.length > 1 || n.over[0].to > n.over[0].from ? ' and others' : ''}: the C64 shows eight` : `${n.most} of 8 sprites on a line`}</p>;
 }
-function Sprites({ d, l, s, frame }: { d: PaintDoc; l: PaintLayer; s: PaintSprites; frame: number }) {
-  const c = d.frames[l.still ? 0 : frame].cels[l.id], x = c?.x ?? s.x, y = c?.y ?? s.y, n = framesInto().length, put = (p: Partial<PaintSprites>, key: string): void => { if (mayChange(l)) change('Sprites', l.id, { sprites: p }, `sprites-${key}-${l.id}`); };
-  usePaint(st => st.onto);
+function Sprites({ d, l, s }: { d: PaintDoc; l: PaintLayer; s: PaintSprites }) {
+  const box = usePaint(st => st.spriteBox), put = (p: Partial<PaintSprites>, key: string): void => { if (mayChange(l)) change('Sprites', l.id, { sprites: p }, `sprites-${key}-${l.id}`); };
   return (
     <>
       <div className="pnt-lset"><Seg label="Kind" value={s.mc ? 'mc' : 'hires'} onChange={v => put({ mc: v === 'mc' }, 'mc')} of={[{ value: 'hires', label: 'Hires', what: 'One colour in each sprite, and pixels as small as the screen\'s' }, { value: 'mc', label: 'Multicolour', what: 'Three colours, two of them the same in all the sprites, and pixels two wide' }]} /></div>
       {!d.mat && <>
         <div className="pnt-lset"><Num label="Across" slider={false} value={s.cols} min={1} max={8} onChange={v => put({ cols: Math.round(v) }, 'cols')} /><Num label="Down" slider={false} value={s.rows} min={1} max={OVER_ROWS_MAX} onChange={v => put({ rows: Math.round(v) }, 'rows')} /></div>
-        <div className="pnt-lset"><Num label="X" slider={false} value={x} min={-32} max={344} onChange={v => placeSprites(Math.round(v), null)} title={`Where they begin on the screen${n > 1 ? `, moved as far in ${n} frames` : ''}. $D000: ${x + 24}`} /><Num label="Y" slider={false} value={y} min={-50} max={232} onChange={v => placeSprites(null, Math.round(v))} title={`$D001: ${y + 50}`} /></div>
-        <div className="pnt-lset"><Check label="Twice as wide" on={s.wide} onChange={v => put({ wide: v }, 'wide')} /><Check label="Twice as high" on={s.tall} onChange={v => put({ tall: v }, 'tall')} /><Check label="Behind what is drawn" on={s.behind} onChange={v => put({ behind: v }, 'behind')} title="The picture's own pixels are in front of them, and they are seen where the background is ($D01B)" /></div>
+        <div className="pnt-lset"><SpritePlace l={l} s={s} point /></div>
+        <div className="pnt-lset"><Check label="Frame in the picture" on={box} onChange={v => setPaint({ spriteBox: v })} title="A frame round them in the picture, so that you see where they are, also with nothing drawn in them (Shift+S)" /><Check label="Twice as wide" on={s.wide} onChange={v => put({ wide: v }, 'wide')} /><Check label="Twice as high" on={s.tall} onChange={v => put({ tall: v }, 'tall')} /><Check label="Behind what is drawn" on={s.behind} onChange={v => put({ behind: v }, 'behind')} title="The picture's own pixels are in front of them, and they are seen where the background is ($D01B)" /></div>
       </>}
     </>
   );
@@ -74,7 +73,7 @@ export function PntLayers() {
       <div className="pnt-layers" role="listbox" aria-label="Layers, the one in front first" onKeyDown={(e) => { if (!overPicture() && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); runPaint(e.key === 'ArrowUp' ? 'layerup' : 'layerdown'); requestAnimationFrame(() => document.querySelector<HTMLElement>('.pnt-layer.on')?.focus()); } }}>
         {[...d.layers].reverse().map(x => <Row key={x.id} d={d} l={x} frame={frame} on={x.id === id} drag={drag} setDrag={setDrag} />)}
       </div>
-      {l.sprites && <Sprites d={d} l={l} s={l.sprites} frame={frame} />}
+      {l.sprites && <Sprites d={d} l={l} s={l.sprites} />}
       {d.layers.some(x => x.sprites) && <><Lines d={d} frame={frame} /><Hidden d={d} frame={frame} /></>}
       {d.frames.length > 1 && <Check label="The same in every frame" on={l.still} onChange={() => runPaint('still')} title="A background that does not move: drawn in once, and seen in all the frames" />}
       {l.made && <p className="pnt-made" title={l.made.name}><Icon name="image" size={13} /><span>From {l.made.name}</span><button type="button" className="btn tiny" onClick={() => convertAgain(l)} title="The picture it was made from, in Convert picture with the settings it had">Convert again…</button></p>}
