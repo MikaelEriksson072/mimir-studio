@@ -4735,6 +4735,28 @@ $06, $08` i `.asm`-filen efter en körning.
     Scripts-fliken visas, så en fil som lagts dit för hand syns. **Första gången flyttas det appen själv höll**
     (`kr.scriptLibrary` i localStorage) in i mappen, där ingen fil har namnet. Utan skrivbordsapp (förhandsvisningen)
     håller appen biblioteket själv som förut.
+  - **Det sägs när biblioteket inte kunde** (2027-01-02). *saved in the library*, *replaced by this one* och *removed
+    from the library* sägs när filen är skriven eller i papperskorgen. Förut sades de direkt och felet svaldes: höll
+    ett annat program filen hette det *saved*, fast den gamla filen låg kvar som den var.
+    - **Felet** står kvar tills det stängs och säger varför: *Could not save "fill" in the library: …*, *Could not
+      remove "fill" from the library: …* eller *Could not keep the colour of "fill" in the library: …*. Mappen läses
+      då om, så att listan visar det som finns på disken. Ett skript som inte gick att ta bort har kvar sin stjärna
+      och står öppet i listan. Tar ett skript platsen för ett i ett annat språk, och den gamla filen inte kommer till
+      papperskorgen, sägs det att båda finns kvar.
+    - **Ett skript som inte går att läsa nu är inte borta**; bara en fil som saknas (`ENOENT`) är det. De andra står i
+      `unread` i svaret från `scripts:list`, med varför: ett annat program håller filen, den är över 2 MB, eller det
+      Windows säger. Under listan står *held.js cannot be read: another program has it open* och *Try again*, och ett
+      skript som lästs förut står kvar som det var då. Namnet är upptaget, i vilket språk skriptet än är, och ingenting
+      sparas över filen förrän den går att läsa. Går mappen inte att läsa är det ett fel och inte ett tomt bibliotek:
+      listan står kvar.
+    - **En ändring görs av det mappen har då.** Den läses först, och ändringarna görs en i taget (`changeLibrary` i
+      `store/scripts.ts`). Förut skrev en ny färg tillbaka koden som listan hade läst den, också över det som sedan
+      dess skrivits i en annan editor.
+    - Testat: `apps/desktop/test/script-library.test.ts` (huvudprocessens lager och fönstrets lista på en mapp i temp,
+      med filer och en mapp som hålls på riktigt) och ett e2e-test i `app-scripts.spec.ts` (*the library says so when a
+      script could not be saved, coloured or removed …*).
+    - Mina val, inte användarens ord: att ingenting skrivs över en fil som inte går att läsa, raden under listan, och
+      att mappen läses före varje ändring.
   - **Ett skript som passar programmet erbjuds** (`scriptFits`): när ett skript sparas i biblioteket följer namnen
     med som dess kod använder och som användaren själv gett i det projektet (`needs`: en rutin, en tabell). I ett
     annat program **passar** skriptet när programmet har alla de namnen, som etiketter eller som rutiner kända från
@@ -13501,9 +13523,9 @@ Med `-binarymonitor` (TCP 6502) kan appen: sätta brytpunkter från listningen, 
 | `library:playlists` | renderer → main | `{ playlists }` → bibliotekets innehåll: spellistorna skrivna som de ges i `playlists.json` (namn och låtar kontrolleras: rena `.sid`-namn, en lista per namn) |
 | `library:reveal` | renderer → main | `{ kind?, file? }`: filhanteraren vid filen, eller vid sortens eller bibliotekets mapp |
 | `library:pick` | renderer → main | `{ current? }` → `{ dir }` eller `null`: en mappdialog för bibliotekets mapp (Settings sparar den) |
-| `scripts:list` | renderer → main | → `{ dir, files: [{ file, text, mtime }] }`: skripten i bibliotekets mapp `Scripts`, en fil var (10.3) |
+| `scripts:list` | renderer → main | → `{ dir, files: [{ file, text, mtime }], unread: [{ file, why }] }`: skripten i bibliotekets mapp `Scripts`, en fil var, och de som finns där men inte går att läsa nu (10.3) |
 | `scripts:save` | renderer → main | `{ file, text, was? }` → listan: filen skrivs (ett rent filnamn, `.asm` eller `.js`); `was`, filen den ersätter under ett annat namn, till papperskorgen |
-| `scripts:remove` | renderer → main | `{ file }` → listan: filen till papperskorgen |
+| `scripts:remove` | renderer → main | `{ file }` → listan: filen till papperskorgen (ett fel när den är kvar) |
 | `scripts:reveal` | renderer → main | mappen `Scripts` visas i filhanteraren (görs om den inte finns) |
 | `codelib:list` | renderer → main | → `{ dir, folders, items, exports }`: makrona och koden i bibliotekets mappar `Macros`, `Code` och `Re-assembler` (re-assemblerns), en fil var (10.8) |
 | `codelib:save` | renderer → main | `{ kind, name, code, lang, description, color?, from?, was?, into?, collection? }` → `{ item, listing, macro? }`: en ny fil (unikt namn, gjord nu) eller `was` på sin plats (omdöpt, flyttad till det andra biblioteket; när den gjordes står kvar) |

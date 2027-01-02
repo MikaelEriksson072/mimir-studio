@@ -14,10 +14,10 @@ import { useUi } from '../store/ui';
 import { asmNames, padNow, padStart, checkScript, codeTitle, LANG_TITLE, SCRIPT_TEMPLATES, JS_TEMPLATES, PY_TEMPLATES, scriptIn64tass, type ScriptLang, type ScriptTemplate, h4, padName, padStoreAt, padStoreLine, padStoreReach, rangeText, scriptEndText, ScriptMachine, scriptNames, scriptPatches, scriptPlace, scriptStartMemory, scriptWatches, userWatches, watchEntryKey, watchView, withAddressNames, type Addr, type Patch, type ScriptCheck, type ScriptEnv, type ScriptLink, type ScriptMemory, type ScriptRun, type ScriptWatchEntry, type UserScript, type WatchSpot, cryptStepsText, cryptWhereText, type CryptLoop } from '@mimir/core';
 import type { MenuItem } from '../lib/types';
 import { Icon } from '../lib/icons';
-import { cx, store } from '../lib/util';
+import { cx, errorText, store } from '../lib/util';
 import { stopScript, warmPython } from '../lib/scriptrun';
 import { initValue } from '../lib/scriptinit';
-import { GUIDE_W, runScreenSize, SCRIPT_LIST_W, useScripts, type LibraryScript } from '../store/scripts';
+import { GUIDE_W, libraryAt, runScreenSize, SCRIPT_LIST_W, useScripts, type LibraryScript } from '../store/scripts';
 import { exampleTemplate, guideTopic } from '../lib/guide';
 import { ScriptGuide, type GuidePlace } from './ScriptGuide';
 import { Splitter } from './Splitter';
@@ -28,7 +28,7 @@ import type { ScriptFileChoice } from './ScriptFiles';
 import { ScriptScreenPanel } from './ScriptScreen';
 import { ScriptPadsWindow, type PadShown } from './ScriptPadsWindow';
 import { ScriptsDash, TEMPLATE_FOLDERS, templateTip, templatesOf } from './ScriptsDash';
-import { ScriptLibList } from './ScriptLibList';
+import { LibraryUnread, ScriptLibList } from './ScriptLibList';
 import { byName } from '../lib/scriptdash';
 import { usePcFlash } from '../lib/pcflash';
 
@@ -129,7 +129,7 @@ const NO_OWN: ReadonlySet<string> = new Set();
 
 export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme, linkOf, kinds, onNew, onNewJs, onNewPy, onAdd, onAddTemplate, onSaveGuidePdf, onGuideLarger, onEdit, onRemove, onRun, onWrite, onSafe, onFav, onFinish, onTakeOut, onSwitchPatch, onShow, onCopy, onSave, onSaveText, toast, onMenu, blocks, cursorBlock, onCopyBlock, fits, userNames, onRevealLibrary, loops, onAddLoop, files, onRunOnFiles, onRunValues, onToProject }: ScriptsViewProps) {
   const livePads = useScripts(s => s.livePads), padsWin = useScripts(s => s.padsWin), setPadsWin = useScripts(s => s.setPadsWin);
-  const { selected, dash, runs, running, pad, outH, dbgOutH, outFolded, library, gotoLine, set, saveToLibrary, removeFromLibrary, listFolded, setListFolded, listW, c64, setC64, full, guide, setGuide } = useScripts();
+  const { selected, dash, runs, running, pad, outH, dbgOutH, outFolded, library, libraryUnread, gotoLine, set, saveToLibrary, removeFromLibrary, colorInLibrary, listFolded, setListFolded, listW, c64, setC64, full, guide, setGuide } = useScripts();
   const cur = scripts.find(s => s.id === selected) ?? scripts[0] ?? null;
   /** the tab, and its list of the project's scripts and the library: the list's edge is dragged */
   const box = useRef<HTMLDivElement>(null), listBox = useRef<HTMLDivElement>(null);
@@ -677,28 +677,36 @@ export function ScriptsView({ scripts, checks, lang, env, envFor, patches, theme
     assist.current?.refresh();
   }, [formatRules, formatAssist, dbg]); // eslint-disable-line react-hooks/exhaustive-deps
   keys.current = { step: stepDbg, over: overDbg, out: outDbg, cont: contDbg, toggleBp, padStoreMenu, padStore: padStoreInto, format: formatNow };
+  /** whether the library has a script of this name already, which one saved there takes the place of */
+  const libraryHas = (name: string) => { const at = libraryAt({ library, libraryUnread }, name); return !!(at.script ?? at.unread); };
   /** a copy of the script in the library (the editor's button and the dashboard's): with the names of the program its
-   *  code uses that the user gave, what it needs of another program */
+   *  code uses that the user gave, what it needs of another program. Said when it is there, or why it is not */
   const saveInLibrary = (id: string) => {
     flush();
     const s = scriptsRef.current.find(x => x.id === id); if (!s) return;
     const text = models.current[id]?.getValue() ?? s.source;
     const c = id === curRef.current?.id && !dash ? check : checks.get(id);
     const used = s.code ? [...text.matchAll(/["']([A-Za-z_][\w.]*)["']/g)].map(m => m[1]) : (c?.uses ?? []).map(u => u.name);
-    const had = saveToLibrary({ ...s, source: text, needs: [...new Set(used.filter(n => userNames.has(n)))] });
-    toast(had ? `"${s.name}" in the library is replaced by this one` : `"${s.name}" saved in the library: every project can add it`, 'ok');
+    saveToLibrary({ ...s, source: text, needs: [...new Set(used.filter(n => userNames.has(n)))] }).then(
+      r => (r.left ? toast(`"${s.name}" saved in the library, but ${r.left}, which it takes the place of, could not be moved to the Recycle Bin: both are there now`, 'warn')
+        : toast(r.replaced ? `"${s.name}" in the library is replaced by this one` : `"${s.name}" saved in the library: every project can add it`, 'ok')),
+      e => toast(`Could not save "${s.name}" in the library: ${errorText(e)}`, 'err'));
   };
   /** the dashboard in the editor's place (the list's button): the debugging stops, as when the tab is left */
   const showDash = () => { stopDbg(true); flush(); set({ dash: true, full: false }); };
 
-  /** a script out of the library (its file to the Recycle Bin), said */
-  const dropFromLibrary = (name: string) => { removeFromLibrary(name); toast(`"${name}" removed from the library`, 'ok'); };
+  /** a script out of the library (its file to the Recycle Bin), said when it is, or why it is not: whether it is */
+  const dropFromLibrary = (name: string): Promise<boolean> => removeFromLibrary(name).then(
+    () => { toast(`"${name}" removed from the library`, 'ok'); return true; },
+    e => { toast(`Could not remove "${name}" from the library: ${errorText(e)}`, 'err'); return false; });
+  const colorLibrary = (name: string, color: string) => { colorInLibrary(name, color).catch(e => toast(`Could not keep the colour of "${name}" in the library: ${errorText(e)}`, 'err')); };
   // the library (as the macro and code libraries' list: ScriptLibList.tsx), and below it the templates Mimir comes with
   const libraryList = <>
     <div className="scr-list-head scr-lib-head" title="Scripts kept by Mimir for every project, a group a letter: Save to library puts one here. A click on a script opens it, a double-click adds it to the project"><span>Library</span><span className="grow" /><span className="scr-lib-n">{library.length || ''}</span>
       {onRevealLibrary && <button className="icon-btn" aria-label="Show the library's folder of scripts" title="Show the library's folder of scripts in the file manager: a file a script (.asm, .js or .py), to share, to keep under version control or to write with another editor. A file put there shows here" onClick={() => onRevealLibrary()}><Icon name="folder" size={13} /></button>}</div>
-    {library.length ? <ScriptLibList library={library} fits={fits} onAdd={onAdd} onRemove={dropFromLibrary} onReveal={onRevealLibrary} onCopy={onCopy} onMenu={onMenu} />
+    {library.length ? <ScriptLibList library={library} fits={fits} onAdd={onAdd} onRemove={name => void dropFromLibrary(name)} onColor={colorLibrary} onReveal={onRevealLibrary} onCopy={onCopy} onMenu={onMenu} />
       : <p className="scr-lib-empty">Save to library keeps a script here for every project.</p>}
+    <LibraryUnread className="scr-lib-empty" />
     {loops.length > 0 && <>
       <div className="scr-list-head scr-lib-head"><span title="Loops of the program that change bytes with a key and store them: decryption, most likely. + adds a script that does the same into a scratchpad">In the program</span><span className="grow" /><span className="scr-lib-n">{loops.length}</span></div>
       <div role="list" aria-label="Loops found in the program">
@@ -739,8 +747,8 @@ ${cryptWhereText(l)}`}>
     <div className="scripts" ref={box}>
       <ScriptsDash scripts={scripts} lang={lang} checks={checks} patches={patches} runs={runs} running={running} library={library} fits={fits} loops={loops} guideButton={guideButton}
         onOpen={id => set({ selected: id, pad: 0, change: null })} onRun={id => { const s = scripts.find(x => x.id === id); if (s && !running) void onRun(id, s.source); }} onStop={() => stopScript()}
-        onRemove={onRemove} onSaveToLibrary={saveInLibrary} onFav={onFav} onNew={onNew} onNewJs={onNewJs} onNewPy={onNewPy} onAdd={onAdd}
-        onRemoveLibrary={dropFromLibrary} onRevealLibrary={onRevealLibrary} onAddTemplate={onAddTemplate} onAddLoop={onAddLoop} onCopy={onCopy} onMenu={onMenu} />
+        onRemove={onRemove} libraryHas={libraryHas} onSaveToLibrary={saveInLibrary} onFav={onFav} onNew={onNew} onNewJs={onNewJs} onNewPy={onNewPy} onAdd={onAdd}
+        onRemoveLibrary={dropFromLibrary} onColorLibrary={colorLibrary} onRevealLibrary={onRevealLibrary} onAddTemplate={onAddTemplate} onAddLoop={onAddLoop} onCopy={onCopy} onMenu={onMenu} />
       {guidePanel}
     </div>
   );
@@ -756,7 +764,7 @@ ${cryptWhereText(l)}`}>
   const where = !check || !check.code.length ? '' : `Its code: ${plural(check.bytes, 'byte')} at ${check.code.slice(0, 3).map(rangeText).join(', ')}${check.code.length > 3 ? ', …' : ''}${check.place === 'free' ? ', in memory the program does not use' : check.place === 'program' ? ' (the program fills memory: Mimir put the code where the program has a long run of one value). It is memory of the script\'s own: the program never sees it' : ', where its * = puts it: memory of the script\'s own, which the program never sees'}. It runs from ${$(check.entry ?? 0)}.`;
   // until it has done something, a line says what Run does
   const howTo = !kept && !mine.length;
-  const inLibrary = !!cur && library.some(l => l.name.toLowerCase() === cur.name.toLowerCase());
+  const inLibrary = !!cur && libraryHas(cur.name);
   // the watch list: what was found in the code, without what the user took off, and what the user added
   const unwatched = new Set(cur?.unwatch ?? []);
   const spots = [...autoSpots.filter(w => !unwatched.has(w.key)), ...userSpots];

@@ -53,14 +53,16 @@ export interface ScriptLibListProps {
   onAdd: (l: LibraryScript) => void;
   /** out of the library (its file to the Recycle Bin) */
   onRemove: (name: string) => void;
+  /** its colour in the list ('' none) */
+  onColor: (name: string, color: string) => void;
   /** the library's folder of scripts shown in the file manager, a script's file picked there (missing: no folder) */
   onReveal?: (file?: string) => void;
   onCopy: (text: string, what?: string) => void;
   onMenu: (x: number, y: number, items: MenuItem[]) => void;
 }
 
-export function ScriptLibList({ library, fits, q: dashQ, wide, fav, onAdd, onRemove, onReveal, onCopy, onMenu }: ScriptLibListProps) {
-  const open = useScripts(s => s.libOpen), color = useScripts(s => s.libColor), setS = useScripts(s => s.set), colorIn = useScripts(s => s.colorInLibrary);
+export function ScriptLibList({ library, fits, q: dashQ, wide, fav, onAdd, onRemove, onColor, onReveal, onCopy, onMenu }: ScriptLibListProps) {
+  const open = useScripts(s => s.libOpen), color = useScripts(s => s.libColor), setS = useScripts(s => s.set);
   const own = useUi(s => s.bmColors);
   const [ownQ, setOwnQ] = useState('');
   const q = dashQ ?? ownQ;
@@ -74,15 +76,14 @@ export function ScriptLibList({ library, fits, q: dashQ, wide, fav, onAdd, onRem
   const toggle = (name: string) => setS({ libOpen: open === name ? null : name });
   /** the colours a script can be given: none, the bookmarks' and the user's own (and its own, when it has another) */
   const palette = (l: LibraryScript) => [...new Set(['', ...BOOKMARK_COLORS, ...own.filter(Boolean), ...(l.color ? [l.color] : [])])];
-  const remove = (l: LibraryScript) => { if (open === l.name) setS({ libOpen: null }); onRemove(l.name); };
   const menu = (l: LibraryScript, x: number, y: number) => onMenu(x, y, [
     { header: l.name },
     { label: 'Add to the project', icon: 'plus', run: () => onAdd(l) },
     { label: 'Copy the code', icon: 'copy', run: () => onCopy(l.source, `Copied the code of ${l.name}`) },
-    { label: 'Colour', children: palette(l).map(c => ({ label: c ? colorName(c) : 'No colour', checked: (l.color ?? '') === c, run: () => colorIn(l.name, c) })) },
+    { label: 'Colour', children: palette(l).map(c => ({ label: c ? colorName(c) : 'No colour', checked: (l.color ?? '') === c, run: () => onColor(l.name, c) })) },
     ...(onReveal ? [{ label: 'Show it in the folder', icon: 'folder' as const, run: () => onReveal(l.file) }] : []),
     { sep: true },
-    { label: onReveal ? 'Remove from the library (to the Recycle Bin)' : 'Remove from the library', icon: 'trash', run: () => remove(l) },
+    { label: onReveal ? 'Remove from the library (to the Recycle Bin)' : 'Remove from the library', icon: 'trash', run: () => onRemove(l.name) },
   ]);
 
   const row = ({ l, about, hit }: LibShown) => {
@@ -115,8 +116,8 @@ export function ScriptLibList({ library, fits, q: dashQ, wide, fav, onAdd, onRem
           </button>
           <button className="icon-btn slib-add" data-primary aria-label={`Add ${l.name} to the project`} title="Add a copy to this project (a double-click on the row does it too)" onClick={() => onAdd(l)}><Icon name="plus" size={13} /></button>
         </div>
-        {on && <LibBody l={l} about={about} fit={fit} palette={palette(l)} onAdd={() => onAdd(l)} onRemove={() => remove(l)} onReveal={onReveal ? () => onReveal(l.file) : undefined}
-          onCopy={() => onCopy(l.source, `Copied the code of ${l.name}`)} onColor={c => colorIn(l.name, c)} />}
+        {on && <LibBody l={l} about={about} fit={fit} palette={palette(l)} onAdd={() => onAdd(l)} onRemove={() => onRemove(l.name)} onReveal={onReveal ? () => onReveal(l.file) : undefined}
+          onCopy={() => onCopy(l.source, `Copied the code of ${l.name}`)} onColor={c => onColor(l.name, c)} />}
       </div>);
   };
 
@@ -150,6 +151,19 @@ export function ScriptLibList({ library, fits, q: dashQ, wide, fav, onAdd, onRem
       </div>
       {!groups.length && <p className={wide ? 'scr-dash-none' : 'scr-lib-empty'}>No script of the library matches{q.trim() ? ` "${q.trim()}"` : ''}{color ? ' in that colour' : ''}.</p>}
     </div>
+  );
+}
+
+/** What is said under the list, of the scripts that are in the library's folder and could not be read: their names are taken,
+ *  and the list has only those that were read before, as they were then. */
+export function LibraryUnread({ className }: { className: string }) {
+  const unread = useScripts(s => s.libraryUnread), load = useScripts(s => s.loadLibrary);
+  if (!unread.length) return null;
+  return (
+    <p className={className}>
+      {unread.slice(0, 3).map(u => `${u.file} cannot be read: ${u.why}. `)}{unread.length > 3 && `Nor can ${unread.length - 3} more. `}
+      <button type="button" className="linkish small" onClick={() => void load()}>Try again</button>
+    </p>
   );
 }
 

@@ -707,8 +707,9 @@ export interface GitInitOutcome { ok: boolean; root: string; nested: string | nu
  * and its plain name in that kind's folder, never by a path; an instrument's with the folder it is sorted in, "Lead/Acid.mins".
  * --------------------------------------------------------------------- */
 
-/** the library's folder of scripts (spec 10.3) and its files: each a script, its name and its text (script-file.ts) */
-export interface ScriptsListing { dir: string; files: { file: string; text: string; mtime: number }[] }
+/** the library's folder of scripts (spec 10.3) and its files: each a script, its name and its text (script-file.ts).
+ *  `unread`: the scripts that are there too and could not be read, as another program holds them or they are too large, with why */
+export interface ScriptsListing { dir: string; files: { file: string; text: string; mtime: number }[]; unread: { file: string; why: string }[] }
 /** the library's folder and what is in it; `exists`: the folder is there (nothing was added yet when it is not) */
 export interface LibraryListing { dir: string; exists: boolean; items: LibraryItem[]; /** the playlists of its SIDs (playlists.json); null: it cannot be read now, as another program holds it */ playlists: LibraryPlaylist[] | null }
 /** a file for the library: its kind, the name its file gets without the extension (made unique in the folder), its

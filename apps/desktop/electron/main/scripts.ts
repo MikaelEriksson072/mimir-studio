@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import { isScriptFileName, SCRIPT_FILE_MAX, SCRIPT_FOLDER } from '@mimir/core';
 import type { ScriptsListing } from '../../shared/ipc';
 
+/** whether the file (or the folder) is not there, by what the system says: all else it can say is of one that is */
+const isGone = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === 'ENOENT';
+const said = (e: unknown): string => ((e as NodeJS.ErrnoException).code === 'EBUSY' ? 'another program has it open' : e instanceof Error ? e.message : String(e));
+
 export class ScriptStore {
   private queue: Promise<unknown> = Promise.resolve();
   /** `rootOf`: the library's folder now (the settings can change it); `trash`: a file moved to the Recycle Bin */
@@ -21,19 +25,22 @@ export class ScriptStore {
     return join(this.dir(), file);
   }
 
+  /** The scripts in the folder. One that is there and cannot be read is told of beside them (`unread`): its name is taken, and
+   *  the window would replace it unsaid if it took the script for gone. The folder itself is an error then, not an empty one. */
   private async read(): Promise<ScriptsListing> {
-    const dir = this.dir(), files: ScriptsListing['files'] = [];
+    const dir = this.dir(), files: ScriptsListing['files'] = [], unread: ScriptsListing['unread'] = [];
     let names: string[] = [];
-    try { names = await readdir(dir); } catch { return { dir, files }; }
+    try { names = await readdir(dir); } catch (e) { if (!isGone(e)) throw e; }
     for (const file of names.sort((a, b) => a.localeCompare(b))) {
       if (!isScriptFileName(file)) continue;
       try {
         const p = join(dir, file), st = await stat(p);
-        if (!st.isFile() || st.size > SCRIPT_FILE_MAX) continue;
-        files.push({ file, text: await readFile(p, 'utf8'), mtime: st.mtimeMs });
-      } catch { /* gone, or not readable: not in the list */ }
+        if (!st.isFile()) continue;
+        if (st.size > SCRIPT_FILE_MAX) unread.push({ file, why: `it is larger than ${SCRIPT_FILE_MAX / 1024 / 1024} MB` });
+        else files.push({ file, text: await readFile(p, 'utf8'), mtime: st.mtimeMs });
+      } catch (e) { if (!isGone(e)) unread.push({ file, why: said(e) }); }
     }
-    return { dir, files };
+    return { dir, files, unread };
   }
 
   /** the scripts in the folder, by file name */
@@ -45,7 +52,7 @@ export class ScriptStore {
   save(req: { file: string; text: string; was?: string; keep?: boolean }): Promise<ScriptsListing> {
     return this.run(async () => {
       const p = this.path(req.file);
-      if (req.text.length > SCRIPT_FILE_MAX) throw new Error('the script is too long for the library');
+      if (Buffer.byteLength(req.text) > SCRIPT_FILE_MAX) throw new Error('the script is too long for the library');
       await mkdir(this.dir(), { recursive: true });
       const before = req.keep ? await stat(p).catch(() => null) : null;
       await writeFile(p, req.text, 'utf8');
@@ -55,10 +62,14 @@ export class ScriptStore {
     });
   }
 
-  /** a script's file to the Recycle Bin */
+  /** A script's file to the Recycle Bin. One that is gone already is no error, and that is asked of the folder: of such a file
+   *  Electron says "Failed to parse path", and "Operation was aborted" of one that another program holds. */
   remove(req: { file: string }): Promise<ScriptsListing> {
     return this.run(async () => {
-      try { await this.trash(this.path(req.file)); } catch (e) { if (!/ENOENT|not exist|find/i.test(String(e))) throw e; }
+      const p = this.path(req.file);
+      try { await this.trash(p); } catch (e) {
+        if (await stat(p).then(() => true, x => !isGone(x))) throw new Error(`${req.file} could not be moved to the Recycle Bin (${said(e)})`);
+      }
       return this.read();
     });
   }

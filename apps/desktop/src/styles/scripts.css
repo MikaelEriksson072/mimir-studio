@@ -257,6 +257,8 @@ main.main:has(> .editor > .scripts) > .bottom { flex-shrink: 100000; }
 .slib-colors .bm-sw { width: 14px; height: 14px; }
 .slib-colors > .small { margin-right: 2px; }
 .slib > .scr-lib-empty, .slib > .scr-dash-none { margin-top: 4px; }
+/* what could not be read, under the list */
+.slib + .scr-dash-none { margin-top: 8px; }
 /* on the dashboard: in a box as its other lists, the letters bigger */
 .slib.wide .slib-groups { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 0 6px 6px; }
 .slib.wide .slib-groups:empty { display: none; }

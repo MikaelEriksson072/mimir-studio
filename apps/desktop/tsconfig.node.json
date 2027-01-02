@@ -4,5 +4,5 @@
     "types": ["node"]
   },
   "include": ["electron/**/*", "shared/**/*", "test/**/*", "electron.vite.config.ts", "vitest.config.ts"],
-  "exclude": ["test/tracker-*.test.ts", "test/music-move.test.ts", "test/gfx-place.test.ts", "test/picture-convert.test.ts", "test/filepreview.test.ts", "test/asmopen.test.ts", "test/library-store.test.ts", "test/paint-*.test.ts"]
+  "exclude": ["test/tracker-*.test.ts", "test/music-move.test.ts", "test/gfx-place.test.ts", "test/picture-convert.test.ts", "test/filepreview.test.ts", "test/asmopen.test.ts", "test/library-store.test.ts", "test/script-library.test.ts", "test/paint-*.test.ts"]
 }

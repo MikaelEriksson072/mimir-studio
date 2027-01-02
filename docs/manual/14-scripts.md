@@ -136,6 +136,9 @@ adds a copy to the project, and its right-click menu has **Add to the project**,
 folder** and **Colour**. Removing a script from the library moves its file to the Recycle Bin. A green dot marks a
 script that fits the program you have open.
 
+When a script cannot be saved or removed, because another program has its file open or the disk is full, Mimir says why.
+A script that cannot be read is named under the list; **Try again** reads the folder once more.
+
 The **templates** are ready scripts: decryptions in assembler, and examples of everything a JavaScript or Python script
 can do (find texts, name a jump table, read the disk, unpack with Sindri, pack with Brokkr, make a disk, a tape or a
 cartridge, list the music, step through code …). A copy added to the project opens on its **Settings** tab: set them

@@ -2,7 +2,8 @@
  * (its scratchpads and its changes to the program are kept in the project, the rest of a run is not), the one running
  * and the output's height; and the library of scripts, which every project can take a copy of (kept by the app). */
 import { create } from 'zustand';
-import { c64Speed, sidModel, sidsPick, type SidModel, type SidsPick, isBookmarkColor, readScriptFile, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptCode, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
+import { c64Speed, sidModel, sidsPick, type SidModel, type SidsPick, isBookmarkColor, readScriptFile, SCRIPT_FILE_MAX, scriptFileName, scriptFileText, b64dec, b64enc, tidyInit, SCREEN_C64, screenSize, type ScreenSize, type Patch, type ScriptCode, type ScriptInit, type ScriptLang, type ScriptPad, type ScriptPadSource, type ScriptRun, type ScriptWatchEntry, type ScriptWriteFailure, type ScriptZpInit, type UserScript } from '@mimir/core';
+import type { KrApi, ScriptsListing } from '../../shared/ipc';
 import { store } from '../lib/util';
 
 /** the output's tabs (spec 10.3): what the runs start with, the watch list, what the script changed in the program,
@@ -38,9 +39,38 @@ export interface LibraryScript { name: string; lang: ScriptLang; code?: ScriptCo
 
 /** the scripts moved from the app's own keeping into the library's folder (once) */
 const MOVED_KEY = 'kr.scriptLibraryMoved';
-/** the library's folder as its listing gives it: each file a script, named after its file */
-const fromFiles = (files: readonly { file: string; text: string; mtime: number }[]): LibraryScript[] => files.flatMap(f => { const s = readScriptFile(f.file, f.text); return s ? [{ ...s, saved: f.mtime, file: f.file }] : []; })
-  .sort((a, b) => a.name.localeCompare(b.name));
+const byName = (a: LibraryScript, b: LibraryScript): number => a.name.localeCompare(b.name);
+/** The library as its folder's listing has it: each file a script, named after its file. One that is there and could not be
+ *  read is as it was read last (`was`), if it has been. */
+const fromListing = (l: ScriptsListing, was: readonly LibraryScript[]): LibraryScript[] => [
+  ...l.files.flatMap(f => { const s = readScriptFile(f.file, f.text); return s ? [{ ...s, saved: f.mtime, file: f.file }] : []; }),
+  ...was.filter(s => l.unread.some(u => u.file === s.file)),
+].sort(byName);
+/** a file's name as the library tells its scripts apart: whatever language one is in, and however it is capitalized */
+const stemOf = (file: string): string => file.replace(/\.[^.]+$/, '').toLowerCase();
+/** What has this script's name in the library already: the script it takes the place of when it is saved there, and a file
+ *  that could not be read. The name is free when it is neither. */
+export const libraryAt = (lib: Pick<ScriptsState, 'library' | 'libraryUnread'>, name: string): { script?: LibraryScript; unread?: ScriptsListing['unread'][number] } => {
+  const stem = stemOf(scriptFileName({ name }));
+  return { script: lib.library.find(l => stemOf(l.file ?? scriptFileName(l)) === stem), unread: lib.libraryUnread.find(u => stemOf(u.file) === stem) };
+};
+/** the library as its folder is listed now (what was read before is another folder's when the settings have moved it) */
+const takeListing = (l: ScriptsListing): void => useScripts.setState(s => ({ library: fromListing(l, l.dir === s.libraryDir ? s.library : []), libraryUnread: l.unread, libraryDir: l.dir }));
+let changing: Promise<unknown> = Promise.resolve();
+/** A change of the library's files, when those asked for before it are done. It is made of what the folder has then (the
+ *  store has that when `change` runs; null: there is nothing to do), and the library is what the folder has after it. One
+ *  that cannot be made is the caller's to tell of, and the folder is read once more. */
+const changeLibrary = (kr: KrApi, change: () => Promise<ScriptsListing | null>): Promise<void> => {
+  const done = changing.then(async () => {
+    try {
+      takeListing(await kr.scriptsList());
+      const after = await change();
+      if (after) takeListing(after);
+    } catch (e) { await useScripts.getState().loadLibrary(); throw e; }
+  });
+  changing = done.catch(() => undefined);
+  return done;
+};
 
 const LIBRARY_KEY = 'kr.scriptLibrary';
 const SCREEN_KEY = 'kr.scriptScreen';
@@ -188,6 +218,9 @@ interface ScriptsState {
    *  with (what the last run changed in it) */
   cmpWith: string | null;
   library: LibraryScript[];
+  /** the scripts that are in the library's folder and could not be read as it was listed, with why (one read before is in
+   *  `library` as it was then) */
+  libraryUnread: ScriptsListing['unread'];
   /** the library's folder of scripts (null: the app keeps them itself, where there is no folder) */
   libraryDir: string | null;
   /** the library read from its folder again (files added, changed or removed there by hand show); the first time, the
@@ -210,12 +243,15 @@ interface ScriptsState {
   /** the guide (beside the code or in its tab) going to an anchor or searching, shown or not */
   guideTo: (to: GuideTo) => void;
   setBps: (id: string, lines: number[]) => void;
-  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'colorInLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'tplOpen' | 'setTplOpen' | 'c64' | 'setC64' | 'guide' | 'setGuide' | 'openGuide' | 'guideTo'>>) => void;
-  /** a copy of the script in the library, in place of one of the same name: whether one was replaced */
-  saveToLibrary: (s: Pick<UserScript, 'name' | 'lang' | 'code' | 'source' | 'pads' | 'safe' | 'init' | 'watch' | 'unwatch' | 'machine' | 'stopAt' | 'table' | 'when'> & { needs?: string[] }) => boolean;
-  removeFromLibrary: (name: string) => void;
+  set: (s: Partial<Omit<ScriptsState, 'set' | 'library' | 'libraryUnread' | 'libraryDir' | 'loadLibrary' | 'saveToLibrary' | 'removeFromLibrary' | 'colorInLibrary' | 'bps' | 'setBps' | 'listFolded' | 'setListFolded' | 'listW' | 'setListW' | 'tplOpen' | 'setTplOpen' | 'c64' | 'setC64' | 'guide' | 'setGuide' | 'openGuide' | 'guideTo'>>) => void;
+  /** A copy of the script in the library, in place of one of the same name. Done when its file is written: whether one was
+   *  replaced, and that one's file when it is there still (`left`: it was in another language, so it is another file, and the
+   *  Recycle Bin did not take it). This and the two below fail with why when the library cannot do it. */
+  saveToLibrary: (s: Pick<UserScript, 'name' | 'lang' | 'code' | 'source' | 'pads' | 'safe' | 'init' | 'watch' | 'unwatch' | 'machine' | 'stopAt' | 'table' | 'when'> & { needs?: string[] }) => Promise<{ replaced: boolean; left?: string }>;
+  /** a script out of the library, and its row in the list closed, when its file is in the Recycle Bin */
+  removeFromLibrary: (name: string) => Promise<void>;
   /** the colour a script of the library is shown in, set (empty: none): written in its file, which keeps its time */
-  colorInLibrary: (name: string, color: string) => void;
+  colorInLibrary: (name: string, color: string) => Promise<void>;
   /** the script of the library opened in its list (its description, its code, what to do with it; the dashboard's
    *  list and the editor's are one list in two places), by name; null: none */
   libOpen: string | null;
@@ -227,7 +263,9 @@ export const useScripts = create<ScriptsState>((set, get) => ({
   selected: null, dash: true, runs: {}, running: null, livePads: null, padsWin: { open: false, x: null, y: null, width: 520, height: 300, pad: 0 },
   setPadsWin: p => set(s => ({ padsWin: { ...s.padsWin, ...p } })),
   gotoLine: null, outTab: 'watch', pad: 0, change: null, mode: 'hex', screen: false, outH: 300, dbgOutH: 170, outFolded: false, cmpWith: null, full: false,
-  library: readLibrary(),
+  // (what the app kept itself, until that is in the folder)
+  library: store.get<boolean>(MOVED_KEY, false) === true ? [] : readLibrary(),
+  libraryUnread: [],
   libraryDir: null,
   libOpen: null,
   libColor: '',
@@ -238,11 +276,11 @@ export const useScripts = create<ScriptsState>((set, get) => ({
       let listing = await kr.scriptsList();
       if (store.get<boolean>(MOVED_KEY, false) !== true) {
         // what the app kept itself goes into the folder, where no file has its name
-        const have = new Set(fromFiles(listing.files).map(s => s.name.toLowerCase()));
-        for (const { saved: _s, file: _f, ...s } of readLibrary()) if (!have.has(s.name.toLowerCase())) listing = await kr.scriptsSave({ file: scriptFileName(s), text: scriptFileText(s) });
+        const have = new Set([...listing.files, ...listing.unread].map(f => stemOf(f.file)));
+        for (const { saved: _s, file: _f, ...s } of readLibrary()) if (!have.has(stemOf(scriptFileName(s)))) listing = await kr.scriptsSave({ file: scriptFileName(s), text: scriptFileText(s) });
         store.set(MOVED_KEY, true);
       }
-      set({ library: fromFiles(listing.files), libraryDir: listing.dir });
+      takeListing(listing);
     } catch { /* the folder cannot be read: the list stays as it is */ }
   },
   bps: {},
@@ -274,37 +312,48 @@ export const useScripts = create<ScriptsState>((set, get) => ({
     const v = open ? [...was, k] : was.filter(x => x !== k);
     store.set(TPL_OPEN_KEY, v); set({ tplOpen: v });
   },
-  saveToLibrary: s => {
-    const lib = get().library, had = lib.some(x => x.name.toLowerCase() === s.name.toLowerCase());
-    const entry: LibraryScript = { name: s.name, lang: s.lang, ...(s.code ? { code: s.code } : {}), source: s.source, pads: s.pads.map(({ bytes: _, ...p }) => p), saved: Date.now(), ...(s.safe ? { safe: true } : {}), ...(s.init ? { init: structuredClone(s.init) } : {}), ...(s.machine ? { machine: s.machine } : {}), ...(s.stopAt ? { stopAt: s.stopAt } : {}), ...(s.watch?.length ? { watch: structuredClone(s.watch) } : {}), ...(s.unwatch?.length ? { unwatch: [...s.unwatch] } : {}),
-      ...(s.table ? { table: s.table } : {}), ...(s.needs?.length ? { needs: [...s.needs] } : {}), ...(s.when ? { when: s.when } : {}) };
-    const was = lib.find(x => x.name.toLowerCase() === s.name.toLowerCase());
-    // (the one it takes the place of keeps its colour)
-    if (was?.color) entry.color = was.color;
+  saveToLibrary: async s => {
     const kr = window.kr;
-    if (kr) entry.file = scriptFileName(entry);
-    const library = [...lib.filter(x => x !== was), entry].sort((a, b) => a.name.localeCompare(b.name));
-    set({ library });
-    // a file in the library's folder; without a folder the app keeps it
-    if (kr) { const { saved: _s, file: _f, ...doc } = entry; void kr.scriptsSave({ file: entry.file!, text: scriptFileText(doc), ...(was?.file ? { was: was.file } : {}) }).then(l => set({ library: fromFiles(l.files), libraryDir: l.dir }), () => undefined); }
-    else storeLibrary(library);
-    return had;
+    /** the script as the library keeps it, with the colour of the one it takes the place of */
+    const kept = (was: LibraryScript | undefined): LibraryScript => ({ name: s.name, lang: s.lang, ...(s.code ? { code: s.code } : {}), source: s.source, pads: s.pads.map(({ bytes: _, ...p }) => p), saved: Date.now(), ...(s.safe ? { safe: true } : {}), ...(s.init ? { init: structuredClone(s.init) } : {}), ...(s.machine ? { machine: s.machine } : {}), ...(s.stopAt ? { stopAt: s.stopAt } : {}), ...(s.watch?.length ? { watch: structuredClone(s.watch) } : {}), ...(s.unwatch?.length ? { unwatch: [...s.unwatch] } : {}),
+      ...(s.table ? { table: s.table } : {}), ...(s.needs?.length ? { needs: [...s.needs] } : {}), ...(s.when ? { when: s.when } : {}), ...(was?.color ? { color: was.color } : {}) });
+    if (!kr) {
+      // (without a folder the app keeps it)
+      const was = libraryAt(get(), s.name).script, library = [...get().library.filter(x => x !== was), kept(was)].sort(byName);
+      set({ library }); storeLibrary(library);
+      return { replaced: !!was };
+    }
+    let replaced = false, left: string | undefined;
+    await changeLibrary(kr, async () => {
+      const { script: was, unread } = libraryAt(get(), s.name), file = scriptFileName(s);
+      if (unread) throw new Error(`${unread.file} is there already, and cannot be read (${unread.why})`);
+      const { saved: _s, ...doc } = kept(was), text = scriptFileText(doc);
+      // (the main process takes no request that is larger)
+      if (text.length > SCRIPT_FILE_MAX) throw new Error(`it is larger than ${SCRIPT_FILE_MAX / 1024 / 1024} MB, the most a script there can be`);
+      const after = await kr.scriptsSave({ file, text, ...(was?.file ? { was: was.file } : {}) });
+      replaced = !!was;
+      if (was?.file && was.file.toLowerCase() !== file.toLowerCase()) left = [...after.files, ...after.unread].find(f => f.file === was.file)?.file;
+      return after;
+    });
+    return { replaced, ...(left ? { left } : {}) };
   },
-  removeFromLibrary: name => {
-    const gone = get().library.find(x => x.name === name), library = get().library.filter(x => x.name !== name);
-    set({ library });
+  removeFromLibrary: async name => {
     const kr = window.kr;
-    if (kr && gone) void kr.scriptsRemove({ file: gone.file ?? scriptFileName(gone) }).then(l => set({ library: fromFiles(l.files), libraryDir: l.dir }), () => undefined);
-    else storeLibrary(library);
+    if (kr) await changeLibrary(kr, async () => { const file = get().library.find(x => x.name === name)?.file; return file ? kr.scriptsRemove({ file }) : null; });
+    else { const library = get().library.filter(x => x.name !== name); set({ library }); storeLibrary(library); }
+    if (get().libOpen === name) set({ libOpen: null });
   },
-  colorInLibrary: (name, color) => {
-    const lib = get().library, was = lib.find(x => x.name === name);
-    if (!was || (was.color ?? '') === color) return;
-    const { color: _c, ...rest } = was, entry: LibraryScript = { ...rest, ...(color && isBookmarkColor(color) ? { color: color.toLowerCase() } : {}) };
-    const library = lib.map(x => (x === was ? entry : x));
-    set({ library });
+  colorInLibrary: async (name, color) => {
     const kr = window.kr;
-    if (kr && entry.file) { const { saved: _s, file, ...doc } = entry; void kr.scriptsSave({ file, text: scriptFileText(doc), keep: true }).then(l => set({ library: fromFiles(l.files), libraryDir: l.dir }), () => undefined); }
-    else if (!kr) storeLibrary(library);
+    const inColor = ({ color: _c, ...s }: LibraryScript): LibraryScript => ({ ...s, ...(color && isBookmarkColor(color) ? { color: color.toLowerCase() } : {}) });
+    if (!kr) { const library = get().library.map(x => (x.name === name ? inColor(x) : x)); set({ library }); storeLibrary(library); return; }
+    await changeLibrary(kr, async () => {
+      const was = get().library.find(x => x.name === name), unread = get().libraryUnread.find(u => u.file === was?.file);
+      if (!was?.file) throw new Error('it is not in the library any more');
+      if (unread) throw new Error(`${unread.file} cannot be read (${unread.why})`);
+      if ((was.color ?? '') === color) return null;
+      const { saved: _s, file: _f, ...doc } = inColor(was);
+      return kr.scriptsSave({ file: was.file, text: scriptFileText(doc), keep: true });
+    });
   },
 }));

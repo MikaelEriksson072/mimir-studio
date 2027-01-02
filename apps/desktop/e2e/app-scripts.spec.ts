@@ -1,6 +1,6 @@
 /* End-to-end tests of the Scripts tab (spec 10.3 and on): 6510, JavaScript and Python scripts, their output,
  * scratchpads, patches, windows of their own and the guide. Moved out of app.spec.ts, each test as it was. */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
@@ -171,6 +171,68 @@ test('scripts: Kick Assembler that runs in Mimir; what it changes goes into the 
     // (Remove is in the script opened in the list, as the macro and code libraries have it)
     await (await libScript(page, 'brighter')).getByRole('button', { name: 'Remove brighter from the library' }).click();
     await expect(page.getByRole('list', { name: 'Library' }).getByRole('listitem').filter({ hasText: 'brighter' })).toHaveCount(0);
+  });
+});
+
+test('scripts: the library says so when a script could not be saved, coloured or removed, and a script whose file another program holds is not taken for gone', async ({ page, userData }) => {
+  const folder = join(userData, 'library', 'Scripts'), path = (file: string) => join(folder, file);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path('fill.js'), '// Fills a page\nmem.fill(0, 0x2000, 0x2100);\n');
+  writeFileSync(path('held.js'), '// The one that was there\n');
+  /** open for that program alone (libuv's O_EXLOCK: no sharing on Windows), until what is given back is called */
+  const hold = (file: string) => { const fd = openSync(path(file), constants.O_RDONLY | 0x10000000); return () => closeSync(fd); };
+  const dash = page.getByRole('region', { name: 'Scripts dashboard' }), library = dash.getByRole('region', { name: 'Library scripts' });
+  const names = library.locator('.cl-name'), favs = dash.getByRole('list', { name: 'Favourites' }).locator('.scr-row-name');
+  /** a notice, which an error is until it is dismissed */
+  const said = async (text: string, kind: 'ok' | 'err') => { const t = page.locator(`.toasts .toast.t-${kind}`, { hasText: text }); await expect(t).toBeVisible(); if (kind === 'err') await t.getByRole('button', { name: 'Dismiss the message' }).click(); };
+
+  let letGo = hold('held.js');
+  try {
+    await test.step('a file that cannot be read has its name: the library says that it is there, and no script takes its place', async () => {
+      // (held as the window reads the folder for the first time)
+      await page.reload();
+      await waitForListing(page);
+      await page.getByRole('tab', { name: 'Scripts', exact: true }).click();
+      await expect(names).toHaveText(['fill']);
+      await expect(library).toContainText('held.js cannot be read: another program has it open.');
+      if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, 'script-library-held.png') });
+      await dash.getByRole('button', { name: 'New JavaScript script' }).click();
+      await page.getByLabel('Script name').fill('held');
+      await page.getByLabel('Script name').press('Enter');
+      await page.getByRole('button', { name: 'Update library' }).click();
+      await expect(page.locator('.toasts .toast.t-err')).toHaveCount(1);
+      if (process.env.MIMIR_E2E_SHOTS) await page.screenshot({ path: join(process.env.MIMIR_E2E_SHOTS, 'script-library-not-saved.png') });
+      await said('Could not save "held" in the library: held.js is there already, and cannot be read (another program has it open)', 'err');
+    });
+  } finally { letGo(); }
+  expect(readFileSync(path('held.js'), 'utf8')).toBe('// The one that was there\n');
+  await page.getByRole('button', { name: 'Scripts dashboard' }).click();
+  await library.getByRole('button', { name: 'Try again' }).click();
+  await expect(names).toHaveText(['fill', 'held']);
+  await expect(library).not.toContainText('cannot be read');
+  await dash.getByRole('button', { name: 'Save held to the library' }).click();
+  await said('"held" in the library is replaced by this one', 'ok');
+  expect(readFileSync(path('held.js'), 'utf8')).toMatch(/^\/\/ mimir-script /);
+
+  await test.step('a script that is not removed is in the list as it was, open and with its star', async () => {
+    await library.getByRole('button', { name: 'Favourite fill of the library' }).click();
+    const fill = await libScript(page, 'fill');
+    letGo = hold('fill.js');
+    try {
+      await fill.getByRole('group', { name: 'The colour of fill' }).getByRole('button', { name: 'Teal', exact: true }).click();
+      await said('Could not keep the colour of "fill" in the library: fill.js cannot be read (another program has it open)', 'err');
+      await expect(fill).not.toHaveClass(/tinted/);
+      await fill.getByRole('button', { name: 'Remove fill from the library' }).click();
+      await said('Could not remove "fill" from the library: fill.js could not be moved to the Recycle Bin', 'err');
+    } finally { letGo(); }
+    await expect(fill.locator('.cl-row')).toHaveAttribute('aria-expanded', 'true');
+    await expect(favs).toHaveText(['fill']);
+    expect(existsSync(path('fill.js'))).toBe(true);
+    await fill.getByRole('button', { name: 'Remove fill from the library' }).click();
+    await said('"fill" removed from the library', 'ok');
+    await expect(names).toHaveText(['held']);
+    await expect(favs).toHaveCount(0);
+    expect(existsSync(path('fill.js'))).toBe(false);
   });
 });
 

@@ -1445,6 +1445,9 @@ in Python; the file's name is the script's name.
 - **Colours.** An opened script (or the right-click's *Colour*) takes one of the bookmarks' colours or one of your own:
   its row is tinted in it. The colour is kept in the script's file, which keeps its time. The dots above the list show
   the scripts of one colour alone.
+- **When a script cannot be saved or removed**, because another program has its file open or the disk is full, Mimir
+  says why. A script that cannot be read is named under the list, with **Try again**, and nothing is saved over it until
+  it can be.
 - **Search** with the dashboard's search, or beside the editor with the list's own: it looks in the names, what the
   scripts are for, their languages and their code (*found in the code* says when only the code has it).
 - A script **fits** a program when the program has all the names it needs: when a script is saved, the names of the

@@ -13,7 +13,7 @@ import { Icon } from '../lib/icons';
 import { cx, store } from '../lib/util';
 import { dashList, libFavKey, scriptAbout, scriptStatus } from '../lib/scriptdash';
 import { useScripts, type LibraryScript, type ScriptRunKept, type TemplatesKind } from '../store/scripts';
-import { libraryMatching, ScriptLibList } from './ScriptLibList';
+import { libraryMatching, LibraryUnread, ScriptLibList } from './ScriptLibList';
 
 /** the favourites among the library's scripts (kept by the app, as they are every project's). The templates have
  *  no star: a template is in its folder of templates and nowhere else */
@@ -60,12 +60,16 @@ export interface ScriptsDashProps {
   onRun: (id: string) => void;
   onStop: () => void;
   onRemove: (id: string) => void;
+  /** whether the library has a script of the name already */
+  libraryHas: (name: string) => boolean;
   onSaveToLibrary: (id: string) => void;
   /** a script of the project made a favourite, or no longer one (it is kept in the project) */
   onFav: (id: string, on: boolean) => void;
   onNew: () => void; onNewJs: () => void; onNewPy: () => void;
   onAdd: (l: LibraryScript) => void;
-  onRemoveLibrary: (name: string) => void;
+  /** a script out of the library (its file to the Recycle Bin): whether it is */
+  onRemoveLibrary: (name: string) => Promise<boolean>;
+  onColorLibrary: (name: string, color: string) => void;
   /** the library's folder of scripts shown in the file manager, a script's file picked there */
   onRevealLibrary?: (file?: string) => void;
   onAddTemplate: (t: ScriptTemplate) => void;
@@ -82,10 +86,12 @@ const timeOf = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-di
 /** where a key typed is somebody else's: a field that takes text, a menu, a window over the app */
 const TYPED_ELSEWHERE = 'input, textarea, select, [contenteditable="true"], .monaco-editor, [role="dialog"], [role="menu"], [role="listbox"]';
 
-export function ScriptsDash({ scripts, lang, checks, patches, runs, running, library, fits, loops, guideButton, onOpen, onRun, onStop, onRemove, onSaveToLibrary, onFav, onNew, onNewJs, onNewPy, onAdd, onRemoveLibrary, onRevealLibrary, onAddTemplate, onAddLoop, onCopy, onMenu }: ScriptsDashProps) {
+export function ScriptsDash({ scripts, lang, checks, patches, runs, running, library, fits, loops, guideButton, onOpen, onRun, onStop, onRemove, libraryHas, onSaveToLibrary, onFav, onNew, onNewJs, onNewPy, onAdd, onRemoveLibrary, onColorLibrary, onRevealLibrary, onAddTemplate, onAddLoop, onCopy, onMenu }: ScriptsDashProps) {
   const [q, setQ] = useState('');
   const [favs, setFavsState] = useState<ReadonlySet<string>>(() => new Set(strings(store.get<unknown>(FAVS_KEY, [])).filter(k => k.startsWith('l:'))));
   const setFav = (key: string, on: boolean) => setFavsState(f => { const n = new Set(f); if (on) n.add(key); else n.delete(key); store.set(FAVS_KEY, [...n]); return n; });
+  /** a script out of the library: its star goes with it */
+  const dropLibrary = (name: string) => void onRemoveLibrary(name).then(gone => { if (gone) setFav(libFavKey(name), false); });
   const [folded, setFoldedState] = useState<ReadonlySet<string>>(() => new Set(strings(store.get<unknown>(FOLDED_KEY, []))));
   const fold = (k: Fold) => setFoldedState(f => { const n = new Set(f); if (!n.delete(k)) n.add(k); store.set(FOLDED_KEY, [...n]); return n; });
   const tplOpen = useScripts(s => s.tplOpen), setTplOpen = useScripts(s => s.setTplOpen);
@@ -176,7 +182,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
     const c = checks.get(sc.id), kept = runs[sc.id], isRunning = running === sc.id;
     const st = scriptStatus(sc, c, kept, patches, isRunning), kind = kindOf(sc.code, sc.lang), about = abouts.get(sc.id);
     const hasChanges = scriptPatches(patches, sc.id).length > 0, printed = !isRunning ? kept?.run.prints?.find(l => l.trim()) : undefined;
-    const inLibrary = library.some(l => l.name.toLowerCase() === sc.name.toLowerCase());
+    const inLibrary = libraryHas(sc.name);
     return (
       <div key={`p:${sc.id}`} role="listitem" data-row data-name={sc.name} className={cx('scr-row', `tone-${st.tone}`)} onClick={() => onOpen(sc.id)}
         title={`Open "${sc.name}" in its editor${about ? `\n${about}` : ''}${sc.safe ? '\nSafe mode: its runs write nothing into the program or its .asm' : ''}${kept ? `\nLast run ${timeOf(kept.at)}: ${scriptEndText(kept.run)}` : ''}${printed ? `\nIt printed first: ${printed}` : ''}`}>
@@ -228,7 +234,7 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
         </span>
         <span className="scr-row-actions">
           <button className="btn small" data-primary aria-label={`Add ${l.name} to the project`} onClick={() => onAdd(l)} title="Add a copy to this project"><Icon name="plus" size={12} />Add</button>
-          <button className="icon-btn" aria-label={`Remove ${l.name} from the library`} onClick={() => { setFav(key, false); onRemoveLibrary(l.name); }} title="Remove it from the library (the projects keep their copies)"><Icon name="x" size={14} /></button>
+          <button className="icon-btn" aria-label={`Remove ${l.name} from the library`} onClick={() => dropLibrary(l.name)} title="Remove it from the library (the projects keep their copies)"><Icon name="x" size={14} /></button>
         </span>
       </div>
     );
@@ -345,7 +351,8 @@ export function ScriptsDash({ scripts, lang, checks, patches, runs, running, lib
               title="Show the library's folder of scripts in the file manager: a file a script (.asm, .js or .py), to share, to keep under version control or to write with another editor. A file put there shows here"><Icon name="folder" size={14} /></button>}</>)}
           {shown('library') && !library.length && <p className="scr-dash-none">Save to library (the bookmark on a script's row, or in its editor) keeps a script here for every project.</p>}
           {shown('library') && library.length > 0 && <ScriptLibList library={library} fits={fits} q={q} wide onAdd={onAdd} onReveal={onRevealLibrary} onCopy={onCopy} onMenu={onMenu}
-            fav={{ on: n => favs.has(libFavKey(n)), set: (n, on) => setFav(libFavKey(n), on) }} onRemove={name => { setFav(libFavKey(name), false); onRemoveLibrary(name); }} />}
+            fav={{ on: n => favs.has(libFavKey(n)), set: (n, on) => setFav(libFavKey(n), on) }} onRemove={dropLibrary} onColor={onColorLibrary} />}
+          {shown('library') && <LibraryUnread className="scr-dash-none" />}
         </section>
 
       </div>
