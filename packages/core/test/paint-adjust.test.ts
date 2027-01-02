@@ -93,7 +93,7 @@ describe('layers of sprites as files of their own', () => {
     expect([m.name, m.mat.cols, m.mat.rows, m.mat.multi, [...m.mat.mc]]).toEqual(['Ship', 2, 1, 1, [5, 6]]);
     expect(m.mat.sprites[63]).toBe(0x87);
     const ids = paintSaves(d).map(s => s.id), bytes = paintBytes(d, 0, `layer:${id}`), got = readGfxPic(bytes);
-    expect(ids).toEqual(['paint', 'c64', `layer:${id}`]);
+    expect(ids).toEqual(['paint', 'c64', `layer:${id}`, 'anim']);
     expect(isGfxPic(bytes)).toBe(true); expect('kind' in got && got.kind).toBe('sprites');
     expect(paintSaves(base).map(s => s.id)).toEqual(['paint', 'c64']);
   });

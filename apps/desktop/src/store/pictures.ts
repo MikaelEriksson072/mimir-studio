@@ -21,6 +21,20 @@ export const usePictures = create<{ list: RecentPicture[]; add: (p: Omit<RecentP
   },
 }));
 
+/** The animations of sprites Paint has exported, and those picked from a folder, for the macro that plays one (.msan), the last
+ *  first. Kept while the app runs. */
+export interface RecentAnim { id: number; file: string; bytes: Uint8Array; from: 'exported' | 'picked'; where: string }
+export const useAnims = create<{ list: RecentAnim[] }>(() => ({ list: [] }));
+/** one more of them, which its template has chosen then; its key there */
+export function offerAnim(a: Omit<RecentAnim, 'id'>): string {
+  const id = ++last;
+  // (the same file exported again is the one, as it is now)
+  useAnims.setState(s => ({ list: [{ ...a, bytes: a.bytes.slice(), id }, ...s.list.filter(x => !(x.file === a.file && x.where === a.where))].slice(0, MOST) }));
+  const { tplEdits, set } = useCodeLib.getState(), { anim: _, ...rest } = tplEdits.spriteanim ?? {};
+  set({ tplEdits: { ...tplEdits, spriteanim: rest } });
+  return `r:${id}`;
+}
+
 /** the picture the viewer of its mode shows, chosen for its settings (`key` as in AsmInputChoice) */
 export function choosePicture(file: string, bytes: Uint8Array, key: string): void {
   const mode = pictureFileMode(file, bytes), t = ASM_TEMPLATES.find(x => x.picture === mode);

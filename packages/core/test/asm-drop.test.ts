@@ -8,6 +8,7 @@ describe('asmDropPath', () => {
   it('puts each kind of file in its folder, a source beside the main file', () => {
     expect(asmDropPath('tune.sid', o())).toBe('music/tune.sid');
     expect(asmDropPath('ship.spr', o())).toBe('sprites/ship.spr');
+    expect(asmDropPath('hero.msan', o())).toBe('sprites/hero.msan');
     expect(asmDropPath('font.64c', o())).toBe('charsets/font.64c');
     expect(asmDropPath('pic.kla', o())).toBe('bitmaps/pic.kla');
     expect(asmDropPath('table.bin', o())).toBe('data/table.bin');

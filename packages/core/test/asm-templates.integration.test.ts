@@ -14,6 +14,7 @@ import { find64tass, findKickAssJar, runKickAssembler, writeVfs } from '../src/n
 import { trkExport, trkSidFile } from '../src/tracker/player-6510';
 import { newInstrument, newPattern, newSong, rowOf, tidySong, type TrkSong } from '../src/tracker/song';
 import type { ScriptLang, Vfs } from '../src/types';
+import { animFile, anims, infoOf, program as animProgram } from './helpers/sprite-anim';
 
 const jar = process.env.KICKASS_JAR || findKickAssJar();
 const java = process.env.JAVA || 'java';
@@ -56,10 +57,10 @@ for (const lang of ['kickass', '64tass'] as const) {
   describe.skipIf(lang === 'kickass' ? !kick : !tass)(`the templates with the real ${lang === 'kickass' ? 'Kick Assembler' : '64tass'}`, () => {
     // (the pictures' viewers: asm-picture-templates.integration.test.ts)
     for (const t of ASM_TEMPLATES.filter(x => !x.picture)) it(`${t.title}: the bytes Mimir's check gives`, async () => {
-      const s = t.id === 'music' || t.id === 'sidtune' ? { file: 'tune.sid', bytes: sid() } : null;
+      const s = t.id === 'music' || t.id === 'sidtune' ? { file: 'tune.sid', bytes: sid() } : t.id === 'spriteanim' ? { file: 'hero.msan', bytes: animFile(anims()['a sprite that is not there in some frames']) } : null;
       const vfs: Vfs = {
         'main.asm': ['* = $1000', 'start:', `        jsr ${t.init}`, 'loop:   jmp loop', lang === 'kickass' ? `#import "${t.file}"` : `.include "${t.file}"`, ''].join('\n'),
-        [t.file]: asmTemplateText(t.id, lang, {}, s), ...(s ? { 'tune.sid': s.bytes } : {}),
+        [t.file]: asmTemplateText(t.id, lang, {}, s), ...(s ? { [s.file]: s.bytes } : {}),
       };
       const c = checkAsm(vfs, 'main.asm', lang);
       expect(c.ok, c.problems.map(p => p.msg).join('; ')).toBe(true);
@@ -83,6 +84,16 @@ for (const lang of ['kickass', '64tass'] as const) {
         expect([...r.bytes], `${t.id} ${hw}`).toEqual([...real.bytes]);
       }
     });
+
+    it('Sprite animation macro: with each of its tables and without, in the first sprites and the last: the bytes Mimir\'s check gives', async () => {
+      for (const [what, d] of Object.entries(anims())) {
+        const bytes = animFile(d), vfs = animProgram(lang, bytes, { at: 0x2000, sprite: 8 - infoOf(bytes).sprites }), c = checkAsm(vfs, 'main.asm', lang);
+        expect(c.problems.map(x => x.msg), what).toEqual([]);
+        const real = await build(lang, vfs), wrong: number[] = [];
+        for (let a = 0; a < 0x10000; a++) if (c.asm.written[a] ? real.bytes[a - real.load] !== c.asm.mem[a] : real.bytes[a - real.load]) wrong.push(a);
+        expect(wrong, what).toEqual([]);
+      }
+    }, 60_000);
 
     it('SID tune macro: songs of SidTracker\'s for two SIDs and one, with samples, and by BASIC\'s ROM: the bytes Mimir\'s check gives', async () => {
       const p = newPattern(16); p.rows[0] = rowOf('C-4 01 ...');

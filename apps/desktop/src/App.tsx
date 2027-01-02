@@ -6980,7 +6980,7 @@ function Workspace({ A, R, aKey, renderMs, rProject, final, swaps, busy, deepBus
     { id: 'bookmark-next', label: 'Go to the next bookmark', key: 'Alt+F2', run: () => asmAsk2('bmJump', { dir: 1 }) },
     { id: 'bookmark-prev', label: 'Go to the previous bookmark', key: 'Alt+Shift+F2', run: () => asmAsk2('bmJump', { dir: -1 }) },
     { id: 'codelib', label: 'Show the macro and code libraries (macros and pieces of code kept for every project)', run: () => showCodeLib() },
-    { id: 'asm-templates', label: 'Templates: ready-made code to add to the project (a raster IRQ, a stable raster IRQ, a sprite multiplexer, a scroller, music in an IRQ)', run: showAsmTemplates },
+    { id: 'asm-templates', label: 'Templates: ready-made code to add to the project (a raster IRQ, a stable raster IRQ, a sprite multiplexer, a scroller, music in an IRQ, a sprite animation from Paint)', run: showAsmTemplates },
     { id: 'codelib-search', label: 'Search the macro and code libraries', key: 'Ctrl+Shift+M', run: () => showCodeLib(true) },
     { id: 'codelib-macro', label: 'Add the lines selected in the Assembler to the macro library… (none selected: the macro the caret is in)', run: () => asmAsk2('codeLib', { libKind: 'macro' }) },
     { id: 'codelib-code', label: 'Add the lines selected in the Assembler to the code library…', run: () => asmAsk2('codeLib', { libKind: 'code' }) },

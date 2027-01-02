@@ -27,7 +27,7 @@
  * has the view's buttons; folded down, nothing of it is read or drawn. The re-assembler's window has it in the side panel.
  *
  * An Assembler project's has a fourth tab, Templates: ready-made code (a raster IRQ, a stable raster IRQ, a sprite
- * multiplexer, a scroller, music in an IRQ), each added to the project as a file of its own (AsmTemplates.tsx). */
+ * multiplexer, a scroller, music in an IRQ, a sprite animation from Paint), each added to the project as a file of its own (AsmTemplates.tsx). */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   CODE_LIB_FOLDERS, CODE_LIB_LETTERS, codeLibGroups, codeLibHit, codeLibIsMacro, codeLibMacroEntries, codeLibMacros, codeLibMatches, codeLibNeeds, codeLibOrder, codeLibPlain, codeLibSignature, isBookmarkColor, LANG_TITLE,
@@ -382,7 +382,7 @@ export function CodeLibView({ desktop, libs, onGo, lang, onInsert, onNew, onMenu
             {CODE_LIB_TITLE[k].tab} <span className="lib-n">{count(k)}</span></button>
         ))}
         {templates && lang && <button role="tab" aria-selected={showTpl} className={cx(showTpl && 'on')} onClick={() => set({ tpl: true })}
-          title="Templates: ready-made code (a raster IRQ, a stable raster IRQ, a sprite multiplexer, a scroller, music in an IRQ), each added to the project as a file of its own, its init called at the caret">
+          title="Templates: ready-made code (a raster IRQ, a stable raster IRQ, a sprite multiplexer, a scroller, music in an IRQ, a sprite animation from Paint), each added to the project as a file of its own, its init called at the caret">
           Templates <span className="lib-n">{templatesMatching(q).length}</span></button>}
       </div>}
       <div className="side-search"><Icon name="search" size={14} /><label htmlFor="cl-q" className="sr-only">Search the libraries</label>

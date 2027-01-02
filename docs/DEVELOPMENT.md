@@ -208,6 +208,7 @@ Playwright inspector).
 | sprites in a layer over the border, and the program that shows them (10.12, `paint-motion.spec.ts`; core's `paint-show.test.ts` for Mimir's C64, `paint-show.integration.test.ts` for KickAss.jar, 64tass and VICE) | a layer of sprites moved out to the left is said to be hidden there, and *Open it* opens the border; the `.prg` is the one core makes, byte for byte, and so are the sources for both assemblers; the sprites alone, and a PNG with the border |
 | where a layer's sprites are: the frame, X and Y as the VIC counts them, and *Point it out* (10.12, `paint-motion.spec.ts`; `paint-place.test.ts` for the frames and all that leaves it; core's `paint.test.ts` for the numbers, against those the program writes) | the frame is found on the canvas by its colour: at 24, 50 it is round the screen's corner; 0 and a step down is 503; `Shift+S` takes it away and puts it back; after *Point it out* the fields follow the pointer and a press leaves them there with nothing drawn; `Esc` leaves it; one *Undo* |
 | an animation: frames, onion skin, effects, a movement, a clip, and what it is saved as (10.12, `paint-motion.spec.ts`) | a copied frame and an empty one; `,` `.` and *Play*; *Roll* seen as it plays, *Cancel* leaves the picture as it was and *Done* makes the frames with one *Undo* for them all; what is selected moved over new frames; the frames marked made a clip; the `.prg`, the GIF opened again, the sheet, a file for each frame |
+| an animation of sprites from Paint, played by a program of one's own (10.8 and 10.12, `sprite-anim.spec.ts`; core's `sprite-anim.test.ts` for the file and for the macro in Mimir's C64 against what Paint shows, `asm-templates.integration.test.ts` for KickAss.jar and 64tass) | *Sprite animation macro* says where an animation comes from; a sprite of two frames is exported and is the one chosen there; `$1000` for its graphics stops it; added, the program shows one frame and the other; a third frame exported over the project's file is in the next run with the source as it was |
 | brushes that move (10.12, `paint-motion.spec.ts`) | one stroke of *Fire* into every frame has another picture in each; four pictures drawn side by side made a brush, which is there after a restart; a line *Along the frames* grows from one to the next |
 | a palette of one's own, its files, and the C64 Ultimate (10.12, `paint-around.spec.ts`; core's `ultimate-palette.test.ts` against the made device) | a colour changed in *Pepto* makes *My palette*; saved as `.vpl` and `.gpl`; without an address it is said why it cannot be sent; with one (the made device and its FTP server) the file is in its folder, chosen, and kept with the box ticked; `Alt+F5` and `F5` start the same program there and in VICE's place |
 | Convert picture from Paint, frames from files, and what asks first (10.12, `paint-around.spec.ts`) | a PNG as a picture of its own and as a layer, which *Convert again…* makes anew in its place; a GIF's pictures as frames, each as long as in the GIF; *Frames from files…* after the one that is shown |
@@ -2063,6 +2064,16 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     colours are folded is counted from the whole width (`room`), since the terminal gives way first and what is left is otherwise always
     enough. The widths in `paint.css` where the bar drops its words are measured with *MCP* in it. A notice with `of` takes the place
     of the one about the same thing (`toast` in `App.tsx`): what comes often says what it is about.
+
+101. An animation of sprites for a program's own code (spec 10.8 and 10.12): Paint works it out in `paint/sprite-anim.ts`, the file is in
+    `sprite-anim-file.ts` (apart from Paint, as the templates read it too and would otherwise import each other in a ring) and the
+    macro is `asm-sprite-anim.ts`. What is in the file is found by numbers in its first 32 bytes, in three places that have to agree:
+    `writeSpriteAnim`, `readSpriteAnim` and the offsets at the top of both macros. A change that an older macro cannot read needs a new
+    version in byte 8, which the template refuses but a source that is written already does not look at.
+    The macro is one text for both assemblers, made 64tass's by `toTass`. Two things to know of it: names that differ only in capitals
+    are the same in 64tass (`PLACES` and `places`), and in Kick Assembler a label in an `.if { }` is not seen outside it, so a table's
+    label is written always and only its bytes are in the `.if`. Raw registers with something added (`$d000 + 2 * FIRST`) are named
+    by `namedLines` as the others are.
 
 ## Roadmap
 

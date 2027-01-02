@@ -159,15 +159,35 @@ describe('paint_file', () => {
     expect(order(e, { do: 'export', file: 'a\u0000b\n.kla' })).toMatchObject({ file: expect.stringMatching(/^[\w ]+\.kla$/) });
     for (const file of ['x.exe', 'x.bat', 'x.js', 'x.kla.cmd', 'x.prg', 'x.asm']) expect(wrong(e, { do: 'export', file }), file).toEqual([expect.stringMatching(/^file: a \.\w+ file is none of these: \.kla, \.koa$/)]);
     expect(wrong(e, { do: 'export', as: 'chars', replace: true })).toEqual(['replace: it is for file', expect.stringContaining('as: Multicolour has no chars: c64, prg, kickass, 64tass, png, gif, sheet')]); expect(wrong(e, { do: 'export', as: 'c64', scale: 3 })).toEqual([expect.stringContaining('scale: it is for a PNG or a GIF')]); expect(wrong(e, { do: 'save', file: 'x.kla' })).toEqual(['save takes no file']);
-    await e.edit([{ do: 'add_layer', kind: 'hires', name: 'Gull' }, { do: 'add_frames', count: 4, clip: 'Fly', way: 'pingpong' }]); expect(order(e, { do: 'export', as: 'layer', layer: 'Gull' })).toMatchObject({ as: 'layer', ext: 'mspr', label: 'the sprites of "Gull"' }); expect(wrong(e, { do: 'export', as: 'layer', layer: 'Layer 1' })).toEqual([expect.stringContaining('"Layer 1" has no sprites')]); expect(wrong(e, { do: 'export', as: 'png', layer: 'Gull' })).toEqual(['layer: it is for as: "layer"']);
+    await e.edit([{ do: 'add_layer', kind: 'hires', name: 'Gull' }, { do: 'add_frames', count: 4, clip: 'Fly', way: 'pingpong' }]); expect(order(e, { do: 'export', as: 'layer', layer: 'Gull' })).toMatchObject({ as: 'layer', ext: 'mspr', label: 'the sprites of "Gull"' }); expect(wrong(e, { do: 'export', as: 'layer', layer: 'Layer 1' })).toEqual([expect.stringContaining('"Layer 1" has no sprites')]); expect(wrong(e, { do: 'export', as: 'png', layer: 'Gull' })).toEqual(['layer: it is for as: "layer" and "animation"']);
     // what moves is the clip that is chosen as it goes, unless frames are named
     expect(order(e, { do: 'export', as: 'gif', scale: 3, clear: true, border: true })).toMatchObject({ how: { frames: [1, 2, 3, 4, 3, 2], scale: 3, clear: true, border: true, loop: true } }); expect(order(e, { do: 'vice', frames: '2-3', loop: false })).toMatchObject({ how: { frames: [1, 2], loop: false } }); expect(order(e, { do: 'ultimate', frames: 'fly' })).toMatchObject({ how: { frames: [1, 2, 3, 4, 3, 2] } }); expect(order(e, { do: 'export', as: 'png' })).toMatchObject({ how: { frames: [1] } });
     const c = new Easel({ mode: 'mctext', cols: 10, rows: 4 }); expect(['chars', 'screen', 'colors'].map(as => order(c, { do: 'export', as })).map(o => (o.do === 'export' ? `${o.ids[0]} ${o.ext}` : ''))).toEqual(['chars 64c', expect.stringContaining('screen '), expect.stringContaining('colours ')]); const s = new Easel({ mode: 'sprites' }); expect(order(s, { do: 'export', as: 'sprites', file: 'a.bin' })).toMatchObject({ file: 'a.bin', ext: 'spr' }); expect(wrong(s, { do: 'export', as: 'layer' })).toEqual([expect.stringContaining('are saved together')]);
     expect(order(e, { do: 'palette' })).toEqual({ do: 'palette', to: 'vpl', keep: false }); expect(order(e, { do: 'palette', as: 'ultimate', keep: true })).toEqual({ do: 'palette', to: 'ultimate', keep: true }); expect(wrong(e, { do: 'palette', keep: true })).toEqual(['keep: it is for as: "ultimate"']); expect(wrong(e, { do: 'burn' })).toEqual([expect.stringContaining('do: "burn" is none of new, open')]);
   });
+  it('exports the animation of the sprites for a program\'s own code, of all its layers or of one, and says why there is none', async () => {
+    const e = multi(), anim = (o: object = {}) => ({ do: 'export', as: 'animation', ...o });
+    expect(wrong(e, anim())).toEqual(['as: it has no sprites that are seen: an animation is of sprites']);
+    await e.edit([{ do: 'add_layer', kind: 'hires', name: 'Gull' }, { do: 'add_frames', count: 4, clip: 'Fly', way: 'pingpong' }]);
+    expect(wrong(e, anim())).toEqual(['as: there is no sprite animation in it: there is nothing drawn in its sprites']);
+    await e.draw({ do: 'rect', x: 0, y: 0, w: 4, h: 4, color: 'white' }, { layer: 'Gull', origin: 'layer' });
+    expect(order(e, anim())).toMatchObject({ as: 'animation', ids: ['anim'], ext: 'msan', file: '', label: 'a sprite animation', how: { frames: [0] } });
+    expect(order(e, anim({ file: 'sprites/gull', replace: true }))).toMatchObject({ file: 'sprites/gull.msan', replace: true });
+    expect(wrong(e, anim({ file: 'gull.spr' }))).toEqual([expect.stringMatching(/^file: a \.spr file is none of these: \.msan/)]);
+    // (one layer of sprites: it is the same animation by its name)
+    expect(order(e, anim({ layer: 'Gull' }))).toMatchObject({ ids: ['anim'], label: 'a sprite animation of "Gull"' });
+    expect(wrong(e, anim({ layer: 'Layer 1' }))).toEqual(['layer: "Layer 1" has no sprites']);
+    expect(wrong(e, anim({ frames: '1-2' }))).toEqual([expect.stringMatching(/^frames: an animation has all of them/)]);
+    await e.edit([{ do: 'add_layer', kind: 'hires', name: 'Fish' }]);
+    await e.draw({ do: 'rect', x: 0, y: 0, w: 4, h: 4, color: 'red' }, { layer: 'Fish', origin: 'layer' });
+    const fish = e.doc.layers.find(l => l.name === 'Fish')!.id;
+    expect(order(e, anim({ layer: 'Fish' }))).toMatchObject({ ids: [`anim:${fish}`], ext: 'msan', label: 'a sprite animation of "Fish"' });
+    expect(wrong(new Easel({ mode: 'sprites', cols: 3, rows: 3 }), anim({ layer: 1 }))).toHaveLength(1);
+    expect(wrong(e, { do: 'export', as: 'chars' })).toEqual([expect.stringContaining('has no chars: c64, layer, animation, prg')]);
+  });
   it('of anything at all is read or refused, and a file never leaves the folder', () => {
     const e = new Easel({ mode: 'mc' }), any = fc.oneof(fc.string(), fc.integer(), fc.boolean(), fc.constant(null), fc.array(fc.string(), { maxLength: 2 }));
-    fc.assert(fc.property(fc.record({ do: fc.constantFrom('new', 'open', 'export', 'save', 'vice', 'palette', 'x'), as: fc.oneof(fc.constantFrom('c64', 'png', 'prg', 'layer'), any), mode: fc.oneof(fc.constantFrom(...PAINT_MODE_LIST), any), frames: any, file: fc.oneof(fc.constantFrom('a.kla', 'b/c'), fc.string(), fc.stringOf(fc.constantFrom('.', '/', '\\', ':', 'a', 'k', '~'), { maxLength: 9 })), name: any, cols: any, background: any, scale: any }, { requiredKeys: ['do'] }), (o) => {
+    fc.assert(fc.property(fc.record({ do: fc.constantFrom('new', 'open', 'export', 'save', 'vice', 'palette', 'x'), as: fc.oneof(fc.constantFrom('c64', 'png', 'prg', 'layer', 'animation'), any), mode: fc.oneof(fc.constantFrom(...PAINT_MODE_LIST), any), frames: any, file: fc.oneof(fc.constantFrom('a.kla', 'b/c'), fc.string(), fc.stringOf(fc.constantFrom('.', '/', '\\', ':', 'a', 'k', '~'), { maxLength: 9 })), name: any, cols: any, background: any, scale: any }, { requiredKeys: ['do'] }), (o) => {
       const r = mcpPaintOrder(e.st, o, []); if ('problems' in r) { expect(r.problems.length).toBeGreaterThan(0); return; } if (r.do === 'export' && r.file) { expect(r.file).not.toMatch(/^[/\\]|^\w:|(^|\/)\.\.?(\/|$)|\\/); expect(r.file).toMatch(/\.[a-z0-9]+$/i); } if (r.do === 'new') compile(r.doc, 0);
     }), { numRuns: 600 });
   });

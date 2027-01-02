@@ -8,12 +8,13 @@
 import {
   compile, convColors, LIBRARY_FOLDERS, liftRest, MCP_READ_ONLY, mcpPaintAnswer, mcpPaintDraw, mcpPaintEdit, mcpPaintKit, mcpPaintLook, mcpPaintNot, mcpPaintOrder, mcpPaintPicture, mcpPaintShow, mcpPaintWhere, mcpPaintWrong,
   PAINT_PALETTES, PAINT_TICKS, paintBytes, paintFileName, paintKind, paintView, pntFrameWord, playOrder, viewRgba, writePalette,
-  type LibraryItem, type McpAnswer, type McpHeard, type McpPaintEnv, type McpPaintOrder, type McpPaintPlan, type McpPaintState, type PaintDoc, type Rgba,
+  type LibraryItem, type McpAnswer, type McpHeard, type McpPaintEnv, type McpPaintOrder, type McpPaintPlan, type McpPaintState, type PaintDoc, type Rgba, readSpriteAnim,
 } from '@mimir/core';
 import type { McpCallEvent } from '../../shared/mcp';
 import { useLibrary } from '../store/library';
 import type { McpPaintAsk, McpPaintShown } from '../store/mcp';
 import { atFrame, atLayer, editPaint, loadPaint, paint, selectPaint, settlePaint, undoPaint, usePaint, usePaintPlay, whichPicture } from '../store/paint';
+import { animText } from './anim-text';
 import { mcpHear, mcpWhenGone } from './mcp-host';
 import { framesOnly, oneFrame, paintWork } from './paint-adjust';
 import { loadBrushes, putBrushes } from './paint-brushes';
@@ -234,7 +235,8 @@ async function bytesOf(d: PaintDoc, o: McpPaintOrder & { do: 'export' }): Promis
   if (o.as === 'gif') return { bytes: [await w.gif(framesOnly(d, frames), all, o.how)], notes: [] };
   const bytes: Uint8Array[] = [];
   for (const f of frames) { if (o.as === 'png') bytes.push(await w.png(oneFrame(d, f), 0, o.how)); else for (const id of o.ids) bytes.push(paintBytes(d, f, id)); }
-  return { bytes, notes: [] };
+  // (what its clips are called by in the program)
+  return { bytes, notes: o.as === 'animation' ? [animText(readSpriteAnim(bytes[0])!)] : [] };
 }
 /** a file in the library by its name there, or its file's; else why there is none */
 async function ofLibrary(name: string): Promise<LibraryItem | string> {
@@ -317,7 +319,7 @@ async function files(e: McpCallEvent, app: PntMcp, call: Call): Promise<McpAnswe
           const { said } = await hearing(() => app.folder!.write(list)), bad = said.filter(s => s.kind === 'err' || s.kind === 'warn');
           return bad.length ? no(`${words(bad)}.`) : { text: `Written in the Assembler project, ${what}: ${list.map(f => f.path).join(', ')}.${more}` };
         }
-        const f = o.how.frames, many = d.frames.length > 1, one = ['gif', 'sheet'].includes(o.as) || (isShowOut(o.as) && f.length > 1), name = paintFileName(d, o.ext, !many && !several ? null : one ? null : several ? 0 : f[0]);
+        const f = o.how.frames, many = d.frames.length > 1, one = ['gif', 'sheet', 'animation'].includes(o.as) || (isShowOut(o.as) && f.length > 1), name = paintFileName(d, o.ext, !many && !several ? null : one ? null : several ? 0 : f[0]);
         pntUi.toast(`${e.client} asks you to choose where the picture is exported, as ${o.label}`, 'info');
         const saved = await savePaintFile(name, bytes[0], `Export as ${o.label}`, null, undefined, bytes.slice(1));
         return saved ? { text: `Exported as ${what}: ${saved.path ?? saved.name}${several ? ' and those after it' : ''}.${more}` } : no('The picture was not exported: the user chose no place for it.');

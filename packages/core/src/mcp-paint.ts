@@ -23,6 +23,7 @@ import { PAINT_RULES } from './paint/compile';
 import { layerOf, newPaint, PAINT_MODE_LIST, PAINT_MODES, PAINT_NAME_MAX, paintField, paintKind, type PaintDoc } from './paint/doc';
 import { GRADIENT_SHAPES, INK_PATTERNS, TIP_SHAPES } from './paint/draw';
 import { paintSaves } from './paint/export';
+import { animLayers, spriteAnimOf } from './paint/sprite-anim';
 import { byBrightness, PAINT_PALETTES, paletteId, PALETTE_FORMATS, rampOf, rgbHex, type PaletteFormat, type PaintPalette } from './paint/palette';
 import type { PaintSel } from './paint/select';
 
@@ -32,7 +33,7 @@ export type { McpPaintNow } from './mcp-paint-look';
 // ---- what they take -----------------------------------------------------------------------------------------------
 export const MCP_PAINT_PLAY = ['play', 'stop', 'show'] as const;
 export const MCP_PAINT_FILE = ['new', 'open', 'frames', 'save', 'save_as', 'export', 'library', 'vice', 'ultimate', 'palette'] as const;
-export const MCP_PAINT_EXPORT = ['c64', 'chars', 'screen', 'colors', 'sprites', 'layer', 'prg', 'kickass', '64tass', 'png', 'gif', 'sheet'] as const;
+export const MCP_PAINT_EXPORT = ['c64', 'chars', 'screen', 'colors', 'sprites', 'layer', 'animation', 'prg', 'kickass', '64tass', 'png', 'gif', 'sheet'] as const;
 export const MCP_PAINT_FROM = ['user', 'library', 'program', 'assembler'] as const;
 export const MCP_PAINT_ABOUT = ['all', 'draw', 'edit', 'modes', 'brushes', 'palettes', 'advice'] as const;
 export type McpPaintFrom = typeof MCP_PAINT_FROM[number];
@@ -177,7 +178,7 @@ export const MCP_PAINT_TOOLS: readonly McpTool[] = [
       hires: { ...INT, description: 'new, sprites: how many layers of hires ones (1)' }, multicolor: { type: ['integer', 'boolean'], description: 'new, sprites: and of multicolour ones, behind them (1); open, program: true or false (as the VIC is set)' }, wide: YES, tall: YES, whole: { ...YES, description: 'new, sprites: over the whole screen and its borders' },
       background: EITHER, border: { type: ['integer', 'string', 'boolean'], description: 'new: the border\'s colour; export: true, a PNG or a GIF with the border around it' }, open_border: pick(['none', 'ends', 'all'], 'new: the border opened for sprites'), palette: { ...TEXT, description: 'new: a palette by its name (the one this picture has)' },
       from: pick(MCP_PAINT_FROM, 'open: where from (user: they pick a file)'), address: { ...EITHER, description: 'open, from "program": an address or a name in the sprites, the charset or the bitmap' }, kind: pick(MCP_LIBRARY_KINDS, 'open, from "program": the bytes from address on are this, whatever block they are in'), end: { ...EITHER, description: 'open, with kind: the address after the last byte' }, screen: { ...EITHER, description: 'open, a bitmap: where its screen is (where Mimir finds it)' }, color_ram: EITHER,
-      as: pick([...MCP_PAINT_EXPORT, ...PALETTE_FORMATS.map(p => p.value), 'ultimate'], 'export: what it becomes; palette: the kind of file (vpl for VICE), or ultimate'), layer: { ...EITHER, description: 'export as layer: which layer of sprites' }, frames: { ...EITHER, description: 'export, vice, ultimate: which frames (c64 files: one each). Without it the frame that is shown, and for what moves all of the clip' },
+      as: pick([...MCP_PAINT_EXPORT, ...PALETTE_FORMATS.map(p => p.value), 'ultimate'], 'export: what it becomes (animation: its sprites, all the frames and clips of them, as a .msan that the macro of the Assembler\'s template Sprite animation macro plays in a program); palette: the kind of file (vpl for VICE), or ultimate'), layer: { ...EITHER, description: 'export as layer or animation: which layer of sprites (an animation is of all of them without it)' }, frames: { ...EITHER, description: 'export, vice, ultimate: which frames (c64 files: one each). Without it the frame that is shown, and for what moves all of the clip' },
       scale: { ...INT, minimum: 1, maximum: 8, description: 'export: a PNG or a GIF so many times as large (2)' }, clear: { ...YES, description: 'export: see-through where nothing is drawn' }, loop: { ...YES, description: 'export, vice, ultimate: round and round (true)' }, across: { ...INT, minimum: 1, maximum: 64, description: 'export, sheet: so many in a row' },
       file: { ...TEXT, description: 'export: a file in the folder of the Assembler project that is open ("gfx/title.kla"), in place of asking the user where' }, replace: { ...YES, description: 'export: file may take the place of one that is there' }, keep: { ...YES, description: 'palette, ultimate: it is kept on the device, and not only for now' }, reason: REASON,
     }, ['do']),
@@ -305,7 +306,8 @@ export function mcpPaintOrder(st: McpPaintState, input: unknown, palettes: reado
   // --- export
   const as = a.one('as', MCP_PAINT_EXPORT, 'c64'), shown = as && SHOWN[as], how = outOf(a, st, !!shown?.moves);
   if (a.has('replace') && !a.has('file')) a.wrong('replace')('it is for file');
-  if (a.has('layer') && as !== 'layer') a.wrong('layer')('it is for as: "layer"');
+  if (a.has('layer') && as !== 'layer' && as !== 'animation') a.wrong('layer')('it is for as: "layer" and "animation"');
+  if (a.has('frames') && as === 'animation') a.wrong('frames')('an animation has all of them, and the clips: Paint\'s clips are what a program plays parts of it by');
   if (!as || !how) return done(null);
   if (!shown) for (const k of ['scale', 'clear', 'loop', 'across', 'border']) if (a.has(k)) a.wrong(k)(`it is for a PNG or a GIF, and a ${as} file has none`);
   const made = (ids: string[], ext: string, label: string, more: readonly string[]): McpPaintOrder | Wrongs => { const file = fileOf(a, ext, more); return done(file == null ? null : { do: what, as, ids, ext, label, how, file, replace: a.yes('replace') }); };
@@ -316,8 +318,17 @@ export function mcpPaintOrder(st: McpPaintState, input: unknown, palettes: reado
     if (l && !mine.length) a.wrong('layer')(d.mat ? 'the layers of a picture of sprites are saved together: as c64 or sprites' : !l.sprites ? `"${l.name}" has no sprites: as c64 saves what is drawn` : `"${l.name}" is hidden`);
     return mine.length ? made(mine.map(s => s.id), mine[0].ext, `the sprites of "${l!.name}"`, []) : done(null);
   }
+  if (as === 'animation') {
+    const l = a.has('layer') ? a.layer('layer', d) : null, anims = saves.filter(s => s.id.startsWith('anim')), mine = l ? anims.find(s => s.id === `anim:${l.id}`) ?? (animLayers(d).length === 1 && animLayers(d)[0].id === l.id ? anims[0] : undefined) : a.has('layer') ? undefined : anims[0];
+    if (!anims.length) a.wrong('as')('it has no sprites that are seen: an animation is of sprites');
+    else if (l && !mine) a.wrong('layer')(d.mat ? 'the layers of a picture of sprites are one animation: leave layer out' : !l.sprites ? `"${l.name}" has no sprites` : `"${l.name}" is hidden`);
+    const anim = mine ? spriteAnimOf(d, l?.id) : null, problem = anim && 'problem' in anim ? anim.problem : null;
+    if (problem) a.wrong('as')(`there is no sprite animation in it: ${problem}`);
+    how.frames = [0];
+    return mine && !problem ? made([mine.id], mine.ext, `a sprite animation${l ? ` of "${l.name}"` : ''}`, []) : done(null);
+  }
   const one = saves.find(s => s.id === id);
-  if (!one) a.wrong('as')(`${PAINT_MODES[d.mode].label}${d.sheet ? ' (a charset)' : ''} has no ${as}: ${[...saves.filter(s => !s.id.startsWith('layer:')).map(s => (s.id === 'colours' ? 'colors' : s.id)), ...(saves.some(s => s.id.startsWith('layer:')) ? ['layer'] : []), ...Object.keys(SHOWN)].join(', ')}`);
+  if (!one) a.wrong('as')(`${PAINT_MODES[d.mode].label}${d.sheet ? ' (a charset)' : ''} has no ${as}: ${[...saves.filter(s => !/^(layer:|anim)/.test(s.id)).map(s => (s.id === 'colours' ? 'colors' : s.id)), ...(saves.some(s => s.id.startsWith('layer:')) ? ['layer'] : []), ...(saves.some(s => s.id === 'anim') ? ['animation'] : []), ...Object.keys(SHOWN)].join(', ')}`);
   return one ? made([one.id], one.ext, one.label, as === 'c64' ? (d.format ? PICTURE_FILE_EXT[d.format] : []) : ['bin']) : done(null);
 }
 /** the picture paint_file's new makes */

@@ -9,6 +9,7 @@ import { analyze, ASM_TEMPLATES, asmTemplate, asmTemplateText, guessAsmLang, gue
 import { find64tass, findKickAssJar, run64tass, runKickAssembler, writeVfs } from '../src/node';
 import { OWN_DIRECTIVES } from '../src/render/dialect';
 import { demo } from './helpers/cases';
+import { animFile, anims } from './helpers/sprite-anim';
 
 /** what the text itself says: the assembler it is taken for whichever a tie would give, or null when nothing tells */
 const told = (text: string) => { const a = guessAssembler(text, 'kick'), b = guessAssembler(text, '64tass'); return a === b ? a : null; };
@@ -70,8 +71,9 @@ describe('the assembler a source is written for', () => {
 
   it('knows the sources Mimir writes in each', () => {
     const written = (assembler: 'kick' | '64tass') => { const p = demo(), q = { ...p, settings: { ...p.settings, assembler } }, R = render(analyze(q), q); return R.files[`${R.fileNames[0]}.asm`] as string; };
+    const hero = { file: 'hero.msan', bytes: animFile(anims()['eight sprites']) };
     for (const [asm, lang] of [['kick', 'kickass'], ['64tass', '64tass']] as const) {
-      const texts = [written(asm), asmTemplate(lang, 'demo'), ...ASM_TEMPLATES.filter(t => !t.settings.some(x => x.kind === 'sid' || x.kind === 'picture')).map(t => asmTemplateText(t.id, lang)), ...SCRIPT_TEMPLATES.map(t => templateSource(t, lang))];
+      const texts = [written(asm), asmTemplate(lang, 'demo'), ...ASM_TEMPLATES.filter(t => !t.settings.some(x => x.kind === 'sid' || x.kind === 'picture')).map(t => asmTemplateText(t.id, lang, {}, t.id === 'spriteanim' ? hero : undefined)), ...SCRIPT_TEMPLATES.map(t => templateSource(t, lang))];
       for (const t of texts) expect(told(t), t.slice(0, 300)).toBe(asm);
     }
   });

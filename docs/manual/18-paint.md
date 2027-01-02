@@ -460,11 +460,21 @@ callouts:
 | The picture's own file | as the program it is named after reads it |
 | **Mimir's picture of characters** (`.mchr`), **Charset**, **Screen**, **Colour RAM** | all of it in one file, or each part by itself |
 | **Mimir's picture of sprites** (`.mspr`), **Sprites** (`.spr`) | with their colours and layers, or the bytes alone |
+| **Sprite animation** (`.msan`) | all the frames and clips of the sprites, for [a macro that plays them in your own program](10-assembler.md#playing-a-sprite-animation-from-your-own-code) |
 | **Program** | a `.prg`: `RUN` shows the picture, with its sprites and its animation, until a key is pressed |
 | **Source for Kick Assembler**, **for 64tass** | the source of that program with the graphics in it, to build on |
 
 For your computer there are **PNG**, **PNG of all the frames** side by side, and **Animated GIF**. **The library** puts
 it in [Mimir's library](05-graphics-memory-library.md#the-library), where **Insert block** in the Assembler has it.
+
+### A sprite animation for your own program
+
+**Program** shows the whole picture and is a program by itself. **Sprite animation** is for a figure in a program you write: only the
+sprites, which your code then moves about and gives clips to play. With several layers of sprites you can save them together or one
+by one. What is drawn in the picture under them is not in it.
+
+It can have eight sprites at most, and its multicolour sprites share the same two colours in every frame. When it cannot be made, Export
+says why. Keep the picture itself too (`.mpnt`): that is what you draw on in, and Paint cannot open a `.msan`.
 
 ### What a program can show
 

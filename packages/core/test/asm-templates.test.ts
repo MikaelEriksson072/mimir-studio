@@ -11,6 +11,7 @@ import { findC64Roms } from '../src/node';
 import { VIC_SCREEN } from '../src/c64/vicscreen';
 import { CONV_FORMATS, convertPicture, convFile, convFormatsOf } from '../src/c64/picture-convert';
 import { colourfulPicture } from './helpers/picture';
+import { animFile, anims } from './helpers/sprite-anim';
 
 const roms = findC64Roms();
 
@@ -30,10 +31,11 @@ function testSid(): Uint8Array {
   return out;
 }
 
-/** what a template takes in: a SID (the music's and the macro's), a viewer's picture (of its mode's first format) */
+/** what a template takes in: a SID (the music's and the macro's), an animation, a viewer's picture (of its mode's first format) */
 const pictures = new Map<string, { file: string; bytes: Uint8Array }>();
 function inputOf(id: AsmTemplateId): { file: string; bytes: Uint8Array } | null {
   const mode = ASM_TEMPLATES.find(x => x.id === id)!.picture;
+  if (id === 'spriteanim') return { file: 'hero.msan', bytes: animFile(anims()['a sprite that is not there in some frames']) };
   if (!mode) return id === 'music' || id === 'sidtune' ? { file: 'tune.sid', bytes: testSid() } : null;
   if (!pictures.has(id)) { const format = convFormatsOf(mode)[0]; pictures.set(id, { file: `picture.${CONV_FORMATS[format].ext}`, bytes: convFile(convertPicture(colourfulPicture(), { format }).picture, format) }); }
   return pictures.get(id)!;
@@ -69,8 +71,9 @@ describe('the Assembler\'s templates', () => {
         const files = Object.entries(p.vfs).filter(([, v]) => typeof v === 'string').map(([path, text]) => ({ path, text: text as string }));
         expect(asmLint(p.c, files, p === k ? 'kickass' : '64tass').filter(l => l.level === 'warning'), t.id).toEqual([]);
       }
-      // (the macro's labels are the call's: tune.start of tune: SidTune("…"))
+      // (the macros' labels are the call's: tune.start of tune: SidTune("…"))
       if (t.id === 'sidtune') { expect(k.text).toMatch(/^tune: +SidTune\("tune\.sid"\)$/m); expect(s.text).toMatch(/^tune +\.SidTune "tune\.sid"$/m); }
+      else if (t.id === 'spriteanim') { expect(k.text).toMatch(/^anim: +SpriteAnim\("hero\.msan", ANIM_AT, ANIM_SPRITE, ANIM_SCREEN\)$/m); expect(s.text).toMatch(/^anim +\.SpriteAnim "hero\.msan", ANIM_AT, ANIM_SPRITE, ANIM_SCREEN$/m); }
       else expect(k.text).toMatch(new RegExp(`^${t.init}:`, 'm'));
       for (const name of [t.init, ...(t.each ? [t.each] : [])]) expect([k, s].map(p => Number(p.c.asm.symbols.get(name)) > 0), `${t.id} ${name}`).toEqual([true, true]);
       expect(s.text).not.toMatch(/\/\/|\.const|\.import/);

@@ -27,7 +27,7 @@ import { ultimateCall } from './ultimate';
 import type { Files } from './files';
 import { htmlToPdf, pdfPages } from './print-pdf';
 import { findInFolder, startFolder, toolLook } from './locate';
-import { isPaintFile, openC64File, PAINT_OPENS, PICTURE_FILE_EXT, TRK_FORMAT } from '@mimir/core';
+import { isPaintFile, openC64File, PAINT_OPENS, PICTURE_FILE_EXT, SPRITE_ANIM_EXT, TRK_FORMAT } from '@mimir/core';
 import { writeFileSafe } from './safe-write';
 import { PartSaver } from './save-parts';
 import { findEditors } from '@mimir/core/node';
@@ -103,7 +103,7 @@ const SAVE_KINDS: Record<string, string> = {
   // (SidTracker, spec 10.10)
   mtrk: 'SidTracker song', mins: 'SidTracker instrument', sid: 'SID music', wav: 'Sound (WAV)',
   // (Paint, spec 10.12)
-  mpnt: 'Paint picture', koa: 'Koala Painter picture', mpic: 'Art Studio picture', ddl: 'Doodle picture', ifl: 'IFLI picture', fun: 'FunPaint II picture', mchr: 'Picture made of characters', mspr: 'Picture made of sprites', gif: 'Animated GIF', dd: 'Doodle picture', ocp: 'Advanced Art Studio picture', drl: 'Drazlace picture', fli: 'FLI Designer picture', bml: 'Blackmail FLI picture', afl: 'AFLI picture', gun: 'Gunpaint picture', fp2: 'FunPaint II picture',
+  mpnt: 'Paint picture', koa: 'Koala Painter picture', mpic: 'Art Studio picture', ddl: 'Doodle picture', ifl: 'IFLI picture', fun: 'FunPaint II picture', mchr: 'Picture made of characters', mspr: 'Picture made of sprites', msan: 'Sprite animation', gif: 'Animated GIF', dd: 'Doodle picture', ocp: 'Advanced Art Studio picture', drl: 'Drazlace picture', fli: 'FLI Designer picture', bml: 'Blackmail FLI picture', afl: 'AFLI picture', gun: 'Gunpaint picture', fp2: 'FunPaint II picture',
   scr: 'Screen', col: 'Colours', vpl: 'VICE and C64 Ultimate palette', gpl: 'GIMP palette', pal: 'Palette (JASC)', act: 'Photoshop palette', hex: 'Palette as text',
 };
 
@@ -150,6 +150,7 @@ const ASM_PICK: Record<AsmPickDataRequest['kind'], { what: string; name: string;
   data: { what: 'data', name: 'Data', ext: ['bin', 'raw', 'dat', 'prg'] },
   spindle: { what: 'Spindle disk', name: 'Texts, saved screens and disks', ext: ['txt', 'seq', 'd64', 'art', 'prg', 'bin', 'scr'] },
   picture: { what: 'template', name: 'C64 pictures (Koala, Art Studio, Doodle, FLI, AFLI, Gunpaint, Funpaint, Drazlace …)', ext: [...Object.values(PICTURE_FILE_EXT).flat(), 'prg'] },
+  anim: { what: 'template', name: 'Sprite animations exported from Paint', ext: [SPRITE_ANIM_EXT] },
 };
 
 /** the folder a dialog of the File menu's choices starts in and is kept for: a cartridge's and a snapshot's their own,

@@ -1804,6 +1804,7 @@ BASIC go on working.
 | **Scroller** | `scroller.asm` | A line of text scrolling in from the right, a pixel a frame. |
 | **Music in an IRQ** | `music.asm` | A SID from the library or the project, started and played once a frame. |
 | **SID tune macro** | `sid_tune.asm` | A macro that plays a `.sid` from your own code, also one for two SIDs. See [Playing a .sid from your own code](#playing-a-sid-from-your-own-code). |
+| **Sprite animation macro** | `sprite_anim.asm` | A macro that plays sprites you have animated in Paint. See [Playing a sprite animation from your own code](#playing-a-sprite-animation-from-your-own-code). |
 | **Hires picture** | `show_hires.asm` | Shows an Art Studio (`.art`) or Doodle! (`.dd`) picture. |
 | **Multicolour picture** | `show_multicolour.asm` | Shows a Koala Painter (`.kla`) or Advanced Art Studio (`.ocp`) picture. |
 | **FLI picture** | `show_fli.asm` | Shows a FLI Designer or FLI Graph (`.fli`, `.bml`) picture: new colours on every raster line. |
@@ -1864,6 +1865,64 @@ all six written to the same three, and sound broken. Playing it so takes about e
   interrupt of their own.
 - For a song with samples, or one so long that it goes on over `$9FFF`, the macro does not look for the second SID. Made
   for two SIDs, it needs a C64 that has both.
+
+#### Playing a sprite animation from your own code
+
+**Sprite animation macro** is for a figure that moves about in your own program: a hero that walks, a bird, an explosion.
+You draw and animate it in [Paint](18-paint.md), and the macro plays it where your code says.
+
+1. In Paint, draw the figure as sprites: a new picture of the kind **Sprites**, or a layer of sprites over a picture. Give it
+   its frames, and a clip for each thing it does, such as *Walk* and *Jump*.
+2. Choose **Export…** → **Sprite animation** and save the `.msan` file.
+3. In the Assembler, open **Macros and code** → **Templates** → **Sprite animation macro**. The animation you saved last is
+   chosen already. Press **Add to the project**.
+4. Call `anim.play` once a frame, from an interrupt or a loop of your own.
+
+The file `sprite_anim.asm` has two lines that use the macros, one for the graphics and one for the code:
+
+```
+        SpriteShapes("sprites/hero.msan", ANIM_AT)
+anim:   SpriteAnim("sprites/hero.msan", ANIM_AT, ANIM_SPRITE, ANIM_SCREEN)
+```
+
+This program walks the figure over the screen:
+
+```
+start:  sei
+        jsr anim.start
+        lda #1              // the first clip you made in Paint
+        jsr anim.clip
+loop:   lda #$fa
+wait:   cmp $d012
+        bne wait
+        jsr anim.play
+        inc anim.xpos
+        bne loop
+        inc anim.xpos+1
+        jmp loop
+```
+
+| Name | What it is |
+|---|---|
+| `anim.start` | Puts the sprites on and plays all the frames. |
+| `anim.play` | Shows them where `xpos` and `ypos` say, and goes on to the next frame when it is time. Call it once a frame. |
+| `anim.clip` | Plays the clip whose number is in A: 0 is all the frames, 1 your first clip. The numbers are in a comment in the file. |
+| `anim.stop` | Takes the sprites off. `anim.play` does nothing until the next `anim.start`. |
+| `anim.xpos` | Two bytes: where its left edge is. 24 is the screen's left edge. |
+| `anim.ypos` | A byte: where its upper edge is. 50 is the screen's first line. |
+| `anim.ended` | A byte: 1 when a clip that is played once has ended. Its last frame stays. |
+
+- **A clip that is playing already goes on** when you ask for it again. Your code can say *walk* in every frame.
+- **Draw it anew.** Export it over the file in your project, and it is in the next build. Nothing in your source is changed.
+- **Where the graphics go.** **Graphics at** is a multiple of `$40` in the same 16 KB as the screen, and not at `$1000`–`$1FFF`,
+  where the VIC sees the characters' ROM. What does not go is said under **What stops it**.
+- **More figures.** Write two more lines, with a name and numbers of their own. The first sprite of each is where the one before ended.
+  Two figures that look the same need the graphics once, and a `SpriteAnim` line each.
+- **Time.** `anim.play` takes up to about 2.5 raster lines for one sprite and 9.5 for eight. Call it where the beam is not at the
+  sprites, for example in the lower border.
+
+The macro uses at most eight sprites at a time and does not use one again further down the screen. All the multicolour sprites on the
+screen share two colours, `$D025` and `$D026`: `anim.start` sets them.
 
 Mimir's C64 and VICE get the second SID by themselves when you press **Run**. See
 [Tunes for two SIDs](08-debugger.md#tunes-for-two-sids).

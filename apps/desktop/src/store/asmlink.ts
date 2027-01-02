@@ -155,7 +155,9 @@ interface AsmLinkState {
    *  registers and KERNAL routines (Settings → Assembler project: the templates' code follows it) */
   tplSids: AsmInputChoice[];
   tplPictures: AsmInputChoice[];
-  tplPick: () => Promise<string | null>;
+  /** the animations of sprites its macro can play: those Paint has exported, the project's */
+  tplAnims: AsmInputChoice[];
+  tplPick: (kind: 'picture' | 'anim') => Promise<string | null>;
   tplTaken: string[];
   tplWanted: boolean;
   tplHw: Settings['hwInclude'];
@@ -219,7 +221,7 @@ const noBuilt = () => Promise.resolve(null);
 const noBlock = () => Promise.resolve({ error: 'The Assembler tab has no folder open: there is no source to put a script block in. Nothing was run.' });
 /** no folder open: no text files, no caret */
 const NO_PLACE = { cursor: null, sel: null };
-const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplPictures: [], tplPick: () => Promise.resolve(null), tplTaken: [], tplHw: 'import' as Settings['hwInclude'], caret: null, selection: null, blockTarget: null, blockCount: null, blockCountWant: null, blockScript: null, blockColours: null };
+const NO_TEXT = { textFiles: [], linesOf: () => null, titleAt: (file: string, line: number) => `${file}:${line}`, macroDefined: () => null, macroFile: null, tplSids: [], tplPictures: [], tplAnims: [], tplPick: () => Promise.resolve(null), tplTaken: [], tplHw: 'import' as Settings['hwInclude'], caret: null, selection: null, blockTarget: null, blockCount: null, blockCountWant: null, blockScript: null, blockColours: null };
 export const useAsmLink = create<AsmLinkState>(set => ({
   program: null, check: null, assembles: false, show: null, ask: null, building: false, main: null, sources: [], found: null, ...NO_TEXT, tplWanted: false, notes: [], analysis: null, place: NO_PLACE, live: null, checkNow: noData, scriptData: noData, debugLive: noData, debugDo: none, scriptDo: none, buildDo: noBuilt, blockInfo: noData, blockRun: noBlock, flush: none, buildPrg: noBuild,
   set: p => set(p),

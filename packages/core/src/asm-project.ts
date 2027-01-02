@@ -99,7 +99,7 @@ start:
 /** the folders the files of each kind go in when they are dropped on an Assembler project (those Insert block uses) */
 const DROP_FOLDERS: [RegExp, string][] = [
   [/\.sid$/i, 'music/'],
-  [/\.(spr|spd)$/i, 'sprites/'],
+  [/\.(spr|spd|msan)$/i, 'sprites/'],
   [/\.(chr|64c|fnt|font)$/i, 'charsets/'],
   [/\.(kla|koa|art|aas|ocp|hpi|dd|ddl|jj|gg|mpic|fli|bml|afl|gun|ifl|fun|fp2|drl|rp|png|gif|bmp)$/i, 'bitmaps/'],
   [/\.(txt|md|bat|cmd|sh|ps1|make|mk|mak)$|^(gnu)?makefile(\.(win|w32|w64|nt|unix|linux|mac|osx|c64|am|in|local|common|config|defs|rules))?$/i, ''],

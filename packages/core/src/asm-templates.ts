@@ -1,7 +1,8 @@
 /* =====================================================================
  * Ready-made code for the Assembler (spec 10.8, the Templates tab of Macros and code): a raster IRQ, a stable raster
  * IRQ, a sprite multiplexer, a scroller, music played from a raster IRQ, a macro that plays a .sid from the program's
- * own code (SidTune: also a song of SidTracker's and one for two SIDs), and a viewer for the C64 pictures of each
+ * own code (SidTune: also a song of SidTracker's and one for two SIDs), one that plays an animation of sprites drawn in
+ * Paint (SpriteAnim, asm-sprite-anim.ts), and a viewer for the C64 pictures of each
  * graphics mode (asm-picture-templates.ts). Each is a file of its own that the project gets (the main file imports it), with its settings as constants at the top and an init routine to call once; the code it runs
  * a frame is in a routine of its own (irq_frame, stable_code, mux_frame) for the program's own code. They go through
  * the KERNAL's IRQ vector at $0314, so the KERNAL (the keyboard, the jiffy clock) and BASIC go on working; each sets the
@@ -17,15 +18,16 @@ import { hwSymbol } from './c64/symbols';
 import { hardwareNames } from './render/include';
 import type { ConvMode } from './c64/picture-convert';
 import { PICTURE_TEMPLATES, pictureFilesOf, pictureTemplate } from './asm-picture-templates';
+import { spriteAnimTemplate } from './asm-sprite-anim';
 
 /** the pictures' viewers are called by their graphics mode */
-export type AsmTemplateId = 'raster' | 'stable' | 'mux' | 'scroller' | 'music' | 'sidtune' | ConvMode;
+export type AsmTemplateId = 'raster' | 'stable' | 'mux' | 'scroller' | 'music' | 'sidtune' | 'spriteanim' | ConvMode;
 
-/** a setting of a template: a number (a raster line, a count), a text, or the file it takes: the SID (music) or the
- *  picture (a viewer) */
+/** a setting of a template: a number (a raster line, a count), a text, or the file it takes: the SID (music), the
+ *  picture (a viewer) or the sprites' animation (.msan) */
 export interface AsmTemplateSetting {
   key: string; label: string; help: string;
-  kind: 'number' | 'text' | 'sid' | 'picture';
+  kind: 'number' | 'text' | 'sid' | 'picture' | 'anim';
   value: number | string;
   min?: number; max?: number;
   /** a number written in hex ($80): a raster line */
@@ -92,6 +94,16 @@ export const ASM_TEMPLATES: readonly AsmTemplate[] = [
     id: 'sidtune', title: 'SID tune macro', file: 'sid_tune.asm', init: 'tune.start', frame: null, each: 'tune.play',
     about: 'A macro, SidTune, that plays a .sid from your own code: a song made in SidTracker, also one with samples, or another tune, also one for two SIDs. tune.start starts it, tune.play plays a frame of it, from an interrupt or a loop. A tune for two SIDs is played on both where the C64 has them; in a C64 with one, where both halves would go to the same SID and spoil each other, the first SID\'s three voices are played alone. Another tune is one more line with the macro.',
     settings: [{ key: 'sid', label: 'SID', help: 'The tune: a .sid of the library or of the project', kind: 'sid', value: '' }],
+  },
+  {
+    id: 'spriteanim', title: 'Sprite animation macro', file: 'sprite_anim.asm', init: 'anim.start', frame: null, each: 'anim.play',
+    about: 'A macro, SpriteAnim, that plays an animation of sprites drawn in Paint from your own code: what Export… → Sprite animation there saves (.msan). anim.start puts the sprites on, anim.play shows them where anim.xpos and anim.ypos say and goes on to the next frame when it is time, and anim.clip plays one of the clips you have made in Paint: a walk, a jump. It has up to eight sprites, on top of each other or side by side, with their colours, and takes no interrupt: call anim.play once a frame from your own.',
+    settings: [
+      { key: 'anim', label: 'Animation', help: 'The sprites: a .msan that Paint has exported, or one of the project', kind: 'anim', value: '' },
+      { key: 'at', label: 'Graphics at', help: 'Where the sprites\' graphics go: a multiple of 64 ($40) in the 16 KB the VIC sees, not at $1000-$1fff', kind: 'number', value: 0x3000, min: 0, max: 0xffc0, hex: true },
+      { key: 'sprite', label: 'First sprite', help: 'The first of the C64\'s sprites it has (0-7). One with a lower number is in front', kind: 'number', value: 0, min: 0, max: 7 },
+      { key: 'screen', label: 'Screen', help: 'Where the screen is, whose last bytes have the sprites\' pointers', kind: 'number', value: 0x0400, min: 0, max: 0xfc00, hex: true },
+    ],
   },
   ...(['hires', 'mc', 'fli', 'afli', 'ifli', 'mci'] as const).map(viewer),
 ];
@@ -793,8 +805,9 @@ export interface AsmTemplateFile {
   clash: string | null;
 }
 
-/** an instruction with an absolute address (Kick Assembler's syntax): its indent, mnemonic, address, index, comment */
-const ABS_OPERAND = /^(\s+)([a-z]{3})\s+\$([0-9a-f]{4})(,[xy])?\s*(\/\/.*)?$/;
+/** an instruction with an absolute address (Kick Assembler's syntax): its indent, mnemonic, address, what is added to it
+ *  (the register of another sprite: `$d000 + 2 * FIRST`) and its index, comment */
+const ABS_OPERAND = /^(\s+)([a-z]{3})\s+\$([0-9a-f]{4})((?: \+ [^,/]*[^,/\s])?(?:,[xy])?)\s*(\/\/.*)?$/;
 
 /** the template's instructions with the hardware registers and KERNAL routines by name, and the names used. Only
  *  addresses past the zero page: a name defined after the code that uses it is assembled as an absolute address, which
@@ -808,7 +821,7 @@ function namedLines(lines: readonly string[]): { lines: string[]; used: Map<stri
     const hs = a >= 0x100 ? hwSymbol(a) : null;
     if (!hs || hs.mirror || ((op === 'jsr' || op === 'jmp') && !hs.sym.call)) return l;
     used.set(hs.sym.name, { addr: hs.sym.addr, desc: hs.sym.desc });
-    const code = `${m[1]}${op} ${hs.text}${m[4] ?? ''}`;
+    const code = `${m[1]}${op} ${hs.text}${m[4]}`;
     if (!m[5]) return code;
     const col = l.indexOf('//');
     return `${code.length < col ? code.padEnd(col) : `${code} `}${m[5]}`;
@@ -838,6 +851,10 @@ export function asmTemplateFile(id: AsmTemplateId, lang: ScriptLang, values: Rea
       if (!input) throw new Error('Choose the SID it plays');
       parsePsid(input.bytes);
       lines = sidTune(input.file, lang === '64tass');
+      break;
+    case 'spriteanim':
+      if (!input) throw new Error('Choose the animation it plays');
+      lines = spriteAnimTemplate(input.file, input.bytes, setting(t, values, 'at') as number, setting(t, values, 'sprite') as number, setting(t, values, 'screen') as number, lang === '64tass');
       break;
     default:
       if (!input) throw new Error('Choose the picture it shows');

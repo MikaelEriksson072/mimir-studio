@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { convColors, newPaint, paintBytes, rgbHex } from '@mimir/core';
+import { convColors, newPaint, readSpriteAnim, paintBytes, rgbHex } from '@mimir/core';
 import { expect, test } from './fixtures';
 import type { McpStatus } from '../shared/mcp';
 import { dialogOptions, stubDialogs, toast, waitForListing } from './helpers';
@@ -386,6 +386,18 @@ test.describe('beside an Assembler project', () => {
       // (they are in the project's list of files at once)
       await page.getByRole('tab', { name: 'Assembler', exact: true }).click();
       await expect(page.getByRole('tree', { name: 'Files' }).getByRole('treeitem', { name: 'show.asm' })).toBeVisible();
+    });
+
+    await test.step('its sprites are exported as an animation for the program, and the answer says what the clips are called by', async () => {
+      await access('write');
+      expect(await call('paint_file', { do: 'export', as: 'animation', file: 'sprites/hero.msan' })).toMatchObject({ isError: true, text: expect.stringContaining('it has no sprites that are seen') });
+      const made = await call('paint_edit', { steps: [{ do: 'add_layer', kind: 'hires', name: 'Hero' }, { do: 'add_frames', count: 2, clip: 'Walk' }] });
+      expect(made.isError, made.text).toBe(false);
+      expect((await call('paint_draw', { layer: 'Hero', origin: 'layer', steps: [{ do: 'rect', x: 0, y: 0, w: 8, h: 8, fill: 'white' }] })).isError).toBe(false);
+      const r = await call('paint_file', { do: 'export', as: 'animation', file: 'sprites/hero.msan' });
+      expect(r.isError, r.text).toBe(false);
+      expect(r.text).toMatch(/^Written in the Assembler project, a sprite animation \([\d,]+ bytes\): sprites\/hero\.msan\. Worth knowing: 1 sprite · \d frames · .*clips: 0 all the frames, 1 Walk\.$/);
+      expect(readSpriteAnim(new Uint8Array(readFileSync(join(dir, 'sprites', 'hero.msan'))))?.clips.map(c => c.name)).toEqual(['All the frames', 'Walk']);
     });
     await client.close();
   });

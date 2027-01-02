@@ -274,6 +274,8 @@ mimir-studio/
 │  ├─ src/asm-write.ts             Assemblern: ändrade bytes tillbaka i raderna som skriver dem (det man ritar) (10.7)
 │  ├─ src/asm-cycles.ts            Assemblern: varje rads cykler, koden i valda rader (cyclePath) (10.7)
 │  ├─ src/asm-picture-templates.ts  Assemblerns mallar som visar C64-bilder: varje filformats delar, visaren per läge, en bildfil läst (10.8)
+│  ├─ src/asm-sprite-anim.ts       Assemblerns mall som spelar en spriteanimation ur Paint: makrona SpriteShapes och SpriteAnim (10.8)
+│  ├─ src/sprite-anim-file.ts      filen med en spriteanimation, `.msan`, skriven och läst (10.12)
 │  ├─ src/asm-names.ts             Assemblern: var ett namn står och definieras (referenser, namnbyte, översikt) (10.7)
 │  ├─ src/asm-c64check.ts          Assemblern: C64-kontrollerna av programmet (VIC-bank, tecken-ROM, I/O, ROM) (10.7)
 │  ├─ src/screen-doc.ts            skärmeditorn: en textskärm som dokument, verktygen, stegen, källkoden, en skärm i källan och i en debuggad maskin (10.9)
@@ -9828,6 +9830,7 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
     - *Music in an IRQ* (`music.asm`): en SID ur biblioteket eller projektet läggs bredvid och importeras på sin
       laddadress (`.import binary`, 64tass `.binary`). `music_init` startar vald låt och avbrottet; `music_play`.
     - *SID tune macro* (`sid_tune.asm`): ett makro som spelar en `.sid` från egen kod, också en för två SID:ar (se nedan).
+    - *Sprite animation macro* (`sprite_anim.asm`): ett makro som spelar en spriteanimation ur Paint från egen kod (se nedan).
     - *Visare för C64-bilder*, en per grafikläge (se nedan).
   - **SID-makrot** (2026-12-26; användarens ord står i 13.2m, *Flera SID:ar*) är för ett program som spelar sin musik
     själv, från ett eget avbrott eller en slinga. Raden `tune: SidTune("music/låt.sid")` (64tass: `tune .SidTune
@@ -9897,6 +9900,29 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
     namnen kommer ifrån. Mätt: alla fem mallarna i båda språken ger samma bytes med adresser, från include-filen, i filen,
     med en krock och med include-filen redan importerad (Mimirs kontroll), och samma bytes med riktiga KickAss.jar och
     64tass för adresser, include-filen och namn i filen.
+  - **Spritemakrot** (2027-01-02; användaren: *"Ett makro som spelar en spriteanimation i din egen kod, inte hela bilder"*) spelar
+    det Paint exporterar som *Sprite animation* (`.msan`, 10.12). Mallens fil (`asm-sprite-anim.ts`) har två makron och en rad för
+    vart och ett: `SpriteShapes("sprites/hero.msan", ANIM_AT)` lägger grafiken på sin adress, och `anim: SpriteAnim("…", ANIM_AT,
+    ANIM_SPRITE, ANIM_SCREEN)` är koden och tabellerna, där raden står.
+    - *Namnen*: `anim.start` (sätter på spritesen och spelar alla rutorna), `anim.play` (en gång per bildruta: visar dem där
+      `xpos` och `ypos` säger och går vidare när det är dags), `anim.clip` (klippet i A; 0 är alla rutorna, sedan Paints klipp i
+      ordning), `anim.stop`, `anim.xpos` (två byte), `anim.ypos` och `anim.ended` (1 när ett klipp som spelas en gång är slut).
+      Platsen är animationens övre vänstra hörn som VIC:en räknar: 24, 50 är skärmens hörn. Till vänster om 0 är X negativt, och
+      makrot gör om det till VIC:ens 503 och nedåt.
+    - *Ett klipp som redan spelas går vidare som det är* när det begärs igen, så att koden kan säga "gå" i varje bildruta. Har det
+      spelats färdigt börjar det om.
+    - *Filen läses när programmet byggs* (`LoadBinary`, 64tass `binary()`): exporteras animationen igen över projektets fil är den med
+      i nästa bygge, utan att källan ändras. Bara tabeller som behövs kommer med: färger, platser och vilka sprites som är på,
+      när de skiljer sig mellan rutorna.
+    - *Gränser*: högst åtta sprites, och ingen av dem används igen längre ner (det gör Paints eget program, 10.12). Inget av
+      nollsidan, inget eget avbrott. Övriga sprites lämnas som de är. Mallen och bygget säger till när grafiken inte ligger på en
+      multipel av 64, går in i nästa VIC-bank eller på `$1000-$1fff`, när skärmen är i en annan bank, och när spritesen är fler än
+      de som finns från den första.
+    - *Mätt*: `anim.play` tar som mest 2,3 rasterrader för en sprite, 4,7 för tre och 9,5 för åtta; kod och tabeller är 276, 432-474
+      och 772 byte i de animationer som provats.
+    - *Valet av animation* i fliken: de som exporterats ur Paint sedan appen startade (den senaste är vald, `useAnims` i
+      `store/pictures.ts`), projektets `.msan`-filer och **File…**. Den läggs i `sprites/`, och i källan står vilka klipp den har
+      och deras nummer.
   - **Fliken** (*Templates* med antalet; paletten *Templates: ready-made code …* öppnar den) har en rad per mall som
     bibliotekens: namnet, filen den lägger till och beskrivningens första mening. Sökrutan söker i namnet, beskrivningen,
     filen och rutinerna; färgerna, bokstäverna och knapparna för bibliotekens filer visas inte här. Ett klick öppnar en
@@ -9921,6 +9947,9 @@ mapparna läses och skrivs bara av huvudprocessen (`electron/main/code-library.t
     - SID-makrot mot SidTrackers egen motor, register för register i varje bildruta: två SID:ar på tre adresser, en SID,
       båda halvorna tvingade, en låt för en SID, samplingar, en låt över och strax under `$9fff`, någon annans låt
       (`sid-tune-macro.test.ts`), och samma bytes med riktiga KickAss och 64tass för sex slags låtar.
+    - Spritemakrot punkt för punkt mot det Paint visar, i hela C64:an: sju animationer, flyttade ut i alla borders, med klippen som de
+      går (`sprite-anim.test.ts`), och samma bytes med riktiga KickAss och 64tass. `e2e/sprite-anim.spec.ts`: ritad i Paint,
+      exporterad, vald i mallen, spelad i Mimirs C64, ändrad och exporterad igen. Ej provat på en riktig C64.
 
 ### 10.9 Skärmeditorn
 
@@ -11142,6 +11171,13 @@ första ändringen gör en egen palett. En palett kan också göras av en bilds 
 - **Export**: bilden som C64-fil, tecken, skärm och färger, sprites med eller utan färger, varje lager av sprites för sig;
   PNG, ett ark med alla rutor och animerad GIF; till biblioteket; och **ett program**. Vad filen blir och hur stor den är
   visas innan den sparas. Flera rutor blir en fil var, numrade.
+- **En spriteanimation för egen kod** (`.msan`, 2027-01-02; `sprite-anim.ts`, `sprite-anim-file.ts`): spritesen i en bild av
+  sprites eller i lagren av sprites över en bild, alla rutor och alla klipp i en fil, för makrot *Sprite animation macro* (10.8). Är
+  lagren flera går de också att spara ett i taget. Varje bild av en sprite finns en gång, och en sprite som alltid är tom är inte med.
+  Bilden under är inte med. Det går inte, och det sägs varför, när spritesen är fler än åtta, när flerfärgade sprites inte har samma
+  två gemensamma färger i alla rutor (`$d025` och `$d026` är en gång för alla åtta), eller när rutorna, stegen eller de olika
+  bilderna är fler än 256. Filen är gjord för att läsas av ett makro: allt ligger på platser som följer av talen i de första 32
+  byten, och versionen står i byte 8. Den går inte att öppna i Paint; det är `.mpnt` man ritar vidare i.
 
 **Ett program som visar bilden** (`show.ts`, `show-plan.ts`, `show-code.ts`): `.prg`, eller källan till den för Kick
 Assembler eller 64tass med all data i sig. Det är ett tillägg som valts här, för att sprites i bordern och animationer annars
@@ -18458,7 +18494,7 @@ i Paint (10.12). Den hör inte till projektet, så de fungerar med vilket projek
 - **`paint_play`** spelar animationen eller ett klipp för användaren, stoppar den, eller går till en ruta, ett lager eller en del
   av bilden, som markeras.
 - **`paint_file`**: `new`, `open` (ur biblioteket, ur programmet som är öppet, ur Assembler-projektets filer, eller en fil
-  användaren väljer), `frames` (filer som blir bildrutor), `save`, `save_as`, `export` (allt rutan *Export* gör), `library`,
+  användaren väljer), `frames` (filer som blir bildrutor), `save`, `save_as`, `export` (allt rutan *Export* gör, med `as: "animation"` en spriteanimation för egen kod), `library`,
   `vice`, `ultimate` och `palette`.
 - **Ett anrop är allt eller inget, och ett steg i Undo** (*MCP: 4 changes by …*). Är något fel görs inget, och svaret räknar upp
   allt som är fel, med vilket steg det är i; är det ett steg som gör lager, rutor eller klipp sägs det att felen efter det kan komma

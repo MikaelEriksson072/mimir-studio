@@ -1,7 +1,7 @@
 /* Export (spec 10.12): a frame, or several, as what a C64's programs read, as a program that shows it, as its source, or as a
  * picture for this computer; and in the library. What the file will look like, and how large it is, is seen before it is saved. */
 import React, { useEffect, useMemo, useState } from 'react';
-import { compile, PAINT_MODES, paintBytes, paintFileName, paintKind, paintSaves, troubles, type PaintDoc } from '@mimir/core';
+import { compile, PAINT_MODES, paintBytes, paintFileName, paintKind, paintSaves, readSpriteAnim, troubles, type PaintDoc } from '@mimir/core';
 import { hasPaintBorder, setPaint, shownFrame, usePaint } from '../../store/paint';
 import { framesOnly, oneFrame, paintWork } from '../../lib/paint-adjust';
 import { framesToSave, pntDesktop, savePaintFile } from '../../lib/paint-files';
@@ -9,6 +9,8 @@ import { addPaintToLibrary } from '../../lib/paint-library';
 import { isShowOut, makeShow, playedNow, showNow, type ShowOrder } from '../../lib/paint-show';
 import { busyWith, closePnt, openPnt, pntUi } from '../../lib/paint-ui';
 import { framePicture } from '../../lib/paint-view';
+import { offerAnim } from '../../store/pictures';
+import { animText } from '../../lib/anim-text';
 import { Icon } from '../../lib/icons';
 import { errorText } from '../../lib/util';
 import { Cards, PntDialog, type Card } from './PntDialog';
@@ -18,8 +20,10 @@ const bytesText = (n: number): string => (n < 10240 ? `${n.toLocaleString('en')}
 const PC = { png: { label: 'PNG', what: 'the frame as it is seen', ext: 'png' }, sheet: { label: 'PNG of all the frames', what: 'side by side on one sheet', ext: 'png' }, gif: { label: 'Animated GIF', what: 'the frames, each as long as it is shown', ext: 'gif' } } as const;
 type PcWay = keyof typeof PC;
 const isPc = (id: string): id is PcWay => id in PC;
+/** the sprites' animation, which has all the frames and the clips */
+const isAnim = (id: string): boolean => id === 'anim' || id.startsWith('anim:');
 /** what several frames of are a file each, or one */
-const takesMany = (id: string): boolean => id !== 'sheet' && id !== 'gif' && id !== 'paint' && id !== 'library' && !isShowOut(id);
+const takesMany = (id: string): boolean => id !== 'sheet' && id !== 'gif' && id !== 'paint' && id !== 'library' && !isAnim(id) && !isShowOut(id);
 
 /** what was made, and how it was asked for: when that is changed it is made anew */
 interface Made { key: string; doc: PaintDoc; bytes: Uint8Array[]; url: string | null; notes: string[] }
@@ -30,6 +34,10 @@ async function make(d: PaintDoc, id: string, frames: readonly number[], o: How, 
   if (id === 'png') return { bytes: await Promise.all(frames.map(f => w.png(oneFrame(d, f), 0, o))) };
   if (id === 'sheet') return { bytes: [await w.sheet(framesOnly(d, frames), all, o)] };
   if (id === 'gif') return { bytes: [await w.gif(framesOnly(d, frames), all, o)] };
+  if (isAnim(id)) {
+    const bytes = paintBytes(d, 0, id);
+    return { bytes: [bytes], notes: [`${animText(readSpriteAnim(bytes)!)}.`, 'In the Assembler, Macros and code → Templates → Sprite animation macro plays it from your own code.'] };
+  }
   return { bytes: id === 'paint' ? [paintBytes(d, 0, 'paint')] : frames.map(f => paintBytes(d, f, id)) };
 }
 /** what a program does with this picture, as its card says it */
@@ -68,9 +76,12 @@ export function PntExport() {
     if (id === 'library') { closePnt(); void addPaintToLibrary(); return; }
     // (asked for before it is made: it is saved as soon as it is)
     if (!made) { setWanted(!why); return; }
-    const name = paintFileName(d, it.ext, show ? (many && order.frames.length === 1 ? now : null) : id === 'paint' || frames.length === 1 && (!many || id === 'sheet') || id === 'gif' || id === 'sheet' ? null : frames.length > 1 ? 0 : now);
+    const name = paintFileName(d, it.ext, show ? (many && order.frames.length === 1 ? now : null) : id === 'paint' || isAnim(id) || frames.length === 1 && (!many || id === 'sheet') || id === 'gif' || id === 'sheet' ? null : frames.length > 1 ? 0 : now);
     closePnt();
-    void busyWith('Saving…', () => savePaintFile(name, made.bytes[0], `Export ${it.label}`, null, undefined, made.bytes.slice(1))).then((r) => { if (r) pntUi.toast(made.bytes.length > 1 ? `Saved ${made.bytes.length} files beside ${r.path ?? r.name}` : `Saved ${r.path ?? r.name}`, 'ok'); }, (e: unknown) => pntUi.toast(`It was not saved: ${errorText(e)}`, 'err'));
+    void busyWith('Saving…', () => savePaintFile(name, made.bytes[0], `Export ${it.label}`, null, undefined, made.bytes.slice(1))).then((r) => {
+      if (r && isAnim(id)) offerAnim({ file: r.name, bytes: made.bytes[0], from: 'exported', where: (r.path ?? '').split(/[\\/]/).slice(-2, -1)[0] ?? '' });
+      if (r) pntUi.toast(made.bytes.length > 1 ? `Saved ${made.bytes.length} files beside ${r.path ?? r.name}` : `Saved ${r.path ?? r.name}${isAnim(id) ? '. The Assembler\'s template Sprite animation macro plays it' : ''}`, 'ok');
+    }, (e: unknown) => pntUi.toast(`It was not saved: ${errorText(e)}`, 'err'));
   };
   useEffect(() => { if (wanted && made) { setWanted(false); save(); } }, [wanted, made]);
   const all = made?.bytes.reduce((n, b) => n + b.length, 0) ?? 0;

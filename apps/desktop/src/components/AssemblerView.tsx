@@ -13,7 +13,7 @@ import { create } from 'zustand';
 import type * as Monaco from 'monaco-editor/esm/vs/editor/editor.api';
 import { attachFormatAssist, formatLinesNow, moveLoopsNow, type FormatAssist } from '../monaco/format-assist';
 import { attachScopeTrace, type ScopeTrace } from '../monaco/scope-trace';
-import { type ScriptBlockRemoval, asmGfxBlock, asmPictureMove, asmPictureOf, type AsmPicture, isAsmGfxKind, type AsmGfxBlock, asmMusicMove, asmMusicSource, type AsmMemoryPart, type AsmMusicMove, asmBlockCopy, asmBlockCopyName, asmStartCall, isPictureFile, PICTURE_INFO, pictureFileFormat, pictureFileMode, pictureFromData, writePicture, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockLines, attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
+import { type ScriptBlockRemoval, asmGfxBlock, asmPictureMove, asmPictureOf, type AsmPicture, isAsmGfxKind, type AsmGfxBlock, asmMusicMove, asmMusicSource, type AsmMemoryPart, type AsmMusicMove, asmBlockCopy, asmBlockCopyName, asmStartCall, readSpriteAnim, isPictureFile, PICTURE_INFO, pictureFileFormat, pictureFileMode, pictureFromData, writePicture, asmBlockLines, asmBlockRemoval, asmLoneMarks, type AsmBlockLines, attachedCartFor, type AttachedCart, AsmC64, asmBlockMarks, asmCallLines, asmKernalHeader, asmKernalLabel, type HwRoutine, asmMarkMcEdit, asmTypeEdits, asmTypeTarget, type AsmLineEdit, asmC64Text, asmCode, asmDebugSources, asmMachineMemory, asmLineCycles, asmLineSpans, asmLinesRange, asmProfile, asmProgram, asmRoutineAt, asmTestLines, asmLoopAt, asmLoopClosedAt, asmLoopLeft, debugLiveData, profileRows, RunTrace, type ScriptDebugLive, runAsmTests, asmZeroPage, type ZpMap, asmLint, type AsmLint, ASM_TEMPLATES, asmTemplateFile, type AsmTemplateFile, hardwareInclude, type AsmTemplateId, instructionCycles, Profile, profileShare, type ProfileSummary, asmWriteBytes, cyclePath, cycleText, kindInfo, c64Held, c64Key, C64Pace, C64_TURBO, FRAME_CYCLES, LINE_CYCLES, PAL_CLOCK, DebugNames, type AsmBlockMark, type BlockKind, type AsmProgram, type AsmProjectInfo, type C64Key, type RasterBeam, type VicLineUse, type VicWriteMark, type VicSpriteShow, type Roms, type VicScreen } from '@mimir/core';
 import { asmBlockCount, asmBlockCountEdits, asmEncodingAt, asmNames, asmTypeChoiceOf, CART_KEYS_TRIED, commentLabelAt, debugCommandText, ultimateDiskType, type AsmBlockCount, type TextEncoding } from '@mimir/core';
 import { asmColoursEdits, asmScriptBlockAt, asmScriptBlocks, scriptBlockCopy, scriptBlockCopyName, scriptBlockRemoval, blockRunKey, blockWorld, checkScript, scriptBlockEdited, scriptBlockJob, scriptBlockRun, blockChainRetake, blockTypeBase, scriptBlockSpec, scriptBlockStates, scriptOutColours, type AsmScriptBlock, type BlockScript, type BlockWorld, type ScriptBlockPlan, type ScriptBlockStatus, type ScriptTemplate, type UserScript, type Vfs } from '@mimir/core';
 import { ASM_MADE_KINDS, ASM_MADE_OF, asmDataShape, asmDataSwitch, asmDataWrap, asmGfxSeries, asmGfxSwitch, asmGfxWrap, asmScriptBlockUnwrap, blockTakesFrom, dataScriptStarter, dataSource, gfxScriptStarter, isBlockGfx, madeSpecFits, madeSpecMoves, madeWords, JS_TEMPLATES, PY_TEMPLATES, scriptBlockHeadEdits, scriptBlockHeadLines, scriptBlockPrepare, scriptBlockScripts, type AsmDataKept, type AsmDataKind, type AsmGfxStep, type AsmMadeKind, type BlockInputInfo, type ScriptBlockJob, type ScriptBlockSpec } from '@mimir/core';
@@ -91,7 +91,7 @@ import type { AsmTestsView } from './AsmTests';
 import { AsmDiskExport, type AsmDiskChoice } from './AsmDiskExport';
 import { Modal } from './Modal';
 import { useLibrary, type LibraryRef } from '../store/library';
-import { choosePicture, usePictures } from '../store/pictures';
+import { choosePicture, offerAnim, useAnims, usePictures } from '../store/pictures';
 import { codeLibAllMacros, codeLibCall, codeLibMacroAt, codeLibMacros, codeLibProjectFile, codeLibSignature, codeLibTake, definesMacro, isBookmarkColor, kickToTass, type AsmBlockKind, type AsmBookmark, type CodeLibKind } from '@mimir/core';
 import { useCodeLib } from '../store/codelib';
 import { AsmMacroPanel } from './AsmMacroList';
@@ -134,6 +134,8 @@ const blockName = (b: Pick<AsmScriptBlock, 'script' | 'then'>): string => script
 /** an input of a block's script as the Inspector's Script shows it */
 /** files bigger than this are not read as text (no source is this big) */
 const TEXT_MAX = 4 * 1024 * 1024;
+/** an animation of sprites that Paint exported */
+const ANIM_FILE = /\.msan$/i;
 /** at most this many of the folder's text files are read */
 const TEXT_FILES = 800;
 /** instructions the debugger runs before it lets the window draw (Continue, Over and Out go on in parts) */
@@ -3128,7 +3130,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     // the macro and code libraries': a new item of the lines selected, an item put in the source
     if (ask.what === 'codeLib') { codeLibAdd(ask.libKind ?? 'macro', ask.libInto); return; }
     if (ask.what === 'insert') { if (ask.insert) insertLib(ask.insert); return; }
-    if (ask.what === 'template') { const a = ask.template; if (a) void addTemplate(a.id, a.values, a.input ? [...sidChoices, ...pictureChoices].find(x => x.key === a.input) ?? null : null); return; }
+    if (ask.what === 'template') { const a = ask.template; if (a) void addTemplate(a.id, a.values, a.input ? [...sidChoices, ...pictureChoices, ...animChoices].find(x => x.key === a.input) ?? null : null); return; }
     // (the project's macro file in place of a file imported from outside)
     if (ask.what === 'dropImport') { if (ask.at) dropImportRef.current(ask.at); return; }
     if (ask.what === 'line') {
@@ -3618,7 +3620,7 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     const lib = useLibrary.getState();
     if (!lib.listing && !lib.loading) void lib.load();
     for (const f of files) if (/\.sid$/i.test(f.path) && !projSids[f.path] && kr) void kr.assemblerRead({ dir, path: f.path, as: 'bytes' }).then(r => { if (r.bytes) setProjSids(s => ({ ...s, [f.path]: r.bytes! })); }, () => undefined);
-      else if (isPictureFile(f.path) && projPics[f.path]?.mtime !== f.mtime && kr) void kr.assemblerRead({ dir, path: f.path, as: 'bytes' }).then(r => { if (r.bytes) setProjPics(s => ({ ...s, [f.path]: { mtime: f.mtime, bytes: r.bytes! } })); }, () => undefined);
+      else if ((isPictureFile(f.path) || ANIM_FILE.test(f.path)) && projPics[f.path]?.mtime !== f.mtime && kr) void kr.assemblerRead({ dir, path: f.path, as: 'bytes' }).then(r => { if (r.bytes) setProjPics(s => ({ ...s, [f.path]: { mtime: f.mtime, bytes: r.bytes! } })); }, () => undefined);
   }, [tplWanted, files]); // eslint-disable-line react-hooks/exhaustive-deps
   const sidChoices = useMemo<AsmInputChoice[]>(() => [
     ...files.filter(f => /\.sid$/i.test(f.path)).map(f => ({ key: `p:${f.path}`, label: `${f.path} (the project's)`, file: f.path, bytes: projSids[f.path] ?? null, from: 'project' as const })),
@@ -3638,8 +3640,27 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
       }),
     ];
   }, [files, projPics, recentPics, libListing]);
+  // (the animations of sprites for the macro that plays one: those Paint has exported and those picked from a folder, the last
+  // first - the project's own file where it has that one - and the project's others)
+  const recentAnims = useAnims(s => s.list);
+  const animChoices = useMemo<AsmInputChoice[]>(() => {
+    const own = files.filter(f => ANIM_FILE.test(f.path)).map(f => ({ key: `p:${f.path}`, label: `${f.path} (the project's)`, file: f.path, bytes: projPics[f.path]?.bytes ?? null, from: 'project' as const }));
+    const same = (a: Uint8Array, b: Uint8Array | null) => !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+    const first = recentAnims.map(r => own.find(o => o.file.split('/').pop() === r.file && same(r.bytes, o.bytes)) ?? { key: `r:${r.id}`, label: `${r.file} (${r.from === 'exported' ? 'exported from Paint' : 'picked'}${r.where ? `: ${r.where}` : ''})`, file: r.file, bytes: r.bytes, from: 'other' as const });
+    return [...new Set([...first, ...own])];
+  }, [files, projPics, recentAnims]);
+  const pickAnim = async (): Promise<string | null> => {
+    try {
+      const r = await kr!.assemblerPickData({ dir, kind: 'anim' });
+      if (!r) return null;
+      if (r.inside && ANIM_FILE.test(r.inside) && files.some(f => f.path === r.inside)) return `p:${r.inside}`;
+      if (!readSpriteAnim(r.bytes)) { toast(`${r.name} is no sprite animation: Paint makes one with Export… → Sprite animation`, 'warn'); return null; }
+      return offerAnim({ file: r.name, bytes: r.bytes, from: 'picked', where: r.path.split(/[\\/]/).slice(-2)[0] });
+    } catch (e) { toast(`The file was not read: ${errorText(e)}`, 'err'); return null; }
+  };
   /** a picture for a viewer picked from any folder: its key among the choices */
-  const pickPicture = async (): Promise<string | null> => {
+  const pickPicture = async (kind: 'picture' | 'anim'): Promise<string | null> => {
+    if (kind === 'anim') return pickAnim();
     try {
       const r = await kr!.assemblerPickData({ dir, kind: 'picture' });
       if (!r) return null;
@@ -3655,7 +3676,8 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
   // (what the Templates are shown with: the SIDs, the templates' files the project has already)
   const tplTaken = useMemo(() => ASM_TEMPLATES.filter(t => paths.has(`${mainDir()}${t.file}`)).map(t => t.file), [paths, main]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { useAsmLink.getState().set({ tplSids: sidChoices }); }, [sidChoices]);
-  useEffect(() => { useAsmLink.getState().set({ tplPictures: pictureChoices, tplPick: () => pickPictureRef.current() }); }, [pictureChoices]);
+  useEffect(() => { useAsmLink.getState().set({ tplPictures: pictureChoices, tplPick: kind => pickPictureRef.current(kind) }); }, [pictureChoices]);
+  useEffect(() => { useAsmLink.getState().set({ tplAnims: animChoices }); }, [animChoices]);
   useEffect(() => { useAsmLink.getState().set({ tplHw: hw }); }, [hw]);
   useEffect(() => { const was = useAsmLink.getState().tplTaken; if (was.join('/') !== tplTaken.join('/')) useAsmLink.getState().set({ tplTaken }); }, [tplTaken]);
   /** Add to the project (Macros and code → Templates): the template's file beside the main file (music: and its SID; a
@@ -3673,9 +3695,9 @@ hoverMessage: { isTrusted: true, value: `**${profileShare(l.cycles, total)}** of
     let f: AsmTemplateFile;
     // (the SID beside the template's file, under its own name when the project has none of it yet)
     let sidPath = sid ? (sid.from === 'project' ? sid.file : `${mainDir()}${sid.file}`) : null;
-    // (a picture goes in bitmaps/, or beside a main file in a folder; under a name of its own when the project has
-    // another picture of that name)
-    if (sid?.bytes && t.picture && sid.from !== 'project') {
+    // (a picture goes in bitmaps/ and an animation in sprites/, or beside a main file in a folder; under a name of its own when
+    // the project has another of that name)
+    if (sid?.bytes && (t.picture || id === 'spriteanim') && sid.from !== 'project') {
       const at = mainDir().replace(/\/$/, ''), dirs = new Set(folder.entries.filter(e => e.dir).map(e => e.path)), o = { at: at || null, dirs, main };
       sidPath = asmDropPath(sid.file, { ...o, taken: new Set() });
       const there = files.find(f => f.path.toLowerCase() === sidPath!.toLowerCase());

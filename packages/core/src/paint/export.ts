@@ -15,6 +15,8 @@ import { NONE, PAINT_MODES, paintField, paintKind, type PaintDoc, type PaintLaye
 import { PAINT_EXT, writePaint } from './file';
 import { BORDER_BYTE } from './from';
 import { writeGif } from './gif';
+import { animLayers, spriteAnimOf } from './sprite-anim';
+import { SPRITE_ANIM_EXT, writeSpriteAnim } from '../sprite-anim-file';
 import { mixed, paintView, type PaintView } from './view';
 
 /** a way to save a frame, or all of them */
@@ -33,13 +35,18 @@ function partsOf(d: PaintDoc, l: PaintLayer): LayerPart[] {
   }
   return out;
 }
+/** The sprites' animation for the macro SpriteAnim: of all the layers of sprites that are seen, and, over a picture, of each by itself. */
+function animSaves(d: PaintDoc): PaintSave[] {
+  const layers = animLayers(d), what = 'all the frames and clips, for your own program: the macro SpriteAnim plays it', save = (id: string, label: string): PaintSave => ({ id, label, what, ext: SPRITE_ANIM_EXT, all: true });
+  return !layers.length ? [] : [save('anim', 'Sprite animation'), ...(d.mat || layers.length < 2 ? [] : layers.map(l => save(`anim:${l.id}`, `Sprite animation of ${l.name}`)))];
+}
 /** the files the C64's pictures are kept in, that this one can be saved as */
 export function paintSaves(d: PaintDoc): PaintSave[] {
   const kind = paintKind(d), own: PaintSave = { id: 'paint', label: 'Paint', what: 'all of it: the layers, the frames, the palette', ext: PAINT_EXT, all: true };
   const over = d.mat ? [] : d.layers.filter(l => l.sprites && l.visible).reverse().flatMap(l => partsOf(d, l).map((p, _i, all): PaintSave => ({ id: `layer:${p.id}`, label: `Sprites of ${p.name}`, what: `the sprites of this layer${all.length > 1 ? ' that one file has room for' : ''}, how they lie and their colours in one file`, ext: 'mspr' })));
-  if (kind === 'picture') { const f = CONV_FORMATS[d.format!]; return [own, { id: 'c64', label: f.label, what: `the picture as a C64 program reads it${over.length ? ', without its sprites' : ''}`, ext: f.ext }, ...over]; }
-  if (kind === 'chars') return [own, { id: 'c64', label: 'Mimir\'s picture of characters', what: 'the charset, the screen and all its colours in one file', ext: 'mchr' }, { id: 'chars', label: 'Charset', what: 'the characters alone, 8 bytes each, with a load address', ext: '64c' }, ...(d.sheet ? [] : [{ id: 'screen', label: 'Screen', what: 'the codes, a byte a cell', ext: 'scr' }, { id: 'colours', label: 'Colour RAM', what: 'a colour a cell', ext: 'col' }]), ...over];
-  return [own, { id: 'c64', label: 'Mimir\'s picture of sprites', what: 'the sprites, how they lie and all their colours in one file', ext: 'mspr' }, { id: 'sprites', label: 'Sprites', what: '64 bytes each, the last one with its colour', ext: 'spr' }];
+  if (kind === 'picture') { const f = CONV_FORMATS[d.format!]; return [own, { id: 'c64', label: f.label, what: `the picture as a C64 program reads it${over.length ? ', without its sprites' : ''}`, ext: f.ext }, ...over, ...animSaves(d)]; }
+  if (kind === 'chars') return [own, { id: 'c64', label: 'Mimir\'s picture of characters', what: 'the charset, the screen and all its colours in one file', ext: 'mchr' }, { id: 'chars', label: 'Charset', what: 'the characters alone, 8 bytes each, with a load address', ext: '64c' }, ...(d.sheet ? [] : [{ id: 'screen', label: 'Screen', what: 'the codes, a byte a cell', ext: 'scr' }, { id: 'colours', label: 'Colour RAM', what: 'a colour a cell', ext: 'col' }]), ...over, ...animSaves(d)];
+  return [own, { id: 'c64', label: 'Mimir\'s picture of sprites', what: 'the sprites, how they lie and all their colours in one file', ext: 'mspr' }, { id: 'sprites', label: 'Sprites', what: '64 bytes each, the last one with its colour', ext: 'spr' }, ...animSaves(d)];
 }
 /** A frame's picture as a file. What else there was in the one it was opened from (a program's own bytes, and what nothing
  *  reads) is there still: a picture that was not changed is saved as the file it was. */
@@ -79,6 +86,7 @@ function asOpened(now: Uint8Array, was: PaintWas, shape: string, each: number): 
 /** a frame as such a file */
 export function paintBytes(d: PaintDoc, f: number, id: string): Uint8Array {
   if (id === 'paint') return writePaint(d);
+  if (id === 'anim' || id.startsWith('anim:')) { const a = spriteAnimOf(d, id.slice(5) || null); if ('problem' in a) throw new Error(`There is no sprite animation in it: ${a.problem}`); return writeSpriteAnim(a); }
   if (id.startsWith('layer:')) { const m = layerMats(d, f).find(x => `layer:${x.id}` === id); if (!m) throw new Error('there is no such layer'); return writeGfxPic({ kind: 'sprites', mat: m.mat }); }
   const c = compile(d, f), { was } = d.frames[f];
   if (c.picture) return pictureFile(d, f, c);
