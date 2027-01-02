@@ -9,11 +9,13 @@
  *
  * Once a frame, below the picture, the animation's clock goes down. When it is out the next step has its numbers put where they
  * are used, and what is new in the picture is written with interrupts on again, so the next frame can begin meanwhile.
+ * With every frame in memory (show-fast.ts) the step says where the VIC has the new one, and only its colours are written.
  * ===================================================================== */
 import { bytes, h2, h4, L, plural, showUntilKey, source, timerStart, wait } from '../asm-show';
 import type { ScriptLang } from '../types';
 import { LINE } from '../c64/sprite-mat';
 import { edgeOf, lostOf, SHOW_AT, still, type Cell, type Look, type Made, type Scene, type Shapes, type Val } from './show';
+import { FAST_GAP, fastRegs } from './show-fast';
 import { LINES, ShowError, SIDE_NOPS } from './show-plan';
 
 /** the first byte after the BASIC line and the call that start the program */
@@ -122,7 +124,8 @@ export function showCode(s: Scene, m: Made, said: string): { source: (lang: Scri
   /* ---- what is new in each step, in the order the beam comes to it; then the sprites of the next */
   const changes = (from: number, to: number): Run[] => {
     const a = looks[steps[from]], b = looks[steps[to]], out: Run[] = [];
-    if (a !== b) {
+    if (a !== b && s.fast) out.push(...runsOf(a.color, b.color, 0xd800));
+    else if (a !== b) {
       if (s.kind === 'chars') out.push(...runsOf(a.map, b.map!, SHOW_AT.chars));
       for (let r = 0; r < 25; r++) {
         if (s.kind === 'bitmap') out.push(...runsOf(a.map, b.map!, SHOW_AT.bitmap, r * 320, r * 320 + 320));
@@ -144,6 +147,7 @@ export function showCode(s: Scene, m: Made, said: string): { source: (lang: Scri
     else if (seenComing(runs.filter(r => r.to < SHOW_AT.bank + 64 * s.blocks[0] || r.to >= SHOW_AT.bitmap && s.kind === 'bitmap' || r.to >= 0xd800), STEP + NUMBER * numbers, m.classes[classOf[steps[(i + n - 1) % n]]], m.free / (LINES * LINE))) coming++;
     for (let left = Math.max(1, s.ticks[i]), at = 0; left > 0; left -= STEP_MAX, at++) round.push({ look: steps[i], ticks: Math.min(left, STEP_MAX), data: !at && runs.length ? lists.get(key)!.name : '' });
   }
+  const fast = plays ? s.fast : undefined, regs = fast?.of.map(fastRegs);
   const changing = plays && (multi || m.classes.some(c => c.cells.some(x => !still(x)))), copies = lists.size > 0, once = plays && !s.loop;
   if (changing && STEP + NUMBER * numbers > m.classes[0].gap) throw new ShowError('the sprites have more to change for the next frame than there is time for between two of them');
   if (tight) notes.push('The sprites\' pictures are written as they are shown, as the VIC has no room for those of two frames: they can flicker as they change.');
@@ -198,8 +202,8 @@ export function showCode(s: Scene, m: Made, said: string): { source: (lang: Scri
       L('inx'), L('cpx #250'), L('bne pic_copy'),
     ]),
     L('lda #PIC_BORDER'), L('sta $d020'), L('lda #PIC_BACK'), L('sta $d021'), ...s.backs.slice(1).flatMap((c, i) => [L(`lda #${h2(c)}`, i ? '' : 'the colours the characters share'), L(`sta ${h4(0xd022 + i)}`)]),
-    L('lda $dd00', 'the VIC\'s bank 1: $4000-$7fff'), L('and #$fc'), L('ora #$02'), L('sta $dd00'), L(`lda #${h2(s.d016)}`, `${s.wide ? 'multicolour, ' : ''}40 columns`), L('sta $d016'),
-    ...(m.flips ? [] : [L(`lda #${h2(s.d018[0])}`, `the screen at $4000, the ${s.kind === 'bitmap' ? 'bitmap at $6000' : 'charset at $4800'}`), L('sta $d018')]),
+    L('lda $dd00', fast ? 'the VIC\'s bank, as the frame has it' : 'the VIC\'s bank 1: $4000-$7fff'), L('and #$fc'), L(fast ? 'ora pic_bank' : 'ora #$02'), L('sta $dd00'), L(`lda #${h2(s.d016)}`, `${s.wide ? 'multicolour, ' : ''}40 columns`), L('sta $d016'),
+    ...(fast ? [L('lda pic_where', 'its screen and its charset'), L('sta $d018')] : m.flips ? [] : [L(`lda #${h2(s.d018[0])}`, `the screen at $4000, the ${s.kind === 'bitmap' ? 'bitmap at $6000' : 'charset at $4800'}`), L('sta $d018')]),
     ...pokes(m.once),
     ...(once ? [L('lda pic_done', 'it has been played: from the first frame again'), L('beq pic_going'), L('lda #$00'), L('sta pic_done'), L('sta pic_clock'), L('jsr pic_step'), ...(copies ? [L('lda pic_new + 1'), L('beq pic_going'), L('jsr pic_write')] : []), 'pic_going:'] : []),
     ...(changing && !m.exact ? [L('ldx pic_frame', 'the sprites as the frame has them'), L('jsr pic_set')] : []),
@@ -233,6 +237,7 @@ export function showCode(s: Scene, m: Made, said: string): { source: (lang: Scri
     ...(!plays ? [] : [
       `// the next step: how long it is shown${copies ? ', where what is new in it is' : ''}${changing ? ', and its own numbers put in place' : ''}`, 'pic_step:', L('lda $fb'), L('pha'), L('lda $fc'), L('pha'), L('lda pic_at'), L('sta $fb'), L('lda pic_at + 1'), L('sta $fc'), L('ldy #$00'),
       L('lda ($fb),y'), L('clc'), L('adc pic_clock', 'less what the one before was late'), L('beq pic_now'), L('bpl pic_wait'), 'pic_now:', L('lda #$01'), 'pic_wait:', L('sta pic_clock'),
+      ...(fast ? [L('iny'), L('lda ($fb),y', 'the frame that is there already: its screen and its charset'), L('sta pic_where'), L('sta $d018'), L('iny'), L('lda ($fb),y', 'and the VIC\'s bank they are in'), L('sta pic_bank'), L('lda $dd00'), L('and #$fc'), L('ora pic_bank'), L('sta $dd00')] : []),
       ...(copies ? [L('iny'), L('lda ($fb),y'), L('sta pic_new'), L('iny'), L('lda ($fb),y'), L('sta pic_new + 1')] : []),
       ...(changing ? [L('iny'), L('lda ($fb),y'), L('sta pic_frame'), ...(multi ? [L('iny'), L('lda ($fb),y'), L('sta pic_call + 1'), L('iny'), L('lda ($fb),y'), L('sta pic_call + 2')] : [])] : []),
       L('tya', 'the one after it'), L('sec'), L('adc $fb'), L('sta pic_at'), L('lda $fc'), L('adc #$00'), L('sta pic_at + 1'), L('cmp #>pic_steps_end'), L('bne pic_on_it'), L('lda pic_at'), L('cmp #<pic_steps_end'), L('bne pic_on_it'),
@@ -251,31 +256,34 @@ export function showCode(s: Scene, m: Made, said: string): { source: (lang: Scri
     ...(below ? ['pic_busy:', L('.byte 0', '1: something is written, or the keyboard read')] : []),
     ...(!plays ? [] : [
       'pic_clock:', L(`.byte ${round[0].ticks}`, 'how long the frame is shown still, in fiftieths of a second'), 'pic_at:', L('.byte <pic_second, >pic_second', 'the next step'), ...(copies ? ['pic_new:', L('.byte 0, 0', 'what is to be written')] : []),
+      ...(regs ? ['pic_where:', L(`.byte ${h2(regs[steps[0]].d018)}`, '$d018 of the frame that is shown'), 'pic_bank:', L(`.byte ${regs[steps[0]].bank}`, 'and the bank in $dd00')] : []),
       ...(changing ? ['pic_frame:', L(`.byte ${within[steps[0]]}`, 'whose numbers')] : []), ...(once ? ['pic_done:', L('.byte 0', '1: it has been played')] : []),
     ]),
     'pic_old:', L(`.byte 0, 0${basic ? ', 0' : ''}`), ...(changing ? ['', '// the numbers, one for each frame', ...tables] : []),
   ];
   const interrupts = m.exact ? m.classes.map((c, k) => ['', ...c.parts.flatMap((_, i) => handler(k, i))]) : [];
-  const fields = 1 + (copies ? 2 : 0) + (changing ? 1 + (multi ? 2 : 0) : 0), records = [
-    '', `// the steps: how long${copies ? ', what is new' : ''}${changing ? ', whose numbers' : ''}${changing && multi ? ', and what puts them in place' : ''}`, 'pic_steps:',
-    ...round.flatMap((r, i) => [...(i === 1 ? ['pic_second:'] : []), L(`.byte ${[String(r.ticks), ...(copies ? (r.data ? [`<${r.data}`, `>${r.data}`] : ['0', '0']) : []), ...(changing ? [String(within[r.look]), ...(multi ? [`<pic_${letter(classOf[r.look])}set`, `>pic_${letter(classOf[r.look])}set`] : [])] : [])].join(', ')}`, `frame ${looks[r.look].frame + 1}`)]), 'pic_steps_end:',
+  const fields = 1 + (fast ? 2 : 0) + (copies ? 2 : 0) + (changing ? 1 + (multi ? 2 : 0) : 0), records = [
+    '', `// the steps: how long${fast ? ', $d018 and the bank in $dd00' : ''}${copies ? ', what is new' : ''}${changing ? ', whose numbers' : ''}${changing && multi ? ', and what puts them in place' : ''}`, 'pic_steps:',
+    ...round.flatMap((r, i) => [...(i === 1 ? ['pic_second:'] : []), L(`.byte ${[String(r.ticks), ...(regs ? [h2(regs[r.look].d018), String(regs[r.look].bank)] : []), ...(copies ? (r.data ? [`<${r.data}`, `>${r.data}`] : ['0', '0']) : []), ...(changing ? [String(within[r.look]), ...(multi ? [`<pic_${letter(classOf[r.look])}set`, `>pic_${letter(classOf[r.look])}set`] : [])] : [])].join(', ')}`, `frame ${looks[r.look].frame + 1}`)]), 'pic_steps_end:',
   ];
 
   /* ---- where it all is: the code below the screen; what does not go in there, and the data, from $8000 and where there is room */
   const used = [...new Set(has.flatMap(x => [...x.keys()]))], under = s.kind === 'bitmap' ? used.filter(b => b < 128) : used, none = s.kind === 'bitmap' ? 31 : s.kind === 'chars' ? 63 : 32;
   const gapEnd = s.kind === 'bitmap' ? SHOW_AT.bitmap : d.mode === 'ecm' && open ? 0x79ff : 0x7fff, gapFrom = SHOW_AT.bank + 64 * (Math.max(none, ...under) + 1);
-  let low = region(CODE, SHOW_AT.bank), upper = low, gap = low, basic = false;
+  const until = fast ? Math.min(SHOW_AT.bank, fast.taken[0][0]) : SHOW_AT.bank, above = fast ? Math.max(SHOW_AT.high, fast.taken[fast.taken.length - 1][1]) : SHOW_AT.high;
+  let low = region(CODE, until), upper = low, gap = low, basic = false;
   for (;;) {
-    low = region(CODE, SHOW_AT.bank); upper = region(SHOW_AT.high, basic ? SHOW_AT.top : 0xa000); gap = region(gapFrom, Math.max(gapFrom, gapEnd));
+    low = region(CODE, until); upper = region(above, basic ? SHOW_AT.top : 0xa000); gap = fast ? region(FAST_GAP[0], above > FAST_GAP[0] ? FAST_GAP[1] : FAST_GAP[0]) : region(gapFrom, Math.max(gapFrom, gapEnd));
     const body = main(basic);
     let fits = put(body, codeSize(body), [low]);
     for (const p of interrupts) fits &&= put(p, codeSize(p), [low, upper]);
-    if (colours) fits &&= put(['', '// colour RAM', 'pic_colours:', ...bytes(first.color, 40, r => `row ${r + 1}`)], 1000, [upper, low]);
+    if (colours) fits &&= put(['', '// colour RAM', 'pic_colours:', ...bytes(first.color, 40, r => `row ${r + 1}`)], 1000, fast ? [low, upper] : [upper, low]);
     if (plays) fits &&= put(records, round.length * fields, [low, upper, gap]);
     for (const l of [...lists.values()].sort((a, b) => b.size - a.size)) fits &&= put([`${l.name}:`, `        // ${l.note}`, ...l.runs.flatMap(r => bytesOf([r.bytes.length, (r.to - 1) & 255, (r.to - 1) >> 8, ...r.bytes])), L('.byte 0')], l.size, [gap, low, upper]);
     if (fits) break;
     if (basic) {
       const news = [...lists.values()].reduce((a, l) => a + l.size, 0), most = interrupts.reduce((a, p) => a + codeSize(p), 0);
+      if (fast) throw new ShowError(`the colours that are not the same in its frames are ${Math.ceil(news / 1024)} KB, and that is more than there is room for beside all of them: show fewer frames, or let what is new be written into the picture`);
       throw new ShowError(multi && most > news ? `the sprites lie in ${m.classes.length} different ways in its frames${s.side ? ', and with the side border open' : ', and'} each takes ${(most / m.classes.length / 1024).toFixed(1)} KB of code: that is more than there is room for` : `what is new in its frames is ${Math.ceil(news / 1024)} KB, and that is more than there is room for beside the picture`);
     }
     basic = true;
@@ -292,25 +300,28 @@ export function showCode(s: Scene, m: Made, said: string): { source: (lang: Scri
   }
   const lines = [
     ...low.lines,
-    ...segment(SHOW_AT.screens[0], 'the screen', s.kind === 'none' ? (m.exact ? [] : ['pic_screen:', L('.fill 1000, 0')]) : marked('screen', 'pic_screen', bytes(first.screen, 40, r => `row ${r + 1}`))),
-    ...(s.kind === 'chars' ? segment(SHOW_AT.chars, 'the charset', marked(`charset ${s.wide ? 'multicolor' : 'hires'}`, 'pic_chars', bytes(first.map!, 8, k => h2(k)))) : s.kind === 'none' ? segment(SHOW_AT.chars, 'an empty character', [L('.fill 64, 0')]) : []),
+    ...(fast ? fast.parts.flatMap(({ at, what, look }) => {
+      const l = looks[look], f = l.frame + 1;
+      return what === 'chars' ? segment(at, `frame ${f}: the charset`, marked(`charset ${s.wide ? 'multicolor' : 'hires'}`, `pic_chars${f}_${at >> 14}`, bytes(l.map!, 8, k => h2(k)))) : segment(at, `frame ${f}: the screen`, marked('screen', `pic_screen${f}_${at >> 14}`, bytes(l.screen, 40, r => `row ${r + 1}`)));
+    }) : segment(SHOW_AT.screens[0], 'the screen', s.kind === 'none' ? (m.exact ? [] : ['pic_screen:', L('.fill 1000, 0')]) : marked('screen', 'pic_screen', bytes(first.screen, 40, r => `row ${r + 1}`)))),
+    ...(fast ? [] : s.kind === 'chars' ? segment(SHOW_AT.chars, 'the charset', marked(`charset ${s.wide ? 'multicolor' : 'hires'}`, 'pic_chars', bytes(first.map!, 8, k => h2(k)))) : s.kind === 'none' ? segment(SHOW_AT.chars, 'an empty character', [L('.fill 64, 0')]) : []),
     ...sprites, ...segment(gap.from, 'what is new in the frames', gap.lines),
     ...(s.kind === 'bitmap' ? segment(SHOW_AT.bitmap, 'the bitmap', marked(`bitmap ${s.wide ? 'multicolor' : 'hires'}`, 'pic_bitmap', bytes(first.map!, 320, r => `row ${r + 1}`))) : []),
     ...segment(upper.from, 'the colours, and what is new in the frames'.slice(colours ? 0 : 17, plays ? undefined : 11), upper.lines),
   ];
-  return { source: lang => source(lines, about(s, m, looks, { plays, timed, basic, end: upper.at, said }), lang, 'pic_show'), notes };
+  return { source: lang => source(lines, about(s, m, looks, { plays, timed, basic, end: upper.at > upper.from ? upper.at : 0, more: [gap, upper].filter(r => r.at > r.from).map(r => [r.from, r.at]), said }), lang, 'pic_show'), notes };
 }
 const bytesOf = (list: readonly number[]): string[] => Array.from({ length: Math.ceil(list.length / 24) }, (_, q) => L(`.byte ${list.slice(q * 24, q * 24 + 24).map(h2).join(', ')}`));
 
 /** the comment at the top */
-function about(s: Scene, m: Made, looks: readonly Look[], o: { plays: boolean; timed: boolean; basic: boolean; end: number; said: string }): string[] {
-  const n = Math.max(...looks.map(l => l.seen.length)), layers = new Set(looks.flatMap(l => l.seen.map(x => x.slot.layer))).size, over = n ? `${plural(n, 'sprite')}${layers > 1 ? ` in ${layers} layers` : ''}` : '';
+function about(s: Scene, m: Made, looks: readonly Look[], o: { plays: boolean; timed: boolean; basic: boolean; end: number; /** what is taken beside the frames */ more: number[][]; said: string }): string[] {
+  const fast = o.plays ? s.fast : undefined, n = Math.max(...looks.map(l => l.seen.length)), layers = new Set(looks.flatMap(l => l.seen.map(x => x.slot.layer))).size, over = n ? `${plural(n, 'sprite')}${layers > 1 ? ` in ${layers} layers` : ''}` : '';
   return [
     `${o.said}${s.kind === 'none' ? over || 'nothing' : `${s.kind === 'chars' ? 'characters' : s.wide ? 'a multicolour picture' : 'a hires picture'}${over ? ` with ${over}` : ''}`}${o.plays ? `, ${s.steps.length} frames ${s.loop ? 'round and round' : 'once'}` : ''}. Made by Mimir Studio's Paint.`,
     ...(s.side || s.ends ? [`The ${s.side && s.ends ? 'borders are' : s.side ? 'side border is' : 'upper and the lower border are'} open.${s.side ? ` That takes ${s.ends ? 'nearly all' : 'two thirds'} of a frame: it is done on every line, on one cycle of it.` : ''}`] : []),
     ...(m.exact ? ['The C64\'s eight sprites are written by raster interrupts through the KERNAL\'s vector ($0314), again and again down the', 'screen. The timing is a PAL C64\'s (63 cycles a line).'] : o.timed ? ['It has a raster interrupt through the KERNAL\'s vector ($0314).'] : []),
     'Call pic_show; or pic_on to show it while your code goes on, and pic_off for the text screen again.',
-    ...(o.plays ? [`The interrupt writes what is new in each frame, and your code stands still meanwhile. After pic_off it goes on from the`, `frame it was at${s.loop ? '' : ', or from the first when it had been played'}.`] : []),
-    `Your program has to end below $4000: the picture has $4000-$7fff${o.end > SHOW_AT.high ? ` and ${h4(SHOW_AT.high)}-${h4(o.end - 1)}` : ''}.${o.basic ? ' BASIC\'s ROM is out while it is shown.' : ''}`,
+    ...(fast ? ['Every frame is in memory, and the interrupt only tells the VIC where the next one is: it comes at once, below the picture.', ...(s.loop ? ['After pic_off it goes on from the frame it was at.'] : ['After pic_off it goes on from the frame it was at, or from the first when it had been played.'])] : o.plays ? [`The interrupt writes what is new in each frame, and your code stands still meanwhile. After pic_off it goes on from the`, `frame it was at${s.loop ? '' : ', or from the first when it had been played'}.`] : []),
+    fast ? `Your program has to end below ${h4(Math.min(SHOW_AT.bank, fast.taken[0][0]))}: the picture has ${[...fast.taken, ...o.more].sort((a, b) => a[0] - b[0]).map(([a, b]) => `${h4(a)}-${h4(b - 1)}`).join(', ')}.${o.basic ? ' BASIC\'s ROM is out while it is shown.' : ''}` : `Your program has to end below $4000: the picture has $4000-$7fff${o.end > SHOW_AT.high ? ` and ${h4(SHOW_AT.high)}-${h4(o.end - 1)}` : ''}.${o.basic ? ' BASIC\'s ROM is out while it is shown.' : ''}`,
   ];
 }

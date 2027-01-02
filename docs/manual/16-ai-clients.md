@@ -97,7 +97,7 @@ alike. See [Running and debugging](#running-and-debugging) below.
 | `paint_draw` | Draws: single pixels, shapes, lines, text, fills, gradients, brushes, or a whole picture written as SVG. |
 | `paint_edit` | Changes the rest: the background and border, mode, size and palette, layers, frames and clips, effects and movements, and places with too many colours. |
 | `paint_play` | Plays the animation to you, stops it, or shows you a frame, a layer or a part of the picture. |
-| `paint_file` | A new picture, open, save, export, add to the library, and show it in VICE or on a C64 Ultimate. Sprites can be exported as an animation that [your own program plays](10-assembler.md#playing-a-sprite-animation-from-your-own-code). |
+| `paint_file` | A new picture, open, save, export, add to the library, and show it in VICE or on a C64 Ultimate. With `fast`, an animation of characters [changes at once](18-paint.md#characters-that-change-at-once). Sprites can be exported as an animation that [your own program plays](10-assembler.md#playing-a-sprite-animation-from-your-own-code). |
 
 A client cannot delete or rename files, write outside the project's folder, take anything out of the library, start
 your program in VICE or on a real C64, run the scripts of your project or change settings.

@@ -1,7 +1,7 @@
 /* Export (spec 10.12): a frame, or several, as what a C64's programs read, as a program that shows it, as its source, or as a
  * picture for this computer; and in the library. What the file will look like, and how large it is, is seen before it is saved. */
 import React, { useEffect, useMemo, useState } from 'react';
-import { compile, PAINT_MODES, paintBytes, paintFileName, paintKind, paintSaves, readSpriteAnim, troubles, type PaintDoc } from '@mimir/core';
+import { compile, PAINT_MODES, paintBytes, paintFileName, paintKind, paintSaves, readSpriteAnim, showsFast, troubles, type PaintDoc } from '@mimir/core';
 import { hasPaintBorder, setPaint, shownFrame, usePaint } from '../../store/paint';
 import { framesOnly, oneFrame, paintWork } from '../../lib/paint-adjust';
 import { framesToSave, pntDesktop, savePaintFile } from '../../lib/paint-files';
@@ -55,7 +55,7 @@ export function PntExport() {
     ...saves.filter(s => s.id === 'paint').map(s => ({ value: s.id, label: 'Paint\'s own file', what: s.what, ext: s.ext, head: 'To go on with' })),
     ...(pntDesktop() ? [{ value: 'library', label: 'The library', what: 'for your programs: Insert block has it from there', ext: '' }] : []),
   ], id = list.some(l => l.value === st.save) ? st.save : 'c64', it = list.find(l => l.value === id)!;
-  const show = isShowOut(id), played = playedNow(), order: ShowOrder = show && many && moving && played.frames.length > 1 ? played : { frames: [now], loop: true };
+  const show = isShowOut(id), played = playedNow(), plays = show && many && moving && played.frames.length > 1, canFast = plays && showsFast(d), order: ShowOrder = plays ? { ...played, fast: canFast && st.fast } : { frames: [now], loop: true };
   const pc = isPc(id), frames = id === 'sheet' || id === 'gif' || (takesMany(id) && which === 'all') ? several : [now], border = hasPaintBorder(d), how = { scale: st.scale, border: st.withBorder && border, clear: st.clear, across: st.across, loop: st.loop };
   const key = JSON.stringify([id, frames, how, show && order]), made = got && got.key === key && got.doc === d ? got : null, still = useMemo(() => framePicture(d, frames[0]), [d, frames[0]]);
   useEffect(() => {
@@ -93,6 +93,7 @@ export function PntExport() {
           <div className="pnt-exppic">{made?.url ? <img src={made.url} alt={`The ${it.label} as it is saved`} /> : <Pic of={still} label={`Frame ${frames[0] + 1}`} />}</div>
           {many && takesMany(id) && <Seg label="Frames" value={which} of={[{ value: 'one', label: `Frame ${now + 1}` }, { value: 'all', label: several.length === 1 ? 'The marked frame' : `Frames ${several[0] + 1} to ${several[several.length - 1] + 1}, a file each` }]} onChange={setWhich} />}
           {many && show && played.frames.length > 1 && <Seg label="What it shows" value={moving ? 'all' : 'one'} of={[{ value: 'all', label: `The animation, ${new Set(played.frames).size} frames` }, { value: 'one', label: `Frame ${now + 1} alone` }]} onChange={v => setMoving(v === 'all')} />}
+          {canFast && <Seg label="How a frame comes" value={st.fast ? 'fast' : 'small'} of={[{ value: 'small', label: 'Small: what is new is written' }, { value: 'fast', label: 'Fast: all at once' }]} onChange={v => setPaint({ fast: v === 'fast' })} />}
           {many && (id === 'gif' || id === 'sheet') && <p className="pnt-note">Frames {several[0] + 1} to {several[several.length - 1] + 1}: {st.marked ? 'those that are marked' : st.clip >= 0 ? `the clip ${d.clips[st.clip]?.name}` : 'all of them'}.</p>}
           {pc && <div className="pnt-line"><Num label="Times as large" value={st.scale} min={1} max={8} onChange={v => setPaint({ scale: Math.round(v) })} />{id === 'sheet' && <Num label="In a row" value={st.across} min={1} max={64} slider={false} onChange={v => setPaint({ across: Math.round(v) })} />}</div>}
           {pc && <div className="pnt-line">{border && <Check label="With the border" on={st.withBorder} onChange={withBorder => setPaint({ withBorder })} />}<Check label="See-through where nothing is drawn" on={st.clear} onChange={clear => setPaint({ clear })} />{id === 'gif' && <Check label="Round and round" on={st.loop} onChange={loop => setPaint({ loop })} />}</div>}

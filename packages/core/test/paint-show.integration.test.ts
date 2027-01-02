@@ -22,18 +22,19 @@ const run = (exe: string, args: string[], cwd: string) => new Promise<{ code: nu
 });
 
 /** animations that are played once: their last frame stands, and is what VICE's picture has */
-function once(): [name: string, d: PaintDoc][] {
+function once(): [name: string, d: PaintDoc, fast?: boolean][] {
   const r = chance(23), base = (mode: PaintDoc['mode'], more: object = {}, hold = 0.3): PaintDoc => { const d = { ...newPaint({ mode, name: 'a "moving" one', bg: 6, border: 14 }), ...more } as PaintDoc; return withCel(d, 0, 'l1', { px: noise(d, r, hold) }); };
   const end = (d: PaintDoc): PaintDoc => ({ ...d, clips: [{ name: 'once', from: 0, to: d.frames.length - 1, way: 'once' }] });
   return [
     ['an animation: sprites and a few cells', end(frames(over(base('mc'), r, { x: 100, y: 60, cols: 3, rows: 2, mc: true }), 5, 4, (x, f) => withCel(withCel(x, f, 'l2', { px: dots(x, 'l2', r) }), f, 'l1', { px: noise(x, chance(40 + f), 0.02) })))],
     ['an animation: out in the open borders', end(frames(over(base('hires', BORDERS), r, { x: 250, y: 150, cols: 2 }), 7, 2, (x, f) => withCel(x, f, 'l2', { px: x.frames[0].cels.l2.px, x: 250 + f * 9, y: 150 + f * 11 })))],
     ['an animation: characters', end(frames(base('text', {}, 0.1), 4, 3, (x, f) => withCel(x, f, 'l1', { px: noise(x, chance(60 + f), 0.06) })))],
+    ['an animation: characters, every frame in memory', end(frames(base('text', {}, 0.2), 12, 3, (x, f) => withCel(x, f, 'l1', { px: noise(x, chance(80 + f), 0.2) }))), true],
   ];
 }
 interface Shown { name: string; made: PaintShow; screen: Uint8Array }
-const SHOWN: Shown[] = [...stills(), ...once()].map(([name, d]) => {
-  const order = playOrder(d, d.clips[0] ?? null), made = paintShow(d, order);
+const SHOWN: Shown[] = [...stills().map(([name, d]) => [name, d, false] as const), ...once()].map(([name, d, fast]) => {
+  const order = playOrder(d, d.clips[0] ?? null), made = paintShow(d, { ...order, fast });
   if ('problem' in made) throw new Error(`${name}: ${made.problem}`);
   return { name, made, screen: screens(d, order.frames[order.frames.length - 1])[0] };
 });

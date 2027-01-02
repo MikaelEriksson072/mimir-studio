@@ -78,6 +78,24 @@ test('sprites in a layer of their own, in a border that is opened for them, and 
   });
 });
 
+test('an animation of characters as a program that changes at once: chosen in Export, and remembered', async ({ page, app, workDir }) => {
+  const how = dialog(page, 'Export').getByRole('radiogroup', { name: 'How a frame comes' });
+  await paintTab(page);
+  await newPicture(page, 'Extended colour');
+  await field(page).hover();
+  await page.keyboard.press('3');
+  await stroke(page, [[40, 40], [120, 90]]);
+  await page.keyboard.press('Shift+F');
+  await expect(frameList(page)).toHaveCount(2);
+  await stroke(page, [[40, 90], [120, 40]]);
+  const d = await savedAs(page, app, join(workDir, 'turn.mpnt')), order = { frames: [0, 1], loop: true }, small = paintShow(d, order), fast = paintShow(d, { ...order, fast: true });
+  if ('problem' in small || 'problem' in fast) throw new Error('it cannot be shown');
+  expect(Buffer.compare(small.program(), fast.program())).not.toBe(0);
+  expect(Buffer.compare(await exported(page, app, 'prg', join(workDir, 'small.prg'), async () => { await expect(how.getByRole('radio', { name: 'Small' })).toBeChecked(); }), small.program())).toBe(0);
+  expect(Buffer.compare(await exported(page, app, 'prg', join(workDir, 'fast.prg'), async () => { await how.getByRole('radio', { name: 'Fast' }).click(); }), fast.program())).toBe(0);
+  expect(Buffer.from(await exported(page, app, 'kickass', join(workDir, 'fast.asm'), async () => { await expect(how.getByRole('radio', { name: 'Fast' })).toBeChecked(); })).toString('utf8').replace(/\r\n/g, '\n')).toBe(fast.source('kickass').replace(/\r\n/g, '\n'));
+});
+
 /** the frame round the sprites, found by its colour on the canvas over the picture: its corner and its size in the screen's pixels
  *  (null: there is none) */
 async function frameSeen(page: Page): Promise<{ x: number; y: number; w: number; h: number } | null> {

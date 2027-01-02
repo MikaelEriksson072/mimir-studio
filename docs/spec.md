@@ -11188,6 +11188,14 @@ inte går att visa på en C64 utan egen kod.
   kommer. Annars används de igen längre ner, eller sidoborden öppnas: då går avbrott med strålen, och varje skrivning har en
   plats räknad i cykler (`c64/raster-time.ts`), med de cykler VIC:en tar.
 - En animation har det som är nytt i varje ruta, inte rutorna. Sprites har alla sina bilder i banken när de får plats.
+- **Fast** (2027-01-02; `show-fast.ts`, `ShowHow.fast`, `showsFast`): en animation av tecken utan sprites kan i stället ha varje
+  rutas skärm och teckenuppsättning i minnet från början. En ny ruta är då två skrivningar under bilden (`$d018` och banken i
+  `$dd00`), så inget av den syns innan den är klar. Annars syns det som är nytt komma in när det är mer än en C64 hinner skriva
+  mellan två bilder (*seen coming in*). Tolv rutor utan något gemensamt får plats, i `$2000`–`$cfff` utom där VIC:en ser
+  tecken-ROM:et (`$9000`) och I/O; det som är lika i flera rutor finns en gång i varje bank. Färg-RAM finns bara en gång och
+  skrivs när rutan kommer, och en tom cell behåller den färg den hade. *How a frame comes* i Export väljer (*Small* från
+  början, och valet minns till nästa gång), för programmet, källorna och visningen därifrån. `F5` visar som förut. En klient
+  skriver `fast: true` i `paint_file`. Bitmaps har det inte: en ruta är 9 KB.
 - Det en C64 inte har tid med visas så nära det går, räknas (`off`) och **sägs** innan det sparas. Det som inte går nekas med
   skälet: mer än åtta sprites på en rad, mer nytt i en ruta än det finns plats eller tid för, FLI- och interlace-lägena
   tillsammans med sprites eller flera rutor.

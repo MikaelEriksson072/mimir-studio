@@ -53,7 +53,7 @@ export interface PaintPrefs {
   /** rows of shades the user made, for each palette */
   rows: Record<string, number[][]>;
   /** pictures opened last, and how a picture was exported last */
-  recent: { name: string; path: string }[]; save: string; scale: number; withBorder: boolean; clear: boolean; across: number;
+  recent: { name: string; path: string }[]; save: string; scale: number; withBorder: boolean; clear: boolean; across: number; fast: boolean;
   /** what a new picture was the last time */
   made: Record<string, string | number | boolean>;
 }
@@ -79,7 +79,7 @@ const TIDY: { [K in keyof PaintPrefs]: (v: unknown) => PaintPrefs[K] } = {
   view: one(['c64', 'drawn'] as const, 'c64'), eye: one(['mix', 'first', 'second', 'flicker'] as const, 'mix'), tv: yes(false), cells: yes(true), pixels: yes(true), border: one(['shade', 'plain', 'off'] as const, 'shade'), marks: yes(true), heat: yes(false), spriteBox: yes(true),
   onion: yes(false), onionBack: num(0, 4, 1), onionAhead: num(0, 4, 1), onionShare: num(0.1, 0.9, 0.35), loop: yes(true),
   time: yes(true), parts: obj<number>((_k, v) => typeof v === 'number' && Number.isFinite(v)), folded: obj<boolean>((_k, v) => typeof v === 'boolean'), rows: obj<number[][]>((_k, v) => Array.isArray(v) && v.length <= 12 && v.every(isRow)),
-  recent: v => (Array.isArray(v) ? v.filter(r => r && typeof r.name === 'string' && typeof r.path === 'string').slice(0, 12) : []), save: v => (typeof v === 'string' ? v : 'c64'), scale: num(1, 8, 2), withBorder: yes(true), clear: yes(false), across: num(1, 64, 8),
+  recent: v => (Array.isArray(v) ? v.filter(r => r && typeof r.name === 'string' && typeof r.path === 'string').slice(0, 12) : []), save: v => (typeof v === 'string' ? v : 'c64'), scale: num(1, 8, 2), withBorder: yes(true), clear: yes(false), across: num(1, 64, 8), fast: yes(false),
   made: obj<string | number | boolean>((_k, v) => ['string', 'number', 'boolean'].includes(typeof v)),
 };
 export const tidyPaintPrefs = (v: unknown): PaintPrefs => { const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>; return Object.fromEntries(Object.entries(TIDY).map(([k, f]) => [k, f(o[k])])) as unknown as PaintPrefs; };

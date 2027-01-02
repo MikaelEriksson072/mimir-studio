@@ -15,6 +15,6 @@ export * from './from';
 export * from './file';
 export * from './gif';
 export { layerMats, paintBytes, paintFileName, paintGif, paintPng, paintSaves, paintSheet, sharedCharset, type PaintSave, type PictureHow } from './export';
-export { paintShow, type PaintShow, type ShowHow } from './show';
+export { paintShow, showsFast, type PaintShow, type ShowHow } from './show';
 export { animLayers, spriteAnimOf } from './sprite-anim';
 export { readSpriteAnim, SPRITE_ANIM_EXT, writeSpriteAnim, type SpriteAnim, type SpriteAnimClip, type SpriteAnimInfo } from '../sprite-anim-file';

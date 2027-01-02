@@ -476,6 +476,22 @@ by one. What is drawn in the picture under them is not in it.
 It can have eight sprites at most, and its multicolour sprites share the same two colours in every frame. When it cannot be made, Export
 says why. Keep the picture itself too (`.mpnt`): that is what you draw on in, and Paint cannot open a `.msan`.
 
+### Characters that change at once
+
+A program has what is new in each frame, and writes it into the picture as the frame comes. When most of the characters change,
+that takes longer than the C64 has between two pictures: for a moment you see some of the old frame and some of the new.
+Export says so with *seen coming in, from the top down*.
+
+**How a frame comes** is there for an animation of characters without sprites, for **Program** and both sources:
+
+| | |
+|---|---|
+| **Small** | what is new is written into the picture. The program is small, and leaves most of the memory to you. |
+| **Fast** | every frame has its screen and its charset in memory from the start, and the program only tells the VIC where the next one is. Nothing is seen half done. |
+
+**Fast** has room for twelve frames that have no characters in common, and for more when they share them. The comment at the top of the
+source says what memory is taken. Colours are still written as the frame comes: when very many cells change colour at once, Export tells you.
+
 ### What a program can show
 
 The program keeps time with the screen, so that sprites can lie in the border and be used again further down. Some

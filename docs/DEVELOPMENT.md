@@ -2047,6 +2047,9 @@ memory configuration and VIC bank (`bankTracking`, `Project.bankZones`): the dif
     interrupt then comes as late as it can (`busy` in `test/helpers/paint-show.ts`). The C64 Ultimate's palette is
     `node/ultimate-palette.ts`: the file over FTP, the choice over REST, and the made device in `test/helpers/fake-ultimate.ts`, as
     the device's manual has it; it is not tried on a real one.
+    An animation of characters can have every frame in memory (`show-fast.ts`, `fast` in `ShowHow`): `ROOM` is where the VIC sees RAM
+    and a `.prg` can load, and the step of the list has `$d018` and the bank in place of what is new. It shares the clock, the clips and
+    the colours with the other way, so a change to `pic_step` is tested with both.
 99. The workers' bundles are made one at a time (`oneWorkerAtATime` in `electron.vite.config.ts`): each has most of core in it, and
     twelve at once were more than the 4 GB Node gives itself (*JavaScript heap out of memory*). A thirteenth costs time, not memory.
 100. Paint over MCP (spec 13.11, Paint): seven tools in core's `mcp-paint.ts`. What a step of `paint_draw` does is a row in `PNT_DRAWS`

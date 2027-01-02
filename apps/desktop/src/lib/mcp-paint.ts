@@ -230,7 +230,7 @@ async function play(e: McpCallEvent, app: PntMcp): Promise<McpAnswer> {
 /** what is exported, each of its files' bytes */
 async function bytesOf(d: PaintDoc, o: McpPaintOrder & { do: 'export' }): Promise<{ bytes: Uint8Array[]; notes: string[] }> {
   const w = paintWork(), { frames } = o.how, all = frames.map((_, i) => i);
-  if (isShowOut(o.as)) { const m = await makeShow(d, { frames, loop: o.how.loop }, o.as); return { bytes: [m.bytes], notes: m.notes }; }
+  if (isShowOut(o.as)) { const m = await makeShow(d, { frames, loop: o.how.loop, fast: o.how.fast }, o.as); return { bytes: [m.bytes], notes: m.notes }; }
   if (o.as === 'sheet') return { bytes: [await w.sheet(framesOnly(d, frames), all, o.how)], notes: [] };
   if (o.as === 'gif') return { bytes: [await w.gif(framesOnly(d, frames), all, o.how)], notes: [] };
   const bytes: Uint8Array[] = [];
@@ -331,7 +331,7 @@ async function files(e: McpCallEvent, app: PntMcp, call: Call): Promise<McpAnswe
       }
       case 'vice': case 'ultimate': {
         if (o.do === 'ultimate' && !await ask(`show "${d.name}" on your C64 Ultimate. What runs on it now is ended.`, 'Show it')) return no(mcpPaintNot('declined'));
-        const { said } = await hearing(() => showNow(o.do as 'vice' | 'ultimate', { frames: o.how.frames, loop: o.how.loop })), ok = said.some(s => s.kind === 'ok');
+        const { said } = await hearing(() => showNow(o.do as 'vice' | 'ultimate', { frames: o.how.frames, loop: o.how.loop, fast: o.how.fast })), ok = said.some(s => s.kind === 'ok');
         return ok ? { text: `${words(said)}.` } : no(`${words(said) || 'The picture was not shown'}.`);
       }
       case 'palette': {

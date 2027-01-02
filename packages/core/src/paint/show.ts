@@ -29,6 +29,7 @@ import { colourDistances } from './cells';
 import { PAINT_MODES, type PaintDoc } from './doc';
 import { paintBytes, sharedCharset } from './export';
 import { showCode } from './show-code';
+import { fastScene, type Fast } from './show-fast';
 import { LINES, ShowError, SIDE_NOPS, showPlan, showTasks, vicX, type ShowAsk, type ShowPlan, type ShowPoke, type ShowSlot, type ShowTasks, type ShowValue } from './show-plan';
 
 export interface PaintShow {
@@ -44,7 +45,11 @@ export interface PaintShow {
 export interface ShowHow {
   /** the frames in the order they are shown, and whether they begin again (playOrder) */
   frames: readonly number[]; loop: boolean;
+  /** an animation of characters has every frame in memory, and a new one comes at once (show-fast.ts); a still picture is as it was */
+  fast?: boolean;
 }
+/** Whether `fast` is for this picture: characters, and no sprites that are seen over them. */
+export const showsFast = (d: PaintDoc): boolean => PAINT_MODES[d.mode].kind === 'chars' && !d.layers.some(l => l.sprites && l.visible);
 /** The program that shows these frames; `problem`: why a C64 cannot. */
 export function paintShow(d: PaintDoc, o: ShowHow): PaintShow | { problem: string } {
   try { return shown(d, o); } catch (e) { if (e instanceof ShowError) return { problem: `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.` }; throw e; }
@@ -83,6 +88,8 @@ export interface Scene {
   backs: number[];
   /** the 64 bytes the VIC has a sprite in, by number, that are free for them */
   blocks: number[];
+  /** where each look is, when all of them are in memory */
+  fast?: Fast;
 }
 
 /** the colour the border has where it is closed (a mat of sprites has the one behind it all round) */
@@ -377,7 +384,7 @@ function shown(d: PaintDoc, o: ShowHow): PaintShow {
     return text(lang => fileShown(d, first, said, lang), info.fields === 2 ? ['Two pictures are shown in turn: it flickers.'] : []);
   }
   if (one && d.mat) { const m = paintMatOf(d, first)!; if (matCanShow(m)) return text(lang => matSource(m, lang, { ...(name ? { name } : {}), border: m.whole ? d.border : d.bg })); }
-  const s = sceneOf(d, o), m = simple(s) ? madeSimply(s) : madeInTime(s), w = showCode(s, m, said);
+  const all = sceneOf(d, o), s = o.fast && !one ? fastScene(all) : all, m = simple(s) ? madeSimply(s) : madeInTime(s), w = showCode(s, m, said);
   return text(w.source, w.notes, m.off + m.shut.pixels + lostOf(s));
 }
 

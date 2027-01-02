@@ -10,7 +10,7 @@ import { errorText } from './util';
 export type ShowOut = 'prg' | 'kickass' | '64tass';
 export const SHOW_OUTS: readonly ShowOut[] = ['prg', 'kickass', '64tass'];
 export const isShowOut = (id: string): id is ShowOut => (SHOW_OUTS as readonly string[]).includes(id);
-export interface ShowOrder { frames: number[]; loop: boolean }
+export interface ShowOrder { frames: number[]; loop: boolean; /** all the frames in memory (core's ShowHow) */ fast?: boolean }
 export interface ShowMade { bytes: Uint8Array; notes: string[] }
 
 /** what is played: the frames that are marked, else the clip as it goes, else all of them round and round */
@@ -23,7 +23,7 @@ export function playedNow(): ShowOrder {
 /** The program that shows these frames, or its source. What a C64 cannot show is an error, in words. */
 export async function makeShow(d: PaintDoc, o: ShowOrder, out: ShowOut): Promise<ShowMade> {
   // (the thread is sent the frames that are used, each once)
-  const used = [...new Set(o.frames)].sort((a, b) => a - b), r = await paintWork().show(framesOnly(d, used), { frames: o.frames.map(f => used.indexOf(f)), loop: o.loop }, out);
+  const used = [...new Set(o.frames)].sort((a, b) => a - b), r = await paintWork().show(framesOnly(d, used), { frames: o.frames.map(f => used.indexOf(f)), loop: o.loop, fast: o.fast }, out);
   if ('problem' in r) throw new Error(r.problem);
   return r;
 }

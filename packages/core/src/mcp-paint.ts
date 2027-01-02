@@ -179,7 +179,7 @@ export const MCP_PAINT_TOOLS: readonly McpTool[] = [
       background: EITHER, border: { type: ['integer', 'string', 'boolean'], description: 'new: the border\'s colour; export: true, a PNG or a GIF with the border around it' }, open_border: pick(['none', 'ends', 'all'], 'new: the border opened for sprites'), palette: { ...TEXT, description: 'new: a palette by its name (the one this picture has)' },
       from: pick(MCP_PAINT_FROM, 'open: where from (user: they pick a file)'), address: { ...EITHER, description: 'open, from "program": an address or a name in the sprites, the charset or the bitmap' }, kind: pick(MCP_LIBRARY_KINDS, 'open, from "program": the bytes from address on are this, whatever block they are in'), end: { ...EITHER, description: 'open, with kind: the address after the last byte' }, screen: { ...EITHER, description: 'open, a bitmap: where its screen is (where Mimir finds it)' }, color_ram: EITHER,
       as: pick([...MCP_PAINT_EXPORT, ...PALETTE_FORMATS.map(p => p.value), 'ultimate'], 'export: what it becomes (animation: its sprites, all the frames and clips of them, as a .msan that the macro of the Assembler\'s template Sprite animation macro plays in a program); palette: the kind of file (vpl for VICE), or ultimate'), layer: { ...EITHER, description: 'export as layer or animation: which layer of sprites (an animation is of all of them without it)' }, frames: { ...EITHER, description: 'export, vice, ultimate: which frames (c64 files: one each). Without it the frame that is shown, and for what moves all of the clip' },
-      scale: { ...INT, minimum: 1, maximum: 8, description: 'export: a PNG or a GIF so many times as large (2)' }, clear: { ...YES, description: 'export: see-through where nothing is drawn' }, loop: { ...YES, description: 'export, vice, ultimate: round and round (true)' }, across: { ...INT, minimum: 1, maximum: 64, description: 'export, sheet: so many in a row' },
+      scale: { ...INT, minimum: 1, maximum: 8, description: 'export: a PNG or a GIF so many times as large (2)' }, clear: { ...YES, description: 'export: see-through where nothing is drawn' }, loop: { ...YES, description: 'export, vice, ultimate: round and round (true)' }, fast: { ...YES, description: 'a program: all frames in memory, each comes at once' }, across: { ...INT, minimum: 1, maximum: 64, description: 'export, sheet: so many in a row' },
       file: { ...TEXT, description: 'export: a file in the folder of the Assembler project that is open ("gfx/title.kla"), in place of asking the user where' }, replace: { ...YES, description: 'export: file may take the place of one that is there' }, keep: { ...YES, description: 'palette, ultimate: it is kept on the device, and not only for now' }, reason: REASON,
     }, ['do']),
   },
@@ -253,7 +253,7 @@ function trimmed(s: PaintSel): PaintSel | null {
   return { x: s.x + x0, y: s.y + y0, w, h, on };
 }
 /** what is exported or shown, and how */
-export interface McpPaintOut { frames: number[]; scale: number; border: boolean; clear: boolean; loop: boolean; across: number }
+export interface McpPaintOut { frames: number[]; scale: number; border: boolean; clear: boolean; loop: boolean; across: number; /** a program has all the frames in memory */ fast: boolean }
 export type McpPaintOrder =
   | { do: 'new'; doc: PaintDoc; text: string }
   | { do: 'open'; from: McpPaintFrom; name: string; /** from the program: what of it, as an item of library_add says it */ item: Record<string, unknown> | null }
@@ -266,14 +266,14 @@ function outOf(a: PntArgs, st: McpPaintState, moves: boolean): McpPaintOut | nul
   const d = st.doc, clip = d.clips[st.clip] ?? null, frames = a.has('frames') ? a.frames('frames', d) : moves ? playOrder(d, clip).frames.slice() : [Math.min(st.frame, d.frames.length - 1)], scale = a.whole('scale', 1, 8, 2), across = a.whole('across', 1, 64, Math.min(8, Math.ceil(Math.sqrt(frames?.length ?? 1)))), loop = a.yes('loop', clip && moves && !a.has('frames') ? playOrder(d, clip).loop : true);
   // (a clip that is named goes as the clip does: there and back, or backwards)
   const named = typeof a.v.frames === 'string' ? d.clips.find(c => c.name.toLowerCase() === (a.v.frames as string).trim().toLowerCase()) : undefined;
-  return frames && scale != null && across != null ? { frames: named && moves ? playOrder(d, named).frames.slice() : frames, scale, across, loop: named && !a.has('loop') ? playOrder(d, named).loop : loop, border: a.v.border === true && paintField(d).border, clear: a.yes('clear') } : null;
+  return frames && scale != null && across != null ? { frames: named && moves ? playOrder(d, named).frames.slice() : frames, scale, across, loop: named && !a.has('loop') ? playOrder(d, named).loop : loop, border: a.v.border === true && paintField(d).border, clear: a.yes('clear'), fast: a.yes('fast') } : null;
 }
 const SHOWN: Record<string, { ext: string; label: string; moves: boolean }> = { prg: { ext: 'prg', label: 'a program', moves: true }, kickass: { ext: 'asm', label: 'source for Kick Assembler', moves: true }, '64tass': { ext: 'asm', label: 'source for 64tass', moves: true }, png: { ext: 'png', label: 'a PNG', moves: false }, gif: { ext: 'gif', label: 'an animated GIF', moves: true }, sheet: { ext: 'png', label: 'a PNG of the frames', moves: true } };
 /** what says which graphics of the program are opened */
 const OF_PROGRAM = ['address', 'kind', 'end', 'multicolor', 'screen', 'color_ram', 'background'] as const;
 const TAKES: Record<typeof MCP_PAINT_FILE[number], readonly string[]> = {
   new: ['mode', 'format', 'name', 'cols', 'rows', 'charset', 'hires', 'multicolor', 'wide', 'tall', 'whole', 'background', 'border', 'open_border', 'palette'], open: ['from', 'name', ...OF_PROGRAM], frames: [], save: [], save_as: [], library: [],
-  export: ['as', 'layer', 'frames', 'scale', 'border', 'clear', 'loop', 'across', 'file', 'replace'], vice: ['frames', 'loop'], ultimate: ['frames', 'loop'], palette: ['as', 'keep'],
+  export: ['as', 'layer', 'frames', 'scale', 'border', 'clear', 'loop', 'across', 'fast', 'file', 'replace'], vice: ['frames', 'loop', 'fast'], ultimate: ['frames', 'loop', 'fast'], palette: ['as', 'keep'],
 };
 /** A file of the Assembler project's folder that is written, as it is named there: inside of it, and of the kind that is written
  *  (nothing that runs on the user's computer is written by that name). null: it is none, and why is said. */
@@ -307,6 +307,7 @@ export function mcpPaintOrder(st: McpPaintState, input: unknown, palettes: reado
   const as = a.one('as', MCP_PAINT_EXPORT, 'c64'), shown = as && SHOWN[as], how = outOf(a, st, !!shown?.moves);
   if (a.has('replace') && !a.has('file')) a.wrong('replace')('it is for file');
   if (a.has('layer') && as !== 'layer' && as !== 'animation') a.wrong('layer')('it is for as: "layer" and "animation"');
+  if (a.has('fast') && as !== 'prg' && as !== 'kickass' && as !== '64tass') a.wrong('fast')('it is for a program or its source: as "prg", "kickass" or "64tass"');
   if (a.has('frames') && as === 'animation') a.wrong('frames')('an animation has all of them, and the clips: Paint\'s clips are what a program plays parts of it by');
   if (!as || !how) return done(null);
   if (!shown) for (const k of ['scale', 'clear', 'loop', 'across', 'border']) if (a.has(k)) a.wrong(k)(`it is for a PNG or a GIF, and a ${as} file has none`);

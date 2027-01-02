@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { FRAME_CYCLES } from '../src/asm-c64';
 import { checkAsm } from '../src/asm-project';
 import { asmBlockMarks } from '../src/asm-blocks';
-import { newPaint, NONE, paintShow, playOrder, withCel, type PaintDoc, type PaintShow } from '../src/paint';
+import { newPaint, NONE, paintShow, playOrder, showsFast, withCel, type PaintDoc, type PaintShow } from '../src/paint';
 import { BORDERS, chance, differing, dots, frames, noise, over, playsRight, roms, runs, screens, seen, started, stills, typed, busy, type Chance } from './helpers/paint-show';
 
 const shown = (d: PaintDoc): PaintShow => { const r = paintShow(d, playOrder(d, null)); if ('problem' in r) throw new Error(r.problem); return r; };
@@ -90,6 +90,59 @@ describe.skipIf(!roms)('an animation: each frame in its turn, as long as it shou
     const { d, r } = base({ mode: 'mc' }), most = frames(d, 3, 8, (x, f) => withCel(x, f, 'l1', { px: noise(x, r, 0.35) })), all = frames(withCel(d, 0, 'l1', { px: noise(d, r) }), 2, 1, (x, f) => withCel(x, f, 'l1', { px: noise(x, r) }));
     expect(shown(most).notes.join(' ')).toMatch(/seen coming in, from the top down/);
     expect(shown(all).notes.join(' ')).toMatch(/goes slower there than here/);
+  });
+});
+
+describe.skipIf(!roms)('an animation of characters shown fast: every frame in memory', () => {
+  const how = (d: PaintDoc) => ({ ...playOrder(d, null), fast: true }), fast = (d: PaintDoc): PaintShow => { const r = paintShow(d, how(d)); if ('problem' in r) throw new Error(r.problem); return r; };
+  const moving = (mode: 'text' | 'mctext' | 'ecm', n: number, ticks: number, o: object = {}): PaintDoc => {
+    const r = chance(31), d = newPaint({ mode, name: 'moving', bg: 6, border: 14, cols: 20, rows: 14, ...o }), one = (x: PaintDoc) => { const px = noise(x, r, mode === 'ecm' ? 0.12 : 0.6); for (let i = 0; i < px.length; i++) if (px[i] !== NONE && px[i] !== 6) px[i] = 2; return px; };
+    return frames(withCel(d, 0, 'l1', { px: one(d) }), n, ticks, (x, f) => withCel(x, f, 'l1', { px: one(x) }));
+  };
+  it('nothing is seen coming in where it was, and every picture is a frame as it is', () => {
+    const d = moving('text', 8, 3), slow = shown(d), p = fast(d);
+    expect(slow.notes.join(' ')).toMatch(/seen coming in/);
+    expect(playsRight(d, slow)).not.toBe('');
+    expect(p.notes).toEqual([]);
+    expect(playsRight(d, p)).toBe('');
+    expect(p.source('kickass')).toContain('Every frame is in memory');
+    sameBytes(p);
+  });
+  it('twelve that have nothing in common, and no more: said in words', () => {
+    const d = moving('text', 12, 2), p = fast(d), b = p.program();
+    expect(playsRight(d, p)).toBe('');
+    expect((b[0] | (b[1] << 8)) + b.length - 2).toBeLessThanOrEqual(0xd000);
+    sameBytes(p);
+    const more = moving('text', 13, 2), q = paintShow(more, how(more));
+    expect('problem' in q && q.problem).toMatch(/^There is room for 12 of its 13 frames/);
+  });
+  it('what is alike is there once: frames with one charset are many more', () => {
+    const d = newPaint({ mode: 'text', name: 'few', cols: 12, rows: 6, bg: 6 }), spot = (f: number): Uint8Array => { const px = noise(d, chance(8), 0.3); for (let y = 0; y < 8; y++) px.fill(7, (Math.floor(f / 12) * 8 + y) * 96 + (f % 12) * 8, (Math.floor(f / 12) * 8 + y) * 96 + (f % 12) * 8 + 8); return px; }, a = frames(withCel(d, 0, 'l1', { px: spot(0) }), 24, 2, (x, f) => withCel(x, f, 'l1', { px: spot(f) })), p = fast(a);
+    expect(playsRight(a, p, 1)).toBe('');
+    sameBytes(p);
+  });
+  it('colours that are not the same in each are written as it comes; wide characters, and extended colours', () => {
+    const r = chance(12), d = newPaint({ mode: 'text', name: 'colours', cols: 12, rows: 6, bg: 6 }), a = frames(withCel(d, 0, 'l1', { px: noise(d, r, 0.5) }), 6, 2, (x, f) => withCel(x, f, 'l1', { px: noise(x, r, 0.5) })), p = fast(a);
+    expect(p.source('kickass')).toContain('jsr pic_write');
+    expect(playsRight(a, p)).toBe('');
+    sameBytes(p);
+    for (const mode of ['mctext', 'ecm'] as const) { const e = moving(mode, 4, 2, { cols: 10, rows: 6 }); expect(playsRight(e, fast(e)), mode).toBe(''); }
+  });
+  it('one that is played once; a key gives the text screen back, and RUN shows it once more', () => {
+    const d = moving('text', 3, 4), p = paintShow(d, { frames: [0, 1, 2], loop: false, fast: true }) as PaintShow, m = started(p.source('kickass')), list = [0, 1, 2].map(f => screens(d, f)[0]), told = () => runs(seen(m, list, 26)).filter(([f]) => f >= 0);
+    expect(told().map(([f]) => f)).toEqual([0, 1, 2]);
+    typed(m, ' '); m.runFor(FRAME_CYCLES * 15, null);
+    expect([m.m.ram[0x314] | (m.m.ram[0x315] << 8), m.m.ram[1] & 7]).toEqual([0xea31, 7]);
+    typed(m, 'RUN\r'); m.runFor(FRAME_CYCLES * 3, null);
+    expect(told().map(([f]) => f)).toEqual([0, 1, 2]);
+  });
+  it('is for characters alone, and leaves a still picture as it was', () => {
+    const r = chance(2), mc = withCel(newPaint({ mode: 'mc', name: 'm' }), 0, 'l1', { px: noise(newPaint({ mode: 'mc' }), r, 0.2) }), two = frames(mc, 2, 4, (x, f) => withCel(x, f, 'l1', { px: noise(x, r, 0.2) })), said = (d: PaintDoc) => { const q = paintShow(d, how(d)); return 'problem' in q ? q.problem : ''; };
+    expect(said(two)).toMatch(/^Only characters can be shown fast/);
+    expect(said(frames(over(moving('text', 1, 2), r, { x: 40, y: 40 }), 2, 3, x => x))).toMatch(/there are sprites over them/);
+    expect(showsFast(two)).toBe(false); expect(showsFast(moving('text', 1, 2))).toBe(true);
+    const still = moving('text', 1, 2);
+    expect(fast(still).source('kickass')).toBe(shown(still).source('kickass'));
   });
 });
 
